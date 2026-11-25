@@ -2394,7 +2394,7 @@ describe("store analytics", () => {
     }
   });
 
-  it("drops from= routed into the open store, counting the reopen", async () => {
+  it("drops from= routed into the open store, without a second open", async () => {
     initNavigation();
     modalRouter.register("store", {
       tag: "store-modal",
@@ -2413,8 +2413,8 @@ describe("store analytics", () => {
       await Promise.resolve();
 
       // A Buy the player can't afford: the dialog sends the open store to
-      // Packs with its entry point. On this branch the router closes and
-      // reopens the store for it (showPage), so it's a visit of its own.
+      // Packs with its entry point. The router leaves an open page open
+      // (it doesn't show it again), so it's the same visit.
       history.replaceState(
         null,
         "",
@@ -2425,10 +2425,7 @@ describe("store analytics", () => {
         expect(window.location.hash).toBe("#modal=store&tab=packs"),
       );
       store.close();
-      expect(opensSent()).toEqual([
-        { type: "open", source: "link" },
-        { type: "open", source: "insufficient_currency" },
-      ]);
+      expect(opensSent()).toEqual([{ type: "open", source: "link" }]);
     } finally {
       window.showPage?.("page-play");
       history.replaceState(null, "", "/");
@@ -2595,5 +2592,31 @@ describe("StoreModal: a link to a card item", () => {
     expect(
       (store as unknown as { requestedItem: string | null }).requestedItem,
     ).toBeNull();
+  });
+
+  it("closing the Store closes a card preview left open", async () => {
+    // The Store hides without disconnecting its grid, so a preview left
+    // open would keep its Tab trap (and show again on the next open).
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    store.open({ tab: "cosmetics", item: "cardBackground:bg_storm_front" });
+    await vi.waitFor(() =>
+      expect(store!.querySelector("card-store-grid")).toBeTruthy(),
+    );
+    const grid = store.querySelector("card-store-grid") as unknown as {
+      previewing: unknown;
+      updateComplete: Promise<unknown>;
+    };
+    grid.previewing = {
+      type: "cardBackground",
+      item: { name: "bg_storm_front", rarity: "common" },
+    };
+    await grid.updateComplete;
+    store.close();
+    await grid.updateComplete;
+    expect(grid.previewing).toBeNull();
+    expect(store.querySelector("card-item-preview")).toBeNull();
   });
 });
