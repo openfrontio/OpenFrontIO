@@ -901,7 +901,7 @@ export class UnitDisplay extends LitElement implements Controller {
             <img
               src=${icon}
               alt=${translateText("unit_type." + structureKey)}
-              class="align-middle size-6 lg:size-5 max-lg:landscape:size-5"
+              class="align-middle size-6 lg:size-5 max-lg:landscape:size-5 ${unitType === UnitType.Throne ? "scale-[1.265]" : ""}"
             />
             ${
               number !== null
