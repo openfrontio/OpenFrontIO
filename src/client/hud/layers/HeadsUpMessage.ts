@@ -419,8 +419,11 @@ export class HeadsUpMessage extends LitElement implements Controller {
   }
 
   private renderKothOpenFrontMessages(showInstructions: boolean) {
-    const collusion = this.renderCollusionWarning(true);
-    if (!showInstructions && !this.isVisible && !collusion) return null;
+    if (showInstructions) {
+      return html`${this.renderGameInstruction(true)}
+      ${this.renderCollusionWarning(true)}`;
+    }
+    if (!this.isVisible) return null;
 
     return html`<div
       data-openfront-messages
@@ -428,32 +431,38 @@ export class HeadsUpMessage extends LitElement implements Controller {
       style="word-wrap: break-word; hyphens: auto;"
     >
       ${
-        showInstructions
-          ? html`<div data-koth-description class="max-w-full">
-              ${translateText("king_of_the_hill.instructions")}
-            </div>`
-          : null
-      }
-      ${
         this.isVisible
           ? html`<div data-game-instruction class="max-w-full">
               ${this.getMessage()}
             </div>`
           : null
       }
-      ${collusion}
     </div>`;
   }
 
-  private renderGameInstruction() {
-    if (!this.isVisible) return null;
+  private renderGameInstruction(inThroneSpawn = false) {
+    if (!this.isVisible && !inThroneSpawn) return null;
     return html`<div
-      data-game-instruction
-      class="fixed top-[15%] left-1/2 -translate-x-1/2 z-[799] ${OPENFRONT_MESSAGE_CLASSES}"
+      ?data-game-instruction=${!inThroneSpawn}
+      ?data-openfront-messages=${inThroneSpawn}
+      class="${inThroneSpawn ? "flex-col gap-1" : "fixed top-[15%] left-1/2 -translate-x-1/2 z-[799]"} ${OPENFRONT_MESSAGE_CLASSES}"
       style="word-wrap: break-word; hyphens: auto;"
       @contextmenu=${(e: MouseEvent) => e.preventDefault()}
     >
-      ${this.getMessage()}
+      ${
+        inThroneSpawn
+          ? html`<div data-koth-description class="max-w-full">
+                ${translateText("king_of_the_hill.instructions")}
+              </div>
+              ${
+                this.isVisible
+                  ? html`<div data-game-instruction class="max-w-full">
+                      ${this.getMessage()}
+                    </div>`
+                  : null
+              }`
+          : this.getMessage()
+      }
     </div>`;
   }
 
@@ -470,11 +479,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
 
     return html`<div
       data-collusion-warning
-      class=${
-        inKothGroup
-          ? "flex max-w-full flex-col items-center self-stretch border-t border-amber-500/70 py-2 text-amber-100"
-          : "fixed top-[25%] left-1/2 -translate-x-1/2 z-[799] inline-flex flex-col items-center justify-center min-h-8 lg:min-h-10 w-fit max-w-[90vw] bg-amber-500/70 rounded-md lg:rounded-lg backdrop-blur-xs text-white text-md lg:text-xl px-3 lg:px-4 py-3 text-center break-words"
-      }
+      class="${inKothGroup ? "mt-[clamp(0.5rem,calc(10dvh-2.5rem),3.25rem)]" : "fixed top-[25%] left-1/2 -translate-x-1/2 z-[799]"} inline-flex flex-col items-center justify-center min-h-8 lg:min-h-10 w-fit max-w-[90vw] bg-amber-500/70 rounded-md lg:rounded-lg backdrop-blur-xs text-white text-md lg:text-xl px-3 lg:px-4 py-3 text-center break-words"
       style="word-wrap: break-word; hyphens: auto; pointer-events: auto;"
       @contextmenu=${(e: MouseEvent) => e.preventDefault()}
     >

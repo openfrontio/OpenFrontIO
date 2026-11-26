@@ -205,7 +205,7 @@ describe("KOTH core alerts", () => {
       expect(hud.querySelector("[data-throne-alert]")).not.toBeNull();
     },
   );
-  it("groups the stock game and collusion notices in one KOTH box", async () => {
+  it("renders the stock collusion card below the KOTH spawn prompt", async () => {
     spawning = true;
     gameType = GameType.Public;
     mode = GameMode.FFA;
@@ -225,7 +225,8 @@ describe("KOTH core alerts", () => {
       "word-wrap: break-word; hyphens: auto;",
     );
     expect(messages.querySelector("[data-game-instruction]")).not.toBeNull();
-    const collusion = messages.querySelector("[data-collusion-warning]")!;
+    const collusion = hud.querySelector("[data-collusion-warning]")!;
+    expect(messages.nextElementSibling).toBe(collusion);
     expect(collusion.textContent).toContain(
       english.heads_up_message.ffa_collusion,
     );
