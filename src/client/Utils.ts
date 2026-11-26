@@ -901,10 +901,11 @@ export function showToast(
   message: string,
   color: "red" | "green",
   duration = 3500,
+  placement?: "throne-spawn",
 ): void {
   window.dispatchEvent(
     new CustomEvent("show-message", {
-      detail: { message, color, duration },
+      detail: { message, color, duration, ...(placement && { placement }) },
     }),
   );
 }

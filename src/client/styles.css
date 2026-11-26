@@ -60,8 +60,9 @@
     0 0 0 1px #0084d1, 0 0 12px rgba(0, 132, 209, 0.35);
 }
 
-/* Match upstream's HUD panel on the Throne Mode spawn prompt. */
-heads-up-message [data-openfront-messages]:has(> [data-koth-description]) {
+/* Match upstream's HUD panel on the Throne Mode spawn cards. */
+heads-up-message [data-openfront-messages]:has(> [data-koth-description]),
+heads-up-message [data-koth-spawn-warning] {
   background-color: color-mix(
     in srgb,
     var(--color-surface) calc(90% * var(--hud-opacity, 1)),

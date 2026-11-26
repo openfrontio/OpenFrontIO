@@ -8,6 +8,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import english from "../../resources/lang/en.json";
 import { HeadsUpMessage } from "../../src/client/hud/layers/HeadsUpMessage";
 import { PlayerInfoOverlay } from "../../src/client/hud/layers/PlayerInfoOverlay";
+import { showToast } from "../../src/client/Utils";
 
 describe("KOTH core alerts", () => {
   let hud: HeadsUpMessage;
@@ -233,6 +234,42 @@ describe("KOTH core alerts", () => {
     expect(collusion.querySelector("button")?.textContent).toContain(
       english.heads_up_message.dont_show_again,
     );
+  });
+  it("shows the spawn restriction between the spawn card and the FFA reminder", async () => {
+    spawning = true;
+    gameType = GameType.Public;
+    mode = GameMode.FFA;
+    hud.tick();
+
+    const showSpawnWarning = () =>
+      showToast(
+        english.king_of_the_hill.spawn_blocked,
+        "red",
+        3500,
+        "throne-spawn",
+      );
+    showSpawnWarning();
+    await hud.updateComplete;
+
+    const spawn = hud.querySelector("[data-openfront-messages]")!;
+    const reminder = hud.querySelector("[data-collusion-warning]")!;
+    const warning = hud.querySelector("[data-game-toast]")!;
+    expect(spawn.nextElementSibling).toBe(warning);
+    expect(warning.nextElementSibling).toBe(reminder);
+    expect(
+      warning.querySelector("[data-koth-spawn-warning]")?.textContent,
+    ).toContain(english.king_of_the_hill.spawn_blocked);
+
+    vi.advanceTimersByTime(3500);
+    await hud.updateComplete;
+    expect(spawn.nextElementSibling).toBe(reminder);
+
+    showSpawnWarning();
+    await hud.updateComplete;
+    spawning = false;
+    hud.tick();
+    await hud.updateComplete;
+    expect(hud.querySelector("[data-game-toast]")).toBeNull();
   });
   it("preserves the immunity window and the priority of pause notices", async () => {
     const notice = () =>

@@ -53,6 +53,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
   private toastMessage: string | import("lit").TemplateResult | null = null;
   @state()
   private toastColor: "green" | "red" = "green";
+  private toastAtThroneSpawn = false;
   private healthOffsetObserver?: MutationObserver;
   private toastTimeout: number | null = null;
   private toastPointerId: number | null = null;
@@ -97,11 +98,12 @@ export class HeadsUpMessage extends LitElement implements Controller {
     this.toastPointerId = null;
     this.toastDragOffset = { x: 0, y: 0 };
     this.toastMessage = null;
+    this.toastAtThroneSpawn = false;
     this.kothNoticeOrder.delete("toast");
   };
 
   private handleShowMessage = (event: CustomEvent) => {
-    const { message, duration, color } = event.detail ?? {};
+    const { message, duration, color, placement } = event.detail ?? {};
     if (
       typeof message === "string" ||
       (message && typeof message.values === "object")
@@ -112,6 +114,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
       }
       this.toastMessage = message;
       this.toastColor = color === "red" ? "red" : "green";
+      this.toastAtThroneSpawn = placement === "throne-spawn";
       this.toastPointerId = null;
       this.toastDragOffset = { x: 0, y: 0 };
       this.requestUpdate();
@@ -286,6 +289,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
 
   private updateKothNotices(spawning: boolean) {
     const ended = this.game.gameOver();
+    if (this.toastAtThroneSpawn && (!spawning || ended)) this.dismissToast();
     this.kothThroneAlerts = spawning || ended ? [] : this.closestThroneAlerts();
     const active = new Set<KothNoticeKey>(
       this.kothThroneAlerts.map(({ id }) => id),
@@ -384,7 +388,9 @@ export class HeadsUpMessage extends LitElement implements Controller {
         this.kothNoticeOrder,
         (key) => key,
         (key) => {
-          if (key === "toast") return this.renderKothToast();
+          if (key === "toast") {
+            return this.toastAtThroneSpawn ? null : this.renderKothToast();
+          }
           if (typeof key === "string") {
             return this.renderKothOpenFrontMessages(key === "pregame");
           }
@@ -395,7 +401,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
     </div>`;
   }
 
-  private renderKothToast() {
+  private renderKothToast(atThroneSpawn = false) {
     return html`<div
       data-game-toast
       data-game-input-pass-through
@@ -408,8 +414,9 @@ export class HeadsUpMessage extends LitElement implements Controller {
     >
       <div
         data-game-toast-content
+        ?data-koth-spawn-warning=${atThroneSpawn}
         class="rounded-md border px-3 py-2 text-center font-sans text-sm font-medium tabular-nums wrap-anywhere leading-snug text-white lg:text-base"
-        style="background: #1e293b; backdrop-filter: none; border-color: ${this.toastColor === "red" ? "rgba(239,68,68,0.5)" : "rgba(34,197,94,0.5)"};
+        style="${atThroneSpawn ? "" : "background: #1e293b; backdrop-filter: none;"} border-color: ${this.toastColor === "red" ? "rgba(239,68,68,0.5)" : "rgba(34,197,94,0.5)"};
           transform: translate3d(${this.toastDragOffset.x}px, ${Math.max(0, this.toastDragOffset.y)}px, 0);
           transition: ${this.toastPointerId === null ? "transform 180ms ease-out" : "none"};"
       >
@@ -421,6 +428,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
   private renderKothOpenFrontMessages(showInstructions: boolean) {
     if (showInstructions) {
       return html`${this.renderGameInstruction(true)}
+      ${this.toastAtThroneSpawn ? this.renderKothToast(true) : null}
       ${this.renderCollusionWarning(true)}`;
     }
     if (!this.isVisible) return null;

@@ -1427,7 +1427,12 @@ export class ClientGameRunner {
           config.gameConfig().gameMapSize,
         )
       ) {
-        showToast(translateText("king_of_the_hill.spawn_blocked"), "red", 3500);
+        showToast(
+          translateText("king_of_the_hill.spawn_blocked"),
+          "red",
+          3500,
+          "throne-spawn",
+        );
         return;
       }
       if (!this.gameView.hasOwner(tile)) {
