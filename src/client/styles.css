@@ -75,6 +75,17 @@ heads-up-message [data-koth-spawn-warning] {
   backdrop-filter: blur(8px);
 }
 
+heads-up-message [data-koth-spawn-warning-slot] {
+  min-block-size: max(
+    0px,
+    calc(clamp(0.5rem, 10dvh - 2.5rem, 3.25rem) - var(--koth-hud-gap))
+  );
+}
+
+heads-up-message [data-koth-spawn-warning-slot] + [data-collusion-warning] {
+  margin-top: 0;
+}
+
 /* Match the in-game HUD surface; opacity affects the surface, not the controls. */
 .graphics-panel-surface {
   background-color: rgb(

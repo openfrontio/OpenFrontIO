@@ -227,7 +227,9 @@ describe("KOTH core alerts", () => {
     );
     expect(messages.querySelector("[data-game-instruction]")).not.toBeNull();
     const collusion = hud.querySelector("[data-collusion-warning]")!;
-    expect(messages.nextElementSibling).toBe(collusion);
+    const slot = messages.nextElementSibling!;
+    expect(slot.hasAttribute("inert")).toBe(true);
+    expect(slot.nextElementSibling).toBe(collusion);
     expect(collusion.textContent).toContain(
       english.heads_up_message.ffa_collusion,
     );
@@ -262,7 +264,9 @@ describe("KOTH core alerts", () => {
 
     vi.advanceTimersByTime(3500);
     await hud.updateComplete;
-    expect(spawn.nextElementSibling).toBe(reminder);
+    expect(spawn.nextElementSibling).toBe(warning);
+    expect(warning.hasAttribute("inert")).toBe(true);
+    expect(warning.nextElementSibling).toBe(reminder);
 
     showSpawnWarning();
     await hud.updateComplete;

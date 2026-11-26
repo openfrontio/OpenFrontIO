@@ -401,11 +401,14 @@ export class HeadsUpMessage extends LitElement implements Controller {
     </div>`;
   }
 
-  private renderKothToast(atThroneSpawn = false) {
+  private renderKothToast(atThroneSpawn = false, reserveSpace = false) {
+    const spacer = atThroneSpawn && !this.toastAtThroneSpawn;
     return html`<div
-      data-game-toast
+      ?data-game-toast=${!spacer}
+      ?data-koth-spawn-warning-slot=${reserveSpace}
+      ?inert=${spacer}
       data-game-input-pass-through
-      class="pointer-events-auto max-w-full touch-none select-none cursor-grab active:cursor-grabbing"
+      class="pointer-events-auto max-w-full touch-none select-none cursor-grab active:cursor-grabbing ${spacer ? "invisible" : ""}"
       @pointerdown=${this.onToastPointerDown}
       @pointermove=${this.onToastPointerMove}
       @pointerup=${this.onToastPointerUp}
@@ -420,16 +423,19 @@ export class HeadsUpMessage extends LitElement implements Controller {
           transform: translate3d(${this.toastDragOffset.x}px, ${Math.max(0, this.toastDragOffset.y)}px, 0);
           transition: ${this.toastPointerId === null ? "transform 180ms ease-out" : "none"};"
       >
-        ${this.toastMessage}
+        ${spacer ? translateText("king_of_the_hill.spawn_blocked") : this.toastMessage}
       </div>
     </div>`;
   }
 
   private renderKothOpenFrontMessages(showInstructions: boolean) {
     if (showInstructions) {
+      const collusion = this.renderCollusionWarning(true);
+      const reserveSpace =
+        collusion !== null && !this.game.config().isRandomSpawn();
       return html`${this.renderGameInstruction(true)}
-      ${this.toastAtThroneSpawn ? this.renderKothToast(true) : null}
-      ${this.renderCollusionWarning(true)}`;
+      ${this.toastAtThroneSpawn || reserveSpace ? this.renderKothToast(true, reserveSpace) : null}
+      ${collusion}`;
     }
     if (!this.isVisible) return null;
 
