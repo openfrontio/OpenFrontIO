@@ -27,6 +27,7 @@ describe("Throne presentation", () => {
         game: {
           inSpawnPhase: () => false,
           config: () => ({
+            isKingOfTheHill: () => false,
             isUnitDisabled: () => false,
             gameConfig: () => ({ gameMap: GameMapType.Luna }),
           }),

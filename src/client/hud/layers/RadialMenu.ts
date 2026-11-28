@@ -8,7 +8,7 @@ import {
   FORWARDED_TOUCH_CLICK,
 } from "../../InputHandler";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
-import { getSvgAspectRatio, translateText } from "../../Utils";
+import { getSvgAspectRatio, showToast, translateText } from "../../Utils";
 import {
   CenterButtonElement,
   MenuElement,
@@ -26,6 +26,8 @@ function resolveColor(
   }
   return item.color;
 }
+
+export class OpenRadialMenuEvent implements GameEvent {}
 
 export class CloseRadialMenuEvent implements GameEvent {
   constructor() {}
@@ -184,7 +186,10 @@ export class RadialMenu implements Controller {
     document.removeEventListener("leave-lobby", this.onLeaveLobby);
     window.removeEventListener("resize", this.handleResize);
     this.eventBus.off(CloseViewEvent, this.onCloseView);
-    this.isVisible = false;
+    if (this.isVisible) {
+      this.isVisible = false;
+      this.eventBus.emit(new CloseRadialMenuEvent());
+    }
     this.menuElement?.remove();
     this.tooltipElement?.remove();
     this.tooltipStyleElement?.remove();
@@ -597,12 +602,12 @@ export class RadialMenu implements Controller {
 
     const onClick = (d: d3.PieArcDatum<MenuElement>, event: Event) => {
       event.stopPropagation();
-      if (
-        this.params === null ||
-        d.data.disabled(this.params) ||
-        this.navigationInProgress
-      )
+      if (this.params === null || this.navigationInProgress) return;
+      if (d.data.disabled(this.params)) {
+        const reason = d.data.disabledReason?.(this.params);
+        if (reason) showToast(reason, "red");
         return;
+      }
       this.eventBus.emit(new PlaySoundEffectEvent("click"));
 
       if (
@@ -985,6 +990,7 @@ export class RadialMenu implements Controller {
     this.renderMenuItems(this.currentMenuItems, this.currentLevel);
     this.onCenterButtonHover(true);
     window.addEventListener("resize", this.handleResize);
+    this.eventBus.emit(new OpenRadialMenuEvent());
   }
 
   public hideRadialMenu() {

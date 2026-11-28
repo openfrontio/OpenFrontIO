@@ -17,6 +17,7 @@ import { renderNumber } from "@openfront/engine-lib/Format";
 import { findClosestBy } from "@openfront/engine-lib/Util";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { UIState } from "../../UIState";
+import { thronePlacementWarning } from "../../utilities/ThronePlacementWarning";
 import { translateText } from "../../Utils";
 import { GameView, PlayerView } from "../../view";
 import { BuildItemDisplay, BuildMenu, flattenedBuildTable } from "./BuildMenu";
@@ -74,6 +75,7 @@ export interface MenuElement {
 
   cooldown?: (params: MenuElementParams) => number;
   disabled: (params: MenuElementParams) => boolean;
+  disabledReason?: (params: MenuElementParams) => string | undefined;
   action?: (params: MenuElementParams) => void; // For leaf items that perform actions
   subMenu?: (params: MenuElementParams) => MenuElement[]; // For non-leaf items that open submenus
 
@@ -432,13 +434,20 @@ function createMenuElements(
           : !BuildableAttacks.has(item.unitType)),
     )
     .map((item: BuildItemDisplay) => {
+      const disabledReason =
+        item.unitType !== UnitType.Throne && Structures.has(item.unitType)
+          ? (p: MenuElementParams) =>
+              thronePlacementWarning(p.game, item.unitType, p.tile)
+          : undefined;
       return {
         id: `${elementIdPrefix}_${item.unitType}`,
         name: item.key
           ? item.key.replace("unit_type.", "")
           : item.unitType.toString(),
         disabled: (p: MenuElementParams) =>
-          !p.buildMenu.canBuildOrUpgrade(item),
+          !p.buildMenu.canBuildOrUpgrade(item) ||
+          disabledReason?.(p) !== undefined,
+        disabledReason,
         color: (p: MenuElementParams) =>
           p.buildMenu.canBuildOrUpgrade(item)
             ? filterType === "attack"
@@ -533,7 +542,10 @@ function createMenuElements(
                 },
               ],
               disabled: (p: MenuElementParams) =>
-                !executable || (p.game.myPlayer()?.gold() ?? 0n) < cost,
+                !executable ||
+                (p.game.myPlayer()?.gold() ?? 0n) < cost ||
+                disabledReason?.(p) !== undefined,
+              disabledReason,
               action: (p: MenuElementParams) => {
                 if (p.uiState?.preventStacking && !isStackableNuke) return;
                 if (isStackableNuke) {

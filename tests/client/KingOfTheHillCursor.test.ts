@@ -9,6 +9,12 @@ import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { EventBus } from "@openfront/shared/EventBus";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BuildPreviewController } from "../../src/client/controllers/BuildPreviewController";
+import { BuildMenu } from "../../src/client/hud/layers/BuildMenu";
+import { RadialMenu } from "../../src/client/hud/layers/RadialMenu";
+import {
+  buildMenuElement,
+  type MenuElementParams,
+} from "../../src/client/hud/layers/RadialMenuElements";
 import { UnitDisplay } from "../../src/client/hud/layers/UnitDisplay";
 import {
   ContextMenuEvent,
@@ -143,6 +149,51 @@ async function flush() {
   await Promise.resolve();
 }
 
+function openBuildRadial(
+  c: Awaited<ReturnType<typeof setup>>,
+  cityCanBuild: TileRef | false,
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      text: async () => '<svg viewBox="0 0 64 64"></svg>',
+    })),
+  );
+  const buildMenu = new BuildMenu();
+  buildMenu.game = c.game as any;
+  buildMenu.uiState = c.uiState as any;
+  const buildableUnits: BuildableUnit[] = [
+    { ...c.throne, type: UnitType.City, canBuild: cityCanBuild },
+    c.throne,
+  ];
+  buildMenu.playerBuildables = buildableUnits;
+  const menu = new RadialMenu(c.bus, buildMenuElement, {
+    disabled: () => true,
+    action: vi.fn(),
+  });
+  menu.init();
+  menu.setParams({
+    game: c.game,
+    myPlayer: c.player,
+    selected: c.player,
+    tile: c.game.ref(c.x, c.y),
+    playerActions: { buildableUnits },
+    buildMenu,
+    uiState: c.uiState,
+    eventBus: c.bus,
+    closeMenu: () => menu.hideRadialMenu(),
+  } as unknown as MenuElementParams);
+  menu.showRadialMenu(c.x, c.y);
+  cleanups.push(() => menu.destroy());
+
+  const click = (unitType: UnitType) => {
+    const wedge = document.querySelector(`path[data-id="build_${unitType}"]`)!;
+    wedge.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    wedge.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  };
+  return { menu, click };
+}
+
 describe("Automatic throne cursor", () => {
   it.each([GameMapSize.Normal, GameMapSize.Compact])(
     "previews and places on owned land on %s",
@@ -167,6 +218,68 @@ describe("Automatic throne cursor", () => {
       expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
     },
   );
+
+  it("hides the hover preview in the radial menu and warns on other structures", async () => {
+    const c = await setup();
+    const lang = document.createElement("lang-selector");
+    Object.assign(lang, {
+      currentLang: "en",
+      translations: {
+        "unit_type.city": "City",
+        "king_of_the_hill.structure_blocked":
+          "You can't place a {structure} on the throne placement area",
+      },
+    });
+    document.body.append(lang);
+    const messages = vi.fn();
+    window.addEventListener("show-message", messages);
+    cleanups.push(() => {
+      window.removeEventListener("show-message", messages);
+      lang.remove();
+    });
+    c.move();
+    await flush();
+    c.frame();
+    const label = document.querySelector<HTMLElement>("[role=tooltip]")!;
+    expect(label.hidden).toBe(false);
+
+    const { menu, click } = openBuildRadial(c, false);
+    expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
+    expect(label.hidden).toBe(true);
+    c.move(c.x + 1, c.y);
+    c.move();
+    c.controller.tick();
+    await flush();
+    c.frame();
+    expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
+    expect(label.hidden).toBe(true);
+    const place = new PlaceHoveredThroneEvent(c.x, c.y);
+    c.bus.emit(place);
+    expect(place.handled).toBe(false);
+
+    click(UnitType.City);
+    expect(messages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: {
+          message: "You can't place a city on the throne placement area",
+          color: "red",
+          duration: 3500,
+        },
+      }),
+    );
+    expect(c.build).not.toHaveBeenCalled();
+    expect(menu.isMenuVisible()).toBe(true);
+
+    click(UnitType.Throne);
+    expect(c.build).toHaveBeenCalledWith(
+      new BuildUnitIntentEvent(UnitType.Throne, c.game.ref(c.x, c.y)),
+    );
+    expect(menu.isMenuVisible()).toBe(false);
+    c.controller.tick();
+    await flush();
+    c.frame();
+    expect(label.hidden).toBe(false);
+  });
 
   it.each([
     [0, "neutral"],

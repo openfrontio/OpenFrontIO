@@ -29,6 +29,10 @@ import {
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
 import {
+  CloseRadialMenuEvent,
+  OpenRadialMenuEvent,
+} from "../hud/layers/RadialMenu";
+import {
   ConfirmGhostStructureEvent,
   DismissHoveredThroneEvent,
   MouseMoveEvent,
@@ -299,6 +303,7 @@ export class BuildPreviewController implements Controller {
   private touchPreviewDragged = false;
   private touchPlacementMode = false;
   private mouseMoved = false;
+  private radialMenuOpen = false;
   private thronePreviewDismissed = false;
   private throneLabel?: HTMLDivElement;
   private cursorFrame?: number;
@@ -337,6 +342,8 @@ export class BuildPreviewController implements Controller {
     this.eventBus.on(MouseMoveEvent, (e) => this.moveGhost(e));
     this.eventBus.on(MouseUpEvent, (e) => this.requestConfirmStructure(e));
     if (this.throneMap !== undefined) {
+      this.eventBus.on(OpenRadialMenuEvent, this.pauseHoveredThrone);
+      this.eventBus.on(CloseRadialMenuEvent, this.resumeHoveredThrone);
       this.eventBus.on(PlaceHoveredThroneEvent, this.placeHoveredThrone);
       this.eventBus.on(DismissHoveredThroneEvent, this.dismissHoveredThrone);
       const label = document.createElement("div");
@@ -392,6 +399,8 @@ export class BuildPreviewController implements Controller {
 
   dispose() {
     if (this.cursorFrame !== undefined) cancelAnimationFrame(this.cursorFrame);
+    this.eventBus.off(OpenRadialMenuEvent, this.pauseHoveredThrone);
+    this.eventBus.off(CloseRadialMenuEvent, this.resumeHoveredThrone);
     this.eventBus.off(PlaceHoveredThroneEvent, this.placeHoveredThrone);
     this.eventBus.off(DismissHoveredThroneEvent, this.dismissHoveredThrone);
     this.throneLabel?.remove();
@@ -546,8 +555,23 @@ export class BuildPreviewController implements Controller {
     );
   }
 
+  private pauseHoveredThrone = (): void => {
+    this.radialMenuOpen = true;
+    if (this.uiState.ghostStructure !== null) return;
+    this.clearGhostStructure();
+    if (this.throneLabel) this.throneLabel.hidden = true;
+  };
+
+  private resumeHoveredThrone = (): void => {
+    this.radialMenuOpen = false;
+  };
+
   private placeHoveredThrone = (event: PlaceHoveredThroneEvent): void => {
-    if (this.uiState.ghostStructure !== null || this.thronePreviewDismissed)
+    if (
+      this.radialMenuOpen ||
+      this.uiState.ghostStructure !== null ||
+      this.thronePreviewDismissed
+    )
       return;
     const tile = this.getTileForCoordinates(event.x, event.y);
     if (!this.canPreviewThrone(tile)) return;
@@ -606,6 +630,7 @@ export class BuildPreviewController implements Controller {
       return this.uiState.ghostStructure;
     if (
       this.throneLabel &&
+      !this.radialMenuOpen &&
       !this.thronePreviewDismissed &&
       this.mouseMoved &&
       !this.touchPlacementMode &&
