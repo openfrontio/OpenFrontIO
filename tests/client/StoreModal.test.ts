@@ -22,6 +22,7 @@ import {
   publishExperimentsForTest,
   resetExperimentsForTest,
 } from "../../src/client/Experiments";
+import { modalRouter } from "../../src/client/ModalRouter";
 import { initNavigation } from "../../src/client/Navigation";
 import { saleCoversEverything, type StoreModal } from "../../src/client/Store";
 import type { StoreTracker } from "../../src/client/StoreTracking";
@@ -2587,6 +2588,36 @@ describe("store analytics", () => {
     expect(sent()).toEqual([]);
     modal.close();
     expect(sent()).toHaveLength(1);
+  });
+
+  it("takes the entry point out of the URL once the open is counted", async () => {
+    initNavigation();
+    modalRouter.register("store", {
+      tag: "store-modal",
+      pageId: "page-item-store",
+    });
+    store = document.createElement("store-modal") as StoreModal;
+    store.id = "page-item-store";
+    store.inline = true;
+    store.className = "hidden page-content";
+    document.body.appendChild(store);
+    await store.updateComplete;
+    try {
+      history.replaceState(
+        null,
+        "",
+        "/#modal=store&tab=packs&from=news_banner",
+      );
+      expect(modalRouter.routeFromHash()).toBe(true);
+      await vi.waitFor(() =>
+        expect(window.location.hash).toBe("#modal=store&tab=packs"),
+      );
+      store.close();
+      expect(opensSent()).toEqual([{ type: "open", source: "news_banner" }]);
+    } finally {
+      window.showPage?.("page-play");
+      history.replaceState(null, "", "/");
+    }
   });
 
   it("counts one open per opening, with its entry point", async () => {

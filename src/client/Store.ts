@@ -65,6 +65,7 @@ import {
 } from "./Cosmetics";
 import { matchesStoreItem } from "./EquippedCosmetics";
 import { COSMETICS_CHANGED, exposureWatcher } from "./Experiments";
+import { modalRouter } from "./ModalRouter";
 import {
   fetchPlayPrices,
   priceStringToCents,
@@ -2064,6 +2065,13 @@ export class StoreModal extends BaseModal {
         if (this.openSource === null || this.openCounted) return;
         this.openCounted = true;
         this.tracker?.open(this.openSource);
+        // Counted: take the entry point out of the URL, so a reload, a Back
+        // or a copied link isn't counted again under it (it's "link").
+        try {
+          modalRouter.syncArgs(this.routerName, { from: "" });
+        } catch {
+          // Analytics must never break the store.
+        }
       });
     } catch {
       // Analytics must never break the store.
