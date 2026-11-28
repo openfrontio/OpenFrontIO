@@ -2053,7 +2053,14 @@ export class StoreModal extends BaseModal {
 
   /** Records this opening's entry point once; see openSource. */
   private noteOpenSource(args?: Record<string, unknown>): void {
-    if (this.openCounted) return;
+    if (this.openCounted) {
+      // A route into the store already open (the "not enough Plutonium"
+      // dialog sending a Buy here to Packs) is the same visit: count nothing,
+      // but its `from` mustn't stay in the URL either. In a microtask, after
+      // the router has finished applying the route.
+      if (args?.from !== undefined) queueMicrotask(() => this.dropFromParam());
+      return;
+    }
     try {
       const pending = this.openSource !== null;
       // A later call in the same task that carries args says more.
@@ -2065,14 +2072,21 @@ export class StoreModal extends BaseModal {
         if (this.openSource === null || this.openCounted) return;
         this.openCounted = true;
         this.tracker?.open(this.openSource);
-        // Counted: take the entry point out of the URL, so a reload, a Back
-        // or a copied link isn't counted again under it (it's "link").
-        try {
-          modalRouter.syncArgs(this.routerName, { from: "" });
-        } catch {
-          // Analytics must never break the store.
-        }
+        this.dropFromParam();
       });
+    } catch {
+      // Analytics must never break the store.
+    }
+  }
+
+  /**
+   * Takes the entry point out of the URL once its open is counted, so a
+   * reload, a Back or a copied link isn't counted again under it (it's
+   * "link").
+   */
+  private dropFromParam(): void {
+    try {
+      modalRouter.syncArgs(this.routerName, { from: "" });
     } catch {
       // Analytics must never break the store.
     }

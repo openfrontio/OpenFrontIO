@@ -2620,6 +2620,43 @@ describe("store analytics", () => {
     }
   });
 
+  it("drops from= routed into the open store, without a second open", async () => {
+    initNavigation();
+    modalRouter.register("store", {
+      tag: "store-modal",
+      pageId: "page-item-store",
+    });
+    store = document.createElement("store-modal") as StoreModal;
+    store.id = "page-item-store";
+    store.inline = true;
+    store.className = "hidden page-content";
+    document.body.appendChild(store);
+    await store.updateComplete;
+    try {
+      history.replaceState(null, "", "/#modal=store&tab=cosmetics");
+      expect(modalRouter.routeFromHash()).toBe(true);
+      await vi.waitFor(() => expect(store!.isOpen()).toBe(true));
+      await Promise.resolve();
+
+      // A Buy the player can't afford: the dialog sends the open store to
+      // Packs with its entry point.
+      history.replaceState(
+        null,
+        "",
+        "/#modal=store&tab=packs&from=insufficient_currency",
+      );
+      expect(modalRouter.routeFromHash()).toBe(true);
+      await vi.waitFor(() =>
+        expect(window.location.hash).toBe("#modal=store&tab=packs"),
+      );
+      store.close();
+      expect(opensSent()).toEqual([{ type: "open", source: "link" }]);
+    } finally {
+      window.showPage?.("page-play");
+      history.replaceState(null, "", "/");
+    }
+  });
+
   it("counts one open per opening, with its entry point", async () => {
     store = document.createElement("store-modal") as StoreModal;
     store.inline = true;
