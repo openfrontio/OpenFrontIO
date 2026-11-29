@@ -1,11 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// `header` "" means signed out. `active` is whether the session that made a request
+// is still the current one when its answer arrives.
 const auth = vi.hoisted(() => ({
   header: "Bearer test",
+  active: true,
   logOut: vi.fn(async () => true),
 }));
 vi.mock("../../../src/client/Auth", () => ({
-  getAuthHeader: async () => auth.header,
+  userAuth: async () =>
+    auth.header === ""
+      ? false
+      : { jwt: auth.header.slice("Bearer ".length), claims: { sub: "me" } },
+  isSessionActive: (sub: string) => sub === "me" && auth.active,
   logOut: auth.logOut,
 }));
 vi.mock("../../../src/client/ApiBase", () => ({
@@ -105,6 +112,7 @@ describe("<jj-pack-modal>", () => {
 
   beforeEach(async () => {
     auth.header = "Bearer test";
+    auth.active = true;
     tab = {
       opener: window,
       closed: false,
@@ -328,6 +336,54 @@ describe("<jj-pack-modal>", () => {
     el.open({ tiers: [{ id: "pattern", amountPence: 550 }] });
     await vi.waitFor(() => expect(listState()).toBe("ok"));
     expect(donateBtn("pattern")?.textContent).toContain('"amount":"£5.50"');
+  });
+
+  it("a 401 for a session already replaced doesn't sign out the new one", async () => {
+    await open(api(none, { status: 401 }));
+    // Signed out and back in while these were in flight.
+    auth.active = false;
+    donateBtn("pattern")!.click();
+    await vi.waitFor(() => expect(listState()).toBe("signed_out"));
+    vi.stubGlobal("fetch", api({ status: 401 }));
+    el.close();
+    el.open({ tiers });
+    await vi.waitFor(() => expect(listState()).toBe("signed_out"));
+    expect(auth.logOut).not.toHaveBeenCalled();
+  });
+
+  it("a request that never answers gives up, and Donate still works", async () => {
+    const timers: AbortController[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const c = new AbortController();
+      timers.push(c);
+      return c.signal;
+    });
+    // Never answers until aborted, like a dead connection.
+    const hang = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("timed out", "TimeoutError")),
+          ),
+        ),
+    );
+    vi.stubGlobal("fetch", hang);
+    el.open({ tiers });
+    await vi.waitFor(() => expect(hang).toHaveBeenCalledTimes(1));
+    await el.updateComplete;
+    expect(listState()).toBe("loading");
+    timers.forEach((c) => c.abort());
+    await vi.waitFor(() => expect(listState()).toBe("error"));
+    expect(donateBtn("pattern")?.disabled).toBe(false);
+
+    donateBtn("pattern")!.click();
+    await vi.waitFor(() => expect(hang).toHaveBeenCalledTimes(2));
+    timers.forEach((c) => c.abort());
+    await vi.waitFor(() =>
+      expect(el.textContent).toContain("jingle_jam.pack_error_failed"),
+    );
+    expect(tab.close).toHaveBeenCalled();
+    expect(donateBtn("pattern")?.disabled).toBe(false);
   });
 
   it("a 401 signs out and asks to sign in", async () => {

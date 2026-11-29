@@ -5,7 +5,35 @@ import {
   JingleJamRelayResponseSchema,
 } from "@openfront/shared/ApiSchemas";
 import { getApiBase } from "./ApiBase";
-import { getAuthHeader, logOut } from "./Auth";
+import { isSessionActive, logOut, userAuth } from "./Auth";
+
+// Like the other auth calls, bounded: a request that never settles would leave the
+// modal loading (every Donate off) or a Donate stuck on "Opening…". An abort lands in
+// the caller's catch, which shows the error and leaves Donate usable.
+const TIMEOUT_MS = 10_000;
+
+// An authenticated call, or "signed_out" when there is no session or the API says
+// this one is over. A 401 ends the session only if it is still the one that made the
+// request: logOut() revokes whatever refresh cookie is live now, so a 401 for a
+// session already replaced (sign-out and back in while this was in flight, or another
+// tab) must not sign out the player who just signed in. Same guard as /users/@me.
+async function authedFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response | "signed_out"> {
+  const auth = await userAuth();
+  if (!auth) return "signed_out";
+  const response = await fetch(`${getApiBase()}${path}`, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${auth.jwt}` },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (response.status === 401) {
+    if (isSessionActive(auth.claims.sub)) await logOut();
+    return "signed_out";
+  }
+  return response;
+}
 
 export type PackTierId = JingleJamPackTier["id"];
 const TIER_IDS: readonly string[] = ["pattern", "title", "bundle"];
@@ -66,15 +94,8 @@ export function tierSets(
 // modal offers sign-in rather than an error.
 export async function getMyPackRewards(): Promise<MyPackRewardsResult> {
   try {
-    const auth = await getAuthHeader();
-    if (auth === "") return { kind: "signed_out" };
-    const response = await fetch(`${getApiBase()}/jinglejam/rewards/@me`, {
-      headers: { Authorization: auth },
-    });
-    if (response.status === 401) {
-      await logOut();
-      return { kind: "signed_out" };
-    }
+    const response = await authedFetch("/jinglejam/rewards/@me");
+    if (response === "signed_out") return { kind: "signed_out" };
     if (!response.ok) {
       console.error("getMyPackRewards: request failed", response.status);
       return { kind: "error" };
@@ -94,17 +115,12 @@ export async function getMyPackRewards(): Promise<MyPackRewardsResult> {
 // POST /jinglejam/relay { tier }: the Tiltify donate link for this player and tier.
 export async function startPackRelay(tier: PackTierId): Promise<RelayResult> {
   try {
-    const auth = await getAuthHeader();
-    if (auth === "") return { kind: "signed_out" };
-    const response = await fetch(`${getApiBase()}/jinglejam/relay`, {
+    const response = await authedFetch("/jinglejam/relay", {
       method: "POST",
-      headers: { Authorization: auth, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tier }),
     });
-    if (response.status === 401) {
-      await logOut();
-      return { kind: "signed_out" };
-    }
+    if (response === "signed_out") return { kind: "signed_out" };
     if (response.status === 409) return { kind: "unavailable" };
     if (response.status === 502) return { kind: "tiltify" };
     if (!response.ok) {
