@@ -1154,15 +1154,25 @@ export async function purchaseCosmetic(
     | "crown"
     | "effect"
     | CardItemType;
+  // The account the balance above was read from. Checked again by
+  // purchaseWithCurrency once it holds the token it will send: reading it
+  // can refresh the JWT, and the refresh can pick up another tab's sign-in,
+  // which would charge that account (as on the end screen).
+  const boughtAs = userMe.player.publicId;
   const result = await purchaseWithCurrency(
     cosmeticType,
     c.name,
     method,
     colorPaletteName,
     placement,
+    () => currentPublicId() === boughtAs,
   );
   if (!result.ok) {
     switch (result.code) {
+      case "cancelled":
+        // Another account by the time the token was read: nothing was sent,
+        // and the session change refreshes the Store and Inventory.
+        return;
       case "insufficient_balance": {
         // The balance moved since the pre-check: re-read it for the shortfall,
         // the same way the pack path does. Broadcast as well as re-read —
