@@ -586,11 +586,14 @@ describe("buying on the end screen", () => {
   });
 
   it("a Store buy whose token refresh leaves no session sends nothing, and asks to log in", async () => {
-    vi.mocked(getUserMe).mockResolvedValue(me(500, 0));
+    // Signed out, the fresh read answers false, as the real one does.
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me(500, 0))
+      .mockResolvedValue(false);
     refreshInsideBuy(null, null);
     expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
     expect(reload).not.toHaveBeenCalled();
-    expect(broadcasts).toHaveLength(1);
+    expect(broadcasts).toHaveLength(0);
     expect(showInGameAlert).toHaveBeenCalledWith(
       translateText("store.login_required"),
     );
