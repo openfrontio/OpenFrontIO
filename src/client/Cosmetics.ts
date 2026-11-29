@@ -1169,20 +1169,29 @@ export async function purchaseCosmetic(
   );
   if (!result.ok) {
     switch (result.code) {
-      case "cancelled":
-        // Another account (or none) by the time the token was read: nothing
-        // was sent. A refresh that picked up another tab's sign-in fires no
-        // session event, so the open Store and Inventory still show the old
-        // account: broadcast the one the session holds now.
-        await broadcastFreshUserMe();
-        await showInGameAlert(
-          translateText(
-            currentPublicId() === null
+      case "cancelled": {
+        // Another account (or none known) by the time the token was read:
+        // nothing was sent. A refresh that picked up another tab's sign-in
+        // fires no session event, so the open Store and Inventory may still
+        // show the old account: broadcast the one the session holds now.
+        // The message is picked after it, from what the session turned out
+        // to be. Back on the same account (a refresh that failed for a
+        // moment), a read that failed, or a session exchange that got no
+        // answer: only that the buy failed. No token: log in. (Not
+        // currentPublicId(): its cache can be empty for an account another
+        // tab only just signed in to.) Otherwise another account, which the
+        // store now shows.
+        const fresh = await broadcastFreshUserMe();
+        const now = currentPublicId();
+        const key =
+          fresh === false || now === boughtAs || sessionUncertain()
+            ? "store.purchase_failed"
+            : currentSessionSub() === null
               ? "store.login_required"
-              : "store.account_changed",
-          ),
-        );
+              : "store.account_changed";
+        await showInGameAlert(translateText(key));
         return;
+      }
       case "insufficient_balance": {
         // The balance moved since the pre-check: re-read it for the shortfall,
         // the same way the pack path does. Broadcast as well as re-read —
