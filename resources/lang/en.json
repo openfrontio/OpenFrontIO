@@ -3118,6 +3118,7 @@
     "buy_on_steam": "Buy OpenFront on Steam"
   },
   "store": {
+    "account_changed": "You're now signed in to another account, so nothing was bought. The store has been refreshed for that account.",
     "already_owned": "You already own this item. Nothing was charged.",
     "already_subscribed": "Already subscribed.",
     "bundles": "Bundles",
