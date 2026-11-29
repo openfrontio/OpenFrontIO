@@ -37,7 +37,7 @@ export function jingleJamLogo(size: "md" | "sm"): TemplateResult {
     alt="${translateText("jingle_jam.logo_alt")}"
     width="600"
     height="170"
-    class="${size === "md" ? "h-9 lg:h-11" : "h-8"} w-auto shrink-0 select-none"
+    class="${size === "md" ? "h-7 sm:h-9 lg:h-11" : "h-6 sm:h-8"} w-auto shrink-0 select-none"
     draggable="false"
   />`;
 }
@@ -50,7 +50,7 @@ export function jingleJamEventLogo(size: "md" | "sm"): TemplateResult {
     alt="${translateText("jingle_jam.event_logo_alt")}"
     width="600"
     height="180"
-    class="${size === "md" ? "h-9 lg:h-11" : "h-7"} w-auto shrink-0 select-none"
+    class="${size === "md" ? "h-7 sm:h-9 lg:h-11" : "h-7"} w-auto shrink-0 select-none"
     draggable="false"
   />`;
 }
