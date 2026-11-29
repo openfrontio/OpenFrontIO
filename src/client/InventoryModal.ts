@@ -641,7 +641,8 @@ export class InventoryModal extends BaseModal {
             @click=${() => {
               if (isLoggedIn) {
                 this.close();
-                window.location.hash = "modal=store&tab=cosmetics";
+                window.location.hash =
+                  "modal=store&tab=cosmetics&from=inventory";
               } else {
                 window.showPage?.("page-account");
               }

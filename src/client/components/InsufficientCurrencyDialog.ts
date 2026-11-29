@@ -47,7 +47,8 @@ export class InsufficientCurrencyDialog extends LitElement {
       @confirm=${() => {
         this.close();
         // Home path (not just hash) so it also works from in-game (win modal).
-        window.location.href = "/#modal=store&tab=packs";
+        window.location.href =
+          "/#modal=store&tab=packs&from=insufficient_currency";
       }}
     ></confirm-dialog>`;
   }
