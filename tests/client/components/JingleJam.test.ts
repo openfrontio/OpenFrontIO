@@ -8,7 +8,9 @@ import {
   acceptJingleJam,
   formatGbp,
   jingleJamFeed,
+  jingleJamPacksAllowedHere,
   matchPercent,
+  packTiersOf,
 } from "../../../src/client/JingleJamFeed";
 
 const getJingleJam = vi.fn<() => Promise<JingleJamFeed>>();
@@ -87,6 +89,44 @@ describe("JingleJamFeedSchema", () => {
 
   it("bundles an off fallback", () => {
     expect(JingleJamFeedSchema.parse(jingleJamFallback).mode).toBe("off");
+  });
+});
+
+describe("JingleJamFeedSchema packRewards", () => {
+  const base = { mode: "live", updatedAt: startedAt };
+
+  it("is optional, so an older API still parses", () => {
+    expect(JingleJamFeedSchema.parse(base).packRewards).toBeUndefined();
+  });
+
+  it("reads the tiers", () => {
+    const f = JingleJamFeedSchema.parse({
+      ...base,
+      packRewards: {
+        tiers: [
+          { id: "pattern", amountPence: 500 },
+          { id: "bundle", amountPence: 1_000 },
+        ],
+      },
+    });
+    expect(f.packRewards?.tiers.map((t) => t.id)).toEqual([
+      "pattern",
+      "bundle",
+    ]);
+  });
+
+  it("drops a block it can't read, never the whole feed", () => {
+    for (const packRewards of [
+      { tiers: [{ id: "hat", amountPence: 500 }] },
+      { tiers: [{ id: "pattern", amountPence: 5.5 }] },
+      { tiers: [] },
+      "yes",
+    ]) {
+      const r = JingleJamFeedSchema.safeParse({ ...base, packRewards });
+      expect(r.success).toBe(true);
+      expect(r.data?.packRewards).toBeUndefined();
+      expect(r.data?.mode).toBe("live");
+    }
   });
 });
 
@@ -362,6 +402,70 @@ describe("jj-banner and jj-tracker", () => {
     const el = await mount("jj-tracker", feed({ mode: "ended", totals }));
     expect(el.textContent).toContain("jingle_jam.thanks_short");
     expect(el.querySelector("a")).toBe(null);
+  });
+
+  describe("Get the GOSH pack button", () => {
+    const packRewards = {
+      tiers: [
+        { id: "pattern" as const, amountPence: 500 },
+        { id: "title" as const, amountPence: 500 },
+        { id: "bundle" as const, amountPence: 1_000 },
+      ],
+    };
+
+    afterEach(() => {
+      delete (window as { Capacitor?: unknown }).Capacitor;
+      delete window.openfrontDesktop;
+    });
+
+    it("sits beside Donate in the banner and the tracker while live", async () => {
+      for (const tag of ["jj-banner", "jj-tracker"] as const) {
+        const el = await mount(tag, feed({ totals, packRewards }));
+        const pack = el.querySelector("button.jj-pack");
+        expect(pack, tag).not.toBe(null);
+        expect(pack?.parentElement?.querySelector("a.jj-donate"), tag).not.toBe(
+          null,
+        );
+        el.remove();
+        jingleJamFeed.reset();
+      }
+    });
+
+    it("isn't there without packRewards in the feed", async () => {
+      const el = await mount("jj-banner", feed({ totals }));
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).toBe(null);
+    });
+
+    it("only shows while live", async () => {
+      for (const mode of ["static", "ended"] as const) {
+        const el = await mount(
+          "jj-banner",
+          feed({ mode, totals, packRewards }),
+        );
+        expect(el.querySelector(".jj-pack"), mode).toBe(null);
+        el.remove();
+        jingleJamFeed.reset();
+      }
+    });
+
+    it("isn't offered in the iOS app, though the banner is", async () => {
+      (window as { Capacitor?: unknown }).Capacitor = {};
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).toBe(null);
+    });
+
+    it("isn't offered in the Steam or Android shells", async () => {
+      window.openfrontDesktop = {};
+      expect(jingleJamPacksAllowedHere()).toBe(false);
+      expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
+
+    it("isn't offered on a game portal", () => {
+      portal.on = true;
+      expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
   });
 
   it("stops polling once the game starts", async () => {

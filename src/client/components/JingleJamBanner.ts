@@ -8,7 +8,10 @@ import {
   jingleJamAllowedHere,
   jingleJamFeed,
   matchPercent,
+  packTiersOf,
 } from "../JingleJamFeed";
+import type { JingleJamPackModal } from "../JingleJamPackModal";
+import { whenModalLoaded } from "../LazyModals";
 import { watchUrl } from "../StreamsFeed";
 import { translateText } from "../Utils";
 import { formatViewers } from "./StreamingNow";
@@ -95,6 +98,65 @@ export function donateLink(
       /></svg
     >${translateText("jingle_jam.donate")}</a
   >`;
+}
+
+// Opens the GOSH pack modal (its own chunk, loaded on the first click).
+export function openPackModal(
+  tiers: NonNullable<ReturnType<typeof packTiersOf>>,
+): void {
+  whenModalLoaded("jj-pack-modal", () =>
+    document
+      .querySelector<JingleJamPackModal>("jj-pack-modal")
+      ?.open({ tiers }),
+  );
+}
+
+// "Get the GOSH pack", the secondary button beside Donate: only while live, when the
+// feed carries the pack rewards, and where they're allowed (see packTiersOf).
+export function packButton(
+  feed: JingleJamFeed,
+  size: "lg" | "sm",
+): TemplateResult | typeof nothing {
+  const tiers = packTiersOf(feed);
+  if (!tiers) return nothing;
+  // In the banner it sits under Donate, smaller, so it adds no width to the row.
+  const cls =
+    size === "lg"
+      ? "h-8 px-3 text-xs lg:h-9 lg:text-[13px] rounded-lg border border-cyber-yellow/60 text-cyber-yellow hover:bg-cyber-yellow/10"
+      : "h-8 px-3 text-xs rounded-lg border border-cyber-yellow/50 text-cyber-yellow hover:bg-cyber-yellow/10";
+  const full = translateText("jingle_jam.pack_button");
+  const short = translateText("jingle_jam.pack_button_short");
+  return html`<button
+    type="button"
+    class="${cls} jj-pack inline-flex items-center justify-center gap-1.5 shrink-0 font-bold uppercase tracking-wider whitespace-nowrap bg-transparent transition-colors cursor-pointer"
+    aria-label="${full}"
+    @click=${() => openPackModal(tiers)}
+  >
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      class="h-3.5 w-3.5"
+      aria-hidden="true"
+    >
+      <path
+        d="M20 7h-2.2A3 3 0 0 0 12 4.4 3 3 0 0 0 6.2 7H4a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h7V7.9h2V12h7a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1zM9 7a1 1 0 1 1 1-1v1H9zm6 0h-1V6a1 1 0 1 1 1 1zM4 13v6a2 2 0 0 0 2 2h5v-8H4zm9 8h5a2 2 0 0 0 2-2v-6h-7v8z"
+      />
+    </svg>
+    ${
+      size === "lg"
+        ? html`<span class="lg:hidden">${short}</span
+            ><span class="hidden lg:inline">${full}</span>`
+        : short
+    }
+  </button>`;
+}
+
+// The banner's Donate, with the pack button under it when there is one: Donate stays
+// the big button, and the pack button adds no width to the row.
+export function donateActions(feed: JingleJamFeed): TemplateResult {
+  return html`<div class="flex flex-col items-stretch gap-1.5">
+    ${donateLink(feed.donateUrl, "lg")}${packButton(feed, "lg")}
+  </div>`;
 }
 
 // A zero cap means there is no match this year: no match bar, no "up to £0".
@@ -216,7 +278,7 @@ export class JingleJamBanner extends LitElement {
         >
           <div class="min-w-0">${this.renderHead(feed)}</div>
           <div class="lg:row-span-2">
-            ${ended ? nothing : donateLink(feed.donateUrl, "lg")}
+            ${ended ? nothing : donateActions(feed)}
           </div>
           <div class="col-span-2 min-w-0 lg:col-span-1">
             ${this.renderFoot(feed)}

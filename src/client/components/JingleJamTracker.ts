@@ -15,6 +15,7 @@ import {
   jingleJamBar,
   jingleJamEventLogo,
   jingleJamLogo,
+  packButton,
 } from "./JingleJamBanner";
 
 // One compact row at the top of the join and host lobby modals: the total, the match
@@ -111,7 +112,7 @@ export class JingleJamTracker extends LitElement {
       class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-white/10 border-l-[3px] border-l-cyber-yellow bg-white/[0.03] px-3 py-2 sm:flex-nowrap"
       data-mode="${feed.mode}"
     >
-      <!-- Phones: logo and Donate on top, the total full width below. -->
+      <!-- Phones: logo and buttons on top, the total full width below. -->
       <span class="hidden shrink-0 sm:contents"
         >${jingleJamEventLogo("sm")}</span
       >
@@ -124,8 +125,8 @@ export class JingleJamTracker extends LitElement {
           ${translateText("jingle_jam.charity_line")}
         </div>
       </div>
-      <span class="ml-auto shrink-0 sm:ml-0"
-        >${feed.mode === "ended" ? nothing : donateLink(feed.donateUrl, "sm")}</span
+      <span class="ml-auto flex shrink-0 items-center gap-2 sm:ml-0"
+        >${feed.mode === "ended" ? nothing : donateLink(feed.donateUrl, "sm")}${packButton(feed, "sm")}</span
       >
     </div>`;
   }
