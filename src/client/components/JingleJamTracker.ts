@@ -108,7 +108,12 @@ export class JingleJamTracker extends LitElement {
       data-mode="${feed.mode}"
     >
       ${jingleJamLogo("sm")}
-      <div class="min-w-0 flex-1">${body}</div>
+      <div class="min-w-0 flex-1">
+        ${body}
+        <div class="mt-0.5 text-[10px] leading-snug text-white/45">
+          ${translateText("jingle_jam.charity_line")}
+        </div>
+      </div>
       ${feed.mode === "ended" ? nothing : donateLink(feed.donateUrl, "sm")}
     </div>`;
   }

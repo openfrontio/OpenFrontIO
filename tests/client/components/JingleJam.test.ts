@@ -338,6 +338,20 @@ describe("jj-banner and jj-tracker", () => {
     expect(el.textContent).not.toContain("jingle_jam.matched_short");
   });
 
+  it("shows GOSH's logo with the registered-charity line, in the banner and tracker", async () => {
+    for (const tag of ["jj-banner", "jj-tracker"] as const) {
+      const el = await mount(tag, feed({ totals }));
+      const logo = el.querySelector("img");
+      expect(logo?.getAttribute("src")).toContain(
+        "images/jinglejam/gosh-in-aid-of-white-out.png",
+      );
+      expect(logo?.getAttribute("alt")).toBe("jingle_jam.logo_alt");
+      expect(el.textContent).toContain("jingle_jam.charity_line");
+      el.remove();
+      jingleJamFeed.reset();
+    }
+  });
+
   it("lobby tracker: no Donate once ended", async () => {
     const el = await mount("jj-tracker", feed({ mode: "ended", totals }));
     expect(el.textContent).toContain("jingle_jam.thanks_short");
