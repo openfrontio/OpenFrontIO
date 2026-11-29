@@ -535,6 +535,10 @@ export class CardEditor {
   /** This card's save in flight, for a Save clicked while it runs to wait
    * on. */
   private inFlight: Promise<boolean> | null = null;
+  /** The save waiting on its account's earlier PUT, nothing sent yet.
+   * Dropping the changes (Discard, or the Inventory closed) cancels it, so
+   * an edit made afterwards never goes out without a Save click. */
+  private queued: symbol | null = null;
   /** Every save not yet settled, by account (publicId): the latest one for
    * each, which runs after the one before. A save waits for its account's
    * earlier one, so two PUTs for one account never race, even across a
@@ -675,6 +679,7 @@ export class CardEditor {
     // its answer decides nothing (ownerNow says it's gone). It stays in
     // `pending`, so a later Save for that same account still waits for it.
     this.inFlight = null;
+    this.queued = null;
     this.clearSavedTimer();
     this.seededFrom = null;
     this.draft = cloneDraft(this.saved);
@@ -734,8 +739,18 @@ export class CardEditor {
       this.dropToSending(this.sending);
     } else {
       this.draft = cloneDraft(this.saved);
+      this.dropQueued();
     }
     this.afterEdit();
+  }
+
+  /** Cancels a save still waiting to send (see `queued`). It stays in
+   * `pending`, so a later Save still goes after the earlier PUT. */
+  private dropQueued(): void {
+    if (this.queued === null) return;
+    this.queued = null;
+    this.inFlight = null;
+    this.saveState = "idle";
   }
 
   /** Drops the changes while a save runs: to what it sent (`saved` is still
@@ -860,9 +875,15 @@ export class CardEditor {
     prior: Promise<unknown>,
     owner: SaveOwner,
   ): Promise<boolean> {
+    const ticket = Symbol("queued save");
+    this.queued = ticket;
     this.saveState = "saving";
     this.emit();
     await prior.catch(() => undefined);
+    // Dropped while it waited: nothing to send, and the state is no longer
+    // this save's.
+    if (this.queued !== ticket) return false;
+    this.queued = null;
     const now = this.ownerNow(owner);
     if (now === "gone") return this.endQuietly(owner);
     this.catchUp(owner.publicId);
@@ -1012,6 +1033,7 @@ export class CardEditor {
       this.dropToSending(this.sending);
     } else {
       this.draft = cloneDraft(this.saved);
+      this.dropQueued();
       this.saveState = "idle";
     }
     this.emit();
