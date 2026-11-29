@@ -238,9 +238,15 @@ export class LoadoutRow extends LitElement {
   // The tap check: a profile that can't be read is never a dead tap.
   private async check(entry: LoadoutItem, method: "hard" | "soft") {
     const result = await checkInPlacePurchase(this.resolved(entry), method);
-    // The confirm opens now: remember who it was opened as.
+    // The confirm opens now: remember who it was opened as, the account the
+    // balance was read from (the session can change during the read); the
+    // session's when that's unknown.
     const key = `${entry.type}:${entry.item.name}`;
-    if (result.ok) this.confirmedAs.set(key, { publicId: currentPublicId() });
+    if (result.ok) {
+      this.confirmedAs.set(key, {
+        publicId: result.publicId ?? currentPublicId(),
+      });
+    }
     if (!result.ok && result.reason === "signed_out") void this.signIn();
     if (!result.ok && result.reason === "unreachable") {
       void showInGameAlert(translateText("win_modal.server_unreachable"));

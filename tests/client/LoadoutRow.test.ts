@@ -743,6 +743,26 @@ describe("<loadout-row> buying", () => {
     );
   });
 
+  it("the buy is bound to the account the balance was read from, not the one signed in after the read", async () => {
+    vi.mocked(purchaseCosmeticInPlace).mockResolvedValue({
+      kind: "signed_out",
+    });
+    // The profile answers as p1, then another tab signs in as p2 before
+    // the tap check resumes.
+    vi.mocked(checkInPlacePurchase).mockImplementationOnce(async () => {
+      account.publicId = "p2";
+      return { ok: true, balance: 3000, publicId: "p1" };
+    });
+    await render({});
+    try {
+      await button().preflight!("hard");
+      await button().onPurchaseHard();
+    } finally {
+      account.publicId = "p1";
+    }
+    expect(vi.mocked(purchaseCosmeticInPlace).mock.calls[0][4]).toBe("p1");
+  });
+
   it("a tap check with no known account binds the buy to none, not to whoever signs in next", async () => {
     vi.mocked(purchaseCosmeticInPlace).mockResolvedValue({
       kind: "signed_out",
