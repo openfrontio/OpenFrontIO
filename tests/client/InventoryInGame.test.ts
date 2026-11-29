@@ -974,6 +974,43 @@ describe("Inventory In game tab", () => {
       expect(modal.querySelector("inventory-buy-dialog")).toBeNull();
     });
 
+    it("signing out closes the buy popup: it was the old session's", async () => {
+      await open("crowns");
+      await setFilter(modal, "all");
+      await clickTile(modal, "crown:sale_crown");
+      expect(modal.querySelector("inventory-buy-dialog")).not.toBeNull();
+      window.dispatchEvent(new CustomEvent("session-cleared"));
+      await settle(modal);
+      expect(modal.querySelector("inventory-buy-dialog")).toBeNull();
+    });
+
+    it("switching account after a purchase drops its Equip now offer", async () => {
+      vi.mocked(purchaseCosmetic).mockImplementation(async () => {
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", {
+            detail: makeUser([...OWNED, "crown:sale_crown"]),
+          }),
+        );
+        return undefined;
+      });
+      await open("crowns");
+      await setFilter(modal, "all");
+      await clickTile(modal, "crown:sale_crown");
+      await modal.querySelector<PurchaseButton>(
+        "inventory-buy-dialog purchase-button",
+      )!.onPurchaseHard!();
+      await settle(modal);
+      expect(
+        modal.querySelector("inventory-buy-dialog [data-buy-equip-now]"),
+      ).not.toBeNull();
+      window.dispatchEvent(new CustomEvent("session-reauth"));
+      await settle(modal);
+      expect(modal.querySelector("inventory-buy-dialog")).toBeNull();
+      expect((modal as unknown as { buyingBought: boolean }).buyingBought).toBe(
+        false,
+      );
+    });
+
     it("after a purchase the popup offers Equip now, which equips it", async () => {
       // A successful purchase reloads the page; the profile can land first.
       vi.mocked(purchaseReloading).mockReturnValue(true);
