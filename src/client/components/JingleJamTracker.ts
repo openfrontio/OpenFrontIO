@@ -13,6 +13,7 @@ import {
   donateLink,
   hasMatch,
   jingleJamBar,
+  jingleJamEventLogo,
   jingleJamLogo,
 } from "./JingleJamBanner";
 
@@ -107,6 +108,9 @@ export class JingleJamTracker extends LitElement {
       class="flex min-h-12 items-center gap-3 rounded-xl border border-white/10 border-l-[3px] border-l-cyber-yellow bg-white/[0.03] px-3 py-2"
       data-mode="${feed.mode}"
     >
+      <span class="hidden shrink-0 sm:contents"
+        >${jingleJamEventLogo("sm")}</span
+      >
       ${jingleJamLogo("sm")}
       <div class="min-w-0 flex-1">
         ${body}

@@ -338,14 +338,20 @@ describe("jj-banner and jj-tracker", () => {
     expect(el.textContent).not.toContain("jingle_jam.matched_short");
   });
 
-  it("shows GOSH's logo with the registered-charity line, in the banner and tracker", async () => {
+  it("shows the Jingle Jam logo and GOSH's logo with the registered-charity line, in the banner and tracker", async () => {
     for (const tag of ["jj-banner", "jj-tracker"] as const) {
       const el = await mount(tag, feed({ totals }));
-      const logo = el.querySelector("img");
-      expect(logo?.getAttribute("src")).toContain(
+      const logos = [...el.querySelectorAll("img")].map((img) => [
+        img.getAttribute("src") ?? "",
+        img.getAttribute("alt"),
+      ]);
+      expect(logos).toHaveLength(2);
+      expect(logos[0][0]).toContain("images/jinglejam/jingle-jam-red.png");
+      expect(logos[0][1]).toBe("jingle_jam.event_logo_alt");
+      expect(logos[1][0]).toContain(
         "images/jinglejam/gosh-in-aid-of-white-out.png",
       );
-      expect(logo?.getAttribute("alt")).toBe("jingle_jam.logo_alt");
+      expect(logos[1][1]).toBe("jingle_jam.logo_alt");
       expect(el.textContent).toContain("jingle_jam.charity_line");
       el.remove();
       jingleJamFeed.reset();

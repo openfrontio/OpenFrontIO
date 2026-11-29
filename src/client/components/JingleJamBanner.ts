@@ -42,6 +42,19 @@ export function jingleJamLogo(size: "md" | "sm"): TemplateResult {
   />`;
 }
 
+// The Jingle Jam's own logo (red ribbon, transparent background), from jinglejam.co.uk.
+// Only scaled down, proportions kept.
+export function jingleJamEventLogo(size: "md" | "sm"): TemplateResult {
+  return html`<img
+    src="${assetUrl("images/jinglejam/jingle-jam-red.png")}"
+    alt="${translateText("jingle_jam.event_logo_alt")}"
+    width="600"
+    height="180"
+    class="${size === "md" ? "h-9 lg:h-11" : "h-7"} w-auto shrink-0 select-none"
+    draggable="false"
+  />`;
+}
+
 // OpenFront's match, unlocked as donations come in: blue (OpenFront) into gold.
 export function jingleJamBar(percent: number, thin = false): TemplateResult {
   return html`<div
@@ -182,15 +195,17 @@ export class JingleJamBanner extends LitElement {
           class="pointer-events-none absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.9)_1px,transparent_1.6px)] bg-[length:16px_16px] opacity-[0.05] [mask-image:radial-gradient(ellipse_at_100%_0%,black,transparent_60%)]"
           aria-hidden="true"
         ></div>
-        <!-- Top row: the logo, the event name and (desktop) the charity line.
-             Below: headline over bar | Donate. -->
+        <!-- Top row: the Jingle Jam logo and year, GOSH's logo and (desktop) the
+             charity line. Below: headline over bar | Donate. -->
         <div
           class="relative flex items-center gap-3 px-3 pt-2.5 lg:gap-4 lg:px-4 lg:pt-3"
         >
-          ${jingleJamLogo("md")}
+          ${jingleJamEventLogo("md")}
           <span class="${label} shrink-0 text-cyber-yellow"
             >${translateText(ended ? "jingle_jam.thanks" : "jingle_jam.eyebrow")}</span
           >
+          <span class="h-7 w-px shrink-0 bg-white/15" aria-hidden="true"></span>
+          ${jingleJamLogo("md")}
           <span
             class="ml-auto hidden lg:block max-w-[260px] text-right text-[11px] leading-snug text-white/50"
             >${translateText("jingle_jam.charity_line")}</span
