@@ -103,6 +103,18 @@ export function formatGbp(pence: number): string {
   }).format(Math.round(pence / 100));
 }
 
+// A pack tier's price: whole pounds when it is one (500 -> "£5"), pence otherwise
+// (550 -> "£5.50"). Unlike formatGbp, never rounded, since it is what they pay.
+export function formatPackGbp(pence: number): string {
+  const whole = pence % 100 === 0;
+  return new Intl.NumberFormat("en-GB", {
+    style: "currency",
+    currency: "GBP",
+    maximumFractionDigits: whole ? 0 : 2,
+    minimumFractionDigits: whole ? 0 : 2,
+  }).format(pence / 100);
+}
+
 // How full the match bar is, 0–100. A zero cap (no match this year) reads as empty
 // rather than dividing by zero.
 export function matchPercent(matchPence: number, capPence: number): number {

@@ -12,6 +12,7 @@ import {
 } from "../JingleJamFeed";
 import type { JingleJamPackModal } from "../JingleJamPackModal";
 import { whenModalLoaded } from "../LazyModals";
+import { menuChromeIsTornDown } from "../MenuChrome";
 import { watchUrl } from "../StreamsFeed";
 import { translateText } from "../Utils";
 import { formatViewers } from "./StreamingNow";
@@ -104,11 +105,14 @@ export function donateLink(
 export function openPackModal(
   tiers: NonNullable<ReturnType<typeof packTiersOf>>,
 ): void {
-  whenModalLoaded("jj-pack-modal", () =>
+  whenModalLoaded("jj-pack-modal", () => {
+    // A game that started while the chunk loaded has already closed the menus,
+    // and this one wasn't defined yet to be closed with them.
+    if (menuChromeIsTornDown()) return;
     document
       .querySelector<JingleJamPackModal>("jj-pack-modal")
-      ?.open({ tiers }),
-  );
+      ?.open({ tiers });
+  });
 }
 
 // "Get the GOSH pack", the secondary button beside Donate: only while live, when the

@@ -294,6 +294,42 @@ describe("<jj-pack-modal>", () => {
     expect(el.isOpen()).toBe(false);
   });
 
+  it("a relay 401 isn't undone by a re-check still in flight", async () => {
+    let rewardsAnswer: (r: Response) => void = () => {};
+    let calls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (url.endsWith("/jinglejam/relay")) {
+        return Promise.resolve(new Response("{}", { status: 401 }));
+      }
+      calls++;
+      // The first lookup answers at once; the focus re-check waits.
+      return calls === 1
+        ? Promise.resolve(
+            new Response(JSON.stringify({ granted: [], pending: [] })),
+          )
+        : new Promise<Response>((r) => (rewardsAnswer = r));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    el.open({ tiers });
+    await vi.waitFor(() => expect(listState()).toBe("ok"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(calls).toBe(2));
+    donateBtn("pattern")!.click();
+    await vi.waitFor(() => expect(listState()).toBe("signed_out"));
+    rewardsAnswer(new Response(JSON.stringify({ granted: [], pending: [] })));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(listState()).toBe("signed_out");
+    expect(donateBtn("pattern")?.disabled).toBe(true);
+  });
+
+  it("shows a tier's price to the penny", async () => {
+    vi.stubGlobal("fetch", api(none));
+    el.open({ tiers: [{ id: "pattern", amountPence: 550 }] });
+    await vi.waitFor(() => expect(listState()).toBe("ok"));
+    expect(donateBtn("pattern")?.textContent).toContain('"amount":"£5.50"');
+  });
+
   it("a 401 signs out and asks to sign in", async () => {
     await open(api({ status: 401 }));
     expect(listState()).toBe("signed_out");

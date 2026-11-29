@@ -7,6 +7,7 @@ import jingleJamFallback from "../../../resources/jinglejam.json";
 import {
   acceptJingleJam,
   formatGbp,
+  formatPackGbp,
   jingleJamFeed,
   jingleJamPacksAllowedHere,
   matchPercent,
@@ -17,6 +18,16 @@ const getJingleJam = vi.fn<() => Promise<JingleJamFeed>>();
 vi.mock("../../../src/client/Api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/client/Api")>()),
   getJingleJam: () => getJingleJam(),
+}));
+
+// The pack modal's chunk "loads" at once, and the menu can be marked torn down.
+const menu = vi.hoisted(() => ({ tornDown: false }));
+vi.mock("../../../src/client/MenuChrome", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/client/MenuChrome")>()),
+  menuChromeIsTornDown: () => menu.tornDown,
+}));
+vi.mock("../../../src/client/LazyModals", () => ({
+  whenModalLoaded: (_tag: string, open: () => void) => open(),
 }));
 
 const portal = vi.hoisted(() => ({ on: false }));
@@ -135,6 +146,13 @@ describe("money helpers", () => {
     expect(formatGbp(2_020_800)).toBe("£20,208");
     expect(formatGbp(1_000_000)).toBe("£10,000");
     expect(formatGbp(149)).toBe("£1");
+  });
+
+  it("prices a pack tier to the penny, never rounded", () => {
+    expect(formatPackGbp(500)).toBe("£5");
+    expect(formatPackGbp(1_000)).toBe("£10");
+    expect(formatPackGbp(550)).toBe("£5.50");
+    expect(formatPackGbp(1_005)).toBe("£10.05");
   });
 
   it("clamps the match bar and survives a zero cap", () => {
@@ -428,6 +446,25 @@ describe("jj-banner and jj-tracker", () => {
         );
         el.remove();
         jingleJamFeed.reset();
+      }
+    });
+
+    it("opens the pack modal with the tiers, unless a game has started", async () => {
+      const { openPackModal } =
+        await import("../../../src/client/components/JingleJamBanner");
+      const modal = document.createElement("jj-pack-modal") as HTMLElement & {
+        open: (args: unknown) => void;
+      };
+      modal.open = vi.fn();
+      document.body.appendChild(modal);
+      openPackModal(packRewards.tiers);
+      expect(modal.open).toHaveBeenCalledWith({ tiers: packRewards.tiers });
+      menu.tornDown = true;
+      try {
+        openPackModal(packRewards.tiers);
+        expect(modal.open).toHaveBeenCalledTimes(1);
+      } finally {
+        menu.tornDown = false;
       }
     });
 

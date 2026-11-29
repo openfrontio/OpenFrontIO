@@ -3,7 +3,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
-import { formatGbp } from "./JingleJamFeed";
+import { formatPackGbp } from "./JingleJamFeed";
 import {
   getMyPackRewards,
   type MyPackRewardsResult,
@@ -109,6 +109,8 @@ export class JingleJamPackModal extends BaseModal {
     if (!current) return;
     switch (result.kind) {
       case "signed_out":
+        // A focus re-check still in flight must not bring Donate back.
+        this.request++;
         this.status = { kind: "signed_out" };
         return;
       case "unavailable":
@@ -203,7 +205,7 @@ export class JingleJamPackModal extends BaseModal {
       (["pattern", "title"] as const).some(
         (h) => status.received.has(h) || status.pending.has(h),
       );
-    const amount = formatGbp(t.amountPence);
+    const amount = formatPackGbp(t.amountPence);
     const name = translateText(`jingle_jam.pack_tier_${t.id}`);
     let action: TemplateResult;
     if (received) {
