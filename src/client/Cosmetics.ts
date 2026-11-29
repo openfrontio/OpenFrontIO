@@ -1251,8 +1251,18 @@ export async function purchaseCosmetic(
   if (!result.ok) {
     switch (result.code) {
       case "cancelled":
-        // Another account by the time the token was read: nothing was sent,
-        // and the session change refreshes the Store and Inventory.
+        // Another account (or none) by the time the token was read: nothing
+        // was sent. A refresh that picked up another tab's sign-in fires no
+        // session event, so the open Store and Inventory still show the old
+        // account: broadcast the one the session holds now.
+        await broadcastFreshUserMe();
+        await showInGameAlert(
+          translateText(
+            currentPublicId() === null
+              ? "store.login_required"
+              : "store.account_changed",
+          ),
+        );
         return;
       case "price_changed":
         await priceChanged();

@@ -654,29 +654,55 @@ describe("buying on the end screen", () => {
     expect(peekPendingPurchase("p1")).toBeNull();
   });
 
-  it("a Store buy whose token refresh picks up another tab's account sends nothing, silently", async () => {
-    vi.mocked(getUserMe).mockResolvedValue(me(500, 0));
-    // As the real one does: getAuthHeader's refresh picks up the other
-    // tab's sign-in, then the guard is asked before anything is sent.
-    vi.mocked(purchaseWithCurrency).mockImplementation(
-      async (
-        _type,
-        _name,
-        _method,
-        _palette,
-        _placement,
-        _priceCheck,
-        stillWanted,
-      ) => {
-        auth.publicId = "p2";
-        return stillWanted?.() === false
-          ? { ok: false, code: "cancelled" }
-          : { ok: true };
-      },
-    );
+  // As the real one does: getAuthHeader's refresh changes the session (to
+  // `now`), then the guard is asked before anything is sent.
+  const refreshInsideBuy = (now: string | null) =>
+    vi
+      .mocked(purchaseWithCurrency)
+      .mockImplementation(
+        async (
+          _type,
+          _name,
+          _method,
+          _palette,
+          _placement,
+          _priceCheck,
+          stillWanted,
+        ) => {
+          auth.publicId = now;
+          return stillWanted?.() === false
+            ? { ok: false, code: "cancelled" }
+            : { ok: true };
+        },
+      );
+
+  it("a Store buy whose token refresh picks up another tab's account sends nothing, and shows that account", async () => {
+    const other = {
+      player: { publicId: "p2", flares: [], currency: { hard: 40, soft: 0 } },
+    } as never;
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me(500, 0))
+      .mockResolvedValue(other);
+    refreshInsideBuy("p2");
     expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
     expect(reload).not.toHaveBeenCalled();
-    expect(showInGameAlert).not.toHaveBeenCalled();
+    // No session event fires for a silent refresh: the open Store and
+    // Inventory get the account the session holds now from this broadcast.
+    expect(broadcasts).toEqual([other]);
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      translateText("store.account_changed"),
+    );
+  });
+
+  it("a Store buy whose token refresh fails sends nothing, and asks to log in", async () => {
+    vi.mocked(getUserMe).mockResolvedValue(me(500, 0));
+    refreshInsideBuy(null);
+    expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+    expect(broadcasts).toHaveLength(1);
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      translateText("store.login_required"),
+    );
   });
 
   it("the Store's shortfall has no end-screen extras", async () => {
