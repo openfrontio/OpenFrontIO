@@ -654,6 +654,31 @@ describe("buying on the end screen", () => {
     expect(peekPendingPurchase("p1")).toBeNull();
   });
 
+  it("a Store buy whose token refresh picks up another tab's account sends nothing, silently", async () => {
+    vi.mocked(getUserMe).mockResolvedValue(me(500, 0));
+    // As the real one does: getAuthHeader's refresh picks up the other
+    // tab's sign-in, then the guard is asked before anything is sent.
+    vi.mocked(purchaseWithCurrency).mockImplementation(
+      async (
+        _type,
+        _name,
+        _method,
+        _palette,
+        _placement,
+        _priceCheck,
+        stillWanted,
+      ) => {
+        auth.publicId = "p2";
+        return stillWanted?.() === false
+          ? { ok: false, code: "cancelled" }
+          : { ok: true };
+      },
+    );
+    expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+    expect(showInGameAlert).not.toHaveBeenCalled();
+  });
+
   it("the Store's shortfall has no end-screen extras", async () => {
     vi.mocked(getUserMe).mockResolvedValue(me(100, 2500));
     const info = await purchaseCosmetic(STORM, "hard");

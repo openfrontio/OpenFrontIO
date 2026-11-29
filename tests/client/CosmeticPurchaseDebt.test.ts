@@ -413,6 +413,7 @@ describe("purchaseCosmetic when the wallet is in debt", () => {
       undefined,
       undefined,
       { expectedAmount: 100, platform: "web" },
+      expect.any(Function),
     );
     expect(showInGameAlert).toHaveBeenCalledWith("bought pirate");
     expect(invalidateUserMe).toHaveBeenCalled();
