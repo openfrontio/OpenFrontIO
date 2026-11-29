@@ -246,6 +246,9 @@ export class InventoryModal extends BaseModal {
     // one's until that one's arrives.
     this.userMeResponse = false;
     this.ownershipState = "loading";
+    // The buy dialog was the old session's, and so was what it bought.
+    this.buying = null;
+    this.buyingBought = false;
     if (this.cardGuard !== null) {
       this.cardGuard.resolve(false);
       this.cardGuard = null;
