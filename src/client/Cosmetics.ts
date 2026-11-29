@@ -1257,19 +1257,22 @@ export async function purchaseCosmetic(
         // show the old account: broadcast the one the session holds now.
         // The message is picked after it, from what the session turned out
         // to be. Back on the same account (a refresh that failed for a
-        // moment), a read that failed, or a session exchange that got no
-        // answer: only that the buy failed. No token: log in. (Not
-        // currentPublicId(): its cache can be empty for an account another
-        // tab only just signed in to.) Otherwise another account, which the
-        // store now shows.
+        // moment), or a session exchange that got no answer: only that the
+        // buy failed. No token: log in, checked before the read's answer,
+        // which is false when signed out. (Not currentPublicId(): its cache
+        // can be empty for an account another tab only just signed in to.)
+        // Another account whose profile couldn't be read: the buy failed.
+        // Otherwise another account, which the store now shows.
         const fresh = await broadcastFreshUserMe();
         const now = currentPublicId();
         const key =
-          fresh === false || now === boughtAs || sessionUncertain()
+          now === boughtAs || sessionUncertain()
             ? "store.purchase_failed"
             : currentSessionSub() === null
               ? "store.login_required"
-              : "store.account_changed";
+              : fresh === false
+                ? "store.purchase_failed"
+                : "store.account_changed";
         await showInGameAlert(translateText(key));
         return;
       }
