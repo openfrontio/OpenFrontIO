@@ -313,7 +313,7 @@ export const maps: readonly MapInfo[] = [
     themes: ["south_america"],
     author: "FloPinguin",
     descriptionKey: "map_description.amazonriver",
-    location: { lat: -3.7, lon: -69 },
+    location: { lat: -3.4, lon: -68.6 },
   },
   {
     id: "Antarctica",
