@@ -204,6 +204,17 @@ vi.mock("../../src/client/WorkerClient", () => ({
     sendTurn(_turn?: unknown): void {}
   },
 }));
+vi.mock(
+  "../../src/client/components/card/SavedLooks",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    clearSavedLooks: vi.fn(),
+  }),
+);
+vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  setGameInProgress: vi.fn(),
+}));
 vi.mock("../../src/client/Transport", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/client/Transport")>();
@@ -224,6 +235,9 @@ import {
   joinLobby,
   LobbyConfig,
 } from "../../src/client/ClientGameRunner";
+import { clearSavedLooks } from "../../src/client/components/card/SavedLooks";
+import { setGameInProgress } from "../../src/client/Cosmetics";
+import { createRenderer } from "../../src/client/hud/GameRenderer";
 import { MouseUpEvent } from "../../src/client/InputHandler";
 import { loadCachedTerrainMap } from "../../src/client/TerrainMapFileLoader";
 import { SendHashEvent } from "../../src/client/Transport";
@@ -499,6 +513,73 @@ describe("joinLobby lobby-phase messages", () => {
     );
     unstartedRunner.stop();
     expect(unstartedWorker.cleanup).toHaveBeenCalled();
+  });
+
+  function inactiveRunner() {
+    return new ClientGameRunner(
+      makeLobbyConfig(true),
+      "c0000001",
+      new EventBus(),
+      { initialize: vi.fn(), tick: vi.fn(), dispose: vi.fn() } as never,
+      { initialize: vi.fn(), destroy: vi.fn() } as never,
+      { leaveGame: vi.fn(), isLocal: true } as never,
+      { start: vi.fn(), sendTurn: vi.fn(), cleanup: vi.fn() } as never,
+      {
+        config: () => ({ isRandomSpawn: () => false, isReplay: () => false }),
+        inSpawnPhase: () => false,
+      } as never,
+      { playBackgroundMusic: vi.fn(), dispose: vi.fn() } as never,
+      { goToPlayer: () => false } as never,
+      null,
+      null,
+      null,
+      null,
+    );
+  }
+
+  it("a normal stop() clears saved looks and the game-in-progress flag", () => {
+    inactiveRunner().stop();
+    expect(clearSavedLooks).toHaveBeenCalledTimes(1);
+    expect(setGameInProgress).toHaveBeenCalledWith(false);
+  });
+
+  it("stop(false) leaves saved looks and the game-in-progress flag alone", () => {
+    inactiveRunner().stop(false);
+    expect(clearSavedLooks).not.toHaveBeenCalled();
+    expect(setGameInProgress).not.toHaveBeenCalled();
+  });
+
+  it("a runner that finishes loading after its lobby was left doesn't clear a newer game's state", async () => {
+    const stopSpy = vi.spyOn(ClientGameRunner.prototype, "stop");
+    const startSpy = vi.spyOn(ClientGameRunner.prototype, "start");
+    const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+
+    // Leave the lobby during the synchronous setup, after createClientGame's
+    // last isStopped check: it still hands back a runner, which the join path
+    // must dispose without touching game B's saved looks or its flag.
+    const renderer = vi.mocked(createRenderer).getMockImplementation()!;
+    vi.mocked(createRenderer).mockImplementationOnce((...args) => {
+      result.stop();
+      return renderer(...args);
+    });
+
+    captured.lobbyOnMessage!({
+      type: "start",
+      myClientID: "c0000001",
+      turns: [],
+      gameStartInfo: {
+        gameID: "game1234",
+        config: { gameMap: "world", gameMapSize: "medium" },
+        players: [],
+      },
+    });
+
+    await result.join;
+    await vi.waitFor(() => expect(stopSpy).toHaveBeenCalled());
+    expect(stopSpy).toHaveBeenCalledWith(false);
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(clearSavedLooks).not.toHaveBeenCalled();
+    expect(setGameInProgress).not.toHaveBeenCalledWith(false);
   });
 
   it("notifies onTurnstileTokenAdmitted at most once across repeated lobby_info and start messages", async () => {

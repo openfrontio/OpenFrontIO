@@ -339,8 +339,9 @@ export function joinLobby(
         .then((r) => {
           if (lobbyStopped) {
             // The lobby was left while this was loading. Dispose the runner
-            // without starting it.
-            r?.stop();
+            // without starting it, and leave the game state alone: it may
+            // belong to a newer game by now.
+            r?.stop(false);
             return;
           }
           if (!r) return;
@@ -1296,11 +1297,15 @@ export class ClientGameRunner {
     void this.transport.rejoinGame(0);
   }
 
-  public stop() {
+  // clearGameState is false when disposing a runner for a lobby that was
+  // already left: a newer game may be running by now.
+  public stop(clearGameState: boolean = true) {
     this.isStopped = true;
-    // Looks saved from the player panel belong to this game.
-    clearSavedLooks();
-    setGameInProgress(false);
+    if (clearGameState) {
+      // Looks saved from the player panel belong to this game.
+      clearSavedLooks();
+      setGameInProgress(false);
+    }
     if (this.connectionCheckTimeout !== null) {
       clearTimeout(this.connectionCheckTimeout);
       this.connectionCheckTimeout = null;
