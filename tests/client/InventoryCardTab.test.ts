@@ -125,8 +125,6 @@ async function render(
   tab.editor = editor;
   tab.userMe = me;
   tab.cosmetics = cosmetics;
-  tab.flag = "/flags/gb.svg";
-  tab.flagName = "United Kingdom";
   document.body.appendChild(tab);
   await settle();
 }
@@ -374,11 +372,10 @@ describe("<inventory-card-tab> owner layout and picker", () => {
     }
   });
 
-  it("the flag line names the in-game flag", async () => {
+  it("the card has no flag, and no flag line under it", async () => {
     await render(userMe(OWNER));
-    expect(q("[data-card-flag-note]")!.textContent).toContain(
-      'inventory_card.flag_note:{"flag":"United Kingdom"}',
-    );
+    expect(q("[data-card-flag-note]")).toBeNull();
+    expect(q("[data-card-flag]")).toBeNull();
   });
 
   it("a catalogue that failed to load still renders the tab (no card art)", async () => {

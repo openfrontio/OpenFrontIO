@@ -1,4 +1,3 @@
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing, TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { translateText } from "../../Translate";
@@ -11,8 +10,8 @@ import {
   nameTemplate,
 } from "./ProfileIdentity";
 
-// The player card: a thin banner strip with the player's level badge, flag,
-// clan tag and name, prestige · level line, equipped title and up to three
+// The player card: a thin banner strip with the player's level badge, clan
+// tag and name, prestige · level line, equipped title and up to three
 // tracked stats, over their card background. (Taunts are held back: a saved
 // one is kept on the loadout but never shown.) Shown on the end screens (the
 // player who eliminated you, the winner), as the Account page's header, and
@@ -23,7 +22,7 @@ import {
 //   size "thumb"    160 × 64 store / customiser preview: the background and
 //                   the title, if any
 //   size "panel"    the in-game player panel: one strip, 28 px badge, then
-//                   flag, clan tag and name over a small prestige · level
+//                   clan tag and name over a small prestige · level
 //                   line, then short trackers (value over label). The level
 //                   line is never cut: when the row is tight the tracker
 //                   labels truncate, then the name. Always still (never
@@ -182,16 +181,6 @@ export class PlayerCard extends LitElement {
         }
         <div class="min-w-fit flex-1">
           <div class="flex w-0 min-w-full items-center gap-1.5">
-            ${
-              view.flag === undefined
-                ? nothing
-                : html`<img
-                    data-card-flag
-                    class="h-4 w-auto shrink-0 rounded-[2px]"
-                    src=${assetUrl(view.flag)}
-                    alt=""
-                  />`
-            }
             ${clanTemplate(view.clanTag, true)}
             ${nameTemplate(view.username, "min-w-0 text-base")}
           </div>
@@ -283,16 +272,6 @@ export class PlayerCard extends LitElement {
         ${this.renderBadge(view)}
         <div class="min-w-0 flex-1">
           <div class="flex min-w-0 items-center gap-2">
-            ${
-              view.flag === undefined
-                ? nothing
-                : html`<img
-                    data-card-flag
-                    class="h-4 w-auto shrink-0 rounded-[2px]"
-                    src=${assetUrl(view.flag)}
-                    alt=""
-                  />`
-            }
             ${clanTemplate(view.clanTag, true)}
             ${nameTemplate(
               view.username,

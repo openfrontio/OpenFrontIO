@@ -720,19 +720,13 @@ export class PlayerPanel extends LitElement implements Controller {
     const input = {
       username: other.name(),
       clanTag: other.clanTag(),
-      flag: visible.flag,
       badge: this.levelBadgeFor(other) ?? null,
       card: visible.card,
     };
     // The panel re-renders every tick and asks twice per render: hand back the
     // same view while nothing it is built from changed, so <player-card>,
     // its background and the cosmetics row don't re-render with it.
-    const key = JSON.stringify([
-      input.username,
-      input.clanTag,
-      input.flag,
-      input.badge,
-    ]);
+    const key = JSON.stringify([input.username, input.clanTag, input.badge]);
     const cached = this.cardViews.get(visible.clientID);
     if (
       cached !== undefined &&

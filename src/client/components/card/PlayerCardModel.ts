@@ -14,8 +14,6 @@ import type {
 export interface PlayerCardView {
   username: string;
   clanTag: string | null;
-  // The resolved flag asset path, as PlayerCosmetics.flag carries it.
-  flag?: string;
   // Null for a player without a level (progression off, level hidden).
   badge: LevelBadge | null;
   background: {
@@ -31,7 +29,6 @@ export interface PlayerCardView {
 interface PlayerCardInput {
   username: string;
   clanTag: string | null;
-  flag?: string;
   badge: LevelBadge | null;
   card?: PlayerCard | PlayerCardRefs | null;
 }
@@ -50,7 +47,6 @@ export function buildPlayerCardView(
   return {
     username: input.username,
     clanTag: input.clanTag,
-    flag: input.flag,
     badge: input.badge,
     background:
       bg === undefined
@@ -75,13 +71,11 @@ export function buildPlayerCardView(
 export function defaultPlayerCardView(
   username: string,
   clanTag: string | null,
-  flag?: string,
   badge: LevelBadge | null = null,
 ): PlayerCardView {
   return {
     username,
     clanTag,
-    flag,
     badge,
     background: null,
     title: null,
