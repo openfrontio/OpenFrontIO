@@ -950,6 +950,47 @@ describe("CardEditor", () => {
     expect(editor.saved.rows.tracker[0]).toBe("games_played");
   });
 
+  for (const drop of ["settle", "discard"] as const) {
+    it(`a queued save dropped by ${drop} never sends an edit made afterwards`, async () => {
+      session.id = "account-a";
+      let finishOld!: (v: unknown) => void;
+      api.save.mockReturnValueOnce(new Promise((r) => (finishOld = r)));
+      const editor = new CardEditor();
+      editor.seed(me(CARD, B_FLARES, "account-a"));
+      editor.pick({ kind: "background" }, "bg_storm");
+      void editor.save();
+      // A reauth into the same account; the new save waits for the old PUT.
+      editor.dropAccount();
+      editor.seed(me(CARD, B_FLARES, "account-a"));
+      editor.pick({ kind: "tracker", index: 0 }, "games_played");
+      const queued = editor.save();
+      await Promise.resolve();
+      expect(api.save).toHaveBeenCalledTimes(1);
+      // The Inventory closes (or Discard) while it waits: it's dropped...
+      editor[drop]();
+      expect(editor.saveState).toBe("idle");
+      // ...and a new edit, never saved, isn't sent once the old PUT ends.
+      editor.pick({ kind: "tracker", index: 1 }, "games_played");
+      finishOld({ ok: false, error: "failed" });
+      expect(await queued).toBe(false);
+      expect(api.save).toHaveBeenCalledTimes(1);
+      expect(editor.saveState).toBe("idle");
+      expect(editor.changeCount()).toBeGreaterThan(0);
+      // Save sends it, after the old PUT.
+      api.save.mockResolvedValueOnce({
+        ok: true,
+        loadout: {
+          background: "bg_pacific",
+          title: null,
+          taunt: null,
+          trackers: ["nukes_launched", "games_played", "best_elo"],
+        },
+      });
+      expect(await editor.save()).toBe(true);
+      expect(api.save).toHaveBeenCalledTimes(2);
+    });
+  }
+
   it("a queued save goes onto what the earlier PUT stored, even with its refresh lost", async () => {
     session.id = "account-a";
     let finishOld!: (v: unknown) => void;
