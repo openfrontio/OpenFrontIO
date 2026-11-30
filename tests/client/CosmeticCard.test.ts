@@ -697,7 +697,7 @@ describe("CosmeticCard", () => {
       expect(corner.className).toContain("top-0");
     });
 
-    it("keeps its phone-sized bands and trims padding when compact", async () => {
+    it("shrinks its bands and trims padding when compact", async () => {
       installTranslations();
       const c = await createWith({
         priceHard: 75,
@@ -724,6 +724,9 @@ describe("CosmeticCard", () => {
       await c.updateComplete;
       expect(classes()).toHaveLength(4);
       expect(classes().some((cls) => cls.includes("sm:"))).toBe(false);
+      expect(
+        c.querySelector<HTMLElement>("[data-cosmetic-sale]")!.className,
+      ).toContain("h-12 w-12");
       expect(c.querySelector("[data-cosmetic-name]")!.className).toContain(
         "text-xs",
       );

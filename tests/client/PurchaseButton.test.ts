@@ -104,6 +104,25 @@ describe("PurchaseButton", () => {
     expect(soft.querySelector("[data-sale-tag]")).toBeNull();
   });
 
+  it("drops the price's balancing box and shrinks when compact", async () => {
+    button = document.createElement("purchase-button") as PurchaseButton;
+    button.priceHard = 75;
+    button.onPurchaseHard = vi.fn(async () => undefined);
+    document.body.appendChild(button);
+    await button.updateComplete;
+
+    const hard = () => button!.querySelector(".purchase-sparkle-btn-hard")!;
+    const balance = () => hard().querySelector('span[aria-hidden="true"]');
+    expect(balance()).not.toBeNull();
+    expect(hard().className).toContain("text-base");
+
+    button.compact = true;
+    await button.updateComplete;
+    expect(balance()).toBeNull();
+    expect(hard().className).toContain("text-sm");
+    expect(hard().className).not.toContain("text-base");
+  });
+
   it("offers a currency whose price is only its list price once the sale ended", async () => {
     button = document.createElement("purchase-button") as PurchaseButton;
     // The catalogue in hand has no hard sale price, but the sale is over:

@@ -166,6 +166,7 @@ export class LobbyStoreRow extends LitElement {
     const soft = priced ? shownPrice(priced, "soft") : null;
     // Capture: the button's own handlers stop the click from bubbling.
     return html`<purchase-button
+      compact
       @click=${{ handleEvent: () => this.trackClick(resolved), capture: true }}
       .priceHard=${hard?.price ?? null}
       .priceSoft=${soft?.price ?? null}
@@ -192,11 +193,11 @@ export class LobbyStoreRow extends LitElement {
     return html`
       <section data-lobby-store class="mt-6">
         <h3
-          class="mb-3 text-[10px] font-bold uppercase tracking-widest text-white/40"
+          class="mb-3 text-center text-[10px] font-bold uppercase tracking-widest text-white/40"
         >
           ${translateText("public_lobby.store_row_title")}
         </h3>
-        <div class="grid w-full grid-cols-3 gap-2 sm:w-1/2">
+        <div class="mx-auto grid w-full max-w-[264px] grid-cols-3 gap-2">
           ${this.picks.map(
             (resolved) => html`
               <cosmetic-card
