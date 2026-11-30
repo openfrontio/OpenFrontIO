@@ -196,7 +196,7 @@ export class LobbyStoreRow extends LitElement {
         >
           ${translateText("public_lobby.store_row_title")}
         </h3>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid w-full grid-cols-3 gap-2 sm:w-1/2">
           ${this.picks.map(
             (resolved) => html`
               <cosmetic-card
@@ -204,6 +204,7 @@ export class LobbyStoreRow extends LitElement {
                 data-cosmetic-key=${resolved.key}
                 class="block h-full min-w-0"
                 showNewBadge
+                compact
                 .showSwatches=${false}
                 .interactive=${false}
                 .resolved=${resolved}
