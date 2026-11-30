@@ -7,6 +7,7 @@ import {
   CosmeticPackItemSchema,
   CosmeticsSchema,
   defaultCardBackground,
+  ownedCardBackgrounds,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import {
@@ -209,18 +210,29 @@ describe("card cosmetics in the catalogue", () => {
     expect(ownsPlayerCard([])).toBe(false);
   });
 
-  it("defaultCardBackground: the first owned background the check accepts", () => {
-    const flares = [
-      "flag:x",
-      "cardBackground:bg_gone",
-      "cardBackground:bg_pacific",
-      "cardBackground:bg_alps",
-    ];
-    expect(defaultCardBackground(flares)).toBe("bg_gone");
-    expect(defaultCardBackground(flares, (n) => n !== "bg_gone")).toBe(
+  it("ownedCardBackgrounds: the background names in the flares", () => {
+    expect(
+      ownedCardBackgrounds([
+        "flag:x",
+        "cardBackground:bg_pacific",
+        "cardTitle:veteran",
+        "cardBackground:bg_alps",
+      ]),
+    ).toEqual(["bg_pacific", "bg_alps"]);
+  });
+
+  it("defaultCardBackground: the first owned name, sorted, that the check accepts (as infra picks it)", () => {
+    const owned = ["bg_pacific", "bg_gone", "bg_alps"];
+    expect(defaultCardBackground(owned)).toBe("bg_alps");
+    expect(defaultCardBackground(owned, (n) => n !== "bg_alps")).toBe(
+      "bg_gone",
+    );
+    expect(defaultCardBackground(owned, (n) => n === "bg_pacific")).toBe(
       "bg_pacific",
     );
-    expect(defaultCardBackground(["playerCard:standard"])).toBeUndefined();
+    expect(defaultCardBackground([])).toBeUndefined();
+    // Never reorders the caller's list.
+    expect(owned).toEqual(["bg_pacific", "bg_gone", "bg_alps"]);
   });
 });
 

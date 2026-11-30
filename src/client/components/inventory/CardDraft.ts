@@ -2,6 +2,7 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import {
   type Cosmetics,
   defaultCardBackground,
+  ownedCardBackgrounds,
 } from "@openfront/shared/CosmeticSchemas";
 import {
   isFreeTrackerStat,
@@ -616,9 +617,10 @@ export class CardEditor {
     const before = this.saved;
     this.flares = userMe?.player.flares ?? [];
     this.saved = draftFromCard(card);
-    // A background is the card: one never saved shows the first owned, as
-    // the game server does, so the card is never bare.
-    this.saved.background ??= defaultCardBackground(this.flares) ?? null;
+    // A background is the card: one never saved shows the first owned by
+    // name, as infra and the game server pick it, so the card is never bare.
+    this.saved.background ??=
+      defaultCardBackground(ownedCardBackgrounds(this.flares)) ?? null;
     this.held = { taunt: card?.taunt ?? null };
     this.values = new Map(
       (card?.trackers ?? []).map((t) => [t.stat, t.value ?? null] as const),
