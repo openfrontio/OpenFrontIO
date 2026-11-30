@@ -7,14 +7,27 @@ import jingleJamFallback from "../../../resources/jinglejam.json";
 import {
   acceptJingleJam,
   formatGbp,
+  formatPackGbp,
   jingleJamFeed,
+  jingleJamPacksAllowedHere,
   matchPercent,
+  packTiersOf,
 } from "../../../src/client/JingleJamFeed";
 
 const getJingleJam = vi.fn<() => Promise<JingleJamFeed>>();
 vi.mock("../../../src/client/Api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/client/Api")>()),
   getJingleJam: () => getJingleJam(),
+}));
+
+// The pack modal's chunk "loads" at once, and the menu can be marked torn down.
+const menu = vi.hoisted(() => ({ tornDown: false }));
+vi.mock("../../../src/client/MenuChrome", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/client/MenuChrome")>()),
+  menuChromeIsTornDown: () => menu.tornDown,
+}));
+vi.mock("../../../src/client/LazyModals", () => ({
+  whenModalLoaded: (_tag: string, open: () => void) => open(),
 }));
 
 const portal = vi.hoisted(() => ({ on: false }));
@@ -90,11 +103,56 @@ describe("JingleJamFeedSchema", () => {
   });
 });
 
+describe("JingleJamFeedSchema packRewards", () => {
+  const base = { mode: "live", updatedAt: startedAt };
+
+  it("is optional, so an older API still parses", () => {
+    expect(JingleJamFeedSchema.parse(base).packRewards).toBeUndefined();
+  });
+
+  it("reads the tiers", () => {
+    const f = JingleJamFeedSchema.parse({
+      ...base,
+      packRewards: {
+        tiers: [
+          { id: "pattern", amountPence: 500 },
+          { id: "bundle", amountPence: 1_000 },
+        ],
+      },
+    });
+    expect(f.packRewards?.tiers.map((t) => t.id)).toEqual([
+      "pattern",
+      "bundle",
+    ]);
+  });
+
+  it("drops a block it can't read, never the whole feed", () => {
+    for (const packRewards of [
+      { tiers: [{ id: "hat", amountPence: 500 }] },
+      { tiers: [{ id: "pattern", amountPence: 5.5 }] },
+      { tiers: [] },
+      "yes",
+    ]) {
+      const r = JingleJamFeedSchema.safeParse({ ...base, packRewards });
+      expect(r.success).toBe(true);
+      expect(r.data?.packRewards).toBeUndefined();
+      expect(r.data?.mode).toBe("live");
+    }
+  });
+});
+
 describe("money helpers", () => {
   it("formats whole pounds", () => {
     expect(formatGbp(2_020_800)).toBe("£20,208");
     expect(formatGbp(1_000_000)).toBe("£10,000");
     expect(formatGbp(149)).toBe("£1");
+  });
+
+  it("prices a pack tier to the penny, never rounded", () => {
+    expect(formatPackGbp(500)).toBe("£5");
+    expect(formatPackGbp(1_000)).toBe("£10");
+    expect(formatPackGbp(550)).toBe("£5.50");
+    expect(formatPackGbp(1_005)).toBe("£10.05");
   });
 
   it("clamps the match bar and survives a zero cap", () => {
@@ -338,10 +396,117 @@ describe("jj-banner and jj-tracker", () => {
     expect(el.textContent).not.toContain("jingle_jam.matched_short");
   });
 
+  it("shows the Jingle Jam logo and GOSH's logo with the registered-charity line, in the banner and tracker", async () => {
+    for (const tag of ["jj-banner", "jj-tracker"] as const) {
+      const el = await mount(tag, feed({ totals }));
+      const logos = [...el.querySelectorAll("img")].map((img) => [
+        img.getAttribute("src") ?? "",
+        img.getAttribute("alt"),
+      ]);
+      expect(logos).toHaveLength(2);
+      expect(logos[0][0]).toContain("images/jinglejam/jingle-jam-red.png");
+      expect(logos[0][1]).toBe("jingle_jam.event_logo_alt");
+      expect(logos[1][0]).toContain(
+        "images/jinglejam/gosh-in-aid-of-white-out.png",
+      );
+      expect(logos[1][1]).toBe("jingle_jam.logo_alt");
+      expect(el.textContent).toContain("jingle_jam.charity_line");
+      el.remove();
+      jingleJamFeed.reset();
+    }
+  });
+
   it("lobby tracker: no Donate once ended", async () => {
     const el = await mount("jj-tracker", feed({ mode: "ended", totals }));
     expect(el.textContent).toContain("jingle_jam.thanks_short");
     expect(el.querySelector("a")).toBe(null);
+  });
+
+  describe("Get the GOSH pack button", () => {
+    const packRewards = {
+      tiers: [
+        { id: "pattern" as const, amountPence: 500 },
+        { id: "title" as const, amountPence: 500 },
+        { id: "bundle" as const, amountPence: 1_000 },
+      ],
+    };
+
+    afterEach(() => {
+      delete (window as { Capacitor?: unknown }).Capacitor;
+      delete window.openfrontDesktop;
+    });
+
+    it("sits beside Donate in the banner and the tracker while live", async () => {
+      for (const tag of ["jj-banner", "jj-tracker"] as const) {
+        const el = await mount(tag, feed({ totals, packRewards }));
+        const pack = el.querySelector("button.jj-pack");
+        expect(pack, tag).not.toBe(null);
+        expect(pack?.parentElement?.querySelector("a.jj-donate"), tag).not.toBe(
+          null,
+        );
+        el.remove();
+        jingleJamFeed.reset();
+      }
+    });
+
+    it("opens the pack modal with the tiers, unless a game has started", async () => {
+      const { openPackModal } =
+        await import("../../../src/client/components/JingleJamBanner");
+      const modal = document.createElement("jj-pack-modal") as HTMLElement & {
+        open: (args: unknown) => void;
+      };
+      modal.open = vi.fn();
+      document.body.appendChild(modal);
+      openPackModal(packRewards.tiers);
+      expect(modal.open).toHaveBeenCalledWith({ tiers: packRewards.tiers });
+      menu.tornDown = true;
+      try {
+        openPackModal(packRewards.tiers);
+        expect(modal.open).toHaveBeenCalledTimes(1);
+      } finally {
+        menu.tornDown = false;
+      }
+    });
+
+    it("isn't there without packRewards in the feed", async () => {
+      const el = await mount("jj-banner", feed({ totals }));
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).toBe(null);
+    });
+
+    it("shows while the event runs, with or without a total, and not once ended", async () => {
+      for (const [mode, shown] of [
+        ["live", true],
+        ["static", true],
+        ["ended", false],
+      ] as const) {
+        const el = await mount(
+          "jj-banner",
+          feed({ mode, totals, packRewards }),
+        );
+        expect(el.querySelector(".jj-pack") !== null, mode).toBe(shown);
+        el.remove();
+        jingleJamFeed.reset();
+      }
+    });
+
+    it("isn't offered in the iOS app, though the banner is", async () => {
+      (window as { Capacitor?: unknown }).Capacitor = {};
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).toBe(null);
+    });
+
+    it("isn't offered in the Steam or Android shells", async () => {
+      window.openfrontDesktop = {};
+      expect(jingleJamPacksAllowedHere()).toBe(false);
+      expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
+
+    it("isn't offered on a game portal", () => {
+      portal.on = true;
+      expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
   });
 
   it("stops polling once the game starts", async () => {

@@ -248,10 +248,24 @@ export class WinModal extends LitElement implements Controller {
   // the /users/@me broadcast.
   @state()
   private signedIn = false;
-  // Items bought from the block this screen: they stay in their row, read
-  // Owned ✓ there, and aren't filtered out as owned.
+  // Items bought from the block this screen, each with the account that
+  // bought it: for that account they stay in their row, read Owned ✓ there,
+  // and aren't filtered out as owned, even after a failed refresh. Another
+  // account never sees them as its own.
   @state()
-  private boughtHere: ReadonlySet<string> = new Set();
+  private boughtHereBy: ReadonlyMap<string, string | null> = new Map();
+  // The account the viewer's profile was last read for; kept across a
+  // failed read, null once signed out.
+  @state()
+  private viewerAccount: string | null = null;
+  /** What the viewer now bought here. */
+  private get boughtHere(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    for (const [key, account] of this.boughtHereBy) {
+      if (account === this.viewerAccount) keys.add(key);
+    }
+    return keys;
+  }
   private onUserMe = (e: Event) =>
     void this.applyUserMe((e as CustomEvent<UserMeResponse | false>).detail);
   private unsubscribeLooks: (() => void) | null = null;
@@ -703,10 +717,21 @@ export class WinModal extends LitElement implements Controller {
             items: this.loadout,
           }
         : null;
-    const saved = visible
-      .filter((look) => look.clientID !== killer?.clientID)
-      .map((look) => ({ ...look, items: this.repriced(look.items) }));
-    return endScreenLookRows(killer ? [killer, ...saved] : saved, flares);
+    const saved = visible.map((look) => ({
+      ...look,
+      items: this.repriced(look.items),
+    }));
+    if (killer !== null) {
+      // The killer's saved look is left out only while their live card
+      // still offers something once what the viewer owns is filtered out:
+      // owning all of it mustn't take the saved offer down with it.
+      const rows = endScreenLookRows(
+        [killer, ...saved.filter((look) => look.clientID !== killer.clientID)],
+        flares,
+      );
+      if (rows[0]?.clientID === killer.clientID) return rows;
+    }
+    return endScreenLookRows(saved, flares);
   }
 
   // A saved look holds its items as the catalogue was when it was saved,
@@ -778,8 +803,13 @@ export class WinModal extends LitElement implements Controller {
             new Set([...(this.viewerFlares ?? []), ...this.boughtHere])
           }
           .signedIn=${this.signedIn}
-          @look-owned=${(e: CustomEvent<{ key: string }>) => {
-            this.boughtHere = new Set([...this.boughtHere, e.detail.key]);
+          @look-owned=${(
+            e: CustomEvent<{ key: string; account?: string | null }>,
+          ) => {
+            this.boughtHereBy = new Map([
+              ...this.boughtHereBy,
+              [e.detail.key, e.detail.account ?? this.viewerAccount],
+            ]);
           }}
         ></loadout-row>`;
       }
@@ -1160,12 +1190,15 @@ export class WinModal extends LitElement implements Controller {
 
   // Called fire-and-forget from willUpdate(): it never rejects.
   private async loadViewerFlares(): Promise<void> {
+    // A profile broadcast while this read is out is newer: it decides.
+    const call = this.userMeCall;
     let me: UserMeResponse | false = false;
     try {
       me = await getUserMe();
     } catch {
       me = false;
     }
+    if (call !== this.userMeCall) return;
     try {
       await this.applyUserMe(me);
     } catch (error) {
@@ -1191,6 +1224,7 @@ export class WinModal extends LitElement implements Controller {
     const call = ++this.userMeCall;
     if (me !== false) {
       this.signedIn = true;
+      this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
       return;
     }
@@ -1198,6 +1232,7 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.viewerAccount = null;
       this.viewerFlares = [];
       return;
     }
@@ -1212,6 +1247,7 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
+    if (!this.signedIn) this.viewerAccount = null;
     this.viewerFlares = [];
   }
   private userMeCall = 0;
