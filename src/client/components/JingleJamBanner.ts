@@ -1,4 +1,5 @@
 import type { JingleJamFeed, LiveStream } from "@openfront/shared/ApiSchemas";
+import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
@@ -26,20 +27,32 @@ const EDGE =
 const PANEL =
   "bg-surface bg-[radial-gradient(ellipse_at_0%_0%,rgba(255,215,0,0.12),transparent_55%),radial-gradient(ellipse_at_100%_100%,rgba(229,72,77,0.16),transparent_55%)]";
 
-// The GOSH Charity logo tile. The real logo goes in here exactly as supplied, on its own
-// white tile so it is never recoloured; until the files arrive it is the charity's name.
-export function jingleJamLogo(size: "tall" | "sm"): TemplateResult {
-  const box =
-    size === "tall"
-      ? "h-full min-h-12 w-14 lg:w-[88px] px-1.5 text-[10px] lg:text-[13px] rounded-lg"
-      : "h-8 px-2 text-[10px] rounded whitespace-nowrap";
-  return html`<div
-    class="${box} shrink-0 bg-white text-surface flex items-center justify-center text-center font-extrabold leading-tight"
-    role="img"
-    aria-label="${translateText("jingle_jam.logo_alt")}"
-  >
-    ${translateText("jingle_jam.logo_alt")}
-  </div>`;
+// GOSH Charity's "in aid of" logo, white-out version (white scribble, transparent
+// background), made for dark backgrounds. Used exactly as supplied: only scaled
+// down, proportions kept, never recoloured or cropped. GOSH asks for it at the top or
+// bottom of a layout, with the full registered-charity line wherever it appears.
+export function jingleJamLogo(size: "md" | "sm"): TemplateResult {
+  return html`<img
+    src="${assetUrl("images/jinglejam/gosh-in-aid-of-white-out.png")}"
+    alt="${translateText("jingle_jam.logo_alt")}"
+    width="600"
+    height="170"
+    class="${size === "md" ? "h-7 sm:h-9 lg:h-11" : "h-6 sm:h-8"} w-auto shrink-0 select-none"
+    draggable="false"
+  />`;
+}
+
+// The Jingle Jam's own logo (red ribbon, transparent background), from jinglejam.co.uk.
+// Only scaled down, proportions kept.
+export function jingleJamEventLogo(size: "md" | "sm"): TemplateResult {
+  return html`<img
+    src="${assetUrl("images/jinglejam/jingle-jam-red.png")}"
+    alt="${translateText("jingle_jam.event_logo_alt")}"
+    width="600"
+    height="180"
+    class="${size === "md" ? "h-7 sm:h-9 lg:h-11" : "h-7"} w-auto shrink-0 select-none"
+    draggable="false"
+  />`;
 }
 
 // OpenFront's match, unlocked as donations come in: blue (OpenFront) into gold.
@@ -102,7 +115,7 @@ function copyLine(feed: JingleJamFeed): string {
 
 const charityLine = (belowLgOnly = false) =>
   html`<span
-    class="ml-auto whitespace-nowrap text-[11px] text-white/45 ${
+    class="basis-full text-[11px] leading-snug text-white/45 ${
       belowLgOnly ? "lg:hidden" : ""
     }"
     >${translateText("jingle_jam.charity_line")}</span
@@ -182,19 +195,30 @@ export class JingleJamBanner extends LitElement {
           class="pointer-events-none absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.9)_1px,transparent_1.6px)] bg-[length:16px_16px] opacity-[0.05] [mask-image:radial-gradient(ellipse_at_100%_0%,black,transparent_60%)]"
           aria-hidden="true"
         ></div>
-        <!-- Desktop: logo | headline over bar | Donate. Phones: logo | headline |
-             Donate, with the bar and small print full width underneath. -->
+        <!-- Top row: the Jingle Jam logo and year, GOSH's logo and (desktop) the
+             charity line. Below: headline over bar | Donate. -->
         <div
-          class="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5 lg:gap-x-4 lg:gap-y-2.5 lg:px-4 lg:py-3"
+          class="relative flex items-center gap-3 px-3 pt-2.5 lg:gap-4 lg:px-4 lg:pt-3"
         >
-          <div class="flex self-stretch lg:row-span-2">
-            ${jingleJamLogo("tall")}
-          </div>
+          ${jingleJamEventLogo("md")}
+          <span class="${label} shrink-0 text-cyber-yellow"
+            >${translateText(ended ? "jingle_jam.thanks" : "jingle_jam.eyebrow")}</span
+          >
+          <span class="h-7 w-px shrink-0 bg-white/15" aria-hidden="true"></span>
+          ${jingleJamLogo("md")}
+          <span
+            class="ml-auto hidden lg:block max-w-[260px] text-right text-[11px] leading-snug text-white/50"
+            >${translateText("jingle_jam.charity_line")}</span
+          >
+        </div>
+        <div
+          class="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 pt-2 pb-2.5 lg:gap-y-2.5 lg:px-4 lg:pb-3"
+        >
           <div class="min-w-0">${this.renderHead(feed)}</div>
           <div class="lg:row-span-2">
             ${ended ? nothing : donateLink(feed.donateUrl, "lg")}
           </div>
-          <div class="col-span-3 min-w-0 lg:col-span-1 lg:col-start-2">
+          <div class="col-span-2 min-w-0 lg:col-span-1">
             ${this.renderFoot(feed)}
           </div>
         </div>
@@ -222,18 +246,9 @@ export class JingleJamBanner extends LitElement {
     const ended = feed.mode === "ended";
     const live = feed.mode === "live" && t !== undefined;
     return html`
-      <div class="flex min-w-0 items-baseline gap-3">
-        <span class="${label} shrink-0 text-cyber-yellow"
-          >${translateText(ended ? "jingle_jam.thanks" : "jingle_jam.eyebrow")}</span
-        >
-        ${html`<span
-          class="ml-auto hidden lg:block min-w-0 truncate text-[11px] text-white/45"
-          >${translateText("jingle_jam.charity_line")}</span
-        >`}
-      </div>
       ${
         t && (live || ended)
-          ? html`<div class="mt-1.5 flex items-end justify-between gap-4">
+          ? html`<div class="flex items-end justify-between gap-4">
               <div class="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
                 ${
                   t.approx
@@ -269,7 +284,7 @@ export class JingleJamBanner extends LitElement {
               }
             </div>`
           : html`<div
-              class="mt-1 text-base lg:text-xl font-black leading-tight tracking-tight"
+              class="text-base lg:text-xl font-black leading-tight tracking-tight"
             >
               ${translateText(
                 ended ? "jingle_jam.ended_line" : "jingle_jam.static_line",
