@@ -198,9 +198,28 @@ export type CardTitle = z.infer<typeof CardTitleSchema>;
 export type Taunt = z.infer<typeof TauntSchema>;
 
 // Whether the player owns the card. The one check the game server and the
-// client both use.
+// client both use. Any background is the card (no catalogue sells the card
+// on its own); a playerCard flare still counts.
 export function ownsPlayerCard(flares: readonly string[]): boolean {
-  return flares.some((f) => f.startsWith("playerCard:"));
+  return flares.some(
+    (f) => f.startsWith("playerCard:") || f.startsWith("cardBackground:"),
+  );
+}
+
+// The background a card shows when its loadout names none the player can
+// show (a background owner who never saved a card): the first background
+// they own, in flare order, that `known` accepts (the game server passes
+// "in the catalogue"). Undefined when they own none.
+export function defaultCardBackground(
+  flares: readonly string[],
+  known: (name: string) => boolean = () => true,
+): string | undefined {
+  for (const flare of flares) {
+    if (!flare.startsWith("cardBackground:")) continue;
+    const name = flare.slice("cardBackground:".length);
+    if (known(name)) return name;
+  }
+  return undefined;
 }
 
 // The one tracker rule: the API names every tracker by its stat, the shop

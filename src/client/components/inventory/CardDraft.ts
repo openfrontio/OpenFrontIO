@@ -1,5 +1,8 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
-import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
+import {
+  type Cosmetics,
+  defaultCardBackground,
+} from "@openfront/shared/CosmeticSchemas";
 import {
   MAX_CARD_TRACKERS,
   type TrackerStat,
@@ -609,12 +612,15 @@ export class CardEditor {
     const card = userMe?.player.card ?? null;
     const hadChanges = this.changeCount() > 0;
     const before = this.saved;
+    this.flares = userMe?.player.flares ?? [];
     this.saved = draftFromCard(card);
+    // A background is the card: one never saved shows the first owned, as
+    // the game server does, so the card is never bare.
+    this.saved.background ??= defaultCardBackground(this.flares) ?? null;
     this.held = { taunt: card?.taunt ?? null };
     this.values = new Map(
       (card?.trackers ?? []).map((t) => [t.stat, t.value] as const),
     );
-    this.flares = userMe?.player.flares ?? [];
     // A profile of this account that shows a PUT stored unseen has caught
     // up with it: from here the profiles are the baseline (one changed
     // elsewhere since must not be rebased back onto that PUT's card).

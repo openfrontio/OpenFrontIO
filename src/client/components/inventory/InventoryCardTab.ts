@@ -684,21 +684,25 @@ export class InventoryCardTab extends LitElement {
           ${this.hint(slot)}
         </p>
         ${this.renderFilters()}
-        <button
-          type="button"
-          data-card-clear-slot
-          ?disabled=${current === null}
-          class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
-          @click=${() => this.editor?.pick(slot, null)}
-        >
-          ${translateText(
-            slot.kind === "background"
-              ? "inventory.use_default"
-              : slot.kind === "title"
-                ? "inventory_card.title_none"
-                : "inventory_card.leave_empty",
-          )}
-        </button>
+        ${
+          // A background is the card: there's no card without one to go
+          // back to.
+          slot.kind === "background"
+            ? nothing
+            : html`<button
+                type="button"
+                data-card-clear-slot
+                ?disabled=${current === null}
+                class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
+                @click=${() => this.editor?.pick(slot, null)}
+              >
+                ${translateText(
+                  slot.kind === "title"
+                    ? "inventory_card.title_none"
+                    : "inventory_card.leave_empty",
+                )}
+              </button>`
+        }
       </div>
       ${
         this.unlockNote !== null
@@ -830,10 +834,10 @@ export class InventoryCardTab extends LitElement {
     >
       <div class="flex flex-col gap-1">
         <h2 class="text-xl font-black uppercase tracking-wider text-white">
-          ${translateText("inventory_card.get_title")}
+          ${translateText("inventory_card.get_background_title")}
         </h2>
         <p class="text-sm text-white/60">
-          ${translateText("inventory_card.get_subtitle")}
+          ${translateText("inventory_card.get_background_subtitle")}
         </p>
       </div>
       <div class="flex w-full flex-col items-center gap-1">
@@ -856,7 +860,15 @@ export class InventoryCardTab extends LitElement {
       </ul>
       ${
         card === undefined
-          ? nothing
+          ? html`<button
+              type="button"
+              data-card-see-store
+              class="min-h-11 rounded-lg bg-sky-500 px-5 text-sm font-bold text-white hover:bg-sky-400"
+              @click=${() => this.openStore()}
+            >
+              ${translateText("inventory_card.see_backgrounds")}
+              <span aria-hidden="true">→</span>
+            </button>`
           : html`<div data-card-get-buy class="w-full max-w-sm">
                 ${this.renderBuy("playerCard", card)}
               </div>

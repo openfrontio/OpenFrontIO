@@ -2,6 +2,7 @@ import { UserMeResponseSchema } from "@openfront/shared/ApiSchemas";
 import {
   CosmeticPackItemSchema,
   CosmeticsSchema,
+  defaultCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import {
@@ -175,10 +176,27 @@ describe("card cosmetics in the catalogue", () => {
     }
   });
 
-  it("ownsPlayerCard reads the card flare only", () => {
+  it("ownsPlayerCard: a background is the card, and the card flare still counts", () => {
     expect(ownsPlayerCard(["playerCard:standard"])).toBe(true);
-    expect(ownsPlayerCard(["cardBackground:bg_pacific"])).toBe(false);
+    expect(ownsPlayerCard(["cardBackground:bg_pacific"])).toBe(true);
+    expect(ownsPlayerCard(["cardTitle:warmonger", "cardTracker:wins"])).toBe(
+      false,
+    );
     expect(ownsPlayerCard([])).toBe(false);
+  });
+
+  it("defaultCardBackground: the first owned background the check accepts", () => {
+    const flares = [
+      "flag:x",
+      "cardBackground:bg_gone",
+      "cardBackground:bg_pacific",
+      "cardBackground:bg_alps",
+    ];
+    expect(defaultCardBackground(flares)).toBe("bg_gone");
+    expect(defaultCardBackground(flares, (n) => n !== "bg_gone")).toBe(
+      "bg_pacific",
+    );
+    expect(defaultCardBackground(["playerCard:standard"])).toBeUndefined();
   });
 });
 

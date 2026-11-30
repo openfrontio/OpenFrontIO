@@ -5,6 +5,7 @@ import {
   Effect,
   effectTypeForSlot,
   Flag,
+  defaultCardBackground,
   isNukeExplosionEffect,
   ownsPlayerCard,
   Skin,
@@ -1165,7 +1166,7 @@ export class InventoryModal extends BaseModal {
     // What the Player card tab last saved, else what the profile says.
     const background = this.cardEditor.isSeededWith(this.userMeResponse)
       ? this.cardEditor.saved.background
-      : player.card?.background;
+      : (player.card?.background ?? defaultCardBackground(player.flares ?? []));
     if (!background) return null;
     return this.cosmetics?.cardBackgrounds?.[background]?.url ?? null;
   }

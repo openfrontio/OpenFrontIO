@@ -646,8 +646,35 @@ describe("<inventory-card-tab> save bar", () => {
   });
 });
 
+describe("<inventory-card-tab> with only a background", () => {
+  it("a background is the card: the editor opens with it selected and nothing to save", async () => {
+    await render(userMe(["cardBackground:bg_neon"], null));
+    expect(q("[data-card-get-card]")).toBeNull();
+    expect(q("[data-card-slot='background']")!.textContent).toContain("Neon");
+    expect(editor.draft.background).toBe("bg_neon");
+    expect(editor.changeCount()).toBe(0);
+    expect(q("[data-card-save-bar]")).toBeNull();
+    const view = (
+      q("[data-card-preview] player-card") as unknown as {
+        view: { background: { name: string } | null };
+      }
+    ).view;
+    expect(view.background?.name).toBe("bg_neon");
+  });
+
+  it("the background picker has no way back to a card without one", async () => {
+    await render(userMe(["cardBackground:bg_neon"], null));
+    await click(q("[data-card-slot='background']"));
+    expect(q("[data-card-picker='background']")).not.toBeNull();
+    expect(q("[data-card-clear-slot]")).toBeNull();
+    await click(q("[data-card-slot='background']"));
+    await click(qa("[data-card-row-open]")[0]);
+    expect(q("[data-card-clear-slot]")).not.toBeNull();
+  });
+});
+
 describe("<inventory-card-tab> without the card", () => {
-  const NO_CARD = ["cardBackground:bg_pacific"];
+  const NO_CARD: string[] = [];
   const getCard = () => q("[data-card-get-card]")!;
   const buyButton = () =>
     getCard().querySelector("purchase-button") as unknown as {
@@ -659,12 +686,30 @@ describe("<inventory-card-tab> without the card", () => {
       onPurchaseSoft: () => Promise<unknown>;
     };
 
-  it("shows the Get the player card screen, not the editor", async () => {
+  it("shows the Get a card background screen, not the editor", async () => {
     await render(userMe(NO_CARD, null));
     expect(getCard()).not.toBeNull();
     expect(q("[data-card-slot='background']")).toBeNull();
     expect(q("[data-card-save-bar]")).toBeNull();
-    expect(getCard().textContent).toContain("inventory_card.get_title");
+    expect(getCard().textContent).toContain(
+      "inventory_card.get_background_title",
+    );
+    expect(getCard().textContent).not.toContain("inventory_card.get_title");
+  });
+
+  it("with no card item for sale, it sends the player to the Store's backgrounds", async () => {
+    const noCardItem = structuredClone(COSMETICS) as Cosmetics;
+    noCardItem.playerCards = {};
+    await render(userMe(NO_CARD, null), noCardItem);
+    expect(getCard().querySelector("purchase-button")).toBeNull();
+    const seen: unknown[] = [];
+    tab.addEventListener("open-store", (e) =>
+      seen.push((e as CustomEvent).detail),
+    );
+    const link = q("[data-card-see-store]")!;
+    expect(link.textContent).toContain("inventory_card.see_backgrounds");
+    await click(link);
+    expect(seen).toEqual([{}]);
   });
 
   it("the sample card uses the player's own name and badge", async () => {
