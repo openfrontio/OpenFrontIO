@@ -297,9 +297,10 @@ describe("CardEditor", () => {
     expect(editor.unownedInChanges()).toEqual([]);
   });
 
-  it("a background owner with no saved background has their first one selected, unchanged", () => {
+  it("a background owner with no saved background has their first one by name selected, unchanged", () => {
     const editor = new CardEditor();
-    const flares = ["cardBackground:bg_neon", "cardBackground:bg_storm"];
+    // Sorted by name, as infra picks it, not in flare order.
+    const flares = ["cardBackground:bg_storm", "cardBackground:bg_neon"];
     editor.seed(me(null, flares));
     expect(editor.saved.background).toBe("bg_neon");
     expect(editor.draft.background).toBe("bg_neon");

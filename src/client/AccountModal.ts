@@ -8,6 +8,7 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import {
   type Cosmetics,
   defaultCardBackground,
+  ownedCardBackgrounds,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
@@ -443,15 +444,15 @@ export class AccountModal extends BaseModal {
         : null;
     const progress = provisional?.progress ?? player.progress;
     const cosmetics = this.headerCosmetics();
-    // A background is the card: one never saved shows the first owned, as
-    // in game.
+    // A background is the card: one never saved shows the first owned by
+    // name, as in game.
     const saved = player.card ?? { trackers: [] };
     const card = {
       ...saved,
       background:
         saved.background ??
         defaultCardBackground(
-          player.flares ?? [],
+          ownedCardBackgrounds(player.flares ?? []),
           (name) => cosmetics?.cardBackgrounds?.[name] !== undefined,
         ),
     };

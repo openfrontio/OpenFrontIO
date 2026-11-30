@@ -206,20 +206,23 @@ export function ownsPlayerCard(flares: readonly string[]): boolean {
   );
 }
 
+// The names of the card backgrounds the player owns, in flare order.
+export function ownedCardBackgrounds(flares: readonly string[]): string[] {
+  return flares
+    .filter((f) => f.startsWith("cardBackground:"))
+    .map((f) => f.slice("cardBackground:".length));
+}
+
 // The background a card shows when its loadout names none the player can
-// show (a background owner who never saved a card): the first background
-// they own, in flare order, that `known` accepts (the game server passes
-// "in the catalogue"). Undefined when they own none.
+// show (a background owner who never saved a card): of the owned names
+// `known` accepts (the game server passes "in the catalogue"), the first
+// sorted by name. Infra's loadout read picks it the same way, so the editor,
+// the game server and the API agree. Undefined when none is left.
 export function defaultCardBackground(
-  flares: readonly string[],
+  owned: readonly string[],
   known: (name: string) => boolean = () => true,
 ): string | undefined {
-  for (const flare of flares) {
-    if (!flare.startsWith("cardBackground:")) continue;
-    const name = flare.slice("cardBackground:".length);
-    if (known(name)) return name;
-  }
-  return undefined;
+  return owned.filter(known).sort()[0];
 }
 
 // The one tracker rule: the API names every tracker by its stat, the shop

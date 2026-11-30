@@ -81,7 +81,30 @@ describe("resolveCard", () => {
     });
   });
 
-  it("a background owner with none saved shows their first owned one", () => {
+  it("a background owner with none saved shows their first owned one by name, in the catalogue", () => {
+    const sorted = new PrivilegeCheckerImpl(
+      {
+        ...cosmetics,
+        cardBackgrounds: {
+          ...cosmetics.cardBackgrounds,
+          bg_alps: { ...item, name: "bg_alps", url: "/alps.webp" },
+        },
+      } as unknown as Cosmetics,
+      () => new Uint8Array(),
+    );
+    // bg_gone sorts first but isn't in the catalogue; bg_alps sorts before
+    // bg_pacific whatever the flare order.
+    expect(
+      sorted.resolveCard(
+        [
+          "cardBackground:bg_pacific",
+          "cardBackground:bg_gone",
+          "cardBackground:bg_alps",
+        ],
+        { trackers: [] },
+        "pub1",
+      ),
+    ).toEqual({ background: "bg_alps", trackers: [], publicId: "pub1" });
     expect(
       checker.resolveCard(
         ["cardBackground:bg_gone", "cardBackground:bg_pacific"],
