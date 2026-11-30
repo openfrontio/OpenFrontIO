@@ -6,7 +6,8 @@
   "categories": ["europe", "countries", "new"],
   "location": { "lat": 49, "lon": 31 },
   "themes": ["ukraine"],
-  "author": "n1cksyy, Tristar",
+  "author": "n1cksyy",
+  "description": "Ukraine is an Eastern European country and the largest located entirely within Europe, with its capital in Kyiv. Includes real elevation (Carpathians, Crimean Mountains, uplands), major rivers, Dnieper reservoirs, the Black Sea and Sea of Azov.",
   "custom_tribes": [
     {
       "name": "Znamianka",
