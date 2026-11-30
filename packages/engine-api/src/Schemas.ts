@@ -47,7 +47,8 @@ export type Intent =
   | KickPlayerIntent
   | TogglePauseIntent
   | UpdateGameConfigIntent
-  | ToggleGameStartTimer;
+  | ToggleGameStartTimer
+  | SetLobbyScenarioIntent;
 
 export type AttackIntent = z.infer<typeof AttackIntentSchema>;
 export type CancelAttackIntent = z.infer<typeof CancelAttackIntentSchema>;
@@ -83,6 +84,9 @@ export type UpdateGameConfigIntent = z.infer<
 >;
 export type ToggleGameStartTimer = z.infer<
   typeof ToggleGameStartTimerIntentSchema
+>;
+export type SetLobbyScenarioIntent = z.infer<
+  typeof SetLobbyScenarioIntentSchema
 >;
 
 export type Turn = z.infer<typeof TurnSchema>;
@@ -359,8 +363,7 @@ export const GameConfigSchema = z.compile(
 // player cap: nullable so the host can lift it (null clears, undefined leaves
 // it alone), and at least 2 so a lobby can't be capped down to the host alone.
 export const GameConfigPatchSchema = GameConfigSchema.partial().extend({
-  // Stock maps only: a Custom map's files come with a scenario start, which a
-  // lobby can't carry yet.
+  // Stock maps only: a lobby gets a Custom map from set_lobby_scenario.
   gameMap: z.enum(GameMapType).optional(),
   maxPlayers: zb.uint({ min: 2, max: 1000 }).nullable().optional(),
 });
@@ -570,6 +573,31 @@ export const ToggleGameStartTimerIntentSchema = z.object({
   type: z.literal("toggle_game_start_timer"),
 });
 
+// A published scenario version: its id, version and the bundle hash every
+// client checks its download against.
+export const ScenarioVersionSchema = z.object({
+  id: ID,
+  version: zb.uint(),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+// The scenario a private lobby will start from, with its playable nations.
+// The server hands them out at start, so it never reads the bundle.
+export const LobbyScenarioSchema = ScenarioVersionSchema.extend({
+  // A scenario holds at most 400 nations (MAX_NATIONS).
+  nations: ID.array().min(1).max(400),
+}).refine((s) => new Set(s.nations).size === s.nations.length, {
+  error: "scenario nations must be unique",
+  path: ["nations"],
+});
+export type LobbyScenario = z.infer<typeof LobbyScenarioSchema>;
+
+// Host only, lobby only, never reaches a turn. null clears the scenario.
+export const SetLobbyScenarioIntentSchema = z.object({
+  type: z.literal("set_lobby_scenario"),
+  scenario: LobbyScenarioSchema.nullable(),
+});
+
 export const IntentSchema = z.compile(
   z.discriminatedUnion("type", [
     AttackIntentSchema,
@@ -597,6 +625,7 @@ export const IntentSchema = z.compile(
     TogglePauseIntentSchema,
     UpdateGameConfigIntentSchema,
     ToggleGameStartTimerIntentSchema,
+    SetLobbyScenarioIntentSchema,
   ]),
 );
 
@@ -651,10 +680,7 @@ export type Tribe = z.infer<typeof TribeSchema>;
 // A game started from a scenario bundle (docs/ScenarioEditor.md, "Starting a
 // game from a bundle"): which published version, the bundle hash every
 // client checks its download against, and the nation each player takes over.
-export const ScenarioStartSchema = z.object({
-  id: ID,
-  version: zb.uint(),
-  hash: z.string().regex(/^[0-9a-f]{64}$/),
+export const ScenarioStartSchema = ScenarioVersionSchema.extend({
   // At most one per nation, and a scenario holds at most 400 (MAX_NATIONS).
   assignments: z.array(z.object({ clientID: ID, nationID: ID })).max(400),
 });

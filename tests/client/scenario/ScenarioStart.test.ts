@@ -10,6 +10,7 @@
 import {
   CustomGameMap,
   GameMapSize,
+  GameType,
   PlayerType,
 } from "@openfront/engine-api/game/GameTypes";
 import {
@@ -242,6 +243,41 @@ test("each assigned nation goes to its player, and every run reaches the same st
     runs.push(runner.snapshot(COMMIT));
   }
   expect(runs[1]).toEqual(runs[0]);
+}, 30_000);
+
+test("a lobby's start runs as its own game type, not the bundle's singleplayer", async () => {
+  const gzipped = await scenarioBundle();
+  const assignments = [
+    { clientID: BOB, nationID: "EASTNAT1" },
+    { clientID: ALICE, nationID: "WESTNAT1" },
+  ];
+  const pausedBy = async (gameStart: GameStartInfo, clientID: string) => {
+    const runner = await start(gzipped, gameStart);
+    runner.addTurn({
+      turnNumber: 0,
+      intents: [{ type: "toggle_pause", paused: true, clientID }],
+    });
+    runner.executeNextTick();
+    return runner.game.isPaused();
+  };
+
+  const singleplayer = startInfo(assignments);
+  const lobby: GameStartInfo = {
+    ...singleplayer,
+    config: { ...singleplayer.config, gameType: GameType.Private },
+  };
+  const runner = await start(gzipped, lobby);
+  expect(runner.game.config().gameConfig().gameType).toBe(GameType.Private);
+  for (const [clientID, nationID] of [
+    [ALICE, "WESTNAT1"],
+    [BOB, "EASTNAT1"],
+  ]) {
+    expect(runner.game.playerByClientID(clientID)!.id()).toBe(nationID);
+  }
+  // Anyone may pause a singleplayer game; in a private game only the host.
+  expect(await pausedBy(singleplayer, BOB)).toBe(true);
+  expect(await pausedBy(lobby, BOB)).toBe(false);
+  expect(await pausedBy(lobby, ALICE)).toBe(true);
 }, 30_000);
 
 test("without a scenario block the snapshot restores with every nation AI-run", async () => {

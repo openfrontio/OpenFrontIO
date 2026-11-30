@@ -526,29 +526,36 @@ the editor when it ends. No upload.
 
 ### Multiplayer
 
-- Only the host needs the entitlement, and the game server checks it when
-  the lobby is created. Joining a scenario lobby does not need it.
-- The host picks a scenario in a private lobby. The lobby's capacity is the
-  number of playable nations, which the host's client sends with the
-  scenario.
-- The lobby shows the playable nations. The host assigns each joined player
-  to one. The game cannot start until every player has a nation. A player
-  who leaves the lobby loses their assignment, and their nation is free
-  again.
-- The server never fetches the bundle and does not simulate. It checks only
-  what it can see: every player has exactly one nation, no nation is
-  assigned twice, and every assignment is for a player still in the lobby.
-  If any check fails, it refuses the start. It then puts the scenario block in the start info and runs
-  the game as usual, so starting a scenario game adds no API dependency to
-  the game servers.
+- Only the host needs the entitlement. The game server reads
+  `player.scenarioEditor` from the `/users/@me` lookup it already makes when
+  a player joins, and checks it when the host sets a scenario. Joining a
+  scenario lobby does not need it. A guest can't host one.
+- The host picks a scenario in a private lobby with the
+  `set_lobby_scenario` intent: `{id, version, hash}` and the playable
+  nation ids, which the host's client reads from the bundle. Setting null
+  clears it, and the lobby gets back its map and player cap.
+- The lobby seats exactly the number of playable nations; the host can't
+  change the cap. While a scenario is set, the map is Custom, map changes
+  are ignored, and the lobby can't be a team game.
+- Scenario lobbies are invite only for now: they can't be listed publicly.
+- At start, the server gives each player a random playable nation. Every
+  player gets exactly one, spectators get none, and nations nobody took
+  stay AI. If there are more players than nations, it refuses the start.
+- The server never fetches the bundle and does not simulate. It puts the
+  scenario block in the start info and runs the game as usual, so starting
+  a scenario game adds no API dependency to the game servers.
 - Each client downloads the bundle by id and version, verifies the hash from
   the start info, and checks the assignments against the playable nations
   in the snapshot itself, not the header's copy of that list (the restore
   check in "Starting a game from a bundle"). A client that finds a mismatch
-  refuses to start. The host's client makes the same checks
-  in the lobby, so only a modified host can send a bad start, and it breaks
-  only that host's own private game.
-- Each client then restores the snapshot and applies the assignments.
+  refuses to start. The nation list comes from the host's client, so only a
+  modified host can send a bad start, and it breaks only that host's own
+  private game.
+- Each client then restores the snapshot and applies the assignments. The
+  game type comes from the start info, not the snapshot: a bundle's
+  snapshot is singleplayer, and a lobby's game is private.
+- The server can't replay a scenario game to settle a disputed winner,
+  since it has no bundle. The record keeps the vote.
 - Rejoining works unchanged: the server replays turns from the start, and the
   start state is reproducible.
 - Published versions are immutable, so a game record that names
@@ -597,8 +604,8 @@ Who needs it:
 
 - Creating and publishing. The API checks on create and publish. This is
   the real gate.
-- Hosting a scenario lobby. The game server checks when the lobby is
-  created (multiplayer is not built yet).
+- Hosting a scenario lobby. The game server checks the host's
+  `/users/@me` from when they joined.
 - Playing a scenario solo. Only the client checks; acceptable given the
   price.
 
@@ -657,11 +664,9 @@ are shareable.
 
 ## Open questions
 
-1. When a human takes a nation, do other players see the human's name or the
-   nation's?
-2. Do web players get a scenario browser in v1, or only join by invite?
-3. A snapshot restored on a newer build continues sensibly but runs that
+1. Do web players get a scenario browser in v1, or only join by invite?
+2. A snapshot restored on a newer build continues sensibly but runs that
    build's rules. Is that acceptable for old scenarios after a balance
    change, or should authors be prompted to re-publish from the document?
-4. Should a published scenario's document be downloadable by others so they
+3. Should a published scenario's document be downloadable by others so they
    can remix it?
