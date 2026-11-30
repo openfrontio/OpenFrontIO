@@ -305,9 +305,14 @@ function exposableAssignments(): ExperimentAssignment[] {
 /**
  * The player's arm in a ui test (infra docs/ui-experiments.md), or null:
  * show control on null. Null too while another account's groups load, and
- * always on Steam. Not tied to the catalog: a ui arm prices nothing.
+ * always on Steam. Not tied to the catalog: a ui arm prices nothing. A QA
+ * `?experiment=` arm (below) wins over all of that.
  */
 export function uiAssignment(key: string): ExperimentAssignment | null {
+  const forced = forcedArm(key);
+  if (forced !== null) {
+    return { key, surface: "ui", variant: forced, counted: false, params: {} };
+  }
   if (published === null || platform() === "steam") return null;
   if (current === null || current.account !== published.account) return null;
   return (
@@ -522,8 +527,53 @@ document.addEventListener("session-reauth", () => {
   current = { account: REAUTHING, promise };
 });
 
+// QA: force a ui test's arm in this tab with `?experiment=lobby_store` (the
+// treatment), `?experiment=lobby_store:off` (control) or
+// `?experiment=lobby_store:<variant>`; comma-separate several, and
+// `?experiment=` clears them. Kept in sessionStorage so it outlives the URL
+// changing (joining a lobby). Client only: the test needn't be running, the arm
+// is uncounted (no exposure is sent), and pricing tests can't be forced, since
+// the server prices those.
+const FORCED_KEY = "experimentsForced";
+
+function rememberForcedArms(): void {
+  try {
+    const param = new URLSearchParams(window.location.search).get("experiment");
+    if (param !== null) sessionStorage.setItem(FORCED_KEY, param);
+  } catch {
+    // Storage blocked: nothing forced.
+  }
+}
+rememberForcedArms();
+
+function forcedArm(key: string): string | null {
+  let value: string | null = null;
+  try {
+    value = sessionStorage.getItem(FORCED_KEY);
+  } catch {
+    return null;
+  }
+  for (const entry of (value ?? "").split(",")) {
+    const [name, arm] = entry.trim().split(":");
+    if (name !== key) continue;
+    if (!arm || arm === "on") return "treatment";
+    return arm === "off" ? "control" : arm;
+  }
+  return null;
+}
+
+/** Tests only: read `?experiment=` from the current URL, as on page load. */
+export function rememberForcedArmsForTest(): void {
+  rememberForcedArms();
+}
+
 /** Tests only. */
 export function resetExperimentsForTest(): void {
+  try {
+    sessionStorage.removeItem(FORCED_KEY);
+  } catch {
+    // Nothing to clear.
+  }
   generation = 0;
   current = null;
   published = null;

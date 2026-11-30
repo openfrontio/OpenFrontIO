@@ -1105,6 +1105,51 @@ describe("ui tests", () => {
     expect(Experiments.uiAssignment(UI)).toBeNull();
   });
 
+  describe("forced with ?experiment=", () => {
+    function visit(search: string) {
+      window.history.replaceState(null, "", `/${search}`);
+      Experiments.rememberForcedArmsForTest();
+      window.history.replaceState(null, "", "/");
+    }
+
+    it("forces the treatment with no groups loaded, and sends no exposure", async () => {
+      visit("?experiment=lobby_store");
+      expect(Experiments.uiAssignment(UI)).toEqual({
+        key: UI,
+        surface: "ui",
+        variant: "treatment",
+        counted: false,
+        params: {},
+      });
+      expect(await Experiments.recordExposure(UI, "ui")).toBe(false);
+      expect(exposureBodies()).toEqual([]);
+    });
+
+    it("forces control or a named arm over the player's own, per test", () => {
+      publish(uiArm("store_row"));
+      visit("?experiment=other_test:x,lobby_store:off");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("control");
+      expect(Experiments.uiAssignment("other_test")?.variant).toBe("x");
+      visit("?experiment=lobby_store:big_row");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("big_row");
+      expect(Experiments.uiAssignment("other_test")).toBeNull();
+    });
+
+    it("lasts the tab after the URL changes, until cleared", () => {
+      publish(uiArm("store_row"));
+      visit("?experiment=lobby_store:off");
+      visit("?lobby=abc");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("control");
+      visit("?experiment=");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("store_row");
+    });
+
+    it("never forces a pricing test", () => {
+      visit(`?experiment=${KEY}:deeper`);
+      expect(Experiments.experimentAssignment(KEY)).toBeNull();
+    });
+  });
+
   it("never sends a ui test from a pricing surface, nor a pricing test as ui", async () => {
     Experiments.publishExperimentsForTest(
       [uiArm("store_row"), ...assignments("deeper").assignments],
