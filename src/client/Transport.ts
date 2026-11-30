@@ -53,6 +53,7 @@ import { isDesktopShell } from "./DesktopShell";
 import { showInGameConfirm } from "./InGameModal";
 import {
   SendKickPlayerIntentEvent,
+  SendSetLobbyScenarioEvent,
   SendSpectateEvent,
   SendToggleGameStartTimer,
   SendUpdateGameConfigIntentEvent,
@@ -383,6 +384,9 @@ export class Transport {
 
     this.subscribe(SendToggleGameStartTimer, (e) =>
       this.onSendToggleGameStartTimer(e),
+    );
+    this.subscribe(SendSetLobbyScenarioEvent, (e) =>
+      this.sendIntent({ type: "set_lobby_scenario", scenario: e.scenario }),
     );
     this.subscribe(SendSpectateEvent, (e) => {
       this.lobbyConfig.spectator = e.spectator;

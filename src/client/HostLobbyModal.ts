@@ -50,6 +50,7 @@ import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
+import { SendSetLobbyScenarioEvent } from "./LobbyEvents";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -57,6 +58,13 @@ import {
   saveLobbyPreset,
 } from "./LobbyPresets";
 import { JoinLobbyEvent } from "./Main";
+import type { LobbyScenarioRef } from "./scenario/LobbyScenario";
+import "./scenario/LobbyScenarioCard";
+import {
+  type DownloadedScenario,
+  scenarioPickerAllowed,
+} from "./scenario/ScenarioPicker";
+import "./scenario/ScenarioPickerPanel";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import { UserSettings } from "./UserSettings";
 import {
@@ -157,6 +165,12 @@ export class HostLobbyModal extends BaseModal {
   @state() private showQueueConfirm: boolean = false;
   @state() private insufficientInfo: InsufficientCurrency | null = null;
   private hardBalance = 0;
+  // Whether the host may start the lobby from a scenario (the scenario
+  // editor entitlement, which the server checks too).
+  @state() private scenarioAllowed = false;
+  // The scenario the lobby starts from, as lobby info has it. While set it
+  // decides the map, the nations and the game's settings.
+  @state() private scenario: LobbyScenarioRef | null = null;
 
   @property({ attribute: false }) eventBus: EventBus | null = null;
   // Timers for debouncing slider changes
@@ -212,6 +226,7 @@ export class HostLobbyModal extends BaseModal {
       this.serverTimeOffset = calculateServerTimeOffset(lobby.serverTime);
     }
     this.lobbyStartAt = lobby.startsAt ?? null;
+    this.scenario = lobby.scenario ?? null;
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
       this.clients = lobby.clients;
@@ -698,10 +713,13 @@ export class HostLobbyModal extends BaseModal {
                 </div>`
               : nothing
           }
+          ${this.renderScenario()}
           <!-- Players joined a listed lobby for its advertised settings, so
-               they are frozen (the server rejects changes too). -->
+               they are frozen (the server rejects changes too). A scenario's
+               snapshot has its own, so the lobby's don't apply. -->
           <game-config-settings
             class="block"
+            ?hidden=${this.scenario !== null}
             .locked=${this.publiclyListed}
             .sectionGapClass=${"space-y-10"}
             .settings=${{
@@ -832,7 +850,7 @@ export class HostLobbyModal extends BaseModal {
             .lobbyCreatorClientID=${this.lobbyCreatorClientID}
             .currentClientID=${this.lobbyCreatorClientID}
             .teamCount=${this.teamCount}
-            .nationCount=${this.nations}
+            .nationCount=${this.scenario === null ? this.nations : 0}
             .onKickPlayer=${
               this.publiclyListed
                 ? undefined
@@ -945,6 +963,7 @@ export class HostLobbyModal extends BaseModal {
         (userMe !== false && userMe.player.canCreatePublicLobbies);
       this.hardBalance =
         userMe === false ? 0 : (userMe.player.currency?.hard ?? 0);
+      this.scenarioAllowed = scenarioPickerAllowed(userMe);
     });
     void fetchCosmetics().then((cosmetics) => {
       this.queuePriceHard = cosmetics?.lobbyQueue?.priceHard ?? null;
@@ -1149,7 +1168,59 @@ export class HostLobbyModal extends BaseModal {
     this.showQueueConfirm = false;
     this.insufficientInfo = null;
     this.autoStartAt = null;
+    this.scenarioAllowed = false;
+    this.scenario = null;
+    this.querySelector("scenario-picker-panel")?.reset();
   }
+
+  private renderScenario() {
+    if (this.scenario !== null) {
+      return html`<lobby-scenario-card
+        class="block mb-10"
+        .scenario=${this.scenario}
+        .onClear=${() =>
+          this.eventBus?.emit(new SendSetLobbyScenarioEvent(null))}
+      ></lobby-scenario-card>`;
+    }
+    // The server keeps scenarios off listed lobbies.
+    if (!this.scenarioAllowed || this.publiclyListed) return nothing;
+    return html`<scenario-picker-panel
+      class="block mb-10"
+      lobby
+      signedIn
+      @choose-scenario=${this.chooseScenario}
+    ></scenario-picker-panel>`;
+  }
+
+  // The server refuses a scenario without a word back (it only logs the
+  // rejected intent), so what it would refuse is checked here first.
+  private chooseScenario = (e: CustomEvent<DownloadedScenario>) => {
+    const { id, version, bundle, nations } = e.detail;
+    if (this.gameMode === GameMode.Team) {
+      showToast(translateText("scenario_picker.lobby_team_mode"), "red");
+      return;
+    }
+    const players = this.seatedPlayerCount();
+    if (players > nations.length) {
+      showToast(
+        translateText("scenario_picker.lobby_too_many_players", {
+          nations: nations.length,
+          players,
+        }),
+        "red",
+      );
+      return;
+    }
+    this.eventBus?.emit(
+      new SendSetLobbyScenarioEvent({
+        id,
+        version,
+        hash: bundle.header.hash,
+        nations: nations.map((n) => n.id),
+      }),
+    );
+    this.querySelector("scenario-picker-panel")?.reset();
+  };
 
   private async handleSelectRandomMap() {
     this.useRandomMap = true;
@@ -1724,6 +1795,8 @@ export class HostLobbyModal extends BaseModal {
       key = "private_lobby.listing_max_players_too_low";
     } else if (serverError === "listing_max_players_too_high") {
       key = "private_lobby.listing_max_players_too_high";
+    } else if (serverError === "listing_scenario") {
+      key = "private_lobby.listing_scenario";
     }
     showToast(translateText(key), "red", 3000);
   }

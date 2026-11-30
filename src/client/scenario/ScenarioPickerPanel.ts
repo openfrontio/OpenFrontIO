@@ -38,7 +38,9 @@ const PAGE_SIZE = 20;
  * The Solo modal's scenarios, collapsed until opened: the player's own
  * published scenarios and everyone's shared ones. Picking one downloads its
  * latest version and offers its playable nations. Starting the game is the
- * modal's job; this only fires `play-scenario`.
+ * modal's job; this only fires `play-scenario`. In a lobby (`lobby`) the
+ * players take the nations, so it offers the scenario itself instead and
+ * fires `choose-scenario` with the DownloadedScenario.
  */
 @customElement("scenario-picker-panel")
 export class ScenarioPickerPanel extends LitElement {
@@ -46,6 +48,8 @@ export class ScenarioPickerPanel extends LitElement {
   @property({ type: Boolean }) signedIn = false;
   /** A game is starting: no second one. */
   @property({ type: Boolean }) busy = false;
+  /** For a multiplayer lobby: pick the scenario, not a nation. */
+  @property({ type: Boolean }) lobby = false;
 
   @state() private expanded = false;
   @state() private tab: Tab = "shared";
@@ -167,6 +171,16 @@ export class ScenarioPickerPanel extends LitElement {
     this.dispatchEvent(
       new CustomEvent<PlayScenarioDetail>("play-scenario", {
         detail: { bundle: download.bundle, nationID: this.nationID },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private choose(download: DownloadedScenario) {
+    this.dispatchEvent(
+      new CustomEvent<DownloadedScenario>("choose-scenario", {
+        detail: download,
         bubbles: true,
         composed: true,
       }),
@@ -357,6 +371,25 @@ export class ScenarioPickerPanel extends LitElement {
     </div>`;
   }
 
+  private renderLobbyChoice(download: DownloadedScenario): TemplateResult {
+    return html`<div class="flex items-center gap-3">
+      <div class="flex-1 text-sm text-white/70">
+        ${translateText("scenario_picker.playable_nations", {
+          count: download.nations.length,
+        })}
+      </div>
+      <button
+        type="button"
+        class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+        data-choose-scenario
+        ?disabled=${this.busy}
+        @click=${() => this.choose(download)}
+      >
+        ${translateText("scenario_picker.use_in_lobby")}
+      </button>
+    </div>`;
+  }
+
   private renderSelected(): TemplateResult | null {
     const selected = this.selected;
     if (selected === null) return null;
@@ -375,6 +408,8 @@ export class ScenarioPickerPanel extends LitElement {
           ${translateText("scenario_picker.retry")}
         </button>
       </div>`;
+    } else if (this.lobby) {
+      body = this.renderLobbyChoice(download);
     } else {
       body = this.renderNations(download);
     }

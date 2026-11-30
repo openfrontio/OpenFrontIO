@@ -1,6 +1,7 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
+  CustomGameMap,
   PlayerType,
   Structures,
   UnitType,
@@ -76,6 +77,12 @@ import {
   trackGLInit,
 } from "./render/gl";
 import { ALL_UNIT_TYPES } from "./render/types";
+import {
+  loadLobbyScenario,
+  lobbyScenarioErrorKey,
+  scenarioStartInfo,
+} from "./scenario/LobbyScenario";
+import { useScenarioMap } from "./scenario/ScenarioBundle";
 import { versionedPathForMismatchedGame } from "./ServerList";
 import { audioMixer, initAudioMixer } from "./sound/AudioMixer";
 import { SoundManager } from "./sound/SoundManager";
@@ -287,7 +294,16 @@ export function joinLobby(
       // deduplicates in-flight loads, and prestart still re-validates the
       // authoritative map.
       const gameConfig = message.lobby.gameConfig;
-      if (gameConfig === undefined) {
+      const scenario = message.lobby.scenario;
+      if (scenario !== undefined) {
+        // A scenario lobby's map comes with its bundle: download that now,
+        // so the start doesn't wait on it. The start retries a failure and
+        // reports it.
+        loadLobbyScenario(scenario).catch((e) =>
+          console.warn("lobby: scenario download failed", e),
+        );
+      }
+      if (gameConfig === undefined || gameConfig.gameMap === CustomGameMap) {
         // No config in this broadcast — reset the debounce so a stale key /
         // streak can't prematurely trigger a preload on a later matching one.
         pendingPreloadKey = null;
@@ -310,7 +326,10 @@ export function joinLobby(
       console.log(
         `lobby: game prestarting: ${JSON.stringify(message, replacer)}`,
       );
-      void requestTerrainLoad(message.gameMap, message.gameMapSize);
+      // A Custom map is a scenario's, loaded with its bundle at start.
+      if (message.gameMap !== CustomGameMap) {
+        void requestTerrainLoad(message.gameMap, message.gameMapSize);
+      }
       prestarted = true;
       resolvePrestart();
     }
@@ -335,16 +354,47 @@ export function joinLobby(
       resolveJoin();
       // For multiplayer games, GameStartInfo is not known until game starts.
       lobbyConfig.gameStartInfo = message.gameStartInfo;
-      createClientGame(
-        lobbyConfig,
-        clientID,
-        eventBus,
-        transport,
-        userSettings,
-        terrainLoad,
-        terrainMapFileLoader,
-        () => lobbyStopped,
-      )
+      // A scenario lobby's game restores the scenario's snapshot, from the
+      // bundle the lobby downloaded. A singleplayer scenario brings its own.
+      // (A start without gameStartInfo fails in createClientGame.)
+      const scenario =
+        lobbyConfig.snapshot === undefined
+          ? lobbyConfig.gameStartInfo?.scenario
+          : undefined;
+      let scenarioFailed = false;
+      const scenarioSnapshot =
+        scenario === undefined
+          ? Promise.resolve(undefined)
+          : loadLobbyScenario(scenario, true).then(
+              ({ bundle, gameConfig }) => {
+                useScenarioMap(bundle);
+                lobbyConfig.gameStartInfo = scenarioStartInfo(
+                  message.gameStartInfo,
+                  gameConfig,
+                );
+                return bundle.snapshot;
+              },
+              (e: unknown) => {
+                scenarioFailed = true;
+                throw e;
+              },
+            );
+      const startClientID = clientID;
+      scenarioSnapshot
+        .then((snapshot) =>
+          createClientGame(
+            lobbyConfig,
+            startClientID,
+            eventBus,
+            transport,
+            userSettings,
+            // A lobby map preloaded before the scenario was picked isn't it.
+            scenario === undefined ? terrainLoad : null,
+            terrainMapFileLoader,
+            () => lobbyStopped,
+            snapshot,
+          ),
+        )
         .then((r) => {
           if (lobbyStopped) {
             // The lobby was left while this was loading. Dispose the runner
@@ -376,6 +426,18 @@ export function joinLobby(
           // than the generic crash modal (the game would crawl at ~1fps).
           if (e instanceof GLUnavailableError) {
             showGLGate(e.glStatus);
+            return;
+          }
+          if (scenarioFailed) {
+            showErrorModal(
+              lobbyScenarioErrorKey(e),
+              String(e),
+              lobbyConfig.gameID,
+              clientID,
+              true,
+              false,
+              "scenario_picker.error.start_failed",
+            );
             return;
           }
           showErrorModal(
@@ -731,6 +793,8 @@ async function createClientGame(
   terrainLoad: Promise<TerrainMapData> | null,
   mapLoader: GameMapLoader,
   isStopped?: () => boolean,
+  // A scenario lobby's snapshot: restored like a save, but not one.
+  scenarioSnapshot?: Uint8Array,
 ): Promise<ClientGameRunner | undefined> {
   if (lobbyConfig.gameStartInfo === undefined) {
     throw new Error("missing gameStartInfo");
@@ -758,7 +822,7 @@ async function createClientGame(
   const worker = new WorkerClient(
     lobbyConfig.gameStartInfo,
     clientID,
-    lobbyConfig.snapshot,
+    lobbyConfig.snapshot ?? scenarioSnapshot,
   );
   try {
     await worker.initialize();
