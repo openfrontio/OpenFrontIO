@@ -81,6 +81,9 @@ export class JingleJamPackModal extends BaseModal {
     const request = ++this.request;
     const result = await getMyPackRewards();
     if (request !== this.request) return;
+    // A failed re-check says nothing new: keep what the last good answer showed, or
+    // a tier already received or processing would offer Donate again.
+    if (result.kind === "error" && this.status.kind === "ok") return;
     this.status = result;
   }
 

@@ -430,6 +430,32 @@ describe("<jj-pack-modal>", () => {
     expect(tab.location.href).toBe("");
   });
 
+  it("a failed re-check keeps what the last one showed, so no Donate comes back", async () => {
+    await open(
+      api({
+        status: 200,
+        body: {
+          granted: [{ tier: "title", at: "x" }],
+          pending: [{ tier: "pattern", at: "x" }],
+        },
+      }),
+    );
+    const failing = api({ status: 500 });
+    vi.stubGlobal("fetch", failing);
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(failing).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(listState()).toBe("ok");
+    expect(tierEl("title")?.querySelector(".jj-pack-received")).not.toBe(null);
+    expect(tierEl("pattern")?.querySelector(".jj-pack-pending")).not.toBe(null);
+    expect(tierEl("bundle")?.querySelector(".jj-pack-pending")).not.toBe(null);
+    for (const id of ["title", "pattern", "bundle"]) {
+      expect(donateBtn(id)).toBe(null);
+    }
+    expect(el.querySelector(".jj-pack-notice")).toBe(null);
+  });
+
   it("checks again when the player comes back to the tab", async () => {
     const fetchMock = api(none);
     await open(fetchMock);

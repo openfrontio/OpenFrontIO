@@ -17,7 +17,7 @@ vi.mock("../src/client/CrazyGamesSDK", () => ({
   },
 }));
 
-const { clearLocalSession, reauthAfterPortalChange, userAuth } =
+const { clearLocalSession, logOut, reauthAfterPortalChange, userAuth } =
   await import("../src/client/Auth");
 const { ClientEnv } = await import("../src/client/ClientEnv");
 
@@ -112,5 +112,99 @@ describe("reauthAfterPortalChange", () => {
     expect(seen).toEqual(["session-reauth"]);
     await done.catch(() => {});
     document.removeEventListener("session-reauth", listener);
+  });
+});
+
+// logOut() clears the local session once its request is done, which can be after
+// a portal sign-in has already put a new session in place.
+describe("logOut", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    (window as unknown as { BOOTSTRAP_CONFIG: unknown }).BOOTSTRAP_CONFIG = {
+      gameEnv: "prod",
+      numWorkers: 1,
+      turnstileSiteKey: "x",
+      jwtAudience: "openfront.dev",
+      instanceId: "desktop",
+      gitCommit: "test",
+    };
+    ClientEnv.reset();
+  });
+
+  afterEach(() => {
+    clearLocalSession();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete (window as unknown as { BOOTSTRAP_CONFIG?: unknown })
+      .BOOTSTRAP_CONFIG;
+    ClientEnv.reset();
+  });
+
+  // /auth/refresh hands out a session; /auth/logout waits until `answer` is called.
+  function api() {
+    let answer: () => void = () => {};
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/auth/logout")) {
+        return new Promise((resolve, reject) => {
+          answer = () => resolve({ ok: true, status: 200 });
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("timed out", "TimeoutError")),
+          );
+        });
+      }
+      return {
+        status: 200,
+        json: async () => ({ jwt: "jwt-value", expiresIn: 3600 }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return { fetchMock, answer: () => answer() };
+  }
+
+  it("clears the session it was asked to end", async () => {
+    const { answer } = api();
+    await userAuth();
+    const { seen, stop } = listen();
+    const done = logOut();
+    answer();
+    expect(await done).toBe(true);
+    stop();
+    expect(seen).toEqual(["session-cleared"]);
+  });
+
+  it("leaves a session a portal sign-in installed while it was in flight", async () => {
+    const { answer } = api();
+    await userAuth();
+    const { seen, stop } = listen();
+    const done = logOut();
+    await reauthAfterPortalChange();
+    answer();
+    await done;
+    stop();
+    expect(seen).toEqual([]);
+  });
+
+  it("gives up on a logout request that never answers, and still clears", async () => {
+    const timers: AbortController[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      expect(ms).toBe(10_000);
+      const c = new AbortController();
+      timers.push(c);
+      return c.signal;
+    });
+    const { fetchMock } = api();
+    await userAuth();
+    const { seen, stop } = listen();
+    const done = logOut();
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/auth/logout"),
+        expect.anything(),
+      ),
+    );
+    timers.forEach((c) => c.abort());
+    expect(await done).toBe(false);
+    stop();
+    expect(seen).toEqual(["session-cleared"]);
   });
 });
