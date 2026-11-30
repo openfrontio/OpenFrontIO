@@ -53,6 +53,12 @@ import type { ExecRecord, SnapshotWriter } from "../snapshot/SnapshotContext";
 import { RailNetwork } from "./RailNetwork";
 import { Stats } from "./Stats";
 
+/** Who a human taking over a player is, as their start info gives it. */
+export type PlayerIdentity = Pick<
+  PlayerInfo,
+  "name" | "clanTag" | "isLobbyCreator" | "friends"
+>;
+
 export interface OwnerComp {
   owner: Player;
 }
@@ -629,7 +635,11 @@ export interface Game extends GameLike {
   addExecution(...exec: Execution[]): void;
   executions(): Execution[];
   removeExecution(exec: Execution): void;
-  takeoverPlayer(player: Player | PlayerID, localClientID: ClientID): void;
+  takeoverPlayer(
+    player: Player | PlayerID,
+    localClientID: ClientID,
+    identity?: PlayerIdentity,
+  ): void;
   convertHumanToNation(player: Player | PlayerID, gameID: GameID): Execution;
   clearHumanPlayer(player: Player | PlayerID): void;
   clearOtherHumans(keptPlayer: Player | PlayerID): void;

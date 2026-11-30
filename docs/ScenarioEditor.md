@@ -490,8 +490,11 @@ scenario: { id, version, hash, assignments: [{ clientID, nationID }] }
 `createGameRunnerFromSnapshot` restores the snapshot, then calls the
 existing `takeoverPlayer` once per assignment, in list order. `takeoverPlayer`
 already removes the nation's AI execution and rebinds the player to a client.
-Because the start state is "snapshot plus assignments" and both are in the
-start info, every client and every replay reaches the same state.
+The player takes the client's name, clan tag and lobby-creator flag from the
+start info, so others see who plays it; the nation keeps its id, flag, team
+and everything it owns. Because the start state is "snapshot plus
+assignments" and both are in the start info, every client and every replay
+reaches the same state.
 
 `playable` is a field on the nation player, set by `set_nation`, so the
 snapshot stores it with the rest of the player. Before any takeover, the

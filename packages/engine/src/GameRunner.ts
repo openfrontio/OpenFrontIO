@@ -211,8 +211,15 @@ function assignScenarioNations(game: Game, gameStart: GameStartInfo): void {
   if (clients.size !== players.size) {
     throw new Error("scenario: a player has no nation");
   }
+  // Others see the player's own name and clan tag, as in any other game.
   for (const { clientID, nationID } of assignments) {
-    game.takeoverPlayer(nationID, clientID);
+    const player = gameStart.players.find((p) => p.clientID === clientID)!;
+    game.takeoverPlayer(nationID, clientID, {
+      name: player.username,
+      clanTag: player.clanTag,
+      isLobbyCreator: player.isLobbyCreator ?? false,
+      friends: player.friends ?? [],
+    });
   }
 }
 
