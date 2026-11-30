@@ -9,34 +9,34 @@
   "author": "jaziciz",
   "nations": [
     {
-      "coordinates": [710, 648],
-      "flag": "Nunavut",
-      "name": "Sanikiluaq"
-    },
-    {
-      "coordinates": [297, 284],
-      "flag": "Nunavut",
-      "name": "Split Island"
-    },
-    {
-      "coordinates": [282, 955],
-      "flag": "Nunavut",
-      "name": "Kugong Island"
-    },
-    {
-      "coordinates": [463, 1372],
+      "coordinates": [527, 1583],
       "flag": "Nunavut",
       "name": "South Camp"
     },
     {
-      "coordinates": [1015, 972],
+      "coordinates": [822, 760],
+      "flag": "Nunavut",
+      "name": "Sanikiluaq"
+    },
+    {
+      "coordinates": [1181, 1142],
       "flag": "Nunavut",
       "name": "Tukarak Island"
     },
     {
-      "coordinates": [413, 227],
+      "coordinates": [325, 1096],
+      "flag": "Nunavut",
+      "name": "Kugong Island"
+    },
+    {
+      "coordinates": [789, 1221],
       "flag": "",
       "name": "Ancient Cyanobacteria"
+    },
+    {
+      "coordinates": [401, 340],
+      "flag": "Nunavut",
+      "name": "Split Island"
     }
   ]
 }
