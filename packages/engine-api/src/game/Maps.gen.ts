@@ -458,6 +458,7 @@ export const maps: readonly MapInfo[] = [
     defaultNationCount: 10,
     author: "jaziciz",
     descriptionKey: "map_description.belcherislands",
+    location: { lat: 56.3, lon: -79.3 },
   },
   {
     id: "Benelux",
