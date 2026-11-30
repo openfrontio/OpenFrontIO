@@ -61,8 +61,10 @@ export function buildPlayerCardView(
       title === undefined
         ? null
         : { name: title.name, text: title.text, accent: title.accent },
-    trackers:
-      card?.trackers.map((t) => ({ stat: t.stat, value: t.value })) ?? [],
+    // A tracker with no value (win rate under 10 games) shows no line.
+    trackers: (card?.trackers ?? []).flatMap((t) =>
+      t.value === undefined ? [] : [{ stat: t.stat, value: t.value }],
+    ),
   };
 }
 
@@ -81,6 +83,19 @@ export function defaultPlayerCardView(
     title: null,
     trackers: [],
   };
+}
+
+// A tracker's value as the card shows it: win rate as a whole percent
+// ("57%"), the rest through formatTracker.
+export function formatTrackerValue(
+  stat: TrackerStat,
+  value: number,
+  compact: boolean,
+): string {
+  if (stat === "win_rate" && Number.isFinite(value)) {
+    return `${Math.round(value)}%`;
+  }
+  return formatTracker(value, compact);
 }
 
 // A tracker's value: "38,912", or "38.9k" / "1.2M" where space is short.

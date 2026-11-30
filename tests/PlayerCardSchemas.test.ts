@@ -1,5 +1,9 @@
 import { UserMeResponseSchema } from "@openfront/shared/ApiSchemas";
 import {
+  FREE_TRACKER_STATS,
+  isFreeTrackerStat,
+} from "@openfront/shared/CardTrackers";
+import {
   CosmeticPackItemSchema,
   CosmeticsSchema,
   defaultCardBackground,
@@ -62,15 +66,35 @@ describe("PlayerCard wire schema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("tracker stats are the launch set", () => {
+  it("tracker stats are the launch set plus win rate; three are free", () => {
     expect(TrackerStatSchema.options).toEqual([
       "wins",
       "games_played",
+      "win_rate",
       "nukes_launched",
       "conquests",
       "best_elo",
       "ffa_peak_rating",
     ]);
+    expect(FREE_TRACKER_STATS).toEqual(["wins", "games_played", "win_rate"]);
+    expect(isFreeTrackerStat("win_rate")).toBe(true);
+    expect(isFreeTrackerStat("best_elo")).toBe(false);
+  });
+
+  it("a tracker with no value (win rate under 10 games) round-trips with none", () => {
+    const Wire = zb.object(WirePlayerSchema.shape);
+    const card: PlayerCard = {
+      trackers: [{ stat: "win_rate" }, { stat: "wins", value: 3 }],
+    };
+    const decoded = Wire.parseBytes(
+      Wire.serialize({
+        clientID: "aB3dEf7h",
+        username: "Volt",
+        clanTag: null,
+        card,
+      }),
+    );
+    expect(decoded.card).toEqual(card);
   });
 
   it("refs (the @me card) carry no publicId", () => {
@@ -277,6 +301,30 @@ describe("@me card fields", () => {
     expect(parsed.player.card).toEqual({
       title: "warmonger",
       trackers: [{ stat: "wins", value: 3 }],
+    });
+  });
+
+  it("win rate with a null or missing value keeps the tracker, with no value", () => {
+    const parsed = UserMeResponseSchema.parse(
+      userMe({
+        card: {
+          background: null,
+          title: null,
+          taunt: null,
+          trackers: [
+            { stat: "win_rate", value: null },
+            { stat: "games_played" },
+            { stat: "wins", value: 3 },
+          ],
+        },
+      }),
+    );
+    expect(parsed.player.card).toEqual({
+      trackers: [
+        { stat: "win_rate" },
+        { stat: "games_played" },
+        { stat: "wins", value: 3 },
+      ],
     });
   });
 
