@@ -267,7 +267,9 @@ export class JingleJamBanner extends LitElement {
           class="relative flex items-center gap-3 px-3 pt-2.5 lg:gap-4 lg:px-4 lg:pt-3"
         >
           ${jingleJamEventLogo("md")}
-          <span class="${label} shrink-0 text-cyber-yellow"
+          <!-- The label is what gives way on a narrow phone (it wraps), so neither
+               logo is ever pushed into the panel's clipped edge. -->
+          <span class="${label} text-cyber-yellow"
             >${translateText(ended ? "jingle_jam.thanks" : "jingle_jam.eyebrow")}</span
           >
           <span class="h-7 w-px shrink-0 bg-white/15" aria-hidden="true"></span>
