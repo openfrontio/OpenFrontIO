@@ -919,6 +919,7 @@ export async function startWorker() {
         let friends: string[] = [];
         let ownedClanTags: string[] = [];
         let trusted = false;
+        let scenarioEditor = false;
         let levelBadge: LevelBadge | undefined;
         let cardRefs: PlayerCardRefs | null | undefined;
         let accountUsername:
@@ -959,6 +960,7 @@ export async function startWorker() {
           ownedClanTags = result.response.player.clans?.map((c) => c.tag) ?? [];
           accountUsername = result.response.player;
           trusted = result.response.player.trustTier === "trusted";
+          scenarioEditor = result.response.player.scenarioEditor === true;
           // Display-only: the roster badge comes from this lookup alone, never
           // from the join message. None when the player hides their level.
           levelBadge = levelBadgeForPlayer(result.response.player);
@@ -1054,6 +1056,7 @@ export async function startWorker() {
           privilegeRefresher
             .get()
             .resolveCard(flares ?? [], cardRefs, publicId),
+          scenarioEditor,
         );
 
         const joinResult = gm.joinClient(client, clientMsg.gameID);
@@ -1179,6 +1182,10 @@ export function getListingEligibilityError(
   }
   if (game.hasHostCheats()) {
     return "listing_host_cheats_enabled";
+  }
+  // Scenario lobbies aren't listed yet: they are invite only.
+  if (game.hasScenario()) {
+    return "listing_scenario";
   }
   const cap =
     maxPlayers ?? (game.isListed() ? undefined : game.gameConfig.maxPlayers);

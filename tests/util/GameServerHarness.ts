@@ -121,6 +121,7 @@ export interface ClientOpts {
   claims?: Client["claims"];
   levelBadge?: Client["levelBadge"];
   card?: Client["card"];
+  scenarioEditor?: boolean;
 }
 
 let nextClient = 1;
@@ -151,6 +152,7 @@ export function makeClient(opts: ClientOpts = {}): Client {
     opts.device,
     opts.levelBadge,
     opts.card,
+    opts.scenarioEditor ?? false,
   );
 }
 

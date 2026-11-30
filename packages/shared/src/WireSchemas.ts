@@ -1,4 +1,4 @@
-import { GameMapSize, GameMapType } from "@openfront/engine-api/game/GameTypes";
+import { GameMapSize } from "@openfront/engine-api/game/GameTypes";
 import {
   ArchivedPlayerStatsSchema,
   PlayerStatsSchema,
@@ -26,6 +26,7 @@ import {
   JoinUsernameSchema,
   MappedID,
   PlayerSchema,
+  ScenarioVersionSchema,
   TurnSchema,
   UsernameSchema,
   WinnerSchema,
@@ -280,6 +281,9 @@ export const GameInfoSchema = z.object({
   // Scheduled public lobbies only: the client who paid to boost the lobby to
   // the front of its queue.
   boostedBy: z.string().optional(),
+  // Scenario lobbies only: the published version the game starts from, and
+  // how many players its nations seat. The nations are assigned at start.
+  scenario: ScenarioVersionSchema.extend({ nationCount: zb.uint() }).optional(),
 });
 
 // Browser-facing lobby info. Master/worker-internal fields (the creator hash
@@ -517,7 +521,8 @@ export const ServerPingMessageSchema = z.object({
 
 export const ServerPrestartMessageSchema = z.object({
   type: z.literal("prestart"),
-  gameMap: z.enum(GameMapType),
+  // Custom for a scenario lobby: its map comes with the bundle.
+  gameMap: GameConfigSchema.shape.gameMap,
   gameMapSize: z.enum(GameMapSize),
 });
 

@@ -143,7 +143,9 @@ function loadGameMap(
  * Rebuilds a runner from a snapshot (see snapshot/README.md). The game resumes
  * at the snapshot's tick: the first turn added afterwards is the turn for
  * that tick. Only runtime details (game id, listing) come from `gameStart`;
- * the config, players and all state come from the snapshot.
+ * the config, players and all state come from the snapshot. A scenario start
+ * also takes its game type from `gameStart`: the bundle's snapshot is always
+ * singleplayer, and a lobby's game is not.
  */
 export async function createGameRunnerFromSnapshot(
   gameStart: GameStartInfo,
@@ -155,7 +157,14 @@ export async function createGameRunnerFromSnapshot(
   const header = readSnapshotHeader(snapshot);
   const gameMap = await loadGameMap(header.gameConfig, map);
   const game = restoreGame(snapshot, {
-    config: (gc) => new EngineConfig(gc, false, gameStart.listed),
+    config: (gc) =>
+      new EngineConfig(
+        gameStart.scenario !== undefined
+          ? { ...gc, gameType: gameStart.config.gameType }
+          : gc,
+        false,
+        gameStart.listed,
+      ),
     gameMap: gameMap.gameMap,
     miniGameMap: gameMap.miniGameMap,
     teamGameSpawnAreas: gameMap.teamGameSpawnAreas,

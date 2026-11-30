@@ -1,4 +1,6 @@
 import {
+  CustomGameMap,
+  GameMapSize,
   GameMode,
   GameType,
   HumansVsNations,
@@ -14,6 +16,8 @@ import {
   GameConfigPatch,
   GameID,
   Intent,
+  LobbyScenario,
+  ScenarioStart,
   StampedIntent,
   TeamCountConfig,
   Tribe,
@@ -58,7 +62,7 @@ import {
   encodeServerMessage,
 } from "@openfront/shared/ZbinWire";
 import { ZbContext } from "@openfront/zbin";
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomBytes, randomInt } from "crypto";
 import ipAnonymize from "ip-anonymize";
 import { Logger } from "winston";
 import WebSocket from "ws";
@@ -278,6 +282,13 @@ export class GameServer {
   // ListingState.ts).
   private readonly listing = new ListingState();
 
+  // The scenario this private lobby starts from (set_lobby_scenario), and
+  // the map and cap it had before, which clearing the scenario restores.
+  private scenario?: {
+    lobby: LobbyScenario;
+    previous: Pick<GameConfig, "gameMap" | "gameMapSize" | "maxPlayers">;
+  };
+
   // A pool member other than the entry is never listed, so it has no listing
   // deadline of its own and takes the entry's; otherwise nothing starts it.
   private poolAutoStartAt?: number;
@@ -374,10 +385,75 @@ export class GameServer {
   }
 
   public updateGameConfig(gameConfig: GameConfigPatch): void {
-    applyGameConfigPatch(this.gameConfig, gameConfig);
+    applyGameConfigPatch(this.gameConfig, this.withinScenario(gameConfig));
     // A lowered cap (the admin bot can set one) may already be met; without
     // this the lobby would wait for the next join to notice it is full.
     this.markFullIfAutoStarting();
+  }
+
+  // While a scenario is set, it decides the map and the teams, and its
+  // nations cap the lobby. The host's client sends its whole config on every
+  // change, so those keys are dropped rather than the patch refused, and the
+  // cap can only go down.
+  private withinScenario(patch: GameConfigPatch): GameConfigPatch {
+    if (this.scenario === undefined) return patch;
+    const nations = this.scenario.lobby.nations.length;
+    // applyGameConfigPatch leaves an undefined key alone.
+    return {
+      ...patch,
+      gameMap: undefined,
+      gameMapSize: undefined,
+      gameMode: undefined,
+      playerTeams: undefined,
+      maxPlayers:
+        patch.maxPlayers === undefined
+          ? undefined
+          : Math.min(patch.maxPlayers ?? nations, nations),
+    };
+  }
+
+  private setScenario(
+    client: Client | undefined,
+    scenario: LobbyScenario,
+  ): IntentOutcome {
+    if (client?.scenarioEditor !== true) {
+      return {
+        status: 403,
+        error: "hosting a scenario needs the scenario editor",
+      };
+    }
+    // Every player takes a nation, so a lobby can't hold more players.
+    if (this.playerCount() > scenario.nations.length) {
+      return { status: 409, error: "more players than scenario nations" };
+    }
+    // The scenario's nations are the sides; lobby teams don't apply.
+    if (this.gameConfig.gameMode === GameMode.Team) {
+      return { status: 409, error: "a scenario lobby can't be a team game" };
+    }
+    this.scenario = {
+      lobby: scenario,
+      // Switching scenarios keeps what the lobby had before the first.
+      previous: this.scenario?.previous ?? {
+        gameMap: this.gameConfig.gameMap,
+        gameMapSize: this.gameConfig.gameMapSize,
+        maxPlayers: this.gameConfig.maxPlayers,
+      },
+    };
+    // The map comes from the bundle, which every bundle has at Normal size.
+    this.gameConfig.gameMap = CustomGameMap;
+    this.gameConfig.gameMapSize = GameMapSize.Normal;
+    this.gameConfig.maxPlayers = scenario.nations.length;
+    return { status: 200 };
+  }
+
+  private clearScenario(): void {
+    if (this.scenario === undefined) return;
+    Object.assign(this.gameConfig, this.scenario.previous);
+    this.scenario = undefined;
+  }
+
+  public hasScenario(): boolean {
+    return this.scenario !== undefined;
   }
 
   // Filling up starts host-less games (public, matchmade, admin bot) and
@@ -479,6 +555,17 @@ export class GameServer {
           );
         }
         return finish({ status: 200 });
+      }
+
+      // Lobby state, never a turn: the engine has no execution for it.
+      case "set_lobby_scenario": {
+        if (stamped.scenario === null) {
+          this.clearScenario();
+          return finish({ status: 200 });
+        }
+        return finish(
+          this.setScenario(this.clients.get(actor.clientID), stamped.scenario),
+        );
       }
 
       case "toggle_pause": {
@@ -1139,6 +1226,34 @@ export class GameServer {
     this.convertClanOverflowToSpectators();
 
     const friendsFor = friendsLookup(this.clients.active());
+    const players = this.clients.players();
+
+    let scenario: ScenarioStart | undefined;
+    if (this.scenario !== undefined) {
+      const { nations, ...version } = this.scenario.lobby;
+      // The lobby cap keeps this from happening; a start that can't seat
+      // everyone would fail on every client.
+      if (players.length > nations.length) {
+        this.log.error("more players than scenario nations", {
+          players: players.length,
+          nations: nations.length,
+        });
+        return;
+      }
+      // Each player gets a random nation, drawn here so no client picks.
+      const shuffled = [...nations];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      scenario = {
+        ...version,
+        assignments: players.map((c, i) => ({
+          clientID: c.clientID,
+          nationID: shuffled[i],
+        })),
+      };
+    }
 
     // allowedPublicIds / nameRevealPublicIds hold account publicIds and are
     // enforced server-side against this.gameConfig (joinClient / seesReal).
@@ -1151,7 +1266,7 @@ export class GameServer {
       lobbyCreatedAt: this.createdAt,
       visibleAt: this.visibleAt,
       config,
-      players: this.clients.players().map((c) => ({
+      players: players.map((c) => ({
         username: c.username,
         clanTag: this.startClanTag(c),
         clientID: c.clientID,
@@ -1162,6 +1277,7 @@ export class GameServer {
         card: c.card,
       })),
       tribes: this.tribes,
+      scenario,
     });
     if (!result.success) {
       const error = z.prettifyError(result.error);
@@ -1720,6 +1836,12 @@ export class GameServer {
       featured: this.listing.isFeatured() ? true : undefined,
       queued: this.listing.isQueued() ? true : undefined,
       boostedBy: this.boostedBy,
+      scenario: this.scenario && {
+        id: this.scenario.lobby.id,
+        version: this.scenario.lobby.version,
+        hash: this.scenario.lobby.hash,
+        nationCount: this.scenario.lobby.nations.length,
+      },
     };
   }
 
@@ -2059,6 +2181,19 @@ export class GameServer {
       this.archiveGame(voted, votedAgreed);
       return;
     }
+    // A scenario game starts from a bundle the server never downloads, so
+    // it can't be replayed here. The vote stands, checked only if two IPs
+    // agreed.
+    if (this.gameStartInfo.scenario !== undefined) {
+      this.log.info("scenario game, archiving the vote without a replay", {
+        gameID: this.id,
+        voted: voted?.winner,
+        candidates,
+        backers,
+      });
+      this.archiveGame(voted, votedAgreed);
+      return;
+    }
     const reason =
       candidates > 1
         ? "disputed"
@@ -2227,6 +2362,7 @@ export class GameServer {
         [...this.reports.values()],
         this.publicGameType,
         statsAgreed,
+        this.gameStartInfo.scenario,
       ),
     );
   }
