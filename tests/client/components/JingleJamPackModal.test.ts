@@ -802,6 +802,48 @@ describe("<jj-pack-modal>", () => {
       expect(thanks()?.getAttribute("data-tier")).toBe("pattern");
     });
 
+    it("no thank-you when it couldn't tell what the player had before Donate", async () => {
+      rewards = { status: 500 };
+      el.open({ tiers });
+      await until(() => expect(listState()).toBe("error"));
+      await el.updateComplete;
+      donateBtn("title")!.click();
+      await until(() => expect(waitingEl("title")).toBeTruthy());
+      rewards = {
+        status: 200,
+        body: { granted: [{ tier: "title", at: "x" }] },
+      };
+      await tick(15_000);
+      expect(thanks()).toBe(null);
+      expect(waitingEl("title")).toBe(null);
+      expect(tierEl("title")?.querySelector(".jj-pack-received")).not.toBe(
+        null,
+      );
+    });
+
+    it("two grants that land in separate checks are thanked together", async () => {
+      await openAndDonate("pattern");
+      donateBtn("title")!.click();
+      await until(() => expect(waitingEl("title")).toBeTruthy());
+      rewards = {
+        status: 200,
+        body: { granted: [{ tier: "pattern", at: "x" }] },
+      };
+      await tick(15_000);
+      expect(thanks()?.getAttribute("data-tier")).toBe("pattern");
+      rewards = {
+        status: 200,
+        body: {
+          granted: [
+            { tier: "pattern", at: "x" },
+            { tier: "title", at: "x" },
+          ],
+        },
+      };
+      await tick(15_000);
+      expect(thanks()?.getAttribute("data-tier")).toBe("bundle");
+    });
+
     it("Open inventory closes this window and shows the inventory", async () => {
       await openAndDonate("pattern");
       rewards = {

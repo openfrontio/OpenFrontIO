@@ -38,10 +38,12 @@ export class JingleJamPackModal extends BaseModal {
   // The donate link, when the browser blocked the tab we opened for it.
   @state() private blockedUrl: string | null = null;
   // Tiers donated to from this window since it opened, with the donate link and when
-  // to stop checking for the grant.
+  // to stop checking for the grant. `known`: whether the tier was known not to be
+  // received when Donate was clicked; until it is, a received answer can't be a
+  // thank-you, because the donation may not have happened.
   @state() private waiting = new Map<
     PackTierId,
-    { url: string; until: number }
+    { url: string; until: number; known: boolean }
   >();
   @state() private thanks: PackTierId | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
@@ -123,7 +125,13 @@ export class JingleJamPackModal extends BaseModal {
   private setWaiting(tier: PackTierId, url: string | null): void {
     const waiting = new Map(this.waiting);
     if (url === null) waiting.delete(tier);
-    else waiting.set(tier, { url, until: Date.now() + WAIT_MS });
+    else {
+      waiting.set(tier, {
+        url,
+        until: Date.now() + WAIT_MS,
+        known: this.status.kind === "ok",
+      });
+    }
     this.waiting = waiting;
     this.syncPoll();
   }
@@ -162,17 +170,26 @@ export class JingleJamPackModal extends BaseModal {
   // Only for what was donated from this window: a tier already received when it
   // opened was never waiting.
   private thankFor(received: Set<PackTierId>): void {
-    const got = [...this.waiting.keys()].filter((t) => received.has(t));
-    if (got.length === 0) return;
+    const got: PackTierId[] = [];
     const waiting = new Map(this.waiting);
-    for (const t of got) waiting.delete(t);
+    for (const [t, w] of this.waiting) {
+      if (!received.has(t)) {
+        if (!w.known) waiting.set(t, { ...w, known: true });
+      } else {
+        waiting.delete(t);
+        if (w.known) got.push(t);
+      }
+    }
     this.waiting = waiting;
     this.syncPoll();
+    if (got.length === 0) return;
+    // Grants land in separate polls, so add to a thank-you still on screen.
+    const all = new Set(got);
+    if (this.thanks !== null) all.add(this.thanks);
     this.thanks =
-      got.includes("bundle") ||
-      (got.includes("pattern") && got.includes("title"))
+      all.has("bundle") || (all.has("pattern") && all.has("title"))
         ? "bundle"
-        : got[0];
+        : [...all][0];
   }
 
   private async donate(tier: PackTierId): Promise<void> {
