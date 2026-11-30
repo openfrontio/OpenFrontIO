@@ -698,6 +698,11 @@ export const UserMeResponseSchema = z.object({
     // null both mean a rename is allowed.
     nextUsernameChangeAt: z.iso.datetime().nullable().optional(),
     flares: z.string().array().optional(),
+    // The scenario editor entitlement (docs/ScenarioEditor.md, "Entitlement"),
+    // computed live by the API with the same rule it gates create and publish
+    // on. Absent on an API that predates it; a malformed value reads as
+    // absent, since the game server parses this response at join.
+    scenarioEditor: z.boolean().optional().catch(undefined),
     achievements: z.object({
       singleplayerMap: z.array(SingleplayerMapAchievementSchema),
       // Optional with a default rather than required: prod and staging deploy

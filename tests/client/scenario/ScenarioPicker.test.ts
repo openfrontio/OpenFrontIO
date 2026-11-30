@@ -38,8 +38,11 @@ import { MAX_BUNDLE_DOWNLOAD_BYTES } from "../../../src/client/scenario/Scenario
 const ID = "abcdefghijklmnopqrstuv";
 const GZIPPED = new Uint8Array([1, 2, 3]);
 
-function userMe(flares?: string[]): UserMeResponse {
-  return { user: {}, player: { publicId: "p", flares } } as UserMeResponse;
+function userMe(flares?: string[], scenarioEditor?: boolean): UserMeResponse {
+  return {
+    user: {},
+    player: { publicId: "p", flares, scenarioEditor },
+  } as UserMeResponse;
 }
 
 function header(
@@ -63,8 +66,13 @@ function version(v: number, hash: string, sizeBytes = 1000) {
 }
 
 describe("scenarioPickerAllowed", () => {
-  it("offers scenarios only to accounts with the scenario editor flare", () => {
+  it("offers scenarios only to accounts with the scenario editor entitlement", () => {
     expect(scenarioPickerAllowed(false)).toBe(false);
+    expect(scenarioPickerAllowed(userMe(undefined, true))).toBe(true);
+    expect(scenarioPickerAllowed(userMe(undefined, false))).toBe(false);
+  });
+
+  it("falls back to the flare on an API without the entitlement field", () => {
     expect(scenarioPickerAllowed(userMe())).toBe(false);
     expect(scenarioPickerAllowed(userMe(["other"]))).toBe(false);
     expect(scenarioPickerAllowed(userMe(["other", "scenario_editor"]))).toBe(

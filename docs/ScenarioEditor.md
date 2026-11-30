@@ -31,8 +31,8 @@ In:
 - Test play from the editor.
 - Save drafts and publish to the API. Play published scenarios in
   singleplayer and in private multiplayer lobbies with host nation assignment.
-- Creating or publishing needs the entitlement, which for now is granted
-  only by owning the game on Steam.
+- Creating or publishing needs the entitlement: owning the Deluxe DLC on
+  Steam, or the `scenario_editor` flare (see "Entitlement").
 
 Out, for now:
 
@@ -511,6 +511,7 @@ nowhere for an unassigned player to spawn.
 
 ### Singleplayer
 
+Needs the entitlement, checked only by the client (see "Entitlement").
 Pick a scenario, pick a playable nation, download the bundle, check its
 hash, start. As with saved games today, a game started from a snapshot is
 not archived and awards nothing.
@@ -522,6 +523,8 @@ the editor when it ends. No upload.
 
 ### Multiplayer
 
+- Only the host needs the entitlement, and the game server checks it when
+  the lobby is created. Joining a scenario lobby does not need it.
 - The host picks a scenario in a private lobby. The lobby's capacity is the
   number of playable nations, which the host's client sends with the
   scenario.
@@ -550,7 +553,7 @@ the editor when it ends. No upload.
 
 ## Storage and API
 
-The API is the source of truth. Bytes live in R2. Steam is only how the
+The API is the source of truth. Bytes live in R2. Steam is only one way the
 entitlement is granted.
 
 ```
@@ -573,15 +576,34 @@ DELETE /scenarios/:id                      unpublish             (owner, moderat
 
 ### Entitlement
 
-One account-level flag, `scenario_editor`.
+Owning the **Deluxe DLC** on Steam, or the admin-granted `scenario_editor`
+flare (testers, comps, later a web purchase).
 
-- Granted when the API verifies Steam ownership for a linked account.
-- Checked by the API on create and publish. This is the real gate.
-- Because it is on the account, a player who bought on Steam and logs in on
-  web already has it, and a later web purchase is just another way to set
-  the same flag.
+- Family Sharing counts. Timed trials, free weekends and the base game alone
+  don't. About a month after Deluxe, owning the base game on Steam will
+  count too (not built yet).
+- The API derives it live from Steam ownership and stores nothing, so a
+  refund or lost ownership ends it. Existing drafts still save and
+  published scenarios stay playable.
+- It is on the account: it follows the Steam account linked to it, so a
+  player who bought on Steam and logs in on web already has it.
+- `/users/@me` reports it as `player.scenarioEditor`, by the same rule the
+  API gates on.
 
-The client shows the editor's menu entry only when the API reports the flag.
+Who needs it:
+
+- Creating and publishing. The API checks on create and publish. This is
+  the real gate.
+- Hosting a scenario lobby. The game server checks when the lobby is
+  created (multiplayer is not built yet).
+- Playing a scenario solo. Only the client checks; acceptable given the
+  price.
+
+Joining a friend's scenario lobby does not need it. Bundles and thumbnails
+stay publicly downloadable, since joiners and replays need them, so a
+determined player could play solo with a modified client. That is accepted.
+
+The client shows the editor's menu entry only when `/users/@me` reports it.
 That is a convenience, not a gate: the client is open source, so anyone can
 open the editor in their own build. What they cannot do is create or publish
 on the API.
@@ -623,21 +645,20 @@ are shareable.
 
 ## Later
 
-- **Steam Workshop** as an index. A Workshop item holds only a scenario id;
-  subscribing makes the client fetch the bundle from the API as usual.
-- **Web purchase**: another way to set the same account flag. The editor is
+- **Steam Workshop** as an index, once multiplayer works. A Workshop item
+  holds only a scenario id; subscribing makes the client fetch the bundle
+  from the API as usual.
+- **Web purchase**: grants the same `scenario_editor` flare. The editor is
   already in every build.
 - Units, team scenarios, triggers.
 
 ## Open questions
 
-1. Does every player in a scenario lobby need the entitlement, or only the
-   host? This doc assumes only the host.
-2. When a human takes a nation, do other players see the human's name or the
+1. When a human takes a nation, do other players see the human's name or the
    nation's?
-3. Do web players get a scenario browser in v1, or only join by invite?
-4. A snapshot restored on a newer build continues sensibly but runs that
+2. Do web players get a scenario browser in v1, or only join by invite?
+3. A snapshot restored on a newer build continues sensibly but runs that
    build's rules. Is that acceptable for old scenarios after a balance
    change, or should authors be prompted to re-publish from the document?
-5. Should a published scenario's document be downloadable by others so they
+4. Should a published scenario's document be downloadable by others so they
    can remix it?
