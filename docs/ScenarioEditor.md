@@ -534,9 +534,9 @@ the editor when it ends. No upload.
   `set_lobby_scenario` intent: `{id, version, hash}` and the playable
   nation ids, which the host's client reads from the bundle. Setting null
   clears it, and the lobby gets back its map and player cap.
-- The lobby's capacity is the number of playable nations. The host can
-  lower the cap but not raise it. While a scenario is set, the map is
-  Custom, map changes are ignored, and the lobby can't be a team game.
+- The lobby seats exactly the number of playable nations; the host can't
+  change the cap. While a scenario is set, the map is Custom, map changes
+  are ignored, and the lobby can't be a team game.
 - Scenario lobbies are invite only for now: they can't be listed publicly.
 - At start, the server gives each player a random playable nation. Every
   player gets exactly one, spectators get none, and nations nobody took

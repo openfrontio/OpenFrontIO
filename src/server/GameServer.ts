@@ -391,13 +391,11 @@ export class GameServer {
     this.markFullIfAutoStarting();
   }
 
-  // While a scenario is set, it decides the map and the teams, and its
-  // nations cap the lobby. The host's client sends its whole config on every
-  // change, so those keys are dropped rather than the patch refused, and the
-  // cap can only go down.
+  // While a scenario is set, it decides the map and the teams, and the lobby
+  // seats exactly its nations. The host's client sends its whole config on
+  // every change, so those keys are dropped rather than the patch refused.
   private withinScenario(patch: GameConfigPatch): GameConfigPatch {
     if (this.scenario === undefined) return patch;
-    const nations = this.scenario.lobby.nations.length;
     // applyGameConfigPatch leaves an undefined key alone.
     return {
       ...patch,
@@ -405,10 +403,7 @@ export class GameServer {
       gameMapSize: undefined,
       gameMode: undefined,
       playerTeams: undefined,
-      maxPlayers:
-        patch.maxPlayers === undefined
-          ? undefined
-          : Math.min(patch.maxPlayers ?? nations, nations),
+      maxPlayers: undefined,
     };
   }
 
@@ -1857,7 +1852,6 @@ export class GameServer {
         id: this.scenario.lobby.id,
         version: this.scenario.lobby.version,
         hash: this.scenario.lobby.hash,
-        nationCount: this.scenario.lobby.nations.length,
       },
     };
   }

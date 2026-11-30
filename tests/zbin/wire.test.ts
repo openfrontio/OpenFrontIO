@@ -202,7 +202,6 @@ const SERVER_MESSAGES: ServerMessage[] = [
         id: "SCEN0001",
         version: 3,
         hash: "ab".repeat(32),
-        nationCount: 2,
       },
     },
   },

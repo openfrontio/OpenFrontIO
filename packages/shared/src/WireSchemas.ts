@@ -281,9 +281,9 @@ export const GameInfoSchema = z.object({
   // Scheduled public lobbies only: the client who paid to boost the lobby to
   // the front of its queue.
   boostedBy: z.string().optional(),
-  // Scenario lobbies only: the published version the game starts from, and
-  // how many players its nations seat. The nations are assigned at start.
-  scenario: ScenarioVersionSchema.extend({ nationCount: zb.uint() }).optional(),
+  // Scenario lobbies only: the published version the game starts from. The
+  // nations are assigned at start.
+  scenario: ScenarioVersionSchema.optional(),
 });
 
 // Browser-facing lobby info. Master/worker-internal fields (the creator hash

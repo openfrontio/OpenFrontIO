@@ -122,7 +122,7 @@ describe("scenario lobbies", () => {
     // Spectators take no nation, so they take no seat.
     expect(join(game, "cast", true).result).toBe("joined");
 
-    // Joiners see which version to fetch, and how many it seats.
+    // Joiners see which version to fetch.
     vi.advanceTimersByTime(1000);
     const infos = mockWsOf(host)
       .sent()
@@ -132,7 +132,6 @@ describe("scenario lobbies", () => {
       id: SCENARIO.id,
       version: SCENARIO.version,
       hash: SCENARIO.hash,
-      nationCount: 3,
     });
     expect(info?.type === "lobby_info" && info.lobby.gameConfig?.gameMap).toBe(
       CustomGameMap,
@@ -198,9 +197,9 @@ describe("scenario lobbies", () => {
     expect(game.gameConfig.maxPlayers).toBe(3);
     expect(game.gameConfig.bots).toBe(7);
 
-    // A lower cap is the host's to set; lifting it goes back to the nations.
+    // The lobby seats exactly the scenario's nations.
     update({ maxPlayers: 2 });
-    expect(game.gameConfig.maxPlayers).toBe(2);
+    expect(game.gameConfig.maxPlayers).toBe(3);
     update({ maxPlayers: null });
     expect(game.gameConfig.maxPlayers).toBe(3);
   });
