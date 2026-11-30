@@ -91,7 +91,7 @@ const names = (picks: ResolvedCosmetic[]) =>
   picks.map((r) => (r.cosmetic as { name: string }).name);
 
 describe("lobbyStorePicks", () => {
-  it("takes the flash deal, then new, then on sale, three at most", () => {
+  it("takes the flash deal, then new, then on sale, then the rest", () => {
     const picks = lobbyStorePicks([
       item("pattern", "plain"),
       item("pattern", "sale1", onSale(sale)),
@@ -100,7 +100,23 @@ describe("lobbyStorePicks", () => {
       item("crown", "fresh2", { newUntil: days(5) }),
       item("pattern", "sale2", onSale(sale)),
     ]);
-    expect(names(picks)).toEqual(["deal", "fresh2", "fresh1"]);
+    expect(names(picks)).toEqual([
+      "deal",
+      "fresh2",
+      "fresh1",
+      "sale1",
+      "sale2",
+      "plain",
+    ]);
+  });
+
+  it("shows a skin's palettes as one item", () => {
+    const red = item("pattern", "stripes");
+    const blue = { ...item("pattern", "stripes"), key: "pattern:stripes:blue" };
+    expect(lobbyStorePicks([red, blue, item("flag", "plain")])).toEqual([
+      red,
+      item("flag", "plain"),
+    ]);
   });
 
   it("fills with on sale items when little is new", () => {
@@ -109,7 +125,7 @@ describe("lobbyStorePicks", () => {
       item("pattern", "sale1", onSale(sale)),
       item("pattern", "plain"),
     ]);
-    expect(names(picks)).toEqual(["fresh", "sale1"]);
+    expect(names(picks)).toEqual(["fresh", "sale1", "plain"]);
   });
 
   it("leaves out what can't be bought in place, or at all", () => {
@@ -117,7 +133,6 @@ describe("lobbyStorePicks", () => {
       item("cosmeticPack", "bundle", onSale(sale)),
       item("pack", "plutonium", { newUntil: days(2) }),
       item("pattern", "owned", onSale(sale), "owned"),
-      item("pattern", "plain"),
     ]);
     expect(picks).toEqual([]);
   });
@@ -164,7 +179,7 @@ describe("<lobby-store-row>", () => {
   });
 
   it("renders nothing with nothing to sell", async () => {
-    picks = [item("pattern", "plain")];
+    picks = [item("pattern", "plain", {}, "owned")];
     const row = document.createElement("lobby-store-row") as LobbyStoreRow;
     document.body.appendChild(row);
     await vi.waitFor(() => expect(resolveCosmetics).toHaveBeenCalled());
@@ -251,6 +266,41 @@ describe("<lobby-store-row>", () => {
       .querySelector<HTMLButtonElement>('[data-cosmetic-key="flag:fresh"]')!
       .click();
     expect(tracker.click).toHaveBeenCalledWith("flag:fresh", PLACEMENT);
+  });
+
+  it("shows three at a time, the arrows cycling a row round", async () => {
+    picks = ["a", "b", "c", "d", "e"].map((name) => item("pattern", name));
+    const row = document.createElement("lobby-store-row") as LobbyStoreRow;
+    document.body.appendChild(row);
+    const shown = () =>
+      [...row.querySelectorAll<HTMLElement>("[data-lobby-store-item]")].map(
+        (el) => el.dataset.cosmeticKey!.split(":")[1],
+      );
+    await vi.waitFor(() => expect(shown()).toEqual(["a", "b", "c"]));
+    const next = row.querySelector<HTMLButtonElement>(
+      "[data-lobby-store-next]",
+    )!;
+    const previous = row.querySelector<HTMLButtonElement>(
+      "[data-lobby-store-previous]",
+    )!;
+    next.click();
+    await row.updateComplete;
+    expect(shown()).toEqual(["d", "e", "a"]);
+    next.click();
+    await row.updateComplete;
+    expect(shown()).toEqual(["b", "c", "d"]);
+    previous.click();
+    await row.updateComplete;
+    expect(shown()).toEqual(["d", "e", "a"]);
+    previous.click();
+    await row.updateComplete;
+    expect(shown()).toEqual(["a", "b", "c"]);
+  });
+
+  it("has no arrows with three items or fewer", async () => {
+    const row = await mount();
+    expect(row.querySelector("[data-lobby-store-next]")).toBeNull();
+    expect(row.querySelector("[data-lobby-store-previous]")).toBeNull();
   });
 
   it("picks again when the catalog changes, and stops with the lobby", async () => {

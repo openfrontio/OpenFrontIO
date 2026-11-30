@@ -4,6 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { getUserMe } from "../Api";
 import {
   fetchCosmetics,
+  groupCosmeticVariants,
   purchaseCosmeticInPlace,
   type PurchaseResult,
   type ResolvedCosmetic,
@@ -19,9 +20,11 @@ import "./CosmeticCard";
 import "./inventory/InventoryBuyDialog";
 
 // The join lobby's store row: the treatment arm of the lobby_store ui test
-// (infra docs/ui-experiments.md). The store's Featured picks (the flash deal,
-// then new, then on sale). A card opens the item's buy dialog over the lobby,
-// bought in place; every event and purchase placed as join_lobby.
+// (infra docs/ui-experiments.md). Everything the player can buy in place, the
+// store's Featured picks first (the flash deal, then new, then on sale), three
+// at a time with arrows to cycle through the rest. A card opens the item's
+// buy dialog over the lobby, bought in place; every event and purchase placed
+// as join_lobby.
 
 const PLACEMENT: StorePlacement = { kind: "join_lobby" };
 const ROW_LENGTH = 3;
@@ -35,22 +38,31 @@ const ROW_TYPES = new Set<ResolvedCosmetic["type"]>([
   "effect",
 ]);
 
-/** The row's items: the Featured picks in order, at most ROW_LENGTH. */
+/** The row's items: every one the player can buy in place, a skin's
+ * palettes as one, the Featured picks first. */
 export function lobbyStorePicks(
   items: readonly ResolvedCosmetic[],
 ): ResolvedCosmetic[] {
   const sellable = items.filter(
     (r) => r.relationship === "purchasable" && ROW_TYPES.has(r.type),
   );
-  const { deal, new: fresh, sale } = featuredSections(sellable, ROW_LENGTH);
-  return [...(deal ? [deal] : []), ...fresh, ...sale]
-    .slice(0, ROW_LENGTH)
-    .map((group) => group[0]);
+  const { deal, new: fresh, sale } = featuredSections(sellable, Infinity);
+  const featured = [...(deal ? [deal] : []), ...fresh, ...sale];
+  const shown = new Set(featured.flatMap((group) => group.map((r) => r.key)));
+  const skins = (r: ResolvedCosmetic) =>
+    r.type === "pattern" || r.type === "skin";
+  const rest = [
+    ...groupCosmeticVariants(sellable.filter(skins)),
+    ...sellable.filter((r) => !skins(r)).map((r) => [r]),
+  ].filter((group) => !group.some((r) => shown.has(r.key)));
+  return [...featured, ...rest].map((group) => group[0]);
 }
 
 @customElement("lobby-store-row")
 export class LobbyStoreRow extends LitElement {
   @state() private picks: ResolvedCosmetic[] = [];
+  /** Where the shown three start in picks; the arrows move it a row. */
+  @state() private start = 0;
   /** The item whose buy dialog is open. */
   @state() private viewing: ResolvedCosmetic | null = null;
 
@@ -93,6 +105,8 @@ export class LobbyStoreRow extends LitElement {
       ]);
       if (seq !== this.loadSeq) return;
       this.picks = lobbyStorePicks(resolveCosmetics(cosmetics, me, null));
+      // A shorter list (an item bought): stay in range.
+      if (this.start >= this.picks.length) this.start = 0;
     } catch {
       // The lobby never breaks for the store: no row.
       if (seq === this.loadSeq) this.picks = [];
@@ -116,6 +130,39 @@ export class LobbyStoreRow extends LitElement {
     } catch {
       // Analytics must never break the click.
     }
+  }
+
+  /** The ROW_LENGTH picks from start, wrapping round to the first. */
+  private visible(): ResolvedCosmetic[] {
+    const n = this.picks.length;
+    return Array.from(
+      { length: Math.min(ROW_LENGTH, n) },
+      (_, i) => this.picks[(this.start + i) % n],
+    );
+  }
+
+  private step(by: number): void {
+    const n = this.picks.length;
+    this.start = (((this.start + by) % n) + n) % n;
+  }
+
+  private renderArrow(by: number) {
+    if (this.picks.length <= ROW_LENGTH) return nothing;
+    const next = by > 0;
+    return html`<button
+      type="button"
+      ?data-lobby-store-next=${next}
+      ?data-lobby-store-previous=${!next}
+      aria-label=${translateText(
+        next
+          ? "public_lobby.store_row_next"
+          : "public_lobby.store_row_previous",
+      )}
+      class="flex h-11 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-2xl font-bold text-white/60 hover:bg-white/10 hover:text-white"
+      @click=${() => this.step(by)}
+    >
+      ${next ? "›" : "‹"}
+    </button>`;
   }
 
   private open(resolved: ResolvedCosmetic): void {
@@ -185,28 +232,32 @@ export class LobbyStoreRow extends LitElement {
         >
           ${translateText("public_lobby.store_row_title")}
         </h3>
-        <div class="mx-auto grid w-full max-w-[264px] grid-cols-3 gap-2">
-          ${this.picks.map(
-            (resolved) => html`
-              <button
-                type="button"
-                data-lobby-store-item
-                data-cosmetic-key=${resolved.key}
-                aria-label=${cosmeticDisplayName(resolved)}
-                class="block h-full min-w-0 cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-                @click=${() => this.open(resolved)}
-              >
-                <cosmetic-card
-                  class="block h-full"
-                  showNewBadge
-                  compact
-                  .showSwatches=${false}
-                  .interactive=${false}
-                  .resolved=${resolved}
-                ></cosmetic-card>
-              </button>
-            `,
-          )}
+        <div class="flex items-center justify-center gap-1">
+          ${this.renderArrow(-ROW_LENGTH)}
+          <div class="grid w-full min-w-0 max-w-[264px] grid-cols-3 gap-2">
+            ${this.visible().map(
+              (resolved) => html`
+                <button
+                  type="button"
+                  data-lobby-store-item
+                  data-cosmetic-key=${resolved.key}
+                  aria-label=${cosmeticDisplayName(resolved)}
+                  class="block h-full min-w-0 cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                  @click=${() => this.open(resolved)}
+                >
+                  <cosmetic-card
+                    class="block h-full"
+                    showNewBadge
+                    compact
+                    .showSwatches=${false}
+                    .interactive=${false}
+                    .resolved=${resolved}
+                  ></cosmetic-card>
+                </button>
+              `,
+            )}
+          </div>
+          ${this.renderArrow(ROW_LENGTH)}
         </div>
         ${this.renderDialog()}
       </section>
