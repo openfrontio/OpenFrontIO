@@ -490,6 +490,17 @@ describe("<jj-pack-modal>", () => {
     expect(el.textContent).not.toContain(DONATE);
   });
 
+  it("a Donate error doesn't outlive the session it was for", async () => {
+    await open(api(none, { status: 409 }));
+    donateBtn("bundle")!.click();
+    await vi.waitFor(() =>
+      expect(el.textContent).toContain("jingle_jam.pack_error_unavailable"),
+    );
+    window.dispatchEvent(new Event("session-cleared"));
+    await vi.waitFor(() => expect(listState()).toBe("ok"));
+    expect(el.textContent).not.toContain("jingle_jam.pack_error_unavailable");
+  });
+
   it("signed out, then signed in with the modal open: loads what they have", async () => {
     auth.header = "";
     await open(api(none));

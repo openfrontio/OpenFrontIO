@@ -57,12 +57,7 @@ export class JingleJamPackModal extends BaseModal {
     this.tiers = [...tiers].sort(
       (a, b) => TIER_ORDER.indexOf(a.id) - TIER_ORDER.indexOf(b.id),
     );
-    this.session++;
-    this.busy = null;
-    this.notice = null;
-    this.blockedUrl = null;
-    this.status = { kind: "loading" };
-    void this.load();
+    this.reset();
     // Back from the Tiltify tab: check again, so a donation that has gone through
     // shows as pending or received without reopening.
     window.addEventListener("focus", this.onFocus);
@@ -91,15 +86,19 @@ export class JingleJamPackModal extends BaseModal {
     if (this.status.kind !== "signed_out") void this.load();
   };
 
-  // Nothing from the previous account survives: not its tiers (a failed lookup would
-  // keep them, as load() does on focus), nor a donate link made for it.
-  private onSessionChange = () => {
+  private onSessionChange = () => this.reset();
+
+  // Starts over as if just opened, so nothing the previous account saw stays on
+  // screen. From loading, not the last answer: a failed lookup would keep another
+  // account's tiers, as load() does on focus. A tab already open still gets its link.
+  private reset(): void {
     this.session++;
     this.busy = null;
+    this.notice = null;
     this.blockedUrl = null;
     this.status = { kind: "loading" };
     void this.load();
-  };
+  }
 
   private async load(): Promise<void> {
     const request = ++this.request;
