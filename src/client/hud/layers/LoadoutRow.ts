@@ -185,21 +185,25 @@ export class LoadoutRow extends LitElement {
   ): Promise<PurchaseResult> {
     const key = `${entry.type}:${entry.item.name}`;
     this.tracker?.click(key, PLACEMENT);
-    // Before the fresh profile's broadcast (purchaseCosmeticInPlace), so the
-    // end screen never renders it owned but not bought here.
-    let told = false;
-    const tellOwned = () => {
-      if (told) return;
-      told = true;
-      this.dispatchEvent(
-        new CustomEvent("look-owned", { detail: { key }, bubbles: true }),
-      );
-    };
     // No tap check (never the case here): the account signed in now.
     const confirmed = this.confirmedAs.get(key);
     const signedInAs =
       confirmed === undefined ? currentPublicId() : confirmed.publicId;
     this.confirmedAs.delete(key);
+    // Before the fresh profile's broadcast (purchaseCosmeticInPlace), so the
+    // end screen never renders it owned but not bought here. With the account
+    // charged: the session can change while the buy is out.
+    let told = false;
+    const tellOwned = () => {
+      if (told) return;
+      told = true;
+      this.dispatchEvent(
+        new CustomEvent("look-owned", {
+          detail: { key, account: signedInAs },
+          bubbles: true,
+        }),
+      );
+    };
     const outcome = await purchaseCosmeticInPlace(
       this.resolved(entry),
       method,
