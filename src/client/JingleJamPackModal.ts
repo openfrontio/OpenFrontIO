@@ -6,6 +6,7 @@ import { modalHeader } from "./components/ui/ModalHeader";
 import { formatPackGbp } from "./JingleJamFeed";
 import {
   getMyPackRewards,
+  isTiltifyDonateUrl,
   type MyPackRewardsResult,
   type PackTierId,
   startPackRelay,
@@ -20,6 +21,8 @@ type Notice =
   | "pack_error_failed";
 
 const TIER_ORDER: PackTierId[] = ["pattern", "title", "bundle"];
+const POLL_MS = 15_000;
+const WAIT_MS = 30 * 60_000;
 
 // How to get the GOSH Charity pack: the player picks a tier and donates from here. The
 // API makes a Tiltify relay key for this player and tier and returns a donate link
@@ -34,6 +37,14 @@ export class JingleJamPackModal extends BaseModal {
   @state() private notice: Notice | null = null;
   // The donate link, when the browser blocked the tab we opened for it.
   @state() private blockedUrl: string | null = null;
+  // Tiers donated to from this window since it opened, with the donate link and when
+  // to stop checking for the grant.
+  @state() private waiting = new Map<
+    PackTierId,
+    { url: string; until: number }
+  >();
+  @state() private thanks: PackTierId | null = null;
+  private poll: ReturnType<typeof setInterval> | null = null;
   // A later load supersedes an answer still in flight.
   private request = 0;
   // Bumped on every open, close and session change. A Donate still waiting on the API
@@ -81,6 +92,7 @@ export class JingleJamPackModal extends BaseModal {
     });
     this.request++;
     this.session++;
+    this.stopWaiting();
   }
 
   private onFocus = () => {
@@ -97,9 +109,43 @@ export class JingleJamPackModal extends BaseModal {
     this.busy = null;
     this.notice = null;
     this.blockedUrl = null;
+    this.thanks = null;
+    this.stopWaiting();
     this.status = { kind: "loading" };
     void this.load();
   }
+
+  private stopWaiting(): void {
+    this.waiting = new Map();
+    this.syncPoll();
+  }
+
+  private setWaiting(tier: PackTierId, url: string | null): void {
+    const waiting = new Map(this.waiting);
+    if (url === null) waiting.delete(tier);
+    else waiting.set(tier, { url, until: Date.now() + WAIT_MS });
+    this.waiting = waiting;
+    this.syncPoll();
+  }
+
+  private syncPoll(): void {
+    if (this.waiting.size > 0 && this.poll === null) {
+      this.poll = setInterval(this.onPoll, POLL_MS);
+    } else if (this.waiting.size === 0 && this.poll !== null) {
+      clearInterval(this.poll);
+      this.poll = null;
+    }
+  }
+
+  private onPoll = () => {
+    const now = Date.now();
+    const waiting = new Map([...this.waiting].filter(([, w]) => w.until > now));
+    if (waiting.size !== this.waiting.size) {
+      this.waiting = waiting;
+      this.syncPoll();
+    }
+    if (waiting.size > 0) void this.load();
+  };
 
   private async load(): Promise<void> {
     const request = ++this.request;
@@ -109,6 +155,24 @@ export class JingleJamPackModal extends BaseModal {
     // a tier already received or processing would offer Donate again.
     if (result.kind === "error" && this.status.kind === "ok") return;
     this.status = result;
+    if (result.kind === "signed_out") this.stopWaiting();
+    if (result.kind === "ok") this.thankFor(result.received);
+  }
+
+  // Only for what was donated from this window: a tier already received when it
+  // opened was never waiting.
+  private thankFor(received: Set<PackTierId>): void {
+    const got = [...this.waiting.keys()].filter((t) => received.has(t));
+    if (got.length === 0) return;
+    const waiting = new Map(this.waiting);
+    for (const t of got) waiting.delete(t);
+    this.waiting = waiting;
+    this.syncPoll();
+    this.thanks =
+      got.includes("bundle") ||
+      (got.includes("pattern") && got.includes("title"))
+        ? "bundle"
+        : got[0];
   }
 
   private async donate(tier: PackTierId): Promise<void> {
@@ -133,6 +197,7 @@ export class JingleJamPackModal extends BaseModal {
       } else {
         this.blockedUrl = result.url;
       }
+      this.setWaiting(tier, result.url);
       return;
     }
     tab?.close();
@@ -141,6 +206,7 @@ export class JingleJamPackModal extends BaseModal {
         // A focus re-check still in flight must not bring Donate back.
         this.request++;
         this.status = { kind: "signed_out" };
+        this.stopWaiting();
         return;
       case "unavailable":
         this.notice = "pack_error_unavailable";
@@ -156,13 +222,18 @@ export class JingleJamPackModal extends BaseModal {
     }
   }
 
+  private openInventory(): void {
+    this.close();
+    window.showPage?.("page-inventory");
+  }
+
   private signIn(): void {
     this.close();
     window.showPage?.("page-account");
   }
 
   // Opened from the lobby tracker: the lobby is the page showing, and leaving it for
-  // the account page would close it and leave the lobby, so there's no button there.
+  // another page would close it and leave the lobby, so there's no button there.
   private inLobby(): boolean {
     return ["join-lobby-modal", "host-lobby-modal"].some((tag) => {
       const el = document.querySelector(tag) as
@@ -172,7 +243,15 @@ export class JingleJamPackModal extends BaseModal {
     });
   }
 
+  protected updated(changed: Map<PropertyKey, unknown>): void {
+    super.updated(changed);
+    if (changed.has("thanks") && this.thanks !== null) {
+      this.querySelector<HTMLElement>(".jj-pack-thanks h2")?.focus();
+    }
+  }
+
   protected renderBody() {
+    if (this.thanks !== null) return this.renderThanks(this.thanks);
     const status = this.status;
     return html`
       <div class="flex flex-col gap-5 p-6 text-white">
@@ -193,6 +272,54 @@ export class JingleJamPackModal extends BaseModal {
         >
           ${translateText("jingle_jam.pack_note")}
         </p>
+      </div>
+    `;
+  }
+
+  private renderThanks(tier: PackTierId): TemplateResult {
+    return html`
+      <div
+        class="jj-pack-thanks flex flex-col items-center gap-4 p-6 text-center text-white"
+        data-tier="${tier}"
+      >
+        <span
+          class="flex size-12 items-center justify-center rounded-full bg-emerald-400/15 text-2xl text-emerald-400"
+          aria-hidden="true"
+          >✓</span
+        >
+        <h2 class="text-xl font-bold outline-none" tabindex="-1">
+          ${translateText("jingle_jam.pack_thanks_heading")}
+        </h2>
+        <p class="text-sm text-white/85">
+          ${translateText(`jingle_jam.pack_thanks_${tier}`)}
+        </p>
+        <p class="text-xs text-white/60">
+          ${translateText(
+            tier === "bundle"
+              ? "jingle_jam.pack_thanks_inventory_both"
+              : "jingle_jam.pack_thanks_inventory_one",
+          )}
+        </p>
+        <div class="flex flex-wrap justify-center gap-2">
+          ${
+            this.inLobby()
+              ? nothing
+              : html`<button
+                  type="button"
+                  class="jj-pack-open-inventory rounded-lg bg-blue-600 px-5 py-2 text-sm font-bold uppercase tracking-wider text-white transition-colors hover:bg-blue-500 cursor-pointer"
+                  @click=${() => this.openInventory()}
+                >
+                  ${translateText("jingle_jam.pack_open_inventory")}
+                </button>`
+          }
+          <button
+            type="button"
+            class="jj-pack-done rounded-lg border border-white/20 px-5 py-2 text-sm font-bold uppercase tracking-wider text-white transition-colors hover:bg-white/10 cursor-pointer"
+            @click=${() => (this.thanks = null)}
+          >
+            ${translateText("jingle_jam.pack_done")}
+          </button>
+        </div>
       </div>
     `;
   }
@@ -239,7 +366,9 @@ export class JingleJamPackModal extends BaseModal {
       );
     const amount = formatPackGbp(t.amountPence);
     const name = translateText(`jingle_jam.pack_tier_${t.id}`);
-    let action: TemplateResult;
+    const waiting = this.waiting.get(t.id);
+    let action: TemplateResult | typeof nothing = nothing;
+    let progress: TemplateResult | typeof nothing = nothing;
     if (received) {
       action = html`<span
         class="jj-pack-received shrink-0 rounded-sm bg-emerald-400/90 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-surface"
@@ -247,10 +376,36 @@ export class JingleJamPackModal extends BaseModal {
       >`;
     } else if (pending) {
       // Donated, not granted yet: no second Donate while the webhook is on its way.
-      action = html`<span
-        class="jj-pack-pending shrink-0 rounded-sm border border-cyber-yellow/60 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-cyber-yellow"
-        >${translateText("jingle_jam.pack_pending")}</span
-      >`;
+      progress = this.renderProgress("jj-pack-pending", "pack_confirming");
+    } else if (waiting) {
+      progress = html`${this.renderProgress("jj-pack-waiting", "pack_waiting")}
+        <span class="flex flex-wrap gap-x-4 gap-y-1 pl-6 text-xs">
+          ${
+            isTiltifyDonateUrl(waiting.url)
+              ? html`<a
+                  href="${waiting.url}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="jj-pack-reopen font-bold text-cyber-yellow underline"
+                  aria-label="${translateText(
+                    "jingle_jam.pack_open_tiltify_again_aria",
+                    { tier: name },
+                  )}"
+                  >${translateText("jingle_jam.pack_open_tiltify_again")}</a
+                >`
+              : nothing
+          }
+          <button
+            type="button"
+            class="jj-pack-cancel text-white/60 underline hover:text-white cursor-pointer"
+            aria-label="${translateText("jingle_jam.pack_cancel_waiting_aria", {
+              tier: name,
+            })}"
+            @click=${() => this.setWaiting(t.id, null)}
+          >
+            ${translateText("common.cancel")}
+          </button>
+        </span>`;
     } else {
       const disabled =
         status.kind === "signed_out" ||
@@ -275,32 +430,53 @@ export class JingleJamPackModal extends BaseModal {
       </button>`;
     }
     return html`<li
-      class="jj-pack-tier flex items-center gap-3 rounded-lg border px-3 py-2.5 ${
+      class="jj-pack-tier flex flex-col rounded-lg border px-3 py-2.5 ${
         received
           ? "border-emerald-400/40 bg-emerald-400/[0.06]"
           : "border-white/10 bg-white/[0.04]"
       }"
       data-tier="${t.id}"
     >
-      <span class="min-w-0 flex-1 leading-tight">
-        <b class="block text-sm"
-          >${name}
-          <span class="tabular-nums text-cyber-yellow">${amount}</span></b
-        >
-        <span class="text-xs text-white/60"
-          >${translateText(`jingle_jam.pack_tier_${t.id}_desc`)}</span
-        >
+      <div class="flex items-center gap-3">
+        <span class="min-w-0 flex-1 leading-tight">
+          <b class="block text-sm"
+            >${name}
+            <span class="tabular-nums text-cyber-yellow">${amount}</span></b
+          >
+          <span class="text-xs text-white/60"
+            >${translateText(`jingle_jam.pack_tier_${t.id}_desc`)}</span
+          >
+          ${
+            partial
+              ? html`<span
+                  class="jj-pack-partial block text-xs text-cyber-yellow/90"
+                  >${translateText("jingle_jam.pack_bundle_partial")}</span
+                >`
+              : nothing
+          }
+        </span>
+        ${action}
+      </div>
+      <div aria-live="polite">
         ${
-          partial
-            ? html`<span
-                class="jj-pack-partial block text-xs text-cyber-yellow/90"
-                >${translateText("jingle_jam.pack_bundle_partial")}</span
-              >`
-            : nothing
+          progress === nothing
+            ? nothing
+            : html`<div class="mt-2 flex flex-col gap-1">${progress}</div>`
         }
-      </span>
-      ${action}
+      </div>
     </li>`;
+  }
+
+  private renderProgress(cls: string, key: string): TemplateResult {
+    return html`<span
+      class="${cls} flex items-center gap-2 text-sm text-cyber-yellow"
+    >
+      <span
+        class="size-4 shrink-0 animate-spin rounded-full border-2 border-cyber-yellow/30 border-t-cyber-yellow"
+        aria-hidden="true"
+      ></span>
+      ${translateText(`jingle_jam.${key}`)}
+    </span>`;
   }
 
   private renderNotice(): TemplateResult | typeof nothing {
