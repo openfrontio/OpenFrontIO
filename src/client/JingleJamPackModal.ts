@@ -122,14 +122,18 @@ export class JingleJamPackModal extends BaseModal {
     this.syncPoll();
   }
 
-  private setWaiting(tier: PackTierId, url: string | null): void {
+  private setWaiting(
+    tier: PackTierId,
+    url: string | null,
+    known = false,
+  ): void {
     const waiting = new Map(this.waiting);
     if (url === null) waiting.delete(tier);
     else {
       waiting.set(tier, {
         url,
         until: Date.now() + WAIT_MS,
-        known: this.status.kind === "ok",
+        known,
       });
     }
     this.waiting = waiting;
@@ -199,6 +203,9 @@ export class JingleJamPackModal extends BaseModal {
     const tab = window.open("", "_blank");
     if (tab) tab.opener = null;
     const session = this.session;
+    // Read at the click: a lookup landing during the relay call could show the tier
+    // received when it wasn't known before.
+    const known = this.status.kind === "ok";
     this.busy = tier;
     this.notice = null;
     this.blockedUrl = null;
@@ -214,7 +221,7 @@ export class JingleJamPackModal extends BaseModal {
       } else {
         this.blockedUrl = result.url;
       }
-      this.setWaiting(tier, result.url);
+      this.setWaiting(tier, result.url, known);
       return;
     }
     tab?.close();

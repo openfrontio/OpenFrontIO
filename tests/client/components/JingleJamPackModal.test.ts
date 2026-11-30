@@ -821,6 +821,37 @@ describe("<jj-pack-modal>", () => {
       );
     });
 
+    it("a lookup landing during the relay call doesn't make the tier known", async () => {
+      let relayAnswer: (r: Response) => void = () => {};
+      let granted = false;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string) => {
+          if (url.endsWith("/jinglejam/relay")) {
+            return new Promise<Response>((r) => (relayAnswer = r));
+          }
+          return Promise.resolve(
+            granted
+              ? new Response(
+                  JSON.stringify({ granted: [{ tier: "title", at: "x" }] }),
+                )
+              : new Response("{}", { status: 500 }),
+          );
+        }),
+      );
+      el.open({ tiers });
+      await until(() => expect(listState()).toBe("error"));
+      await el.updateComplete;
+      donateBtn("title")!.click();
+      granted = true;
+      window.dispatchEvent(new Event("focus"));
+      await until(() => expect(listState()).toBe("ok"));
+      relayAnswer(new Response(JSON.stringify({ url: DONATE })));
+      await until(() => expect(tab.location.href).toBe(DONATE));
+      await tick(15_000);
+      expect(thanks()).toBe(null);
+    });
+
     it("two grants that land in separate checks are thanked together", async () => {
       await openAndDonate("pattern");
       donateBtn("title")!.click();
