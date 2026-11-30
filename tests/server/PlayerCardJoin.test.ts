@@ -99,10 +99,10 @@ describe("resolveCard", () => {
     ).toBe("bg_pacific");
   });
 
-  it("drops an unowned tracker, keeps owned ones", () => {
-    const flares = ALL.filter((f) => f !== "cardTracker:wins");
+  it("drops an unowned paid tracker, keeps the rest", () => {
+    const flares = ALL.filter((f) => f !== "cardTracker:best_elo");
     expect(checker.resolveCard(flares, refs, "pub1")?.trackers).toEqual([
-      { stat: "best_elo", value: 1840 },
+      { stat: "wins", value: 1204 },
     ]);
   });
 
@@ -146,7 +146,10 @@ describe("resolveCard", () => {
       { ...cosmetics, cardTrackers: {} } as unknown as Cosmetics,
       () => new Uint8Array(),
     );
-    expect(noTrackers.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([]);
+    // Wins is free, so it needs no catalogue entry.
+    expect(noTrackers.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
+      { stat: "wins", value: 1204 },
+    ]);
     const winsGone = new PrivilegeCheckerImpl(
       {
         ...cosmetics,
@@ -154,9 +157,40 @@ describe("resolveCard", () => {
       } as unknown as Cosmetics,
       () => new Uint8Array(),
     );
-    expect(winsGone.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
-      { stat: "best_elo", value: 1840 },
+    expect(winsGone.resolveCard(ALL, refs, "pub1")?.trackers).toEqual(
+      refs.trackers,
+    );
+    const eloGone = new PrivilegeCheckerImpl(
+      {
+        ...cosmetics,
+        cardTrackers: { wins: cosmetics.cardTrackers!.wins },
+      } as unknown as Cosmetics,
+      () => new Uint8Array(),
+    );
+    expect(eloGone.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
+      { stat: "wins", value: 1204 },
     ]);
+  });
+
+  it("free trackers need no flare and no catalogue entry; paid ones still do", () => {
+    const free = {
+      trackers: [
+        { stat: "win_rate" as const },
+        { stat: "games_played" as const, value: 40 },
+        { stat: "best_elo" as const, value: 1840 },
+      ],
+    };
+    expect(
+      checker.resolveCard(["cardBackground:bg_pacific"], free, "pub1")
+        ?.trackers,
+    ).toEqual([{ stat: "win_rate" }, { stat: "games_played", value: 40 }]);
+    expect(
+      checker.resolveCard(
+        ["cardBackground:bg_pacific", "cardTracker:best_elo"],
+        free,
+        "pub1",
+      )?.trackers,
+    ).toEqual(free.trackers);
   });
 
   it("drops a tracker whose catalogue entry isn't named by its stat", () => {
@@ -164,14 +198,14 @@ describe("resolveCard", () => {
       {
         ...cosmetics,
         cardTrackers: {
-          wins: { ...item, name: "wins", stat: "best_elo" },
-          best_elo: cosmetics.cardTrackers!.best_elo,
+          wins: cosmetics.cardTrackers!.wins,
+          best_elo: { ...item, name: "best_elo", stat: "wins" },
         },
       } as unknown as Cosmetics,
       () => new Uint8Array(),
     );
     expect(renamed.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
-      { stat: "best_elo", value: 1840 },
+      { stat: "wins", value: 1204 },
     ]);
   });
 

@@ -10,6 +10,7 @@ import {
 } from "@openfront/shared/CosmeticSchemas";
 import { decodePatternData } from "@openfront/shared/PatternDecoder";
 import {
+  isFreeTrackerStat,
   MAX_CARD_TRACKERS,
   PlayerCard,
   PlayerCardRefs,
@@ -208,8 +209,13 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
       const entry = this.cosmetics.cardTrackers?.[stat];
       return entry !== undefined && cardTrackerNamedByStat(entry);
     };
+    // Free trackers need neither.
     card.trackers = (refs?.trackers ?? [])
-      .filter((t) => inCatalogue(t.stat) && owned(`cardTracker:${t.stat}`))
+      .filter(
+        (t) =>
+          isFreeTrackerStat(t.stat) ||
+          (inCatalogue(t.stat) && owned(`cardTracker:${t.stat}`)),
+      )
       .slice(0, MAX_CARD_TRACKERS);
     if (publicId !== undefined) card.publicId = publicId;
     return card;

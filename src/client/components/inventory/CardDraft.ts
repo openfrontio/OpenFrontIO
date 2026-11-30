@@ -4,6 +4,7 @@ import {
   defaultCardBackground,
 } from "@openfront/shared/CosmeticSchemas";
 import {
+  isFreeTrackerStat,
   MAX_CARD_TRACKERS,
   type TrackerStat,
 } from "@openfront/shared/PlayerCardSchemas";
@@ -519,8 +520,9 @@ export class CardEditor {
   saveState: CardSaveState = "idle";
   /** The held-back taunt, sent back unchanged. */
   private held: Pick<CardLoadoutBody, "taunt"> = { taunt: null };
-  /** Tracker values the server last sent, for the preview. */
-  values = new Map<string, number>();
+  /** Tracker values the server last sent, for the preview. Null: sent with
+   * no value (win rate under 10 games), so the card shows no line. */
+  values = new Map<string, number | null>();
   private flares: readonly string[] = [];
   private seededFrom: UserMeResponse | null = null;
   private savedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -619,7 +621,7 @@ export class CardEditor {
     this.saved.background ??= defaultCardBackground(this.flares) ?? null;
     this.held = { taunt: card?.taunt ?? null };
     this.values = new Map(
-      (card?.trackers ?? []).map((t) => [t.stat, t.value] as const),
+      (card?.trackers ?? []).map((t) => [t.stat, t.value ?? null] as const),
     );
     // A profile of this account that shows a PUT stored unseen has caught
     // up with it: from here the profiles are the baseline (one changed
@@ -710,6 +712,13 @@ export class CardEditor {
   }
 
   owns(flare: string): boolean {
+    // Free trackers are on every card.
+    if (
+      flare.startsWith("cardTracker:") &&
+      isFreeTrackerStat(flare.slice("cardTracker:".length))
+    ) {
+      return true;
+    }
     return this.flares.includes(flare);
   }
 

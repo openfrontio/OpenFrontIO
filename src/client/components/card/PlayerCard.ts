@@ -3,7 +3,7 @@ import { customElement, property } from "lit/decorators.js";
 import { translateText } from "../../Translate";
 import { levelBadgeAccent } from "../LevelBadge";
 import "./CardBackground";
-import { formatTracker, type PlayerCardView } from "./PlayerCardModel";
+import { formatTrackerValue, type PlayerCardView } from "./PlayerCardModel";
 import {
   clanTemplate,
   levelLineTemplate,
@@ -121,7 +121,7 @@ export class PlayerCard extends LitElement {
           (t) =>
             html`<span data-card-tracker=${t.stat}
               ><span class="font-black text-white tabular-nums"
-                >${formatTracker(t.value, true)}</span
+                >${formatTrackerValue(t.stat, t.value, true)}</span
               >
               ${translateText(`player_card.tracker_${t.stat}`)}</span
             >`,
@@ -141,7 +141,7 @@ export class PlayerCard extends LitElement {
               class="font-black tabular-nums leading-none text-white ${
                 this.size === "account" ? "text-2xl" : "text-xl"
               }"
-              >${formatTracker(t.value, false)}</span
+              >${formatTrackerValue(t.stat, t.value, false)}</span
             >
             <span
               class="mt-1 text-[10px] font-bold uppercase tracking-wider text-white/55"
@@ -212,7 +212,7 @@ export class PlayerCard extends LitElement {
                     >
                       <span
                         class="text-sm font-black leading-none text-white tabular-nums"
-                        >${formatTracker(t.value, true)}</span
+                        >${formatTrackerValue(t.stat, t.value, true)}</span
                       >
                       <span
                         class="mt-0.5 max-w-full truncate text-[11px] leading-tight text-white/60"

@@ -1840,7 +1840,7 @@
     "included_background": "Background",
     "included_background_note": "Art behind your name",
     "included_trackers": "Up to 3 trackers",
-    "included_trackers_note": "Show the stats you're proudest of",
+    "included_trackers_free_note": "Wins, games and win % are free. More stats are in the Store.",
     "leave_empty": "Leave empty",
     "move_down": "Move {name} down",
     "move_up": "Move {name} up",
@@ -2563,6 +2563,7 @@
     "tracker_ffa_peak_rating": "FFA peak",
     "tracker_games_played": "Games",
     "tracker_nukes_launched": "Nukes",
+    "tracker_win_rate": "Win %",
     "tracker_wins": "Wins",
     "winner": "Winner"
   },

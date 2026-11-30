@@ -329,6 +329,60 @@ describe("<inventory-card-tab> owner layout and picker", () => {
     expect(values.some((v) => v.includes("—"))).toBe(true);
   });
 
+  it("the tracker picker always offers the free three first, owned with no flare or catalogue entry", async () => {
+    const noFree = structuredClone(COSMETICS) as Cosmetics;
+    const trackers = noFree.cardTrackers as Record<string, unknown>;
+    delete trackers.wins;
+    delete trackers.games_played;
+    await render(
+      userMe(["cardBackground:bg_pacific", "cardTracker:best_elo"], {
+        background: "bg_pacific",
+        trackers: [],
+      }),
+      noFree,
+    );
+    await click(row(0).querySelector("[data-card-row-open]"));
+    const keys = qa("[data-card-pick]").map((e) => e.dataset.cardPick);
+    expect(keys).toEqual([
+      "cardTracker:wins",
+      "cardTracker:games_played",
+      "cardTracker:win_rate",
+      "cardTracker:best_elo",
+    ]);
+    expect(pick("cardTracker:win_rate").textContent).toContain(
+      "player_card.tracker_win_rate",
+    );
+    await pickTile("cardTracker:win_rate");
+    expect(editor.draft.rows.tracker[0]).toBe("win_rate");
+    expect(editor.unownedInChanges()).toEqual([]);
+    expect(q<HTMLButtonElement>("[data-card-save]")!.disabled).toBe(false);
+  });
+
+  it("a saved win rate shows as a percent; with no value (under 10 games) it shows no line", async () => {
+    const card = (rate: number | null) => ({
+      background: "bg_pacific",
+      trackers: [
+        { stat: "wins", value: 312 },
+        { stat: "win_rate", value: rate },
+      ],
+    });
+    const lines = () =>
+      [
+        ...q("[data-card-preview] player-card")!.querySelectorAll(
+          "[data-card-tracker]",
+        ),
+      ].map((t) => t.getAttribute("data-card-tracker"));
+    await render(userMe(["cardBackground:bg_pacific"], card(57)));
+    expect(lines()).toEqual(["wins", "win_rate"]);
+    expect(
+      q("[data-card-preview] [data-card-tracker='win_rate']")!.textContent,
+    ).toContain("57%");
+    tab.remove();
+    await render(userMe(["cardBackground:bg_pacific"], card(null)));
+    expect(lines()).toEqual(["wins"]);
+    expect(editor.saved.rows.tracker).toEqual(["wins", "win_rate", null]);
+  });
+
   it("a tracker whose name isn't its stat is never offered (rows save names as stats)", async () => {
     const odd = structuredClone(COSMETICS) as Cosmetics;
     (odd.cardTrackers as Record<string, object>).renamed = {

@@ -268,6 +268,51 @@ describe("<player-card>", () => {
     }
   });
 
+  it("win rate shows as a whole percent in every layout", async () => {
+    const view = buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: null,
+        badge: null,
+        card: {
+          trackers: [
+            { stat: "wins", value: 310 },
+            { stat: "games_played", value: 540 },
+            { stat: "win_rate", value: 57 },
+          ],
+        },
+      },
+      COSMETICS,
+    );
+    for (const props of [
+      { size: "end" as const },
+      { size: "end" as const, narrow: true },
+      { size: "panel" as const },
+    ]) {
+      card?.remove();
+      await render(view, props);
+      const rate = card.querySelector("[data-card-tracker='win_rate']")!;
+      expect(rate.textContent).toContain("57%");
+      expect(rate.textContent).toContain("player_card.tracker_win_rate");
+    }
+  });
+
+  it("a tracker with no value (win rate under 10 games) shows no line, never 0%", async () => {
+    const view = buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: null,
+        badge: null,
+        card: { trackers: [{ stat: "wins", value: 0 }, { stat: "win_rate" }] },
+      },
+      COSMETICS,
+    );
+    expect(view.trackers).toEqual([{ stat: "wins", value: 0 }]);
+    await render(view);
+    expect(card.querySelector("[data-card-tracker='win_rate']")).toBeNull();
+    expect(card.textContent).not.toContain("%");
+  });
+
   it("renders badge, clan tag, name, level line and three trackers", async () => {
     await render(VOLT);
     expect(card.querySelector("level-badge")).not.toBeNull();

@@ -4,6 +4,11 @@ import {
   type Cosmetics,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
+import {
+  FREE_TRACKER_STATS,
+  isFreeTrackerStat,
+  type TrackerStat,
+} from "@openfront/shared/PlayerCardSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { ResolvedCosmetic } from "../../Cosmetics";
@@ -18,6 +23,7 @@ import "../card/PlayerCard";
 import "../PurchaseButton";
 import {
   buildPlayerCardView,
+  formatTrackerValue,
   type PlayerCardView,
 } from "../card/PlayerCardModel";
 import {
@@ -171,11 +177,15 @@ export class InventoryCardTab extends LitElement {
           title: draft.title ?? undefined,
           trackers: draft.rows.tracker
             .filter((s): s is string => s !== null)
-            .map((stat) => ({
-              stat: stat as never,
-              // Unknown (not on the saved card): "—", as on its tile.
-              value: values.get(stat) ?? Number.NaN,
-            })),
+            .map((stat) => {
+              const value = values.get(stat);
+              return {
+                stat: stat as never,
+                // Unknown (not on the saved card): "—", as on its tile.
+                // Sent with no value: no line, as other players see it.
+                value: value === null ? undefined : (value ?? Number.NaN),
+              };
+            }),
         },
       },
       this.cosmetics,
@@ -485,7 +495,24 @@ export class InventoryCardTab extends LitElement {
       ? SINGLE_SLOT_TYPE[slot.kind]
       : CARD_SLOT_KINDS[slot.kind].type;
     const entries: PickerEntry[] = [];
+    const free: PickerEntry[] = [];
+    if (type === "cardTracker" && this.matchesFilter("owned")) {
+      // The free three, first and in this order, whether or not the
+      // catalogue lists them: every card owner has them.
+      for (const stat of FREE_TRACKER_STATS) {
+        const item = (section[stat] ?? {
+          name: stat,
+          stat,
+          rarity: "common",
+          product: null,
+        }) as CardItem;
+        free.push(
+          this.entryFor(slot, this.resolve(type, item), "owned", editor),
+        );
+      }
+    }
     for (const item of Object.values(section) as CardItem[]) {
+      if (type === "cardTracker" && isFreeTrackerStat(item.name)) continue;
       // A row holds the item's name, which is also what's saved as the
       // tracker stat. The API names each tracker by its stat (infra's
       // cosmetics.json builds `stat: name`); one that ever differed would
@@ -500,7 +527,7 @@ export class InventoryCardTab extends LitElement {
       if (base === null || !this.matchesFilter(base)) continue;
       entries.push(this.entryFor(slot, resolved, base, editor));
     }
-    return entries.sort(compareTiles);
+    return [...free, ...entries.sort(compareTiles)];
   }
 
   private entryFor(
@@ -594,7 +621,11 @@ export class InventoryCardTab extends LitElement {
     const value = this.editor?.values.get(item.name);
     return html`<span class="flex flex-col items-center justify-center">
       <span class="text-xl font-black tabular-nums text-white"
-        >${value === undefined ? "—" : value.toLocaleString()}</span
+        >${
+          value === undefined || value === null
+            ? "—"
+            : formatTrackerValue(item.name as TrackerStat, value, false)
+        }</span
       >
       <span class="text-[11px] font-bold uppercase tracking-wider text-white/60"
         >${this.itemName(slot, item.name)}</span
@@ -810,7 +841,11 @@ export class InventoryCardTab extends LitElement {
             >${translateText(`inventory_card.included_${key}`)}</span
           >
           <span class="text-xs text-white/60"
-            >${translateText(`inventory_card.included_${key}_note`)}</span
+            >${translateText(
+              key === "trackers"
+                ? "inventory_card.included_trackers_free_note"
+                : "inventory_card.included_background_note",
+            )}</span
           >
         </span>
       </li>`;

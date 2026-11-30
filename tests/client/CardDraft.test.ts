@@ -1139,24 +1139,25 @@ describe("CardEditor", () => {
 
   it("a save that waited for an earlier PUT is checked again before it sends", async () => {
     session.id = "account-a";
+    const PAID_FLARES = [...B_FLARES, "cardTracker:conquests"];
     let finishOld!: (v: unknown) => void;
     api.save.mockReturnValueOnce(new Promise((r) => (finishOld = r)));
     const editor = new CardEditor();
-    editor.seed(me(CARD, B_FLARES, "account-a"));
+    editor.seed(me(CARD, PAID_FLARES, "account-a"));
     editor.pick({ kind: "background" }, "bg_storm");
     void editor.save();
     // A reauth into the same account; the new save waits for the old PUT.
     editor.dropAccount();
-    editor.seed(me(CARD, B_FLARES, "account-a"));
-    editor.pick({ kind: "tracker", index: 0 }, "games_played");
+    editor.seed(me(CARD, PAID_FLARES, "account-a"));
+    editor.pick({ kind: "tracker", index: 0 }, "conquests");
     const saving = editor.save();
     await Promise.resolve();
     expect(editor.saveState).toBe("saving");
-    // Meanwhile a fresh profile says Games played isn't owned (a refund).
+    // Meanwhile a fresh profile says Conquests isn't owned (a refund).
     editor.seed(
       me(
         CARD,
-        B_FLARES.filter((f) => f !== "cardTracker:games_played"),
+        PAID_FLARES.filter((f) => f !== "cardTracker:conquests"),
         "account-a",
       ),
     );
@@ -1165,7 +1166,7 @@ describe("CardEditor", () => {
     expect(await saving).toBe(false);
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(editor.saveState).toBe("idle");
-    expect(editor.draft.rows.tracker[0]).toBe("games_played");
+    expect(editor.draft.rows.tracker[0]).toBe("conquests");
   });
 
   it("a token refresh that fails while a save waits ends it failed, with a Retry, and nothing sent", async () => {
