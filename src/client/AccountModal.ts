@@ -5,8 +5,13 @@ import {
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
+import {
+  type Cosmetics,
+  ownsPlayerCard,
+} from "@openfront/shared/CosmeticSchemas";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import "./components/card/PlayerCard";
 import { ClientEnv } from "src/client/ClientEnv";
 import {
   hasLinkedIdentity,
@@ -23,36 +28,42 @@ import {
   sendMagicLink,
   steamLogin,
 } from "./Auth";
+import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
+import { BaseModal } from "./components/BaseModal";
+import { EDIT_CARD_HASH } from "./components/card/CardLinks";
+import { buildPlayerCardView } from "./components/card/PlayerCardModel";
+import { xpBarTemplate } from "./components/card/ProfileIdentity";
+import type { CreatorChangedDetail } from "./components/CreatorCodePanel";
 import "./components/baseComponents/stats/DiscordUserHeader";
 import "./components/baseComponents/stats/PlayerGameHistoryView";
-import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
+import { ffaSummaryFromMe } from "./components/ffaRating/FfaRatingSummary";
 import "./components/baseComponents/stats/PlayerStatsTable";
 import "./components/baseComponents/stats/PlayerStatsTree";
 import "./components/baseComponents/stats/SteamUserHeader";
-import { BaseModal } from "./components/BaseModal";
+import type { PrestigeFlow } from "./components/PrestigeFlow";
 import "./components/CopyButton";
 import "./components/CreatorCodePanel";
-import type { CreatorChangedDetail } from "./components/CreatorCodePanel";
+import type { RewardsChangedDetail } from "./components/RewardsPanel";
 import "./components/CurrencyDisplay";
 import "./components/Difficulties";
-import { ffaSummaryFromMe } from "./components/ffaRating/FfaRatingSummary";
 import "./components/FriendsList";
-import type { PrestigeFlow } from "./components/PrestigeFlow";
+import { googleLinkButton } from "./components/ui/GoogleLinkButton";
 import "./components/ProfileCard";
 import "./components/ProfileProgression";
 import "./components/RewardsPanel";
-import type { RewardsChangedDetail } from "./components/RewardsPanel";
-import { googleLinkButton } from "./components/ui/GoogleLinkButton";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { steamGlyph, steamLinkButton } from "./components/ui/SteamLinkButton";
+import { xpProgressText } from "./components/XpBar";
+import { fetchCosmetics } from "./Cosmetics";
 import { desktopLinkGate, isDesktopShell } from "./DesktopShell";
 import { gamePortal, type PortalUser } from "./GamePortal";
-import "./GameStatsModal";
 import { showInGameAlert } from "./InGameModal";
+import "./GameStatsModal";
 import { consumeLinkResult } from "./LinkResult";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
-import "./PlayerProfileModal";
 import { loadPlayerProgress } from "./PlayerProgress";
+import "./PlayerProfileModal";
+import { levelFraction } from "./Progression";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
@@ -127,7 +138,9 @@ export class AccountModal extends BaseModal {
   // Reassigned on every open, same as loginError above.
   @state() private prefillCreatorCode: string | undefined;
 
-  private userMeResponse: UserMeResponse | null = null;
+  // State, so the page re-renders when a fresh profile arrives (a card
+  // saved in the Inventory, say).
+  @state() private userMeResponse: UserMeResponse | null = null;
   private statsTree: PlayerStatsTree | null = null;
   // The card's clan tag, from the player's own profile (displayClanTag).
   private displayClanTag: string | null = null;
@@ -338,39 +351,165 @@ export class AccountModal extends BaseModal {
     this.open({ tab: "friends" });
   }
 
+  // The card is edited (or bought) on the Inventory's Player card tab.
+  private editCard(): void {
+    window.location.hash = EDIT_CARD_HASH;
+  }
+
   private renderAccountTab(): TemplateResult {
     if (this.portalUser) {
       return this.renderPortalAccount(this.portalUser);
     }
     return html`
       <div class="flex flex-col gap-6">
-        ${this.renderProfileCard("compact")}
-        <div class="bg-white/5 rounded-xl border border-white/10 p-6">
-          <div class="flex flex-col items-center gap-4">
-            <div
-              class="text-xs text-white/40 uppercase tracking-widest font-bold border-b border-white/5 pb-2 px-8"
-            >
-              ${translateText("account_modal.connected_as")}
+        ${this.renderAccountHeader()}
+        <div
+          data-account-panels
+          class="grid gap-6 md:grid-cols-2 md:items-start"
+        >
+          <div class="flex flex-col gap-6">
+            <div class="bg-white/5 rounded-xl border border-white/10 p-6">
+              <div class="flex flex-col items-center gap-4">
+                <div
+                  class="text-xs text-white/40 uppercase tracking-widest font-bold border-b border-white/5 pb-2 px-8"
+                >
+                  ${translateText("account_modal.connected_as")}
+                </div>
+                <div class="flex items-center gap-8 justify-center flex-wrap">
+                  <discord-user-header
+                    .data=${this.userMeResponse?.user?.discord ?? null}
+                  ></discord-user-header>
+                  ${
+                    this.userMeResponse?.user?.steam
+                      ? html`<steam-user-header
+                          .data=${this.userMeResponse.user.steam}
+                        ></steam-user-header>`
+                      : null
+                  }
+                  ${this.renderLoggedInAs()}
+                </div>
+              </div>
             </div>
-            <div class="flex items-center gap-8 justify-center flex-wrap">
-              <discord-user-header
-                .data=${this.userMeResponse?.user?.discord ?? null}
-              ></discord-user-header>
-              ${
-                this.userMeResponse?.user?.steam
-                  ? html`<steam-user-header
-                      .data=${this.userMeResponse.user.steam}
-                    ></steam-user-header>`
-                  : null
-              }
-              ${this.renderLoggedInAs()}
-            </div>
+            ${this.renderRewardsPanel()} ${this.renderDesktopLinkGateAction()}
           </div>
+          ${this.renderCreatorCodePanel()}
         </div>
-        ${this.renderRewardsPanel()} ${this.renderCreatorCodePanel()}
-        ${this.renderDesktopLinkGateAction()}
       </div>
     `;
+  }
+
+  // The page reads as the player's profile: their card for a card owner, with
+  // the XP bar under it and "Edit card"; otherwise the profile card as before,
+  // with a way to the card.
+  // The catalogue the card header resolves the equipped items from: read
+  // once, or once per opening until a read succeeds (the store's cache makes
+  // it cheap).
+  private cardCosmetics: Cosmetics | null = null;
+  private cardCosmeticsRequested = false;
+  private headerCosmetics(): Cosmetics | null {
+    if (!this.cardCosmeticsRequested) {
+      this.cardCosmeticsRequested = true;
+      void fetchCosmetics()
+        .then((c) => {
+          this.cardCosmetics = c;
+          this.requestUpdate();
+        })
+        .catch(() => {});
+    }
+    return this.cardCosmetics;
+  }
+
+  private renderAccountHeader(): TemplateResult | typeof nothing {
+    const player = this.userMeResponse?.player;
+    if (!player || !ownsPlayerCard(player.flares ?? [])) {
+      return html`<div class="flex flex-col gap-1.5">
+        ${this.renderProfileCard("compact")}
+        <button
+          type="button"
+          data-account-get-card
+          class="self-end text-xs font-bold text-sky-300 hover:underline"
+          @click=${() => this.editCard()}
+        >
+          ${translateText("account_modal.get_card")}
+        </button>
+      </div>`;
+    }
+    // With any XP still waiting to be scored, provisionally, as the profile
+    // card shows it.
+    const provisional =
+      player.progress && player.publicId
+        ? provisionalProgress(player.publicId, player.progress)
+        : null;
+    const progress = provisional?.progress ?? player.progress;
+    const view = buildPlayerCardView(
+      {
+        username: player.username ?? player.publicId ?? "",
+        clanTag: this.displayClanTag,
+        badge: progress
+          ? {
+              level: progress.level,
+              prestige: progress.prestige,
+              legend: progress.legend,
+            }
+          : null,
+        card: player.card ?? null,
+      },
+      this.headerCosmetics(),
+    );
+    // At level 100 with ranks left, Prestige in the XP bar's place, as on
+    // the compact profile card (never on provisional XP: only the confirmed
+    // level can prestige).
+    const prestige =
+      progress?.canPrestige === true && !provisional?.provisional
+        ? html`<button
+            type="button"
+            data-account-prestige
+            class="self-end rounded-xl border border-yellow-300/70 bg-gradient-to-b from-yellow-300 to-amber-500 px-6 py-2.5 text-sm font-black uppercase tracking-widest text-zinc-900 transition-transform hover:-translate-y-0.5"
+            @click=${this.handlePrestigeRequest}
+          >
+            ${translateText("prestige.button")}
+          </button>`
+        : null;
+    const bar =
+      prestige ??
+      (progress?.xpInLevel !== undefined && progress.xpForNext !== undefined
+        ? html`<div class="flex items-center gap-3 text-xs font-bold">
+            <span class="shrink-0 uppercase text-white/60"
+              >${translateText("progression.level", {
+                level: progress.level,
+              })}</span
+            >
+            ${xpBarTemplate(
+              progress.legend
+                ? 1
+                : levelFraction(progress.xpInLevel, progress.xpForNext),
+              true,
+            )}
+            <span class="shrink-0 tabular-nums text-white/60"
+              >${xpProgressText(progress.xpInLevel, progress.xpForNext)}</span
+            >
+          </div>`
+        : nothing);
+    const provisionalLabel = provisional?.provisional
+      ? html`<div
+          data-account-provisional
+          class="text-xs font-semibold text-amber-200/80"
+        >
+          ${translateText("progression.provisional_label")}
+        </div>`
+      : nothing;
+    return html`<div data-account-card-header class="flex flex-col gap-2">
+      <button
+        type="button"
+        data-account-edit-card
+        class="self-end text-xs font-bold text-sky-300 hover:underline"
+        @click=${() => this.editCard()}
+      >
+        ${translateText("account_modal.edit_card")}
+      </button>
+      <player-card size="account" animated .view=${view}></player-card>
+      ${bar} ${provisionalLabel}
+    </div>`;
   }
 
   // Re-entry to the desktop shell's account-linking gate shown at first
@@ -1247,6 +1386,9 @@ export class AccountModal extends BaseModal {
     // no two openings share a key.
     const opening = (this.openCount = ++accountOpenings);
     this.dropProgression();
+    // A catalogue read that failed (or is still missing) is tried again at
+    // this opening; a good one stays cached.
+    if (this.cardCosmetics === null) this.cardCosmeticsRequested = false;
     this.isLoadingUser = true;
     this.requestedTab = typeof args?.tab === "string" ? args.tab : null;
     consumeLinkResult(args);

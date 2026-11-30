@@ -1,10 +1,18 @@
 import { GameType } from "@openfront/engine-api/game/GameTypes";
 import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
-import type { AllPlayersStats, Winner } from "@openfront/engine-api/Schemas";
-import type { GameXpEligible, Progress } from "@openfront/shared/ApiSchemas";
-import { Pattern } from "@openfront/shared/CosmeticSchemas";
+import type {
+  AllPlayersStats,
+  ClientID,
+  Winner,
+} from "@openfront/engine-api/Schemas";
+import type {
+  GameXpEligible,
+  Progress,
+  UserMeResponse,
+} from "@openfront/shared/ApiSchemas";
+import type { Cosmetics, Pattern } from "@openfront/shared/CosmeticSchemas";
 import { EventBus } from "@openfront/shared/EventBus";
-import { html, LitElement, nothing, TemplateResult } from "lit";
+import { html, LitElement, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
   DESKTOP_TUTORIAL_VIDEO_URL,
@@ -16,7 +24,21 @@ import {
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
+import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
 import "../../components/CosmeticCard";
+import { EDIT_CARD_HREF } from "../../components/card/CardLinks";
+import {
+  buildPlayerCardView,
+  type PlayerCardView,
+} from "../../components/card/PlayerCardModel";
+import {
+  endScreenLookRows,
+  type LookRow,
+  type SavedLook,
+  onSavedLooksChanged,
+  savedLooks,
+} from "../../components/card/SavedLooks";
+import "./EndCardSection";
 import { cosmeticSelectionLabel } from "../../components/CosmeticPresentation";
 import {
   ffaRatingGameOf,
@@ -25,18 +47,20 @@ import {
 } from "../../components/ffaRating/FfaRatingEligibility";
 import type { GameXpPanelState } from "../../components/GameXpPanel";
 import type { LegendCeremony } from "../../components/LegendCeremony";
-import "../../components/ProfileShare";
-import "../../components/PurchaseButton";
-import "../../components/SteamWishlist";
 import { Controller } from "../../Controller";
 import {
   fetchCosmetics,
+  getCachedCosmetics,
   purchaseCosmetic,
   resolveCosmetics,
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
+import "../../components/ProfileShare";
+import "../../components/PurchaseButton";
+import "../../components/SteamWishlist";
 import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
+import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
 import {
   gameShareMoment,
@@ -44,6 +68,7 @@ import {
   momentShareText,
   momentShareUrl,
 } from "../../MomentShare";
+import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import { resolveXpAccount } from "../../ProgressionAccount";
@@ -66,8 +91,22 @@ import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { steamSDK } from "../../SteamSDK";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
+import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
 import { GameView } from "../../view";
+import type { EndCardClan, EndCardMode } from "./EndCardSection";
+import {
+  eliminatedByCard,
+  type EndCardGame,
+  type EndScreenCard,
+  winnerCard,
+} from "./EndScreenCard";
+import {
+  type LoadoutItem,
+  loadoutItems,
+  type PromoChoice,
+  promoChoice,
+} from "./LoadoutRow";
 
 type LegendCeremonyModule = typeof import("../../components/LegendCeremony");
 
@@ -137,6 +176,61 @@ export class WinModal extends LitElement implements Controller {
 
   @state()
   private isWin = false;
+
+  // The card at the top: the player who eliminated you, or the winner (a
+  // player, or a Clan Wars clan). "none" shows today's screen.
+  @state()
+  private endCardMode: EndCardMode = "none";
+  @state()
+  private endCardView: PlayerCardView | null = null;
+  @state()
+  private endCardClan: EndCardClan | null = null;
+  // "Your nemesis · N times this week", on the eliminated-by card.
+  @state()
+  private nemesis: { count: number } | null = null;
+  // Whether the viewer owns the card: "Edit my card" under a winner card.
+  @state()
+  private canEditCard = false;
+  // "Get {name}'s look": what the killer's card offers this viewer.
+  @state()
+  private loadout: LoadoutItem[] = [];
+  // While the killer's row is still loading, saved looks wait, so the
+  // killer's saved look never shows on its own and then jumps.
+  @state()
+  private loadoutPending = false;
+  // What the viewer owns, read when the screen shows: saved looks are
+  // filtered against it, not what they owned when saving. Null until read.
+  @state()
+  private viewerFlares: readonly string[] | null = null;
+  // Whether the viewer is signed in ("Sign in to buy" otherwise), following
+  // the /users/@me broadcast.
+  @state()
+  private signedIn = false;
+  // Items bought from the block this screen, each with the account that
+  // bought it: for that account they stay in their row, read Owned ✓ there,
+  // and aren't filtered out as owned, even after a failed refresh. Another
+  // account never sees them as its own.
+  @state()
+  private boughtHereBy: ReadonlyMap<string, string | null> = new Map();
+  // The account the viewer's profile was last read for; kept across a
+  // failed read, null once signed out.
+  @state()
+  private viewerAccount: string | null = null;
+  /** What the viewer now bought here. */
+  private get boughtHere(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    for (const [key, account] of this.boughtHereBy) {
+      if (account === this.viewerAccount) keys.add(key);
+    }
+    return keys;
+  }
+  private onUserMe = (e: Event) =>
+    void this.applyUserMe((e as CustomEvent<UserMeResponse | false>).detail);
+  private unsubscribeLooks: (() => void) | null = null;
+  private userSettings = new UserSettings();
+  private nemesisAbort: AbortController | null = null;
+  private lastEndCard: EndScreenCard | null = null;
+  private endCardCosmetics: Cosmetics | null = null;
 
   // The queue to rejoin from "Play Again"; null when the game has none (an
   // unranked game, or a ranked FFA game, which has no queue any more).
@@ -217,6 +311,14 @@ export class WinModal extends LitElement implements Controller {
           ${this._title || ""}
         </h2>
         <div class="min-h-0 flex-1 overflow-y-auto pr-0.5">
+          <end-card-section
+            .mode=${this.endCardMode}
+            .view=${this.endCardView}
+            .clan=${this.endCardClan}
+            .nemesis=${this.nemesis}
+            .canEdit=${this.canEditCard}
+            @edit-card=${this.onEditCard}
+          ></end-card-section>
           <game-xp-panel
             .view=${this.xpView}
             .onScreen=${this.isVisible}
@@ -530,24 +632,129 @@ export class WinModal extends LitElement implements Controller {
     </style>`;
   }
 
+  // The saved looks this viewer may see, and whether anything could become a
+  // look row at all (a killer card loading or offering items, or a saved
+  // look). Null without a game.
+  private lookCandidates(): {
+    visible: readonly SavedLook[];
+    couldShow: boolean;
+  } | null {
+    const gameID = this.game?.gameID();
+    if (gameID === undefined) return null;
+    const card = this.lastEndCard;
+    // As visiblePlayerCard: while the viewer anonymises names, no one else's
+    // look under their real name.
+    const me = this.game.myPlayer()?.clientID() ?? null;
+    const anonymous = this.userSettings.anonymousNames();
+    const visible = savedLooks(gameID).filter(
+      (look) => !anonymous || look.clientID === me,
+    );
+    const killerCard =
+      card?.kind === "eliminatedBy" &&
+      (this.loadoutPending || this.loadout.length > 0);
+    return { visible, couldShow: killerCard || visible.length > 0 };
+  }
+
+  // The "Get the look" block's players: the killer (their card's items, as
+  // the end screen offered them before) and then looks saved from the player
+  // panel this game, newest first. Filtered against what the viewer owns
+  // now: the player card under the first name only, no item twice, and
+  // players left with nothing to buy dropped. "pending" while the killer's
+  // items or the viewer's are still loading.
+  private lookRows(): LookRow[] | "pending" {
+    const candidates = this.lookCandidates();
+    if (candidates === null) return [];
+    const { visible, couldShow } = candidates;
+    const card = this.lastEndCard;
+    // Nothing that could become a look: the promo is as today, without
+    // waiting for the viewer's /users/@me.
+    if (!couldShow) return [];
+    if (this.viewerFlares === null || this.loadoutPending) return "pending";
+    // What the viewer owns, but for what they bought here: that stays.
+    const flares = this.viewerFlares.filter((f) => !this.boughtHere.has(f));
+    // The killer's current card when it has something to buy; otherwise
+    // their saved look (if any) stands in for it.
+    const killer: LookRow | null =
+      card?.kind === "eliminatedBy" &&
+      this.loadout.some((i) => i.state === "buy")
+        ? {
+            clientID: card.clientID,
+            name: this.endCardView?.username ?? "",
+            items: this.loadout,
+          }
+        : null;
+    const saved = visible;
+    if (killer !== null) {
+      // The killer's saved look is left out only while their live card
+      // still offers something once what the viewer owns is filtered out:
+      // owning all of it mustn't take the saved offer down with it.
+      const rows = endScreenLookRows(
+        [killer, ...saved.filter((look) => look.clientID !== killer.clientID)],
+        flares,
+      );
+      if (rows[0]?.clientID === killer.clientID) return rows;
+    }
+    return endScreenLookRows(saved, flares);
+  }
+
+  // The promo slot: the "Get the look" block whenever there is a look to
+  // get, else today's random promo. Empty while the looks load, so the
+  // block never replaces a promo already shown. Like the card, the looks are
+  // a decoration: if anything goes wrong the promo is as today.
+  private promo(): PromoChoice | "pending" {
+    let looks: LookRow[] | "pending" = [];
+    const inIframe = isInIframe();
+    if (!inIframe) {
+      try {
+        looks = this.lookRows();
+      } catch (error) {
+        console.warn("Get the look left off the end screen:", error);
+      }
+    }
+    if (looks === "pending") return "pending";
+    return promoChoice({
+      isWin: this.isWin,
+      gamesPlayed: getGamesPlayed(),
+      inIframe,
+      // The Steam desktop build has nothing to wishlist — fall through to
+      // the other promos so the box is never empty.
+      canWishlist: !steamSDK.isOnSteam(),
+      rand: this.rand,
+      hasLooks: looks.length > 0,
+    });
+  }
+
   innerHtml() {
-    // The Steam desktop build has nothing to wishlist — fall through to the
-    // other promos so the box is never empty.
-    const canWishlist = !steamSDK.isOnSteam();
-
-    if (isInIframe()) {
-      return canWishlist ? this.steamWishlist() : this.discordDisplay();
-    }
-
-    if (!this.isWin && getGamesPlayed() < 3) {
-      return this.renderYoutubeTutorial();
-    }
-    if (this.rand < 0.25 && canWishlist) {
-      return this.steamWishlist();
-    } else if (this.rand < 0.5) {
-      return this.discordDisplay();
-    } else {
-      return this.renderPatternButton();
+    switch (this.promo()) {
+      case "steam":
+        return this.steamWishlist();
+      case "discord":
+        return this.discordDisplay();
+      case "tutorial":
+        return this.renderYoutubeTutorial();
+      case "pending":
+        return nothing;
+      case "loadout": {
+        const looks = this.lookRows();
+        return html`<loadout-row
+          .looks=${looks === "pending" ? [] : looks}
+          .owned=${
+            // Bought here counts even if the profile refresh after it failed.
+            new Set([...(this.viewerFlares ?? []), ...this.boughtHere])
+          }
+          .signedIn=${this.signedIn}
+          @look-owned=${(
+            e: CustomEvent<{ key: string; account?: string | null }>,
+          ) => {
+            this.boughtHereBy = new Map([
+              ...this.boughtHereBy,
+              [e.detail.key, e.detail.account ?? this.viewerAccount],
+            ]);
+          }}
+        ></loadout-row>`;
+      }
+      default:
+        return this.renderPatternButton();
     }
   }
 
@@ -694,6 +901,230 @@ export class WinModal extends LitElement implements Controller {
     `;
   }
 
+  // The game, as the end-screen card choice reads it.
+  private cardGame(): EndCardGame {
+    return {
+      players: () => this.game.playerViews(),
+      playerByClientID: (id) => this.game.playerByClientID(id),
+      rankedType: () => this.game.config().gameConfig().rankedType,
+    };
+  }
+
+  // Whether that player owns the card (their entry carries one for us).
+  private hasCard = (clientID: ClientID): boolean =>
+    this.game.playerCardOf(clientID).card !== undefined;
+
+  private cardViewFor(clientID: ClientID): PlayerCardView | null {
+    const player = this.game.playerByClientID(clientID);
+    if (player === null) return null;
+    const { card, flag } = this.game.playerCardOf(clientID);
+    return buildPlayerCardView(
+      {
+        username: player.name(),
+        clanTag: player.clanTag(),
+        flag,
+        badge: lobbyLevelBadge(this.game.gameID(), clientID) ?? null,
+        card,
+      },
+      this.cardCatalogue(),
+    );
+  }
+
+  // The card is a decoration: whatever goes wrong choosing or building it,
+  // the end screen shows as it would without one.
+  private setEndCard(choose: () => EndScreenCard): void {
+    try {
+      const card = choose();
+      this.lastEndCard = card;
+      this.applyEndCard(card);
+      // A game joined before the store's catalogue arrived (a direct link, an
+      // iframe, a failed fetch) has none cached: fetch it and show the items.
+      if (card.kind !== "none" && this.cardCatalogue() === null) {
+        void fetchCosmetics()
+          .then((fetched) => {
+            if (fetched === null || this.lastEndCard !== card) return;
+            this.endCardCosmetics = fetched;
+            this.applyEndCard(card);
+          })
+          .catch(() => {});
+      }
+    } catch (error) {
+      console.warn("End-screen card left off:", error);
+      this.nemesisAbort?.abort();
+      this.nemesisAbort = null;
+      this.endCardMode = "none";
+      this.endCardView = null;
+      this.endCardClan = null;
+      this.nemesis = null;
+      this.loadout = [];
+    }
+  }
+
+  // The catalogue the card's items resolve through.
+  private cardCatalogue(): Cosmetics | null {
+    return this.endCardCosmetics ?? getCachedCosmetics();
+  }
+
+  private applyEndCard(card: EndScreenCard): void {
+    this.nemesisAbort?.abort();
+    this.nemesisAbort = null;
+    this.nemesis = null;
+    this.endCardView = null;
+    this.endCardClan = null;
+    this.loadout = [];
+    this.loadoutPending = false;
+    const myID = this.game.myPlayer()?.clientID() ?? null;
+    this.canEditCard = myID !== null && this.hasCard(myID);
+    if (card.kind === "none") {
+      this.endCardMode = "none";
+      return;
+    }
+    if (card.kind === "clan") {
+      const members = this.game
+        .playerViews()
+        .filter((p) => p.team() === card.team && p.clientID() !== null);
+      const tiles = members.reduce((n, p) => n + p.numTilesOwned(), 0);
+      const land = this.game.numLandTiles();
+      this.endCardClan = {
+        clanTag: card.clanTag,
+        members: members.map((p) => ({
+          username: p.name(),
+          badge: lobbyLevelBadge(this.game.gameID(), p.clientID()) ?? null,
+          alive: p.isAlive(),
+        })),
+        territoryPct: land > 0 ? (tiles / land) * 100 : 0,
+      };
+      this.endCardMode = "clan";
+      return;
+    }
+    const view = this.cardViewFor(card.clientID);
+    if (view === null) {
+      this.endCardMode = "none";
+      return;
+    }
+    this.endCardView = view;
+    this.endCardMode = card.kind;
+    if (card.kind === "eliminatedBy") {
+      void this.loadLoadout(view);
+      const publicId = this.game.playerCardOf(card.clientID).card?.publicId;
+      if (publicId !== undefined) void this.loadNemesis(publicId);
+    }
+  }
+
+  private async loadNemesis(publicId: string): Promise<void> {
+    const abort = new AbortController();
+    this.nemesisAbort = abort;
+    const past = await fetchNemesisCount(publicId, abort.signal);
+    if (abort.signal.aborted || past === null) return;
+    this.nemesis = nemesisLine(past);
+  }
+
+  private async loadLoadout(view: PlayerCardView): Promise<void> {
+    this.loadoutPending = true;
+    try {
+      const me = await getUserMe();
+      if (this.endCardView !== view) return;
+      this.loadout = loadoutItems(
+        view,
+        this.cardCatalogue(),
+        me === false ? [] : (me.player.flares ?? []),
+      );
+    } finally {
+      if (this.endCardView === view) this.loadoutPending = false;
+    }
+  }
+
+  // The viewer is read once per screen, and only when a look row could show:
+  // for a guest the read ends in a session check, and most end screens have
+  // nothing to buy.
+  private viewerRequested = false;
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    if (!this.isVisible || this.viewerRequested || this.viewerFlares !== null)
+      return;
+    // In an iframe the promo slot never shows looks (promo()).
+    if (isInIframe()) return;
+    let couldShow = false;
+    try {
+      couldShow = this.lookCandidates()?.couldShow === true;
+    } catch (error) {
+      // As promo(): the looks are a decoration, never the end screen's end.
+      console.warn("Get the look left off the end screen:", error);
+    }
+    if (!couldShow) return;
+    this.viewerRequested = true;
+    void this.loadViewerFlares();
+  }
+
+  // Called fire-and-forget from willUpdate(): it never rejects.
+  private async loadViewerFlares(): Promise<void> {
+    // A profile broadcast while this read is out is newer: it decides.
+    const call = this.userMeCall;
+    let me: UserMeResponse | false = false;
+    try {
+      me = await getUserMe();
+    } catch {
+      me = false;
+    }
+    if (call !== this.userMeCall) return;
+    try {
+      await this.applyUserMe(me);
+    } catch (error) {
+      console.warn("End screen: couldn't read the viewer", error);
+      // Unknown: don't hold the promo slot empty or say "Sign in to buy" on
+      // a guess. A Buy's tap check reads the profile and the session itself.
+      if (this.viewerFlares === null) {
+        this.viewerFlares = [];
+        this.signedIn = true;
+      }
+    }
+  }
+
+  // getUserMe answers false for a failed read (a 5xx, a network error, a
+  // body that fails the schema) as well as for no session, and keeps that
+  // false cached. So only the session decides "signed out": a failed read
+  // leaves a signed-in player signed in with no flares known, and their
+  // Buy's tap check re-reads.
+  private async applyUserMe(
+    me: UserMeResponse | false | undefined,
+  ): Promise<void> {
+    if (me === undefined) return;
+    const call = ++this.userMeCall;
+    if (me !== false) {
+      this.signedIn = true;
+      this.viewerAccount = me.player.publicId ?? null;
+      this.viewerFlares = me.player.flares ?? [];
+      return;
+    }
+    // Already settled (boot's refresh got its 401): no refresh, and no
+    // logout, to say so again.
+    if (knownSignedOut()) {
+      this.signedIn = false;
+      this.viewerAccount = null;
+      this.viewerFlares = [];
+      return;
+    }
+    // With refresh: the token is short-lived and nothing renews it during a
+    // game, and a cached false makes getUserMe send no request that would.
+    // userAuth(false) would call an expired token signed out even with a
+    // valid refresh cookie.
+    const session = await userAuth();
+    // A newer answer landed meanwhile: it decides.
+    if (call !== this.userMeCall) return;
+    // A refresh that got no answer (a 5xx, 429, the network) keeps the
+    // cookie: that's "couldn't check", not signed out, so real Buy buttons
+    // whose tap check re-reads.
+    this.signedIn = session !== false || sessionUncertain();
+    if (!this.signedIn) this.viewerAccount = null;
+    this.viewerFlares = [];
+  }
+  private userMeCall = 0;
+
+  // The finished game is left for the Inventory's Player card tab.
+  private onEditCard = (): void => {
+    window.location.href = EDIT_CARD_HREF;
+  };
+
   async show() {
     void gamePortal.gameplayStop();
     // The onboarding tutorial ends on its own card (OnboardingOverlay).
@@ -765,6 +1196,8 @@ export class WinModal extends LitElement implements Controller {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this.unsubscribeLooks ??= onSavedLooksChanged(() => this.requestUpdate());
+    document.addEventListener("userMeResponse", this.onUserMe);
     if (this.xpPollAborted) {
       this.xpPollAborted = false;
       void this.updateXp(true);
@@ -775,6 +1208,9 @@ export class WinModal extends LitElement implements Controller {
     this.xpAbort?.abort();
     this.storeTracker?.dispose();
     this.storeTracker = null;
+    this.unsubscribeLooks?.();
+    this.unsubscribeLooks = null;
+    document.removeEventListener("userMeResponse", this.onUserMe);
     super.disconnectedCallback();
   }
 
@@ -1118,6 +1554,9 @@ export class WinModal extends LitElement implements Controller {
     ) {
       this.hasShownDeathModal = true;
       this._title = translateText("win_modal.died");
+      this.setEndCard(() =>
+        eliminatedByCard(myPlayer, this.cardGame(), this.hasCard),
+      );
       this.eventBus.emit(new PlaySoundEffectEvent("defeat"));
       void this.updateXp(false);
       void this.show();
@@ -1140,10 +1579,15 @@ export class WinModal extends LitElement implements Controller {
         vote(undefined, wu.allPlayersStats);
         this._title = translateText("win_modal.match_cancelled");
         this.isWin = false;
+        this.setEndCard(() => ({ kind: "none" }));
         history.replaceState(null, "", `${window.location.pathname}?replay`);
         void this.show();
       } else if (wu.winner[0] === "team") {
         vote(wu.winner, wu.allPlayersStats);
+        const teamWinner = wu.winner;
+        this.setEndCard(() =>
+          winnerCard(teamWinner, this.cardGame(), this.hasCard),
+        );
         if (wu.winner[1] === this.game.myPlayer()?.team()) {
           this._title = translateText("win_modal.your_team");
           this.isWin = true;
@@ -1163,6 +1607,7 @@ export class WinModal extends LitElement implements Controller {
           nation: wu.winner[1],
         });
         this.isWin = false;
+        this.setEndCard(() => ({ kind: "none" }));
         this.playEndOfGameSound();
         void this.show();
       } else {
@@ -1171,6 +1616,9 @@ export class WinModal extends LitElement implements Controller {
         const winnerClient = winner.clientID();
         if (winnerClient !== null) {
           vote(["player", winnerClient], wu.allPlayersStats);
+          this.setEndCard(() =>
+            winnerCard(["player", winnerClient], this.cardGame(), this.hasCard),
+          );
         }
         if (
           winnerClient !== null &&

@@ -33,7 +33,9 @@ import {
 import { ClientEnv } from "../client/ClientEnv";
 import { reloadForUpdate, translateText } from "../client/Utils";
 import { rememberAdmitted } from "./AdmittedLobbies";
+import { clearSavedLooks } from "./components/card/SavedLooks";
 import { MapLayerController } from "./controllers/MapLayerController";
+import { cancelPendingResume, setGameInProgress } from "./Cosmetics";
 import { isDesktopShell } from "./DesktopShell";
 import { GameMetrics } from "./GameMetrics";
 import { createRenderer, GameRenderer } from "./hud/GameRenderer";
@@ -146,6 +148,8 @@ export function joinLobby(
   eventBus: EventBus,
   lobbyConfig: LobbyConfig,
 ): JoinLobbyResult {
+  // Joining a game stops a resume waiting to open the Store.
+  cancelPendingResume();
   // Mutable clientID state — assigned by server (multiplayer) or derived from gameStartInfo (singleplayer)
   let clientID: ClientID | undefined;
 
@@ -335,8 +339,9 @@ export function joinLobby(
         .then((r) => {
           if (lobbyStopped) {
             // The lobby was left while this was loading. Dispose the runner
-            // without starting it.
-            r?.stop();
+            // without starting it, and leave the game state alone: it may
+            // belong to a newer game by now.
+            r?.stop(false);
             return;
           }
           if (!r) return;
@@ -1077,6 +1082,8 @@ export class ClientGameRunner {
   public start() {
     if (this.hasStarted || this.isActive || this.isStopped) return;
     this.hasStarted = true;
+    // A resume waiting for a top-up's Plutonium never opens the Store now.
+    setGameInProgress(true);
 
     this.soundManager.playBackgroundMusic();
     console.log("starting client game");
@@ -1290,8 +1297,15 @@ export class ClientGameRunner {
     void this.transport.rejoinGame(0);
   }
 
-  public stop() {
+  // clearGameState is false when disposing a runner for a lobby that was
+  // already left: a newer game may be running by now.
+  public stop(clearGameState: boolean = true) {
     this.isStopped = true;
+    if (clearGameState) {
+      // Looks saved from the player panel belong to this game.
+      clearSavedLooks();
+      setGameInProgress(false);
+    }
     if (this.connectionCheckTimeout !== null) {
       clearTimeout(this.connectionCheckTimeout);
       this.connectionCheckTimeout = null;

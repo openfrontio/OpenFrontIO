@@ -1439,6 +1439,62 @@ describe("StoreModal cosmetic browser", () => {
     expect(card(modal, flag.key)?.state).toBe("focused");
   });
 
+  it("hides the Card sub-tab when only held-back taunts are sold", async () => {
+    const item = { product: null, rarity: "rare" };
+    const heldBackOnly = {
+      patterns: {},
+      flags: {},
+      taunts: {
+        salute: {
+          ...item,
+          name: "salute",
+          tauntKind: "icon",
+          preset: "salute",
+          priceSoft: 800,
+        },
+      },
+    };
+    vi.mocked(fetchCosmetics).mockResolvedValue(
+      heldBackOnly as unknown as Cosmetics,
+    );
+    const modal = await openStoreOnCosmetic("patterns");
+    expect(modal.querySelector("[data-store-subtab='card']")).toBeNull();
+
+    store?.remove();
+    vi.mocked(fetchCosmetics).mockResolvedValue({
+      ...heldBackOnly,
+      cardBackgrounds: {
+        bg_frontline: {
+          ...item,
+          name: "bg_frontline",
+          url: "/bg.webp",
+          priceHard: 240,
+        },
+      },
+    } as unknown as Cosmetics);
+    const withBackground = await openStoreOnCosmetic("patterns");
+    await vi.waitFor(() =>
+      expect(
+        withBackground.querySelector("[data-store-subtab='card']"),
+      ).not.toBeNull(),
+    );
+  });
+
+  it("shows the Card sub-tab when a title is sold", async () => {
+    const item = { product: null, rarity: "rare" };
+    vi.mocked(fetchCosmetics).mockResolvedValue({
+      patterns: {},
+      flags: {},
+      cardTitles: {
+        veteran: { ...item, name: "veteran", text: "Veteran", priceSoft: 500 },
+      },
+    } as unknown as Cosmetics);
+    const modal = await openStoreOnCosmetic("patterns");
+    await vi.waitFor(() =>
+      expect(modal.querySelector("[data-store-subtab='card']")).not.toBeNull(),
+    );
+  });
+
   it("styles cosmetic sub-tabs like the modal's own tab bar", async () => {
     const modal = await openStoreOnCosmetic("patterns");
     const subTab = [
@@ -2350,7 +2406,7 @@ describe("store analytics", () => {
     }
   });
 
-  it("drops from= routed into the open store, counting the reopen", async () => {
+  it("drops from= routed into the open store, without a second open", async () => {
     initNavigation();
     modalRouter.register("store", {
       tag: "store-modal",
@@ -2369,8 +2425,8 @@ describe("store analytics", () => {
       await Promise.resolve();
 
       // A Buy the player can't afford: the dialog sends the open store to
-      // Packs with its entry point. On this branch the router closes and
-      // reopens the store for it (showPage), so it's a visit of its own.
+      // Packs with its entry point. The router leaves an open page open
+      // (it doesn't show it again), so it's the same visit.
       history.replaceState(
         null,
         "",
@@ -2381,10 +2437,7 @@ describe("store analytics", () => {
         expect(window.location.hash).toBe("#modal=store&tab=packs"),
       );
       store.close();
-      expect(opensSent()).toEqual([
-        { type: "open", source: "link" },
-        { type: "open", source: "insufficient_currency" },
-      ]);
+      expect(opensSent()).toEqual([{ type: "open", source: "link" }]);
     } finally {
       window.showPage?.("page-play");
       history.replaceState(null, "", "/");
@@ -2514,5 +2567,68 @@ describe("store analytics", () => {
     await vi.waitFor(() =>
       expect(FakeIO.instances.some((io) => io.observed.has(el))).toBe(true),
     );
+  });
+});
+
+// A Store link to a card item opens the Card sub-tab and hands the item to
+// its grid, which selects it; once shown, the Store stops asking.
+describe("StoreModal: a link to a card item", () => {
+  beforeEach(() => {
+    resolvedCatalog = [red, blue, green, flag, wake, atom, hydro, hydroAlt];
+    vi.mocked(fetchCosmetics).mockReset();
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    vi.mocked(resolveCosmetics).mockReset();
+    vi.mocked(resolveCosmetics).mockImplementation(() => resolvedCatalog);
+  });
+  afterEach(() => {
+    store?.remove();
+    store = undefined;
+  });
+
+  it("passes the item to the card grid, and stops asking once it's shown", async () => {
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    store.open({ tab: "cosmetics", item: "cardBackground:bg_storm_front" });
+    await vi.waitFor(() =>
+      expect(store!.querySelector("card-store-grid")).toBeTruthy(),
+    );
+    const grid = store.querySelector("card-store-grid") as unknown as {
+      requestedItem: string | null;
+    } & HTMLElement;
+    expect(grid.requestedItem).toBe("cardBackground:bg_storm_front");
+    grid.dispatchEvent(
+      new CustomEvent("requested-item-shown", { bubbles: true }),
+    );
+    expect(
+      (store as unknown as { requestedItem: string | null }).requestedItem,
+    ).toBeNull();
+  });
+
+  it("closing the Store closes a card preview left open", async () => {
+    // The Store hides without disconnecting its grid, so a preview left
+    // open would keep its Tab trap (and show again on the next open).
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    store.open({ tab: "cosmetics", item: "cardBackground:bg_storm_front" });
+    await vi.waitFor(() =>
+      expect(store!.querySelector("card-store-grid")).toBeTruthy(),
+    );
+    const grid = store.querySelector("card-store-grid") as unknown as {
+      previewing: unknown;
+      updateComplete: Promise<unknown>;
+    };
+    grid.previewing = {
+      type: "cardBackground",
+      item: { name: "bg_storm_front", rarity: "common" },
+    };
+    await grid.updateComplete;
+    store.close();
+    await grid.updateComplete;
+    expect(grid.previewing).toBeNull();
+    expect(store.querySelector("card-item-preview")).toBeNull();
   });
 });

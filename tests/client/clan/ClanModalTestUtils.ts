@@ -130,6 +130,10 @@ export function authMockFactory() {
   return {
     getAuthHeader: vi.fn(async () => "Bearer test-token"),
     userAuth: vi.fn(async () => ({ jwt: "test-token", claims: {} })),
+    // broadcastFreshUserMe (Cosmetics) checks the session's account.
+    currentSessionSub: vi.fn(() => null),
+    currentPublicId: vi.fn(() => null),
+    isOtherSession: vi.fn(() => false),
   };
 }
 
