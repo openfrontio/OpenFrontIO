@@ -197,7 +197,7 @@ describe("<jj-pack-modal>", () => {
     );
   });
 
-  it("marks received tiers; pending ones show Processing, not Donate", async () => {
+  it("marks received tiers; pending ones say Tiltify is confirming, not Donate", async () => {
     await open(
       api({
         status: 200,
@@ -209,7 +209,9 @@ describe("<jj-pack-modal>", () => {
     );
     expect(tierEl("title")?.querySelector(".jj-pack-received")).not.toBe(null);
     expect(donateBtn("title")).toBe(null);
-    expect(tierEl("pattern")?.querySelector(".jj-pack-pending")).not.toBe(null);
+    expect(
+      tierEl("pattern")?.querySelector(".jj-pack-pending")?.textContent,
+    ).toContain("jingle_jam.pack_confirming");
     expect(donateBtn("pattern")).toBe(null);
     expect(tierEl("bundle")?.querySelector(".jj-pack-pending")).not.toBe(null);
   });
@@ -590,5 +592,313 @@ describe("<jj-pack-modal>", () => {
         null,
       ),
     );
+  });
+
+  describe("after Donate", () => {
+    // Swapped mid-test to say what the API reports next.
+    let rewards: Reply;
+    let rewardCalls: () => number;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+      rewards = none;
+      const fetchMock = vi.fn(async (url: string) => {
+        const r = url.endsWith("/jinglejam/relay")
+          ? { status: 200, body: { url: DONATE } }
+          : rewards;
+        return new Response(JSON.stringify(r.body ?? {}), { status: r.status });
+      });
+      rewardCalls = () =>
+        fetchMock.mock.calls.filter(([u]) => u.endsWith("/rewards/@me")).length;
+      vi.stubGlobal("fetch", fetchMock);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const waitingEl = (id: string) =>
+      tierEl(id)?.querySelector(".jj-pack-waiting");
+    const thanks = () => el.querySelector(".jj-pack-thanks");
+
+    // Not vi.waitFor: under fake timers it advances them, which would fire a poll.
+    async function until(check: () => void) {
+      for (let i = 0; ; i++) {
+        try {
+          check();
+          return;
+        } catch (e) {
+          if (i > 50) throw e;
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+    }
+
+    async function settle() {
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+    }
+
+    async function openAndDonate(tier: string) {
+      el.open({ tiers });
+      await until(() => expect(listState()).toBe("ok"));
+      await el.updateComplete;
+      donateBtn(tier)!.click();
+      await until(() => expect(waitingEl(tier)).toBeTruthy());
+    }
+
+    async function tick(ms: number) {
+      await vi.advanceTimersByTimeAsync(ms);
+      await settle();
+    }
+
+    it("the tier waits for the donation, with Tiltify one click away", async () => {
+      await openAndDonate("title");
+      expect(tab.location.href).toBe(DONATE);
+      expect(donateBtn("title")).toBe(null);
+      expect(waitingEl("title")?.textContent).toContain(
+        "jingle_jam.pack_waiting",
+      );
+      expect(waitingEl("title")?.closest("[aria-live='polite']")).not.toBe(
+        null,
+      );
+      const again = tierEl("title")?.querySelector(
+        ".jj-pack-reopen",
+      ) as HTMLAnchorElement;
+      expect(again.getAttribute("href")).toBe(DONATE);
+      expect(again.target).toBe("_blank");
+      expect(again.rel).toBe("noopener noreferrer");
+      expect(donateBtn("pattern")?.disabled).toBe(false);
+    });
+
+    it("a blocked tab waits too", async () => {
+      vi.mocked(window.open).mockReturnValue(null);
+      await openAndDonate("pattern");
+      expect(el.querySelector(".jj-pack-blocked a")?.getAttribute("href")).toBe(
+        DONATE,
+      );
+    });
+
+    it("checks every 15 seconds, and only while something is waiting", async () => {
+      el.open({ tiers });
+      await until(() => expect(listState()).toBe("ok"));
+      await tick(60_000);
+      expect(rewardCalls()).toBe(1);
+      await el.updateComplete;
+      donateBtn("title")!.click();
+      await until(() => expect(waitingEl("title")).toBeTruthy());
+      await tick(14_999);
+      expect(rewardCalls()).toBe(1);
+      await tick(1);
+      expect(rewardCalls()).toBe(2);
+      await tick(15_000);
+      expect(rewardCalls()).toBe(3);
+    });
+
+    it("stops checking when the window closes", async () => {
+      await openAndDonate("title");
+      el.close();
+      await tick(60_000);
+      expect(rewardCalls()).toBe(1);
+    });
+
+    it("a session change drops the wait and stops checking", async () => {
+      await openAndDonate("title");
+      window.dispatchEvent(new Event("session-cleared"));
+      await until(() => expect(listState()).toBe("ok"));
+      await settle();
+      expect(waitingEl("title")).toBe(null);
+      expect(donateBtn("title")?.disabled).toBe(false);
+      const calls = rewardCalls();
+      await tick(60_000);
+      expect(rewardCalls()).toBe(calls);
+    });
+
+    it("gives up after 30 minutes and offers Donate again", async () => {
+      await openAndDonate("title");
+      await tick(30 * 60_000 - 15_000);
+      expect(waitingEl("title")).toBeTruthy();
+      await tick(15_000);
+      expect(waitingEl("title")).toBe(null);
+      expect(donateBtn("title")?.disabled).toBe(false);
+      const calls = rewardCalls();
+      await tick(60_000);
+      expect(rewardCalls()).toBe(calls);
+    });
+
+    it("Cancel brings Donate back and stops checking", async () => {
+      await openAndDonate("title");
+      tierEl("title")!.querySelector<HTMLElement>(".jj-pack-cancel")!.click();
+      await el.updateComplete;
+      expect(waitingEl("title")).toBe(null);
+      expect(donateBtn("title")?.disabled).toBe(false);
+      await tick(60_000);
+      expect(rewardCalls()).toBe(1);
+    });
+
+    it("once Tiltify reports it, says it's confirming and keeps checking", async () => {
+      await openAndDonate("title");
+      rewards = {
+        status: 200,
+        body: { pending: [{ tier: "title", at: "x" }] },
+      };
+      await tick(15_000);
+      expect(
+        tierEl("title")?.querySelector(".jj-pack-pending")?.textContent,
+      ).toContain("jingle_jam.pack_confirming");
+      expect(waitingEl("title")).toBe(null);
+      const calls = rewardCalls();
+      await tick(15_000);
+      expect(rewardCalls()).toBe(calls + 1);
+    });
+
+    it.each([
+      ["pattern", "jingle_jam.pack_thanks_pattern"],
+      ["title", "jingle_jam.pack_thanks_title"],
+      ["bundle", "jingle_jam.pack_thanks_bundle"],
+    ])(
+      "a %s that arrives says thank you, then Done goes back",
+      async (tier, key) => {
+        await openAndDonate(tier);
+        rewards = { status: 200, body: { pending: [{ tier, at: "x" }] } };
+        await tick(15_000);
+        expect(thanks()).toBe(null);
+        rewards = { status: 200, body: { granted: [{ tier, at: "x" }] } };
+        await tick(15_000);
+        expect(thanks()?.getAttribute("data-tier")).toBe(tier);
+        expect(thanks()?.textContent).toContain(key);
+        const calls = rewardCalls();
+        await tick(60_000);
+        expect(rewardCalls()).toBe(calls);
+        (el.querySelector(".jj-pack-done") as HTMLButtonElement).click();
+        await el.updateComplete;
+        expect(thanks()).toBe(null);
+        expect(tierEl(tier)?.querySelector(".jj-pack-received")).not.toBe(null);
+      },
+    );
+
+    it("thanks only for what was donated here, not what was already received", async () => {
+      rewards = {
+        status: 200,
+        body: { granted: [{ tier: "title", at: "x" }] },
+      };
+      await openAndDonate("pattern");
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      expect(thanks()).toBe(null);
+      // Both halves now: the bundle counts as received too, but only the pattern
+      // was donated for.
+      rewards = {
+        status: 200,
+        body: {
+          granted: [
+            { tier: "title", at: "x" },
+            { tier: "pattern", at: "x" },
+          ],
+        },
+      };
+      window.dispatchEvent(new Event("focus"));
+      await until(() => expect(thanks()).not.toBe(null));
+      expect(thanks()?.getAttribute("data-tier")).toBe("pattern");
+    });
+
+    it("no thank-you when it couldn't tell what the player had before Donate", async () => {
+      rewards = { status: 500 };
+      el.open({ tiers });
+      await until(() => expect(listState()).toBe("error"));
+      await el.updateComplete;
+      donateBtn("title")!.click();
+      await until(() => expect(waitingEl("title")).toBeTruthy());
+      rewards = {
+        status: 200,
+        body: { granted: [{ tier: "title", at: "x" }] },
+      };
+      await tick(15_000);
+      expect(thanks()).toBe(null);
+      expect(waitingEl("title")).toBe(null);
+      expect(tierEl("title")?.querySelector(".jj-pack-received")).not.toBe(
+        null,
+      );
+    });
+
+    it("a lookup landing during the relay call doesn't make the tier known", async () => {
+      let relayAnswer: (r: Response) => void = () => {};
+      let granted = false;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string) => {
+          if (url.endsWith("/jinglejam/relay")) {
+            return new Promise<Response>((r) => (relayAnswer = r));
+          }
+          return Promise.resolve(
+            granted
+              ? new Response(
+                  JSON.stringify({ granted: [{ tier: "title", at: "x" }] }),
+                )
+              : new Response("{}", { status: 500 }),
+          );
+        }),
+      );
+      el.open({ tiers });
+      await until(() => expect(listState()).toBe("error"));
+      await el.updateComplete;
+      donateBtn("title")!.click();
+      granted = true;
+      window.dispatchEvent(new Event("focus"));
+      await until(() => expect(listState()).toBe("ok"));
+      relayAnswer(new Response(JSON.stringify({ url: DONATE })));
+      await until(() => expect(tab.location.href).toBe(DONATE));
+      await tick(15_000);
+      expect(thanks()).toBe(null);
+    });
+
+    it("two grants that land in separate checks are thanked together", async () => {
+      await openAndDonate("pattern");
+      donateBtn("title")!.click();
+      await until(() => expect(waitingEl("title")).toBeTruthy());
+      rewards = {
+        status: 200,
+        body: { granted: [{ tier: "pattern", at: "x" }] },
+      };
+      await tick(15_000);
+      expect(thanks()?.getAttribute("data-tier")).toBe("pattern");
+      rewards = {
+        status: 200,
+        body: {
+          granted: [
+            { tier: "pattern", at: "x" },
+            { tier: "title", at: "x" },
+          ],
+        },
+      };
+      await tick(15_000);
+      expect(thanks()?.getAttribute("data-tier")).toBe("bundle");
+    });
+
+    it("Open inventory closes this window and shows the inventory", async () => {
+      await openAndDonate("pattern");
+      rewards = {
+        status: 200,
+        body: { granted: [{ tier: "pattern", at: "x" }] },
+      };
+      await tick(15_000);
+      const showPage = vi.fn();
+      window.showPage = showPage;
+      (
+        el.querySelector(".jj-pack-open-inventory") as HTMLButtonElement
+      ).click();
+      expect(el.isOpen()).toBe(false);
+      expect(showPage).toHaveBeenCalledWith("page-inventory");
+    });
+
+    it("reopening the window starts with nothing waiting", async () => {
+      await openAndDonate("pattern");
+      el.close();
+      el.open({ tiers });
+      await until(() => expect(listState()).toBe("ok"));
+      await settle();
+      expect(waitingEl("pattern")).toBe(null);
+      expect(donateBtn("pattern")?.disabled).toBe(false);
+    });
   });
 });
