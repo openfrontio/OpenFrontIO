@@ -16,6 +16,12 @@ vi.mock("../../src/client/Cosmetics", async (orig) => ({
   fetchCosmetics: async () => catalogue.fetched,
 }));
 
+// The real getUserMe, but a test can hold one read back.
+vi.mock("../../src/client/Api", async (orig) => {
+  const real = await orig<typeof import("../../src/client/Api")>();
+  return { ...real, getUserMe: vi.fn(real.getUserMe) };
+});
+
 // The session as Auth.userAuth sees it. Like the real one (Auth.ts), a
 // token expired or within 3 minutes of expiry is refreshed only when asked
 // to (shouldRefresh, the default); userAuth(false) answers false for it.
@@ -47,6 +53,7 @@ vi.mock("../../src/client/Auth", async (orig) => {
   };
 });
 
+import { getUserMe } from "../../src/client/Api";
 import {
   clearLocalSession,
   knownSignedOut,
@@ -1027,6 +1034,28 @@ describe("WinModal: signed in is the session, not the profile read", () => {
     const modal = (await renderModal({ endCardMode: "none" })) as Modal;
     await modal.applyUserMe({ player: { flares: ["taunt:salute"] } });
     expect(modal.signedIn).toBe(true);
+    expect(modal.viewerFlares).toEqual(["taunt:salute"]);
+  });
+
+  it("a slow profile read doesn't overwrite a newer account's broadcast", async () => {
+    let answer!: (me: unknown) => void;
+    vi.mocked(getUserMe).mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)) as never,
+    );
+    const modal = (await renderModal({ endCardMode: "none" })) as Modal & {
+      loadViewerFlares(): Promise<void>;
+    };
+    // The screen's read goes out for account A...
+    const loading = modal.loadViewerFlares();
+    // ...B's profile is broadcast before it answers...
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: { player: { publicId: "b", flares: ["taunt:salute"] } },
+      }),
+    );
+    // ...and A's answer lands late.
+    answer({ player: { publicId: "a", flares: [] } });
+    await loading;
     expect(modal.viewerFlares).toEqual(["taunt:salute"]);
   });
 
