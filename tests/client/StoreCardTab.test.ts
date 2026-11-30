@@ -215,7 +215,7 @@ describe("<card-store-grid>", () => {
     }
   });
 
-  it("without the card: the card comes first and the rest say they need it", async () => {
+  it("without the card: titles and trackers say they need a background; backgrounds don't", async () => {
     await render([]);
     expect(keys()[0]).toBe("playerCard:standard");
     const note = (key: string) =>
@@ -223,10 +223,20 @@ describe("<card-store-grid>", () => {
         `[data-card-store-item='${key}'] [data-card-store-needs-card]`,
       );
     expect(note("playerCard:standard")).toBeNull();
-    expect(note("cardBackground:bg_frontline")!.textContent).toContain(
-      "store.card_item_needs_card",
+    expect(note("cardBackground:bg_frontline")).toBeNull();
+    expect(note("cardTracker:wins")!.textContent).toContain(
+      "store.card_item_needs_background",
     );
-    expect(note("cardTracker:wins")).not.toBeNull();
+    expect(grid.textContent).not.toContain("store.card_item_needs_card");
+  });
+
+  it("a background alone is the card: no note", async () => {
+    await render(["cardBackground:bg_frontline"]);
+    expect(
+      (grid as unknown as Element).querySelector(
+        "[data-card-store-needs-card]",
+      ),
+    ).toBeNull();
   });
 
   it("with the card: no note", async () => {

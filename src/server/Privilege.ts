@@ -5,6 +5,7 @@ import {
   Cosmetics,
   findEffectForSlot,
   cardTrackerNamedByStat,
+  defaultCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import { decodePatternData } from "@openfront/shared/PatternDecoder";
@@ -169,13 +170,20 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
     if (!ownsPlayerCard(flares)) return undefined;
     const card: PlayerCard = { trackers: [] };
     const owned = (flare: string) => flares.includes(flare);
+    const inBackgrounds = (name: string) =>
+      this.cosmetics.cardBackgrounds?.[name] !== undefined;
     const background = refs?.background;
     if (
       background !== undefined &&
-      this.cosmetics.cardBackgrounds?.[background] !== undefined &&
+      inBackgrounds(background) &&
       owned(`cardBackground:${background}`)
     ) {
       card.background = background;
+    } else {
+      // None saved, or one they can't show: their first owned background,
+      // as the client's card editor shows it.
+      const fallback = defaultCardBackground(flares, inBackgrounds);
+      if (fallback !== undefined) card.background = fallback;
     }
     const title = refs?.title;
     if (

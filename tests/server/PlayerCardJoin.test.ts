@@ -66,9 +66,37 @@ describe("resolveCard", () => {
     });
   });
 
-  it("no card flare gives undefined even with a loadout", () => {
-    const flares = ALL.filter((f) => !f.startsWith("playerCard:"));
+  it("no card and no background gives undefined even with a loadout", () => {
+    const flares = ALL.filter(
+      (f) => !f.startsWith("playerCard:") && !f.startsWith("cardBackground:"),
+    );
     expect(checker.resolveCard(flares, refs, "pub1")).toBeUndefined();
+  });
+
+  it("a background alone is the card: the loadout is kept", () => {
+    const flares = ALL.filter((f) => !f.startsWith("playerCard:"));
+    expect(checker.resolveCard(flares, refs, "pub1")).toEqual({
+      ...refs,
+      publicId: "pub1",
+    });
+  });
+
+  it("a background owner with none saved shows their first owned one", () => {
+    expect(
+      checker.resolveCard(
+        ["cardBackground:bg_gone", "cardBackground:bg_pacific"],
+        { trackers: [] },
+        "pub1",
+      ),
+    ).toEqual({ background: "bg_pacific", trackers: [], publicId: "pub1" });
+    // One saved that they no longer own falls back the same way.
+    expect(
+      checker.resolveCard(
+        ["cardBackground:bg_pacific"],
+        { background: "bg_alps", trackers: [] },
+        "pub1",
+      )?.background,
+    ).toBe("bg_pacific");
   });
 
   it("drops an unowned tracker, keeps owned ones", () => {
@@ -85,14 +113,21 @@ describe("resolveCard", () => {
     expect(card?.title).toBeUndefined();
   });
 
-  it("unknown background name is dropped", () => {
+  it("unknown background name is dropped for an owned one in the catalogue", () => {
     const card = checker.resolveCard(
-      [...ALL, "cardBackground:bg_gone"],
+      ["cardBackground:bg_gone", ...ALL],
       { ...refs, background: "bg_gone" },
       "pub1",
     );
-    expect(card).toBeDefined();
-    expect(card?.background).toBeUndefined();
+    expect(card?.background).toBe("bg_pacific");
+    // Owning none the catalogue has: no background.
+    expect(
+      checker.resolveCard(
+        ["playerCard:standard", "cardBackground:bg_gone"],
+        { ...refs, background: "bg_gone" },
+        "pub1",
+      )?.background,
+    ).toBeUndefined();
   });
 
   it("no refs gives the empty card for an owner", () => {
@@ -219,10 +254,17 @@ describe("lobby roster: the card background", () => {
         }),
       );
     join("owner001", ALL);
-    // Owns the background but not the card.
+    // Owns the background but not the card flare: the background is the card.
+    join(
+      "bgonly01",
+      ALL.filter((f) => !f.startsWith("playerCard:")),
+    );
+    // Owns neither the card nor a background.
     join(
       "nocard01",
-      ALL.filter((f) => !f.startsWith("playerCard:")),
+      ALL.filter(
+        (f) => !f.startsWith("playerCard:") && !f.startsWith("cardBackground:"),
+      ),
     );
     // Owns the card but not the background.
     join(
@@ -244,6 +286,7 @@ describe("lobby roster: the card background", () => {
   it("stamps only a card owner who owns the background", () => {
     const info = lobby().gameInfo("guest001");
     expect(byId(info, "owner001").cardBackground).toBe("bg_pacific");
+    expect(byId(info, "bgonly01").cardBackground).toBe("bg_pacific");
     for (const id of ["nocard01", "nobg0001", "bare0001", "guest001"]) {
       expect(byId(info, id).cardBackground).toBeUndefined();
     }

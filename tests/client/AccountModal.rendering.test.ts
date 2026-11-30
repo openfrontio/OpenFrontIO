@@ -186,11 +186,21 @@ describe("AccountModal — rendering", () => {
       expect(modal.querySelector("[data-account-edit-card]")).toBeTruthy();
     });
 
-    it("non-owners keep the profile card header and a get-card link", async () => {
+    it("non-owners keep the profile card header and a get-a-background link", async () => {
       await setLoggedInUser(withCard(false));
       expect(modal.querySelector("player-card")).toBeNull();
       expect(modal.querySelector("profile-card")).toBeTruthy();
-      expect(modal.querySelector("[data-account-get-card]")).toBeTruthy();
+      expect(
+        modal.querySelector("[data-account-get-card]")!.textContent,
+      ).toContain("account_modal.get_card_background");
+    });
+
+    it("a background alone is the card: the header is the card", async () => {
+      const me = withCard(false);
+      me.player.flares = ["cardBackground:bg_pacific"];
+      await setLoggedInUser(me);
+      expect(modal.querySelector("player-card")).toBeTruthy();
+      expect(modal.querySelector("[data-account-get-card]")).toBeNull();
     });
 
     it("Edit card opens the Inventory's Player card tab", async () => {

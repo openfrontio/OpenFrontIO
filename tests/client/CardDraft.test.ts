@@ -297,6 +297,20 @@ describe("CardEditor", () => {
     expect(editor.unownedInChanges()).toEqual([]);
   });
 
+  it("a background owner with no saved background has their first one selected, unchanged", () => {
+    const editor = new CardEditor();
+    const flares = ["cardBackground:bg_neon", "cardBackground:bg_storm"];
+    editor.seed(me(null, flares));
+    expect(editor.saved.background).toBe("bg_neon");
+    expect(editor.draft.background).toBe("bg_neon");
+    expect(editor.changeCount()).toBe(0);
+    editor.seed(me({ ...CARD, background: undefined }, flares));
+    expect(editor.saved.background).toBe("bg_neon");
+    // A saved one stays.
+    editor.seed(me({ ...CARD, background: "bg_storm" }, flares));
+    expect(editor.saved.background).toBe("bg_storm");
+  });
+
   it("with no changes the draft follows the stored card", () => {
     const editor = new CardEditor();
     editor.seed(me(CARD));
