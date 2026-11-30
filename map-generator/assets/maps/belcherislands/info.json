@@ -2,91 +2,58 @@
   "id": "belcherislands",
   "name": "Belcher Islands",
   "translation_key": "map.belcherislands",
-  "categories": [
-    "new",
-    "north_america"
-  ],
+  "categories": ["new", "north_america"],
   "location": { "lat": 56.3, "lon": -79.3 },
   "description": "Part of far southern Nunavut in the Hudson Bay, the Belcher Islands are one-of-a-kind archipelago formed by glaciers. These swirling rocks are over 2 billion years old, some of the oldest on Earth!",
   "author": "jaziciz",
   "nations": [
     {
-      "coordinates": [
-        710,
-        648
-      ],
+      "coordinates": [710, 648],
       "flag": "Nunavut",
       "name": "Sanikiluaq"
     },
     {
-      "coordinates": [
-        297,
-        284
-      ],
+      "coordinates": [297, 284],
       "flag": "Nunavut",
       "name": "Split Island"
     },
     {
-      "coordinates": [
-        510,
-        420
-      ],
+      "coordinates": [510, 420],
       "flag": "Nunavut",
       "name": "Johnson Island"
     },
     {
-      "coordinates": [
-        282,
-        955
-      ],
+      "coordinates": [282, 955],
       "flag": "Nunavut",
       "name": "Kugong Island"
     },
     {
-      "coordinates": [
-        495,
-        882
-      ],
+      "coordinates": [495, 882],
       "flag": "Nunavut",
       "name": "Moore Island"
     },
     {
-      "coordinates": [
-        463,
-        1372
-      ],
+      "coordinates": [463, 1372],
       "flag": "Nunavut",
       "name": "South Camp"
     },
     {
-      "coordinates": [
-        1015,
-        972
-      ],
+      "coordinates": [1015, 972],
       "flag": "Nunavut",
       "name": "Tukarak Island"
     },
     {
-      "coordinates": [
-        652,
-        1054
-      ],
+      "coordinates": [652, 1054],
       "flag": "Nunavut",
       "name": "Flaherty Island"
     },
     {
-      "coordinates": [
-        834,
-        1369
-      ],
+      "coordinates": [834, 1369],
       "flag": "Nunavut",
       "name": "Inntetalling Island"
     },
     {
-      "coordinates": [
-        413,
-        227
-      ],
+      "coordinates": [413, 227],
       "flag": "",
       "name": "Ancient Cyanobacteria"
     }
