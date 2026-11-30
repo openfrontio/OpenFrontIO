@@ -108,6 +108,7 @@ export class JingleJamTracker extends LitElement {
         ${translateText("jingle_jam.tracker_static")}
       </div>`;
     }
+    const pack = packButton(feed, "sm");
     return html`<div
       class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-white/10 border-l-[3px] border-l-cyber-yellow bg-white/[0.03] px-3 py-2 sm:flex-nowrap"
       data-mode="${feed.mode}"
@@ -125,8 +126,15 @@ export class JingleJamTracker extends LitElement {
           ${translateText("jingle_jam.charity_line")}
         </div>
       </div>
-      <span class="ml-auto flex shrink-0 items-center gap-2 sm:ml-0"
-        >${feed.mode === "ended" ? nothing : donateLink(feed.donateUrl, "sm")}${packButton(feed, "sm")}</span
+      <span
+        class="ml-auto flex shrink-0 items-center gap-2 sm:ml-0 ${
+          // Two buttons don't fit beside the logo on a phone: they take their own
+          // full-width row and split it.
+          pack === nothing
+            ? ""
+            : "basis-full [&>*]:flex-1 sm:basis-auto sm:[&>*]:flex-none"
+        }"
+        >${feed.mode === "ended" ? nothing : donateLink(feed.donateUrl, "sm")}${pack}</span
       >
     </div>`;
   }
