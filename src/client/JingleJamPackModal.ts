@@ -291,6 +291,9 @@ export class JingleJamPackModal extends BaseModal {
           ${this.tiers.map((t) => this.renderTier(t))}
         </ul>
         ${this.renderNotice()}
+        <p class="jj-pack-statement m-0 text-xs leading-snug text-white/60">
+          ${translateText("jingle_jam.charity_statement")}
+        </p>
         <p
           class="jj-pack-note rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-white/60"
         >
