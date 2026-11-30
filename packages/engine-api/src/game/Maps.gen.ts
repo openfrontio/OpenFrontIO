@@ -455,7 +455,8 @@ export const maps: readonly MapInfo[] = [
     type: GameMapType.belcherislands,
     translationKey: "map.belcherislands",
     categories: ["new", "north_america"],
-    defaultNationCount: 9,
+    defaultNationCount: 10,
+    location: { lat: 56.2, lon: -79.3 },
   },
   {
     id: "Benelux",
