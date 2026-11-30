@@ -457,7 +457,7 @@ export class CosmeticCard extends LitElement {
     const withNew = this.showsNew(active);
     const place = this.compact
       ? withNew
-        ? "-right-[20px] top-[4px]"
+        ? "-right-[27px] top-[4px]"
         : "-right-[20px] top-[9px]"
       : withNew
         ? "-right-[26px] top-2 sm:-right-[34px] sm:top-3"
@@ -529,7 +529,7 @@ export class CosmeticCard extends LitElement {
     >
       <span
         class="${band} ${this.size(
-          "-right-[18px] top-[20px] w-[92px] py-px text-[9px]",
+          "-right-[21px] top-[16px] w-[92px] py-px text-[9px]",
           "-right-[21px] top-[19px] w-[120px] py-px text-[10px] sm:-right-[24px] sm:top-[30px] sm:w-[150px] sm:py-0.5 sm:text-xs",
         )}"
         >${translateText("store.new_badge")}</span
