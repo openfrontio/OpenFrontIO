@@ -1224,6 +1224,7 @@ export class GameServer {
     this.lastPingUpdate = Date.now();
 
     this.convertClanOverflowToSpectators();
+    this.convertScenarioOverflowToSpectators();
 
     const friendsFor = friendsLookup(this.clients.active());
     const players = this.clients.players();
@@ -1231,15 +1232,6 @@ export class GameServer {
     let scenario: ScenarioStart | undefined;
     if (this.scenario !== undefined) {
       const { nations, ...version } = this.scenario.lobby;
-      // The lobby cap keeps this from happening; a start that can't seat
-      // everyone would fail on every client.
-      if (players.length > nations.length) {
-        this.log.error("more players than scenario nations", {
-          players: players.length,
-          nations: nations.length,
-        });
-        return;
-      }
       // Each player gets a random nation, drawn here so no client picks.
       const shuffled = [...nations];
       for (let i = shuffled.length - 1; i > 0; i--) {
@@ -1353,6 +1345,31 @@ export class GameServer {
         (i) => !convertedClientIDs.has(i.clientID),
       );
     }
+  }
+
+  // Every player takes a nation, so a scenario game seats at most one player
+  // per nation. The lobby cap keeps the roster within that, but a prestart
+  // rejoin skips the cap, so whoever is over it watches instead. The host is
+  // always seated; the rest in roster order.
+  private convertScenarioOverflowToSpectators(): void {
+    if (this.scenario === undefined) return;
+    const seats = this.scenario.lobby.nations.length;
+    const players = this.clients.players();
+    if (players.length <= seats) return;
+    const host = this.lobbyCreatorID;
+    const ordered = [
+      ...players.filter((c) => c.clientID === host),
+      ...players.filter((c) => c.clientID !== host),
+    ];
+    const converted = new Set<ClientID>();
+    for (const client of ordered.slice(seats)) {
+      client.spectator = true;
+      converted.add(client.clientID);
+      this.log.info("Converted scenario overflow player to spectator", {
+        clientID: client.clientID,
+      });
+    }
+    this.intents = this.intents.filter((i) => !converted.has(i.clientID));
   }
 
   private resolveDefaultNationCount(): number {

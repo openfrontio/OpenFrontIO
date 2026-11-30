@@ -20,6 +20,7 @@ import {
   cid,
   makeClient,
   makeGame,
+  makeMockWs,
   mockWsOf,
   startGame,
 } from "../util/GameServerHarness";
@@ -272,6 +273,33 @@ describe("scenario lobbies", () => {
     expect(info.scenario).toEqual(scenario);
     expect(info.config.gameMap).toBe(CustomGameMap);
     expect(info.statsAgreed).toBe(false);
+  });
+
+  it("seats the host and watches the rest when a prestart rejoin overfills the nations", async () => {
+    const { game, host } = lobby();
+    setScenario(game, host, { ...SCENARIO, nations: ["NATION01", "NATION02"] });
+    const { client: p2 } = join(game, "p2");
+    game.prestart();
+    // p2 drops during prestart, p3 takes the free seat, then p2 comes back:
+    // a rejoin skips the lobby cap, so three players face two nations.
+    await mockWsOf(p2).trigger("close");
+    const { client: p3, result } = join(game, "p3");
+    expect(result).toBe("joined");
+    expect(game.rejoinClient(makeMockWs() as any, p2.persistentID)).toBe(true);
+    expect(game.numPlayers()).toBe(3);
+
+    game.start();
+    const start = mockWsOf(host)
+      .sent()
+      .find((m) => m.type === "start");
+    if (start?.type !== "start") throw new Error("no start frame");
+    const { players, scenario } = start.gameStartInfo;
+    expect(players).toHaveLength(2);
+    expect(players.map((p) => p.clientID)).toContain(HOST);
+    expect(scenario!.assignments.map((a) => a.clientID)).toEqual(
+      players.map((p) => p.clientID),
+    );
+    expect([p2, p3].filter((c) => c.spectator)).toHaveLength(1);
   });
 
   it("deals the nations at random", () => {
