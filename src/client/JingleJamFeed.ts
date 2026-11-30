@@ -1,4 +1,7 @@
-import type { JingleJamFeed } from "@openfront/shared/ApiSchemas";
+import type {
+  JingleJamFeed,
+  JingleJamPackTier,
+} from "@openfront/shared/ApiSchemas";
 import { getJingleJam } from "./Api";
 import { isDesktopShell } from "./DesktopShell";
 import { FeedPoller } from "./FeedPoller";
@@ -62,6 +65,35 @@ export function jingleJamAllowedHere(): boolean {
   return !gamePortal.isOnGamePortal() && !isDesktopShell();
 }
 
+// The iOS app is a Capacitor WebView served at capacitor://<host>. Whether or not it
+// also defines the desktop-shell global, the scheme (or Capacitor's own global) gives
+// it away.
+function isIosAppShell(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.location.protocol === "capacitor:" ||
+    (window as { Capacitor?: unknown }).Capacitor !== undefined
+  );
+}
+
+// The GOSH pack rewards are bought on Tiltify, outside the app, so on top of where the
+// event itself is hidden (portals, every desktop shell, which includes the Android
+// app) they never show in the iOS app either: Apple's rule 3.1.3 doesn't allow
+// unlocking content paid for elsewhere, or pointing players to it.
+export function jingleJamPacksAllowedHere(): boolean {
+  return jingleJamAllowedHere() && !isIosAppShell();
+}
+
+// The pack tiers to offer, or null when the button must not show: only while the
+// event runs (live, or static when the total is hidden or stale), only when the API
+// sends them, and only where the packs are allowed.
+export function packTiersOf(feed: JingleJamFeed): JingleJamPackTier[] | null {
+  if (feed.mode !== "live" && feed.mode !== "static") return null;
+  if (!feed.packRewards) return null;
+  if (!jingleJamPacksAllowedHere()) return null;
+  return feed.packRewards.tiers;
+}
+
 // Whole pounds, en-GB grouping: 1823250 -> "£18,233". Rounds to the nearest pound —
 // the banner is a headline, not a receipt.
 export function formatGbp(pence: number): string {
@@ -71,6 +103,18 @@ export function formatGbp(pence: number): string {
     maximumFractionDigits: 0,
     minimumFractionDigits: 0,
   }).format(Math.round(pence / 100));
+}
+
+// A pack tier's price: whole pounds when it is one (500 -> "£5"), pence otherwise
+// (550 -> "£5.50"). Unlike formatGbp, never rounded, since it is what they pay.
+export function formatPackGbp(pence: number): string {
+  const whole = pence % 100 === 0;
+  return new Intl.NumberFormat("en-GB", {
+    style: "currency",
+    currency: "GBP",
+    maximumFractionDigits: whole ? 0 : 2,
+    minimumFractionDigits: whole ? 0 : 2,
+  }).format(pence / 100);
 }
 
 // How full the match bar is, 0–100. A zero cap (no match this year) reads as empty
