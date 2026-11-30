@@ -171,6 +171,9 @@ export class HostLobbyModal extends BaseModal {
   // The scenario the lobby starts from, as lobby info has it. While set it
   // decides the map, the nations and the game's settings.
   @state() private scenario: LobbyScenarioRef | null = null;
+  // The lobby's mode as the server has it: a host returning to a lobby
+  // (?host) doesn't load it into the mode setting.
+  private lobbyGameMode: GameMode | undefined = undefined;
 
   @property({ attribute: false }) eventBus: EventBus | null = null;
   // Timers for debouncing slider changes
@@ -226,7 +229,16 @@ export class HostLobbyModal extends BaseModal {
       this.serverTimeOffset = calculateServerTimeOffset(lobby.serverTime);
     }
     this.lobbyStartAt = lobby.startsAt ?? null;
-    this.scenario = lobby.scenario ?? null;
+    const scenario = lobby.scenario ?? null;
+    if (this.scenario !== null && scenario === null && lobby.gameConfig) {
+      // Clearing a scenario gives the lobby back its own cap. The one read
+      // while it was set was the scenario's, so adopt the lobby's again.
+      const maxPlayers = lobby.gameConfig.maxPlayers;
+      this.playerLimit = maxPlayers !== undefined;
+      this.playerLimitValue = maxPlayers;
+    }
+    this.scenario = scenario;
+    this.lobbyGameMode = lobby.gameConfig?.gameMode ?? this.lobbyGameMode;
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
       this.clients = lobby.clients;
@@ -1170,6 +1182,7 @@ export class HostLobbyModal extends BaseModal {
     this.autoStartAt = null;
     this.scenarioAllowed = false;
     this.scenario = null;
+    this.lobbyGameMode = undefined;
     this.querySelector("scenario-picker-panel")?.reset();
   }
 
@@ -1196,8 +1209,16 @@ export class HostLobbyModal extends BaseModal {
   // rejected intent), so what it would refuse is checked here first.
   private chooseScenario = (e: CustomEvent<DownloadedScenario>) => {
     const { id, version, bundle, nations } = e.detail;
-    if (this.gameMode === GameMode.Team) {
+    if (
+      this.gameMode === GameMode.Team ||
+      this.lobbyGameMode === GameMode.Team
+    ) {
       showToast(translateText("scenario_picker.lobby_team_mode"), "red");
+      return;
+    }
+    // The lobby seats one player per nation and needs two to start.
+    if (nations.length < 2) {
+      showToast(translateText("scenario_picker.lobby_too_few_nations"), "red");
       return;
     }
     const players = this.seatedPlayerCount();

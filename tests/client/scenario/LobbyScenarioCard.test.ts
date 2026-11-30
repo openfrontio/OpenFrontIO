@@ -106,4 +106,25 @@ describe("<lobby-scenario-card>", () => {
     await el.updateComplete;
     expect(lobby.loadLobbyScenario).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps a later load's result over an earlier load of the same scenario", async () => {
+    let failFirst: (e: unknown) => void = () => {};
+    lobby.loadLobbyScenario.mockReturnValueOnce(
+      new Promise((_, reject) => (failFirst = reject)),
+    );
+    const el = await card();
+    // Replaced, then picked again: a second load of the same scenario.
+    el.scenario = { ...SCENARIO, version: 3 };
+    await el.updateComplete;
+    el.scenario = SCENARIO;
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-scenario-nations]")).not.toBeNull();
+
+    failFirst(new LobbyScenarioError("hash", "mismatch"));
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-scenario-error]")).toBeNull();
+    expect(el.querySelector("[data-scenario-nations]")).not.toBeNull();
+  });
 });

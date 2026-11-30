@@ -367,6 +367,9 @@ export function joinLobby(
           ? Promise.resolve(undefined)
           : loadLobbyScenario(scenario, true).then(
               ({ bundle, gameConfig }) => {
+                // Left while it downloaded: the map slot may be a newer
+                // game's by now. The catch below ignores a stopped lobby.
+                if (lobbyStopped) throw new Error("lobby left");
                 useScenarioMap(bundle);
                 lobbyConfig.gameStartInfo = scenarioStartInfo(
                   message.gameStartInfo,

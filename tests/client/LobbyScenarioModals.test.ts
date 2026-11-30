@@ -87,6 +87,58 @@ describe("HostLobbyModal scenario", () => {
     expect(emit).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses a scenario with one playable nation", () => {
+    const { modal, emit, toasts } = host();
+    modal.chooseScenario(chosen(["fr"]));
+    expect(emit).not.toHaveBeenCalled();
+    expect(toasts[toasts.length - 1]).toContain(
+      "scenario_picker.lobby_too_few_nations",
+    );
+  });
+
+  it("refuses a scenario when lobby info says the lobby is a team game", () => {
+    const { modal, emit, toasts } = host();
+    // A host back at its lobby (?host): the mode setting is still FFA.
+    modal.handleLobbyInfo(
+      new LobbyInfoEvent(
+        {
+          gameID: LOBBY,
+          clients: [],
+          gameConfig: { gameMode: GameMode.Team },
+        } as any,
+        "host",
+      ),
+    );
+    modal.chooseScenario(chosen(["fr", "it"]));
+    expect(emit).not.toHaveBeenCalled();
+    expect(toasts[toasts.length - 1]).toContain(
+      "scenario_picker.lobby_team_mode",
+    );
+  });
+
+  it("takes back the lobby's own cap when the scenario is cleared", () => {
+    const { modal } = host();
+    const info = (lobby: object) =>
+      modal.handleLobbyInfo(
+        new LobbyInfoEvent(
+          { gameID: LOBBY, clients: [], ...lobby } as any,
+          "host",
+        ),
+      );
+    // A host back at a scenario lobby reads the scenario's cap first.
+    info({ gameConfig: { maxPlayers: 2 }, scenario: SCENARIO });
+    expect(modal.playerLimitValue).toBe(2);
+
+    info({ gameConfig: { maxPlayers: 50 } });
+    expect(modal.playerLimit).toBe(true);
+    expect(modal.playerLimitValue).toBe(50);
+
+    info({ gameConfig: { maxPlayers: 2 }, scenario: SCENARIO });
+    info({ gameConfig: {} });
+    expect(modal.playerLimit).toBe(false);
+    expect(modal.playerLimitValue).toBeUndefined();
+  });
+
   it("refuses a scenario in a team lobby", () => {
     const { modal, emit, toasts } = host();
     modal.gameMode = GameMode.Team;

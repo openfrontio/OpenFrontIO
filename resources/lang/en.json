@@ -3243,6 +3243,7 @@
     "loading": "Loading…",
     "lobby_label": "Scenario",
     "lobby_team_mode": "A scenario's nations are its sides. Switch the lobby to free-for-all first.",
+    "lobby_too_few_nations": "This scenario has one playable nation. A lobby needs at least two to start.",
     "lobby_too_many_players": "This scenario has {nations} playable nations, and {players} players are in the lobby. Every player needs a nation.",
     "mine": "My scenarios",
     "mine_empty": "You haven't published a scenario yet.",

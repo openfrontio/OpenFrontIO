@@ -476,6 +476,23 @@ describe("joinLobby lobby-phase messages", () => {
       expect(errorModalText()).toContain("scenario_picker.error.hash");
       expect(scenarioMocks.workerArgs).toHaveLength(0);
     });
+
+    it("leaves the map alone when the lobby is left during the download", async () => {
+      let resolve: (v: unknown) => void = () => {};
+      scenarioMocks.loadLobbyScenario.mockReturnValue(
+        new Promise((r) => (resolve = r)),
+      );
+      scenarioMocks.useScenarioMap.mockClear();
+      const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+      start();
+      result.stop(true);
+      resolve({ bundle: { snapshot: SNAPSHOT }, gameConfig: {} });
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(scenarioMocks.useScenarioMap).not.toHaveBeenCalled();
+      expect(scenarioMocks.workerArgs).toHaveLength(0);
+      expect(document.querySelector("#error-modal")).toBeNull();
+    });
   });
 
   it("cleans up worker and skips DOM/WebGL setup if stopped before worker.initialize() resolves", async () => {

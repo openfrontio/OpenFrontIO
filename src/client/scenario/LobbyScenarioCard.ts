@@ -25,9 +25,12 @@ export class LobbyScenarioCard extends LitElement {
   @state() private name: string | null = null;
   @state() private status: Status = "loading";
   @state() private brokenThumb = false;
-  // The scenario shown, as id:version:hash, so a result for one replaced
+  // The scenario shown, as id:version:hash, so a name for one replaced
   // since is dropped.
   private shown: string | null = null;
+  // Counts loads, so a slower earlier load of the same scenario (picked,
+  // replaced, picked again) can't overwrite a later one's result.
+  private loads = 0;
 
   createRenderRoot() {
     return this;
@@ -54,14 +57,14 @@ export class LobbyScenarioCard extends LitElement {
   }
 
   private async load(scenario: LobbyScenarioRef, retry: boolean) {
-    const key = this.shown;
+    const load = ++this.loads;
     this.status = "loading";
     try {
       const { bundle } = await loadLobbyScenario(scenario, retry);
-      if (this.shown !== key) return;
+      if (load !== this.loads) return;
       this.status = { nations: playableNations(bundle.header).length };
     } catch (e) {
-      if (this.shown !== key) return;
+      if (load !== this.loads) return;
       console.warn("lobby scenario failed to load", e);
       this.status = { errorKey: lobbyScenarioErrorKey(e) };
     }
