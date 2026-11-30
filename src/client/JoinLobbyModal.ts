@@ -389,6 +389,7 @@ export class JoinLobbyModal extends BaseModal {
                 `
               : html`
                   ${this.gameConfig ? this.renderGameConfig() : html``}
+                  ${this.showStoreRow ? html`<lobby-store-row></lobby-store-row>` : nothing}
                   ${
                     this.players.length > 0
                       ? html`
@@ -413,7 +414,6 @@ export class JoinLobbyModal extends BaseModal {
                         `
                       : ""
                   }
-                  ${this.showStoreRow ? html`<lobby-store-row></lobby-store-row>` : nothing}
                 `
           }
         </div>
