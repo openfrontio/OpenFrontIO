@@ -91,9 +91,12 @@ export class JingleJamPackModal extends BaseModal {
     if (this.status.kind !== "signed_out") void this.load();
   };
 
-  // Another account's tiers must not survive a failed lookup for this one, so this
-  // starts from loading rather than letting load() keep the last good answer.
+  // Nothing from the previous account survives: not its tiers (a failed lookup would
+  // keep them, as load() does on focus), nor a donate link made for it.
   private onSessionChange = () => {
+    this.session++;
+    this.busy = null;
+    this.blockedUrl = null;
     this.status = { kind: "loading" };
     void this.load();
   };

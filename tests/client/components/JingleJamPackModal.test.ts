@@ -465,6 +465,31 @@ describe("<jj-pack-modal>", () => {
     expect(donateBtn("bundle")).not.toBe(null);
   });
 
+  it("a blocked-popup Donate in flight when the session ends shows no link", async () => {
+    let relayAnswer: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url.endsWith("/jinglejam/relay")
+          ? new Promise<Response>((r) => (relayAnswer = r))
+          : Promise.resolve(
+              new Response(JSON.stringify({ granted: [], pending: [] })),
+            ),
+      ),
+    );
+    vi.spyOn(window, "open").mockImplementation(() => null);
+    el.open({ tiers });
+    await vi.waitFor(() => expect(listState()).toBe("ok"));
+    donateBtn("bundle")!.click();
+    await vi.waitFor(() => expect(donateBtn("bundle")?.disabled).toBe(true));
+    window.dispatchEvent(new Event("session-cleared"));
+    relayAnswer(new Response(JSON.stringify({ url: DONATE })));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(el.querySelector(`a[href="${DONATE}"]`)).toBe(null);
+    expect(el.textContent).not.toContain(DONATE);
+  });
+
   it("signed out, then signed in with the modal open: loads what they have", async () => {
     auth.header = "";
     await open(api(none));
