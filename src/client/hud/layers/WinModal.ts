@@ -27,7 +27,12 @@ import {
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
-import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
+import {
+  currentPublicId,
+  knownSignedOut,
+  sessionUncertain,
+  userAuth,
+} from "../../Auth";
 import "../../components/CosmeticCard";
 import {
   CARD_ITEM_GROUP,
@@ -248,10 +253,24 @@ export class WinModal extends LitElement implements Controller {
   // the /users/@me broadcast.
   @state()
   private signedIn = false;
-  // Items bought from the block this screen: they stay in their row, read
-  // Owned ✓ there, and aren't filtered out as owned.
+  // Items bought from the block this screen, each with the account that
+  // bought it: for that account they stay in their row, read Owned ✓ there,
+  // and aren't filtered out as owned, even after a failed refresh. Another
+  // account never sees them as its own.
   @state()
-  private boughtHere: ReadonlySet<string> = new Set();
+  private boughtHereBy: ReadonlyMap<string, string | null> = new Map();
+  // The account the viewer's profile was last read for; kept across a
+  // failed read, null once signed out.
+  @state()
+  private viewerAccount: string | null = null;
+  /** What the viewer now bought here. */
+  private get boughtHere(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    for (const [key, account] of this.boughtHereBy) {
+      if (account === this.viewerAccount) keys.add(key);
+    }
+    return keys;
+  }
   private onUserMe = (e: Event) =>
     void this.applyUserMe((e as CustomEvent<UserMeResponse | false>).detail);
   private unsubscribeLooks: (() => void) | null = null;
@@ -790,7 +809,11 @@ export class WinModal extends LitElement implements Controller {
           }
           .signedIn=${this.signedIn}
           @look-owned=${(e: CustomEvent<{ key: string }>) => {
-            this.boughtHere = new Set([...this.boughtHere, e.detail.key]);
+            // The account the buy went out as.
+            this.boughtHereBy = new Map([
+              ...this.boughtHereBy,
+              [e.detail.key, currentPublicId() ?? this.viewerAccount],
+            ]);
           }}
         ></loadout-row>`;
       }
@@ -1202,6 +1225,7 @@ export class WinModal extends LitElement implements Controller {
     const call = ++this.userMeCall;
     if (me !== false) {
       this.signedIn = true;
+      this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
       return;
     }
@@ -1209,6 +1233,7 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.viewerAccount = null;
       this.viewerFlares = [];
       return;
     }
@@ -1223,6 +1248,7 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
+    if (!this.signedIn) this.viewerAccount = null;
     this.viewerFlares = [];
   }
   private userMeCall = 0;
