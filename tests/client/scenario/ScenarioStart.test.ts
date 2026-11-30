@@ -84,11 +84,11 @@ function rect(x: number, y: number, w: number, h: number): number[] {
   return tiles;
 }
 
-function nation(id: string, playable: boolean) {
+function nation(id: string, playable: boolean, flag: string | null = null) {
   return {
     id,
     name: id.slice(0, 4),
-    flag: null,
+    flag,
     troops: 5000,
     gold: 0,
     playable,
@@ -117,7 +117,10 @@ function scenarioBundle(): Promise<Uint8Array> {
       tiles: continent,
       terrain: continent.map(() => land(5)),
     });
-    editor.apply({ type: "add_nation", nation: nation("WESTNAT1", true) });
+    editor.apply({
+      type: "add_nation",
+      nation: nation("WESTNAT1", true, "fr"),
+    });
     editor.apply({ type: "add_nation", nation: nation("EASTNAT1", true) });
     editor.apply({ type: "add_nation", nation: nation("MIDNAT01", false) });
     editor.apply({
@@ -171,8 +174,9 @@ function startInfo(
     gameID: "GAME0001",
     players: players.map((clientID) => ({
       clientID,
-      username: clientID,
-      clanTag: null,
+      username: clientID.toLowerCase(),
+      clanTag: clientID.slice(0, 3),
+      isLobbyCreator: clientID === ALICE,
     })),
     scenario: { ...SCENARIO, hash: "0".repeat(64), assignments },
   };
@@ -212,15 +216,19 @@ test("each assigned nation goes to its player, and every run reaches the same st
   for (let run = 0; run < 2; run++) {
     const runner = await start(gzipped, gameStart);
     const game = runner.game;
-    for (const [clientID, nationID, name] of [
-      [ALICE, "WESTNAT1", "WEST"],
-      [BOB, "EASTNAT1", "EAST"],
-    ]) {
+    for (const [clientID, nationID, flag] of [
+      [ALICE, "WESTNAT1", "fr"],
+      [BOB, "EASTNAT1", null],
+    ] as const) {
       const player = game.playerByClientID(clientID)!;
       expect(player.id()).toBe(nationID);
       expect(player.type()).toBe(PlayerType.Human);
-      // The nation keeps its name and land.
-      expect(player.name()).toBe(name);
+      // Others see the player's name and clan tag; the nation keeps its
+      // flag and land.
+      expect(player.name()).toBe(clientID.toLowerCase());
+      expect(player.clanTag()).toBe(clientID.slice(0, 3));
+      expect(player.isLobbyCreator()).toBe(clientID === ALICE);
+      expect(player.info().nationFlag).toBe(flag);
       expect(player.numTilesOwned()).toBe(400);
     }
     // The AI runs only the nation nobody took.
@@ -349,6 +357,7 @@ test("the start path makes a singleplayer join on the chosen nation", async () =
     throwOnError,
   );
   expect(runner.game.playerByClientID(clientID)?.id()).toBe("EASTNAT1");
+  expect(runner.game.player("EASTNAT1").name()).toBe("Tester");
   play(runner, 10);
   expect(runner.game.player("EASTNAT1").isAlive()).toBe(true);
 }, 30_000);
