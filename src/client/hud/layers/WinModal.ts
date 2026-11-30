@@ -1062,12 +1062,15 @@ export class WinModal extends LitElement implements Controller {
 
   // Called fire-and-forget from willUpdate(): it never rejects.
   private async loadViewerFlares(): Promise<void> {
+    // A profile broadcast while this read is out is newer: it decides.
+    const call = this.userMeCall;
     let me: UserMeResponse | false = false;
     try {
       me = await getUserMe();
     } catch {
       me = false;
     }
+    if (call !== this.userMeCall) return;
     try {
       await this.applyUserMe(me);
     } catch (error) {
