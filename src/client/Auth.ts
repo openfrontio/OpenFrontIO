@@ -29,6 +29,10 @@ let __inMemoryPublicIdSub: string | null = null;
 let __jwt: string | null = null;
 let __refreshPromise: Promise<void> | null = null;
 let __expiresAt: number = 0;
+// Bumped when a sign-in deliberately replaces the session (a portal account change,
+// the Steam bar's Retry), so a logOut() that started before it leaves the new session
+// alone when its request comes back.
+let __sessionReplacements = 0;
 // "unreachable": the last session exchange (/auth/refresh, a portal or a
 // Steam login) got no answer that settles the session (a 5xx, 429, edge
 // block, timeout or network error): the cookie is kept and the next userAuth() retries. userAuth()
@@ -311,12 +315,14 @@ export function peekAuthHeader(): string {
 }
 
 export async function logOut(allSessions: boolean = false): Promise<boolean> {
+  const replacements = __sessionReplacements;
   try {
     const response = await fetch(
       getApiBase() + (allSessions ? "/auth/revoke" : "/auth/logout"),
       {
         method: "POST",
         credentials: "include",
+        signal: AbortSignal.timeout(10_000),
       },
     );
 
@@ -330,7 +336,9 @@ export async function logOut(allSessions: boolean = false): Promise<boolean> {
     console.warn("Logout failed", e);
     return false;
   } finally {
-    clearLocalSession();
+    // The request carried the old session's cookie, so a session installed while it
+    // was in flight is still good: only the one this logout was for is cleared.
+    if (replacements === __sessionReplacements) clearLocalSession();
   }
 }
 
@@ -820,6 +828,7 @@ export async function reauthAfterPortalChange(): Promise<UserAuth> {
       if (__refreshPromise) {
         await __refreshPromise.catch(() => {});
       }
+      __sessionReplacements++;
       __jwt = null;
       __expiresAt = 0;
       return await userAuth();
@@ -844,6 +853,7 @@ export async function retrySteamSignIn(): Promise<UserAuth> {
       if (__refreshPromise) {
         await __refreshPromise.catch(() => {});
       }
+      __sessionReplacements++;
       __jwt = null;
       __expiresAt = 0;
       setSessionState({ status: "retrying" });

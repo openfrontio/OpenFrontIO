@@ -1399,6 +1399,7 @@ class Client {
       "token-login",
       "steam-link-modal",
       "steam-handoff-modal",
+      "jj-pack-modal",
       "matchmaking-modal",
       "clan-modal",
       "account-settings-modal",
