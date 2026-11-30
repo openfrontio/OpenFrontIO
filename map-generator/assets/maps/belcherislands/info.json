@@ -1,0 +1,84 @@
+{
+  "id": "belcherislands",
+  "name": "Belcher Islands",
+  "translation_key": "map.belcherislands",
+  "categories": [
+    "new",
+    "north_america"
+  ],
+  "multiplayer_frequency": 2,
+  "nations": [
+    {
+      "coordinates": [
+        710,
+        648
+      ],
+      "flag": "ca",
+      "name": "Sanikiluaq"
+    },
+    {
+      "coordinates": [
+        297,
+        284
+      ],
+      "flag": "ca",
+      "name": "Split Island"
+    },
+    {
+      "coordinates": [
+        510,
+        420
+      ],
+      "flag": "ca",
+      "name": "Johnson Island"
+    },
+    {
+      "coordinates": [
+        282,
+        955
+      ],
+      "flag": "ca",
+      "name": "Kugong Island"
+    },
+    {
+      "coordinates": [
+        495,
+        882
+      ],
+      "flag": "ca",
+      "name": "Moore Island"
+    },
+    {
+      "coordinates": [
+        463,
+        1372
+      ],
+      "flag": "ca",
+      "name": "South Camp"
+    },
+    {
+      "coordinates": [
+        1015,
+        972
+      ],
+      "flag": "ca",
+      "name": "Tukarak Island"
+    },
+    {
+      "coordinates": [
+        652,
+        1054
+      ],
+      "flag": "ca",
+      "name": "Flaherty Island"
+    },
+    {
+      "coordinates": [
+        834,
+        1369
+      ],
+      "flag": "ca",
+      "name": "Inntetalling Island"
+    }
+  ]
+}

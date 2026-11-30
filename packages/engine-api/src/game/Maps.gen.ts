@@ -20,6 +20,7 @@ export enum GameMapType {
   Balkans = "Balkans", // map-generator/assets/maps/balkans/info.json
   Balkhash = "Balkhash", // map-generator/assets/maps/balkhash/info.json
   Baltics = "Baltics", // map-generator/assets/maps/baltics/info.json
+  belcherislands = "Belcher Islands", // map-generator/assets/maps/belcherislands/info.json
   Benelux = "Benelux", // map-generator/assets/maps/benelux/info.json
   BeringSea = "Bering Sea", // map-generator/assets/maps/beringsea/info.json
   BeringStrait = "Bering Strait", // map-generator/assets/maps/beringstrait/info.json
@@ -448,6 +449,13 @@ export const maps: readonly MapInfo[] = [
     author: "Tristar",
     descriptionKey: "map_description.baltics",
     location: { lat: 57, lon: 24.5 },
+  },
+  {
+    id: "belcherislands",
+    type: GameMapType.belcherislands,
+    translationKey: "map.belcherislands",
+    categories: ["new", "north_america"],
+    defaultNationCount: 9,
   },
   {
     id: "Benelux",
