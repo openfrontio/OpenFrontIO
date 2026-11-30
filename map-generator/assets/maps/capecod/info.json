@@ -5,7 +5,8 @@
   "translation_key": "map.capecod",
   "categories": ["north_america"],
   "location": { "lat": 41.7, "lon": -70.2 },
-  "author": "truffle383-byte",
+  "author": "Procrastination",
+  "description": "Cape Cod is a peninsula extending into the Atlantic Ocean from the southeastern corner of Massachusetts, in the northeastern United States. Its historic, maritime character and ample beaches attract heavy tourism during the summer months. The name Cape Cod, coined in 1602 by Bartholomew Gosnold, is the ninth-oldest English place-name in the U.S.",
   "nations": [
     {
       "coordinates": [417, 227],
