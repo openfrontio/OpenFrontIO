@@ -1,13 +1,14 @@
 # Scenario editor
 
 Status: design, 2026-11-19. The engine's editor mode, the document model
-(with undo and local drafts) and the editor page are built. The tools, PNG
-import and test play are not.
+(with undo and local drafts), the editor page, the terrain, territory and
+units tools, the nations panel, the settings panel, bundle export and
+loading and test play are built. PNG import is not.
 
 ## What it is
 
 A scenario is a custom map plus a starting position: terrain, nations, who
-owns which land, structures, troops, gold and game settings. A player with
+owns which land, structures, warships, troops, gold and game settings. A player with
 the editor builds one, publishes it, and anyone it is shared with can play
 it, alone or in a private lobby where the host decides which human plays
 which nation.
@@ -25,16 +26,18 @@ In:
 - Custom terrain: paint it, import a heightmap PNG, or start from a stock map.
 - Nations: add, remove, name, flag, starting troops and gold.
 - Territory painting and structure placement.
+- Starting warships: a nation's warship on a water tile, patrolling there.
 - Game settings (the existing `GameConfig` options).
 - Test play from the editor.
 - Save drafts and publish to the API. Play published scenarios in
   singleplayer and in private multiplayer lobbies with host nation assignment.
-- Creating or publishing needs the entitlement, which for now is granted
-  only by owning the game on Steam.
+- Creating or publishing needs the entitlement: owning the Deluxe DLC on
+  Steam, or the `scenario_editor` flare (see "Entitlement").
 
 Out, for now:
 
-- Mobile units (warships, trade ships, transports in flight). Structures only.
+- Mobile units other than warships (trade ships, transports in flight,
+  missiles).
 - Team games. Scenarios are free-for-all.
 - Compact map size. Scenarios always run at normal size.
 - Triggers, scripted events, victory conditions other than the normal one.
@@ -74,6 +77,8 @@ ScenarioDocument
   nations[]         id (stable), name, flag, troops, gold, playable
   ownership         nation index per tile, run-length encoded
   structures[]      type, tile, nation, level
+  alliances[]       pairs of nation ids allied at the start (optional)
+  warships[]        nation, tile (optional)
   config            GameConfig fields the author chose
 ```
 
@@ -91,6 +96,21 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
   owned.
 - `structures` is kept in tile order, one per tile. A structure stands on its
   nation's land, a port on a shore, and none is a type the config disables.
+- `alliances` is optional: `[a, b]` pairs of nation ids, the lesser id first
+  (plain string order), kept in order of the pairs, each pair once and never
+  a nation with itself. It is left out when there are none, and a document
+  without it has none. Parsing puts pairs and the list in order, and
+  rejects an id no nation has and alliances when `customAllianceDuration`
+  is 0 (alliances off). Removing a nation removes its pairs.
+- `warships` is optional: `{ nation, tile }` objects, kept in tile order, at
+  most one per tile and at most 1000 (`MAX_WARSHIPS`: each runs a warship's
+  execution every tick of the game). It is left out when there are none,
+  and a document without it has none. A warship's tile is any water, ocean
+  or lake: in play a warship may sail on any water its port reaches, and
+  the document has no ocean (the engine derives it, see "Terrain"). Parsing
+  rejects an id no nation has, a tile that isn't water, and any warship
+  when `disabledUnits` has Warship. Removing a nation removes its warships,
+  and a tile that stops being water loses its warship.
 - `config` is `difficulty`, `donateGold`, `donateTroops`, `infiniteGold`,
   `infiniteTroops`, `instantBuild`, and optionally `disabledUnits`,
   `maxTimerValue`, `goldMultiplier`, `customAllianceDuration`, `waterNukes`,
@@ -100,6 +120,13 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 
 Parsing checks all of this and gives the editor its working form, with the
 terrain and owners as typed arrays.
+
+`alliances` and `warships` came after the first documents and did not
+change `format`: they are optional, so every format 1 document still
+parses, unchanged. A new `format` is for a change an older document or
+build would read wrongly. The cost is that a build from before alliances
+or warships drops them, as zod drops a key it doesn't know, if it saves a
+document that has them.
 
 The document stores only what the author decided. Shoreline flags, ocean
 versus lake, water depth and the downscaled maps are all derived by the
@@ -134,6 +161,16 @@ ScenarioBundle
 
 The bundle is gzipped as a whole. For scale: a late-game World snapshot is
 about 2.7 MB raw, and terrain is one byte per tile and compresses well.
+
+Before gzip, each section is a frame: a little-endian u32 length, then the
+bytes (`ScenarioBundle.ts`). The header and the manifest are JSON. The header
+comes first in every format, so any build can read its `format` and refuse
+one it doesn't know. The thumbnail is drawn from the 4x map as the map
+generator draws a stock map's; Safari can't encode webp, so it can't export.
+The hash is SHA-256 over every frame after the header, so the header can
+carry it. The header's nations are only for showing before play; the
+snapshot's own nations are what play. zbin is not used: it has no version and
+is tied to the build.
 
 The map files in the bundle are the finished terrain, so the snapshot's
 terrain diff is empty. Shipping a blank map and letting the diff carry the
@@ -173,7 +210,7 @@ Opening a scenario builds an engine from the document:
    document's width and height.
 2. Replay the document (`replayDocument`): write the terrain and end the
    stroke, then add each nation with its troops, gold and land, then place
-   the structures.
+   the structures, then the warships, then make the alliances.
 
 Replay takes a function that sends one command, so the same code drives a
 worker or, in tests, a `GameRunner`. For export's second engine it skips
@@ -186,8 +223,39 @@ advancing a tick, so the renderer and borrowed HUD layers show it the normal
 way. Terrain edits arrive as ordinary tile updates, which already carry the
 terrain byte; this is how water-nuke craters reach the screen today.
 
-Terrain, territory and structures are tools in the same view. There is no
-separate terrain mode and no engine to throw away when switching.
+Terrain, territory and units (structures and warships) are tools in the
+same view. There is no separate terrain mode and no engine to throw away
+when switching.
+
+The units tool places a unit of the picked type, a structure or a warship;
+a click on or near a unit of any type removes the nearest, and a drag pans.
+A structure goes, at the picked level, to the nation that owns the clicked
+tile. It keeps the document's rules (one per tile, on its nation's
+land, a port on a shore, no type the config disables, a defense post at
+level 1) and nothing more: the in-game spacing between structures
+(`structureMinDist`) is a build rule for players, not a scenario rule, so an
+author may place structures closer than a player could build them.
+
+A warship goes on the clicked water tile, for the nation picked in the
+nations panel. With no nation picked, on land, with warships disabled or at
+`MAX_WARSHIPS` it places nothing and says why. Warships
+render as in game, from the engine's unit updates.
+
+The nations panel lists, under the picked nation, every other nation with a
+checkbox for an alliance between the two at the start; each change is one
+undo step. The list is hidden when the settings turn alliances off.
+
+The Settings button in the bar opens a panel with the document's game
+settings: difficulty, instant build, infinite gold and troops, donating
+gold and troops, water nukes, the doomsday clock and its speed, the max
+timer, the gold multiplier, the alliance duration (0 turns alliances off),
+overtime and the disabled units. Each change is one `set_config` edit and
+one undo step. The editing engine keeps its own settings, which disable
+nothing, so the settings only reach a game through export. A change that
+disables something the scenario uses removes it in the same edit:
+structures of a disabled type, every warship if warships are disabled, and
+every alliance if alliances are turned off. The panel then says how many
+structures, warships and alliances went.
 
 Changing the map's width or height is the one edit the engine cannot take
 live. It rebuilds the engine from the document.
@@ -206,13 +274,18 @@ command to the engine.
   neither the document nor the engine.
 - The document makes the engine's side effects itself and records them in
   the inverse. A tile that changes between water, land and impassable loses
-  its owner and its structure. A port that loses its shore goes. Land given
+  its owner, its structure and its warship. A port that loses its shore
+  goes. Land given
   to another nation loses the old owner's structure.
 - Undoing `add_nation` is `remove_nation`. Undoing `remove_nation` adds the
-  nation back at its place in the list and gives back its land and
-  structures. The engine keeps a removed nation's player, so adding the id
-  again brings back that player, with its small id, as a new nation starts.
-  `set_nation` then restores its troops, gold and playable.
+  nation back at its place in the list and gives back its land, structures,
+  warships and alliances. The engine keeps a removed nation's player, so adding the
+  id again brings back that player, with its small id, as a new nation
+  starts. `set_nation` then restores its troops, gold and playable.
+- Undoing `add_alliance` is `remove_alliance`, and the other way round,
+  and the same for `place_warship` and `remove_warship`.
+- Undoing `set_config` restores the old settings first, then puts back the
+  structures, warships and alliances the change removed.
 
 Undo history is not saved with a draft.
 
@@ -282,17 +355,20 @@ be started from.
 
 PNG import is editor code and is small: decode the image, apply the
 generator's pixel rules (blue channel for elevation, black for impassable,
-transparent for water), and send the result as one terrain edit. The
+transparent for water; `imageTerrain` in `engine-lib/mapgen`), and start a
+new draft with that terrain, from the start screen as a stock map is. The
 generator's optional removal of tiny islands and lakes is a later tool, not
-part of import.
+part of import. The image is cropped from the top left to the limits below,
+as the generator crops it, and the draft takes the cropped size; an image
+with a side under 100 is refused.
 
-Limits: width and height are multiples of 4, each at least 100, and the
-area is at most 3,000,000 tiles. The generator recommends 2-3 million tiles
-for a stock map. Its upper bound holds for scenarios: the engine, renderer
-and snapshot all scale with area. Its lower bound does not, as a scenario
-may be a small duel. A side of 100 still gives a 16x map 25 tiles across.
-About half the stock maps are over 3 million tiles, so they cannot be a
-scenario's starting map.
+Limits: width and height are multiples of 4, each from 100 to 5000, so a
+map is at most 25 million tiles. The engine, renderer and snapshot all
+scale with area, and the largest stock maps in play are 8-11 million
+tiles. The generator's lower bound of 2 million tiles does not hold, as a
+scenario may be a small duel. A side of 100 still gives a 16x map 25 tiles
+across. Stock maps with a side over 5000 cannot be a scenario's starting
+map.
 
 ## Engine changes
 
@@ -304,7 +380,8 @@ value, `Custom`, that means "the files came with the game start". The
 snapshot's terrain hash still guarantees the files match.
 
 The client's `GameMapLoader` gets a way to answer for `Custom` from a loaded
-bundle instead of from `resources/maps`.
+bundle instead of from `resources/maps`: `FetchGameMapLoader.setCustomMap`,
+which `useScenarioMap` calls with the bundle's files and its thumbnail.
 
 ### Editor mode in the worker
 
@@ -331,8 +408,26 @@ Commands:
 | `end_terrain_edit`                    | Run the full terrain pass (see "Terrain")                          |
 | `set_owner`                           | Give a batch of tiles to a nation, or to nobody                    |
 | `place_structure`, `remove_structure` | Structure of a type and level at a tile                            |
+| `place_warship`, `remove_warship`     | A nation's warship at a water tile                                 |
+| `add_alliance`, `remove_alliance`     | Two nations allied from the start, or not                          |
 | `export_terrain`                      | Run the full terrain pass and write out the map files (below)      |
 | `finalize`                            | Prepare for export (below)                                         |
+
+`add_alliance` makes the alliance an accepted request makes
+(`Game.createAlliance`, which `acceptAllianceRequest` also uses), at tick
+0, with the pair's first nation as the requestor. So in play it is an
+ordinary alliance: it lasts the config's alliance duration from the start,
+and can be renewed or broken. `remove_alliance` takes one back with no
+update or stat, as if it had never been made; only the editor needs it.
+`remove_nation` ends the nation's alliances the same way.
+
+`place_warship` builds the warship a player's port would, free (the
+nation's gold is left as it was, as for structures) and on its tile rather
+than at a port, with that tile as its patrol tile. It refuses a tile that
+isn't water, a tile with a warship, and warships the config disables.
+`remove_warship` deletes it with no message, and not as a loss. A `set_terrain` that
+turns a warship's water into land or impassable deletes it, and
+`remove_nation` deletes the nation's warships with its structures.
 
 ### Finalising for export
 
@@ -354,7 +449,10 @@ be undone. Instead:
    `Custom` map whose manifest is the one the engine started on with the
    three sizes' tile counts redone.
 2. Start a second engine on those map files, replay everything except
-   terrain from the copy, send `finalize`, snapshot, and discard it.
+   terrain from the copy, send `finalize`, snapshot, and discard it. In the
+   browser that engine is a second worker (`exportScenario`). It starts on
+   the editor's start info with the document's settings, which the snapshot
+   keeps, and the snapshot records the build's commit, as the header does.
 
 The second engine is what makes the snapshot's terrain diff empty.
 
@@ -368,8 +466,11 @@ in. The terrain test checks this (see "Order of work").
   setting (a nation with no land is dead and stops on its first tick),
 - gives every nation with land what spawning gives it: a spawn tile (its
   lowest tile) and its player execution (troop and gold growth, structure
-  capture, death),
+  capture, death), and ends the alliances and deletes the warships of a
+  nation with none, as death does in play (an author who wants a landless
+  nation's fleet must give it land),
 - gives every structure the execution it would have had if built in play,
+  and every warship its warship execution, patrolling around its tile,
 - adds what `GameRunner.init()` adds for a running game (win check, rail
   clusters, doomsday clock if enabled),
 - ends the spawn phase.
@@ -410,6 +511,7 @@ nowhere for an unassigned player to spawn.
 
 ### Singleplayer
 
+Needs the entitlement, checked only by the client (see "Entitlement").
 Pick a scenario, pick a playable nation, download the bundle, check its
 hash, start. As with saved games today, a game started from a snapshot is
 not archived and awards nothing.
@@ -421,6 +523,8 @@ the editor when it ends. No upload.
 
 ### Multiplayer
 
+- Only the host needs the entitlement, and the game server checks it when
+  the lobby is created. Joining a scenario lobby does not need it.
 - The host picks a scenario in a private lobby. The lobby's capacity is the
   number of playable nations, which the host's client sends with the
   scenario.
@@ -449,7 +553,7 @@ the editor when it ends. No upload.
 
 ## Storage and API
 
-The API is the source of truth. Bytes live in R2. Steam is only how the
+The API is the source of truth. Bytes live in R2. Steam is only one way the
 entitlement is granted.
 
 ```
@@ -472,15 +576,34 @@ DELETE /scenarios/:id                      unpublish             (owner, moderat
 
 ### Entitlement
 
-One account-level flag, `scenario_editor`.
+Owning the **Deluxe DLC** on Steam, or the admin-granted `scenario_editor`
+flare (testers, comps, later a web purchase).
 
-- Granted when the API verifies Steam ownership for a linked account.
-- Checked by the API on create and publish. This is the real gate.
-- Because it is on the account, a player who bought on Steam and logs in on
-  web already has it, and a later web purchase is just another way to set
-  the same flag.
+- Family Sharing counts. Timed trials, free weekends and the base game alone
+  don't. About a month after Deluxe, owning the base game on Steam will
+  count too (not built yet).
+- The API derives it live from Steam ownership and stores nothing, so a
+  refund or lost ownership ends it. Existing drafts still save and
+  published scenarios stay playable.
+- It is on the account: it follows the Steam account linked to it, so a
+  player who bought on Steam and logs in on web already has it.
+- `/users/@me` reports it as `player.scenarioEditor`, by the same rule the
+  API gates on.
 
-The client shows the editor's menu entry only when the API reports the flag.
+Who needs it:
+
+- Creating and publishing. The API checks on create and publish. This is
+  the real gate.
+- Hosting a scenario lobby. The game server checks when the lobby is
+  created (multiplayer is not built yet).
+- Playing a scenario solo. Only the client checks; acceptable given the
+  price.
+
+Joining a friend's scenario lobby does not need it. Bundles and thumbnails
+stay publicly downloadable, since joiners and replays need them, so a
+determined player could play solo with a modified client. That is accepted.
+
+The client shows the editor's menu entry only when `/users/@me` reports it.
 That is a convenience, not a gate: the client is open source, so anyone can
 open the editor in their own build. What they cannot do is create or publish
 on the API.
@@ -493,9 +616,13 @@ covers every way of saving or sharing one.
 
 A bundle is another player's upload that the client decodes and restores.
 Clients cap its inflated size (as `SavedGamesApi` does for shared saves),
-validate every section against its schema, and verify the hash. Snapshot
-restore already validates each record with zod; that path gets a hostile
-input review before scenarios are shareable.
+validate every section against its schema, and verify the hash. The cap is
+21/16 bytes a tile for the map files plus 5 for the snapshot, about 166 MB on
+a 25M-tile map; export refuses a bundle over it. Measured on exported maps, a
+snapshot's tile lists take one byte a tile owned in one block and four with
+every tile a random one of 400 nations'. Snapshot restore already validates
+each record with zod; that path gets a hostile input review before scenarios
+are shareable.
 
 ## Order of work
 
@@ -508,7 +635,7 @@ input review before scenarios are shareable.
 2. **Editor core**: document model, tools, PNG import, test play. Until the
    API exists, the draft is kept in browser storage: IndexedDB, as the
    stored form the API will take (`ScenarioDrafts`). localStorage is too
-   small, as a 3M-tile document is about 4 MB of base64.
+   small, as a 25M-tile document is about 33 MB of base64.
 3. **Scenario start**: bundle loading, scenario block in the
    start info, singleplayer play.
 4. **API**: storage, entitlement, publish, list. Then the editor's save and
@@ -518,28 +645,20 @@ input review before scenarios are shareable.
 
 ## Later
 
-- **Steam Workshop** as an index. A Workshop item holds only a scenario id;
-  subscribing makes the client fetch the bundle from the API as usual.
-- **Web purchase**: another way to set the same account flag. The editor is
+- **Steam Workshop** as an index, once multiplayer works. A Workshop item
+  holds only a scenario id; subscribing makes the client fetch the bundle
+  from the API as usual.
+- **Web purchase**: grants the same `scenario_editor` flare. The editor is
   already in every build.
 - Units, team scenarios, triggers.
-- **Map generator in TypeScript.** With terrain derivation in the engine, the
-  Go generator and the engine are two implementations of the same rules.
-  Rewriting the generator on top of the engine's code would leave one. It is
-  not needed for the editor. The constraint is that CI regenerates every
-  stock map and fails on any byte difference, so the rewrite has to reproduce
-  the current files exactly, thumbnails included, or regenerate all of them
-  in one change.
 
 ## Open questions
 
-1. Does every player in a scenario lobby need the entitlement, or only the
-   host? This doc assumes only the host.
-2. When a human takes a nation, do other players see the human's name or the
+1. When a human takes a nation, do other players see the human's name or the
    nation's?
-3. Do web players get a scenario browser in v1, or only join by invite?
-4. A snapshot restored on a newer build continues sensibly but runs that
+2. Do web players get a scenario browser in v1, or only join by invite?
+3. A snapshot restored on a newer build continues sensibly but runs that
    build's rules. Is that acceptable for old scenarios after a balance
    change, or should authors be prompted to re-publish from the document?
-5. Should a published scenario's document be downloadable by others so they
+4. Should a published scenario's document be downloadable by others so they
    can remix it?

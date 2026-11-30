@@ -65,6 +65,12 @@ export function replayDocument(
       level: s.level,
     });
   }
+  for (const w of doc.warships) {
+    send({ type: "place_warship", tile: w.tile, nation: w.nation });
+  }
+  for (const nations of doc.alliances) {
+    send({ type: "add_alliance", nations });
+  }
 }
 
 /** Sends a terrain write as set_terrain commands the engine takes. */
@@ -72,12 +78,15 @@ export function sendTerrain(
   tiles: readonly number[],
   terrain: readonly number[],
   send: SendCommand,
+  // Tests split at a few tiles rather than a million, to cross a batch
+  // boundary in milliseconds.
+  batchSize: number = MAX_TERRAIN_BATCH,
 ): void {
-  for (let i = 0; i < tiles.length; i += MAX_TERRAIN_BATCH) {
+  for (let i = 0; i < tiles.length; i += batchSize) {
     send({
       type: "set_terrain",
-      tiles: tiles.slice(i, i + MAX_TERRAIN_BATCH),
-      terrain: terrain.slice(i, i + MAX_TERRAIN_BATCH),
+      tiles: tiles.slice(i, i + batchSize),
+      terrain: terrain.slice(i, i + batchSize),
     });
   }
 }
