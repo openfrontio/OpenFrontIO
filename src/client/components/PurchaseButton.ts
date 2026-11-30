@@ -403,12 +403,14 @@ export class PurchaseButton extends LitElement {
     return Boolean((this.product ?? this.dollarPrice) && this.onPurchaseDollar);
   }
 
+  // By the price shown, not the raw prop: once a sale ends the price is its
+  // list price, even where the catalogue in hand has no sale price.
   get offersHard(): boolean {
-    return this.priceHard !== null && this.onPurchaseHard !== undefined;
+    return this.shown("hard") !== null && this.onPurchaseHard !== undefined;
   }
 
   get offersSoft(): boolean {
-    return this.priceSoft !== null && this.onPurchaseSoft !== undefined;
+    return this.shown("soft") !== null && this.onPurchaseSoft !== undefined;
   }
 
   /** The props as a catalogue item, for shownPrice. */
