@@ -1137,18 +1137,6 @@ export class InventoryModal extends BaseModal {
     return this.cosmetics?.cardBackgrounds?.[background]?.url ?? null;
   }
 
-  /** The in-game flag, for the card: its image path and its name. */
-  private cardFlag(): { path: string | undefined; name: string | null } {
-    const flag = this.equippedFlag();
-    if (flag === null || flag.cosmetic === null) {
-      return { path: undefined, name: null };
-    }
-    const path = flag.key.startsWith("country:")
-      ? `/flags/${flag.key.slice("country:".length)}.svg`
-      : (flag.cosmetic as Flag).url;
-    return { path, name: cosmeticDisplayName(flag) };
-  }
-
   private renderTopTabs(): TemplateResult {
     const onCard = this.activeTab === CARD_TAB;
     const tab = (key: "ingame" | "card", label: string, selected: boolean) =>
@@ -1309,16 +1297,12 @@ export class InventoryModal extends BaseModal {
     }
     if (tab === CARD_TAB) {
       if (this.ownershipState === "guest") return this.renderSignIn();
-      const flag = this.cardFlag();
       return html`<inventory-card-tab
         class="block p-3"
         .editor=${this.cardEditor}
         .userMe=${this.userMeResponse === false ? null : this.userMeResponse}
         .cosmetics=${this.cosmetics}
-        .flag=${flag.path}
-        .flagName=${flag.name}
         .priceEpoch=${this.priceEpoch}
-        @change-flag=${() => this.setActiveTab("flags")}
         @open-store=${(event: CustomEvent<{ item?: string }>) =>
           this.openStore(event.detail.item ?? "card")}
         @top-up=${(event: CustomEvent<{ remember: () => void }>) =>

@@ -1829,8 +1829,6 @@
     "done": "Done",
     "drag": "Drag to reorder",
     "empty_slot": "Empty",
-    "flag_note": "Flag: uses your in-game flag ({flag}). Change it in the In game tab.",
-    "flag_note_none": "Flag: you have no in-game flag. Pick one in the In game tab.",
     "get_background_subtitle": "Any background gives you the player card: your banner on the end screen when you beat someone.",
     "get_background_title": "Get a card background",
     "get_sample": "Sample with your name",

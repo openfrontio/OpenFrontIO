@@ -74,10 +74,6 @@ export class InventoryCardTab extends LitElement {
   @property({ attribute: false }) editor: CardEditor | null = null;
   @property({ attribute: false }) userMe: UserMeResponse | null = null;
   @property({ attribute: false }) cosmetics: Cosmetics | null = null;
-  /** The in-game flag (its image path) and its name, for the card and the
-   * flag line. */
-  @property({ attribute: false }) flag: string | undefined = undefined;
-  @property({ attribute: false }) flagName: string | null = null;
   /** Bumped when shown prices may have changed (a sale ended). */
   @property({ type: Number }) priceEpoch = 0;
 
@@ -163,7 +159,6 @@ export class InventoryCardTab extends LitElement {
       {
         username: me?.player.username ?? me?.player.publicId ?? "",
         clanTag: null,
-        flag: this.flag,
         badge: progress
           ? {
               level: progress.level,
@@ -442,10 +437,6 @@ export class InventoryCardTab extends LitElement {
       >
         ${label}
       </button>`;
-    const flagNote =
-      this.flagName !== null
-        ? translateText("inventory_card.flag_note", { flag: this.flagName })
-        : translateText("inventory_card.flag_note_none");
     return html`<div class="flex min-w-0 flex-col gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -467,9 +458,6 @@ export class InventoryCardTab extends LitElement {
           .view=${this.view(showing === "saved" ? editor.saved : editor.draft)}
         ></player-card>
       </div>
-      <p data-card-flag-note class="flex gap-1.5 text-xs text-white/60">
-        <span aria-hidden="true">ⓘ</span><span>${flagNote}</span>
-      </p>
     </div>`;
   }
 

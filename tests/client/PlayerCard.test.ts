@@ -61,7 +61,6 @@ const VOLT = buildPlayerCardView(
   {
     username: "Volt",
     clanTag: "UN",
-    flag: "/flags/gb.svg",
     badge: { level: 47, prestige: 2, legend: false },
     card: {
       background: "bg_frontline",
@@ -124,7 +123,7 @@ describe("buildPlayerCardView", () => {
   });
 
   it("default card has no background or trackers", () => {
-    const view = defaultPlayerCardView("Volt", "UN", "/flags/gb.svg");
+    const view = defaultPlayerCardView("Volt", "UN");
     expect(view).toMatchObject({
       username: "Volt",
       clanTag: "UN",
@@ -249,12 +248,29 @@ describe("<player-card>", () => {
     expect(card.textContent).toContain("Volt");
   });
 
-  it("renders badge, flag, clan tag, name, level line and three trackers", async () => {
+  it("never shows a flag, in any layout, even if one is passed in", async () => {
+    const view = buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: "UN",
+        flag: "/flags/gb.svg",
+        badge: null,
+        card: null,
+      } as never,
+      COSMETICS,
+    );
+    expect(view).not.toHaveProperty("flag");
+    for (const size of ["end", "account", "panel", "thumb"] as const) {
+      card?.remove();
+      await render({ ...view, flag: "/flags/gb.svg" } as never, { size });
+      expect(card.querySelector("[data-card-flag]")).toBeNull();
+      expect(card.querySelector("img[src*='/flags/']")).toBeNull();
+    }
+  });
+
+  it("renders badge, clan tag, name, level line and three trackers", async () => {
     await render(VOLT);
     expect(card.querySelector("level-badge")).not.toBeNull();
-    expect(
-      card.querySelector<HTMLImageElement>("[data-card-flag]")!.src,
-    ).toContain("/flags/gb.svg");
     expect(text("[data-profile-clan]")).toContain("[UN]");
     expect(text("[data-profile-name]")).toContain("Volt");
     expect(text("[data-profile-level-line]")).toContain(
