@@ -703,10 +703,21 @@ export class WinModal extends LitElement implements Controller {
             items: this.loadout,
           }
         : null;
-    const saved = visible
-      .filter((look) => look.clientID !== killer?.clientID)
-      .map((look) => ({ ...look, items: this.repriced(look.items) }));
-    return endScreenLookRows(killer ? [killer, ...saved] : saved, flares);
+    const saved = visible.map((look) => ({
+      ...look,
+      items: this.repriced(look.items),
+    }));
+    if (killer !== null) {
+      // The killer's saved look is left out only while their live card
+      // still offers something once what the viewer owns is filtered out:
+      // owning all of it mustn't take the saved offer down with it.
+      const rows = endScreenLookRows(
+        [killer, ...saved.filter((look) => look.clientID !== killer.clientID)],
+        flares,
+      );
+      if (rows[0]?.clientID === killer.clientID) return rows;
+    }
+    return endScreenLookRows(saved, flares);
   }
 
   // A saved look holds its items as the catalogue was when it was saved,

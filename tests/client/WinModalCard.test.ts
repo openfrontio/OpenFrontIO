@@ -475,6 +475,19 @@ describe("WinModal Get the look block", () => {
     expect(names(modal)).toEqual(["Volt"]);
   });
 
+  it("the killer's saved look still shows when the viewer owns all of their live card", async () => {
+    saveLook("g1", look("killer", "Volt", [bg("bg_k")]));
+    const modal = await renderModal({
+      ...base,
+      ...killed,
+      // The live card's only item is one the viewer owns.
+      loadout: [bg("bg_live")],
+      viewerFlares: ["cardBackground:bg_live"],
+    });
+    expect(names(modal)).toEqual(["Volt"]);
+    expect(items(modal, "Volt")).toEqual(["bg_k"]);
+  });
+
   it("the player card is offered under the first name only", async () => {
     saveLook("g1", look("a", "Ada", [CARD, bg("bg_a")]));
     const modal = await renderModal({
