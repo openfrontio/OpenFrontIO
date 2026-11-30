@@ -170,6 +170,13 @@ describe("<jj-pack-modal>", () => {
     expect(el.querySelector(".jj-pack-received")).toBe(null);
   });
 
+  it("shows the contract's charity statement before anyone pays", async () => {
+    await open(api(none));
+    expect(el.querySelector(".jj-pack-statement")?.textContent?.trim()).toBe(
+      "jingle_jam.charity_statement",
+    );
+  });
+
   it("Donate opens a tab at once and sends it to the relay link", async () => {
     const fetchMock = api(none);
     await open(fetchMock);
