@@ -523,11 +523,16 @@ describe("WinModal Get the look buying", () => {
   };
   const block = (modal: HTMLElement) =>
     modal.querySelector("loadout-row") as Block;
-  const broadcast = (flares: string[], hard: number, soft: number) =>
+  const broadcast = (
+    flares: string[],
+    hard: number,
+    soft: number,
+    publicId = "p1",
+  ) =>
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
         detail: {
-          player: { publicId: "p1", flares, currency: { hard, soft } },
+          player: { publicId, flares, currency: { hard, soft } },
         },
       }),
     );
@@ -586,6 +591,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     expect(block(modal).signedIn).toBe(true);
@@ -619,6 +625,7 @@ describe("WinModal Get the look buying", () => {
       lastEndCard: { kind: "eliminatedBy", clientID: "killer" },
       loadout: [SALUTE],
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     // A buy's order (purchaseCosmeticInPlace's onOwned, then its
@@ -648,6 +655,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     const before = block(modal);
@@ -676,6 +684,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     block(modal).dispatchEvent(
@@ -693,6 +702,38 @@ describe("WinModal Get the look buying", () => {
     ]);
   });
 
+  it("bought here is that account's: another account signing in doesn't own it", async () => {
+    const modal = await renderModal({
+      game,
+      endCardMode: "eliminatedBy",
+      endCardView: defaultPlayerCardView("Volt", "UN"),
+      lastEndCard: { kind: "eliminatedBy", clientID: "killer" },
+      loadout: [SALUTE],
+      viewerFlares: [],
+      viewerAccount: "p1",
+      signedIn: true,
+    });
+    block(modal).dispatchEvent(
+      new CustomEvent("look-owned", {
+        detail: { key: "taunt:salute" },
+        bubbles: true,
+      }),
+    );
+    await settle(modal);
+    expect(block(modal).owned.has("taunt:salute")).toBe(true);
+    // Another tab signs in to p2, who doesn't own it.
+    broadcast([], 0, 0, "p2");
+    await settle(modal);
+    expect(block(modal).owned.has("taunt:salute")).toBe(false);
+    expect(block(modal).looks[0].items.map((i) => i.item.name)).toEqual([
+      "salute",
+    ]);
+    // Back to p1: theirs again, even before p1's profile shows it.
+    broadcast([], 0, 0, "p1");
+    await settle(modal);
+    expect(block(modal).owned.has("taunt:salute")).toBe(true);
+  });
+
   it("owned elsewhere (not bought here): it drops out", async () => {
     saveLook("g1", {
       clientID: "a",
@@ -703,6 +744,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     broadcast(["cardBackground:bg_a"], 500, 0);
