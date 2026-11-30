@@ -262,6 +262,10 @@ export class CosmeticCard extends LitElement {
   @property({ type: Boolean })
   interactive = true;
 
+  /** The name over the artwork; off where the art speaks for itself. */
+  @property({ type: Boolean })
+  showName = true;
+
   /** The store's "New" badge; off everywhere else (e.g. the post-game offer). */
   @property({ type: Boolean })
   showNewBadge = false;
@@ -682,7 +686,7 @@ export class CosmeticCard extends LitElement {
               >`
           : nothing
       }
-      ${name}
+      ${this.showName ? name : nothing}
       <!-- The info bubble anchors to this wrapper, not the whole card, so it
            lands on the artwork's corner instead of over the name — and stays
            outside the card's own button, which may not nest a control.

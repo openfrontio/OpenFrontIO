@@ -21,13 +21,18 @@ import "./inventory/InventoryBuyDialog";
 
 // The join lobby's store row: the treatment arm of the lobby_store ui test
 // (infra docs/ui-experiments.md). Everything the player can buy in place, the
-// store's Featured picks first (the flash deal, then new, then on sale), three
-// at a time with arrows to cycle through the rest. A card opens the item's
+// store's Featured picks first (the flash deal, then new, then on sale), as
+// many as fit up to five, with arrows to cycle through the rest. A card opens the item's
 // buy dialog over the lobby, bought in place; every event and purchase placed
 // as join_lobby.
 
 const PLACEMENT: StorePlacement = { kind: "join_lobby" };
-const ROW_LENGTH = 3;
+const ROW_MAX = 5;
+// Pixel widths that size the row: a card, the gap between cards, and the two
+// arrows with their gaps.
+const CARD = 83;
+const GAP = 8;
+const ARROWS = 72;
 // What purchaseCosmeticInPlace buys. Bundles and currency packs check out
 // through their own flows, which belong in the store.
 const ROW_TYPES = new Set<ResolvedCosmetic["type"]>([
@@ -61,13 +66,17 @@ export function lobbyStorePicks(
 @customElement("lobby-store-row")
 export class LobbyStoreRow extends LitElement {
   @state() private picks: ResolvedCosmetic[] = [];
-  /** Where the shown three start in picks; the arrows move it a row. */
+  /** How many cards fit across, at most ROW_MAX. */
+  @state() private perRow = ROW_MAX;
+  /** Where the shown row starts in picks; the arrows move it a row. */
   @state() private start = 0;
   /** The item whose buy dialog is open. */
   @state() private viewing: ResolvedCosmetic | null = null;
 
   private tracker: StoreTracker | null = null;
   private loadSeq = 0;
+  private resize: ResizeObserver | null = null;
+  private measured: Element | null = null;
 
   createRenderRoot() {
     return this;
@@ -87,6 +96,9 @@ export class LobbyStoreRow extends LitElement {
     this.tracker?.flush();
     this.tracker?.dispose();
     this.tracker = null;
+    this.resize?.disconnect();
+    this.resize = null;
+    this.measured = null;
     super.disconnectedCallback();
   }
 
@@ -114,6 +126,7 @@ export class LobbyStoreRow extends LitElement {
   }
 
   protected updated(): void {
+    this.watchWidth();
     const tracker = this.tracker;
     if (tracker === null || typeof IntersectionObserver === "undefined") return;
     tracker.releaseDetached();
@@ -132,11 +145,29 @@ export class LobbyStoreRow extends LitElement {
     }
   }
 
-  /** The ROW_LENGTH picks from start, wrapping round to the first. */
+  // The section is measured, not the host: a custom element is inline.
+  private watchWidth(): void {
+    const section = this.querySelector("[data-lobby-store]");
+    if (section === this.measured || typeof ResizeObserver === "undefined")
+      return;
+    this.resize ??= new ResizeObserver(([entry]) =>
+      this.fit(entry.contentRect.width),
+    );
+    this.resize.disconnect();
+    this.measured = section;
+    if (section) this.resize.observe(section);
+  }
+
+  private fit(width: number): void {
+    const fits = Math.floor((width - ARROWS + GAP) / (CARD + GAP));
+    this.perRow = Math.max(1, Math.min(ROW_MAX, fits));
+  }
+
+  /** The perRow picks from start, wrapping round to the first. */
   private visible(): ResolvedCosmetic[] {
     const n = this.picks.length;
     return Array.from(
-      { length: Math.min(ROW_LENGTH, n) },
+      { length: Math.min(this.perRow, n) },
       (_, i) => this.picks[(this.start + i) % n],
     );
   }
@@ -147,7 +178,7 @@ export class LobbyStoreRow extends LitElement {
   }
 
   private renderArrow(by: number) {
-    if (this.picks.length <= ROW_LENGTH) return nothing;
+    if (this.picks.length <= this.perRow) return nothing;
     const next = by > 0;
     return html`<button
       type="button"
@@ -225,6 +256,7 @@ export class LobbyStoreRow extends LitElement {
 
   render() {
     if (this.picks.length === 0) return nothing;
+    const shown = this.visible();
     return html`
       <section data-lobby-store class="mt-6">
         <h3
@@ -233,9 +265,12 @@ export class LobbyStoreRow extends LitElement {
           ${translateText("public_lobby.store_row_title")}
         </h3>
         <div class="flex items-center justify-center gap-1">
-          ${this.renderArrow(-ROW_LENGTH)}
-          <div class="grid w-full min-w-0 max-w-[264px] grid-cols-3 gap-2">
-            ${this.visible().map(
+          ${this.renderArrow(-this.perRow)}
+          <div
+            class="grid gap-2"
+            style="grid-template-columns: repeat(${shown.length}, ${CARD}px)"
+          >
+            ${shown.map(
               (resolved) => html`
                 <button
                   type="button"
@@ -249,6 +284,7 @@ export class LobbyStoreRow extends LitElement {
                     class="block h-full"
                     showNewBadge
                     compact
+                    .showName=${false}
                     .showSwatches=${false}
                     .interactive=${false}
                     .resolved=${resolved}
@@ -257,7 +293,7 @@ export class LobbyStoreRow extends LitElement {
               `,
             )}
           </div>
-          ${this.renderArrow(ROW_LENGTH)}
+          ${this.renderArrow(this.perRow)}
         </div>
         ${this.renderDialog()}
       </section>

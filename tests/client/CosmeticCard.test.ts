@@ -434,6 +434,15 @@ describe("CosmeticCard", () => {
     expect(card!.querySelectorAll("[data-variant-key]")).toHaveLength(0);
   });
 
+  it("leaves out the name when controlled off", async () => {
+    await createCard();
+    expect(card!.querySelector("[data-cosmetic-name]")).not.toBeNull();
+    card!.showName = false;
+    await card!.updateComplete;
+
+    expect(card!.querySelector("[data-cosmetic-name]")).toBeNull();
+  });
+
   it("gives swatches touch-sized buttons with explicit selection state", async () => {
     await createCard();
     card!.variants = [red, blue];

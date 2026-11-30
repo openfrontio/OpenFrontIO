@@ -268,15 +268,17 @@ describe("<lobby-store-row>", () => {
     expect(tracker.click).toHaveBeenCalledWith("flag:fresh", PLACEMENT);
   });
 
-  it("shows three at a time, the arrows cycling a row round", async () => {
-    picks = ["a", "b", "c", "d", "e"].map((name) => item("pattern", name));
+  it("shows five at a time, the arrows cycling a row round", async () => {
+    picks = ["a", "b", "c", "d", "e", "f", "g"].map((name) =>
+      item("pattern", name),
+    );
     const row = document.createElement("lobby-store-row") as LobbyStoreRow;
     document.body.appendChild(row);
     const shown = () =>
       [...row.querySelectorAll<HTMLElement>("[data-lobby-store-item]")].map(
         (el) => el.dataset.cosmeticKey!.split(":")[1],
       );
-    await vi.waitFor(() => expect(shown()).toEqual(["a", "b", "c"]));
+    await vi.waitFor(() => expect(shown()).toEqual(["a", "b", "c", "d", "e"]));
     const next = row.querySelector<HTMLButtonElement>(
       "[data-lobby-store-next]",
     )!;
@@ -285,22 +287,57 @@ describe("<lobby-store-row>", () => {
     )!;
     next.click();
     await row.updateComplete;
-    expect(shown()).toEqual(["d", "e", "a"]);
+    expect(shown()).toEqual(["f", "g", "a", "b", "c"]);
     next.click();
     await row.updateComplete;
-    expect(shown()).toEqual(["b", "c", "d"]);
+    expect(shown()).toEqual(["d", "e", "f", "g", "a"]);
     previous.click();
     await row.updateComplete;
-    expect(shown()).toEqual(["d", "e", "a"]);
+    expect(shown()).toEqual(["f", "g", "a", "b", "c"]);
     previous.click();
     await row.updateComplete;
-    expect(shown()).toEqual(["a", "b", "c"]);
+    expect(shown()).toEqual(["a", "b", "c", "d", "e"]);
   });
 
-  it("has no arrows with three items or fewer", async () => {
+  it("shows fewer when the lobby is narrow, the arrows stepping that many", async () => {
+    let resized:
+      | ((entries: { contentRect: { width: number } }[]) => void)
+      | null = null;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: typeof resized) {
+          resized = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    picks = ["a", "b", "c"].map((name) => item("pattern", name));
+    const row = await mount();
+    expect(row.querySelector("[data-lobby-store-next]")).toBeNull();
+    // Two cards and the arrows: 2 * 83 + 8 + 72.
+    resized!([{ contentRect: { width: 246 } }]);
+    await row.updateComplete;
+    const shown = () =>
+      [...row.querySelectorAll<HTMLElement>("[data-lobby-store-item]")].map(
+        (el) => el.dataset.cosmeticKey!.split(":")[1],
+      );
+    expect(shown()).toEqual(["a", "b"]);
+    row.querySelector<HTMLButtonElement>("[data-lobby-store-next]")!.click();
+    await row.updateComplete;
+    expect(shown()).toEqual(["c", "a"]);
+  });
+
+  it("has no arrows when everything fits", async () => {
     const row = await mount();
     expect(row.querySelector("[data-lobby-store-next]")).toBeNull();
     expect(row.querySelector("[data-lobby-store-previous]")).toBeNull();
+  });
+
+  it("shows the art without names", async () => {
+    const row = await mount();
+    expect(row.querySelector("cosmetic-card [data-cosmetic-name]")).toBeNull();
   });
 
   it("picks again when the catalog changes, and stops with the lobby", async () => {
