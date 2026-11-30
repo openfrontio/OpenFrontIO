@@ -669,8 +669,18 @@ export class WinModal extends LitElement implements Controller {
             items: this.loadout,
           }
         : null;
-    const saved = visible.filter((look) => look.clientID !== killer?.clientID);
-    return endScreenLookRows(killer ? [killer, ...saved] : saved, flares);
+    const saved = visible;
+    if (killer !== null) {
+      // The killer's saved look is left out only while their live card
+      // still offers something once what the viewer owns is filtered out:
+      // owning all of it mustn't take the saved offer down with it.
+      const rows = endScreenLookRows(
+        [killer, ...saved.filter((look) => look.clientID !== killer.clientID)],
+        flares,
+      );
+      if (rows[0]?.clientID === killer.clientID) return rows;
+    }
+    return endScreenLookRows(saved, flares);
   }
 
   // The promo slot: the "Get the look" block whenever there is a look to
