@@ -25,6 +25,8 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
     return env.signedIn ? { jwt: "token", claims: { sub: env.sub } } : false;
   },
   getAuthHeader: async () => (env.signedIn ? "Bearer token" : ""),
+  // What getUserMe caches for the token's subject.
+  currentPublicId: () => (env.signedIn ? `pub-${env.sub}` : null),
   logOut: vi.fn(async () => true),
 }));
 
@@ -1074,7 +1076,11 @@ describe("purchases", () => {
   } as unknown as import("../../src/client/Cosmetics").ResolvedCosmetic;
   beforeEach(() => {
     vi.mocked(getUserMe).mockResolvedValue({
-      player: { currency: { hard: 500, soft: 0 }, flares: [] },
+      player: {
+        publicId: "pub-account-a",
+        currency: { hard: 500, soft: 0 },
+        flares: [],
+      },
     } as never);
     vi.mocked(invalidateUserMe).mockClear();
   });
