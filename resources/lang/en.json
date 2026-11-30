@@ -1949,6 +1949,7 @@
     "pack_donate_tier_aria": "Donate {amount} for the {tier}",
     "pack_error_failed": "Something went wrong. Please try again.",
     "pack_error_tiltify": "Tiltify didn't answer. Please try again in a moment.",
+    "pack_error_too_many": "You've opened a lot of donate links for this item. Please try again in an hour.",
     "pack_error_unavailable": "These rewards aren't available right now.",
     "pack_intro": "Donate to GOSH Charity from here and get GOSH Charity items in OpenFront. They're only available this way, never in the store.",
     "pack_note": "Your items arrive in your inventory a few minutes after the donation goes through. Donate from here: donations made elsewhere on Tiltify can't be linked to your account.",

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// `header` "" means signed out. `active` is whether the session that made a request
-// is still the current one when its answer arrives.
+// `header` "" means no session; `uncertain` then says the API couldn't be reached to
+// check. `active` is whether the session that made a request is still the current one
+// when its answer arrives.
 const auth = vi.hoisted(() => ({
   header: "Bearer test",
+  uncertain: false,
   active: true,
   logOut: vi.fn(async () => true),
 }));
@@ -13,6 +15,7 @@ vi.mock("../../../src/client/Auth", () => ({
       ? false
       : { jwt: auth.header.slice("Bearer ".length), claims: { sub: "me" } },
   isSessionActive: (sub: string) => sub === "me" && auth.active,
+  sessionUncertain: () => auth.uncertain,
   logOut: auth.logOut,
 }));
 vi.mock("../../../src/client/ApiBase", () => ({
@@ -112,6 +115,7 @@ describe("<jj-pack-modal>", () => {
 
   beforeEach(async () => {
     auth.header = "Bearer test";
+    auth.uncertain = false;
     auth.active = true;
     tab = {
       opener: window,
@@ -392,6 +396,16 @@ describe("<jj-pack-modal>", () => {
     expect(auth.logOut).toHaveBeenCalled();
   });
 
+  it("API unreachable: says it couldn't check, not that they're signed out", async () => {
+    auth.header = "";
+    auth.uncertain = true;
+    const fetchMock = api(none);
+    await open(fetchMock);
+    expect(listState()).toBe("error");
+    expect(el.querySelector(".jj-pack-sign-in")).toBe(null);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("can't load what you have: says so, but Donate still works", async () => {
     await open(api({ status: 500 }));
     expect(listState()).toBe("error");
@@ -402,6 +416,7 @@ describe("<jj-pack-modal>", () => {
   it.each([
     [409, "jingle_jam.pack_error_unavailable"],
     [502, "jingle_jam.pack_error_tiltify"],
+    [429, "jingle_jam.pack_error_too_many"],
     [500, "jingle_jam.pack_error_failed"],
   ])("relay %i: closes the tab and says why", async (status, key) => {
     await open(api(none, { status }));

@@ -474,13 +474,17 @@ describe("jj-banner and jj-tracker", () => {
       expect(el.querySelector(".jj-pack")).toBe(null);
     });
 
-    it("only shows while live", async () => {
-      for (const mode of ["static", "ended"] as const) {
+    it("shows while the event runs, with or without a total, and not once ended", async () => {
+      for (const [mode, shown] of [
+        ["live", true],
+        ["static", true],
+        ["ended", false],
+      ] as const) {
         const el = await mount(
           "jj-banner",
           feed({ mode, totals, packRewards }),
         );
-        expect(el.querySelector(".jj-pack"), mode).toBe(null);
+        expect(el.querySelector(".jj-pack") !== null, mode).toBe(shown);
         el.remove();
         jingleJamFeed.reset();
       }

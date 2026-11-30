@@ -84,10 +84,12 @@ export function jingleJamPacksAllowedHere(): boolean {
   return jingleJamAllowedHere() && !isIosAppShell();
 }
 
-// The pack tiers to offer, or null when the button must not show: only while live,
-// only when the API sends them, and only where the packs are allowed.
+// The pack tiers to offer, or null when the button must not show: only while the
+// event runs (live, or static when the total is hidden or stale), only when the API
+// sends them, and only where the packs are allowed.
 export function packTiersOf(feed: JingleJamFeed): JingleJamPackTier[] | null {
-  if (feed.mode !== "live" || !feed.packRewards) return null;
+  if (feed.mode !== "live" && feed.mode !== "static") return null;
+  if (!feed.packRewards) return null;
   if (!jingleJamPacksAllowedHere()) return null;
   return feed.packRewards.tiers;
 }

@@ -16,6 +16,7 @@ type Status = { kind: "loading" } | MyPackRewardsResult;
 type Notice =
   | "pack_error_unavailable"
   | "pack_error_tiltify"
+  | "pack_error_too_many"
   | "pack_error_failed";
 
 const TIER_ORDER: PackTierId[] = ["pattern", "title", "bundle"];
@@ -121,6 +122,9 @@ export class JingleJamPackModal extends BaseModal {
         return;
       case "tiltify":
         this.notice = "pack_error_tiltify";
+        return;
+      case "too_many":
+        this.notice = "pack_error_too_many";
         return;
       default:
         this.notice = "pack_error_failed";

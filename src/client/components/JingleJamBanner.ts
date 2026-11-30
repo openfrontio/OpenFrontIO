@@ -115,8 +115,8 @@ export function openPackModal(
   });
 }
 
-// "Get the GOSH pack", the secondary button beside Donate: only while live, when the
-// feed carries the pack rewards, and where they're allowed (see packTiersOf).
+// "Get the GOSH pack", the secondary button beside Donate: only while the event runs,
+// when the feed carries the pack rewards, and where they're allowed (see packTiersOf).
 export function packButton(
   feed: JingleJamFeed,
   size: "lg" | "sm",
