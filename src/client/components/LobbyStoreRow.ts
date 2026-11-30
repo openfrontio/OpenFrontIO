@@ -258,7 +258,7 @@ export class LobbyStoreRow extends LitElement {
     if (this.picks.length === 0) return nothing;
     const shown = this.visible();
     return html`
-      <section data-lobby-store class="mt-6">
+      <section data-lobby-store class="mt-6 pb-6">
         <h3
           class="mb-3 text-center text-[10px] font-bold uppercase tracking-widest text-white/40"
         >
