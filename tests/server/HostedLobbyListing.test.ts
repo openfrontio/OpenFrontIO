@@ -212,6 +212,33 @@ describe("GameServer listing", () => {
       );
     });
 
+    it("rejects scenario lobbies, which are invite only", () => {
+      const game = makeGame();
+      const host = harnessClient({
+        clientID: "HOST0001",
+        persistentID: CREATOR,
+        scenarioEditor: true,
+      });
+      game.joinClient(host);
+      const actor = {
+        clientID: host.clientID,
+        isLobbyCreator: true,
+        isAdmin: false,
+        isAdminBot: false,
+      };
+      const scenario = {
+        id: "SCEN0001",
+        version: 1,
+        hash: "a".repeat(64),
+        nations: ["NATION01", "NATION02"],
+      };
+      game.handleIntent({ type: "set_lobby_scenario", scenario }, actor);
+      expect(getListingEligibilityError(game, 2)).toBe("listing_scenario");
+
+      game.handleIntent({ type: "set_lobby_scenario", scenario: null }, actor);
+      expect(getListingEligibilityError(game, 10)).toBeNull();
+    });
+
     it("rejects when player count meets or exceeds maxPlayers cap", () => {
       const game = makeGame();
       expect(getListingEligibilityError(game, 0)).toBe(

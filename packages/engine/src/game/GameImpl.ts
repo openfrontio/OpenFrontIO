@@ -94,6 +94,7 @@ import {
   Game,
   MutableAlliance,
   Player,
+  PlayerIdentity,
   Unit,
 } from "./Game";
 import { PlayerImpl } from "./PlayerImpl";
@@ -855,7 +856,11 @@ export class GameImpl implements Game {
     );
   }
 
-  takeoverPlayer(player: Player | PlayerID, localClientID: ClientID): void {
+  takeoverPlayer(
+    player: Player | PlayerID,
+    localClientID: ClientID,
+    identity?: PlayerIdentity,
+  ): void {
     const target = typeof player === "string" ? this.player(player) : player;
 
     const oldClientID = target.clientID();
@@ -873,16 +878,18 @@ export class GameImpl implements Game {
       }
     }
 
-    // Update chosen player to be the local human
+    // Update chosen player to be the local human. With an identity, others
+    // see the human's name; the player keeps its id, team and flag.
     const chosenInfo = target.info();
+    const who = identity ?? chosenInfo;
     const updatedChosenInfo = new PlayerInfo(
-      chosenInfo.name,
+      who.name,
       PlayerType.Human,
       localClientID,
       chosenInfo.id,
-      chosenInfo.isLobbyCreator,
-      chosenInfo.clanTag,
-      chosenInfo.friends,
+      who.isLobbyCreator,
+      who.clanTag,
+      who.friends,
       chosenInfo.teamIndex,
       chosenInfo.nationFlag,
     );
