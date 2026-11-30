@@ -416,7 +416,6 @@ describe("<jj-pack-modal>", () => {
   it.each([
     [409, "jingle_jam.pack_error_unavailable"],
     [502, "jingle_jam.pack_error_tiltify"],
-    [429, "jingle_jam.pack_error_too_many"],
     [500, "jingle_jam.pack_error_failed"],
   ])("relay %i: closes the tab and says why", async (status, key) => {
     await open(api(none, { status }));
@@ -425,6 +424,55 @@ describe("<jj-pack-modal>", () => {
     expect(tab.close).toHaveBeenCalled();
     expect(tab.location.href).toBe("");
     expect(donateBtn("bundle")?.disabled).toBe(false);
+  });
+
+  it.each([
+    [{ reason: "too_many_links" }, "jingle_jam.pack_error_too_many"],
+    // The per-IP limit: a minute's wait, not an hour's.
+    [{ error: "rate limited" }, "jingle_jam.pack_error_failed"],
+  ])("relay 429 %j: says %s", async (body, key) => {
+    await open(api(none, { status: 429, body }));
+    donateBtn("bundle")!.click();
+    await vi.waitFor(() => expect(el.textContent).toContain(key));
+    expect(tab.close).toHaveBeenCalled();
+  });
+
+  it("a lookup in flight when the account changes doesn't show its tiers", async () => {
+    let oldAnswer: (r: Response) => void = () => {};
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        calls++;
+        if (calls === 1) return new Promise<Response>((r) => (oldAnswer = r));
+        return Promise.resolve(
+          new Response(JSON.stringify({ granted: [], pending: [] })),
+        );
+      }),
+    );
+    el.open({ tiers });
+    await vi.waitFor(() => expect(calls).toBe(1));
+    document.dispatchEvent(new Event("session-reauth"));
+    await vi.waitFor(() => expect(listState()).toBe("ok"));
+    oldAnswer(
+      new Response(
+        JSON.stringify({ granted: [{ tier: "bundle", at: "x" }], pending: [] }),
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(tierEl("bundle")?.querySelector(".jj-pack-received")).toBe(null);
+    expect(donateBtn("bundle")).not.toBe(null);
+  });
+
+  it("signed out, then signed in with the modal open: loads what they have", async () => {
+    auth.header = "";
+    await open(api(none));
+    expect(listState()).toBe("signed_out");
+    auth.header = "Bearer test";
+    document.dispatchEvent(new Event("session-reauth"));
+    await vi.waitFor(() => expect(listState()).toBe("ok"));
+    expect(donateBtn("pattern")?.disabled).toBe(false);
   });
 
   it("relay 401: closes the tab and asks to sign in", async () => {

@@ -66,16 +66,36 @@ export class JingleJamPackModal extends BaseModal {
     // Back from the Tiltify tab: check again, so a donation that has gone through
     // shows as pending or received without reopening.
     window.addEventListener("focus", this.onFocus);
+    // Capture on window: session-reauth is dispatched on document and doesn't bubble.
+    window.addEventListener("session-reauth", this.onSessionChange, {
+      capture: true,
+    });
+    window.addEventListener("session-cleared", this.onSessionChange, {
+      capture: true,
+    });
   }
 
   protected onClose(): void {
     window.removeEventListener("focus", this.onFocus);
+    window.removeEventListener("session-reauth", this.onSessionChange, {
+      capture: true,
+    });
+    window.removeEventListener("session-cleared", this.onSessionChange, {
+      capture: true,
+    });
     this.request++;
     this.session++;
   }
 
   private onFocus = () => {
     if (this.status.kind !== "signed_out") void this.load();
+  };
+
+  // Another account's tiers must not survive a failed lookup for this one, so this
+  // starts from loading rather than letting load() keep the last good answer.
+  private onSessionChange = () => {
+    this.status = { kind: "loading" };
+    void this.load();
   };
 
   private async load(): Promise<void> {

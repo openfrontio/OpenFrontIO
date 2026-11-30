@@ -127,7 +127,14 @@ export async function startPackRelay(tier: PackTierId): Promise<RelayResult> {
     if (response === "signed_out") return { kind: "signed_out" };
     if (response === "unreachable") return { kind: "error" };
     if (response.status === 409) return { kind: "unavailable" };
-    if (response.status === 429) return { kind: "too_many" };
+    if (response.status === 429) {
+      // The route's per-IP limit is also a 429, with no reason and a one-minute
+      // window; only the hourly per-player cap names itself.
+      const body = await response.json().catch(() => null);
+      if (body?.reason === "too_many_links") return { kind: "too_many" };
+      console.error("startPackRelay: rate limited");
+      return { kind: "error" };
+    }
     if (response.status === 502) return { kind: "tiltify" };
     if (!response.ok) {
       console.error("startPackRelay: request failed", response.status);
