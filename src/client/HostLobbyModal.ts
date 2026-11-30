@@ -37,6 +37,7 @@ import { CopyButton } from "./components/CopyButton";
 import "./components/GameConfigSettings";
 import "./components/InputCard";
 import "./components/InsufficientCurrencyDialog";
+import "./components/JingleJamTracker";
 // The type import below is erased at runtime; keep this to register the dialog.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/ListLobbyDialog";
@@ -687,6 +688,7 @@ export class HostLobbyModal extends BaseModal {
         <div
           class="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 mr-1 mx-auto w-full max-w-5xl"
         >
+          <jj-tracker class="mb-6"></jj-tracker>
           ${
             this.publiclyListed
               ? html`<div
@@ -699,8 +701,8 @@ export class HostLobbyModal extends BaseModal {
           <!-- Players joined a listed lobby for its advertised settings, so
                they are frozen (the server rejects changes too). -->
           <game-config-settings
-            class="block ${this.publiclyListed ? "opacity-60" : ""}"
-            ?inert=${this.publiclyListed}
+            class="block"
+            .locked=${this.publiclyListed}
             .sectionGapClass=${"space-y-10"}
             .settings=${{
               map: {
@@ -719,7 +721,6 @@ export class HostLobbyModal extends BaseModal {
                 selected: this.teamCount,
               },
               options: {
-                titleKey: "game_settings.options",
                 bots: {
                   value: this.bots,
                   labelKey: "game_settings.bots",
@@ -918,7 +919,8 @@ export class HostLobbyModal extends BaseModal {
                 @cancel=${() => (this.showSubscriptionRequired = false)}
                 @confirm=${() => {
                   this.showSubscriptionRequired = false;
-                  window.location.href = "/#modal=store&tab=subscriptions";
+                  window.location.href =
+                    "/#modal=store&tab=subscriptions&from=host_lobby";
                 }}
               ></confirm-dialog>`
             : ""
@@ -993,6 +995,7 @@ export class HostLobbyModal extends BaseModal {
             } as JoinLobbyEvent,
             bubbles: true,
             composed: true,
+            cancelable: true,
           }),
         );
       })
@@ -1028,6 +1031,7 @@ export class HostLobbyModal extends BaseModal {
         } as JoinLobbyEvent,
         bubbles: true,
         composed: true,
+        cancelable: true,
       }),
     );
   }
