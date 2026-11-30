@@ -217,6 +217,34 @@ describe("end-screen purchase button", () => {
     expect(confirmBox(b)!.message).toContain('"currency":"cosmetics.soft"');
     expect(confirmBox(b)!.message).toContain('"left":500');
   });
+
+  it("the caps offer does nothing once the button shows another item", async () => {
+    let answer!: (r: { ok: false; info: InsufficientCurrency }) => void;
+    const preflight = vi.fn(
+      (): Promise<{ ok: false; info: InsufficientCurrency }> =>
+        new Promise((r) => (answer = r)),
+    );
+    const buySoft = vi.fn(async () => undefined);
+    const b = await mountButton({
+      busyKey: "cardBackground:storm",
+      preflight,
+      onPurchaseHard: vi.fn(async () => undefined),
+      onPurchaseSoft: buySoft,
+    });
+    hardButton(b).click();
+    // The row switches to another player's look while the check is out.
+    Object.assign(b, { busyKey: "cardBackground:other", itemName: "Other" });
+    await b.updateComplete;
+    answer({ ok: false, info: { ...SHORT, capsPrice: 2000 } });
+    await settle(b);
+    b.querySelector("insufficient-currency-dialog")!.dispatchEvent(
+      new CustomEvent("buy-caps"),
+    );
+    await settle(b);
+    expect(preflight).toHaveBeenCalledTimes(1);
+    expect(confirmBox(b)).toBeNull();
+    expect(buySoft).not.toHaveBeenCalled();
+  });
 });
 
 describe("end-screen shortfall box", () => {
@@ -306,7 +334,9 @@ describe("end-screen shortfall box", () => {
     const warn = document.querySelector("[data-shortfall-box]") as HTMLElement;
     action(warn, "leave")!.click();
     expect(peekPendingPurchase("p1")).toBe("cardBackground:bg_storm_front");
-    expect(window.location.hash).toBe("#modal=store&tab=packs");
+    expect(window.location.hash).toBe(
+      "#modal=store&tab=packs&from=insufficient_currency",
+    );
   });
 
   it("staying keeps the player in the game", async () => {
@@ -351,7 +381,9 @@ describe("end-screen shortfall box", () => {
     const confirm = await showPlain({ ...PLUTONIUM, leavesGame: false });
     confirm.dispatchEvent(new CustomEvent("confirm"));
     expect(peekPendingPurchase("p1")).toBe("cardBackground:bg_storm_front");
-    expect(window.location.hash).toBe("#modal=store&tab=packs");
+    expect(window.location.hash).toBe(
+      "#modal=store&tab=packs&from=insufficient_currency",
+    );
   });
 
   it("a parent can hold the top-up (the Inventory's unsaved card guard)", async () => {
@@ -368,7 +400,9 @@ describe("end-screen shortfall box", () => {
     expect(window.location.hash).not.toContain("tab=packs");
     go!();
     expect(peekPendingPurchase("p1")).toBe("cardBackground:bg_storm_front");
-    expect(window.location.hash).toBe("#modal=store&tab=packs");
+    expect(window.location.hash).toBe(
+      "#modal=store&tab=packs&from=insufficient_currency",
+    );
   });
 
   it("the Store's box is as today", async () => {

@@ -10,6 +10,13 @@ vi.mock("../../src/client/Api", async (importOriginal) => ({
   invalidateUserMe: vi.fn(),
   purchaseWithCurrency: vi.fn(),
 }));
+// The account the session is signed in as (currentPublicId); null: not
+// known, as with no Auth mock.
+const auth = vi.hoisted(() => ({ publicId: null as string | null }));
+vi.mock("../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
+  currentPublicId: () => auth.publicId,
+}));
 vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn().mockResolvedValue(true),
   showInGameConfirm: vi.fn().mockResolvedValue(true),
@@ -29,9 +36,9 @@ const {
   setGameInProgress,
 } = await import("../../src/client/Cosmetics");
 
-const me = (flares: string[] = [], hard = 500) =>
+const me = (flares: string[] = [], hard = 500, publicId = "p1") =>
   ({
-    player: { publicId: "p1", flares, currency: { hard, soft: 0 } },
+    player: { publicId, flares, currency: { hard, soft: 0 } },
   }) as never;
 
 describe("the pending purchase record", () => {
@@ -77,7 +84,7 @@ describe("resuming after the top-up", () => {
     rememberPendingPurchase("p1", "cardBackground:bg_x");
     expect(await resumePendingPurchase()).toBe(true);
     expect(window.location.hash).toBe(
-      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x",
+      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x&from=resume_purchase",
     );
   });
 
@@ -102,7 +109,7 @@ describe("resuming after the top-up", () => {
     document.dispatchEvent(new CustomEvent("userMeResponse", { detail: me() }));
     expect(await resumed).toBe(true);
     expect(window.location.hash).toBe(
-      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x",
+      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x&from=resume_purchase",
     );
   });
 
@@ -141,7 +148,8 @@ describe("resuming after the top-up", () => {
     );
     return { actions, closeAlert: () => closeAlert() };
   };
-  const ITEM_HASH = "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x";
+  const ITEM_HASH =
+    "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x&from=resume_purchase";
 
   it("a top-up landing opens the item only after the success message closes", async () => {
     rememberPendingPurchase("p1", "cardBackground:bg_x");
@@ -254,8 +262,49 @@ describe("resuming before the Plutonium lands", () => {
     await vi.advanceTimersByTimeAsync(7_000);
     expect(await resumed).toBe(true);
     expect(window.location.hash).toBe(
-      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x",
+      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x&from=resume_purchase",
     );
+  });
+
+  it("another account's balance doesn't count, and the item opens once p1's lands", async () => {
+    auth.publicId = "p1";
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me([], 100))
+      // A read that answered for another account (another tab's sign-in).
+      .mockResolvedValueOnce(me([], 400, "p2"))
+      .mockResolvedValue(me([], 400));
+    rememberPendingPurchase("p1", "cardBackground:bg_x");
+    try {
+      const resumed = resumePendingPurchase({ waitForProfile: false });
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(window.location.hash).toBe("");
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await resumed).toBe(true);
+      expect(window.location.hash).toBe(
+        "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x&from=resume_purchase",
+      );
+    } finally {
+      auth.publicId = null;
+    }
+  });
+
+  it("signed in to another account while it waits: never opens p1's item", async () => {
+    auth.publicId = "p1";
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me([], 100))
+      .mockImplementation(async () => {
+        auth.publicId = "p2";
+        return me([], 400, "p2");
+      });
+    rememberPendingPurchase("p1", "cardBackground:bg_x");
+    try {
+      const resumed = resumePendingPurchase({ waitForProfile: false });
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(await resumed).toBe(false);
+      expect(window.location.hash).toBe("");
+    } finally {
+      auth.publicId = null;
+    }
   });
 
   it("opens it anyway after about 30 seconds", async () => {
@@ -267,7 +316,7 @@ describe("resuming before the Plutonium lands", () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect(await resumed).toBe(true);
     expect(window.location.hash).toBe(
-      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x",
+      "#modal=store&tab=cosmetics&item=cardBackground%3Abg_x&from=resume_purchase",
     );
   });
 

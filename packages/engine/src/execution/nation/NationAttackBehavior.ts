@@ -60,6 +60,9 @@ const CRUSH_TARGET_TROOP_SHARE: Partial<Record<Difficulty, number>> = {
 /** Such an attack sends this many times the most troops such an enemy may have */
 const CRUSH_STACK = 2;
 
+/** The island search gives up after this many nearest players: a blockaded nation planned a boat to every one */
+const MAX_ISLAND_TARGETS = 20;
+
 type Box = { min: Cell; max: Cell } | null | undefined;
 
 // Fewest tiles between two boxes (unknown boxes count as touching)
@@ -1032,10 +1035,10 @@ export class NationAttackBehavior extends AiAttackBehavior {
       })
       .sort((a, b) => a.distance - b.distance); // Sort by distance (ascending)
 
-    // Try players in order of distance until we find reachable candidates.
+    // Try the nearest players in order of distance until we find reachable candidates.
     // Beachhead boats sail any distance, even past a warship: nothing nearer is left to attack.
     const reachablePlayers: Player[] = [];
-    for (const entry of sortedPlayers) {
+    for (const entry of sortedPlayers.slice(0, MAX_ISLAND_TARGETS)) {
       const reachable = this.landsBeachheads()
         ? this.bordersByLand(entry.player) ||
           this.boatRoute(entry.player) !== null
