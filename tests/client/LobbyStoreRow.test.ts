@@ -8,10 +8,12 @@ import type { PurchaseButton } from "../../src/client/components/PurchaseButton"
 import {
   fetchCosmetics,
   purchaseCosmetic,
+  purchaseCosmeticInPlace,
   resolveCosmetics,
   type ResolvedCosmetic,
 } from "../../src/client/Cosmetics";
 import { COSMETICS_CHANGED } from "../../src/client/Experiments";
+import { showInGameAlert } from "../../src/client/InGameModal";
 
 // The join lobby's store row (the lobby_store ui test's treatment): the
 // store's Featured picks, bought in place, placed as join_lobby.
@@ -40,10 +42,15 @@ vi.mock("../../src/client/Api", async (importOriginal) => ({
   getUserMe: vi.fn(async () => false),
 }));
 
+vi.mock("../../src/client/InGameModal", () => ({
+  showInGameAlert: vi.fn(async () => true),
+}));
+
 vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),
   fetchCosmetics: vi.fn(),
   purchaseCosmetic: vi.fn(),
+  purchaseCosmeticInPlace: vi.fn(),
   resolveCosmetics: vi.fn(),
 }));
 
@@ -145,6 +152,9 @@ describe("<lobby-store-row>", () => {
     vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
     vi.mocked(resolveCosmetics).mockImplementation(() => picks);
     vi.mocked(purchaseCosmetic).mockReset().mockResolvedValue(undefined);
+    vi.mocked(purchaseCosmeticInPlace)
+      .mockReset()
+      .mockResolvedValue({ kind: "owned", fresh: false });
     for (const fn of Object.values(tracker)) fn.mockReset();
   });
 
@@ -162,8 +172,7 @@ describe("<lobby-store-row>", () => {
     expect(row.querySelector("[data-lobby-store]")).toBeNull();
   });
 
-  it("buys in place at the shown price, placed as join_lobby", async () => {
-    const row = await mount();
+  async function buyDeal(row: LobbyStoreRow): Promise<void> {
     const button = row.querySelector<PurchaseButton>(
       '[data-cosmetic-key="pattern:deal"] purchase-button',
     )!;
@@ -172,12 +181,32 @@ describe("<lobby-store-row>", () => {
     button
       .querySelector("confirm-dialog")!
       .dispatchEvent(new CustomEvent("confirm"));
+  }
+
+  it("buys in place at the confirmed price, placed as join_lobby", async () => {
+    const row = await mount();
+    await buyDeal(row);
     await vi.waitFor(() =>
-      expect(purchaseCosmetic).toHaveBeenCalledWith(
+      expect(purchaseCosmeticInPlace).toHaveBeenCalledWith(
         picks[0],
         "hard",
         PLACEMENT,
+        undefined,
+        undefined,
         60,
+      ),
+    );
+    // purchaseCosmetic reloads the page, which would leave the lobby.
+    expect(purchaseCosmetic).not.toHaveBeenCalled();
+  });
+
+  it("says when a purchase didn't go through", async () => {
+    vi.mocked(purchaseCosmeticInPlace).mockResolvedValue({ kind: "failed" });
+    const row = await mount();
+    await buyDeal(row);
+    await vi.waitFor(() =>
+      expect(showInGameAlert).toHaveBeenCalledWith(
+        "win_modal.purchase_failed_not_charged",
       ),
     );
   });
@@ -194,9 +223,12 @@ describe("<lobby-store-row>", () => {
       "flag:fresh",
       PLACEMENT,
     );
+    // The buy button itself, which stops its click from bubbling.
     row
-      .querySelector('[data-cosmetic-key="flag:fresh"] purchase-button')!
-      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      .querySelector<HTMLButtonElement>(
+        '[data-cosmetic-key="flag:fresh"] purchase-button button.purchase-sparkle-btn-hard',
+      )!
+      .click();
     expect(tracker.click).toHaveBeenCalledWith("flag:fresh", PLACEMENT);
   });
 

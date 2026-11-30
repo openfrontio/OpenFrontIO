@@ -64,7 +64,6 @@ import {
 } from "./Cosmetics";
 import { matchesStoreItem } from "./EquippedCosmetics";
 import { COSMETICS_CHANGED, exposureWatcher } from "./Experiments";
-import { modalRouter } from "./ModalRouter";
 import {
   featuredSections,
   type FeaturedSections,
@@ -74,6 +73,7 @@ import {
   newOrSaleGroups,
   saleFirst,
 } from "./FeaturedPicks";
+import { modalRouter } from "./ModalRouter";
 import {
   fetchPlayPrices,
   priceStringToCents,
@@ -1019,16 +1019,18 @@ export class StoreModal extends BaseModal {
         return undefined;
       }
     };
-    // With the price this button shows: the server refuses to charge more.
-    const purchase = (method: "dollar" | "hard" | "soft") =>
+    // With the price the confirm box showed (the button's own, which turns
+    // to the list price when a sale ends while the Store is open), else the
+    // one rendered here: the server refuses to charge more.
+    const purchase = (method: "dollar" | "hard" | "soft", shown?: number) =>
       purchaseCosmetic(
         resolved,
         method,
         placement(),
         method === "hard"
-          ? hard?.price
+          ? (shown ?? hard?.price)
           : method === "soft"
-            ? soft?.price
+            ? (shown ?? soft?.price)
             : undefined,
       );
     // Currency packs check out inline (wallet button / in-page card form)
@@ -1077,8 +1079,12 @@ export class StoreModal extends BaseModal {
       .onPurchaseDollar=${
         product || dollarPrice ? () => purchase("dollar") : undefined
       }
-      .onPurchaseHard=${hard !== null ? () => purchase("hard") : undefined}
-      .onPurchaseSoft=${soft !== null ? () => purchase("soft") : undefined}
+      .onPurchaseHard=${
+        hard !== null ? (shown?: number) => purchase("hard", shown) : undefined
+      }
+      .onPurchaseSoft=${
+        soft !== null ? (shown?: number) => purchase("soft", shown) : undefined
+      }
     ></purchase-button>`;
   }
 

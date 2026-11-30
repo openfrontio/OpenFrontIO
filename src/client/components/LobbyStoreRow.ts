@@ -4,12 +4,14 @@ import { customElement, state } from "lit/decorators.js";
 import { getUserMe } from "../Api";
 import {
   fetchCosmetics,
-  purchaseCosmetic,
+  purchaseCosmeticInPlace,
+  type PurchaseResult,
   type ResolvedCosmetic,
   resolveCosmetics,
 } from "../Cosmetics";
 import { COSMETICS_CHANGED } from "../Experiments";
 import { featuredSections } from "../FeaturedPicks";
+import { showInGameAlert } from "../InGameModal";
 import { type PricedItem, shownPrice } from "../ShownPrice";
 import { StoreTracker } from "../StoreTracking";
 import { translateText } from "../Utils";
@@ -24,7 +26,7 @@ import "./PurchaseButton";
 
 const PLACEMENT: StorePlacement = { kind: "join_lobby" };
 const ROW_LENGTH = 3;
-// What purchaseCosmetic buys in place. Bundles and currency packs check out
+// What purchaseCosmeticInPlace buys. Bundles and currency packs check out
 // through their own flows, which belong in the store.
 const ROW_TYPES = new Set<ResolvedCosmetic["type"]>([
   "pattern",
@@ -115,15 +117,56 @@ export class LobbyStoreRow extends LitElement {
     }
   }
 
+  // Buys in place (purchaseCosmeticInPlace): purchaseCosmetic reloads the
+  // page, which would take the player out of the lobby. Owned: the fresh
+  // profile it broadcasts picks again, so the item leaves the row. A
+  // shortfall goes back to the button's box.
+  private async buy(
+    resolved: ResolvedCosmetic,
+    method: "hard" | "soft",
+    shownAmount?: number,
+  ): Promise<PurchaseResult> {
+    const outcome = await purchaseCosmeticInPlace(
+      resolved,
+      method,
+      PLACEMENT,
+      undefined,
+      undefined,
+      // What the confirm box showed: the server refuses to charge more.
+      shownAmount,
+    );
+    switch (outcome.kind) {
+      case "owned":
+        if (outcome.notice) await showInGameAlert(outcome.notice);
+        return;
+      case "insufficient":
+        return outcome.info;
+      case "unreachable":
+        await showInGameAlert(translateText("win_modal.server_unreachable"));
+        return;
+      case "unconfirmed":
+        await showInGameAlert(translateText("win_modal.purchase_unconfirmed"));
+        return;
+      case "signed_out":
+      case "failed":
+        await showInGameAlert(
+          translateText("win_modal.purchase_failed_not_charged"),
+        );
+        return;
+      default:
+        return;
+    }
+  }
+
   private renderAction(resolved: ResolvedCosmetic) {
     const priced = resolved.cosmetic as
       | (PricedItem & { rarity?: string })
       | null;
     const hard = priced ? shownPrice(priced, "hard") : null;
     const soft = priced ? shownPrice(priced, "soft") : null;
-    // With the price this button shows: the server refuses to charge more.
+    // Capture: the button's own handlers stop the click from bubbling.
     return html`<purchase-button
-      @click=${() => this.trackClick(resolved)}
+      @click=${{ handleEvent: () => this.trackClick(resolved), capture: true }}
       .priceHard=${hard?.price ?? null}
       .priceSoft=${soft?.price ?? null}
       .listPriceHard=${hard?.listPrice ?? null}
@@ -133,12 +176,12 @@ export class LobbyStoreRow extends LitElement {
       .itemName=${cosmeticSelectionLabel(resolved)}
       .onPurchaseHard=${
         hard !== null
-          ? () => purchaseCosmetic(resolved, "hard", PLACEMENT, hard.price)
+          ? (shown?: number) => this.buy(resolved, "hard", shown)
           : undefined
       }
       .onPurchaseSoft=${
         soft !== null
-          ? () => purchaseCosmetic(resolved, "soft", PLACEMENT, soft.price)
+          ? (shown?: number) => this.buy(resolved, "soft", shown)
           : undefined
       }
     ></purchase-button>`;

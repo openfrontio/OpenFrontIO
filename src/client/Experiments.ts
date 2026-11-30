@@ -508,6 +508,20 @@ document.addEventListener("userMeResponse", () => {
   void loadExperiments().catch(() => undefined);
 });
 
+// A portal sign-in (Auth's reauthAfterPortalChange) is replacing the session:
+// no arm until the new account's groups publish, so a lobby opened meanwhile
+// shows control and records nothing. The marker matches no account, so the
+// userMeResponse that follows loads afresh, and a load still out for the old
+// account no longer finds itself current and never publishes. Its promise
+// settles at once as "not known" for a catalog waiting on it.
+const REAUTHING = "\u0000reauthing";
+document.addEventListener("session-reauth", () => {
+  if (current === null) return;
+  const promise = Promise.reject(new Error("session reauth"));
+  promise.catch(() => undefined);
+  current = { account: REAUTHING, promise };
+});
+
 /** Tests only. */
 export function resetExperimentsForTest(): void {
   generation = 0;

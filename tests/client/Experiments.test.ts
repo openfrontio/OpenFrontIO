@@ -1074,6 +1074,37 @@ describe("ui tests", () => {
     expect(Experiments.uiAssignment(UI)).toBeNull();
   });
 
+  it("has no arm from a portal sign-in until the new account's groups load", async () => {
+    experimentsRoute = () =>
+      json(200, { assignments: [uiArm("store_row")], catalogCohort: null });
+    await Experiments.loadExperiments();
+    expect(Experiments.uiAssignment(UI)?.variant).toBe("store_row");
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+    expect(await Experiments.recordExposure(UI, "ui")).toBe(false);
+    env.sub = "account-b";
+    experimentsRoute = () =>
+      json(200, { assignments: [uiArm("control")], catalogCohort: null });
+    document.dispatchEvent(new CustomEvent("userMeResponse"));
+    await vi.waitFor(() =>
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("control"),
+    );
+  });
+
+  it("never publishes a load that was out when a portal sign-in started", async () => {
+    let answer: (response: Response) => void = () => {};
+    experimentsRoute = () => new Promise((resolve) => (answer = resolve));
+    const load = Experiments.loadExperiments();
+    await vi.waitFor(() => expect(experimentCalls()).toHaveLength(1));
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    answer(
+      json(200, { assignments: [uiArm("store_row")], catalogCohort: null }),
+    );
+    await load;
+    expect(Experiments.experimentsState()).toBeNull();
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+  });
+
   it("never sends a ui test from a pricing surface, nor a pricing test as ui", async () => {
     Experiments.publishExperimentsForTest(
       [uiArm("store_row"), ...assignments("deeper").assignments],

@@ -1354,6 +1354,19 @@ describe("StoreModal cosmetic browser", () => {
     );
   });
 
+  it("charges the price the confirm box showed, not the one rendered", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    // The button's own price, which turns to the list price when a sale ends
+    // while the Store is open, without the Store rendering again.
+    await purchaseButton(modal, red.key).onPurchaseHard!(150);
+    expect(purchaseCosmetic).toHaveBeenCalledWith(
+      red,
+      "hard",
+      expect.any(Object),
+      150,
+    );
+  });
+
   it("confirms the exact variant and price that initiated checkout", async () => {
     const modal = await openStoreOnCosmetic("patterns");
     const initialPurchaseButton = purchaseButton(modal, red.key);
