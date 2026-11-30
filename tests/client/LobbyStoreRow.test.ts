@@ -172,9 +172,17 @@ describe("<lobby-store-row>", () => {
     expect(row.querySelector("[data-lobby-store]")).toBeNull();
   });
 
+  async function openDeal(row: LobbyStoreRow): Promise<void> {
+    row
+      .querySelector<HTMLButtonElement>('[data-cosmetic-key="pattern:deal"]')!
+      .click();
+    await row.updateComplete;
+  }
+
   async function buyDeal(row: LobbyStoreRow): Promise<void> {
+    await openDeal(row);
     const button = row.querySelector<PurchaseButton>(
-      '[data-cosmetic-key="pattern:deal"] purchase-button',
+      "inventory-buy-dialog purchase-button",
     )!;
     button.requestCurrencyPurchase("hard");
     await button.updateComplete;
@@ -182,6 +190,18 @@ describe("<lobby-store-row>", () => {
       .querySelector("confirm-dialog")!
       .dispatchEvent(new CustomEvent("confirm"));
   }
+
+  it("shows no price on the cards; a card opens its item's buy dialog", async () => {
+    const row = await mount();
+    expect(row.querySelector("cosmetic-card purchase-button")).toBeNull();
+    expect(row.querySelector("inventory-buy-dialog")).toBeNull();
+    await openDeal(row);
+    const dialog = row.querySelector("inventory-buy-dialog")!;
+    expect(dialog.querySelector("h2")?.textContent).toContain("Deal");
+    dialog.querySelector<HTMLButtonElement>("[data-buy-close]")!.click();
+    await row.updateComplete;
+    expect(row.querySelector("inventory-buy-dialog")).toBeNull();
+  });
 
   it("buys in place at the confirmed price, placed as join_lobby", async () => {
     const row = await mount();
@@ -198,6 +218,10 @@ describe("<lobby-store-row>", () => {
     );
     // purchaseCosmetic reloads the page, which would leave the lobby.
     expect(purchaseCosmetic).not.toHaveBeenCalled();
+    // Bought: the dialog closes.
+    await vi.waitFor(() =>
+      expect(row.querySelector("inventory-buy-dialog")).toBeNull(),
+    );
   });
 
   it("says when a purchase didn't go through", async () => {
@@ -223,11 +247,8 @@ describe("<lobby-store-row>", () => {
       "flag:fresh",
       PLACEMENT,
     );
-    // The buy button itself, which stops its click from bubbling.
     row
-      .querySelector<HTMLButtonElement>(
-        '[data-cosmetic-key="flag:fresh"] purchase-button button.purchase-sparkle-btn-hard',
-      )!
+      .querySelector<HTMLButtonElement>('[data-cosmetic-key="flag:fresh"]')!
       .click();
     expect(tracker.click).toHaveBeenCalledWith("flag:fresh", PLACEMENT);
   });

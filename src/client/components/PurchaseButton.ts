@@ -226,23 +226,19 @@ function isOnSale(price: number, listPrice: number | null): boolean {
  * the discount itself (see CosmeticCard). Both lines fit the button's normal
  * height, so a row of cards stays aligned. An empty box as wide as the icon
  * balances it on the right, so the price, not icon and price together, sits
- * at the button's centre. Without `balanced` there's no box, for buttons too
- * narrow to spare it.
+ * at the button's centre.
  */
 export function renderPrice(
   icon: TemplateResult,
   iconSize: number,
   price: number,
   listPrice: number | null,
-  balanced = true,
 ) {
-  const balance = balanced
-    ? html`<span
-        aria-hidden="true"
-        class="shrink-0"
-        style="width:${iconSize}px"
-      ></span>`
-    : nothing;
+  const balance = html`<span
+    aria-hidden="true"
+    class="shrink-0"
+    style="width:${iconSize}px"
+  ></span>`;
   if (!isOnSale(price, listPrice)) {
     return html`${icon}<span>${price.toLocaleString()}</span>${balance}`;
   }
@@ -395,10 +391,6 @@ export class PurchaseButton extends LitElement {
   /** Names the item, so every button for it shares one busy state while a
    * purchase is in flight. Empty: this button's own state only. */
   @property({ type: String }) busyKey = "";
-
-  /** A narrow button for tight spots (the lobby's store row): smaller text
-   * and gaps, and the price no longer balanced against the icon. */
-  @property({ type: Boolean }) compact = false;
 
   private get busy(): boolean {
     return this.ownBusy || (this.busyKey !== "" && busyItems.has(this.busyKey));
@@ -630,21 +622,16 @@ export class PurchaseButton extends LitElement {
     `;
   }
 
-  /** Padding, text size and gap of a currency button. */
-  private sizing(): string {
-    return this.compact ? "px-1 text-sm gap-1" : "px-2 text-base gap-2";
-  }
-
   private renderHardButton() {
     const hard = this.shown("hard")!;
     const hardOnSale = isOnSale(hard.price, hard.listPrice);
     return html`
       <button
-        class="purchase-sparkle-btn-hard relative overflow-hidden w-full min-h-11 py-1.5 ${
+        class="purchase-sparkle-btn-hard relative overflow-hidden w-full min-h-11 px-2 py-1.5 ${
           hardOnSale
             ? "bg-blue-500/30 border-blue-400/70"
             : "bg-blue-500/20 border-blue-500/40"
-        } text-blue-300 border rounded-lg ${this.sizing()} font-bold cursor-pointer transition-all duration-200 flex items-center justify-center
+        } text-blue-300 border rounded-lg text-base font-bold cursor-pointer transition-all duration-200 flex items-center justify-center gap-2
          hover:bg-blue-600 hover:border-blue-400 hover:text-white hover:shadow-[0_0_20px_rgba(96,165,250,0.6)]"
         ?disabled=${this.busy}
         @click=${(e: Event) => {
@@ -660,7 +647,6 @@ export class PurchaseButton extends LitElement {
           20,
           hard.price,
           hard.listPrice,
-          !this.compact,
         )}
       </button>
     `;
@@ -671,11 +657,11 @@ export class PurchaseButton extends LitElement {
     const softOnSale = isOnSale(soft.price, soft.listPrice);
     return html`
       <button
-        class="purchase-sparkle-btn-soft relative overflow-hidden w-full min-h-11 py-1.5 ${
+        class="purchase-sparkle-btn-soft relative overflow-hidden w-full min-h-11 px-2 py-1.5 ${
           softOnSale
             ? "bg-amber-600/30 border-amber-500/70"
             : "bg-amber-700/20 border-amber-700/30"
-        } text-amber-600 border rounded-lg ${this.sizing()} font-bold cursor-pointer transition-all duration-200 flex items-center justify-center
+        } text-amber-600 border rounded-lg text-base font-bold cursor-pointer transition-all duration-200 flex items-center justify-center gap-2
          hover:bg-amber-700 hover:border-amber-600 hover:text-white hover:shadow-[0_0_20px_rgba(217,119,6,0.6)]"
         ?disabled=${this.busy}
         @click=${(e: Event) => {
@@ -688,7 +674,6 @@ export class PurchaseButton extends LitElement {
           22,
           soft.price,
           soft.listPrice,
-          !this.compact,
         )}
       </button>
     `;

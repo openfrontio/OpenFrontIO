@@ -12,17 +12,16 @@ import {
 import { COSMETICS_CHANGED } from "../Experiments";
 import { featuredSections } from "../FeaturedPicks";
 import { showInGameAlert } from "../InGameModal";
-import { type PricedItem, shownPrice } from "../ShownPrice";
 import { StoreTracker } from "../StoreTracking";
 import { translateText } from "../Utils";
-import { cosmeticSelectionLabel } from "./CosmeticPresentation";
+import { cosmeticDisplayName } from "./CosmeticPresentation";
 import "./CosmeticCard";
-import "./PurchaseButton";
+import "./inventory/InventoryBuyDialog";
 
 // The join lobby's store row: the treatment arm of the lobby_store ui test
 // (infra docs/ui-experiments.md). The store's Featured picks (the flash deal,
-// then new, then on sale), bought in place, every event and purchase placed
-// as join_lobby.
+// then new, then on sale). A card opens the item's buy dialog over the lobby,
+// bought in place; every event and purchase placed as join_lobby.
 
 const PLACEMENT: StorePlacement = { kind: "join_lobby" };
 const ROW_LENGTH = 3;
@@ -52,6 +51,8 @@ export function lobbyStorePicks(
 @customElement("lobby-store-row")
 export class LobbyStoreRow extends LitElement {
   @state() private picks: ResolvedCosmetic[] = [];
+  /** The item whose buy dialog is open. */
+  @state() private viewing: ResolvedCosmetic | null = null;
 
   private tracker: StoreTracker | null = null;
   private loadSeq = 0;
@@ -117,10 +118,15 @@ export class LobbyStoreRow extends LitElement {
     }
   }
 
+  private open(resolved: ResolvedCosmetic): void {
+    this.trackClick(resolved);
+    this.viewing = resolved;
+  }
+
   // Buys in place (purchaseCosmeticInPlace): purchaseCosmetic reloads the
-  // page, which would take the player out of the lobby. Owned: the fresh
-  // profile it broadcasts picks again, so the item leaves the row. A
-  // shortfall goes back to the button's box.
+  // page, which would take the player out of the lobby. Owned: the dialog
+  // closes, and the fresh profile it broadcasts picks again, so the item
+  // leaves the row. A shortfall goes back to the button's box.
   private async buy(
     resolved: ResolvedCosmetic,
     method: "hard" | "soft",
@@ -137,6 +143,7 @@ export class LobbyStoreRow extends LitElement {
     );
     switch (outcome.kind) {
       case "owned":
+        this.viewing = null;
         if (outcome.notice) await showInGameAlert(outcome.notice);
         return;
       case "insufficient":
@@ -158,34 +165,15 @@ export class LobbyStoreRow extends LitElement {
     }
   }
 
-  private renderAction(resolved: ResolvedCosmetic) {
-    const priced = resolved.cosmetic as
-      | (PricedItem & { rarity?: string })
-      | null;
-    const hard = priced ? shownPrice(priced, "hard") : null;
-    const soft = priced ? shownPrice(priced, "soft") : null;
-    // Capture: the button's own handlers stop the click from bubbling.
-    return html`<purchase-button
-      compact
-      @click=${{ handleEvent: () => this.trackClick(resolved), capture: true }}
-      .priceHard=${hard?.price ?? null}
-      .priceSoft=${soft?.price ?? null}
-      .listPriceHard=${hard?.listPrice ?? null}
-      .listPriceSoft=${soft?.listPrice ?? null}
-      .promotion=${priced?.promotion ?? null}
-      .rarity=${priced?.rarity ?? "common"}
-      .itemName=${cosmeticSelectionLabel(resolved)}
-      .onPurchaseHard=${
-        hard !== null
-          ? (shown?: number) => this.buy(resolved, "hard", shown)
-          : undefined
-      }
-      .onPurchaseSoft=${
-        soft !== null
-          ? (shown?: number) => this.buy(resolved, "soft", shown)
-          : undefined
-      }
-    ></purchase-button>`;
+  private renderDialog() {
+    const viewing = this.viewing;
+    if (viewing === null) return nothing;
+    return html`<inventory-buy-dialog
+      .resolved=${viewing}
+      .onPurchase=${(method: "hard" | "soft", shown?: number) =>
+        this.buy(viewing, method, shown)}
+      .onClose=${() => (this.viewing = null)}
+    ></inventory-buy-dialog>`;
   }
 
   render() {
@@ -200,20 +188,27 @@ export class LobbyStoreRow extends LitElement {
         <div class="mx-auto grid w-full max-w-[264px] grid-cols-3 gap-2">
           ${this.picks.map(
             (resolved) => html`
-              <cosmetic-card
+              <button
+                type="button"
                 data-lobby-store-item
                 data-cosmetic-key=${resolved.key}
-                class="block h-full min-w-0"
-                showNewBadge
-                compact
-                .showSwatches=${false}
-                .interactive=${false}
-                .resolved=${resolved}
-                .actionContent=${this.renderAction(resolved)}
-              ></cosmetic-card>
+                aria-label=${cosmeticDisplayName(resolved)}
+                class="block h-full min-w-0 cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                @click=${() => this.open(resolved)}
+              >
+                <cosmetic-card
+                  class="block h-full"
+                  showNewBadge
+                  compact
+                  .showSwatches=${false}
+                  .interactive=${false}
+                  .resolved=${resolved}
+                ></cosmetic-card>
+              </button>
             `,
           )}
         </div>
+        ${this.renderDialog()}
       </section>
     `;
   }
