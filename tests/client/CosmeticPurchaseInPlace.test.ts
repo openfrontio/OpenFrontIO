@@ -14,12 +14,14 @@ vi.mock("../../src/client/Api", async (importOriginal) => ({
 // refresh's answer goes through Auth.ts's own handling. Otherwise, like the
 // real one, a token expired or within 3 minutes of expiry is refreshed only
 // when asked to (shouldRefresh, the default).
-// `publicId` is the account currentPublicId() reports.
+// `publicId` is the account currentPublicId() reports, `sub` the session's
+// subject currentSessionSub() reports (null: no token).
 const auth = vi.hoisted(() => ({
   session: true,
   real: false,
   expired: false,
   publicId: "p1" as string | null,
+  sub: "sub-1" as string | null,
 }));
 vi.mock("../../src/client/Auth", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/client/Auth")>();
@@ -27,6 +29,9 @@ vi.mock("../../src/client/Auth", async (importOriginal) => {
     ...real,
     currentPublicId: vi.fn(() =>
       auth.real ? real.currentPublicId() : auth.publicId,
+    ),
+    currentSessionSub: vi.fn(() =>
+      auth.real ? real.currentSessionSub() : auth.sub,
     ),
     userAuth: vi.fn(async (shouldRefresh = true) => {
       if (auth.real) return real.userAuth(shouldRefresh);
@@ -99,6 +104,7 @@ describe("buying on the end screen", () => {
     clearPendingPurchase();
     auth.expired = false;
     auth.publicId = "p1";
+    auth.sub = "sub-1";
   });
 
   it("a success refreshes in place: no reload, the fresh profile broadcast", async () => {
@@ -652,6 +658,92 @@ describe("buying on the end screen", () => {
     } as never);
     await purchaseCosmetic(STORM, "hard");
     expect(peekPendingPurchase("p1")).toBeNull();
+  });
+
+  // As the real one does: getAuthHeader's refresh changes the session (to
+  // `publicId` and `sub`), then the guard is asked before anything is sent.
+  const refreshInsideBuy = (publicId: string | null, sub: string | null) =>
+    vi
+      .mocked(purchaseWithCurrency)
+      .mockImplementation(
+        async (
+          _type,
+          _name,
+          _method,
+          _palette,
+          _placement,
+          _priceCheck,
+          stillWanted,
+        ) => {
+          auth.publicId = publicId;
+          auth.sub = sub;
+          return stillWanted?.() === false
+            ? { ok: false, code: "cancelled" }
+            : { ok: true };
+        },
+      );
+
+  it("a Store buy whose token refresh picks up another tab's account sends nothing, and shows that account", async () => {
+    const other = {
+      player: { publicId: "p2", flares: [], currency: { hard: 40, soft: 0 } },
+    } as never;
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me(500, 0))
+      .mockResolvedValue(other);
+    refreshInsideBuy("p2", "sub-2");
+    expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+    // No session event fires for a silent refresh: the open Store and
+    // Inventory get the account the session holds now from this broadcast.
+    expect(broadcasts).toEqual([other]);
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      translateText("store.account_changed"),
+    );
+  });
+
+  it("a Store buy whose token refresh leaves no session sends nothing, and asks to log in", async () => {
+    // Signed out, the fresh read answers false, as the real one does.
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me(500, 0))
+      .mockResolvedValue(false);
+    refreshInsideBuy(null, null);
+    expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+    expect(broadcasts).toHaveLength(0);
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      translateText("store.login_required"),
+    );
+  });
+
+  it("a refresh that fails for a moment and comes back as the same account: the buy failed, not another account", async () => {
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me(500, 0))
+      .mockImplementation(async () => {
+        // The fresh read refreshes again, and the session is p1's once more.
+        auth.publicId = "p1";
+        return me(500, 0);
+      });
+    refreshInsideBuy(null, "sub-1");
+    expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
+    expect(broadcasts).toHaveLength(1);
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      translateText("store.purchase_failed"),
+    );
+    expect(showInGameAlert).not.toHaveBeenCalledWith(
+      translateText("store.account_changed"),
+    );
+  });
+
+  it("a cancelled buy whose fresh read fails says it failed, not that the store was refreshed", async () => {
+    vi.mocked(getUserMe)
+      .mockResolvedValueOnce(me(500, 0))
+      .mockResolvedValue(false);
+    refreshInsideBuy("p2", "sub-2");
+    expect(await purchaseCosmetic(STORM, "hard")).toBeUndefined();
+    expect(broadcasts).toHaveLength(0);
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      translateText("store.purchase_failed"),
+    );
   });
 
   it("the Store's shortfall has no end-screen extras", async () => {

@@ -73,6 +73,10 @@ export interface PromoInput {
   rand: number;
   // There is a look to get (the killer's or a saved one).
   hasLooks: boolean;
+  // False when a Steam player has turned store promotions off
+  // (Promotions.ts): neither "Get the look" nor the skins box may take the
+  // slot, since both are buy buttons.
+  canSell: boolean;
 }
 
 export type PromoChoice =
@@ -87,10 +91,10 @@ export type PromoChoice =
 // today's choice: no shopping there.
 export function promoChoice(p: PromoInput): PromoChoice {
   if (p.inIframe) return p.canWishlist ? "steam" : "discord";
-  if (p.hasLooks) return "loadout";
+  if (p.canSell && p.hasLooks) return "loadout";
   if (!p.isWin && p.gamesPlayed < 3) return "tutorial";
   if (p.rand < 0.25 && p.canWishlist) return "steam";
-  if (p.rand < 0.5) return "discord";
+  if (p.rand < 0.5 || !p.canSell) return "discord";
   return "skins";
 }
 
@@ -183,21 +187,25 @@ export class LoadoutRow extends LitElement {
   ): Promise<PurchaseResult> {
     const key = `${entry.type}:${entry.item.name}`;
     this.tracker?.click(key, PLACEMENT);
-    // Before the fresh profile's broadcast (purchaseCosmeticInPlace), so the
-    // end screen never renders it owned but not bought here.
-    let told = false;
-    const tellOwned = () => {
-      if (told) return;
-      told = true;
-      this.dispatchEvent(
-        new CustomEvent("look-owned", { detail: { key }, bubbles: true }),
-      );
-    };
     // No tap check (never the case here): the account signed in now.
     const confirmed = this.confirmedAs.get(key);
     const signedInAs =
       confirmed === undefined ? currentPublicId() : confirmed.publicId;
     this.confirmedAs.delete(key);
+    // Before the fresh profile's broadcast (purchaseCosmeticInPlace), so the
+    // end screen never renders it owned but not bought here. With the account
+    // charged: the session can change while the buy is out.
+    let told = false;
+    const tellOwned = () => {
+      if (told) return;
+      told = true;
+      this.dispatchEvent(
+        new CustomEvent("look-owned", {
+          detail: { key, account: signedInAs },
+          bubbles: true,
+        }),
+      );
+    };
     const outcome = await purchaseCosmeticInPlace(
       this.resolved(entry),
       method,
@@ -238,9 +246,15 @@ export class LoadoutRow extends LitElement {
   // The tap check: a profile that can't be read is never a dead tap.
   private async check(entry: LoadoutItem, method: "hard" | "soft") {
     const result = await checkInPlacePurchase(this.resolved(entry), method);
-    // The confirm opens now: remember who it was opened as.
+    // The confirm opens now: remember who it was opened as, the account the
+    // balance was read from (the session can change during the read); the
+    // session's when that's unknown.
     const key = `${entry.type}:${entry.item.name}`;
-    if (result.ok) this.confirmedAs.set(key, { publicId: currentPublicId() });
+    if (result.ok) {
+      this.confirmedAs.set(key, {
+        publicId: result.publicId ?? currentPublicId(),
+      });
+    }
     if (!result.ok && result.reason === "signed_out") void this.signIn();
     if (!result.ok && result.reason === "unreachable") {
       void showInGameAlert(translateText("win_modal.server_unreachable"));
