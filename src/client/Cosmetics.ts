@@ -385,10 +385,18 @@ async function resumePendingPurchaseFor(me: UserMeResponse): Promise<boolean> {
         await new Promise((r) => setTimeout(r, PLUTONIUM_RECHECK_MS));
         if (abort.signal.aborted) break;
         const fresh = await broadcastFreshUserMe();
-        if (fresh !== false) hard = fresh.player.currency?.hard ?? 0;
+        // Only this player's balance: a read can answer for another account
+        // (another tab's sign-in), which isn't broadcast but is returned.
+        if (fresh !== false && fresh.player.publicId === player) {
+          hard = fresh.player.currency?.hard ?? 0;
+        }
       }
     }
     if (abort.signal.aborted || gameInProgress) return false;
+    // Signed in to another account meanwhile: the item is this player's.
+    // An account not known for now isn't another one.
+    const signedInAs = currentPublicId();
+    if (signedInAs !== null && signedInAs !== player) return false;
   } finally {
     window.removeEventListener("hashchange", onHashChange);
     if (resumeAbort === abort) resumeAbort = null;
