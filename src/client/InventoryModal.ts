@@ -247,6 +247,9 @@ export class InventoryModal extends BaseModal {
     // one's until that one's arrives.
     this.userMeResponse = false;
     this.ownershipState = "loading";
+    // The buy dialog was the old session's, and so was what it bought.
+    this.buying = null;
+    this.buyingBought = false;
     if (this.cardGuard !== null) {
       this.cardGuard.resolve(false);
       this.cardGuard = null;
@@ -1550,10 +1553,10 @@ export class InventoryModal extends BaseModal {
       this.close();
       window.location.hash =
         target === undefined
-          ? "modal=store&tab=cosmetics"
+          ? "modal=store&tab=cosmetics&from=inventory"
           : target === "card"
-            ? "modal=store&tab=cosmetics&sub=card"
-            : `modal=store&tab=cosmetics&item=${encodeURIComponent(target)}`;
+            ? "modal=store&tab=cosmetics&sub=card&from=inventory"
+            : `modal=store&tab=cosmetics&item=${encodeURIComponent(target)}&from=inventory`;
     });
   }
 
@@ -1567,7 +1570,7 @@ export class InventoryModal extends BaseModal {
     this.leaveThen(() => {
       remember();
       this.close();
-      window.location.hash = "modal=store&tab=packs";
+      window.location.hash = "modal=store&tab=packs&from=inventory";
     });
   }
 

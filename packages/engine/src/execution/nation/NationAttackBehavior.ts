@@ -86,6 +86,9 @@ const RICH_TARGET_HYDROS: Partial<Record<Difficulty, number>> = {
 /** Most troops and land, as a share of ours, a rich enemy may have for us to go after it */
 const RICH_TARGET_SHARE = 0.5;
 
+/** The island search gives up after this many nearest players: a blockaded nation planned a boat to every one */
+const MAX_ISLAND_TARGETS = 20;
+
 type Box = { min: Cell; max: Cell } | null | undefined;
 
 // Fewest tiles between two boxes (unknown boxes count as touching)
@@ -1132,10 +1135,10 @@ export class NationAttackBehavior extends AiAttackBehavior {
       })
       .sort((a, b) => a.distance - b.distance); // Sort by distance (ascending)
 
-    // Try players in order of distance until we find reachable candidates.
+    // Try the nearest players in order of distance until we find reachable candidates.
     // Beachhead boats sail any distance, even past a warship: nothing nearer is left to attack.
     const reachablePlayers: Player[] = [];
-    for (const entry of sortedPlayers) {
+    for (const entry of sortedPlayers.slice(0, MAX_ISLAND_TARGETS)) {
       const reachable = this.landsBeachheads()
         ? this.bordersByLand(entry.player) ||
           this.boatRoute(entry.player) !== null

@@ -67,10 +67,10 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
+import { gamePortal } from "../../GamePortal";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
-import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
@@ -85,6 +85,7 @@ import { Platform } from "../../Platform";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import { resolveXpAccount } from "../../ProgressionAccount";
 import { fetchProgressionConfig, pollGameXp } from "../../ProgressionApi";
+import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
   firstGameXp,
@@ -100,6 +101,7 @@ import {
 } from "../../ProvisionalXpAtDeath";
 import { requeueModeForRankedType } from "../../RequeueUrl";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
+import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
@@ -246,10 +248,24 @@ export class WinModal extends LitElement implements Controller {
   // the /users/@me broadcast.
   @state()
   private signedIn = false;
-  // Items bought from the block this screen: they stay in their row, read
-  // Owned ✓ there, and aren't filtered out as owned.
+  // Items bought from the block this screen, each with the account that
+  // bought it: for that account they stay in their row, read Owned ✓ there,
+  // and aren't filtered out as owned, even after a failed refresh. Another
+  // account never sees them as its own.
   @state()
-  private boughtHere: ReadonlySet<string> = new Set();
+  private boughtHereBy: ReadonlyMap<string, string | null> = new Map();
+  // The account the viewer's profile was last read for; kept across a
+  // failed read, null once signed out.
+  @state()
+  private viewerAccount: string | null = null;
+  /** What the viewer now bought here. */
+  private get boughtHere(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    for (const [key, account] of this.boughtHereBy) {
+      if (account === this.viewerAccount) keys.add(key);
+    }
+    return keys;
+  }
   private onUserMe = (e: Event) =>
     void this.applyUserMe((e as CustomEvent<UserMeResponse | false>).detail);
   private unsubscribeLooks: (() => void) | null = null;
@@ -701,10 +717,21 @@ export class WinModal extends LitElement implements Controller {
             items: this.loadout,
           }
         : null;
-    const saved = visible
-      .filter((look) => look.clientID !== killer?.clientID)
-      .map((look) => ({ ...look, items: this.repriced(look.items) }));
-    return endScreenLookRows(killer ? [killer, ...saved] : saved, flares);
+    const saved = visible.map((look) => ({
+      ...look,
+      items: this.repriced(look.items),
+    }));
+    if (killer !== null) {
+      // The killer's saved look is left out only while their live card
+      // still offers something once what the viewer owns is filtered out:
+      // owning all of it mustn't take the saved offer down with it.
+      const rows = endScreenLookRows(
+        [killer, ...saved.filter((look) => look.clientID !== killer.clientID)],
+        flares,
+      );
+      if (rows[0]?.clientID === killer.clientID) return rows;
+    }
+    return endScreenLookRows(saved, flares);
   }
 
   // A saved look holds its items as the catalogue was when it was saved,
@@ -749,6 +776,7 @@ export class WinModal extends LitElement implements Controller {
       canWishlist: !isDesktopShell(),
       rand: this.rand,
       hasLooks: looks.length > 0,
+      canSell: !promotionsHidden(this.userSettings),
     });
   }
 
@@ -775,8 +803,13 @@ export class WinModal extends LitElement implements Controller {
             new Set([...(this.viewerFlares ?? []), ...this.boughtHere])
           }
           .signedIn=${this.signedIn}
-          @look-owned=${(e: CustomEvent<{ key: string }>) => {
-            this.boughtHere = new Set([...this.boughtHere, e.detail.key]);
+          @look-owned=${(
+            e: CustomEvent<{ key: string; account?: string | null }>,
+          ) => {
+            this.boughtHereBy = new Map([
+              ...this.boughtHereBy,
+              [e.detail.key, e.detail.account ?? this.viewerAccount],
+            ]);
           }}
         ></loadout-row>`;
       }
@@ -915,12 +948,21 @@ export class WinModal extends LitElement implements Controller {
           const hard = pattern ? currentPrice(pattern, "hard") : undefined;
           const soft = pattern ? currentPrice(pattern, "soft") : undefined;
           return html`
-            <div data-win-cosmetic-promo class="flex w-40 flex-col gap-2">
+            <div
+              data-win-cosmetic-promo
+              data-cosmetic-key=${resolved.key}
+              class="flex w-40 flex-col gap-2"
+            >
               <cosmetic-card
                 .resolved=${resolved}
                 .interactive=${false}
               ></cosmetic-card>
               <purchase-button
+                @click=${{
+                  // Capture: the buttons inside stop their clicks bubbling.
+                  capture: true,
+                  handleEvent: () => this.trackOfferClick(resolved.key),
+                }}
                 .priceHard=${hard ?? null}
                 .priceSoft=${soft ?? null}
                 .rarity=${pattern?.rarity ?? "common"}
@@ -1148,12 +1190,15 @@ export class WinModal extends LitElement implements Controller {
 
   // Called fire-and-forget from willUpdate(): it never rejects.
   private async loadViewerFlares(): Promise<void> {
+    // A profile broadcast while this read is out is newer: it decides.
+    const call = this.userMeCall;
     let me: UserMeResponse | false = false;
     try {
       me = await getUserMe();
     } catch {
       me = false;
     }
+    if (call !== this.userMeCall) return;
     try {
       await this.applyUserMe(me);
     } catch (error) {
@@ -1179,6 +1224,7 @@ export class WinModal extends LitElement implements Controller {
     const call = ++this.userMeCall;
     if (me !== false) {
       this.signedIn = true;
+      this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
       return;
     }
@@ -1186,6 +1232,7 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.viewerAccount = null;
       this.viewerFlares = [];
       return;
     }
@@ -1200,6 +1247,7 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
+    if (!this.signedIn) this.viewerAccount = null;
     this.viewerFlares = [];
   }
   private userMeCall = 0;
@@ -1218,6 +1266,7 @@ export class WinModal extends LitElement implements Controller {
     );
     this.stats = stats ? this.statsNow() : null;
     this.isVisible = true;
+    this.beginOfferPageView();
     this.requestUpdate();
     try {
       await this.loadPatternContent();
@@ -1244,7 +1293,52 @@ export class WinModal extends LitElement implements Controller {
 
   hide() {
     this.isVisible = false;
+    this.storeTracker?.flush();
     this.requestUpdate();
+  }
+
+  // Store analytics for the offer: impressions of its cards and presses of
+  // their buy buttons, placed as post_game like its purchases. Made on the
+  // first showing and kept; each showing (show()) is a page view of its own,
+  // begun before the offer loads so a slow load can't carry the last
+  // screen's clicks over.
+  private storeTracker: StoreTracker | null = null;
+
+  private beginOfferPageView(): void {
+    if (typeof IntersectionObserver === "undefined") return;
+    try {
+      this.storeTracker ??= new StoreTracker();
+      this.storeTracker.beginPageView();
+    } catch {
+      // Analytics must never break the end screen.
+    }
+  }
+
+  protected updated(): void {
+    // Not once removed: disconnectedCallback disposed the tracker, and a late
+    // offer load must not leave a new one behind.
+    if (!this.isConnected || !this.isVisible || this.storeTracker === null) {
+      return;
+    }
+    try {
+      this.storeTracker.releaseDetached();
+      for (const el of this.querySelectorAll<HTMLElement>(
+        "[data-win-cosmetic-promo][data-cosmetic-key]",
+      )) {
+        const key = el.dataset.cosmeticKey;
+        if (key) this.storeTracker.observe(el, key, { kind: "post_game" });
+      }
+    } catch {
+      // Analytics must never break the end screen.
+    }
+  }
+
+  private trackOfferClick(key: string): void {
+    try {
+      this.storeTracker?.click(key, { kind: "post_game" });
+    } catch {
+      // Analytics must never break the purchase.
+    }
   }
 
   connectedCallback(): void {
@@ -1264,6 +1358,8 @@ export class WinModal extends LitElement implements Controller {
     this.unsubscribeLooks?.();
     this.unsubscribeLooks = null;
     document.removeEventListener("userMeResponse", this.onUserMe);
+    this.storeTracker?.dispose();
+    this.storeTracker = null;
     super.disconnectedCallback();
   }
 
