@@ -36,8 +36,9 @@ export class JingleJamPackModal extends BaseModal {
   @state() private blockedUrl: string | null = null;
   // A later load supersedes an answer still in flight.
   private request = 0;
-  // Bumped on every open and close, so a Donate still waiting on the API when the
-  // modal closes or reopens doesn't write into the next session.
+  // Bumped on every open, close and session change. A Donate still waiting on the API
+  // across one is dropped and its tab closed: nothing on screen would say which
+  // account that link credits.
   private session = 0;
 
   protected modalConfig() {
@@ -90,7 +91,7 @@ export class JingleJamPackModal extends BaseModal {
 
   // Starts over as if just opened, so nothing the previous account saw stays on
   // screen. From loading, not the last answer: a failed lookup would keep another
-  // account's tiers, as load() does on focus. A tab already open still gets its link.
+  // account's tiers, as load() does on focus.
   private reset(): void {
     this.session++;
     this.busy = null;
@@ -121,18 +122,20 @@ export class JingleJamPackModal extends BaseModal {
     this.notice = null;
     this.blockedUrl = null;
     const result = await startPackRelay(tier);
-    const current = session === this.session;
-    if (current) this.busy = null;
+    if (session !== this.session) {
+      tab?.close();
+      return;
+    }
+    this.busy = null;
     if (result.kind === "ok") {
       if (tab && !tab.closed) {
         tab.location.href = result.url;
-      } else if (current) {
+      } else {
         this.blockedUrl = result.url;
       }
       return;
     }
     tab?.close();
-    if (!current) return;
     switch (result.kind) {
       case "signed_out":
         // A focus re-check still in flight must not bring Donate back.

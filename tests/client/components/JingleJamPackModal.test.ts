@@ -490,6 +490,28 @@ describe("<jj-pack-modal>", () => {
     expect(el.textContent).not.toContain(DONATE);
   });
 
+  it("a Donate answered after the session changed closes its tab unused", async () => {
+    let relayAnswer: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url.endsWith("/jinglejam/relay")
+          ? new Promise<Response>((r) => (relayAnswer = r))
+          : Promise.resolve(
+              new Response(JSON.stringify({ granted: [], pending: [] })),
+            ),
+      ),
+    );
+    el.open({ tiers });
+    await vi.waitFor(() => expect(listState()).toBe("ok"));
+    donateBtn("bundle")!.click();
+    await vi.waitFor(() => expect(donateBtn("bundle")?.disabled).toBe(true));
+    window.dispatchEvent(new Event("session-cleared"));
+    relayAnswer(new Response(JSON.stringify({ url: DONATE })));
+    await vi.waitFor(() => expect(tab.close).toHaveBeenCalled());
+    expect(tab.location.href).toBe("");
+  });
+
   it("a Donate error doesn't outlive the session it was for", async () => {
     await open(api(none, { status: 409 }));
     donateBtn("bundle")!.click();
