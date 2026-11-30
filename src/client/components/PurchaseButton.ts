@@ -362,6 +362,9 @@ export class PurchaseButton extends LitElement {
 
   /** Set when a purchase fails for lack of funds; drives the dialog. */
   @state() private insufficient: InsufficientCurrency | null = null;
+  // The busy key of the item the shortfall is for: "Buy for caps" acts on
+  // the live props, which a grid rendered by position may have moved on.
+  private insufficientKey = "";
   /** Currency purchase awaiting confirmation, if any. The item's prices
    * are taken when it opens: a grid rendered by position can hand this
    * element another item meanwhile. The amount is worked out from them when
@@ -508,6 +511,7 @@ export class PurchaseButton extends LitElement {
           };
         } else if (check.info) {
           this.insufficient = check.info;
+          this.insufficientKey = busyKey;
         }
       })
       .catch((error: unknown) => {
@@ -560,7 +564,10 @@ export class PurchaseButton extends LitElement {
     void Promise.resolve()
       .then(() => handler())
       .then((result) => {
-        if (result) this.insufficient = result;
+        if (result) {
+          this.insufficient = result;
+          this.insufficientKey = key;
+        }
       })
       .catch((error: unknown) => {
         console.error("Purchase callback failed", error);
@@ -574,6 +581,7 @@ export class PurchaseButton extends LitElement {
 
   showInsufficient(result: InsufficientCurrency) {
     this.insufficient = result;
+    this.insufficientKey = this.busyKey;
   }
 
   private renderDollarButton() {
@@ -771,6 +779,7 @@ export class PurchaseButton extends LitElement {
         @close=${() => (this.insufficient = null)}
         @buy-caps=${() => {
           this.insufficient = null;
+          if (this.insufficientKey !== this.busyKey) return;
           this.requestCurrencyPurchase("soft");
         }}
       ></insufficient-currency-dialog>

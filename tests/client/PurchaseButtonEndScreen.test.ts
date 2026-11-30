@@ -217,6 +217,34 @@ describe("end-screen purchase button", () => {
     expect(confirmBox(b)!.message).toContain('"currency":"cosmetics.soft"');
     expect(confirmBox(b)!.message).toContain('"left":500');
   });
+
+  it("the caps offer does nothing once the button shows another item", async () => {
+    let answer!: (r: { ok: false; info: InsufficientCurrency }) => void;
+    const preflight = vi.fn(
+      (): Promise<{ ok: false; info: InsufficientCurrency }> =>
+        new Promise((r) => (answer = r)),
+    );
+    const buySoft = vi.fn(async () => undefined);
+    const b = await mountButton({
+      busyKey: "cardBackground:storm",
+      preflight,
+      onPurchaseHard: vi.fn(async () => undefined),
+      onPurchaseSoft: buySoft,
+    });
+    hardButton(b).click();
+    // The row switches to another player's look while the check is out.
+    Object.assign(b, { busyKey: "cardBackground:other", itemName: "Other" });
+    await b.updateComplete;
+    answer({ ok: false, info: { ...SHORT, capsPrice: 2000 } });
+    await settle(b);
+    b.querySelector("insufficient-currency-dialog")!.dispatchEvent(
+      new CustomEvent("buy-caps"),
+    );
+    await settle(b);
+    expect(preflight).toHaveBeenCalledTimes(1);
+    expect(confirmBox(b)).toBeNull();
+    expect(buySoft).not.toHaveBeenCalled();
+  });
 });
 
 describe("end-screen shortfall box", () => {
