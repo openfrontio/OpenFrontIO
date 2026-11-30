@@ -27,12 +27,7 @@ import {
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
-import {
-  currentPublicId,
-  knownSignedOut,
-  sessionUncertain,
-  userAuth,
-} from "../../Auth";
+import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
 import "../../components/CosmeticCard";
 import {
   CARD_ITEM_GROUP,
@@ -808,11 +803,12 @@ export class WinModal extends LitElement implements Controller {
             new Set([...(this.viewerFlares ?? []), ...this.boughtHere])
           }
           .signedIn=${this.signedIn}
-          @look-owned=${(e: CustomEvent<{ key: string }>) => {
-            // The account the buy went out as.
+          @look-owned=${(
+            e: CustomEvent<{ key: string; account?: string | null }>,
+          ) => {
             this.boughtHereBy = new Map([
               ...this.boughtHereBy,
-              [e.detail.key, currentPublicId() ?? this.viewerAccount],
+              [e.detail.key, e.detail.account ?? this.viewerAccount],
             ]);
           }}
         ></loadout-row>`;

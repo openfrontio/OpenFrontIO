@@ -32,6 +32,8 @@ const auth = vi.hoisted(() => ({
   expired: false,
   throws: false,
   real: false,
+  // currentPublicId(), when set: the account a refreshed token names.
+  publicId: undefined as string | undefined,
 }));
 vi.mock("../../src/client/Auth", async (orig) => {
   const real = await orig<typeof import("../../src/client/Auth")>();
@@ -40,6 +42,7 @@ vi.mock("../../src/client/Auth", async (orig) => {
     // The mocked session is never settled "signed out" ahead of time, so
     // those tests go through userAuth() as before.
     knownSignedOut: () => (auth.real ? real.knownSignedOut() : false),
+    currentPublicId: () => auth.publicId ?? real.currentPublicId(),
     userAuth: async (shouldRefresh = true) => {
       if (auth.real) return real.userAuth(shouldRefresh);
       if (auth.throws) throw new Error("auth broke");
@@ -889,6 +892,38 @@ describe("WinModal Get the look buying", () => {
     broadcast([], 0, 0, "p1");
     await settle(modal);
     expect(block(modal).owned.has("taunt:salute")).toBe(true);
+  });
+
+  it("bought here is the account charged, even if the session changed while the buy was out", async () => {
+    const modal = await renderModal({
+      game,
+      endCardMode: "eliminatedBy",
+      endCardView: defaultPlayerCardView("Volt", "UN"),
+      lastEndCard: { kind: "eliminatedBy", clientID: "killer" },
+      loadout: [SALUTE],
+      viewerFlares: [],
+      viewerAccount: "p1",
+      signedIn: true,
+    });
+    // p1's buy is out when another tab signs in to p2 and a refresh here
+    // picks it up; the server still charges p1.
+    auth.publicId = "p2";
+    try {
+      block(modal).dispatchEvent(
+        new CustomEvent("look-owned", {
+          detail: { key: "taunt:salute", account: "p1" },
+          bubbles: true,
+        }),
+      );
+      broadcast([], 0, 0, "p2");
+      await settle(modal);
+      expect(block(modal).owned.has("taunt:salute")).toBe(false);
+      broadcast([], 0, 0, "p1");
+      await settle(modal);
+      expect(block(modal).owned.has("taunt:salute")).toBe(true);
+    } finally {
+      auth.publicId = undefined;
+    }
   });
 
   it("owned elsewhere (not bought here): it drops out", async () => {

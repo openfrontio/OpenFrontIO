@@ -662,8 +662,33 @@ describe("<loadout-row> buying", () => {
       "p1",
       undefined,
     );
-    expect(heard).toHaveBeenCalledWith({ key: "cardBackground:bg_frontline" });
+    expect(heard).toHaveBeenCalledWith({
+      key: "cardBackground:bg_frontline",
+      account: "p1",
+    });
     expect(showInGameAlert).not.toHaveBeenCalled();
+  });
+
+  it("reports it owned for the account charged, not one signed in while the buy was out", async () => {
+    vi.mocked(purchaseCosmeticInPlace).mockImplementation(async () => {
+      account.publicId = "p2";
+      return { kind: "owned", fresh: false };
+    });
+    await render({});
+    const heard = vi.fn();
+    (row as unknown as Element).addEventListener("look-owned", (e) =>
+      heard((e as CustomEvent).detail),
+    );
+    try {
+      await button().preflight!("hard");
+      await button().onPurchaseHard();
+    } finally {
+      account.publicId = "p1";
+    }
+    expect(heard).toHaveBeenCalledWith({
+      key: "cardBackground:bg_frontline",
+      account: "p1",
+    });
   });
 
   it("reports it owned when the buy says so, before the fresh profile lands", async () => {
