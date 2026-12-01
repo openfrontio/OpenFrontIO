@@ -2,19 +2,19 @@
   "categories": ["north_america", "new"],
   "id": "MississippiRiverDelta",
   "map": {
-    "height": 1480,
-    "num_land_tiles": 644238,
-    "width": 1624
+    "height": 1552,
+    "num_land_tiles": 707288,
+    "width": 1680
   },
   "map16x": {
-    "height": 370,
-    "num_land_tiles": 34085,
-    "width": 406
+    "height": 388,
+    "num_land_tiles": 37578,
+    "width": 420
   },
   "map4x": {
-    "height": 740,
-    "num_land_tiles": 149038,
-    "width": 812
+    "height": 776,
+    "num_land_tiles": 164503,
+    "width": 840
   },
   "name": "Mississippi River Delta",
   "nations": [
