@@ -8,7 +8,7 @@
   "description": "Jupiter, the largest planet in our solar system. Why have one river when you can have six rivers for six times the price? Want to go for a ride?",
   "nations": [
     {
-      "coordinates": [2000, 100],
+      "coordinates": [2000, 200],
       "name": "North Polar Region",
       "flag": ""
     },
@@ -63,7 +63,7 @@
       "flag": ""
     },
     {
-      "coordinates": [2000, 1900],
+      "coordinates": [2000, 1800],
       "name": "South Polar Region",
       "flag": ""
     },

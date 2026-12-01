@@ -82,23 +82,23 @@
   ],
   "map": {
     "height": 2000,
-    "num_land_tiles": 4528295,
+    "num_land_tiles": 3776295,
     "width": 4000
   },
   "map16x": {
     "height": 500,
-    "num_land_tiles": 268226,
+    "num_land_tiles": 220226,
     "width": 1000
   },
   "map4x": {
     "height": 1000,
-    "num_land_tiles": 1107893,
+    "num_land_tiles": 917893,
     "width": 2000
   },
   "name": "Jupiter",
   "nations": [
     {
-      "coordinates": [2000, 100],
+      "coordinates": [2000, 200],
       "flag": "",
       "name": "North Polar Region"
     },
@@ -153,7 +153,7 @@
       "name": "South Temperate Zone"
     },
     {
-      "coordinates": [2000, 1900],
+      "coordinates": [2000, 1800],
       "flag": "",
       "name": "South Polar Region"
     },
