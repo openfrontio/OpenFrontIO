@@ -3,6 +3,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import { formatPackGbp } from "./JingleJamFeed";
 import {
   getMyPackRewards,
@@ -175,17 +176,21 @@ export class JingleJamPackModal extends BaseModal {
   // opened was never waiting.
   private thankFor(received: Set<PackTierId>): void {
     const got: PackTierId[] = [];
+    let arrived = false;
     const waiting = new Map(this.waiting);
     for (const [t, w] of this.waiting) {
       if (!received.has(t)) {
         if (!w.known) waiting.set(t, { ...w, known: true });
       } else {
         waiting.delete(t);
+        arrived = true;
         if (w.known) got.push(t);
       }
     }
     this.waiting = waiting;
     this.syncPoll();
+    // The cached profile predates the grant, so the Inventory wouldn't show it.
+    if (arrived) void broadcastFreshUserMe();
     if (got.length === 0) return;
     // Grants land in separate polls, so add to a thank-you still on screen.
     const all = new Set(got);
