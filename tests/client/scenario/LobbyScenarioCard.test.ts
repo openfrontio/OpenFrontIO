@@ -71,6 +71,14 @@ describe("<lobby-scenario-card>", () => {
     expect(el.querySelector("[data-scenario-clear]")).toBeNull();
   });
 
+  it("stops waiting for a name that can't be fetched", async () => {
+    api.getPublishedScenario.mockResolvedValueOnce("request_failed");
+    const el = await card();
+    expect(el.querySelector("[data-scenario-name-loading]")).toBeNull();
+    expect(el.querySelector("[data-scenario-name]")).toBeNull();
+    expect(el.querySelector("[data-scenario-nations]")).not.toBeNull();
+  });
+
   it("says why the scenario can't be played, and retries", async () => {
     lobby.loadLobbyScenario.mockRejectedValueOnce(
       new LobbyScenarioError("hash", "mismatch"),

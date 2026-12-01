@@ -23,6 +23,8 @@ export class LobbyScenarioCard extends LitElement {
   @property({ attribute: false }) onClear?: () => void;
 
   @state() private name: string | null = null;
+  // The name couldn't be fetched: the card goes on without one.
+  @state() private nameFailed = false;
   @state() private status: Status = "loading";
   @state() private brokenThumb = false;
   // The scenario shown, as id:version:hash, so a name for one replaced
@@ -46,13 +48,14 @@ export class LobbyScenarioCard extends LitElement {
     if (key === this.shown) return;
     this.shown = key;
     this.name = null;
+    this.nameFailed = false;
     this.brokenThumb = false;
     if (scenario === null) return;
     void this.load(scenario, false);
     void getPublishedScenario(scenario.id).then((detail) => {
-      if (this.shown === key && typeof detail !== "string") {
-        this.name = detail.name;
-      }
+      if (this.shown !== key) return;
+      if (typeof detail === "string") this.nameFailed = true;
+      else this.name = detail.name;
     });
   }
 
@@ -134,16 +137,19 @@ export class LobbyScenarioCard extends LitElement {
           ${translateText("scenario_picker.lobby_label")}
         </div>
         ${
-          this.name === null
-            ? html`<div
-                class="h-7 w-48 max-w-full rounded bg-white/10 animate-pulse"
-              ></div>`
-            : html`<div
-                class="text-lg font-bold text-white truncate"
-                data-scenario-name
-              >
-                ${this.name}
-              </div>`
+          this.nameFailed
+            ? nothing
+            : this.name === null
+              ? html`<div
+                  class="h-7 w-48 max-w-full rounded bg-white/10 animate-pulse"
+                  data-scenario-name-loading
+                ></div>`
+              : html`<div
+                  class="text-lg font-bold text-white truncate"
+                  data-scenario-name
+                >
+                  ${this.name}
+                </div>`
         }
         ${this.renderStatus()}
       </div>
