@@ -7,6 +7,10 @@ import { MAX_USERNAME_LENGTH } from "../src/client/validations/username";
 // CrazyGames, the clan API). Stub the boundaries so the test exercises the
 // component's own behaviour — tag selection, verified-name swapping — rather
 // than the network.
+const fetchCosmetics = vi.fn(async () => null);
+vi.mock("../src/client/Cosmetics", () => ({
+  fetchCosmetics: () => fetchCosmetics(),
+}));
 const getUserMe = vi.fn(async (): Promise<UserMeResponse | false> => false);
 const invalidateUserMe = vi.fn();
 vi.mock("../src/client/Api", () => ({
@@ -106,12 +110,21 @@ async function signIn(el: UsernameInputEl, user: UserMeResponse) {
 const q = <T extends HTMLElement>(el: UsernameInputEl, sel: string) =>
   el.querySelector<T>(sel);
 
-const TOGGLE = 'button[aria-pressed="false"]';
+const TOGGLE = "#verified-name-toggle";
+const DICE = "#random-name-toggle";
 const CHANGE = 'button[aria-label="username.verified_use_custom"]';
 
 beforeEach(() => {
   localStorage.clear();
+  const statics = UserSettings as unknown as {
+    cache: Map<string, string | null>;
+    playerId: string | null;
+  };
+  statics.cache.clear();
+  statics.playerId = null;
   document.body.innerHTML = "";
+  fetchCosmetics.mockReset();
+  fetchCosmetics.mockResolvedValue(null);
   getUserMe.mockReset();
   getUserMe.mockResolvedValue(false);
   invalidateUserMe.mockReset();
@@ -128,51 +141,162 @@ beforeEach(() => {
 // Lets a handler's `await getUserMe()` continuation run before asserting.
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-describe("UsernameInput random name button", () => {
+describe("UsernameInput random name toggle", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each(["tribe", "anon"] as const)(
-    "applies and stores a %s name while preserving the clan tag",
+    "toggles on a %s name while preserving custom username and clan tag",
     async (style) => {
       new UserSettings().setRandomNameStyle(style);
       localStorage.setItem("username", "MyName");
       localStorage.setItem("clanTag", "TAG");
       const el = await mount();
-      const button = q<HTMLButtonElement>(
-        el,
-        'button[aria-label="username.random_name"]',
-      )!;
+      const button = q<HTMLButtonElement>(el, DICE)!;
+      expect(button.getAttribute("aria-pressed")).toBe("false");
       expect(button.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
+
       button.click();
       await el.updateComplete;
-      const name = q<HTMLInputElement>(el, 'input[type="text"]')!.value;
+      expect(
+        el.querySelector('input[type="text"]:not(#clan-tag-manual)'),
+      ).toBeNull();
+      const chip = q<HTMLElement>(el, "#anonymized-name-chip")!;
+      expect(chip).not.toBeNull();
+      const name = chip.textContent!.trim();
       expect(name).not.toBe("MyName");
       expect(name.startsWith("Anon")).toBe(style === "anon");
-      expect(localStorage.getItem("username")).toBe(name);
-      expect(localStorage.getItem("usernameIsGenerated")).toBe("false");
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(new UserSettings().anonymizeToggle()).toBe(true);
+      expect(localStorage.getItem("username")).toBe("MyName");
       expect(el.getClanTag()).toBe("TAG");
       expect(el.resolvedName().name).toBe(name);
+      expect(fetchCosmetics).toHaveBeenCalled();
+
+      // Turning off restores the saved custom name in an editable input.
       button.click();
       await el.updateComplete;
-      expect(el.resolvedName().name).not.toBe(name);
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+      expect(new UserSettings().anonymizeToggle()).toBe(false);
+      expect(q(el, "#anonymized-name-chip")).toBeNull();
+      expect(el.resolvedName().name).toBe("MyName");
+      expect(q<HTMLInputElement>(el, 'input[type="text"]')!.value).toBe(
+        "MyName",
+      );
     },
   );
 
-  it("hides the dice during verified play and restores it for custom names", async () => {
+  it("rerolls a fresh name on each join when anonymize toggle is active", async () => {
+    new UserSettings().setRandomNameStyle("anon");
+    localStorage.setItem("username", "MyName");
+    const el = await mount();
+    q<HTMLButtonElement>(el, DICE)!.click();
+    await el.updateComplete;
+    const first = el.resolvedName().name;
+    const second = el.rerollIfAnonymized().name;
+    const third = el.rerollIfAnonymized().name;
+    expect(second).not.toBe(first);
+    expect(third).not.toBe(second);
+    expect(localStorage.getItem("username")).toBe("MyName");
+  });
+
+  it("stays clickable during verified play and switches straight to anonymize mode", async () => {
     localStorage.setItem("useVerifiedName", "true");
+    localStorage.setItem("username", "MyName");
     const el = await mount();
     await signIn(el, premiumUser());
     expect(el.resolvedName().verified).toBe(true);
-    expect(q(el, 'button[aria-label="username.random_name"]')).toBeNull();
-    q<HTMLButtonElement>(el, CHANGE)!.click();
+    expect(q(el, DICE)).not.toBeNull();
+
+    q<HTMLButtonElement>(el, DICE)!.click();
     await el.updateComplete;
     expect(el.resolvedName().verified).toBe(false);
-    expect(localStorage.getItem("useVerifiedName")).toBe("false");
-    expect(q(el, 'button[aria-label="username.random_name"]')).not.toBeNull();
+    expect(localStorage.getItem("useVerifiedName")).toBe("true");
+    expect(new UserSettings().anonymizeToggle()).toBe(true);
+    expect(el.resolvedName().name).not.toBe("RyanTheGreat");
+  });
+
+  it("reloads the last valid localStorage name on disable even if the input was cleared before enabling", async () => {
+    localStorage.setItem("username", "SavedName");
+    const el = await mount();
+    const input = q<HTMLInputElement>(el, 'input[type="text"]')!;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await el.updateComplete;
+    expect(el.canPlay()).toBe(false);
+
+    q<HTMLButtonElement>(el, DICE)!.click();
+    await el.updateComplete;
+    expect(el.canPlay()).toBe(true);
+    expect(
+      el.querySelector('input[type="text"]:not(#clan-tag-manual)'),
+    ).toBeNull();
+
+    q<HTMLButtonElement>(el, DICE)!.click();
+    await el.updateComplete;
+    expect(el.canPlay()).toBe(true);
+    expect(el.resolvedName().name).toBe("SavedName");
+    expect(q<HTMLInputElement>(el, 'input[type="text"]')!.value).toBe(
+      "SavedName",
+    );
+  });
+
+  it("restores saved custom name when switching from anonymize to verified and then back to custom", async () => {
+    localStorage.setItem("useVerifiedName", "false");
+    localStorage.setItem("username", "SavedName");
+    const el = await mount();
+    await signIn(el, premiumUser());
+
+    const input = q<HTMLInputElement>(el, 'input[type="text"]')!;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await el.updateComplete;
+    expect(el.canPlay()).toBe(false);
+
+    q<HTMLButtonElement>(el, DICE)!.click();
+    await el.updateComplete;
+    expect(new UserSettings().anonymizeToggle()).toBe(true);
+
+    q<HTMLButtonElement>(el, TOGGLE)!.click();
+    await el.updateComplete;
+    expect(new UserSettings().anonymizeToggle()).toBe(false);
+    expect(el.isVerified()).toBe(true);
+    expect(el.resolvedName().name).toBe("RyanTheGreat");
+
+    q<HTMLButtonElement>(el, CHANGE)!.click();
+    await el.updateComplete;
+    expect(el.isVerified()).toBe(false);
+    expect(el.canPlay()).toBe(true);
+    expect(el.resolvedName().name).toBe("SavedName");
+    expect(q<HTMLInputElement>(el, 'input[type="text"]')!.value).toBe(
+      "SavedName",
+    );
+  });
+
+  it("updates the displayed anonymized name immediately when randomNameStyle changes", async () => {
+    const settings = new UserSettings();
+    settings.setRandomNameStyle("anon");
+    const el = await mount();
+    q<HTMLButtonElement>(el, DICE)!.click();
+    await el.updateComplete;
+    expect(q(el, "#anonymized-name-chip")!.textContent!.trim()).toMatch(
+      /^Anon/,
+    );
+
+    settings.setRandomNameStyle("tribe");
+    await el.updateComplete;
+    expect(q(el, "#anonymized-name-chip")!.textContent!.trim()).not.toMatch(
+      /^Anon/,
+    );
+
+    settings.setRandomNameStyle("anon");
+    await el.updateComplete;
+    expect(q(el, "#anonymized-name-chip")!.textContent!.trim()).toMatch(
+      /^Anon/,
+    );
   });
 
   it.each(["true", null])(
-    "preserves a dice choice when account details arrive with preference %s",
+    "preserves anonymize choice when account details arrive with preference %s",
     async (preference) => {
       if (preference !== null)
         localStorage.setItem("useVerifiedName", preference);
@@ -183,12 +307,9 @@ describe("UsernameInput random name button", () => {
         }),
       );
       const el = await mount();
-      q<HTMLButtonElement>(
-        el,
-        'button[aria-label="username.random_name"]',
-      )!.click();
+      q<HTMLButtonElement>(el, DICE)!.click();
       const chosenName = el.getUsername();
-      expect(localStorage.getItem("useVerifiedName")).toBe("false");
+      expect(localStorage.getItem("useVerifiedName")).toBe(preference);
 
       resolveAccount(premiumUser());
       await settle();
@@ -210,10 +331,7 @@ describe("UsernameInput random name button", () => {
       );
       const el = await mount();
       if (action === "dice") {
-        q<HTMLButtonElement>(
-          el,
-          'button[aria-label="username.random_name"]',
-        )!.click();
+        q<HTMLButtonElement>(el, DICE)!.click();
       } else if (action === "typing" || action === "restored") {
         const input = q<HTMLInputElement>(el, 'input[type="text"]')!;
         const originalName = input.value;
@@ -864,7 +982,7 @@ describe("UsernameInput verified name", () => {
     await signIn(el, premiumUser());
     expect(el.getUsername()).toBe("MyCoolName");
 
-    q(el, 'button[aria-pressed="false"]')!.click();
+    q(el, TOGGLE)!.click();
     await el.updateComplete;
     expect(el.isVerified()).toBe(true);
     expect(el.getUsername()).toBe("RyanTheGreat");
@@ -1308,5 +1426,29 @@ describe("UsernameInput held bare name", () => {
     await settle();
     expect(window.location.hash).toBe("");
     expect(el.isVerified()).toBe(false);
+  });
+
+  it("restores verified name and badge after toggling Anonymous mode on and back off", async () => {
+    localStorage.setItem("useVerifiedName", "true");
+    const el = await mount();
+    await signIn(el, premiumUser());
+    expect(el.isVerified()).toBe(true);
+    const verifiedName = el.getUsername();
+
+    const maskToggle = q<HTMLButtonElement>(el, "#random-name-toggle")!;
+    maskToggle.click();
+    await el.updateComplete;
+    expect(el.isVerified()).toBe(false);
+    expect(el.resolvedName().verified).toBe(false);
+    expect(localStorage.getItem("useVerifiedName")).toBe("true");
+
+    maskToggle.click();
+    await el.updateComplete;
+    expect(el.isVerified()).toBe(true);
+    expect(el.resolvedName()).toMatchObject({
+      name: verifiedName,
+      verified: true,
+    });
+    expect(localStorage.getItem("useVerifiedName")).toBe("true");
   });
 });
