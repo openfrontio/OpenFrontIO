@@ -3,17 +3,14 @@ import { html, LitElement, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { translateText } from "../Utils";
 import type { ScenarioBundle } from "./ScenarioBundle";
+import { scenarioThumbnailUrl } from "./ScenarioName";
 import {
   type DownloadedScenario,
   downloadPlayableScenario,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
 } from "./ScenarioPicker";
-import {
-  listMyScenarios,
-  listPublishedScenarios,
-  scenarioThumbnailUrl,
-} from "./ScenariosApi";
+import { listMyScenarios, listPublishedScenarios } from "./ScenariosApi";
 
 /** The scenario and nation to start a game on. */
 export interface PlayScenarioDetail {

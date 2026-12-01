@@ -56,7 +56,6 @@ describe("queueListedLobby", () => {
       isPublic: () => false,
       isListed: () => true,
       isQueued: () => state.queued,
-      hasScenario: () => false,
       inLobby: () => true,
       startsAt: () => undefined,
       autoStartAt: () => Date.now() + 60_000,
@@ -97,16 +96,6 @@ describe("queueListedLobby", () => {
     const pay = paid();
     const out = await queueListedLobby(l, who, pay);
     expect(out.status).toBe(status);
-    expect(pay).not.toHaveBeenCalled();
-    expect(state.queued).toBe(false);
-  });
-
-  // The homepage's Special slot can't show a scenario.
-  it("refuses a scenario lobby without charging", async () => {
-    const { l, state } = lobby({ hasScenario: () => true });
-    const pay = paid();
-    const out = await queueListedLobby(l, CREATOR, pay);
-    expect(out).toEqual({ status: 409, body: { error: "queue_scenario" } });
     expect(pay).not.toHaveBeenCalled();
     expect(state.queued).toBe(false);
   });

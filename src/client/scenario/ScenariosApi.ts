@@ -189,33 +189,6 @@ export async function getPublishedScenario(
   }
 }
 
-// Names for the lobby lists, which re-render on every update: one request
-// per scenario. Null while it's fetched, and for a while after it fails.
-const scenarioNames = new Map<string, string | null>();
-const SCENARIO_NAME_RETRY_MS = 30_000;
-
-/**
- * A published scenario's name, or undefined until it has been fetched:
- * `onLoaded` runs once it has, so the caller can re-render. Safe to call
- * every render.
- */
-export function publishedScenarioName(
-  id: string,
-  onLoaded: () => void,
-): string | undefined {
-  if (scenarioNames.has(id)) return scenarioNames.get(id) ?? undefined;
-  scenarioNames.set(id, null);
-  void getPublishedScenario(id).then((detail) => {
-    if (typeof detail === "string") {
-      setTimeout(() => scenarioNames.delete(id), SCENARIO_NAME_RETRY_MS);
-      return;
-    }
-    scenarioNames.set(id, detail.name);
-    onLoaded();
-  });
-  return undefined;
-}
-
 /**
  * A published version's bundle, gzipped as it was uploaded: what
  * loadScenarioBundle reads. One over MAX_BUNDLE_DOWNLOAD_BYTES is not
@@ -262,11 +235,6 @@ export async function downloadScenarioBundle(
     console.warn("downloadScenarioBundle: request failed", err);
     return "request_failed";
   }
-}
-
-/** A published version's thumbnail (webp), for an `<img>`; it may 404. */
-export function scenarioThumbnailUrl(id: string, version: number): string {
-  return `${getApiBase()}${path(id)}/versions/${version}/thumbnail`;
 }
 
 /** Creates an empty draft named as the document is. */

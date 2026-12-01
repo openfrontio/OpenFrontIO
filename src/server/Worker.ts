@@ -519,7 +519,6 @@ export async function startWorker() {
         isPublic: () => game.isPublic(),
         isListed: () => game.isListed(),
         isQueued: () => game.isQueued(),
-        hasScenario: () => game.hasScenario(),
         inLobby: () => game.phase() === GamePhase.Lobby && !game.hasStarted(),
         startsAt: () => game.gameInfo().startsAt,
         autoStartAt: () => game.autoStartAt(),

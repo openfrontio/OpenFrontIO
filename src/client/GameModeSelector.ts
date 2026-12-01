@@ -31,6 +31,10 @@ import { whenModalLoaded } from "./LazyModals";
 import { PublicLobbySocket } from "./LobbySocket";
 import type { JoinLobbyEvent } from "./Main";
 import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "./scenario/ScenarioName";
+import {
   backendUnreachableConfirmed,
   isPinnedToAVersion,
   MANUAL_RETRY_COOLDOWN_MS,
@@ -1088,6 +1092,17 @@ export class GameModeSelector extends LitElement {
       ),
       viewerTrusted: this.viewerTrusted,
       onClick: () => this.validateAndJoin(lobby),
+      // A queued scenario lobby, in the Special slot.
+      scenario: lobby.scenario && {
+        name:
+          publishedScenarioName(lobby.scenario.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("scenario_picker.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.scenario.id,
+          lobby.scenario.version,
+        ),
+      },
     });
 
     if (!isJoiningThis) return card;

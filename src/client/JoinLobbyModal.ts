@@ -57,7 +57,7 @@ import "./scenario/LobbyScenarioCard";
 import {
   publishedScenarioName,
   scenarioThumbnailUrl,
-} from "./scenario/ScenariosApi";
+} from "./scenario/ScenarioName";
 import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
 import "./components/LobbyPlayerView";

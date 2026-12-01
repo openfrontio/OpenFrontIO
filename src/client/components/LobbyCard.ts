@@ -311,7 +311,11 @@ export function lobbyCard({
           </svg>
         </span>
         ${trustedOnly ? trustLockIcon(viewerTrusted) : nothing}
-        ${custom ? customInfoIcon(lobby, trustedOnly) : nothing}
+        ${
+          custom
+            ? customInfoIcon(lobby, trustedOnly, scenario !== undefined)
+            : nothing
+        }
         ${
           title
             ? html`<p
@@ -330,11 +334,13 @@ export function lobbyCard({
 /**
  * Bottom-right info icon on a player's listed lobby. Hovering shows that a
  * player made it and the settings it runs with, since a custom lobby in a
- * public queue otherwise looks like a scheduled game.
+ * public queue otherwise looks like a scheduled game. A scenario's snapshot
+ * has its own settings, so a scenario lobby lists only its cap.
  */
 function customInfoIcon(
   lobby: PublicGameInfo,
   besideLock: boolean,
+  isScenario: boolean,
 ): TemplateResult {
   const c = lobby.gameConfig;
   const enabled = translateText("common.enabled");
@@ -344,7 +350,7 @@ function customInfoIcon(
       `${translateText("host_modal.list_lobby_max_players")}: ${c.maxPlayers}`,
     );
   }
-  if (c) {
+  if (c && !isScenario) {
     for (const s of notableLobbySettings(c, null)) {
       // Some labels (e.g. game_settings.bots) already end with ": ".
       const label = s.label.replace(/[:\uFF1A\s]+$/u, "");
