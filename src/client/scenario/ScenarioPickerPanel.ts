@@ -38,7 +38,9 @@ const PAGE_SIZE = 20;
  * The Solo modal's scenarios, collapsed until opened: the player's own
  * published scenarios and everyone's shared ones. Picking one downloads its
  * latest version and offers its playable nations. Starting the game is the
- * modal's job; this only fires `play-scenario`.
+ * modal's job; this only fires `play-scenario`. In a lobby (`lobby`) the
+ * players take the nations, so picking one fires `choose-scenario` with the
+ * DownloadedScenario as soon as it has downloaded.
  */
 @customElement("scenario-picker-panel")
 export class ScenarioPickerPanel extends LitElement {
@@ -46,6 +48,8 @@ export class ScenarioPickerPanel extends LitElement {
   @property({ type: Boolean }) signedIn = false;
   /** A game is starting: no second one. */
   @property({ type: Boolean }) busy = false;
+  /** For a multiplayer lobby: pick the scenario, not a nation. */
+  @property({ type: Boolean }) lobby = false;
 
   @state() private expanded = false;
   @state() private tab: Tab = "shared";
@@ -151,7 +155,10 @@ export class ScenarioPickerPanel extends LitElement {
     const download = await downloadPlayableScenario(entry.id);
     if (pick !== this.pick) return;
     this.selected = { entry, download };
-    if (typeof download !== "string" && download.nations.length === 1) {
+    if (typeof download === "string") return;
+    if (this.lobby) {
+      this.choose(download);
+    } else if (download.nations.length === 1) {
       this.nationID = download.nations[0].id;
     }
   }
@@ -167,6 +174,16 @@ export class ScenarioPickerPanel extends LitElement {
     this.dispatchEvent(
       new CustomEvent<PlayScenarioDetail>("play-scenario", {
         detail: { bundle: download.bundle, nationID: this.nationID },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private choose(download: DownloadedScenario) {
+    this.dispatchEvent(
+      new CustomEvent<DownloadedScenario>("choose-scenario", {
+        detail: download,
         bubbles: true,
         composed: true,
       }),
@@ -357,13 +374,26 @@ export class ScenarioPickerPanel extends LitElement {
     </div>`;
   }
 
+  private renderLobbyChoice(download: DownloadedScenario): TemplateResult {
+    return html`<div class="text-sm text-white/70">
+      ${translateText("scenario_picker.playable_nations", {
+        count: download.nations.length,
+      })}
+    </div>`;
+  }
+
   private renderSelected(): TemplateResult | null {
     const selected = this.selected;
     if (selected === null) return null;
     const { entry, download } = selected;
     let body: TemplateResult;
     if (download === "loading") {
-      body = this.message("scenario_picker.downloading");
+      body = html`<div class="flex items-center gap-2 text-sm text-white/50">
+        <div
+          class="size-4 shrink-0 rounded-full border-2 border-white/20 border-t-white animate-spin"
+        ></div>
+        ${translateText("scenario_picker.downloading")}
+      </div>`;
     } else if (typeof download === "string") {
       body = html`<div class="flex items-center gap-3">
         <div class="flex-1">${this.errorText(download)}</div>
@@ -375,6 +405,8 @@ export class ScenarioPickerPanel extends LitElement {
           ${translateText("scenario_picker.retry")}
         </button>
       </div>`;
+    } else if (this.lobby) {
+      body = this.renderLobbyChoice(download);
     } else {
       body = this.renderNations(download);
     }

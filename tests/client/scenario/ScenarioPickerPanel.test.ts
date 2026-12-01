@@ -228,6 +228,29 @@ describe("<scenario-picker-panel>", () => {
     expect(plays).toEqual([{ bundle, nationID: "it" }]);
   });
 
+  it("in a lobby, chooses the whole scenario as soon as it is picked", async () => {
+    const download = {
+      id: published(1).id,
+      version: 1,
+      bundle: { header: {} },
+      nations: [{ id: "fr", name: "France", flag: "fr", playable: true }],
+    };
+    picker.downloadPlayableScenario.mockResolvedValue(download);
+    const el = await panel(true);
+    el.lobby = true;
+    const chosen: unknown[] = [];
+    el.addEventListener("choose-scenario", (e) =>
+      chosen.push((e as CustomEvent).detail),
+    );
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="shared"]');
+    await click(el, `[data-scenario-id="${published(1).id}"]`);
+
+    expect(el.querySelector("[data-nation-id]")).toBeNull();
+    expect(el.querySelector("[data-play-scenario]")).toBeNull();
+    expect(chosen).toEqual([download]);
+  });
+
   it("says why a pick can't be played", async () => {
     picker.downloadPlayableScenario.mockResolvedValue("hash");
     const el = await panel();
