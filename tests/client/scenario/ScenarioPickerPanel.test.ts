@@ -42,6 +42,7 @@ function published(n: number) {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const last = (events: unknown[]) => events[events.length - 1];
 
 async function panel(signedIn = false): Promise<ScenarioPickerPanel> {
   const el = document.createElement("scenario-picker-panel");
@@ -186,16 +187,16 @@ describe("<scenario-picker-panel>", () => {
     expect(el.querySelectorAll("[data-scenario-id] img")).toHaveLength(1);
   });
 
-  it("downloads a pick, then plays the chosen nation", async () => {
+  it("downloads a pick, then offers the chosen nation to start", async () => {
     const bundle = { header: {} };
     let finish!: (v: unknown) => void;
     picker.downloadPlayableScenario.mockReturnValue(
       new Promise((r) => (finish = r)),
     );
     const el = await panel();
-    const plays: unknown[] = [];
-    el.addEventListener("play-scenario", (e) =>
-      plays.push((e as CustomEvent).detail),
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) =>
+      selections.push((e as CustomEvent).detail),
     );
     await click(el, "[data-scenarios-toggle]");
     await click(el, `[data-scenario-id="${published(2).id}"]`);
@@ -206,6 +207,7 @@ describe("<scenario-picker-panel>", () => {
     expect(el.querySelector("[data-selected-scenario]")?.textContent).toContain(
       "scenario_picker.downloading",
     );
+    expect(last(selections)).toBe("pending");
 
     finish({
       id: published(2).id,
@@ -219,13 +221,42 @@ describe("<scenario-picker-panel>", () => {
     await flush();
     await el.updateComplete;
 
-    const play = el.querySelector<HTMLButtonElement>("[data-play-scenario]")!;
-    expect(play.disabled).toBe(true);
+    // Two nations: nothing to start until one is chosen.
+    expect(last(selections)).toBe("pending");
     await click(el, '[data-nation-id="it"]');
-    expect(play.disabled).toBe(false);
-    await click(el, "[data-play-scenario]");
+    expect(last(selections)).toEqual({ bundle, nationID: "it" });
 
-    expect(plays).toEqual([{ bundle, nationID: "it" }]);
+    // Collapsed, the pick is out of sight: back to the modal's settings.
+    await click(el, "[data-scenarios-toggle]");
+    expect(last(selections)).toBeNull();
+    await click(el, "[data-scenarios-toggle]");
+    expect(last(selections)).toEqual({ bundle, nationID: "it" });
+
+    await click(el, "[data-scenario-back]");
+    expect(last(selections)).toBeNull();
+  });
+
+  it("starts a one-nation scenario as soon as it downloads", async () => {
+    const bundle = { header: {} };
+    picker.downloadPlayableScenario.mockResolvedValue({
+      id: published(1).id,
+      version: 1,
+      bundle,
+      nations: [{ id: "fr", name: "France", flag: "fr", playable: true }],
+    });
+    const el = await panel();
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) =>
+      selections.push((e as CustomEvent).detail),
+    );
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, `[data-scenario-id="${published(1).id}"]`);
+
+    expect(last(selections)).toEqual({ bundle, nationID: "fr" });
+
+    el.reset();
+    await el.updateComplete;
+    expect(last(selections)).toBeNull();
   });
 
   it("in a lobby, chooses the whole scenario as soon as it is picked", async () => {
@@ -242,25 +273,32 @@ describe("<scenario-picker-panel>", () => {
     el.addEventListener("choose-scenario", (e) =>
       chosen.push((e as CustomEvent).detail),
     );
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) => selections.push(e));
     await click(el, "[data-scenarios-toggle]");
     await click(el, '[data-scenario-tab="shared"]');
     await click(el, `[data-scenario-id="${published(1).id}"]`);
 
     expect(el.querySelector("[data-nation-id]")).toBeNull();
-    expect(el.querySelector("[data-play-scenario]")).toBeNull();
     expect(chosen).toEqual([download]);
+    expect(selections).toEqual([]);
   });
 
   it("says why a pick can't be played", async () => {
     picker.downloadPlayableScenario.mockResolvedValue("hash");
     const el = await panel();
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) =>
+      selections.push((e as CustomEvent).detail),
+    );
     await click(el, "[data-scenarios-toggle]");
     await click(el, `[data-scenario-id="${published(1).id}"]`);
 
     expect(el.querySelector("[data-scenario-error]")?.textContent).toContain(
       "scenario_picker.error.hash",
     );
-    expect(el.querySelector("[data-play-scenario]")).toBeNull();
+    expect(el.querySelector("[data-nation-id]")).toBeNull();
+    expect(last(selections)).toBe("pending");
 
     await click(el, "[data-scenario-back]");
     expect(el.querySelectorAll("[data-scenario-id]")).toHaveLength(2);
