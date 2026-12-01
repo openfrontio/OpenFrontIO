@@ -158,39 +158,38 @@
       "name": "South Polar Region"
     },
     {
-      "flag": "US",
+      "flag": "us",
       "name": "Pioneer 10"
     },
     {
-      "flag": "US",
+      "flag": "us",
       "name": "Pioneer 11"
     },
     {
-      "flag": "US",
+      "flag": "us",
       "name": "Voyager 1"
     },
     {
-      "flag": "US",
+      "flag": "us",
       "name": "Voyager 2"
     },
     {
-      "flag": "EU",
       "name": "Ulysses"
     },
     {
-      "flag": "ITL",
+      "flag": "it",
       "name": "Cassini-Huygens"
     },
     {
-      "flag": "US",
+      "flag": "us",
       "name": "New Horizons"
     },
     {
-      "flag": "US",
+      "flag": "us",
       "name": "Galileo"
     },
     {
-      "flag": "US",
+      "flag": "us",
       "name": "Juno"
     }
   ],

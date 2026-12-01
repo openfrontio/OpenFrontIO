@@ -5,7 +5,7 @@
   "translation_key": "map.jupiter",
   "categories": ["cosmic"],
   "author": "Patrick Plays Badly",
-  "description": "Juipter, the largest planet in our solar system. Why have one river when you can have six rivers for six times the price? Want to go for a ride?",
+  "description": "Jupiter, the largest planet in our solar system. Why have one river when you can have six rivers for six times the price? Want to go for a ride?",
   "nations": [
     {
       "coordinates": [2000, 100],
@@ -70,39 +70,38 @@
 
     {
       "name": "Pioneer 10",
-      "flag": "US"
+      "flag": "us"
     },
     {
       "name": "Pioneer 11",
-      "flag": "US"
+      "flag": "us"
     },
     {
       "name": "Voyager 1",
-      "flag": "US"
+      "flag": "us"
     },
     {
       "name": "Voyager 2",
-      "flag": "US"
+      "flag": "us"
     },
     {
-      "name": "Ulysses",
-      "flag": "EU"
+      "name": "Ulysses"
     },
     {
       "name": "Cassini-Huygens",
-      "flag": "ITL"
+      "flag": "it"
     },
     {
       "name": "New Horizons",
-      "flag": "US"
+      "flag": "us"
     },
     {
       "name": "Galileo",
-      "flag": "US"
+      "flag": "us"
     },
     {
       "name": "Juno",
-      "flag": "US"
+      "flag": "us"
     }
   ],
 
