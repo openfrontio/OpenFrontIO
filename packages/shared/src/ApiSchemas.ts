@@ -16,6 +16,7 @@ import {
   LEVEL_BADGE_MAX_LEVEL,
   LEVEL_BADGE_MAX_PRESTIGE,
 } from "./LevelBadgeWire";
+import { UserMeCardSchema } from "./PlayerCardSchemas";
 
 const RequiredClanTagSchema = ClanTagSchema.unwrap();
 
@@ -58,6 +59,31 @@ export type TokenPayload = z.infer<typeof TokenPayloadSchema>;
 export const ADMIN_ROLES = ["admin", "root"] as const;
 export function isAdminRole(role: string | null | undefined): boolean {
   return role === "admin" || role === "root";
+}
+
+/**
+ * A join is Steam-authenticated when its verified JWT carries provider="steam"
+ * (set by infra only after verifySteamTicket()). Never key this off the
+ * client-supplied instanceId — that is forgeable.
+ */
+export function isSteamAuthenticated(claims: TokenPayload | null): boolean {
+  return claims?.provider === "steam";
+}
+
+export type ClientAuth = "account" | "anonymous";
+
+/**
+ * A guest session carries a JWT too, so a non-null claims object is not a
+ * sign-in. Infra stamps provider only for a session with a persistent identity
+ * behind it (discord, google, steam, email, a portal account...), except for
+ * "guest", which a refreshed guest session carries; a freshly minted guest
+ * session has no provider at all.
+ */
+export function clientAuth(claims: TokenPayload | null): ClientAuth {
+  const provider = claims?.provider;
+  return provider === undefined || provider === "guest"
+    ? "anonymous"
+    : "account";
 }
 
 export const DiscordUserSchema = z.object({
@@ -721,6 +747,13 @@ export const UserMeResponseSchema = z.object({
     // reads as absent: drift in this cosmetic field must never fail the whole
     // /users/@me parse, which would make the player look signed out.
     progress: ProgressSchema.optional().catch(undefined),
+    // The player card loadout. Null without the card; a malformed one reads
+    // as absent (the game server parses this at join, so it must never fail
+    // the whole parse).
+    card: UserMeCardSchema.nullable().optional().catch(undefined),
+    // "Mute taunts": turns off every card taunt for this player. Fails closed:
+    // a malformed value reads as muted. (Taunts are held back; schema only.)
+    tauntsMuted: z.boolean().optional().catch(true),
     // "Hide my level": true when the player opted out of showing their level
     // to others. They still earn XP and see their own level; the game server
     // then leaves the badge off their lobby roster entry. Optional so an older
@@ -1534,6 +1567,96 @@ export const StreamsFeedSchema = z.object({
 });
 export type StreamsFeed = z.infer<typeof StreamsFeedSchema>;
 
+// GET /jinglejam.json: the Jingle Jam (GOSH Charity) homepage banner and lobby tracker.
+// The API works out `mode` from its config and start/end times, so nothing on the
+// client decides when the event starts or ends:
+//   off    — render nothing (disabled, or before the start)
+//   static — banner and Donate, but no total (kill switch, or no total it trusts yet)
+//   live   — total, match bar, live charity streams
+//   ended  — the final total and a thank-you; no Donate, no streams
+// Money is whole pence. `totals` is absent whenever the API can't vouch for a number,
+// so the client never has to show £0 or guess.
+const PenceSchema = z.number().int().nonnegative();
+export const JINGLE_JAM_COPY = [
+  "default",
+  "punish_saturday",
+  "punish_today",
+  "next_milestone",
+  "last_weekend",
+  "last_day",
+] as const;
+export const JingleJamFeedSchema = z.object({
+  mode: z.enum(["off", "static", "live", "ended"]),
+  updatedAt: z.iso.datetime(),
+  // The API's own clock when it built this response. Optional, so an older API
+  // still parses; the client then falls back to its own clock for staleness.
+  servedAt: z.iso.datetime().optional(),
+  // An unknown preset (a newer API) falls back to the default line rather than
+  // failing the whole feed.
+  copy: z.enum(JINGLE_JAM_COPY).catch("default").default("default"),
+  donateUrl: HttpsUrlSchema.optional(),
+  totals: z
+    .object({
+      raisedPence: PenceSchema,
+      tiltifyPence: PenceSchema,
+      packPence: PenceSchema,
+      matchPence: PenceSchema,
+      matchCapPence: PenceSchema,
+      approx: z.boolean().default(false),
+    })
+    .optional(),
+  nextMilestone: z
+    .object({ name: z.string().min(1).max(120), amountPence: PenceSchema })
+    .optional(),
+  pinned: LiveStreamSchema.optional(),
+  liveStreams: z.array(LiveStreamSchema).default([]),
+  rewards: z
+    .array(
+      z.object({ name: z.string().min(1).max(120), amountPence: PenceSchema }),
+    )
+    .default([]),
+  // The GOSH Charity packs players get by choosing a Tiltify reward (never sold in
+  // the store). Present only while the API has them turned on and the event is live;
+  // optional, so an older API still parses. Not the same as `rewards` above, which is
+  // Tiltify's own rewards list for display.
+  packRewards: z
+    .object({
+      tiers: z
+        .array(
+          z.object({
+            id: z.enum(["pattern", "title", "bundle"]),
+            amountPence: PenceSchema,
+          }),
+        )
+        .min(1)
+        .max(3),
+    })
+    .optional()
+    // A malformed block (a newer API's tier id, say) drops the button, never the feed.
+    .catch(undefined),
+});
+export type JingleJamFeed = z.infer<typeof JingleJamFeedSchema>;
+export type JingleJamPackTier = NonNullable<
+  JingleJamFeed["packRewards"]
+>["tiers"][number];
+
+// POST /jinglejam/relay { tier }: a Tiltify donate link carrying a relay key the API
+// made for this player and tier, so the donation's webhook can be matched to them.
+export const JingleJamRelayResponseSchema = z.object({ url: HttpsUrlSchema });
+
+// GET /jinglejam/rewards/@me: the tiers already granted to this player, and those whose
+// donation has arrived but isn't granted yet. Tiers are plain strings so a tier this
+// client doesn't know is skipped rather than failing the whole answer.
+const JingleJamTierEventSchema = z.object({
+  tier: z.string().max(40),
+  at: z.string().max(40),
+});
+export const JingleJamMyRewardsSchema = z.object({
+  granted: z.array(JingleJamTierEventSchema).default([]),
+  pending: z.array(JingleJamTierEventSchema).default([]),
+});
+export type JingleJamMyRewards = z.infer<typeof JingleJamMyRewardsSchema>;
+
 // ---------------------------------------------------------------------------
 // POST /payments/checkout — the single, rail-agnostic checkout endpoint that
 // replaced the two legacy Stripe-only ones. It serves both the Stripe (web)
@@ -1677,12 +1800,38 @@ export const StorePlacementTabSchema = z.enum([
 ]);
 export type StorePlacementTab = z.infer<typeof StorePlacementTabSchema>;
 export const StorePlacementSubTabSchema = z.enum([
+  "new",
   "sale",
   "patterns",
   "flags",
   "crowns",
+  // Player card items.
+  "card",
 ]);
 export type StorePlacementSubTab = z.infer<typeof StorePlacementSubTabSchema>;
+// The Inventory's tabs: its In game categories, and its Player card tab.
+export const StorePlacementInventorySubTabSchema = z.enum([
+  "skins",
+  "flags",
+  "crowns",
+  "effects",
+  "card",
+]);
+export type StorePlacementInventorySubTab = z.infer<
+  typeof StorePlacementInventorySubTabSchema
+>;
+// The Featured tab's sections. Featured is a kind of its own, not a tab: the
+// section says which slot an item was seen or bought in. The client never
+// sends `{ kind: "tab", tab: "featured" }`. Mirrors the API's copy.
+export const StorePlacementFeaturedSectionSchema = z.enum([
+  "deal",
+  "starter",
+  "new",
+  "sale",
+]);
+export type StorePlacementFeaturedSection = z.infer<
+  typeof StorePlacementFeaturedSectionSchema
+>;
 
 export const StorePlacementSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -1693,18 +1842,57 @@ export const StorePlacementSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("flash") }),
   z.object({ kind: z.literal("affiliate") }),
   z.object({ kind: z.literal("post_game") }),
+  // "Get {name}'s look" on the eliminated-by screen.
+  z.object({ kind: z.literal("card_loadout") }),
+  // The Inventory's buy dialog.
+  z.object({
+    kind: z.literal("inventory"),
+    subTab: StorePlacementInventorySubTabSchema,
+  }),
+  z.object({
+    kind: z.literal("featured"),
+    section: StorePlacementFeaturedSectionSchema,
+  }),
 ]);
 export type StorePlacement = z.infer<typeof StorePlacementSchema>;
+
+// How the player got into the store. "nav" is the menu's Store button,
+// "link" a store URL with no entry point (a reload, a shared or typed link).
+// Mirrors the API's StoreOpenSourceSchema, which keeps an entry point it
+// doesn't know as "other".
+export const StoreOpenSourceSchema = z.enum([
+  "nav",
+  "news_banner",
+  "insufficient_currency",
+  "purchase_nudge",
+  "resume_purchase",
+  "inventory",
+  "equipped",
+  "subscription",
+  "username",
+  "host_lobby",
+  "matchmaking",
+  "clan",
+  "affiliate_link",
+  "link",
+  "other",
+]);
+export type StoreOpenSource = z.infer<typeof StoreOpenSourceSchema>;
 
 export const StoreEventsBodySchema = z.object({
   platform: z.enum(["web", "steam", "crazygames"]),
   events: z
     .array(
-      z.object({
-        type: z.enum(["impression", "click"]),
-        item: z.string().min(1).max(120),
-        placement: StorePlacementSchema,
-      }),
+      z.union([
+        // One store opening. StoreTracker sends these in requests of their
+        // own, so an API that predates them rejects only those.
+        z.object({ type: z.literal("open"), source: StoreOpenSourceSchema }),
+        z.object({
+          type: z.enum(["impression", "click"]),
+          item: z.string().min(1).max(120),
+          placement: StorePlacementSchema,
+        }),
+      ]),
     )
     .min(1)
     // The API's limit per request; StoreTracker splits its queue to fit.

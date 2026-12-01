@@ -1,4 +1,4 @@
-import type { NewsItem } from "@openfront/shared/ApiSchemas";
+import type { NewsItem, UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { ClientPlatform } from "@openfront/shared/WireSchemas";
 import { LitElement, html, nothing } from "lit";
@@ -9,9 +9,16 @@ import {
   fetchCosmetics,
   invalidateCosmetics,
   refreshStaleCosmetics,
+  type ResolvedCosmetic,
 } from "../Cosmetics";
+import { storePurchasables } from "../StoreSellable";
+import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
-import { runningSales } from "./SaleBanner";
+import { runningSales, salesPlayerCanBuy } from "./SaleBanner";
+import {
+  showSteamAwardsBanner,
+  STEAM_AWARDS_NOMINATIONS_END,
+} from "./SteamAwardsBanner";
 
 export type { NewsItem };
 
@@ -78,6 +85,16 @@ export class NewsBox extends LitElement {
   private renderMarkdown: typeof import("../Markdown").renderMarkdown | null =
     null;
   private cycleTimer: ReturnType<typeof setInterval> | null = null;
+  // The signed-in player, so a sale on only what they own gets no banner.
+  @state() private userMe: UserMeResponse | false =
+    lastUserMeResponse()?.response ?? false;
+  private purchasableFor: {
+    cosmetics: Cosmetics;
+    userMe: UserMeResponse | false;
+    items: ResolvedCosmetic[];
+  } | null = null;
+  // Drops the Steam Awards banner when nominations close.
+  private awardsTimer: ReturnType<typeof setTimeout> | null = null;
 
   createRenderRoot() {
     return this;
@@ -85,8 +102,38 @@ export class NewsBox extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    document.addEventListener("userMeResponse", this.onUserMe);
+    this.userMe = lastUserMeResponse()?.response ?? false;
     void this.loadNews();
     void this.loadSales();
+    const untilAwardsEnd = STEAM_AWARDS_NOMINATIONS_END - Date.now();
+    // setTimeout overflows past ~24.8 days; a page open that long re-renders
+    // on its own long before then.
+    if (untilAwardsEnd > 0 && untilAwardsEnd < 2 ** 31 - 1) {
+      this.awardsTimer = setTimeout(this.rerender, untilAwardsEnd);
+    }
+  }
+
+  private rerender = (): void => this.requestUpdate();
+
+  private onUserMe = (event: Event): void => {
+    this.userMe = (event as CustomEvent<UserMeResponse | false>).detail;
+  };
+
+  /**
+   * What the store would sell this player, by the Store's own rule, resolved
+   * once per catalog and account (the box re-renders every few seconds while
+   * news cycles). The banner opens the Store without an affiliate code.
+   */
+  private purchasable(cosmetics: Cosmetics): ResolvedCosmetic[] {
+    const cached = this.purchasableFor;
+    if (cached?.cosmetics === cosmetics && cached.userMe === this.userMe) {
+      return cached.items;
+    }
+    const { userMe } = this;
+    const items = storePurchasables(cosmetics, userMe, null);
+    this.purchasableFor = { cosmetics, userMe, items };
+    return items;
   }
 
   /**
@@ -150,7 +197,8 @@ export class NewsBox extends LitElement {
 
   /** The store's On sale tab, where everything the banner covers is listed. */
   private openSale() {
-    window.location.hash = "modal=store&tab=cosmetics&sub=sale";
+    window.location.hash =
+      "modal=store&tab=cosmetics&sub=sale&from=news_banner";
   }
 
   private async loadNews() {
@@ -193,8 +241,11 @@ export class NewsBox extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    document.removeEventListener("userMeResponse", this.onUserMe);
     this.stopCycle();
     this.clearSaleTimer();
+    if (this.awardsTimer !== null) clearTimeout(this.awardsTimer);
+    this.awardsTimer = null;
   }
 
   private startCycle() {
@@ -230,17 +281,42 @@ export class NewsBox extends LitElement {
   }
 
   render() {
+    // In the Steam app, while Steam Awards nominations are open, a banner
+    // asking players to nominate the game takes the news's place. A running
+    // sale's banner stays, under it.
+    if (!showSteamAwardsBanner()) return this.renderBox();
+    const sales = this.renderSales();
+    return html`<div class="flex flex-col gap-1.5">
+      <steam-awards-banner></steam-awards-banner>
+      ${sales}
+    </div>`;
+  }
+
+  /** The running sales' banner, or nothing when none is running. */
+  private renderSales() {
+    const running = runningSales(this.cosmetics, this.announcedSales);
+    const sales =
+      this.cosmetics === null
+        ? running
+        : salesPlayerCanBuy(
+            running,
+            this.cosmetics,
+            this.purchasable(this.cosmetics),
+          );
+    if (sales.length === 0) return nothing;
+    return html`<sale-banner
+      linked
+      .sales=${sales}
+      .cosmetics=${this.cosmetics}
+      @open-sale=${() => this.openSale()}
+    ></sale-banner>`;
+  }
+
+  private renderBox() {
     // A running sale takes the box for as long as it runs: no rotation and
     // no dismiss, so it's there every time the player looks.
-    const sales = runningSales(this.cosmetics, this.announcedSales);
-    if (sales.length > 0) {
-      return html`<sale-banner
-        linked
-        .sales=${sales}
-        .cosmetics=${this.cosmetics}
-        @open-sale=${() => this.openSale()}
-      ></sale-banner>`;
-    }
+    const sales = this.renderSales();
+    if (sales !== nothing) return sales;
     if (this.items.length === 0) return nothing;
 
     const item = this.items[this.activeIndex];

@@ -341,6 +341,7 @@ describe("purchaseCosmetic when the wallet is in debt", () => {
       "hard",
       undefined,
       undefined,
+      expect.any(Function),
     );
     expect(showInGameAlert).toHaveBeenCalledWith("bought pirate");
     expect(invalidateUserMe).toHaveBeenCalled();
