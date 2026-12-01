@@ -287,11 +287,12 @@ export class CardStoreGrid extends LitElement {
             >${cardItemName(type, item)}</span
           >
           ${
-            !hasCard && type !== "playerCard"
+            // A background is the card; titles and trackers go on one.
+            !hasCard && (type === "cardTitle" || type === "cardTracker")
               ? html`<span
                   data-card-store-needs-card
                   class="text-[11px] font-bold text-amber-300"
-                  >${translateText("store.card_item_needs_card")}</span
+                  >${translateText("store.card_item_needs_background")}</span
                 >`
               : nothing
           }

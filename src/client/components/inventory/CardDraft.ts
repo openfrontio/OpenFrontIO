@@ -1,6 +1,10 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
-import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import {
+  type Cosmetics,
+  effectiveCardBackground,
+} from "@openfront/shared/CosmeticSchemas";
+import {
+  isFreeTrackerStat,
   MAX_CARD_TRACKERS,
   type TrackerStat,
 } from "@openfront/shared/PlayerCardSchemas";
@@ -516,9 +520,13 @@ export class CardEditor {
   saveState: CardSaveState = "idle";
   /** The held-back taunt, sent back unchanged. */
   private held: Pick<CardLoadoutBody, "taunt"> = { taunt: null };
-  /** Tracker values the server last sent, for the preview. */
-  values = new Map<string, number>();
+  /** Tracker values the server last sent, for the preview. Null: sent with
+   * no value (win rate under 10 games), so the card shows no line. */
+  values = new Map<string, number | null>();
   private flares: readonly string[] = [];
+  /** The background the profile has stored, which `saved` may not show. */
+  private storedBackground: string | null = null;
+  private catalogue: Cosmetics | null = null;
   private seededFrom: UserMeResponse | null = null;
   private savedTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -609,12 +617,14 @@ export class CardEditor {
     const card = userMe?.player.card ?? null;
     const hadChanges = this.changeCount() > 0;
     const before = this.saved;
+    this.flares = userMe?.player.flares ?? [];
     this.saved = draftFromCard(card);
+    this.storedBackground = this.saved.background;
+    this.saved.background = this.effectiveBackground();
     this.held = { taunt: card?.taunt ?? null };
     this.values = new Map(
-      (card?.trackers ?? []).map((t) => [t.stat, t.value] as const),
+      (card?.trackers ?? []).map((t) => [t.stat, t.value ?? null] as const),
     );
-    this.flares = userMe?.player.flares ?? [];
     // A profile of this account that shows a PUT stored unseen has caught
     // up with it: from here the profiles are the baseline (one changed
     // elsewhere since must not be rebased back onto that PUT's card).
@@ -644,6 +654,36 @@ export class CardEditor {
   }
 
   /**
+   * The catalogue the Inventory shows. The profile can be seeded before it
+   * loads, so a new one works the saved background out again: the card
+   * must show the one the game server picks.
+   */
+  useCatalogue(cosmetics: Cosmetics | null): void {
+    if (cosmetics === this.catalogue) return;
+    this.catalogue = cosmetics;
+    if (this.seededFrom === null) return;
+    const before = this.saved.background;
+    const after = this.effectiveBackground();
+    if (after === before) return;
+    this.saved.background = after;
+    if (this.draft.background === before) this.draft.background = after;
+    this.emit();
+  }
+
+  private effectiveBackground(): string | null {
+    const catalogue = this.catalogue;
+    // No catalogue yet: nothing can be checked, and useCatalogue corrects
+    // the pick once it arrives.
+    const known =
+      catalogue === null
+        ? () => true
+        : (name: string) => catalogue.cardBackgrounds?.[name] !== undefined;
+    return (
+      effectiveCardBackground(this.storedBackground, this.flares, known) ?? null
+    );
+  }
+
+  /**
    * The session changed (signed out, or another account): unsaved changes
    * and a save in flight belong to a card that's no longer this one. The
    * draft goes back to the saved card, nothing is left to Retry, and the
@@ -669,6 +709,7 @@ export class CardEditor {
     this.held = { taunt: null };
     this.values = new Map();
     this.flares = [];
+    this.storedBackground = null;
     this.emit();
   }
 
@@ -704,6 +745,13 @@ export class CardEditor {
   }
 
   owns(flare: string): boolean {
+    // Free trackers are on every card.
+    if (
+      flare.startsWith("cardTracker:") &&
+      isFreeTrackerStat(flare.slice("cardTracker:".length))
+    ) {
+      return true;
+    }
     return this.flares.includes(flare);
   }
 
@@ -911,6 +959,7 @@ export class CardEditor {
     if (showsSave(this.saved, landed.replaced, landed.sent)) return false;
     const before = this.saved;
     this.saved = cloneDraft(landed.stored);
+    this.storedBackground = this.saved.background;
     this.draft = rebase(this.saved, before, this.draft);
     return true;
   }
@@ -998,6 +1047,7 @@ export class CardEditor {
         ? cloneDraft(storedDraft)
         : rebase(storedDraft, sent, this.draft);
     this.saved = storedDraft;
+    this.storedBackground = this.saved.background;
     // An edit made while it saved isn't saved: no "Saved" over it, and
     // Save card takes it at once.
     if (cardChanges(this.saved, this.draft).length > 0) {
