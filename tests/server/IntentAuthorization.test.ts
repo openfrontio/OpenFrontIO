@@ -41,6 +41,7 @@ const config = (c: GameConfigPatch): Intent => ({
 const timer: Intent = { type: "toggle_game_start_timer" };
 const pause: Intent = { type: "toggle_pause", paused: true };
 const spawn: Intent = { type: "spawn", tile: 1 };
+const scenario: Intent = { type: "set_lobby_scenario", scenario: null };
 
 describe("authorizeIntent", () => {
   it.each<[string, Intent, IntentActor, IntentGameState, number | null]>([
@@ -197,6 +198,33 @@ describe("authorizeIntent", () => {
       null,
     ],
     ["pause before the start", pause, host, lobby(), 409],
+
+    ["scenario by a player", scenario, player, lobby(), 403],
+    ["scenario by an admin who is not the host", scenario, admin, lobby(), 403],
+    ["scenario by the host", scenario, host, lobby(), null],
+    // A bot lobby has no host to pick a scenario.
+    ["scenario by the bot", scenario, bot, lobby(), 403],
+    [
+      "scenario on a public game",
+      scenario,
+      host,
+      lobby({ isPublic: true }),
+      403,
+    ],
+    [
+      "scenario after the start",
+      scenario,
+      host,
+      lobby({ hasStarted: true }),
+      409,
+    ],
+    [
+      "scenario in a listed lobby",
+      scenario,
+      host,
+      lobby({ isListed: true }),
+      409,
+    ],
 
     ["gameplay by a player", spawn, player, lobby(), null],
     [

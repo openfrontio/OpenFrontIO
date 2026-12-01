@@ -464,3 +464,48 @@ describe("Nation boat routes on open water", () => {
     expect(pathfound).toBeGreaterThan(20);
   });
 });
+
+describe("Nation island search", () => {
+  it("gives up after the 20 nearest players", () => {
+    // A land wall between two seas: we hold its north coast, 30 players a tile each on its south coast
+    const width = 40;
+    const grid: string[] = [];
+    for (let y = 0; y < 40; y++) {
+      for (let x = 0; x < width; x++) grid.push(y >= 10 && y < 30 ? L : W);
+    }
+    const game = createGame(
+      { width, height: 40, grid },
+      { difficulty: Difficulty.Medium },
+    );
+    game.addPlayer(
+      new PlayerInfo("nation", PlayerType.Nation, null, "nation_id"),
+    );
+    const nation = game.player("nation_id");
+    for (let x = 0; x < width; x++) nation.conquer(game.ref(x, 10));
+    nation.setTroops(100_000);
+    for (let i = 0; i < 30; i++) {
+      game.addPlayer(new PlayerInfo(`p${i}`, PlayerType.Nation, null, `p${i}`));
+      game.player(`p${i}`).conquer(game.ref(i, 29));
+    }
+    const random = new PseudoRandom(42);
+    const emoji = new NationEmojiBehavior(random, game, nation);
+    const behavior = new NationAttackBehavior(
+      random,
+      game,
+      nation,
+      0,
+      0,
+      0,
+      new NationAllianceBehavior(random, game, nation, emoji),
+      emoji,
+      new NationWarshipBehavior(random, game, nation, emoji),
+    );
+    const ai = behavior as unknown as {
+      findNearestIslandEnemy(): Player | null;
+      boatRoute(target: Player): BoatRoute | null;
+    };
+    const routes = vi.spyOn(ai, "boatRoute");
+    expect(ai.findNearestIslandEnemy()).toBeNull();
+    expect(routes).toHaveBeenCalledTimes(20);
+  });
+});
