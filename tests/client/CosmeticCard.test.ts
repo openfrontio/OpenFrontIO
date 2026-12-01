@@ -434,6 +434,15 @@ describe("CosmeticCard", () => {
     expect(card!.querySelectorAll("[data-variant-key]")).toHaveLength(0);
   });
 
+  it("leaves out the name when controlled off", async () => {
+    await createCard();
+    expect(card!.querySelector("[data-cosmetic-name]")).not.toBeNull();
+    card!.showName = false;
+    await card!.updateComplete;
+
+    expect(card!.querySelector("[data-cosmetic-name]")).toBeNull();
+  });
+
   it("gives swatches touch-sized buttons with explicit selection state", async () => {
     await createCard();
     card!.variants = [red, blue];
@@ -695,6 +704,44 @@ describe("CosmeticCard", () => {
       expect(corner.dataset.cosmeticNew).toBe("inner");
       expect(corner.className).toContain("right-0");
       expect(corner.className).toContain("top-0");
+    });
+
+    it("shrinks its bands and trims padding when compact", async () => {
+      installTranslations();
+      const c = await createWith({
+        priceHard: 75,
+        listPriceHard: 100,
+        promotion: {
+          id: "1",
+          name: "Sale",
+          percentOff: 25,
+          endsAt: inAWeek(),
+        },
+        newUntil: inAWeek(),
+      });
+      const classes = () =>
+        [
+          ...c.querySelectorAll<HTMLElement>(
+            "[data-cosmetic-sale], [data-cosmetic-sale] *, [data-cosmetic-new], [data-cosmetic-new] *",
+          ),
+        ].map((el) => el.className);
+      expect(classes().some((cls) => cls.includes("sm:"))).toBe(true);
+      expect(c.querySelector("[data-cosmetic-name]")!.className).toContain(
+        "text-sm",
+      );
+      c.compact = true;
+      await c.updateComplete;
+      expect(classes()).toHaveLength(4);
+      expect(classes().some((cls) => cls.includes("sm:"))).toBe(false);
+      expect(
+        c.querySelector<HTMLElement>("[data-cosmetic-sale]")!.className,
+      ).toContain("h-12 w-12");
+      expect(c.querySelector("[data-cosmetic-name]")!.className).toContain(
+        "text-xs",
+      );
+      expect(c.querySelector("[data-cosmetic-main]")!.className).toContain(
+        "px-2",
+      );
     });
   });
 });

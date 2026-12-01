@@ -13,7 +13,7 @@ import {
   ScheduledPublicGameType,
   ScheduledPublicGameTypeSchema,
 } from "@openfront/shared/WireSchemas";
-import { html, nothing, TemplateResult } from "lit";
+import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import {
@@ -37,6 +37,11 @@ import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
 import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
+import {
+  EXPERIMENTS_CHANGED,
+  recordExposure,
+  uiAssignment,
+} from "./Experiments";
 import { gamePortal } from "./GamePortal";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
@@ -45,6 +50,7 @@ import { openReplayViewer } from "./replay/ReplayEntry";
 import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
 import "./components/LobbyPlayerView";
+import "./components/LobbyStoreRow";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
 import {
@@ -56,6 +62,9 @@ import {
 } from "./utilities/LobbySettingsSummary";
 import { normaliseMapKey } from "./Utils";
 import { findVersionedShell } from "./VersionedReplay";
+
+/** The ui test that puts store items in the join lobby modal. */
+const LOBBY_STORE_TEST = "lobby_store";
 
 @customElement("join-lobby-modal")
 export class JoinLobbyModal extends BaseModal {
@@ -94,6 +103,13 @@ export class JoinLobbyModal extends BaseModal {
   @state() private boostRetryHeld = false;
   @state() private showBoostConfirm = false;
   @state() private insufficientInfo: InsufficientCurrency | null = null;
+  /** The lobby_store ui test's treatment: the store row under the roster. */
+  @state() private showStoreRow = false;
+  // The lobby the store row's arm was decided for, once per lobby shown.
+  private storeArmDecidedFor = "";
+  // A portal sign-in is replacing the account: its arm is unknown until its
+  // groups publish, so the store row's arm waits for them.
+  private storeArmAwaitsAccount = false;
   private hardBalance = 0;
   // Clock offset for the hosted list's countdowns, kept apart from
   // serverTimeOffset (the joined lobby's).
@@ -310,6 +326,27 @@ export class JoinLobbyModal extends BaseModal {
     );
   }
 
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    this.decideStoreArm();
+  }
+
+  /**
+   * The lobby_store ui test (infra docs/ui-experiments.md), decided once the
+   * lobby is on screen: the treatment shows the store row, control doesn't,
+   * and every arm posts its exposure. No arm (signed out, Steam, not in the
+   * test, groups not loaded yet) is control with no exposure.
+   */
+  private decideStoreArm(): void {
+    if (!this.isModalOpen || !this.currentLobbyId || this.isConnecting) return;
+    if (this.storeArmAwaitsAccount) return;
+    if (this.storeArmDecidedFor === this.currentLobbyId) return;
+    this.storeArmDecidedFor = this.currentLobbyId;
+    const arm = uiAssignment(LOBBY_STORE_TEST);
+    this.showStoreRow = arm !== null && arm.variant !== "control";
+    if (arm !== null) void recordExposure(LOBBY_STORE_TEST, "ui");
+  }
+
   protected renderBody() {
     // Pre-join state: show lobby ID input form
     if (!this.currentLobbyId) {
@@ -360,6 +397,7 @@ export class JoinLobbyModal extends BaseModal {
                 `
               : html`
                   ${this.gameConfig ? this.renderGameConfig() : html``}
+                  ${this.showStoreRow ? html`<lobby-store-row></lobby-store-row>` : nothing}
                   ${
                     this.players.length > 0
                       ? html`
@@ -813,6 +851,8 @@ export class JoinLobbyModal extends BaseModal {
     this.publicQueues = {};
     this.gameStartAlert.reset();
     this.isConnecting = true;
+    this.storeArmDecidedFor = "";
+    this.showStoreRow = false;
   }
 
   private resetBoost() {
@@ -824,7 +864,33 @@ export class JoinLobbyModal extends BaseModal {
     this.insufficientInfo = null;
   }
 
+  // The arm is decided once per lobby per account: a portal sign-in (Auth's
+  // reauthAfterPortalChange) drops the old account's row, and the new
+  // account's arm is decided once its groups publish.
+  private onSessionReauth = () => {
+    this.storeArmDecidedFor = "";
+    this.showStoreRow = false;
+    this.storeArmAwaitsAccount = true;
+  };
+
+  private onExperimentsChanged = () => {
+    if (!this.storeArmAwaitsAccount) return;
+    this.storeArmAwaitsAccount = false;
+    this.requestUpdate();
+  };
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("session-reauth", this.onSessionReauth);
+    document.addEventListener(EXPERIMENTS_CHANGED, this.onExperimentsChanged);
+  }
+
   disconnectedCallback() {
+    document.removeEventListener("session-reauth", this.onSessionReauth);
+    document.removeEventListener(
+      EXPERIMENTS_CHANGED,
+      this.onExperimentsChanged,
+    );
     this.hostedLobbySocket.stop();
     this.clearCountdownTimer();
     this.stopLobbyUpdates();
