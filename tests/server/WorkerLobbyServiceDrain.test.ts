@@ -1,7 +1,11 @@
 import { PublicLobbyMessage } from "@openfront/shared/WireSchemas";
 import EventEmitter from "events";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import {
+  deploymentLastActiveAt,
+  noteDeploymentActive,
+} from "../../src/server/DeploymentActivity";
 import { WorkerLobbyService } from "../../src/server/WorkerLobbyService";
 import { mockLogger } from "../util/GameServerHarness";
 import { decodeSentLobbyMessage } from "../util/Wire";
@@ -104,5 +108,24 @@ describe("WorkerLobbyService deployment drain flag", () => {
 
     emitBroadcast(true, 1001);
     expect(service.isDeploymentActive()).toBe(true);
+  });
+
+  // And what the game record's lastActiveAt is stamped from (Archive.ts).
+  describe("last active time", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      noteDeploymentActive(true);
+    });
+
+    it("holds the moment the deployment drained until it is live again", () => {
+      vi.useFakeTimers({ now: 1_000 });
+      emitBroadcast(false);
+      vi.setSystemTime(60_000);
+      emitBroadcast(false, 1001);
+      expect(deploymentLastActiveAt()).toBe(1_000);
+
+      emitBroadcast(true, 1002);
+      expect(deploymentLastActiveAt()).toBe(60_000);
+    });
   });
 });
