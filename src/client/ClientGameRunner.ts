@@ -1,6 +1,7 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
+  CustomGameMap,
   PlayerType,
   Structures,
   UnitType,
@@ -30,8 +31,9 @@ import {
   ServerMessage,
   WireGameStartInfo,
 } from "@openfront/shared/WireSchemas";
+import { html, render as litRender } from "lit";
 import { ClientEnv } from "../client/ClientEnv";
-import { reloadForUpdate, translateText } from "../client/Utils";
+import { exitGame, reloadForUpdate, translateText } from "../client/Utils";
 import { rememberAdmitted } from "./AdmittedLobbies";
 import { clearSavedLooks } from "./components/card/SavedLooks";
 import { MapLayerController } from "./controllers/MapLayerController";
@@ -40,6 +42,11 @@ import { isDesktopShell } from "./DesktopShell";
 import { GameHealth } from "./GameHealth";
 import { GameMetrics } from "./GameMetrics";
 import { createRenderer, GameRenderer } from "./hud/GameRenderer";
+import {
+  HUD_BUTTON_MAIN,
+  HUD_BUTTON_QUIET,
+  hudModalHeader,
+} from "./hud/HudModal";
 import { GameHealthIndicators } from "./hud/layers/GameHealthIndicators";
 import { goldRateTracker } from "./hud/layers/lib/GoldRateTracker";
 import { OnboardingOverlay } from "./hud/layers/OnboardingOverlay";
@@ -76,6 +83,12 @@ import {
   trackGLInit,
 } from "./render/gl";
 import { ALL_UNIT_TYPES } from "./render/types";
+import {
+  loadLobbyScenario,
+  lobbyScenarioErrorKey,
+  scenarioStartInfo,
+} from "./scenario/LobbyScenario";
+import { useScenarioMap } from "./scenario/ScenarioBundle";
 import { versionedPathForMismatchedGame } from "./ServerList";
 import { audioMixer, initAudioMixer } from "./sound/AudioMixer";
 import { SoundManager } from "./sound/SoundManager";
@@ -287,7 +300,16 @@ export function joinLobby(
       // deduplicates in-flight loads, and prestart still re-validates the
       // authoritative map.
       const gameConfig = message.lobby.gameConfig;
-      if (gameConfig === undefined) {
+      const scenario = message.lobby.scenario;
+      if (scenario !== undefined) {
+        // A scenario lobby's map comes with its bundle: download that now,
+        // so the start doesn't wait on it. The start retries a failure and
+        // reports it.
+        loadLobbyScenario(scenario).catch((e) =>
+          console.warn("lobby: scenario download failed", e),
+        );
+      }
+      if (gameConfig === undefined || gameConfig.gameMap === CustomGameMap) {
         // No config in this broadcast — reset the debounce so a stale key /
         // streak can't prematurely trigger a preload on a later matching one.
         pendingPreloadKey = null;
@@ -310,7 +332,10 @@ export function joinLobby(
       console.log(
         `lobby: game prestarting: ${JSON.stringify(message, replacer)}`,
       );
-      void requestTerrainLoad(message.gameMap, message.gameMapSize);
+      // A Custom map is a scenario's, loaded with its bundle at start.
+      if (message.gameMap !== CustomGameMap) {
+        void requestTerrainLoad(message.gameMap, message.gameMapSize);
+      }
       prestarted = true;
       resolvePrestart();
     }
@@ -335,16 +360,50 @@ export function joinLobby(
       resolveJoin();
       // For multiplayer games, GameStartInfo is not known until game starts.
       lobbyConfig.gameStartInfo = message.gameStartInfo;
-      createClientGame(
-        lobbyConfig,
-        clientID,
-        eventBus,
-        transport,
-        userSettings,
-        terrainLoad,
-        terrainMapFileLoader,
-        () => lobbyStopped,
-      )
+      // A scenario lobby's game restores the scenario's snapshot, from the
+      // bundle the lobby downloaded. A singleplayer scenario brings its own.
+      // (A start without gameStartInfo fails in createClientGame.)
+      const scenario =
+        lobbyConfig.snapshot === undefined
+          ? lobbyConfig.gameStartInfo?.scenario
+          : undefined;
+      let scenarioFailed = false;
+      const scenarioSnapshot =
+        scenario === undefined
+          ? Promise.resolve(undefined)
+          : loadLobbyScenario(scenario, true).then(
+              ({ bundle, gameConfig }) => {
+                // Left while it downloaded: the map slot may be a newer
+                // game's by now. The catch below ignores a stopped lobby.
+                if (lobbyStopped) throw new Error("lobby left");
+                useScenarioMap(bundle);
+                lobbyConfig.gameStartInfo = scenarioStartInfo(
+                  message.gameStartInfo,
+                  gameConfig,
+                );
+                return bundle.snapshot;
+              },
+              (e: unknown) => {
+                scenarioFailed = true;
+                throw e;
+              },
+            );
+      const startClientID = clientID;
+      scenarioSnapshot
+        .then((snapshot) =>
+          createClientGame(
+            lobbyConfig,
+            startClientID,
+            eventBus,
+            transport,
+            userSettings,
+            // A lobby map preloaded before the scenario was picked isn't it.
+            scenario === undefined ? terrainLoad : null,
+            terrainMapFileLoader,
+            () => lobbyStopped,
+            snapshot,
+          ),
+        )
         .then((r) => {
           if (lobbyStopped) {
             // The lobby was left while this was loading. Dispose the runner
@@ -376,6 +435,18 @@ export function joinLobby(
           // than the generic crash modal (the game would crawl at ~1fps).
           if (e instanceof GLUnavailableError) {
             showGLGate(e.glStatus);
+            return;
+          }
+          if (scenarioFailed) {
+            showErrorModal(
+              lobbyScenarioErrorKey(e),
+              String(e),
+              lobbyConfig.gameID,
+              clientID,
+              true,
+              false,
+              "scenario_picker.error.start_failed",
+            );
             return;
           }
           showErrorModal(
@@ -731,6 +802,8 @@ async function createClientGame(
   terrainLoad: Promise<TerrainMapData> | null,
   mapLoader: GameMapLoader,
   isStopped?: () => boolean,
+  // A scenario lobby's snapshot: restored like a save, but not one.
+  scenarioSnapshot?: Uint8Array,
 ): Promise<ClientGameRunner | undefined> {
   if (lobbyConfig.gameStartInfo === undefined) {
     throw new Error("missing gameStartInfo");
@@ -758,7 +831,7 @@ async function createClientGame(
   const worker = new WorkerClient(
     lobbyConfig.gameStartInfo,
     clientID,
-    lobbyConfig.snapshot,
+    lobbyConfig.snapshot ?? scenarioSnapshot,
   );
   try {
     await worker.initialize();
@@ -787,6 +860,7 @@ async function createClientGame(
     lobbyConfig.gameStartInfo.gameID,
     lobbyConfig.gameStartInfo.players,
     lobbyConfig.snapshot !== undefined,
+    scenarioSnapshot !== undefined,
   );
 
   // Transparent fullscreen overlay used purely as the pointer-event /
@@ -1857,11 +1931,8 @@ function showErrorModal(
   const translatedError = translateText(error);
   const displayError = translatedError === error ? error : translatedError;
 
-  const modal = document.createElement("div");
-  modal.id = "error-modal";
-
+  // The report the player pastes into Discord: shown as-is and copied whole.
   const content = [
-    showDiscord ? translateText("error_modal.paste_discord") : null,
     translateText(heading),
     `game id: ${gameID}`,
     `client id: ${clientID}`,
@@ -1871,34 +1942,73 @@ function showErrorModal(
     .filter(Boolean)
     .join("\n");
 
-  // Create elements
-  const pre = document.createElement("pre");
-  pre.textContent = content;
+  const modal = document.createElement("div");
+  modal.id = "error-modal";
+  modal.className =
+    "fixed inset-0 z-9999 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs";
 
-  const button = document.createElement("button");
-  button.textContent = translateText("error_modal.copy_clipboard");
-  button.className = "copy-btn";
-  button.addEventListener("click", async () => {
+  const copy = async (e: Event) => {
+    const button = e.currentTarget as HTMLButtonElement;
     try {
       await navigator.clipboard.writeText(content);
       button.textContent = translateText("common.copied");
     } catch {
       button.textContent = translateText("common.failed_copy");
     }
-  });
+  };
 
-  // Add to modal
-  modal.appendChild(pre);
-  modal.appendChild(button);
-  if (closable) {
-    const closeButton = document.createElement("button");
-    closeButton.textContent = "X";
-    closeButton.className = "close-btn";
-    closeButton.addEventListener("click", () => {
-      modal.remove();
-    });
-    modal.appendChild(closeButton);
-  }
+  litRender(
+    html`
+      <div
+        class="hud-modal flex max-h-[86dvh] w-full max-w-[560px] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="error-modal-title"
+      >
+        ${hudModalHeader({
+          title: translateText(heading),
+          titleId: "error-modal-title",
+          onClose: closable ? () => modal.remove() : undefined,
+        })}
+        <div class="flex min-h-0 flex-col gap-3 p-4">
+          ${
+            showDiscord
+              ? html`<p class="m-0 text-sm text-white/70">
+                  ${translateText("error_modal.paste_discord")}
+                </p>`
+              : ""
+          }
+          <pre
+            class="m-0 min-h-0 overflow-auto rounded-lg border border-white/10 bg-black/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-white/85 select-text"
+            .textContent=${content}
+          ></pre>
+          <div class="flex gap-2">
+            ${
+              // A dialog that can't be closed covers the HUD, Exit included,
+              // so it offers the way out itself.
+              closable
+                ? ""
+                : html`<button
+                    type="button"
+                    class="${HUD_BUTTON_QUIET} flex-1"
+                    @click=${() => exitGame()}
+                  >
+                    ${translateText("error_modal.exit_game")}
+                  </button>`
+            }
+            <button
+              type="button"
+              class="${HUD_BUTTON_MAIN} flex-1"
+              @click=${copy}
+            >
+              ${translateText("error_modal.copy_clipboard")}
+            </button>
+          </div>
+        </div>
+      </div>
+    `,
+    modal,
+  );
 
   document.body.appendChild(modal);
 }

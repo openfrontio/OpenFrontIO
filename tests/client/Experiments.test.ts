@@ -1010,6 +1010,167 @@ describe("exposures", () => {
   });
 });
 
+describe("ui tests", () => {
+  const UI = "lobby_store";
+  const uiArm = (variant: string, counted = true) => ({
+    key: UI,
+    surface: "ui",
+    variant,
+    counted,
+    params: {},
+  });
+
+  function publish(...arms: ReturnType<typeof uiArm>[]) {
+    // No catalog fetched: a ui arm prices nothing, so it doesn't wait for one.
+    Experiments.publishExperimentsForTest(arms, null, env.sub);
+    Experiments.setCatalogGeneration(null);
+  }
+
+  it("reads the player's arm by key, and only a ui test's", () => {
+    publish(uiArm("store_row"));
+    expect(Experiments.uiAssignment(UI)?.variant).toBe("store_row");
+    expect(Experiments.uiAssignment("other_test")).toBeNull();
+    Experiments.publishExperimentsForTest(
+      [{ ...uiArm("store_row"), surface: "flash_sale_depth" }],
+      null,
+      env.sub,
+    );
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+  });
+
+  it("has no arm before the groups load", () => {
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+  });
+
+  for (const variant of ["control", "store_row"]) {
+    it(`(${variant}) posts the exposure with surface ui, once`, async () => {
+      publish(uiArm(variant));
+      expect(await Experiments.recordExposure(UI, "ui")).toBe(true);
+      expect(await Experiments.recordExposure(UI, "ui")).toBe(false);
+      expect(exposureBodies()).toEqual([
+        { platform: "web", exposures: [{ key: UI, variant, surface: "ui" }] },
+      ]);
+    });
+  }
+
+  it("shows an uncounted arm but sends no exposure for it", async () => {
+    publish(uiArm("store_row", false));
+    expect(Experiments.uiAssignment(UI)?.variant).toBe("store_row");
+    expect(await Experiments.recordExposure(UI, "ui")).toBe(false);
+    expect(exposureBodies()).toEqual([]);
+  });
+
+  it("has no arm and sends nothing on Steam", async () => {
+    publish(uiArm("store_row"));
+    env.steam = true;
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+    expect(await Experiments.recordExposure(UI, "ui")).toBe(false);
+    expect(exposureBodies()).toEqual([]);
+  });
+
+  it("has no arm while another account's groups load", () => {
+    publish(uiArm("store_row"));
+    Experiments.loadInFlightForTest("account-b", new Promise(() => {}));
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+  });
+
+  it("has no arm from a portal sign-in until the new account's groups load", async () => {
+    experimentsRoute = () =>
+      json(200, { assignments: [uiArm("store_row")], catalogCohort: null });
+    await Experiments.loadExperiments();
+    expect(Experiments.uiAssignment(UI)?.variant).toBe("store_row");
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+    expect(await Experiments.recordExposure(UI, "ui")).toBe(false);
+    env.sub = "account-b";
+    experimentsRoute = () =>
+      json(200, { assignments: [uiArm("control")], catalogCohort: null });
+    document.dispatchEvent(new CustomEvent("userMeResponse"));
+    await vi.waitFor(() =>
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("control"),
+    );
+  });
+
+  it("never publishes a load that was out when a portal sign-in started", async () => {
+    let answer: (response: Response) => void = () => {};
+    experimentsRoute = () => new Promise((resolve) => (answer = resolve));
+    const load = Experiments.loadExperiments();
+    await vi.waitFor(() => expect(experimentCalls()).toHaveLength(1));
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    answer(
+      json(200, { assignments: [uiArm("store_row")], catalogCohort: null }),
+    );
+    await load;
+    expect(Experiments.experimentsState()).toBeNull();
+    expect(Experiments.uiAssignment(UI)).toBeNull();
+  });
+
+  describe("forced with ?experiment=", () => {
+    function visit(search: string) {
+      window.history.replaceState(null, "", `/${search}`);
+      Experiments.rememberForcedArmsForTest();
+      window.history.replaceState(null, "", "/");
+    }
+
+    it("forces the treatment with no groups loaded, and sends no exposure", async () => {
+      visit("?experiment=lobby_store");
+      expect(Experiments.uiAssignment(UI)).toEqual({
+        key: UI,
+        surface: "ui",
+        variant: "treatment",
+        counted: false,
+        params: {},
+      });
+      expect(await Experiments.recordExposure(UI, "ui")).toBe(false);
+      expect(exposureBodies()).toEqual([]);
+    });
+
+    it("forces control or a named arm over the player's own, per test", () => {
+      publish(uiArm("store_row"));
+      visit("?experiment=other_test:x,lobby_store:off");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("control");
+      expect(Experiments.uiAssignment("other_test")?.variant).toBe("x");
+      visit("?experiment=lobby_store:big_row");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("big_row");
+      expect(Experiments.uiAssignment("other_test")).toBeNull();
+    });
+
+    it("lasts the tab after the URL changes, until cleared", () => {
+      publish(uiArm("store_row"));
+      visit("?experiment=lobby_store:off");
+      visit("?lobby=abc");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("control");
+      visit("?experiment=");
+      expect(Experiments.uiAssignment(UI)?.variant).toBe("store_row");
+    });
+
+    it("never forces a pricing test", () => {
+      visit(`?experiment=${KEY}:deeper`);
+      expect(Experiments.experimentAssignment(KEY)).toBeNull();
+    });
+  });
+
+  it("never sends a ui test from a pricing surface, nor a pricing test as ui", async () => {
+    Experiments.publishExperimentsForTest(
+      [uiArm("store_row"), ...assignments("deeper").assignments],
+      DEEPER,
+      env.sub,
+    );
+    expect(await Experiments.recordExposure(UI, "store_flash")).toBe(false);
+    expect(await Experiments.recordExposure(KEY, "ui")).toBe(false);
+    const card = flashCard();
+    Experiments.exposureWatcher.observe(card, "store_flash");
+    setVisible(card, true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(exposureBodies()).toEqual([
+      {
+        platform: "web",
+        exposures: [{ key: KEY, variant: "deeper", surface: "store_flash" }],
+      },
+    ]);
+  });
+});
+
 describe("store analytics are untouched by a refetch", () => {
   it("never counts the flash card's impression twice in one page view", async () => {
     const send = vi.fn();

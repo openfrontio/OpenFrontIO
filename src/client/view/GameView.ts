@@ -165,6 +165,7 @@ export class GameView implements GameLike {
     private _gameID: GameID,
     humans: WirePlayer[],
     private _resumedFromSave = false,
+    private _startedFromScenario = false,
   ) {
     this._map = this._mapData.gameMap;
     this.lastUpdate = null;
@@ -1166,6 +1167,11 @@ export class GameView implements GameLike {
   // never archived, so it earns no XP or achievements.
   resumedFromSave(): boolean {
     return this._resumedFromSave;
+  }
+
+  // A scenario lobby's game, started from the scenario's snapshot.
+  startedFromScenario(): boolean {
+    return this._startedFromScenario;
   }
 
   private _markedPlayers: ReadonlySet<number> | null = null;
