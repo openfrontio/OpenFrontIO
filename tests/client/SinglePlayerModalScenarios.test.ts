@@ -115,6 +115,40 @@ describe("SinglePlayerModal scenarios", () => {
     expect(dialogs.showInGameAlert).not.toHaveBeenCalled();
   });
 
+  it("starts the open scenario from the footer's Start button", async () => {
+    broadcast.last = { response: userMe(["scenario_editor"]) };
+    const bundle = { header: {} };
+    start.scenarioBundleGameStart.mockResolvedValue({ gameID: "g" });
+    const modal = await mount();
+    const panel = modal.querySelector("scenario-picker-panel");
+    const startButton = () =>
+      Array.from(modal.querySelectorAll("o-button")).find((b: any) =>
+        (b.getAttribute("translationKey") ?? "").startsWith(
+          "game_settings.start",
+        ),
+      ) as any;
+    const select = async (detail: unknown) => {
+      panel.dispatchEvent(new CustomEvent("scenario-selection", { detail }));
+      await modal.updateComplete;
+    };
+
+    // Picked but not startable yet (downloading, or no nation chosen).
+    await select("pending");
+    expect(startButton().disable).toBe(true);
+
+    await select({ bundle, nationID: "fr" });
+    expect(startButton().disable).toBe(false);
+    startButton().click();
+
+    await vi.waitFor(() =>
+      expect(start.scenarioBundleGameStart).toHaveBeenCalledWith(
+        bundle,
+        "fr",
+        expect.anything(),
+      ),
+    );
+  });
+
   it("leaves the map and the player alone when the start is retired", async () => {
     const modal = await mount();
     const joins: unknown[] = [];
