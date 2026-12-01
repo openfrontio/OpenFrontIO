@@ -1221,9 +1221,7 @@ describe("Inventory: buying card items in place", () => {
   });
 
   it("a catalogue change re-prices the no-card screen's buy button", async () => {
-    vi.mocked(getUserMe).mockResolvedValue(
-      owner(["cardBackground:bg_pacific"]),
-    );
+    vi.mocked(getUserMe).mockResolvedValue(owner([]));
     modal.open({ tab: "card" });
     await settle(modal);
     const buy = () =>
@@ -1287,9 +1285,7 @@ describe("Inventory: buying card items in place", () => {
   it("signed out with no changes (the no-card screen): straight to Account", async () => {
     const showPage = vi.fn();
     window.showPage = showPage;
-    vi.mocked(getUserMe).mockResolvedValue(
-      owner(["cardBackground:bg_pacific"]),
-    );
+    vi.mocked(getUserMe).mockResolvedValue(owner([]));
     modal.open({ tab: "card" });
     await settle(modal);
     await buySignedOut("[data-card-get-card]", "hard");
@@ -1314,7 +1310,7 @@ describe("Inventory: buying card items in place", () => {
   });
 
   it("Escape with the no-card screen's buy confirm open closes only the confirm", async () => {
-    const noCard = owner(["cardBackground:bg_pacific"]);
+    const noCard = owner([]);
     vi.mocked(getUserMe).mockResolvedValue(noCard);
     modal.open({ tab: "card" });
     await settle(modal);

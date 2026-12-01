@@ -225,6 +225,21 @@ describe("scenario lobbies", () => {
     expect(setScenario(game, host, SCENARIO)).toBe(409);
   });
 
+  it("can be listed and queued for the Special slot, keeping its scenario", () => {
+    const { game, host } = lobby();
+    setScenario(game, host, SCENARIO);
+    game.setListed(true);
+    game.queueForPublic();
+
+    expect(game.isQueued()).toBe(true);
+    expect(game.gameConfig.maxPlayers).toBe(3);
+    expect(game.gameInfo().scenario).toEqual({
+      id: SCENARIO.id,
+      version: SCENARIO.version,
+      hash: SCENARIO.hash,
+    });
+  });
+
   it("gives every player a distinct nation at start, and spectators none", async () => {
     const { game, host } = lobby();
     setScenario(game, host, SCENARIO);

@@ -7,6 +7,7 @@ import {
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import {
   type Cosmetics,
+  effectiveCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
@@ -439,7 +440,7 @@ export class AccountModal extends BaseModal {
           class="self-end text-xs font-bold text-sky-300 hover:underline"
           @click=${() => this.editCard()}
         >
-          ${translateText("account_modal.get_card")}
+          ${translateText("account_modal.get_card_background")}
         </button>
       </div>`;
     }
@@ -450,6 +451,16 @@ export class AccountModal extends BaseModal {
         ? provisionalProgress(player.publicId, player.progress)
         : null;
     const progress = provisional?.progress ?? player.progress;
+    const cosmetics = this.headerCosmetics();
+    const saved = player.card ?? { trackers: [] };
+    const card = {
+      ...saved,
+      background: effectiveCardBackground(
+        saved.background,
+        player.flares ?? [],
+        (name) => cosmetics?.cardBackgrounds?.[name] !== undefined,
+      ),
+    };
     const view = buildPlayerCardView(
       {
         username: player.username ?? player.publicId ?? "",
@@ -461,9 +472,9 @@ export class AccountModal extends BaseModal {
               legend: progress.legend,
             }
           : null,
-        card: player.card ?? null,
+        card,
       },
-      this.headerCosmetics(),
+      cosmetics,
     );
     // At level 100 with ranks left, Prestige in the XP bar's place, as on
     // the compact profile card (never on provisional XP: only the confirmed

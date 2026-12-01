@@ -183,6 +183,9 @@ export class HostLobbyModal extends BaseModal {
   // without a reply, so it is dropped after a while if lobby info never does.
   @state() private pendingScenario: LobbyScenarioRef | null = null;
   private pendingScenarioTimer: number | null = null;
+  // The players the shown scenario seats, one per nation: the cap the
+  // server gives the lobby while it's set, listed or not.
+  private scenarioSeats: number | undefined = undefined;
   // The lobby's mode as the server has it: a host returning to a lobby
   // (?host) doesn't load it into the mode setting.
   private lobbyGameMode: GameMode | undefined = undefined;
@@ -250,7 +253,10 @@ export class HostLobbyModal extends BaseModal {
       this.playerLimitValue = maxPlayers;
     }
     this.scenario = scenario;
-    if (scenario !== null) this.setPendingScenario(null);
+    if (scenario !== null) {
+      this.setPendingScenario(null);
+      this.scenarioSeats = lobby.gameConfig?.maxPlayers;
+    }
     this.lobbyGameMode = lobby.gameConfig?.gameMode ?? this.lobbyGameMode;
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
@@ -919,6 +925,9 @@ export class HostLobbyModal extends BaseModal {
                 .playerTeams=${
                   this.gameMode === GameMode.Team ? this.teamCount : undefined
                 }
+                .scenarioPlayers=${
+                  this.shownScenario() !== null ? this.scenarioSeats : undefined
+                }
                 @cancel=${() => (this.showListLobbyDialog = false)}
                 @confirm=${(e: CustomEvent<ListLobbyOptions>) => {
                   this.showListLobbyDialog = false;
@@ -1223,13 +1232,19 @@ export class HostLobbyModal extends BaseModal {
       return html`<lobby-scenario-card
         class="block mb-10"
         .scenario=${scenario}
-        .onClear=${() => {
-          this.setPendingScenario(null);
-          this.eventBus?.emit(new SendSetLobbyScenarioEvent(null));
-        }}
+        .onClear=${
+          // Players joined a listed lobby under its scenario, so it stays
+          // (the server refuses changes too).
+          this.publiclyListed
+            ? undefined
+            : () => {
+                this.setPendingScenario(null);
+                this.eventBus?.emit(new SendSetLobbyScenarioEvent(null));
+              }
+        }
       ></lobby-scenario-card>`;
     }
-    // The server keeps scenarios off listed lobbies.
+    // A listed lobby's scenario is frozen with its other settings.
     if (!this.scenarioAllowed || this.publiclyListed) return nothing;
     return html`<scenario-picker-panel
       class="block mb-10"
@@ -1269,6 +1284,7 @@ export class HostLobbyModal extends BaseModal {
     const ref = { id, version, hash: bundle.header.hash };
     rememberLobbyScenario(ref, bundle);
     this.setPendingScenario(ref);
+    this.scenarioSeats = nations.length;
     this.eventBus?.emit(
       new SendSetLobbyScenarioEvent({
         ...ref,
@@ -1851,8 +1867,6 @@ export class HostLobbyModal extends BaseModal {
       key = "private_lobby.listing_max_players_too_low";
     } else if (serverError === "listing_max_players_too_high") {
       key = "private_lobby.listing_max_players_too_high";
-    } else if (serverError === "listing_scenario") {
-      key = "private_lobby.listing_scenario";
     }
     showToast(translateText(key), "red", 3000);
   }

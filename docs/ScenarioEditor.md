@@ -638,9 +638,11 @@ That is a convenience, not a gate: the client is open source, so anyone can
 open the editor in their own build. What they cannot do is create or publish
 on the API.
 
-The editor has no way to export a scenario to a file or load one from a
-file. Drafts and published versions go through the API, so the entitlement
-covers every way of saving or sharing one.
+The editor has no way to export a scenario to a file. It can import one: a
+document in its stored form (a `scenario.json` built outside the editor)
+becomes a new draft on the account, so importing needs the entitlement too.
+Drafts and published versions go through the API, so the entitlement covers
+every way of saving or sharing one.
 
 ### Untrusted bundles
 

@@ -1902,7 +1902,11 @@ export class GameServer {
     // joined under.
     if (listed && !wasListed) {
       this.visibleAt ??= Date.now();
-      const raw = options.maxPlayers ?? this.gameConfig.maxPlayers;
+      // A scenario lobby seats exactly its nations, whatever the dialog asked.
+      const raw =
+        this.scenario?.lobby.nations.length ??
+        options.maxPlayers ??
+        this.gameConfig.maxPlayers;
       if (raw !== undefined) {
         const max =
           this.gameConfig.gameMode === GameMode.Team

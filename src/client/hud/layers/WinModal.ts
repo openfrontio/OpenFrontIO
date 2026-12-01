@@ -1045,12 +1045,11 @@ export class WinModal extends LitElement implements Controller {
   private cardViewFor(clientID: ClientID): PlayerCardView | null {
     const player = this.game.playerByClientID(clientID);
     if (player === null) return null;
-    const { card, flag } = this.game.playerCardOf(clientID);
+    const { card } = this.game.playerCardOf(clientID);
     return buildPlayerCardView(
       {
         username: player.name(),
         clanTag: player.clanTag(),
-        flag,
         badge: lobbyLevelBadge(this.game.gameID(), clientID) ?? null,
         card,
       },
