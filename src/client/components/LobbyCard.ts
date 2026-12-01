@@ -186,6 +186,16 @@ const CUSTOM_PILL =
 const BOOSTED_PILL =
   "rounded bg-green-600 px-2 py-1 text-xs font-bold tracking-widest text-white";
 
+// A scenario's thumbnail 404s once the scenario is deleted: hide it rather
+// than show a broken image. The card's <img> is reused for the next lobby,
+// so a src that loads shows it again.
+const showImage = (e: Event) => {
+  (e.currentTarget as HTMLImageElement).hidden = false;
+};
+const hideImage = (e: Event) => {
+  (e.currentTarget as HTMLImageElement).hidden = true;
+};
+
 /** Extreme aspect ratios (Amazon River is ~20:1) show whole rather than cropped. */
 function fitsByContain(mapType: GameMapType): boolean {
   const ratio = mapAspectRatios.get(mapType);
@@ -256,6 +266,8 @@ export function lobbyCard({
           terrainMapFileLoader.getMapData(mapType).webpPath
         }
         alt=${mapName ?? mapType}
+        @load=${showImage}
+        @error=${hideImage}
         draggable="false"
         class="pointer-events-none absolute inset-0 size-full select-none transition-transform duration-200 ${image}"
       />

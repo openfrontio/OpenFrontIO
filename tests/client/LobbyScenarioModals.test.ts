@@ -328,6 +328,17 @@ describe("scenario lobbies in the lobby browser", () => {
     expect(card.textContent).toContain("Europe 1939");
     expect(card.querySelector("img")!.getAttribute("src")).toBe(thumbnail);
   });
+
+  it("hides a thumbnail that fails to load, until another src loads", () => {
+    const modal = new DetailedGameViewModal() as any;
+    const card = document.createElement("div");
+    render(modal.renderCard(listed(SCENARIO)), card);
+    const img = card.querySelector("img")!;
+    img.dispatchEvent(new Event("error"));
+    expect(img.hidden).toBe(true);
+    img.dispatchEvent(new Event("load"));
+    expect(img.hidden).toBe(false);
+  });
 });
 
 describe("a queued scenario lobby on the homepage", () => {
