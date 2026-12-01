@@ -3255,8 +3255,7 @@
     "shared": "Shared",
     "shared_empty": "No scenarios have been shared yet.",
     "starting": "Starting…",
-    "title": "Scenarios",
-    "use_in_lobby": "Use scenario"
+    "title": "Scenarios"
   },
   "select_lang": {
     "title": "Select Language",

@@ -228,7 +228,7 @@ describe("<scenario-picker-panel>", () => {
     expect(plays).toEqual([{ bundle, nationID: "it" }]);
   });
 
-  it("in a lobby, chooses the whole scenario instead of a nation", async () => {
+  it("in a lobby, chooses the whole scenario as soon as it is picked", async () => {
     const download = {
       id: published(1).id,
       version: 1,
@@ -248,8 +248,6 @@ describe("<scenario-picker-panel>", () => {
 
     expect(el.querySelector("[data-nation-id]")).toBeNull();
     expect(el.querySelector("[data-play-scenario]")).toBeNull();
-    await click(el, "[data-choose-scenario]");
-
     expect(chosen).toEqual([download]);
   });
 

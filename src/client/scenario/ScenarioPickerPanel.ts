@@ -39,8 +39,8 @@ const PAGE_SIZE = 20;
  * published scenarios and everyone's shared ones. Picking one downloads its
  * latest version and offers its playable nations. Starting the game is the
  * modal's job; this only fires `play-scenario`. In a lobby (`lobby`) the
- * players take the nations, so it offers the scenario itself instead and
- * fires `choose-scenario` with the DownloadedScenario.
+ * players take the nations, so picking one fires `choose-scenario` with the
+ * DownloadedScenario as soon as it has downloaded.
  */
 @customElement("scenario-picker-panel")
 export class ScenarioPickerPanel extends LitElement {
@@ -155,7 +155,10 @@ export class ScenarioPickerPanel extends LitElement {
     const download = await downloadPlayableScenario(entry.id);
     if (pick !== this.pick) return;
     this.selected = { entry, download };
-    if (typeof download !== "string" && download.nations.length === 1) {
+    if (typeof download === "string") return;
+    if (this.lobby) {
+      this.choose(download);
+    } else if (download.nations.length === 1) {
       this.nationID = download.nations[0].id;
     }
   }
@@ -372,21 +375,10 @@ export class ScenarioPickerPanel extends LitElement {
   }
 
   private renderLobbyChoice(download: DownloadedScenario): TemplateResult {
-    return html`<div class="flex items-center gap-3">
-      <div class="flex-1 text-sm text-white/70">
-        ${translateText("scenario_picker.playable_nations", {
-          count: download.nations.length,
-        })}
-      </div>
-      <button
-        type="button"
-        class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-        data-choose-scenario
-        ?disabled=${this.busy}
-        @click=${() => this.choose(download)}
-      >
-        ${translateText("scenario_picker.use_in_lobby")}
-      </button>
+    return html`<div class="text-sm text-white/70">
+      ${translateText("scenario_picker.playable_nations", {
+        count: download.nations.length,
+      })}
     </div>`;
   }
 
