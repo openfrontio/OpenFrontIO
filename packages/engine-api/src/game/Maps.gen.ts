@@ -1955,7 +1955,7 @@ export const maps: readonly MapInfo[] = [
     type: GameMapType.MississippiRiverDelta,
     translationKey: "map.mississippiriverdelta",
     categories: ["north_america", "new"],
-    defaultNationCount: 13,
+    defaultNationCount: 16,
     themes: ["north_america"],
     author: "jaziciz",
     descriptionKey: "map_description.mississippiriverdelta",
