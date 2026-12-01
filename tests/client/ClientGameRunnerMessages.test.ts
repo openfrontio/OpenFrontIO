@@ -436,10 +436,16 @@ describe("joinLobby lobby-phase messages", () => {
         gameConfig: { gameType: "Singleplayer", bots: 7 },
       });
       const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+      // Leave once the worker exists, before a runner is built: a runner that
+      // got as far as start() here would outlive the test.
+      vi.spyOn(WorkerClient.prototype, "initialize").mockImplementation(
+        async () => {
+          result.stop();
+        },
+      );
       start();
 
       await vi.waitFor(() => expect(scenarioMocks.workerArgs).toHaveLength(1));
-      result.stop();
       expect(scenarioMocks.loadLobbyScenario).toHaveBeenCalledWith(
         expect.objectContaining(SCENARIO),
         true,
