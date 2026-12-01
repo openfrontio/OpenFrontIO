@@ -376,7 +376,10 @@ export class GameLeftSidebar extends LitElement implements Controller {
                     type="button"
                     class="${MENU_BUTTON} ${MENU_BUTTON_NARROW} ${
                       MENU_BUTTON_TOP[
-                        this.isPlayerTeamLabelVisible ? "yourTeam" : "bar"
+                        this.isPlayerTeamLabelVisible &&
+                        this.playerTeam !== null
+                          ? "yourTeam"
+                          : "bar"
                       ]
                     }"
                     data-sidebar-button="columns"
@@ -400,7 +403,7 @@ export class GameLeftSidebar extends LitElement implements Controller {
           }
         </div>
         ${
-          this.isPlayerTeamLabelVisible
+          this.isPlayerTeamLabelVisible && this.playerTeam !== null
             ? html`
                 <div
                   class=${YOUR_TEAM}

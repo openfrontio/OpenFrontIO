@@ -206,6 +206,20 @@ const SERVER_MESSAGES: ServerMessage[] = [
       },
     },
   },
+  {
+    type: "lobby_info",
+    myClientID: P2,
+    clanOverflowBlocked: true,
+    lobby: {
+      gameID: "gM3xQ1zR",
+      serverTime: 1_700_000_000_000,
+      gameConfig: CONFIG,
+      clients: [
+        { clientID: P1, username: "alpha", clanTag: "XY" },
+        { clientID: P2, username: "bravo", clanTag: "XY", spectator: true },
+      ],
+    },
+  },
   { type: "new_lobby", gameID: "nEwL0bby" },
   { type: "pong", sentAt: 12345 },
 ];

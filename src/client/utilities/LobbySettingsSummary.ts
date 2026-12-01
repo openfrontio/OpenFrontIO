@@ -185,6 +185,11 @@ export function notableLobbySettings(
       label: translateText("host_modal.anonymous_players"),
       value: enabled,
     });
+  if (isTeam && c.disableClanTags)
+    items.push({
+      label: translateText("host_modal.disable_clan_tags"),
+      value: enabled,
+    });
   if ((isTeam && !c.donateGold) || (!isTeam && c.donateGold))
     items.push({
       label: translateText("host_modal.donate_gold"),
