@@ -10,9 +10,11 @@
 // also the state before the master's first broadcast.
 
 // The periods this worker's deployment was idle, oldest first; the last one
-// is open (end null) while it still is. Flips are rare (one per deploy), so a
-// short history covers any lobby still running.
-const MAX_IDLE_PERIODS = 16;
+// is open (end null) while it still is. A period is kept until every game
+// that could have opened in it is over: games end 3 hours after their lobby
+// is created (GameServer.maxGameDuration), so twice that, leaving room for
+// the archive's retries.
+const IDLE_PERIOD_RETENTION_MS = 6 * 60 * 60 * 1000;
 const idlePeriods: { start: number; end: number | null }[] = [];
 
 export function noteDeploymentActive(active: boolean, now = Date.now()): void {
@@ -23,8 +25,13 @@ export function noteDeploymentActive(active: boolean, now = Date.now()): void {
   if (active && idle) {
     current.end = now;
   } else if (!active && !idle) {
+    while (
+      idlePeriods.length > 0 &&
+      now - idlePeriods[0].end! > IDLE_PERIOD_RETENTION_MS
+    ) {
+      idlePeriods.shift();
+    }
     idlePeriods.push({ start: now, end: null });
-    if (idlePeriods.length > MAX_IDLE_PERIODS) idlePeriods.shift();
   }
 }
 

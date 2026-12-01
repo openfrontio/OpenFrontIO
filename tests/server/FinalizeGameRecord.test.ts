@@ -78,4 +78,29 @@ describe("finalizeGameRecord", () => {
       7_300_000,
     );
   });
+
+  test("keeps an idle period a running game opened in, however many follow it", () => {
+    noteDeploymentActive(false, 1_000);
+    noteDeploymentActive(true, 3_600_000);
+    // Twenty more idle periods within the hour after.
+    for (let i = 0; i < 20; i++) {
+      const start = 3_700_000 + i * 100_000;
+      noteDeploymentActive(false, start);
+      noteDeploymentActive(true, start + 50_000);
+    }
+    vi.useFakeTimers({ now: 7_300_000 });
+    expect(finalizeGameRecord(openedAt(2_000_000)).lastActiveAt).toBe(1_000);
+  });
+
+  test("forgets idle periods once no game opened in them can still be running", () => {
+    noteDeploymentActive(false, 1_000);
+    noteDeploymentActive(true, 2_000);
+    const sevenHours = 7 * 60 * 60 * 1000;
+    noteDeploymentActive(false, sevenHours);
+    noteDeploymentActive(true, sevenHours + 1_000);
+    vi.useFakeTimers({ now: sevenHours + 5_000 });
+    expect(finalizeGameRecord(openedAt(1_500)).lastActiveAt).toBe(
+      sevenHours + 5_000,
+    );
+  });
 });
