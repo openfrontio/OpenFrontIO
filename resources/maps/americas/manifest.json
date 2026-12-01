@@ -1,0 +1,450 @@
+{
+  "categories": ["continental", "north_america", "south_america", "new"],
+  "display_name": "Americas",
+  "id": "Americas",
+  "map": {
+    "height": 3572,
+    "num_land_tiles": 2230484,
+    "width": 2592
+  },
+  "map16x": {
+    "height": 893,
+    "num_land_tiles": 129623,
+    "width": 648
+  },
+  "map4x": {
+    "height": 1786,
+    "num_land_tiles": 542571,
+    "width": 1296
+  },
+  "name": "Americas",
+  "nations": [
+    {
+      "coordinates": [1435, 389],
+      "flag": "gl",
+      "name": "Greenland"
+    },
+    {
+      "coordinates": [501, 1234],
+      "flag": "California",
+      "name": "California"
+    },
+    {
+      "coordinates": [1694, 222],
+      "flag": "is",
+      "name": "Iceland"
+    },
+    {
+      "coordinates": [308, 493],
+      "flag": "Alaska",
+      "name": "Alaska"
+    },
+    {
+      "coordinates": [546, 888],
+      "flag": "ca",
+      "name": "British Columbia"
+    },
+    {
+      "coordinates": [1303, 1071],
+      "flag": "ca",
+      "name": "Ontario"
+    },
+    {
+      "coordinates": [1395, 970],
+      "flag": "Quebec",
+      "name": "Quebec"
+    },
+    {
+      "coordinates": [1167, 2251],
+      "flag": "galapagos",
+      "name": "Galápagos"
+    },
+    {
+      "coordinates": [1471, 2262],
+      "flag": "ec",
+      "name": "Ecuador"
+    },
+    {
+      "coordinates": [1608, 3293],
+      "flag": "ar",
+      "name": "Patagonia"
+    },
+    {
+      "coordinates": [1717, 3467],
+      "flag": "fk",
+      "name": "Falkland Islands"
+    },
+    {
+      "coordinates": [2051, 3544],
+      "flag": "gs",
+      "name": "South Georgia"
+    },
+    {
+      "coordinates": [1940, 3019],
+      "flag": "uy",
+      "name": "Uruguay"
+    },
+    {
+      "coordinates": [999, 550],
+      "flag": "ca",
+      "name": "Nunavut"
+    },
+    {
+      "coordinates": [690, 570],
+      "flag": "ca",
+      "name": "Northwest Territories"
+    },
+    {
+      "coordinates": [1744, 1683],
+      "flag": "pr",
+      "name": "Puerto Rico"
+    },
+    {
+      "coordinates": [1663, 1683],
+      "flag": "do",
+      "name": "Dominican Republic"
+    },
+    {
+      "coordinates": [1616, 1686],
+      "flag": "ht",
+      "name": "Haiti"
+    },
+    {
+      "coordinates": [1494, 1728],
+      "flag": "jm",
+      "name": "Jamaica"
+    },
+    {
+      "coordinates": [1447, 1632],
+      "flag": "cu",
+      "name": "Cuba"
+    },
+    {
+      "coordinates": [1908, 1861],
+      "flag": "tt",
+      "name": "Trinidad and Tobago"
+    },
+    {
+      "coordinates": [1739, 1944],
+      "flag": "ve",
+      "name": "Venezuela"
+    },
+    {
+      "coordinates": [2122, 1979],
+      "flag": "gf",
+      "name": "French Guiana"
+    },
+    {
+      "coordinates": [2049, 1994],
+      "flag": "sr",
+      "name": "Suriname"
+    },
+    {
+      "coordinates": [1957, 1957],
+      "flag": "gy",
+      "name": "Guyana"
+    },
+    {
+      "coordinates": [967, 1403],
+      "flag": "Texas",
+      "name": "Texas"
+    },
+    {
+      "coordinates": [1356, 1486],
+      "flag": "Florida",
+      "name": "Florida"
+    },
+    {
+      "coordinates": [1447, 1127],
+      "flag": "New_York",
+      "name": "New York"
+    },
+    {
+      "coordinates": [1487, 1078],
+      "flag": "Massachusetts",
+      "name": "Massachusetts"
+    },
+    {
+      "coordinates": [1394, 1212],
+      "flag": "Virginia",
+      "name": "Virginia"
+    },
+    {
+      "coordinates": [1279, 1354],
+      "flag": "Georgia_US",
+      "name": "Georgia"
+    },
+    {
+      "coordinates": [1081, 1255],
+      "flag": "Missouri",
+      "name": "Missouri"
+    },
+    {
+      "coordinates": [523, 983],
+      "flag": "Washington",
+      "name": "Washington"
+    },
+    {
+      "coordinates": [504, 1044],
+      "flag": "Oregon",
+      "name": "Oregon"
+    },
+    {
+      "coordinates": [669, 1368],
+      "flag": "Arizona",
+      "name": "Arizona"
+    },
+    {
+      "coordinates": [879, 1221],
+      "flag": "Colorado",
+      "name": "Colorado"
+    },
+    {
+      "coordinates": [1152, 1182],
+      "flag": "Illinois",
+      "name": "Illinois"
+    },
+    {
+      "coordinates": [1279, 1173],
+      "flag": "Ohio",
+      "name": "Ohio"
+    },
+    {
+      "coordinates": [1223, 1100],
+      "flag": "Michigan",
+      "name": "Michigan"
+    },
+    {
+      "coordinates": [1147, 1458],
+      "flag": "Louisiana",
+      "name": "Louisiana"
+    },
+    {
+      "coordinates": [1368, 1271],
+      "flag": "North_Carolina",
+      "name": "North Carolina"
+    },
+    {
+      "coordinates": [1211, 1289],
+      "flag": "Tennessee",
+      "name": "Tennessee"
+    },
+    {
+      "coordinates": [973, 1174],
+      "flag": "Nebraska",
+      "name": "Nebraska"
+    },
+    {
+      "coordinates": [1024, 1056],
+      "flag": "Minnesota",
+      "name": "Minnesota"
+    },
+    {
+      "coordinates": [952, 892],
+      "flag": "ca",
+      "name": "Manitoba"
+    },
+    {
+      "coordinates": [747, 895],
+      "flag": "ca",
+      "name": "Alberta"
+    },
+    {
+      "coordinates": [662, 1171],
+      "flag": "Utah",
+      "name": "Utah"
+    },
+    {
+      "coordinates": [1543, 744],
+      "flag": "ca",
+      "name": "Newfoundland and Labrador"
+    },
+    {
+      "coordinates": [621, 1494],
+      "flag": "mx",
+      "name": "Baja California"
+    },
+    {
+      "coordinates": [783, 1484],
+      "flag": "mx",
+      "name": "Chihuahua"
+    },
+    {
+      "coordinates": [919, 1568],
+      "flag": "mx",
+      "name": "Neuvo Leon"
+    },
+    {
+      "coordinates": [937, 1720],
+      "flag": "mx",
+      "name": "State of Mexico"
+    },
+    {
+      "coordinates": [1018, 1739],
+      "flag": "mx",
+      "name": "Veracruz"
+    },
+    {
+      "coordinates": [846, 1714],
+      "flag": "mx",
+      "name": "Jalisco"
+    },
+    {
+      "coordinates": [1213, 1779],
+      "flag": "bz",
+      "name": "Belize"
+    },
+    {
+      "coordinates": [1163, 1839],
+      "flag": "gt",
+      "name": "Guatemala"
+    },
+    {
+      "coordinates": [1219, 1874],
+      "flag": "sv",
+      "name": "El Salvador"
+    },
+    {
+      "coordinates": [1250, 1840],
+      "flag": "hn",
+      "name": "Honduras"
+    },
+    {
+      "coordinates": [1315, 1891],
+      "flag": "ni",
+      "name": "Nicaragua"
+    },
+    {
+      "coordinates": [1347, 1967],
+      "flag": "cr",
+      "name": "Costa Rica"
+    },
+    {
+      "coordinates": [1438, 1982],
+      "flag": "pa",
+      "name": "Panama"
+    },
+    {
+      "coordinates": [2243, 838],
+      "flag": "pt",
+      "name": "Azores"
+    },
+    {
+      "coordinates": [1451, 1564],
+      "flag": "bs",
+      "name": "Bahamas"
+    },
+    {
+      "coordinates": [1876, 3074],
+      "flag": "ar",
+      "name": "Buenos Aires"
+    },
+    {
+      "coordinates": [1884, 2900],
+      "flag": "ar",
+      "name": "Santa Fe"
+    },
+    {
+      "coordinates": [1877, 2241],
+      "flag": "amazonas",
+      "name": "Amazonas"
+    },
+    {
+      "coordinates": [2337, 2688],
+      "flag": "rio_de_janeiro",
+      "name": "Rio de Janeiro"
+    },
+    {
+      "coordinates": [2214, 2756],
+      "flag": "br",
+      "name": "Sao Paulo"
+    },
+    {
+      "coordinates": [2085, 2190],
+      "flag": "br",
+      "name": "Para"
+    },
+    {
+      "coordinates": [2348, 2391],
+      "flag": "bahia",
+      "name": "Bahia"
+    },
+    {
+      "coordinates": [2253, 2609],
+      "flag": "minas_gerais",
+      "name": "Minas Gerais"
+    },
+    {
+      "coordinates": [2109, 2830],
+      "flag": "br",
+      "name": "Parana"
+    },
+    {
+      "coordinates": [2045, 2923],
+      "flag": "br",
+      "name": "Rio Grande Do Sul"
+    },
+    {
+      "coordinates": [2003, 2782],
+      "flag": "py",
+      "name": "Paraguay"
+    },
+    {
+      "coordinates": [1566, 2452],
+      "flag": "pe",
+      "name": "Peru"
+    },
+    {
+      "coordinates": [1598, 2049],
+      "flag": "co",
+      "name": "Colombia"
+    },
+    {
+      "coordinates": [2554, 2228],
+      "flag": "br",
+      "name": "Pernambuco"
+    },
+    {
+      "coordinates": [2438, 2156],
+      "flag": "br",
+      "name": "Ceará"
+    },
+    {
+      "coordinates": [2006, 2373],
+      "flag": "br",
+      "name": "Mato Grosso"
+    },
+    {
+      "coordinates": [1632, 3011],
+      "flag": "cl",
+      "name": "Chile"
+    },
+    {
+      "coordinates": [2025, 2569],
+      "flag": "br",
+      "name": "Mato Grosso Del Sul"
+    },
+    {
+      "coordinates": [2522, 2302],
+      "flag": "br",
+      "name": "Alagoas"
+    },
+    {
+      "coordinates": [1832, 2619],
+      "flag": "bo",
+      "name": "Bolivia"
+    },
+    {
+      "coordinates": [1608, 967],
+      "flag": "ca",
+      "name": "Nova Scotia"
+    },
+    {
+      "coordinates": [2406, 2598],
+      "flag": "br",
+      "name": "Espirito Santo"
+    }
+  ],
+  "themes": ["north_america", "south_america"],
+  "translation_key": "map.americas"
+}

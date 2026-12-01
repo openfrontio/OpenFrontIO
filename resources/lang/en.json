@@ -1986,6 +1986,7 @@
     "all": "All",
     "alps": "Alps",
     "amazonriver": "Amazon River",
+    "americas": "Americas",
     "antarctica": "Antarctica",
     "archipelagosea": "Archipelago Sea",
     "arctic": "Arctic",
@@ -2178,6 +2179,7 @@
   "map_description": {
     "aegean": "The sea between Greece and Anatolia with a large number of islands in between, the origin of the term archipelago. Return back in time to Ancient Greece, fight against Trojans and Spartans, and most importantly, beware the island players!",
     "amazonriver": "A stretch of the upper Amazon, from the Peru–Colombia border into Brazil, with nations at real riverside towns. The land is so narrow that the river is your main way out. The first OpenFront map with a very unusual size.",
+    "americas": "In Latin America and much of southern Europe, the Americas are considered a single continent. The argument can be made that the continent is one because the Isthmus of Panama connects the two geographically. However, the landmass is geologically split up into two separate pieces.",
     "antarctica": "Located at the South Pole, a continent covered in ice with no permanent human population - the terrain of this map is almost entirely white, with no green land. Can you defeat your enemies in this brutal and frozen battlefield?",
     "archipelagosea": "Off the coast of Finland, this sea lives up to its name, by some estimates it contains the largest archipelago in the world by the number of islands at around 50,000. OpenFront's rarest (and perhaps most difficult) map.",
     "arctic": "Earth's smallest and northernmost ocean, surrounded by 3 continents. The Arctic has become a stage for national prestige, technological competition, and the idea that even the coldest places should be conquered. Fight against nuclear superpowers and win the Cold War!",
