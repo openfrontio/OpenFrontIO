@@ -196,7 +196,11 @@ export class TutorialPanel extends LitElement implements Controller {
       step && !this.progress.stepDone() ? (step.highlight ?? null) : null;
     this.setHighlight(target);
     this.syncMapMarkers(target);
-    this.game.setOwnSpawnRing(target === "territory");
+    // A scenario nation's spawn tile is just the first tile of its land, so
+    // a ring there would mark a random spot.
+    this.game.setOwnSpawnRing(
+      target === "territory" && !this.game.startedFromScenario(),
+    );
   }
 
   /**
