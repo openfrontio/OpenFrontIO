@@ -25,13 +25,28 @@ export function autoHudScale(width: number, height: number): number {
   return Math.min(AUTO_MAX, Math.max(1, scale));
 }
 
+/**
+ * Whether the browser has standardized CSS zoom (Chrome 128, Firefox 126,
+ * Safari 26.4). Older ones zoom without currentCSSZoom, which the HUD reads to
+ * place what it positions, and measure zoomed boxes differently: the HUD
+ * stays at its size there.
+ */
+export function hudScaleSupported(): boolean {
+  return (
+    typeof Element !== "undefined" && "currentCSSZoom" in Element.prototype
+  );
+}
+
 function apply(settings: UserSettings) {
-  // The Steam shell zooms the whole page through its own UI scale setting,
-  // which already shrinks the viewport this would measure.
-  const auto = isSteamShell()
-    ? 1
-    : autoHudScale(window.innerWidth, window.innerHeight);
-  const scale = settings.hudScale() ?? auto;
+  let scale = 1;
+  if (hudScaleSupported()) {
+    // The Steam shell zooms the whole page through its own UI scale setting,
+    // which already shrinks the viewport this would measure.
+    const auto = isSteamShell()
+      ? 1
+      : autoHudScale(window.innerWidth, window.innerHeight);
+    scale = settings.hudScale() ?? auto;
+  }
   document.documentElement.style.setProperty("--hud-scale", `${scale}`);
 }
 
