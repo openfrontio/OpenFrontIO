@@ -90,6 +90,7 @@ import {
   type ScenarioConfig,
   ScenarioConfigSchema,
   type ScenarioDocument,
+  ScenarioDocumentSchema,
   type ScenarioNation,
   WATER,
 } from "./ScenarioDocument";
@@ -548,6 +549,28 @@ export class ScenarioEditor extends LitElement {
       return;
     } finally {
       bitmap?.close();
+    }
+    // Left the start screen (a draft opened, the editor closed) meanwhile.
+    if (this.status !== "start" || this.abort.signal.aborted) return;
+    await this.create(async () => ({ doc }));
+  }
+
+  /**
+   * Creates a draft from a scenario file: a document in its stored form, as
+   * the API keeps it. The draft takes the file's name and description.
+   */
+  private async createFromFile(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    // Picking the same file again imports it again.
+    input.value = "";
+    if (file === undefined || this.status !== "start") return;
+    let doc: ScenarioDocument;
+    try {
+      doc = ScenarioDocumentSchema.parse(JSON.parse(await file.text()));
+    } catch (e) {
+      console.error("scenario editor: reading the scenario file failed:", e);
+      void showInGameAlert(translateText("scenario_editor.import_file_failed"));
+      return;
     }
     // Left the start screen (a draft opened, the editor closed) meanwhile.
     if (this.status !== "start" || this.abort.signal.aborted) return;
@@ -1549,6 +1572,21 @@ export class ScenarioEditor extends LitElement {
             min: MIN_SIDE,
             max: MAX_SIDE.toLocaleString(),
           })}
+        </p>
+      </div>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <label class="${button} cursor-pointer">
+          ${translateText("scenario_editor.import_file")}
+          <input
+            type="file"
+            accept=".json,application/json"
+            class="hidden"
+            @change=${(e: Event) =>
+              void this.createFromFile(e.target as HTMLInputElement)}
+          />
+        </label>
+        <p class="w-full text-sm text-zinc-400">
+          ${translateText("scenario_editor.import_file_hint")}
         </p>
       </div>
     `);

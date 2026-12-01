@@ -566,6 +566,29 @@ describe("zbin wire: lobby list messages", () => {
     },
   );
 
+  it("carries a listed lobby's scenario", () => {
+    const scenario = { id: "SCEN0001", version: 3, hash: "ab".repeat(32) };
+    const msg: PublicLobbyMessage = {
+      type: "full",
+      serverTime: 1_700_000_000_000,
+      games: {
+        hosted: [
+          {
+            gameID: "hOsT3d02",
+            numClients: 2,
+            publicGameType: "hosted",
+            custom: true,
+            scenario,
+          },
+        ],
+      },
+    };
+    const decoded = decodeLobbyMessage(encodeLobbyMessage(msg));
+    expect(
+      decoded.type === "full" && decoded.games.hosted?.[0].scenario,
+    ).toEqual(scenario);
+  });
+
   // The lobby socket carries no player ids, so it gets no dictionary: the
   // saving here is structural (varints, no keys, no punctuation) only.
   it("shrinks the counts broadcast below JSON", () => {

@@ -1183,12 +1183,10 @@ export function getListingEligibilityError(
   if (game.hasHostCheats()) {
     return "listing_host_cheats_enabled";
   }
-  // Scenario lobbies aren't listed yet: they are invite only.
-  if (game.hasScenario()) {
-    return "listing_scenario";
-  }
+  // A scenario lobby seats exactly its nations, whatever the dialog asks.
+  const requested = game.hasScenario() ? undefined : maxPlayers;
   const cap =
-    maxPlayers ?? (game.isListed() ? undefined : game.gameConfig.maxPlayers);
+    requested ?? (game.isListed() ? undefined : game.gameConfig.maxPlayers);
   if (cap !== undefined) {
     const effectiveCap =
       game.gameConfig.gameMode === GameMode.Team

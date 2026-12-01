@@ -1,25 +1,34 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import { html, LitElement, type TemplateResult } from "lit";
+import {
+  html,
+  LitElement,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { translateText } from "../Utils";
 import type { ScenarioBundle } from "./ScenarioBundle";
+import { scenarioThumbnailUrl } from "./ScenarioName";
 import {
   type DownloadedScenario,
   downloadPlayableScenario,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
 } from "./ScenarioPicker";
-import {
-  listMyScenarios,
-  listPublishedScenarios,
-  scenarioThumbnailUrl,
-} from "./ScenariosApi";
+import { listMyScenarios, listPublishedScenarios } from "./ScenariosApi";
 
 /** The scenario and nation to start a game on. */
 export interface PlayScenarioDetail {
   bundle: ScenarioBundle;
   nationID: string;
 }
+
+/**
+ * What the open scenario lets the modal start: the scenario and nation,
+ * "pending" while one is picked but can't start yet (downloading, failed,
+ * or no nation chosen), or null for none (the modal's own settings).
+ */
+export type ScenarioSelection = PlayScenarioDetail | "pending" | null;
 
 /** A playable entry in either list: published, so it has a version. */
 interface Entry {
@@ -38,7 +47,8 @@ const PAGE_SIZE = 20;
  * The Solo modal's scenarios, collapsed until opened: the player's own
  * published scenarios and everyone's shared ones. Picking one downloads its
  * latest version and offers its playable nations. Starting the game is the
- * modal's job; this only fires `play-scenario`. In a lobby (`lobby`) the
+ * modal's job, from its own Start button; this fires `scenario-selection`
+ * with a ScenarioSelection whenever what it would start changes. In a lobby (`lobby`) the
  * players take the nations, so picking one fires `choose-scenario` with the
  * DownloadedScenario as soon as it has downloaded.
  */
@@ -169,11 +179,28 @@ export class ScenarioPickerPanel extends LitElement {
     this.nationID = null;
   }
 
-  private play(download: DownloadedScenario) {
-    if (this.nationID === null) return;
+  private selection(): ScenarioSelection {
+    // Collapsed, the pick is out of sight: Start plays the modal's settings.
+    if (!this.expanded || this.selected === null) return null;
+    const { download } = this.selected;
+    if (typeof download === "string" || this.nationID === null) {
+      return "pending";
+    }
+    return { bundle: download.bundle, nationID: this.nationID };
+  }
+
+  protected updated(changed: PropertyValues): void {
+    if (this.lobby) return;
+    if (
+      !changed.has("expanded") &&
+      !changed.has("selected") &&
+      !changed.has("nationID")
+    ) {
+      return;
+    }
     this.dispatchEvent(
-      new CustomEvent<PlayScenarioDetail>("play-scenario", {
-        detail: { bundle: download.bundle, nationID: this.nationID },
+      new CustomEvent<ScenarioSelection>("scenario-selection", {
+        detail: this.selection(),
         bubbles: true,
         composed: true,
       }),
@@ -360,17 +387,6 @@ export class ScenarioPickerPanel extends LitElement {
             </button>`,
         )}
       </div>
-      <button
-        type="button"
-        class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-        data-play-scenario
-        ?disabled=${this.nationID === null || this.busy}
-        @click=${() => this.play(download)}
-      >
-        ${translateText(
-          this.busy ? "scenario_picker.starting" : "scenario_picker.play",
-        )}
-      </button>
     </div>`;
   }
 
