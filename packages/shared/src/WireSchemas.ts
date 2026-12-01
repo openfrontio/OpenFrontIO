@@ -210,7 +210,6 @@ export const ClientInfoSchema = z.object({
   clientID: z.string(),
   username: UsernameSchema,
   clanTag: ClanTagSchema,
-  friends: z.array(z.string()).optional(),
   // Plays under their server-validated account name (blue check in the
   // lobby list). Never set on anonymized entries — the badge vouches for
   // the exact display name.
@@ -218,9 +217,9 @@ export const ClientInfoSchema = z.object({
   // Watching rather than playing. Listed like anyone else — a spectator sees the
   // lobby exactly as a player does — but not in the simulation.
   spectator: z.boolean().optional(),
-  // Server-pinned team slot for matchmade team games, so the lobby's team
-  // preview can honour the pins instead of re-deriving teams that the server
-  // will overrule at start. Absent when the game isn't matchmade.
+  // Server-assigned team slot: matchmade pins in all modes, plus server-computed
+  // preview teams in non-anonymized Team lobbies so every viewer's preview matches
+  // start(). Absent in FFA, HumansVsNations, and non-matchmade anonymized lobbies.
   teamIndex: zb.uint().optional(),
   // Signed-in players' level, for the badge next to their name: level,
   // prestige and legend packed into one varint by packLevelBadge
@@ -230,10 +229,9 @@ export const ClientInfoSchema = z.object({
   // from themselves: their own client draws its own badge from its local
   // /users/@me instead), when the API has progression off or the lookup
   // failed, and on anonymized entries (a badge beside an anonymous name would
-  // point out the veterans). Its presence bit is the eighth and last bit of
-  // the header's FIRST byte. No range check here on purpose: one bad value
-  // must not fail the whole roster's parse, so unpackLevelBadge drops it
-  // instead.
+  // point out the veterans). Its presence bit is the seventh bit of the
+  // one-byte header. No range check here on purpose: one bad value must not
+  // fail the whole roster's parse, so unpackLevelBadge drops it instead.
   levelBadge: zb.uint().optional(),
   // The equipped player card background's cosmetic NAME (a key of the
   // catalogue's cardBackgrounds); the client resolves the image from its own
@@ -245,12 +243,11 @@ export const ClientInfoSchema = z.object({
   // unavailable at join, and on anonymized entries (the background would
   // identify the player behind the anonymous name).
   //
-  // Header layout: levelBadge filled the one-byte presence header, so this
-  // field's presence bit is bit 0 of a SECOND header byte, and every entry
-  // now costs two header bytes. Every peer runs the same build (no version
-  // byte; packages/zbin/README.md), so old frames need not decode. Append any
-  // further optional field after this one; tests/zbin/golden.test.ts pins
-  // the layout.
+  // Header layout: levelBadge takes the seventh bit (bit 6) and this field
+  // takes the eighth and last bit (bit 7) of the one-byte presence header.
+  // Every peer runs the same build (no version byte; packages/zbin/README.md),
+  // so old frames need not decode. Any further optional field will spill into
+  // a second header byte; tests/zbin/golden.test.ts pins the layout.
   cardBackground: z.string().optional(),
 });
 
@@ -361,6 +358,7 @@ export class LobbyInfoEvent implements GameEvent {
   constructor(
     public lobby: GameInfo,
     public myClientID: ClientID,
+    public myFriends: ClientID[] = [],
   ) {}
 }
 
@@ -377,7 +375,6 @@ export interface ClientInfo {
   clientID: ClientID;
   username: string;
   clanTag: string | null;
-  friends?: ClientID[];
   // Plays under their server-validated account name (blue check). Never set
   // on anonymized entries.
   verified?: boolean;
@@ -585,6 +582,7 @@ export const ServerLobbyInfoMessageSchema = z.object({
   lobby: GameInfoSchema,
   // The clientID assigned to this connection by the server
   myClientID: ID,
+  myFriends: z.array(ID).optional(),
   // See GroupToken below. Deliberately a sibling of `lobby` rather than a
   // field of GameInfoSchema: gameInfo() is also the body of several HTTP
   // routes (Worker's /api/game/:id, the admin-bot routes, the lobby

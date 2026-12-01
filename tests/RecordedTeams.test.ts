@@ -1,4 +1,5 @@
 import {
+  ColoredTeams,
   Duos,
   GameMapSize,
   GameMapType,
@@ -230,6 +231,67 @@ describe("recorded teams (match telemetry)", () => {
         { clan: "BBB", teamIndex: 0 },
       ]),
     );
+  });
+
+  it("places anonymized players by server-assigned teamIndex when clanTag and friends are stripped", async () => {
+    const info = startInfo(
+      teamConfig(3, {
+        gameType: GameType.Public,
+        nations: "disabled",
+        anonymizeNames: true,
+      }),
+      [
+        { teamIndex: 2 },
+        { teamIndex: 0 },
+        { teamIndex: 2 },
+        { teamIndex: 1 },
+        { teamIndex: 0 },
+      ],
+    );
+    expect(
+      info.players.every(
+        (p) =>
+          p.clanTag === null &&
+          p.friends === undefined &&
+          p.teamIndex !== undefined,
+      ),
+    ).toBe(true);
+
+    const played = await expectRecordMatchesGame(info);
+    expect(played).toEqual([
+      ColoredTeams.Yellow,
+      ColoredTeams.Red,
+      ColoredTeams.Yellow,
+      ColoredTeams.Blue,
+      ColoredTeams.Red,
+    ]);
+  });
+
+  it("falls back to clanTag and friends when teamIndex is undefined (pre-#6566 historical replays)", async () => {
+    const info = startInfo(
+      teamConfig(2, { nations: "disabled", anonymizeNames: false }),
+      [
+        { clan: "AAA" },
+        { friends: [4] },
+        { clan: "BBB" },
+        { clan: "AAA" },
+        { friends: [1] },
+        { clan: "BBB" },
+        {},
+        {},
+      ],
+    );
+    expect(info.players.every((p) => p.teamIndex === undefined)).toBe(true);
+    const wire = toWireGameStartInfo(info);
+    expect(wire.players[0].clanTag).toBe("AAA");
+    expect(wire.players[1].friends).toEqual([clientID(4)]);
+
+    const played = await expectRecordMatchesGame(info);
+    expect(played.every((t) => t !== undefined)).toBe(true);
+    expect(played[0]).toBe(played[3]);
+    expect(played[2]).toBe(played[5]);
+    expect(played[0]).not.toBe(played[2]);
+    expect(played[1]).toBe(played[4]);
   });
 
   it("records no team for clan overflow players the game kicks", async () => {

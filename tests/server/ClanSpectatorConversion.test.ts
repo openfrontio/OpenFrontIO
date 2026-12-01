@@ -344,7 +344,7 @@ describe("GameServer - Clan Overflow Spectator Conversion", () => {
     expect(otherClients.every((c) => !c.spectator)).toBe(true);
   });
 
-  test("disableClanTags and anonymizeNames exempt clan members from conversion", () => {
+  test("disableClanTags exempts clan members from conversion, while anonymizeNames still converts overflow", async () => {
     const disabledClanTagsGame = makeGame({
       config: {
         gameMode: GameMode.Team,
@@ -382,8 +382,34 @@ describe("GameServer - Clan Overflow Spectator Conversion", () => {
     for (const c of [...clientsB, ...opponentsB]) {
       anonymizeGame.joinClient(c);
     }
+    await mockWsOf(clientsB[0]).emit({
+      type: "intent",
+      intent: { type: "spawn", tile: 1 },
+    });
+    await mockWsOf(clientsB[4]).emit({
+      type: "intent",
+      intent: { type: "spawn", tile: 2 },
+    });
+
     startGame(anonymizeGame);
-    expect(clientsB.every((c) => !c.spectator)).toBe(true);
+    expect(clientsB.slice(0, 4).every((c) => !c.spectator)).toBe(true);
+    expect(clientsB[4].spectator).toBe(true);
+    expect(opponentsB.every((c) => !c.spectator)).toBe(true);
+
+    const startMsg = mockWsOf(clientsB[0])
+      .sent()
+      .find((m): m is ServerStartGameMessage => m.type === "start");
+    expect(startMsg).toBeDefined();
+    const ctx = createGameWireContext(startMsg!.gameStartInfo.players);
+    vi.advanceTimersByTime(TURN_MS);
+    const turn = mockWsOf(clientsB[0])
+      .sent(ctx)
+      .find((m) => m.type === "turn");
+    expect(turn?.type).toBe("turn");
+    if (turn?.type !== "turn") return;
+    const intentClientIDs = turn.turn.intents.map((i) => i.clientID);
+    expect(intentClientIDs).toContain(cid("b0"));
+    expect(intentClientIDs).not.toContain(cid("b4"));
   });
 
   test("Small roster Quads dynamically caps team size below 4", () => {
