@@ -1498,6 +1498,8 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   private handleScenarioSelection = (e: Event) => {
+    // A panel unmounted mid-download still fires when the download lands.
+    if (!(e.currentTarget as Element).isConnected) return;
     this.scenarioSelection = (e as CustomEvent<ScenarioSelection>).detail;
   };
 

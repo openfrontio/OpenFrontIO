@@ -152,13 +152,12 @@ describe("SinglePlayerModal scenarios", () => {
   it("drops the open scenario when the account loses the picker", async () => {
     broadcast.last = { response: userMe(["scenario_editor"]) };
     const modal = await mount();
-    modal
-      .querySelector("scenario-picker-panel")
-      .dispatchEvent(
-        new CustomEvent("scenario-selection", {
-          detail: { bundle: { header: {} }, nationID: "fr" },
-        }),
-      );
+    const panel = modal.querySelector("scenario-picker-panel");
+    panel.dispatchEvent(
+      new CustomEvent("scenario-selection", {
+        detail: { bundle: { header: {} }, nationID: "fr" },
+      }),
+    );
     await modal.updateComplete;
 
     modal.handleUserMeResponse(
@@ -167,6 +166,14 @@ describe("SinglePlayerModal scenarios", () => {
     await modal.updateComplete;
 
     expect(modal.querySelector("scenario-picker-panel")).toBeNull();
+    expect(modal.scenarioSelection).toBeNull();
+
+    // The unmounted panel's download landing later changes nothing.
+    panel.dispatchEvent(
+      new CustomEvent("scenario-selection", {
+        detail: { bundle: { header: {} }, nationID: "fr" },
+      }),
+    );
     expect(modal.scenarioSelection).toBeNull();
   });
 
