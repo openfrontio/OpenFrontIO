@@ -66,10 +66,12 @@ export class GameHealthIndicators extends LitElement {
       this.getBoundingClientRect().bottom,
       tooltip?.getBoundingClientRect().bottom ?? 0,
     );
+    // In each panel's own pixels, which the HUD's `zoom` scales.
     for (const panel of this.topHudPanels) {
+      const zoom = panel.currentCSSZoom ?? 1;
       panel.style.setProperty(
         "--game-health-offset",
-        `${Math.ceil(bottom) + 8}px`,
+        `${(Math.ceil(bottom) + 8) / zoom}px`,
       );
     }
   };
