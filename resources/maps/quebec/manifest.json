@@ -14,7 +14,7 @@
       "name": "Gatineau"
     },
     {
-      "coordinates": [681, 2266],
+      "coordinates": [680, 2266],
       "name": "Sherbrooke"
     },
     {
@@ -42,7 +42,7 @@
       "name": "Repentigny"
     },
     {
-      "coordinates": [632, 2202],
+      "coordinates": [631, 2203],
       "name": "Drummondville"
     },
     {
@@ -310,17 +310,17 @@
   "id": "Quebec",
   "map": {
     "height": 2552,
-    "num_land_tiles": 2974792,
+    "num_land_tiles": 3039684,
     "width": 2392
   },
   "map16x": {
     "height": 638,
-    "num_land_tiles": 170367,
+    "num_land_tiles": 179891,
     "width": 598
   },
   "map4x": {
     "height": 1276,
-    "num_land_tiles": 720857,
+    "num_land_tiles": 744678,
     "width": 1196
   },
   "name": "Quebec",
@@ -359,7 +359,7 @@
       "name": "Centre-du-Québec"
     },
     {
-      "coordinates": [687, 2267],
+      "coordinates": [686, 2267],
       "name": "Estrie"
     },
     {

@@ -84,7 +84,7 @@
       "name": "Centre-du-Québec"
     },
     {
-      "coordinates": [687, 2267],
+      "coordinates": [686, 2267],
       "name": "Estrie"
     },
     {
@@ -332,7 +332,7 @@
     },
     {
       "name": "Sherbrooke",
-      "coordinates": [681, 2266]
+      "coordinates": [680, 2266]
     },
     {
       "name": "Trois-Rivières",
@@ -360,7 +360,7 @@
     },
     {
       "name": "Drummondville",
-      "coordinates": [632, 2202]
+      "coordinates": [631, 2203]
     },
     {
       "name": "Saint-Jérôme",
