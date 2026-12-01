@@ -101,7 +101,7 @@
     @supports (height: round(down, 1px, 1px)) {
       max-height: clamp(
         calc(5 * var(--stats-row)),
-        round(down, 30dvh - 4.625rem, var(--stats-row)),
+        round(down, 30dvh / var(--hud-zoom, 1) - 4.625rem, var(--stats-row)),
         calc(var(--stats-max-rows, 8) * var(--stats-row))
       );
     }
