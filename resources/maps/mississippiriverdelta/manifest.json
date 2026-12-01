@@ -1,0 +1,89 @@
+{
+  "categories": ["north_america", "new"],
+  "id": "MississippiRiverDelta",
+  "map": {
+    "height": 1480,
+    "num_land_tiles": 670685,
+    "width": 1800
+  },
+  "map16x": {
+    "height": 370,
+    "num_land_tiles": 35008,
+    "width": 450
+  },
+  "map4x": {
+    "height": 740,
+    "num_land_tiles": 153060,
+    "width": 900
+  },
+  "name": "Mississippi River Delta",
+  "nations": [
+    {
+      "coordinates": [481, 532],
+      "flag": "Louisiana",
+      "name": "New Orleans"
+    },
+    {
+      "coordinates": [828, 245],
+      "flag": "Louisiana",
+      "name": "Sidell"
+    },
+    {
+      "coordinates": [502, 62],
+      "flag": "Louisiana",
+      "name": "Covington"
+    },
+    {
+      "coordinates": [167, 425],
+      "flag": "Louisiana",
+      "name": "Laplace"
+    },
+    {
+      "coordinates": [582, 614],
+      "flag": "Louisiana",
+      "name": "Belle Chasse"
+    },
+    {
+      "coordinates": [866, 1006],
+      "flag": "Louisiana",
+      "name": "Port Sulphur"
+    },
+    {
+      "coordinates": [337, 968],
+      "flag": "Louisiana",
+      "name": "Cut Off"
+    },
+    {
+      "coordinates": [66, 720],
+      "flag": "Louisiana",
+      "name": "Raceland"
+    },
+    {
+      "coordinates": [1452, 59],
+      "flag": "Mississippi",
+      "name": "Biloxi"
+    },
+    {
+      "coordinates": [1254, 147],
+      "flag": "Mississippi",
+      "name": "Gulfport"
+    },
+    {
+      "coordinates": [224, 126],
+      "flag": "Louisiana",
+      "name": "Ponchatoula"
+    },
+    {
+      "coordinates": [888, 653],
+      "flag": "Louisiana",
+      "name": "Shell Beach"
+    },
+    {
+      "coordinates": [221, 665],
+      "flag": "Louisiana",
+      "name": "Des Allemands"
+    }
+  ],
+  "themes": ["north_america"],
+  "translation_key": "map.mississippiriverdelta"
+}
