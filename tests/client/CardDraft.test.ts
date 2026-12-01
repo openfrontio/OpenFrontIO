@@ -18,6 +18,7 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
 }));
 
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import {
   CARD_SLOT_KINDS,
   CardEditor,
@@ -314,9 +315,42 @@ describe("CardEditor", () => {
 
   it("with no changes the draft follows the stored card", () => {
     const editor = new CardEditor();
-    editor.seed(me(CARD));
-    editor.seed(me({ ...CARD, background: "bg_x" }));
+    const flares = ["cardBackground:bg_pacific", "cardBackground:bg_x"];
+    editor.seed(me(CARD, flares));
+    editor.seed(me({ ...CARD, background: "bg_x" }, flares));
     expect(editor.draft.background).toBe("bg_x");
+  });
+
+  it("shows the background the game server picks: never one out of the catalogue or not owned", () => {
+    const editor = new CardEditor();
+    const flares = [
+      "cardBackground:aaa_old",
+      "cardBackground:bg_pacific",
+      "cardBackground:bg_storm",
+    ];
+    const catalogue = (names: string[]) =>
+      ({
+        cardBackgrounds: Object.fromEntries(names.map((n) => [n, { name: n }])),
+      }) as unknown as Cosmetics;
+    // Seeded before the catalogue loads: the first owned by name for now.
+    editor.seed(me(null, flares));
+    expect(editor.saved.background).toBe("aaa_old");
+    // It arrives without aaa_old: the pick moves on, with nothing to save.
+    editor.useCatalogue(catalogue(["bg_pacific", "bg_storm"]));
+    expect(editor.saved.background).toBe("bg_pacific");
+    expect(editor.draft.background).toBe("bg_pacific");
+    expect(editor.changeCount()).toBe(0);
+    // A saved one that has since left the catalogue falls back the same way.
+    editor.seed(me({ ...CARD, background: "aaa_old" }, flares));
+    expect(editor.saved.background).toBe("bg_pacific");
+    // So does a saved one the player no longer owns.
+    editor.seed(me({ ...CARD, background: "bg_gone" }, flares));
+    expect(editor.saved.background).toBe("bg_pacific");
+    // A pick the player made is left alone when the catalogue changes.
+    editor.pick({ kind: "background" }, "bg_storm");
+    editor.useCatalogue(catalogue(["bg_storm"]));
+    expect(editor.saved.background).toBe("bg_storm");
+    expect(editor.draft.background).toBe("bg_storm");
   });
 
   it("an unowned item blocks saving until bought or discarded", () => {
@@ -1085,8 +1119,9 @@ describe("CardEditor", () => {
     });
     await first;
     // A later profile shows Storm; then Ocean is set on a phone.
-    editor.seed(me({ ...CARD, background: "bg_storm" }, B_FLARES, "account-a"));
-    editor.seed(me({ ...CARD, background: "bg_ocean" }, B_FLARES, "account-a"));
+    const flares = [...B_FLARES, "cardBackground:bg_ocean"];
+    editor.seed(me({ ...CARD, background: "bg_storm" }, flares, "account-a"));
+    editor.seed(me({ ...CARD, background: "bg_ocean" }, flares, "account-a"));
     editor.pick({ kind: "tracker", index: 0 }, "games_played");
     api.save.mockResolvedValueOnce({ ok: true, loadout: {} });
     expect(await editor.save()).toBe(true);

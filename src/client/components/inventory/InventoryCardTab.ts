@@ -142,6 +142,7 @@ export class InventoryCardTab extends LitElement {
       this.subscribedTo = editor;
       this.unsubscribe = editor?.subscribe(() => this.requestUpdate()) ?? null;
     }
+    editor?.useCatalogue(this.cosmetics);
     editor?.seed(this.userMe);
   }
 

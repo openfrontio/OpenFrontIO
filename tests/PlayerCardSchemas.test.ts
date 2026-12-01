@@ -7,6 +7,7 @@ import {
   CosmeticPackItemSchema,
   CosmeticsSchema,
   defaultCardBackground,
+  effectiveCardBackground,
   ownedCardBackgrounds,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
@@ -223,16 +224,35 @@ describe("card cosmetics in the catalogue", () => {
 
   it("defaultCardBackground: the first owned name, sorted, that the check accepts (as infra picks it)", () => {
     const owned = ["bg_pacific", "bg_gone", "bg_alps"];
-    expect(defaultCardBackground(owned)).toBe("bg_alps");
+    expect(defaultCardBackground(owned, () => true)).toBe("bg_alps");
     expect(defaultCardBackground(owned, (n) => n !== "bg_alps")).toBe(
       "bg_gone",
     );
     expect(defaultCardBackground(owned, (n) => n === "bg_pacific")).toBe(
       "bg_pacific",
     );
-    expect(defaultCardBackground([])).toBeUndefined();
+    expect(defaultCardBackground([], () => true)).toBeUndefined();
     // Never reorders the caller's list.
     expect(owned).toEqual(["bg_pacific", "bg_gone", "bg_alps"]);
+  });
+
+  it("effectiveCardBackground: the saved one while owned and known, else the default", () => {
+    const flares = [
+      "cardBackground:aaa_old",
+      "cardBackground:forest",
+      "cardBackground:zebra",
+    ];
+    const known = (n: string) => n !== "aaa_old";
+    expect(effectiveCardBackground("zebra", flares, known)).toBe("zebra");
+    // Never saved, and the first owned by name is out of the catalogue.
+    expect(effectiveCardBackground(undefined, flares, known)).toBe("forest");
+    expect(effectiveCardBackground(null, flares, known)).toBe("forest");
+    // Saved, but delisted or no longer owned.
+    expect(effectiveCardBackground("aaa_old", flares, known)).toBe("forest");
+    expect(effectiveCardBackground("sunset", flares, () => true)).toBe(
+      "aaa_old",
+    );
+    expect(effectiveCardBackground(undefined, [], known)).toBeUndefined();
   });
 });
 
