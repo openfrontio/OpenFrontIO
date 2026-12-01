@@ -125,9 +125,10 @@ export function authorizeIntent(
       }
       return null;
 
-    // Scenario lobbies are invite only for now, so never public or listed.
-    // The host's entitlement and the player count are checked in
-    // handleIntent, which has the roster.
+    // Never on a public game. Players joined a listed lobby under its
+    // scenario, so it can't be set, switched or cleared once listed. The
+    // host's entitlement and the player count are checked in handleIntent,
+    // which has the roster.
     case "set_lobby_scenario":
       if (!actor.isLobbyCreator) {
         return {
@@ -144,7 +145,7 @@ export function authorizeIntent(
       if (game.isListed) {
         return {
           status: 409,
-          error: "cannot set a scenario on a publicly listed lobby",
+          error: "cannot change the scenario of a publicly listed lobby",
         };
       }
       return null;

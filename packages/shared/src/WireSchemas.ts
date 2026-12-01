@@ -310,6 +310,9 @@ export const PublicGameInfoSchema = z.object({
   custom: z.boolean().optional(),
   // A scheduled lobby a player paid to boost to the front of its queue.
   boosted: z.boolean().optional(),
+  // A scenario lobby: the published version it starts from, so the browser
+  // can show the scenario's name and thumbnail instead of its Custom map.
+  scenario: ScenarioVersionSchema.optional(),
 });
 
 export const PublicGamesSchema = z.object({
