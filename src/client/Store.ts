@@ -1924,6 +1924,13 @@ export class StoreModal extends BaseModal {
       this.previewingCosmetic
         ? html`<cosmetic-preview-modal
             .resolved=${this.previewingCosmetic}
+            .action=${
+              this.previewingCosmetic.relationship === "purchasable"
+                ? // Previewable items are never subscriptions, so the
+                  // "Switch" label never applies.
+                  this.renderPurchaseAction(this.previewingCosmetic, false)
+                : nothing
+            }
             @close-preview=${() => {
               this.previewingCosmetic = null;
               this.requestUpdate();

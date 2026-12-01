@@ -1632,6 +1632,53 @@ describe("StoreModal cosmetic browser", () => {
     expect(modal.querySelector("cosmetic-preview-modal")).toBeNull();
   });
 
+  it("buys from the preview with the card's button and price", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    card(modal, blue.key)!.onActivate!(blue);
+    await modal.updateComplete;
+    const preview = modal.querySelector("cosmetic-preview-modal") as LitElement;
+    await preview.updateComplete;
+    const button = preview.querySelector<PurchaseButton>(
+      "[data-preview-action] purchase-button",
+    )!;
+    await button.updateComplete;
+    expect(button.priceHard).toBe(240);
+
+    button.requestCurrencyPurchase("hard");
+    await button.updateComplete;
+    button
+      .querySelector("confirm-dialog")!
+      .dispatchEvent(new CustomEvent("confirm"));
+    await vi.waitFor(() =>
+      expect(purchaseCosmetic).toHaveBeenCalledWith(
+        blue,
+        "hard",
+        expect.objectContaining({ kind: "tab", tab: "cosmetics" }),
+        240,
+      ),
+    );
+  });
+
+  it("offers nothing to buy in the preview of an item the player owns", async () => {
+    const owned = { ...red, relationship: "owned" as const };
+    const bundle = { ...starterBundle, packItems: [owned, flag] };
+    resolvedCatalog = [bundle];
+    const modal = await openStoreOnTab("bundles");
+    card(modal, bundle.key)!.onActivate!(bundle);
+    await modal.updateComplete;
+    await (modal.querySelector("pack-contents-dialog") as LitElement)
+      .updateComplete;
+    const item = document.body.querySelector<CosmeticCard>(
+      "[data-pack-contents-item] cosmetic-card",
+    )!;
+    item.onActivate!(item.resolved);
+    await modal.updateComplete;
+
+    const preview = modal.querySelector("cosmetic-preview-modal")!;
+    expect(preview).toBeTruthy();
+    expect(preview.querySelector("[data-preview-action]")).toBeNull();
+  });
+
   it("previews an uncolored pattern with its catalog colors, not the palette placeholder", async () => {
     const base: ResolvedCosmetic = {
       ...red,
@@ -1694,7 +1741,11 @@ describe("StoreModal cosmetic browser", () => {
     await modal.updateComplete;
     const preview = modal.querySelector("cosmetic-preview-modal")!;
     expect(preview).toBeTruthy();
-    expect(preview.querySelector("purchase-button")).toBeNull();
+    // The item is also sold on its own, so its preview offers it at its own
+    // price, not the bundle's.
+    const button = preview.querySelector<PurchaseButton>("purchase-button")!;
+    await button.updateComplete;
+    expect(button.priceHard).toBe(120);
     expect(dialog()).toBeNull();
     preview.dispatchEvent(new CustomEvent("close-preview"));
     await modal.updateComplete;

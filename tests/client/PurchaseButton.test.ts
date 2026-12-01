@@ -267,5 +267,21 @@ describe("PurchaseButton", () => {
 
       root.remove();
     });
+
+    it("leaves the preview's button out of the grid's rows", async () => {
+      const root = document.createElement("div");
+      const inGrid = make(0, "hard");
+      const inPreview = make(0, "dollar");
+      const preview = document.createElement("cosmetic-preview-modal");
+      preview.appendChild(inPreview);
+      root.append(inGrid, preview);
+      document.body.appendChild(root);
+
+      alignPurchaseRows(root);
+
+      expect(inGrid.reserveDollar).toBe(false);
+      expect(inPreview.reserveHard).toBe(false);
+      root.remove();
+    });
   });
 });

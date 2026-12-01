@@ -807,6 +807,8 @@ export function alignPurchaseRows(root: ParentNode): void {
   for (const button of root.querySelectorAll<PurchaseButton>(
     "purchase-button",
   )) {
+    // The preview's button sits alone over the grid, in no row.
+    if (button.closest("cosmetic-preview-modal")) continue;
     const card =
       button.closest<HTMLElement>("cosmetic-card, custom-currency-card") ??
       button;
