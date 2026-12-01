@@ -353,6 +353,33 @@ describe("CardEditor", () => {
     expect(editor.draft.background).toBe("bg_storm");
   });
 
+  it("a background just saved survives a new catalogue with no fresh profile", async () => {
+    const editor = new CardEditor();
+    const flares = ["cardBackground:bg_pacific", "cardBackground:bg_storm"];
+    const catalogue = {
+      cardBackgrounds: {
+        bg_pacific: { name: "bg_pacific" },
+        bg_storm: { name: "bg_storm" },
+      },
+    } as unknown as Cosmetics;
+    editor.useCatalogue(catalogue);
+    editor.seed(me(CARD, flares));
+    editor.pick({ kind: "background" }, "bg_storm");
+    api.save.mockResolvedValueOnce({
+      ok: true,
+      loadout: {
+        background: "bg_storm",
+        title: null,
+        taunt: null,
+        trackers: ["wins", "nukes_launched", "best_elo"],
+      },
+    });
+    expect(await editor.save()).toBe(true);
+    editor.useCatalogue({ ...catalogue } as Cosmetics);
+    expect(editor.saved.background).toBe("bg_storm");
+    expect(editor.draft.background).toBe("bg_storm");
+  });
+
   it("an unowned item blocks saving until bought or discarded", () => {
     const editor = new CardEditor();
     editor.seed(me(CARD, ["cardTracker:wins", "cardTracker:best_elo"]));

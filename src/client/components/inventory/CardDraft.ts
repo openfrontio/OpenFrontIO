@@ -959,6 +959,7 @@ export class CardEditor {
     if (showsSave(this.saved, landed.replaced, landed.sent)) return false;
     const before = this.saved;
     this.saved = cloneDraft(landed.stored);
+    this.storedBackground = this.saved.background;
     this.draft = rebase(this.saved, before, this.draft);
     return true;
   }
@@ -1046,6 +1047,7 @@ export class CardEditor {
         ? cloneDraft(storedDraft)
         : rebase(storedDraft, sent, this.draft);
     this.saved = storedDraft;
+    this.storedBackground = this.saved.background;
     // An edit made while it saved isn't saved: no "Saved" over it, and
     // Save card takes it at once.
     if (cardChanges(this.saved, this.draft).length > 0) {

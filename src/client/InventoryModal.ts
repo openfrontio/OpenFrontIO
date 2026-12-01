@@ -386,14 +386,14 @@ export class InventoryModal extends BaseModal {
       // refreshCatalog does: the error view would unmount the Player card
       // tab. A first load or a sign-out has none to keep.
       if (cosmetics === null && refresh && this.cosmetics !== null) return;
-      this.cosmetics = cosmetics;
+      this.setCatalogue(cosmetics);
       if (cosmetics !== null) this.catalogFetchedAt = Date.now();
       this.loadFailed = cosmetics === null;
     } catch {
       if (loadId !== this.inventoryLoadId) return;
       // A refresh that threw keeps what's shown too, as the null path does.
       if (refresh && this.cosmetics !== null) return;
-      this.cosmetics = null;
+      this.setCatalogue(null);
       this.loadFailed = true;
       if (this.ownershipState === "loading") this.ownershipState = "error";
     } finally {
@@ -1125,6 +1125,13 @@ export class InventoryModal extends BaseModal {
     </div>`;
   }
 
+  // Every catalogue the Inventory takes goes to the card editor too, so its
+  // background (and the thumbnail read from it) never names one that's gone.
+  private setCatalogue(cosmetics: Cosmetics | null): void {
+    this.cosmetics = cosmetics;
+    this.cardEditor.useCatalogue(cosmetics);
+  }
+
   private cardThumbnail(): string | null {
     if (this.userMeResponse === false) return null;
     const player = this.userMeResponse.player;
@@ -1394,7 +1401,7 @@ export class InventoryModal extends BaseModal {
   private async refreshCatalog(): Promise<void> {
     const fresh = await this.loadCatalog().catch(() => null);
     if (!fresh || !this.isModalOpen) return;
-    this.cosmetics = fresh;
+    this.setCatalogue(fresh);
     this.catalogFetchedAt = Date.now();
     this.priceEpoch++;
   }
