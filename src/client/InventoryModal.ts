@@ -5,9 +5,8 @@ import {
   Effect,
   effectTypeForSlot,
   Flag,
-  defaultCardBackground,
+  effectiveCardBackground,
   isNukeExplosionEffect,
-  ownedCardBackgrounds,
   ownsPlayerCard,
   Skin,
 } from "@openfront/shared/CosmeticSchemas";
@@ -1167,8 +1166,11 @@ export class InventoryModal extends BaseModal {
     // What the Player card tab last saved, else what the profile says.
     const background = this.cardEditor.isSeededWith(this.userMeResponse)
       ? this.cardEditor.saved.background
-      : (player.card?.background ??
-        defaultCardBackground(ownedCardBackgrounds(player.flares ?? [])));
+      : effectiveCardBackground(
+          player.card?.background,
+          player.flares ?? [],
+          (name) => this.cosmetics?.cardBackgrounds?.[name] !== undefined,
+        );
     if (!background) return null;
     return this.cosmetics?.cardBackgrounds?.[background]?.url ?? null;
   }

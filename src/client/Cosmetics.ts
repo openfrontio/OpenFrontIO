@@ -51,6 +51,7 @@ import {
   CARD_ITEM_GROUP,
   type CardItemType,
   isCardItemType,
+  isOfferedCardItem,
 } from "./components/card/CardItems";
 import {
   clearPendingPurchase,
@@ -2091,7 +2092,9 @@ function cardPackItem(
       | Record<string, CardItem>
       | undefined
   )?.[item.name];
-  if (card === undefined) return undefined;
+  if (card === undefined || !isOfferedCardItem(item.type, card)) {
+    return undefined;
+  }
   const key = `${item.type}:${item.name}`;
   return {
     type: item.type,

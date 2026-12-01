@@ -141,4 +141,29 @@ describe("a pack of card trackers (the Player bundle)", () => {
     ).toEqual(STATS.map((s) => `cardTracker:${s}`));
     dialog.remove();
   });
+
+  it("leaves out a free tracker and a tracker not named by its stat", () => {
+    const cosmetics = {
+      ...COSMETICS,
+      cardTrackers: {
+        ...COSMETICS.cardTrackers,
+        wins: tracker("wins"),
+        renamed: { ...tracker("conquests"), name: "renamed" },
+      },
+      packs: {
+        player_bundle: {
+          ...COSMETICS.packs!.player_bundle,
+          items: [
+            { type: "cardTracker", name: "wins" },
+            { type: "cardTracker", name: "renamed" },
+            { type: "cardTracker", name: "best_elo" },
+          ],
+        },
+      },
+    } as unknown as Cosmetics;
+    const pack = resolveCosmetics(cosmetics, me([]), null).find(
+      (r) => r.type === "cosmeticPack",
+    )!;
+    expect(pack.packItems?.map((i) => i.key)).toEqual(["cardTracker:best_elo"]);
+  });
 });

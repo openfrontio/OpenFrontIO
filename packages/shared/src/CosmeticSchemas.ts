@@ -213,16 +213,34 @@ export function ownedCardBackgrounds(flares: readonly string[]): string[] {
     .map((f) => f.slice("cardBackground:".length));
 }
 
-// The background a card shows when its loadout names none the player can
-// show (a background owner who never saved a card): of the owned names
-// `known` accepts (the game server passes "in the catalogue"), the first
-// sorted by name. Infra's loadout read picks it the same way, so the editor,
-// the game server and the API agree. Undefined when none is left.
+// Of the owned names `known` accepts, the first sorted by name: infra's
+// loadout read picks it the same way. Undefined when none is left.
 export function defaultCardBackground(
   owned: readonly string[],
-  known: (name: string) => boolean = () => true,
+  known: (name: string) => boolean,
 ): string | undefined {
   return owned.filter(known).sort()[0];
+}
+
+// The background a card shows: the saved one while it's owned and `known`
+// (in the catalogue), else the default. The game server, the Account page
+// and the Inventory all go through this so they show the same background;
+// `known` is required because skipping the catalogue check is how they
+// drifted apart.
+export function effectiveCardBackground(
+  saved: string | null | undefined,
+  flares: readonly string[],
+  known: (name: string) => boolean,
+): string | undefined {
+  if (
+    saved !== null &&
+    saved !== undefined &&
+    known(saved) &&
+    flares.includes(`cardBackground:${saved}`)
+  ) {
+    return saved;
+  }
+  return defaultCardBackground(ownedCardBackgrounds(flares), known);
 }
 
 // The one tracker rule: the API names every tracker by its stat, the shop
