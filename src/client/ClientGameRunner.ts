@@ -32,7 +32,7 @@ import {
 } from "@openfront/shared/WireSchemas";
 import { html, render as litRender } from "lit";
 import { ClientEnv } from "../client/ClientEnv";
-import { reloadForUpdate, translateText } from "../client/Utils";
+import { exitGame, reloadForUpdate, translateText } from "../client/Utils";
 import { rememberAdmitted } from "./AdmittedLobbies";
 import { clearSavedLooks } from "./components/card/SavedLooks";
 import { MapLayerController } from "./controllers/MapLayerController";
@@ -41,7 +41,11 @@ import { isDesktopShell } from "./DesktopShell";
 import { GameHealth } from "./GameHealth";
 import { GameMetrics } from "./GameMetrics";
 import { createRenderer, GameRenderer } from "./hud/GameRenderer";
-import { HUD_BUTTON_MAIN, hudModalHeader } from "./hud/HudModal";
+import {
+  HUD_BUTTON_MAIN,
+  HUD_BUTTON_QUIET,
+  hudModalHeader,
+} from "./hud/HudModal";
 import { GameHealthIndicators } from "./hud/layers/GameHealthIndicators";
 import { goldRateTracker } from "./hud/layers/lib/GoldRateTracker";
 import { OnboardingOverlay } from "./hud/layers/OnboardingOverlay";
@@ -1910,9 +1914,28 @@ function showErrorModal(
             class="m-0 min-h-0 overflow-auto rounded-lg border border-white/10 bg-black/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-white/85 select-text"
             .textContent=${content}
           ></pre>
-          <button type="button" class=${HUD_BUTTON_MAIN} @click=${copy}>
-            ${translateText("error_modal.copy_clipboard")}
-          </button>
+          <div class="flex gap-2">
+            ${
+              // A dialog that can't be closed covers the HUD, Exit included,
+              // so it offers the way out itself.
+              closable
+                ? ""
+                : html`<button
+                    type="button"
+                    class="${HUD_BUTTON_QUIET} flex-1"
+                    @click=${() => exitGame()}
+                  >
+                    ${translateText("error_modal.exit_game")}
+                  </button>`
+            }
+            <button
+              type="button"
+              class="${HUD_BUTTON_MAIN} flex-1"
+              @click=${copy}
+            >
+              ${translateText("error_modal.copy_clipboard")}
+            </button>
+          </div>
         </div>
       </div>
     `,
