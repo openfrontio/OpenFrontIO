@@ -3,17 +3,17 @@
   "id": "MississippiRiverDelta",
   "map": {
     "height": 1480,
-    "num_land_tiles": 670685,
+    "num_land_tiles": 660821,
     "width": 1800
   },
   "map16x": {
     "height": 370,
-    "num_land_tiles": 35008,
+    "num_land_tiles": 34904,
     "width": 450
   },
   "map4x": {
     "height": 740,
-    "num_land_tiles": 153060,
+    "num_land_tiles": 152800,
     "width": 900
   },
   "name": "Mississippi River Delta",
