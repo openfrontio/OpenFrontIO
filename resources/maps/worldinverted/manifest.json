@@ -953,6 +953,20 @@
   ],
   "categories": ["world", "fictional"],
   "id": "WorldInverted",
+  "layers": [
+    {
+      "alpha": 0.8,
+      "id": "landinverted",
+      "nukeable": true,
+      "placement": "land"
+    },
+    {
+      "alpha": 0.6,
+      "id": "waterinverted",
+      "nukeable": false,
+      "placement": "water"
+    }
+  ],
   "map": {
     "height": 1248,
     "num_land_tiles": 1561743,
