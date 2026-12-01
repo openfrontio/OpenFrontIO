@@ -1,5 +1,6 @@
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { currentPublicId } from "../../src/client/Auth";
 import {
   type LobbyStoreRow,
   lobbyStorePicks,
@@ -40,6 +41,11 @@ vi.mock("../../src/client/StoreTracking", async (importOriginal) => ({
 vi.mock("../../src/client/Api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Api")>()),
   getUserMe: vi.fn(async () => false),
+}));
+
+vi.mock("../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
+  currentPublicId: vi.fn(() => "player-a"),
 }));
 
 vi.mock("../../src/client/InGameModal", () => ({
@@ -171,6 +177,7 @@ describe("<lobby-store-row>", () => {
       .mockReset()
       .mockResolvedValue({ kind: "owned", fresh: false });
     for (const fn of Object.values(tracker)) fn.mockReset();
+    vi.mocked(currentPublicId).mockReturnValue("player-a");
   });
 
   afterEach(() => {
@@ -196,6 +203,10 @@ describe("<lobby-store-row>", () => {
 
   async function buyDeal(row: LobbyStoreRow): Promise<void> {
     await openDeal(row);
+    await confirmDeal(row);
+  }
+
+  async function confirmDeal(row: LobbyStoreRow): Promise<void> {
     const button = row.querySelector<PurchaseButton>(
       "cosmetic-preview-modal purchase-button",
     )!;
@@ -245,7 +256,7 @@ describe("<lobby-store-row>", () => {
         "hard",
         PLACEMENT,
         undefined,
-        undefined,
+        "player-a",
         60,
       ),
     );
@@ -254,6 +265,24 @@ describe("<lobby-store-row>", () => {
     // Bought: the preview closes.
     await vi.waitFor(() =>
       expect(row.querySelector("cosmetic-preview-modal")).toBeNull(),
+    );
+  });
+
+  it("buys only as the account the preview opened as", async () => {
+    const row = await mount();
+    await openDeal(row);
+    // Another account signs in while the preview is open.
+    vi.mocked(currentPublicId).mockReturnValue("player-b");
+    await confirmDeal(row);
+    await vi.waitFor(() =>
+      expect(purchaseCosmeticInPlace).toHaveBeenCalledWith(
+        picks[0],
+        "hard",
+        PLACEMENT,
+        undefined,
+        "player-a",
+        60,
+      ),
     );
   });
 

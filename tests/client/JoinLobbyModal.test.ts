@@ -814,4 +814,27 @@ describe("JoinLobbyModal lobby_store test", () => {
     expect(storeRow(m)).toBeNull();
     expect(experimentMocks.uiAssignment).toHaveBeenCalledTimes(2);
   });
+
+  it("decides again for the account a portal sign-in brings, once its groups load", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("store_row"));
+    const m = shownLobby();
+    m.decideStoreArm();
+    expect(storeRow(m)).not.toBeNull();
+
+    // The old account's row goes, and nothing is decided while the new
+    // account's groups load (uiAssignment says null then).
+    m.onSessionReauth();
+    experimentMocks.uiAssignment.mockReturnValue(null);
+    m.decideStoreArm();
+    expect(storeRow(m)).toBeNull();
+    expect(experimentMocks.uiAssignment).toHaveBeenCalledOnce();
+
+    experimentMocks.uiAssignment.mockReturnValue(arm("control"));
+    m.onExperimentsChanged();
+    m.decideStoreArm();
+    expect(storeRow(m)).toBeNull();
+    expect(experimentMocks.uiAssignment).toHaveBeenCalledTimes(2);
+    // Each account's arm posts its own exposure.
+    expect(experimentMocks.recordExposure).toHaveBeenCalledTimes(2);
+  });
 });

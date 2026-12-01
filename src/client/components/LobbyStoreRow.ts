@@ -2,6 +2,7 @@ import type { StorePlacement } from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { getUserMe } from "../Api";
+import { currentPublicId } from "../Auth";
 import {
   fetchCosmetics,
   groupCosmeticVariants,
@@ -82,6 +83,11 @@ export class LobbyStoreRow extends LitElement {
   @state() private viewing: ResolvedCosmetic | null = null;
   /** The item open in the full-screen in-game preview. */
   @state() private previewing: ResolvedCosmetic | null = null;
+  // The account signed in when the preview or dialog opened. Its buy is sent
+  // only as this account (purchaseCosmeticInPlace's signedInAs): a sign-in
+  // while it is open must not charge an account it never showed. Null (no
+  // account known then) refuses the buy.
+  private openedAs: string | null = null;
 
   private tracker: StoreTracker | null = null;
   private loadSeq = 0;
@@ -208,6 +214,7 @@ export class LobbyStoreRow extends LitElement {
 
   private open(resolved: ResolvedCosmetic): void {
     this.trackClick(resolved);
+    this.openedAs = currentPublicId();
     if (isPreviewableCosmetic(resolved)) this.previewing = resolved;
     else this.viewing = resolved;
   }
@@ -226,7 +233,7 @@ export class LobbyStoreRow extends LitElement {
       method,
       PLACEMENT,
       undefined,
-      undefined,
+      this.openedAs,
       // What the confirm box showed: the server refuses to charge more.
       shownAmount,
     );
