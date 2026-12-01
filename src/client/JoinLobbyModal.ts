@@ -1,4 +1,9 @@
-import { GameMode, GameType, maps } from "@openfront/engine-api/game/GameTypes";
+import {
+  CustomGameMap,
+  GameMode,
+  GameType,
+  maps,
+} from "@openfront/engine-api/game/GameTypes";
 import { GAME_ID_REGEX, GameConfig } from "@openfront/engine-api/Schemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
@@ -47,6 +52,8 @@ import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
 import { openReplayViewer } from "./replay/ReplayEntry";
+import type { LobbyScenarioRef } from "./scenario/LobbyScenario";
+import "./scenario/LobbyScenarioCard";
 import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
 import "./components/LobbyPlayerView";
@@ -78,6 +85,8 @@ export class JoinLobbyModal extends BaseModal {
   @state() private currentLobbyId: string = "";
   @state() private currentClientID: string = "";
   @state() private nationCount: number = 0;
+  // The scenario the lobby starts from, if the host picked one.
+  @state() private scenario: LobbyScenarioRef | null = null;
   @state() private lobbyStartAt: number | null = null;
   @state() private serverTimeOffset: number = 0;
   @state() private isConnecting: boolean = true;
@@ -414,10 +423,14 @@ export class JoinLobbyModal extends BaseModal {
                             .isPublicGame=${
                               this.gameConfig?.gameType === GameType.Public
                             }
-                            .nationCount=${nationsConfigToSlider(
-                              this.gameConfig?.nations ?? "default",
-                              this.nationCount,
-                            )}
+                            .nationCount=${
+                              this.scenario === null
+                                ? nationsConfigToSlider(
+                                    this.gameConfig?.nations ?? "default",
+                                    this.nationCount,
+                                  )
+                                : 0
+                            }
                           ></lobby-player-view>
                         `
                       : ""
@@ -784,6 +797,7 @@ export class JoinLobbyModal extends BaseModal {
     this.gameConfig = null;
     this.players = [];
     this.nationCount = 0;
+    this.scenario = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
     this.lobbyCreatorClientID = null;
@@ -844,6 +858,7 @@ export class JoinLobbyModal extends BaseModal {
     this.currentLobbyId = "";
     this.currentClientID = "";
     this.nationCount = 0;
+    this.scenario = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
     this.lobbyCreatorClientID = null;
@@ -932,6 +947,13 @@ export class JoinLobbyModal extends BaseModal {
 
   private renderGameConfig(): TemplateResult {
     if (!this.gameConfig) return html``;
+    // A scenario's snapshot decides the map and the game's settings.
+    if (this.scenario !== null) {
+      return html`<lobby-scenario-card
+        class="block mb-6"
+        .scenario=${this.scenario}
+      ></lobby-scenario-card>`;
+    }
 
     const c = this.gameConfig;
     const mapName = getMapName(c.gameMap);
@@ -1018,6 +1040,7 @@ export class JoinLobbyModal extends BaseModal {
     }
     this.lobbyStartAt = lobby.startsAt ?? null;
     this.syncCountdownTimer();
+    this.scenario = ("scenario" in lobby ? lobby.scenario : undefined) ?? null;
     if (lobby.gameConfig) {
       const mapChanged = this.gameConfig?.gameMap !== lobby.gameConfig.gameMap;
       this.gameConfig = lobby.gameConfig;
@@ -1118,7 +1141,8 @@ export class JoinLobbyModal extends BaseModal {
   // --- Nation count ---
 
   private async loadNationCount() {
-    if (!this.gameConfig) {
+    // A scenario's Custom map has no manifest until its bundle loads.
+    if (!this.gameConfig || this.gameConfig.gameMap === CustomGameMap) {
       this.nationCount = 0;
       return;
     }

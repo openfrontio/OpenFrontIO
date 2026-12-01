@@ -534,6 +534,15 @@ the editor when it ends. No upload.
   `set_lobby_scenario` intent: `{id, version, hash}` and the playable
   nation ids, which the host's client reads from the bundle. Setting null
   clears it, and the lobby gets back its map and player cap.
+- In the client, the host modal offers the picker (`<scenario-picker-panel
+  lobby>`) to hosts with the entitlement while the lobby isn't listed. The
+  server sends no reply to an intent it refuses, so the client checks the
+  two refusals itself before it sends one: a team lobby, and more seated
+  players than playable nations. Either shows a toast instead.
+- While a scenario is set, the host's map and settings are hidden. The host
+  and joiners see a card instead (`LobbyScenarioCard`) with the scenario's
+  name, thumbnail and playable nation count, or why this client can't play
+  it, with a retry. The host's card has a button that clears it.
 - The lobby seats exactly the number of playable nations; the host can't
   change the cap. While a scenario is set, the map is Custom, map changes
   are ignored, and the lobby can't be a team game.
@@ -544,16 +553,27 @@ the editor when it ends. No upload.
 - The server never fetches the bundle and does not simulate. It puts the
   scenario block in the start info and runs the game as usual, so starting
   a scenario game adds no API dependency to the game servers.
-- Each client downloads the bundle by id and version, verifies the hash from
-  the start info, and checks the assignments against the playable nations
-  in the snapshot itself, not the header's copy of that list (the restore
-  check in "Starting a game from a bundle"). A client that finds a mismatch
+- Each client downloads the bundle by id and version as soon as lobby_info
+  names it, so the start doesn't wait on the download, and verifies it
+  against the lobby's hash (`LobbyScenario.ts`). It keeps one bundle, the
+  lobby's current one, and downloads again only when the id, version or
+  hash changes. A failed download isn't repeated on every lobby_info; the
+  card's retry and the start try it again. Clients don't load the Custom map
+  at prestart: it comes with the bundle.
+- At start, the client waits for that bundle, checks it against the start
+  info's hash, loads its map and hands its snapshot to the worker. If any of
+  that fails, it shows an error saying why instead of starting. The worker
+  checks the assignments against the playable nations in the snapshot
+  itself, not the header's copy of that list (the restore check in
+  "Starting a game from a bundle"), and a client that finds a mismatch
   refuses to start. The nation list comes from the host's client, so only a
   modified host can send a bad start, and it breaks only that host's own
   private game.
 - Each client then restores the snapshot and applies the assignments. The
   game type comes from the start info, not the snapshot: a bundle's
-  snapshot is singleplayer, and a lobby's game is private.
+  snapshot is singleplayer, and a lobby's game is private. The client's own
+  config is the snapshot's with the lobby's game type too, so its rules
+  match the worker's.
 - The server can't replay a scenario game to settle a disputed winner,
   since it has no bundle. The record keeps the vote.
 - Rejoining works unchanged: the server replays turns from the start, and the
