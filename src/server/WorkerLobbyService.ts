@@ -231,6 +231,7 @@ export class WorkerLobbyService {
         featured: g.isFeatured() ? true : undefined,
         autoStartAt: gi.autoStartAt,
         custom: g.isFeatured() ? undefined : true,
+        scenario: gi.scenario,
       } satisfies InternalGameInfo;
     });
     this.sendToMaster({

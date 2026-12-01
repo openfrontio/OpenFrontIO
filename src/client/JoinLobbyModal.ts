@@ -54,6 +54,10 @@ import { JoinLobbyEvent } from "./Main";
 import { openReplayViewer } from "./replay/ReplayEntry";
 import type { LobbyScenarioRef } from "./scenario/LobbyScenario";
 import "./scenario/LobbyScenarioCard";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "./scenario/ScenariosApi";
 import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
 import "./components/LobbyPlayerView";
@@ -591,16 +595,27 @@ export class JoinLobbyModal extends BaseModal {
 
   private renderHostedLobbyRow(lobby: PublicGameInfo) {
     const c = lobby.gameConfig;
-    const mapName = c ? (getMapName(c.gameMap) ?? c.gameMap) : "";
-    const thumbnailUrl = c
-      ? assetUrl(
-          `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
-        )
-      : "";
+    // A scenario lobby plays on the scenario's map, so it shows the scenario
+    // rather than the Custom map. Its snapshot has its own settings, so the
+    // lobby's don't apply and get no chips.
+    const scenario = lobby.scenario;
+    const mapName = scenario
+      ? (publishedScenarioName(scenario.id, () => this.requestUpdate()) ??
+        translateText("scenario_picker.lobby_label"))
+      : c
+        ? (getMapName(c.gameMap) ?? c.gameMap)
+        : "";
+    const thumbnailUrl = scenario
+      ? scenarioThumbnailUrl(scenario.id, scenario.version)
+      : c
+        ? assetUrl(
+            `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
+          )
+        : "";
     // Nation count for this map isn't loaded pre-join, so the numeric-nations
     // default comparison is skipped in the row chips.
-    const settings = c ? notableLobbySettings(c, null) : [];
-    const disabledUnitCount = c?.disabledUnits?.length ?? 0;
+    const settings = c && !scenario ? notableLobbySettings(c, null) : [];
+    const disabledUnitCount = scenario ? 0 : (c?.disabledUnits?.length ?? 0);
     // A featured lobby names itself; the map drops to the subtitle so nothing
     // is lost. Interpolated by lit as TEXT, never markup — emoji render because
     // they are ordinary codepoints, and the accent comes from a closed set so a

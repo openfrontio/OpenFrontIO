@@ -189,6 +189,29 @@ export async function getPublishedScenario(
   }
 }
 
+// Names for the lobby lists, which re-render on every update: one request
+// per scenario. Null while it's fetched, and for good if it fails.
+const scenarioNames = new Map<string, string | null>();
+
+/**
+ * A published scenario's name, or undefined until it has been fetched:
+ * `onLoaded` runs once it has, so the caller can re-render. Safe to call
+ * every render.
+ */
+export function publishedScenarioName(
+  id: string,
+  onLoaded: () => void,
+): string | undefined {
+  if (scenarioNames.has(id)) return scenarioNames.get(id) ?? undefined;
+  scenarioNames.set(id, null);
+  void getPublishedScenario(id).then((detail) => {
+    if (typeof detail === "string") return;
+    scenarioNames.set(id, detail.name);
+    onLoaded();
+  });
+  return undefined;
+}
+
 /**
  * A published version's bundle, gzipped as it was uploaded: what
  * loadScenarioBundle reads. One over MAX_BUNDLE_DOWNLOAD_BYTES is not

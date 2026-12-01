@@ -1,4 +1,8 @@
-import { GameMapType } from "@openfront/engine-api/game/GameTypes";
+import {
+  CustomGameMap,
+  GameMapId,
+  GameMapType,
+} from "@openfront/engine-api/game/GameTypes";
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { PublicGameInfo } from "@openfront/shared/WireSchemas";
 import { html, nothing, svg, TemplateResult } from "lit";
@@ -117,8 +121,10 @@ class MapAspectRatioCache {
    * Fetch the ratio for `mapType` if it isn't known yet, calling `onLoaded`
    * once it lands so the caller can re-render. Safe to call every render.
    */
-  ensure(mapType: GameMapType | undefined, onLoaded: () => void): void {
-    if (mapType === undefined) return;
+  ensure(mapType: GameMapId | undefined, onLoaded: () => void): void {
+    // A scenario lobby's Custom map has no manifest to fetch, and getMapData
+    // throws for it.
+    if (mapType === undefined || mapType === CustomGameMap) return;
     if (this.ratios.has(mapType) || this.pending.has(mapType)) return;
     this.pending.add(mapType);
     terrainMapFileLoader
@@ -156,6 +162,12 @@ export interface LobbyCardOptions {
   viewerTrusted?: boolean;
   /** Card height; defaults to the homepage's fill-the-grid-cell sizing. */
   heightClass?: string;
+  /**
+   * A scenario lobby, shown by the scenario's name and thumbnail rather than
+   * the Custom map. The caller fetches them, so the homepage doesn't load
+   * the scenario API.
+   */
+  scenario?: { name: string; thumbnailUrl: string };
 }
 
 /**
@@ -195,9 +207,10 @@ export function lobbyCard({
   blocked = false,
   viewerTrusted = false,
   heightClass = "h-44 sm:h-full",
+  scenario,
 }: LobbyCardOptions): TemplateResult {
   const mapType = lobby.gameConfig!.gameMap as GameMapType;
-  const mapName = getMapName(lobby.gameConfig?.gameMap);
+  const mapName = scenario?.name ?? getMapName(lobby.gameConfig?.gameMap);
   // A featured lobby names itself; the map drops to the subtitle line.
   const title = (lobby.featured ? lobby.label : undefined) ?? mapName;
   const subtitleLine =
@@ -238,7 +251,10 @@ export function lobbyCard({
       class="group @container relative block w-full ${heightClass} overflow-hidden rounded-2xl bg-surface text-left uppercase text-white transition-shadow duration-200 hover:shadow-[var(--shadow-lobby-card-hover)] ${state}"
     >
       <img
-        src=${terrainMapFileLoader.getMapData(mapType).webpPath}
+        src=${
+          scenario?.thumbnailUrl ??
+          terrainMapFileLoader.getMapData(mapType).webpPath
+        }
         alt=${mapName ?? mapType}
         draggable="false"
         class="pointer-events-none absolute inset-0 size-full select-none transition-transform duration-200 ${image}"
