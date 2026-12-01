@@ -1,7 +1,10 @@
 import { PartialGameRecord } from "@openfront/shared/WireSchemas";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { finalizeGameRecord } from "../../src/server/Archive";
-import { noteDeploymentActive } from "../../src/server/DeploymentActivity";
+import {
+  noteDeploymentActive,
+  resetDeploymentActivity,
+} from "../../src/server/DeploymentActivity";
 
 // The deployment stamps finalizeGameRecord adds before upload. `site` groups
 // blue and green under one key, which infra uses as the region for its
@@ -24,7 +27,7 @@ describe("finalizeGameRecord", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
-    noteDeploymentActive(true);
+    resetDeploymentActivity();
   });
 
   test("records the site the server registered under", () => {
@@ -47,19 +50,32 @@ describe("finalizeGameRecord", () => {
     expect(finalizeGameRecord(partial).site).toBeUndefined();
   });
 
-  test("stamps the archive time while the deployment is live", () => {
+  const openedAt = (lobbyCreatedAt: number) =>
+    ({ ...partial, info: { lobbyCreatedAt } }) as unknown as PartialGameRecord;
+
+  test("stamps the archive time for a lobby opened while live", () => {
     vi.useFakeTimers({ now: 5_000 });
-    expect(finalizeGameRecord(partial).lastActiveAt).toBe(5_000);
+    expect(finalizeGameRecord(openedAt(4_000)).lastActiveAt).toBe(5_000);
   });
 
-  test("stamps when the deployment stopped being live", () => {
+  test("stamps when the deployment stopped being live for a lobby opened idle", () => {
     noteDeploymentActive(false, 1_000);
     // A repeated inactive report keeps the first one.
     noteDeploymentActive(false, 2_000);
     vi.useFakeTimers({ now: 9_000 });
-    expect(finalizeGameRecord(partial).lastActiveAt).toBe(1_000);
+    expect(finalizeGameRecord(openedAt(3_000)).lastActiveAt).toBe(1_000);
+    // A lobby opened before the drain was opened while live.
+    expect(finalizeGameRecord(openedAt(500)).lastActiveAt).toBe(9_000);
+  });
 
-    noteDeploymentActive(true);
-    expect(finalizeGameRecord(partial).lastActiveAt).toBe(9_000);
+  test("a lobby opened while idle keeps that stamp after the deployment is live again", () => {
+    noteDeploymentActive(false, 1_000);
+    noteDeploymentActive(true, 3_600_000);
+    vi.useFakeTimers({ now: 7_300_000 });
+    expect(finalizeGameRecord(openedAt(2_000_000)).lastActiveAt).toBe(1_000);
+    // One opened after it went live again counts as live.
+    expect(finalizeGameRecord(openedAt(4_000_000)).lastActiveAt).toBe(
+      7_300_000,
+    );
   });
 });

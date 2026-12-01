@@ -108,6 +108,6 @@ export function finalizeGameRecord(
     subdomain: ServerEnv.subdomain(),
     domain: ServerEnv.domain(),
     site: registeredSite(),
-    lastActiveAt: deploymentLastActiveAt(),
+    lastActiveAt: deploymentLastActiveAt(clientRecord.info.lobbyCreatedAt),
   };
 }

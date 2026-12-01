@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import {
   deploymentLastActiveAt,
-  noteDeploymentActive,
+  resetDeploymentActivity,
 } from "../../src/server/DeploymentActivity";
 import { WorkerLobbyService } from "../../src/server/WorkerLobbyService";
 import { mockLogger } from "../util/GameServerHarness";
@@ -114,18 +114,22 @@ describe("WorkerLobbyService deployment drain flag", () => {
   describe("last active time", () => {
     afterEach(() => {
       vi.useRealTimers();
-      noteDeploymentActive(true);
+      resetDeploymentActivity();
     });
 
-    it("holds the moment the deployment drained until it is live again", () => {
+    it("records the idle period from the drain until it is live again", () => {
       vi.useFakeTimers({ now: 1_000 });
       emitBroadcast(false);
       vi.setSystemTime(60_000);
       emitBroadcast(false, 1001);
-      expect(deploymentLastActiveAt()).toBe(1_000);
+      expect(deploymentLastActiveAt(30_000)).toBe(1_000);
 
       emitBroadcast(true, 1002);
-      expect(deploymentLastActiveAt()).toBe(60_000);
+      vi.setSystemTime(90_000);
+      // Opened inside the idle period, which began at the first drain report.
+      expect(deploymentLastActiveAt(30_000)).toBe(1_000);
+      // Opened after it went live again.
+      expect(deploymentLastActiveAt(70_000)).toBe(90_000);
     });
   });
 });
