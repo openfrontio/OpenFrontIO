@@ -13,18 +13,26 @@ import {
 import { COSMETICS_CHANGED } from "../Experiments";
 import { featuredSections } from "../FeaturedPicks";
 import { showInGameAlert } from "../InGameModal";
+import { type PricedItem, shownPrice } from "../ShownPrice";
 import { StoreTracker } from "../StoreTracking";
 import { translateText } from "../Utils";
-import { cosmeticDisplayName } from "./CosmeticPresentation";
+import {
+  cosmeticDisplayName,
+  cosmeticSelectionLabel,
+} from "./CosmeticPresentation";
 import "./CosmeticCard";
+import { isPreviewableCosmetic } from "./CosmeticPreviewBubble";
+import "./CosmeticPreviewModal";
 import "./inventory/InventoryBuyDialog";
+import "./PurchaseButton";
 
 // The join lobby's store row: the treatment arm of the lobby_store ui test
 // (infra docs/ui-experiments.md). Everything the player can buy in place, the
 // store's Featured picks first (the flash deal, then new, then on sale), as
-// many as fit up to five, with arrows to cycle through the rest. A card opens the item's
-// buy dialog over the lobby, bought in place; every event and purchase placed
-// as join_lobby.
+// many as fit up to five, with arrows to cycle through the rest. A card opens
+// the item's in-game preview over the lobby with its buy button (a flag or
+// crown, which has none, its buy dialog), bought in place; every event and
+// purchase placed as join_lobby.
 
 const PLACEMENT: StorePlacement = { kind: "join_lobby" };
 const ROW_MAX = 5;
@@ -70,8 +78,10 @@ export class LobbyStoreRow extends LitElement {
   @state() private perRow = ROW_MAX;
   /** Where the shown row starts in picks; the arrows move it a row. */
   @state() private start = 0;
-  /** The item whose buy dialog is open. */
+  /** The flag or crown whose buy dialog is open. */
   @state() private viewing: ResolvedCosmetic | null = null;
+  /** The item open in the full-screen in-game preview. */
+  @state() private previewing: ResolvedCosmetic | null = null;
 
   private tracker: StoreTracker | null = null;
   private loadSeq = 0;
@@ -198,12 +208,13 @@ export class LobbyStoreRow extends LitElement {
 
   private open(resolved: ResolvedCosmetic): void {
     this.trackClick(resolved);
-    this.viewing = resolved;
+    if (isPreviewableCosmetic(resolved)) this.previewing = resolved;
+    else this.viewing = resolved;
   }
 
   // Buys in place (purchaseCosmeticInPlace): purchaseCosmetic reloads the
-  // page, which would take the player out of the lobby. Owned: the dialog
-  // closes, and the fresh profile it broadcasts picks again, so the item
+  // page, which would take the player out of the lobby. Owned: the preview or
+  // dialog closes, and the fresh profile it broadcasts picks again, so the item
   // leaves the row. A shortfall goes back to the button's box.
   private async buy(
     resolved: ResolvedCosmetic,
@@ -222,6 +233,7 @@ export class LobbyStoreRow extends LitElement {
     switch (outcome.kind) {
       case "owned":
         this.viewing = null;
+        this.previewing = null;
         if (outcome.notice) await showInGameAlert(outcome.notice);
         return;
       case "insufficient":
@@ -252,6 +264,40 @@ export class LobbyStoreRow extends LitElement {
         this.buy(viewing, method, shown)}
       .onClose=${() => (this.viewing = null)}
     ></inventory-buy-dialog>`;
+  }
+
+  private renderPreview() {
+    const previewing = this.previewing;
+    if (previewing === null) return nothing;
+    return html`<cosmetic-preview-modal
+      .resolved=${previewing}
+      .action=${this.renderBuy(previewing)}
+      @close-preview=${() => (this.previewing = null)}
+    ></cosmetic-preview-modal>`;
+  }
+
+  // The buy dialog's button: the same shownPrice values, bought in place.
+  private renderBuy(resolved: ResolvedCosmetic) {
+    const priced = resolved.cosmetic as PricedItem | null;
+    if (priced === null) return undefined;
+    const hard = shownPrice(priced, "hard");
+    const soft = shownPrice(priced, "soft");
+    return html`<purchase-button
+      .priceHard=${hard?.price ?? null}
+      .priceSoft=${soft?.price ?? null}
+      .listPriceHard=${hard?.listPrice ?? null}
+      .listPriceSoft=${soft?.listPrice ?? null}
+      .promotion=${priced.promotion ?? null}
+      .rarity=${resolved.cosmetic?.rarity ?? "common"}
+      .itemName=${cosmeticSelectionLabel(resolved)}
+      .busyKey=${resolved.key}
+      .onPurchaseHard=${
+        hard ? (shown?: number) => this.buy(resolved, "hard", shown) : undefined
+      }
+      .onPurchaseSoft=${
+        soft ? (shown?: number) => this.buy(resolved, "soft", shown) : undefined
+      }
+    ></purchase-button>`;
   }
 
   render() {
@@ -295,7 +341,7 @@ export class LobbyStoreRow extends LitElement {
           </div>
           ${this.renderArrow(this.perRow)}
         </div>
-        ${this.renderDialog()}
+        ${this.renderDialog()} ${this.renderPreview()}
       </section>
     `;
   }

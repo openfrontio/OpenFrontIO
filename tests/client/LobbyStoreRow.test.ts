@@ -197,7 +197,7 @@ describe("<lobby-store-row>", () => {
   async function buyDeal(row: LobbyStoreRow): Promise<void> {
     await openDeal(row);
     const button = row.querySelector<PurchaseButton>(
-      "inventory-buy-dialog purchase-button",
+      "cosmetic-preview-modal purchase-button",
     )!;
     button.requestCurrencyPurchase("hard");
     await button.updateComplete;
@@ -206,13 +206,31 @@ describe("<lobby-store-row>", () => {
       .dispatchEvent(new CustomEvent("confirm"));
   }
 
-  it("shows no price on the cards; a card opens its item's buy dialog", async () => {
+  it("shows no price on the cards; a card opens its in-game preview, a flag its buy dialog", async () => {
     const row = await mount();
     expect(row.querySelector("cosmetic-card purchase-button")).toBeNull();
-    expect(row.querySelector("inventory-buy-dialog")).toBeNull();
+    expect(row.querySelector("cosmetic-preview-modal")).toBeNull();
+
     await openDeal(row);
+    const preview = row.querySelector("cosmetic-preview-modal")!;
+    expect(preview.querySelector("h2")?.textContent).toContain("Deal");
+    const button = preview.querySelector<PurchaseButton>(
+      "[data-preview-action] purchase-button",
+    )!;
+    expect(button.priceHard).toBe(60);
+    expect(row.querySelector("inventory-buy-dialog")).toBeNull();
+    preview.dispatchEvent(new CustomEvent("close-preview"));
+    await row.updateComplete;
+    expect(row.querySelector("cosmetic-preview-modal")).toBeNull();
+
+    // A flag has no in-game look to preview.
+    row
+      .querySelector<HTMLButtonElement>('[data-cosmetic-key="flag:fresh"]')!
+      .click();
+    await row.updateComplete;
+    expect(row.querySelector("cosmetic-preview-modal")).toBeNull();
     const dialog = row.querySelector("inventory-buy-dialog")!;
-    expect(dialog.querySelector("h2")?.textContent).toContain("Deal");
+    expect(dialog.querySelector("h2")?.textContent).toContain("Fresh");
     dialog.querySelector<HTMLButtonElement>("[data-buy-close]")!.click();
     await row.updateComplete;
     expect(row.querySelector("inventory-buy-dialog")).toBeNull();
@@ -233,9 +251,9 @@ describe("<lobby-store-row>", () => {
     );
     // purchaseCosmetic reloads the page, which would leave the lobby.
     expect(purchaseCosmetic).not.toHaveBeenCalled();
-    // Bought: the dialog closes.
+    // Bought: the preview closes.
     await vi.waitFor(() =>
-      expect(row.querySelector("inventory-buy-dialog")).toBeNull(),
+      expect(row.querySelector("cosmetic-preview-modal")).toBeNull(),
     );
   });
 
