@@ -1918,20 +1918,39 @@ export class StoreModal extends BaseModal {
     }
   }
 
+  /**
+   * The previewed item's buy button, from the item as the catalog and profile
+   * in hand resolve it: the preview keeps the item it opened on, so a refresh
+   * (a new price, a purchase elsewhere) reaches the button only through this.
+   * None once the item is owned or no longer sold.
+   */
+  private renderPreviewAction(key: string): TemplateResult | undefined {
+    const items = this.resolvedPurchasables();
+    const current =
+      items.find((item) => item.key === key) ??
+      items
+        .flatMap((item) => item.packItems ?? [])
+        .find(
+          (item) => item.key === key && item.relationship === "purchasable",
+        );
+    // Previewable items are never subscriptions, so the "Switch" label never
+    // applies.
+    return current ? this.renderPurchaseAction(current, false) : undefined;
+  }
+
   protected renderHeaderSlot() {
     return html`${this.renderHeader()} ${this.renderSaleBanner()}
     ${
       this.previewingCosmetic
         ? html`<cosmetic-preview-modal
             .resolved=${this.previewingCosmetic}
-            .action=${
-              this.previewingCosmetic.relationship === "purchasable"
-                ? // Previewable items are never subscriptions, so the
-                  // "Switch" label never applies.
-                  this.renderPurchaseAction(this.previewingCosmetic, false)
-                : nothing
-            }
+            .action=${this.renderPreviewAction(this.previewingCosmetic.key)}
             @close-preview=${() => {
+              this.previewingCosmetic = null;
+              this.requestUpdate();
+            }}
+            @top-up=${() => {
+              // "Get Plutonium" goes to Packs, which the preview would cover.
               this.previewingCosmetic = null;
               this.requestUpdate();
             }}

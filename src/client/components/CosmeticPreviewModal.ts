@@ -55,7 +55,7 @@ export class CosmeticPreviewModal extends LitElement {
 
   /** How to buy the item, from the opener. Nothing for an owned item. */
   @property({ attribute: false })
-  action: TemplateResult | typeof nothing = nothing;
+  action?: TemplateResult;
 
   @state()
   private selectedPrimary: string = DEFAULT;
@@ -398,7 +398,7 @@ export class CosmeticPreviewModal extends LitElement {
         <!-- Skin colors (catalog palettes), team colors (team-game look) and
              the buy action -->
         ${
-          hasPalettes || this.action !== nothing
+          hasPalettes || this.action !== undefined
             ? html`
                 <div
                   class="flex flex-wrap items-center gap-x-6 gap-y-2 px-6 py-2 border-t border-white/10 bg-zinc-900/80"
@@ -422,7 +422,7 @@ export class CosmeticPreviewModal extends LitElement {
                       : nothing
                   }
                   ${
-                    this.action !== nothing
+                    this.action !== undefined
                       ? html`<div data-preview-action class="ml-auto w-48">
                           ${this.action}
                         </div>`

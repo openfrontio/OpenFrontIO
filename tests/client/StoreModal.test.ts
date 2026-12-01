@@ -1659,6 +1659,54 @@ describe("StoreModal cosmetic browser", () => {
     );
   });
 
+  it("updates the preview's button when a refresh changes the item", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    card(modal, blue.key)!.onActivate!(blue);
+    await modal.updateComplete;
+    const button = () =>
+      modal.querySelector<PurchaseButton>(
+        "cosmetic-preview-modal [data-preview-action] purchase-button",
+      );
+    expect(button()!.priceHard).toBe(240);
+
+    // A new catalog raises the price...
+    const raised = { ...blue, cosmetic: { ...pattern, priceHard: 300 } };
+    resolvedCatalog = [red, raised, green, flag];
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    await modal.onUserMe(false);
+    await modal.updateComplete;
+    expect(button()!.priceHard).toBe(300);
+
+    // ...and once the player owns it there is nothing left to buy.
+    resolvedCatalog = [red, { ...raised, relationship: "owned" }, green, flag];
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    await modal.onUserMe(false);
+    await modal.updateComplete;
+    const preview = modal.querySelector("cosmetic-preview-modal") as LitElement;
+    await preview.updateComplete;
+    expect(preview.querySelector("[data-preview-action]")).toBeNull();
+  });
+
+  it("closes the preview when its button goes to buy Plutonium", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    card(modal, blue.key)!.onActivate!(blue);
+    await modal.updateComplete;
+    const button = modal.querySelector(
+      "cosmetic-preview-modal [data-preview-action] purchase-button",
+    )!;
+
+    const topUp = new CustomEvent("top-up", {
+      bubbles: true,
+      cancelable: true,
+    });
+    button.dispatchEvent(topUp);
+    await modal.updateComplete;
+
+    expect(modal.querySelector("cosmetic-preview-modal")).toBeNull();
+    // The dialog still navigates to Packs itself.
+    expect(topUp.defaultPrevented).toBe(false);
+  });
+
   it("offers nothing to buy in the preview of an item the player owns", async () => {
     const owned = { ...red, relationship: "owned" as const };
     const bundle = { ...starterBundle, packItems: [owned, flag] };
