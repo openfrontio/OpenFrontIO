@@ -2,8 +2,9 @@ import { html, LitElement, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { ResolvedCosmetic } from "../Cosmetics";
 import { translateText } from "../Utils";
+import { isCardItemType } from "./card/CardItems";
 
-/** Skins, patterns and effects can be rendered in-game; flags, crowns, subscriptions and packs can't. */
+/** Skins, patterns and effects can be rendered in-game; flags, crowns, subscriptions, packs and card items (a pack's trackers) can't. */
 export function isPreviewableCosmetic(
   resolved: ResolvedCosmetic | null | undefined,
 ): boolean {
@@ -14,7 +15,8 @@ export function isPreviewableCosmetic(
     type !== "crown" &&
     type !== "subscription" &&
     type !== "pack" &&
-    type !== "cosmeticPack"
+    type !== "cosmeticPack" &&
+    !isCardItemType(type)
   );
 }
 

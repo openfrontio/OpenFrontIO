@@ -137,10 +137,7 @@ describe("player panel: the compact card", () => {
     (panel as any).g = {
       gameID: () => "game-1",
       myClientID: () => "me",
-      playerCardOf: (id: string) => ({
-        card: cards[id],
-        flag: "/flags/fr.svg",
-      }),
+      playerCardOf: (id: string) => ({ card: cards[id] }),
     };
     (panel as any).renderTraitorBadge = () => "TRAITOR-BADGE";
     (panel as any).renderRelationPillIfNation = () => "RELATION-PILL";
@@ -163,10 +160,10 @@ describe("player panel: the compact card", () => {
     expect(out).toContain("<player-card");
     expect(out).toContain('size="panel"');
     expect(out).not.toContain("<h2");
-    // Built from the card, the roster badge and the card's flag.
+    // Built from the card and the roster badge; the card has no flag.
     expect(out).toContain('"username":"name-vet"');
     expect(out).toContain('"clanTag":"UN"');
-    expect(out).toContain('"flag":"/flags/fr.svg"');
+    expect(out).not.toContain('"flag"');
     expect(out).toContain('"level":42');
     expect(out).toContain('"url":"/cosmetics/bg_pacific.webp"');
     expect(out).toContain('"stat":"wins"');

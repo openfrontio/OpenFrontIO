@@ -13,13 +13,11 @@ export function visiblePlayerCard(
   game: GameView,
   player: PlayerView,
   anonymousNames: boolean,
-):
-  | { clientID: ClientID; card: PlayerCard; flag: string | undefined }
-  | undefined {
+): { clientID: ClientID; card: PlayerCard } | undefined {
   if (player.type() !== PlayerType.Human) return undefined;
   const clientID = player.clientID();
   if (clientID === null) return undefined;
   if (anonymousNames && clientID !== game.myClientID()) return undefined;
-  const { card, flag } = game.playerCardOf(clientID);
-  return card === undefined ? undefined : { clientID, card, flag };
+  const { card } = game.playerCardOf(clientID);
+  return card === undefined ? undefined : { clientID, card };
 }

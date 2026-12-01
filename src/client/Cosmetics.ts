@@ -51,6 +51,7 @@ import {
   CARD_ITEM_GROUP,
   type CardItemType,
   isCardItemType,
+  isOfferedCardItem,
 } from "./components/card/CardItems";
 import {
   clearPendingPurchase,
@@ -1869,6 +1870,32 @@ export type ResolvedCosmetic = {
   packItems?: ResolvedCosmetic[];
 };
 
+/** A pack's card item, looked up in its own catalogue group: owned by its
+ * flare. Undefined for any other type, or one the catalogue no longer has. */
+function cardPackItem(
+  item: CosmeticPackItem,
+  cosmetics: Cosmetics,
+  flares: readonly string[],
+): ResolvedCosmetic | undefined {
+  if (!isCardItemType(item.type)) return undefined;
+  const card = (
+    cosmetics[CARD_ITEM_GROUP[item.type]] as
+      | Record<string, CardItem>
+      | undefined
+  )?.[item.name];
+  if (card === undefined || !isOfferedCardItem(item.type, card)) {
+    return undefined;
+  }
+  const key = `${item.type}:${item.name}`;
+  return {
+    type: item.type,
+    cosmetic: card,
+    colorPalette: null,
+    relationship: flares.includes(key) ? "owned" : "purchasable",
+    key,
+  };
+}
+
 /**
  * Resolves all cosmetics into a flat display-ready list with relationship
  * status and resolved color palettes. Callers can filter by relationship.
@@ -1987,10 +2014,15 @@ export function resolveCosmetics(
     });
   }
 
-  // Cosmetic packs. Items reference cosmetics resolved above (findPackItem).
+  // Cosmetic packs. Items reference cosmetics resolved above (findPackItem),
+  // or a card item (the Player bundle's trackers), which the flat list
+  // leaves to the Store's Card tab.
+  const packFlares =
+    userMeResponse === false ? [] : (userMeResponse.player.flares ?? []);
   for (const [packKey, pack] of Object.entries(cosmetics.packs ?? {})) {
     const packItems = pack.items.flatMap((item) => {
-      const found = findPackItem(item, result);
+      const found =
+        findPackItem(item, result) ?? cardPackItem(item, cosmetics, packFlares);
       return found ? [found] : [];
     });
     result.push({

@@ -5,6 +5,7 @@ import {
   Effect,
   effectTypeForSlot,
   Flag,
+  effectiveCardBackground,
   isNukeExplosionEffect,
   ownsPlayerCard,
   Skin,
@@ -385,14 +386,14 @@ export class InventoryModal extends BaseModal {
       // refreshCatalog does: the error view would unmount the Player card
       // tab. A first load or a sign-out has none to keep.
       if (cosmetics === null && refresh && this.cosmetics !== null) return;
-      this.cosmetics = cosmetics;
+      this.setCatalogue(cosmetics);
       if (cosmetics !== null) this.catalogFetchedAt = Date.now();
       this.loadFailed = cosmetics === null;
     } catch {
       if (loadId !== this.inventoryLoadId) return;
       // A refresh that threw keeps what's shown too, as the null path does.
       if (refresh && this.cosmetics !== null) return;
-      this.cosmetics = null;
+      this.setCatalogue(null);
       this.loadFailed = true;
       if (this.ownershipState === "loading") this.ownershipState = "error";
     } finally {
@@ -1124,6 +1125,13 @@ export class InventoryModal extends BaseModal {
     </div>`;
   }
 
+  // Every catalogue the Inventory takes goes to the card editor too, so its
+  // background (and the thumbnail read from it) never names one that's gone.
+  private setCatalogue(cosmetics: Cosmetics | null): void {
+    this.cosmetics = cosmetics;
+    this.cardEditor.useCatalogue(cosmetics);
+  }
+
   private cardThumbnail(): string | null {
     if (this.userMeResponse === false) return null;
     const player = this.userMeResponse.player;
@@ -1131,21 +1139,13 @@ export class InventoryModal extends BaseModal {
     // What the Player card tab last saved, else what the profile says.
     const background = this.cardEditor.isSeededWith(this.userMeResponse)
       ? this.cardEditor.saved.background
-      : player.card?.background;
+      : effectiveCardBackground(
+          player.card?.background,
+          player.flares ?? [],
+          (name) => this.cosmetics?.cardBackgrounds?.[name] !== undefined,
+        );
     if (!background) return null;
     return this.cosmetics?.cardBackgrounds?.[background]?.url ?? null;
-  }
-
-  /** The in-game flag, for the card: its image path and its name. */
-  private cardFlag(): { path: string | undefined; name: string | null } {
-    const flag = this.equippedFlag();
-    if (flag === null || flag.cosmetic === null) {
-      return { path: undefined, name: null };
-    }
-    const path = flag.key.startsWith("country:")
-      ? `/flags/${flag.key.slice("country:".length)}.svg`
-      : (flag.cosmetic as Flag).url;
-    return { path, name: cosmeticDisplayName(flag) };
   }
 
   private renderTopTabs(): TemplateResult {
@@ -1308,16 +1308,12 @@ export class InventoryModal extends BaseModal {
     }
     if (tab === CARD_TAB) {
       if (this.ownershipState === "guest") return this.renderSignIn();
-      const flag = this.cardFlag();
       return html`<inventory-card-tab
         class="block p-3"
         .editor=${this.cardEditor}
         .userMe=${this.userMeResponse === false ? null : this.userMeResponse}
         .cosmetics=${this.cosmetics}
-        .flag=${flag.path}
-        .flagName=${flag.name}
         .priceEpoch=${this.priceEpoch}
-        @change-flag=${() => this.setActiveTab("flags")}
         @open-store=${(event: CustomEvent<{ item?: string }>) =>
           this.openStore(event.detail.item ?? "card")}
         @top-up=${(event: CustomEvent<{ remember: () => void }>) =>
@@ -1405,7 +1401,7 @@ export class InventoryModal extends BaseModal {
   private async refreshCatalog(): Promise<void> {
     const fresh = await this.loadCatalog().catch(() => null);
     if (!fresh || !this.isModalOpen) return;
-    this.cosmetics = fresh;
+    this.setCatalogue(fresh);
     this.catalogFetchedAt = Date.now();
     this.priceEpoch++;
   }
