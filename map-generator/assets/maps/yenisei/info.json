@@ -4,7 +4,7 @@
   "name": "Yenisei",
   "translation_key": "map.yenisei",
   "categories": ["asia"],
-  "location": { "lat": 68.5, "lon": 86.5 },
+  "location": { "lat": 70.4, "lon": 82.6 },
   "author": "Duwibi",
   "nations": [
     {

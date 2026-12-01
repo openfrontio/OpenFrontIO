@@ -698,6 +698,11 @@ export const UserMeResponseSchema = z.object({
     // null both mean a rename is allowed.
     nextUsernameChangeAt: z.iso.datetime().nullable().optional(),
     flares: z.string().array().optional(),
+    // The scenario editor entitlement (docs/ScenarioEditor.md, "Entitlement"),
+    // computed live by the API with the same rule it gates create and publish
+    // on. Absent on an API that predates it; a malformed value reads as
+    // absent, since the game server parses this response at join.
+    scenarioEditor: z.boolean().optional().catch(undefined),
     achievements: z.object({
       singleplayerMap: z.array(SingleplayerMapAchievementSchema),
       // Optional with a default rather than required: prod and staging deploy
@@ -1634,8 +1639,47 @@ export const JingleJamFeedSchema = z.object({
       z.object({ name: z.string().min(1).max(120), amountPence: PenceSchema }),
     )
     .default([]),
+  // The GOSH Charity packs players get by choosing a Tiltify reward (never sold in
+  // the store). Present only while the API has them turned on and the event is live;
+  // optional, so an older API still parses. Not the same as `rewards` above, which is
+  // Tiltify's own rewards list for display.
+  packRewards: z
+    .object({
+      tiers: z
+        .array(
+          z.object({
+            id: z.enum(["pattern", "title", "bundle"]),
+            amountPence: PenceSchema,
+          }),
+        )
+        .min(1)
+        .max(3),
+    })
+    .optional()
+    // A malformed block (a newer API's tier id, say) drops the button, never the feed.
+    .catch(undefined),
 });
 export type JingleJamFeed = z.infer<typeof JingleJamFeedSchema>;
+export type JingleJamPackTier = NonNullable<
+  JingleJamFeed["packRewards"]
+>["tiers"][number];
+
+// POST /jinglejam/relay { tier }: a Tiltify donate link carrying a relay key the API
+// made for this player and tier, so the donation's webhook can be matched to them.
+export const JingleJamRelayResponseSchema = z.object({ url: HttpsUrlSchema });
+
+// GET /jinglejam/rewards/@me: the tiers already granted to this player, and those whose
+// donation has arrived but isn't granted yet. Tiers are plain strings so a tier this
+// client doesn't know is skipped rather than failing the whole answer.
+const JingleJamTierEventSchema = z.object({
+  tier: z.string().max(40),
+  at: z.string().max(40),
+});
+export const JingleJamMyRewardsSchema = z.object({
+  granted: z.array(JingleJamTierEventSchema).default([]),
+  pending: z.array(JingleJamTierEventSchema).default([]),
+});
+export type JingleJamMyRewards = z.infer<typeof JingleJamMyRewardsSchema>;
 
 // ---------------------------------------------------------------------------
 // POST /payments/checkout — the single, rail-agnostic checkout endpoint that

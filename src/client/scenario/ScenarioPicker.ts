@@ -12,7 +12,7 @@ import {
   type ScenarioBundleHeader,
   type ScenarioBundleProblem,
 } from "./ScenarioBundle";
-import { SCENARIO_EDITOR_FLARE } from "./ScenarioEditorRoute";
+import { canUseScenarioEditor } from "./ScenarioEditorRoute";
 import {
   downloadScenarioBundle,
   getPublishedScenario,
@@ -21,16 +21,13 @@ import {
 } from "./ScenariosApi";
 
 /**
- * Whether the Solo modal offers scenarios at all. For now, only to accounts
- * with the scenario editor flare: the shared list is other players' uploads,
- * and until there is a way to report one and take it down (OPE-884) they
- * must not be shown to everyone. Lift this once there is.
+ * Whether the Solo modal offers scenarios at all: only to accounts with the
+ * scenario editor entitlement, which playing a scenario solo needs. The
+ * shared list is other players' uploads too, and until there is a way to
+ * report one and take it down (OPE-884) they must not be shown to everyone.
  */
 export function scenarioPickerAllowed(userMe: UserMeResponse | false): boolean {
-  return (
-    userMe !== false &&
-    (userMe.player.flares ?? []).includes(SCENARIO_EDITOR_FLARE)
-  );
+  return canUseScenarioEditor(userMe);
 }
 
 export type ScenarioPlayError =

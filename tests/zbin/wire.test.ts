@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Difficulty,
   GameMapSize,
   GameMapType,
@@ -114,6 +115,17 @@ const SAMPLE_INTENTS: StampedIntent[] = [
     config: { bots: 5, instantBuild: true },
   },
   { type: "toggle_game_start_timer", clientID: P1 },
+  {
+    type: "set_lobby_scenario",
+    clientID: P1,
+    scenario: {
+      id: "SCEN0001",
+      version: 3,
+      hash: "ab".repeat(32),
+      nations: ["NATION01", "NATION02"],
+    },
+  },
+  { type: "set_lobby_scenario", clientID: P1, scenario: null },
 ];
 
 const SERVER_MESSAGES: ServerMessage[] = [
@@ -129,6 +141,7 @@ const SERVER_MESSAGES: ServerMessage[] = [
     gameMap: GameMapType.Europe,
     gameMapSize: GameMapSize.Compact,
   },
+  { type: "prestart", gameMap: CustomGameMap, gameMapSize: GameMapSize.Normal },
   {
     type: "start",
     turns: [{ turnNumber: 0, intents: SAMPLE_INTENTS.slice(0, 2) }],
@@ -185,6 +198,11 @@ const SERVER_MESSAGES: ServerMessage[] = [
         },
       ],
       lobbyCreatorClientID: P1,
+      scenario: {
+        id: "SCEN0001",
+        version: 3,
+        hash: "ab".repeat(32),
+      },
     },
   },
   { type: "new_lobby", gameID: "nEwL0bby" },

@@ -24,7 +24,7 @@ import {
   provisionalProgress,
 } from "../ProvisionalProgress";
 import {
-  SCENARIO_EDITOR_FLARE,
+  canUseScenarioEditor,
   scenarioEditorHash,
 } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
@@ -438,7 +438,7 @@ export class NavAccountMenu extends LitElement {
     });
 
     // Only for the accounts the API lets create scenarios; it checks again.
-    if ((player?.flares ?? []).includes(SCENARIO_EDITOR_FLARE)) {
+    if (canUseScenarioEditor(this.userMeResponse)) {
       items.push({
         key: "scenario-editor",
         labelKey: "nav_account_menu.scenario_editor",

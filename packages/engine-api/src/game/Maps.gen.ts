@@ -314,7 +314,7 @@ export const maps: readonly MapInfo[] = [
     themes: ["south_america"],
     author: "FloPinguin",
     descriptionKey: "map_description.amazonriver",
-    location: { lat: -3.7, lon: -69 },
+    location: { lat: -3.4, lon: -68.6 },
   },
   {
     id: "Antarctica",
@@ -657,7 +657,8 @@ export const maps: readonly MapInfo[] = [
     categories: ["north_america"],
     defaultNationCount: 31,
     themes: ["north_america"],
-    author: "truffle383-byte",
+    author: "Procrastination",
+    descriptionKey: "map_description.capecod",
     location: { lat: 41.7, lon: -70.2 },
   },
   {
@@ -2599,7 +2600,8 @@ export const maps: readonly MapInfo[] = [
       { name: "Kakhovka", coordinates: [1288, 989] },
       { name: "Drohobych", coordinates: [179, 565] },
     ],
-    author: "n1cksyy, Tristar",
+    author: "n1cksyy",
+    descriptionKey: "map_description.ukraine",
     location: { lat: 49, lon: 31 },
   },
   {
@@ -2753,7 +2755,7 @@ export const maps: readonly MapInfo[] = [
     defaultNationCount: 6,
     themes: ["asia"],
     author: "Duwibi",
-    location: { lat: 68.5, lon: 86.5 },
+    location: { lat: 70.4, lon: 82.6 },
   },
   {
     id: "Zealandia",

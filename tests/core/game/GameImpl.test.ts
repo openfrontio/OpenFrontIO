@@ -215,6 +215,8 @@ describe("GameImpl", () => {
     expect(defender.clientID()).toBe("new_client_123");
     expect(defender.info().clientID).toBe("new_client_123");
     expect(defender.info().playerType).toBe(PlayerType.Human);
+    // Without an identity, the player keeps its name.
+    expect(defender.name()).toBe("defender dude");
 
     // Verify AI executions were removed
     expect(game.executions()).not.toContain(nationExec);
@@ -229,6 +231,51 @@ describe("GameImpl", () => {
     const info = (game as GameImpl).findPlayerInfo(defender.id());
     expect(info?.playerType).toBe(PlayerType.Human);
     expect(info?.clientID).toBe("new_client_123");
+  });
+
+  test("takeoverPlayer with an identity shows the human's name and keeps the nation's id and flag", () => {
+    defender.setPlayerInfo(
+      new PlayerInfo(
+        "France",
+        PlayerType.Nation,
+        null,
+        defender.id(),
+        false,
+        null,
+        [],
+        null,
+        "fr",
+      ),
+    );
+    // The clients have seen the nation's name.
+    game.executeNextTick();
+
+    game.takeoverPlayer(defender, "new_client_123", {
+      name: "Alice",
+      clanTag: "ABC",
+      isLobbyCreator: true,
+      friends: ["friend01"],
+    });
+
+    expect(defender.type()).toBe(PlayerType.Human);
+    expect(defender.name()).toBe("Alice");
+    expect(defender.clanTag()).toBe("ABC");
+    expect(defender.displayName()).toBe("[ABC] Alice");
+    expect(defender.isLobbyCreator()).toBe(true);
+    expect(defender.info().friends).toEqual(["friend01"]);
+    expect(defender.id()).toBe("defender_id");
+    expect(defender.info().nationFlag).toBe("fr");
+    expect((game as GameImpl).findPlayerInfo(defender.id())?.name).toBe(
+      "Alice",
+    );
+
+    // The next tick's update carries the new name to the clients.
+    const update = game
+      .executeNextTick()
+      [GameUpdateType.Player].find((u) => u.id === defender.id());
+    expect(update?.name).toBe("Alice");
+    expect(update?.displayName).toBe("[ABC] Alice");
+    expect(update?.clanTag).toBe("ABC");
   });
 
   test("takeoverPlayer rebinds existing human player to new client ID and migrates stats", () => {
