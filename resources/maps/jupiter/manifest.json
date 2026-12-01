@@ -74,7 +74,7 @@
       "placement": "land"
     },
     {
-      "alpha": 0.5,
+      "alpha": 0.4,
       "id": "jupiterwater",
       "nukeable": false,
       "placement": "water"
