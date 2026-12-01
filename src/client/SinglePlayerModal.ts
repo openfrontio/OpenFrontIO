@@ -337,6 +337,8 @@ export class SinglePlayerModal extends BaseModal {
     event: CustomEvent<UserMeResponse | false>,
   ) => {
     this.userMeResponse = event.detail;
+    // The picker unmounts without telling us; drop what it had open.
+    if (!scenarioPickerAllowed(event.detail)) this.scenarioSelection = null;
     this.applyAchievements(event.detail);
   };
 

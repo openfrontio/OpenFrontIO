@@ -149,6 +149,27 @@ describe("SinglePlayerModal scenarios", () => {
     );
   });
 
+  it("drops the open scenario when the account loses the picker", async () => {
+    broadcast.last = { response: userMe(["scenario_editor"]) };
+    const modal = await mount();
+    modal
+      .querySelector("scenario-picker-panel")
+      .dispatchEvent(
+        new CustomEvent("scenario-selection", {
+          detail: { bundle: { header: {} }, nationID: "fr" },
+        }),
+      );
+    await modal.updateComplete;
+
+    modal.handleUserMeResponse(
+      new CustomEvent("userMeResponse", { detail: userMe([]) }),
+    );
+    await modal.updateComplete;
+
+    expect(modal.querySelector("scenario-picker-panel")).toBeNull();
+    expect(modal.scenarioSelection).toBeNull();
+  });
+
   it("leaves the map and the player alone when the start is retired", async () => {
     const modal = await mount();
     const joins: unknown[] = [];
