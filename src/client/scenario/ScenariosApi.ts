@@ -190,8 +190,9 @@ export async function getPublishedScenario(
 }
 
 // Names for the lobby lists, which re-render on every update: one request
-// per scenario. Null while it's fetched, and for good if it fails.
+// per scenario. Null while it's fetched, and for a while after it fails.
 const scenarioNames = new Map<string, string | null>();
+const SCENARIO_NAME_RETRY_MS = 30_000;
 
 /**
  * A published scenario's name, or undefined until it has been fetched:
@@ -205,7 +206,10 @@ export function publishedScenarioName(
   if (scenarioNames.has(id)) return scenarioNames.get(id) ?? undefined;
   scenarioNames.set(id, null);
   void getPublishedScenario(id).then((detail) => {
-    if (typeof detail === "string") return;
+    if (typeof detail === "string") {
+      setTimeout(() => scenarioNames.delete(id), SCENARIO_NAME_RETRY_MS);
+      return;
+    }
     scenarioNames.set(id, detail.name);
     onLoaded();
   });
