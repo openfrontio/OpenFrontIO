@@ -894,6 +894,7 @@ export class ScenarioEditor extends LitElement {
       }
     } catch (e) {
       console.error("scenario editor: Workshop publishing failed:", e);
+      if (this.abort.signal.aborted) return;
       void showInGameAlert(translateText("scenario_editor.workshop_failed"));
     }
   }
