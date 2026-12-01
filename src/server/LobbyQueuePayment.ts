@@ -85,7 +85,6 @@ export interface QueueableLobby {
   isPublic(): boolean;
   isListed(): boolean;
   isQueued(): boolean;
-  hasScenario(): boolean;
   inLobby(): boolean;
   startsAt(): number | undefined;
   autoStartAt(): number | undefined;
@@ -114,11 +113,6 @@ export async function queueListedLobby(
   }
   if (game.isPublic() || !game.isListed() || !game.inLobby()) {
     return { status: 409, body: { error: "queue_not_listed" } };
-  }
-  // The homepage's Special slot shows a map, and has no way to show a
-  // scenario, so scenario lobbies stay in the lobby browser.
-  if (game.hasScenario()) {
-    return { status: 409, body: { error: "queue_scenario" } };
   }
   // The host's own start countdown is already running, or the listing is
   // about to auto-start.

@@ -413,9 +413,6 @@ export class HostLobbyModal extends BaseModal {
   // Special queue, right behind the lobby that's counting down.
   private renderQueueButton() {
     if (!this.publiclyListed) return nothing;
-    // The Special slot on the homepage shows a map and can't show a
-    // scenario, so the server refuses to queue a scenario lobby.
-    if (this.shownScenario() !== null) return nothing;
     if (this.queued) {
       return html`<span
         class="px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-full bg-green-500/15 text-green-400 border border-green-500/30 shrink-0"

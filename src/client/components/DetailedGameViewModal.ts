@@ -24,7 +24,7 @@ import { JoinLobbyEvent } from "../Main";
 import {
   publishedScenarioName,
   scenarioThumbnailUrl,
-} from "../scenario/ScenariosApi";
+} from "../scenario/ScenarioName";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { UsernameInput } from "../UsernameInput";
 import { UserSettings } from "../UserSettings";
