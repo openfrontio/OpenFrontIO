@@ -73,7 +73,13 @@ export class LobbyScenarioCard extends LitElement {
   private renderStatus() {
     const status = this.status;
     if (status === "loading") {
-      return html`<div class="text-sm text-white/50">
+      return html`<div
+        class="flex items-center gap-2 text-sm text-white/50"
+        data-scenario-loading
+      >
+        <div
+          class="size-4 shrink-0 rounded-full border-2 border-white/20 border-t-white animate-spin"
+        ></div>
         ${translateText("scenario_picker.downloading")}
       </div>`;
     }
@@ -127,9 +133,18 @@ export class LobbyScenarioCard extends LitElement {
         >
           ${translateText("scenario_picker.lobby_label")}
         </div>
-        <div class="text-lg font-bold text-white truncate" data-scenario-name>
-          ${this.name ?? ""}
-        </div>
+        ${
+          this.name === null
+            ? html`<div
+                class="h-7 w-48 max-w-full rounded bg-white/10 animate-pulse"
+              ></div>`
+            : html`<div
+                class="text-lg font-bold text-white truncate"
+                data-scenario-name
+              >
+                ${this.name}
+              </div>`
+        }
         ${this.renderStatus()}
       </div>
       ${

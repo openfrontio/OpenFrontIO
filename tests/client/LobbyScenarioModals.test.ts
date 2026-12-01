@@ -70,6 +70,45 @@ describe("HostLobbyModal scenario", () => {
     expect(event.scenario).toEqual({ ...SCENARIO, nations: ["fr", "it"] });
   });
 
+  it("shows the picked scenario until lobby info has it", () => {
+    vi.useFakeTimers();
+    try {
+      const { modal } = host();
+      modal.chooseScenario(chosen(["fr", "it"]));
+      expect(modal.shownScenario()).toEqual(SCENARIO);
+
+      modal.handleLobbyInfo(
+        new LobbyInfoEvent(
+          { gameID: LOBBY, clients: [], scenario: SCENARIO } as any,
+          "host",
+        ),
+      );
+      vi.advanceTimersByTime(60_000);
+      expect(modal.pendingScenario).toBeNull();
+      expect(modal.shownScenario()).toEqual(SCENARIO);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops the picked scenario if lobby info never has it", () => {
+    vi.useFakeTimers();
+    try {
+      const { modal } = host();
+      modal.chooseScenario(chosen(["fr", "it"]));
+      // The server refused it without a word: lobby info keeps saying none.
+      modal.handleLobbyInfo(
+        new LobbyInfoEvent({ gameID: LOBBY, clients: [] } as any, "host"),
+      );
+      expect(modal.shownScenario()).toEqual(SCENARIO);
+
+      vi.advanceTimersByTime(10_000);
+      expect(modal.shownScenario()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refuses a scenario with fewer nations than seated players", () => {
     const { modal, emit, toasts } = host([
       client("host"),

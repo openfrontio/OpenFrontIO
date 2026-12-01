@@ -54,7 +54,29 @@ export function loadLobbyScenario(
   if (current?.key === key && !(retry && current.failed)) {
     return current.load;
   }
-  const entry = { key, load: fetchLobbyScenario(ref), failed: false };
+  return remember(key, fetchLobbyScenario(ref));
+}
+
+/**
+ * The host's: the bundle the picker already downloaded and checked against
+ * the published hash, kept as the lobby's so it isn't downloaded again once
+ * lobby_info names it.
+ */
+export function rememberLobbyScenario(
+  ref: LobbyScenarioRef,
+  bundle: ScenarioBundle,
+): void {
+  void remember(
+    `${ref.id}:${ref.version}:${ref.hash}`,
+    withGameConfig(bundle, `scenario ${ref.id} v${ref.version}`),
+  );
+}
+
+function remember(
+  key: string,
+  load: Promise<LoadedLobbyScenario>,
+): Promise<LoadedLobbyScenario> {
+  const entry = { key, load, failed: false };
   current = entry;
   entry.load.catch(() => {
     entry.failed = true;
@@ -81,6 +103,13 @@ async function fetchLobbyScenario({
       `${name}: ${String(e)}`,
     );
   }
+  return withGameConfig(bundle, name);
+}
+
+async function withGameConfig(
+  bundle: ScenarioBundle,
+  name: string,
+): Promise<LoadedLobbyScenario> {
   // Not a static import: the lobby modals use this, and the worker client
   // belongs to the game client's chunk.
   const { readSnapshotHeader, UnreadableSnapshotError } =

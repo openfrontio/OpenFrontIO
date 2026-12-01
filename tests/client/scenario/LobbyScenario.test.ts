@@ -30,6 +30,7 @@ import {
   LobbyScenarioError,
   loadLobbyScenario,
   lobbyScenarioErrorKey,
+  rememberLobbyScenario,
   scenarioStartInfo,
 } from "../../../src/client/scenario/LobbyScenario";
 import { ScenarioBundleError } from "../../../src/client/scenario/ScenarioBundle";
@@ -126,6 +127,17 @@ describe("loadLobbyScenario", () => {
     const loaded = await loadLobbyScenario(scenario, true);
     expect(loaded.gameConfig).toBe(CONFIG);
     expect(api.downloadScenarioBundle).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the bundle the host picked, so lobby info doesn't download it again", async () => {
+    const scenario = ref();
+    const bundle = { snapshot: SNAPSHOT } as never;
+    rememberLobbyScenario(scenario, bundle);
+
+    const loaded = await loadLobbyScenario(scenario);
+    expect(api.downloadScenarioBundle).not.toHaveBeenCalled();
+    expect(loaded.bundle).toBe(bundle);
+    expect(loaded.gameConfig).toBe(CONFIG);
   });
 });
 

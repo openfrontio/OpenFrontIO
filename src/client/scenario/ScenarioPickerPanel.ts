@@ -388,7 +388,12 @@ export class ScenarioPickerPanel extends LitElement {
     const { entry, download } = selected;
     let body: TemplateResult;
     if (download === "loading") {
-      body = this.message("scenario_picker.downloading");
+      body = html`<div class="flex items-center gap-2 text-sm text-white/50">
+        <div
+          class="size-4 shrink-0 rounded-full border-2 border-white/20 border-t-white animate-spin"
+        ></div>
+        ${translateText("scenario_picker.downloading")}
+      </div>`;
     } else if (typeof download === "string") {
       body = html`<div class="flex items-center gap-3">
         <div class="flex-1">${this.errorText(download)}</div>

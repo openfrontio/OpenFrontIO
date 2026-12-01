@@ -58,7 +58,10 @@ import {
   saveLobbyPreset,
 } from "./LobbyPresets";
 import { JoinLobbyEvent } from "./Main";
-import type { LobbyScenarioRef } from "./scenario/LobbyScenario";
+import {
+  type LobbyScenarioRef,
+  rememberLobbyScenario,
+} from "./scenario/LobbyScenario";
 import "./scenario/LobbyScenarioCard";
 import {
   type DownloadedScenario,
@@ -79,6 +82,10 @@ import {
   sliderToNationsConfig,
   toOptionalNumber,
 } from "./utilities/GameConfigHelpers";
+
+// How long a picked scenario shows before lobby info has it. Lobby info
+// comes back within a second or so; past this the server refused it.
+const PENDING_SCENARIO_MS = 10_000;
 
 @customElement("host-lobby-modal")
 export class HostLobbyModal extends BaseModal {
@@ -171,6 +178,11 @@ export class HostLobbyModal extends BaseModal {
   // The scenario the lobby starts from, as lobby info has it. While set it
   // decides the map, the nations and the game's settings.
   @state() private scenario: LobbyScenarioRef | null = null;
+  // The scenario the host just picked, shown until lobby info has it, so the
+  // picker doesn't vanish while the server takes it. The server refuses one
+  // without a reply, so it is dropped after a while if lobby info never does.
+  @state() private pendingScenario: LobbyScenarioRef | null = null;
+  private pendingScenarioTimer: number | null = null;
   // The lobby's mode as the server has it: a host returning to a lobby
   // (?host) doesn't load it into the mode setting.
   private lobbyGameMode: GameMode | undefined = undefined;
@@ -238,6 +250,7 @@ export class HostLobbyModal extends BaseModal {
       this.playerLimitValue = maxPlayers;
     }
     this.scenario = scenario;
+    if (scenario !== null) this.setPendingScenario(null);
     this.lobbyGameMode = lobby.gameConfig?.gameMode ?? this.lobbyGameMode;
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
@@ -731,7 +744,7 @@ export class HostLobbyModal extends BaseModal {
                snapshot has its own, so the lobby's don't apply. -->
           <game-config-settings
             class="block"
-            ?hidden=${this.scenario !== null}
+            ?hidden=${this.shownScenario() !== null}
             .locked=${this.publiclyListed}
             .sectionGapClass=${"space-y-10"}
             .settings=${{
@@ -862,7 +875,7 @@ export class HostLobbyModal extends BaseModal {
             .lobbyCreatorClientID=${this.lobbyCreatorClientID}
             .currentClientID=${this.lobbyCreatorClientID}
             .teamCount=${this.teamCount}
-            .nationCount=${this.scenario === null ? this.nations : 0}
+            .nationCount=${this.shownScenario() === null ? this.nations : 0}
             .onKickPlayer=${
               this.publiclyListed
                 ? undefined
@@ -1182,17 +1195,38 @@ export class HostLobbyModal extends BaseModal {
     this.autoStartAt = null;
     this.scenarioAllowed = false;
     this.scenario = null;
+    this.setPendingScenario(null);
     this.lobbyGameMode = undefined;
     this.querySelector("scenario-picker-panel")?.reset();
   }
 
+  private shownScenario(): LobbyScenarioRef | null {
+    return this.scenario ?? this.pendingScenario;
+  }
+
+  private setPendingScenario(scenario: LobbyScenarioRef | null) {
+    if (this.pendingScenarioTimer !== null) {
+      clearTimeout(this.pendingScenarioTimer);
+      this.pendingScenarioTimer = null;
+    }
+    this.pendingScenario = scenario;
+    if (scenario === null) return;
+    this.pendingScenarioTimer = window.setTimeout(() => {
+      this.pendingScenarioTimer = null;
+      this.pendingScenario = null;
+    }, PENDING_SCENARIO_MS);
+  }
+
   private renderScenario() {
-    if (this.scenario !== null) {
+    const scenario = this.shownScenario();
+    if (scenario !== null) {
       return html`<lobby-scenario-card
         class="block mb-10"
-        .scenario=${this.scenario}
-        .onClear=${() =>
-          this.eventBus?.emit(new SendSetLobbyScenarioEvent(null))}
+        .scenario=${scenario}
+        .onClear=${() => {
+          this.setPendingScenario(null);
+          this.eventBus?.emit(new SendSetLobbyScenarioEvent(null));
+        }}
       ></lobby-scenario-card>`;
     }
     // The server keeps scenarios off listed lobbies.
@@ -1232,11 +1266,12 @@ export class HostLobbyModal extends BaseModal {
       );
       return;
     }
+    const ref = { id, version, hash: bundle.header.hash };
+    rememberLobbyScenario(ref, bundle);
+    this.setPendingScenario(ref);
     this.eventBus?.emit(
       new SendSetLobbyScenarioEvent({
-        id,
-        version,
-        hash: bundle.header.hash,
+        ...ref,
         nations: nations.map((n) => n.id),
       }),
     );
