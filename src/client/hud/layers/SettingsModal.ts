@@ -684,7 +684,7 @@ export class SettingsModal extends LitElement implements Controller {
         @contextmenu=${(e: Event) => e.preventDefault()}
       >
         <div
-          class="hud-modal flex max-h-[86dvh] w-full ${
+          class="hud-modal flex max-h-[calc(86dvh/var(--hud-zoom,1))] w-full ${
             isSplitView ? "max-w-[420px] sm:max-w-3xl" : "max-w-[420px]"
           } flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
           role="dialog"

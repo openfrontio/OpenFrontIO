@@ -8,6 +8,7 @@ import {
   desktopQuit,
   desktopSteamLocale,
   desktopVersion,
+  desktopWorkshop,
   isDesktopShell,
   isSteamShell,
   requestDesktopQuit,
@@ -549,5 +550,44 @@ describe("desktopSteamLocale", () => {
       window.openfrontDesktop = { steamLocale: locale };
       expect(desktopSteamLocale(), locale).toBe(locale);
     }
+  });
+});
+
+// The Steam Workshop (OPE-905). Same feature-detection rule as desktopQuit.
+describe("desktopWorkshop", () => {
+  afterEach(() => {
+    window.openfrontDesktop = undefined;
+  });
+
+  it("is null in the browser, with no bridge present", () => {
+    window.openfrontDesktop = undefined;
+    expect(desktopWorkshop()).toBeNull();
+  });
+
+  it("is null on a shell without the workshop bridge", () => {
+    window.openfrontDesktop = { steam: {}, quit: vi.fn() };
+    expect(desktopWorkshop()).toBeNull();
+  });
+
+  it("is null when publish exists but is not callable", () => {
+    window.openfrontDesktop = { workshop: { publish: true } };
+    expect(desktopWorkshop()).toBeNull();
+  });
+
+  it("returns the bridge when publish is callable", async () => {
+    const publish = vi.fn(async () => ({ ok: false, error: "unavailable" }));
+    window.openfrontDesktop = { workshop: { publish } };
+    const bridge = desktopWorkshop();
+    expect(bridge).not.toBeNull();
+    await expect(
+      bridge!.publish({
+        scenarioId: "abcd1234",
+        title: "t",
+        description: "",
+        previewPng: new Uint8Array(),
+        changeNote: "",
+      }),
+    ).resolves.toEqual({ ok: false, error: "unavailable" });
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 });

@@ -3201,7 +3201,9 @@
     "playable_hint": "A player may take this nation. The AI runs the others.",
     "publish": "Publish",
     "publish_failed": "Couldn't publish the scenario.",
+    "publish_workshop": "Also publish to Steam Workshop",
     "published": "Published version {version}",
+    "published_workshop": "Published version {version}, and on the Steam Workshop",
     "publishing": "Publishing…",
     "redo": "Redo",
     "remove_nation": "Remove nation",
@@ -3238,7 +3240,10 @@
     "warship_no_nation": "Pick the nation the warship belongs to in the nations panel first.",
     "warship_too_many": "A scenario can have at most {max} warships.",
     "water": "Water",
-    "width": "Width"
+    "width": "Width",
+    "workshop_agreement": "Published to the Steam Workshop, but Steam keeps it hidden until you accept the Workshop legal agreement. Accept it on the item's page, which is now open in Steam.",
+    "workshop_description": "An OpenFront scenario.",
+    "workshop_failed": "The scenario was published, but the Steam Workshop upload failed."
   },
   "scenario_picker": {
     "downloading": "Downloading the scenario…",
@@ -3806,6 +3811,9 @@
     "highlight_small_players_desc": "Add a glow to small players so they're easy to find.",
     "hud_opacity_desc": "Adjust panel backgrounds without fading text or icons. 100% keeps their original appearance.",
     "hud_opacity_label": "HUD background opacity",
+    "hud_scale_auto": "Automatic",
+    "hud_scale_desc": "Makes the in-game panels, leaderboard and menus larger or smaller. Automatic grows them on large screens.",
+    "hud_scale_label": "HUD size",
     "keybind_conflict_error": "The key {key} is already bound to another action.",
     "keybind_shift_prefix": "Shift+",
     "keybinds_hint": "Click a key to rebind it. You can assign a single key or Shift + key combination.",

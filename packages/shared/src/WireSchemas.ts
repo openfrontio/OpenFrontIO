@@ -874,6 +874,13 @@ export const AnalyticsRecordSchema = PartialAnalyticsRecordSchema.extend({
   // The site the server registered under (ClusterCheckin.registeredSite),
   // which blue/green share. Absent under local dev and on older records.
   site: z.string().optional(),
+  // When the server's deployment was last the live one as of the lobby's
+  // creation: the archive time if it was live then, else when the idle
+  // period the lobby opened in began (DeploymentActivity.ts). The API counts
+  // the game toward stats only if info.lobbyCreatedAt is no later than a
+  // short leeway after this, so a game opened on the idle blue/green colour
+  // earns nothing. Absent on client-archived singleplayer and older records.
+  lastActiveAt: z.number().optional(),
 });
 
 export type AnalyticsRecord = z.infer<typeof AnalyticsRecordSchema>;
