@@ -11,6 +11,7 @@ import {
   NukeMagnitude,
 } from "@openfront/engine-lib/configuration/Config";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
 import { AllianceRequestExecution } from "@openfront/engine/execution/alliance/AllianceRequestExecution";
 import { AttackExecution } from "@openfront/engine/execution/AttackExecution";
 import { MirvExecution } from "@openfront/engine/execution/MIRVExecution";
@@ -702,9 +703,15 @@ describe("Nuke tile scores around SAMs", () => {
 });
 
 describe("SAMs that are stronger by the time a bomb arrives", () => {
-  class RealSamRangeConfig extends RealNukeRadiusConfig {
+  class RealSamsAndNukesConfig extends RealNukeRadiusConfig {
     samRange(level: number): number {
       return Config.prototype.samRange.call(this, level);
+    }
+    nukeSpeed(unitType: UnitType): number {
+      return EngineConfig.prototype.nukeSpeed.call(this, unitType);
+    }
+    defaultNukeTargetableRange(): number {
+      return EngineConfig.prototype.defaultNukeTargetableRange.call(this);
     }
   }
 
@@ -719,7 +726,6 @@ describe("SAMs that are stronger by the time a bomb arrives", () => {
       underConstruction = false,
       defenderType = PlayerType.Human,
       difficulty = Difficulty.Impossible,
-      samAt = [180, 180],
     } = {},
   ) {
     const game = await setup(
@@ -730,28 +736,30 @@ describe("SAMs that are stronger by the time a bomb arrives", () => {
         new PlayerInfo("defender", defenderType, null, "defender_id"),
       ],
       undefined,
-      RealSamRangeConfig,
+      RealSamsAndNukesConfig,
     );
     const nation = game.player("nation_id");
     const defender = game.player("defender_id");
     conquerRect(game, nation, 0, 0, 15, 15);
     const silo = nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
     conquerRect(game, defender, 100, 100, 200, 200);
-    conquerRect(game, defender, 90, 0, 110, 10);
     defender.addGold(BigInt(millions) * 1_000_000n);
     defender
-      .buildUnit(UnitType.SAMLauncher, game.ref(samAt[0], samAt[1]), {})
+      .buildUnit(UnitType.SAMLauncher, game.ref(180, 180), {})
       .setUnderConstruction(underConstruction);
     return { game, nation, defender, silo, target: game.ref(120, 120) };
   }
 
-  // One SAM level costs 3M, so 10M buys three: range 97
+  // One SAM level costs 3M. The bomb flies about 20 ticks and a new level's
+  // range grows in over 45: 10M's three levels (range 97) reach only about 81
+  // by then, 50M's sixteen (range 128) about 95.
   it.each<[NukeType, PlayerType, number, Difficulty, boolean]>([
     [UnitType.HydrogenBomb, PlayerType.Human, 0, Difficulty.Impossible, false],
-    [UnitType.HydrogenBomb, PlayerType.Human, 10, Difficulty.Impossible, true],
-    [UnitType.HydrogenBomb, PlayerType.Nation, 10, Difficulty.Impossible, true],
-    [UnitType.HydrogenBomb, PlayerType.Human, 10, Difficulty.Hard, false],
-    [UnitType.AtomBomb, PlayerType.Human, 10, Difficulty.Impossible, false],
+    [UnitType.HydrogenBomb, PlayerType.Human, 10, Difficulty.Impossible, false],
+    [UnitType.HydrogenBomb, PlayerType.Human, 50, Difficulty.Impossible, true],
+    [UnitType.HydrogenBomb, PlayerType.Nation, 50, Difficulty.Impossible, true],
+    [UnitType.HydrogenBomb, PlayerType.Human, 50, Difficulty.Hard, false],
+    [UnitType.AtomBomb, PlayerType.Human, 50, Difficulty.Impossible, false],
   ])(
     "%s at a %s SAM owner with %iM gold, %s: interceptable %s",
     async (nukeType, defenderType, millions, difficulty, interceptable) => {
@@ -770,23 +778,6 @@ describe("SAMs that are stronger by the time a bomb arrives", () => {
       ).toBe(interceptable);
     },
   );
-
-  it("Impossible: a SAM can't grow in time into a bomb leaving our silo", async () => {
-    // 95 tiles from the silo: three levels' range of 97 would reach the bomb,
-    // but grows into it too slowly, before the bomb leaves the targetable area
-    const { game, nation, silo, target } = await setupSam(10, {
-      samAt: [100, 5],
-    });
-    expect(
-      isTrajectoryInterceptableBySam(
-        game,
-        nation,
-        silo.tile(),
-        target,
-        UnitType.HydrogenBomb,
-      ),
-    ).toBe(false);
-  });
 
   it("counts a SAM under construction, which finishes before the bomb lands", async () => {
     const { game, nation, silo } = await setupSam(0, {

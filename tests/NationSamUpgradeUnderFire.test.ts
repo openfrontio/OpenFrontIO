@@ -49,9 +49,14 @@ function conquerRect(
  * A nation holds the bottom-right of the 200x200 all-land map, with a city at
  * (130,130) and a level-1 SAM 85 tiles away at (190,190), out of its range of
  * 70. An attacker's silo in the top-left corner launches a hydrogen bomb at the
- * city, and the nation looks every tick until the bomb is gone.
+ * city, and the nation looks every tick until the bomb is gone. A `reloading`
+ * SAM has just fired its missile.
  */
-async function setupHydroAtCity(difficulty: Difficulty, millions: number) {
+async function setupHydroAtCity(
+  difficulty: Difficulty,
+  millions: number,
+  reloading = false,
+) {
   const silo: [number, number] = [5, 5];
   const game = await setup(
     "big_plains",
@@ -72,6 +77,7 @@ async function setupHydroAtCity(difficulty: Difficulty, millions: number) {
   attacker.addGold(100_000_000n);
   const city = nation.buildUnit(UnitType.City, game.ref(130, 130), {});
   const sam = nation.buildUnit(UnitType.SAMLauncher, game.ref(190, 190), {});
+  if (reloading) sam.launch();
   game.addExecution(new SAMLauncherExecution(nation, null, sam));
   attacker.buildUnit(UnitType.MissileSilo, game.ref(...silo), {});
   game.addExecution(
@@ -113,6 +119,18 @@ describe("Impossible nations upgrading a SAM under a hydrogen bomb", () => {
   it("doesn't pay for levels whose range grows too slowly to reach the bomb", async () => {
     // Four levels' range of 102 would reach the city, but only after the bomb
     const { city, levels } = await setupHydroAtCity(Difficulty.Impossible, 12);
+
+    expect(levels).toEqual([]);
+    expect(city.isActive()).toBe(false);
+  });
+
+  it("doesn't pay for levels while the SAM reloads past the bomb's landing", async () => {
+    // Its missile is back 90 ticks after firing; new levels bring none loaded
+    const { city, levels } = await setupHydroAtCity(
+      Difficulty.Impossible,
+      50,
+      true,
+    );
 
     expect(levels).toEqual([]);
     expect(city.isActive()).toBe(false);

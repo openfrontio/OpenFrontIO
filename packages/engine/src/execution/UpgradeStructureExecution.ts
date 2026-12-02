@@ -16,10 +16,12 @@ export class UpgradeStructureExecution implements Execution {
   private structure: Unit | undefined;
   private cost: bigint;
 
+  /** `allOrNothing`: buy no level unless the gold pays for all `amount`. */
   constructor(
     private player: Player,
     private unitId: number,
     private amount: number = 1,
+    private allOrNothing = false,
   ) {}
 
   init(mg: Game, ticks: number): void {
@@ -32,6 +34,16 @@ export class UpgradeStructureExecution implements Execution {
     if (this.structure === undefined) {
       console.warn(`structure is undefined`);
       return;
+    }
+
+    if (this.allOrNothing) {
+      // Each level costs what the next would after the ones before it
+      const cost = mg.unitInfo(this.structure.type()).cost;
+      let total = 0n;
+      for (let i = 0; i < this.amount; i++) {
+        total += cost(mg, this.player, i);
+      }
+      if (total > this.player.gold()) return;
     }
 
     for (let i = 0; i < this.amount; i++) {
@@ -66,6 +78,7 @@ export class UpgradeStructureExecution implements Execution {
       player: w.player(this.player),
       unitId: this.unitId,
       amount: this.amount,
+      allOrNothing: this.allOrNothing,
     });
   }
 
@@ -74,6 +87,7 @@ export class UpgradeStructureExecution implements Execution {
     this.player = r.player(s.player);
     this.unitId = s.unitId;
     this.amount = s.amount;
+    this.allOrNothing = s.allOrNothing;
   }
 }
 
@@ -83,12 +97,16 @@ const UpgradeStructureStateSchema = z.object({
   player: zPlayerRef(),
   unitId: zNum(),
   amount: zNum(),
+  allOrNothing: z.boolean(),
 });
 type UpgradeStructureState = z.infer<typeof UpgradeStructureStateSchema>;
 
 export const UpgradeStructureExecutionSnapshot = execSnapshotType({
   name: "UpgradeStructure",
-  version: 1,
+  version: 2,
   schema: UpgradeStructureStateSchema,
   cls: () => UpgradeStructureExecution,
+  migrations: {
+    1: (d) => ({ ...d, allOrNothing: false }),
+  },
 });

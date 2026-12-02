@@ -251,7 +251,8 @@ export function racesLeader(
   return player.sharesBorderWith(leader) || isRivalOf(game, player, leader);
 }
 
-function isRivalOf(game: Game, player: Player, leader: Player): boolean {
+/** Whether player is one of the biggest players after leader. */
+export function isRivalOf(game: Game, player: Player, leader: Player): boolean {
   let ahead = 0;
   for (const p of game.players()) {
     if (p === player || p === leader || p.type() === PlayerType.Bot) continue;

@@ -218,13 +218,14 @@ function samRangeAfterUpgrade(
 /**
  * The range a SAM has `ticks` after nukeType launches. On Impossible, every
  * owner watches hydrogen bombs fly and upgrades the SAM in their way as far as
- * their gold allows.
+ * their gold allows (`affordable` levels, when already known).
  */
 export function samReach(
   game: Game,
   sam: Unit,
   nukeType: NukeType,
   ticks = Infinity,
+  affordable?: number,
 ): number {
   const config = game.config();
   if (
@@ -233,7 +234,7 @@ export function samReach(
   ) {
     return config.samRange(sam.level());
   }
-  const levels = affordableSamUpgrades(game, sam.owner());
+  const levels = affordable ?? affordableSamUpgrades(game, sam.owner());
   return samRangeAfterUpgrade(game, sam, levels, ticks);
 }
 
@@ -261,8 +262,13 @@ export function samInterceptsAfterUpgrade(
   const inRange = (tile: TileRef, ticks: number) =>
     game.euclideanDistSquared(samTile, tile) <=
     samRangeAfterUpgrade(game, sam, levels, ticks) ** 2;
-  // The SAM sees an upgrade from the next tick on
-  const firstShot = levels > 0 ? 1 : 0;
+  // The SAM sees an upgrade from the next tick on, and fires only once a
+  // missile is loaded; levels added now come with missiles still reloading
+  const queue = sam.missileTimerQueue();
+  const reloaded = sam.isInCooldown()
+    ? queue[0] + config.SAMCooldown() - game.ticks()
+    : 0;
+  const firstShot = Math.max(levels > 0 ? 1 : 0, reloaded);
   const missileArrives = (tile: TileRef, ticks: number) =>
     ticks - firstShot >=
     Math.ceil(game.manhattanDist(samTile, tile) / missileSpeed);
@@ -311,6 +317,16 @@ export function isTrajectoryInterceptableBySam(
   }
 
   const targetRangeSquared = game.config().defaultNukeTargetableRange() ** 2;
+  const affordableByOwner = new Map<Player, number>();
+  const affordableFor = (owner: Player): number | undefined => {
+    if (nukeType !== UnitType.HydrogenBomb) return undefined;
+    let levels = affordableByOwner.get(owner);
+    if (levels === undefined) {
+      levels = affordableSamUpgrades(game, owner);
+      affordableByOwner.set(owner, levels);
+    }
+    return levels;
+  };
 
   let untargetableStart = -1;
   let untargetableEnd = -1;
@@ -357,7 +373,8 @@ export function isTrajectoryInterceptableBySam(
         continue;
       }
       // One trajectory step a tick
-      const rangeSquared = samReach(game, sam.unit, nukeType, i) ** 2;
+      const rangeSquared =
+        samReach(game, sam.unit, nukeType, i, affordableFor(owner)) ** 2;
       if (sam.distSquared <= rangeSquared) {
         return true;
       }

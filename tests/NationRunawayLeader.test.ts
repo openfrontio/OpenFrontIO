@@ -394,18 +394,23 @@ describe("Attacking a runaway leader - end-to-end via maybeAttack", () => {
     runnerUp.setTroops(Math.floor(nation.troops() * 0.8));
   }
 
+  // The nation can send about 100k: with the helper's 200k already on the
+  // leader, over half of 500k but under a third of 1M. Medium joins any attack.
   it.each([
-    [Difficulty.Easy, false],
-    [Difficulty.Medium, true],
-    [Difficulty.Hard, true],
-    [Difficulty.Impossible, true],
+    [Difficulty.Easy, 500_000, false],
+    [Difficulty.Medium, 500_000, true],
+    [Difficulty.Medium, 1_000_000, true],
+    [Difficulty.Hard, 500_000, true],
+    [Difficulty.Hard, 1_000_000, false],
+    [Difficulty.Impossible, 500_000, true],
+    [Difficulty.Impossible, 1_000_000, false],
   ])(
-    "%s: joins an attack on the runaway leader: %s",
-    async (difficulty, expected) => {
+    "%s: joins a 200k attack on a runaway leader with %i troops at home: %s",
+    async (difficulty, leaderTroops, expected) => {
       const { game, helper, leader, nation, runnerUp, attackBehavior } =
         await setupStripes(difficulty);
       setTroops(game, nation, runnerUp);
-      leader.setTroops(1_000_000);
+      leader.setTroops(leaderTroops);
       helper.setTroops(300_000);
       game.addExecution(new AttackExecution(200_000, helper, leader.id()));
       game.executeNextTick();
@@ -417,13 +422,28 @@ describe("Attacking a runaway leader - end-to-end via maybeAttack", () => {
     },
   );
 
-  it.each([Difficulty.Hard, Difficulty.Impossible])(
-    "%s: won't attack the runaway leader alone with less than 20% of its home troops",
+  it.each([Difficulty.Medium, Difficulty.Hard, Difficulty.Impossible])(
+    "%s: a neighbor smaller than three rivals doesn't join an attack on the runaway leader",
     async (difficulty) => {
-      const { game, leader, nation, runnerUp, attackBehavior } =
-        await setupStripes(difficulty);
+      // helper | leader | nation (10 columns) | runnerUp | rival0 | rival1 (20 each)
+      const { game, helper, leader, nation, runnerUp, attackBehavior } =
+        await setupStripes(difficulty, [10, 120, 10, 60]);
+      for (let i = 0; i < 2; i++) {
+        const rival = game.addPlayer(
+          new PlayerInfo(`rival${i}`, PlayerType.Human, null, `rival${i}_id`),
+        );
+        for (let x = 160 + 20 * i; x < 180 + 20 * i; x++) {
+          for (let y = 0; y < game.map().height(); y++) {
+            rival.conquer(game.ref(x, y));
+          }
+        }
+      }
+      expect(findRunawayLeader(game)).toBe(leader);
       setTroops(game, nation, runnerUp);
-      leader.setTroops(1_500_000);
+      leader.setTroops(1_000_000);
+      helper.setTroops(300_000);
+      game.addExecution(new AttackExecution(200_000, helper, leader.id()));
+      game.executeNextTick();
 
       const spy = vi.spyOn(game, "addExecution");
       attackBehavior.maybeAttack();
@@ -432,26 +452,22 @@ describe("Attacking a runaway leader - end-to-end via maybeAttack", () => {
     },
   );
 
-  it.each([
-    [Difficulty.Medium, false],
-    [Difficulty.Hard, true],
-    [Difficulty.Impossible, true],
-  ])(
-    "%s: attacks the runaway leader once most of its army is away: %s",
-    async (difficulty, expected) => {
+  it.each([Difficulty.Medium, Difficulty.Hard, Difficulty.Impossible])(
+    "%s: won't attack the runaway leader alone with less than half its home troops",
+    async (difficulty) => {
       const { game, helper, leader, nation, runnerUp, attackBehavior } =
         await setupStripes(difficulty);
       setTroops(game, nation, runnerUp);
+      // Its army mostly away: about a quarter of what stays home is ours to send
       leader.setTroops(1_500_000);
       game.addExecution(new AttackExecution(1_100_000, leader, helper.id()));
       game.executeNextTick();
-      // Still stronger at home than the nation, which normally rules it out
       expect(leader.troops()).toBeGreaterThan(nation.troops());
 
       const spy = vi.spyOn(game, "addExecution");
       attackBehavior.maybeAttack();
 
-      expect(attacksOn(spy, leader).length > 0).toBe(expected);
+      expect(attacksOn(spy, leader)).toHaveLength(0);
     },
   );
 

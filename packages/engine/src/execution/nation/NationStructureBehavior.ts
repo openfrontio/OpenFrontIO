@@ -383,11 +383,13 @@ export class NationStructureBehavior implements NukeFund {
       }
       const upgrade = this.cheapestSamUpgradeToIntercept(near, bomb);
       if (upgrade === null) continue;
+      // All or nothing: what we queued last tick may still take its gold first
       this.game.addExecution(
         new UpgradeStructureExecution(
           this.player,
           upgrade.sam.id(),
           upgrade.levels,
+          true,
         ),
       );
       // One upgrade a tick, so the next look sees the gold it cost
