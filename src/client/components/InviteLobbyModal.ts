@@ -16,6 +16,7 @@ import { usernameText } from "./ui/UsernameText";
 
 export interface InviteLobbyModalOpenArgs {
   lobbyId: string;
+  isStillInLobby?: () => boolean;
 }
 
 interface ClanGroup {
@@ -37,8 +38,42 @@ export class InviteLobbyModal extends BaseModal {
   @state() private friends: FriendEntry[] = [];
   @state() private clanGroups: ClanGroup[] = [];
   @state() private invitedKeys = new Set<string>();
+  @state() private cooldownKeys = new Set<string>();
   @state() private pendingKeys = new Set<string>();
+  private isStillInLobbyCheck: (() => boolean) | null = null;
   private rosterLoadSeq = 0;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.addEventListener("session-reauth", this.handleSessionReauth);
+    document.addEventListener("session-cleared", this.handleSessionCleared);
+  }
+
+  disconnectedCallback(): void {
+    document.removeEventListener("session-reauth", this.handleSessionReauth);
+    document.removeEventListener("session-cleared", this.handleSessionCleared);
+    super.disconnectedCallback();
+  }
+
+  private handleSessionReauth = (): void => {
+    this.rosterLoadSeq++;
+    this.invitedKeys = new Set();
+    this.cooldownKeys = new Set();
+    this.pendingKeys = new Set();
+    if (this.isOpen()) {
+      void this.loadRoster();
+    }
+  };
+
+  private handleSessionCleared = (): void => {
+    this.rosterLoadSeq++;
+    this.friends = [];
+    this.clanGroups = [];
+    this.invitedKeys = new Set();
+    this.cooldownKeys = new Set();
+    this.pendingKeys = new Set();
+    this.close();
+  };
 
   protected modalConfig(): ModalConfig {
     return {
@@ -59,12 +94,17 @@ export class InviteLobbyModal extends BaseModal {
     if (inviteArgs?.lobbyId) {
       this.lobbyId = inviteArgs.lobbyId;
     }
+    this.isStillInLobbyCheck =
+      typeof inviteArgs?.isStillInLobby === "function"
+        ? inviteArgs.isStillInLobby
+        : null;
     this.searchQuery = "";
     void this.loadRoster();
   }
 
   protected onClose(): void {
     this.lobbyId = "";
+    this.isStillInLobbyCheck = null;
     this.rosterLoadSeq++;
     this.loading = false;
     this.searchQuery = "";
@@ -177,10 +217,20 @@ export class InviteLobbyModal extends BaseModal {
    * Both `"sent"` and `"already_sent"` mark the row as Invited.
    */
   private async handleInvite(targetPublicId: string): Promise<void> {
+    if (this.isStillInLobbyCheck && !this.isStillInLobbyCheck()) {
+      this.close();
+      return;
+    }
     const lobbyId = this.lobbyId;
     if (!lobbyId) return;
     const key = this.inviteKey(targetPublicId, lobbyId);
-    if (this.invitedKeys.has(key) || this.pendingKeys.has(key)) return;
+    if (
+      this.invitedKeys.has(key) ||
+      this.cooldownKeys.has(key) ||
+      this.pendingKeys.has(key)
+    ) {
+      return;
+    }
 
     this.pendingKeys.add(key);
     this.requestUpdate();
@@ -200,9 +250,9 @@ export class InviteLobbyModal extends BaseModal {
     if (!ok) {
       if (retryAfterSeconds !== undefined && retryAfterSeconds > 0) {
         const cooldownMs = retryAfterMs ?? retryAfterSeconds * 1000;
-        this.invitedKeys.add(key);
+        this.cooldownKeys.add(key);
         setTimeout(() => {
-          this.invitedKeys.delete(key);
+          this.cooldownKeys.delete(key);
           this.requestUpdate();
         }, cooldownMs);
 
@@ -250,6 +300,7 @@ export class InviteLobbyModal extends BaseModal {
   ): TemplateResult {
     const key = this.inviteKey(publicId);
     const invited = this.invitedKeys.has(key);
+    const onCooldown = this.cooldownKeys.has(key);
     const pending = this.pendingKeys.has(key);
 
     return html`
@@ -280,7 +331,7 @@ export class InviteLobbyModal extends BaseModal {
                 </span>`
               : html`<button
                   type="button"
-                  ?disabled=${pending}
+                  ?disabled=${pending || onCooldown}
                   @click=${() => void this.handleInvite(publicId)}
                   class="text-xs font-bold uppercase tracking-wider px-3 py-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors cursor-pointer"
                 >

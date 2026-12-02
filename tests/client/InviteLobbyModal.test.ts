@@ -134,4 +134,50 @@ describe("InviteLobbyModal (/social v1)", () => {
     expect(sendLobbyInviteMock).toHaveBeenCalledWith("AbCd1234", "pubBob01");
     expect(modal.textContent).toContain("invite_modal.invited");
   });
+
+  it("disables the button on 429 cooldown without showing Invited", async () => {
+    sendLobbyInviteMock.mockResolvedValueOnce({
+      ok: false,
+      retryAfterSeconds: 15,
+      retryAfterMs: 15_000,
+    });
+
+    modal.open({ lobbyId: "AbCd1234" });
+    await settle(modal);
+
+    const inviteButtons = Array.from(modal.querySelectorAll("button")).filter(
+      (b) => b.textContent?.trim() === "invite_modal.invite",
+    );
+    inviteButtons[0].click();
+    await settle(modal);
+
+    expect(modal.textContent).not.toContain("invite_modal.invited");
+    const updatedButtons = Array.from(modal.querySelectorAll("button")).filter(
+      (b) => b.textContent?.trim() === "invite_modal.invite",
+    );
+    expect(updatedButtons[0].disabled).toBe(true);
+  });
+
+  it("closes without sending when isStillInLobby becomes false or session is cleared", async () => {
+    let inLobby = true;
+    modal.open({ lobbyId: "AbCd1234", isStillInLobby: () => inLobby });
+    await settle(modal);
+
+    inLobby = false;
+    const inviteButtons = Array.from(modal.querySelectorAll("button")).filter(
+      (b) => b.textContent?.trim() === "invite_modal.invite",
+    );
+    inviteButtons[0].click();
+    await settle(modal);
+
+    expect(sendLobbyInviteMock).not.toHaveBeenCalled();
+    expect(modal.isOpen()).toBe(false);
+
+    modal.open({ lobbyId: "AbCd1234" });
+    await settle(modal);
+    expect(modal.isOpen()).toBe(true);
+    document.dispatchEvent(new CustomEvent("session-cleared"));
+    await settle(modal);
+    expect(modal.isOpen()).toBe(false);
+  });
 });

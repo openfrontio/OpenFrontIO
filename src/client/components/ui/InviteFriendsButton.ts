@@ -64,7 +64,10 @@ export function inviteFriendsButton(
           }
           const modal =
             document.querySelector<InviteLobbyModal>("invite-lobby-modal");
-          modal?.open({ lobbyId: options?.lobbyId });
+          modal?.open({
+            lobbyId: options?.lobbyId,
+            isStillInLobby: () => isPlayerStillInLobby(options),
+          });
         });
       }
     : () => void desktopPresence.openInviteDialog();

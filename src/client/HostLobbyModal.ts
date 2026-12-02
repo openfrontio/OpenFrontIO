@@ -1135,6 +1135,11 @@ export class HostLobbyModal extends BaseModal {
 
   protected onClose(): void {
     console.log("Closing host lobby modal");
+    (
+      document.querySelector("invite-lobby-modal") as
+        | (HTMLElement & { close?: () => void })
+        | null
+    )?.close?.();
     this.stopLobbyUpdates();
     if (this.leaveLobbyOnClose) {
       this.leaveLobby();

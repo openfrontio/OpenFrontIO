@@ -32,6 +32,7 @@ const STORE_SEEN_HASH_KEY = "storeSeenHash";
 const NEWS_SEEN_VERSION_KEY = "newsSeenVersion";
 const FRIEND_REQUEST_POLL_MS = 60_000;
 const SOCIAL_INBOX_FALLBACK_POLL_MS = 30_000;
+const LOBBY_DETAILS_REVALIDATE_MS = 10_000;
 
 export interface HydratedLobbyInvite extends LobbyInviteEntry {
   gameMode?: string;
@@ -71,7 +72,10 @@ class NavNotificationsStore {
   private appliedLobbyInviteSeq = 0;
   private lobbyInviteServerOffsetMs = 0;
   private dismissedInviteCreatedAt = new Map<string, number>();
-  private lobbyDetailsCache = new Map<string, LobbyInviteDetails>();
+  private lobbyDetailsCache = new Map<
+    string,
+    { details: LobbyInviteDetails; fetchedAt: number }
+  >();
   private lobbyDetailsInFlight = new Set<string>();
 
   private friendRequestsEnabled = false;
@@ -218,13 +222,21 @@ class NavNotificationsStore {
       return;
     }
     this.socialSocket ??= new SocialInboxSocket({
-      onSnapshot: (entries, serverTime) =>
-        this.applyInboxSnapshot(entries, serverTime),
-      onEntryAdded: (entry, serverTime) =>
-        this.applyInboxEntryAdded(entry, serverTime),
-      onEntryRemoved: (id) => this.applyInboxEntryRemoved(id),
+      onSnapshot: (entries, serverTime) => {
+        this.appliedLobbyInviteSeq = ++this.nextLobbyInviteSeq;
+        this.applyInboxSnapshot(entries, serverTime);
+      },
+      onEntryAdded: (entry, serverTime) => {
+        this.appliedLobbyInviteSeq = ++this.nextLobbyInviteSeq;
+        this.applyInboxEntryAdded(entry, serverTime);
+      },
+      onEntryRemoved: (id) => {
+        this.appliedLobbyInviteSeq = ++this.nextLobbyInviteSeq;
+        this.applyInboxEntryRemoved(id);
+      },
       onConnectionChange: (connected) => {
         if (connected) {
+          this.appliedLobbyInviteSeq = ++this.nextLobbyInviteSeq;
           this.stopSocialInboxFallbackPoll();
         } else if (
           isSocialLobbyInvitesEnabled() &&
@@ -307,6 +319,16 @@ class NavNotificationsStore {
     } else if (active.length > 0) {
       this.notify();
     }
+    const wallNow = Date.now();
+    for (const invite of this._lobbyInvites) {
+      const cached = this.lobbyDetailsCache.get(invite.gameID);
+      if (
+        !cached ||
+        wallNow - cached.fetchedAt >= LOBBY_DETAILS_REVALIDATE_MS
+      ) {
+        void this.ensureLobbyDetails(invite, false);
+      }
+    }
   }
 
   private setLobbyInvites(invites: HydratedLobbyInvite[]): void {
@@ -317,7 +339,7 @@ class NavNotificationsStore {
 
   private hydrateEntry(entry: LobbyInviteEntry): HydratedLobbyInvite {
     const cached = this.lobbyDetailsCache.get(entry.gameID);
-    return cached ? { ...entry, ...cached } : { ...entry };
+    return cached ? { ...entry, ...cached.details } : { ...entry };
   }
 
   private isLocallyDismissed(entry: LobbyInviteEntry): boolean {
@@ -342,7 +364,7 @@ class NavNotificationsStore {
     }
     this.setLobbyInvites(next);
     for (const invite of next) {
-      void this.ensureLobbyDetails(invite);
+      void this.ensureLobbyDetails(invite, true);
     }
   }
 
@@ -356,7 +378,7 @@ class NavNotificationsStore {
     const hydrated = this.hydrateEntry(entry);
     const filtered = this._lobbyInvites.filter((i) => i.id !== hydrated.id);
     this.setLobbyInvites([hydrated, ...filtered]);
-    void this.ensureLobbyDetails(hydrated);
+    void this.ensureLobbyDetails(hydrated, true);
   }
 
   private applyInboxEntryRemoved(id: string): void {
@@ -366,10 +388,18 @@ class NavNotificationsStore {
     }
   }
 
-  private async ensureLobbyDetails(invite: LobbyInviteEntry): Promise<void> {
+  private async ensureLobbyDetails(
+    invite: LobbyInviteEntry,
+    forceRevalidate: boolean,
+  ): Promise<void> {
+    if (this.lobbyDetailsInFlight.has(invite.gameID)) {
+      return;
+    }
+    const cached = this.lobbyDetailsCache.get(invite.gameID);
     if (
-      this.lobbyDetailsCache.has(invite.gameID) ||
-      this.lobbyDetailsInFlight.has(invite.gameID)
+      !forceRevalidate &&
+      cached &&
+      Date.now() - cached.fetchedAt < LOBBY_DETAILS_REVALIDATE_MS
     ) {
       return;
     }
@@ -379,6 +409,7 @@ class NavNotificationsStore {
       const result = await fetchLobbyInviteDetails(invite.gameID);
       if (authGeneration !== this.authGeneration) return;
       if (result.status === "gone") {
+        this.lobbyDetailsCache.delete(invite.gameID);
         // Lobby returned 404 or has already started: hide and DELETE every matching entry.
         const matching = this._lobbyInvites.filter(
           (i) => i.gameID === invite.gameID,
@@ -389,7 +420,10 @@ class NavNotificationsStore {
         return;
       }
       if (result.status === "active") {
-        this.lobbyDetailsCache.set(invite.gameID, result.details);
+        this.lobbyDetailsCache.set(invite.gameID, {
+          details: result.details,
+          fetchedAt: Date.now(),
+        });
         let updated = false;
         this._lobbyInvites = this._lobbyInvites.map((item) => {
           if (item.gameID !== invite.gameID) return item;
@@ -421,7 +455,8 @@ class NavNotificationsStore {
       authGeneration !== this.authGeneration ||
       pollingGeneration !== this.friendRequestPollingGeneration ||
       this.currentPublicId !== publicId ||
-      this.friendRequestPollingPaused
+      this.friendRequestPollingPaused ||
+      this.socialSocket?.isConnected()
     ) {
       return;
     }

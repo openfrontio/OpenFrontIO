@@ -873,6 +873,11 @@ export class JoinLobbyModal extends BaseModal {
   }
 
   protected onClose(): void {
+    (
+      document.querySelector("invite-lobby-modal") as
+        | (HTMLElement & { close?: () => void })
+        | null
+    )?.close?.();
     this.hostedLobbySocket.stop();
     this.hostedLobbies = [];
     this.hostedLobbiesLoaded = false;
