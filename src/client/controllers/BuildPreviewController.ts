@@ -505,8 +505,7 @@ export class BuildPreviewController implements Controller {
     const target = this.uiState.ghostStructure;
     const ghostType = target ?? this.ghostUnit?.buildableUnit.type;
     const needsSilo = requiresMissileSilo(ghostType);
-    const hasSilo =
-      needsSilo && (myPlayer?.units(UnitType.MissileSilo).length ?? 0) > 0;
+    const hasSilo = (myPlayer?.units(UnitType.MissileSilo).length ?? 0) > 0;
     const lostSilo = needsSilo && this.hadSilo && !hasSilo;
     this.hadSilo = hasSilo;
     if (died || lostSilo) {

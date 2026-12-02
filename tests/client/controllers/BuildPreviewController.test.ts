@@ -167,6 +167,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
         gold: () => 100n,
         smallID: () => 1,
         isAlive: () => true,
+        units: () => [],
       }),
       x: (t: number) => t % width,
       y: (t: number) => Math.floor(t / width),
@@ -309,7 +310,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       .mockResolvedValue([
         { type: UnitType.City, canBuild: false, canUpgrade: 7 },
       ]);
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     c.requestConfirmStructure(new MouseUpEvent(0, 0));
     expect(c.pendingConfirmations).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -326,7 +331,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
     const buildables = vi.fn(
       () => new Promise((resolve) => pending.push(resolve)),
     );
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     const coordinates = vi.fn().mockReturnValue({ x: 3, y: 4 });
     c.transformHandler.screenToWorldCoordinates = coordinates;
     vi.spyOn(c, "emitGhostPreview").mockImplementation(() => {});
@@ -369,6 +378,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       let reply: (units: unknown[]) => void = () => {};
       c.game.myPlayer = () => ({
         isAlive: () => true,
+        units: () => [],
         buildables: () =>
           new Promise((resolve) => {
             reply = resolve;
@@ -408,7 +418,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
           }),
       )
       .mockResolvedValue([fresh]);
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     vi.spyOn(c, "emitGhostPreview").mockImplementation(() => {});
     c.renderGhost();
     c.uiState.preventStacking = true;
@@ -432,7 +446,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
           reply = resolve;
         }),
     );
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     c.ghostResolved = false;
     c.requestConfirmStructure(new MouseUpEvent(0, 0));
     c.uiState.ghostStructure = null; // Escape arrives before the next tick.
@@ -459,6 +477,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       gold: () => 100n,
       smallID: () => 1,
       isAlive: () => true,
+      units: () => [],
       buildables,
     });
     c.game.isImpassable = () => false;
@@ -1293,6 +1312,7 @@ describe("BuildPreviewController Single-Flight Coalescing Guard with Tile-Change
       gold: () => playerGold,
       smallID: () => 1,
       isAlive: () => true,
+      units: () => [],
       allies: () => [],
       buildables: vi.fn((tileRef: number | undefined, types: any) => {
         buildablesCalls.push({ tile: tileRef, types });
@@ -2465,6 +2485,22 @@ describe("BuildPreviewController touch preview", () => {
     expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.SAMLauncher);
   });
 
+  test("a nuke picked as the last silo falls clears", () => {
+    const { controller, uiState, player } = makeController(UnitType.City);
+    const c = controller as any;
+    const silos: unknown[] = [{}];
+    (player as any).units = (type: UnitType) =>
+      type === UnitType.MissileSilo ? silos : [];
+    controller.tick();
+
+    silos.length = 0;
+    uiState.ghostStructure = UnitType.AtomBomb;
+    controller.tick();
+
+    expect(c.ghostUnit).toBeNull();
+    expect(uiState.ghostStructure).toBeNull();
+  });
+
   test("a nuke ghost picked without a silo stays to preview its radius", () => {
     const { controller, uiState, player } = makeController(UnitType.City);
     const c = controller as any;
@@ -2601,7 +2637,7 @@ describe("BuildPreviewController touch preview", () => {
     const eventBus = new EventBus();
     const controller = new BuildPreviewController(
       {
-        myPlayer: () => ({ buildables, isAlive: () => true }),
+        myPlayer: () => ({ buildables, isAlive: () => true, units: () => [] }),
         isValidCoord: () => true,
         ref: (x: number, y: number) => x * 100 + y,
         x: (ref: number) => Math.floor(ref / 100),
