@@ -4,6 +4,10 @@ import {
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import {
+  planLaunches,
+  siloLastDeparture,
+} from "@openfront/engine-lib/game/SiloLaunch";
 import { Game, Player, Unit } from "../../game/Game";
 import { UniversalPathFinding } from "../../pathfinding/PathFinder";
 import { MirvExecution } from "../MIRVExecution";
@@ -317,10 +321,10 @@ export function planSamSalvo(
     );
     const bombsNeeded = totalInterceptions + 1;
 
-    // NukeExecution always picks the closest non-cooldown silo by Manhattan
-    // distance to target (via nukeSpawn). Our planning must mirror that order.
-    // Silos with interceptable trajectories will still be picked first by
-    // NukeExecution — their bombs launch but get intercepted, "wasting" slots.
+    // NukeExecution launches each bomb from the silo pickLaunchSilo chooses
+    // (via nukeSpawn), so the plan replays those picks. Silos with
+    // interceptable trajectories are still picked when they come first —
+    // their bombs launch but get intercepted, "wasting" slots.
     const nukeSpeed = game.config().nukeSpeed(UnitType.AtomBomb);
     const allAvailableSilos: {
       silo: Unit;
@@ -356,28 +360,20 @@ export function planSamSalvo(
       });
     }
 
-    // Sort by Manhattan distance to target (matching nukeSpawn's pick order)
-    allAvailableSilos.sort(
-      (a, b) =>
-        game.manhattanDist(a.silo.tile(), targetTile) -
-        game.manhattanDist(b.silo.tile(), targetTile),
+    // The per-bomb launch sequence NukeExecution will produce. The salvo's
+    // executions first run next tick, in order.
+    const launchSequence = planLaunches(
+      game,
+      allAvailableSilos.map((entry) => ({
+        ...entry,
+        tile: entry.silo.tile(),
+        lastDeparture: siloLastDeparture(entry.silo.missileTimerQueue()),
+        tubes: entry.slots,
+      })),
+      targetTile,
+      game.ticks() + 1,
+      nukeSpeed,
     );
-
-    // Flatten into a per-bomb launch sequence matching NukeExecution's order.
-    // Each silo contributes `slots` consecutive bombs before NukeExecution
-    // moves to the next silo.
-    const launchSequence: {
-      flightTicks: number;
-      interceptable: boolean;
-    }[] = [];
-    for (const entry of allAvailableSilos) {
-      for (let s = 0; s < entry.slots; s++) {
-        launchSequence.push({
-          flightTicks: entry.flightTicks,
-          interceptable: entry.interceptable,
-        });
-      }
-    }
 
     // Use half the SAM cooldown as the max total arrival spread to be safe.
     const samCooldown = game.config().SAMCooldown();
@@ -474,7 +470,7 @@ export function planSamSalvo(
       continue;
     }
 
-    // NukeExecution will pick silos in the same Manhattan distance order we planned.
+    // NukeExecution will pick silos in the order we replayed.
     return { salvo: { targetTile, waitTicks: waitTicksPerBomb }, failed };
   }
 

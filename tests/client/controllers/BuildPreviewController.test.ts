@@ -545,6 +545,10 @@ describe("BuildPreviewController idle diffing optimization", () => {
       x: (t: number) => t % 20,
       y: (t: number) => Math.floor(t / 20),
       height: () => 20,
+      manhattanDist: (a: number, b: number) =>
+        Math.abs((a % 20) - (b % 20)) +
+        Math.abs(Math.floor(a / 20) - Math.floor(b / 20)),
+      ticks: () => 0,
       isImpassable: (_tile: number) => false,
       myPlayer: () => mockMyPlayer,
       players: () => mockPlayers,
@@ -555,6 +559,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       },
       config: () => ({
         samRange: (_lvl: number) => 10,
+        nukeSpeed: (_type: UnitType) => 10,
         nukeMagnitudes: (_type: UnitType) => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
@@ -667,6 +672,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
     // Silo 1: active, at tile 19 (x=19, y=0). Distance is 19 + 5 = 24.
@@ -674,6 +680,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 19,
     });
     // Silo 2: at tile 100 (dist 0), but in cooldown -> must be ignored!
@@ -681,6 +688,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => true,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 100,
     });
     // Silo 3: at tile 100 (dist 0), but inactive -> must be ignored!
@@ -688,6 +696,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => false,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 100,
     });
 
@@ -727,6 +736,33 @@ describe("BuildPreviewController idle diffing optimization", () => {
     expect(traj5).toBe(traj4);
   });
 
+  test("nuke trajectory preview starts at the silo the next nuke launches from", () => {
+    const { controller, mockSilos } = createTestFixture();
+
+    // Silo 0 is 5 tiles from target tile 100 but has 5 launches queued from
+    // tick 0: its next nuke waits 5 ticks, worth 50 tiles at speed 10.
+    mockSilos.push({
+      isActive: () => true,
+      isInCooldown: () => false,
+      isUnderConstruction: () => false,
+      missileTimerQueue: () => [0, 0, 0, 0, 0],
+      tile: () => 0,
+    });
+    // Silo 1 is idle, 24 tiles away.
+    mockSilos.push({
+      isActive: () => true,
+      isInCooldown: () => false,
+      isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
+      tile: () => 19,
+    });
+
+    (controller as any).updateNukeTrajectoryPreview(100);
+    const traj = (controller as any).nukeTrajectoryStatic;
+    expect(traj.srcX).toBe(19);
+    expect(traj.srcY).toBe(0);
+  });
+
   test.each([UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRV])(
     "%s ghost clears when the last missile silo is lost",
     (type) => {
@@ -762,6 +798,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
 
@@ -810,6 +847,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
 
@@ -848,6 +886,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
 
@@ -881,6 +920,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
 
@@ -929,6 +969,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
 
@@ -959,6 +1000,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
 
@@ -994,6 +1036,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      missileTimerQueue: () => [],
       tile: () => 0,
     });
 
@@ -1038,6 +1081,10 @@ describe("BuildPreviewController 0-allocation mutable render buffer", () => {
       x: (t: number) => t % 20,
       y: (t: number) => Math.floor(t / 20),
       height: () => 20,
+      manhattanDist: (a: number, b: number) =>
+        Math.abs((a % 20) - (b % 20)) +
+        Math.abs(Math.floor(a / 20) - Math.floor(b / 20)),
+      ticks: () => 0,
       isImpassable: (_tile: number) => false,
       myPlayer: () => mockMyPlayer,
       players: () => [],
@@ -1747,6 +1794,7 @@ describe("BuildPreviewController touch preview", () => {
           isActive: () => true,
           isInCooldown: () => false,
           isUnderConstruction: () => false,
+          missileTimerQueue: () => [],
           tile: () => 101,
         },
       ],
@@ -1784,7 +1832,12 @@ describe("BuildPreviewController touch preview", () => {
         ref: (x: number, y: number) => x * 100 + y,
         x: (ref: number) => Math.floor(ref / 100),
         y: (ref: number) => ref % 100,
+        manhattanDist: (a: number, b: number) =>
+          Math.abs(Math.floor(a / 100) - Math.floor(b / 100)) +
+          Math.abs((a % 100) - (b % 100)),
+        ticks: () => 0,
         config: () => ({
+          nukeSpeed: () => 10,
           nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
           nukeAllianceBreakThreshold: () => 100,
         }),

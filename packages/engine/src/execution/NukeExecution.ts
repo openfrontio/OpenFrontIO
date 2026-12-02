@@ -9,6 +9,7 @@ import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
 import { atan2 } from "@openfront/engine-lib/DetMath";
 import { listNukeBreakAlliance } from "@openfront/engine-lib/execution/NukeAlliance";
+import { siloLastDeparture } from "@openfront/engine-lib/game/SiloLaunch";
 import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
@@ -218,10 +219,7 @@ export class NukeExecution implements Execution {
       // need to check the entire queue because even if nukes have waitticks,
       // the silo queue will be filled with the same tick.
       if (silo !== undefined) {
-        let lastDep = 0;
-        for (const launchTick of silo.missileTimerQueue()) {
-          lastDep = Math.max(launchTick + 1, lastDep + 1);
-        }
+        const lastDep = siloLastDeparture(silo.missileTimerQueue());
         if (lastDep > this.mg.ticks()) {
           this.waitTicks += lastDep - this.mg.ticks();
         }
