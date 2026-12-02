@@ -92,7 +92,10 @@ export class JoinLobbyModal extends BaseModal {
   @state() private gameConfig: GameConfig | null = null;
   @state() private currentLobbyId: string = "";
   @state() private currentClientID: string = "";
-  @state() private nationCount: number = 0;
+  // The map's nation count. Null until the map manifest loads: the config panel
+  // now renders while still connecting, and a numeric 0 would make any numeric
+  // `nations` setting look non-default and show a false "Nations" tag.
+  @state() private nationCount: number | null = null;
   // The scenario the lobby starts from, if the host picked one.
   @state() private scenario: LobbyScenarioRef | null = null;
   @state() private lobbyStartAt: number | null = null;
@@ -445,7 +448,7 @@ export class JoinLobbyModal extends BaseModal {
                               this.scenario === null
                                 ? nationsConfigToSlider(
                                     this.gameConfig?.nations ?? "default",
-                                    this.nationCount,
+                                    this.nationCount ?? 0,
                                   )
                                 : 0
                             }
@@ -826,7 +829,7 @@ export class JoinLobbyModal extends BaseModal {
     this.gameConfig = null;
     this.players = [];
     this.previewPlayerCount = null;
-    this.nationCount = 0;
+    this.nationCount = null;
     this.scenario = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
@@ -891,7 +894,7 @@ export class JoinLobbyModal extends BaseModal {
     this.previewPlayerCount = null;
     this.currentLobbyId = "";
     this.currentClientID = "";
-    this.nationCount = 0;
+    this.nationCount = null;
     this.scenario = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;

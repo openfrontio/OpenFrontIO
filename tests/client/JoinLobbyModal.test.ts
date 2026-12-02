@@ -57,6 +57,7 @@ import {
 import { ClientEnv } from "../../src/client/ClientEnv";
 import { JoinLobbyModal } from "../../src/client/JoinLobbyModal";
 import { UserSettings } from "../../src/client/UserSettings";
+import { translateText } from "../../src/client/Utils";
 
 function resetUserSettingsState() {
   localStorage.clear();
@@ -914,6 +915,31 @@ describe("JoinLobbyModal opened from a lobby card", () => {
 
     expect(body.textContent).toContain("2/20");
     expect(body.querySelector(SPINNER)).toBeNull();
+  });
+
+  // A host-set numeric nation count is only "non-default" relative to the map's
+  // nation list. Until that loads, no Nations tag may be shown.
+  it("shows no false Nations tag while the map's nation count is unknown", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    expect(m.nationCount).toBeNull();
+    expect(renderBody(m).textContent).not.toContain(
+      translateText("game_settings.nations"),
+    );
+  });
+
+  it("shows the Nations tag once the count is known and differs", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    m.nationCount = 40;
+
+    expect(renderBody(m).textContent).toContain(
+      translateText("game_settings.nations"),
+    );
   });
 
   it("does not carry a card's count into the next lobby", () => {
