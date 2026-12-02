@@ -838,3 +838,89 @@ describe("JoinLobbyModal lobby_store test", () => {
     expect(experimentMocks.recordExposure).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("JoinLobbyModal opened from a lobby card", () => {
+  const PREVIEW = "[data-test-map-preview]";
+  const SPINNER = ".animate-spin";
+  const LOBBY = "ABCD1234";
+
+  // What a public lobby card hands over: the config and a head count, but no
+  // roster of names.
+  const cardInfo = (numClients: number) => ({
+    gameID: LOBBY,
+    numClients,
+    startsAt: Date.now() + 30_000,
+    gameConfig: {
+      gameMap: GameMapType.Africa,
+      gameType: GameType.Public,
+      gameMode: GameMode.FFA,
+      difficulty: Difficulty.Easy,
+      maxPlayers: 20,
+      disabledUnits: [],
+      infiniteGold: true,
+    },
+  });
+
+  function openedModal(info?: ReturnType<typeof cardInfo>) {
+    const modal = new JoinLobbyModal();
+    const m = modal as any;
+    m.startLobbyUpdates = vi.fn();
+    m.loadNationCount = vi.fn();
+    m.startTrackingLobby(LOBBY, info);
+    return m;
+  }
+
+  function renderBody(m: any): HTMLElement {
+    const container = document.createElement("div");
+    render(m.renderBody() as never, container);
+    return container;
+  }
+
+  it("shows the map and settings straight away, with a spinner for the players", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.querySelector(`${PREVIEW} img`)?.getAttribute("src")).toContain(
+      "maps/africa/thumbnail.webp",
+    );
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("shows the card's player count instead of 0", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.textContent).toContain("7/20");
+  });
+
+  it("keeps the full spinner when there is no card, as in a URL join", () => {
+    const body = renderBody(openedModal());
+
+    expect(body.querySelector(PREVIEW)).toBeNull();
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("counts seats from the roster, not the card, once the roster arrives", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.isConnecting = false;
+    m.updateFromLobby({
+      ...cardInfo(7),
+      clients: [
+        { clientID: "c1", username: "Alice" },
+        { clientID: "c2", username: "Bob" },
+        { clientID: "c3", username: "Watcher", spectator: true },
+      ],
+    });
+    const body = renderBody(m);
+
+    expect(body.textContent).toContain("2/20");
+    expect(body.querySelector(SPINNER)).toBeNull();
+  });
+
+  it("does not carry a card's count into the next lobby", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.startTrackingLobby("EFGH5678");
+
+    expect(m.previewPlayerCount).toBeNull();
+  });
+});

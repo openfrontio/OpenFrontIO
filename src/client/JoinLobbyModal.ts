@@ -85,6 +85,10 @@ export class JoinLobbyModal extends BaseModal {
 
   @state() private players: ClientInfo[] = [];
   @state() private playerCount: number = 0;
+  // Player count carried over from the lobby card the player clicked, shown
+  // until the server's roster arrives. Null when opened without a card (URL
+  // join, private lobby), where the count comes from the roster alone.
+  @state() private previewPlayerCount: number | null = null;
   @state() private gameConfig: GameConfig | null = null;
   @state() private currentLobbyId: string = "";
   @state() private currentClientID: string = "";
@@ -386,7 +390,11 @@ export class JoinLobbyModal extends BaseModal {
           : translateText("public_lobby.started");
     const maxPlayers = this.gameConfig?.maxPlayers ?? 0;
     // Seats, not connections: spectators are in the roster but hold none.
-    const playerCount = this.players?.filter((p) => !p.spectator).length ?? 0;
+    // Until the roster arrives, show the count from the lobby card instead of 0.
+    const playerCount =
+      this.isConnecting && this.previewPlayerCount !== null
+        ? this.previewPlayerCount
+        : (this.players?.filter((p) => !p.spectator).length ?? 0);
     const hostClientID = this.isPrivateLobby()
       ? (this.lobbyCreatorClientID ?? "")
       : "";
@@ -395,10 +403,17 @@ export class JoinLobbyModal extends BaseModal {
         <div class="flex-1 custom-scrollbar p-6 space-y-4 mr-1">
           <jj-tracker></jj-tracker>
           ${
+            // The config (map, modifiers) is known from the lobby card, so it
+            // shows right away. Only the player list waits on the server.
+            this.gameConfig ? this.renderGameConfig() : html``
+          }
+          ${
             this.isConnecting
               ? html`
                   <div
-                    class="min-h-[240px] flex flex-col items-center justify-center gap-4"
+                    class="${
+                      this.gameConfig ? "min-h-[96px]" : "min-h-[240px]"
+                    } flex flex-col items-center justify-center gap-4"
                   >
                     <div
                       class="w-12 h-12 border-4 border-white/20 border-t-white rounded-full animate-spin"
@@ -409,7 +424,6 @@ export class JoinLobbyModal extends BaseModal {
                   </div>
                 `
               : html`
-                  ${this.gameConfig ? this.renderGameConfig() : html``}
                   ${this.showStoreRow ? html`<lobby-store-row></lobby-store-row>` : nothing}
                   ${
                     this.players.length > 0
@@ -811,6 +825,7 @@ export class JoinLobbyModal extends BaseModal {
     this.currentClientID = "";
     this.gameConfig = null;
     this.players = [];
+    this.previewPlayerCount = null;
     this.nationCount = 0;
     this.scenario = null;
     this.lobbyStartAt = null;
@@ -823,6 +838,9 @@ export class JoinLobbyModal extends BaseModal {
     this.startLobbyUpdates();
     if (lobbyInfo) {
       this.updateFromLobby(lobbyInfo);
+      if ("numClients" in lobbyInfo) {
+        this.previewPlayerCount = lobbyInfo.numClients;
+      }
       // Only stop showing spinner when we have player info
       if ("clients" in lobbyInfo && lobbyInfo.clients) {
         this.isConnecting = false;
@@ -870,6 +888,7 @@ export class JoinLobbyModal extends BaseModal {
     if (this.lobbyIdInput) this.lobbyIdInput.value = "";
     this.gameConfig = null;
     this.players = [];
+    this.previewPlayerCount = null;
     this.currentLobbyId = "";
     this.currentClientID = "";
     this.nationCount = 0;
