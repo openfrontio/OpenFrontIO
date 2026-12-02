@@ -241,13 +241,26 @@ function decodeRoot(bytes: Uint8Array): Root {
 
 /**
  * Reads what a restore needs to load first: the config and the map, and the
- * humans whose clientIDs a resumed game's intents must carry.
+ * humans whose clientIDs a resumed game's intents must carry. Also lists the
+ * players it restores, so a host can check a scenario's nations before play.
  */
 export function readSnapshotHeader(bytes: Uint8Array): SnapshotHeader {
   const root = decodeRoot(bytes);
-  const humans = readVersioned(GameSnapshot, root.game).humans.flatMap((h) =>
+  const state = readVersioned(GameSnapshot, root.game);
+  const humans = state.humans.flatMap((h) =>
     h.clientID === null ? [] : [{ clientID: h.clientID, name: h.name }],
   );
+  // A restored player takes the info its game lists for its id before its
+  // own record's (GameImpl.findPlayerInfo), so its name and type come from
+  // there too.
+  const players = root.players.map((p) => {
+    const { info } = readVersioned(PlayerSnapshot, p);
+    const shown =
+      state.humans.find((h) => h.id === info.id) ??
+      state.nations.find((n) => n.playerInfo.id === info.id)?.playerInfo ??
+      info;
+    return { id: info.id, name: shown.name, type: shown.playerType };
+  });
   return {
     format: root.format,
     gitCommit: root.gitCommit,
@@ -255,6 +268,7 @@ export function readSnapshotHeader(bytes: Uint8Array): SnapshotHeader {
     tick: root.tick,
     gameConfig: GameConfigSchema.parse(root.gameConfig),
     humans,
+    players,
   };
 }
 

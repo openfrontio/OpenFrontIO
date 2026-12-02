@@ -70,6 +70,28 @@ describe("snapshot fixtures from earlier builds", { timeout: 120_000 }, () => {
     expect(again.game.ticks()).toBe(header.tick + 100);
   });
 
+  // A scenario host checks a bundle's nations against these before play.
+  test.each(fixtures())(
+    "%s lists its players in the header as they restore",
+    async (name) => {
+      const bytes = new Uint8Array(
+        gunzipSync(fs.readFileSync(path.join(DIR, name))),
+      );
+      const header = readSnapshotHeader(bytes);
+      const runner = await restoreScriptedRunner(MAP, start, bytes);
+      expect(header.players).toEqual(
+        runner.game.allPlayers().map((p) => ({
+          id: p.id(),
+          name: p.name(),
+          type: p.type(),
+        })),
+      );
+      expect(new Set(header.players.map((p) => p.type)).size).toBeGreaterThan(
+        1,
+      );
+    },
+  );
+
   // How the client resumes a saved game: a fresh game id, and one player
   // carrying the clientID the header names. The game's players, names
   // included, still come from the snapshot.

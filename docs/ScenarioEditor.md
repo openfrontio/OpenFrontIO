@@ -168,9 +168,14 @@ comes first in every format, so any build can read its `format` and refuse
 one it doesn't know. The thumbnail is drawn from the 4x map as the map
 generator draws a stock map's; Safari can't encode webp, so it can't export.
 The hash is SHA-256 over every frame after the header, so the header can
-carry it. The header's nations are only for showing before play; the
-snapshot's own nations are what play. zbin is not used: it has no version and
-is tied to the build.
+carry it. The header's nations are for showing before play; the snapshot's
+own nations are what play. The API screens the header's names, not the
+snapshot's, so before play the client reads the snapshot's players (in the
+header read it already makes for the config) and refuses the bundle as
+malformed unless they are exactly the header's nations, in order, by id and
+name (`checkSnapshotNations`). An exported bundle always passes: its snapshot's
+players are the document's nations, added in its order with its names.
+zbin is not used: it has no version and is tied to the build.
 
 The map files in the bundle are the finished terrain, so the snapshot's
 terrain diff is empty. Shipping a blank map and letting the diff carry the
@@ -600,9 +605,14 @@ DELETE /scenarios/:id                      unpublish             (owner, moderat
 - Publishing creates a new immutable version. It never overwrites one.
 - The API cannot run the engine, so it validates only the envelope: size
   caps, header schema, manifest schema, bin lengths against the manifest.
-- Names and descriptions go through the existing name filter. There is a
-  report and takedown path. Thumbnails are rendered from terrain, so terrain
-  itself can be offensive; moderation has to cover that.
+- Names and descriptions go through the existing name filter, as do a
+  published bundle's nation names and map name. A refusal is a 400 with
+  `code: "SCENARIO_TEXT_NOT_ALLOWED"` and the `field` refused (`name`,
+  `description`, `nation` or `map_name`), and the editor says which.
+- There is a report and takedown path. Publishing a scenario a moderator
+  took down is a 403 `scenario_unpublished`, which the editor says.
+  Thumbnails are rendered from terrain, so terrain itself can be offensive;
+  moderation has to cover that.
 
 ### Entitlement
 

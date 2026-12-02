@@ -16,9 +16,11 @@
 import {
   CustomGameMap,
   GameMapSize,
+  PlayerType,
 } from "@openfront/engine-api/game/GameTypes";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import { MapManifestSchema } from "@openfront/engine-api/game/MapManifest";
+import type { SnapshotHeader } from "@openfront/engine-api/game/SnapshotHeader";
 import { ID } from "@openfront/engine-api/Schemas";
 import { z } from "zod";
 import {
@@ -53,7 +55,8 @@ export const ScenarioBundleHeaderSchema = z.object({
   engineCommit: z.string().max(64),
   /**
    * For a lobby to show before the bundle is played. The snapshot's own
-   * nations are what play and what assignments are checked against.
+   * nations are what play and what assignments are checked against;
+   * checkSnapshotNations refuses a bundle whose snapshot has others.
    */
   nations: z
     .array(
@@ -102,6 +105,30 @@ export class ScenarioBundleError extends Error {
 
 const malformed = (message: string) =>
   new ScenarioBundleError("malformed", message);
+
+/**
+ * Throws a "malformed" ScenarioBundleError unless the snapshot's players are
+ * exactly the header's nations, in order, by id and name. The API screens
+ * the header's names, not the snapshot's, so this keeps what plays to what
+ * was screened. An exported snapshot's players are the document's nations,
+ * added in its order with its names, and nothing else.
+ */
+export function checkSnapshotNations(
+  header: ScenarioBundleHeader,
+  players: SnapshotHeader["players"],
+): void {
+  const matches =
+    players.length === header.nations.length &&
+    players.every(
+      (p, i) =>
+        p.type === PlayerType.Nation &&
+        p.id === header.nations[i].id &&
+        p.name === header.nations[i].name,
+    );
+  if (!matches) {
+    throw malformed("the snapshot's players aren't the header's nations");
+  }
+}
 
 /** Everything a bundle holds but what the header derives from it. */
 export type ScenarioBundleContent = Omit<ScenarioBundle, "header"> & {

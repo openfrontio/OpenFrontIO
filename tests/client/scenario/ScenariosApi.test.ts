@@ -115,6 +115,22 @@ describe("ScenariosApi", () => {
     [{ reason: "Scenario limit reached" }, 409, "limit"],
     [{ reason: "Unauthorized" }, 401, "unauthorized"],
     [{ reason: "bad name" }, 400, "rejected"],
+    [
+      { reason: "x", code: "SCENARIO_TEXT_NOT_ALLOWED", field: "name" },
+      400,
+      "name_not_allowed",
+    ],
+    [
+      { reason: "x", code: "SCENARIO_TEXT_NOT_ALLOWED", field: "description" },
+      400,
+      "description_not_allowed",
+    ],
+    // A field this build doesn't know is still a refusal.
+    [
+      { reason: "x", code: "SCENARIO_TEXT_NOT_ALLOWED", field: "title" },
+      400,
+      "rejected",
+    ],
     [{}, 500, "request_failed"],
   ])("maps a create's %o %i to %s", async (body, status, error) => {
     fetchMock.mockResolvedValue(json(body, status));
@@ -268,6 +284,23 @@ describe("ScenariosApi", () => {
     [{ reason: "scenario_editor_required" }, 403, "entitlement"],
     [{ reason: "version must be 3" }, 409, "conflict"],
     [{ reason: "bad bundle" }, 400, "rejected"],
+    [
+      { reason: "x", code: "SCENARIO_TEXT_NOT_ALLOWED", field: "nation" },
+      400,
+      "nation_not_allowed",
+    ],
+    [
+      { reason: "x", code: "SCENARIO_TEXT_NOT_ALLOWED", field: "map_name" },
+      400,
+      "map_name_not_allowed",
+    ],
+    [{ reason: "scenario_unpublished" }, 403, "unpublished"],
+    // Only a 400 says which text was refused.
+    [
+      { reason: "x", code: "SCENARIO_TEXT_NOT_ALLOWED", field: "nation" },
+      403,
+      "request_failed",
+    ],
   ])("maps a publish's %o %i to %s", async (body, status, error) => {
     fetchMock.mockResolvedValue(json(body, status));
     await expect(

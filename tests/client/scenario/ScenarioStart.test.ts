@@ -24,6 +24,7 @@ import {
   createGameRunnerFromSnapshot,
   GameRunner,
 } from "@openfront/engine/GameRunner";
+import { readSnapshotHeader } from "@openfront/engine/snapshot/GameSnapshot";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
 import { WireGameStartInfoSchema } from "@openfront/shared/WireSchemas";
 import { expect, test, vi } from "vitest";
@@ -33,7 +34,9 @@ import {
   editorStartInfo,
 } from "../../../src/client/scenario/EditorEngine";
 import {
+  encodeScenarioBundle,
   loadScenarioBundle,
+  type ScenarioBundleHeader,
   ScenarioBundleError,
   useScenarioMap,
 } from "../../../src/client/scenario/ScenarioBundle";
@@ -396,6 +399,54 @@ test("the start path makes a singleplayer join on the chosen nation", async () =
   expect(runner.game.player("EASTNAT1").name()).toBe("Tester");
   play(runner, 10);
   expect(runner.game.player("EASTNAT1").isAlive()).toBe(true);
+}, 30_000);
+
+test("an exported snapshot's players are its header's nations", async () => {
+  const { header, snapshot } = await loadScenarioBundle(await scenarioBundle());
+  expect(readSnapshotHeader(snapshot).players).toEqual(
+    header.nations.map(({ id, name }) => ({
+      id,
+      name,
+      type: PlayerType.Nation,
+    })),
+  );
+}, 30_000);
+
+test("the start path refuses a bundle whose header names other nations", async () => {
+  const loaded = await loadScenarioBundle(await scenarioBundle());
+  const { nations } = loaded.header;
+  const withNations = async (n: ScenarioBundleHeader["nations"]) =>
+    encodeScenarioBundle({
+      ...loaded,
+      header: {
+        scenario: loaded.header.scenario,
+        engineCommit: loaded.header.engineCommit,
+        nations: n,
+      },
+    });
+  const cases = [
+    nations.map((n, i) => (i === 0 ? { ...n, name: "Screened" } : n)),
+    nations.slice(1),
+    [...nations, { ...nations[0], id: "EXTRANAT" }],
+    [...nations].reverse(),
+  ];
+  for (const altered of cases) {
+    const refused = await scenarioGameStart(
+      await withNations(altered),
+      "EASTNAT1",
+      { username: "Tester", clanTag: null },
+    ).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ScenarioBundleError);
+    expect((refused as ScenarioBundleError).problem).toBe("malformed");
+    expect((refused as Error).message).toContain("aren't the header's nations");
+  }
+  // The same bundle re-encoded with its own nations still starts.
+  await expect(
+    scenarioGameStart(await withNations(nations), "EASTNAT1", {
+      username: "Tester",
+      clanTag: null,
+    }),
+  ).resolves.toBeDefined();
 }, 30_000);
 
 test("the start path refuses a bundle that isn't the version asked for", async () => {
