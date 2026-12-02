@@ -31,6 +31,7 @@ export class OvertimeBar extends LitElement implements Controller {
   private spawnBarVisible = false;
   private immunityBarVisible = false;
   private initGeneration = 0;
+  private subscribedBus: EventBus | null = null;
 
   createRenderRoot() {
     this.style.position = "fixed";
@@ -44,19 +45,15 @@ export class OvertimeBar extends LitElement implements Controller {
 
   init() {
     const gen = ++this.initGeneration;
+    this.unsubscribe();
     this.isVisible = true;
     this.hasWinner = false;
     this.spawnBarVisible = false;
     this.immunityBarVisible = false;
-    this.eventBus.on(SendWinnerEvent, () => {
-      this.hasWinner = true;
-    });
-    this.eventBus.on(SpawnBarVisibleEvent, (e) => {
-      this.spawnBarVisible = e.visible;
-    });
-    this.eventBus.on(ImmunityBarVisibleEvent, (e) => {
-      this.immunityBarVisible = e.visible;
-    });
+    this.subscribedBus = this.eventBus;
+    this.eventBus.on(SendWinnerEvent, this.onWinner);
+    this.eventBus.on(SpawnBarVisibleEvent, this.onSpawnBar);
+    this.eventBus.on(ImmunityBarVisibleEvent, this.onImmunityBar);
     this.requestUpdate();
     return () => {
       if (gen === this.initGeneration) this.dispose();
@@ -65,10 +62,38 @@ export class OvertimeBar extends LitElement implements Controller {
 
   dispose() {
     this.initGeneration++;
+    this.unsubscribe();
     this.isVisible = false;
     document.body.classList.remove(SHOWN_CLASS);
     this.requestUpdate();
   }
+
+  // The bus outlives the game, so drop this game's listeners with it.
+  private unsubscribe() {
+    const bus = this.subscribedBus;
+    if (bus === null) return;
+    bus.off(SendWinnerEvent, this.onWinner);
+    bus.off(SpawnBarVisibleEvent, this.onSpawnBar);
+    bus.off(ImmunityBarVisibleEvent, this.onImmunityBar);
+    this.subscribedBus = null;
+  }
+
+  // These re-render right away rather than on the next tick, so the strip
+  // moves in step with the rest of the top HUD and goes away with the win.
+  private onWinner = () => {
+    this.hasWinner = true;
+    this.requestUpdate();
+  };
+
+  private onSpawnBar = (e: SpawnBarVisibleEvent) => {
+    this.spawnBarVisible = e.visible;
+    this.requestUpdate();
+  };
+
+  private onImmunityBar = (e: ImmunityBarVisibleEvent) => {
+    this.immunityBarVisible = e.visible;
+    this.requestUpdate();
+  };
 
   // Like the panel, the readout moves on once a second.
   getTickIntervalMs() {

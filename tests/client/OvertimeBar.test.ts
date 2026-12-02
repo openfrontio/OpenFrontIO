@@ -92,10 +92,10 @@ describe("OvertimeBar", () => {
     expect(document.body.classList.contains("overtime-bar-shown")).toBe(true);
   });
 
-  it("sits under the spawn bar", async () => {
+  it("moves under the spawn bar as soon as it shows", async () => {
     const { bar } = createBar();
+    await bar.updateComplete;
     bar.eventBus.emit(new SpawnBarVisibleEvent(true));
-    bar.tick();
     await bar.updateComplete;
 
     expect(bar.style.top).toBe("7px");
@@ -107,7 +107,6 @@ describe("OvertimeBar", () => {
     expect(document.body.classList.contains("overtime-bar-shown")).toBe(true);
 
     bar.eventBus.emit(new SendWinnerEvent(null as never, {}));
-    bar.tick();
     await bar.updateComplete;
     expect(bar.style.display).toBe("none");
     expect(document.body.classList.contains("overtime-bar-shown")).toBe(false);
@@ -118,5 +117,26 @@ describe("OvertimeBar", () => {
     again.dispose();
     await again.bar.updateComplete;
     expect(document.body.classList.contains("overtime-bar-shown")).toBe(false);
+  });
+
+  it("takes its listeners off the shared bus when the game ends", () => {
+    const { bar, dispose } = createBar();
+    // The client reuses one bus across games; init/dispose cycles must not
+    // pile up listeners on it.
+    bar.init();
+    const listeners = (
+      bar.eventBus as unknown as {
+        listeners: Map<unknown, unknown[]>;
+      }
+    ).listeners;
+    for (const event of [SendWinnerEvent, SpawnBarVisibleEvent]) {
+      expect(listeners.get(event)).toHaveLength(1);
+    }
+    dispose(); // stale disposer from the first init: a no-op
+    expect(listeners.get(SpawnBarVisibleEvent)).toHaveLength(1);
+    bar.dispose();
+    for (const event of [SendWinnerEvent, SpawnBarVisibleEvent]) {
+      expect(listeners.get(event)).toHaveLength(0);
+    }
   });
 });
