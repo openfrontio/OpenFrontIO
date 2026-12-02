@@ -35,6 +35,8 @@ vi.mock("../../src/client/components/NavNotificationsController", () => ({
   NavNotificationsController: class {
     currentVersion = () => "v9.9.9";
     friendRequests = () => notificationState.requests;
+    lobbyInvites = () => [];
+    dismissLobbyInvite = vi.fn();
     hasNewVersion = () => notificationState.hasNewVersion;
     markVersionSeen = markVersionSeen;
     onHelpClick = vi.fn();

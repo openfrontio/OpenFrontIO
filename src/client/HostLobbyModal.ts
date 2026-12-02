@@ -371,7 +371,14 @@ export class HostLobbyModal extends BaseModal {
         // lands, so without this the button is live during that window with
         // no shadow lobby behind it — the invite would silently no-op. The
         // join modal gets this free from its own !currentLobbyId early return.
-        const invite = this.lobbyId ? inviteFriendsButton() : undefined;
+        const capturedLobbyId = this.lobbyId;
+        const invite = capturedLobbyId
+          ? inviteFriendsButton({
+              lobbyId: capturedLobbyId,
+              isStillInLobby: () =>
+                this.isOpen() && this.lobbyId === capturedLobbyId,
+            })
+          : undefined;
         return html`<div class="flex flex-wrap items-center gap-2">
           ${presets}${copy}${invite}
         </div>`;

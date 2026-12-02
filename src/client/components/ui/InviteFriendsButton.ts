@@ -1,31 +1,79 @@
 import { html, TemplateResult } from "lit";
 import { desktopPresence } from "../../DesktopPresence";
+import { whenModalLoaded } from "../../LazyModals";
+import { isSocialLobbyInvitesEnabled } from "../../LobbyInviteApi";
 import { translateText } from "../../Utils";
+import type { InviteLobbyModal } from "../InviteLobbyModal";
+
+export interface InviteFriendsButtonOptions {
+  lobbyId?: string;
+  isStillInLobby?: () => boolean;
+}
 
 /**
- * "Invite Friends", or nothing when Steam's invite dialog is not reachable.
- *
- * Shared by every lobby surface rather than living on one of them. It first
- * shipped inline in JoinLobbyModal, which meant the host of a private lobby —
- * the player holding the code and deciding who joins — was the only one who
- * never got it. Two copies would drift the same way; one cannot.
- *
- * Desktop-shell-only: isAvailable() checks shell.api >= 2, which is false in a
- * browser and on an older depot's shell. Returning undefined rather than an
- * empty template lets callers keep rendering byte-identical markup where the
- * button is absent.
- *
- * The click is best-effort. The bridge resolves false when Steam is absent or
- * the overlay refuses, and a lobby must not break on that.
+ * Checks whether the player is still in the target lobby before opening the lazy-loaded invite modal.
  */
-export function inviteFriendsButton(): TemplateResult | undefined {
-  if (!desktopPresence.isAvailable()) return undefined;
+function isPlayerStillInLobby(options?: InviteFriendsButtonOptions): boolean {
+  const lobbyId = options?.lobbyId;
+  if (!lobbyId) return false;
+  if (typeof options?.isStillInLobby === "function") {
+    return options.isStillInLobby();
+  }
+  if (document.body.classList.contains("in-game")) {
+    return false;
+  }
+  const hostModal = document.querySelector<
+    HTMLElement & { lobbyId?: string; isOpen?: () => boolean }
+  >("host-lobby-modal");
+  const joinModal = document.querySelector<
+    HTMLElement & { currentLobbyId?: string; isOpen?: () => boolean }
+  >("join-lobby-modal");
+  if (hostModal || joinModal) {
+    const inHost =
+      (typeof hostModal?.isOpen !== "function" || hostModal.isOpen()) &&
+      hostModal?.lobbyId === lobbyId;
+    const inJoin =
+      (typeof joinModal?.isOpen !== "function" || joinModal.isOpen()) &&
+      joinModal?.currentLobbyId === lobbyId;
+    return Boolean(inHost || inJoin);
+  }
+  return true;
+}
+
+/**
+ * "Invite Friends" button for private lobbies.
+ *
+ * When `SOCIAL_LOBBY_INVITES_ENABLED` is off, falls back to the desktop-shell
+ * Steam invite dialog (returning undefined when unavailable). When enabled,
+ * opens `<invite-lobby-modal>` across web and desktop.
+ */
+export function inviteFriendsButton(
+  options?: InviteFriendsButtonOptions,
+): TemplateResult | undefined {
+  const socialEnabled = isSocialLobbyInvitesEnabled();
+  if (!socialEnabled && !desktopPresence.isAvailable()) {
+    return undefined;
+  }
+
   const label = translateText("public_lobby.invite_friends");
+  const handleClick = socialEnabled
+    ? () => {
+        whenModalLoaded("invite-lobby-modal", () => {
+          if (!isPlayerStillInLobby(options)) {
+            return;
+          }
+          const modal =
+            document.querySelector<InviteLobbyModal>("invite-lobby-modal");
+          modal?.open({ lobbyId: options?.lobbyId });
+        });
+      }
+    : () => void desktopPresence.openInviteDialog();
+
   return html`<button
     data-test-invite-friends
     type="button"
-    @click=${() => void desktopPresence.openInviteDialog()}
-    class="flex items-center gap-1.5 bg-white/5 hover:bg-white/10 rounded-lg px-2 py-1 border border-white/10 text-white/60 hover:text-white text-xs font-bold uppercase tracking-widest transition-colors"
+    @click=${handleClick}
+    class="flex items-center gap-1.5 shrink-0 whitespace-nowrap bg-white/5 hover:bg-white/10 rounded-lg px-2 py-1 border border-white/10 text-white/60 hover:text-white text-xs font-bold uppercase tracking-widest transition-colors cursor-pointer"
     title=${label}
     aria-label=${label}
   >
