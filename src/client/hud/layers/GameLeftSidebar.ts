@@ -28,16 +28,16 @@ import type { TeamStats } from "./TeamStats";
 // Look. Sizes, colours, radii and spacing of each part live here, so a
 // change of look is one edit. The templates below only hold structure.
 const PANEL =
-  "max-lg:fixed max-lg:top-0 max-lg:left-0 max-lg:z-900 lg:pointer-events-auto flex flex-col mt-(--bar-offset) max-h-[calc(100vh-80px)] overflow-y-auto p-1 hud-panel rounded-br-lg text-white transition-[margin-top] duration-300 motion-reduce:transition-none max-[360px]:[--stats-end-track:2rem]";
+  "max-lg:fixed max-lg:top-0 max-lg:left-0 max-lg:z-900 lg:pointer-events-auto flex flex-col mt-(--bar-offset) max-h-[calc(100vh/var(--hud-zoom,1)-80px)] overflow-y-auto p-1 hud-panel rounded-br-lg text-white transition-[margin-top] duration-300 motion-reduce:transition-none max-[360px]:[--stats-end-track:2rem]";
 // In portrait below lg the unit bar is a 30px column on the right edge: the
 // open panel stops 10px before it, and a wide table scrolls sideways inside.
 // Below lg it also starts under the warning icons at the top.
 const PANEL_OPEN =
-  "side-bar:max-w-[calc(100vw-2.5rem-env(safe-area-inset-right))] max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px))] max-lg:max-h-[calc(100vh-80px-var(--game-health-offset,0px))]";
+  "side-bar:max-w-[calc(100vw/var(--hud-zoom,1)-2.5rem-env(safe-area-inset-right))] max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px))] max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px))]";
 // Below lg the timer bar is fixed over the top end of the panel, so the bar
 // wraps before it instead of running under it.
 const BAR =
-  "flex flex-wrap items-center gap-1 max-lg:max-w-[calc(100vw-12.5rem)]";
+  "flex flex-wrap items-center gap-1 max-lg:max-w-[calc(100vw/var(--hud-zoom,1)-12.5rem)]";
 const BAR_BUTTON = `${HUD_ICON_BUTTON} aria-pressed:bg-aquarius/20 aria-pressed:text-white aria-pressed:inset-ring aria-pressed:inset-ring-aquarius/55`;
 // Lit while the column menu it opens is up.
 const MENU_BUTTON = `${HUD_ICON_BUTTON} aria-expanded:bg-white/15 aria-expanded:text-white`;
@@ -71,11 +71,15 @@ const CLOSED_CONTENT =
 
 type Box = Pick<DOMRect, "top" | "right" | "bottom" | "left">;
 
-// A clip-path that shows only `box` of a panel drawn at `panel`.
-function clipTo(panel: Box, box: Box): string {
-  return `inset(${box.top - panel.top}px ${panel.right - box.right}px ${
-    panel.bottom - box.bottom
-  }px ${box.left - panel.left}px ${PANEL_CORNER})`;
+// A clip-path that shows only `box` of a panel drawn at `panel`. The boxes
+// are on screen; the insets are in the panel's own pixels, which the HUD's
+// `zoom` scales.
+function clipTo(panel: Box, box: Box, zoom: number): string {
+  return `inset(${(box.top - panel.top) / zoom}px ${
+    (panel.right - box.right) / zoom
+  }px ${(panel.bottom - box.bottom) / zoom}px ${
+    (box.left - panel.left) / zoom
+  }px ${PANEL_CORNER})`;
 }
 
 @customElement("game-left-sidebar")
@@ -213,18 +217,23 @@ export class GameLeftSidebar extends LitElement implements Controller {
       this.isTeamStatsShown = teams;
       await this.updateComplete;
       const open = aside.getBoundingClientRect();
+      const zoom = aside.currentCSSZoom ?? 1;
       aside.animate(
-        [{ clipPath: clipTo(open, closed) }, { clipPath: clipTo(open, open) }],
+        [
+          { clipPath: clipTo(open, closed, zoom) },
+          { clipPath: clipTo(open, open, zoom) },
+        ],
         OPENING,
       );
       return;
     }
 
     const open = aside.getBoundingClientRect();
+    const zoom = aside.currentCSSZoom ?? 1;
     const closing = aside.animate(
       [
-        { clipPath: clipTo(open, open) },
-        { clipPath: clipTo(open, this.closedBox(aside, open)) },
+        { clipPath: clipTo(open, open, zoom) },
+        { clipPath: clipTo(open, this.closedBox(aside, open), zoom) },
       ],
       CLOSING,
     );
@@ -249,12 +258,14 @@ export class GameLeftSidebar extends LitElement implements Controller {
       right = Math.max(right, box.right);
       bottom = Math.max(bottom, box.bottom);
     }
+    // Padding is in the panel's own pixels; the boxes are on screen.
     const style = getComputedStyle(aside);
+    const zoom = aside.currentCSSZoom ?? 1;
     return {
       top: open.top,
       left: open.left,
-      right: right + parseFloat(style.paddingRight),
-      bottom: bottom + parseFloat(style.paddingBottom),
+      right: right + parseFloat(style.paddingRight) * zoom,
+      bottom: bottom + parseFloat(style.paddingBottom) * zoom,
     };
   }
 
@@ -289,7 +300,7 @@ export class GameLeftSidebar extends LitElement implements Controller {
         class="${PANEL} ${isTableShown ? PANEL_OPEN : ""} ${
           this.isVisible ? "" : "hidden"
         }"
-        style="--bar-offset: ${this.barOffset}px;"
+        style="--bar-offset: calc(${this.barOffset}px / var(--hud-zoom, 1));"
       >
         <div class=${BAR}>
           <button

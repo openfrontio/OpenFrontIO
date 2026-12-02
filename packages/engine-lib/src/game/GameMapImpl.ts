@@ -163,6 +163,12 @@ export class GameMapImpl implements GameMap {
     return this.waterVersion_;
   }
 
+  // Not snapshotted: it keys caches of this map object only.
+  private terrainVersion_ = 0;
+  terrainVersion(): number {
+    return this.terrainVersion_;
+  }
+
   // Original terrain byte of every tile whose terrain changed (water nukes),
   // in first-edit order. Lets a snapshot store terrain as a diff against the
   // map file and verify the file it will be restored onto is the same one.
@@ -187,6 +193,7 @@ export class GameMapImpl implements GameMap {
   }
 
   private noteTerrainEdit(ref: TileRef): void {
+    this.terrainVersion_++;
     const mask = (this.editedMask ??= new Uint8Array(
       (this.terrain.length + 7) >>> 3,
     ));

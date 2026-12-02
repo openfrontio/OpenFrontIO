@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   listMyScenarios: vi.fn(),
   listPublishedScenarios: vi.fn(),
+  getPublishedScenario: vi.fn(),
 }));
 vi.mock(
   "../../../src/client/scenario/ScenariosApi",
@@ -10,6 +11,7 @@ vi.mock(
     ...(await importOriginal<object>()),
     listMyScenarios: api.listMyScenarios,
     listPublishedScenarios: api.listPublishedScenarios,
+    getPublishedScenario: api.getPublishedScenario,
   }),
 );
 
@@ -302,5 +304,116 @@ describe("<scenario-picker-panel>", () => {
 
     await click(el, "[data-scenario-back]");
     expect(el.querySelectorAll("[data-scenario-id]")).toHaveLength(2);
+  });
+});
+
+describe("<scenario-picker-panel> Workshop tab", () => {
+  const workshop = {
+    publish: vi.fn(),
+    subscribedScenarios: vi.fn(),
+    open: vi.fn(),
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listPublishedScenarios.mockResolvedValue([]);
+    workshop.subscribedScenarios.mockResolvedValue([
+      { itemId: "11", scenarioId: published(1).id },
+      { itemId: "12", scenarioId: published(2).id },
+    ]);
+    workshop.open.mockResolvedValue(true);
+    api.getPublishedScenario.mockImplementation(async (id: string) =>
+      id === published(1).id
+        ? {
+            id,
+            name: "Europe",
+            description: "War",
+            createdAt: "",
+            versions: [
+              {
+                version: 3,
+                hash: "h",
+                engineCommit: "c",
+                sizeBytes: 1,
+                createdAt: "",
+              },
+            ],
+          }
+        : "not_found",
+    );
+    window.openfrontDesktop = { workshop };
+  });
+
+  afterEach(() => {
+    delete window.openfrontDesktop;
+  });
+
+  it("isn't offered without the desktop shell's Workshop bridge", async () => {
+    delete window.openfrontDesktop;
+    const el = await panel(true);
+    await click(el, "[data-scenarios-toggle]");
+    expect(el.querySelector('[data-scenario-tab="mine"]')).not.toBeNull();
+    expect(el.querySelector('[data-scenario-tab="workshop"]')).toBeNull();
+  });
+
+  it("lists subscribed scenarios by the API's name and thumbnail, and plays them", async () => {
+    picker.downloadPlayableScenario.mockResolvedValue("hash");
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    const entries = el.querySelectorAll("[data-scenario-id]");
+    expect(entries).toHaveLength(1);
+    expect(entries[0].textContent).toContain("Europe");
+    expect(entries[0].querySelector("img")?.getAttribute("src")).toContain(
+      `/scenarios/${published(1).id}/versions/3/thumbnail`,
+    );
+
+    await click(el, `[data-scenario-id="${published(1).id}"]`);
+    expect(picker.downloadPlayableScenario).toHaveBeenCalledWith(
+      published(1).id,
+    );
+  });
+
+  it("asks again each time the tab is opened", async () => {
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+    workshop.subscribedScenarios.mockResolvedValue([]);
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(2);
+    expect(el.querySelector("[data-scenario-id]")).toBeNull();
+    expect(
+      el.querySelector("[data-workshop-scenarios]")?.textContent,
+    ).toContain("scenario_picker.workshop_empty");
+  });
+
+  it("shows the error with a Retry when the lookups failed", async () => {
+    workshop.subscribedScenarios.mockResolvedValue([
+      { itemId: "1", scenarioId: "a" },
+    ]);
+    api.getPublishedScenario.mockResolvedValue("request_failed");
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    expect(
+      el.querySelector("[data-workshop-scenarios]")?.textContent,
+    ).not.toContain("scenario_picker.workshop_empty");
+    expect(el.querySelector("[data-retry-workshop]")).not.toBeNull();
+
+    await click(el, "[data-retry-workshop]");
+    expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens the Workshop home from the Browse button", async () => {
+    workshop.subscribedScenarios.mockResolvedValue([]);
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    await click(el, "[data-workshop-browse]");
+    expect(workshop.open).toHaveBeenCalledWith();
   });
 });

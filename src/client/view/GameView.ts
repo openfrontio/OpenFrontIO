@@ -1013,6 +1013,9 @@ export class GameView implements GameLike {
   waterVersion(): number {
     return this._map.waterVersion();
   }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
+  }
   /** Map layers defined in the map's info.json, if any. */
   layers(): import("@openfront/engine-api/game/MapFiles").MapLayer[] {
     return this._mapData.layers ?? [];

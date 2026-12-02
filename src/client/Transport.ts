@@ -835,7 +835,12 @@ export class Transport {
       // Note: clientID is not sent - server assigns it based on persistentID
       username: this.lobbyConfig.playerName,
       clanTag: this.lobbyConfig.playerClanTag ?? null,
-      cosmetics: this.lobbyConfig.cosmetics,
+      cosmetics: this.lobbyConfig.anonymize
+        ? {
+            ...this.lobbyConfig.cosmetics,
+            anonymize: this.lobbyConfig.anonymize,
+          }
+        : this.lobbyConfig.cosmetics,
       turnstileToken: this.lobbyConfig.turnstileToken,
       token,
       spectator: this.lobbyConfig.spectator,

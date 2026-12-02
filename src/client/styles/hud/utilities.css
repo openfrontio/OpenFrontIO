@@ -18,6 +18,15 @@
   backdrop-filter: blur(var(--backdrop-blur-hud));
 }
 
+/* Drawn at the player's HUD size (--hud-scale, set on <html> by
+   HudScale.ts). Zoom, not rem, so pixel lengths grow with the rest.
+   Viewport units grow too: inside, write 100vh as
+   calc(100vh/var(--hud-zoom,1)) to keep it the window's height. */
+@utility hud-zoom {
+  --hud-zoom: var(--hud-scale, 1);
+  zoom: var(--hud-zoom);
+}
+
 /* An in-game dialog. */
 @utility hud-modal {
   border-radius: var(--radius-hud-modal);
@@ -92,7 +101,7 @@
     @supports (height: round(down, 1px, 1px)) {
       max-height: clamp(
         calc(5 * var(--stats-row)),
-        round(down, 30dvh - 4.625rem, var(--stats-row)),
+        round(down, 30dvh / var(--hud-zoom, 1) - 4.625rem, var(--stats-row)),
         calc(var(--stats-max-rows, 8) * var(--stats-row))
       );
     }

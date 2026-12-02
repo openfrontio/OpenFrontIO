@@ -286,8 +286,15 @@ describe("anonymizeNames: startInfoFor (in-game start payload)", () => {
     expect(rec.cosmetics).toEqual({ flag: "fr" });
   });
 
-  it("off: returns the shared wire start info unchanged", () => {
+  it("off: returns wire identities with friends stripped without mutating wire", () => {
     const { wire, startInfoFor } = withStartInfo(false);
-    expect(startInfoFor("bob")).toBe(wire);
+    const info = startInfoFor("bob");
+    expect(info).not.toBe(wire);
+    expect(player(info, "alice").username).toBe("AliceReal");
+    expect(player(info, "alice").clanTag).toBe("AAA");
+    for (const p of info.players) {
+      expect(p.friends).toBeUndefined();
+    }
+    expect(player(wire, "alice").friends).toEqual(["bob"]);
   });
 });

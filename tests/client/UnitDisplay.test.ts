@@ -966,7 +966,9 @@ describe("mobile UnitDisplay layout", () => {
 
       expect(parseFloat(tooltip.style.left)).toBe(108);
       expect(
-        tooltip.classList.contains("max-w-[min(100%_-_1rem,100vw_-_1rem)]"),
+        tooltip.classList.contains(
+          "max-w-[min(100%_-_1rem,100vw/var(--hud-zoom,1)_-_1rem)]",
+        ),
       ).toBe(true);
     } finally {
       display.remove();
