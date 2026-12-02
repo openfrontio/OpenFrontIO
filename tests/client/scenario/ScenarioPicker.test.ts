@@ -32,6 +32,7 @@ import {
   scenarioPickerAllowed,
   scenarioPlayErrorKey,
   type ScenarioPlayError,
+  subscribedWorkshopScenarios,
 } from "../../../src/client/scenario/ScenarioPicker";
 import { MAX_BUNDLE_DOWNLOAD_BYTES } from "../../../src/client/scenario/ScenariosApi";
 
@@ -200,5 +201,52 @@ describe("downloadPlayableScenario", () => {
       header: header([SPAIN]),
     });
     expect(await downloadPlayableScenario(ID)).toBe("no_playable");
+  });
+});
+
+describe("subscribedWorkshopScenarios", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("resolves each subscribed scenario through the API, once, skipping ones it doesn't have", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockResolvedValue([
+        { itemId: "1", scenarioId: "kept" },
+        { itemId: "2", scenarioId: "deleted" },
+        { itemId: "3", scenarioId: "offline" },
+        // Subscribed twice: two items naming the same scenario.
+        { itemId: "4", scenarioId: "kept" },
+      ]),
+    };
+    api.getPublishedScenario.mockImplementation(async (id: string) =>
+      id === "kept"
+        ? {
+            id,
+            // The API's name, not the Workshop item's title.
+            name: "Europe",
+            description: "War",
+            createdAt: "",
+            versions: [version(2, "2"), version(1, "1")],
+          }
+        : id === "deleted"
+          ? "not_found"
+          : "request_failed",
+    );
+
+    expect(await subscribedWorkshopScenarios(workshop)).toEqual([
+      { id: "kept", name: "Europe", description: "War", version: 2 },
+    ]);
+    expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
+  });
+
+  it("is empty with no subscriptions", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockResolvedValue([]),
+    };
+    expect(await subscribedWorkshopScenarios(workshop)).toEqual([]);
+    expect(api.getPublishedScenario).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@
  */
 
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import type { DesktopWorkshopBridge } from "../DesktopShell";
 import {
   loadScenarioBundle,
   type ScenarioBundle,
@@ -18,6 +19,7 @@ import {
   getPublishedScenario,
   MAX_BUNDLE_DOWNLOAD_BYTES,
   type ScenarioApiError,
+  type ScenarioDetail,
 } from "./ScenariosApi";
 
 /**
@@ -77,6 +79,43 @@ export interface DownloadedScenario {
   nations: PlayableNation[];
 }
 
+function latestVersion(
+  detail: ScenarioDetail,
+): ScenarioDetail["versions"][number] {
+  return detail.versions.reduce((a, b) => (b.version > a.version ? b : a));
+}
+
+/**
+ * The scenarios the player subscribes to on the Steam Workshop, as our API
+ * has them: its name and latest version (for the thumbnail), never the
+ * Workshop item's. One the API no longer has (deleted, taken down) or
+ * couldn't answer for is left out rather than failing the list.
+ */
+export async function subscribedWorkshopScenarios(
+  workshop: DesktopWorkshopBridge,
+): Promise<
+  { id: string; name: string; description: string; version: number }[]
+> {
+  const ids = new Set(
+    (await workshop.subscribedScenarios()).map((s) => s.scenarioId),
+  );
+  const details = await Promise.all(
+    [...ids].map((id) => getPublishedScenario(id)),
+  );
+  return details.flatMap((d) =>
+    typeof d === "string"
+      ? []
+      : [
+          {
+            id: d.id,
+            name: d.name,
+            description: d.description,
+            version: latestVersion(d).version,
+          },
+        ],
+  );
+}
+
 /**
  * Downloads the scenario's latest version and checks it: the bundle must be
  * the one the listing names (its hash), one this build reads, and have a
@@ -87,9 +126,7 @@ export async function downloadPlayableScenario(
 ): Promise<DownloadedScenario | ScenarioPlayError> {
   const detail = await getPublishedScenario(id);
   if (typeof detail === "string") return detail;
-  const latest = detail.versions.reduce((a, b) =>
-    b.version > a.version ? b : a,
-  );
+  const latest = latestVersion(detail);
   if (latest.sizeBytes > MAX_BUNDLE_DOWNLOAD_BYTES) return "too_large";
   const gzipped = await downloadScenarioBundle(id, latest.version);
   if (typeof gzipped === "string") return gzipped;
