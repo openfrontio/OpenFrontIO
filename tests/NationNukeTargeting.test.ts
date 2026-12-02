@@ -18,7 +18,11 @@ import { NationAllianceBehavior } from "@openfront/engine/execution/nation/Natio
 import { NationAttackBehavior } from "@openfront/engine/execution/nation/NationAttackBehavior";
 import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEmojiBehavior";
 import { NationNukeBehavior } from "@openfront/engine/execution/nation/NationNukeBehavior";
-import { incomingNukes } from "@openfront/engine/execution/nation/NationNukePlanning";
+import {
+  incomingNukes,
+  isTrajectoryInterceptableBySam,
+  NukeType,
+} from "@openfront/engine/execution/nation/NationNukePlanning";
 import { NationWarshipBehavior } from "@openfront/engine/execution/nation/NationWarshipBehavior";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
 import { setup } from "./util/Setup";
@@ -688,6 +692,96 @@ describe("Nuke tile scores around SAMs", () => {
       );
       for (let l = 1; l < level; l++) sam.increaseLevel();
       const value = score(game.ref(130, 150), UnitType.HydrogenBomb);
+      if (valued) {
+        expect(value).toBeGreaterThan(0);
+      } else {
+        expect(value).toBeLessThanOrEqual(0);
+      }
+    },
+  );
+});
+
+describe("SAMs that are stronger by the time a bomb arrives", () => {
+  class RealSamRangeConfig extends RealNukeRadiusConfig {
+    samRange(level: number): number {
+      return Config.prototype.samRange.call(this, level);
+    }
+  }
+
+  // The nation's silo sits in the top-left corner, the human holds the bottom-right half.
+  // The target is 85 tiles short of a level-1 SAM (range 70) on the far side.
+  async function setupSam(millions: number, underConstruction = false) {
+    const game = await setup(
+      "big_plains",
+      { difficulty: Difficulty.Impossible },
+      [
+        new PlayerInfo("nation", PlayerType.Nation, null, "nation_id"),
+        new PlayerInfo("human", PlayerType.Human, null, "human_id"),
+      ],
+      undefined,
+      RealSamRangeConfig,
+    );
+    const nation = game.player("nation_id");
+    const human = game.player("human_id");
+    conquerRect(game, nation, 0, 0, 15, 15);
+    const silo = nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
+    conquerRect(game, human, 100, 100, 200, 200);
+    human.addGold(BigInt(millions) * 1_000_000n);
+    human
+      .buildUnit(UnitType.SAMLauncher, game.ref(180, 180), {})
+      .setUnderConstruction(underConstruction);
+    return { game, nation, human, silo, target: game.ref(120, 120) };
+  }
+
+  // One SAM level costs 3M, so 10M buys three: range 97
+  it.each<[NukeType, number, boolean]>([
+    [UnitType.HydrogenBomb, 0, false],
+    [UnitType.HydrogenBomb, 10, true],
+    [UnitType.AtomBomb, 10, false],
+  ])(
+    "%s on a human with %iM gold is interceptable: %s",
+    async (nukeType, millions, interceptable) => {
+      const { game, nation, silo, target } = await setupSam(millions);
+      expect(
+        isTrajectoryInterceptableBySam(
+          game,
+          nation,
+          silo.tile(),
+          target,
+          nukeType,
+        ),
+      ).toBe(interceptable);
+    },
+  );
+
+  it("counts a SAM under construction, which finishes before the bomb lands", async () => {
+    const { game, nation, silo } = await setupSam(0, true);
+    // 57 tiles from the SAM
+    const target = game.ref(140, 140);
+    expect(
+      isTrajectoryInterceptableBySam(
+        game,
+        nation,
+        silo.tile(),
+        target,
+        UnitType.AtomBomb,
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [0, true],
+    [10, false],
+  ])(
+    "Impossible values outranging a human's SAM with %iM gold: %s",
+    async (millions, valued) => {
+      const { game, nation, human, target } = await setupSam(millions);
+      const value = nukeBehavior(game, nation)["nukeTileScore"](
+        target,
+        nation.units(UnitType.MissileSilo),
+        human.units(),
+        UnitType.HydrogenBomb,
+      );
       if (valued) {
         expect(value).toBeGreaterThan(0);
       } else {

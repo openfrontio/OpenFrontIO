@@ -10,7 +10,10 @@ import { NationAttackBehavior } from "@openfront/engine/execution/nation/NationA
 import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEmojiBehavior";
 import { NationNukeBehavior } from "@openfront/engine/execution/nation/NationNukeBehavior";
 import { NationStructureBehavior } from "@openfront/engine/execution/nation/NationStructureBehavior";
-import { NukeFund } from "@openfront/engine/execution/nation/NationUtils";
+import {
+  NukeFund,
+  runawayLeaderToNuke,
+} from "@openfront/engine/execution/nation/NationUtils";
 import { NationWarshipBehavior } from "@openfront/engine/execution/nation/NationWarshipBehavior";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
@@ -157,6 +160,31 @@ describe("Nations setting gold aside for nukes at a runaway leader", () => {
     structures.handleStructures();
     expect(structures.nukeFund()).toBe(0n);
     expect(structures["spendableGold"]()).toBe(nation.gold());
+  });
+});
+
+describe("Who nukes a runaway leader", () => {
+  it("Impossible: away from its border, only its three biggest rivals", async () => {
+    const { game, leader, nation, far } = await setupRunaway(
+      Difficulty.Impossible,
+    );
+    expect(runawayLeaderToNuke(game, far)).toBe(leader);
+
+    // Three nations, each bigger than far, take the unowned columns
+    for (let i = 0; i < 3; i++) {
+      const id = `big${i}`;
+      const big = game.addPlayer(
+        new PlayerInfo(id, PlayerType.Nation, null, id),
+      );
+      for (let x = 135 + 21 * i; x < 156 + 21 * i; x++) {
+        for (let y = 0; y < game.map().height(); y++) {
+          big.conquer(game.ref(x, y));
+        }
+      }
+    }
+    expect(runawayLeaderToNuke(game, far)).toBeNull();
+    // Its neighbor still does
+    expect(runawayLeaderToNuke(game, nation)).toBe(leader);
   });
 });
 

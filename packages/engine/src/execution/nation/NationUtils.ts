@@ -209,7 +209,7 @@ export function findRunawayLeader(game: Game): Player | null {
   return ranked[0].numTilesOwned() >= median * factor ? ranked[0] : null;
 }
 
-/** Lead in share of the land without fallout over a runaway leader's neighbors from which they nuke it; twice that for everyone else, keyed by difficulty */
+/** Lead in share of the land without fallout over a runaway leader's neighbors from which they nuke it; twice that for its rivals elsewhere, keyed by difficulty */
 const RUNAWAY_NUKE_LEAD: Record<Difficulty, number | null> = {
   [Difficulty.Easy]: null, // Never notices a runaway leader
   [Difficulty.Medium]: 0.3,
@@ -217,7 +217,13 @@ const RUNAWAY_NUKE_LEAD: Record<Difficulty, number | null> = {
   [Difficulty.Impossible]: 0.1,
 };
 
-/** The runaway leader, if it isn't us or a friend and is far enough ahead of us to nuke. */
+/** The biggest players after a leader, which still race it for the win wherever they are. */
+const LEADER_RIVALS = 3;
+
+/**
+ * The runaway leader, if it isn't us or a friend and is far enough ahead of us to nuke.
+ * Only its neighbors and rivals bother: a small player far away keeps to its own game.
+ */
 export function runawayLeaderToNuke(game: Game, player: Player): Player | null {
   const lead = RUNAWAY_NUKE_LEAD[game.config().gameConfig().difficulty];
   if (lead === null) return null;
@@ -227,11 +233,32 @@ export function runawayLeaderToNuke(game: Game, player: Player): Player | null {
   }
   const land = game.numLandTiles() - game.numTilesWithFallout();
   if (land <= 0) return null;
-  const threshold = player.sharesBorderWith(leader) ? lead : lead * 2;
+  const borders = player.sharesBorderWith(leader);
+  if (!borders && !isRivalOf(game, player, leader)) return null;
+  const threshold = borders ? lead : lead * 2;
   return leader.numTilesOwned() / land - player.numTilesOwned() / land >
     threshold
     ? leader
     : null;
+}
+
+/** Whether player borders the leader or is one of its rivals, so stopping it is player's business. */
+export function racesLeader(
+  game: Game,
+  player: Player,
+  leader: Player,
+): boolean {
+  return player.sharesBorderWith(leader) || isRivalOf(game, player, leader);
+}
+
+function isRivalOf(game: Game, player: Player, leader: Player): boolean {
+  let ahead = 0;
+  for (const p of game.players()) {
+    if (p === player || p === leader || p.type() === PlayerType.Bot) continue;
+    if (p.numTilesOwned() > player.numTilesOwned()) ahead++;
+    if (ahead >= LEADER_RIVALS) return false;
+  }
+  return true;
 }
 
 /** Gold a nation keeps for nukes at the runaway leader. */

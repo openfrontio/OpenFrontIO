@@ -1,6 +1,8 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   Gold,
+  MAX_UPGRADE_AMOUNT,
+  PlayerType,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -169,6 +171,35 @@ export function blastHitsFriendly(
   return false;
 }
 
+/**
+ * SAMs near tile, including those under construction: a SAM finishes within
+ * about a nuke's flight time.
+ */
+export function samsNear(
+  game: Game,
+  tile: TileRef,
+  range: number,
+): Array<{ unit: Unit; distSquared: number }> {
+  return game.nearbyUnits(tile, range, UnitType.SAMLauncher, undefined, true);
+}
+
+/**
+ * The range a SAM will have when nukeType reaches it. Humans watch hydrogen
+ * bombs fly and upgrade the SAM in their way, as far as their gold allows.
+ */
+export function samReach(game: Game, sam: Unit, nukeType: NukeType): number {
+  const config = game.config();
+  const owner = sam.owner();
+  if (nukeType !== UnitType.HydrogenBomb || owner.type() !== PlayerType.Human) {
+    return config.samRange(sam.level());
+  }
+  const cost = game.unitInfo(UnitType.SAMLauncher).cost(game, owner);
+  const max = BigInt(MAX_UPGRADE_AMOUNT);
+  const affordable = cost === 0n ? max : owner.gold() / cost;
+  const upgrades = affordable < max ? affordable : max;
+  return config.samRange(sam.level() + Number(upgrades));
+}
+
 // Whether a SAM hostile to player can shoot down a bomb flying from spawnTile
 // to targetTile; mirroring NukeTrajectoryPreviewLayer.ts logic a bit
 export function isTrajectoryInterceptableBySam(
@@ -176,6 +207,7 @@ export function isTrajectoryInterceptableBySam(
   player: Player,
   spawnTile: TileRef,
   targetTile: TileRef,
+  nukeType: NukeType,
   excludedSamIds?: Set<number>,
 ): boolean {
   const speed = game.config().nukeSpeed(UnitType.AtomBomb);
@@ -225,11 +257,7 @@ export function isTrajectoryInterceptableBySam(
     }
 
     const tile = trajectory[i];
-    const nearbySams = game.nearbyUnits(
-      tile,
-      game.config().maxSamRange(),
-      UnitType.SAMLauncher,
-    );
+    const nearbySams = samsNear(game, tile, game.config().maxSamRange());
 
     for (const sam of nearbySams) {
       const owner = sam.unit.owner();
@@ -240,7 +268,7 @@ export function isTrajectoryInterceptableBySam(
       if (excludedSamIds?.has(sam.unit.id())) {
         continue;
       }
-      const rangeSquared = game.config().samRange(sam.unit.level()) ** 2;
+      const rangeSquared = samReach(game, sam.unit, nukeType) ** 2;
       if (sam.distSquared <= rangeSquared) {
         return true;
       }
@@ -338,6 +366,7 @@ export function planSamSalvo(
         player,
         silo.tile(),
         targetTile,
+        UnitType.AtomBomb,
         coveringSamIds,
       );
       // Compute actual parabolic flight time in ticks
@@ -489,11 +518,7 @@ export function findEnemySamsCoveringTile(
   player: Player,
   tile: TileRef,
 ): Unit[] {
-  const nearbySams = game.nearbyUnits(
-    tile,
-    game.config().maxSamRange(),
-    UnitType.SAMLauncher,
-  );
+  const nearbySams = samsNear(game, tile, game.config().maxSamRange());
 
   const result: Unit[] = [];
   for (const sam of nearbySams) {
@@ -534,6 +559,7 @@ export function siloToUpgradeForSalvo(
         player,
         silo.tile(),
         failed.targetTile,
+        UnitType.AtomBomb,
         failed.coveringSamIds,
       )
     ) {

@@ -6,6 +6,8 @@ import {
   Tick,
 } from "@openfront/engine-api/game/GameTypes";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import { AllianceExtensionExecution } from "@openfront/engine/execution/alliance/AllianceExtensionExecution";
+import { AllianceRequestExecution } from "@openfront/engine/execution/alliance/AllianceRequestExecution";
 import { AttackExecution } from "@openfront/engine/execution/AttackExecution";
 import { NationAllianceBehavior } from "@openfront/engine/execution/nation/NationAllianceBehavior";
 import { NationAttackBehavior } from "@openfront/engine/execution/nation/NationAttackBehavior";
@@ -262,6 +264,101 @@ describe("Alliances with the leader", () => {
 
     expect(request.accept).toHaveBeenCalled();
   });
+
+  /**
+   * Impossible, stripes left to right: leader (100) | big0 | big1 | big2 (25 each) | far (10).
+   * Only big0 borders the runaway leader; far is the smallest, behind three bigger rivals.
+   * `allied` forms the nation's alliance with the leader, then the clock passes its renewal prompt.
+   */
+  async function setupFarFromLeader(
+    id: string,
+    relation: number,
+    allied = false,
+  ) {
+    const ids = ["leader", "big0", "big1", "big2", "far"];
+    const game = await setup(
+      "big_plains",
+      { difficulty: Difficulty.Impossible },
+      ids.map(
+        (i) =>
+          new PlayerInfo(
+            i,
+            i === "leader" ? PlayerType.Human : PlayerType.Nation,
+            null,
+            i,
+          ),
+      ),
+    );
+    const edges = [100, 125, 150, 175, 185];
+    for (let x = 0; x < edges[edges.length - 1]; x++) {
+      const owner = game.player(ids[edges.findIndex((e) => x < e)]);
+      for (let y = 0; y < game.map().height(); y++) {
+        owner.conquer(game.ref(x, y));
+      }
+    }
+    const leader = game.player("leader");
+    const nation = game.player(id);
+    if (allied) {
+      game.addExecution(new AllianceRequestExecution(nation, leader.id()));
+      game.executeNextTick();
+      game.addExecution(new AllianceRequestExecution(leader, nation.id()));
+      game.executeNextTick();
+    }
+    vi.spyOn(game, "ticks").mockReturnValue(
+      game.config().numSpawnPhaseTurns() + 8 * 600,
+    );
+    expect(findRunawayLeader(game)).toBe(leader);
+    leader.setTroops(1_000_000);
+    nation.setTroops(100_000);
+    // Allying set it to 100
+    nation.updateRelation(leader, relation - (allied ? 100 : 0));
+    const random = new PseudoRandom(42);
+    const allianceBehavior = new NationAllianceBehavior(
+      random,
+      game,
+      nation,
+      new NationEmojiBehavior(random, game, nation),
+    );
+    return { game, leader, nation, allianceBehavior };
+  }
+
+  it.each([
+    ["far", 60, true],
+    ["far", 0, false],
+    ["big0", 60, false],
+  ])(
+    "Impossible: %s, at relation %i, accepts the runaway leader's request: %s",
+    async (id, relation, expected) => {
+      const { game, leader, nation, allianceBehavior } =
+        await setupFarFromLeader(id, relation);
+
+      const request = requestFrom(game, leader, nation);
+      allianceBehavior.handleAllianceRequests();
+
+      expect(vi.mocked(request.accept).mock.calls.length > 0).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["far", true],
+    ["big0", false],
+  ])(
+    "Impossible: %s renews its alliance with the runaway leader without friendship: %s",
+    async (id, expected) => {
+      const { game, leader, nation, allianceBehavior } =
+        await setupFarFromLeader(id, 0, true);
+      game.addExecution(new AllianceExtensionExecution(leader, nation.id()));
+      game.executeNextTick();
+      expect(nation.allianceWith(leader)!.onlyOneAgreedToExtend()).toBe(true);
+      const spy = vi.spyOn(game, "addExecution");
+
+      allianceBehavior.handleAllianceExtensionRequests();
+
+      expect(
+        spy.mock.calls.some((c) => c[0] instanceof AllianceExtensionExecution),
+      ).toBe(expected);
+    },
+  );
 
   it("Impossible: in the first 8 minutes the land leader is just another player", async () => {
     const { game, leader, nation, allianceBehavior } = await setupStripes(
