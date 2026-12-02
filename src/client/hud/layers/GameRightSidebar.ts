@@ -207,7 +207,7 @@ export class GameRightSidebar extends LitElement implements Controller {
       (this.spawnBarVisible ? 7 : 0) + (this.immunityBarVisible ? 7 : 0);
     const parent = this.parentElement as HTMLElement;
     if (parent) {
-      parent.style.marginTop = `calc(${offset}px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))`;
+      parent.style.marginTop = `calc((${offset}px + var(--overtime-bar-offset, 0px)) / var(--hud-zoom, 1) + var(--game-health-offset, 0px))`;
     }
   }
 
@@ -462,7 +462,10 @@ export class GameRightSidebar extends LitElement implements Controller {
         .hasWinner=${this.hasWinner}
         .refreshKey=${this.timer}
       ></doomsday-clock-panel>
+      <!-- Below lg the open leaderboard runs under the timer, so the
+           readout moves to overtime-bar, a strip across the top. -->
       <overtime-panel
+        class="max-lg:hidden!"
         .game=${this.game}
         .hasWinner=${this.hasWinner}
         .refreshKey=${this.timer}

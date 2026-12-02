@@ -190,6 +190,15 @@ body.page-open {
   box-sizing: border-box;
 }
 
+/* Below lg the Overtime readout is a 16px strip across the top of the screen
+   (overtime-bar, which sets the class); the top HUD adds this to its top
+   margin to clear it. From lg it's a panel under the timer instead. */
+@media (width < 64rem) {
+  body.overtime-bar-shown {
+    --overtime-bar-offset: 16px;
+  }
+}
+
 /* Hide scrollbar on mobile, show on larger screens */
 @media (max-width: 1023px) {
   * {

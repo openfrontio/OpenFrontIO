@@ -173,7 +173,7 @@ describe("GameLeftSidebar", () => {
     expect(aside().classList).not.toContain(offsetHeight);
     expect(aside().style.marginTop).toBe("");
     expect(aside().style.getPropertyValue("--bar-offset")).toBe(
-      "calc(0px / var(--hud-zoom, 1))",
+      "calc((0px + var(--overtime-bar-offset, 0px)) / var(--hud-zoom, 1))",
     );
 
     (

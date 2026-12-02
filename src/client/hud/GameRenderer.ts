@@ -40,6 +40,7 @@ import { MainRadialMenu } from "./layers/MainRadialMenu";
 import { MultiTabModal } from "./layers/MultiTabModal";
 import { NewLobbyPrompt } from "./layers/NewLobbyPrompt";
 import { OnboardingOverlay } from "./layers/OnboardingOverlay";
+import { OvertimeBar } from "./layers/OvertimeBar";
 import { PerformanceOverlay } from "./layers/PerformanceOverlay";
 import { PlayerInfoOverlay } from "./layers/PlayerInfoOverlay";
 import { PlayerPanel } from "./layers/PlayerPanel";
@@ -307,6 +308,13 @@ export function createRenderer(
   immunityTimer.game = game;
   immunityTimer.eventBus = eventBus;
 
+  const overtimeBar = document.querySelector("overtime-bar") as OvertimeBar;
+  if (!(overtimeBar instanceof OvertimeBar)) {
+    console.error("overtime bar not found");
+  }
+  overtimeBar.game = game;
+  overtimeBar.eventBus = eventBus;
+
   const inGamePromo = document.querySelector("in-game-promo") as InGamePromo;
   if (!(inGamePromo instanceof InGamePromo)) {
     console.error("in-game promo not found");
@@ -369,6 +377,7 @@ export function createRenderer(
     ),
     spawnTimer,
     immunityTimer,
+    overtimeBar,
     gameLeftSidebar,
     unitDisplay,
     gameRightSidebar,
@@ -396,6 +405,7 @@ export function createRenderer(
     buildMenu,
     spawnTimer,
     immunityTimer,
+    overtimeBar,
     gameLeftSidebar,
     unitDisplay,
     gameRightSidebar,
