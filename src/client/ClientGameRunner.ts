@@ -279,7 +279,13 @@ export function joinLobby(
       clientID = message.myClientID;
       rememberAdmitted(message.lobby.gameID);
       notifyTurnstileTokenAdmitted();
-      eventBus.emit(new LobbyInfoEvent(message.lobby, message.myClientID));
+      eventBus.emit(
+        new LobbyInfoEvent(
+          message.lobby,
+          message.myClientID,
+          message.myFriends ?? [],
+        ),
+      );
       // Kept past game start for the in-game level badges.
       rememberLobbyRoster(
         message.lobby.gameID,
