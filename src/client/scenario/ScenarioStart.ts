@@ -59,7 +59,7 @@ export async function scenarioBundleGameStart(
   player: ScenarioPlayer,
 ): Promise<JoinLobbyEvent> {
   const { header, snapshot } = bundle;
-  const { gameConfig, players } = await readSnapshotHeader(snapshot).catch(
+  const snapshotHeader = await readSnapshotHeader(snapshot).catch(
     (e: unknown) => {
       // Only a snapshot the worker can't decode; a worker that fails to
       // load or times out is no sign the scenario is from a newer build.
@@ -70,13 +70,13 @@ export async function scenarioBundleGameStart(
       );
     },
   );
-  if (gameConfig.gameType !== GameType.Singleplayer) {
+  if (snapshotHeader.gameConfig.gameType !== GameType.Singleplayer) {
     throw new ScenarioBundleError(
       "malformed",
       "the scenario's snapshot is not a singleplayer game",
     );
   }
-  checkSnapshotNations(header, players);
+  checkSnapshotNations(header, snapshotHeader);
   const gameID = generateSingleplayerGameID();
   const clientID = generateID();
   return {
@@ -84,7 +84,7 @@ export async function scenarioBundleGameStart(
     gameStartInfo: {
       gameID,
       lobbyCreatedAt: Date.now(),
-      config: gameConfig,
+      config: snapshotHeader.gameConfig,
       players: [{ clientID, ...player }],
       scenario: {
         ...header.scenario,

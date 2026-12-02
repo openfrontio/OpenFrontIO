@@ -1,3 +1,6 @@
+import { PlayerType } from "@openfront/engine-api/game/GameTypes";
+import { NationExecution } from "@openfront/engine/execution/NationExecution";
+import { SpawnExecution } from "@openfront/engine/execution/SpawnExecution";
 import {
   readSnapshotHeader,
   SNAPSHOT_FORMAT_VERSION,
@@ -83,12 +86,38 @@ describe("snapshot fixtures from earlier builds", { timeout: 120_000 }, () => {
         runner.game.allPlayers().map((p) => ({
           id: p.id(),
           name: p.name(),
+          clanTag: p.clanTag(),
           type: p.type(),
         })),
       );
       expect(new Set(header.players.map((p) => p.type)).size).toBeGreaterThan(
         1,
       );
+      expect(header.nations).toEqual(
+        runner.game.nations().map(({ playerInfo: p }) => ({
+          id: p.id,
+          name: p.name,
+          clanTag: p.clanTag,
+          type: p.playerType,
+        })),
+      );
+      expect(header.nations.length).toBeGreaterThan(0);
+      expect(header.humanIDs).toEqual(
+        runner.game
+          .allPlayers()
+          .filter((p) => p.type() === PlayerType.Human)
+          .map((p) => p.id()),
+      );
+      expect(header.humanIDs).toHaveLength(SCRIPTED_HUMANS.length);
+      // The restored game's Nation and Spawn executions, whose players are
+      // the ones it can add.
+      const adders = runner.game.executions().flatMap((e) => {
+        if (e instanceof NationExecution) return [e.playerID()];
+        if (e instanceof SpawnExecution) return [e["playerInfo"].id];
+        return [];
+      });
+      expect(header.executionPlayerIDs).toEqual(adders);
+      expect(adders.length).toBeGreaterThan(0);
     },
   );
 

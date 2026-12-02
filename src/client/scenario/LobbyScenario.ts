@@ -129,7 +129,7 @@ async function withGameConfig(
     );
   }
   try {
-    checkSnapshotNations(bundle.header, header.players);
+    checkSnapshotNations(bundle.header, header);
   } catch (e) {
     if (!(e instanceof ScenarioBundleError)) throw e;
     throw new LobbyScenarioError(e.problem, `${name}: ${e.message}`);

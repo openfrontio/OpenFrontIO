@@ -170,11 +170,22 @@ generator draws a stock map's; Safari can't encode webp, so it can't export.
 The hash is SHA-256 over every frame after the header, so the header can
 carry it. The header's nations are for showing before play; the snapshot's
 own nations are what play. The API screens the header's names, not the
-snapshot's, so before play the client reads the snapshot's players (in the
-header read it already makes for the config) and refuses the bundle as
-malformed unless they are exactly the header's nations, in order, by id and
-name (`checkSnapshotNations`). An exported bundle always passes: its snapshot's
-players are the document's nations, added in its order with its names.
+snapshot's, so before play the client checks the snapshot against the header
+(`checkSnapshotNations`, on the header read it already makes for the config)
+and refuses the bundle as malformed unless:
+
+- its players are exactly the header's nations, in order, by id and name,
+  each a nation with no clan tag;
+- the game's nation list is the same;
+- the game lists no humans;
+- every Nation and Spawn execution record names one of those players. These
+  executions add their player when the game has none by its id, the only way
+  a restored game gains players (`tests/core/snapshot/PlayerAdders.test.ts`
+  fails when another execution starts adding them).
+
+An exported bundle always passes: its snapshot's players and nations are the
+document's nations, added in its order with its names, it has no humans, and
+each nation's execution names it by index.
 zbin is not used: it has no version and is tied to the build.
 
 The map files in the bundle are the finished terrain, so the snapshot's

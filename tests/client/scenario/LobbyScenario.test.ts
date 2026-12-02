@@ -40,7 +40,21 @@ const GZIPPED = new Uint8Array([1, 2, 3]);
 const SNAPSHOT = new Uint8Array([4, 5, 6]);
 const CONFIG = { gameType: "Singleplayer", bots: 7 } as unknown as GameConfig;
 const HEADER = { nations: [{ id: "WESTNAT1", name: "West" }] };
-const PLAYERS = [{ id: "WESTNAT1", name: "West", type: PlayerType.Nation }];
+const PLAYERS = [
+  { id: "WESTNAT1", name: "West", clanTag: null, type: PlayerType.Nation },
+];
+
+/** What the worker reads from a snapshot whose names match HEADER's. */
+function snapshotHeader(changes: object = {}) {
+  return {
+    gameConfig: CONFIG,
+    players: PLAYERS,
+    nations: PLAYERS,
+    humanIDs: [],
+    executionPlayerIDs: ["WESTNAT1"],
+    ...changes,
+  };
+}
 
 // The module keeps the last scenario asked for, so each test uses its own.
 let n = 0;
@@ -54,9 +68,7 @@ beforeEach(() => {
   bundles.loadScenarioBundle
     .mockReset()
     .mockImplementation(async () => ({ header: HEADER, snapshot: SNAPSHOT }));
-  worker.readSnapshotHeader
-    .mockReset()
-    .mockResolvedValue({ gameConfig: CONFIG, players: PLAYERS });
+  worker.readSnapshotHeader.mockReset().mockResolvedValue(snapshotHeader());
 });
 
 async function problem(load: Promise<unknown>) {
@@ -121,10 +133,26 @@ describe("loadLobbyScenario", () => {
   });
 
   it("refuses a snapshot whose players aren't the header's nations", async () => {
-    worker.readSnapshotHeader.mockResolvedValue({
-      gameConfig: CONFIG,
-      players: [{ ...PLAYERS[0], name: "Renamed" }],
-    });
+    worker.readSnapshotHeader.mockResolvedValue(
+      snapshotHeader({ players: [{ ...PLAYERS[0], name: "Renamed" }] }),
+    );
+    expect(await problem(loadLobbyScenario(ref()))).toBe("malformed");
+  });
+
+  it("refuses a snapshot nation with a clan tag, which the header can't screen", async () => {
+    worker.readSnapshotHeader.mockResolvedValue(
+      snapshotHeader({ players: [{ ...PLAYERS[0], clanTag: "TAG" }] }),
+    );
+    expect(await problem(loadLobbyScenario(ref()))).toBe("malformed");
+  });
+
+  it.each([
+    ["an extra nation", { nations: [...PLAYERS, { ...PLAYERS[0], id: "X" }] }],
+    ["a renamed nation", { nations: [{ ...PLAYERS[0], name: "Renamed" }] }],
+    ["a human", { humanIDs: ["HUMAN001"] }],
+    ["an execution adding a player", { executionPlayerIDs: ["OTHERNAT"] }],
+  ])("refuses a snapshot with %s", async (_, changes) => {
+    worker.readSnapshotHeader.mockResolvedValue(snapshotHeader(changes));
     expect(await problem(loadLobbyScenario(ref()))).toBe("malformed");
   });
 

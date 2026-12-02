@@ -25,6 +25,10 @@ import {
   GameRunner,
 } from "@openfront/engine/GameRunner";
 import { readSnapshotHeader } from "@openfront/engine/snapshot/GameSnapshot";
+import {
+  decodeSnapshotValue,
+  encodeSnapshotValue,
+} from "@openfront/engine/snapshot/SnapshotCodec";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
 import { WireGameStartInfoSchema } from "@openfront/shared/WireSchemas";
 import { expect, test, vi } from "vitest";
@@ -403,13 +407,77 @@ test("the start path makes a singleplayer join on the chosen nation", async () =
 
 test("an exported snapshot's players are its header's nations", async () => {
   const { header, snapshot } = await loadScenarioBundle(await scenarioBundle());
-  expect(readSnapshotHeader(snapshot).players).toEqual(
-    header.nations.map(({ id, name }) => ({
-      id,
-      name,
-      type: PlayerType.Nation,
-    })),
-  );
+  const read = readSnapshotHeader(snapshot);
+  const nations = header.nations.map(({ id, name }) => ({
+    id,
+    name,
+    clanTag: null,
+    type: PlayerType.Nation,
+  }));
+  expect(read.players).toEqual(nations);
+  expect(read.nations).toEqual(nations);
+  expect(read.humanIDs).toEqual([]);
+  // finalize gives every nation its NationExecution.
+  expect(read.executionPlayerIDs).toEqual(header.nations.map((n) => n.id));
+}, 30_000);
+
+test("the start path refuses a snapshot that can bring in a name the header lacks", async () => {
+  const loaded = await loadScenarioBundle(await scenarioBundle());
+  const { header } = loaded;
+  type Info = Record<string, unknown>;
+  type Root = {
+    game: { d: { nations: { spawnCell: unknown; playerInfo: Info }[] } };
+    execs: { t: string; d: Record<string, unknown> }[];
+  };
+  const tampered = async (edit: (root: Root) => void) => {
+    const root = decodeSnapshotValue(loaded.snapshot) as Root;
+    edit(root);
+    return encodeScenarioBundle({
+      ...loaded,
+      snapshot: encodeSnapshotValue(root),
+      header: {
+        scenario: header.scenario,
+        engineCommit: header.engineCommit,
+        nations: header.nations,
+      },
+    });
+  };
+  const unscreened = (root: Root) => ({
+    spawnCell: null,
+    playerInfo: {
+      ...root.game.d.nations[0].playerInfo,
+      id: "EVILNAT1",
+      name: "Unscreened",
+    },
+  });
+  const extraNation = await tampered((root) => {
+    root.game.d.nations.push(unscreened(root));
+  });
+  // A NationExecution that names its nation inline adds it on its first
+  // tick: the snapshot's players and nations still match the header.
+  const inlineNation = await tampered((root) => {
+    const rec = root.execs.find((e) => e.t === "Nation")!;
+    rec.d.nationIndex = null;
+    rec.d.nation = unscreened(root);
+  });
+  for (const [gzipped, why] of [
+    [extraNation, "nations aren't the header's"],
+    [inlineNation, "executions add a player"],
+  ] as const) {
+    const refused = await scenarioGameStart(gzipped, "EASTNAT1", {
+      username: "Tester",
+      clanTag: null,
+    }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ScenarioBundleError);
+    expect((refused as ScenarioBundleError).problem).toBe("malformed");
+    expect((refused as Error).message).toContain(why);
+  }
+
+  // Without the check, the inline nation would join the game.
+  const runner = await start(inlineNation, startInfo([], []));
+  expect(runner.game.hasPlayer("EVILNAT1")).toBe(false);
+  play(runner, 1);
+  expect(runner.game.player("EVILNAT1").name()).toBe("Unscreened");
 }, 30_000);
 
 test("the start path refuses a bundle whose header names other nations", async () => {
