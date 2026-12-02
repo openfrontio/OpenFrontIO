@@ -2665,4 +2665,68 @@ describe("GameServer - Clan Overflow Spectator Conversion", () => {
     expect(wBack.spectator).toBe(true);
     expect(wBack.spectatorReason).toBe("clan_overflow");
   });
+
+  test("set_lobby_scenario raising maxPlayers promotes waiting clan_overflow spectators", () => {
+    const host = makeClient({
+      clientID: cid("scHost"),
+      clanTag: "ABC",
+      scenarioEditor: true,
+    });
+    const game = makeGame({
+      creatorPersistentID: host.persistentID,
+      config: {
+        gameType: GameType.Private,
+        gameMode: GameMode.Team,
+        playerTeams: 2,
+        maxPlayers: 10,
+        nations: "disabled",
+      },
+    });
+    game.joinClient(host);
+    const clanRest = Array.from({ length: 6 }, (_, i) =>
+      makeClient({ clientID: cid(`scA${i}`), clanTag: "ABC" }),
+    );
+    const solos = Array.from({ length: 5 }, (_, i) =>
+      makeClient({ clientID: cid(`scS${i}`) }),
+    );
+    for (const c of [...clanRest, ...solos]) game.joinClient(c);
+
+    expect(game.numPlayers()).toBe(10);
+    const waiting = clanRest.filter((c) => c.spectator);
+    expect(waiting).toHaveLength(2);
+    expect(waiting.every((c) => c.spectatorReason === "clan_overflow")).toBe(
+      true,
+    );
+
+    // Switch to FFA while full (10/10): waiting clan_overflow spectators still cannot fit.
+    game.updateGameConfig({
+      gameMode: GameMode.FFA,
+      playerTeams: undefined,
+    });
+    expect(waiting.every((c) => c.spectator)).toBe(true);
+
+    // Pick a 12-nation scenario: maxPlayers becomes 12 and both waiters promote.
+    const outcome = game.handleIntent(
+      {
+        type: "set_lobby_scenario",
+        scenario: {
+          id: "SCEN12",
+          version: 1,
+          hash: "cd".repeat(32),
+          nations: Array.from({ length: 12 }, (_, i) => `NAT${i}`),
+        },
+      },
+      {
+        clientID: host.clientID,
+        isLobbyCreator: true,
+        isAdmin: false,
+        isAdminBot: false,
+      },
+    );
+    expect(outcome.status).toBe(200);
+    expect(game.numPlayers()).toBe(12);
+    expect(
+      waiting.every((c) => !c.spectator && c.spectatorReason === null),
+    ).toBe(true);
+  });
 });

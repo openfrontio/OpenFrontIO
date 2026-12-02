@@ -592,13 +592,22 @@ export class GameServer {
 
       // Lobby state, never a turn: the engine has no execution for it.
       case "set_lobby_scenario": {
+        const prevBlocked = this.snapshotClanOverflowBlocked();
+        let outcome: IntentOutcome;
         if (stamped.scenario === null) {
           this.clearScenario();
-          return finish({ status: 200 });
+          outcome = { status: 200 };
+        } else {
+          outcome = this.setScenario(
+            this.clients.get(actor.clientID),
+            stamped.scenario,
+          );
         }
-        return finish(
-          this.setScenario(this.clients.get(actor.clientID), stamped.scenario),
-        );
+        if (outcome.status === 200 && !this.ended && !this.hasStarted()) {
+          this.reconcileClanOverflow({ prevBlocked });
+          this.markFullIfAutoStarting();
+        }
+        return finish(outcome);
       }
 
       case "toggle_pause": {
