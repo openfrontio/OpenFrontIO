@@ -300,7 +300,7 @@ export class GameLeftSidebar extends LitElement implements Controller {
         class="${PANEL} ${isTableShown ? PANEL_OPEN : ""} ${
           this.isVisible ? "" : "hidden"
         }"
-        style="--bar-offset: calc((${this.barOffset}px + var(--overtime-bar-offset, 0px)) / var(--hud-zoom, 1));"
+        style="--bar-offset: calc(${this.barOffset}px / var(--hud-zoom, 1));"
       >
         <div class=${BAR}>
           <button

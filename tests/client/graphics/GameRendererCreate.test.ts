@@ -46,7 +46,6 @@ const HUD_TAGS = [
   "alert-frame",
   "spawn-timer",
   "immunity-timer",
-  "overtime-bar",
   "in-game-promo",
   "tutorial-panel",
   "onboarding-overlay",

@@ -87,6 +87,22 @@ describe("OvertimePanel", () => {
     expect(panel.querySelector(".bg-red-400")).toBeNull();
   });
 
+  it("renders a compact bar below lg and the full panel from lg up, with the same readout", async () => {
+    const panel = createPanel({
+      players: [player("Alice", 425), player("Bob", 300)],
+    });
+    await panel.updateComplete;
+
+    const [compact, full] = Array.from(panel.children) as HTMLElement[];
+    expect(compact.classList.contains("lg:hidden")).toBe(true);
+    expect(full.classList.contains("max-lg:hidden")).toBe(true);
+    for (const layout of [compact, full]) {
+      expect(layout.textContent).toContain("overtime.to_win|70");
+      expect(layout.textContent).toContain("overtime.first_place|Alice,42");
+      expect(layout.querySelector(".bg-green-400")).not.toBeNull();
+    }
+  });
+
   it("colors the bar green when you lead and red when an opponent does", async () => {
     const alice = player("Alice", 425);
     const bob = player("Bob", 300);
