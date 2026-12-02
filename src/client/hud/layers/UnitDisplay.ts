@@ -959,9 +959,7 @@ export class UnitDisplay extends LitElement implements Controller {
 
   private onUnitPointerLeave(event: PointerEvent) {
     if (event.pointerType === "touch") return;
-    this.eventBus?.emit(
-      new ToggleStructureEvent(this.inputHandler.selectedStructureHighlight()),
-    );
+    this.eventBus?.emit(new ToggleStructureEvent(null));
   }
 
   private renderUnitTooltip(needs: BuildNeeds) {

@@ -10,7 +10,6 @@ import "../../src/client/hud/layers/UnitDisplay";
 import {
   ConfirmGhostStructureEvent,
   FORWARDED_TOUCH_CLICK,
-  highlightTypesForUnit,
   ToggleStructureEvent,
   TouchGhostPlacementMoveEvent,
   TouchGhostPlacementSelectEvent,
@@ -36,11 +35,6 @@ function makeDisplay(
         eventBus.emit(new ToggleStructureEvent(null));
       }
       display.uiState.ghostStructure = unitType;
-    }),
-    // As with the "highlight while building" setting on.
-    selectedStructureHighlight: vi.fn(() => {
-      const ghost = display.uiState.ghostStructure;
-      return ghost === null ? null : highlightTypesForUnit(ghost);
     }),
   };
   display.game = {
@@ -432,6 +426,7 @@ describe("mobile UnitDisplay layout", () => {
         UnitType.City,
       ]);
 
+      // A real mouse leaving the button is a desktop hover ending: it clears.
       button.dispatchEvent(
         new PointerEvent("pointerleave", {
           bubbles: true,
@@ -439,18 +434,15 @@ describe("mobile UnitDisplay layout", () => {
           pointerType: "mouse",
         }),
       );
-      expect(highlights[highlights.length - 1]?.structureTypes).toEqual([
-        UnitType.City,
-      ]);
+      expect(highlights[highlights.length - 1]?.structureTypes).toBeNull();
     } finally {
       display.remove();
     }
   });
 
-  test("mouse leave drops the highlight when the selection keeps none", async () => {
-    const { display, inputHandler, eventBus } = makeDisplay(UnitType.City);
+  test("mouse leave clears the hover highlight while a unit is selected", async () => {
+    const { display, eventBus } = makeDisplay(UnitType.City);
     try {
-      inputHandler.selectedStructureHighlight.mockReturnValue(null);
       const highlights: ToggleStructureEvent[] = [];
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
       await display.updateComplete;

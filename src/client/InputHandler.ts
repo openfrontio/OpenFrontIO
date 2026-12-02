@@ -1648,16 +1648,6 @@ export class InputHandler {
     if (previousGhostStructure !== null && ghostStructure === null) {
       this.eventBus.emit(new ToggleStructureEvent(null));
     }
-    if (
-      source === "hotkey" &&
-      ghostStructure !== null &&
-      previousGhostStructure !== ghostStructure &&
-      this.userSettings.highlightSelectedStructure()
-    ) {
-      this.eventBus.emit(
-        new ToggleStructureEvent(highlightTypesForUnit(ghostStructure)),
-      );
-    }
 
     if (
       this.uiState.ghostStructure === ghostStructure &&
@@ -1925,19 +1915,6 @@ export class InputHandler {
   // build, but it shows SAM ranges and the nuke radius.
   private canUseBuildKeybinds(): boolean {
     return !this.gameView.inSpawnPhase();
-  }
-
-  /**
-   * The structures to highlight while `ghost` is selected, once the cursor is
-   * off the build bar: none unless the player opted into keeping the
-   * highlight for the whole placement.
-   */
-  public selectedStructureHighlight(
-    ghost: PlayerBuildableUnitType | null = this.uiState.ghostStructure,
-  ): PlayerBuildableUnitType[] | null {
-    return ghost !== null && this.userSettings.highlightSelectedStructure()
-      ? highlightTypesForUnit(ghost)
-      : null;
   }
 
   private getPinchDistance(): number {

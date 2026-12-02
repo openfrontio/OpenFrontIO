@@ -2045,7 +2045,7 @@ describe("mobile tap-preview placement", () => {
     expect(highlights[0].structureTypes).toBeNull();
   });
 
-  test("hotkey build selection leaves structures undimmed by default", () => {
+  test("hotkey build selection leaves structures undimmed", () => {
     const highlights: ToggleStructureEvent[] = [];
     eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
 
@@ -2053,27 +2053,6 @@ describe("mobile tap-preview placement", () => {
     inputHandler.setGhostStructure(UnitType.Warship, "hotkey");
 
     expect(highlights).toEqual([]);
-    expect(inputHandler.selectedStructureHighlight()).toBeNull();
-  });
-
-  test("hotkey build selection updates structure highlight types when the setting is on", () => {
-    const settings = new UserSettings();
-    settings.toggleHighlightSelectedStructure();
-    onTestFinished(() =>
-      settings.removeCached("settings.highlightSelectedStructure", false),
-    );
-    const highlights: ToggleStructureEvent[] = [];
-    eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
-
-    inputHandler.setGhostStructure(UnitType.SAMLauncher, "hotkey");
-
-    expect(highlights).toHaveLength(1);
-    expect(highlights[0].structureTypes).toEqual([UnitType.SAMLauncher]);
-
-    inputHandler.setGhostStructure(UnitType.Warship, "hotkey");
-    expect(highlights).toHaveLength(2);
-    expect(highlights[1].structureTypes).toEqual([UnitType.Port]);
-    expect(inputHandler.selectedStructureHighlight()).toEqual([UnitType.Port]);
   });
 
   test("touches return to the normal map action after the ghost is canceled", () => {
