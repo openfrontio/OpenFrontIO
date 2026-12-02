@@ -3,7 +3,7 @@
   "id": "EnglishChannel",
   "map": {
     "height": 1228,
-    "num_land_tiles": 1196119,
+    "num_land_tiles": 1196057,
     "width": 1952
   },
   "map16x": {
@@ -65,7 +65,7 @@
     },
     {
       "coordinates": [519, 1180],
-      "flag": "Brittany",
+      "flag": "brittany",
       "name": "Duchy of Brittany"
     },
     {
