@@ -12,6 +12,7 @@ import {
 import { encodeLobbyMessage } from "@openfront/shared/ZbinWire";
 import http from "http";
 import { WebSocket, WebSocketServer } from "ws";
+import { noteDeploymentActive } from "./DeploymentActivity";
 import { GameManager } from "./GameManager";
 import {
   InternalGameInfo,
@@ -132,6 +133,7 @@ export class WorkerLobbyService {
         if ((msg.active ?? true) !== this.deploymentActive) {
           this.deploymentActive = msg.active ?? true;
           this.lastFullGameIds = null;
+          noteDeploymentActive(this.deploymentActive);
         }
         this.lastPublicGames = msg.publicGames;
         // Forward message to all clients
