@@ -1071,7 +1071,10 @@ export class BuildPreviewController implements Controller {
 
     const player = this.game.myPlayer();
     if (!player?.buildables) {
+      // A spectator can't build: drop the queue, and the preview with it
+      // when the tap was meant to end placement.
       this.pendingConfirmations.length = 0;
+      if (confirmation.endsPlacement) this.removeGhostStructure();
       return;
     }
 

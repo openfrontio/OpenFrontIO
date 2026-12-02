@@ -2513,6 +2513,23 @@ describe("BuildPreviewController touch preview", () => {
     expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.AtomBomb);
   });
 
+  test.each([true, false])(
+    "a spectator's confirm with endsPlacement=%s clears the preview only when it ends placement",
+    (endsPlacement) => {
+      const { controller, uiState } = makeController(UnitType.City);
+      const c = controller as any;
+      c.removeGhostStructure();
+      c.game.myPlayer = () => null;
+      uiState.ghostStructure = UnitType.City;
+      controller.tick();
+
+      c.requestConfirmStructure(new MouseUpEvent(0, 0), endsPlacement);
+
+      expect(c.pendingConfirmations).toHaveLength(0);
+      expect(uiState.ghostStructure).toBe(endsPlacement ? null : UnitType.City);
+    },
+  );
+
   test("a spectator's ghost previews its range without a player", () => {
     const { controller, uiState, view } = makeController(UnitType.City);
     const c = controller as any;
