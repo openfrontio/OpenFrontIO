@@ -34,6 +34,7 @@ import {
 import "./components/ToggleInputCard";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { getPlayerCosmetics, prewarmCosmetics } from "./Cosmetics";
+import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
 import { showInGameAlert } from "./InGameModal";
@@ -1389,6 +1390,7 @@ export class SinglePlayerModal extends BaseModal {
             infiniteTroops: this.infiniteTroops,
             instantBuild: this.instantBuild,
             randomSpawn: this.randomSpawn,
+            ...(crowdControl().isConnected() ? { crowdControl: true } : {}),
             disabledUnits: this.disabledUnits.filter((unit): unit is UnitType =>
               Object.values(UnitType).includes(unit),
             ),

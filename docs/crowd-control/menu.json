@@ -1,0 +1,79 @@
+{
+  "$schema": "https://dev.crowdcontrol.live/schemas/third-party-menu.json",
+  "format": 1,
+  "kind": "built-in",
+  "effects": {
+    "game": {
+      "screen_shake": {
+        "name": "Screen Shake",
+        "price": 50,
+        "description": "Shakes the streamer's view of the map",
+        "duration": {
+          "value": 15
+        },
+        "category": ["Screen"]
+      },
+      "grayscale": {
+        "name": "Grayscale",
+        "price": 50,
+        "description": "Drains every colour from the map",
+        "duration": {
+          "value": 30
+        },
+        "category": ["Screen"]
+      },
+      "blur": {
+        "name": "Blurry Vision",
+        "price": 75,
+        "description": "Blurs the map",
+        "duration": {
+          "value": 15
+        },
+        "category": ["Screen"]
+      },
+      "invert_colors": {
+        "name": "Inverted Colors",
+        "price": 75,
+        "description": "Inverts the map's colours",
+        "duration": {
+          "value": 20
+        },
+        "category": ["Screen"]
+      },
+      "zoom_out": {
+        "name": "Zoom Out",
+        "price": 25,
+        "description": "Snaps the camera out to the whole map",
+        "category": ["Screen"]
+      },
+      "gift_gold": {
+        "name": "Gold Gift",
+        "price": 100,
+        "description": "Gives the streamer a quarter more gold (at least 50,000)",
+        "category": ["Gold"],
+        "group": ["gameplay"]
+      },
+      "tax_gold": {
+        "name": "Gold Tax",
+        "price": 150,
+        "description": "Takes a quarter of the streamer's gold",
+        "category": ["Gold"],
+        "group": ["gameplay"]
+      },
+      "reinforcements": {
+        "name": "Reinforcements",
+        "price": 100,
+        "description": "Adds a quarter more troops, up to the troop cap",
+        "category": ["Troops"],
+        "group": ["gameplay"]
+      },
+      "plague": {
+        "name": "Plague",
+        "price": 200,
+        "description": "Kills a quarter of the streamer's troops",
+        "category": ["Troops"],
+        "group": ["gameplay"]
+      }
+    }
+  }
+}

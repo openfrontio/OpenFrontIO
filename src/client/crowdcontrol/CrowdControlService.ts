@@ -1,0 +1,518 @@
+import { z } from "zod";
+
+// Both are assigned by Crowd Control. The app is flagged public and signs in
+// with PKCE, so neither is a secret.
+export const CROWD_CONTROL_APP_ID = "ccaid-01m8vjytr55tjye3z9hagwrfpe";
+export const CROWD_CONTROL_GAME_PACK_ID = "x_OpenFront";
+
+const PUBSUB_URL = "wss://pubsub.crowdcontrol.live/";
+const OPENAPI_URL = "https://openapi.crowdcontrol.live";
+const TOKEN_KEY = "crowdControl.token";
+const SCOPES = ["profile:read", "session:write", "session:control"];
+// The server drops a socket after 10 idle minutes, and after 2 hours whatever
+// happens, without always sending a close event. A missed pong or the 2 hour
+// mark is treated as a drop.
+const PING_INTERVAL_MS = 9 * 60_000;
+const PONG_TIMEOUT_MS = 15_000;
+const SOCKET_LIFETIME_MS = 115 * 60_000;
+const RECONNECT_DELAYS_MS = [1_000, 5_000, 15_000, 60_000];
+
+export type CrowdControlState =
+  | { kind: "unavailable" }
+  | { kind: "disconnected"; error?: string }
+  | { kind: "connecting" }
+  | { kind: "awaiting_auth"; url: string; code: string }
+  | { kind: "connected"; name: string };
+
+export interface CrowdControlEffectRequest {
+  requestID: string;
+  effectID: string;
+  durationSec: number | null;
+  requester: string | null;
+}
+
+export type CrowdControlOutcome =
+  | { status: "success" }
+  | { status: "timed"; durationMs: number }
+  | { status: "failTemporary" | "failPermanent"; message: string };
+
+export interface CrowdControlEffectHandler {
+  apply(request: CrowdControlEffectRequest): CrowdControlOutcome;
+  // The streamer ended a running timed effect from their dashboard.
+  cancel(requestID: string): void;
+}
+
+export type TimedStatus = "timedPause" | "timedResume" | "timedEnd";
+
+const EventSchema = z.object({
+  domain: z.string(),
+  type: z.string(),
+  payload: z.unknown(),
+});
+const AuthCodeSchema = z.object({ code: z.string(), url: z.string() });
+const AuthErrorSchema = z.object({ message: z.string() });
+const SubscriptionResultSchema = z.object({ success: z.string().array() });
+const EffectRequestSchema = z.object({
+  requestID: z.string(),
+  effect: z.object({
+    effectID: z.string(),
+    duration: z.number().optional(),
+  }),
+  requester: z.object({ name: z.string() }).optional(),
+});
+const TimedUpdateSchema = z.object({
+  requestID: z.string(),
+  status: z.string(),
+});
+const TokenResponseSchema = z.object({ token: z.string() });
+const JwtPayloadSchema = z.object({
+  ccUID: z.string(),
+  name: z.string(),
+  exp: z.number(),
+});
+type JwtPayload = z.infer<typeof JwtPayloadSchema>;
+
+export type SocketLike = Pick<
+  WebSocket,
+  "readyState" | "send" | "close" | "onopen" | "onmessage" | "onclose"
+>;
+
+export interface CrowdControlDeps {
+  appID: string;
+  gamePackID: string;
+  openSocket: (url: string) => SocketLike;
+  fetch: typeof fetch;
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  now: () => number;
+}
+
+export class CrowdControlService {
+  private current: CrowdControlState;
+  private listeners = new Set<(s: CrowdControlState) => void>();
+  private handler: CrowdControlEffectHandler | null = null;
+
+  private socket: SocketLike | null = null;
+  private token: string | null = null;
+  private codeVerifier: string | null = null;
+  // Whether the player wants a connection, so a dropped socket comes back.
+  private wanted = false;
+  private reconnectAttempt = 0;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  private lifetimeTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private deps: CrowdControlDeps) {
+    this.current =
+      deps.appID === "" || deps.gamePackID === ""
+        ? { kind: "unavailable" }
+        : { kind: "disconnected" };
+  }
+
+  state(): CrowdControlState {
+    return this.current;
+  }
+
+  isConnected(): boolean {
+    return this.current.kind === "connected";
+  }
+
+  onChange(listener: (s: CrowdControlState) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  setEffectHandler(handler: CrowdControlEffectHandler | null): void {
+    this.handler = handler;
+  }
+
+  // Reconnects a streamer who signed in earlier, e.g. after a page reload.
+  resume(): void {
+    if (this.current.kind !== "disconnected") return;
+    if (this.validStoredToken() !== null) this.connect();
+  }
+
+  connect(): void {
+    if (this.current.kind !== "disconnected") return;
+    this.wanted = true;
+    this.token = this.validStoredToken();
+    this.setState({ kind: "connecting" });
+    this.openSocket();
+  }
+
+  disconnect(): void {
+    this.wanted = false;
+    if (this.token !== null) {
+      void this.api("/game-session/stop", {}).catch(() => {});
+    }
+    this.token = null;
+    this.deps.storage.removeItem(TOKEN_KEY);
+    this.closeSocket();
+    if (this.current.kind !== "unavailable") {
+      this.setState({ kind: "disconnected" });
+    }
+  }
+
+  reportTimed(
+    requestID: string,
+    status: TimedStatus,
+    timeRemainingMs?: number,
+  ): void {
+    this.respond(requestID, status, "", timeRemainingMs);
+  }
+
+  private setState(next: CrowdControlState): void {
+    this.current = next;
+    for (const listener of this.listeners) listener(next);
+  }
+
+  private validStoredToken(): string | null {
+    const token = this.deps.storage.getItem(TOKEN_KEY);
+    if (token === null) return null;
+    const payload = decodeJwt(token);
+    // Leave a minute of slack so a token doesn't expire mid-handshake.
+    if (payload === null || payload.exp * 1000 < this.deps.now() + 60_000) {
+      this.deps.storage.removeItem(TOKEN_KEY);
+      return null;
+    }
+    return token;
+  }
+
+  private openSocket(): void {
+    this.closeSocket();
+    const socket = this.deps.openSocket(PUBSUB_URL);
+    this.socket = socket;
+    socket.onopen = () => {
+      this.reconnectAttempt = 0;
+      this.pingTimer = setInterval(() => this.ping(socket), PING_INTERVAL_MS);
+      this.lifetimeTimer = setTimeout(
+        () => this.onSocketLost(socket),
+        SOCKET_LIFETIME_MS,
+      );
+      if (this.token !== null) {
+        this.subscribe();
+      } else {
+        void this.requestAuthCode();
+      }
+    };
+    socket.onmessage = (ev) => {
+      if (typeof ev.data === "string") this.onMessage(ev.data);
+    };
+    socket.onclose = () => this.onSocketLost(socket);
+  }
+
+  private ping(socket: SocketLike): void {
+    this.send({ action: "ping" });
+    this.pongTimer ??= setTimeout(
+      () => this.onSocketLost(socket),
+      PONG_TIMEOUT_MS,
+    );
+  }
+
+  private onSocketLost(socket: SocketLike): void {
+    if (this.socket !== socket) return;
+    this.closeSocket();
+    if (!this.wanted) return;
+    if (this.token === null) {
+      // Mid sign-in: the auth code belonged to that socket.
+      this.wanted = false;
+      this.setState({ kind: "disconnected", error: "connection_lost" });
+      return;
+    }
+    this.setState({ kind: "connecting" });
+    const delay =
+      RECONNECT_DELAYS_MS[
+        Math.min(this.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
+      ];
+    this.reconnectAttempt++;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.wanted) this.openSocket();
+    }, delay);
+  }
+
+  private closeSocket(): void {
+    this.stopPing();
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const socket = this.socket;
+    this.socket = null;
+    socket?.close();
+  }
+
+  private stopPing(): void {
+    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    if (this.pongTimer !== null) clearTimeout(this.pongTimer);
+    if (this.lifetimeTimer !== null) clearTimeout(this.lifetimeTimer);
+    this.pingTimer = null;
+    this.pongTimer = null;
+    this.lifetimeTimer = null;
+  }
+
+  private send(message: unknown): void {
+    if (this.socket?.readyState !== 1) return;
+    this.socket.send(JSON.stringify(message));
+  }
+
+  private async requestAuthCode(): Promise<void> {
+    this.codeVerifier = randomBase64Url(32);
+    const codeChallenge = await sha256Base64Url(this.codeVerifier);
+    this.send({
+      action: "generate-auth-code",
+      data: {
+        appID: this.deps.appID,
+        codeChallenge,
+        codeChallengeMethod: "S256",
+        scopes: SCOPES,
+        packs: [this.deps.gamePackID],
+      },
+    });
+  }
+
+  private subscribe(): void {
+    const payload = this.token === null ? null : decodeJwt(this.token);
+    if (payload === null) return;
+    this.send({
+      action: "subscribe",
+      data: { token: this.token, topics: [`pub/${payload.ccUID}`] },
+    });
+  }
+
+  private onMessage(raw: string): void {
+    if (raw === "pong") {
+      if (this.pongTimer !== null) clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    const event = EventSchema.safeParse(parsed);
+    if (!event.success) return;
+    const { type, payload } = event.data;
+    switch (type) {
+      case "application-auth-code": {
+        const p = AuthCodeSchema.safeParse(payload);
+        if (p.success) {
+          this.setState({
+            kind: "awaiting_auth",
+            url: p.data.url,
+            code: p.data.code,
+          });
+        }
+        break;
+      }
+      case "application-auth-code-redeemed": {
+        const p = AuthCodeSchema.pick({ code: true }).safeParse(payload);
+        if (p.success) void this.redeem(p.data.code);
+        break;
+      }
+      case "application-auth-code-error": {
+        const p = AuthErrorSchema.safeParse(payload);
+        this.fail(p.success ? p.data.message : "auth_failed");
+        break;
+      }
+      case "subscription-result": {
+        const p = SubscriptionResultSchema.safeParse(payload);
+        if (p.success && p.data.success.length > 0) {
+          void this.startSession();
+        } else {
+          // The token was refused, so the next attempt signs in afresh.
+          this.deps.storage.removeItem(TOKEN_KEY);
+          this.token = null;
+          this.fail("subscribe_failed");
+        }
+        break;
+      }
+      case "effect-request": {
+        const p = EffectRequestSchema.safeParse(payload);
+        if (p.success) this.onEffectRequest(p.data);
+        break;
+      }
+      case "timed-effect-update": {
+        const p = TimedUpdateSchema.safeParse(payload);
+        if (p.success && p.data.status === "end") {
+          this.handler?.cancel(p.data.requestID);
+        }
+        break;
+      }
+    }
+  }
+
+  private async redeem(code: string): Promise<void> {
+    if (this.codeVerifier === null) return;
+    try {
+      const res = await this.deps.fetch(
+        `${OPENAPI_URL}/auth/application/token`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            appID: this.deps.appID,
+            code,
+            codeVerifier: this.codeVerifier,
+          }),
+        },
+      );
+      if (!res.ok) throw new Error(`token exchange: ${res.status}`);
+      const { token } = TokenResponseSchema.parse(await res.json());
+      if (decodeJwt(token) === null) throw new Error("unreadable token");
+      this.codeVerifier = null;
+      this.token = token;
+      this.deps.storage.setItem(TOKEN_KEY, token);
+      this.setState({ kind: "connecting" });
+      this.subscribe();
+    } catch (e) {
+      console.warn("Crowd Control sign-in failed", e);
+      this.fail("auth_failed");
+    }
+  }
+
+  private async startSession(): Promise<void> {
+    try {
+      await this.api("/game-session/start", {
+        gamePackID: this.deps.gamePackID,
+        effectReportArgs: [],
+      });
+      const payload = this.token === null ? null : decodeJwt(this.token);
+      this.setState({ kind: "connected", name: payload?.name ?? "" });
+    } catch (e) {
+      console.warn("Crowd Control session start failed", e);
+      this.fail("session_failed");
+    }
+  }
+
+  private fail(error: string): void {
+    this.wanted = false;
+    this.closeSocket();
+    this.setState({ kind: "disconnected", error });
+  }
+
+  private async api(path: string, body: unknown): Promise<Response> {
+    const res = await this.deps.fetch(`${OPENAPI_URL}${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `cc-auth-token ${this.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`${path}: ${res.status}`);
+    return res;
+  }
+
+  private onEffectRequest(p: z.infer<typeof EffectRequestSchema>): void {
+    const request: CrowdControlEffectRequest = {
+      requestID: p.requestID,
+      effectID: p.effect.effectID,
+      durationSec: p.effect.duration ?? null,
+      requester: p.requester?.name ?? null,
+    };
+    let outcome: CrowdControlOutcome;
+    if (this.handler === null) {
+      outcome = { status: "failTemporary", message: "Not in a game" };
+    } else {
+      try {
+        outcome = this.handler.apply(request);
+      } catch (e) {
+        console.error("Crowd Control effect failed", e);
+        outcome = { status: "failTemporary", message: "Effect failed" };
+      }
+    }
+    switch (outcome.status) {
+      case "success":
+        this.respond(request.requestID, "success", "");
+        break;
+      case "timed":
+        this.respond(request.requestID, "success", "");
+        this.respond(request.requestID, "timedBegin", "", outcome.durationMs);
+        break;
+      default:
+        this.respond(request.requestID, outcome.status, outcome.message);
+    }
+  }
+
+  private respond(
+    requestID: string,
+    status: string,
+    message: string,
+    timeRemaining?: number,
+  ): void {
+    if (this.token === null) return;
+    this.send({
+      action: "rpc",
+      data: {
+        token: this.token,
+        call: {
+          type: "call",
+          id: crypto.randomUUID(),
+          method: "effectResponse",
+          args: [
+            {
+              id: crypto.randomUUID(),
+              request: requestID,
+              status,
+              message,
+              stamp: Math.floor(this.deps.now() / 1000),
+              ...(timeRemaining === undefined
+                ? {}
+                : { timeRemaining: Math.max(0, Math.round(timeRemaining)) }),
+            },
+          ],
+        },
+      },
+    });
+  }
+}
+
+function decodeJwt(token: string): JwtPayload | null {
+  const part = token.split(".")[1];
+  if (part === undefined) return null;
+  try {
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+    const parsed = JwtPayloadSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function randomBase64Url(byteLength: number): string {
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
+}
+
+async function sha256Base64Url(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(input),
+  );
+  return toBase64Url(new Uint8Array(digest));
+}
+
+let instance: CrowdControlService | null = null;
+
+export function crowdControl(): CrowdControlService {
+  instance ??= new CrowdControlService({
+    appID: CROWD_CONTROL_APP_ID,
+    gamePackID: CROWD_CONTROL_GAME_PACK_ID,
+    openSocket: (url) => new WebSocket(url),
+    fetch: (input, init) => fetch(input, init),
+    storage: localStorage,
+    now: () => Date.now(),
+  });
+  return instance;
+}

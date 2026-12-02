@@ -512,6 +512,7 @@ export class GameServer {
       isListed: this.isListed(),
       isQueued: this.listing.isQueued(),
       hasStarted: this.hasStarted(),
+      crowdControl: this.gameConfig.crowdControl === true,
     });
     if (denied !== null) {
       return finish(denied);

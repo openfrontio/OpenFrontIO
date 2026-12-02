@@ -48,7 +48,8 @@ export type Intent =
   | TogglePauseIntent
   | UpdateGameConfigIntent
   | ToggleGameStartTimer
-  | SetLobbyScenarioIntent;
+  | SetLobbyScenarioIntent
+  | CrowdControlIntent;
 
 export type AttackIntent = z.infer<typeof AttackIntentSchema>;
 export type CancelAttackIntent = z.infer<typeof CancelAttackIntentSchema>;
@@ -88,6 +89,7 @@ export type ToggleGameStartTimer = z.infer<
 export type SetLobbyScenarioIntent = z.infer<
   typeof SetLobbyScenarioIntentSchema
 >;
+export type CrowdControlIntent = z.infer<typeof CrowdControlIntentSchema>;
 
 export type Turn = z.infer<typeof TurnSchema>;
 export type GameConfig = z.infer<typeof GameConfigSchema>;
@@ -353,6 +355,9 @@ export const GameConfigSchema = z.compile(
         startingGold: zb.uint({ max: 1000000000 }).nullable().optional(),
       })
       .optional(),
+    // Lets players' Crowd Control viewers buy crowd_control effects on them.
+    // Singleplayer and unlisted private lobbies only (IntentAuthorization).
+    crowdControl: z.boolean().optional(),
     // Stripped from gameStartInfo and from the advertised lobby config: sibling
     // ids are private lobby ids, which are join secrets.
     pool: PoolConfigSchema.optional(),
@@ -598,6 +603,20 @@ export const SetLobbyScenarioIntentSchema = z.object({
   scenario: LobbyScenarioSchema.nullable(),
 });
 
+export const CrowdControlGameEffects = [
+  "gift_gold",
+  "tax_gold",
+  "reinforcements",
+  "plague",
+] as const;
+export type CrowdControlGameEffect = (typeof CrowdControlGameEffects)[number];
+
+// A viewer-bought effect on the sender's own nation.
+export const CrowdControlIntentSchema = z.object({
+  type: z.literal("crowd_control"),
+  effect: z.enum(CrowdControlGameEffects),
+});
+
 export const IntentSchema = z.compile(
   z.discriminatedUnion("type", [
     AttackIntentSchema,
@@ -626,6 +645,7 @@ export const IntentSchema = z.compile(
     UpdateGameConfigIntentSchema,
     ToggleGameStartTimerIntentSchema,
     SetLobbyScenarioIntentSchema,
+    CrowdControlIntentSchema,
   ]),
 );
 
