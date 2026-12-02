@@ -796,3 +796,36 @@ describe("UserSettings keybinds with new defaults", () => {
     );
   });
 });
+
+describe("UserSettings anonymize toggle and privacy options", () => {
+  beforeEach(resetUserSettingsState);
+
+  it("defaults anonymizeToggle to false, cosmetics mode to disable, and hideClanTagInTeams to false", () => {
+    const s = new UserSettings();
+    expect(s.anonymizeToggle()).toBe(false);
+    expect(s.anonymizeCosmeticsMode()).toBe("disable");
+    expect(s.anonymizeHideClanTagInTeams()).toBe(false);
+  });
+
+  it("persists anonymizeToggle, cosmeticsMode (with fallback on unknown), and hideClanTagInTeams", () => {
+    const s = new UserSettings();
+    s.setAnonymizeToggle(true);
+    expect(new UserSettings().anonymizeToggle()).toBe(true);
+
+    for (const mode of [
+      "unchanged",
+      "disable",
+      "random_cosmetics",
+      "random_loadouts",
+    ] as const) {
+      s.setAnonymizeCosmeticsMode(mode);
+      expect(new UserSettings().anonymizeCosmeticsMode()).toBe(mode);
+    }
+    resetUserSettingsState();
+    localStorage.setItem("settings.anonymizeCosmeticsMode", "bogus");
+    expect(new UserSettings().anonymizeCosmeticsMode()).toBe("disable");
+
+    s.setAnonymizeHideClanTagInTeams(true);
+    expect(new UserSettings().anonymizeHideClanTagInTeams()).toBe(true);
+  });
+});

@@ -768,7 +768,7 @@ export class SinglePlayerModal extends BaseModal {
             {
               clientID: generateID(),
               username: resolvedName.name,
-              clanTag: usernameInput?.getClanTag() ?? null,
+              clanTag: this.resolveClanTag(usernameInput, GameMode.FFA),
               cosmetics,
             },
           ],
@@ -1263,13 +1263,16 @@ export class SinglePlayerModal extends BaseModal {
         // rather than the interim generated anon name.
         await usernameInput?.whenSeeded();
         // Name and badge from one resolution, as on the multiplayer join path.
-        const resolvedName = nameNow();
+        const resolvedName =
+          usernameInput?.rerollIfAnonymized() ?? fallbackPlayerName();
+        const anonymized = new UserSettings().anonymizeToggle();
         // onOpen() prewarmed the caches this reads, so it normally resolves
         // without touching the network at all.
         return {
           resolvedName,
           cosmetics: await getPlayerCosmetics({
             verified: resolvedName.verified,
+            anonymized,
           }),
         };
       })(),
@@ -1315,6 +1318,17 @@ export class SinglePlayerModal extends BaseModal {
     );
   }
 
+  private resolveClanTag(
+    usernameInput: UsernameInput | null,
+    gameMode: GameMode,
+  ): string | null {
+    const hide =
+      this.userSettings.anonymizeToggle() &&
+      (gameMode === GameMode.FFA ||
+        this.userSettings.anonymizeHideClanTagInTeams());
+    return hide ? null : (usernameInput?.getClanTag() ?? null);
+  }
+
   private async startGame() {
     // A second click while the first is still resolving would dispatch a
     // second join-lobby for a different gameID.
@@ -1354,7 +1368,7 @@ export class SinglePlayerModal extends BaseModal {
             {
               clientID,
               username: resolvedName.name,
-              clanTag: usernameInput?.getClanTag() ?? null,
+              clanTag: this.resolveClanTag(usernameInput, this.gameMode),
               cosmetics,
             },
           ],
@@ -1472,7 +1486,10 @@ export class SinglePlayerModal extends BaseModal {
                 // the clientID its intents carry.
                 clientID: human.clientID,
                 username: resolvedName.name,
-                clanTag: usernameInput?.getClanTag() ?? null,
+                clanTag: this.resolveClanTag(
+                  usernameInput,
+                  header.gameConfig.gameMode,
+                ),
                 cosmetics,
               },
             ],
@@ -1531,7 +1548,7 @@ export class SinglePlayerModal extends BaseModal {
             await import("./scenario/ScenarioStart");
           return scenarioBundleGameStart(bundle, nationID, {
             username: resolvedName.name,
-            clanTag: usernameInput?.getClanTag() ?? null,
+            clanTag: this.resolveClanTag(usernameInput, GameMode.FFA),
             cosmetics,
           });
         },

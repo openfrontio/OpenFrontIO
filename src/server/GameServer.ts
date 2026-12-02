@@ -88,7 +88,11 @@ import {
 } from "./IntentAuthorization";
 import { ListingState } from "./ListingState";
 import { BOOST_HOLD_MS } from "./LobbyBoost";
-import { friendsLookup, NameVisibility } from "./NameVisibility";
+import {
+  friendsLookup,
+  NameVisibility,
+  withoutPublicId,
+} from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
 import { ServerEnv } from "./ServerEnv";
@@ -258,9 +262,10 @@ export class GameServer {
 
   // Note: This can be undefined if accessed before the game starts.
   private gameStartInfo!: WireGameStartInfo;
-  // Wire-only copy of gameStartInfo sent to clients. Strips friends, includes
-  // listed, and blanks clanTag when disableClanTags or anonymizeNames is set.
-  // Archive uses the original gameStartInfo.
+  // Wire-only copy of gameStartInfo sent to clients. Strips friends everywhere,
+  // strips clan tags for disableClanTags/anonymizeNames or per-player anonymize
+  // rules, and strips card/card.publicId for anonymized players. Archive uses
+  // the original gameStartInfo.
   private wireGameStartInfo!: WireGameStartInfo;
 
   // clientID dictionary for the binary wire, seeded from gameStartInfo.players
@@ -1177,7 +1182,14 @@ export class GameServer {
         const canSeeMyFriends =
           !this.gameConfig.anonymizeNames ||
           this.names.viewerSeesAllNames(c.clientID);
-        const myFriends = canSeeMyFriends ? friendsFor(c) : undefined;
+        const rawFriends = canSeeMyFriends ? friendsFor(c) : undefined;
+        const visibleFriends = rawFriends?.filter(
+          (id) => !this.clients.get(id)?.anonymized,
+        );
+        const myFriends =
+          visibleFriends && visibleFriends.length > 0
+            ? visibleFriends
+            : undefined;
         const msg = encodeServerMessage(
           {
             type: "lobby_info",
@@ -1302,11 +1314,28 @@ export class GameServer {
     this.wireGameStartInfo = {
       ...this.gameStartInfo,
       listed: this.listing.isListed(),
-      players: this.gameStartInfo.players.map((p) => ({
-        ...p,
-        clanTag: blankWireClanTags ? null : p.clanTag,
-        friends: undefined,
-      })),
+      players: this.gameStartInfo.players.map((p) => {
+        const client = this.clients.get(p.clientID);
+        const canStripTeamClanTag =
+          p.teamIndex !== undefined ||
+          this.gameConfig.playerTeams === HumansVsNations;
+        const stripClanTag =
+          blankWireClanTags ||
+          (client?.anonymized === true &&
+            (this.gameConfig.gameMode === GameMode.FFA ||
+              (client.hideClanTagInTeams && canStripTeamClanTag)));
+        const wireCard = client?.hideCard
+          ? undefined
+          : client?.anonymized
+            ? withoutPublicId(p.card)
+            : p.card;
+        return {
+          ...p,
+          clanTag: stripClanTag ? null : p.clanTag,
+          card: wireCard,
+          friends: undefined,
+        };
+      }),
     };
     // Seed the dictionary from the same players array, in the same order,
     // every client receives in the start message.

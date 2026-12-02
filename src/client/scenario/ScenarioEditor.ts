@@ -773,9 +773,12 @@ export class ScenarioEditor extends LitElement {
         "username-input",
       ) as UsernameInput | null;
       const name = usernameInput?.resolvedName() ?? fallbackPlayerName();
+      const clanTag = new UserSettings().anonymizeToggle()
+        ? null
+        : (usernameInput?.getClanTag() ?? null);
       const detail = await scenarioGameStart(bundle, nationID, {
         username: name.name,
-        clanTag: usernameInput?.getClanTag() ?? null,
+        clanTag,
       });
       if (this.abort.signal.aborted) return;
       returnFromGameTo(scenarioEditorHash(id));
