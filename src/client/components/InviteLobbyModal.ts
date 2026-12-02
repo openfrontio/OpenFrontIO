@@ -42,6 +42,7 @@ export class InviteLobbyModal extends BaseModal {
   @state() private pendingKeys = new Set<string>();
   private isStillInLobbyCheck: (() => boolean) | null = null;
   private rosterLoadSeq = 0;
+  private sessionGeneration = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -56,16 +57,18 @@ export class InviteLobbyModal extends BaseModal {
   }
 
   private handleSessionReauth = (): void => {
+    this.sessionGeneration++;
     this.rosterLoadSeq++;
     this.invitedKeys = new Set();
     this.cooldownKeys = new Set();
     this.pendingKeys = new Set();
     if (this.isOpen()) {
-      void this.loadRoster();
+      void this.loadRoster(true);
     }
   };
 
   private handleSessionCleared = (): void => {
+    this.sessionGeneration++;
     this.rosterLoadSeq++;
     this.friends = [];
     this.clanGroups = [];
@@ -124,12 +127,13 @@ export class InviteLobbyModal extends BaseModal {
   /**
    * Loads all pages of friends and clan members for the authenticated player.
    */
-  private async loadRoster(): Promise<void> {
+  private async loadRoster(forceFreshProfile = false): Promise<void> {
     const loadSeq = ++this.rosterLoadSeq;
     this.loading = true;
     try {
-      let userMe: UserMeResponse | false | null =
-        lastUserMeResponse()?.response ?? null;
+      let userMe: UserMeResponse | false | null = forceFreshProfile
+        ? null
+        : (lastUserMeResponse()?.response ?? null);
       userMe ??= await getUserMe();
       if (loadSeq !== this.rosterLoadSeq) return;
       if (!userMe) {
@@ -232,7 +236,9 @@ export class InviteLobbyModal extends BaseModal {
       return;
     }
 
-    this.pendingKeys.add(key);
+    const sessionGen = this.sessionGeneration;
+    const pendingSet = this.pendingKeys;
+    pendingSet.add(key);
     this.requestUpdate();
 
     let ok = false;
@@ -244,7 +250,11 @@ export class InviteLobbyModal extends BaseModal {
       retryAfterSeconds = res.retryAfterSeconds;
       retryAfterMs = res.retryAfterMs;
     } finally {
-      this.pendingKeys.delete(key);
+      pendingSet.delete(key);
+    }
+
+    if (sessionGen !== this.sessionGeneration) {
+      return;
     }
 
     if (!ok) {
@@ -252,6 +262,7 @@ export class InviteLobbyModal extends BaseModal {
         const cooldownMs = retryAfterMs ?? retryAfterSeconds * 1000;
         this.cooldownKeys.add(key);
         setTimeout(() => {
+          if (sessionGen !== this.sessionGeneration) return;
           this.cooldownKeys.delete(key);
           this.requestUpdate();
         }, cooldownMs);
@@ -289,6 +300,7 @@ export class InviteLobbyModal extends BaseModal {
 
     // 30-second cooldown for invite button state keyed by lobbyId + targetPublicId
     setTimeout(() => {
+      if (sessionGen !== this.sessionGeneration) return;
       this.invitedKeys.delete(key);
       this.requestUpdate();
     }, 30_000);

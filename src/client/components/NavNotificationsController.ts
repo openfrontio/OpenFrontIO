@@ -76,6 +76,7 @@ class NavNotificationsStore {
     string,
     { details: LobbyInviteDetails; fetchedAt: number }
   >();
+  private lobbyDetailsLastAttemptAt = new Map<string, number>();
   private lobbyDetailsInFlight = new Set<string>();
 
   private friendRequestsEnabled = false;
@@ -162,6 +163,7 @@ class NavNotificationsStore {
     this.setLobbyInvites([]);
     this.dismissedInviteCreatedAt.clear();
     this.lobbyDetailsCache.clear();
+    this.lobbyDetailsLastAttemptAt.clear();
     this.lobbyDetailsInFlight.clear();
 
     if (response !== false && response.player?.publicId) {
@@ -239,6 +241,7 @@ class NavNotificationsStore {
           this.appliedLobbyInviteSeq = ++this.nextLobbyInviteSeq;
           this.stopSocialInboxFallbackPoll();
         } else if (
+          this.socialSocket !== null &&
           isSocialLobbyInvitesEnabled() &&
           this.currentPublicId &&
           !this.friendRequestPollingPaused
@@ -290,12 +293,13 @@ class NavNotificationsStore {
 
   private stopSocialInbox(): void {
     this.appliedLobbyInviteSeq = this.nextLobbyInviteSeq;
+    const socket = this.socialSocket;
+    this.socialSocket = null;
+    if (socket) {
+      socket.disconnect();
+    }
     this.stopSocialInboxFallbackPoll();
     this.stopLobbyInviteTicker();
-    if (this.socialSocket) {
-      this.socialSocket.disconnect();
-      this.socialSocket = null;
-    }
   }
 
   private serverNow(): number {
@@ -321,10 +325,10 @@ class NavNotificationsStore {
     }
     const wallNow = Date.now();
     for (const invite of this._lobbyInvites) {
-      const cached = this.lobbyDetailsCache.get(invite.gameID);
+      const lastAttempt = this.lobbyDetailsLastAttemptAt.get(invite.gameID);
       if (
-        !cached ||
-        wallNow - cached.fetchedAt >= LOBBY_DETAILS_REVALIDATE_MS
+        lastAttempt === undefined ||
+        wallNow - lastAttempt >= LOBBY_DETAILS_REVALIDATE_MS
       ) {
         void this.ensureLobbyDetails(invite, false);
       }
@@ -395,21 +399,30 @@ class NavNotificationsStore {
     if (this.lobbyDetailsInFlight.has(invite.gameID)) {
       return;
     }
-    const cached = this.lobbyDetailsCache.get(invite.gameID);
+    const lastAttempt = this.lobbyDetailsLastAttemptAt.get(invite.gameID);
     if (
       !forceRevalidate &&
-      cached &&
-      Date.now() - cached.fetchedAt < LOBBY_DETAILS_REVALIDATE_MS
+      lastAttempt !== undefined &&
+      Date.now() - lastAttempt < LOBBY_DETAILS_REVALIDATE_MS
     ) {
       return;
     }
+    this.lobbyDetailsLastAttemptAt.set(invite.gameID, Date.now());
     this.lobbyDetailsInFlight.add(invite.gameID);
     const authGeneration = this.authGeneration;
+    const pollingGeneration = this.friendRequestPollingGeneration;
     try {
       const result = await fetchLobbyInviteDetails(invite.gameID);
-      if (authGeneration !== this.authGeneration) return;
+      if (
+        authGeneration !== this.authGeneration ||
+        pollingGeneration !== this.friendRequestPollingGeneration ||
+        this.friendRequestPollingPaused
+      ) {
+        return;
+      }
       if (result.status === "gone") {
         this.lobbyDetailsCache.delete(invite.gameID);
+        this.lobbyDetailsLastAttemptAt.delete(invite.gameID);
         // Lobby returned 404 or has already started: hide and DELETE every matching entry.
         const matching = this._lobbyInvites.filter(
           (i) => i.gameID === invite.gameID,
@@ -433,7 +446,12 @@ class NavNotificationsStore {
         if (updated) this.notify();
       }
     } finally {
-      this.lobbyDetailsInFlight.delete(invite.gameID);
+      if (
+        authGeneration === this.authGeneration &&
+        pollingGeneration === this.friendRequestPollingGeneration
+      ) {
+        this.lobbyDetailsInFlight.delete(invite.gameID);
+      }
     }
   }
 
@@ -501,6 +519,7 @@ class NavNotificationsStore {
     // prevents that older response from publishing after the menu returns.
     this.friendRequestPollingGeneration++;
     this.friendRequestFetch = null;
+    this.lobbyDetailsInFlight.clear();
   };
 
   private handleMenuRestored = (): void => {
@@ -694,11 +713,13 @@ class NavNotificationsStore {
     this.lobbyInviteServerOffsetMs = 0;
     this.dismissedInviteCreatedAt.clear();
     this.lobbyDetailsCache.clear();
+    this.lobbyDetailsLastAttemptAt.clear();
     this.lobbyDetailsInFlight.clear();
     this.friendRequestsEnabled = false;
     this.friendRequestPollingPaused = false;
     this.friendRequestPollingGeneration++;
     this.friendRequestFetch = null;
+    this.lobbyDetailsInFlight.clear();
     this.friendRequestsSeq = 0;
   }
 }
