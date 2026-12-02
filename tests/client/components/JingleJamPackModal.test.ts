@@ -209,6 +209,28 @@ describe("<jj-pack-modal>", () => {
     );
   });
 
+  it("on Steam, opens the Tiltify link itself once the API answers", async () => {
+    window.openfrontDesktop = { steam: {} };
+    try {
+      vi.mocked(window.open).mockReturnValue(null);
+      await open(api(none));
+      donateBtn("pattern")!.click();
+      await vi.waitFor(() =>
+        expect(window.open).toHaveBeenCalledWith(
+          DONATE,
+          "_blank",
+          "noopener,noreferrer",
+        ),
+      );
+      expect(window.open).toHaveBeenCalledTimes(1);
+      await el.updateComplete;
+      expect(el.querySelector(".jj-pack-blocked")).toBe(null);
+      expect(el.querySelector(`a[href="${DONATE}"]`)).not.toBe(null);
+    } finally {
+      delete window.openfrontDesktop;
+    }
+  });
+
   it("marks received tiers; pending ones say Tiltify is confirming, not Donate", async () => {
     await open(
       api({

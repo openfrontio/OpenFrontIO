@@ -3,7 +3,7 @@ import type {
   JingleJamPackTier,
 } from "@openfront/shared/ApiSchemas";
 import { getJingleJam } from "./Api";
-import { isDesktopShell } from "./DesktopShell";
+import { isDesktopShell, isSteamShell } from "./DesktopShell";
 import { FeedPoller } from "./FeedPoller";
 import { gamePortal } from "./GamePortal";
 
@@ -58,11 +58,13 @@ export const jingleJamFeed = new FeedPoller<ReceivedJingleJamFeed>({
   accept: acceptJingleJam,
 });
 
-// Off the open web the event isn't shown at all: portals don't allow outside links,
-// and the Steam shell keeps to the same no-outside-promotions rule as the featured
-// stream. Neither component subscribes there, so no request is made either.
+// Where the event is shown: the web and the Steam shell, whose window-open policy
+// sends Donate to the system browser. Not on a portal, which doesn't allow outside
+// links, nor in the Android app. Neither component subscribes where it's hidden, so
+// no request is made either.
 export function jingleJamAllowedHere(): boolean {
-  return !gamePortal.isOnGamePortal() && !isDesktopShell();
+  if (gamePortal.isOnGamePortal()) return false;
+  return !isDesktopShell() || isSteamShell();
 }
 
 // The iOS app is a Capacitor WebView served at capacitor://<host>. Whether or not it
@@ -76,10 +78,9 @@ function isIosAppShell(): boolean {
   );
 }
 
-// The GOSH pack rewards are bought on Tiltify, outside the app, so on top of where the
-// event itself is hidden (portals, every desktop shell, which includes the Android
-// app) they never show in the iOS app either: Apple's rule 3.1.3 doesn't allow
-// unlocking content paid for elsewhere, or pointing players to it.
+// The GOSH pack rewards are bought on Tiltify, outside the app. They show wherever
+// the event does (the web and Steam) except the iOS app: Apple's rule 3.1.3 doesn't
+// allow unlocking content paid for elsewhere, or pointing players to it.
 export function jingleJamPacksAllowedHere(): boolean {
   return jingleJamAllowedHere() && !isIosAppShell();
 }
