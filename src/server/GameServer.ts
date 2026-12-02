@@ -1,18 +1,11 @@
 import {
   CustomGameMap,
   GameMapSize,
-  Duos,
   GameMode,
   GameType,
   HumansVsNations,
-  PlayerInfo,
-  PlayerType,
-  Quads,
   RankedType,
-  Team,
-  Trios,
 } from "@openfront/engine-api/game/GameTypes";
-import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   AllPlayersStats,
   ClientID,
@@ -23,18 +16,11 @@ import {
   LobbyScenario,
   ScenarioStart,
   StampedIntent,
-  TeamCountConfig,
   Tribe,
   Turn,
   Winner,
 } from "@openfront/engine-api/Schemas";
-import { nationCountForGame } from "@openfront/engine-lib/game/NationCount";
-import {
-  adjustForTeams,
-  assignTeams,
-  getMaxTeamSize,
-  resolveTeamsList,
-} from "@openfront/engine-lib/game/TeamAssignment";
+import { adjustForTeams } from "@openfront/engine-lib/game/TeamAssignment";
 import { isAdminRole } from "@openfront/shared/ApiSchemas";
 import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
 import { GameEnv } from "@openfront/shared/configuration/Env";
@@ -74,7 +60,15 @@ import { Logger } from "winston";
 import WebSocket from "ws";
 import { z } from "zod";
 import { archive, finalizeGameRecord } from "./Archive";
-import { Client, SpectatorReason } from "./Client";
+import {
+  clanOverflowApplies,
+  isClanOverflowBlocked,
+  projectedSeatedCount,
+  reconcileClanOverflow,
+  SeatEntry,
+  wouldNewcomerOverflow,
+} from "./ClanOverflow";
+import { Client } from "./Client";
 import { applyGameConfigPatch, hostCheatsEnabled } from "./ConfigPatch";
 import { LiveStatsVote, voteKey, WinnerVote } from "./Consensus";
 import { fetchCustomTribes } from "./CustomTribes";
@@ -87,6 +81,7 @@ import {
 } from "./IntentAuthorization";
 import { ListingState } from "./ListingState";
 import { BOOST_HOLD_MS } from "./LobbyBoost";
+import { nationCountForConfig, resolveTeamIndices } from "./LobbyTeams";
 import {
   friendsLookup,
   NameVisibility,
@@ -94,6 +89,7 @@ import {
 } from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
+import { SeatOrderGrace } from "./SeatOrderGrace";
 import { ServerEnv } from "./ServerEnv";
 import { SocketIngress } from "./SocketIngress";
 import {
@@ -156,15 +152,6 @@ const KICK_REASON_LOBBY_CREATOR = "kick_reason.lobby_creator";
 const KICK_REASON_ADMIN = "kick_reason.admin";
 const KICK_REASON_HOST_LEFT = "kick_reason.host_left";
 const KICK_REASON_MATCH_CANCELLED = "kick_reason.match_cancelled";
-
-interface SeatEntry {
-  client: Client;
-  clanTag: string | null;
-  teamIndex: number | undefined;
-  canJoinPool: boolean;
-  spectator: boolean;
-  spectatorReason: SpectatorReason;
-}
 
 export interface GameServerOptions {
   id: string;
@@ -251,17 +238,7 @@ export class GameServer {
   // Who joined, who is connected, and the per-account reconnect, admission
   // and kick flags (see Roster.ts). The join policy stays here.
   private readonly clients = new Roster();
-  private nextSeatOrder = 1;
-  private static readonly SEAT_ORDER_GRACE_MS = 3_000;
-  private readonly disconnectSeatOrder = new Map<
-    string,
-    {
-      seatOrder: number;
-      expiresAt: number;
-      spectatorReason: Client["spectatorReason"];
-      clanTag: string | null;
-    }
-  >();
+  private readonly seatOrderGrace = new SeatOrderGrace();
   // The lobby -> prestart -> started progression. `ended` is orthogonal to
   // it: a lobby can end without ever starting (host left, match cancelled),
   // and a started game is still a started game once it has ended — end()
@@ -419,10 +396,9 @@ export class GameServer {
   }
 
   public updateGameConfig(gameConfig: GameConfigPatch): void {
-    const prevBlocked = this.snapshotClanOverflowBlocked();
     applyGameConfigPatch(this.gameConfig, this.withinScenario(gameConfig));
     if (!this.ended && !this.hasStarted()) {
-      this.reconcileClanOverflow({ prevBlocked });
+      this.reconcileClanOverflow();
     }
     // A lowered cap (the admin bot can set one) may already be met; without
     // this the lobby would wait for the next join to notice it is full.
@@ -592,7 +568,6 @@ export class GameServer {
 
       // Lobby state, never a turn: the engine has no execution for it.
       case "set_lobby_scenario": {
-        const prevBlocked = this.snapshotClanOverflowBlocked();
         let outcome: IntentOutcome;
         if (stamped.scenario === null) {
           this.clearScenario();
@@ -604,7 +579,7 @@ export class GameServer {
           );
         }
         if (outcome.status === 200 && !this.ended && !this.hasStarted()) {
-          this.reconcileClanOverflow({ prevBlocked });
+          this.reconcileClanOverflow();
           this.markFullIfAutoStarting();
         }
         return finish(outcome);
@@ -763,20 +738,17 @@ export class GameServer {
     }
 
     const now = Date.now();
-    const savedSeatOrder = this.disconnectSeatOrder.get(client.persistentID);
-    const hasUnexpiredSavedSeatOrder =
-      savedSeatOrder !== undefined && now <= savedSeatOrder.expiresAt;
-    const hasValidSavedSeatOrder =
-      !this.hasStarted() && hasUnexpiredSavedSeatOrder;
     // A clan-overflow spectator's client still has lobbyConfig.spectator = false,
     // so a refresh/blip sends spectator:false. Re-admit them as a clan_overflow
     // spectator before the maxPlayers check (including during prestart) so a full
     // lobby doesn't reject them, without reopening seat assignment.
     const restoredOverflowSpectator =
-      !client.spectator &&
-      this.stage !== "started" &&
-      hasUnexpiredSavedSeatOrder &&
-      savedSeatOrder.spectatorReason === "clan_overflow";
+      this.seatOrderGrace.shouldRestoreOverflowSpectator(
+        client.persistentID,
+        client.spectator,
+        this.stage === "started",
+        now,
+      );
     if (restoredOverflowSpectator) {
       client.spectator = true;
       client.spectatorReason = "clan_overflow";
@@ -868,15 +840,11 @@ export class GameServer {
     // before markClientDisconnected and markFullIfAutoStarting so overflow
     // spectators skip mark_disconnected intents and don't inflate
     // playerCount() toward maxPlayers.
-    this.disconnectSeatOrder.delete(client.persistentID);
-    this.pruneExpiredDisconnectSeatOrders(now);
-    const usedSavedSeatOrder =
-      hasValidSavedSeatOrder &&
-      savedSeatOrder.clanTag === client.clanTag &&
-      (!client.spectator || restoredOverflowSpectator);
-    client.seatOrder = usedSavedSeatOrder
-      ? savedSeatOrder.seatOrder
-      : this.nextSeatOrder++;
+    const usedSavedSeatOrder = this.seatOrderGrace.assignOnJoin(client, {
+      hasStarted: this.hasStarted(),
+      restoredOverflowSpectator,
+      now,
+    });
     this.clients.add(client);
     client.lastPing = now;
     const overflowChanged = !this.hasStarted()
@@ -938,8 +906,6 @@ export class GameServer {
     }
 
     this.log.info("client rejoining", { clientID, lastTurn });
-    this.disconnectSeatOrder.delete(persistentID);
-    const prevBlocked = this.snapshotClanOverflowBlocked();
     // Also closes the old WebSocket, to prevent resource leaks.
     this.clients.reconnect(client, ws);
     let clanTagChanged = false;
@@ -959,21 +925,16 @@ export class GameServer {
       client.clanTag = identityUpdate.clanTag;
     }
     const now = Date.now();
-    if (
-      !this.hasStarted() &&
-      (clanTagChanged ||
-        (client.prunedAt !== undefined &&
-          now - client.prunedAt > GameServer.SEAT_ORDER_GRACE_MS))
-    ) {
-      client.seatOrder = this.nextSeatOrder++;
-    }
-    client.prunedAt = undefined;
+    this.seatOrderGrace.assignOnRejoin(client, {
+      hasStarted: this.hasStarted(),
+      clanTagChanged,
+      now,
+    });
     client.lastPing = now;
     const overflowChanged =
       !this.hasStarted() &&
       this.reconcileClanOverflow({
         broadcast: false,
-        prevBlocked,
         newcomer: clanTagChanged ? client : undefined,
       });
     this.markClientDisconnected(client.clientID, false);
@@ -1087,20 +1048,7 @@ export class GameServer {
     if (this.hasStarted()) {
       return;
     }
-    const now = Date.now();
-    this.pruneExpiredDisconnectSeatOrders(now);
-    if (client.spectatorReason !== "voluntary" && client.seatOrder > 0) {
-      const expiresAt =
-        (client.prunedAt ?? now) + GameServer.SEAT_ORDER_GRACE_MS;
-      if (expiresAt > now) {
-        this.disconnectSeatOrder.set(client.persistentID, {
-          seatOrder: client.seatOrder,
-          expiresAt,
-          spectatorReason: client.spectatorReason,
-          clanTag: client.clanTag,
-        });
-      }
-    }
+    this.seatOrderGrace.recordDisconnect(client, Date.now());
     // Remove persistentId if the game has not started to prevent going over max players
     this.clients.forgetReconnect(client);
     // Close lobby when host leaves before game starts: without a host it can
@@ -1502,14 +1450,6 @@ export class GameServer {
     });
   }
 
-  private pruneExpiredDisconnectSeatOrders(now: number): void {
-    for (const [pid, entry] of this.disconnectSeatOrder) {
-      if (now > entry.expiresAt) {
-        this.disconnectSeatOrder.delete(pid);
-      }
-    }
-  }
-
   // Connected clients who will actually play (plus disconnected non-spectator
   // reconnectable clients during prestart so seats stay frozen). Spectators are
   // excluded everywhere a "player" is meant: the lobby cap, and gameStartInfo.
@@ -1522,38 +1462,47 @@ export class GameServer {
     );
   }
 
-  private clanOverflowApplies(): boolean {
-    return (
-      this.gameConfig.gameMode === GameMode.Team &&
-      this.gameConfig.playerTeams !== undefined &&
-      this.gameConfig.playerTeams !== HumansVsNations &&
-      this.gameConfig.rankedType === undefined &&
-      this.gameConfig.disableClanTags !== true
-    );
+  private overflowOpts(
+    maxPlayers: number | undefined = this.gameConfig.maxPlayers,
+  ) {
+    return {
+      playerTeams: clanOverflowApplies(this.gameConfig)
+        ? this.gameConfig.playerTeams
+        : undefined,
+      maxPlayers,
+      nationCountFor: (n: number) => nationCountForConfig(this.gameConfig, n),
+    };
   }
 
-  private seatedPlayersForCap(): Client[] {
-    const playing = this.clients.players();
-    if (this.stage !== "prestart") return playing;
-    return [...playing, ...this.clients.reconnectableNonSpectators()];
+  private seatEntriesFor(clients: readonly Client[]): SeatEntry<Client>[] {
+    const disableTags = this.gameConfig.disableClanTags === true;
+    return [...clients]
+      .sort((a, b) => a.seatOrder - b.seatOrder)
+      .map((c) => ({
+        item: c,
+        seatOrder: c.seatOrder,
+        clanTag: disableTags ? null : this.startClanTag(c),
+        teamIndex: this.matchmakingTeamIndex(c),
+        canJoinPool: this.canJoinSeatPool(c),
+        spectator: c.spectator,
+        spectatorReason: c.spectatorReason,
+      }));
   }
 
   private demoteNewJoinerDuringPrestart(client: Client): boolean {
+    const { playerTeams, nationCountFor } = this.overflowOpts();
+    if (client.spectator || !playerTeams || !this.startClanTag(client)) {
+      return false;
+    }
+    const entries = this.seatEntriesFor(
+      this.clients.players().filter((c) => c !== client),
+    );
+    const [newcomer] = this.seatEntriesFor([client]);
     if (
-      client.spectator ||
-      !this.clanOverflowApplies() ||
-      !this.startClanTag(client)
+      !wouldNewcomerOverflow(entries, playerTeams, nationCountFor, newcomer)
     ) {
       return false;
     }
-    const playerTeams = this.gameConfig.playerTeams;
-    if (playerTeams === undefined) return false;
-    const seated = [...this.clients.players()].sort(
-      (a, b) => a.seatOrder - b.seatOrder,
-    );
-    const entries = this.buildSeatEntries(seated);
-    this.demoteClanOverflowOn(entries, playerTeams, client);
-    if (!entries.some((e) => e.spectator)) return false;
     client.spectator = true;
     client.spectatorReason = "clan_overflow";
     this.log.info("Converted clan overflow player to spectator", {
@@ -1563,79 +1512,26 @@ export class GameServer {
     return true;
   }
 
-  private isClanBlockedAtMaxPlayers(
-    client: Client,
-    tag: string,
-    max: number,
-  ): boolean {
-    const playerTeams = this.gameConfig.playerTeams!;
-    const resolved = this.resolveNumTeamsAndMaxSize(
-      playerTeams,
-      max + this.resolveDefaultNationCount(max),
-    );
-    if (resolved === null) return false;
-    const seated = this.seatedPlayersForCap();
-    let seatedClanCount = 0;
-    for (const c of seated) {
-      const pin = this.matchmakingTeamIndex(c);
-      const isPinned = pin !== undefined && pin >= 0 && pin < resolved.numTeams;
-      if (!isPinned && this.startClanTag(c) === tag) {
-        seatedClanCount++;
-      }
-    }
-    if (seatedClanCount === 0) return false;
-    if (seatedClanCount >= resolved.maxTeamSize) return true;
-    const combined = [...seated, client].sort(
-      (a, b) => a.seatOrder - b.seatOrder,
-    );
-    const entries = this.buildSeatEntries(combined);
-    const clientEntry = entries.find((e) => e.client === client);
-    if (clientEntry) clientEntry.spectator = false;
-    const kicks = this.findClanOverflowKicksWithBounds(
-      entries,
-      resolved.numTeams,
-      resolved.maxTeamSize,
-    );
-    return kicks.some((e) => e.client === client || e.clanTag === tag);
-  }
-
   private isClanOverflowBlocked(client: Client): boolean {
-    if (!client.spectator || client.spectatorReason !== "clan_overflow") {
-      return false;
-    }
-    if (!this.canJoinSeatPool(client) || !this.clanOverflowApplies()) {
-      return false;
-    }
-    const tag = this.startClanTag(client);
-    if (!tag) return false;
-    const pin = this.matchmakingTeamIndex(client);
-    const max = this.gameConfig.maxPlayers;
-    const atCap = max !== undefined && this.playerCount() >= max;
-    const effectivePlayers = atCap ? max : this.playerCount();
-    const resolved = this.resolveNumTeamsAndMaxSize(
-      this.gameConfig.playerTeams!,
-      effectivePlayers + this.resolveDefaultNationCount(effectivePlayers),
-    );
     if (
-      pin !== undefined &&
-      resolved !== null &&
-      pin >= 0 &&
-      pin < resolved.numTeams
+      !client.spectator ||
+      client.spectatorReason !== "clan_overflow" ||
+      !clanOverflowApplies(this.gameConfig)
     ) {
       return false;
     }
-    if (!atCap) {
-      return true;
-    }
-    return this.isClanBlockedAtMaxPlayers(client, tag, max);
-  }
-
-  private snapshotClanOverflowBlocked(): Map<ClientID, boolean> {
-    return new Map(
-      this.clients
-        .active()
-        .map((c) => [c.clientID, this.isClanOverflowBlocked(c)]),
-    );
+    const pool =
+      this.stage === "prestart"
+        ? [
+            ...this.clients.active(),
+            ...this.clients.reconnectableNonSpectators(),
+          ]
+        : this.clients.active();
+    const entries = this.seatEntriesFor(pool);
+    const target =
+      entries.find((e) => e.item === client) ??
+      this.seatEntriesFor([client])[0];
+    return isClanOverflowBlocked(entries, target, this.overflowOpts());
   }
 
   private canJoinSeatPool(client: Client): boolean {
@@ -1652,311 +1548,33 @@ export class GameServer {
     return max === undefined || this.playerCount() < max;
   }
 
-  private buildSeatEntries(clients: readonly Client[]): SeatEntry[] {
-    const disableTags = this.gameConfig.disableClanTags === true;
-    return clients.map((c) => ({
-      client: c,
-      clanTag: disableTags ? null : this.startClanTag(c),
-      teamIndex: this.matchmakingTeamIndex(c),
-      canJoinPool: this.canJoinSeatPool(c),
-      spectator: c.spectator,
-      spectatorReason: c.spectatorReason,
-    }));
-  }
-
-  private countSeated(entries: readonly SeatEntry[]): number {
-    let count = 0;
-    for (const e of entries) {
-      if (!e.spectator) count++;
-    }
-    return count;
-  }
-
-  private demoteClanOverflowOn(
-    entries: SeatEntry[],
-    playerTeams: TeamCountConfig,
-    newcomer?: Client,
-  ): void {
-    let kicked = this.findClanOverflowKicksForEntries(entries, playerTeams);
-    if (kicked.length > 0 && newcomer !== undefined) {
-      const playingCount = entries.filter((e) => !e.spectator).length;
-      const resolved = this.resolveNumTeamsAndMaxSize(
-        playerTeams,
-        playingCount,
-      );
-      const numTeams = resolved?.numTeams ?? 0;
-      const newcomerEntry = entries.find(
-        (e) =>
-          e.client === newcomer &&
-          !e.spectator &&
-          e.clanTag !== null &&
-          !(
-            e.teamIndex !== undefined &&
-            e.teamIndex >= 0 &&
-            e.teamIndex < numTeams
-          ),
-      );
-      if (newcomerEntry !== undefined) {
-        newcomerEntry.spectator = true;
-        newcomerEntry.spectatorReason = "clan_overflow";
-        if (
-          this.findClanOverflowKicksForEntries(entries, playerTeams).length ===
-          0
-        ) {
-          return;
-        }
-        newcomerEntry.spectator = false;
-        newcomerEntry.spectatorReason = null;
-      }
-    }
-    while (kicked.length > 0) {
-      for (const entry of kicked) {
-        entry.spectator = true;
-        entry.spectatorReason = "clan_overflow";
-      }
-      kicked = this.findClanOverflowKicksForEntries(entries, playerTeams);
-    }
-  }
-
-  private dropOneBatchCandidateOn(
-    seatedCandidates: SeatEntry[],
-    kicks: SeatEntry[],
-  ): void {
-    const kickSet = new Set(kicks);
-    let dropIdx = -1;
-    for (let i = seatedCandidates.length - 1; i >= 0; i--) {
-      if (kickSet.has(seatedCandidates[i])) {
-        dropIdx = i;
-        break;
-      }
-    }
-    if (dropIdx === -1) {
-      const kickedTags = new Set<string>();
-      for (const k of kicks) {
-        if (k.clanTag) kickedTags.add(k.clanTag);
-      }
-      if (kickedTags.size > 0) {
-        for (let i = seatedCandidates.length - 1; i >= 0; i--) {
-          const tag = seatedCandidates[i].clanTag;
-          if (tag && kickedTags.has(tag)) {
-            dropIdx = i;
-            break;
-          }
-        }
-      }
-    }
-    if (dropIdx === -1) {
-      dropIdx = seatedCandidates.length - 1;
-    }
-    const [dropped] = seatedCandidates.splice(dropIdx, 1);
-    dropped.spectator = true;
-  }
-
-  private promoteClanOverflowBatchOn(
-    entries: SeatEntry[],
-    playerTeams: TeamCountConfig,
-    maxPlayers: number | undefined,
-  ): void {
-    const availableSlots =
-      maxPlayers !== undefined
-        ? maxPlayers - this.countSeated(entries)
-        : Infinity;
-    if (availableSlots <= 0) return;
-
-    let perClanCap: number | undefined;
-    if (playerTeams === Duos) {
-      perClanCap = 2;
-    } else if (playerTeams === Trios) {
-      perClanCap = 3;
-    } else if (playerTeams === Quads) {
-      perClanCap = 4;
-    } else if (maxPlayers !== undefined) {
-      const resolvedAtMax = this.resolveNumTeamsAndMaxSize(
-        playerTeams,
-        maxPlayers + this.resolveDefaultNationCount(maxPlayers),
-      );
-      perClanCap = resolvedAtMax?.maxTeamSize;
-    }
-    const seatedClanCounts = new Map<string, number>();
-    if (perClanCap !== undefined) {
-      for (const e of entries) {
-        if (!e.spectator && e.teamIndex === undefined && e.clanTag) {
-          seatedClanCounts.set(
-            e.clanTag,
-            (seatedClanCounts.get(e.clanTag) ?? 0) + 1,
-          );
-        }
-      }
-    }
-
-    const admittedPerClan = new Map<string, number>();
-    const seatedCandidates: SeatEntry[] = [];
-    for (const e of entries) {
-      if (seatedCandidates.length >= availableSlots) break;
-      if (
-        !e.spectator ||
-        e.spectatorReason !== "clan_overflow" ||
-        !e.canJoinPool
-      ) {
-        continue;
-      }
-      if (perClanCap !== undefined && e.teamIndex === undefined && e.clanTag) {
-        const cap = Math.max(
-          0,
-          perClanCap - (seatedClanCounts.get(e.clanTag) ?? 0),
-        );
-        const admitted = admittedPerClan.get(e.clanTag) ?? 0;
-        if (admitted >= cap) continue;
-        admittedPerClan.set(e.clanTag, admitted + 1);
-      }
-      seatedCandidates.push(e);
-    }
-    if (seatedCandidates.length < 2) return;
-
-    for (const e of seatedCandidates) e.spectator = false;
-    while (seatedCandidates.length > 0) {
-      const kicks = this.findClanOverflowKicksForEntries(entries, playerTeams);
-      if (kicks.length > 0) {
-        this.dropOneBatchCandidateOn(seatedCandidates, kicks);
-      } else if (
-        maxPlayers !== undefined &&
-        this.countSeated(entries) > maxPlayers
-      ) {
-        seatedCandidates.pop()!.spectator = true;
-      } else {
-        break;
-      }
-    }
-    for (const e of seatedCandidates) e.spectatorReason = null;
-  }
-
-  private tryPromoteClanOverflowOn(
-    entries: SeatEntry[],
-    playerTeams: TeamCountConfig | undefined,
-    maxPlayers: number | undefined,
+  private reconcileClanOverflow(
+    opts: {
+      broadcast?: boolean;
+      demoteOnly?: boolean;
+      newcomer?: Client;
+    } = {},
   ): boolean {
-    const seatedCount = this.countSeated(entries);
-    if (maxPlayers !== undefined && seatedCount >= maxPlayers) {
-      return false;
+    const entries = this.seatEntriesFor(this.clients.active());
+    const { changed, demoted } = reconcileClanOverflow(entries, {
+      ...this.overflowOpts(),
+      demoteOnly: opts.demoteOnly,
+      newcomer: opts.newcomer,
+    });
+    for (const e of entries) {
+      e.item.spectator = e.spectator;
+      e.item.spectatorReason = e.spectatorReason;
     }
-    const failedTags = new Set<string>();
-    for (const candidate of entries) {
-      if (
-        !candidate.spectator ||
-        candidate.spectatorReason !== "clan_overflow" ||
-        !candidate.canJoinPool
-      ) {
-        continue;
-      }
-      if (playerTeams === undefined) {
-        candidate.spectator = false;
-        candidate.spectatorReason = null;
-        return true;
-      }
-      if (
-        candidate.teamIndex === undefined &&
-        candidate.clanTag !== null &&
-        failedTags.has(candidate.clanTag)
-      ) {
-        continue;
-      }
-      candidate.spectator = false;
-      if (
-        this.findClanOverflowKicksForEntries(entries, playerTeams).length === 0
-      ) {
-        candidate.spectatorReason = null;
-        return true;
-      }
-      candidate.spectator = true;
-      if (candidate.teamIndex === undefined && candidate.clanTag !== null) {
-        failedTags.add(candidate.clanTag);
-      }
-    }
-    return false;
-  }
-
-  private runClanOverflowReconcile(
-    entries: SeatEntry[],
-    playerTeams: TeamCountConfig | undefined,
-    maxPlayers: number | undefined,
-    demoteOnly: boolean = false,
-    newcomer?: Client,
-  ): void {
-    if (playerTeams !== undefined) {
-      this.demoteClanOverflowOn(entries, playerTeams, newcomer);
-      if (demoteOnly) return;
-      this.promoteClanOverflowBatchOn(entries, playerTeams, maxPlayers);
-    }
-    if (demoteOnly) return;
-    while (this.tryPromoteClanOverflowOn(entries, playerTeams, maxPlayers)) {
-      // Re-scan from earliest clan_overflow spectator until fixed point.
-    }
-  }
-
-  private applyClanOverflowDiff(
-    active: readonly Client[],
-    initialSpectator: Map<ClientID, boolean>,
-    prevBlocked: Map<ClientID, boolean>,
-  ): boolean {
-    const demotedIDs = new Set<ClientID>();
-    let changed = false;
-    for (const c of active) {
-      const spectatorDiff =
-        c.spectator !== (initialSpectator.get(c.clientID) ?? false);
-      const blockedDiff =
-        this.isClanOverflowBlocked(c) !==
-        (prevBlocked.get(c.clientID) ?? false);
-      if (spectatorDiff || blockedDiff) changed = true;
-      if (spectatorDiff && c.spectator) {
-        demotedIDs.add(c.clientID);
+    if (demoted.length > 0) {
+      const demotedIDs = new Set(demoted.map((c) => c.clientID));
+      for (const c of demoted) {
         this.log.info("Converted clan overflow player to spectator", {
           clientID: c.clientID,
           clanTag: c.clanTag,
         });
       }
-    }
-    if (demotedIDs.size > 0) {
       this.intents = this.intents.filter((i) => !demotedIDs.has(i.clientID));
     }
-    return changed;
-  }
-
-  private reconcileClanOverflow(
-    opts: {
-      broadcast?: boolean;
-      prevBlocked?: Map<ClientID, boolean>;
-      demoteOnly?: boolean;
-      newcomer?: Client;
-    } = {},
-  ): boolean {
-    const active = this.clients.active();
-    const initialSpectator = new Map(
-      active.map((c) => [c.clientID, c.spectator]),
-    );
-    const prevBlocked = opts.prevBlocked ?? this.snapshotClanOverflowBlocked();
-    const playerTeams = this.clanOverflowApplies()
-      ? this.gameConfig.playerTeams
-      : undefined;
-
-    const sorted = [...active].sort((a, b) => a.seatOrder - b.seatOrder);
-    const entries = this.buildSeatEntries(sorted);
-    this.runClanOverflowReconcile(
-      entries,
-      playerTeams,
-      this.gameConfig.maxPlayers,
-      opts.demoteOnly ?? false,
-      opts.newcomer,
-    );
-    for (const e of entries) {
-      e.client.spectator = e.spectator;
-      e.client.spectatorReason = e.spectatorReason;
-    }
-
-    const changed = this.applyClanOverflowDiff(
-      active,
-      initialSpectator,
-      prevBlocked,
-    );
     if (changed && opts.broadcast !== false) this.broadcastLobbyInfo();
     return changed;
   }
@@ -1965,15 +1583,10 @@ export class GameServer {
     if (maxPlayers === undefined || this.ended || this.hasStarted()) {
       return this.playerCount();
     }
-    const playerTeams = this.clanOverflowApplies()
-      ? this.gameConfig.playerTeams
-      : undefined;
-    const sorted = [...this.clients.active()].sort(
-      (a, b) => a.seatOrder - b.seatOrder,
+    return projectedSeatedCount(
+      this.seatEntriesFor(this.clients.active()),
+      this.overflowOpts(maxPlayers),
     );
-    const entries = this.buildSeatEntries(sorted);
-    this.runClanOverflowReconcile(entries, playerTeams, maxPlayers);
-    return this.countSeated(entries);
   }
 
   // Every player takes a nation, so a scenario game seats at most one player
@@ -2001,201 +1614,22 @@ export class GameServer {
     this.intents = this.intents.filter((i) => !converted.has(i.clientID));
   }
 
-  private resolveDefaultNationCount(
-    numHumans: number = this.clients.players().length,
-  ): number {
-    const mapInfo = maps.find((m) => m.type === this.gameConfig.gameMap);
-    return nationCountForGame(
-      this.gameConfig,
-      mapInfo?.defaultNationCount ?? 0,
-      numHumans,
-    );
-  }
-
-  private toTeamPlayerInfo(c: Client, friends: ClientID[]): PlayerInfo {
-    return new PlayerInfo(
-      c.username,
-      PlayerType.Human,
-      c.clientID,
-      c.clientID,
-      false,
-      this.gameConfig.disableClanTags ? null : this.startClanTag(c),
-      friends,
-      this.matchmakingTeamIndex(c) ?? null,
-    );
-  }
-
   private resolveTeamIndices(
     friendsFor: (client: Client) => ClientID[] | undefined,
     opts: { omitKickedClans?: boolean } = {},
   ): Map<ClientID, number> | undefined {
-    const playerTeams = this.gameConfig.playerTeams;
-    if (
-      this.gameConfig.gameMode !== GameMode.Team ||
-      playerTeams === undefined ||
-      playerTeams === HumansVsNations
-    ) {
-      return undefined;
-    }
-    const playingClients = this.clients.players();
-    if (playingClients.length === 0) {
-      return undefined;
-    }
-    const totalPlayers =
-      playingClients.length +
-      this.resolveDefaultNationCount(playingClients.length);
-    let teams: Team[];
-    try {
-      teams = resolveTeamsList(playerTeams, totalPlayers);
-    } catch {
-      return undefined;
-    }
-    const playerInfos = playingClients.map((c) =>
-      this.toTeamPlayerInfo(c, friendsFor(c) ?? []),
-    );
-    const isDuosTriosQuads =
-      playerTeams === Duos || playerTeams === Trios || playerTeams === Quads;
-    const assignment = assignTeams(
-      playerInfos,
-      teams,
-      isDuosTriosQuads,
-      getMaxTeamSize(totalPlayers, teams.length),
-    );
-    return this.indexAssignedTeams(
-      assignment,
-      teams,
-      opts.omitKickedClans ?? false,
-    );
-  }
-
-  private indexAssignedTeams(
-    assignment: Map<PlayerInfo, Team | "kicked">,
-    teams: Team[],
-    omitKickedClans: boolean,
-  ): Map<ClientID, number> {
-    const teamToIndex = new Map<Team, number>();
-    teams.forEach((team, idx) => teamToIndex.set(team, idx));
-    const kickedClans = new Set<string>();
-    if (omitKickedClans) {
-      for (const [info, team] of assignment.entries()) {
-        if (team === "kicked" && info.clanTag) kickedClans.add(info.clanTag);
-      }
-    }
-    const indices = new Map<ClientID, number>();
-    for (const [info, team] of assignment.entries()) {
-      if (team === "kicked" || info.clientID === null) continue;
-      if (info.clanTag && kickedClans.has(info.clanTag)) continue;
-      const idx = teamToIndex.get(team);
-      if (idx !== undefined) {
-        indices.set(info.clientID, idx);
-      }
-    }
-    return indices;
-  }
-
-  private resolveNumTeamsAndMaxSize(
-    playerTeams: TeamCountConfig,
-    totalPlayers: number,
-  ): { numTeams: number; maxTeamSize: number } | null {
-    if (playerTeams === HumansVsNations) {
-      return null;
-    }
-    let numTeams: number;
-    if (typeof playerTeams === "number") {
-      numTeams = playerTeams;
-    } else {
-      const divisor =
-        playerTeams === Duos
-          ? 2
-          : playerTeams === Trios
-            ? 3
-            : playerTeams === Quads
-              ? 4
-              : 0;
-      if (divisor === 0) {
-        return null;
-      }
-      numTeams = Math.max(2, Math.ceil(totalPlayers / divisor));
-    }
-    if (numTeams < 2) {
-      return null;
-    }
-    return {
-      numTeams,
-      maxTeamSize: getMaxTeamSize(totalPlayers, numTeams),
-    };
-  }
-
-  private findClanOverflowKicksWithBounds(
-    playingSorted: readonly SeatEntry[],
-    numTeams: number,
-    maxTeamSize: number,
-  ): SeatEntry[] {
-    const teamSizes = new Array<number>(numTeams).fill(0);
-    const clanGroups = new Map<string, SeatEntry[]>();
-    for (const entry of playingSorted) {
-      if (entry.spectator) continue;
-      const idx = entry.teamIndex;
-      if (idx !== undefined && idx >= 0 && idx < numTeams) {
-        teamSizes[idx]++;
-      } else if (entry.clanTag) {
-        let group = clanGroups.get(entry.clanTag);
-        if (group === undefined) {
-          group = [];
-          clanGroups.set(entry.clanTag, group);
-        }
-        group.push(entry);
-      }
-    }
-    if (clanGroups.size === 0) {
-      return [];
-    }
-    const sortedClans = Array.from(clanGroups.values()).sort(
-      (a, b) => b.length - a.length,
-    );
-    const kicked: SeatEntry[] = [];
-    for (const clan of sortedClans) {
-      let minIdx = 0;
-      let minSize = teamSizes[0];
-      for (let i = 1; i < numTeams; i++) {
-        if (teamSizes[i] < minSize) {
-          minSize = teamSizes[i];
-          minIdx = i;
-        }
-      }
-      for (const member of clan) {
-        if (minSize < maxTeamSize) {
-          minSize++;
-        } else {
-          kicked.push(member);
-        }
-      }
-      teamSizes[minIdx] = minSize;
-    }
-    return kicked;
-  }
-
-  private findClanOverflowKicksForEntries(
-    entriesSorted: readonly SeatEntry[],
-    playerTeams: TeamCountConfig,
-  ): SeatEntry[] {
-    let playingCount = 0;
-    for (const e of entriesSorted) {
-      if (!e.spectator) playingCount++;
-    }
-    if (playingCount === 0) {
-      return [];
-    }
-    const nationCount = this.resolveDefaultNationCount(playingCount);
-    const totalPlayers = playingCount + nationCount;
-    const resolved = this.resolveNumTeamsAndMaxSize(playerTeams, totalPlayers);
-    if (resolved === null) {
-      return [];
-    }
-    return this.findClanOverflowKicksWithBounds(
-      entriesSorted,
-      resolved.numTeams,
-      resolved.maxTeamSize,
+    const teamClients = this.clients.players().map((c) => ({
+      client: c,
+      clientID: c.clientID,
+      username: c.username,
+      clanTag: this.startClanTag(c),
+      teamIndex: this.matchmakingTeamIndex(c) ?? null,
+    }));
+    return resolveTeamIndices(
+      teamClients,
+      this.gameConfig,
+      (tc) => friendsFor(tc.client),
+      opts,
     );
   }
 
@@ -2278,11 +1712,10 @@ export class GameServer {
         }
         return;
       }
-      const prevBlocked = this.snapshotClanOverflowBlocked();
       client.spectator = true;
       client.spectatorReason = "voluntary";
       this.intents = this.intents.filter((i) => i.clientID !== client.clientID);
-      this.reconcileClanOverflow({ broadcast: false, prevBlocked });
+      this.reconcileClanOverflow({ broadcast: false });
       this.markFullIfAutoStarting();
       // The lobby list is derived from this flag, so everyone's view of who is
       // playing has to be refreshed rather than waiting out the next tick.
@@ -2294,16 +1727,14 @@ export class GameServer {
     if (this.isClanOverflowBlocked(client)) return;
     if (!this.canSeatClient(client)) return;
 
-    const prevBlocked = this.snapshotClanOverflowBlocked();
     const wasVoluntary = client.spectatorReason === "voluntary";
     if (wasVoluntary) {
-      client.seatOrder = this.nextSeatOrder++;
+      client.seatOrder = this.seatOrderGrace.allocate();
     }
     client.spectator = false;
     client.spectatorReason = null;
     this.reconcileClanOverflow({
       broadcast: false,
-      prevBlocked,
       newcomer: wasVoluntary ? client : undefined,
     });
     this.markFullIfAutoStarting();
@@ -2345,10 +1776,9 @@ export class GameServer {
     if (existing !== -1) {
       return { ok: false, status: 409, error: "player_already_pinned" };
     }
-    const prevBlocked = this.snapshotClanOverflowBlocked();
     this.matchmakingTeams[teamIndex].push(publicId);
     if (!this.ended) {
-      this.reconcileClanOverflow({ prevBlocked });
+      this.reconcileClanOverflow();
       this.markFullIfAutoStarting();
     }
     return { ok: true, teams: this.matchmakingTeams };
@@ -2746,10 +2176,9 @@ export class GameServer {
           this.gameConfig.gameMode === GameMode.Team
             ? adjustForTeams(raw, this.gameConfig.playerTeams)
             : raw;
-        const prevBlocked = this.snapshotClanOverflowBlocked();
         this.gameConfig.maxPlayers = max;
         if (!this.ended && !this.hasStarted()) {
-          this.reconcileClanOverflow({ prevBlocked });
+          this.reconcileClanOverflow();
         }
         if (this.playerCount() >= max) {
           this.hasReachedMaxPlayerCount = true;
@@ -2938,7 +2367,7 @@ export class GameServer {
       });
       return;
     }
-    this.disconnectSeatOrder.delete(client.persistentID);
+    this.seatOrderGrace.clear(client.persistentID);
 
     // The persistentID is banned whether or not the client is still
     // connected; every connected session holding it is told and cut off.

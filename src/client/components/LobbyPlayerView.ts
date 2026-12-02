@@ -1,17 +1,17 @@
 import {
   ColoredTeams,
-  Duos,
   GameMode,
   HumansVsNations,
   PlayerInfo,
   PlayerType,
-  Quads,
   Team,
-  Trios,
   formatPlayerDisplayName,
 } from "@openfront/engine-api/game/GameTypes";
 import { ClientID, TeamCountConfig } from "@openfront/engine-api/Schemas";
-import { assignTeamsLobbyPreview } from "@openfront/engine-lib/game/TeamAssignment";
+import {
+  assignTeamsLobbyPreview,
+  namedTeamSize,
+} from "@openfront/engine-lib/game/TeamAssignment";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import {
   type LevelBadge,
@@ -548,8 +548,7 @@ export class LobbyTeamView extends LitElement {
     if (typeof config === "number") {
       numTeams = Math.max(2, config);
     } else {
-      const divisor =
-        config === Duos ? 2 : config === Trios ? 3 : config === Quads ? 4 : 2;
+      const divisor = namedTeamSize(config) ?? 2;
       numTeams = Math.max(2, Math.ceil(playerCount / divisor));
     }
     for (const c of this.activePlayers) {
@@ -663,12 +662,9 @@ export class LobbyTeamView extends LitElement {
     }
 
     // Compute per-team capacity safely and align with common team sizes
-    if (this.teamCount === Duos) {
-      this.teamMaxSize = 2;
-    } else if (this.teamCount === Trios) {
-      this.teamMaxSize = 3;
-    } else if (this.teamCount === Quads) {
-      this.teamMaxSize = 4;
+    const fixedSize = namedTeamSize(this.teamCount);
+    if (fixedSize !== undefined) {
+      this.teamMaxSize = fixedSize;
     } else {
       // Fallback: divide players across teams; guard against 0 and empty lobbies
       this.teamMaxSize = Math.max(
