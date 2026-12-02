@@ -9,6 +9,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import "../../components/OfIcon";
 import { renderColumnVisual, TABLE_NAME } from "../../components/StatsTable";
+import { matchHudZoom } from "../../HudScale";
 import type { ColumnId, StatsTableKind } from "../../StatsConstants";
 import { UserSettings } from "../../UserSettings";
 import { translateText } from "../../Utils";
@@ -26,7 +27,7 @@ import { columnsFor, type ColumnDef } from "./lib/StatsColumns";
 // phone it is a sheet along the bottom edge instead, over a scrim, and keeps
 // clear of the home indicator and of a notch on either side.
 const MENU =
-  "fixed left-(--menu-x) top-(--menu-y) z-9500 hud-modal rounded-xl p-1 flex flex-col w-max max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] text-white whitespace-nowrap animate-hud-rise motion-reduce:animate-none hud-sheet:inset-x-0 hud-sheet:top-auto hud-sheet:bottom-0 hud-sheet:w-auto hud-sheet:max-w-none hud-sheet:max-h-[85dvh] hud-sheet:rounded-b-none hud-sheet:pb-[calc(0.25rem+env(safe-area-inset-bottom))] hud-sheet:pl-[calc(0.25rem+env(safe-area-inset-left))] hud-sheet:pr-[calc(0.25rem+env(safe-area-inset-right))]";
+  "fixed left-(--menu-x) top-(--menu-y) z-9500 hud-modal rounded-xl p-1 flex flex-col w-max max-w-[calc(100vw/var(--hud-zoom,1)-1rem)] max-h-[calc(100dvh/var(--hud-zoom,1)-1rem)] text-white whitespace-nowrap animate-hud-rise motion-reduce:animate-none hud-sheet:inset-x-0 hud-sheet:top-auto hud-sheet:bottom-0 hud-sheet:w-auto hud-sheet:max-w-none hud-sheet:max-h-[calc(85dvh/var(--hud-zoom,1))] hud-sheet:rounded-b-none hud-sheet:pb-[calc(0.25rem+env(safe-area-inset-bottom))] hud-sheet:pl-[calc(0.25rem+env(safe-area-inset-left))] hud-sheet:pr-[calc(0.25rem+env(safe-area-inset-right))]";
 // Under the sheet, over the map: a press there closes the sheet and goes no
 // further.
 const SCRIM = "fixed inset-0 z-9500 hidden bg-black/50 hud-sheet:block";
@@ -516,6 +517,7 @@ export class ColumnPicker extends LitElement {
       this.portal,
     );
     const box = this.portal.lastElementChild as HTMLElement;
+    matchHudZoom(this.portal, this.parentElement);
     this.place(box, anchor);
     this.menuResize?.observe(box);
   }
@@ -542,8 +544,12 @@ export class ColumnPicker extends LitElement {
     const maxX = window.innerWidth - EDGE - width;
     const maxY = window.innerHeight - EDGE - height;
     const y = below > maxY && above >= EDGE ? above : below;
-    box.style.setProperty("--menu-x", `${Math.max(EDGE, Math.min(x, maxX))}px`);
-    box.style.setProperty("--menu-y", `${Math.max(EDGE, Math.min(y, maxY))}px`);
+    // Worked out on screen, placed in the zoomed pixels of the menu's HUD.
+    const zoom = box.currentCSSZoom ?? 1;
+    const left = Math.max(EDGE, Math.min(x, maxX)) / zoom;
+    const top = Math.max(EDGE, Math.min(y, maxY)) / zoom;
+    box.style.setProperty("--menu-x", `${left}px`);
+    box.style.setProperty("--menu-y", `${top}px`);
   }
 
   private removePortal() {

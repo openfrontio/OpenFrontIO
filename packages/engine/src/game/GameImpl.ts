@@ -1595,6 +1595,9 @@ export class GameImpl implements Game {
   waterVersion(): number {
     return this._map.waterVersion();
   }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
+  }
   isValidCoord(x: number, y: number): boolean {
     return this._map.isValidCoord(x, y);
   }

@@ -89,16 +89,16 @@ describe("GameRightSidebar end timer warnings", () => {
     parent.append(sidebar);
     eventBus.emit(new SpawnBarVisibleEvent(true));
     expect(parent.style.marginTop).toBe(
-      "calc(7px + var(--game-health-offset, 0px))",
+      "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
     );
     eventBus.emit(new ImmunityBarVisibleEvent(true));
     expect(parent.style.marginTop).toBe(
-      "calc(14px + var(--game-health-offset, 0px))",
+      "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
     );
     eventBus.emit(new SpawnBarVisibleEvent(false));
     eventBus.emit(new ImmunityBarVisibleEvent(false));
     expect(parent.style.marginTop).toBe(
-      "calc(0px + var(--game-health-offset, 0px))",
+      "calc(0px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
     );
     expect(parent.style.getPropertyValue("--game-health-offset")).toBe("137px");
   });
