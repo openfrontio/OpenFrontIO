@@ -488,6 +488,18 @@ describe("InputHandler AutoUpgrade", () => {
       expect(emittedTypes).not.toContain("MouseUpEvent");
     });
 
+    test("a Ctrl whose keyup was missed does not open the build menu (#6122)", () => {
+      inputHandler["keybinds"].buildMenuModifier = "ControlLeft";
+      inputHandler["activeKeys"].add("ControlLeft");
+      const mockEmit = vi.spyOn(eventBus, "emit");
+      fireLeftPointerUp(false);
+      const emittedTypes = mockEmit.mock.calls.map(
+        (call) => call[0].constructor.name,
+      );
+      expect(emittedTypes).not.toContain("ShowBuildMenuEvent");
+      expect(emittedTypes).toContain("MouseUpEvent");
+    });
+
     test("Mac: ctrl+left during spawn still emits MouseUpEvent", () => {
       setIsMac(true);
       mockGameView.inSpawnPhase = () => true;
@@ -1841,6 +1853,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerMove"](
       new PointerEvent("pointermove", {
         button: 0,
+        shiftKey: true,
         clientX: 200,
         clientY: 200,
         pointerId: 1,
@@ -1873,6 +1886,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerMove"](
       new PointerEvent("pointermove", {
         button: 0,
+        shiftKey: true,
         clientX: 200,
         clientY: 200,
         pointerId: 1,
@@ -1883,6 +1897,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerUp"](
       new PointerEvent("pointerup", {
         button: 0,
+        shiftKey: true,
         clientX: 200,
         clientY: 200,
         pointerId: 1,
@@ -1924,6 +1939,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerMove"](
       new PointerEvent("pointermove", {
         button: 0,
+        shiftKey: true,
         clientX: 104,
         clientY: 104,
         pointerId: 1,
@@ -1932,6 +1948,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerUp"](
       new PointerEvent("pointerup", {
         button: 0,
+        shiftKey: true,
         clientX: 104,
         clientY: 104,
         pointerId: 1,

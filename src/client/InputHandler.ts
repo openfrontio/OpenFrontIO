@@ -525,6 +525,33 @@ export class InputHandler {
     this.multiSelectionActive = false;
   }
 
+  /**
+   * Drop modifiers the event reports as released. Some OS actions, such as the
+   * macOS screenshot tool, swallow their keyup without blurring the window (#6122).
+   */
+  private clearReleasedModifiers(e: MouseEvent | KeyboardEvent) {
+    const heldModifiers: Record<string, boolean> = {
+      Meta: e.metaKey,
+      Shift: e.shiftKey,
+      Alt: e.altKey,
+      Control: e.ctrlKey,
+    };
+    for (const code of this.activeKeys) {
+      if (heldModifiers[code.replace(/(Left|Right)$/, "")] === false) {
+        this.activeKeys.delete(code);
+      }
+    }
+    if (
+      !this.activeKeys.has(this.keybinds.boxSelectWarships) &&
+      !this.selectionBoxActive &&
+      !this.unitSelectionActive &&
+      !this.multiSelectionActive &&
+      !this.longPressActive
+    ) {
+      this.canvas.style.cursor = "";
+    }
+  }
+
   /** Re-read the player's keybinds and rebuild the key dispatch table. */
   private buildKeybindTable() {
     this.uiState.preventStacking = false;
@@ -865,6 +892,7 @@ export class InputHandler {
     window.addEventListener(
       "keydown",
       (e) => {
+        this.clearReleasedModifiers(e);
         const isTextInput = this.isTextInputTarget(e.target);
         if (isTextInput && e.code !== "Escape") {
           return;
@@ -1140,6 +1168,7 @@ export class InputHandler {
 
   private onPointerDown(event: PointerEvent) {
     this.lastPointerType = event.pointerType;
+    this.clearReleasedModifiers(event);
     if (event.button === 1) {
       event.preventDefault();
       this.eventBus.emit(new AutoUpgradeEvent(event.clientX, event.clientY));
@@ -1365,11 +1394,13 @@ export class InputHandler {
             event.clientY,
           ),
         );
+        this.clearReleasedModifiers(event);
         return;
       } else {
         this.eventBus.emit(new WarshipSelectionBoxCancelEvent());
       }
     }
+    this.clearReleasedModifiers(event);
 
     // macOS treats Ctrl+Left as secondary-click (context menu). Skip the
     // primary-click path so we don't also fire an attack (#4918), and do it
@@ -1510,6 +1541,7 @@ export class InputHandler {
   }
 
   private onPointerMove(event: PointerEvent) {
+    this.clearReleasedModifiers(event);
     if (event.pointerType !== "touch") {
       this.lastMouseX = event.clientX;
       this.lastMouseY = event.clientY;
