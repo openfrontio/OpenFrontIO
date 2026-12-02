@@ -97,6 +97,7 @@ import type { HelpModal } from "./HelpModal";
 import "./HomepagePromos";
 import type { HomepagePromos } from "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
 // The LangSelector class is used as a type; retain this for registration.
@@ -457,6 +458,7 @@ class Client {
       "--hud-opacity",
       String(this.userSettings.hudOpacity()),
     );
+    applyHudScale(this.userSettings);
 
     flushReloadToast();
 

@@ -445,8 +445,12 @@ export class ControlPanel extends LitElement implements Controller {
     if (box.width === 0) return;
     // The chip's padding box, where the pops' absolute offsets start. Set on
     // every update while they show, so they follow the chip if it moves.
-    layer.style.left = `${box.left + chip.clientLeft}px`;
-    layer.style.top = `${box.top + chip.clientTop}px`;
+    // The box is on screen; the layer's offsets are in the HUD's zoomed
+    // pixels, like the chip's client sizes. The chip's zoom: the layer's
+    // reads 1 until it first opens.
+    const zoom = chip.currentCSSZoom ?? 1;
+    layer.style.left = `${box.left / zoom + chip.clientLeft}px`;
+    layer.style.top = `${box.top / zoom + chip.clientTop}px`;
     layer.style.width = `${chip.clientWidth}px`;
     layer.style.height = `${chip.clientHeight}px`;
     if (!layer.matches(":popover-open")) layer.showPopover();

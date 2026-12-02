@@ -453,6 +453,16 @@ export class UserSettings {
     this.setFloat("settings.hudOpacity", value);
   }
 
+  /** The chosen HUD size, or null for automatic (see HudScale.ts). */
+  hudScale(): number | null {
+    const value = parseFloat(this.getString("settings.hudScale", "auto"));
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+
+  setHudScale(value: number | null) {
+    this.setString("settings.hudScale", value === null ? "auto" : `${value}`);
+  }
+
   performanceOverlay() {
     return this.getBool(PERFORMANCE_OVERLAY_KEY, false);
   }

@@ -168,11 +168,13 @@ describe("GameLeftSidebar", () => {
     const offsetMargin =
       "max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px))]";
     const offsetHeight =
-      "max-lg:max-h-[calc(100vh-80px-var(--game-health-offset,0px))]";
+      "max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px))]";
     expect(aside().classList).not.toContain(offsetMargin);
     expect(aside().classList).not.toContain(offsetHeight);
     expect(aside().style.marginTop).toBe("");
-    expect(aside().style.getPropertyValue("--bar-offset")).toBe("0px");
+    expect(aside().style.getPropertyValue("--bar-offset")).toBe(
+      "calc(0px / var(--hud-zoom, 1))",
+    );
 
     (
       sidebar.querySelector('[data-sidebar-button="players"]') as HTMLElement
