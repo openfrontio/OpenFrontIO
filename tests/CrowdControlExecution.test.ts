@@ -1,8 +1,14 @@
-import { PlayerInfo, PlayerType } from "@openfront/engine-api/game/GameTypes";
+import {
+  PlayerInfo,
+  PlayerType,
+  Relation,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
 import {
   CrowdControlGameEffect,
   GameConfig,
 } from "@openfront/engine-api/Schemas";
+import { AttackExecution } from "@openfront/engine/execution/AttackExecution";
 import {
   CROWD_CONTROL_GIFT_GOLD_MIN,
   CrowdControlExecution,
@@ -34,9 +40,26 @@ describe("CrowdControlExecution", () => {
     player.setTroops(10_000);
   });
 
-  function run(effect: CrowdControlGameEffect): void {
-    game.addExecution(new CrowdControlExecution(player, effect));
+  function run(effect: CrowdControlGameEffect, durationSec?: number): void {
+    game.addExecution(new CrowdControlExecution(player, effect, durationSec));
     executeTicks(game, 1);
+  }
+
+  // A player holding the unowned tiles along the streamer's border.
+  function neighbour(type = PlayerType.Human, tiles = 20): Player {
+    const rival = game.addPlayer(
+      new PlayerInfo(`rival_${type}`, type, null, `rival_${type}`),
+    );
+    let claimed = 0;
+    for (const border of player.borderTiles()) {
+      game.forEachNeighbor(border, (n) => {
+        if (claimed < tiles && !game.hasOwner(n) && game.isLand(n)) {
+          rival.conquer(n);
+          claimed++;
+        }
+      });
+    }
+    return rival;
   }
 
   test("gift_gold adds a quarter of the player's gold", () => {
@@ -73,6 +96,118 @@ describe("CrowdControlExecution", () => {
     expect(player.troops()).toBeLessThanOrEqual(max);
   });
 
+  test("robin_hood takes a quarter of the richest rival's gold", () => {
+    const rival = neighbour();
+    rival.setGold(1_000_000n);
+    player.setGold(0n);
+    run("robin_hood");
+    expect(rival.gold()).toBeLessThanOrEqual(750_000n + 10_000n);
+    expect(player.gold()).toBeGreaterThanOrEqual(250_000n);
+  });
+
+  test("boomtown builds a city without spending gold", () => {
+    run("boomtown");
+    expect(player.units(UnitType.City)).toHaveLength(1);
+    expect(player.gold()).toBeGreaterThanOrEqual(400_000n);
+  });
+
+  test("fortify builds defense posts on the border", () => {
+    run("fortify");
+    const posts = player.units(UnitType.DefensePost);
+    expect(posts.length).toBeGreaterThan(0);
+    expect(player.gold()).toBeGreaterThanOrEqual(400_000n);
+  });
+
+  test("renovation upgrades a building and earthquake knocks it back", () => {
+    run("boomtown");
+    executeTicks(game, 50);
+    const city = player.units(UnitType.City)[0];
+    run("renovation");
+    expect(city.level()).toBe(2);
+    run("earthquake");
+    expect(city.level()).toBe(1);
+    run("earthquake");
+    expect(city.isActive()).toBe(false);
+  });
+
+  test("land_grab claims unowned land", () => {
+    const before = player.numTilesOwned();
+    run("land_grab");
+    expect(player.numTilesOwned()).toBeGreaterThanOrEqual(before + 50);
+  });
+
+  test("border_dispute hands land to a neighbour, never the last tile", () => {
+    const rival = neighbour();
+    const before = player.numTilesOwned();
+    const rivalBefore = rival.numTilesOwned();
+    run("border_dispute");
+    const lost = before - player.numTilesOwned();
+    expect(lost).toBeGreaterThan(0);
+    expect(rival.numTilesOwned()).toBe(rivalBefore + lost);
+    expect(player.isAlive()).toBe(true);
+  });
+
+  test("backstab breaks every alliance", () => {
+    const rival = neighbour();
+    game.createAlliance(player, rival);
+    expect(player.alliances()).toHaveLength(1);
+    run("backstab");
+    expect(player.alliances()).toHaveLength(0);
+  });
+
+  test("charm_offensive and diplomatic_incident swing nations' relations", () => {
+    const nation = neighbour(PlayerType.Nation);
+    run("charm_offensive");
+    expect(nation.relation(player)).toBe(Relation.Friendly);
+    run("diplomatic_incident");
+    run("diplomatic_incident");
+    expect(nation.relation(player)).toBe(Relation.Hostile);
+  });
+
+  test("berserk launches an attack with a fifth of the troops", () => {
+    run("berserk");
+    expect(player.outgoingAttacks()).toHaveLength(1);
+    expect(player.troops()).toBeLessThan(10_000 * 0.85);
+  });
+
+  test("cold_feet calls off running attacks", () => {
+    const rival = neighbour(PlayerType.Human, 200);
+    game.addExecution(new AttackExecution(5_000, player, rival.id()));
+    executeTicks(game, 1);
+    expect(player.outgoingAttacks()).toHaveLength(1);
+    run("cold_feet");
+    executeTicks(game, 30);
+    expect(player.outgoingAttacks()).toHaveLength(0);
+  });
+
+  test("mystery_box applies some effect", () => {
+    expect(() => run("mystery_box")).not.toThrow();
+  });
+
+  test("gold_rush doubles income for its duration, then stops", () => {
+    const income = (ticks: number) => {
+      const before = player.gold();
+      executeTicks(game, ticks);
+      return player.gold() - before;
+    };
+    const base = income(10);
+    const exec = new CrowdControlExecution(player, "gold_rush", 1);
+    game.addExecution(exec);
+    executeTicks(game, 1);
+    const boosted = income(10);
+    expect(Number(boosted)).toBeGreaterThan(Number(base) * 1.6);
+    expect(exec.isActive()).toBe(false);
+    expect(Number(income(10))).toBeLessThan(Number(base) * 1.2);
+  });
+
+  test("famine stops troop growth", () => {
+    player.setTroops(1_000);
+    run("famine", 2);
+    const before = player.troops();
+    executeTicks(game, 10);
+    expect(player.troops()).toBeLessThanOrEqual(before);
+  });
+
   test("does nothing in a game without crowdControl", async () => {
     ({ game, player } = await spawnedGame({}));
     player.setGold(400_000n);
@@ -106,5 +241,11 @@ describe("CrowdControlExecution", () => {
     expect(restored.player(info.id).gold()).toBeGreaterThanOrEqual(
       CROWD_CONTROL_GIFT_GOLD_MIN,
     );
+  });
+
+  test("survives a snapshot mid-way through a timed effect", async () => {
+    game.addExecution(new CrowdControlExecution(player, "adrenaline", 5));
+    executeTicks(game, 5);
+    await expectSnapshotRoundTrip(game, "plains", 5);
   });
 });

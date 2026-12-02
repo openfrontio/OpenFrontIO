@@ -146,7 +146,11 @@ export class Executor {
       case "toggle_pause":
         return new PauseExecution(player, intent.paused);
       case "crowd_control":
-        return new CrowdControlExecution(player, intent.effect);
+        return new CrowdControlExecution(
+          player,
+          intent.effect,
+          intent.durationSec,
+        );
       default:
         throw new Error(`intent type ${intent} not found`);
     }

@@ -197,7 +197,10 @@ export class SendDeleteUnitIntentEvent implements GameEvent {
 }
 
 export class SendCrowdControlIntentEvent implements GameEvent {
-  constructor(public readonly effect: CrowdControlGameEffect) {}
+  constructor(
+    public readonly effect: CrowdControlGameEffect,
+    public readonly durationSec?: number,
+  ) {}
 }
 
 export class CancelAttackIntentEvent implements GameEvent {
@@ -380,7 +383,11 @@ export class Transport {
     );
 
     this.subscribe(SendCrowdControlIntentEvent, (e) =>
-      this.sendIntent({ type: "crowd_control", effect: e.effect }),
+      this.sendIntent({
+        type: "crowd_control",
+        effect: e.effect,
+        durationSec: e.durationSec,
+      }),
     );
 
     this.subscribe(SendKickPlayerIntentEvent, (e) =>

@@ -3,6 +3,7 @@ import path from "path";
 import {
   allCrowdControlEffectIds,
   CrowdControlScreenEffects,
+  CrowdControlTimedGameEffects,
 } from "../src/client/crowdcontrol/CrowdControlEffects";
 
 const pack = JSON.parse(
@@ -22,10 +23,23 @@ test("the pack offers exactly the effects the client handles", () => {
   );
 });
 
-test("timed screen effects default to the pack's duration", () => {
-  for (const [id, { durationSec }] of Object.entries(
-    CrowdControlScreenEffects,
-  )) {
+test("timed effects default to the pack's duration", () => {
+  for (const [id, { durationSec }] of Object.entries({
+    ...CrowdControlScreenEffects,
+    ...CrowdControlTimedGameEffects,
+  })) {
     expect(effects[id].duration?.value ?? null).toBe(durationSec);
+  }
+});
+
+test("every effect has a name for the in-game toast", () => {
+  const en = JSON.parse(
+    fs.readFileSync(
+      path.join(__dirname, "..", "resources", "lang", "en.json"),
+      "utf8",
+    ),
+  );
+  for (const id of allCrowdControlEffectIds()) {
+    expect(en.crowd_control.effect[id], id).toBeTypeOf("string");
   }
 });

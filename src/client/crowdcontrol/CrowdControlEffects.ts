@@ -1,7 +1,12 @@
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import {
+  CROWD_CONTROL_MAX_DURATION_SEC,
   CrowdControlGameEffect,
   CrowdControlGameEffects,
+  CrowdControlTimedEffect,
+  CrowdControlTimedEffects,
 } from "@openfront/engine-api/Schemas";
+import type { PlayerView } from "../view";
 
 // Screen effects only change what the streamer sees, so they skip the engine
 // and work in any game Crowd Control is connected to.
@@ -15,12 +20,61 @@ export const CrowdControlScreenEffects = {
 
 export type CrowdControlScreenEffect = keyof typeof CrowdControlScreenEffects;
 
+// Defaults for the menu; streamers can change them in Crowd Control.
+export const CrowdControlTimedGameEffects = {
+  gold_rush: { durationSec: 30 },
+  recession: { durationSec: 30 },
+  adrenaline: { durationSec: 20 },
+  famine: { durationSec: 20 },
+} as const satisfies Record<CrowdControlTimedEffect, { durationSec: number }>;
+
+const STRUCTURES = [
+  UnitType.City,
+  UnitType.Port,
+  UnitType.Factory,
+  UnitType.DefensePost,
+  UnitType.SAMLauncher,
+  UnitType.MissileSilo,
+];
+
+// Effects that would do nothing right now, so the viewer gets their coins
+// back. The engine still copes if the state changes before the intent lands.
+const PRECONDITIONS: Partial<
+  Record<CrowdControlGameEffect, (me: PlayerView) => boolean>
+> = {
+  earthquake: (me) => hasStructure(me, () => true),
+  renovation: (me) => hasStructure(me, (t) => t !== UnitType.DefensePost),
+  backstab: (me) => me.alliances().length > 0,
+  cold_feet: (me) => me.outgoingAttacks().length > 0,
+};
+
+function hasStructure(me: PlayerView, ok: (t: UnitType) => boolean): boolean {
+  return me
+    .units(...STRUCTURES)
+    .some((u) => ok(u.type()) && !u.isUnderConstruction());
+}
+
 export function isScreenEffect(id: string): id is CrowdControlScreenEffect {
   return Object.prototype.hasOwnProperty.call(CrowdControlScreenEffects, id);
 }
 
 export function isGameEffect(id: string): id is CrowdControlGameEffect {
   return (CrowdControlGameEffects as readonly string[]).includes(id);
+}
+
+export function isTimedGameEffect(id: string): id is CrowdControlTimedEffect {
+  return (CrowdControlTimedEffects as readonly string[]).includes(id);
+}
+
+export function gameEffectApplies(
+  effect: CrowdControlGameEffect,
+  me: PlayerView,
+): boolean {
+  return PRECONDITIONS[effect]?.(me) ?? true;
+}
+
+export function clampDurationSec(sec: number): number {
+  return Math.min(CROWD_CONTROL_MAX_DURATION_SEC, Math.max(1, Math.round(sec)));
 }
 
 export function allCrowdControlEffectIds(): string[] {

@@ -18,7 +18,13 @@ function harness(opts: { crowdControl?: boolean } = {}) {
       isIntentionalSpectator: () => false,
       gameConfig: () => ({ crowdControl: opts.crowdControl }),
     }),
-    myPlayer: () => ({ hasSpawned: () => spawned, isAlive: () => true }),
+    myPlayer: () => ({
+      hasSpawned: () => spawned,
+      isAlive: () => true,
+      units: () => [],
+      alliances: () => [],
+      outgoingAttacks: () => [],
+    }),
     isPaused: () => paused,
     inSpawnPhase: () => spawnPhase,
   } as unknown as GameView;
@@ -38,7 +44,11 @@ function harness(opts: { crowdControl?: boolean } = {}) {
 
   const eventBus = new EventBus();
   const intents: string[] = [];
-  eventBus.on(SendCrowdControlIntentEvent, (e) => intents.push(e.effect));
+  const durations: (number | undefined)[] = [];
+  eventBus.on(SendCrowdControlIntentEvent, (e) => {
+    intents.push(e.effect);
+    durations.push(e.durationSec);
+  });
   const transform = { centerAll: vi.fn() } as unknown as TransformHandler;
   const canvas = document.createElement("canvas");
 
@@ -65,6 +75,7 @@ function harness(opts: { crowdControl?: boolean } = {}) {
     games,
     available,
     intents,
+    durations,
     transform,
     setPaused: (p: boolean) => (paused = p),
     setSpawned: (s: boolean) => (spawned = s),
@@ -121,6 +132,30 @@ describe("CrowdControlController", () => {
     const off = harness();
     expect(off.available).toEqual({ screen: true, gameplay: false });
     off.controller.stop();
+  });
+
+  test("runs timed gameplay effects for the requested time, one at a time", () => {
+    const h = harness({ crowdControl: true });
+    expect(h.apply("gold_rush", 12)).toEqual({
+      status: "timed",
+      durationMs: 12_000,
+    });
+    expect(h.durations).toEqual([12]);
+    expect(h.apply("gold_rush").status).toBe("failTemporary");
+
+    vi.advanceTimersByTime(12_250);
+    expect(h.reports).toEqual([["gold_rush", "timedEnd", undefined]]);
+    h.apply("gold_rush");
+    expect(h.durations).toEqual([12, 30]);
+    h.controller.stop();
+  });
+
+  test("refunds an effect that would do nothing", () => {
+    const h = harness({ crowdControl: true });
+    expect(h.apply("earthquake").status).toBe("failTemporary");
+    expect(h.apply("cold_feet").status).toBe("failTemporary");
+    expect(h.intents).toEqual([]);
+    h.controller.stop();
   });
 
   test("refuses effects it does not know", () => {

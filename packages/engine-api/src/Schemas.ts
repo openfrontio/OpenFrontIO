@@ -603,18 +603,51 @@ export const SetLobbyScenarioIntentSchema = z.object({
   scenario: LobbyScenarioSchema.nullable(),
 });
 
-export const CrowdControlGameEffects = [
+export const CrowdControlInstantEffects = [
   "gift_gold",
   "tax_gold",
   "reinforcements",
   "plague",
+  "robin_hood",
+  "boomtown",
+  "fortify",
+  "renovation",
+  "earthquake",
+  "land_grab",
+  "border_dispute",
+  "backstab",
+  "charm_offensive",
+  "diplomatic_incident",
+  "berserk",
+  "cold_feet",
+  "mystery_box",
 ] as const;
+// These last for the request's duration, in game time.
+export const CrowdControlTimedEffects = [
+  "gold_rush",
+  "recession",
+  "adrenaline",
+  "famine",
+] as const;
+export const CrowdControlGameEffects = [
+  ...CrowdControlInstantEffects,
+  ...CrowdControlTimedEffects,
+] as const;
+export type CrowdControlInstantEffect =
+  (typeof CrowdControlInstantEffects)[number];
+export type CrowdControlTimedEffect = (typeof CrowdControlTimedEffects)[number];
 export type CrowdControlGameEffect = (typeof CrowdControlGameEffects)[number];
+
+// Crowd Control lets streamers set a timed effect's length within these bounds.
+export const CROWD_CONTROL_MAX_DURATION_SEC = 180;
 
 // A viewer-bought effect on the sender's own nation.
 export const CrowdControlIntentSchema = z.object({
   type: z.literal("crowd_control"),
   effect: z.enum(CrowdControlGameEffects),
+  durationSec: zb
+    .uint({ min: 1, max: CROWD_CONTROL_MAX_DURATION_SEC })
+    .optional(),
 });
 
 export const IntentSchema = z.compile(
