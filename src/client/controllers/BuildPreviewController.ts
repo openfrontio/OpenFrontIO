@@ -910,7 +910,10 @@ export class BuildPreviewController implements Controller {
         ? (this.uiState.upgradeMultiplier ?? 1)
         : 1;
     const cost = bulkCost(u, multiplier);
-    if (!myPlayer) return { cost: Number(cost), multiplier, canAfford: false };
+    // Spectators and dead players only preview: nothing is affordable.
+    if (!myPlayer?.isAlive()) {
+      return { cost: Number(cost), multiplier, canAfford: false };
+    }
     let canAfford = myPlayer.gold() >= cost;
     if (isNuke) {
       canAfford &&= myPlayer.readyMissileCount() >= multiplier;

@@ -2485,6 +2485,18 @@ describe("BuildPreviewController touch preview", () => {
     expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.SAMLauncher);
   });
 
+  test("a dead player's preview is unaffordable whatever its gold", () => {
+    const { controller, player } = makeController(UnitType.City);
+    const c = controller as any;
+    const unit = { type: UnitType.City, cost: 1n, canUpgrade: false };
+    (player as any).gold = () => 1_000_000n;
+    expect(c.resolveGhostAffordability(player, unit).canAfford).toBe(true);
+
+    (player as any).isAlive = () => false;
+
+    expect(c.resolveGhostAffordability(player, unit).canAfford).toBe(false);
+  });
+
   test("a nuke picked as the last silo falls clears", () => {
     const { controller, uiState, player } = makeController(UnitType.City);
     const c = controller as any;
