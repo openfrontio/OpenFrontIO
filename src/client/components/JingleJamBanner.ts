@@ -155,6 +155,18 @@ export function packButton(
   </button>`;
 }
 
+// The statement the GOSH Charity contract requires on anything that promotes the pack
+// and at the point of sale, word for word. Shown wherever the pack button is.
+export function packStatement(
+  feed: JingleJamFeed,
+  cls: string,
+): TemplateResult | typeof nothing {
+  if (!packTiersOf(feed)) return nothing;
+  return html`<p class="jj-pack-statement ${cls}">
+    ${translateText("jingle_jam.charity_statement")}
+  </p>`;
+}
+
 // The banner's Donate, with the pack button under it when there is one: Donate stays
 // the big button, and the pack button adds no width to the row.
 export function donateActions(feed: JingleJamFeed): TemplateResult {
@@ -200,7 +212,7 @@ const liveDot = html`<span class="relative flex h-2 w-2 shrink-0"
 // Homepage Jingle Jam (GOSH Charity) banner, at the top of the play page. Everything it
 // shows comes from /jinglejam.json; the API decides the mode, so there is nothing to
 // switch on or off here at midnight. Renders nothing while the feed is "off", on the
-// portals and in the Steam shell.
+// portals and in the Android app.
 @customElement("jj-banner")
 export class JingleJamBanner extends LitElement {
   @state() private feed: JingleJamFeed = JINGLE_JAM_OFF;
@@ -290,6 +302,14 @@ export class JingleJamBanner extends LitElement {
             ${this.renderFoot(feed)}
           </div>
         </div>
+        ${
+          ended
+            ? nothing
+            : packStatement(
+                feed,
+                "relative m-0 px-3 pb-2.5 text-[10.5px] leading-snug text-white/50 lg:px-4 lg:pb-3 lg:text-[11px]",
+              )
+        }
         ${!ended && feed.rewards.length > 0 ? this.renderRewards(feed) : nothing}
         ${streams.length > 0 ? this.renderStreams(feed, streams) : nothing}
       </div>

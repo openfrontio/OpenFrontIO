@@ -18,6 +18,7 @@ import {
   MAX_HOSTED_LOBBY_PLAYERS,
   MIN_HOSTED_LOBBY_AUTO_START_MS,
   MIN_HOSTED_LOBBY_PLAYERS,
+  parseClientAnonymize,
   ScheduledPublicGameTypeSchema,
   ServerErrorMessage,
 } from "@openfront/shared/WireSchemas";
@@ -919,6 +920,7 @@ export async function startWorker() {
         let friends: string[] = [];
         let ownedClanTags: string[] = [];
         let trusted = false;
+        let scenarioEditor = false;
         let levelBadge: LevelBadge | undefined;
         let cardRefs: PlayerCardRefs | null | undefined;
         let accountUsername:
@@ -959,6 +961,7 @@ export async function startWorker() {
           ownedClanTags = result.response.player.clans?.map((c) => c.tag) ?? [];
           accountUsername = result.response.player;
           trusted = result.response.player.trustTier === "trusted";
+          scenarioEditor = result.response.player.scenarioEditor === true;
           // Display-only: the roster badge comes from this lookup alone, never
           // from the join message. None when the player hides their level.
           levelBadge = levelBadgeForPlayer(result.response.player);
@@ -1032,6 +1035,15 @@ export async function startWorker() {
           );
         }
 
+        const { anonymized, hideClanTagInTeams, hideCard } =
+          parseClientAnonymize(clientMsg.cosmetics?.anonymize);
+        if (anonymized) {
+          levelBadge = undefined;
+          if (cosmeticResult.cosmetics.verified) {
+            delete cosmeticResult.cosmetics.verified;
+          }
+        }
+
         // Create client and add to game
         const client = new Client(
           generateID(),
@@ -1054,6 +1066,10 @@ export async function startWorker() {
           privilegeRefresher
             .get()
             .resolveCard(flares ?? [], cardRefs, publicId),
+          scenarioEditor,
+          anonymized,
+          hideClanTagInTeams,
+          hideCard,
         );
 
         const joinResult = gm.joinClient(client, clientMsg.gameID);
@@ -1180,8 +1196,10 @@ export function getListingEligibilityError(
   if (game.hasHostCheats()) {
     return "listing_host_cheats_enabled";
   }
+  // A scenario lobby seats exactly its nations, whatever the dialog asks.
+  const requested = game.hasScenario() ? undefined : maxPlayers;
   const cap =
-    maxPlayers ?? (game.isListed() ? undefined : game.gameConfig.maxPlayers);
+    requested ?? (game.isListed() ? undefined : game.gameConfig.maxPlayers);
   if (cap !== undefined) {
     const effectiveCap =
       game.gameConfig.gameMode === GameMode.Team

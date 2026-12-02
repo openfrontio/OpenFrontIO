@@ -1,10 +1,16 @@
 import {
+  CustomGameMap,
+  GameMapSize,
+  Duos,
   GameMode,
   GameType,
   HumansVsNations,
   PlayerInfo,
   PlayerType,
+  Quads,
   RankedType,
+  Team,
+  Trios,
 } from "@openfront/engine-api/game/GameTypes";
 import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
@@ -14,15 +20,20 @@ import {
   GameConfigPatch,
   GameID,
   Intent,
+  LobbyScenario,
+  ScenarioStart,
   StampedIntent,
   TeamCountConfig,
   Tribe,
   Turn,
   Winner,
 } from "@openfront/engine-api/Schemas";
+import { nationCountForGame } from "@openfront/engine-lib/game/NationCount";
 import {
   adjustForTeams,
+  assignTeams,
   assignTeamsLobbyPreview,
+  getMaxTeamSize,
   resolveTeamsList,
 } from "@openfront/engine-lib/game/TeamAssignment";
 import { isAdminRole } from "@openfront/shared/ApiSchemas";
@@ -58,7 +69,7 @@ import {
   encodeServerMessage,
 } from "@openfront/shared/ZbinWire";
 import { ZbContext } from "@openfront/zbin";
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomBytes, randomInt } from "crypto";
 import ipAnonymize from "ip-anonymize";
 import { Logger } from "winston";
 import WebSocket from "ws";
@@ -77,7 +88,11 @@ import {
 } from "./IntentAuthorization";
 import { ListingState } from "./ListingState";
 import { BOOST_HOLD_MS } from "./LobbyBoost";
-import { friendsLookup, NameVisibility } from "./NameVisibility";
+import {
+  friendsLookup,
+  NameVisibility,
+  withoutPublicId,
+} from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
 import { ServerEnv } from "./ServerEnv";
@@ -247,9 +262,10 @@ export class GameServer {
 
   // Note: This can be undefined if accessed before the game starts.
   private gameStartInfo!: WireGameStartInfo;
-  // Wire-only copy of gameStartInfo sent to clients. Identical to
-  // gameStartInfo unless disableClanTags is set, in which case clan tags
-  // are stripped from players. Archive uses the original gameStartInfo.
+  // Wire-only copy of gameStartInfo sent to clients. Strips friends everywhere,
+  // strips clan tags for disableClanTags/anonymizeNames or per-player anonymize
+  // rules, and strips card/card.publicId for anonymized players. Archive uses
+  // the original gameStartInfo.
   private wireGameStartInfo!: WireGameStartInfo;
 
   // clientID dictionary for the binary wire, seeded from gameStartInfo.players
@@ -277,6 +293,13 @@ export class GameServer {
   // This private lobby's presence in the public lobby browser (see
   // ListingState.ts).
   private readonly listing = new ListingState();
+
+  // The scenario this private lobby starts from (set_lobby_scenario), and
+  // the map and cap it had before, which clearing the scenario restores.
+  private scenario?: {
+    lobby: LobbyScenario;
+    previous: Pick<GameConfig, "gameMap" | "gameMapSize" | "maxPlayers">;
+  };
 
   // A pool member other than the entry is never listed, so it has no listing
   // deadline of its own and takes the entry's; otherwise nothing starts it.
@@ -326,6 +349,9 @@ export class GameServer {
   // team. At start each client is stamped with its team's index.
   private matchmakingTeams?: string[][];
   private matchmakingClanTags?: string[];
+  // Team indices resolved at start() for non-matchmade Team games; kept
+  // separate from matchmakingTeams so lobby views never reveal teams early.
+  private startTeamIndices?: Map<ClientID, number>;
   private readonly deps: GameServerDeps;
   // Who may see whose real identity (anonymizeNames / pinned teams / admin
   // clan-tag reveal); shapes the per-viewer lobby roster and start message.
@@ -347,7 +373,7 @@ export class GameServer {
       gameID: opts.id,
       config: () => this.gameConfig,
       clients: () => this.clients.all(),
-      teamIndex: (c) => this.matchmakingTeamIndex(c),
+      teamIndex: (c) => this.teamIndex(c),
     });
     this.log = opts.log.child({ gameID: opts.id });
     this.ingress = new SocketIngress(
@@ -374,10 +400,70 @@ export class GameServer {
   }
 
   public updateGameConfig(gameConfig: GameConfigPatch): void {
-    applyGameConfigPatch(this.gameConfig, gameConfig);
+    applyGameConfigPatch(this.gameConfig, this.withinScenario(gameConfig));
     // A lowered cap (the admin bot can set one) may already be met; without
     // this the lobby would wait for the next join to notice it is full.
     this.markFullIfAutoStarting();
+  }
+
+  // While a scenario is set, it decides the map and the teams, and the lobby
+  // seats exactly its nations. The host's client sends its whole config on
+  // every change, so those keys are dropped rather than the patch refused.
+  private withinScenario(patch: GameConfigPatch): GameConfigPatch {
+    if (this.scenario === undefined) return patch;
+    // applyGameConfigPatch leaves an undefined key alone.
+    return {
+      ...patch,
+      gameMap: undefined,
+      gameMapSize: undefined,
+      gameMode: undefined,
+      playerTeams: undefined,
+      maxPlayers: undefined,
+    };
+  }
+
+  private setScenario(
+    client: Client | undefined,
+    scenario: LobbyScenario,
+  ): IntentOutcome {
+    if (client?.scenarioEditor !== true) {
+      return {
+        status: 403,
+        error: "hosting a scenario needs the scenario editor",
+      };
+    }
+    // Every player takes a nation, so a lobby can't hold more players.
+    if (this.playerCount() > scenario.nations.length) {
+      return { status: 409, error: "more players than scenario nations" };
+    }
+    // The scenario's nations are the sides; lobby teams don't apply.
+    if (this.gameConfig.gameMode === GameMode.Team) {
+      return { status: 409, error: "a scenario lobby can't be a team game" };
+    }
+    this.scenario = {
+      lobby: scenario,
+      // Switching scenarios keeps what the lobby had before the first.
+      previous: this.scenario?.previous ?? {
+        gameMap: this.gameConfig.gameMap,
+        gameMapSize: this.gameConfig.gameMapSize,
+        maxPlayers: this.gameConfig.maxPlayers,
+      },
+    };
+    // The map comes from the bundle, which every bundle has at Normal size.
+    this.gameConfig.gameMap = CustomGameMap;
+    this.gameConfig.gameMapSize = GameMapSize.Normal;
+    this.gameConfig.maxPlayers = scenario.nations.length;
+    return { status: 200 };
+  }
+
+  private clearScenario(): void {
+    if (this.scenario === undefined) return;
+    Object.assign(this.gameConfig, this.scenario.previous);
+    this.scenario = undefined;
+  }
+
+  public hasScenario(): boolean {
+    return this.scenario !== undefined;
   }
 
   // Filling up starts host-less games (public, matchmade, admin bot) and
@@ -479,6 +565,17 @@ export class GameServer {
           );
         }
         return finish({ status: 200 });
+      }
+
+      // Lobby state, never a turn: the engine has no execution for it.
+      case "set_lobby_scenario": {
+        if (stamped.scenario === null) {
+          this.clearScenario();
+          return finish({ status: 200 });
+        }
+        return finish(
+          this.setScenario(this.clients.get(actor.clientID), stamped.scenario),
+        );
       }
 
       case "toggle_pause": {
@@ -1074,15 +1171,31 @@ export class GameServer {
   }
 
   private broadcastLobbyInfo() {
+    const active = this.clients.active();
+    const friendsFor = friendsLookup(active);
     // Off: same payload for everyone (build once). On: per-recipient.
-    const shared = this.gameConfig.anonymizeNames ? null : this.gameInfo();
-    this.clients.active().forEach((c) => {
+    const shared = this.gameConfig.anonymizeNames
+      ? null
+      : this.gameInfo(undefined, friendsFor);
+    active.forEach((c) => {
       if (c.ws.readyState === WebSocket.OPEN) {
+        const canSeeMyFriends =
+          !this.gameConfig.anonymizeNames ||
+          this.names.viewerSeesAllNames(c.clientID);
+        const rawFriends = canSeeMyFriends ? friendsFor(c) : undefined;
+        const visibleFriends = rawFriends?.filter(
+          (id) => !this.clients.get(id)?.anonymized,
+        );
+        const myFriends =
+          visibleFriends && visibleFriends.length > 0
+            ? visibleFriends
+            : undefined;
         const msg = encodeServerMessage(
           {
             type: "lobby_info",
-            lobby: shared ?? this.gameInfo(c.clientID),
+            lobby: shared ?? this.gameInfo(c.clientID, friendsFor),
             myClientID: c.clientID,
+            ...(myFriends !== undefined ? { myFriends } : {}),
             // Same value for every recipient, including spectators: the
             // point of the token is that one game is one group.
             groupToken: this.groupToken,
@@ -1137,8 +1250,31 @@ export class GameServer {
     this.lastPingUpdate = Date.now();
 
     this.convertClanOverflowToSpectators();
+    this.convertScenarioOverflowToSpectators();
 
     const friendsFor = friendsLookup(this.clients.active());
+    const players = this.clients.players();
+
+    let scenario: ScenarioStart | undefined;
+    if (this.scenario !== undefined) {
+      const { nations, ...version } = this.scenario.lobby;
+      // Each player gets a random nation, drawn here so no client picks.
+      const shuffled = [...nations];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      scenario = {
+        ...version,
+        assignments: players.map((c, i) => ({
+          clientID: c.clientID,
+          nationID: shuffled[i],
+        })),
+      };
+    }
+    const startTeamIndices = this.resolveTeamIndices(friendsFor, {
+      omitKickedClans: true,
+    });
 
     // allowedPublicIds / nameRevealPublicIds hold account publicIds and are
     // enforced server-side against this.gameConfig (joinClient / seesReal).
@@ -1151,17 +1287,19 @@ export class GameServer {
       lobbyCreatedAt: this.createdAt,
       visibleAt: this.visibleAt,
       config,
-      players: this.clients.players().map((c) => ({
+      players: players.map((c) => ({
         username: c.username,
         clanTag: this.startClanTag(c),
         clientID: c.clientID,
         cosmetics: c.cosmetics,
         isLobbyCreator: this.lobbyCreatorID === c.clientID,
         friends: friendsFor(c),
-        teamIndex: this.matchmakingTeamIndex(c),
+        teamIndex:
+          this.matchmakingTeamIndex(c) ?? startTeamIndices?.get(c.clientID),
         card: c.card,
       })),
       tribes: this.tribes,
+      scenario,
     });
     if (!result.success) {
       const error = z.prettifyError(result.error);
@@ -1169,19 +1307,36 @@ export class GameServer {
       return;
     }
     this.gameStartInfo = result.data satisfies WireGameStartInfo;
-    const wireGameStartInfo = {
+    this.startTeamIndices = startTeamIndices;
+    const blankWireClanTags =
+      (this.gameConfig.disableClanTags ?? false) ||
+      (this.gameConfig.anonymizeNames ?? false);
+    this.wireGameStartInfo = {
       ...this.gameStartInfo,
       listed: this.listing.isListed(),
+      players: this.gameStartInfo.players.map((p) => {
+        const client = this.clients.get(p.clientID);
+        const canStripTeamClanTag =
+          p.teamIndex !== undefined ||
+          this.gameConfig.playerTeams === HumansVsNations;
+        const stripClanTag =
+          blankWireClanTags ||
+          (client?.anonymized === true &&
+            (this.gameConfig.gameMode === GameMode.FFA ||
+              (client.hideClanTagInTeams && canStripTeamClanTag)));
+        const wireCard = client?.hideCard
+          ? undefined
+          : client?.anonymized
+            ? withoutPublicId(p.card)
+            : p.card;
+        return {
+          ...p,
+          clanTag: stripClanTag ? null : p.clanTag,
+          card: wireCard,
+          friends: undefined,
+        };
+      }),
     };
-    this.wireGameStartInfo = this.gameConfig.disableClanTags
-      ? {
-          ...wireGameStartInfo,
-          players: this.gameStartInfo.players.map((p) => ({
-            ...p,
-            clanTag: null,
-          })),
-        }
-      : wireGameStartInfo;
     // Seed the dictionary from the same players array, in the same order,
     // every client receives in the start message.
     this.zbinCtx = createGameWireContext(this.gameStartInfo.players);
@@ -1210,10 +1365,8 @@ export class GameServer {
       this.gameConfig.gameMode !== GameMode.Team ||
       this.gameConfig.playerTeams === undefined ||
       this.gameConfig.playerTeams === HumansVsNations ||
-      this.matchmakingTeams !== undefined ||
       this.gameConfig.rankedType !== undefined ||
-      this.gameConfig.disableClanTags === true ||
-      this.gameConfig.anonymizeNames === true
+      this.gameConfig.disableClanTags === true
     ) {
       return;
     }
@@ -1239,42 +1392,136 @@ export class GameServer {
     }
   }
 
-  private resolveDefaultNationCount(): number {
-    if (typeof this.gameConfig.nations === "number") {
-      return this.gameConfig.nations;
+  // Every player takes a nation, so a scenario game seats at most one player
+  // per nation. The lobby cap keeps the roster within that, but a prestart
+  // rejoin skips the cap, so whoever is over it watches instead. The host is
+  // always seated; the rest in roster order.
+  private convertScenarioOverflowToSpectators(): void {
+    if (this.scenario === undefined) return;
+    const seats = this.scenario.lobby.nations.length;
+    const players = this.clients.players();
+    if (players.length <= seats) return;
+    const host = this.lobbyCreatorID;
+    const ordered = [
+      ...players.filter((c) => c.clientID === host),
+      ...players.filter((c) => c.clientID !== host),
+    ];
+    const converted = new Set<ClientID>();
+    for (const client of ordered.slice(seats)) {
+      client.spectator = true;
+      converted.add(client.clientID);
+      this.log.info("Converted scenario overflow player to spectator", {
+        clientID: client.clientID,
+      });
     }
-    if (this.gameConfig.nations === "default") {
-      const mapInfo = maps.find((m) => m.type === this.gameConfig.gameMap);
-      return mapInfo?.defaultNationCount ?? 0;
+    this.intents = this.intents.filter((i) => !converted.has(i.clientID));
+  }
+
+  private resolveDefaultNationCount(
+    numHumans: number = this.clients.players().length,
+  ): number {
+    const mapInfo = maps.find((m) => m.type === this.gameConfig.gameMap);
+    return nationCountForGame(
+      this.gameConfig,
+      mapInfo?.defaultNationCount ?? 0,
+      numHumans,
+    );
+  }
+
+  private toTeamPlayerInfo(c: Client, friends: ClientID[]): PlayerInfo {
+    return new PlayerInfo(
+      c.username,
+      PlayerType.Human,
+      c.clientID,
+      c.clientID,
+      false,
+      this.gameConfig.disableClanTags ? null : this.startClanTag(c),
+      friends,
+      this.matchmakingTeamIndex(c) ?? null,
+    );
+  }
+
+  private resolveTeamIndices(
+    friendsFor: (client: Client) => ClientID[] | undefined,
+    opts: { omitKickedClans?: boolean } = {},
+  ): Map<ClientID, number> | undefined {
+    const playerTeams = this.gameConfig.playerTeams;
+    if (
+      this.gameConfig.gameMode !== GameMode.Team ||
+      playerTeams === undefined ||
+      playerTeams === HumansVsNations
+    ) {
+      return undefined;
     }
-    return 0;
+    const playingClients = this.clients.players();
+    if (playingClients.length === 0) {
+      return undefined;
+    }
+    const totalPlayers =
+      playingClients.length +
+      this.resolveDefaultNationCount(playingClients.length);
+    let teams: Team[];
+    try {
+      teams = resolveTeamsList(playerTeams, totalPlayers);
+    } catch {
+      return undefined;
+    }
+    const playerInfos = playingClients.map((c) =>
+      this.toTeamPlayerInfo(c, friendsFor(c) ?? []),
+    );
+    const isDuosTriosQuads =
+      playerTeams === Duos || playerTeams === Trios || playerTeams === Quads;
+    const assignment = assignTeams(
+      playerInfos,
+      teams,
+      isDuosTriosQuads,
+      getMaxTeamSize(totalPlayers, teams.length),
+    );
+    return this.indexAssignedTeams(
+      assignment,
+      teams,
+      opts.omitKickedClans ?? false,
+    );
+  }
+
+  private indexAssignedTeams(
+    assignment: Map<PlayerInfo, Team | "kicked">,
+    teams: Team[],
+    omitKickedClans: boolean,
+  ): Map<ClientID, number> {
+    const teamToIndex = new Map<Team, number>();
+    teams.forEach((team, idx) => teamToIndex.set(team, idx));
+    const kickedClans = new Set<string>();
+    if (omitKickedClans) {
+      for (const [info, team] of assignment.entries()) {
+        if (team === "kicked" && info.clanTag) kickedClans.add(info.clanTag);
+      }
+    }
+    const indices = new Map<ClientID, number>();
+    for (const [info, team] of assignment.entries()) {
+      if (team === "kicked" || info.clientID === null) continue;
+      if (info.clanTag && kickedClans.has(info.clanTag)) continue;
+      const idx = teamToIndex.get(team);
+      if (idx !== undefined) {
+        indices.set(info.clientID, idx);
+      }
+    }
+    return indices;
   }
 
   private findClanOverflowKicks(
     playerTeams: TeamCountConfig,
     nationCount: number,
   ): Client[] {
-    const playingClients = this.clients
-      .players()
-      .filter((c) => this.matchmakingTeamIndex(c) === undefined);
+    const playingClients = this.clients.players();
     const totalPlayers = playingClients.length + nationCount;
-    let teams;
+    let teams: Team[];
     try {
       teams = resolveTeamsList(playerTeams, totalPlayers);
     } catch {
       return [];
     }
-    const playerInfos = playingClients.map(
-      (c) =>
-        new PlayerInfo(
-          c.username,
-          PlayerType.Human,
-          c.clientID,
-          c.clientID,
-          false,
-          c.clanTag ?? null,
-        ),
-    );
+    const playerInfos = playingClients.map((c) => this.toTeamPlayerInfo(c, []));
     const preview = assignTeamsLobbyPreview(
       playerInfos,
       teams,
@@ -1283,7 +1530,12 @@ export class GameServer {
     );
     const kickedIDs = new Set<ClientID>();
     for (const [info, assignment] of preview.entries()) {
-      if (assignment === "kicked" && info.clanTag && info.clientID !== null) {
+      if (
+        assignment === "kicked" &&
+        info.clanTag &&
+        info.teamIndex === null &&
+        info.clientID !== null
+      ) {
         kickedIDs.add(info.clientID);
       }
     }
@@ -1424,6 +1676,12 @@ export class GameServer {
       team.includes(publicId),
     );
     return idx === -1 ? undefined : idx;
+  }
+
+  private teamIndex(c: Client): number | undefined {
+    return (
+      this.matchmakingTeamIndex(c) ?? this.startTeamIndices?.get(c.clientID)
+    );
   }
 
   // The clan tag a player starts with. In clan wars it is their team's clan
@@ -1701,13 +1959,21 @@ export class GameServer {
 
   // Omitting viewer (e.g. the HTTP /api/game/:id and link-preview routes)
   // anonymizes all names when the option is on.
-  public gameInfo(viewer?: ClientID): GameInfo {
+  public gameInfo(
+    viewer?: ClientID,
+    friendsFor?: (client: Client) => ClientID[] | undefined,
+  ): GameInfo {
     // Goes out over the unauthenticated /api/game/:id route and the per-second
     // lobby_info broadcast, so strip secrets (see sanitizeConfigForWire).
     const gameConfig = sanitizeConfigForWire(this.gameConfig);
+    const active = this.clients.active();
+    const previewTeams =
+      this.stage !== "started" && !this.gameConfig.anonymizeNames
+        ? this.resolveTeamIndices(friendsFor ?? friendsLookup(active))
+        : undefined;
     return {
       gameID: this.id,
-      clients: this.names.lobbyClients(viewer, this.clients.active()),
+      clients: this.names.lobbyClients(viewer, active, previewTeams),
       lobbyCreatorClientID: this.lobbyCreatorID,
       gameConfig,
       startsAt: this.startsAt,
@@ -1720,6 +1986,11 @@ export class GameServer {
       featured: this.listing.isFeatured() ? true : undefined,
       queued: this.listing.isQueued() ? true : undefined,
       boostedBy: this.boostedBy,
+      scenario: this.scenario && {
+        id: this.scenario.lobby.id,
+        version: this.scenario.lobby.version,
+        hash: this.scenario.lobby.hash,
+      },
     };
   }
 
@@ -1769,7 +2040,11 @@ export class GameServer {
     // joined under.
     if (listed && !wasListed) {
       this.visibleAt ??= Date.now();
-      const raw = options.maxPlayers ?? this.gameConfig.maxPlayers;
+      // A scenario lobby seats exactly its nations, whatever the dialog asked.
+      const raw =
+        this.scenario?.lobby.nations.length ??
+        options.maxPlayers ??
+        this.gameConfig.maxPlayers;
       if (raw !== undefined) {
         const max =
           this.gameConfig.gameMode === GameMode.Team
@@ -2059,6 +2334,19 @@ export class GameServer {
       this.archiveGame(voted, votedAgreed);
       return;
     }
+    // A scenario game starts from a bundle the server never downloads, so
+    // it can't be replayed here. The vote stands, checked only if two IPs
+    // agreed.
+    if (this.gameStartInfo.scenario !== undefined) {
+      this.log.info("scenario game, archiving the vote without a replay", {
+        gameID: this.id,
+        voted: voted?.winner,
+        candidates,
+        backers,
+      });
+      this.archiveGame(voted, votedAgreed);
+      return;
+    }
     const reason =
       candidates > 1
         ? "disputed"
@@ -2202,12 +2490,11 @@ export class GameServer {
           persistentID: this.clients.get(player.clientID)?.persistentID ?? "",
           stats,
           cosmetics: player.cosmetics,
-          // Simulation inputs: teamIndex pins matchmade teams, friends bias
-          // team grouping, isLobbyCreator gates host cheats. Replays rebuild
-          // GameStartInfo from these records, so dropping any of them makes
-          // the replay diverge from the recorded hashes (desync errors).
+          // Simulation inputs: teamIndex pins teams (both matchmade and
+          // start-resolved), isLobbyCreator gates host cheats. Friends are
+          // omitted so public game records never expose third-party friendships;
+          // replays reconstruct teams from teamIndex.
           teamIndex: player.teamIndex,
-          friends: player.friends,
           isLobbyCreator: player.isLobbyCreator,
         } satisfies PlayerRecord;
       },
@@ -2227,6 +2514,7 @@ export class GameServer {
         [...this.reports.values()],
         this.publicGameType,
         statsAgreed,
+        this.gameStartInfo.scenario,
       ),
     );
   }

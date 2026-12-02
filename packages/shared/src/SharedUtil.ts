@@ -10,6 +10,7 @@ import {
   GameConfig,
   GameID,
   Player,
+  ScenarioStart,
   Tribe,
   Turn,
   Winner,
@@ -147,6 +148,9 @@ export function createPartialGameRecord(
   publicGameType?: PublicGameType,
   // Game servers only (see GameEndInfoSchema.statsAgreed).
   statsAgreed?: boolean,
+  // A game started from a scenario bundle: which version, and the nation
+  // each player took. Its config's map is Custom.
+  scenario?: ScenarioStart,
 ): PartialGameRecord {
   const duration = Math.floor((end - start) / 1000);
   const num_turns = allTurns.length;
@@ -178,6 +182,7 @@ export function createPartialGameRecord(
       reports,
       publicGameType,
       statsAgreed,
+      scenario,
     },
     version: "v0.0.2",
     turns,

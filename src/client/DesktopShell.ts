@@ -696,3 +696,60 @@ export function requestDesktopQuit(): void {
     // A bridge that throws synchronously rather than rejecting.
   }
 }
+
+export type WorkshopPublishResult =
+  | {
+      ok: true;
+      itemId: string;
+      /** False when an existing item for the scenario was updated. */
+      created: boolean;
+      /** Steam hides the item until the author accepts the Workshop agreement. */
+      legalAgreementRequired: boolean;
+    }
+  | {
+      ok: false;
+      error:
+        | "unavailable"
+        | "invalid"
+        | "query_failed"
+        | "create_failed"
+        | "submit_failed";
+    };
+
+/**
+ * The shell's Steam Workshop bridge (OPE-905).
+ *
+ * publish() creates the scenario's Workshop item, or finds the one it made
+ * before (by the scenario id in its metadata) and updates it. The shell
+ * validates the request and answers `invalid` rather than trimming: the
+ * scenario id is 8-10 alphanumerics, the title 1-128 UTF-8 bytes and not
+ * blank, the description and change note at most 8000 bytes each, and the
+ * preview a PNG of at most 1,000,000 bytes.
+ *
+ * Null on the web, on the Android shell and on any Steam shell older than the
+ * one that introduced it, for the degrade-don't-break reason desktopQuit()
+ * gives. FEATURE DETECTION ON THE METHOD, as there: a rename on the shell
+ * side then hides the option rather than wiring it to nothing.
+ */
+export interface DesktopWorkshopBridge {
+  publish: (request: {
+    scenarioId: string;
+    title: string;
+    description: string;
+    previewPng: Uint8Array;
+    changeNote: string;
+  }) => Promise<WorkshopPublishResult>;
+  subscribedScenarios: () => Promise<{ itemId: string; scenarioId: string }[]>;
+  /** Opens the item's page, or the Workshop home, in the Steam overlay. */
+  open: (itemId?: string) => Promise<boolean>;
+}
+
+export function desktopWorkshop(): DesktopWorkshopBridge | null {
+  if (typeof window === "undefined") return null;
+  const desktop = window.openfrontDesktop as
+    | { workshop?: { publish?: unknown } }
+    | undefined;
+  return typeof desktop?.workshop?.publish === "function"
+    ? (desktop.workshop as DesktopWorkshopBridge)
+    : null;
+}

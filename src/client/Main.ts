@@ -11,6 +11,7 @@ import { GameEnv } from "@openfront/shared/configuration/Env";
 import { EventBus } from "@openfront/shared/EventBus";
 import { toWireGameStartInfo } from "@openfront/shared/SharedUtil";
 import {
+  encodeClientAnonymize,
   GameInfo,
   GameRecord,
   GroupTokenEvent,
@@ -97,6 +98,7 @@ import type { HelpModal } from "./HelpModal";
 import "./HomepagePromos";
 import type { HomepagePromos } from "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
 // The LangSelector class is used as a type; retain this for registration.
@@ -457,6 +459,7 @@ class Client {
       "--hud-opacity",
       String(this.userSettings.hudOpacity()),
     );
+    applyHudScale(this.userSettings);
 
     flushReloadToast();
 
@@ -2175,9 +2178,11 @@ class Client {
     if (joinAbort.signal.aborted) return;
     // One resolution for the whole join: the name and the verified badge have
     // to describe the same decision, so they are read together rather than
-    // asked for separately.
-    const resolvedName =
-      this.usernameInput?.resolvedName() ?? fallbackPlayerName();
+    // asked for separately. Prebuilt starts (replays, singleplayer, scenarios,
+    // replay-continue) already carry their resolved player/cosmetics in
+    // gameStartInfo or gameRecord, so do not reroll or re-resolve here.
+    const hasPrebuiltStart =
+      lobby.gameRecord !== undefined || lobby.gameStartInfo !== undefined;
     let joinLobby: typeof import("./ClientGameRunner").joinLobby;
     try {
       ({ joinLobby } = await loadGameClient());
@@ -2220,11 +2225,6 @@ class Client {
     }
 
     try {
-      const cosmetics = await getPlayerCosmeticsRefs({
-        verified: resolvedName.verified,
-      });
-      if (joinAbort.signal.aborted) return;
-
       // Dismissing a managed challenge is a cancelled join: close the lobby
       // modals without a second leave and without an error dialog.
       const cancelJoin = () => this.cleanupFailedJoin(event);
@@ -2235,6 +2235,60 @@ class Client {
         cancelJoin,
       );
       if (joinAbort.signal.aborted) return;
+
+      const userSettings = new UserSettings();
+      const aliasStorageKey = `openfront:anonAlias:${lobby.gameID}`;
+      const resolveJoinName = (isAnonymized: boolean) => {
+        if (hasPrebuiltStart) {
+          return this.usernameInput?.resolvedName() ?? fallbackPlayerName();
+        }
+        if (isAnonymized) {
+          try {
+            const cached = sessionStorage.getItem(aliasStorageKey);
+            if (cached !== null) {
+              return { name: cached, verified: false };
+            }
+          } catch {
+            // Ignore private-mode / storage access errors.
+          }
+        }
+        const next =
+          this.usernameInput?.rerollIfAnonymized() ?? fallbackPlayerName();
+        if (isAnonymized) {
+          try {
+            sessionStorage.setItem(aliasStorageKey, next.name);
+          } catch {
+            // Ignore storage quota / private-mode errors.
+          }
+        }
+        return next;
+      };
+      let anonymized = !hasPrebuiltStart && userSettings.anonymizeToggle();
+      let resolvedName = resolveJoinName(anonymized);
+      let cosmetics = hasPrebuiltStart
+        ? {}
+        : await getPlayerCosmeticsRefs({
+            verified: resolvedName.verified,
+            anonymized,
+          });
+      if (joinAbort.signal.aborted) return;
+
+      if (!hasPrebuiltStart && userSettings.anonymizeToggle() !== anonymized) {
+        anonymized = userSettings.anonymizeToggle();
+        resolvedName = resolveJoinName(anonymized);
+        cosmetics = await getPlayerCosmeticsRefs({
+          verified: resolvedName.verified,
+          anonymized,
+        });
+        if (joinAbort.signal.aborted) return;
+      }
+
+      const anonymize = anonymized
+        ? encodeClientAnonymize({
+            hideClanTagInTeams: userSettings.anonymizeHideClanTagInTeams(),
+            hideCard: userSettings.anonymizeCosmeticsMode() !== "unchanged",
+          })
+        : undefined;
 
       if (this.mostRecentJoinEvent !== event.timeStamp) return;
 
@@ -2255,6 +2309,7 @@ class Client {
       const newLobbyHandle = joinLobby(this.eventBus, {
         gameID: lobby.gameID,
         cosmetics,
+        anonymize,
         turnstileToken,
         ...(passPersistentId !== null
           ? {

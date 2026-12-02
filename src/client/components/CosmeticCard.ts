@@ -262,12 +262,23 @@ export class CosmeticCard extends LitElement {
   @property({ type: Boolean })
   interactive = true;
 
+  /** The name over the artwork; off where the art speaks for itself. */
+  @property({ type: Boolean })
+  showName = true;
+
   /** The store's "New" badge; off everywhere else (e.g. the post-game offer). */
   @property({ type: Boolean })
   showNewBadge = false;
 
   @property({ type: String })
   previewSize: "card" | "detail" = "card";
+
+  /**
+   * A smaller card for tight spots (the lobby's store row): smaller corner
+   * bands at every width and trimmed padding.
+   */
+  @property({ type: Boolean })
+  compact = false;
 
   @property({ attribute: false })
   onActivate?: (resolved: ResolvedCosmetic) => void;
@@ -447,15 +458,26 @@ export class CosmeticCard extends LitElement {
     if (active.relationship !== "purchasable") return nothing;
     const sale = activeSale(active.cosmetic);
     if (sale === null) return nothing;
-    const place = this.showsNew(active)
-      ? "-right-[26px] top-2 sm:-right-[34px] sm:top-3"
-      : "-right-[26px] top-3.5 sm:-right-[34px] sm:top-5";
+    const withNew = this.showsNew(active);
+    const place = this.compact
+      ? withNew
+        ? "-right-[27px] top-[4px]"
+        : "-right-[20px] top-[9px]"
+      : withNew
+        ? "-right-[26px] top-2 sm:-right-[34px] sm:top-3"
+        : "-right-[26px] top-3.5 sm:-right-[34px] sm:top-5";
     return html`<span
       data-cosmetic-sale=${sale.kind === "flash" ? "flash" : "sale"}
-      class="pointer-events-none absolute right-0 top-0 z-[5] h-16 w-16 overflow-hidden rounded-tr-lg sm:h-[88px] sm:w-[88px]"
+      class="pointer-events-none absolute right-0 top-0 z-[5] overflow-hidden rounded-tr-lg ${this.size(
+        "h-12 w-12",
+        "h-16 w-16 sm:h-[88px] sm:w-[88px]",
+      )}"
     >
       <span
-        class="absolute ${place} w-24 rotate-45 bg-aquarius py-0.5 text-center text-xs font-black tabular-nums text-deep-navy shadow-[0_2px_6px_rgba(0,0,0,0.5)] sm:w-[130px] sm:py-[3px] sm:text-[15px]"
+        class="absolute ${place} rotate-45 bg-aquarius text-center font-black tabular-nums text-deep-navy shadow-[0_2px_6px_rgba(0,0,0,0.5)] ${this.size(
+          "w-20 py-px text-[10px]",
+          "w-24 py-0.5 text-xs sm:w-[130px] sm:py-[3px] sm:text-[15px]",
+        )}"
         >${translateText("store.sale_percent_off", {
           percent: sale.percentOff,
         })}</span
@@ -488,23 +510,40 @@ export class CosmeticCard extends LitElement {
     if (activeSale(active.cosmetic) === null) {
       return html`<span
         data-cosmetic-new="outer"
-        class="pointer-events-none absolute right-0 top-0 z-[5] h-16 w-16 overflow-hidden rounded-tr-lg sm:h-[88px] sm:w-[88px]"
+        class="pointer-events-none absolute right-0 top-0 z-[5] overflow-hidden rounded-tr-lg ${this.size(
+          "h-12 w-12",
+          "h-16 w-16 sm:h-[88px] sm:w-[88px]",
+        )}"
       >
         <span
-          class="${band} -right-[26px] top-3.5 w-24 py-0.5 text-xs sm:-right-[34px] sm:top-5 sm:w-[130px] sm:py-[3px] sm:text-[15px]"
+          class="${band} ${this.size(
+            "-right-[20px] top-[9px] w-20 py-px text-[10px]",
+            "-right-[26px] top-3.5 w-24 py-0.5 text-xs sm:-right-[34px] sm:top-5 sm:w-[130px] sm:py-[3px] sm:text-[15px]",
+          )}"
           >${translateText("store.new_badge")}</span
         >
       </span>`;
     }
     return html`<span
       data-cosmetic-new="inner"
-      class="pointer-events-none absolute right-0 top-0 z-[4] h-[88px] w-[88px] overflow-hidden rounded-tr-lg sm:h-[120px] sm:w-[120px]"
+      class="pointer-events-none absolute right-0 top-0 z-[4] overflow-hidden rounded-tr-lg ${this.size(
+        "h-[66px] w-[66px]",
+        "h-[88px] w-[88px] sm:h-[120px] sm:w-[120px]",
+      )}"
     >
       <span
-        class="${band} -right-[21px] top-[19px] w-[120px] py-px text-[10px] sm:-right-[24px] sm:top-[30px] sm:w-[150px] sm:py-0.5 sm:text-xs"
+        class="${band} ${this.size(
+          "-right-[21px] top-[16px] w-[92px] py-px text-[9px]",
+          "-right-[21px] top-[19px] w-[120px] py-px text-[10px] sm:-right-[24px] sm:top-[30px] sm:w-[150px] sm:py-0.5 sm:text-xs",
+        )}"
         >${translateText("store.new_badge")}</span
       >
     </span>`;
+  }
+
+  /** `compact` on a compact card, otherwise `normal`. */
+  private size(compact: string, normal: string): string {
+    return this.compact ? compact : normal;
   }
 
   /** A flash sale's item: when its deal ends, fading up from the artwork's foot. */
@@ -591,13 +630,16 @@ export class CosmeticCard extends LitElement {
     `;
     const name = html`<span
       data-cosmetic-name
-      class="w-full capitalize  whitespace-normal break-words px-3 pt-3 text-center text-sm font-bold leading-tight text-white ${
+      class="w-full capitalize  whitespace-normal break-words ${
+        this.compact ? "px-2 pt-2 text-xs" : "px-3 pt-3 text-sm"
+      } text-center font-bold leading-tight text-white ${
         this.interactive ? "cursor-pointer" : ""
       }"
       @click=${() => this.interactive && this.onActivate?.(active)}
       >${displayName}</span
     >`;
 
+    const mainPad = this.compact ? "px-2 pb-1 pt-1" : "px-3 pb-3 pt-2";
     return html`<div
       data-cosmetic-shell
       data-cosmetic-state=${this.state}
@@ -644,7 +686,7 @@ export class CosmeticCard extends LitElement {
               >`
           : nothing
       }
-      ${name}
+      ${this.showName ? name : nothing}
       <!-- The info bubble anchors to this wrapper, not the whole card, so it
            lands on the artwork's corner instead of over the name — and stays
            outside the card's own button, which may not nest a control.
@@ -660,14 +702,14 @@ export class CosmeticCard extends LitElement {
                 aria-label=${displayName}
                 aria-pressed=${isEquipped ? "true" : nothing}
                 aria-current=${isFocused ? "true" : nothing}
-                class="group relative flex flex-1 flex-col items-center gap-2 w-full rounded-xl px-3 pb-3 pt-2 cursor-pointer outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:ring-offset-1"
+                class="group relative flex flex-1 flex-col items-center gap-2 w-full rounded-xl ${mainPad} cursor-pointer outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:ring-offset-1"
                 @click=${() => this.onActivate?.(active)}
               >
                 ${content}
               </button>`
             : html`<div
                 data-cosmetic-main
-                class="group relative flex flex-1 w-full flex-col items-center gap-2 rounded-xl px-3 pb-3 pt-2"
+                class="group relative flex flex-1 w-full flex-col items-center gap-2 rounded-xl ${mainPad}"
               >
                 ${content}
               </div>`
@@ -697,7 +739,9 @@ export class CosmeticCard extends LitElement {
         this.actionContent !== nothing
           ? html`<div
               data-cosmetic-action
-              class="mt-auto w-full px-3 pb-3 pt-2"
+              class="mt-auto w-full ${
+                this.compact ? "px-2 pb-2 pt-1" : "px-3 pb-3 pt-2"
+              }"
             >
               ${this.actionContent}
             </div>`

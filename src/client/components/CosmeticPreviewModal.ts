@@ -44,13 +44,18 @@ interface PaletteOption {
  * - Skin colors: only the palette variants authored for that pattern in the catalog.
  * - Team colors: what the cosmetic looks like in a team game, where the fill is the
  *   team color and a pattern keeps its palette's secondary color.
- * - Backdrop click & Escape key dismissal. Preview only: buying happens in the
- *   Store card or the Inventory buy dialog that opened it.
+ * - Backdrop click & Escape key dismissal.
+ * - The opener's buy action (e.g. the Store card's purchase button), shown
+ *   under the preview so the item can be bought without closing it.
  */
 @customElement("cosmetic-preview-modal")
 export class CosmeticPreviewModal extends LitElement {
   @property({ attribute: false })
   resolved: ResolvedCosmetic | null = null;
+
+  /** How to buy the item, from the opener. Nothing for an owned item. */
+  @property({ attribute: false })
+  action?: TemplateResult;
 
   @state()
   private selectedPrimary: string = DEFAULT;
@@ -277,6 +282,7 @@ export class CosmeticPreviewModal extends LitElement {
     const rarityLabel = cosmeticRarityLabel(this.resolved);
     const skinPalettes = this.skinPalettes();
     const teamPalettes = this.teamPalettes();
+    const hasPalettes = skinPalettes.length + teamPalettes.length > 1;
     const credits = this.resolved.cosmetic as {
       artist?: string;
       aiDisclosed?: boolean;
@@ -389,23 +395,39 @@ export class CosmeticPreviewModal extends LitElement {
           ></cosmetic-render-canvas>
         </div>
 
-        <!-- Skin colors (catalog palettes) and team colors (team-game look) -->
+        <!-- Skin colors (catalog palettes), team colors (team-game look) and
+             the buy action -->
         ${
-          skinPalettes.length + teamPalettes.length > 1
+          hasPalettes || this.action !== undefined
             ? html`
                 <div
-                  class="flex flex-wrap items-center gap-x-6 gap-y-1 px-6 py-2 border-t border-white/10 bg-zinc-900/80 text-xs text-white/80 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  class="flex flex-wrap items-center gap-x-6 gap-y-2 px-6 py-2 border-t border-white/10 bg-zinc-900/80"
                 >
-                  ${this.renderPaletteGroup(
-                    "store.preview_skin_colors",
-                    skinPalettes,
-                    true,
-                  )}
-                  ${this.renderPaletteGroup(
-                    "store.preview_team_colors",
-                    teamPalettes,
-                    false,
-                  )}
+                  ${
+                    hasPalettes
+                      ? html`<div
+                          class="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1 text-xs text-white/80 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                        >
+                          ${this.renderPaletteGroup(
+                            "store.preview_skin_colors",
+                            skinPalettes,
+                            true,
+                          )}
+                          ${this.renderPaletteGroup(
+                            "store.preview_team_colors",
+                            teamPalettes,
+                            false,
+                          )}
+                        </div>`
+                      : nothing
+                  }
+                  ${
+                    this.action !== undefined
+                      ? html`<div data-preview-action class="ml-auto w-48">
+                          ${this.action}
+                        </div>`
+                      : nothing
+                  }
                 </div>
               `
             : nothing

@@ -698,6 +698,11 @@ export const UserMeResponseSchema = z.object({
     // null both mean a rename is allowed.
     nextUsernameChangeAt: z.iso.datetime().nullable().optional(),
     flares: z.string().array().optional(),
+    // The scenario editor entitlement (docs/ScenarioEditor.md, "Entitlement"),
+    // computed live by the API with the same rule it gates create and publish
+    // on. Absent on an API that predates it; a malformed value reads as
+    // absent, since the game server parses this response at join.
+    scenarioEditor: z.boolean().optional().catch(undefined),
     achievements: z.object({
       singleplayerMap: z.array(SingleplayerMapAchievementSchema),
       // Optional with a default rather than required: prod and staging deploy
@@ -1879,6 +1884,8 @@ export const StorePlacementSchema = z.discriminatedUnion("kind", [
     kind: z.literal("featured"),
     section: StorePlacementFeaturedSectionSchema,
   }),
+  // The store row in the join lobby modal (the lobby_store ui experiment).
+  z.object({ kind: z.literal("join_lobby") }),
 ]);
 export type StorePlacement = z.infer<typeof StorePlacementSchema>;
 
@@ -1947,10 +1954,12 @@ export type ExperimentsResponse = z.infer<typeof ExperimentsResponseSchema>;
 export type ExperimentAssignment = ExperimentsResponse["assignments"][number];
 
 // POST /users/@me/experiments/exposures: the player saw the tested thing, in
-// the variant the client rendered. Steam never sends one.
+// the variant the client rendered. Steam never sends one. "ui" is a ui test's
+// spot (infra docs/ui-experiments.md), sent in every arm, control included.
 export const ExperimentExposureSurfaceSchema = z.enum([
   "store_flash",
   "home_banner",
+  "ui",
 ]);
 export type ExperimentExposureSurface = z.infer<
   typeof ExperimentExposureSurfaceSchema

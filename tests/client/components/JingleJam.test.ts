@@ -4,11 +4,13 @@ import {
 } from "@openfront/shared/ApiSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import jingleJamFallback from "../../../resources/jinglejam.json";
+import en from "../../../resources/lang/en.json";
 import {
   acceptJingleJam,
   formatGbp,
   formatPackGbp,
   jingleJamFeed,
+  jingleJamAllowedHere,
   jingleJamPacksAllowedHere,
   matchPercent,
   packTiersOf,
@@ -468,6 +470,31 @@ describe("jj-banner and jj-tracker", () => {
       }
     });
 
+    it("carries the contract's charity statement wherever the pack button is", async () => {
+      for (const tag of ["jj-banner", "jj-tracker"] as const) {
+        const withPack = await mount(tag, feed({ totals, packRewards }));
+        expect(
+          withPack.querySelector(".jj-pack-statement")?.textContent?.trim(),
+          tag,
+        ).toBe("jingle_jam.charity_statement");
+        withPack.remove();
+        jingleJamFeed.reset();
+        const without = await mount(tag, feed({ totals }));
+        expect(without.querySelector(".jj-pack-statement"), tag).toBe(null);
+        without.remove();
+        jingleJamFeed.reset();
+      }
+    });
+
+    it("words the statement and the pack exactly as the GOSH Charity contract does", () => {
+      const jj = (en as { jingle_jam: Record<string, string> }).jingle_jam;
+      expect(jj.charity_statement).toBe(
+        "100% of the revenue received by OpenFront from sales of the GOSH Charity in-game items (£4.99 each) and GOSH Charity pack (£9.99) within OpenFront will be donated to Great Ormond Street Hospital Children’s Charity (Registered charity no. 1160024).",
+      );
+      expect(jj.pack_button).toBe("Get the GOSH Charity pack");
+      expect(jj.pack_title).toBe("Get the GOSH Charity pack");
+    });
+
     it("isn't there without packRewards in the feed", async () => {
       const el = await mount("jj-banner", feed({ totals }));
       expect(el.querySelector("a.jj-donate")).not.toBe(null);
@@ -497,10 +524,26 @@ describe("jj-banner and jj-tracker", () => {
       expect(el.querySelector(".jj-pack")).toBe(null);
     });
 
-    it("isn't offered in the Steam or Android shells", async () => {
+    it("isn't offered in the Android app", async () => {
       window.openfrontDesktop = {};
       expect(jingleJamPacksAllowedHere()).toBe(false);
       expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
+
+    it("shows the banner, Donate and the pack on Steam", async () => {
+      window.openfrontDesktop = { steam: {} };
+      expect(jingleJamAllowedHere()).toBe(true);
+      expect(jingleJamPacksAllowedHere()).toBe(true);
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(el.style.display).not.toBe("none");
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).not.toBe(null);
+      expect(el.querySelector(".jj-pack-statement")).not.toBe(null);
+    });
+
+    it("hides the whole event in the Android app", () => {
+      window.openfrontDesktop = {};
+      expect(jingleJamAllowedHere()).toBe(false);
     });
 
     it("isn't offered on a game portal", () => {

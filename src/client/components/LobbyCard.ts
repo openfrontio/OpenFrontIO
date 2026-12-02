@@ -1,4 +1,8 @@
-import { GameMapType } from "@openfront/engine-api/game/GameTypes";
+import {
+  CustomGameMap,
+  GameMapId,
+  GameMapType,
+} from "@openfront/engine-api/game/GameTypes";
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { PublicGameInfo } from "@openfront/shared/WireSchemas";
 import { html, nothing, svg, TemplateResult } from "lit";
@@ -117,8 +121,10 @@ class MapAspectRatioCache {
    * Fetch the ratio for `mapType` if it isn't known yet, calling `onLoaded`
    * once it lands so the caller can re-render. Safe to call every render.
    */
-  ensure(mapType: GameMapType | undefined, onLoaded: () => void): void {
-    if (mapType === undefined) return;
+  ensure(mapType: GameMapId | undefined, onLoaded: () => void): void {
+    // A scenario lobby's Custom map has no manifest to fetch, and getMapData
+    // throws for it.
+    if (mapType === undefined || mapType === CustomGameMap) return;
     if (this.ratios.has(mapType) || this.pending.has(mapType)) return;
     this.pending.add(mapType);
     terrainMapFileLoader
@@ -156,6 +162,12 @@ export interface LobbyCardOptions {
   viewerTrusted?: boolean;
   /** Card height; defaults to the homepage's fill-the-grid-cell sizing. */
   heightClass?: string;
+  /**
+   * A scenario lobby, shown by the scenario's name and thumbnail rather than
+   * the Custom map. The caller fetches them, so the homepage doesn't load
+   * the scenario API.
+   */
+  scenario?: { name: string; thumbnailUrl: string };
 }
 
 /**
@@ -173,6 +185,16 @@ const CUSTOM_PILL =
   "rounded bg-orange-500 px-2 py-1 text-xs font-bold tracking-widest text-white";
 const BOOSTED_PILL =
   "rounded bg-green-600 px-2 py-1 text-xs font-bold tracking-widest text-white";
+
+// A scenario's thumbnail 404s once the scenario is deleted: hide it rather
+// than show a broken image. The card's <img> is reused for the next lobby,
+// so a src that loads shows it again.
+const showImage = (e: Event) => {
+  (e.currentTarget as HTMLImageElement).hidden = false;
+};
+const hideImage = (e: Event) => {
+  (e.currentTarget as HTMLImageElement).hidden = true;
+};
 
 /** Extreme aspect ratios (Amazon River is ~20:1) show whole rather than cropped. */
 function fitsByContain(mapType: GameMapType): boolean {
@@ -195,9 +217,10 @@ export function lobbyCard({
   blocked = false,
   viewerTrusted = false,
   heightClass = "h-44 sm:h-full",
+  scenario,
 }: LobbyCardOptions): TemplateResult {
   const mapType = lobby.gameConfig!.gameMap as GameMapType;
-  const mapName = getMapName(lobby.gameConfig?.gameMap);
+  const mapName = scenario?.name ?? getMapName(lobby.gameConfig?.gameMap);
   // A featured lobby names itself; the map drops to the subtitle line.
   const title = (lobby.featured ? lobby.label : undefined) ?? mapName;
   const subtitleLine =
@@ -238,8 +261,13 @@ export function lobbyCard({
       class="group @container relative block w-full ${heightClass} overflow-hidden rounded-2xl bg-surface text-left uppercase text-white transition-shadow duration-200 hover:shadow-[var(--shadow-lobby-card-hover)] ${state}"
     >
       <img
-        src=${terrainMapFileLoader.getMapData(mapType).webpPath}
+        src=${
+          scenario?.thumbnailUrl ??
+          terrainMapFileLoader.getMapData(mapType).webpPath
+        }
         alt=${mapName ?? mapType}
+        @load=${showImage}
+        @error=${hideImage}
         draggable="false"
         class="pointer-events-none absolute inset-0 size-full select-none transition-transform duration-200 ${image}"
       />
@@ -295,7 +323,11 @@ export function lobbyCard({
           </svg>
         </span>
         ${trustedOnly ? trustLockIcon(viewerTrusted) : nothing}
-        ${custom ? customInfoIcon(lobby, trustedOnly) : nothing}
+        ${
+          custom
+            ? customInfoIcon(lobby, trustedOnly, scenario !== undefined)
+            : nothing
+        }
         ${
           title
             ? html`<p
@@ -314,11 +346,13 @@ export function lobbyCard({
 /**
  * Bottom-right info icon on a player's listed lobby. Hovering shows that a
  * player made it and the settings it runs with, since a custom lobby in a
- * public queue otherwise looks like a scheduled game.
+ * public queue otherwise looks like a scheduled game. A scenario's snapshot
+ * has its own settings, so a scenario lobby lists only its cap.
  */
 function customInfoIcon(
   lobby: PublicGameInfo,
   besideLock: boolean,
+  isScenario: boolean,
 ): TemplateResult {
   const c = lobby.gameConfig;
   const enabled = translateText("common.enabled");
@@ -328,7 +362,7 @@ function customInfoIcon(
       `${translateText("host_modal.list_lobby_max_players")}: ${c.maxPlayers}`,
     );
   }
-  if (c) {
+  if (c && !isScenario) {
     for (const s of notableLobbySettings(c, null)) {
       // Some labels (e.g. game_settings.bots) already end with ": ".
       const label = s.label.replace(/[:\uFF1A\s]+$/u, "");

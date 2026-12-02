@@ -35,7 +35,6 @@ import {
   publishScenarioVersion,
   saveScenarioDocument,
   ScenarioSaver,
-  scenarioThumbnailUrl,
 } from "../../../src/client/scenario/ScenariosApi";
 
 const SCENARIO = {
@@ -363,12 +362,6 @@ describe("ScenariosApi", () => {
         MAX_BUNDLE_DOWNLOAD_BYTES + 2 * chunk.length,
       );
       await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
-    });
-
-    it("names the thumbnail's URL", () => {
-      expect(scenarioThumbnailUrl(SCENARIO.id, 3)).toBe(
-        `https://api.test/scenarios/${SCENARIO.id}/versions/3/thumbnail`,
-      );
     });
 
     it("reports a draft or unknown scenario as not_found", async () => {

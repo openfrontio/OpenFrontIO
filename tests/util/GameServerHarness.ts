@@ -121,6 +121,10 @@ export interface ClientOpts {
   claims?: Client["claims"];
   levelBadge?: Client["levelBadge"];
   card?: Client["card"];
+  scenarioEditor?: boolean;
+  anonymized?: boolean;
+  hideClanTagInTeams?: boolean;
+  hideCard?: boolean;
 }
 
 let nextClient = 1;
@@ -151,6 +155,10 @@ export function makeClient(opts: ClientOpts = {}): Client {
     opts.device,
     opts.levelBadge,
     opts.card,
+    opts.scenarioEditor ?? false,
+    opts.anonymized ?? false,
+    opts.hideClanTagInTeams ?? false,
+    opts.hideCard ?? false,
   );
 }
 

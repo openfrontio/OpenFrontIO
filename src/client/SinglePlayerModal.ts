@@ -56,7 +56,7 @@ import {
   scenarioPlayErrorKey,
 } from "./scenario/ScenarioPicker";
 import "./scenario/ScenarioPickerPanel";
-import type { PlayScenarioDetail } from "./scenario/ScenarioPickerPanel";
+import type { ScenarioSelection } from "./scenario/ScenarioPickerPanel";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
@@ -262,6 +262,8 @@ export class SinglePlayerModal extends BaseModal {
   @state() private starting: boolean = false;
   // A shared save opened from a `#modal=single-player&save=<id>` link.
   @state() private sharedSaveId: string | null = null;
+  // The scenario open in the picker: Start plays it instead of the settings.
+  @state() private scenarioSelection: ScenarioSelection = null;
   // Identifies the current start attempt. Bumped on every start and on every
   // close, so an attempt that outlives its modal can tell it has been retired.
   private startAttempt: number = 0;
@@ -335,6 +337,8 @@ export class SinglePlayerModal extends BaseModal {
     event: CustomEvent<UserMeResponse | false>,
   ) => {
     this.userMeResponse = event.detail;
+    // The picker unmounts without telling us; drop what it had open.
+    if (!scenarioPickerAllowed(event.detail)) this.scenarioSelection = null;
     this.applyAchievements(event.detail);
   };
 
@@ -574,7 +578,7 @@ export class SinglePlayerModal extends BaseModal {
                   class="block mb-6"
                   .signedIn=${responseHasLinkedIdentity(this.userMeResponse)}
                   .busy=${this.starting}
-                  @play-scenario=${this.handlePlayScenario}
+                  @scenario-selection=${this.handleScenarioSelection}
                 ></scenario-picker-panel>`
               : null
           }
@@ -669,6 +673,7 @@ export class SinglePlayerModal extends BaseModal {
         >
           ${
             responseHasLinkedIdentity(this.userMeResponse) &&
+            this.scenarioSelection === null &&
             this.hasOptionsChanged()
               ? html`<div
                   class="mb-4 px-4 py-3 rounded-xl bg-yellow-500/20 border border-yellow-500/30 text-yellow-400 text-xs font-bold uppercase tracking-wider text-center"
@@ -684,8 +689,8 @@ export class SinglePlayerModal extends BaseModal {
             translationKey=${
               this.starting ? "game_settings.starting" : "game_settings.start"
             }
-            .disable=${this.starting}
-            @click=${this.startGame}
+            .disable=${this.starting || this.scenarioSelection === "pending"}
+            @click=${this.handleStart}
           ></o-button>
         </div>
       </div>
@@ -738,6 +743,7 @@ export class SinglePlayerModal extends BaseModal {
       }
     }
     this.sharedSaveId = null;
+    this.scenarioSelection = null;
     // Drops a downloaded scenario bundle, which can be large.
     this.querySelector("scenario-picker-panel")?.reset();
     this.resetOptions();
@@ -762,7 +768,7 @@ export class SinglePlayerModal extends BaseModal {
             {
               clientID: generateID(),
               username: resolvedName.name,
-              clanTag: usernameInput?.getClanTag() ?? null,
+              clanTag: this.resolveClanTag(usernameInput, GameMode.FFA),
               cosmetics,
             },
           ],
@@ -1257,13 +1263,16 @@ export class SinglePlayerModal extends BaseModal {
         // rather than the interim generated anon name.
         await usernameInput?.whenSeeded();
         // Name and badge from one resolution, as on the multiplayer join path.
-        const resolvedName = nameNow();
+        const resolvedName =
+          usernameInput?.rerollIfAnonymized() ?? fallbackPlayerName();
+        const anonymized = new UserSettings().anonymizeToggle();
         // onOpen() prewarmed the caches this reads, so it normally resolves
         // without touching the network at all.
         return {
           resolvedName,
           cosmetics: await getPlayerCosmetics({
             verified: resolvedName.verified,
+            anonymized,
           }),
         };
       })(),
@@ -1309,6 +1318,17 @@ export class SinglePlayerModal extends BaseModal {
     );
   }
 
+  private resolveClanTag(
+    usernameInput: UsernameInput | null,
+    gameMode: GameMode,
+  ): string | null {
+    const hide =
+      this.userSettings.anonymizeToggle() &&
+      (gameMode === GameMode.FFA ||
+        this.userSettings.anonymizeHideClanTagInTeams());
+    return hide ? null : (usernameInput?.getClanTag() ?? null);
+  }
+
   private async startGame() {
     // A second click while the first is still resolving would dispatch a
     // second join-lobby for a different gameID.
@@ -1348,7 +1368,7 @@ export class SinglePlayerModal extends BaseModal {
             {
               clientID,
               username: resolvedName.name,
-              clanTag: usernameInput?.getClanTag() ?? null,
+              clanTag: this.resolveClanTag(usernameInput, this.gameMode),
               cosmetics,
             },
           ],
@@ -1466,7 +1486,10 @@ export class SinglePlayerModal extends BaseModal {
                 // the clientID its intents carry.
                 clientID: human.clientID,
                 username: resolvedName.name,
-                clanTag: usernameInput?.getClanTag() ?? null,
+                clanTag: this.resolveClanTag(
+                  usernameInput,
+                  header.gameConfig.gameMode,
+                ),
                 cosmetics,
               },
             ],
@@ -1491,9 +1514,20 @@ export class SinglePlayerModal extends BaseModal {
     }
   }
 
-  private handlePlayScenario = (e: Event) => {
-    const { bundle, nationID } = (e as CustomEvent<PlayScenarioDetail>).detail;
-    void this.startScenario(bundle, nationID);
+  private handleScenarioSelection = (e: Event) => {
+    // A panel unmounted mid-download still fires when the download lands.
+    if (!(e.currentTarget as Element).isConnected) return;
+    this.scenarioSelection = (e as CustomEvent<ScenarioSelection>).detail;
+  };
+
+  private handleStart = () => {
+    const selection = this.scenarioSelection;
+    if (selection === "pending") return;
+    if (selection === null) {
+      void this.startGame();
+    } else {
+      void this.startScenario(selection.bundle, selection.nationID);
+    }
   };
 
   /**
@@ -1514,7 +1548,7 @@ export class SinglePlayerModal extends BaseModal {
             await import("./scenario/ScenarioStart");
           return scenarioBundleGameStart(bundle, nationID, {
             username: resolvedName.name,
-            clanTag: usernameInput?.getClanTag() ?? null,
+            clanTag: this.resolveClanTag(usernameInput, GameMode.FFA),
             cosmetics,
           });
         },

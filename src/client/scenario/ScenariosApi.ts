@@ -237,11 +237,6 @@ export async function downloadScenarioBundle(
   }
 }
 
-/** A published version's thumbnail (webp), for an `<img>`; it may 404. */
-export function scenarioThumbnailUrl(id: string, version: number): string {
-  return `${getApiBase()}${path(id)}/versions/${version}/thumbnail`;
-}
-
 /** Creates an empty draft named as the document is. */
 export async function createScenario(
   meta: ScenarioDocument["meta"],

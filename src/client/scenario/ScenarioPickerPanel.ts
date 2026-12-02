@@ -1,25 +1,36 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import { html, LitElement, type TemplateResult } from "lit";
+import {
+  html,
+  LitElement,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
 import { translateText } from "../Utils";
 import type { ScenarioBundle } from "./ScenarioBundle";
+import { scenarioThumbnailUrl } from "./ScenarioName";
 import {
   type DownloadedScenario,
   downloadPlayableScenario,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
+  subscribedWorkshopScenarios,
 } from "./ScenarioPicker";
-import {
-  listMyScenarios,
-  listPublishedScenarios,
-  scenarioThumbnailUrl,
-} from "./ScenariosApi";
+import { listMyScenarios, listPublishedScenarios } from "./ScenariosApi";
 
 /** The scenario and nation to start a game on. */
 export interface PlayScenarioDetail {
   bundle: ScenarioBundle;
   nationID: string;
 }
+
+/**
+ * What the open scenario lets the modal start: the scenario and nation,
+ * "pending" while one is picked but can't start yet (downloading, failed,
+ * or no nation chosen), or null for none (the modal's own settings).
+ */
+export type ScenarioSelection = PlayScenarioDetail | "pending" | null;
 
 /** A playable entry in either list: published, so it has a version. */
 interface Entry {
@@ -29,16 +40,20 @@ interface Entry {
   version: number;
 }
 
-type Tab = "mine" | "shared";
+type Tab = "mine" | "shared" | "workshop";
 
 /** How many shared scenarios a page loads (the API takes up to 50). */
 const PAGE_SIZE = 20;
 
 /**
  * The Solo modal's scenarios, collapsed until opened: the player's own
- * published scenarios and everyone's shared ones. Picking one downloads its
+ * published scenarios, everyone's shared ones and, in the Steam shell, the
+ * ones the player subscribes to on the Workshop. Picking one downloads its
  * latest version and offers its playable nations. Starting the game is the
- * modal's job; this only fires `play-scenario`.
+ * modal's job, from its own Start button; this fires `scenario-selection`
+ * with a ScenarioSelection whenever what it would start changes. In a lobby (`lobby`) the
+ * players take the nations, so picking one fires `choose-scenario` with the
+ * DownloadedScenario as soon as it has downloaded.
  */
 @customElement("scenario-picker-panel")
 export class ScenarioPickerPanel extends LitElement {
@@ -46,11 +61,19 @@ export class ScenarioPickerPanel extends LitElement {
   @property({ type: Boolean }) signedIn = false;
   /** A game is starting: no second one. */
   @property({ type: Boolean }) busy = false;
+  /** For a multiplayer lobby: pick the scenario, not a nation. */
+  @property({ type: Boolean }) lobby = false;
 
   @state() private expanded = false;
   @state() private tab: Tab = "shared";
   @state() private mine: Entry[] | "loading" | ScenarioPlayError | null = null;
   @state() private shared: Entry[] = [];
+  @state() private subscribed: Entry[] | "loading" | "request_failed" | null =
+    null;
+  // The Steam shell's Workshop bridge; null hides the Workshop tab.
+  private readonly workshop = desktopWorkshop();
+  // Bumped on every Workshop load, so only the last one lands.
+  private workshopLoad = 0;
   // The page of shared scenarios "load more" asks for, from 1.
   private nextPage = 1;
   // "idle" until the first page is asked for; "more" once a full page has
@@ -85,6 +108,7 @@ export class ScenarioPickerPanel extends LitElement {
     this.expanded = false;
     this.mine = null;
     this.shared = [];
+    this.subscribed = null;
     this.nextPage = 1;
     this.sharedState = "idle";
     this.selected = null;
@@ -104,6 +128,19 @@ export class ScenarioPickerPanel extends LitElement {
     this.tab = tab;
     if (tab === "mine" && this.mine === null) void this.loadMine();
     if (tab === "shared" && this.sharedState === "idle") void this.loadShared();
+    // Every time: subscriptions change in the Steam overlay.
+    if (tab === "workshop" && this.workshop !== null) {
+      void this.loadWorkshop(this.workshop);
+    }
+  }
+
+  private async loadWorkshop(workshop: DesktopWorkshopBridge): Promise<void> {
+    const generation = this.generation;
+    const load = ++this.workshopLoad;
+    this.subscribed = "loading";
+    const list = await subscribedWorkshopScenarios(workshop);
+    if (generation !== this.generation || load !== this.workshopLoad) return;
+    this.subscribed = list;
   }
 
   private async loadMine(): Promise<void> {
@@ -151,7 +188,10 @@ export class ScenarioPickerPanel extends LitElement {
     const download = await downloadPlayableScenario(entry.id);
     if (pick !== this.pick) return;
     this.selected = { entry, download };
-    if (typeof download !== "string" && download.nations.length === 1) {
+    if (typeof download === "string") return;
+    if (this.lobby) {
+      this.choose(download);
+    } else if (download.nations.length === 1) {
       this.nationID = download.nations[0].id;
     }
   }
@@ -162,11 +202,38 @@ export class ScenarioPickerPanel extends LitElement {
     this.nationID = null;
   }
 
-  private play(download: DownloadedScenario) {
-    if (this.nationID === null) return;
+  private selection(): ScenarioSelection {
+    // Collapsed, the pick is out of sight: Start plays the modal's settings.
+    if (!this.expanded || this.selected === null) return null;
+    const { download } = this.selected;
+    if (typeof download === "string" || this.nationID === null) {
+      return "pending";
+    }
+    return { bundle: download.bundle, nationID: this.nationID };
+  }
+
+  protected updated(changed: PropertyValues): void {
+    if (this.lobby) return;
+    if (
+      !changed.has("expanded") &&
+      !changed.has("selected") &&
+      !changed.has("nationID")
+    ) {
+      return;
+    }
     this.dispatchEvent(
-      new CustomEvent<PlayScenarioDetail>("play-scenario", {
-        detail: { bundle: download.bundle, nationID: this.nationID },
+      new CustomEvent<ScenarioSelection>("scenario-selection", {
+        detail: this.selection(),
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private choose(download: DownloadedScenario) {
+    this.dispatchEvent(
+      new CustomEvent<DownloadedScenario>("choose-scenario", {
+        detail: download,
         bubbles: true,
         composed: true,
       }),
@@ -309,6 +376,35 @@ export class ScenarioPickerPanel extends LitElement {
     </div>`;
   }
 
+  private renderWorkshop(workshop: DesktopWorkshopBridge): TemplateResult {
+    const list = this.subscribed;
+    return html`<div class="flex flex-col gap-2" data-workshop-scenarios>
+      ${
+        list === null || list === "loading"
+          ? this.message("scenario_picker.loading")
+          : list === "request_failed"
+            ? html`${this.errorText(list)}
+                <button
+                  type="button"
+                  class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+                  data-retry-workshop
+                  @click=${() => void this.loadWorkshop(workshop)}
+                >
+                  ${translateText("scenario_picker.retry")}
+                </button>`
+            : this.renderList(list, "scenario_picker.workshop_empty")
+      }
+      <button
+        type="button"
+        class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+        data-workshop-browse
+        @click=${() => void workshop.open()}
+      >
+        ${translateText("scenario_picker.workshop_browse")}
+      </button>
+    </div>`;
+  }
+
   private renderNations(download: DownloadedScenario): TemplateResult {
     return html`<div class="flex flex-col gap-3">
       <div
@@ -343,17 +439,14 @@ export class ScenarioPickerPanel extends LitElement {
             </button>`,
         )}
       </div>
-      <button
-        type="button"
-        class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-        data-play-scenario
-        ?disabled=${this.nationID === null || this.busy}
-        @click=${() => this.play(download)}
-      >
-        ${translateText(
-          this.busy ? "scenario_picker.starting" : "scenario_picker.play",
-        )}
-      </button>
+    </div>`;
+  }
+
+  private renderLobbyChoice(download: DownloadedScenario): TemplateResult {
+    return html`<div class="text-sm text-white/70">
+      ${translateText("scenario_picker.playable_nations", {
+        count: download.nations.length,
+      })}
     </div>`;
   }
 
@@ -363,7 +456,12 @@ export class ScenarioPickerPanel extends LitElement {
     const { entry, download } = selected;
     let body: TemplateResult;
     if (download === "loading") {
-      body = this.message("scenario_picker.downloading");
+      body = html`<div class="flex items-center gap-2 text-sm text-white/50">
+        <div
+          class="size-4 shrink-0 rounded-full border-2 border-white/20 border-t-white animate-spin"
+        ></div>
+        ${translateText("scenario_picker.downloading")}
+      </div>`;
     } else if (typeof download === "string") {
       body = html`<div class="flex items-center gap-3">
         <div class="flex-1">${this.errorText(download)}</div>
@@ -375,6 +473,8 @@ export class ScenarioPickerPanel extends LitElement {
           ${translateText("scenario_picker.retry")}
         </button>
       </div>`;
+    } else if (this.lobby) {
+      body = this.renderLobbyChoice(download);
     } else {
       body = this.renderNations(download);
     }
@@ -406,6 +506,7 @@ export class ScenarioPickerPanel extends LitElement {
 
   private renderTabs(): TemplateResult {
     const tabs: Tab[] = this.signedIn ? ["mine", "shared"] : ["shared"];
+    if (this.workshop !== null) tabs.push("workshop");
     return html`<div class="flex gap-2" role="tablist">
       ${tabs.map(
         (tab) =>
@@ -421,11 +522,7 @@ export class ScenarioPickerPanel extends LitElement {
             }"
             @click=${() => this.showTab(tab)}
           >
-            ${translateText(
-              tab === "mine"
-                ? "scenario_picker.mine"
-                : "scenario_picker.shared",
-            )}
+            ${translateText(`scenario_picker.${tab}`)}
           </button>`,
       )}
     </div>`;
@@ -464,7 +561,13 @@ export class ScenarioPickerPanel extends LitElement {
                 this.selected !== null
                   ? this.renderSelected()
                   : html`${this.renderTabs()}
-                    ${this.tab === "mine" ? this.renderMine() : this.renderShared()}`
+                    ${
+                      this.tab === "mine"
+                        ? this.renderMine()
+                        : this.tab === "workshop" && this.workshop !== null
+                          ? this.renderWorkshop(this.workshop)
+                          : this.renderShared()
+                    }`
               }
             </div>`
           : null

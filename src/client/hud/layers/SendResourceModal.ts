@@ -559,7 +559,7 @@ export class SendResourceModal extends LitElement {
           @keydown=${this.handleKeydown}
         >
           <div
-            class="hud-modal p-5 max-h-[90vh] text-zinc-200"
+            class="hud-modal p-5 max-h-[calc(90vh/var(--hud-zoom,1))] text-zinc-200"
             @click=${(e: MouseEvent) => e.stopPropagation()}
           >
             ${this.renderHeader()} ${this.renderAvailable()}
