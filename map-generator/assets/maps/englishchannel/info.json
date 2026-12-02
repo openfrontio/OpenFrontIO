@@ -3,7 +3,7 @@
   "id": "EnglishChannel",
   "name": "English Channel",
   "translation_key": "map.englishchannel",
-  "categories": ["europe"],
+  "categories": ["europe", "new"],
   "location": { "lat": 50, "lon": 1 },
   "author": "crunchybbb",
   "description": "The English Channel, separating Britain from France and the rest of Europe, is the site of numerous famous naval invasions. Can you retake England as the Normans, or land on the coast of Normandy just like what the British did on D-Day?",

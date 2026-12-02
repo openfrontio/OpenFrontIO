@@ -949,7 +949,7 @@ export const maps: readonly MapInfo[] = [
     id: "EnglishChannel",
     type: GameMapType.EnglishChannel,
     translationKey: "map.englishchannel",
-    categories: ["europe"],
+    categories: ["europe", "new"],
     defaultNationCount: 16,
     themes: ["medieval"],
     author: "crunchybbb",
