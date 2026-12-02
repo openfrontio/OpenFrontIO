@@ -8,13 +8,12 @@ import type {
 
 // Everything one player card shows, resolved: equipped items looked up in
 // the catalogue (an item the catalogue doesn't have is null, so the card
-// shows the default for that slot rather than nothing at all). Titles and
-// taunts are held back: a saved one stays on the loadout, but isn't shown.
+// shows the default for that slot rather than nothing at all; a title the
+// catalogue doesn't have is no title). Taunts are held back: a saved one
+// stays on the loadout, but isn't shown.
 export interface PlayerCardView {
   username: string;
   clanTag: string | null;
-  // The resolved flag asset path, as PlayerCosmetics.flag carries it.
-  flag?: string;
   // Null for a player without a level (progression off, level hidden).
   badge: LevelBadge | null;
   background: {
@@ -23,13 +22,13 @@ export interface PlayerCardView {
     rarity: string;
     animation?: unknown;
   } | null;
+  title: { name: string; text: string; accent?: string } | null;
   trackers: { stat: TrackerStat; value: number }[];
 }
 
-export interface PlayerCardInput {
+interface PlayerCardInput {
   username: string;
   clanTag: string | null;
-  flag?: string;
   badge: LevelBadge | null;
   card?: PlayerCard | PlayerCardRefs | null;
 }
@@ -43,10 +42,11 @@ export function buildPlayerCardView(
     card?.background !== undefined
       ? cosmetics?.cardBackgrounds?.[card.background]
       : undefined;
+  const title =
+    card?.title !== undefined ? cosmetics?.cardTitles?.[card.title] : undefined;
   return {
     username: input.username,
     clanTag: input.clanTag,
-    flag: input.flag,
     badge: input.badge,
     background:
       bg === undefined
@@ -57,8 +57,14 @@ export function buildPlayerCardView(
             rarity: String(bg.rarity),
             animation: bg.animation,
           },
-    trackers:
-      card?.trackers.map((t) => ({ stat: t.stat, value: t.value })) ?? [],
+    title:
+      title === undefined
+        ? null
+        : { name: title.name, text: title.text, accent: title.accent },
+    // A tracker with no value (win rate under 10 games) shows no line.
+    trackers: (card?.trackers ?? []).flatMap((t) =>
+      t.value === undefined ? [] : [{ stat: t.stat, value: t.value }],
+    ),
   };
 }
 
@@ -67,21 +73,36 @@ export function buildPlayerCardView(
 export function defaultPlayerCardView(
   username: string,
   clanTag: string | null,
-  flag?: string,
   badge: LevelBadge | null = null,
 ): PlayerCardView {
   return {
     username,
     clanTag,
-    flag,
     badge,
     background: null,
+    title: null,
     trackers: [],
   };
 }
 
+// A tracker's value as the card shows it: win rate as a whole percent
+// ("57%"), the rest through formatTracker.
+export function formatTrackerValue(
+  stat: TrackerStat,
+  value: number,
+  compact: boolean,
+): string {
+  if (stat === "win_rate" && Number.isFinite(value)) {
+    return `${Math.round(value)}%`;
+  }
+  return formatTracker(value, compact);
+}
+
 // A tracker's value: "38,912", or "38.9k" / "1.2M" where space is short.
+// "—" for a value that isn't known (NaN: the Inventory's preview of a stat
+// the server hasn't sent).
 export function formatTracker(value: number, compact: boolean): string {
+  if (!Number.isFinite(value)) return "—";
   if (!compact || Math.abs(value) < 1000) return value.toLocaleString();
   const [divisor, suffix] =
     Math.abs(value) >= 1_000_000 ? [1_000_000, "M"] : [1000, "k"];

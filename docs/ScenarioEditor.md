@@ -31,8 +31,8 @@ In:
 - Test play from the editor.
 - Save drafts and publish to the API. Play published scenarios in
   singleplayer and in private multiplayer lobbies with host nation assignment.
-- Creating or publishing needs the entitlement, which for now is granted
-  only by owning the game on Steam.
+- Creating or publishing needs the entitlement: owning the Deluxe DLC on
+  Steam, or the `scenario_editor` flare (see "Entitlement").
 
 Out, for now:
 
@@ -355,9 +355,12 @@ be started from.
 
 PNG import is editor code and is small: decode the image, apply the
 generator's pixel rules (blue channel for elevation, black for impassable,
-transparent for water), and send the result as one terrain edit. The
+transparent for water; `imageTerrain` in `engine-lib/mapgen`), and start a
+new draft with that terrain, from the start screen as a stock map is. The
 generator's optional removal of tiny islands and lakes is a later tool, not
-part of import.
+part of import. The image is cropped from the top left to the limits below,
+as the generator crops it, and the draft takes the cropped size; an image
+with a side under 100 is refused.
 
 Limits: width and height are multiples of 4, each from 100 to 5000, so a
 map is at most 25 million tiles. The engine, renderer and snapshot all
@@ -487,8 +490,11 @@ scenario: { id, version, hash, assignments: [{ clientID, nationID }] }
 `createGameRunnerFromSnapshot` restores the snapshot, then calls the
 existing `takeoverPlayer` once per assignment, in list order. `takeoverPlayer`
 already removes the nation's AI execution and rebinds the player to a client.
-Because the start state is "snapshot plus assignments" and both are in the
-start info, every client and every replay reaches the same state.
+The player takes the client's name, clan tag and lobby-creator flag from the
+start info, so others see who plays it; the nation keeps its id, flag, team
+and everything it owns. Because the start state is "snapshot plus
+assignments" and both are in the start info, every client and every replay
+reaches the same state.
 
 `playable` is a field on the nation player, set by `set_nation`, so the
 snapshot stores it with the rest of the player. Before any takeover, the
@@ -508,6 +514,7 @@ nowhere for an unassigned player to spawn.
 
 ### Singleplayer
 
+Needs the entitlement, checked only by the client (see "Entitlement").
 Pick a scenario, pick a playable nation, download the bundle, check its
 hash, start. As with saved games today, a game started from a snapshot is
 not archived and awards nothing.
@@ -519,27 +526,56 @@ the editor when it ends. No upload.
 
 ### Multiplayer
 
-- The host picks a scenario in a private lobby. The lobby's capacity is the
-  number of playable nations, which the host's client sends with the
-  scenario.
-- The lobby shows the playable nations. The host assigns each joined player
-  to one. The game cannot start until every player has a nation. A player
-  who leaves the lobby loses their assignment, and their nation is free
-  again.
-- The server never fetches the bundle and does not simulate. It checks only
-  what it can see: every player has exactly one nation, no nation is
-  assigned twice, and every assignment is for a player still in the lobby.
-  If any check fails, it refuses the start. It then puts the scenario block in the start info and runs
-  the game as usual, so starting a scenario game adds no API dependency to
-  the game servers.
-- Each client downloads the bundle by id and version, verifies the hash from
-  the start info, and checks the assignments against the playable nations
-  in the snapshot itself, not the header's copy of that list (the restore
-  check in "Starting a game from a bundle"). A client that finds a mismatch
-  refuses to start. The host's client makes the same checks
-  in the lobby, so only a modified host can send a bad start, and it breaks
-  only that host's own private game.
-- Each client then restores the snapshot and applies the assignments.
+- Only the host needs the entitlement. The game server reads
+  `player.scenarioEditor` from the `/users/@me` lookup it already makes when
+  a player joins, and checks it when the host sets a scenario. Joining a
+  scenario lobby does not need it. A guest can't host one.
+- The host picks a scenario in a private lobby with the
+  `set_lobby_scenario` intent: `{id, version, hash}` and the playable
+  nation ids, which the host's client reads from the bundle. Setting null
+  clears it, and the lobby gets back its map and player cap.
+- In the client, the host modal offers the picker (`<scenario-picker-panel
+  lobby>`) to hosts with the entitlement while the lobby isn't listed. The
+  server sends no reply to an intent it refuses, so the client checks the
+  two refusals itself before it sends one: a team lobby, and more seated
+  players than playable nations. Either shows a toast instead.
+- While a scenario is set, the host's map and settings are hidden. The host
+  and joiners see a card instead (`LobbyScenarioCard`) with the scenario's
+  name, thumbnail and playable nation count, or why this client can't play
+  it, with a retry. The host's card has a button that clears it.
+- The lobby seats exactly the number of playable nations; the host can't
+  change the cap. While a scenario is set, the map is Custom, map changes
+  are ignored, and the lobby can't be a team game.
+- Scenario lobbies are invite only for now: they can't be listed publicly.
+- At start, the server gives each player a random playable nation. Every
+  player gets exactly one, spectators get none, and nations nobody took
+  stay AI. If there are more players than nations, it refuses the start.
+- The server never fetches the bundle and does not simulate. It puts the
+  scenario block in the start info and runs the game as usual, so starting
+  a scenario game adds no API dependency to the game servers.
+- Each client downloads the bundle by id and version as soon as lobby_info
+  names it, so the start doesn't wait on the download, and verifies it
+  against the lobby's hash (`LobbyScenario.ts`). It keeps one bundle, the
+  lobby's current one, and downloads again only when the id, version or
+  hash changes. A failed download isn't repeated on every lobby_info; the
+  card's retry and the start try it again. Clients don't load the Custom map
+  at prestart: it comes with the bundle.
+- At start, the client waits for that bundle, checks it against the start
+  info's hash, loads its map and hands its snapshot to the worker. If any of
+  that fails, it shows an error saying why instead of starting. The worker
+  checks the assignments against the playable nations in the snapshot
+  itself, not the header's copy of that list (the restore check in
+  "Starting a game from a bundle"), and a client that finds a mismatch
+  refuses to start. The nation list comes from the host's client, so only a
+  modified host can send a bad start, and it breaks only that host's own
+  private game.
+- Each client then restores the snapshot and applies the assignments. The
+  game type comes from the start info, not the snapshot: a bundle's
+  snapshot is singleplayer, and a lobby's game is private. The client's own
+  config is the snapshot's with the lobby's game type too, so its rules
+  match the worker's.
+- The server can't replay a scenario game to settle a disputed winner,
+  since it has no bundle. The record keeps the vote.
 - Rejoining works unchanged: the server replays turns from the start, and the
   start state is reproducible.
 - Published versions are immutable, so a game record that names
@@ -547,7 +583,7 @@ the editor when it ends. No upload.
 
 ## Storage and API
 
-The API is the source of truth. Bytes live in R2. Steam is only how the
+The API is the source of truth. Bytes live in R2. Steam is only one way the
 entitlement is granted.
 
 ```
@@ -570,22 +606,43 @@ DELETE /scenarios/:id                      unpublish             (owner, moderat
 
 ### Entitlement
 
-One account-level flag, `scenario_editor`.
+Owning the **Deluxe DLC** on Steam, or the admin-granted `scenario_editor`
+flare (testers, comps, later a web purchase).
 
-- Granted when the API verifies Steam ownership for a linked account.
-- Checked by the API on create and publish. This is the real gate.
-- Because it is on the account, a player who bought on Steam and logs in on
-  web already has it, and a later web purchase is just another way to set
-  the same flag.
+- Family Sharing counts. Timed trials, free weekends and the base game alone
+  don't. About a month after Deluxe, owning the base game on Steam will
+  count too (not built yet).
+- The API derives it live from Steam ownership and stores nothing, so a
+  refund or lost ownership ends it. Existing drafts still save and
+  published scenarios stay playable.
+- It is on the account: it follows the Steam account linked to it, so a
+  player who bought on Steam and logs in on web already has it.
+- `/users/@me` reports it as `player.scenarioEditor`, by the same rule the
+  API gates on.
 
-The client shows the editor's menu entry only when the API reports the flag.
+Who needs it:
+
+- Creating and publishing. The API checks on create and publish. This is
+  the real gate.
+- Hosting a scenario lobby. The game server checks the host's
+  `/users/@me` from when they joined.
+- Playing a scenario solo. Only the client checks; acceptable given the
+  price.
+
+Joining a friend's scenario lobby does not need it. Bundles and thumbnails
+stay publicly downloadable, since joiners and replays need them, so a
+determined player could play solo with a modified client. That is accepted.
+
+The client shows the editor's menu entry only when `/users/@me` reports it.
 That is a convenience, not a gate: the client is open source, so anyone can
 open the editor in their own build. What they cannot do is create or publish
 on the API.
 
-The editor has no way to export a scenario to a file or load one from a
-file. Drafts and published versions go through the API, so the entitlement
-covers every way of saving or sharing one.
+The editor has no way to export a scenario to a file. It can import one: a
+document in its stored form (a `scenario.json` built outside the editor)
+becomes a new draft on the account, so importing needs the entitlement too.
+Drafts and published versions go through the API, so the entitlement covers
+every way of saving or sharing one.
 
 ### Untrusted bundles
 
@@ -620,28 +677,18 @@ are shareable.
 
 ## Later
 
-- **Steam Workshop** as an index. A Workshop item holds only a scenario id;
-  subscribing makes the client fetch the bundle from the API as usual.
-- **Web purchase**: another way to set the same account flag. The editor is
+- **Steam Workshop** as an index, once multiplayer works. A Workshop item
+  holds only a scenario id; subscribing makes the client fetch the bundle
+  from the API as usual.
+- **Web purchase**: grants the same `scenario_editor` flare. The editor is
   already in every build.
 - Units, team scenarios, triggers.
-- **Map generator in TypeScript.** With terrain derivation in the engine, the
-  Go generator and the engine are two implementations of the same rules.
-  Rewriting the generator on top of the engine's code would leave one. It is
-  not needed for the editor. The constraint is that CI regenerates every
-  stock map and fails on any byte difference, so the rewrite has to reproduce
-  the current files exactly, thumbnails included, or regenerate all of them
-  in one change.
 
 ## Open questions
 
-1. Does every player in a scenario lobby need the entitlement, or only the
-   host? This doc assumes only the host.
-2. When a human takes a nation, do other players see the human's name or the
-   nation's?
-3. Do web players get a scenario browser in v1, or only join by invite?
-4. A snapshot restored on a newer build continues sensibly but runs that
+1. Do web players get a scenario browser in v1, or only join by invite?
+2. A snapshot restored on a newer build continues sensibly but runs that
    build's rules. Is that acceptable for old scenarios after a balance
    change, or should authors be prompted to re-publish from the document?
-5. Should a published scenario's document be downloadable by others so they
+3. Should a published scenario's document be downloadable by others so they
    can remix it?

@@ -125,6 +125,31 @@ export function authorizeIntent(
       }
       return null;
 
+    // Never on a public game. Players joined a listed lobby under its
+    // scenario, so it can't be set, switched or cleared once listed. The
+    // host's entitlement and the player count are checked in handleIntent,
+    // which has the roster.
+    case "set_lobby_scenario":
+      if (!actor.isLobbyCreator) {
+        return {
+          status: 403,
+          error: "only the lobby creator can set a scenario",
+        };
+      }
+      if (game.isPublic) {
+        return { status: 403, error: "cannot set a scenario on a public game" };
+      }
+      if (game.hasStarted) {
+        return { status: 409, error: "game already started" };
+      }
+      if (game.isListed) {
+        return {
+          status: 409,
+          error: "cannot change the scenario of a publicly listed lobby",
+        };
+      }
+      return null;
+
     case "toggle_pause":
       if (!actor.isLobbyCreator && !actor.isAdminBot) {
         return { status: 403, error: "only the lobby creator can pause" };

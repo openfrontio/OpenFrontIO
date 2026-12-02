@@ -53,6 +53,7 @@ import { isDesktopShell } from "./DesktopShell";
 import { showInGameConfirm } from "./InGameModal";
 import {
   SendKickPlayerIntentEvent,
+  SendSetLobbyScenarioEvent,
   SendSpectateEvent,
   SendToggleGameStartTimer,
   SendUpdateGameConfigIntentEvent,
@@ -383,6 +384,9 @@ export class Transport {
 
     this.subscribe(SendToggleGameStartTimer, (e) =>
       this.onSendToggleGameStartTimer(e),
+    );
+    this.subscribe(SendSetLobbyScenarioEvent, (e) =>
+      this.sendIntent({ type: "set_lobby_scenario", scenario: e.scenario }),
     );
     this.subscribe(SendSpectateEvent, (e) => {
       this.lobbyConfig.spectator = e.spectator;
@@ -831,7 +835,12 @@ export class Transport {
       // Note: clientID is not sent - server assigns it based on persistentID
       username: this.lobbyConfig.playerName,
       clanTag: this.lobbyConfig.playerClanTag ?? null,
-      cosmetics: this.lobbyConfig.cosmetics,
+      cosmetics: this.lobbyConfig.anonymize
+        ? {
+            ...this.lobbyConfig.cosmetics,
+            anonymize: this.lobbyConfig.anonymize,
+          }
+        : this.lobbyConfig.cosmetics,
       turnstileToken: this.lobbyConfig.turnstileToken,
       token,
       spectator: this.lobbyConfig.spectator,

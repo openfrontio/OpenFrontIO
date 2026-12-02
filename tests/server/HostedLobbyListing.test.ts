@@ -65,6 +65,13 @@ const mockLogger = harnessLogger();
 const CREATOR = "11111111-1111-4111-8111-111111111111";
 const OTHER_CREATOR = "22222222-2222-4222-8222-222222222222";
 
+const TWO_NATIONS = {
+  id: "SCEN0001",
+  version: 1,
+  hash: "a".repeat(64),
+  nations: ["NATION01", "NATION02"],
+};
+
 function makeGame(
   id = "test-game",
   creatorPersistentID: string | undefined = CREATOR,
@@ -212,6 +219,37 @@ describe("GameServer listing", () => {
       );
     });
 
+    it("checks a scenario lobby against its nations, not the dialog's cap", () => {
+      const game = makeGame();
+      const host = harnessClient({
+        clientID: "HOST0001",
+        persistentID: CREATOR,
+        scenarioEditor: true,
+      });
+      game.joinClient(host);
+      game.handleIntent(
+        { type: "set_lobby_scenario", scenario: TWO_NATIONS },
+        {
+          clientID: host.clientID,
+          isLobbyCreator: true,
+          isAdmin: false,
+          isAdminBot: false,
+        },
+      );
+      // The lobby seats two, so neither a cap of one nor one past the
+      // maximum matters: the server applies the nation count.
+      expect(getListingEligibilityError(game, 1)).toBeNull();
+      expect(
+        getListingEligibilityError(game, MAX_HOSTED_LOBBY_PLAYERS + 1),
+      ).toBeNull();
+
+      // Every nation taken: no seat left to list.
+      game.joinClient(harnessClient({ clientID: "GUEST001" }));
+      expect(getListingEligibilityError(game, 50)).toBe(
+        "listing_max_players_too_low",
+      );
+    });
+
     it("rejects when player count meets or exceeds maxPlayers cap", () => {
       const game = makeGame();
       expect(getListingEligibilityError(game, 0)).toBe(
@@ -351,6 +389,83 @@ describe("GameServer listing", () => {
       expect(res.statusCode).toBe(409);
       expect(res.body).toEqual({ error: "listing_host_cheats_enabled" });
       expect(game.isListed()).toBe(false);
+    });
+
+    it("lists a scenario lobby at its nation count and freezes its scenario", async () => {
+      let routeHandler!: (req: any, res: any) => Promise<any>;
+      registerListingRoute({
+        app: {
+          post(path: string, handler: any) {
+            if (path === "/api/game/:id/listing") routeHandler = handler;
+          },
+        } as any,
+        gm: { game: () => game } as any,
+        lobbyService: {
+          creatorHasListedLobby: () => false,
+          hostedLobbyCount: () => 0,
+        } as any,
+        log: mockLogger as any,
+      });
+      vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({
+        type: "success",
+        persistentId: CREATOR,
+        claims: null,
+      });
+      vi.spyOn(ServerEnv, "env").mockReturnValue(GameEnv.Prod);
+      vi.spyOn(jwtModule, "getUserMe").mockResolvedValue({
+        type: "success",
+        response: { player: { canCreatePublicLobbies: true } },
+      } as any);
+
+      const game = makeGame("scenario-listing", CREATOR, { maxPlayers: 20 });
+      const host = harnessClient({
+        clientID: "HOST0001",
+        persistentID: CREATOR,
+        scenarioEditor: true,
+      });
+      game.joinClient(host);
+      const setScenario = (scenario: typeof TWO_NATIONS | null) =>
+        game.handleIntent(
+          { type: "set_lobby_scenario", scenario },
+          {
+            clientID: host.clientID,
+            isLobbyCreator: true,
+            isAdmin: false,
+            isAdminBot: false,
+          },
+        ).status;
+      expect(setScenario(TWO_NATIONS)).toBe(200);
+
+      const res: any = {
+        statusCode: 200,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(data: unknown) {
+          this.body = data;
+          return this;
+        },
+      };
+      // The dialog's cap is ignored: the lobby seats one player per nation.
+      await routeHandler(
+        {
+          headers: { authorization: "Bearer test-token" },
+          params: { id: game.id },
+          body: { listed: true, maxPlayers: 50 },
+        },
+        res,
+      );
+      expect(res.statusCode).toBe(200);
+      expect(game.isListed()).toBe(true);
+      expect(game.gameConfig.maxPlayers).toBe(2);
+      expect(game.gameInfo().scenario?.id).toBe(TWO_NATIONS.id);
+
+      // Players joined for this scenario: the host can't switch or drop it.
+      expect(setScenario({ ...TWO_NATIONS, id: "SCEN0002" })).toBe(409);
+      expect(setScenario(null)).toBe(409);
+      expect(game.gameInfo().scenario?.id).toBe(TWO_NATIONS.id);
+      expect(game.gameConfig.maxPlayers).toBe(2);
     });
   });
 });
@@ -1071,6 +1186,39 @@ describe("WorkerLobbyService hosted lobbies", () => {
     // A listed pool advertises its entry point, not the sibling ids.
     expect(reported.gameConfig.pool).toBeUndefined();
     expect(reported.autoStartAt).toBe(game.autoStartAt());
+  });
+
+  it("reports a listed lobby's scenario, so the browser can show it", () => {
+    const game = makeGame("hosted-scenario");
+    game.joinClient(
+      harnessClient({
+        clientID: "HOST0001",
+        persistentID: CREATOR,
+        scenarioEditor: true,
+      }),
+    );
+    game.handleIntent(
+      { type: "set_lobby_scenario", scenario: TWO_NATIONS },
+      {
+        clientID: "HOST0001",
+        isLobbyCreator: true,
+        isAdmin: false,
+        isAdminBot: false,
+      },
+    );
+    game.setListed(true);
+    gm.listedLobbies.mockReturnValue([game]);
+
+    emitBroadcast({ ffa: [], team: [], special: [], hosted: [] });
+
+    const lobbyList = sendToMaster.mock.calls
+      .map((c: any[]) => c[0])
+      .find((m: any) => m.type === "lobbyList");
+    expect(lobbyList.lobbies[0].scenario).toEqual({
+      id: TWO_NATIONS.id,
+      version: TWO_NATIONS.version,
+      hash: TWO_NATIONS.hash,
+    });
   });
 
   it("excludes matchmaking games (Public but no publicGameType) from the report", () => {
