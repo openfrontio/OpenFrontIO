@@ -3197,7 +3197,9 @@
     "playable_hint": "A player may take this nation. The AI runs the others.",
     "publish": "Publish",
     "publish_failed": "Couldn't publish the scenario.",
+    "publish_workshop": "Also publish to Steam Workshop",
     "published": "Published version {version}",
+    "published_workshop": "Published version {version}, and on the Steam Workshop",
     "publishing": "Publishing…",
     "redo": "Redo",
     "remove_nation": "Remove nation",
@@ -3234,7 +3236,10 @@
     "warship_no_nation": "Pick the nation the warship belongs to in the nations panel first.",
     "warship_too_many": "A scenario can have at most {max} warships.",
     "water": "Water",
-    "width": "Width"
+    "width": "Width",
+    "workshop_agreement": "Published to the Steam Workshop, but Steam keeps it hidden until you accept the Workshop legal agreement. Accept it on the item's page, which is now open in Steam.",
+    "workshop_description": "An OpenFront scenario.",
+    "workshop_failed": "The scenario was published, but the Steam Workshop upload failed."
   },
   "scenario_picker": {
     "downloading": "Downloading the scenario…",
