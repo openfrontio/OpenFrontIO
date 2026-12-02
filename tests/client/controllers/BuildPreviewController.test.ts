@@ -1857,6 +1857,7 @@ describe("BuildPreviewController touch preview", () => {
 
     for (const handleTouch of handlers) {
       const { controller, player } = makeController(UnitType.AtomBomb);
+      (controller as any).syncGhostState();
       (player as any).units = () => [];
 
       handleTouch(controller as any);
@@ -2439,6 +2440,7 @@ describe("BuildPreviewController touch preview", () => {
     eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
     c.touchPlacementMode = true;
     c.touchPreviewTile = 101;
+    controller.tick();
     (player as any).isAlive = () => false;
 
     controller.tick();
@@ -2447,6 +2449,57 @@ describe("BuildPreviewController touch preview", () => {
     expect(c.ghostUnit).toBeNull();
     expect(c.touchPlacementMode).toBe(false);
     expect(highlights).toEqual([new ToggleStructureEvent(null)]);
+  });
+
+  test("a ghost picked after death stays as a range preview", () => {
+    const { controller, uiState, player } = makeController(UnitType.City);
+    const c = controller as any;
+    (player as any).isAlive = () => false;
+    controller.tick();
+    c.removeGhostStructure();
+
+    uiState.ghostStructure = UnitType.SAMLauncher;
+    controller.tick();
+    controller.tick();
+
+    expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.SAMLauncher);
+  });
+
+  test("a nuke ghost picked without a silo stays to preview its radius", () => {
+    const { controller, uiState, player } = makeController(UnitType.City);
+    const c = controller as any;
+    (player as any).units = () => [];
+
+    uiState.ghostStructure = UnitType.AtomBomb;
+    controller.tick();
+    controller.tick();
+
+    expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.AtomBomb);
+  });
+
+  test("a spectator's ghost previews its range without a player", () => {
+    const { controller, uiState, view } = makeController(UnitType.City);
+    const c = controller as any;
+    c.removeGhostStructure();
+    c.game.myPlayer = () => null;
+    c.game.config = () => ({
+      nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
+    });
+    c.mousePos.x = 100;
+    c.mousePos.y = 100;
+
+    uiState.ghostStructure = UnitType.AtomBomb;
+    controller.tick();
+
+    expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.AtomBomb);
+    expect(c.lastGhostData).toMatchObject({
+      ghostType: UnitType.AtomBomb,
+      ownerID: 0,
+      canBuild: false,
+      canAfford: false,
+      rangeRadius: 10,
+    });
+    expect(view.updateNukeTrajectory).toHaveBeenLastCalledWith(null);
   });
 
   test.each([UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRV])(

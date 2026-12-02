@@ -641,6 +641,22 @@ export class UserSettings {
   }
 
   /**
+   * Whether the structures a selected unit relates to stay highlighted (the
+   * rest dimmed) for the whole placement, not just while its build button is
+   * hovered.
+   */
+  highlightSelectedStructure() {
+    return this.getBool("settings.highlightSelectedStructure", false);
+  }
+
+  toggleHighlightSelectedStructure() {
+    this.setBool(
+      "settings.highlightSelectedStructure",
+      !this.highlightSelectedStructure(),
+    );
+  }
+
+  /**
    * Returns whether pressing a build hotkey cycles the build multiplier.
    */
   buildMultiplierCycle() {

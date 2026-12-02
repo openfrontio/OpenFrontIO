@@ -3818,6 +3818,8 @@
     "help_messages_desc": "Show contextual tips and warnings during gameplay, such as army limit warnings and general gameplay advice.",
     "help_messages_label": "Help Messages",
     "highlight_glow_strength_label": "Highlight strength",
+    "highlight_selected_structure_desc": "Keep dimming the other structures while a unit is selected, not just while its build button is hovered.",
+    "highlight_selected_structure_label": "Highlight While Building",
     "highlight_small_players_desc": "Add a glow to small players so they're easy to find.",
     "hud_opacity_desc": "Adjust panel backgrounds without fading text or icons. 100% keeps their original appearance.",
     "hud_opacity_label": "HUD background opacity",

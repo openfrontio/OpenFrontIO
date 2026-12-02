@@ -466,6 +466,10 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private toggleHighlightSelectedStructure() {
+    this.userSettings.toggleHighlightSelectedStructure();
+  }
+
   /**
    * Toggles the build multiplier cycle setting and resets the active multiplier when disabled.
    */
@@ -2048,6 +2052,17 @@ export class UserSettingModal extends BaseModal {
         id="snap-build-preview-toggle"
         .checked=${this.userSettings.snapBuildPreview()}
         @change=${this.toggleSnapBuildPreview}
+      ></setting-toggle>
+
+      <!-- 🔦 Highlight Selected Structure -->
+      <setting-toggle
+        label="${translateText("user_setting.highlight_selected_structure_label")}"
+        description="${translateText(
+          "user_setting.highlight_selected_structure_desc",
+        )}"
+        id="highlight-selected-structure-toggle"
+        .checked=${this.userSettings.highlightSelectedStructure()}
+        @change=${this.toggleHighlightSelectedStructure}
       ></setting-toggle>
 
       <!-- 🔢 Build Multiplier Cycle -->

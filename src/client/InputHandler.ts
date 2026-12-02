@@ -1651,7 +1651,8 @@ export class InputHandler {
     if (
       source === "hotkey" &&
       ghostStructure !== null &&
-      previousGhostStructure !== ghostStructure
+      previousGhostStructure !== ghostStructure &&
+      this.userSettings.highlightSelectedStructure()
     ) {
       this.eventBus.emit(
         new ToggleStructureEvent(highlightTypesForUnit(ghostStructure)),
@@ -1920,9 +1921,23 @@ export class InputHandler {
     return null;
   }
 
+  // Dead players and spectators keep the build hotkeys: their ghost can't
+  // build, but it shows SAM ranges and the nuke radius.
   private canUseBuildKeybinds(): boolean {
-    const myPlayer = this.gameView.myPlayer?.();
-    return !this.gameView.inSpawnPhase() && myPlayer?.isAlive() === true;
+    return !this.gameView.inSpawnPhase();
+  }
+
+  /**
+   * The structures to highlight while `ghost` is selected, once the cursor is
+   * off the build bar: none unless the player opted into keeping the
+   * highlight for the whole placement.
+   */
+  public selectedStructureHighlight(
+    ghost: PlayerBuildableUnitType | null = this.uiState.ghostStructure,
+  ): PlayerBuildableUnitType[] | null {
+    return ghost !== null && this.userSettings.highlightSelectedStructure()
+      ? highlightTypesForUnit(ghost)
+      : null;
   }
 
   private getPinchDistance(): number {
