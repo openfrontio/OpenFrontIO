@@ -27,6 +27,10 @@ import type {
 import { ConstructionExecution } from "../ConstructionExecution";
 import { UpgradeStructureExecution } from "../UpgradeStructureExecution";
 import { isMirvWorthSavingFor } from "./NationMIRVBehavior";
+import {
+  affordableSamUpgrades,
+  samInterceptsAfterUpgrade,
+} from "./NationNukePlanning";
 import { NationStructurePlacement } from "./NationStructurePlacement";
 import {
   hasHighStartingGold,
@@ -331,6 +335,107 @@ export class NationStructureBehavior implements NukeFund {
     this._postSaveUpStartTick = s.postSaveUpStartTick;
     this._nukeFund = s.nukeFund;
     this.nukeFundEarned = s.nukeFundEarned;
+  }
+
+  /**
+   * Impossible: as a hydrogen bomb flies at us, upgrades the SAM needing the
+   * fewest levels to shoot it down, if the bigger range comes in time.
+   */
+  upgradeSamsAgainstHydros(): void {
+    if (
+      this.game.config().gameConfig().difficulty !== Difficulty.Impossible ||
+      this.game.unitCount(UnitType.HydrogenBomb) === 0
+    ) {
+      return;
+    }
+    const sams = this.player
+      .units(UnitType.SAMLauncher)
+      .filter((sam) => !sam.isUnderConstruction());
+    if (sams.length === 0) return;
+    // A SAM shoots a bomb only near where it was launched or where it lands
+    const reachSquared =
+      (this.game.config().maxSamRange() +
+        this.game.config().defaultNukeTargetableRange()) **
+      2;
+    for (const bomb of this.game.units(UnitType.HydrogenBomb)) {
+      const target = bomb.targetTile();
+      const launch = bomb.trajectory()[0];
+      if (
+        target === undefined ||
+        launch === undefined ||
+        bomb.targetedBySAM() ||
+        bomb.owner() === this.player ||
+        this.player.isFriendly(bomb.owner())
+      ) {
+        continue;
+      }
+      const near = sams.filter(
+        (sam) =>
+          this.game.euclideanDistSquared(sam.tile(), target) <= reachSquared ||
+          this.game.euclideanDistSquared(sam.tile(), launch) <= reachSquared,
+      );
+      if (
+        near.length === 0 ||
+        !this.hydroHits(target) ||
+        near.some((sam) => samInterceptsAfterUpgrade(this.game, sam, bomb, 0))
+      ) {
+        continue;
+      }
+      const upgrade = this.cheapestSamUpgradeToIntercept(near, bomb);
+      if (upgrade === null) continue;
+      this.game.addExecution(
+        new UpgradeStructureExecution(
+          this.player,
+          upgrade.sam.id(),
+          upgrade.levels,
+        ),
+      );
+      // One upgrade a tick, so the next look sees the gold it cost
+      return;
+    }
+  }
+
+  /** Whether a hydrogen bomb landing on tile hits our land or structures. */
+  private hydroHits(tile: TileRef): boolean {
+    if (this.game.owner(tile) === this.player) return true;
+    const outer = this.game
+      .config()
+      .nukeMagnitudes(UnitType.HydrogenBomb).outer;
+    return this.player
+      .units()
+      .some(
+        (unit) =>
+          Structures.has(unit.type()) &&
+          this.game.euclideanDistSquared(unit.tile(), tile) <= outer * outer,
+      );
+  }
+
+  /** The SAM among sams that shoots bomb down with the fewest levels we can pay for, and how many. */
+  private cheapestSamUpgradeToIntercept(
+    sams: Unit[],
+    bomb: Unit,
+  ): { sam: Unit; levels: number } | null {
+    const affordable = affordableSamUpgrades(this.game, this.player);
+    let best: { sam: Unit; levels: number } | null = null;
+    for (const sam of sams) {
+      let most: number = best === null ? affordable : best.levels - 1;
+      if (
+        most < 1 ||
+        !this.player.canUpgradeUnit(sam) ||
+        !samInterceptsAfterUpgrade(this.game, sam, bomb, most)
+      ) {
+        continue;
+      }
+      // More levels never shrink the range, so search for the fewest
+      let fewest = 1;
+      while (fewest < most) {
+        const mid = Math.floor((fewest + most) / 2);
+        if (samInterceptsAfterUpgrade(this.game, sam, bomb, mid)) most = mid;
+        else fewest = mid + 1;
+      }
+      best = { sam, levels: most };
+    }
+    return best;
   }
 
   handleStructures(): boolean {
