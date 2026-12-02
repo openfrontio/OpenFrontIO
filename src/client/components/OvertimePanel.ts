@@ -115,20 +115,28 @@ export class OvertimePanel extends LitElement {
         ? "bg-red-400"
         : "bg-green-400";
 
+    // Below lg (phones, small tablets) the readout collapses to one short
+    // row — title, threshold, a small bar — so it doesn't eat the screen
+    // under the timer; the first-place line only shows on wider screens.
     const panel =
-      "w-fit flex flex-col gap-1.5 py-2 px-4 hud-panel rounded-l-lg text-white text-sm";
+      "w-fit flex flex-row items-center gap-2 py-1 px-2 text-xs lg:flex-col lg:items-stretch lg:gap-1.5 lg:py-2 lg:px-4 lg:text-sm hud-panel rounded-l-lg text-white";
 
     return html`
       <div class="${panel}">
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center justify-between gap-2 lg:gap-3">
           <span class="font-bold tracking-wide text-orange-400">
             ${translateText("overtime.title")}
           </span>
-          <span class="text-orange-300 font-bold">
+          <span class="text-orange-300 font-bold max-lg:hidden">
             ${translateText("overtime.to_win", { pct: requiredPct })}
           </span>
+          <span class="text-orange-300 font-bold lg:hidden">
+            ${translateText("overtime.to_win_short", { pct: requiredPct })}
+          </span>
         </div>
-        <div class="relative h-2.5 w-52 overflow-hidden rounded bg-gray-600/60">
+        <div
+          class="relative h-1.5 w-16 lg:h-2.5 lg:w-52 overflow-hidden rounded bg-gray-600/60"
+        >
           <!-- first place's held share (green when that's your side, red when
                an opponent leads) vs the shrinking win threshold (orange bar):
                the gap between them is how close the game is to ending. -->
@@ -143,7 +151,7 @@ export class OvertimePanel extends LitElement {
         </div>
         ${
           leader !== null
-            ? html`<div class="text-xs text-gray-300">
+            ? html`<div class="text-xs text-gray-300 max-lg:hidden">
                 ${translateText("overtime.first_place", {
                   name: leader.name,
                   pct: leaderPctShown,
