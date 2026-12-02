@@ -65,9 +65,7 @@ describe("formatCurrencyAmount", () => {
     expect(formatCurrencyAmount(12345, "fa")).toBe(
       (12345).toLocaleString("fa"),
     );
-    expect(formatCurrencyAmount(1000, "invalid_locale_tag!")).toBe(
-      (1000).toLocaleString("en"),
-    );
+    expect(formatCurrencyAmount(1000, "invalid!")).toBe("1,000");
   });
 });
 
