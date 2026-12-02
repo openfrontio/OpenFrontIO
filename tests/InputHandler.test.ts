@@ -493,11 +493,9 @@ describe("InputHandler AutoUpgrade", () => {
       inputHandler["activeKeys"].add("ControlLeft");
       const mockEmit = vi.spyOn(eventBus, "emit");
       fireLeftPointerUp(false);
-      const emittedTypes = mockEmit.mock.calls.map(
-        (call) => call[0].constructor.name,
-      );
-      expect(emittedTypes).not.toContain("ShowBuildMenuEvent");
-      expect(emittedTypes).toContain("MouseUpEvent");
+      const types = mockEmit.mock.calls.map((call) => call[0].constructor.name);
+      expect(types).not.toContain("ShowBuildMenuEvent");
+      expect(types).toContain("MouseUpEvent");
     });
 
     test("Mac: ctrl+left during spawn still emits MouseUpEvent", () => {

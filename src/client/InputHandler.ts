@@ -541,6 +541,8 @@ export class InputHandler {
         this.activeKeys.delete(code);
     }
     if (!e.shiftKey) this.shiftHeld = false;
+    if (!e.shiftKey && this.parseKeybind(this.keybinds.preventStacking).shift)
+      this.uiState.preventStacking = false;
     if (
       !this.activeKeys.has(this.keybinds.boxSelectWarships) &&
       !this.selectionBoxActive &&
