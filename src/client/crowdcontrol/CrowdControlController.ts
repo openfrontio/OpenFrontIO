@@ -54,7 +54,8 @@ export class CrowdControlController {
     });
     this.lastTickAt = performance.now();
     this.timer = setInterval(() => this.tick(), TICK_MS);
-    this.service.enterGame(config.gameConfig().crowdControl === true);
+    this.service.enterGame();
+    this.reportAvailability();
   }
 
   stop(): void {
@@ -139,6 +140,7 @@ export class CrowdControlController {
     const elapsed = now - this.lastTickAt;
     this.lastTickAt = now;
 
+    this.reportAvailability();
     const paused = this.gameView.isPaused();
     if (paused !== this.paused) {
       this.paused = paused;
@@ -156,6 +158,22 @@ export class CrowdControlController {
       a.remainingMs -= elapsed;
       if (a.remainingMs <= 0) this.end(a.requestID, true);
     }
+  }
+
+  private reportAvailability(): void {
+    const me = this.gameView.myPlayer();
+    const screen =
+      me !== null &&
+      me.hasSpawned() &&
+      me.isAlive() &&
+      !this.gameView.isPaused();
+    this.service.setAvailable("screen", screen);
+    this.service.setAvailable(
+      "gameplay",
+      screen &&
+        this.gameView.config().gameConfig().crowdControl === true &&
+        !this.gameView.inSpawnPhase(),
+    );
   }
 
   // report is false when Crowd Control already knows the effect ended.

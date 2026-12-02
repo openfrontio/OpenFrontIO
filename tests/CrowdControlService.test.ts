@@ -169,7 +169,7 @@ describe("CrowdControlService", () => {
     const { service, fetch } = await connected();
     expect(fetch).not.toHaveBeenCalled();
 
-    service.enterGame(false);
+    service.enterGame();
     await flush();
     expect(fetch.mock.calls[0][0]).toBe(
       "https://openapi.crowdcontrol.live/game-session/start",
@@ -180,6 +180,7 @@ describe("CrowdControlService", () => {
     expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toMatchObject({
       gamePackID: "OpenFront",
       effectReportArgs: [
+        { identifierType: "group", ids: ["screen"], status: "menuUnavailable" },
         {
           identifierType: "group",
           ids: ["gameplay"],
@@ -199,7 +200,8 @@ describe("CrowdControlService", () => {
 
   test("starts the session once connected if a game is already running", async () => {
     const { service, sockets, fetch } = harness(TOKEN);
-    service.enterGame(true);
+    service.enterGame();
+    service.setAvailable("gameplay", true);
     service.connect();
     sockets[0].open();
     expect(fetch).not.toHaveBeenCalled();
@@ -209,14 +211,30 @@ describe("CrowdControlService", () => {
     });
     await flush();
     expect(
-      JSON.parse(fetch.mock.calls[0][1]!.body as string).effectReportArgs[0]
+      JSON.parse(fetch.mock.calls[0][1]!.body as string).effectReportArgs[1]
         .status,
     ).toBe("menuAvailable");
   });
 
+  test("reports availability changes to a running session", async () => {
+    const { service, socket } = await connected();
+    service.setAvailable("screen", true);
+    expect(socket.sent).toHaveLength(1);
+
+    service.enterGame();
+    await flush();
+    service.setAvailable("screen", true);
+    service.setAvailable("screen", true);
+    expect(socket.sent).toHaveLength(2);
+    expect(socket.last().data.call).toMatchObject({
+      method: "effectReport",
+      args: [{ ids: ["screen"], status: "menuAvailable" }],
+    });
+  });
+
   test("closes a session that started after the player left", async () => {
     const { service, fetch } = await connected();
-    service.enterGame(true);
+    service.enterGame();
     service.leaveGame();
     await flush();
     expect(fetch.mock.calls.map((c) => c[0])).toEqual([
@@ -324,7 +342,7 @@ describe("CrowdControlService", () => {
 
   test("disconnect forgets the token and stops the session", async () => {
     const { service, socket, store, fetch } = await connected();
-    service.enterGame(true);
+    service.enterGame();
     await flush();
     service.disconnect();
     expect(socket.closed).toBe(true);

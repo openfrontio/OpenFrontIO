@@ -8,6 +8,7 @@ export const CROWD_CONTROL_GAME_PACK_ID = "x_OpenFront";
 const PUBSUB_URL = "wss://pubsub.crowdcontrol.live/";
 const OPENAPI_URL = "https://openapi.crowdcontrol.live";
 const TOKEN_KEY = "crowdControl.token";
+const GROUPS: CrowdControlGroup[] = ["screen", "gameplay"];
 const SCOPES = ["profile:read", "session:write", "session:control"];
 // The server drops a socket after 10 idle minutes, and after 2 hours whatever
 // happens, without always sending a close event. A missed pong or the 2 hour
@@ -43,6 +44,10 @@ export interface CrowdControlEffectHandler {
 }
 
 export type TimedStatus = "timedPause" | "timedResume" | "timedEnd";
+
+// Effect groups in docs/crowd-control/menu.json, greyed out in the viewers'
+// menu while their effects can't run.
+export type CrowdControlGroup = "screen" | "gameplay";
 
 const EventSchema = z.object({
   domain: z.string(),
@@ -102,11 +107,14 @@ export class CrowdControlService {
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private lifetimeTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  // The game the player is in, or null on the homescreen. A Crowd Control
-  // session only runs while this is set, so viewers can't buy effects while
-  // the streamer is in menus.
-  private game: { gameplayEffects: boolean } | null = null;
+  // Whether the player is in a game. A Crowd Control session only runs while
+  // they are, so viewers can't buy effects while the streamer is in menus.
+  private inGame = false;
   private gameSessionID: string | null = null;
+  private available: Record<CrowdControlGroup, boolean> = {
+    screen: false,
+    gameplay: false,
+  };
 
   constructor(private deps: CrowdControlDeps) {
     this.current =
@@ -157,16 +165,24 @@ export class CrowdControlService {
     }
   }
 
-  // gameplayEffects is whether this game lets viewers buy effects that change
-  // the simulation; the rest are offered but greyed out.
-  enterGame(gameplayEffects: boolean): void {
-    this.game = { gameplayEffects };
+  // Every group starts unavailable until setAvailable says otherwise.
+  enterGame(): void {
+    this.inGame = true;
+    this.available = { screen: false, gameplay: false };
     if (this.isConnected()) void this.startSession();
   }
 
   leaveGame(): void {
-    this.game = null;
+    this.inGame = false;
     this.stopSession();
+  }
+
+  setAvailable(group: CrowdControlGroup, available: boolean): void {
+    if (this.available[group] === available) return;
+    this.available[group] = available;
+    if (this.gameSessionID !== null) {
+      this.rpc("effectReport", [this.groupReport(group)]);
+    }
   }
 
   reportTimed(
@@ -339,7 +355,7 @@ export class CrowdControlService {
           const payload = this.token === null ? null : decodeJwt(this.token);
           this.setState({ kind: "connected", name: payload?.name ?? "" });
           // A reconnect mid-game keeps the session it already has.
-          if (this.game !== null && this.gameSessionID === null) {
+          if (this.inGame && this.gameSessionID === null) {
             void this.startSession();
           }
         } else {
@@ -395,31 +411,40 @@ export class CrowdControlService {
   }
 
   private async startSession(): Promise<void> {
-    const game = this.game;
-    if (game === null) return;
+    if (!this.inGame) return;
+    const reported = { ...this.available };
     try {
       const res = await this.api("/game-session/start", {
         gamePackID: this.deps.gamePackID,
-        effectReportArgs: [
-          {
-            id: crypto.randomUUID(),
-            identifierType: "group",
-            ids: ["gameplay"],
-            status: game.gameplayEffects ? "menuAvailable" : "menuUnavailable",
-            stamp: Math.floor(this.deps.now() / 1000),
-          },
-        ],
+        effectReportArgs: GROUPS.map((g) => this.groupReport(g)),
       });
       const { gameSessionID } = SessionStartSchema.parse(await res.json());
       this.gameSessionID = gameSessionID;
-      // The player left, or moved to another game, while this was in flight.
-      if (this.game !== game) {
+      if (!this.inGame) {
+        // The player left while the start was in flight.
         this.stopSession();
-        if (this.game !== null) void this.startSession();
+        return;
+      }
+      const changed = GROUPS.filter((g) => this.available[g] !== reported[g]);
+      if (changed.length > 0) {
+        this.rpc(
+          "effectReport",
+          changed.map((g) => this.groupReport(g)),
+        );
       }
     } catch (e) {
       console.warn("Crowd Control session start failed", e);
     }
+  }
+
+  private groupReport(group: CrowdControlGroup) {
+    return {
+      id: crypto.randomUUID(),
+      identifierType: "group",
+      ids: [group],
+      status: this.available[group] ? "menuAvailable" : "menuUnavailable",
+      stamp: Math.floor(this.deps.now() / 1000),
+    };
   }
 
   private stopSession(): void {
@@ -485,28 +510,27 @@ export class CrowdControlService {
     message: string,
     timeRemaining?: number,
   ): void {
+    this.rpc("effectResponse", [
+      {
+        id: crypto.randomUUID(),
+        request: requestID,
+        status,
+        message,
+        stamp: Math.floor(this.deps.now() / 1000),
+        ...(timeRemaining === undefined
+          ? {}
+          : { timeRemaining: Math.max(0, Math.round(timeRemaining)) }),
+      },
+    ]);
+  }
+
+  private rpc(method: string, args: unknown[]): void {
     if (this.token === null) return;
     this.send({
       action: "rpc",
       data: {
         token: this.token,
-        call: {
-          type: "call",
-          id: crypto.randomUUID(),
-          method: "effectResponse",
-          args: [
-            {
-              id: crypto.randomUUID(),
-              request: requestID,
-              status,
-              message,
-              stamp: Math.floor(this.deps.now() / 1000),
-              ...(timeRemaining === undefined
-                ? {}
-                : { timeRemaining: Math.max(0, Math.round(timeRemaining)) }),
-            },
-          ],
-        },
+        call: { type: "call", id: crypto.randomUUID(), method, args },
       },
     });
   }

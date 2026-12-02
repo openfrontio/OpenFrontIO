@@ -10,23 +10,27 @@ import { GameView } from "../../src/client/view";
 
 function harness(opts: { crowdControl?: boolean } = {}) {
   let paused = false;
+  let spawned = true;
+  let spawnPhase = false;
   const gameView = {
     config: () => ({
       isReplay: () => false,
       isIntentionalSpectator: () => false,
       gameConfig: () => ({ crowdControl: opts.crowdControl }),
     }),
-    myPlayer: () => ({ hasSpawned: () => true, isAlive: () => true }),
+    myPlayer: () => ({ hasSpawned: () => spawned, isAlive: () => true }),
     isPaused: () => paused,
-    inSpawnPhase: () => false,
+    inSpawnPhase: () => spawnPhase,
   } as unknown as GameView;
 
   let handler: CrowdControlEffectHandler | null = null;
   const reports: [string, string, number | undefined][] = [];
-  const games: (boolean | "left")[] = [];
+  const games: string[] = [];
+  const available: Record<string, boolean> = {};
   const service = {
-    enterGame: (gameplay: boolean) => games.push(gameplay),
+    enterGame: () => games.push("entered"),
     leaveGame: () => games.push("left"),
+    setAvailable: (group: string, value: boolean) => (available[group] = value),
     setEffectHandler: (h: CrowdControlEffectHandler | null) => (handler = h),
     reportTimed: (id: string, status: string, ms?: number) =>
       reports.push([id, status, ms]),
@@ -59,9 +63,12 @@ function harness(opts: { crowdControl?: boolean } = {}) {
     canvas,
     reports,
     games,
+    available,
     intents,
     transform,
     setPaused: (p: boolean) => (paused = p),
+    setSpawned: (s: boolean) => (spawned = s),
+    setSpawnPhase: (s: boolean) => (spawnPhase = s),
     handler: () => handler,
   };
 }
@@ -83,16 +90,37 @@ describe("CrowdControlController", () => {
   });
 
   test("holds a Crowd Control session for the length of the game", () => {
-    const off = harness();
-    off.controller.stop();
-    expect(off.games).toEqual([false, "left"]);
-
-    const on = harness({ crowdControl: true });
-    on.apply("blur", 20);
-    on.controller.stop();
-    expect(on.games).toEqual([true, "left"]);
+    const h = harness();
+    h.apply("blur", 20);
+    h.controller.stop();
+    expect(h.games).toEqual(["entered", "left"]);
     // Running effects are ended before the session closes.
-    expect(on.reports).toEqual([["blur", "timedEnd", undefined]]);
+    expect(h.reports).toEqual([["blur", "timedEnd", undefined]]);
+  });
+
+  test("offers each group only while its effects can run", () => {
+    const h = harness({ crowdControl: true });
+    h.setSpawned(false);
+    h.setSpawnPhase(true);
+    vi.advanceTimersByTime(250);
+    expect(h.available).toEqual({ screen: false, gameplay: false });
+
+    h.setSpawned(true);
+    vi.advanceTimersByTime(250);
+    expect(h.available).toEqual({ screen: true, gameplay: false });
+
+    h.setSpawnPhase(false);
+    vi.advanceTimersByTime(250);
+    expect(h.available).toEqual({ screen: true, gameplay: true });
+
+    h.setPaused(true);
+    vi.advanceTimersByTime(250);
+    expect(h.available).toEqual({ screen: false, gameplay: false });
+    h.controller.stop();
+
+    const off = harness();
+    expect(off.available).toEqual({ screen: true, gameplay: false });
+    off.controller.stop();
   });
 
   test("refuses effects it does not know", () => {

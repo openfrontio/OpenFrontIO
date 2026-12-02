@@ -11,7 +11,8 @@
         "duration": {
           "value": 15
         },
-        "category": ["Screen"]
+        "category": ["Screen"],
+        "group": ["screen"]
       },
       "grayscale": {
         "name": "Grayscale",
@@ -20,7 +21,8 @@
         "duration": {
           "value": 30
         },
-        "category": ["Screen"]
+        "category": ["Screen"],
+        "group": ["screen"]
       },
       "blur": {
         "name": "Blurry Vision",
@@ -29,7 +31,8 @@
         "duration": {
           "value": 15
         },
-        "category": ["Screen"]
+        "category": ["Screen"],
+        "group": ["screen"]
       },
       "invert_colors": {
         "name": "Inverted Colors",
@@ -38,13 +41,15 @@
         "duration": {
           "value": 20
         },
-        "category": ["Screen"]
+        "category": ["Screen"],
+        "group": ["screen"]
       },
       "zoom_out": {
         "name": "Zoom Out",
         "price": 25,
         "description": "Snaps the camera out to the whole map",
-        "category": ["Screen"]
+        "category": ["Screen"],
+        "group": ["screen"]
       },
       "gift_gold": {
         "name": "Gold Gift",
