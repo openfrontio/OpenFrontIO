@@ -1,4 +1,5 @@
 import type { ColourSetOffer } from "@openfront/shared/ApiSchemas";
+import { fetchColourSetOffers, getUserMe } from "./Api";
 
 // The colour-set offer: after a player buys their first colour of a pattern,
 // its other colours are 40% off each, or 60% off when they take every colour
@@ -64,4 +65,22 @@ export function openColourSetOffer(
   const expiresAt = Date.parse(offer.expiresAt);
   if (!Number.isFinite(expiresAt) || expiresAt <= now) return null;
   return { ...offer, expiresAt };
+}
+
+// The signed-in player's open offers, read once per page: a purchase reloads
+// the page, and an offer that ends is dropped by openColourSetOffer's clock
+// check. Signed out (or a failed read): none, and no request for them.
+let loaded: Promise<ColourSetOffer[]> | null = null;
+
+export function loadColourSetOffers(): Promise<ColourSetOffer[]> {
+  loaded ??= (async () => {
+    if ((await getUserMe()) === false) return [];
+    return (await fetchColourSetOffers()) || [];
+  })();
+  return loaded;
+}
+
+/** For tests: forget the offers read so far. */
+export function resetColourSetOffers(): void {
+  loaded = null;
 }
