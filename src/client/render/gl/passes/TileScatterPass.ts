@@ -22,6 +22,7 @@ export class TileScatterPass {
   private gl: WebGL2RenderingContext;
   private mapW: number;
   private mapH: number;
+  private target: WebGLTexture;
 
   private program: WebGLProgram;
   private uMapSize: WebGLUniformLocation;
@@ -46,20 +47,13 @@ export class TileScatterPass {
     this.gl = gl;
     this.mapW = mapW;
     this.mapH = mapH;
+    this.target = tileTex;
 
     this.program = createProgram(gl, vertSrc, fragSrc, "TileScatterPass");
     this.uMapSize = gl.getUniformLocation(this.program, "uMapSize")!;
 
+    // The texture is attached in flush() only, see there.
     this.fbo = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      gl.TEXTURE_2D,
-      tileTex,
-      0,
-    );
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     this.vbo = gl.createBuffer()!;
     this.vao = gl.createVertexArray()!;
@@ -111,7 +105,18 @@ export class TileScatterPass {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
     }
 
+    // Attach the texture for this draw only. On ANGLE's Metal backend (Macs),
+    // a full texSubImage2D into a texture the GPU is still using (a replay
+    // seek during playback) can give it new storage, and an FBO that kept it
+    // attached goes on drawing into the old one: every later write is lost.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      this.target,
+      0,
+    );
     gl.viewport(0, 0, this.mapW, this.mapH);
     gl.disable(gl.BLEND);
 
@@ -121,6 +126,13 @@ export class TileScatterPass {
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.POINTS, 0, this.patchCount);
 
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      null,
+      0,
+    );
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     this.patchCount = 0;
