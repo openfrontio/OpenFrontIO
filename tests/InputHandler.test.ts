@@ -55,6 +55,8 @@ class MockPointerEvent {
   pointerType: string;
   ctrlKey: boolean;
   shiftKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
   preventDefault: () => void;
 
   constructor(type: string, init: any) {
@@ -68,6 +70,8 @@ class MockPointerEvent {
     this.pointerType = init.pointerType ?? "mouse";
     this.ctrlKey = init.ctrlKey ?? false;
     this.shiftKey = init.shiftKey ?? false;
+    this.metaKey = init.metaKey ?? false;
+    this.altKey = init.altKey ?? false;
     this.preventDefault = vi.fn();
   }
 }
@@ -368,11 +372,12 @@ describe("InputHandler AutoUpgrade", () => {
       });
     }
 
-    function fireLeftPointerUp(ctrlKey: boolean) {
+    function fireLeftPointerUp(ctrlKey: boolean, metaKey = false) {
       const shared = {
         button: 0 as const,
         pointerId: 1,
         ctrlKey,
+        metaKey,
       };
       // Matching pointerdown required: onPointerUp returns early unless
       // pointerDown is set and pointers has this pointerId.
@@ -479,7 +484,7 @@ describe("InputHandler AutoUpgrade", () => {
       inputHandler["activeKeys"].add("MetaLeft");
 
       const mockEmit = vi.spyOn(eventBus, "emit");
-      fireLeftPointerUp(false);
+      fireLeftPointerUp(false, true);
 
       const emittedTypes = mockEmit.mock.calls.map(
         (call) => call[0].constructor.name,
@@ -493,9 +498,11 @@ describe("InputHandler AutoUpgrade", () => {
       inputHandler["activeKeys"].add("ControlLeft");
       const mockEmit = vi.spyOn(eventBus, "emit");
       fireLeftPointerUp(false);
-      const types = mockEmit.mock.calls.map((call) => call[0].constructor.name);
-      expect(types).not.toContain("ShowBuildMenuEvent");
-      expect(types).toContain("MouseUpEvent");
+      const emittedTypes = mockEmit.mock.calls.map(
+        (call) => call[0].constructor.name,
+      );
+      expect(emittedTypes).not.toContain("ShowBuildMenuEvent");
+      expect(emittedTypes).toContain("MouseUpEvent");
     });
 
     test("Mac: ctrl+left during spawn still emits MouseUpEvent", () => {

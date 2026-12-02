@@ -526,32 +526,36 @@ export class InputHandler {
   }
 
   /**
-   * Drop modifiers the event reports as released. Some OS actions, such as the
-   * macOS screenshot tool, swallow their keyup without blurring the window (#6122).
+   * In a few edge cases a modifier's keyup event fails to fire, so this ensures
+   * the modifier states are kept in sync.
+   * See https://github.com/openfrontio/OpenFrontIO/issues/6122
    */
   private clearReleasedModifiers(e: MouseEvent | KeyboardEvent) {
-    const heldModifiers: Record<string, boolean> = {
-      Meta: e.metaKey,
-      Shift: e.shiftKey,
-      Alt: e.altKey || e.getModifierState?.("AltGraph"),
-      Control: e.ctrlKey,
-    };
-    for (const code of this.activeKeys) {
-      if (heldModifiers[code.replace(/(Left|Right)$/, "")] === false)
-        this.activeKeys.delete(code);
+    if (!e.metaKey) this.releaseKeys("MetaLeft", "MetaRight");
+    if (!e.ctrlKey) this.releaseKeys("ControlLeft", "ControlRight");
+    if (!e.altKey) this.releaseKeys("AltLeft");
+    if (!e.altKey && !e.getModifierState?.("AltGraph")) {
+      this.releaseKeys("AltRight");
     }
-    if (!e.shiftKey) this.shiftHeld = false;
-    if (!e.shiftKey && this.parseKeybind(this.keybinds.preventStacking).shift)
-      this.uiState.preventStacking = false;
-    if (
-      !this.activeKeys.has(this.keybinds.boxSelectWarships) &&
-      !this.selectionBoxActive &&
-      !this.unitSelectionActive &&
-      !this.multiSelectionActive &&
-      !this.longPressActive
-    ) {
-      this.canvas.style.cursor = "";
+    if (!e.shiftKey) {
+      this.releaseKeys("ShiftLeft", "ShiftRight");
+      this.shiftHeld = false;
+      if (this.parseKeybind(this.keybinds.preventStacking).shift) {
+        this.uiState.preventStacking = false;
+      }
     }
+
+    const crosshairInUse =
+      this.activeKeys.has(this.keybinds.boxSelectWarships) ||
+      this.selectionBoxActive ||
+      this.unitSelectionActive ||
+      this.multiSelectionActive ||
+      this.longPressActive;
+    if (!crosshairInUse) this.canvas.style.cursor = "";
+  }
+
+  private releaseKeys(...codes: string[]) {
+    for (const code of codes) this.activeKeys.delete(code);
   }
 
   /** Re-read the player's keybinds and rebuild the key dispatch table. */
