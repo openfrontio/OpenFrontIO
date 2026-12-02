@@ -162,10 +162,13 @@ export class NameVisibility {
     const config = this.view.config();
     const revealClanTags = isAdmin && config.gameMode === GameMode.FFA;
     if (!config.anonymizeNames) {
-      const base = revealClanTags ? real : wire;
       return {
-        ...base,
-        players: base.players.map((p) => ({ ...p, friends: undefined })),
+        ...wire,
+        players: wire.players.map((p, i) => ({
+          ...p,
+          clanTag: revealClanTags ? real.players[i].clanTag : p.clanTag,
+          friends: undefined,
+        })),
       };
     }
     return {
@@ -176,13 +179,21 @@ export class NameVisibility {
         // A teammate reveal is narrower (see lobbyClients): the card, but
         // not the publicId that opens the player's whole profile.
         const teammateOnly = seesReal && !seesBeyondTeam;
+        const client = this.view.clients().get(p.clientID);
+        const personalHideClanTag =
+          client !== undefined &&
+          client.anonymized &&
+          (config.gameMode === GameMode.FFA || client.hideClanTagInTeams);
         const canRevealClanTag =
           config.gameMode === GameMode.FFA ||
           config.playerTeams === HumansVsNations ||
           p.teamIndex !== undefined;
         const revealPlayerClanTag =
           revealClanTags ||
-          (seesBeyondTeam && !config.disableClanTags && canRevealClanTag);
+          (seesBeyondTeam &&
+            !config.disableClanTags &&
+            !personalHideClanTag &&
+            canRevealClanTag);
         return {
           ...p,
           username: seesReal ? p.username : this.anonName(viewer, p.clientID),
@@ -231,10 +242,16 @@ export class NameVisibility {
       // coordinate. The wider reveals (self, or host-granted nameReveals) keep
       // the full payload.
       const teammateOnly =
-        config.anonymizeNames && !this.seesRealBeyondTeam(viewer, c.clientID);
+        Boolean(config.anonymizeNames) &&
+        !this.seesRealBeyondTeam(viewer, c.clientID);
+      const hideClientClanTag =
+        teammateOnly ||
+        hideClanTags ||
+        (c.anonymized &&
+          (config.gameMode === GameMode.FFA || c.hideClanTagInTeams));
       return {
         username: c.username,
-        clanTag: teammateOnly || hideClanTags ? null : (c.clanTag ?? null),
+        clanTag: hideClientClanTag ? null : (c.clanTag ?? null),
         clientID: c.clientID,
         verified: c.cosmetics?.verified,
         spectator: c.spectator || undefined,
@@ -247,7 +264,7 @@ export class NameVisibility {
         // resolveCard checked at join, so its background is owned, in the
         // catalogue, and the player owns the card; the join message's
         // cosmetics never reach it.
-        cardBackground: c.card?.background,
+        ...(c.hideCard ? {} : { cardBackground: c.card?.background }),
       };
     });
   }
@@ -278,7 +295,7 @@ export function friendsLookup(
   };
 }
 
-function withoutPublicId<T extends { publicId?: string }>(
+export function withoutPublicId<T extends { publicId?: string }>(
   card: T | undefined,
 ): Omit<T, "publicId"> | undefined {
   if (card === undefined) return undefined;

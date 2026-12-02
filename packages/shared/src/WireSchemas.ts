@@ -422,6 +422,44 @@ export const FlagName = z
     },
   );
 
+export const ClientAnonymizeSchema = z.enum([
+  "default",
+  "hide_clan_tag",
+  "hide_card",
+  "hide_clan_tag_and_card",
+]);
+
+export type ClientAnonymize = z.infer<typeof ClientAnonymizeSchema>;
+
+export function encodeClientAnonymize(opts: {
+  hideClanTagInTeams: boolean;
+  hideCard: boolean;
+}): ClientAnonymize {
+  if (opts.hideClanTagInTeams && opts.hideCard) {
+    return "hide_clan_tag_and_card";
+  }
+  if (opts.hideClanTagInTeams) return "hide_clan_tag";
+  if (opts.hideCard) return "hide_card";
+  return "default";
+}
+
+export function parseClientAnonymize(anonymize: ClientAnonymize | undefined): {
+  anonymized: boolean;
+  hideClanTagInTeams: boolean;
+  hideCard: boolean;
+} {
+  if (anonymize === undefined) {
+    return { anonymized: false, hideClanTagInTeams: false, hideCard: false };
+  }
+  return {
+    anonymized: true,
+    hideClanTagInTeams:
+      anonymize === "hide_clan_tag" || anonymize === "hide_clan_tag_and_card",
+    hideCard:
+      anonymize === "hide_card" || anonymize === "hide_clan_tag_and_card",
+  };
+}
+
 // Refs contain cosmetics names, will be replaced by the actual
 // content in the server
 export const PlayerCosmeticRefsSchema = z.object({
@@ -439,6 +477,8 @@ export const PlayerCosmeticRefsSchema = z.object({
   // (resolveVerifiedJoin in src/server/Privilege.ts); the name is never
   // replaced and nothing sent here can mint a badge.
   verified: z.boolean().optional(),
+  // Client-side per-game anonymize flags (privacy toggle & options).
+  anonymize: ClientAnonymizeSchema.optional(),
 });
 
 export const FlagSchema = z.string();
