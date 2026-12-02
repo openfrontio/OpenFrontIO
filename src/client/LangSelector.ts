@@ -294,6 +294,7 @@ export class LangSelector extends LitElement {
       "atlas-map",
       "inventory-loadout-bar",
       "purchase-button",
+      "currency-display",
       "custom-currency-card",
       "fluent-slider",
       "nav-account-menu",
