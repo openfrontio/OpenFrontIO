@@ -65,6 +65,7 @@ const TimedUpdateSchema = z.object({
   status: z.string(),
 });
 const TokenResponseSchema = z.object({ token: z.string() });
+const SessionStartSchema = z.object({ gameSessionID: z.string() });
 const JwtPayloadSchema = z.object({
   ccUID: z.string(),
   name: z.string(),
@@ -101,6 +102,11 @@ export class CrowdControlService {
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private lifetimeTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  // The game the player is in, or null on the homescreen. A Crowd Control
+  // session only runs while this is set, so viewers can't buy effects while
+  // the streamer is in menus.
+  private game: { gameplayEffects: boolean } | null = null;
+  private gameSessionID: string | null = null;
 
   constructor(private deps: CrowdControlDeps) {
     this.current =
@@ -142,15 +148,25 @@ export class CrowdControlService {
 
   disconnect(): void {
     this.wanted = false;
-    if (this.token !== null) {
-      void this.api("/game-session/stop", {}).catch(() => {});
-    }
+    this.stopSession();
     this.token = null;
     this.deps.storage.removeItem(TOKEN_KEY);
     this.closeSocket();
     if (this.current.kind !== "unavailable") {
       this.setState({ kind: "disconnected" });
     }
+  }
+
+  // gameplayEffects is whether this game lets viewers buy effects that change
+  // the simulation; the rest are offered but greyed out.
+  enterGame(gameplayEffects: boolean): void {
+    this.game = { gameplayEffects };
+    if (this.isConnected()) void this.startSession();
+  }
+
+  leaveGame(): void {
+    this.game = null;
+    this.stopSession();
   }
 
   reportTimed(
@@ -320,7 +336,12 @@ export class CrowdControlService {
       case "subscription-result": {
         const p = SubscriptionResultSchema.safeParse(payload);
         if (p.success && p.data.success.length > 0) {
-          void this.startSession();
+          const payload = this.token === null ? null : decodeJwt(this.token);
+          this.setState({ kind: "connected", name: payload?.name ?? "" });
+          // A reconnect mid-game keeps the session it already has.
+          if (this.game !== null && this.gameSessionID === null) {
+            void this.startSession();
+          }
         } else {
           // The token was refused, so the next attempt signs in afresh.
           this.deps.storage.removeItem(TOKEN_KEY);
@@ -374,17 +395,38 @@ export class CrowdControlService {
   }
 
   private async startSession(): Promise<void> {
+    const game = this.game;
+    if (game === null) return;
     try {
-      await this.api("/game-session/start", {
+      const res = await this.api("/game-session/start", {
         gamePackID: this.deps.gamePackID,
-        effectReportArgs: [],
+        effectReportArgs: [
+          {
+            id: crypto.randomUUID(),
+            identifierType: "group",
+            ids: ["gameplay"],
+            status: game.gameplayEffects ? "menuAvailable" : "menuUnavailable",
+            stamp: Math.floor(this.deps.now() / 1000),
+          },
+        ],
       });
-      const payload = this.token === null ? null : decodeJwt(this.token);
-      this.setState({ kind: "connected", name: payload?.name ?? "" });
+      const { gameSessionID } = SessionStartSchema.parse(await res.json());
+      this.gameSessionID = gameSessionID;
+      // The player left, or moved to another game, while this was in flight.
+      if (this.game !== game) {
+        this.stopSession();
+        if (this.game !== null) void this.startSession();
+      }
     } catch (e) {
       console.warn("Crowd Control session start failed", e);
-      this.fail("session_failed");
     }
+  }
+
+  private stopSession(): void {
+    const id = this.gameSessionID;
+    if (id === null || this.token === null) return;
+    this.gameSessionID = null;
+    void this.api("/game-session/stop", { gameSessionID: id }).catch(() => {});
   }
 
   private fail(error: string): void {

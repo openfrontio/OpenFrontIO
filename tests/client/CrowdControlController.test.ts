@@ -23,7 +23,10 @@ function harness(opts: { crowdControl?: boolean } = {}) {
 
   let handler: CrowdControlEffectHandler | null = null;
   const reports: [string, string, number | undefined][] = [];
+  const games: (boolean | "left")[] = [];
   const service = {
+    enterGame: (gameplay: boolean) => games.push(gameplay),
+    leaveGame: () => games.push("left"),
     setEffectHandler: (h: CrowdControlEffectHandler | null) => (handler = h),
     reportTimed: (id: string, status: string, ms?: number) =>
       reports.push([id, status, ms]),
@@ -55,6 +58,7 @@ function harness(opts: { crowdControl?: boolean } = {}) {
     apply,
     canvas,
     reports,
+    games,
     intents,
     transform,
     setPaused: (p: boolean) => (paused = p),
@@ -76,6 +80,19 @@ describe("CrowdControlController", () => {
     expect(on.apply("plague")).toEqual({ status: "success" });
     expect(on.intents).toEqual(["plague"]);
     on.controller.stop();
+  });
+
+  test("holds a Crowd Control session for the length of the game", () => {
+    const off = harness();
+    off.controller.stop();
+    expect(off.games).toEqual([false, "left"]);
+
+    const on = harness({ crowdControl: true });
+    on.apply("blur", 20);
+    on.controller.stop();
+    expect(on.games).toEqual([true, "left"]);
+    // Running effects are ended before the session closes.
+    expect(on.reports).toEqual([["blur", "timedEnd", undefined]]);
   });
 
   test("refuses effects it does not know", () => {

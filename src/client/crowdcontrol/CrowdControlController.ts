@@ -46,19 +46,24 @@ export class CrowdControlController {
   ) {}
 
   start(): void {
+    const config = this.gameView.config();
+    if (config.isReplay() || config.isIntentionalSpectator()) return;
     this.service.setEffectHandler({
       apply: (r) => this.apply(r),
       cancel: (id) => this.end(id, false),
     });
     this.lastTickAt = performance.now();
     this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.service.enterGame(config.gameConfig().crowdControl === true);
   }
 
   stop(): void {
-    this.service.setEffectHandler(null);
-    if (this.timer !== null) clearInterval(this.timer);
+    if (this.timer === null) return;
+    clearInterval(this.timer);
     this.timer = null;
     for (const id of [...this.active.keys()]) this.end(id, true);
+    this.service.setEffectHandler(null);
+    this.service.leaveGame();
   }
 
   private apply(request: CrowdControlEffectRequest): CrowdControlOutcome {
@@ -67,9 +72,6 @@ export class CrowdControlController {
       return { status: "failPermanent", message: "Unknown effect" };
     }
     const config = this.gameView.config();
-    if (config.isReplay() || config.isIntentionalSpectator()) {
-      return { status: "failTemporary", message: "Not playing" };
-    }
     const me = this.gameView.myPlayer();
     if (me === null || !me.hasSpawned() || !me.isAlive()) {
       return { status: "failTemporary", message: "Player is not in play" };

@@ -151,6 +151,7 @@ const DEFAULT_OPTIONS = {
   maxTimerValue: undefined as number | undefined,
   instantBuild: false,
   randomSpawn: false,
+  crowdControl: false,
   useRandomMap: false,
   gameMode: GameMode.FFA,
   teamCount: 2 as TeamCountConfig,
@@ -228,6 +229,8 @@ export class SinglePlayerModal extends BaseModal {
     DEFAULT_OPTIONS.maxTimerValue;
   @state() private instantBuild: boolean = DEFAULT_OPTIONS.instantBuild;
   @state() private randomSpawn: boolean = DEFAULT_OPTIONS.randomSpawn;
+  @state() private crowdControl: boolean = DEFAULT_OPTIONS.crowdControl;
+  @state() private crowdControlConnected = crowdControl().isConnected();
   @state() private useRandomMap: boolean = DEFAULT_OPTIONS.useRandomMap;
   @state() private gameMode: GameMode = DEFAULT_OPTIONS.gameMode;
   @state() private teamCount: TeamCountConfig = DEFAULT_OPTIONS.teamCount;
@@ -624,6 +627,14 @@ export class SinglePlayerModal extends BaseModal {
                     labelKey: "game_settings.random_spawn",
                     checked: this.randomSpawn,
                   },
+                  ...(this.crowdControlConnected
+                    ? [
+                        {
+                          labelKey: "game_settings.crowd_control",
+                          checked: this.crowdControl,
+                        },
+                      ]
+                    : []),
                   {
                     labelKey: "game_settings.infinite_gold",
                     checked: this.infiniteGold,
@@ -840,6 +851,7 @@ export class SinglePlayerModal extends BaseModal {
     this.maxTimerValue = DEFAULT_OPTIONS.maxTimerValue;
     this.instantBuild = DEFAULT_OPTIONS.instantBuild;
     this.randomSpawn = DEFAULT_OPTIONS.randomSpawn;
+    this.crowdControl = DEFAULT_OPTIONS.crowdControl;
     this.teamCount = DEFAULT_OPTIONS.teamCount;
     this.disabledUnits = [...DEFAULT_OPTIONS.disabledUnits];
     this.goldMultiplier = DEFAULT_OPTIONS.goldMultiplier;
@@ -856,6 +868,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
+    this.crowdControlConnected = crowdControl().isConnected();
     this.lobbyPresets = this.userSettings.getLobbyPresets();
     const save = args?.save;
     this.sharedSaveId = typeof save === "string" ? savedGameIdFrom(save) : null;
@@ -1051,6 +1064,9 @@ export class SinglePlayerModal extends BaseModal {
         break;
       case "game_settings.random_spawn":
         this.randomSpawn = checked;
+        break;
+      case "game_settings.crowd_control":
+        this.crowdControl = checked;
         break;
       case "game_settings.infinite_gold":
         this.infiniteGold = checked;
@@ -1390,7 +1406,9 @@ export class SinglePlayerModal extends BaseModal {
             infiniteTroops: this.infiniteTroops,
             instantBuild: this.instantBuild,
             randomSpawn: this.randomSpawn,
-            ...(crowdControl().isConnected() ? { crowdControl: true } : {}),
+            ...(this.crowdControl && crowdControl().isConnected()
+              ? { crowdControl: true }
+              : {}),
             disabledUnits: this.disabledUnits.filter((unit): unit is UnitType =>
               Object.values(UnitType).includes(unit),
             ),

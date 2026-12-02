@@ -114,7 +114,7 @@ describe("CrowdControlService", () => {
     expect(service.state()).toEqual({ kind: "unavailable" });
   });
 
-  test("signs in with PKCE, subscribes, then starts a session", async () => {
+  test("signs in with PKCE and subscribes", async () => {
     const { service, sockets, store, fetch } = harness();
     service.connect();
     const socket = sockets[0];
@@ -161,14 +161,68 @@ describe("CrowdControlService", () => {
       success: ["pub/ccuid-streamer"],
       failure: [],
     });
+    expect(service.state()).toEqual({ kind: "connected", name: "streamer" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test("runs a game session only while the player is in a game", async () => {
+    const { service, fetch } = await connected();
+    expect(fetch).not.toHaveBeenCalled();
+
+    service.enterGame(false);
     await flush();
-    expect(fetch.mock.calls[1][0]).toBe(
+    expect(fetch.mock.calls[0][0]).toBe(
       "https://openapi.crowdcontrol.live/game-session/start",
     );
-    expect(fetch.mock.calls[1][1]!.headers).toMatchObject({
+    expect(fetch.mock.calls[0][1]!.headers).toMatchObject({
       Authorization: `cc-auth-token ${TOKEN}`,
     });
-    expect(service.state()).toEqual({ kind: "connected", name: "streamer" });
+    expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toMatchObject({
+      gamePackID: "OpenFront",
+      effectReportArgs: [
+        {
+          identifierType: "group",
+          ids: ["gameplay"],
+          status: "menuUnavailable",
+        },
+      ],
+    });
+
+    service.leaveGame();
+    expect(fetch.mock.calls[1][0]).toBe(
+      "https://openapi.crowdcontrol.live/game-session/stop",
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1]!.body as string)).toEqual({
+      gameSessionID: "session",
+    });
+  });
+
+  test("starts the session once connected if a game is already running", async () => {
+    const { service, sockets, fetch } = harness(TOKEN);
+    service.enterGame(true);
+    service.connect();
+    sockets[0].open();
+    expect(fetch).not.toHaveBeenCalled();
+    sockets[0].receive("subscription-result", {
+      success: ["pub/ccuid-streamer"],
+      failure: [],
+    });
+    await flush();
+    expect(
+      JSON.parse(fetch.mock.calls[0][1]!.body as string).effectReportArgs[0]
+        .status,
+    ).toBe("menuAvailable");
+  });
+
+  test("closes a session that started after the player left", async () => {
+    const { service, fetch } = await connected();
+    service.enterGame(true);
+    service.leaveGame();
+    await flush();
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "https://openapi.crowdcontrol.live/game-session/start",
+      "https://openapi.crowdcontrol.live/game-session/stop",
+    ]);
   });
 
   test("resume skips sign-in with a stored token", async () => {
@@ -270,6 +324,8 @@ describe("CrowdControlService", () => {
 
   test("disconnect forgets the token and stops the session", async () => {
     const { service, socket, store, fetch } = await connected();
+    service.enterGame(true);
+    await flush();
     service.disconnect();
     expect(socket.closed).toBe(true);
     expect(store.has("crowdControl.token")).toBe(false);
