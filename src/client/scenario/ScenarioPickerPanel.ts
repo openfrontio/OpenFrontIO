@@ -6,6 +6,7 @@ import {
   type TemplateResult,
 } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
 import { translateText } from "../Utils";
 import type { ScenarioBundle } from "./ScenarioBundle";
 import { scenarioThumbnailUrl } from "./ScenarioName";
@@ -14,6 +15,7 @@ import {
   downloadPlayableScenario,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
+  subscribedWorkshopScenarios,
 } from "./ScenarioPicker";
 import { listMyScenarios, listPublishedScenarios } from "./ScenariosApi";
 
@@ -38,14 +40,15 @@ interface Entry {
   version: number;
 }
 
-type Tab = "mine" | "shared";
+type Tab = "mine" | "shared" | "workshop";
 
 /** How many shared scenarios a page loads (the API takes up to 50). */
 const PAGE_SIZE = 20;
 
 /**
  * The Solo modal's scenarios, collapsed until opened: the player's own
- * published scenarios and everyone's shared ones. Picking one downloads its
+ * published scenarios, everyone's shared ones and, in the Steam shell, the
+ * ones the player subscribes to on the Workshop. Picking one downloads its
  * latest version and offers its playable nations. Starting the game is the
  * modal's job, from its own Start button; this fires `scenario-selection`
  * with a ScenarioSelection whenever what it would start changes. In a lobby (`lobby`) the
@@ -65,6 +68,12 @@ export class ScenarioPickerPanel extends LitElement {
   @state() private tab: Tab = "shared";
   @state() private mine: Entry[] | "loading" | ScenarioPlayError | null = null;
   @state() private shared: Entry[] = [];
+  @state() private subscribed: Entry[] | "loading" | "request_failed" | null =
+    null;
+  // The Steam shell's Workshop bridge; null hides the Workshop tab.
+  private readonly workshop = desktopWorkshop();
+  // Bumped on every Workshop load, so only the last one lands.
+  private workshopLoad = 0;
   // The page of shared scenarios "load more" asks for, from 1.
   private nextPage = 1;
   // "idle" until the first page is asked for; "more" once a full page has
@@ -99,6 +108,7 @@ export class ScenarioPickerPanel extends LitElement {
     this.expanded = false;
     this.mine = null;
     this.shared = [];
+    this.subscribed = null;
     this.nextPage = 1;
     this.sharedState = "idle";
     this.selected = null;
@@ -118,6 +128,19 @@ export class ScenarioPickerPanel extends LitElement {
     this.tab = tab;
     if (tab === "mine" && this.mine === null) void this.loadMine();
     if (tab === "shared" && this.sharedState === "idle") void this.loadShared();
+    // Every time: subscriptions change in the Steam overlay.
+    if (tab === "workshop" && this.workshop !== null) {
+      void this.loadWorkshop(this.workshop);
+    }
+  }
+
+  private async loadWorkshop(workshop: DesktopWorkshopBridge): Promise<void> {
+    const generation = this.generation;
+    const load = ++this.workshopLoad;
+    this.subscribed = "loading";
+    const list = await subscribedWorkshopScenarios(workshop);
+    if (generation !== this.generation || load !== this.workshopLoad) return;
+    this.subscribed = list;
   }
 
   private async loadMine(): Promise<void> {
@@ -353,6 +376,35 @@ export class ScenarioPickerPanel extends LitElement {
     </div>`;
   }
 
+  private renderWorkshop(workshop: DesktopWorkshopBridge): TemplateResult {
+    const list = this.subscribed;
+    return html`<div class="flex flex-col gap-2" data-workshop-scenarios>
+      ${
+        list === null || list === "loading"
+          ? this.message("scenario_picker.loading")
+          : list === "request_failed"
+            ? html`${this.errorText(list)}
+                <button
+                  type="button"
+                  class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+                  data-retry-workshop
+                  @click=${() => void this.loadWorkshop(workshop)}
+                >
+                  ${translateText("scenario_picker.retry")}
+                </button>`
+            : this.renderList(list, "scenario_picker.workshop_empty")
+      }
+      <button
+        type="button"
+        class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+        data-workshop-browse
+        @click=${() => void workshop.open()}
+      >
+        ${translateText("scenario_picker.workshop_browse")}
+      </button>
+    </div>`;
+  }
+
   private renderNations(download: DownloadedScenario): TemplateResult {
     return html`<div class="flex flex-col gap-3">
       <div
@@ -454,6 +506,7 @@ export class ScenarioPickerPanel extends LitElement {
 
   private renderTabs(): TemplateResult {
     const tabs: Tab[] = this.signedIn ? ["mine", "shared"] : ["shared"];
+    if (this.workshop !== null) tabs.push("workshop");
     return html`<div class="flex gap-2" role="tablist">
       ${tabs.map(
         (tab) =>
@@ -469,11 +522,7 @@ export class ScenarioPickerPanel extends LitElement {
             }"
             @click=${() => this.showTab(tab)}
           >
-            ${translateText(
-              tab === "mine"
-                ? "scenario_picker.mine"
-                : "scenario_picker.shared",
-            )}
+            ${translateText(`scenario_picker.${tab}`)}
           </button>`,
       )}
     </div>`;
@@ -512,7 +561,13 @@ export class ScenarioPickerPanel extends LitElement {
                 this.selected !== null
                   ? this.renderSelected()
                   : html`${this.renderTabs()}
-                    ${this.tab === "mine" ? this.renderMine() : this.renderShared()}`
+                    ${
+                      this.tab === "mine"
+                        ? this.renderMine()
+                        : this.tab === "workshop" && this.workshop !== null
+                          ? this.renderWorkshop(this.workshop)
+                          : this.renderShared()
+                    }`
               }
             </div>`
           : null

@@ -3269,7 +3269,10 @@
     "retry": "Retry",
     "shared": "Shared",
     "shared_empty": "No scenarios have been shared yet.",
-    "title": "Scenarios"
+    "title": "Scenarios",
+    "workshop": "Workshop",
+    "workshop_browse": "Browse Workshop",
+    "workshop_empty": "No subscribed Workshop scenarios to show."
   },
   "select_lang": {
     "title": "Select Language",
