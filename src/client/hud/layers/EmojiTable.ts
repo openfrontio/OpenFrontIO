@@ -121,7 +121,7 @@ export class EmojiTable extends LitElement {
         <div
           role="dialog"
           aria-labelledby="emoji-table-title"
-          class="hud-modal flex max-h-[calc(100dvh-48px)] max-w-[calc(100vw-24px)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
+          class="hud-modal flex max-h-[calc(100dvh/var(--hud-zoom,1)-48px)] max-w-[calc(100vw/var(--hud-zoom,1)-24px)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
           @contextmenu=${(e: MouseEvent) => e.preventDefault()}
           @wheel=${(e: WheelEvent) => e.stopPropagation()}
         >

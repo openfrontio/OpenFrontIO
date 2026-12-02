@@ -13,11 +13,10 @@ vi.mock("../../src/client/DesktopPresence", () => ({
 }));
 
 // The lobby lists' name and thumbnail, answered without the API.
-vi.mock("../../src/client/scenario/ScenariosApi", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../src/client/scenario/ScenariosApi")
-  >()),
-  publishedScenarioName: vi.fn(() => "Europe 1939"),
+vi.mock("../../src/client/scenario/ScenarioName", () => ({
+  publishedScenarioName: vi.fn(
+    (_id: string, _onLoaded: () => void): string | undefined => "Europe 1939",
+  ),
   scenarioThumbnailUrl: vi.fn((id: string, v: number) => `/thumbs/${id}/${v}`),
 }));
 
@@ -26,10 +25,14 @@ import { LobbyInfoEvent, PublicGameInfo } from "@openfront/shared/WireSchemas";
 import { DetailedGameViewModal } from "../../src/client/components/DetailedGameViewModal";
 import type { ListLobbyDialog } from "../../src/client/components/ListLobbyDialog";
 import { mapAspectRatios } from "../../src/client/components/LobbyCard";
+import { GameModeSelector } from "../../src/client/GameModeSelector";
 import { HostLobbyModal } from "../../src/client/HostLobbyModal";
 import { JoinLobbyModal } from "../../src/client/JoinLobbyModal";
 import { SendSetLobbyScenarioEvent } from "../../src/client/LobbyEvents";
-import { scenarioThumbnailUrl } from "../../src/client/scenario/ScenariosApi";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "../../src/client/scenario/ScenarioName";
 import { testGameConfig } from "../util/Wire";
 
 const LOBBY = "ABCD1234";
@@ -202,7 +205,7 @@ describe("HostLobbyModal scenario", () => {
     );
   });
 
-  it("lists at the scenario's nations, and keeps the scenario once listed", () => {
+  it("lists at the scenario's nations, keeps the scenario once listed, and can queue it", () => {
     const { modal } = host();
     modal.handleLobbyInfo(
       new LobbyInfoEvent(
@@ -236,10 +239,10 @@ describe("HostLobbyModal scenario", () => {
       container.querySelector("lobby-scenario-card")!.onClear,
     ).toBeUndefined();
     expect(container.querySelector("scenario-picker-panel")).toBeNull();
-    // The server won't queue a scenario lobby, so there's no button to pay.
+    // A listed scenario lobby can be paid into the Special queue like any other.
     const queue = document.createElement("div");
     render(modal.renderQueueButton(), queue);
-    expect(queue.querySelector("button")).toBeNull();
+    expect(queue.querySelector("button")).not.toBeNull();
   });
 
   it("follows the lobby's scenario from lobby info", () => {
@@ -324,5 +327,48 @@ describe("scenario lobbies in the lobby browser", () => {
     render(modal.renderCard(listed(SCENARIO)), card);
     expect(card.textContent).toContain("Europe 1939");
     expect(card.querySelector("img")!.getAttribute("src")).toBe(thumbnail);
+  });
+
+  it("hides a thumbnail that fails to load, until another src loads", () => {
+    const modal = new DetailedGameViewModal() as any;
+    const card = document.createElement("div");
+    render(modal.renderCard(listed(SCENARIO)), card);
+    const img = card.querySelector("img")!;
+    img.dispatchEvent(new Event("error"));
+    expect(img.hidden).toBe(true);
+    img.dispatchEvent(new Event("load"));
+    expect(img.hidden).toBe(false);
+  });
+});
+
+describe("a queued scenario lobby on the homepage", () => {
+  it("shows the scenario's name and thumbnail on the Special card", () => {
+    const special: PublicGameInfo = {
+      gameID: LOBBY,
+      numClients: 1,
+      publicGameType: "special",
+      custom: true,
+      gameConfig: testGameConfig({ gameMap: CustomGameMap, maxPlayers: 3 }),
+      scenario: SCENARIO,
+    };
+    const selector = new GameModeSelector() as any;
+    const requestUpdate = vi.spyOn(selector, "requestUpdate");
+    const name = vi.mocked(publishedScenarioName);
+    name.mockReturnValueOnce(undefined);
+    const card = document.createElement("div");
+
+    // The generic label until the name has been fetched.
+    render(selector.renderLobbyCard(special, "FFA"), card);
+    expect(card.textContent).toContain("scenario_picker.lobby_label");
+    expect(card.querySelector("img")!.getAttribute("src")).toBe(
+      scenarioThumbnailUrl(SCENARIO.id, SCENARIO.version),
+    );
+
+    // The name arrives, and the card renders again with it.
+    name.mock.calls[name.mock.calls.length - 1][1]();
+    expect(requestUpdate).toHaveBeenCalled();
+    render(selector.renderLobbyCard(special, "FFA"), card);
+    expect(card.textContent).toContain("Europe 1939");
+    expect(card.textContent).not.toContain("scenario_picker.lobby_label");
   });
 });

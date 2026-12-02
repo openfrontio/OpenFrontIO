@@ -1002,16 +1002,9 @@ export class GameView implements GameLike {
     return this._map.height();
   }
   // A human's player card, undefined when they don't own one (or it was
-  // withheld from this viewer), with the flag they equipped. The flag is the
-  // one they wear, not the one this viewer's cosmetic settings draw.
-  playerCardOf(clientID: ClientID): {
-    card: PlayerCard | undefined;
-    flag: string | undefined;
-  } {
-    return {
-      card: this._cards.get(clientID),
-      flag: this._cosmetics.get(clientID)?.flag,
-    };
+  // withheld from this viewer).
+  playerCardOf(clientID: ClientID): { card: PlayerCard | undefined } {
+    return { card: this._cards.get(clientID) };
   }
 
   numLandTiles(): number {
@@ -1019,6 +1012,9 @@ export class GameView implements GameLike {
   }
   waterVersion(): number {
     return this._map.waterVersion();
+  }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
   }
   /** Map layers defined in the map's info.json, if any. */
   layers(): import("@openfront/engine-api/game/MapFiles").MapLayer[] {

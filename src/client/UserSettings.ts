@@ -246,6 +246,24 @@ export const TEAM_STATS_COLUMNS_KEY = "settings.teamStatsColumns";
 export const FAVORITE_EMOJIS_KEY = "settings.favoriteEmojis";
 // Players in the Steam app can turn off the sale banners (account settings).
 export const HIDE_SALE_BANNERS_KEY = "settings.hideSaleBanners";
+export const ANONYMIZE_TOGGLE_KEY = "settings.anonymizeToggle";
+export const ANONYMIZE_COSMETICS_MODE_KEY = "settings.anonymizeCosmeticsMode";
+export const ANONYMIZE_HIDE_CLAN_TAG_IN_TEAMS_KEY =
+  "settings.anonymizeHideClanTagInTeams";
+export const RANDOM_NAME_STYLE_KEY = "settings.randomNameStyle";
+
+export type AnonymizeCosmeticsMode =
+  | "unchanged"
+  | "disable"
+  | "random_cosmetics"
+  | "random_loadouts";
+
+const VALID_ANONYMIZE_COSMETICS_MODES: readonly AnonymizeCosmeticsMode[] = [
+  "unchanged",
+  "disable",
+  "random_cosmetics",
+  "random_loadouts",
+];
 const STATS_COLUMNS_KEYS: Record<StatsTableKind, string> = {
   player: PLAYER_STATS_COLUMNS_KEY,
   team: TEAM_STATS_COLUMNS_KEY,
@@ -453,6 +471,16 @@ export class UserSettings {
     this.setFloat("settings.hudOpacity", value);
   }
 
+  /** The chosen HUD size, or null for automatic (see HudScale.ts). */
+  hudScale(): number | null {
+    const value = parseFloat(this.getString("settings.hudScale", "auto"));
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+
+  setHudScale(value: number | null) {
+    this.setString("settings.hudScale", value === null ? "auto" : `${value}`);
+  }
+
   performanceOverlay() {
     return this.getBool(PERFORMANCE_OVERLAY_KEY, false);
   }
@@ -483,13 +511,40 @@ export class UserSettings {
   }
 
   randomNameStyle(): RandomNameStyle {
-    return this.getCached("settings.randomNameStyle") === "tribe"
-      ? "tribe"
-      : "anon";
+    return this.getCached(RANDOM_NAME_STYLE_KEY) === "tribe" ? "tribe" : "anon";
   }
 
   setRandomNameStyle(style: RandomNameStyle): void {
-    this.setCached("settings.randomNameStyle", style);
+    this.setCached(RANDOM_NAME_STYLE_KEY, style);
+  }
+
+  anonymizeToggle(): boolean {
+    return this.getBool(ANONYMIZE_TOGGLE_KEY, false);
+  }
+
+  setAnonymizeToggle(value: boolean): void {
+    this.setBool(ANONYMIZE_TOGGLE_KEY, value);
+  }
+
+  anonymizeCosmeticsMode(): AnonymizeCosmeticsMode {
+    const raw = this.getCached(ANONYMIZE_COSMETICS_MODE_KEY);
+    return VALID_ANONYMIZE_COSMETICS_MODES.includes(
+      raw as AnonymizeCosmeticsMode,
+    )
+      ? (raw as AnonymizeCosmeticsMode)
+      : "disable";
+  }
+
+  setAnonymizeCosmeticsMode(mode: AnonymizeCosmeticsMode): void {
+    this.setCached(ANONYMIZE_COSMETICS_MODE_KEY, mode);
+  }
+
+  anonymizeHideClanTagInTeams(): boolean {
+    return this.getBool(ANONYMIZE_HIDE_CLAN_TAG_IN_TEAMS_KEY, false);
+  }
+
+  setAnonymizeHideClanTagInTeams(value: boolean): void {
+    this.setBool(ANONYMIZE_HIDE_CLAN_TAG_IN_TEAMS_KEY, value);
   }
 
   lobbyIdVisibility() {

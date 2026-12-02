@@ -32,11 +32,9 @@ import {
   loadScenarioDocument,
   MAX_BUNDLE_DOWNLOAD_BYTES,
   moveDraftToAccount,
-  publishedScenarioName,
   publishScenarioVersion,
   saveScenarioDocument,
   ScenarioSaver,
-  scenarioThumbnailUrl,
 } from "../../../src/client/scenario/ScenariosApi";
 
 const SCENARIO = {
@@ -322,24 +320,6 @@ describe("ScenariosApi", () => {
       );
     });
 
-    it("fetches a scenario's name once, and again a while after a failure", async () => {
-      vi.useFakeTimers();
-      const onLoaded = vi.fn();
-      fetchMock.mockResolvedValueOnce(json({ reason: "down" }, 503));
-      expect(publishedScenarioName("Retry123", onLoaded)).toBeUndefined();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(publishedScenarioName("Retry123", onLoaded)).toBeUndefined();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-
-      await vi.advanceTimersByTimeAsync(30_000);
-      fetchMock.mockResolvedValueOnce(json(DETAIL));
-      expect(publishedScenarioName("Retry123", onLoaded)).toBeUndefined();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(onLoaded).toHaveBeenCalledTimes(1);
-      expect(publishedScenarioName("Retry123", onLoaded)).toBe(DETAIL.name);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    });
-
     it("downloads a version's bundle as it is", async () => {
       const bundle = new Uint8Array(gzipSync(Buffer.from("bundle bytes")));
       fetchMock.mockResolvedValue(new Response(bundle, { status: 200 }));
@@ -382,12 +362,6 @@ describe("ScenariosApi", () => {
         MAX_BUNDLE_DOWNLOAD_BYTES + 2 * chunk.length,
       );
       await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
-    });
-
-    it("names the thumbnail's URL", () => {
-      expect(scenarioThumbnailUrl(SCENARIO.id, 3)).toBe(
-        `https://api.test/scenarios/${SCENARIO.id}/versions/3/thumbnail`,
-      );
     });
 
     it("reports a draft or unknown scenario as not_found", async () => {

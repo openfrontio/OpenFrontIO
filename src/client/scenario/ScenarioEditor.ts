@@ -34,6 +34,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import Countries from "resources/countries.json" with { type: "json" };
 import { ClientEnv } from "../ClientEnv";
+import { desktopWorkshop, type DesktopWorkshopBridge } from "../DesktopShell";
 import "../hud/layers/PlayerInfoOverlay";
 import type { PlayerInfoOverlay } from "../hud/layers/PlayerInfoOverlay";
 import { showInGameAlert } from "../InGameModal";
@@ -90,12 +91,13 @@ import {
   type ScenarioConfig,
   ScenarioConfigSchema,
   type ScenarioDocument,
+  ScenarioDocumentSchema,
   type ScenarioNation,
   WATER,
 } from "./ScenarioDocument";
 import { type DraftInfo, scenarioDrafts } from "./ScenarioDrafts";
 import { scenarioEditorHash } from "./ScenarioEditorRoute";
-import { exportScenario } from "./ScenarioExport";
+import { exportScenario, renderScenarioThumbnail } from "./ScenarioExport";
 import {
   createScenario,
   listMyScenarios,
@@ -113,6 +115,7 @@ import {
   TerritoryStroke,
 } from "./TerrainBrush";
 import { unitClick, type UnitPick, type UnitProblem } from "./UnitTool";
+import { publishToWorkshop } from "./WorkshopPublish";
 
 const WHEEL_ZOOM = 1.0015;
 const MAX_BRUSH_RADIUS = 50;
@@ -259,6 +262,10 @@ export class ScenarioEditor extends LitElement {
   @state() private publishing = false;
   /** The version this session last published. */
   @state() private publishedVersion: number | null = null;
+  /** Whether publishing also publishes to the Steam Workshop (desktop only). */
+  @state() private alsoWorkshop = true;
+  /** Whether the version this session last published reached the Workshop. */
+  @state() private publishedToWorkshop = false;
 
   @query("#scenario-editor-brush") private brushPreview!: HTMLElement | null;
 
@@ -554,6 +561,28 @@ export class ScenarioEditor extends LitElement {
     await this.create(async () => ({ doc }));
   }
 
+  /**
+   * Creates a draft from a scenario file: a document in its stored form, as
+   * the API keeps it. The draft takes the file's name and description.
+   */
+  private async createFromFile(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    // Picking the same file again imports it again.
+    input.value = "";
+    if (file === undefined || this.status !== "start") return;
+    let doc: ScenarioDocument;
+    try {
+      doc = ScenarioDocumentSchema.parse(JSON.parse(await file.text()));
+    } catch (e) {
+      console.error("scenario editor: reading the scenario file failed:", e);
+      void showInGameAlert(translateText("scenario_editor.import_file_failed"));
+      return;
+    }
+    // Left the start screen (a draft opened, the editor closed) meanwhile.
+    if (this.status !== "start" || this.abort.signal.aborted) return;
+    await this.create(async () => ({ doc }));
+  }
+
   private undoOrRedo(redo: boolean): void {
     const editor = this.editor;
     // While a test play starts, its export reads the document (testPlay).
@@ -744,9 +773,12 @@ export class ScenarioEditor extends LitElement {
         "username-input",
       ) as UsernameInput | null;
       const name = usernameInput?.resolvedName() ?? fallbackPlayerName();
+      const clanTag = new UserSettings().anonymizeToggle()
+        ? null
+        : (usernameInput?.getClanTag() ?? null);
       const detail = await scenarioGameStart(bundle, nationID, {
         username: name.name,
-        clanTag: usernameInput?.getClanTag() ?? null,
+        clanTag,
       });
       if (this.abort.signal.aborted) return;
       returnFromGameTo(scenarioEditorHash(id));
@@ -786,6 +818,7 @@ export class ScenarioEditor extends LitElement {
     this.playMenu = false;
     this.starting = true;
     this.publishing = true;
+    const workshop = this.alsoWorkshop ? desktopWorkshop() : null;
     try {
       const unsaved = await saver.flush();
       if (unsaved !== null) {
@@ -803,10 +836,18 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       const version = (scenario.latestVersion ?? 0) + 1;
+      const { meta } = editor.doc;
+      // Kept for the Workshop's preview.
+      let thumbnail: Uint8Array = new Uint8Array();
       const bundle = await exportScenario(
         editor.doc,
         (c) => worker.editorCommand(c),
-        { scenario: { id, version }, gitCommit: ClientEnv.gitCommit() },
+        {
+          scenario: { id, version },
+          gitCommit: ClientEnv.gitCommit(),
+          renderThumbnail: async (files) =>
+            (thumbnail = await renderScenarioThumbnail(files)),
+        },
       );
       const published = await publishScenarioVersion(id, bundle);
       if (this.abort.signal.aborted) return;
@@ -815,12 +856,49 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.publishedVersion = published.version;
+      this.publishedToWorkshop = false;
+      if (workshop !== null) {
+        await this.publishWorkshop(workshop, {
+          id,
+          name: meta.name,
+          description: meta.description,
+          version: published.version,
+          thumbnail,
+        });
+      }
     } catch (e) {
       console.error("scenario editor: publishing failed:", e);
       void showInGameAlert(translateText("scenario_editor.publish_failed"));
     } finally {
       this.starting = false;
       this.publishing = false;
+    }
+  }
+
+  /**
+   * The Workshop step of publish(). The version is already published, so
+   * a failure here is only reported.
+   */
+  private async publishWorkshop(
+    workshop: DesktopWorkshopBridge,
+    scenario: Parameters<typeof publishToWorkshop>[1],
+  ): Promise<void> {
+    try {
+      const result = await publishToWorkshop(workshop, scenario);
+      if (this.abort.signal.aborted) return;
+      if (!result.ok) throw new Error(result.error);
+      this.publishedToWorkshop = true;
+      if (result.legalAgreementRequired) {
+        // The item's page shows Steam's agreement banner.
+        void workshop.open(result.itemId).catch(() => {});
+        void showInGameAlert(
+          translateText("scenario_editor.workshop_agreement"),
+        );
+      }
+    } catch (e) {
+      console.error("scenario editor: Workshop publishing failed:", e);
+      if (this.abort.signal.aborted) return;
+      void showInGameAlert(translateText("scenario_editor.workshop_failed"));
     }
   }
 
@@ -1551,6 +1629,21 @@ export class ScenarioEditor extends LitElement {
           })}
         </p>
       </div>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <label class="${button} cursor-pointer">
+          ${translateText("scenario_editor.import_file")}
+          <input
+            type="file"
+            accept=".json,application/json"
+            class="hidden"
+            @change=${(e: Event) =>
+              void this.createFromFile(e.target as HTMLInputElement)}
+          />
+        </label>
+        <p class="w-full text-sm text-zinc-400">
+          ${translateText("scenario_editor.import_file_hint")}
+        </p>
+      </div>
     `);
   }
 
@@ -1597,9 +1690,12 @@ export class ScenarioEditor extends LitElement {
         ${
           this.publishedVersion !== null
             ? html`<span class="text-sm text-green-400">
-                ${translateText("scenario_editor.published", {
-                  version: this.publishedVersion,
-                })}
+                ${translateText(
+                  this.publishedToWorkshop
+                    ? "scenario_editor.published_workshop"
+                    : "scenario_editor.published",
+                  { version: this.publishedVersion },
+                )}
               </span>`
             : nothing
         }
@@ -1614,6 +1710,22 @@ export class ScenarioEditor extends LitElement {
               : "scenario_editor.publish",
           )}
         </button>
+        ${
+          desktopWorkshop() !== null
+            ? html`<label class="flex items-center gap-1 text-sm">
+                <input
+                  type="checkbox"
+                  .checked=${live(this.alsoWorkshop)}
+                  ?disabled=${this.publishing}
+                  @change=${(e: Event) =>
+                    (this.alsoWorkshop = (
+                      e.target as HTMLInputElement
+                    ).checked)}
+                />
+                ${translateText("scenario_editor.publish_workshop")}
+              </label>`
+            : nothing
+        }
         <a class=${button} href=${homeHref()}>
           ${translateText("scenario_editor.exit")}
         </a>

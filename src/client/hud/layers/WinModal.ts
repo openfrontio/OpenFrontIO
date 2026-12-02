@@ -362,7 +362,7 @@ export class WinModal extends LitElement implements Controller {
         <div
           role="dialog"
           aria-labelledby="win-modal-title"
-          class="hud-modal pointer-events-auto flex max-h-[calc(100dvh-24px)] w-[min(640px,100%)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
+          class="hud-modal pointer-events-auto flex max-h-[calc(100dvh/var(--hud-zoom,1)-24px)] w-[min(640px,100%)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
         >
           <div class="px-3 pt-6 pb-4 text-center">
             <div class="flex items-center gap-4">
@@ -557,7 +557,7 @@ export class WinModal extends LitElement implements Controller {
       data-title-font=${display ? "display" : "ui"}
       class="m-0 min-w-0 text-balance break-words ${
         display
-          ? "hud-caps font-display uppercase leading-none tracking-wide text-[clamp(1.875rem,9vw,3.5rem)]"
+          ? "hud-caps font-display uppercase leading-none tracking-wide text-[clamp(1.875rem,calc(9vw/var(--hud-zoom,1)),3.5rem)]"
           : "text-2xl font-extrabold leading-tight"
       } ${this.isWin ? "text-cyber-yellow" : "text-white/90"}"
     >
@@ -1045,12 +1045,11 @@ export class WinModal extends LitElement implements Controller {
   private cardViewFor(clientID: ClientID): PlayerCardView | null {
     const player = this.game.playerByClientID(clientID);
     if (player === null) return null;
-    const { card, flag } = this.game.playerCardOf(clientID);
+    const { card } = this.game.playerCardOf(clientID);
     return buildPlayerCardView(
       {
         username: player.name(),
         clanTag: player.clanTag(),
-        flag,
         badge: lobbyLevelBadge(this.game.gameID(), clientID) ?? null,
         card,
       },

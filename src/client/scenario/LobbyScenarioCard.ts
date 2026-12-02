@@ -6,8 +6,9 @@ import {
   lobbyScenarioErrorKey,
   type LobbyScenarioRef,
 } from "./LobbyScenario";
+import { scenarioThumbnailUrl } from "./ScenarioName";
 import { playableNations } from "./ScenarioPicker";
-import { getPublishedScenario, scenarioThumbnailUrl } from "./ScenariosApi";
+import { getPublishedScenario } from "./ScenariosApi";
 
 type Status = "loading" | { nations: number } | { errorKey: string };
 

@@ -18,6 +18,7 @@ import {
   MAX_HOSTED_LOBBY_PLAYERS,
   MIN_HOSTED_LOBBY_AUTO_START_MS,
   MIN_HOSTED_LOBBY_PLAYERS,
+  parseClientAnonymize,
   ScheduledPublicGameTypeSchema,
   ServerErrorMessage,
 } from "@openfront/shared/WireSchemas";
@@ -519,7 +520,6 @@ export async function startWorker() {
         isPublic: () => game.isPublic(),
         isListed: () => game.isListed(),
         isQueued: () => game.isQueued(),
-        hasScenario: () => game.hasScenario(),
         inLobby: () => game.phase() === GamePhase.Lobby && !game.hasStarted(),
         startsAt: () => game.gameInfo().startsAt,
         autoStartAt: () => game.autoStartAt(),
@@ -1035,6 +1035,15 @@ export async function startWorker() {
           );
         }
 
+        const { anonymized, hideClanTagInTeams, hideCard } =
+          parseClientAnonymize(clientMsg.cosmetics?.anonymize);
+        if (anonymized) {
+          levelBadge = undefined;
+          if (cosmeticResult.cosmetics.verified) {
+            delete cosmeticResult.cosmetics.verified;
+          }
+        }
+
         // Create client and add to game
         const client = new Client(
           generateID(),
@@ -1058,6 +1067,9 @@ export async function startWorker() {
             .get()
             .resolveCard(flares ?? [], cardRefs, publicId),
           scenarioEditor,
+          anonymized,
+          hideClanTagInTeams,
+          hideCard,
         );
 
         const joinResult = gm.joinClient(client, clientMsg.gameID);

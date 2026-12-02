@@ -20,6 +20,7 @@ import {
   LogSeverity,
   PublicLobbyMessage,
   PublicLobbyMessageSchema,
+  ServerLobbyInfoMessageSchema,
   ServerMessage,
   ServerMessageSchema,
 } from "@openfront/shared/WireSchemas";
@@ -459,6 +460,41 @@ describe("zbin wire: server messages", () => {
       sctx,
     );
     expect(() => decodeServerMessage(bytes, cctx)).toThrow(ZbDecodeError);
+  });
+
+  it("round-trips lobby_info myFriends when populated and when omitted", () => {
+    const base = {
+      type: "lobby_info" as const,
+      myClientID: P1,
+      lobby: {
+        gameID: "gM3xQ1zR",
+        serverTime: 1_700_000_000_000,
+        clients: [
+          { clientID: P1, username: "alpha", clanTag: null },
+          { clientID: P2, username: "bravo", clanTag: "XY", verified: true },
+        ],
+      },
+    };
+    const withFriends = ServerLobbyInfoMessageSchema.parse({
+      ...base,
+      myFriends: [P2, P3],
+    });
+    expect(withFriends.myFriends).toEqual([P2, P3]);
+    expect(
+      decodeServerMessage(
+        encodeServerMessage(withFriends, undefined),
+        undefined,
+      ),
+    ).toEqual(withFriends);
+
+    const withoutFriends = ServerLobbyInfoMessageSchema.parse(base);
+    expect(withoutFriends.myFriends).toBeUndefined();
+    const decodedWithout = decodeServerMessage(
+      encodeServerMessage(withoutFriends, undefined),
+      undefined,
+    );
+    expect(decodedWithout).toEqual(withoutFriends);
+    expect("myFriends" in decodedWithout).toBe(false);
   });
 });
 

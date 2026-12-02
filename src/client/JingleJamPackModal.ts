@@ -3,6 +3,8 @@ import { html, nothing, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { broadcastFreshUserMe } from "./Cosmetics";
+import { isSteamShell } from "./DesktopShell";
 import { formatPackGbp } from "./JingleJamFeed";
 import {
   getMyPackRewards,
@@ -175,17 +177,21 @@ export class JingleJamPackModal extends BaseModal {
   // opened was never waiting.
   private thankFor(received: Set<PackTierId>): void {
     const got: PackTierId[] = [];
+    let arrived = false;
     const waiting = new Map(this.waiting);
     for (const [t, w] of this.waiting) {
       if (!received.has(t)) {
         if (!w.known) waiting.set(t, { ...w, known: true });
       } else {
         waiting.delete(t);
+        arrived = true;
         if (w.known) got.push(t);
       }
     }
     this.waiting = waiting;
     this.syncPoll();
+    // The cached profile predates the grant, so the Inventory wouldn't show it.
+    if (arrived) void broadcastFreshUserMe();
     if (got.length === 0) return;
     // Grants land in separate polls, so add to a thank-you still on screen.
     const all = new Set(got);
@@ -198,9 +204,12 @@ export class JingleJamPackModal extends BaseModal {
 
   private async donate(tier: PackTierId): Promise<void> {
     if (this.busy !== null) return;
-    // Opened inside the click, so popup blockers allow it, and pointed at Tiltify once
-    // the API answers. Cut off from this page before it goes anywhere.
-    const tab = window.open("", "_blank");
+    // On the web the tab is opened inside the click, so popup blockers allow it, and
+    // pointed at Tiltify once the API answers. Cut off from this page before it goes
+    // anywhere. The Steam shell sends only https links to the system browser and
+    // refuses a blank window, so there the link is opened once it is known.
+    const steam = isSteamShell();
+    const tab = steam ? null : window.open("", "_blank");
     if (tab) tab.opener = null;
     const session = this.session;
     // Read at the click: a lookup landing during the relay call could show the tier
@@ -216,7 +225,11 @@ export class JingleJamPackModal extends BaseModal {
     }
     this.busy = null;
     if (result.kind === "ok") {
-      if (tab && !tab.closed) {
+      if (steam) {
+        // Never a Window here: the shell denies every in-app window. The waiting
+        // row below keeps a link to Tiltify in case the browser didn't come up.
+        window.open(result.url, "_blank", "noopener,noreferrer");
+      } else if (tab && !tab.closed) {
         tab.location.href = result.url;
       } else {
         this.blockedUrl = result.url;

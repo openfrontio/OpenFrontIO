@@ -21,6 +21,11 @@ vi.mock("../../../src/client/Auth", () => ({
 vi.mock("../../../src/client/ApiBase", () => ({
   getApiBase: () => "https://api.example",
 }));
+const broadcastFreshUserMe = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("../../../src/client/Cosmetics", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  broadcastFreshUserMe,
+}));
 vi.mock("../../../src/client/Utils", () => ({
   translateText: (key: string, params?: Record<string, string>) =>
     params ? `${key} ${JSON.stringify(params)}` : key,
@@ -202,6 +207,28 @@ describe("<jj-pack-modal>", () => {
         DONATE,
       ),
     );
+  });
+
+  it("on Steam, opens the Tiltify link itself once the API answers", async () => {
+    window.openfrontDesktop = { steam: {} };
+    try {
+      vi.mocked(window.open).mockReturnValue(null);
+      await open(api(none));
+      donateBtn("pattern")!.click();
+      await vi.waitFor(() =>
+        expect(window.open).toHaveBeenCalledWith(
+          DONATE,
+          "_blank",
+          "noopener,noreferrer",
+        ),
+      );
+      expect(window.open).toHaveBeenCalledTimes(1);
+      await el.updateComplete;
+      expect(el.querySelector(".jj-pack-blocked")).toBe(null);
+      expect(el.querySelector(`a[href="${DONATE}"]`)).not.toBe(null);
+    } finally {
+      delete window.openfrontDesktop;
+    }
   });
 
   it("marks received tiers; pending ones say Tiltify is confirming, not Donate", async () => {
@@ -783,6 +810,23 @@ describe("<jj-pack-modal>", () => {
         expect(tierEl(tier)?.querySelector(".jj-pack-received")).not.toBe(null);
       },
     );
+
+    it("refreshes the profile once a grant lands, so the Inventory shows it", async () => {
+      broadcastFreshUserMe.mockClear();
+      await openAndDonate("bundle");
+      rewards = {
+        status: 200,
+        body: { pending: [{ tier: "bundle", at: "x" }] },
+      };
+      await tick(15_000);
+      expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+      rewards = {
+        status: 200,
+        body: { granted: [{ tier: "bundle", at: "x" }] },
+      };
+      await tick(15_000);
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    });
 
     it("thanks only for what was donated here, not what was already received", async () => {
       rewards = {

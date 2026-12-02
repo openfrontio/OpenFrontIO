@@ -51,6 +51,7 @@ import {
   CARD_ITEM_GROUP,
   type CardItemType,
   isCardItemType,
+  isOfferedCardItem,
 } from "./components/card/CardItems";
 import {
   clearPendingPurchase,
@@ -78,7 +79,11 @@ import {
 import { currentPrice } from "./SalePrice";
 import { storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
-import { UserSettings } from "./UserSettings";
+import {
+  UserSettings,
+  type CosmeticLoadout,
+  normalizedFlagKey,
+} from "./UserSettings";
 import { showToast, translateText } from "./Utils";
 
 export { currentPrice } from "./SalePrice";
@@ -2078,6 +2083,32 @@ export type ResolvedCosmetic = {
   packItems?: ResolvedCosmetic[];
 };
 
+/** A pack's card item, looked up in its own catalogue group: owned by its
+ * flare. Undefined for any other type, or one the catalogue no longer has. */
+function cardPackItem(
+  item: CosmeticPackItem,
+  cosmetics: Cosmetics,
+  flares: readonly string[],
+): ResolvedCosmetic | undefined {
+  if (!isCardItemType(item.type)) return undefined;
+  const card = (
+    cosmetics[CARD_ITEM_GROUP[item.type]] as
+      | Record<string, CardItem>
+      | undefined
+  )?.[item.name];
+  if (card === undefined || !isOfferedCardItem(item.type, card)) {
+    return undefined;
+  }
+  const key = `${item.type}:${item.name}`;
+  return {
+    type: item.type,
+    cosmetic: card,
+    colorPalette: null,
+    relationship: flares.includes(key) ? "owned" : "purchasable",
+    key,
+  };
+}
+
 /**
  * Resolves all cosmetics into a flat display-ready list with relationship
  * status and resolved color palettes. Callers can filter by relationship.
@@ -2196,10 +2227,15 @@ export function resolveCosmetics(
     });
   }
 
-  // Cosmetic packs. Items reference cosmetics resolved above (findPackItem).
+  // Cosmetic packs. Items reference cosmetics resolved above (findPackItem),
+  // or a card item (the Player bundle's trackers), which the flat list
+  // leaves to the Store's Card tab.
+  const packFlares =
+    userMeResponse === false ? [] : (userMeResponse.player.flares ?? []);
   for (const [packKey, pack] of Object.entries(cosmetics.packs ?? {})) {
     const packItems = pack.items.flatMap((item) => {
-      const found = findPackItem(item, result);
+      const found =
+        findPackItem(item, result) ?? cardPackItem(item, cosmetics, packFlares);
       return found ? [found] : [];
     });
     result.push({
@@ -2320,18 +2356,325 @@ export function resolvedToPlayerPattern(
   };
 }
 
+function pickRandomItem<T>(items: readonly T[], rng: () => number): T | null {
+  if (items.length === 0) return null;
+  const idx = Math.floor(rng() * items.length);
+  return items[Math.max(0, Math.min(items.length - 1, idx))];
+}
+
+type TerritoryOption = Pick<
+  PlayerCosmeticRefs,
+  "patternName" | "patternColorPaletteName" | "skinName"
+>;
+
+function collectWildcardPatterns(
+  cosmetics: Cosmetics,
+  add: (opt: TerritoryOption) => void,
+): void {
+  for (const pattern of Object.values(cosmetics.patterns)) {
+    const palettes = (pattern.colorPalettes ?? []).filter(
+      (cp) =>
+        !cp.isArchived && cosmetics.colorPalettes?.[cp.name] !== undefined,
+    );
+    if (palettes.length > 0) {
+      for (const cp of palettes) {
+        add({ patternName: pattern.name, patternColorPaletteName: cp.name });
+      }
+    } else {
+      add({ patternName: pattern.name });
+    }
+  }
+}
+
+function collectFlarePatterns(
+  flares: readonly string[],
+  cosmetics: Cosmetics,
+  add: (opt: TerritoryOption) => void,
+): void {
+  for (const flare of flares) {
+    if (!flare.startsWith("pattern:") || flare === "pattern:*") continue;
+    const [, name, palette] = flare.split(":");
+    const pattern = cosmetics.patterns[name];
+    if (!pattern) continue;
+    if (palette && !cosmetics.colorPalettes?.[palette]) continue;
+    add({
+      patternName: pattern.name,
+      ...(palette ? { patternColorPaletteName: palette } : {}),
+    });
+  }
+}
+
+function collectOwnedSkins(
+  flares: readonly string[],
+  cosmetics: Cosmetics,
+  add: (opt: TerritoryOption) => void,
+): void {
+  if (flares.includes("skin:*")) {
+    for (const skin of Object.values(cosmetics.skins ?? {})) {
+      add({ skinName: skin.name });
+    }
+    return;
+  }
+  for (const flare of flares) {
+    if (!flare.startsWith("skin:")) continue;
+    const skin = cosmetics.skins?.[flare.slice("skin:".length)];
+    if (skin) add({ skinName: skin.name });
+  }
+}
+
+function collectOwnedTerritoryOptions(
+  flares: readonly string[],
+  cosmetics: Cosmetics,
+): TerritoryOption[] {
+  const options: TerritoryOption[] = [];
+  const seen = new Set<string>();
+  const add = (opt: TerritoryOption) => {
+    const key = opt.skinName
+      ? `skin:${opt.skinName}`
+      : `pattern:${opt.patternName}:${opt.patternColorPaletteName ?? ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      options.push(opt);
+    }
+  };
+  if (flares.includes("pattern:*")) collectWildcardPatterns(cosmetics, add);
+  collectFlarePatterns(flares, cosmetics, add);
+  collectOwnedSkins(flares, cosmetics, add);
+  return options;
+}
+
+function collectOwnedFlagRefs(
+  flares: readonly string[],
+  cosmetics: Cosmetics,
+): string[] {
+  const wildcard = flares.includes("flag:*");
+  const out: string[] = [];
+  for (const [key, flag] of Object.entries(cosmetics.flags)) {
+    if (wildcard || flares.includes(`flag:${flag.name}`)) {
+      out.push(`flag:${key}`);
+    }
+  }
+  return out;
+}
+
+function collectOwnedCrownNames(
+  flares: readonly string[],
+  cosmetics: Cosmetics,
+): string[] {
+  const wildcard = flares.includes("crown:*");
+  const out: string[] = [];
+  for (const crown of Object.values(cosmetics.crowns ?? {})) {
+    if (wildcard || flares.includes(`crown:${crown.name}`)) {
+      out.push(crown.name);
+    }
+  }
+  return out;
+}
+
+function collectOwnedEffectsBySlot(
+  flares: readonly string[],
+  cosmetics: Cosmetics,
+): Map<string, string[]> {
+  const wildcard = flares.includes("effect:*");
+  const bySlot = new Map<string, string[]>();
+  for (const group of Object.values(cosmetics.effects ?? {})) {
+    if (!group) continue;
+    for (const effect of Object.values(group)) {
+      if (!wildcard && !flares.includes(`effect:${effect.name}`)) continue;
+      const slot =
+        effect.effectType === "nukeExplosion"
+          ? effect.attributes.nukeType
+          : effect.effectType;
+      if (!findEffectForSlot(cosmetics, slot, effect.name)) continue;
+      const list = bySlot.get(slot) ?? [];
+      list.push(effect.name);
+      bySlot.set(slot, list);
+    }
+  }
+  return bySlot;
+}
+
+/**
+ * Picks one random owned cosmetic per slot from `flares` + `cosmetics`.
+ * Falls back to `{}` when `cosmetics` is uncached or `flares` is empty.
+ */
+export function pickRandomOwnedCosmetics(
+  flares: readonly string[],
+  cosmetics: Cosmetics | null,
+  rng: () => number = Math.random,
+): PlayerCosmeticRefs {
+  if (!cosmetics || flares.length === 0) return {};
+  const refs: PlayerCosmeticRefs = {};
+  const territory = pickRandomItem(
+    collectOwnedTerritoryOptions(flares, cosmetics),
+    rng,
+  );
+  if (territory) Object.assign(refs, territory);
+  const colors = flares
+    .filter((f) => f.startsWith("color:"))
+    .map((f) => {
+      const parts = f.split(":");
+      return parts.length === 2 ? parts[1] : "";
+    })
+    .filter((c) => Boolean(c) && c !== "*");
+  const color = pickRandomItem(colors, rng);
+  if (color) refs.color = color;
+  const flag = pickRandomItem(collectOwnedFlagRefs(flares, cosmetics), rng);
+  if (flag) refs.flag = flag;
+  const crown = pickRandomItem(collectOwnedCrownNames(flares, cosmetics), rng);
+  if (crown) refs.crownName = crown;
+  const effects: Record<string, string> = {};
+  for (const [slot, names] of collectOwnedEffectsBySlot(flares, cosmetics)) {
+    const picked = pickRandomItem(names, rng);
+    if (picked) effects[slot] = picked;
+  }
+  if (Object.keys(effects).length > 0) refs.effects = effects;
+  return refs;
+}
+
+function resolveLoadoutTerritory(
+  patternRef: string | null,
+  flares: readonly string[],
+  cosmetics: Cosmetics | null,
+): TerritoryOption {
+  if (!patternRef || !cosmetics) return {};
+  if (patternRef.startsWith("skin:")) {
+    const skinName = patternRef.slice("skin:".length);
+    const skin = cosmetics.skins?.[skinName];
+    return skin &&
+      (flares.includes("skin:*") || flares.includes(`skin:${skin.name}`))
+      ? { skinName: skin.name }
+      : {};
+  }
+  const raw = patternRef.startsWith("pattern:")
+    ? patternRef.slice("pattern:".length)
+    : patternRef;
+  const [patternName, paletteName] = raw.split(":");
+  const pattern = cosmetics.patterns[patternName];
+  const flareName = paletteName
+    ? `pattern:${patternName}:${paletteName}`
+    : `pattern:${patternName}`;
+  if (
+    !pattern ||
+    (paletteName && cosmetics.colorPalettes?.[paletteName] === undefined) ||
+    (!flares.includes("pattern:*") && !flares.includes(flareName))
+  ) {
+    return {};
+  }
+  return {
+    patternName: pattern.name,
+    ...(paletteName ? { patternColorPaletteName: paletteName } : {}),
+  };
+}
+
+function resolveLoadoutFlag(
+  flagRef: string | null,
+  flares: readonly string[],
+  cosmetics: Cosmetics | null,
+): string | undefined {
+  if (!flagRef) return undefined;
+  const flag = normalizedFlagKey(flagRef);
+  if (flag.startsWith("country:") && flag !== "country:xx") return flag;
+  if (!flag.startsWith("flag:") || !cosmetics) return undefined;
+  const flagData = cosmetics.flags?.[flag.slice("flag:".length)];
+  return flagData &&
+    (flares.includes("flag:*") || flares.includes(`flag:${flagData.name}`))
+    ? flag
+    : undefined;
+}
+
+function resolveLoadoutEffects(
+  loadoutEffects: Record<string, string>,
+  flares: readonly string[],
+  cosmetics: Cosmetics | null,
+): Record<string, string> | undefined {
+  if (!cosmetics) return undefined;
+  const effects: Record<string, string> = {};
+  for (const [slot, name] of Object.entries(loadoutEffects)) {
+    const effect = findEffectForSlot(cosmetics, slot, name);
+    if (
+      effect &&
+      (flares.includes("effect:*") || flares.includes(`effect:${effect.name}`))
+    ) {
+      effects[slot] = effect.name;
+    }
+  }
+  return Object.keys(effects).length > 0 ? effects : undefined;
+}
+
+/**
+ * Resolves a saved `CosmeticLoadout` to `PlayerCosmeticRefs` without touching
+ * active `UserSettings` selections, dropping any unowned or missing items.
+ */
+export function resolveLoadoutCosmeticsRefs(
+  loadout: CosmeticLoadout,
+  flares: readonly string[],
+  cosmetics: Cosmetics | null,
+): PlayerCosmeticRefs {
+  const refs: PlayerCosmeticRefs = {
+    ...resolveLoadoutTerritory(loadout.pattern, flares, cosmetics),
+  };
+  const flag = resolveLoadoutFlag(loadout.flag, flares, cosmetics);
+  if (flag) refs.flag = flag;
+  const crown = loadout.crown ? cosmetics?.crowns?.[loadout.crown] : undefined;
+  if (
+    crown &&
+    (flares.includes("crown:*") || flares.includes(`crown:${crown.name}`))
+  ) {
+    refs.crownName = crown.name;
+  }
+  const effects = resolveLoadoutEffects(loadout.effects, flares, cosmetics);
+  if (effects) refs.effects = effects;
+  return refs;
+}
+
+async function resolveAnonymizedCosmeticsRefs(
+  userSettings: UserSettings,
+  userMe: UserMeResponse | false,
+): Promise<PlayerCosmeticRefs | null> {
+  const mode = userSettings.anonymizeCosmeticsMode();
+  if (mode === "disable") return {};
+  if (mode === "unchanged") return null;
+  if (mode === "random_cosmetics") {
+    const cached = getCachedCosmetics();
+    if (!cached) {
+      void fetchCosmetics();
+      return {};
+    }
+    return userMe
+      ? pickRandomOwnedCosmetics(userMe.player.flares ?? [], cached)
+      : {};
+  }
+  const picked = pickRandomItem(userSettings.getLoadouts(), Math.random);
+  if (!picked) return {};
+  const cosmetics = await fetchCosmetics();
+  return resolveLoadoutCosmeticsRefs(
+    picked,
+    userMe ? (userMe.player.flares ?? []) : [],
+    cosmetics,
+  );
+}
+
 // `verified` is passed in rather than looked up: the caller has already
 // resolved what name the player is joining under (see resolvePlayerName), and
 // the badge has to agree with that exact decision. Reading it back out of the
 // DOM here was the same missing seam.
 export async function getPlayerCosmeticsRefs(
-  opts: { verified?: boolean } = {},
+  opts: { verified?: boolean; anonymized?: boolean } = {},
 ): Promise<PlayerCosmeticRefs> {
   const userSettings = new UserSettings();
   // Resolve the profile first: getUserMe activates the per-player cosmetics
   // scope (UserSettings.setPlayerId), which must happen before selections are
   // read below.
-  await getUserMe();
+  const initialMe = await getUserMe();
+  if (opts.anonymized) {
+    const anonymizedRefs = await resolveAnonymizedCosmeticsRefs(
+      userSettings,
+      initialMe,
+    );
+    if (anonymizedRefs !== null) return anonymizedRefs;
+    opts = { ...opts, verified: false };
+  }
   const cosmetics = await fetchCosmetics();
   let pattern: PlayerPattern | null =
     userSettings.getSelectedPatternName(cosmetics);
@@ -2501,12 +2844,16 @@ export async function getPlayerCosmeticsRefs(
 }
 
 export async function getPlayerCosmetics(
-  opts: { verified?: boolean } = {},
+  opts: { verified?: boolean; anonymized?: boolean } = {},
 ): Promise<PlayerCosmetics> {
   const refs = await getPlayerCosmeticsRefs(opts);
   const cosmetics = await fetchCosmetics();
 
   const result: PlayerCosmetics = {};
+
+  if (refs.color) {
+    result.color = { color: refs.color };
+  }
 
   if (refs.flag) {
     result.flag = await resolveFlagUrl(refs.flag);
