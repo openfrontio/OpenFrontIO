@@ -4,7 +4,11 @@ import {
   GameType,
   maps,
 } from "@openfront/engine-api/game/GameTypes";
-import { GAME_ID_REGEX, GameConfig } from "@openfront/engine-api/Schemas";
+import {
+  ClientID,
+  GAME_ID_REGEX,
+  GameConfig,
+} from "@openfront/engine-api/Schemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
 import { boostWouldMoveLobby } from "@openfront/shared/LobbyBoost";
@@ -88,6 +92,7 @@ export class JoinLobbyModal extends BaseModal {
   @state() private gameConfig: GameConfig | null = null;
   @state() private currentLobbyId: string = "";
   @state() private currentClientID: string = "";
+  @state() private myFriends: ClientID[] = [];
   @state() private nationCount: number = 0;
   // The scenario the lobby starts from, if the host picked one.
   @state() private scenario: LobbyScenarioRef | null = null;
@@ -165,6 +170,7 @@ export class JoinLobbyModal extends BaseModal {
   private readonly handleLobbyInfo = (event: LobbyInfoEvent) => {
     const lobby = event.lobby;
     this.currentClientID = event.myClientID;
+    this.myFriends = event.myFriends ?? [];
     // Only stop showing spinner when we have player info
     if (this.isConnecting && lobby.clients) {
       this.isConnecting = false;
@@ -420,6 +426,7 @@ export class JoinLobbyModal extends BaseModal {
                             .clients=${this.players}
                             .lobbyCreatorClientID=${hostClientID}
                             .currentClientID=${this.currentClientID}
+                            .myFriends=${this.myFriends}
                             .anonymizeNames=${
                               this.gameConfig?.anonymizeNames ?? false
                             }
@@ -809,6 +816,7 @@ export class JoinLobbyModal extends BaseModal {
     this.currentLobbyId = lobbyId;
     // clientID will be assigned by server via lobby_info message
     this.currentClientID = "";
+    this.myFriends = [];
     this.gameConfig = null;
     this.players = [];
     this.nationCount = 0;
@@ -834,6 +842,7 @@ export class JoinLobbyModal extends BaseModal {
     this.stopLobbyUpdates();
     this.currentLobbyId = "";
     this.currentClientID = "";
+    this.myFriends = [];
     this.isConnecting = false;
   }
 
@@ -872,6 +881,7 @@ export class JoinLobbyModal extends BaseModal {
     this.players = [];
     this.currentLobbyId = "";
     this.currentClientID = "";
+    this.myFriends = [];
     this.nationCount = 0;
     this.scenario = null;
     this.lobbyStartAt = null;

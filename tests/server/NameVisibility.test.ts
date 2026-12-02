@@ -1,4 +1,7 @@
-import { GameMode } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameMode,
+  HumansVsNations,
+} from "@openfront/engine-api/game/GameTypes";
 import { GameStartInfo } from "@openfront/engine-api/Schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "../../src/server/Client";
@@ -125,6 +128,118 @@ describe("startInfoFor: admin clan-tag reveal in FFA", () => {
     // ...but other players' usernames are still anonymized.
     expect(player(info, "alice").username).not.toBe("AliceReal");
   });
+});
+
+describe("startInfoFor: strips friends for all players", () => {
+  const roster = () => [
+    makeClient({
+      clientID: "admin",
+      username: "AdminReal",
+      publicId: "a-pub",
+      friends: ["b-pub"],
+    }),
+    makeClient({
+      clientID: "alice",
+      username: "AliceReal",
+      publicId: "b-pub",
+      friends: ["a-pub"],
+    }),
+  ];
+  const makeStartInfo = () =>
+    ({
+      gameID: "g1000000",
+      lobbyCreatedAt: 0,
+      config: {},
+      players: [
+        {
+          clientID: "admin",
+          username: "AdminReal",
+          clanTag: "ADM",
+          friends: ["alice"],
+        },
+        {
+          clientID: "alice",
+          username: "AliceReal",
+          clanTag: "AAA",
+          friends: ["admin"],
+        },
+      ],
+    }) as unknown as GameStartInfo;
+
+  it.each([
+    { gameMode: GameMode.FFA, anonymizeNames: false, isAdmin: false },
+    { gameMode: GameMode.FFA, anonymizeNames: false, isAdmin: true },
+    { gameMode: GameMode.Team, anonymizeNames: false, isAdmin: false },
+    { gameMode: GameMode.Team, anonymizeNames: false, isAdmin: true },
+    { gameMode: GameMode.FFA, anonymizeNames: true, isAdmin: false },
+    { gameMode: GameMode.FFA, anonymizeNames: true, isAdmin: true },
+    { gameMode: GameMode.Team, anonymizeNames: true, isAdmin: false },
+    { gameMode: GameMode.Team, anonymizeNames: true, isAdmin: true },
+  ])(
+    "strips friends in $gameMode (anonymize=$anonymizeNames, admin=$isAdmin) without mutating inputs",
+    ({ gameMode, anonymizeNames, isAdmin }) => {
+      const real = makeStartInfo();
+      const wire = makeStartInfo();
+      const info = visibility(roster(), {
+        gameMode,
+        anonymizeNames,
+      }).startInfoFor("admin", isAdmin, real, wire);
+      for (const p of info.players) {
+        expect(p.friends).toBeUndefined();
+      }
+      expect(real.players[0].friends).toEqual(["alice"]);
+      expect(wire.players[0].friends).toEqual(["alice"]);
+    },
+  );
+});
+
+describe("lobbyClients: never emits friends", () => {
+  const roster = () => [
+    makeClient({
+      clientID: "alice",
+      username: "AliceReal",
+      publicId: "alice-pub",
+      friends: ["bob-pub"],
+    }),
+    makeClient({
+      clientID: "bob",
+      username: "BobReal",
+      publicId: "bob-pub",
+      friends: ["alice-pub"],
+    }),
+  ];
+
+  it.each([
+    {
+      anonymizeNames: false,
+      viewer: "alice" as string | undefined,
+      nameReveals: [] as string[],
+    },
+    {
+      anonymizeNames: true,
+      viewer: "alice" as string | undefined,
+      nameReveals: [] as string[],
+    },
+    {
+      anonymizeNames: true,
+      viewer: "alice" as string | undefined,
+      nameReveals: ["alice"],
+    },
+    { anonymizeNames: false, viewer: undefined, nameReveals: [] as string[] },
+    { anonymizeNames: true, viewer: undefined, nameReveals: [] as string[] },
+  ])(
+    "omits friends for anonymize=$anonymizeNames viewer=$viewer reveals=$nameReveals",
+    ({ anonymizeNames, viewer, nameReveals }) => {
+      const active = roster();
+      const entries = visibility(active, {
+        anonymizeNames,
+        nameReveals,
+      }).lobbyClients(viewer, active);
+      for (const entry of entries) {
+        expect("friends" in entry).toBe(false);
+      }
+    },
+  );
 });
 
 describe("anonName", () => {
@@ -287,5 +402,150 @@ describe("lobbyClients: the card background", () => {
     ]);
     expect(entry(v, "bob", "alice").cardBackground).toBe("bg_pacific");
     expect(entry(v, "carol", "alice")).not.toHaveProperty("cardBackground");
+  });
+});
+
+describe("startInfoFor: clan-tag visibility for nameReveals and self under anonymizeNames", () => {
+  const roster = () => [
+    makeClient({
+      clientID: "host",
+      username: "HostReal",
+      publicId: "host-pub",
+      clanTag: "HST",
+    }),
+    makeClient({
+      clientID: "alice",
+      username: "AliceReal",
+      publicId: "alice-pub",
+      clanTag: "AAA",
+    }),
+    makeClient({
+      clientID: "bob",
+      username: "BobReal",
+      publicId: "bob-pub",
+      clanTag: "AAA",
+    }),
+    makeClient({
+      clientID: "carol",
+      username: "CarolReal",
+      publicId: "carol-pub",
+      clanTag: "BBB",
+    }),
+  ];
+
+  const makePair = (teamResolved: boolean) => {
+    const basePlayers = [
+      {
+        clientID: "host",
+        username: "HostReal",
+        clanTag: "HST",
+        teamIndex: teamResolved ? 0 : undefined,
+      },
+      {
+        clientID: "alice",
+        username: "AliceReal",
+        clanTag: "AAA",
+        teamIndex: teamResolved ? 1 : undefined,
+      },
+      {
+        clientID: "bob",
+        username: "BobReal",
+        clanTag: "AAA",
+        teamIndex: teamResolved ? 1 : undefined,
+      },
+      {
+        clientID: "carol",
+        username: "CarolReal",
+        clanTag: "BBB",
+        teamIndex: teamResolved ? 2 : undefined,
+      },
+    ];
+    const real = {
+      gameID: "g1000000",
+      lobbyCreatedAt: 0,
+      config: {},
+      players: basePlayers,
+    } as unknown as GameStartInfo;
+    const wire = {
+      ...real,
+      players: basePlayers.map((p) => ({ ...p, clanTag: null })),
+    } as unknown as GameStartInfo;
+    return { real, wire };
+  };
+
+  it("Team with resolved teamIndex: nameReveals and self see clanTags; teammate-only stays null", () => {
+    const { real, wire } = makePair(true);
+    const v = visibility(
+      roster(),
+      {
+        gameMode: GameMode.Team,
+        anonymizeNames: true,
+        nameReveals: ["host"],
+      },
+      [["host-pub"], ["alice-pub", "bob-pub"], ["carol-pub"]],
+    );
+
+    const hostInfo = v.startInfoFor("host", false, real, wire);
+    expect(player(hostInfo, "host").clanTag).toBe("HST");
+    expect(player(hostInfo, "alice").clanTag).toBe("AAA");
+    expect(player(hostInfo, "carol").clanTag).toBe("BBB");
+
+    const aliceInfo = v.startInfoFor("alice", false, real, wire);
+    expect(player(aliceInfo, "alice").clanTag).toBe("AAA"); // self
+    expect(player(aliceInfo, "bob").clanTag).toBeNull(); // teammate-only
+    expect(player(aliceInfo, "carol").clanTag).toBeNull(); // opponent
+  });
+
+  it("FFA and HumansVsNations: nameReveals and self see clanTags even without teamIndex", () => {
+    const { real, wire } = makePair(false);
+    for (const cfg of [
+      { gameMode: GameMode.FFA },
+      { gameMode: GameMode.Team, playerTeams: HumansVsNations },
+    ]) {
+      const v = visibility(roster(), {
+        ...cfg,
+        anonymizeNames: true,
+        nameReveals: ["host"],
+      });
+      const hostInfo = v.startInfoFor("host", false, real, wire);
+      expect(player(hostInfo, "alice").clanTag).toBe("AAA");
+      const aliceInfo = v.startInfoFor("alice", false, real, wire);
+      expect(player(aliceInfo, "alice").clanTag).toBe("AAA");
+      expect(player(aliceInfo, "bob").clanTag).toBeNull();
+    }
+  });
+
+  it("disableClanTags or unresolved Team mode: keeps clanTag stripped for non-admin nameReveals", () => {
+    const resolved = makePair(true);
+    const disabled = visibility(roster(), {
+      gameMode: GameMode.Team,
+      disableClanTags: true,
+      anonymizeNames: true,
+      nameReveals: ["host"],
+    });
+    expect(
+      player(
+        disabled.startInfoFor("host", false, resolved.real, resolved.wire),
+        "alice",
+      ).clanTag,
+    ).toBeNull();
+
+    const unresolved = makePair(false);
+    const noTeamIndex = visibility(roster(), {
+      gameMode: GameMode.Team,
+      anonymizeNames: true,
+      nameReveals: ["host"],
+    });
+    expect(
+      player(
+        noTeamIndex.startInfoFor(
+          "host",
+          false,
+          unresolved.real,
+          unresolved.wire,
+        ),
+        "alice",
+      ).clanTag,
+    ).toBeNull();
   });
 });
