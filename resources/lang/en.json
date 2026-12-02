@@ -1072,6 +1072,7 @@
     "disconnect": "Disconnect",
     "effect": {
       "adrenaline": "Adrenaline",
+      "airstrike": "Airstrike",
       "backstab": "Backstab",
       "berserk": "Berserk",
       "blur": "Blurry Vision",
@@ -1089,6 +1090,7 @@
       "invert_colors": "Inverted Colors",
       "land_grab": "Land Grab",
       "mystery_box": "Mystery Box",
+      "nuke_strike": "Nuke Strike",
       "plague": "Plague",
       "recession": "Recession",
       "reinforcements": "Reinforcements",
@@ -1099,6 +1101,7 @@
       "zoom_out": "Zoom Out"
     },
     "error": "Couldn't connect to Crowd Control. Please try again.",
+    "mystery_box_result": "a Mystery Box: {effect}",
     "sign_in": "Sign in (code {code})",
     "sign_in_prompt": "Sign in to Crowd Control in your browser to link your account.",
     "title": "Crowd Control",

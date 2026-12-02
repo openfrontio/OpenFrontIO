@@ -4,7 +4,6 @@ import {
   CrowdControlGameEffect,
   CrowdControlGameEffects,
   CrowdControlInstantEffect,
-  CrowdControlInstantEffects,
 } from "@openfront/engine-api/Schemas";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { zInt, zPlayerRef } from "@openfront/engine-lib/snapshot/SnapshotType";
@@ -19,6 +18,7 @@ import type {
 } from "../snapshot/SnapshotContext";
 import { AttackExecution } from "./AttackExecution";
 import { structureExecution } from "./ConstructionExecution";
+import { NukeExecution } from "./NukeExecution";
 import { RetreatExecution } from "./RetreatExecution";
 
 export const CROWD_CONTROL_GIFT_GOLD_MIN = 50_000n;
@@ -39,10 +39,6 @@ const STRUCTURES = [
   UnitType.MissileSilo,
 ] as const;
 
-const MYSTERY_BOX_EFFECTS = CrowdControlInstantEffects.filter(
-  (e) => e !== "mystery_box",
-);
-
 export class CrowdControlExecution implements Execution {
   private mg: Game;
   private ticksLeft = 0;
@@ -51,6 +47,7 @@ export class CrowdControlExecution implements Execution {
     private player: Player,
     private effect: CrowdControlGameEffect,
     private durationSec: number | undefined = undefined,
+    private stop = false,
   ) {}
 
   // Effects land in init: GameImpl ticks the running executions before it
@@ -59,6 +56,18 @@ export class CrowdControlExecution implements Execution {
     this.mg = mg;
     if (mg.config().gameConfig().crowdControl !== true) {
       console.warn(`crowd_control intent in a game without crowdControl`);
+      return;
+    }
+    if (this.stop) {
+      for (const exec of mg.executions()) {
+        if (
+          exec instanceof CrowdControlExecution &&
+          exec.player === this.player &&
+          exec.effect === this.effect
+        ) {
+          exec.ticksLeft = 0;
+        }
+      }
       return;
     }
     if (!this.player.isAlive()) return;
@@ -187,8 +196,11 @@ export class CrowdControlExecution implements Execution {
           this.mg.addExecution(new RetreatExecution(p, attack.id()));
         }
         break;
-      case "mystery_box":
-        this.applyInstant(random.randElement(MYSTERY_BOX_EFFECTS), random);
+      case "nuke_strike":
+        this.nukeStrike(p, random);
+        break;
+      case "airstrike":
+        this.airstrike(random);
         break;
       default:
         assertNever(effect);
@@ -218,16 +230,9 @@ export class CrowdControlExecution implements Execution {
     let built = 0;
     for (let i = 0; i < FREE_BUILD_ATTEMPTS && built < count; i++) {
       const tile = random.randElement(candidates);
-      const cost = this.mg.unitInfo(type).cost(this.mg, this.player);
-      // canBuild needs the gold on hand and buildUnit spends it. setGold,
-      // unlike addGold, doesn't count it as income.
-      this.player.setGold(this.player.gold() + cost);
-      const spawn = this.player.canBuild(type, tile);
-      if (spawn === false) {
-        this.player.setGold(this.player.gold() - cost);
-        continue;
-      }
-      const unit = this.player.buildUnit(type, spawn, {});
+      const spawn = this.player.canBuild(type, tile, null, true);
+      if (spawn === false) continue;
+      const unit = this.player.buildUnit(type, spawn, {}, true);
       this.mg.addExecution(structureExecution(unit));
       built++;
     }
@@ -368,11 +373,48 @@ export class CrowdControlExecution implements Execution {
     );
   }
 
+  // An atom bomb from the top of the map onto a random tile of the target,
+  // free-launched so it needs no silo or gold. The streamer owns it even when
+  // it lands on them, so their own SAMs won't shoot it down.
+  private nukeStrike(target: Player, random: PseudoRandom): void {
+    if (this.mg.config().isUnitDisabled(UnitType.AtomBomb)) return;
+    const tiles = [...target.tiles()];
+    if (tiles.length === 0) return;
+    const dst = random.randElement(tiles);
+    this.mg.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        this.player,
+        dst,
+        this.mg.ref(this.mg.x(dst), 0),
+        -1,
+        0,
+        true,
+        true,
+      ),
+    );
+  }
+
+  private airstrike(random: PseudoRandom): void {
+    const rivals = this.player
+      .nearby()
+      .filter(
+        (n): n is Player =>
+          n.isPlayer() &&
+          n.isAlive() &&
+          !this.player.isFriendly(n) &&
+          !this.player.isOnSameTeam(n),
+      );
+    if (rivals.length === 0) return;
+    this.nukeStrike(random.randElement(rivals), random);
+  }
+
   snapshot(w: SnapshotWriter): ExecRecord {
     return CrowdControlExecutionSnapshot.write({
       player: w.player(this.player),
       effect: this.effect,
       durationSec: this.durationSec ?? null,
+      stop: this.stop,
       initialized: this.mg !== undefined,
       ticksLeft: this.ticksLeft,
     });
@@ -383,6 +425,7 @@ export class CrowdControlExecution implements Execution {
     this.player = r.player(s.player);
     this.effect = s.effect;
     this.durationSec = s.durationSec ?? undefined;
+    this.stop = s.stop;
     this.ticksLeft = s.ticksLeft;
   }
 }
@@ -391,6 +434,7 @@ const CrowdControlStateSchema = z.object({
   player: zPlayerRef(),
   effect: z.enum(CrowdControlGameEffects),
   durationSec: zInt().nullable(),
+  stop: z.boolean(),
   initialized: z.boolean(),
   ticksLeft: zInt(),
 });

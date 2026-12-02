@@ -1417,6 +1417,7 @@ export class PlayerImpl implements Player {
     type: T,
     spawnTile: TileRef,
     params: UnitParams<T>,
+    free = false,
   ): Unit {
     if (this.mg.config().isUnitDisabled(type)) {
       throw new Error(
@@ -1424,7 +1425,7 @@ export class PlayerImpl implements Player {
       );
     }
 
-    const cost = this.mg.unitInfo(type).cost(this.mg, this);
+    const cost = free ? 0n : this.mg.unitInfo(type).cost(this.mg, this);
     const b = new UnitImpl(
       type,
       this.mg,
@@ -1602,8 +1603,9 @@ export class PlayerImpl implements Player {
     unitType: UnitType,
     targetTile: TileRef,
     validTiles: TileRef[] | null = null,
+    free = false,
   ): TileRef | false {
-    if (!this.canBuildUnitType(unitType)) {
+    if (!this.canBuildUnitType(unitType, free ? 0n : null)) {
       return false;
     }
 

@@ -203,10 +203,24 @@
         "category": ["Chaos"],
         "group": ["gameplay"]
       },
+      "nuke_strike": {
+        "name": "Nuke Strike",
+        "price": 500,
+        "description": "An atom bomb falls on a random part of the streamer's territory",
+        "category": ["Chaos"],
+        "group": ["gameplay"]
+      },
+      "airstrike": {
+        "name": "Airstrike",
+        "price": 400,
+        "description": "An atom bomb falls on one of the streamer's neighbours, on the house",
+        "category": ["Chaos"],
+        "group": ["gameplay"]
+      },
       "mystery_box": {
         "name": "Mystery Box",
         "price": 150,
-        "description": "A random gameplay effect. Could be good, could be very bad",
+        "description": "A random gameplay effect, revealed when it lands. Could be good, could be very bad",
         "category": ["Chaos"],
         "group": ["gameplay"]
       }

@@ -180,8 +180,38 @@ describe("CrowdControlExecution", () => {
     expect(player.outgoingAttacks()).toHaveLength(0);
   });
 
-  test("mystery_box applies some effect", () => {
-    expect(() => run("mystery_box")).not.toThrow();
+  test("nuke_strike drops a free atom bomb on the streamer", () => {
+    run("land_grab");
+    const before = player.numTilesOwned();
+    const launches = vi.spyOn(game.stats(), "bombLaunch");
+    run("nuke_strike");
+    executeTicks(game, 1);
+    expect(player.units(UnitType.AtomBomb)).toHaveLength(1);
+    expect(player.gold()).toBeGreaterThanOrEqual(400_000n);
+    executeTicks(game, 200);
+    expect(player.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(player.numTilesOwned()).toBeLessThan(before);
+    expect(launches).not.toHaveBeenCalled();
+  });
+
+  test("airstrike drops a free atom bomb on a neighbour", () => {
+    const rival = neighbour(PlayerType.Human, 400);
+    const before = rival.numTilesOwned();
+    run("airstrike");
+    executeTicks(game, 200);
+    expect(rival.numTilesOwned()).toBeLessThan(before);
+  });
+
+  test("a stop intent ends the player's running timed effect", () => {
+    const exec = new CrowdControlExecution(player, "famine", 60);
+    game.addExecution(exec);
+    executeTicks(game, 1);
+    expect(exec.isActive()).toBe(true);
+    game.addExecution(
+      new CrowdControlExecution(player, "famine", undefined, true),
+    );
+    executeTicks(game, 1);
+    expect(exec.isActive()).toBe(false);
   });
 
   test("gold_rush doubles income for its duration, then stops", () => {
@@ -241,6 +271,12 @@ describe("CrowdControlExecution", () => {
     expect(restored.player(info.id).gold()).toBeGreaterThanOrEqual(
       CROWD_CONTROL_GIFT_GOLD_MIN,
     );
+  });
+
+  test("a free-launched nuke survives a snapshot mid-flight", async () => {
+    run("nuke_strike");
+    executeTicks(game, 2);
+    await expectSnapshotRoundTrip(game, "plains", 5);
   });
 
   test("survives a snapshot mid-way through a timed effect", async () => {

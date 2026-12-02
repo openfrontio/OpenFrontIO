@@ -150,6 +150,7 @@ export class Executor {
           player,
           intent.effect,
           intent.durationSec,
+          intent.stop === true,
         );
       default:
         throw new Error(`intent type ${intent} not found`);

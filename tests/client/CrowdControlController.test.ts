@@ -17,6 +17,7 @@ function harness(opts: { crowdControl?: boolean } = {}) {
       isReplay: () => false,
       isIntentionalSpectator: () => false,
       gameConfig: () => ({ crowdControl: opts.crowdControl }),
+      isUnitDisabled: () => false,
     }),
     myPlayer: () => ({
       hasSpawned: () => spawned,
@@ -46,7 +47,7 @@ function harness(opts: { crowdControl?: boolean } = {}) {
   const intents: string[] = [];
   const durations: (number | undefined)[] = [];
   eventBus.on(SendCrowdControlIntentEvent, (e) => {
-    intents.push(e.effect);
+    intents.push(e.stop === true ? `stop:${e.effect}` : e.effect);
     durations.push(e.durationSec);
   });
   const transform = { centerAll: vi.fn() } as unknown as TransformHandler;
@@ -148,6 +149,35 @@ describe("CrowdControlController", () => {
     h.apply("gold_rush");
     expect(h.durations).toEqual([12, 30]);
     h.controller.stop();
+  });
+
+  test("a streamer cancel stops a timed gameplay effect in the game", () => {
+    const h = harness({ crowdControl: true });
+    h.apply("famine", 20);
+    h.handler()!.cancel("famine");
+    expect(h.intents).toEqual(["famine", "stop:famine"]);
+    expect(h.reports).toEqual([]);
+    h.controller.stop();
+  });
+
+  test("a mystery box sends a random effect that would do something", () => {
+    const h = harness({ crowdControl: true });
+    for (let i = 0; i < 20; i++) {
+      h.apply("mystery_box");
+    }
+    expect(h.intents).toHaveLength(20);
+    // No buildings, alliances or attacks to hit.
+    for (const banned of [
+      "earthquake",
+      "renovation",
+      "backstab",
+      "cold_feet",
+    ]) {
+      expect(h.intents).not.toContain(banned);
+    }
+    h.controller.stop();
+
+    expect(harness().apply("mystery_box").status).toBe("failTemporary");
   });
 
   test("refunds an effect that would do nothing", () => {

@@ -1,4 +1,8 @@
-import { CrowdControlTimedEffect } from "@openfront/engine-api/Schemas";
+import {
+  CrowdControlGameEffect,
+  CrowdControlGameEffects,
+  CrowdControlTimedEffect,
+} from "@openfront/engine-api/Schemas";
 import { EventBus } from "@openfront/shared/EventBus";
 import { TransformHandler } from "../TransformHandler";
 import { SendCrowdControlIntentEvent } from "../Transport";
@@ -13,6 +17,7 @@ import {
   isGameEffect,
   isScreenEffect,
   isTimedGameEffect,
+  MYSTERY_BOX,
 } from "./CrowdControlEffects";
 import {
   CrowdControlEffectRequest,
@@ -78,10 +83,10 @@ export class CrowdControlController {
 
   private apply(request: CrowdControlEffectRequest): CrowdControlOutcome {
     const id = request.effectID;
-    if (!isScreenEffect(id) && !isGameEffect(id)) {
+    const gameplay = isGameEffect(id) || id === MYSTERY_BOX;
+    if (!isScreenEffect(id) && !gameplay) {
       return { status: "failPermanent", message: "Unknown effect" };
     }
-    const config = this.gameView.config();
     const me = this.gameView.myPlayer();
     if (me === null || !me.hasSpawned() || !me.isAlive()) {
       return { status: "failTemporary", message: "Player is not in play" };
@@ -91,8 +96,14 @@ export class CrowdControlController {
     }
 
     let outcome: CrowdControlOutcome;
-    if (isGameEffect(id)) {
-      if (config.gameConfig().crowdControl !== true) {
+    let name = translateText(`crowd_control.effect.${id}`);
+    if (isScreenEffect(id)) {
+      outcome = this.applyScreenEffect(request, id);
+      if (outcome.status !== "success" && outcome.status !== "timed") {
+        return outcome;
+      }
+    } else {
+      if (this.gameView.config().gameConfig().crowdControl !== true) {
         return {
           status: "failTemporary",
           message: "Gameplay effects are off in this game",
@@ -101,37 +112,60 @@ export class CrowdControlController {
       if (this.gameView.inSpawnPhase()) {
         return { status: "failTemporary", message: "Game has not started" };
       }
-      if (!gameEffectApplies(id, me)) {
-        return { status: "failTemporary", message: "Nothing to affect" };
-      }
-      if (isTimedGameEffect(id)) {
-        if (this.isRunning(id)) {
+      let effect: CrowdControlGameEffect;
+      if (isGameEffect(id)) {
+        if (isTimedGameEffect(id) && this.isRunning(id)) {
           return { status: "failTemporary", message: "Already running" };
         }
-        const sec = clampDurationSec(
-          request.durationSec ?? CrowdControlTimedGameEffects[id].durationSec,
-        );
-        this.eventBus.emit(new SendCrowdControlIntentEvent(id, sec));
-        outcome = this.track(request.requestID, id, sec * 1000);
+        if (!gameEffectApplies(id, me, this.gameView)) {
+          return { status: "failTemporary", message: "Nothing to affect" };
+        }
+        effect = id;
       } else {
-        this.eventBus.emit(new SendCrowdControlIntentEvent(id));
-        outcome = { status: "success" };
+        const options = CrowdControlGameEffects.filter(
+          (e) =>
+            !(isTimedGameEffect(e) && this.isRunning(e)) &&
+            gameEffectApplies(e, me, this.gameView),
+        );
+        if (options.length === 0) {
+          return { status: "failTemporary", message: "Nothing to affect" };
+        }
+        effect = options[Math.floor(Math.random() * options.length)];
+        name = translateText("crowd_control.mystery_box_result", {
+          effect: translateText(`crowd_control.effect.${effect}`),
+        });
       }
-    } else {
-      outcome = this.applyScreenEffect(request, id);
-      if (outcome.status !== "success" && outcome.status !== "timed") {
-        return outcome;
-      }
+      outcome = this.sendGameEffect(
+        request.requestID,
+        effect,
+        effect === id ? request.durationSec : null,
+      );
     }
 
     showToast(
       translateText("crowd_control.toast", {
         name: request.requester ?? translateText("crowd_control.a_viewer"),
-        effect: translateText(`crowd_control.effect.${id}`),
+        effect: name,
       }),
       "green",
     );
     return outcome;
+  }
+
+  private sendGameEffect(
+    requestID: string,
+    effect: CrowdControlGameEffect,
+    durationSec: number | null,
+  ): CrowdControlOutcome {
+    if (!isTimedGameEffect(effect)) {
+      this.eventBus.emit(new SendCrowdControlIntentEvent(effect));
+      return { status: "success" };
+    }
+    const sec = clampDurationSec(
+      durationSec ?? CrowdControlTimedGameEffects[effect].durationSec,
+    );
+    this.eventBus.emit(new SendCrowdControlIntentEvent(effect, sec));
+    return this.track(requestID, effect, sec * 1000);
   }
 
   private applyScreenEffect(
@@ -211,10 +245,19 @@ export class CrowdControlController {
     );
   }
 
-  // report is false when Crowd Control already knows the effect ended.
+  // report is false when the streamer cancelled the effect, so Crowd Control
+  // already knows it ended but the engine doesn't.
   private end(requestID: string, report: boolean): void {
-    if (!this.active.delete(requestID)) return;
-    if (report) this.service.reportTimed(requestID, "timedEnd");
+    const active = this.active.get(requestID);
+    if (active === undefined) return;
+    this.active.delete(requestID);
+    if (report) {
+      this.service.reportTimed(requestID, "timedEnd");
+    } else if (isTimedGameEffect(active.effect)) {
+      this.eventBus.emit(
+        new SendCrowdControlIntentEvent(active.effect, undefined, true),
+      );
+    }
     this.render();
   }
 

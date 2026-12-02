@@ -200,6 +200,7 @@ export class SendCrowdControlIntentEvent implements GameEvent {
   constructor(
     public readonly effect: CrowdControlGameEffect,
     public readonly durationSec?: number,
+    public readonly stop?: boolean,
   ) {}
 }
 
@@ -387,6 +388,7 @@ export class Transport {
         type: "crowd_control",
         effect: e.effect,
         durationSec: e.durationSec,
+        stop: e.stop,
       }),
     );
 

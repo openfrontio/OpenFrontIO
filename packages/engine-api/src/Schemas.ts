@@ -620,7 +620,8 @@ export const CrowdControlInstantEffects = [
   "diplomatic_incident",
   "berserk",
   "cold_feet",
-  "mystery_box",
+  "nuke_strike",
+  "airstrike",
 ] as const;
 // These last for the request's duration, in game time.
 export const CrowdControlTimedEffects = [
@@ -641,10 +642,12 @@ export type CrowdControlGameEffect = (typeof CrowdControlGameEffects)[number];
 // Crowd Control lets streamers set a timed effect's length within these bounds.
 export const CROWD_CONTROL_MAX_DURATION_SEC = 180;
 
-// A viewer-bought effect on the sender's own nation.
+// A viewer-bought effect on the sender's own nation. stop ends the sender's
+// running timed effect of that kind instead, when the streamer cancels it.
 export const CrowdControlIntentSchema = z.object({
   type: z.literal("crowd_control"),
   effect: z.enum(CrowdControlGameEffects),
+  stop: z.boolean().optional(),
   durationSec: zb
     .uint({ min: 1, max: CROWD_CONTROL_MAX_DURATION_SEC })
     .optional(),

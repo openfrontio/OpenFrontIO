@@ -53,6 +53,9 @@ export class NukeExecution implements Execution {
     private speed: number = -1,
     private waitTicks = 0,
     private rocketDirectionUp: boolean = true,
+    // Launched from src with no silo and no cost, as the game's doing rather
+    // than the player's: it breaks no alliances and isn't counted as a launch.
+    private freeLaunch = false,
   ) {}
 
   init(mg: Game, ticks: number): void {
@@ -201,7 +204,9 @@ export class NukeExecution implements Execution {
 
   tick(ticks: number): void {
     if (this.nuke === null) {
-      const spawn = this.player.canBuild(this.nukeType, this.dst);
+      const spawn = this.freeLaunch
+        ? this.freeLaunchTile()
+        : this.player.canBuild(this.nukeType, this.dst);
       if (spawn === false) {
         console.warn(`cannot build Nuke`);
         this.active = false;
@@ -226,13 +231,18 @@ export class NukeExecution implements Execution {
           this.waitTicks += lastDep - this.mg.ticks();
         }
       }
-      this.nuke = this.player.buildUnit(this.nukeType, this.src, {
-        targetTile: this.dst,
-        trajectory: this.getTrajectory(this.dst),
-      });
+      this.nuke = this.player.buildUnit(
+        this.nukeType,
+        this.src,
+        {
+          targetTile: this.dst,
+          trajectory: this.getTrajectory(this.dst),
+        },
+        this.freeLaunch,
+      );
       this.nuke.updateNukeState({ waitTicks: this.waitTicks });
       this.recordMotionPlan(ticks);
-      if (this.nuke.type() !== UnitType.MIRVWarhead) {
+      if (this.nuke.type() !== UnitType.MIRVWarhead && !this.freeLaunch) {
         this.maybeBreakAlliances();
       }
       if (this.mg.hasOwner(this.dst)) {
@@ -260,7 +270,9 @@ export class NukeExecution implements Execution {
         this.mg.recordMirvLaunch();
       }
       // Record stats
-      this.mg.stats().bombLaunch(this.player, this.target(), this.nukeType);
+      if (!this.freeLaunch) {
+        this.mg.stats().bombLaunch(this.player, this.target(), this.nukeType);
+      }
 
       // after sending a nuke set the missilesilo on cooldown
       if (silo) {
@@ -308,6 +320,18 @@ export class NukeExecution implements Execution {
       // Update index so SAM can interpolate future position
       this.nuke.setTrajectoryIndex(this.pathFinder.currentIndex());
     }
+  }
+
+  private freeLaunchTile(): TileRef | false {
+    if (
+      this.src === undefined ||
+      this.src === null ||
+      this.mg.config().isUnitDisabled(this.nukeType) ||
+      !this.player.isAlive()
+    ) {
+      return false;
+    }
+    return this.src;
   }
 
   public getNuke(): Unit | null {
@@ -551,6 +575,7 @@ export class NukeExecution implements Execution {
       speed: this.speed,
       waitTicks: this.waitTicks,
       rocketDirectionUp: this.rocketDirectionUp,
+      freeLaunch: this.freeLaunch,
     });
   }
 
@@ -568,6 +593,7 @@ export class NukeExecution implements Execution {
     this.speed = s.speed;
     this.waitTicks = s.waitTicks;
     this.rocketDirectionUp = s.rocketDirectionUp;
+    this.freeLaunch = s.freeLaunch ?? false;
   }
 }
 
@@ -583,6 +609,7 @@ const NukeStateSchema = z.object({
   speed: zNum(),
   waitTicks: zInt(),
   rocketDirectionUp: z.boolean(),
+  freeLaunch: z.boolean().optional(),
 });
 type NukeState = z.infer<typeof NukeStateSchema>;
 

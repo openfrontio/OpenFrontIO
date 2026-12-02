@@ -420,15 +420,18 @@ export interface Player extends PlayerLike {
     units?: readonly PlayerBuildableUnitType[],
     includeBuildPreview?: boolean,
   ): BuildableUnit[];
+  // free skips the gold check and charge, for units the game hands out.
   canBuild(
     type: UnitType,
     targetTile: TileRef,
     validTiles?: TileRef[] | null,
+    free?: boolean,
   ): TileRef | false;
   buildUnit<T extends UnitType>(
     type: T,
     spawnTile: TileRef,
     params: UnitParams<T>,
+    free?: boolean,
   ): Unit;
 
   // Returns the existing unit that can be upgraded,
