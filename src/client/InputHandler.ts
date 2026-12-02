@@ -533,14 +533,14 @@ export class InputHandler {
     const heldModifiers: Record<string, boolean> = {
       Meta: e.metaKey,
       Shift: e.shiftKey,
-      Alt: e.altKey,
+      Alt: e.altKey || e.getModifierState?.("AltGraph"),
       Control: e.ctrlKey,
     };
     for (const code of this.activeKeys) {
-      if (heldModifiers[code.replace(/(Left|Right)$/, "")] === false) {
+      if (heldModifiers[code.replace(/(Left|Right)$/, "")] === false)
         this.activeKeys.delete(code);
-      }
     }
+    if (!e.shiftKey) this.shiftHeld = false;
     if (
       !this.activeKeys.has(this.keybinds.boxSelectWarships) &&
       !this.selectionBoxActive &&
