@@ -104,6 +104,27 @@ describe("PurchaseButton", () => {
     expect(soft.querySelector("[data-sale-tag]")).toBeNull();
   });
 
+  it("offers a currency whose price is only its list price once the sale ended", async () => {
+    button = document.createElement("purchase-button") as PurchaseButton;
+    // The catalogue in hand has no hard sale price, but the sale is over:
+    // the hard price is its list price, 100.
+    button.listPriceHard = 100;
+    button.priceSoft = 300;
+    button.listPriceSoft = 500;
+    button.promotion = {
+      name: "Ended",
+      endsAt: new Date(Date.now() - 1000).toISOString(),
+    } as never;
+    button.onPurchaseHard = vi.fn(async () => undefined);
+    button.onPurchaseSoft = vi.fn(async () => undefined);
+    document.body.appendChild(button);
+    await button.updateComplete;
+
+    expect(button.shown("hard")?.price).toBe(100);
+    expect(button.offersHard).toBe(true);
+    expect(button.querySelector(".purchase-sparkle-btn-hard")).not.toBeNull();
+  });
+
   it("clears busy state and reports a synchronous purchase throw", async () => {
     vi.mocked(showInGameAlert).mockClear();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -244,6 +265,22 @@ describe("PurchaseButton", () => {
       expect(rowTwoHard.reserveSoft).toBe(false);
       expect(rowTwoHard.querySelectorAll(".flex.flex-col > *")).toHaveLength(1);
 
+      root.remove();
+    });
+
+    it("leaves the preview's button out of the grid's rows", async () => {
+      const root = document.createElement("div");
+      const inGrid = make(0, "hard");
+      const inPreview = make(0, "dollar");
+      const preview = document.createElement("cosmetic-preview-modal");
+      preview.appendChild(inPreview);
+      root.append(inGrid, preview);
+      document.body.appendChild(root);
+
+      alignPurchaseRows(root);
+
+      expect(inGrid.reserveDollar).toBe(false);
+      expect(inPreview.reserveHard).toBe(false);
       root.remove();
     });
   });

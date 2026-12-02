@@ -21,6 +21,10 @@ import type { JoinLobbyModal } from "../JoinLobbyModal";
 import { whenModalLoaded } from "../LazyModals";
 import { PublicLobbySocket } from "../LobbySocket";
 import { JoinLobbyEvent } from "../Main";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "../scenario/ScenarioName";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { UsernameInput } from "../UsernameInput";
 import { UserSettings } from "../UserSettings";
@@ -514,6 +518,16 @@ export class DetailedGameViewModal extends BaseModal {
       ),
       viewerTrusted: this.viewerTrusted,
       onClick: () => this.join(lobby),
+      scenario: lobby.scenario && {
+        name:
+          publishedScenarioName(lobby.scenario.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("scenario_picker.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.scenario.id,
+          lobby.scenario.version,
+        ),
+      },
     });
   }
 

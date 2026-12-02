@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   listMyScenarios: vi.fn(),
   listPublishedScenarios: vi.fn(),
+  getPublishedScenario: vi.fn(),
 }));
 vi.mock(
   "../../../src/client/scenario/ScenariosApi",
@@ -10,6 +11,7 @@ vi.mock(
     ...(await importOriginal<object>()),
     listMyScenarios: api.listMyScenarios,
     listPublishedScenarios: api.listPublishedScenarios,
+    getPublishedScenario: api.getPublishedScenario,
   }),
 );
 
@@ -42,6 +44,7 @@ function published(n: number) {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const last = (events: unknown[]) => events[events.length - 1];
 
 async function panel(signedIn = false): Promise<ScenarioPickerPanel> {
   const el = document.createElement("scenario-picker-panel");
@@ -186,16 +189,16 @@ describe("<scenario-picker-panel>", () => {
     expect(el.querySelectorAll("[data-scenario-id] img")).toHaveLength(1);
   });
 
-  it("downloads a pick, then plays the chosen nation", async () => {
+  it("downloads a pick, then offers the chosen nation to start", async () => {
     const bundle = { header: {} };
     let finish!: (v: unknown) => void;
     picker.downloadPlayableScenario.mockReturnValue(
       new Promise((r) => (finish = r)),
     );
     const el = await panel();
-    const plays: unknown[] = [];
-    el.addEventListener("play-scenario", (e) =>
-      plays.push((e as CustomEvent).detail),
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) =>
+      selections.push((e as CustomEvent).detail),
     );
     await click(el, "[data-scenarios-toggle]");
     await click(el, `[data-scenario-id="${published(2).id}"]`);
@@ -206,6 +209,7 @@ describe("<scenario-picker-panel>", () => {
     expect(el.querySelector("[data-selected-scenario]")?.textContent).toContain(
       "scenario_picker.downloading",
     );
+    expect(last(selections)).toBe("pending");
 
     finish({
       id: published(2).id,
@@ -219,27 +223,197 @@ describe("<scenario-picker-panel>", () => {
     await flush();
     await el.updateComplete;
 
-    const play = el.querySelector<HTMLButtonElement>("[data-play-scenario]")!;
-    expect(play.disabled).toBe(true);
+    // Two nations: nothing to start until one is chosen.
+    expect(last(selections)).toBe("pending");
     await click(el, '[data-nation-id="it"]');
-    expect(play.disabled).toBe(false);
-    await click(el, "[data-play-scenario]");
+    expect(last(selections)).toEqual({ bundle, nationID: "it" });
 
-    expect(plays).toEqual([{ bundle, nationID: "it" }]);
+    // Collapsed, the pick is out of sight: back to the modal's settings.
+    await click(el, "[data-scenarios-toggle]");
+    expect(last(selections)).toBeNull();
+    await click(el, "[data-scenarios-toggle]");
+    expect(last(selections)).toEqual({ bundle, nationID: "it" });
+
+    await click(el, "[data-scenario-back]");
+    expect(last(selections)).toBeNull();
+  });
+
+  it("starts a one-nation scenario as soon as it downloads", async () => {
+    const bundle = { header: {} };
+    picker.downloadPlayableScenario.mockResolvedValue({
+      id: published(1).id,
+      version: 1,
+      bundle,
+      nations: [{ id: "fr", name: "France", flag: "fr", playable: true }],
+    });
+    const el = await panel();
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) =>
+      selections.push((e as CustomEvent).detail),
+    );
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, `[data-scenario-id="${published(1).id}"]`);
+
+    expect(last(selections)).toEqual({ bundle, nationID: "fr" });
+
+    el.reset();
+    await el.updateComplete;
+    expect(last(selections)).toBeNull();
+  });
+
+  it("in a lobby, chooses the whole scenario as soon as it is picked", async () => {
+    const download = {
+      id: published(1).id,
+      version: 1,
+      bundle: { header: {} },
+      nations: [{ id: "fr", name: "France", flag: "fr", playable: true }],
+    };
+    picker.downloadPlayableScenario.mockResolvedValue(download);
+    const el = await panel(true);
+    el.lobby = true;
+    const chosen: unknown[] = [];
+    el.addEventListener("choose-scenario", (e) =>
+      chosen.push((e as CustomEvent).detail),
+    );
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) => selections.push(e));
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="shared"]');
+    await click(el, `[data-scenario-id="${published(1).id}"]`);
+
+    expect(el.querySelector("[data-nation-id]")).toBeNull();
+    expect(chosen).toEqual([download]);
+    expect(selections).toEqual([]);
   });
 
   it("says why a pick can't be played", async () => {
     picker.downloadPlayableScenario.mockResolvedValue("hash");
     const el = await panel();
+    const selections: unknown[] = [];
+    el.addEventListener("scenario-selection", (e) =>
+      selections.push((e as CustomEvent).detail),
+    );
     await click(el, "[data-scenarios-toggle]");
     await click(el, `[data-scenario-id="${published(1).id}"]`);
 
     expect(el.querySelector("[data-scenario-error]")?.textContent).toContain(
       "scenario_picker.error.hash",
     );
-    expect(el.querySelector("[data-play-scenario]")).toBeNull();
+    expect(el.querySelector("[data-nation-id]")).toBeNull();
+    expect(last(selections)).toBe("pending");
 
     await click(el, "[data-scenario-back]");
     expect(el.querySelectorAll("[data-scenario-id]")).toHaveLength(2);
+  });
+});
+
+describe("<scenario-picker-panel> Workshop tab", () => {
+  const workshop = {
+    publish: vi.fn(),
+    subscribedScenarios: vi.fn(),
+    open: vi.fn(),
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listPublishedScenarios.mockResolvedValue([]);
+    workshop.subscribedScenarios.mockResolvedValue([
+      { itemId: "11", scenarioId: published(1).id },
+      { itemId: "12", scenarioId: published(2).id },
+    ]);
+    workshop.open.mockResolvedValue(true);
+    api.getPublishedScenario.mockImplementation(async (id: string) =>
+      id === published(1).id
+        ? {
+            id,
+            name: "Europe",
+            description: "War",
+            createdAt: "",
+            versions: [
+              {
+                version: 3,
+                hash: "h",
+                engineCommit: "c",
+                sizeBytes: 1,
+                createdAt: "",
+              },
+            ],
+          }
+        : "not_found",
+    );
+    window.openfrontDesktop = { workshop };
+  });
+
+  afterEach(() => {
+    delete window.openfrontDesktop;
+  });
+
+  it("isn't offered without the desktop shell's Workshop bridge", async () => {
+    delete window.openfrontDesktop;
+    const el = await panel(true);
+    await click(el, "[data-scenarios-toggle]");
+    expect(el.querySelector('[data-scenario-tab="mine"]')).not.toBeNull();
+    expect(el.querySelector('[data-scenario-tab="workshop"]')).toBeNull();
+  });
+
+  it("lists subscribed scenarios by the API's name and thumbnail, and plays them", async () => {
+    picker.downloadPlayableScenario.mockResolvedValue("hash");
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    const entries = el.querySelectorAll("[data-scenario-id]");
+    expect(entries).toHaveLength(1);
+    expect(entries[0].textContent).toContain("Europe");
+    expect(entries[0].querySelector("img")?.getAttribute("src")).toContain(
+      `/scenarios/${published(1).id}/versions/3/thumbnail`,
+    );
+
+    await click(el, `[data-scenario-id="${published(1).id}"]`);
+    expect(picker.downloadPlayableScenario).toHaveBeenCalledWith(
+      published(1).id,
+    );
+  });
+
+  it("asks again each time the tab is opened", async () => {
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+    workshop.subscribedScenarios.mockResolvedValue([]);
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(2);
+    expect(el.querySelector("[data-scenario-id]")).toBeNull();
+    expect(
+      el.querySelector("[data-workshop-scenarios]")?.textContent,
+    ).toContain("scenario_picker.workshop_empty");
+  });
+
+  it("shows the error with a Retry when the lookups failed", async () => {
+    workshop.subscribedScenarios.mockResolvedValue([
+      { itemId: "1", scenarioId: "a" },
+    ]);
+    api.getPublishedScenario.mockResolvedValue("request_failed");
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    expect(
+      el.querySelector("[data-workshop-scenarios]")?.textContent,
+    ).not.toContain("scenario_picker.workshop_empty");
+    expect(el.querySelector("[data-retry-workshop]")).not.toBeNull();
+
+    await click(el, "[data-retry-workshop]");
+    expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens the Workshop home from the Browse button", async () => {
+    workshop.subscribedScenarios.mockResolvedValue([]);
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    await click(el, "[data-workshop-browse]");
+    expect(workshop.open).toHaveBeenCalledWith();
   });
 });

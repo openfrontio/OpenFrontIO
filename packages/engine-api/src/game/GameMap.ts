@@ -26,6 +26,8 @@ export interface GameMap {
   setWater(ref: TileRef): void;
   /** Bumped every time a land tile turns to water; lets callers cache anything derived from water components. */
   waterVersion(): number;
+  /** Bumped by every terrain write, whatever it changes. */
+  terrainVersion(): number;
   setShorelineBit(ref: TileRef): void;
   clearShorelineBit(ref: TileRef): void;
   setOcean(ref: TileRef): void;

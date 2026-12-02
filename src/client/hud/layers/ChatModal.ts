@@ -143,7 +143,7 @@ export class ChatModal extends LitElement {
           e.target === e.currentTarget && this.close()}
       >
         <div
-          class="hud-modal flex max-h-[calc(100dvh-48px)] w-[min(44rem,calc(100vw-24px))] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
+          class="hud-modal flex max-h-[calc(100dvh/var(--hud-zoom,1)-48px)] w-[min(44rem,calc(100vw/var(--hud-zoom,1)-24px))] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
           role="dialog"
           aria-labelledby="quick-chat-title"
           @contextmenu=${(e: MouseEvent) => e.preventDefault()}

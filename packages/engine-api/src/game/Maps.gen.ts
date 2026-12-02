@@ -129,6 +129,7 @@ export enum GameMapType {
   TheBox = "The Box", // map-generator/assets/maps/thebox/info.json
   TierraDelFuego = "Tierra Del Fuego", // map-generator/assets/maps/tierradelfuego/info.json
   Titan = "Titan", // map-generator/assets/maps/titan/info.json
+  Tongass = "Tongass", // map-generator/assets/maps/tongass/info.json
   Tourney1 = "Tourney 2 Teams", // map-generator/assets/maps/tourney1/info.json
   Tourney2 = "Tourney 3 Teams", // map-generator/assets/maps/tourney2/info.json
   Tourney3 = "Tourney 4 Teams", // map-generator/assets/maps/tourney3/info.json
@@ -314,7 +315,7 @@ export const maps: readonly MapInfo[] = [
     themes: ["south_america"],
     author: "FloPinguin",
     descriptionKey: "map_description.amazonriver",
-    location: { lat: -3.7, lon: -69 },
+    location: { lat: -3.4, lon: -68.6 },
   },
   {
     id: "Americas",
@@ -667,7 +668,8 @@ export const maps: readonly MapInfo[] = [
     categories: ["north_america"],
     defaultNationCount: 31,
     themes: ["north_america"],
-    author: "truffle383-byte",
+    author: "Procrastination",
+    descriptionKey: "map_description.capecod",
     location: { lat: 41.7, lon: -70.2 },
   },
   {
@@ -2074,6 +2076,8 @@ export const maps: readonly MapInfo[] = [
     categories: ["europe", "asia", "africa", "countries"],
     defaultNationCount: 46,
     themes: ["europe", "asia", "africa"],
+    author: "halil1054",
+    descriptionKey: "map_description.ottomanempire",
     location: { lat: 39, lon: 29 },
   },
   {
@@ -2143,6 +2147,9 @@ export const maps: readonly MapInfo[] = [
       { name: "Porte de Versailles" },
       { name: "Parc Monceau" },
     ],
+    author: "eauchs",
+    descriptionKey: "map_description.paris",
+    location: { lat: 48.9, lon: 2.35 },
   },
   {
     id: "Passage",
@@ -2409,6 +2416,18 @@ export const maps: readonly MapInfo[] = [
     descriptionKey: "map_description.titan",
   },
   {
+    id: "Tongass",
+    type: GameMapType.Tongass,
+    translationKey: "map.tongass",
+    categories: ["north_america", "new"],
+    defaultNationCount: 27,
+    themes: ["north_america"],
+    layers: [{ id: "impassable", placement: "land" }],
+    author: "Tristar",
+    descriptionKey: "map_description.tongass",
+    location: { lat: 57, lon: -134 },
+  },
+  {
     id: "Tourney1",
     type: GameMapType.Tourney1,
     translationKey: "map.tourney1",
@@ -2457,6 +2476,8 @@ export const maps: readonly MapInfo[] = [
     categories: ["countries", "europe", "asia"],
     defaultNationCount: 30,
     themes: ["europe", "asia"],
+    author: "halil1054",
+    descriptionKey: "map_description.turkiye",
     location: { lat: 39, lon: 35 },
   },
   {
@@ -2588,7 +2609,8 @@ export const maps: readonly MapInfo[] = [
       { name: "Kakhovka", coordinates: [1288, 989] },
       { name: "Drohobych", coordinates: [179, 565] },
     ],
-    author: "n1cksyy, Tristar",
+    author: "n1cksyy",
+    descriptionKey: "map_description.ukraine",
     location: { lat: 49, lon: 31 },
   },
   {
@@ -2738,7 +2760,7 @@ export const maps: readonly MapInfo[] = [
     defaultNationCount: 6,
     themes: ["asia"],
     author: "Duwibi",
-    location: { lat: 68.5, lon: 86.5 },
+    location: { lat: 70.4, lon: 82.6 },
   },
   {
     id: "Zealandia",

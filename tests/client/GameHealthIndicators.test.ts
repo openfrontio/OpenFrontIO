@@ -140,7 +140,7 @@ describe("GameHealthIndicators", () => {
     );
     expectOffsets("");
     await warn();
-    expectOffsets("60px");
+    expectOffsets("calc(60px / var(--hud-zoom, 1))");
 
     button("highLatency").click();
     await element.updateComplete;
@@ -148,11 +148,11 @@ describe("GameHealthIndicators", () => {
       new DOMRect(498, 58, 284, 72),
     );
     window.dispatchEvent(new Event("resize"));
-    expectOffsets("138px");
+    expectOffsets("calc(138px / var(--hud-zoom, 1))");
 
     button("highLatency").click();
     await element.updateComplete;
-    expectOffsets("60px");
+    expectOffsets("calc(60px / var(--hud-zoom, 1))");
     element.clear();
     await element.updateComplete;
     expectOffsets("");
@@ -166,7 +166,9 @@ describe("GameHealthIndicators", () => {
       new DOMRect(127, 8, 136, 44),
     );
     await warn();
-    expect(sidebar.style.getPropertyValue("--game-health-offset")).toBe("60px");
+    expect(sidebar.style.getPropertyValue("--game-health-offset")).toBe(
+      "calc(60px / var(--hud-zoom, 1))",
+    );
   });
 
   it("updates the reserved space on resize and removes it on game teardown", async () => {
@@ -175,7 +177,7 @@ describe("GameHealthIndicators", () => {
     await warn();
     bounds.mockReturnValue(new DOMRect(127, 34, 136, 44));
     window.dispatchEvent(new Event("resize"));
-    expectOffsets("86px");
+    expectOffsets("calc(86px / var(--hud-zoom, 1))");
 
     element.remove();
     expectOffsets("");

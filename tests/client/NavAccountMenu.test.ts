@@ -152,7 +152,7 @@ describe("nav-account-menu", () => {
     expect(itemKeys()).toContain("subscription");
   });
 
-  it("offers the scenario editor only with its flare, and opens it", async () => {
+  it("offers the scenario editor only with its entitlement, and opens it", async () => {
     fireUserMe(userMe());
     await el.updateComplete;
     await click(trigger());
@@ -160,7 +160,14 @@ describe("nav-account-menu", () => {
 
     fireUserMe({
       user: { email: "player@example.com" },
-      player: { publicId: "p", flares: ["scenario_editor"] },
+      player: { publicId: "p", scenarioEditor: false },
+    } as unknown as UserMeResponse);
+    await el.updateComplete;
+    expect(itemKeys()).not.toContain("scenario-editor");
+
+    fireUserMe({
+      user: { email: "player@example.com" },
+      player: { publicId: "p", scenarioEditor: true },
     } as unknown as UserMeResponse);
     await el.updateComplete;
     expect(itemKeys()).toContain("scenario-editor");

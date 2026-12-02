@@ -17,6 +17,12 @@ import {
   resolveCosmetics,
   type ResolvedCosmetic,
 } from "../../src/client/Cosmetics";
+import {
+  COSMETICS_CHANGED,
+  publishExperimentsForTest,
+  resetExperimentsForTest,
+} from "../../src/client/Experiments";
+import { modalRouter } from "../../src/client/ModalRouter";
 import { initNavigation } from "../../src/client/Navigation";
 import { saleCoversEverything, type StoreModal } from "../../src/client/Store";
 import type { StoreTracker } from "../../src/client/StoreTracking";
@@ -1319,6 +1325,7 @@ describe("StoreModal cosmetic browser", () => {
         blue,
         "hard",
         expect.objectContaining({ kind: "tab", tab: "cosmetics" }),
+        240,
       ),
     );
     expect(localStorage.getItem(PATTERN_KEY)).toBeNull();
@@ -1338,7 +1345,25 @@ describe("StoreModal cosmetic browser", () => {
     await clickHardPurchase(modal);
 
     await vi.waitFor(() =>
-      expect(purchaseCosmetic).toHaveBeenCalledWith(blue, "hard", undefined),
+      expect(purchaseCosmetic).toHaveBeenCalledWith(
+        blue,
+        "hard",
+        undefined,
+        240,
+      ),
+    );
+  });
+
+  it("charges the price the confirm box showed, not the one rendered", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    // The button's own price, which turns to the list price when a sale ends
+    // while the Store is open, without the Store rendering again.
+    await purchaseButton(modal, red.key).onPurchaseHard!(150);
+    expect(purchaseCosmetic).toHaveBeenCalledWith(
+      red,
+      "hard",
+      expect.any(Object),
+      150,
     );
   });
 
@@ -1360,6 +1385,7 @@ describe("StoreModal cosmetic browser", () => {
         red,
         "hard",
         expect.any(Object),
+        120,
       ),
     );
     expect(
@@ -1439,14 +1465,11 @@ describe("StoreModal cosmetic browser", () => {
     expect(card(modal, flag.key)?.state).toBe("focused");
   });
 
-  it("hides the Card sub-tab when only held-back taunts and titles are sold", async () => {
+  it("hides the Card sub-tab when only held-back taunts are sold", async () => {
     const item = { product: null, rarity: "rare" };
     const heldBackOnly = {
       patterns: {},
       flags: {},
-      cardTitles: {
-        veteran: { ...item, name: "veteran", text: "Veteran", priceSoft: 500 },
-      },
       taunts: {
         salute: {
           ...item,
@@ -1480,6 +1503,21 @@ describe("StoreModal cosmetic browser", () => {
       expect(
         withBackground.querySelector("[data-store-subtab='card']"),
       ).not.toBeNull(),
+    );
+  });
+
+  it("shows the Card sub-tab when a title is sold", async () => {
+    const item = { product: null, rarity: "rare" };
+    vi.mocked(fetchCosmetics).mockResolvedValue({
+      patterns: {},
+      flags: {},
+      cardTitles: {
+        veteran: { ...item, name: "veteran", text: "Veteran", priceSoft: 500 },
+      },
+    } as unknown as Cosmetics);
+    const modal = await openStoreOnCosmetic("patterns");
+    await vi.waitFor(() =>
+      expect(modal.querySelector("[data-store-subtab='card']")).not.toBeNull(),
     );
   });
 
@@ -1546,6 +1584,7 @@ describe("StoreModal cosmetic browser", () => {
       hydro,
       "hard",
       expect.any(Object),
+      90,
     );
     expect(localStorage.getItem(EFFECTS_KEY)).toBeNull();
   });
@@ -1604,6 +1643,101 @@ describe("StoreModal cosmetic browser", () => {
     modal.close();
     await modal.updateComplete;
     expect(modal.querySelector("cosmetic-preview-modal")).toBeNull();
+  });
+
+  it("buys from the preview with the card's button and price", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    card(modal, blue.key)!.onActivate!(blue);
+    await modal.updateComplete;
+    const preview = modal.querySelector("cosmetic-preview-modal") as LitElement;
+    await preview.updateComplete;
+    const button = preview.querySelector<PurchaseButton>(
+      "[data-preview-action] purchase-button",
+    )!;
+    await button.updateComplete;
+    expect(button.priceHard).toBe(240);
+
+    button.requestCurrencyPurchase("hard");
+    await button.updateComplete;
+    button
+      .querySelector("confirm-dialog")!
+      .dispatchEvent(new CustomEvent("confirm"));
+    await vi.waitFor(() =>
+      expect(purchaseCosmetic).toHaveBeenCalledWith(
+        blue,
+        "hard",
+        expect.objectContaining({ kind: "tab", tab: "cosmetics" }),
+        240,
+      ),
+    );
+  });
+
+  it("updates the preview's button when a refresh changes the item", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    card(modal, blue.key)!.onActivate!(blue);
+    await modal.updateComplete;
+    const button = () =>
+      modal.querySelector<PurchaseButton>(
+        "cosmetic-preview-modal [data-preview-action] purchase-button",
+      );
+    expect(button()!.priceHard).toBe(240);
+
+    // A new catalog raises the price...
+    const raised = { ...blue, cosmetic: { ...pattern, priceHard: 300 } };
+    resolvedCatalog = [red, raised, green, flag];
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    await modal.onUserMe(false);
+    await modal.updateComplete;
+    expect(button()!.priceHard).toBe(300);
+
+    // ...and once the player owns it there is nothing left to buy.
+    resolvedCatalog = [red, { ...raised, relationship: "owned" }, green, flag];
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    await modal.onUserMe(false);
+    await modal.updateComplete;
+    const preview = modal.querySelector("cosmetic-preview-modal") as LitElement;
+    await preview.updateComplete;
+    expect(preview.querySelector("[data-preview-action]")).toBeNull();
+  });
+
+  it("closes the preview when its button goes to buy Plutonium", async () => {
+    const modal = await openStoreOnCosmetic("patterns");
+    card(modal, blue.key)!.onActivate!(blue);
+    await modal.updateComplete;
+    const button = modal.querySelector(
+      "cosmetic-preview-modal [data-preview-action] purchase-button",
+    )!;
+
+    const topUp = new CustomEvent("top-up", {
+      bubbles: true,
+      cancelable: true,
+    });
+    button.dispatchEvent(topUp);
+    await modal.updateComplete;
+
+    expect(modal.querySelector("cosmetic-preview-modal")).toBeNull();
+    // The dialog still navigates to Packs itself.
+    expect(topUp.defaultPrevented).toBe(false);
+  });
+
+  it("offers nothing to buy in the preview of an item the player owns", async () => {
+    const owned = { ...red, relationship: "owned" as const };
+    const bundle = { ...starterBundle, packItems: [owned, flag] };
+    resolvedCatalog = [bundle];
+    const modal = await openStoreOnTab("bundles");
+    card(modal, bundle.key)!.onActivate!(bundle);
+    await modal.updateComplete;
+    await (modal.querySelector("pack-contents-dialog") as LitElement)
+      .updateComplete;
+    const item = document.body.querySelector<CosmeticCard>(
+      "[data-pack-contents-item] cosmetic-card",
+    )!;
+    item.onActivate!(item.resolved);
+    await modal.updateComplete;
+
+    const preview = modal.querySelector("cosmetic-preview-modal")!;
+    expect(preview).toBeTruthy();
+    expect(preview.querySelector("[data-preview-action]")).toBeNull();
   });
 
   it("previews an uncolored pattern with its catalog colors, not the palette placeholder", async () => {
@@ -1668,7 +1802,11 @@ describe("StoreModal cosmetic browser", () => {
     await modal.updateComplete;
     const preview = modal.querySelector("cosmetic-preview-modal")!;
     expect(preview).toBeTruthy();
-    expect(preview.querySelector("purchase-button")).toBeNull();
+    // The item is also sold on its own, so its preview offers it at its own
+    // price, not the bundle's.
+    const button = preview.querySelector<PurchaseButton>("purchase-button")!;
+    await button.updateComplete;
+    expect(button.priceHard).toBe(120);
     expect(dialog()).toBeNull();
     preview.dispatchEvent(new CustomEvent("close-preview"));
     await modal.updateComplete;
@@ -1728,6 +1866,7 @@ describe("StoreModal cosmetic browser", () => {
       pack,
       "dollar",
       expect.any(Object),
+      undefined,
     );
   });
 
@@ -1789,6 +1928,7 @@ describe("StoreModal cosmetic browser", () => {
       steamPlus,
       "dollar",
       expect.any(Object),
+      undefined,
     );
   });
 
@@ -1857,6 +1997,7 @@ describe("StoreModal cosmetic browser", () => {
       platinumSubscription,
       "dollar",
       expect.any(Object),
+      undefined,
     );
   });
 
@@ -1902,6 +2043,7 @@ describe("StoreModal cosmetic browser", () => {
       { ...goldSubscription, relationship: "purchasable" },
       "dollar",
       expect.any(Object),
+      undefined,
     );
   });
 
@@ -1926,6 +2068,7 @@ describe("StoreModal cosmetic browser", () => {
       starterBundle,
       "hard",
       expect.any(Object),
+      250,
     );
   });
 
@@ -1976,6 +2119,7 @@ describe("StoreModal cosmetic browser", () => {
         starterBundle,
         "hard",
         expect.any(Object),
+        250,
       ),
     );
 
@@ -2057,6 +2201,7 @@ describe("StoreModal cosmetic browser", () => {
       affiliatePattern,
       "hard",
       expect.any(Object),
+      120,
     );
   });
 });
@@ -2241,6 +2386,7 @@ describe("StoreModal on the Play rail", () => {
       playPack,
       "dollar",
       expect.any(Object),
+      undefined,
     );
 
     // The catalog's dollar price shows nowhere, on the card or in its preview.
@@ -2377,10 +2523,22 @@ describe("store analytics", () => {
   }
 
   let fetchSpy: ReturnType<typeof vi.fn>;
-  function sent() {
+  type SentEvent = { type: string; item: string; source?: string };
+  function requests(): { events: SentEvent[] }[] {
     return fetchSpy.mock.calls
       .filter(([url]) => String(url).endsWith("/store/events"))
-      .flatMap(([, init]) => JSON.parse(init.body).events);
+      .map(([, init]) => JSON.parse(init.body));
+  }
+  // Impressions and clicks; opens travel in requests of their own.
+  function sent() {
+    return requests()
+      .flatMap((r) => r.events)
+      .filter((e) => e.type !== "open");
+  }
+  function opensSent() {
+    return requests()
+      .flatMap((r) => r.events)
+      .filter((e) => e.type === "open");
   }
 
   beforeEach(() => {
@@ -2544,6 +2702,112 @@ describe("store analytics", () => {
     expect(sent()).toHaveLength(1);
   });
 
+  it("takes the entry point out of the URL once the open is counted", async () => {
+    initNavigation();
+    modalRouter.register("store", {
+      tag: "store-modal",
+      pageId: "page-item-store",
+    });
+    store = document.createElement("store-modal") as StoreModal;
+    store.id = "page-item-store";
+    store.inline = true;
+    store.className = "hidden page-content";
+    document.body.appendChild(store);
+    await store.updateComplete;
+    try {
+      history.replaceState(
+        null,
+        "",
+        "/#modal=store&tab=packs&from=news_banner",
+      );
+      expect(modalRouter.routeFromHash()).toBe(true);
+      await vi.waitFor(() =>
+        expect(window.location.hash).toBe("#modal=store&tab=packs"),
+      );
+      store.close();
+      expect(opensSent()).toEqual([{ type: "open", source: "news_banner" }]);
+    } finally {
+      window.showPage?.("page-play");
+      history.replaceState(null, "", "/");
+    }
+  });
+
+  it("drops from= routed into the open store, without a second open", async () => {
+    initNavigation();
+    modalRouter.register("store", {
+      tag: "store-modal",
+      pageId: "page-item-store",
+    });
+    store = document.createElement("store-modal") as StoreModal;
+    store.id = "page-item-store";
+    store.inline = true;
+    store.className = "hidden page-content";
+    document.body.appendChild(store);
+    await store.updateComplete;
+    try {
+      history.replaceState(null, "", "/#modal=store&tab=cosmetics");
+      expect(modalRouter.routeFromHash()).toBe(true);
+      await vi.waitFor(() => expect(store!.isOpen()).toBe(true));
+      await Promise.resolve();
+
+      // A Buy the player can't afford: the dialog sends the open store to
+      // Packs with its entry point.
+      history.replaceState(
+        null,
+        "",
+        "/#modal=store&tab=packs&from=insufficient_currency",
+      );
+      expect(modalRouter.routeFromHash()).toBe(true);
+      await vi.waitFor(() =>
+        expect(window.location.hash).toBe("#modal=store&tab=packs"),
+      );
+      store.close();
+      expect(opensSent()).toEqual([{ type: "open", source: "link" }]);
+    } finally {
+      window.showPage?.("page-play");
+      history.replaceState(null, "", "/");
+    }
+  });
+
+  it("counts one open per opening, with its entry point", async () => {
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+
+    // A store link: the router's showPage open() with no args, then
+    // open(args) in the same task. One open, from the link's entry point.
+    store.open();
+    store.open({ tab: "packs", from: "insufficient_currency" });
+    await Promise.resolve();
+    // A later router call on the open store is the same opening.
+    store.open({ tab: "packs", from: "news_banner" });
+    await Promise.resolve();
+    store.close();
+    expect(opensSent()).toEqual([
+      { type: "open", source: "insufficient_currency" },
+    ]);
+    // Opens never share a request with impressions or clicks.
+    for (const r of requests()) {
+      const types = new Set(r.events.map((e) => e.type === "open"));
+      expect(types.size).toBe(1);
+    }
+
+    // The menu's Store button: open() alone.
+    store.open();
+    await Promise.resolve();
+    store.close();
+    // A store URL with no entry point (a reload, a shared link).
+    store.open({ modal: "store", tab: "packs" });
+    await Promise.resolve();
+    store.close();
+    expect(opensSent().map((e) => e.source)).toEqual([
+      "insufficient_currency",
+      "nav",
+      "link",
+    ]);
+  });
+
   it("records an impression after a second in view, and again after a reopen", async () => {
     initNavigation();
     const modal = await openStoreOnCosmetic("flags");
@@ -2628,5 +2892,297 @@ describe("store analytics", () => {
     await vi.waitFor(() =>
       expect(FakeIO.instances.some((io) => io.observed.has(el))).toBe(true),
     );
+  });
+  // Store experiments: a refetched catalog (the player's group landed late,
+  // or a purchase met a changed price) re-renders the open store, and the
+  // flash card gets an exposure watcher of its own, so analytics never count
+  // the card twice in one page view.
+  it("re-renders on a refetched catalog without counting the flash card twice", async () => {
+    resetExperimentsForTest();
+    const endsAt = new Date(Date.now() + 3_600_000).toISOString();
+    const flashSale = {
+      id: "40",
+      name: "Hot sale",
+      percentOff: 35,
+      endsAt,
+      kind: "flash" as const,
+    };
+    const plain = {
+      patterns: {},
+      flags: {},
+      promotions: [flashSale],
+    } as unknown as Cosmetics;
+    vi.mocked(fetchCosmetics).mockResolvedValue(plain);
+    const zap: ResolvedCosmetic = {
+      ...red,
+      cosmetic: {
+        ...pattern,
+        name: "zap",
+        priceHard: 52,
+        listPriceHard: 80,
+        promotion: flashSale,
+      } as never,
+      key: "pattern:zap:red",
+    };
+    resolvedCatalog = [red, zap];
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    store.open({ tab: "cosmetics", sub: "sale" });
+    const modal = store;
+    await vi.waitFor(() =>
+      expect(modal.querySelector("[data-store-flash]")).toBeTruthy(),
+    );
+    const hero = modal.querySelector("[data-store-flash]")!;
+    // Watched by the tracker (its card) and by the exposure watcher (the hero).
+    await vi.waitFor(() =>
+      expect(FakeIO.instances.some((io) => io.observed.has(hero))).toBe(true),
+    );
+    const heroCard = hero.querySelector("[data-store-product]")!;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    setVisible(heroCard, true);
+    vi.advanceTimersByTime(1000);
+
+    // The Deeper group's catalog lands.
+    const deeper = {
+      ...plain,
+      promotions: [{ ...flashSale, percentOff: 45 }],
+    } as unknown as Cosmetics;
+    vi.mocked(fetchCosmetics).mockResolvedValue(deeper);
+    vi.mocked(resolveCosmetics).mockClear();
+    publishExperimentsForTest(
+      [
+        {
+          key: "daily_deal_depth_1",
+          surface: "flash_sale_depth",
+          variant: "deeper",
+          counted: true,
+        },
+      ],
+      "daily_deal_depth_1.deeper",
+    );
+    document.dispatchEvent(
+      new CustomEvent(COSMETICS_CHANGED, { detail: deeper }),
+    );
+    await vi.waitFor(() =>
+      expect(vi.mocked(resolveCosmetics).mock.calls[0]?.[0]).toBe(deeper),
+    );
+    await modal.updateComplete;
+    expect(modal.querySelector("[data-store-flash]")!.textContent).toContain(
+      "store.flash_sale_hero_title",
+    );
+
+    // Seen again after the re-render: still one impression this page view.
+    setVisible(heroCard, false);
+    setVisible(heroCard, true);
+    vi.advanceTimersByTime(1000);
+    modal.close();
+    expect(
+      sent().filter(
+        (e: { type: string; item: string }) =>
+          e.type === "impression" && e.item === "pattern:zap",
+      ),
+    ).toHaveLength(1);
+    resetExperimentsForTest();
+  });
+
+  it("stops watching the flash card for an exposure when the store closes", async () => {
+    resetExperimentsForTest();
+    const flashSale = {
+      id: "40",
+      name: "Hot sale",
+      percentOff: 35,
+      endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      kind: "flash" as const,
+    };
+    vi.mocked(fetchCosmetics).mockResolvedValue({
+      patterns: {},
+      flags: {},
+      promotions: [flashSale],
+    } as unknown as Cosmetics);
+    resolvedCatalog = [
+      red,
+      {
+        ...red,
+        cosmetic: {
+          ...pattern,
+          name: "zap",
+          priceHard: 52,
+          listPriceHard: 80,
+          promotion: flashSale,
+        } as never,
+        key: "pattern:zap:red",
+      },
+    ];
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    const modal = store;
+    const watched = () => {
+      const hero = modal.querySelector("[data-store-flash]");
+      return (
+        hero !== null && FakeIO.instances.some((io) => io.observed.has(hero))
+      );
+    };
+    modal.open({ tab: "cosmetics", sub: "sale" });
+    await vi.waitFor(() => expect(watched()).toBe(true));
+
+    // Hidden, not removed: the clock stops at once, not when the observer
+    // gets round to reporting it.
+    modal.close();
+    await modal.updateComplete;
+    expect(modal.querySelector("[data-store-flash]")).toBeTruthy();
+    expect(watched()).toBe(false);
+
+    // Reopened: watched again, from a fresh interval.
+    modal.open({ tab: "cosmetics", sub: "sale" });
+    await vi.waitFor(() => expect(watched()).toBe(true));
+    resetExperimentsForTest();
+  });
+
+  // Featured leads with the deal hero (data-featured-section="deal"), the
+  // same flash card the On sale tab shows: it is watched for an exposure too.
+  it("watches the Featured deal hero for an exposure", async () => {
+    resetExperimentsForTest();
+    const flashSale = {
+      id: "40",
+      name: "Hot sale",
+      percentOff: 35,
+      endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      kind: "flash" as const,
+    };
+    vi.mocked(fetchCosmetics).mockResolvedValue({
+      patterns: {},
+      flags: {},
+      promotions: [flashSale],
+    } as unknown as Cosmetics);
+    resolvedCatalog = [
+      red,
+      {
+        ...red,
+        cosmetic: {
+          ...pattern,
+          name: "zap",
+          priceHard: 52,
+          listPriceHard: 80,
+          promotion: flashSale,
+        } as never,
+        key: "pattern:zap:red",
+      },
+    ];
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    const modal = store;
+    modal.open();
+    await vi.waitFor(() => {
+      const hero = modal.querySelector('[data-featured-section="deal"]');
+      expect(hero).toBeTruthy();
+      expect(FakeIO.instances.some((io) => io.observed.has(hero!))).toBe(true);
+    });
+    resetExperimentsForTest();
+  });
+
+  it("moves an open bundle dialog onto a refetched catalog's price", async () => {
+    resolvedCatalog = [starterBundle];
+    const modal = await openStoreOnTab("bundles");
+    card(modal, starterBundle.key)!.onActivate!(starterBundle);
+    await modal.updateComplete;
+    const dialogButton = async () => {
+      const host = modal.querySelector(
+        "pack-contents-dialog",
+      ) as LitElement | null;
+      await host?.updateComplete;
+      return document.body.querySelector(
+        "[data-pack-contents-action] purchase-button",
+      ) as PurchaseButton | null;
+    };
+    expect((await dialogButton())!.priceHard).toBe(250);
+
+    // A purchase met a changed price; the catalog is refetched at 300.
+    const repriced: ResolvedCosmetic = {
+      ...starterBundle,
+      cosmetic: { ...(starterBundle.cosmetic as object), priceHard: 300 },
+    } as ResolvedCosmetic;
+    resolvedCatalog = [repriced];
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    document.dispatchEvent(new CustomEvent(COSMETICS_CHANGED, { detail: {} }));
+    await vi.waitFor(async () =>
+      expect((await dialogButton())?.priceHard).toBe(300),
+    );
+
+    // Gone from the catalog: the dialog closes rather than sell it.
+    resolvedCatalog = [];
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    document.dispatchEvent(new CustomEvent(COSMETICS_CHANGED, { detail: {} }));
+    await vi.waitFor(() =>
+      expect(document.body.querySelector("[data-pack-contents]")).toBeNull(),
+    );
+  });
+});
+
+// A Store link to a card item opens the Card sub-tab and hands the item to
+// its grid, which selects it; once shown, the Store stops asking.
+describe("StoreModal: a link to a card item", () => {
+  beforeEach(() => {
+    resolvedCatalog = [red, blue, green, flag, wake, atom, hydro, hydroAlt];
+    vi.mocked(fetchCosmetics).mockReset();
+    vi.mocked(fetchCosmetics).mockResolvedValue({} as Cosmetics);
+    vi.mocked(resolveCosmetics).mockReset();
+    vi.mocked(resolveCosmetics).mockImplementation(() => resolvedCatalog);
+  });
+  afterEach(() => {
+    store?.remove();
+    store = undefined;
+  });
+
+  it("passes the item to the card grid, and stops asking once it's shown", async () => {
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    store.open({ tab: "cosmetics", item: "cardBackground:bg_storm_front" });
+    await vi.waitFor(() =>
+      expect(store!.querySelector("card-store-grid")).toBeTruthy(),
+    );
+    const grid = store.querySelector("card-store-grid") as unknown as {
+      requestedItem: string | null;
+    } & HTMLElement;
+    expect(grid.requestedItem).toBe("cardBackground:bg_storm_front");
+    grid.dispatchEvent(
+      new CustomEvent("requested-item-shown", { bubbles: true }),
+    );
+    expect(
+      (store as unknown as { requestedItem: string | null }).requestedItem,
+    ).toBeNull();
+  });
+
+  it("closing the Store closes a card preview left open", async () => {
+    // The Store hides without disconnecting its grid, so a preview left
+    // open would keep its Tab trap (and show again on the next open).
+    store = document.createElement("store-modal") as StoreModal;
+    store.inline = true;
+    document.body.appendChild(store);
+    await store.updateComplete;
+    store.open({ tab: "cosmetics", item: "cardBackground:bg_storm_front" });
+    await vi.waitFor(() =>
+      expect(store!.querySelector("card-store-grid")).toBeTruthy(),
+    );
+    const grid = store.querySelector("card-store-grid") as unknown as {
+      previewing: unknown;
+      updateComplete: Promise<unknown>;
+    };
+    grid.previewing = {
+      type: "cardBackground",
+      item: { name: "bg_storm_front", rarity: "common" },
+    };
+    await grid.updateComplete;
+    store.close();
+    await grid.updateComplete;
+    expect(grid.previewing).toBeNull();
+    expect(store.querySelector("card-item-preview")).toBeNull();
   });
 });
