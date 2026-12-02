@@ -88,21 +88,29 @@ function latestVersion(
 /**
  * The scenarios the player subscribes to on the Steam Workshop, as our API
  * has them: its name and latest version (for the thumbnail), never the
- * Workshop item's. One the API no longer has (deleted, taken down) or
- * couldn't answer for is left out rather than failing the list.
+ * Workshop item's. One the API no longer has (deleted, taken down) is left
+ * out. A lookup that failed is left out too, unless nothing resolved: then
+ * the list is "request_failed", so the player gets a Retry rather than being
+ * told they subscribe to nothing.
  */
 export async function subscribedWorkshopScenarios(
   workshop: DesktopWorkshopBridge,
 ): Promise<
-  { id: string; name: string; description: string; version: number }[]
+  | { id: string; name: string; description: string; version: number }[]
+  | "request_failed"
 > {
-  const ids = new Set(
-    (await workshop.subscribedScenarios()).map((s) => s.scenarioId),
-  );
+  let subscribed: { scenarioId: string }[];
+  try {
+    subscribed = await workshop.subscribedScenarios();
+  } catch (err) {
+    console.warn("subscribedWorkshopScenarios: the shell failed", err);
+    return "request_failed";
+  }
+  const ids = new Set(subscribed.map((s) => s.scenarioId));
   const details = await Promise.all(
     [...ids].map((id) => getPublishedScenario(id)),
   );
-  return details.flatMap((d) =>
+  const found = details.flatMap((d) =>
     typeof d === "string"
       ? []
       : [
@@ -114,6 +122,10 @@ export async function subscribedWorkshopScenarios(
           },
         ],
   );
+  const failed = details.some(
+    (d) => typeof d === "string" && d !== "not_found",
+  );
+  return found.length === 0 && failed ? "request_failed" : found;
 }
 
 /**

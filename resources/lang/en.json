@@ -3271,7 +3271,7 @@
     "title": "Scenarios",
     "workshop": "Workshop",
     "workshop_browse": "Browse Workshop",
-    "workshop_empty": "You haven't subscribed to any scenarios on the Workshop yet."
+    "workshop_empty": "No subscribed Workshop scenarios to show."
   },
   "select_lang": {
     "title": "Select Language",

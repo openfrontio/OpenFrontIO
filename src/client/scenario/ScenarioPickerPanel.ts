@@ -68,7 +68,8 @@ export class ScenarioPickerPanel extends LitElement {
   @state() private tab: Tab = "shared";
   @state() private mine: Entry[] | "loading" | ScenarioPlayError | null = null;
   @state() private shared: Entry[] = [];
-  @state() private subscribed: Entry[] | "loading" | null = null;
+  @state() private subscribed: Entry[] | "loading" | "request_failed" | null =
+    null;
   // The Steam shell's Workshop bridge; null hides the Workshop tab.
   private readonly workshop = desktopWorkshop();
   // Bumped on every Workshop load, so only the last one lands.
@@ -381,7 +382,17 @@ export class ScenarioPickerPanel extends LitElement {
       ${
         list === null || list === "loading"
           ? this.message("scenario_picker.loading")
-          : this.renderList(list, "scenario_picker.workshop_empty")
+          : list === "request_failed"
+            ? html`${this.errorText(list)}
+                <button
+                  type="button"
+                  class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+                  data-retry-workshop
+                  @click=${() => void this.loadWorkshop(workshop)}
+                >
+                  ${translateText("scenario_picker.retry")}
+                </button>`
+            : this.renderList(list, "scenario_picker.workshop_empty")
       }
       <button
         type="button"

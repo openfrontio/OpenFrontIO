@@ -240,6 +240,42 @@ describe("subscribedWorkshopScenarios", () => {
     expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
   });
 
+  it("fails, rather than listing nothing, when no lookup succeeded", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockResolvedValue([
+        { itemId: "1", scenarioId: "a" },
+        { itemId: "2", scenarioId: "b" },
+      ]),
+    };
+    api.getPublishedScenario.mockImplementation(async (id: string) =>
+      id === "a" ? "not_found" : "request_failed",
+    );
+    expect(await subscribedWorkshopScenarios(workshop)).toBe("request_failed");
+  });
+
+  it("is empty when every subscribed scenario is gone from the API", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi
+        .fn()
+        .mockResolvedValue([{ itemId: "1", scenarioId: "deleted" }]),
+    };
+    api.getPublishedScenario.mockResolvedValue("not_found");
+    expect(await subscribedWorkshopScenarios(workshop)).toEqual([]);
+  });
+
+  it("fails when the shell does", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockRejectedValue(new Error("ipc")),
+    };
+    expect(await subscribedWorkshopScenarios(workshop)).toBe("request_failed");
+  });
+
   it("is empty with no subscriptions", async () => {
     const workshop = {
       publish: vi.fn(),

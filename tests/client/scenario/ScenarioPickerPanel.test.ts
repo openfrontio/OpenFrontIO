@@ -389,6 +389,24 @@ describe("<scenario-picker-panel> Workshop tab", () => {
     ).toContain("scenario_picker.workshop_empty");
   });
 
+  it("shows the error with a Retry when the lookups failed", async () => {
+    workshop.subscribedScenarios.mockResolvedValue([
+      { itemId: "1", scenarioId: "a" },
+    ]);
+    api.getPublishedScenario.mockResolvedValue("request_failed");
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="workshop"]');
+
+    expect(
+      el.querySelector("[data-workshop-scenarios]")?.textContent,
+    ).not.toContain("scenario_picker.workshop_empty");
+    expect(el.querySelector("[data-retry-workshop]")).not.toBeNull();
+
+    await click(el, "[data-retry-workshop]");
+    expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(2);
+  });
+
   it("opens the Workshop home from the Browse button", async () => {
     workshop.subscribedScenarios.mockResolvedValue([]);
     const el = await panel();
