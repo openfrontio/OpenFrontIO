@@ -1,6 +1,7 @@
 import {
   GameMode,
   HumansVsNations,
+  RankedType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameStartInfo } from "@openfront/engine-api/Schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -547,5 +548,376 @@ describe("startInfoFor: clan-tag visibility for nameReveals and self under anony
         "alice",
       ).clanTag,
     ).toBeNull();
+  });
+});
+
+describe("per-player anonymize toggle privacy stripping", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it("startInfoFor preserves wire card stripping even when admin views FFA", () => {
+    const card = { trackers: [], background: "bg_pacific", publicId: "pub-1" };
+    const roster = [
+      makeClient({ clientID: "admin", role: "admin" }),
+      makeClient({
+        clientID: "anon",
+        clanTag: "CLAN",
+        card,
+        anonymized: true,
+      }),
+    ];
+    const real = {
+      gameID: "g1000000",
+      lobbyCreatedAt: 0,
+      config: {},
+      players: [
+        { clientID: "admin", username: "Admin", clanTag: null },
+        { clientID: "anon", username: "Anon1", clanTag: "CLAN", card },
+      ],
+    } as unknown as GameStartInfo;
+    const wire = {
+      ...real,
+      players: [
+        real.players[0],
+        {
+          clientID: "anon",
+          username: "Anon1",
+          clanTag: null,
+          card: { trackers: [], background: "bg_pacific" },
+        },
+      ],
+    } as unknown as GameStartInfo;
+
+    const info = visibility(roster, { gameMode: GameMode.FFA }).startInfoFor(
+      "admin",
+      true,
+      real,
+      wire,
+    );
+    const anon = player(info, "anon") as {
+      clanTag: string | null;
+      card?: { trackers: unknown[]; background?: string; publicId?: string };
+    };
+    expect(anon.clanTag).toBe("CLAN");
+    expect(anon.card).toEqual({ trackers: [], background: "bg_pacific" });
+    expect(anon.card?.publicId).toBeUndefined();
+  });
+
+  it("FFA strips clanTag and card.publicId on wire while keeping Archive intact", async () => {
+    const archived: Array<{
+      info: { players: Array<{ clientID: string; clanTag: string | null }> };
+    }> = [];
+    const card = { trackers: [], background: "bg_pacific", publicId: "pub-a" };
+    const game = makeGame({
+      config: { gameMode: GameMode.FFA },
+      deps: { archive: async (record) => void archived.push(record) },
+    });
+    const a = makeClient({
+      clientID: cid("a"),
+      username: "AnonA",
+      clanTag: "CLN",
+      card,
+      anonymized: true,
+    });
+    const b = makeClient({
+      clientID: cid("b"),
+      username: "NormalB",
+      clanTag: "NRM",
+      card: { trackers: [], background: "bg_b", publicId: "pub-b" },
+    });
+    game.joinClient(a);
+    game.joinClient(b);
+
+    const lobby = game.gameInfo(b.clientID);
+    const lobbyA = lobby.clients!.find((c) => c.clientID === a.clientID)!;
+    expect(lobbyA.clanTag).toBeNull();
+    expect(lobbyA.cardBackground).toBe("bg_pacific");
+
+    startGame(game);
+    const startB = mockWsOf(b)
+      .sent()
+      .find((m) => m.type === "start");
+    if (startB?.type !== "start") throw new Error("missing start");
+    const wireA = startB.gameStartInfo.players.find(
+      (p) => p.clientID === a.clientID,
+    )!;
+    expect(wireA.clanTag).toBeNull();
+    expect(wireA.card).toEqual({ trackers: [], background: "bg_pacific" });
+    expect(wireA.card?.publicId).toBeUndefined();
+    const wireB = startB.gameStartInfo.players.find(
+      (p) => p.clientID === b.clientID,
+    )!;
+    expect(wireB.clanTag).toBe("NRM");
+    expect(wireB.card?.publicId).toBe("pub-b");
+
+    await game.end();
+    const recA = archived[0].info.players.find(
+      (p) => p.clientID === a.clientID,
+    );
+    expect(recA?.clanTag).toBe("CLN");
+  });
+
+  it("Team mode keeps clanTag by default and hides it when hideClanTagInTeams while preserving teamIndex grouping", () => {
+    const game = makeGame({
+      config: { gameMode: GameMode.Team, playerTeams: 2 },
+    });
+    const a1 = makeClient({
+      clientID: cid("a1"),
+      username: "Anon1",
+      clanTag: "GRP",
+      anonymized: true,
+      hideClanTagInTeams: true,
+    });
+    const a2 = makeClient({
+      clientID: cid("a2"),
+      username: "Anon2",
+      clanTag: "GRP",
+      anonymized: true,
+      hideClanTagInTeams: false,
+    });
+    const other1 = makeClient({
+      clientID: cid("o1"),
+      username: "Other1",
+      clanTag: "OTH",
+    });
+    const other2 = makeClient({
+      clientID: cid("o2"),
+      username: "Other2",
+      clanTag: "OTH",
+    });
+    for (const c of [a1, a2, other1, other2]) game.joinClient(c);
+
+    const lobby = game.gameInfo(other1.clientID);
+    expect(
+      lobby.clients!.find((c) => c.clientID === a1.clientID)!.clanTag,
+    ).toBeNull();
+    expect(
+      lobby.clients!.find((c) => c.clientID === a2.clientID)!.clanTag,
+    ).toBe("GRP");
+
+    startGame(game);
+    const start = mockWsOf(other1)
+      .sent()
+      .find((m) => m.type === "start");
+    if (start?.type !== "start") throw new Error("missing start");
+    const pA1 = start.gameStartInfo.players.find(
+      (p) => p.clientID === a1.clientID,
+    )!;
+    const pA2 = start.gameStartInfo.players.find(
+      (p) => p.clientID === a2.clientID,
+    )!;
+    expect(pA1.clanTag).toBeNull();
+    expect(pA2.clanTag).toBe("GRP");
+    expect(pA1.teamIndex).toBeDefined();
+    expect(pA1.teamIndex).toBe(pA2.teamIndex);
+  });
+
+  it("hideCard omits cardBackground in lobby and full card on wireGameStartInfo", () => {
+    const card = { trackers: [], background: "bg_secret", publicId: "pub-s" };
+    const game = makeGame({ config: { gameMode: GameMode.FFA } });
+    const hidden = makeClient({
+      clientID: cid("h"),
+      username: "HiddenCard",
+      card,
+      anonymized: true,
+      hideCard: true,
+    });
+    const viewer = makeClient({ clientID: cid("v"), username: "Viewer" });
+    game.joinClient(hidden);
+    game.joinClient(viewer);
+
+    const lobbyEntry = game
+      .gameInfo(viewer.clientID)
+      .clients!.find((c) => c.clientID === hidden.clientID)!;
+    expect("cardBackground" in lobbyEntry).toBe(false);
+
+    startGame(game);
+    const start = mockWsOf(viewer)
+      .sent()
+      .find((m) => m.type === "start");
+    if (start?.type !== "start") throw new Error("missing start");
+    const wireHidden = start.gameStartInfo.players.find(
+      (p) => p.clientID === hidden.clientID,
+    )!;
+    expect(wireHidden.card).toBeUndefined();
+  });
+
+  it("hides anonymized players from lobby_info myFriends while preserving team grouping", () => {
+    const game = makeGame({
+      config: { gameMode: GameMode.Team, playerTeams: 2 },
+    });
+    const alice = makeClient({
+      clientID: cid("al"),
+      username: "Alice",
+      publicId: "pub-alice",
+      friends: ["pub-anon", "pub-bob"],
+    });
+    const anon = makeClient({
+      clientID: cid("an"),
+      username: "AnonFriend",
+      publicId: "pub-anon",
+      friends: ["pub-alice"],
+      anonymized: true,
+    });
+    const bob = makeClient({
+      clientID: cid("bo"),
+      username: "Bob",
+      publicId: "pub-bob",
+      friends: ["pub-alice"],
+    });
+    const dave = makeClient({
+      clientID: cid("da"),
+      username: "Dave",
+      publicId: "pub-dave",
+    });
+    for (const c of [alice, anon, bob, dave]) game.joinClient(c);
+    vi.advanceTimersByTime(1000);
+
+    const aliceLobby = [...mockWsOf(alice).sent()]
+      .reverse()
+      .find((m) => m.type === "lobby_info");
+    if (aliceLobby?.type !== "lobby_info")
+      throw new Error("missing lobby_info");
+    expect(aliceLobby.myFriends).toEqual([bob.clientID]);
+
+    // When a player's only present friend is anonymized, myFriends is omitted.
+    const solo = makeGame({ config: { gameMode: GameMode.FFA } });
+    const viewer = makeClient({
+      clientID: cid("vw"),
+      publicId: "pub-vw",
+      friends: ["pub-an2"],
+    });
+    const anon2 = makeClient({
+      clientID: cid("a2"),
+      publicId: "pub-an2",
+      friends: ["pub-vw"],
+      anonymized: true,
+    });
+    solo.joinClient(viewer);
+    solo.joinClient(anon2);
+    vi.advanceTimersByTime(1000);
+    const viewerLobby = [...mockWsOf(viewer).sent()]
+      .reverse()
+      .find((m) => m.type === "lobby_info");
+    if (viewerLobby?.type !== "lobby_info") {
+      throw new Error("missing lobby_info");
+    }
+    expect(viewerLobby.myFriends).toBeUndefined();
+
+    // Friend-based team grouping still pairs Alice and AnonFriend at start().
+    startGame(game);
+    const start = mockWsOf(dave)
+      .sent()
+      .find((m) => m.type === "start");
+    if (start?.type !== "start") throw new Error("missing start");
+    const pAlice = start.gameStartInfo.players.find(
+      (p) => p.clientID === alice.clientID,
+    )!;
+    const pAnon = start.gameStartInfo.players.find(
+      (p) => p.clientID === anon.clientID,
+    )!;
+    expect(pAlice.teamIndex).toBeDefined();
+    expect(pAlice.teamIndex).toBe(pAnon.teamIndex);
+  });
+
+  it("keeps clanTag on wireGameStartInfo when teamIndex is omitted for unpinned ranked clan overflow", () => {
+    // rankedType skips convertClanOverflowToSpectators(), so overflowing clan
+    // members get teamIndex: undefined and are kicked by GameImpl via clanTag.
+    // Stripping clanTag on wireGameStartInfo would diverge live matches from
+    // archived replays.
+    const game = makeGame({
+      config: {
+        gameMode: GameMode.Team,
+        playerTeams: 2,
+        rankedType: RankedType.TwoVTwo,
+        nations: "disabled",
+      },
+    });
+    const a1 = makeClient({
+      clientID: cid("r1"),
+      clanTag: "BIG",
+      anonymized: true,
+      hideClanTagInTeams: true,
+    });
+    const a2 = makeClient({ clientID: cid("r2"), clanTag: "BIG" });
+    const a3 = makeClient({ clientID: cid("r3"), clanTag: "BIG" });
+    const solo = makeClient({ clientID: cid("r4"), clanTag: null });
+    for (const c of [a1, a2, a3, solo]) game.joinClient(c);
+
+    startGame(game);
+    const start = mockWsOf(solo)
+      .sent()
+      .find((m) => m.type === "start");
+    if (start?.type !== "start") throw new Error("missing start");
+    const pA1 = start.gameStartInfo.players.find(
+      (p) => p.clientID === a1.clientID,
+    )!;
+    expect(pA1.teamIndex).toBeUndefined();
+    expect(pA1.clanTag).toBe("BIG");
+  });
+
+  it("hides personal-anonymized clanTags even from nameReveals viewers under anonymizeNames", () => {
+    const roster = [
+      makeClient({ clientID: "host", clanTag: "HST" }),
+      makeClient({
+        clientID: "anonHide",
+        clanTag: "AAA",
+        anonymized: true,
+        hideClanTagInTeams: true,
+      }),
+      makeClient({
+        clientID: "anonShowTeam",
+        clanTag: "BBB",
+        anonymized: true,
+        hideClanTagInTeams: false,
+      }),
+    ];
+    const basePlayers = [
+      { clientID: "host", username: "Host", clanTag: "HST", teamIndex: 0 },
+      {
+        clientID: "anonHide",
+        username: "AnonHide",
+        clanTag: "AAA",
+        teamIndex: 1,
+      },
+      {
+        clientID: "anonShowTeam",
+        username: "AnonShow",
+        clanTag: "BBB",
+        teamIndex: 1,
+      },
+    ];
+    const real = {
+      gameID: "g1000000",
+      lobbyCreatedAt: 0,
+      config: {},
+      players: basePlayers,
+    } as unknown as GameStartInfo;
+    const wire = {
+      ...real,
+      players: basePlayers.map((p) => ({ ...p, clanTag: null })),
+    } as unknown as GameStartInfo;
+
+    const teamInfo = visibility(roster, {
+      gameMode: GameMode.Team,
+      anonymizeNames: true,
+      nameReveals: ["host"],
+    }).startInfoFor("host", false, real, wire);
+    expect(player(teamInfo, "anonHide").clanTag).toBeNull();
+    expect(player(teamInfo, "anonShowTeam").clanTag).toBe("BBB");
+
+    const ffaInfo = visibility(roster, {
+      gameMode: GameMode.FFA,
+      anonymizeNames: true,
+      nameReveals: ["host"],
+    }).startInfoFor("host", false, real, wire);
+    expect(player(ffaInfo, "anonHide").clanTag).toBeNull();
+    expect(player(ffaInfo, "anonShowTeam").clanTag).toBeNull();
   });
 });

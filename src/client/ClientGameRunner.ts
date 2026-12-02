@@ -24,6 +24,7 @@ import {
 import { GameMapLoader } from "@openfront/shared/GameMapLoader";
 import { replacer } from "@openfront/shared/SharedUtil";
 import {
+  ClientAnonymize,
   GameRecord,
   GroupTokenEvent,
   LobbyInfoEvent,
@@ -127,6 +128,7 @@ import { WorkerClient } from "./WorkerClient";
 
 export interface LobbyConfig {
   cosmetics: PlayerCosmeticRefs;
+  anonymize?: ClientAnonymize;
   playerName: string;
   playerClanTag: string | null;
   // In-flight clan-tag ownership check; resolves to the tag to submit (null if

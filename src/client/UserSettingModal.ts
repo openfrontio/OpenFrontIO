@@ -46,6 +46,7 @@ import type { CueCategory } from "./sound/Sounds";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
 import {
+  type AnonymizeCosmeticsMode,
   AudioCategory,
   getDefaultKeybinds,
   GRAPHICS_KEY,
@@ -2093,6 +2094,60 @@ export class UserSettingModal extends BaseModal {
           this.requestUpdate();
         }}
       ></setting-select>
+
+      <setting-select
+        id="anonymize-cosmetics-mode-select"
+        label=${translateText("user_setting.anonymize_cosmetics_mode_label")}
+        description=${translateText(
+          "user_setting.anonymize_cosmetics_mode_desc",
+        )}
+        .options=${[
+          {
+            value: "unchanged",
+            label: translateText("user_setting.anonymize_cosmetics_unchanged"),
+          },
+          {
+            value: "disable",
+            label: translateText("user_setting.anonymize_cosmetics_disable"),
+          },
+          {
+            value: "random_cosmetics",
+            label: translateText("user_setting.anonymize_cosmetics_random"),
+          },
+          {
+            value: "random_loadouts",
+            label: translateText(
+              "user_setting.anonymize_cosmetics_random_loadouts",
+            ),
+          },
+        ]}
+        .value=${this.userSettings.anonymizeCosmeticsMode()}
+        @change=${(event: CustomEvent<{ value: string }>) => {
+          const value = event.detail?.value;
+          if (value === undefined) return;
+          this.userSettings.setAnonymizeCosmeticsMode(
+            value as AnonymizeCosmeticsMode,
+          );
+          this.requestUpdate();
+        }}
+      ></setting-select>
+
+      <setting-toggle
+        label="${translateText(
+          "user_setting.anonymize_hide_clan_tag_teams_label",
+        )}"
+        description="${translateText(
+          "user_setting.anonymize_hide_clan_tag_teams_desc",
+        )}"
+        id="anonymize-hide-clan-tag-teams-toggle"
+        .checked=${this.userSettings.anonymizeHideClanTagInTeams()}
+        @change=${(e: Event) => {
+          this.userSettings.setAnonymizeHideClanTagInTeams(
+            (e.target as HTMLInputElement).checked,
+          );
+          this.requestUpdate();
+        }}
+      ></setting-toggle>
 
       <!-- 🙈 Anonymous Names -->
       <setting-toggle
