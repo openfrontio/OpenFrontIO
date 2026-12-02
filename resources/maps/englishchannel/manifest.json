@@ -99,6 +99,22 @@
       "name": "Paris"
     }
   ],
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "height": 620,
+        "width": 1953,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "height": 609,
+        "width": 1953,
+        "x": 0,
+        "y": 620
+      }
+    ]
+  },
   "themes": ["medieval"],
   "translation_key": "map.englishchannel"
 }
