@@ -624,7 +624,8 @@ describe("GameServer - Clan Overflow Spectator Conversion", () => {
     vi.advanceTimersByTime(1_000);
     expect(latestLobbyInfo(ca2)?.clanOverflowBlocked).toBe(true);
 
-    // 3. Solo joiner during prestart is not marked clan_overflow when offline solos leave a clan above cap
+    // 3. Solo joiner during prestart is not marked clan_overflow when offline solos leave a clan above cap;
+    //    a 3rd clanmate arriving while a seated clanmate briefly drops socket is still demoted.
     const soloGame = makeGame({
       config: {
         gameType: GameType.Private,
@@ -642,9 +643,31 @@ describe("GameServer - Clan Overflow Spectator Conversion", () => {
     soloGame.prestart();
     await mockWsOf(ss1).trigger("close");
     await mockWsOf(ss2).trigger("close");
-    const [lateSolo] = joinRoster(soloGame, [{ id: "sps3" }]);
+    const lateSolo = makeClient({ clientID: cid("sps3") });
+    expect(soloGame.joinClient(lateSolo)).toBe("joined");
     expect(lateSolo.spectator).toBe(false);
     expect(lateSolo.spectatorReason).toBeNull();
+
+    // 4. Dropped clanmate's reserved prestart seat still counts toward clan cap when a 3rd clanmate arrives
+    const reservedGame = makeGame({
+      config: {
+        gameType: GameType.Private,
+        gameMode: GameMode.Team,
+        playerTeams: 2,
+        nations: "disabled",
+      },
+    });
+    const [rp1] = joinRoster(reservedGame, [
+      { id: "rp1", clan: "AAA" },
+      { id: "rp2", clan: "AAA" },
+      { id: "rps1" },
+    ]);
+    reservedGame.prestart();
+    await mockWsOf(rp1).trigger("close");
+    const lateClan = makeClient({ clientID: cid("rp3"), clanTag: "AAA" });
+    expect(reservedGame.joinClient(lateClan)).toBe("joined");
+    expect(lateClan.spectator).toBe(true);
+    expect(lateClan.spectatorReason).toBe("clan_overflow");
   });
 
   test("start() stays demote-only and does not promote clan_overflow spectators during prestart", async () => {

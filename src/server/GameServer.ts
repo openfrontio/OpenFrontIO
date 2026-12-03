@@ -1258,6 +1258,10 @@ export class GameServer {
     c: Client,
     friendsFor: (client: Client) => ClientID[] | undefined,
     shared: GameInfo | null,
+    overflowSnapshot: {
+      entries: SeatEntry<Client>[];
+      byClient: Map<Client, SeatEntry<Client>>;
+    } | null = null,
   ) {
     if (c.ws.readyState !== WebSocket.OPEN) return;
     const canSeeMyFriends =
@@ -1269,7 +1273,8 @@ export class GameServer {
     );
     const myFriends =
       visibleFriends && visibleFriends.length > 0 ? visibleFriends : undefined;
-    const clanOverflowBlocked = this.isClanOverflowBlocked(c) || undefined;
+    const clanOverflowBlocked =
+      this.isClanOverflowBlocked(c, overflowSnapshot) || undefined;
     c.ws.send(
       encodeServerMessage(
         {
@@ -1300,7 +1305,14 @@ export class GameServer {
     const shared = this.gameConfig.anonymizeNames
       ? null
       : this.gameInfo(undefined, friendsFor);
-    active.forEach((c) => this.sendLobbyInfoToClient(c, friendsFor, shared));
+    const overflowSnapshot =
+      clanOverflowApplies(this.gameConfig) &&
+      active.some((c) => c.spectator && c.spectatorReason === "clan_overflow")
+        ? this.buildOverflowSnapshot()
+        : null;
+    active.forEach((c) =>
+      this.sendLobbyInfoToClient(c, friendsFor, shared, overflowSnapshot),
+    );
   }
 
   // The worker created a successor lobby for this game (the host asked to
@@ -1495,7 +1507,10 @@ export class GameServer {
       return false;
     }
     const entries = this.seatEntriesFor(
-      this.clients.players().filter((c) => c !== client),
+      [
+        ...this.clients.players(),
+        ...this.clients.reconnectableNonSpectators(),
+      ].filter((c) => c !== client),
     );
     const [newcomer] = this.seatEntriesFor([client]);
     if (
@@ -1512,14 +1527,10 @@ export class GameServer {
     return true;
   }
 
-  private isClanOverflowBlocked(client: Client): boolean {
-    if (
-      !client.spectator ||
-      client.spectatorReason !== "clan_overflow" ||
-      !clanOverflowApplies(this.gameConfig)
-    ) {
-      return false;
-    }
+  private buildOverflowSnapshot(): {
+    entries: SeatEntry<Client>[];
+    byClient: Map<Client, SeatEntry<Client>>;
+  } {
     const pool =
       this.stage === "prestart"
         ? [
@@ -1528,10 +1539,29 @@ export class GameServer {
           ]
         : this.clients.active();
     const entries = this.seatEntriesFor(pool);
+    const byClient = new Map<Client, SeatEntry<Client>>();
+    for (const e of entries) byClient.set(e.item, e);
+    return { entries, byClient };
+  }
+
+  private isClanOverflowBlocked(
+    client: Client,
+    snapshot?: {
+      entries: SeatEntry<Client>[];
+      byClient: Map<Client, SeatEntry<Client>>;
+    } | null,
+  ): boolean {
+    if (
+      !client.spectator ||
+      client.spectatorReason !== "clan_overflow" ||
+      !clanOverflowApplies(this.gameConfig)
+    ) {
+      return false;
+    }
+    const snap = snapshot ?? this.buildOverflowSnapshot();
     const target =
-      entries.find((e) => e.item === client) ??
-      this.seatEntriesFor([client])[0];
-    return isClanOverflowBlocked(entries, target, this.overflowOpts());
+      snap.byClient.get(client) ?? this.seatEntriesFor([client])[0];
+    return isClanOverflowBlocked(snap.entries, target, this.overflowOpts());
   }
 
   private canJoinSeatPool(client: Client): boolean {

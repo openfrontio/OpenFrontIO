@@ -265,11 +265,21 @@ export class HostLobbyModal extends BaseModal {
   // loaded yet", so an unrelated setting change must not clear it.
   private winThresholdLoadedFor: string | null = null;
   private disableClanTagsLoadedFor: string | null = null;
+  private gameModeLoadedFor: string | null = null;
 
   private readonly handleLobbyInfo = (event: LobbyInfoEvent) => {
     const lobby = event.lobby;
     if (!this.lobbyId || lobby.gameID !== this.lobbyId) {
       return;
+    }
+    if (this.gameModeLoadedFor !== this.lobbyId) {
+      this.gameModeLoadedFor = this.lobbyId;
+      if (lobby.gameConfig?.gameMode !== undefined) {
+        this.gameMode = lobby.gameConfig.gameMode;
+        if (lobby.gameConfig.playerTeams !== undefined) {
+          this.teamCount = lobby.gameConfig.playerTeams;
+        }
+      }
     }
     // A host returning to an existing lobby (?host) starts with default
     // settings; without this, their next change of any setting would send
@@ -1280,6 +1290,7 @@ export class HostLobbyModal extends BaseModal {
     this.anonymizeNames = false;
     this.disableClanTags = false;
     this.disableClanTagsLoadedFor = null;
+    this.gameModeLoadedFor = null;
     this.nameReveals = [];
     this.whitelistEnabled = false;
     this.allowedPublicIds = "";
@@ -1476,6 +1487,7 @@ export class HostLobbyModal extends BaseModal {
       case "host_modal.disable_clan_tags":
         this.disableClanTags = checked;
         this.disableClanTagsLoadedFor = this.lobbyId || null;
+        this.gameModeLoadedFor = this.lobbyId || null;
         void this.putGameConfig();
         break;
       case "game_settings.water_nukes":
@@ -1908,6 +1920,7 @@ export class HostLobbyModal extends BaseModal {
   private async handleGameModeSelection(value: GameMode) {
     this.gameMode = value;
     this.lobbyGameMode = value;
+    this.gameModeLoadedFor = this.lobbyId || null;
     if (this.gameMode === GameMode.Team) {
       this.donateGold = true;
       this.donateTroops = true;
@@ -2093,6 +2106,7 @@ export class HostLobbyModal extends BaseModal {
     if (config.disableClanTags !== undefined) {
       this.disableClanTags = config.disableClanTags;
       this.disableClanTagsLoadedFor = this.lobbyId || null;
+      this.gameModeLoadedFor = this.lobbyId || null;
     }
     if (config.whitelistEnabled !== undefined) {
       this.whitelistEnabled = config.whitelistEnabled;

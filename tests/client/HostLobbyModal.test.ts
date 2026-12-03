@@ -436,4 +436,49 @@ describe("HostLobbyModal disableClanTags", () => {
     expect(startBtn?.title).toBe(translateText("host_modal.waiting"));
     expect(startBtn?.disable).toBe(true);
   });
+
+  it("preserves Team mode when a returning host toggles disable_clan_tags on an existing Team lobby", async () => {
+    const modal = new HostLobbyModal();
+    access(modal).lobbyId = "TEAM1234";
+
+    const dispatched: { gameMode?: GameMode; disableClanTags?: boolean }[] = [];
+    modal.addEventListener("update-game-config", (e: Event) => {
+      const cfg = (
+        e as CustomEvent<{
+          config: { gameMode?: GameMode; disableClanTags?: boolean };
+        }>
+      ).detail.config;
+      dispatched.push(cfg);
+    });
+
+    // Returning host attaches to an existing Team lobby (initial gameMode defaults to FFA)
+    access(modal).handleLobbyInfo(
+      new LobbyInfoEvent(
+        {
+          gameID: "TEAM1234",
+          serverTime: 1_000,
+          gameConfig: makeGameConfig({
+            gameMode: GameMode.Team,
+            playerTeams: 2,
+          }),
+        },
+        "host0000",
+      ),
+    );
+
+    (
+      modal as unknown as {
+        handleConfigOptionToggleChanged(e: Event): void;
+      }
+    ).handleConfigOptionToggleChanged(
+      new CustomEvent("toggle-changed", {
+        detail: { labelKey: "host_modal.disable_clan_tags", checked: true },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0].gameMode).toBe(GameMode.Team);
+    expect(dispatched[0].disableClanTags).toBe(true);
+  });
 });
