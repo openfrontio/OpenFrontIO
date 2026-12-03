@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MessageType } from "@openfront/engine-api/game/GameTypes";
 import {
@@ -520,6 +520,174 @@ describe("events-display", () => {
     expect(rowSaying("Attack them").querySelector("[data-time-left]")).toBe(
       null,
     );
+  });
+
+  // An alliance card or the chat takes the room the feed has under the top
+  // HUD: its blocks get shorter with no row of their own coming.
+  describe("a block made shorter", () => {
+    let resized: () => void;
+    let observed: Element[];
+
+    beforeEach(() => {
+      observed = [];
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe(block: Element) {
+            observed.push(block);
+          }
+          disconnect() {
+            observed = [];
+          }
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const importantBlock = () =>
+      rowSaying("asked").closest<HTMLElement>(".important-events-container")!;
+    // jsdom lays nothing out: the block's content and its own height.
+    function layOut(block: HTMLElement, content: number, height: number) {
+      Object.defineProperty(block, "scrollHeight", {
+        configurable: true,
+        value: content,
+      });
+      Object.defineProperty(block, "clientHeight", {
+        configurable: true,
+        value: height,
+      });
+    }
+
+    it("keeps its newest rows in view", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      expect(observed).toContain(block);
+      layOut(block, 300, 100);
+      block.scrollTop = 200;
+      await advanceTo(2);
+
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(300);
+    });
+
+    it("stays where the player scrolled it", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      block.scrollTop = 50;
+      await advanceTo(2);
+
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(50);
+    });
+
+    it("stays where the player scrolled it since the last tick", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      block.scrollTop = 200;
+      await advanceTo(2);
+
+      // Scrolled up while the game is paused, then the window changes.
+      block.scrollTop = 50;
+      block.dispatchEvent(new Event("scroll"));
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(50);
+
+      // Back at the bottom: kept there again.
+      block.scrollTop = 240;
+      block.dispatchEvent(new Event("scroll"));
+      layOut(block, 300, 40);
+      resized();
+      expect(block.scrollTop).toBe(300);
+    });
+
+    it("keeps following when its own scroll is heard after it got shorter", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      // A browser keeps scrollTop between 0 and the content's end.
+      let top = 0;
+      Object.defineProperty(block, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = Math.max(
+            0,
+            Math.min(v, block.scrollHeight - block.clientHeight),
+          );
+        },
+      });
+      block.scrollTop = 200;
+      await advanceTo(2);
+      resized();
+      expect(block.scrollTop).toBe(200);
+
+      // The scroll event of that write arrives once the block is shorter.
+      layOut(block, 300, 60);
+      block.dispatchEvent(new Event("scroll"));
+      resized();
+      expect(block.scrollTop).toBe(240);
+    });
+
+    it("follows again when the player scrolls away and back to the bottom", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      let top = 0;
+      Object.defineProperty(block, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = Math.max(
+            0,
+            Math.min(v, block.scrollHeight - block.clientHeight),
+          );
+        },
+      });
+      block.scrollTop = 200;
+      await advanceTo(2);
+      resized();
+      expect(block.scrollTop).toBe(200);
+
+      block.scrollTop = 50;
+      block.dispatchEvent(new Event("scroll"));
+      block.scrollTop = 200;
+      block.dispatchEvent(new Event("scroll"));
+
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(240);
+    });
+
+    it("follows the blocks as they come and go", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      expect(observed).toEqual([importantBlock()]);
+
+      feed().addEvent({
+        description: "expired",
+        type: MessageType.ALLIANCE_EXPIRED,
+        createdAt: 1,
+      });
+      await advanceTo(2);
+      const routineBlock = rowSaying("expired").closest(".events-container");
+      expect(observed).toEqual([routineBlock, importantBlock()]);
+    });
   });
 
   describe("a row that goes", () => {

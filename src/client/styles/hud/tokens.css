@@ -55,12 +55,17 @@
      shows at rest. A browser that cannot interpolate fr rows shows the
      space at once. */
   --animate-card-open: card-open 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* While the card is taller than its opening space, it is clipped with
+     overflow too, not only painted away: the cards' scroller would count
+     what spills out and show a scrollbar. */
   @keyframes card-open {
     from {
       grid-template-rows: 0fr;
+      overflow: clip;
       clip-path: inset(0);
     }
     to {
+      overflow: clip;
       clip-path: inset(0);
     }
   }
@@ -201,11 +206,13 @@
     forwards;
   @keyframes card-fold {
     from {
+      overflow: clip;
       clip-path: inset(0);
     }
     to {
       grid-template-rows: 0fr;
       opacity: 0;
+      overflow: clip;
       clip-path: inset(0);
     }
   }

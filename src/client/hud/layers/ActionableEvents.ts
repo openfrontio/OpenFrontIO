@@ -38,6 +38,13 @@ type CardAction = "focus" | "accept" | "reject" | "renew" | "ignore";
 // feed's 20px icon column, on the same edge as the event text.
 const LIST =
   "flex flex-col w-full min-[1200px]:w-96 max-w-full pointer-events-auto";
+// The cards scroll when they alone are taller than the room under the top
+// HUD (index.html). The scroller reaches past them on the start side and the
+// top, so their shadow is not cut; that margin lets clicks through to the
+// map, except while the cards overflow. Not on the end side: the cards meet
+// the screen's edge there, and the scrollbar must stay on screen.
+const SCROLLER =
+  "min-h-0 -ms-4 ps-4 -mt-2 pt-2 overflow-x-hidden overflow-y-auto pointer-events-none data-overflowing:pointer-events-auto [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent]";
 // A new card opens its height, so the feed above glides instead of jumping.
 // The card's space above it is a margin inside the opening part, so it
 // opens with the card.
@@ -183,6 +190,36 @@ export class ActionableEvents extends LitElement implements Controller {
 
   createRenderRoot() {
     return this;
+  }
+
+  // Marks the scroller while the cards are taller than it.
+  private scrollerResize: ResizeObserver | null = null;
+  private observedScroller: HTMLElement | null = null;
+
+  protected updated() {
+    const scroller = this.querySelector<HTMLElement>("[data-cards]");
+    if (scroller === this.observedScroller) return;
+    this.scrollerResize?.disconnect();
+    this.observedScroller = scroller;
+    if (scroller === null || typeof ResizeObserver === "undefined") return;
+    this.scrollerResize ??= new ResizeObserver(() => {
+      const el = this.observedScroller;
+      el?.toggleAttribute(
+        "data-overflowing",
+        el.scrollHeight > el.clientHeight,
+      );
+    });
+    // The list grows with the cards, the scroller with the room it has.
+    this.scrollerResize.observe(scroller);
+    if (scroller.firstElementChild) {
+      this.scrollerResize.observe(scroller.firstElementChild);
+    }
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.scrollerResize?.disconnect();
+    this.observedScroller = null;
   }
 
   private addEvent(event: Omit<ActionableEvent, "id">) {
@@ -511,120 +548,122 @@ export class ActionableEvents extends LitElement implements Controller {
           (event) => html`<p>${event.spoken}</p>`,
         )}
       </div>
-      <div
-        class=${LIST}
-        ?hidden=${sorted.length === 0}
-        @keydown=${keepPressKeysFromGame}
-        @keyup=${keepPressKeysFromGame}
-      >
-        ${repeat(
-          sorted,
-          (event) => event.id,
-          (event) => {
-            const time = this.timeLeft(event);
-            const answered = event.answered;
-            const answer = answered && CARD_BUTTON[answered].answer;
-            const renewal = event.type === MessageType.RENEW_ALLIANCE;
-            return html`
-              <div
-                class="${SPACE} ${answer ? answer.fold : OPENING}"
-                @animationend=${(e: AnimationEvent) =>
-                  this.endAnswered(e, event)}
-                @animationcancel=${(e: AnimationEvent) =>
-                  this.endAnswered(e, event)}
-              >
-                <div class="min-h-0">
-                  <div
-                    data-event-card
-                    data-answered=${ifDefined(answered)}
-                    data-card-kind=${renewal ? "renewal" : "request"}
-                    role="group"
-                    aria-label=${event.description}
-                    class=${CARD}
-                  >
-                    ${
-                      renewal
-                        ? html`<span
-                            data-tint
-                            class="${TINT} ${RENEWAL_TINT}"
-                          ></span>`
-                        : ""
-                    }
-                    <span
-                      aria-hidden="true"
-                      class="${EDGE} ${answer ? answer.edge : "ring-transparent"}"
-                    ></span>
-                    <div class=${HEAD}>
-                      <span
-                        class="${MARK} ${answer ? answer.mark : "text-yellow-400"}"
-                      >
-                        <of-icon
-                          name=${renewal ? "hourglass" : "alliance"}
-                          size=${ICON_SIZE}
-                        ></of-icon>
-                      </span>
-                      <button
-                        class="${TITLE} ${answer?.title ?? ""}"
-                        @mousedown=${pressWithoutFocus}
-                        @click=${() => this.emitGoToPlayerEvent(event.focusID)}
-                      >
-                        ${event.description}
-                      </button>
+      <div data-cards class=${SCROLLER} ?hidden=${sorted.length === 0}>
+        <div
+          class=${LIST}
+          @keydown=${keepPressKeysFromGame}
+          @keyup=${keepPressKeysFromGame}
+        >
+          ${repeat(
+            sorted,
+            (event) => event.id,
+            (event) => {
+              const time = this.timeLeft(event);
+              const answered = event.answered;
+              const answer = answered && CARD_BUTTON[answered].answer;
+              const renewal = event.type === MessageType.RENEW_ALLIANCE;
+              return html`
+                <div
+                  class="${SPACE} ${answer ? answer.fold : OPENING}"
+                  @animationend=${(e: AnimationEvent) =>
+                    this.endAnswered(e, event)}
+                  @animationcancel=${(e: AnimationEvent) =>
+                    this.endAnswered(e, event)}
+                >
+                  <div class="min-h-0">
+                    <div
+                      data-event-card
+                      data-answered=${ifDefined(answered)}
+                      data-card-kind=${renewal ? "renewal" : "request"}
+                      role="group"
+                      aria-label=${event.description}
+                      class=${CARD}
+                    >
                       ${
-                        time
+                        renewal
                           ? html`<span
-                              data-card-seconds
-                              aria-hidden="true"
-                              class="${SECONDS} ${answered ? "opacity-0" : ""}"
-                              >${renderDuration(
-                                Math.ceil(ticksToSeconds(time.left)),
-                              )}</span
-                            >`
+                              data-tint
+                              class="${TINT} ${RENEWAL_TINT}"
+                            ></span>`
                           : ""
                       }
+                      <span
+                        aria-hidden="true"
+                        class="${EDGE} ${answer ? answer.edge : "ring-transparent"}"
+                      ></span>
+                      <div class=${HEAD}>
+                        <span
+                          class="${MARK} ${answer ? answer.mark : "text-yellow-400"}"
+                        >
+                          <of-icon
+                            name=${renewal ? "hourglass" : "alliance"}
+                            size=${ICON_SIZE}
+                          ></of-icon>
+                        </span>
+                        <button
+                          class="${TITLE} ${answer?.title ?? ""}"
+                          @mousedown=${pressWithoutFocus}
+                          @click=${() => this.emitGoToPlayerEvent(event.focusID)}
+                        >
+                          ${event.description}
+                        </button>
+                        ${
+                          time
+                            ? html`<span
+                                data-card-seconds
+                                aria-hidden="true"
+                                class="${SECONDS} ${answered ? "opacity-0" : ""}"
+                                >${renderDuration(
+                                  Math.ceil(ticksToSeconds(time.left)),
+                                )}</span
+                              >`
+                            : ""
+                        }
+                      </div>
+                      <div class="${ACTIONS} ${answered ? "gap-0" : "gap-1"}">
+                        ${event.buttons.map(
+                          (btn) => html`
+                            <button
+                              data-card-action=${btn.kind}
+                              class="${BUTTON} ${CARD_BUTTON[btn.kind].look}"
+                              ?inert=${answered !== undefined && btn.kind !== answered}
+                              ?disabled=${answered !== undefined}
+                              @mousedown=${pressWithoutFocus}
+                              @click=${() => {
+                                btn.action();
+                                if (!btn.preventClose)
+                                  event.answered = btn.kind;
+                                this.requestUpdate();
+                              }}
+                            >
+                              ${
+                                CARD_BUTTON[btn.kind].icon
+                                  ? html`<of-icon
+                                      name=${CARD_BUTTON[btn.kind].icon}
+                                      size=${ICON_SIZE}
+                                      class=${btn.kind === answered ? POP : ""}
+                                    ></of-icon>`
+                                  : ""
+                              }
+                              ${btn.text}
+                            </button>
+                          `,
+                        )}
+                      </div>
+                      ${
+                        answer?.line
+                          ? timeLeftLine(1, answer.line)
+                          : time
+                            ? timeLeftLine(time.left / time.total)
+                            : ""
+                      }
                     </div>
-                    <div class="${ACTIONS} ${answered ? "gap-0" : "gap-1"}">
-                      ${event.buttons.map(
-                        (btn) => html`
-                          <button
-                            data-card-action=${btn.kind}
-                            class="${BUTTON} ${CARD_BUTTON[btn.kind].look}"
-                            ?inert=${answered !== undefined && btn.kind !== answered}
-                            ?disabled=${answered !== undefined}
-                            @mousedown=${pressWithoutFocus}
-                            @click=${() => {
-                              btn.action();
-                              if (!btn.preventClose) event.answered = btn.kind;
-                              this.requestUpdate();
-                            }}
-                          >
-                            ${
-                              CARD_BUTTON[btn.kind].icon
-                                ? html`<of-icon
-                                    name=${CARD_BUTTON[btn.kind].icon}
-                                    size=${ICON_SIZE}
-                                    class=${btn.kind === answered ? POP : ""}
-                                  ></of-icon>`
-                                : ""
-                            }
-                            ${btn.text}
-                          </button>
-                        `,
-                      )}
-                    </div>
-                    ${
-                      answer?.line
-                        ? timeLeftLine(1, answer.line)
-                        : time
-                          ? timeLeftLine(time.left / time.total)
-                          : ""
-                    }
                   </div>
                 </div>
-              </div>
-            `;
-          },
-        )}
+              `;
+            },
+          )}
+        </div>
       </div>
     `;
   }

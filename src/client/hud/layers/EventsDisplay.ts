@@ -183,6 +183,16 @@ const QUIET_TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
 // fixed colour so it still shows over the map at 0% HUD opacity.
 const BLOCK =
   "hud-panel rounded-lg sm:max-lg:landscape:rounded-l-none overflow-x-hidden overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent]";
+// Each block has a height of its own, and the feed is kept to the room left
+// under the top HUD (index.html). Short of room the routine block gives way
+// first, down to nothing, and the important block only once it is gone: the
+// first block takes what the second leaves (1fr), the second a row of its
+// own height (auto), as much of it as the feed has.
+const BLOCKS = "grid grid-rows-[minmax(0,1fr)] gap-1 min-h-0";
+const ROUTINE_BLOCK =
+  "max-h-[calc(12vh/var(--hud-zoom,1))] lg:max-h-[calc(22vh/var(--hud-zoom,1))]";
+const IMPORTANT_BLOCK =
+  "max-h-[calc(30vh/var(--hud-zoom,1))] lg:max-h-[calc(40vh/var(--hud-zoom,1))]";
 // The hairline between rows is an inset shadow, not a border, so it takes no
 // height of its own. Clipped, so the content of a new row rising from below
 // does not make the block taller and scroll it while it rises.
@@ -287,15 +297,72 @@ export class EventsDisplay extends LitElement implements Controller {
   private _importantEventsContainer?: HTMLDivElement;
   private _shouldScrollImportantToBottom = true;
 
+  // A block also gets shorter with no row of its own coming, when an
+  // alliance card or the chat takes the room under the top HUD: one that
+  // showed its newest rows keeps them in view.
+  private blockResize: ResizeObserver | null = null;
+  private resizedBlocks: HTMLElement[] = [];
+
   updated(changed: Map<string, unknown>) {
     super.updated(changed);
+    this.keepBlocksAtBottom();
+    // The blocks come and go with their rows.
+    const blocks = [
+      this._eventsContainer,
+      this._importantEventsContainer,
+    ].filter((block): block is HTMLDivElement => !!block);
+    if (
+      typeof ResizeObserver !== "undefined" &&
+      (blocks.length !== this.resizedBlocks.length ||
+        blocks.some((block, i) => block !== this.resizedBlocks[i]))
+    ) {
+      this.blockResize ??= new ResizeObserver(() => this.keepBlocksAtBottom());
+      this.blockResize.disconnect();
+      for (const block of blocks) this.blockResize.observe(block);
+      this.resizedBlocks = blocks;
+    }
+  }
+
+  // Between ticks too: a block the player scrolled up stays where they
+  // left it when it gets shorter.
+  // Where keepBlocksAtBottom left each block. Its own scroll event comes
+  // later, maybe after the block got shorter: from there it would read as
+  // the player scrolling up.
+  private pinnedAt = new WeakMap<HTMLElement, number>();
+
+  private onBlockScroll = (e: Event) => {
+    const block = e.currentTarget as HTMLElement;
+    if (this.pinnedAt.get(block) === block.scrollTop) return;
+    // Anywhere else, the player moved it: back on that spot later, it is
+    // their scroll too.
+    this.pinnedAt.delete(block);
+    const atBottom =
+      block.scrollHeight - block.scrollTop - block.clientHeight < 5;
+    if (block === this._eventsContainer) {
+      this._shouldScrollToBottom = atBottom;
+    } else if (block === this._importantEventsContainer) {
+      this._shouldScrollImportantToBottom = atBottom;
+    }
+  };
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.blockResize?.disconnect();
+    this.resizedBlocks = [];
+  }
+
+  private keepBlocksAtBottom() {
     if (this._eventsContainer && this._shouldScrollToBottom) {
-      this._eventsContainer.scrollTop = this._eventsContainer.scrollHeight;
+      this.pinToBottom(this._eventsContainer);
     }
     if (this._importantEventsContainer && this._shouldScrollImportantToBottom) {
-      this._importantEventsContainer.scrollTop =
-        this._importantEventsContainer.scrollHeight;
+      this.pinToBottom(this._importantEventsContainer);
     }
+  }
+
+  private pinToBottom(block: HTMLElement) {
+    block.scrollTop = block.scrollHeight;
+    this.pinnedAt.set(block, block.scrollTop);
   }
 
   private updateMap = [
@@ -1294,7 +1361,7 @@ export class EventsDisplay extends LitElement implements Controller {
     const spoken = this.events.filter((event) => event.spoken !== undefined);
     return html`
       <div
-        class="flex flex-col gap-1 w-full min-[1200px]:w-96 max-w-full"
+        class="${BLOCKS} w-full min-[1200px]:w-96 max-w-full"
         @keydown=${keepPressKeysFromGame}
         @keyup=${keepPressKeysFromGame}
       >
@@ -1321,7 +1388,8 @@ export class EventsDisplay extends LitElement implements Controller {
           tier2Events.length > 0
             ? html`
                 <div
-                  class="${BLOCK} max-h-[calc(12vh/var(--hud-zoom,1))] lg:max-h-[calc(22vh/var(--hud-zoom,1))] events-container"
+                  class="${BLOCK} ${ROUTINE_BLOCK} events-container"
+                  @scroll=${this.onBlockScroll}
                 >
                   <ul role="list" class="pointer-events-auto">
                     ${repeat(
@@ -1338,7 +1406,8 @@ export class EventsDisplay extends LitElement implements Controller {
           tier1Events.length > 0 || showBetrayalTimer
             ? html`
                 <div
-                  class="${BLOCK} max-h-[calc(30vh/var(--hud-zoom,1))] lg:max-h-[calc(40vh/var(--hud-zoom,1))] important-events-container"
+                  class="${BLOCK} ${IMPORTANT_BLOCK} important-events-container"
+                  @scroll=${this.onBlockScroll}
                 >
                   <ul role="list" class="pointer-events-auto">
                     ${repeat(
