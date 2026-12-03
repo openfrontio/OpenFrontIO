@@ -673,8 +673,10 @@ export class CosmeticCard extends LitElement {
         : undefined;
     // Patterns are drawn whole-tile, so they letterbox in a square: cover
     // crops them to fill it. Images (flags, skins) keep their whole shape.
+    // A pack's price is already on its buy button, and the short tile clips
+    // the art's copy of it.
     const art = html`<div
-      class="absolute inset-0 flex items-center justify-center [&_[data-cosmetic-preview]]:!aspect-auto [&_[data-cosmetic-preview]]:h-full [&_canvas]:!object-cover"
+      class="absolute inset-0 flex items-center justify-center [&_[data-cosmetic-preview]]:!aspect-auto [&_[data-cosmetic-preview]]:h-full [&_canvas]:!object-cover [&_[data-pack-price]]:hidden"
     >
       <cosmetic-preview .resolved=${active} size="card"></cosmetic-preview>
     </div>`;
