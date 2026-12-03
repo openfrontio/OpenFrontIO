@@ -1,0 +1,78 @@
+name: 🍓 GrosFront image (Raspberry Pi)
+
+# Builds the server image for a Raspberry Pi (linux/arm64) and publishes it
+# to GitHub's container registry, so the Pi only pulls it. See
+# selfhost/pi/README.md.
+#
+# The Vite build runs natively on the x86 runner (the Dockerfile's build
+# stage uses BUILDPLATFORM); only the npm ci of the production dependencies
+# and the apt-get of the final image run under QEMU.
+
+on:
+  push:
+    branches: [main]
+  # Run it by hand from the Actions tab, on any branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: grosfront-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: 🏗️ Build and push (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+        with:
+          # src/server/gatekeeper is an empty, unused submodule.
+          submodules: false
+
+      - name: 🏷️ Image name
+        id: name
+        # GHCR wants the repository path in lower case.
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: 🏷️ Tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+            type=ref,event=branch
+
+      - name: 🧩 QEMU (arm64 emulation)
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: 🛠️ Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 🔑 Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🚀 Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

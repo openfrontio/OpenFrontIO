@@ -3,8 +3,17 @@ FROM node:24-slim AS base
 WORKDIR /usr/src/app
 RUN npm install --global --ignore-scripts npm@12.1.0
 
+# GrosFront: the build stage runs on the machine that builds (BUILDPLATFORM),
+# not the target. Its output, static/, is the same JS and assets on every CPU,
+# so an arm64 image for a Raspberry Pi built on an x86 GitHub runner compiles
+# with Vite at full speed instead of under QEMU. Without --platform (a plain
+# `docker build`) BUILDPLATFORM is the host and nothing changes.
+FROM --platform=$BUILDPLATFORM node:24-slim AS build-base
+WORKDIR /usr/src/app
+RUN npm install --global --ignore-scripts npm@12.1.0
+
 # Build stage - install ALL dependencies and build
-FROM base AS build
+FROM build-base AS build
 ENV HUSKY=0
 # Copy package files first for better caching. The workspace manifests come
 # along so npm ci can link node_modules/@openfront/* to packages/*.

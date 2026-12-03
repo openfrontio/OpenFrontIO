@@ -3,6 +3,11 @@
 GrosFront est un fork d'OpenFront. Ce dossier contient tout ce qu'il faut pour le
 faire tourner sur un serveur à toi, avec HTTPS, pour toi et tes amis.
 
+> **Sur un Raspberry Pi chez toi ?** Suis plutôt [`pi/README.md`](pi/README.md) :
+> l'image est compilée par GitHub et le site passe par un tunnel Cloudflare,
+> sans ouvrir de port sur ta box. Le guide ci-dessous (Caddy, compilation sur
+> la machine) reste valable pour un VPS.
+
 ## Ce qui marche et ce qui ne marche pas
 
 OpenFront a deux parties côté serveur :

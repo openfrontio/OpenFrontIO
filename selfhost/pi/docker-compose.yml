@@ -1,0 +1,52 @@
+# GrosFront on a Raspberry Pi (64-bit OS), behind a Cloudflare Tunnel.
+#
+#   cp env.example .env   # then fill in SITE_DOMAIN and TUNNEL_TOKEN
+#   docker compose up -d
+#
+# The image is built by GitHub Actions (.github/workflows/grosfront-image.yml)
+# for linux/arm64; the Pi only pulls it. No port is opened on the Pi or the
+# router: cloudflared dials out to Cloudflare, which serves HTTPS.
+# See selfhost/pi/README.md.
+services:
+  game:
+    image: ghcr.io/macsig74/grosfront:${GROSFRONT_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      # "dev" turns off everything that needs OpenFront's closed-source API
+      # (accounts, Turnstile bot check, payments, server registry). Players
+      # play as guests.
+      GAME_ENV: dev
+      # The public domain. The client reads its server list from
+      # https://api.<DOMAIN>, which api-stub answers below.
+      DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in selfhost/pi/.env}
+      GIT_COMMIT: ${GROSFRONT_TAG:-latest}
+      NUM_WORKERS: ${NUM_WORKERS:-2}
+      INSTANCE_LETTER: a
+      # Cloudflare's public test key: always passes. Unused in dev mode.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      API_KEY: unused
+      # Ranked matchmaking needs OpenFront's API: off.
+      RANKED_CHECKIN: "off"
+    expose:
+      - "80"
+
+  # Answers https://api.<DOMAIN> with 404: "the API is up, this site has no
+  # server list". Without it the client counts the backend as down and greys
+  # out Create and Join. HTTP only: Cloudflare terminates HTTPS.
+  api-stub:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile.api:/etc/caddy/Caddyfile:ro
+    expose:
+      - "80"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in selfhost/pi/.env}
+    depends_on:
+      - game
+      - api-stub
