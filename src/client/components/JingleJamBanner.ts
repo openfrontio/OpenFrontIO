@@ -212,7 +212,7 @@ const liveDot = html`<span class="relative flex h-2 w-2 shrink-0"
 // Homepage Jingle Jam (GOSH Charity) banner, at the top of the play page. Everything it
 // shows comes from /jinglejam.json; the API decides the mode, so there is nothing to
 // switch on or off here at midnight. Renders nothing while the feed is "off", on the
-// portals and in the Steam shell.
+// portals and in the Android app.
 @customElement("jj-banner")
 export class JingleJamBanner extends LitElement {
   @state() private feed: JingleJamFeed = JINGLE_JAM_OFF;

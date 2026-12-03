@@ -15,6 +15,7 @@ import type { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import type { JoinLobbyEvent } from "../Main";
 import { readSnapshotHeader, UnreadableSnapshotError } from "../WorkerClient";
 import {
+  checkSnapshotNations,
   loadScenarioBundle,
   type ScenarioBundle,
   ScenarioBundleError,
@@ -49,8 +50,8 @@ export async function scenarioGameStart(
  * As scenarioGameStart, for a bundle already loaded (and checked against its
  * listing), but it leaves the map loader alone: the caller installs the
  * bundle's map with useScenarioMap once it is sure to start. Throws a ScenarioBundleError if this build can't read the
- * snapshot, as when a newer build exported it, or it isn't a singleplayer
- * game.
+ * snapshot, as when a newer build exported it, it isn't a singleplayer
+ * game, or its players aren't the header's nations.
  */
 export async function scenarioBundleGameStart(
   bundle: ScenarioBundle,
@@ -58,7 +59,7 @@ export async function scenarioBundleGameStart(
   player: ScenarioPlayer,
 ): Promise<JoinLobbyEvent> {
   const { header, snapshot } = bundle;
-  const { gameConfig } = await readSnapshotHeader(snapshot).catch(
+  const snapshotHeader = await readSnapshotHeader(snapshot).catch(
     (e: unknown) => {
       // Only a snapshot the worker can't decode; a worker that fails to
       // load or times out is no sign the scenario is from a newer build.
@@ -69,12 +70,13 @@ export async function scenarioBundleGameStart(
       );
     },
   );
-  if (gameConfig.gameType !== GameType.Singleplayer) {
+  if (snapshotHeader.gameConfig.gameType !== GameType.Singleplayer) {
     throw new ScenarioBundleError(
       "malformed",
       "the scenario's snapshot is not a singleplayer game",
     );
   }
+  checkSnapshotNations(header, snapshotHeader);
   const gameID = generateSingleplayerGameID();
   const clientID = generateID();
   return {
@@ -82,7 +84,7 @@ export async function scenarioBundleGameStart(
     gameStartInfo: {
       gameID,
       lobbyCreatedAt: Date.now(),
-      config: gameConfig,
+      config: snapshotHeader.gameConfig,
       players: [{ clientID, ...player }],
       scenario: {
         ...header.scenario,

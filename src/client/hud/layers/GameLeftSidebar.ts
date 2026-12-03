@@ -1,5 +1,5 @@
 import { GameMode, type Team } from "@openfront/engine-api/game/GameTypes";
-import type { EventBus } from "@openfront/shared/EventBus";
+import type { EventBus, GameEvent } from "@openfront/shared/EventBus";
 import { Colord } from "colord";
 import { html, LitElement } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
@@ -82,6 +82,11 @@ function clipTo(panel: Box, box: Box, zoom: number): string {
   }px ${PANEL_CORNER})`;
 }
 
+// Whether a leaderboard table is open, for HUD pieces that make room for it.
+export class LeaderboardVisibleEvent implements GameEvent {
+  constructor(public readonly visible: boolean) {}
+}
+
 @customElement("game-left-sidebar")
 export class GameLeftSidebar extends LitElement implements Controller {
   @state()
@@ -110,6 +115,7 @@ export class GameLeftSidebar extends LitElement implements Controller {
   @query("aside") private aside?: HTMLElement;
   private showPlayerStatsAfterSpawn = false;
   private closing: Animation | null = null;
+  private leaderboardVisible = false;
 
   createRenderRoot() {
     return this;
@@ -164,6 +170,14 @@ export class GameLeftSidebar extends LitElement implements Controller {
 
     this.playerStats?.refresh();
     this.teamStats?.refresh();
+  }
+
+  updated(): void {
+    const visible =
+      this.isPlayerStatsShown || (this.isTeamStatsShown && this.isTeamGame);
+    if (visible === this.leaderboardVisible) return;
+    this.leaderboardVisible = visible;
+    this.eventBus?.emit(new LeaderboardVisibleEvent(visible));
   }
 
   private get barOffset(): number {
@@ -376,7 +390,10 @@ export class GameLeftSidebar extends LitElement implements Controller {
                     type="button"
                     class="${MENU_BUTTON} ${MENU_BUTTON_NARROW} ${
                       MENU_BUTTON_TOP[
-                        this.isPlayerTeamLabelVisible ? "yourTeam" : "bar"
+                        this.isPlayerTeamLabelVisible &&
+                        this.playerTeam !== null
+                          ? "yourTeam"
+                          : "bar"
                       ]
                     }"
                     data-sidebar-button="columns"
@@ -400,7 +417,7 @@ export class GameLeftSidebar extends LitElement implements Controller {
           }
         </div>
         ${
-          this.isPlayerTeamLabelVisible
+          this.isPlayerTeamLabelVisible && this.playerTeam !== null
             ? html`
                 <div
                   class=${YOUR_TEAM}

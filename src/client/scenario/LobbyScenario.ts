@@ -5,9 +5,11 @@
  * the download. Only the lobby's current scenario is kept.
  */
 
+import type { SnapshotHeader } from "@openfront/engine-api/game/SnapshotHeader";
 import type { GameConfig, ScenarioStart } from "@openfront/engine-api/Schemas";
 import type { WireGameStartInfo } from "@openfront/shared/WireSchemas";
 import {
+  checkSnapshotNations,
   loadScenarioBundle,
   type ScenarioBundle,
   ScenarioBundleError,
@@ -43,8 +45,9 @@ let current: {
  * The lobby's scenario, downloaded and checked: one download per version and
  * hash, however often it is asked for. Asking for another drops the last one.
  * Rejects with a LobbyScenarioError when the download fails, the bundle isn't
- * the one the hash names, or this build can't read it. A failure stands, so
- * lobby updates don't download it over and over, until asked to `retry`.
+ * the one the hash names, this build can't read it, or its snapshot's
+ * players aren't its header's nations. A failure stands, so lobby updates
+ * don't download it over and over, until asked to `retry`.
  */
 export function loadLobbyScenario(
   ref: LobbyScenarioRef,
@@ -114,9 +117,9 @@ async function withGameConfig(
   // belongs to the game client's chunk.
   const { readSnapshotHeader, UnreadableSnapshotError } =
     await import("../WorkerClient");
+  let header: SnapshotHeader;
   try {
-    const { gameConfig } = await readSnapshotHeader(bundle.snapshot);
-    return { bundle, gameConfig };
+    header = await readSnapshotHeader(bundle.snapshot);
   } catch (e) {
     // Only a snapshot the worker can't decode says a newer build made it.
     if (!(e instanceof UnreadableSnapshotError)) throw e;
@@ -125,6 +128,13 @@ async function withGameConfig(
       `${name}: this build can't read its snapshot: ${String(e)}`,
     );
   }
+  try {
+    checkSnapshotNations(bundle.header, header);
+  } catch (e) {
+    if (!(e instanceof ScenarioBundleError)) throw e;
+    throw new LobbyScenarioError(e.problem, `${name}: ${e.message}`);
+  }
+  return { bundle, gameConfig: header.gameConfig };
 }
 
 /** The translation key for why the lobby's scenario can't be played. */

@@ -183,6 +183,11 @@ const API_ERRORS: Record<ScenarioApiError, string> = {
   limit: "scenario_editor.error_limit",
   conflict: "scenario_editor.error_conflict",
   rejected: "scenario_editor.error_rejected",
+  name_not_allowed: "scenario_editor.error_name_not_allowed",
+  description_not_allowed: "scenario_editor.error_description_not_allowed",
+  nation_not_allowed: "scenario_editor.error_nation_not_allowed",
+  map_name_not_allowed: "scenario_editor.error_map_name_not_allowed",
+  unpublished: "scenario_editor.error_unpublished",
   not_found: "scenario_editor.draft_not_found",
   request_failed: "scenario_editor.error_request_failed",
 };

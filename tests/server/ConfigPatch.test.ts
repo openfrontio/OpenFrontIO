@@ -40,6 +40,7 @@ const EDITABLE: { [K in keyof GameConfig]?: GameConfig[K] } = {
   anonymizeNames: true,
   nameReveals: ["c1000000"],
   nameRevealPublicIds: ["pub-b"],
+  disableClanTags: true,
 };
 
 // `.nullable().optional()` in the schema: null clears, undefined leaves alone.
@@ -159,6 +160,15 @@ describe("applyGameConfigPatch", () => {
       pool: { id: "pool-1", siblings: ["aaaa1111", "bbbb2222"] },
     });
     expect(target.pool).toBeUndefined();
+  });
+
+  it("round-trips disableClanTags for both true and false", () => {
+    const target = testGameConfig();
+    applyGameConfigPatch(target, { disableClanTags: true });
+    expect(target.disableClanTags).toBe(true);
+
+    applyGameConfigPatch(target, { disableClanTags: false });
+    expect(target.disableClanTags).toBe(false);
   });
 
   it("ignores keys that are not part of GameConfig at all", () => {

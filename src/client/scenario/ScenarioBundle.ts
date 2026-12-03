@@ -16,9 +16,14 @@
 import {
   CustomGameMap,
   GameMapSize,
+  PlayerType,
 } from "@openfront/engine-api/game/GameTypes";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import { MapManifestSchema } from "@openfront/engine-api/game/MapManifest";
+import type {
+  SnapshotHeader,
+  SnapshotHeaderPlayer,
+} from "@openfront/engine-api/game/SnapshotHeader";
 import { ID } from "@openfront/engine-api/Schemas";
 import { z } from "zod";
 import {
@@ -53,7 +58,8 @@ export const ScenarioBundleHeaderSchema = z.object({
   engineCommit: z.string().max(64),
   /**
    * For a lobby to show before the bundle is played. The snapshot's own
-   * nations are what play and what assignments are checked against.
+   * nations are what play and what assignments are checked against;
+   * checkSnapshotNations refuses a bundle whose snapshot has others.
    */
   nations: z
     .array(
@@ -102,6 +108,52 @@ export class ScenarioBundleError extends Error {
 
 const malformed = (message: string) =>
   new ScenarioBundleError("malformed", message);
+
+/**
+ * Throws a "malformed" ScenarioBundleError unless every name the snapshot can
+ * play is one the header names. The API screens the header's names, not the
+ * snapshot's, and the header has no clan tags, so:
+ *
+ * - its players, and its game's nations, are each exactly the header's
+ *   nations, in order, by id and name, as nations with no clan tag;
+ * - its game lists no humans;
+ * - every player a Nation or Spawn execution would add (when missing) is one
+ *   of those nations, so a restored game gains no other player.
+ *
+ * An exported snapshot passes: its players and nations are the document's
+ * nations, added in its order with its names and no tags, it has no humans,
+ * and its executions are those nations' own.
+ */
+export function checkSnapshotNations(
+  header: ScenarioBundleHeader,
+  snapshot: Pick<
+    SnapshotHeader,
+    "players" | "nations" | "humanIDs" | "executionPlayerIDs"
+  >,
+): void {
+  const areHeaderNations = (players: SnapshotHeaderPlayer[]) =>
+    players.length === header.nations.length &&
+    players.every(
+      (p, i) =>
+        p.type === PlayerType.Nation &&
+        p.clanTag === null &&
+        p.id === header.nations[i].id &&
+        p.name === header.nations[i].name,
+    );
+  if (!areHeaderNations(snapshot.players)) {
+    throw malformed("the snapshot's players aren't the header's nations");
+  }
+  if (!areHeaderNations(snapshot.nations)) {
+    throw malformed("the snapshot's nations aren't the header's nations");
+  }
+  if (snapshot.humanIDs.length > 0) {
+    throw malformed("the snapshot has humans");
+  }
+  const ids = new Set(header.nations.map((n) => n.id));
+  if (!snapshot.executionPlayerIDs.every((id) => ids.has(id))) {
+    throw malformed("the snapshot's executions add a player it doesn't have");
+  }
+}
 
 /** Everything a bundle holds but what the header derives from it. */
 export type ScenarioBundleContent = Omit<ScenarioBundle, "header"> & {

@@ -51,7 +51,7 @@ import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
-import { SendSetLobbyScenarioEvent } from "./LobbyEvents";
+import { SendSetLobbyScenarioEvent, SendSpectateEvent } from "./LobbyEvents";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -137,6 +137,7 @@ export class HostLobbyModal extends BaseModal {
   @state() private overtime: boolean = false;
   @state() private overtimeStartMinutes: number | undefined = undefined;
   @state() private anonymizeNames: boolean = false;
+  @state() private disableClanTags: boolean = false;
   @state() private nameReveals: string[] = [];
   @state() private whitelistEnabled: boolean = false;
   @state() private allowedPublicIds: string = "";
@@ -190,7 +191,7 @@ export class HostLobbyModal extends BaseModal {
   private scenarioSeats: number | undefined = undefined;
   // The lobby's mode as the server has it: a host returning to a lobby
   // (?host) doesn't load it into the mode setting.
-  private lobbyGameMode: GameMode | undefined = undefined;
+  @state() private lobbyGameMode: GameMode | undefined = undefined;
 
   @property({ attribute: false }) eventBus: EventBus | null = null;
   // Timers for debouncing slider changes
@@ -200,6 +201,54 @@ export class HostLobbyModal extends BaseModal {
   private userSettings = new UserSettings();
 
   private leaveLobbyOnClose = true;
+  @state() private clanOverflowBlocked = false;
+  @state() private currentClientID: string = "";
+  private pendingPlayAttempt = false;
+
+  private get isSpectating(): boolean {
+    const myID = this.currentClientID || this.lobbyCreatorClientID;
+    return this.clients.find((c) => c.clientID === myID)?.spectator === true;
+  }
+
+  private setSpectating(spectator: boolean) {
+    this.pendingPlayAttempt = !spectator;
+    this.eventBus?.emit(new SendSpectateEvent(spectator));
+  }
+
+  private renderSpectateToggle() {
+    if (!this.lobbyId) return html``;
+    const spectating = this.isSpectating;
+    const playBlocked = this.clanOverflowBlocked;
+    const cls = (on: boolean) =>
+      `px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-widest transition ${
+        on
+          ? "bg-white text-black"
+          : "text-white/60 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-white/60"
+      }`;
+    return html`
+      <div class="flex items-center gap-1 rounded-xl bg-white/5 p-1 shrink-0">
+        <button
+          class=${cls(!spectating)}
+          ?disabled=${!spectating || playBlocked}
+          title=${
+            playBlocked
+              ? translateText("private_lobby.clan_team_full")
+              : nothing
+          }
+          @click=${() => this.setSpectating(false)}
+        >
+          ${translateText("private_lobby.play")}
+        </button>
+        <button
+          class=${cls(spectating && !playBlocked)}
+          ?disabled=${spectating && !playBlocked}
+          @click=${() => this.setSpectating(true)}
+        >
+          ${translateText("private_lobby.spectate")}
+        </button>
+      </div>
+    `;
+  }
 
   // Guards against overlapping listing requests: rapid Public/Private clicks
   // could otherwise be applied out of order by the server, leaving the UI
@@ -215,11 +264,22 @@ export class HostLobbyModal extends BaseModal {
   // read from lobby info (or the host edited it), "off" may just mean "not
   // loaded yet", so an unrelated setting change must not clear it.
   private winThresholdLoadedFor: string | null = null;
+  private disableClanTagsLoadedFor: string | null = null;
+  private gameModeLoadedFor: string | null = null;
 
   private readonly handleLobbyInfo = (event: LobbyInfoEvent) => {
     const lobby = event.lobby;
     if (!this.lobbyId || lobby.gameID !== this.lobbyId) {
       return;
+    }
+    if (this.gameModeLoadedFor !== this.lobbyId) {
+      this.gameModeLoadedFor = this.lobbyId;
+      if (lobby.gameConfig?.gameMode !== undefined) {
+        this.gameMode = lobby.gameConfig.gameMode;
+        if (lobby.gameConfig.playerTeams !== undefined) {
+          this.teamCount = lobby.gameConfig.playerTeams;
+        }
+      }
     }
     // A host returning to an existing lobby (?host) starts with default
     // settings; without this, their next change of any setting would send
@@ -242,6 +302,12 @@ export class HostLobbyModal extends BaseModal {
         this.winThresholdValue = tenths / 10;
       }
     }
+    if (this.disableClanTagsLoadedFor !== this.lobbyId) {
+      this.disableClanTagsLoadedFor = this.lobbyId;
+      if (lobby.gameConfig?.disableClanTags === true) {
+        this.disableClanTags = true;
+      }
+    }
     if ("serverTime" in lobby && typeof lobby.serverTime === "number") {
       this.serverTimeOffset = calculateServerTimeOffset(lobby.serverTime);
     }
@@ -260,11 +326,30 @@ export class HostLobbyModal extends BaseModal {
       this.scenarioSeats = lobby.gameConfig?.maxPlayers;
     }
     this.lobbyGameMode = lobby.gameConfig?.gameMode ?? this.lobbyGameMode;
+    this.currentClientID = event.myClientID;
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
       this.clients = lobby.clients;
     }
     this.myFriends = event.myFriends ?? [];
+    const wasOverflowBlocked = this.clanOverflowBlocked;
+    this.clanOverflowBlocked = event.clanOverflowBlocked;
+    if (this.isSpectating && this.clanOverflowBlocked) {
+      if (!wasOverflowBlocked || this.pendingPlayAttempt) {
+        showToast(translateText("private_lobby.clan_team_full"), "red", 3000);
+      }
+    } else if (
+      wasOverflowBlocked &&
+      !this.clanOverflowBlocked &&
+      !this.isSpectating
+    ) {
+      showToast(
+        translateText("private_lobby.clan_team_promoted"),
+        "green",
+        3000,
+      );
+    }
+    this.pendingPlayAttempt = false;
     // The server can delist on its own (duplicate creator / cap overflow
     // resolved by the master); follow its state unless our own toggle
     // request is mid-flight.
@@ -526,7 +611,7 @@ export class HostLobbyModal extends BaseModal {
       secondsRemaining === null
         ? this.queued
           ? translateText("host_modal.queued_waiting")
-          : this.seatedPlayerCount() === 1
+          : this.seatedPlayerCount() < 2
             ? translateText("host_modal.waiting")
             : translateText("game_settings.start")
         : // A queued lobby's countdown belongs to the public queue; the host
@@ -818,6 +903,12 @@ export class HostLobbyModal extends BaseModal {
                     checked: this.anonymizeNames,
                   },
                   {
+                    labelKey: "host_modal.disable_clan_tags",
+                    checked: this.disableClanTags,
+                    hidden:
+                      (this.lobbyGameMode ?? this.gameMode) !== GameMode.Team,
+                  },
+                  {
                     labelKey: "game_settings.water_nukes",
                     checked: this.waterNukes,
                   },
@@ -903,9 +994,11 @@ export class HostLobbyModal extends BaseModal {
 
         <!-- Player List / footer -->
         <div
-          class="p-6 pt-4 compact:py-3 border-t border-white/10 bg-black/20 shrink-0"
+          class="p-6 pt-4 compact:py-3 border-t border-white/10 bg-black/20 shrink-0 flex items-center gap-3"
         >
+          ${this.renderSpectateToggle()}
           <o-button
+            class="flex-1"
             variant=${secondsRemaining !== null ? "warning" : "primary"}
             width="block"
             size="lg"
@@ -993,6 +1086,9 @@ export class HostLobbyModal extends BaseModal {
     // can re-arm it and disconnect the host mid game-start.
     this.leaveLobbyOnClose = true;
     this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
+    this.currentClientID = "";
     this.startLobbyUpdates();
     void getUserMe().then((userMe) => {
       // Dev skips the entitlement gate (matching the server) so the
@@ -1177,6 +1273,9 @@ export class HostLobbyModal extends BaseModal {
     this.lobbyId = "";
     this.clients = [];
     this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
+    this.currentClientID = "";
     this.lobbyCreatorClientID = "";
     this.goldMultiplier = false;
     this.goldMultiplierValue = undefined;
@@ -1189,6 +1288,9 @@ export class HostLobbyModal extends BaseModal {
     this.overtime = false;
     this.overtimeStartMinutes = undefined;
     this.anonymizeNames = false;
+    this.disableClanTags = false;
+    this.disableClanTagsLoadedFor = null;
+    this.gameModeLoadedFor = null;
     this.nameReveals = [];
     this.whitelistEnabled = false;
     this.allowedPublicIds = "";
@@ -1380,6 +1482,12 @@ export class HostLobbyModal extends BaseModal {
         break;
       case "host_modal.anonymous_players":
         this.anonymizeNames = checked;
+        void this.putGameConfig();
+        break;
+      case "host_modal.disable_clan_tags":
+        this.disableClanTags = checked;
+        this.disableClanTagsLoadedFor = this.lobbyId || null;
+        this.gameModeLoadedFor = this.lobbyId || null;
         void this.putGameConfig();
         break;
       case "game_settings.water_nukes":
@@ -1811,6 +1919,8 @@ export class HostLobbyModal extends BaseModal {
 
   private async handleGameModeSelection(value: GameMode) {
     this.gameMode = value;
+    this.lobbyGameMode = value;
+    this.gameModeLoadedFor = this.lobbyId || null;
     if (this.gameMode === GameMode.Team) {
       this.donateGold = true;
       this.donateTroops = true;
@@ -1930,6 +2040,7 @@ export class HostLobbyModal extends BaseModal {
       playerLimitValue: this.playerLimitValue,
       startDelayValue: this.startDelayValue,
       anonymizeNames: this.anonymizeNames,
+      disableClanTags: this.disableClanTags,
       whitelistEnabled: this.whitelistEnabled,
       allowedPublicIds: this.allowedPublicIds,
       hostCheatsEnabled: this.hostCheatsEnabled,
@@ -1948,6 +2059,7 @@ export class HostLobbyModal extends BaseModal {
     this.compactMap = config.compactMap ?? false;
     this.selectedDifficulty = config.difficulty;
     this.gameMode = config.gameMode;
+    this.lobbyGameMode = config.gameMode;
     this.teamCount = config.teamCount;
     this.bots = config.bots;
     const isTeam = config.gameMode === GameMode.Team;
@@ -1991,6 +2103,11 @@ export class HostLobbyModal extends BaseModal {
     if (config.anonymizeNames !== undefined) {
       this.anonymizeNames = config.anonymizeNames;
     }
+    if (config.disableClanTags !== undefined) {
+      this.disableClanTags = config.disableClanTags;
+      this.disableClanTagsLoadedFor = this.lobbyId || null;
+      this.gameModeLoadedFor = this.lobbyId || null;
+    }
     if (config.whitelistEnabled !== undefined) {
       this.whitelistEnabled = config.whitelistEnabled;
     }
@@ -2026,6 +2143,8 @@ export class HostLobbyModal extends BaseModal {
         this.defaultNationCount,
       );
     }
+    // Re-assert preset mode in case a lobby_info frame arrived during loadNationCount().
+    this.lobbyGameMode = config.gameMode;
     await this.putGameConfig();
   }
 
@@ -2150,6 +2269,10 @@ export class HostLobbyModal extends BaseModal {
                 }
               : { enabled: false },
             anonymizeNames: this.anonymizeNames,
+            disableClanTags:
+              (this.lobbyGameMode ?? this.gameMode) === GameMode.Team
+                ? this.disableClanTags
+                : false,
             nameReveals: this.nameReveals,
             allowedPublicIds: this.whitelistEnabled
               ? (this.parseAllowedPublicIds() ?? [])

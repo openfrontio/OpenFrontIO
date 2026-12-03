@@ -42,6 +42,7 @@ function ffaGame(): GameView {
     }),
     gameID: () => "test-game",
     inSpawnPhase: () => false,
+    isSpectator: () => false,
     myPlayer: () => player,
     numLandTiles: () => 100,
     ticks: () => 600,
@@ -1177,6 +1178,54 @@ describe("GameLeftSidebar", () => {
     sidebar.tick();
     await sidebar.updateComplete;
     expect(line()).toBeNull();
+
+    sidebar.remove();
+  });
+
+  it("hides your team when the viewer is a spectator during the spawn phase", async () => {
+    const base = teamGame(() => true);
+    const spectatorGame = {
+      ...base,
+      isSpectator: () => true,
+      myPlayer: () => null,
+    } as unknown as GameView;
+
+    const sidebar = new GameLeftSidebar();
+    sidebar.game = spectatorGame;
+    sidebar.eventBus = new EventBus();
+    document.body.append(sidebar);
+    sidebar.init();
+    sidebar.tick();
+    await sidebar.updateComplete;
+
+    expect(sidebar.querySelector("[data-your-team]")).toBeNull();
+
+    sidebar.remove();
+  });
+
+  it("still shows your team during spawn phase when init runs before the player spawns (isSpectator is true initially)", async () => {
+    const base = teamGame(() => true);
+    let ready = false;
+    const preSpawnGame = {
+      ...base,
+      isSpectator: () => true,
+      myPlayer: () => (ready ? base.myPlayer() : null),
+    } as unknown as GameView;
+
+    const sidebar = new GameLeftSidebar();
+    sidebar.game = preSpawnGame;
+    sidebar.eventBus = new EventBus();
+    document.body.append(sidebar);
+    sidebar.init();
+    await sidebar.updateComplete;
+    expect(sidebar.querySelector("[data-your-team]")).toBeNull();
+
+    ready = true;
+    sidebar.tick();
+    await sidebar.updateComplete;
+    expect(sidebar.querySelector("[data-your-team]")?.textContent).toContain(
+      getTranslatedPlayerTeamLabel("Red"),
+    );
 
     sidebar.remove();
   });
