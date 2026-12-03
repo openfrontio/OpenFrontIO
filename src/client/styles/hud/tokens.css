@@ -49,6 +49,26 @@
     }
   }
 
+  /* An attack on me: a thin red outline. A new one brightens it and glows
+     twice, 400 ms each, under the three a second that is the limit for
+     flashing content. Its ends spell out the outline with an empty glow, so
+     the two shadows can blend. */
+  --shadow-hud-threat: inset 0 0 0 1px rgb(251 44 54 / 0.5);
+  --animate-hud-threat-arrive: hud-threat-arrive 400ms ease-in-out 2;
+  @keyframes hud-threat-arrive {
+    from,
+    to {
+      box-shadow:
+        inset 0 0 0 1px rgb(251 44 54 / 0.5),
+        0 0 0 0 transparent;
+    }
+    50% {
+      box-shadow:
+        inset 0 0 0 1px rgb(255 100 103 / 0.75),
+        0 0 8px 1px rgb(251 44 54 / 0.3);
+    }
+  }
+
   /* A new alliance card opens its space first, so the feed above glides up
      instead of jumping, and the card rises into it once there is room. The
      space is clipped while it opens, and only then, so the card's shadow
