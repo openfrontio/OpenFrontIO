@@ -22,6 +22,12 @@ import {
   SendAllianceRequestIntentEvent,
 } from "../../Transport";
 import { UIState } from "../../UIState";
+import {
+  clickAt,
+  ClickAt,
+  DOUBLE_CLICK_MS,
+  isSecondClick,
+} from "../../utilities/DoubleClick";
 import { renderDuration, translateText } from "../../Utils";
 import { GameView, PlayerView } from "../../view";
 import { requestTicksLeft, ticksToSeconds } from "../GameTicks";
@@ -50,14 +56,14 @@ const HEAD = "relative grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-2";
 const ICON_SIZE = 16;
 // One text line tall, so a wrapped sentence keeps the icon on its first line.
 const MARK =
-  "flex h-5 lg:h-6 items-center justify-center transition-colors duration-200";
+  "flex h-5 lg:h-6 items-center justify-center transition-colors duration-100";
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius";
-const TITLE = `min-w-0 self-baseline cursor-pointer rounded-sm text-start text-sm/5 lg:text-base/6 font-semibold wrap-anywhere transition-colors duration-200 pointer-fine:hover:text-aquarius ${FOCUS_RING}`;
+const TITLE = `min-w-0 self-baseline cursor-pointer rounded-sm text-start text-sm/5 lg:text-base/6 font-semibold wrap-anywhere transition-colors duration-100 pointer-fine:hover:text-aquarius ${FOCUS_RING}`;
 // On the title's first baseline. The minimum width keeps the title from
 // shifting when the count drops a digit.
 const SECONDS =
-  "min-w-[3ch] self-baseline text-end text-[13px]/5 lg:text-sm/5 font-semibold tabular-nums text-white/70 transition-opacity duration-150 motion-reduce:transition-none";
+  "min-w-[3ch] self-baseline text-end text-[13px]/5 lg:text-sm/5 font-semibold tabular-nums text-white/70 transition-opacity duration-100 motion-reduce:transition-none";
 // Buttons wrap to a second line when a translation is too long for one.
 // Labels keep today's 12px until the card takes its 384px width at 1200px
 // (from 1024px it is only 262px wide), and the sides stay narrow, so the
@@ -65,8 +71,8 @@ const SECONDS =
 // Once answered, the other buttons close up (inert) and the gap with them,
 // so the chosen one takes the row.
 const ACTIONS =
-  "relative mt-2 flex flex-wrap transition-[gap] duration-260 ease-in-out motion-reduce:transition-none";
-const BUTTON = `inline-flex h-8 lg:h-9 max-w-full items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-md px-2.5 text-xs min-[1200px]:text-sm font-semibold cursor-pointer disabled:cursor-default transition-[color,background-color,flex-grow,max-width,padding,opacity] duration-260 ease-in-out motion-reduce:transition-none inert:max-w-0 inert:grow-0 inert:px-0 inert:opacity-0 ${FOCUS_RING}`;
+  "relative mt-2 flex flex-wrap transition-[gap] duration-120 ease-out motion-reduce:transition-none";
+const BUTTON = `inline-flex h-8 lg:h-9 max-w-full items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-md px-2.5 text-xs min-[1200px]:text-sm font-semibold cursor-pointer disabled:cursor-default transition-[color,background-color,flex-grow,max-width,padding,opacity] duration-120 ease-out motion-reduce:transition-none inert:max-w-0 inert:grow-0 inert:px-0 inert:opacity-0 ${FOCUS_RING}`;
 const QUIET = "bg-white/6 pointer-fine:hover:bg-white/10 active:bg-white/15";
 // Hover darkens: the lighter shades hold white text under 4.5:1.
 const YES = "flex-1 bg-green-700 pointer-fine:hover:bg-green-800";
@@ -79,17 +85,18 @@ const POP = "animate-card-answer-pop motion-reduce:animate-none";
 // answer alone, as an accepted request does. Ignore leaves it: the alliance
 // still ends.
 const RENEWAL_TINT =
-  "text-yellow-400 transition-opacity duration-200 motion-reduce:transition-none in-data-[answered=renew]:opacity-0";
+  "text-yellow-400 transition-opacity duration-150 motion-reduce:transition-none in-data-[answered=renew]:opacity-0";
 // The card's edge, over the panel's own hairline: a child, since the panel
 // keeps its own shadow. It takes the answer's colour.
 const EDGE =
-  "pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset transition-shadow duration-200";
+  "pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset transition-shadow duration-100";
 
 // How an answer shows while the card holds it, and how long it holds: a yes
-// longer than a no. The card keeps its place for that time, so the second
-// click of a double click lands on it and not on the card that would drop
-// into its place; then it folds away, and the fold's end removes it. The
-// time-left line refills in the answer's colour.
+// longer than a no. Then it folds away, and the fold's end removes it. The
+// time-left line refills in the answer's colour. That can all be over before
+// the second click of a double click, which would land on the card that took
+// its place or on the map, where a click attacks: it is dropped
+// (guardSecondClick).
 interface Answer {
   fold: string;
   edge: string;
@@ -101,14 +108,14 @@ const ACCEPTED: Answer = {
   fold: "animate-card-accepted motion-reduce:animate-card-accepted-still",
   edge: "ring-green-400/55",
   mark: "text-green-400",
-  line: "bg-green-400 transition-[width,background-color] duration-300 ease-out",
+  line: "bg-green-400 transition-[width,background-color] duration-150 ease-out",
 };
 const REJECTED: Answer = {
   fold: "animate-card-declined motion-reduce:animate-card-declined-still",
   edge: "ring-red-400/50",
   mark: "text-red-400",
   title: "text-white/60",
-  line: "bg-red-400 transition-[width,background-color] duration-300 ease-out",
+  line: "bg-red-400 transition-[width,background-color] duration-150 ease-out",
 };
 // Ignore is no answer to the ally: no colour, the line runs on.
 const IGNORED: Answer = {
@@ -166,6 +173,35 @@ export class ActionableEvents extends LitElement implements Controller {
   // allianceID -> last checked at tick
   private alliancesCheckedAt = new Map<number, Tick>();
   @state() private _isVisible = false;
+  // The click that last answered a card, and the end of the time its double
+  // click's second click could still come.
+  private answeredBy: ClickAt | null = null;
+  private guardEnd: ReturnType<typeof setTimeout> | null = null;
+
+  // Until a double click's time is over, the second click of one that began
+  // on a card's answer is taken before anything under it sees it.
+  private guardSecondClick(e: MouseEvent) {
+    this.endGuard();
+    this.answeredBy = clickAt(e);
+    window.addEventListener("pointerdown", this.dropSecondClick, true);
+    window.addEventListener("click", this.dropSecondClick, true);
+    this.guardEnd = setTimeout(() => this.endGuard(), DOUBLE_CLICK_MS);
+  }
+
+  private dropSecondClick = (e: MouseEvent) => {
+    if (e.type === "click" && e.detail === 0) return;
+    if (!isSecondClick(this.answeredBy, e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+
+  private endGuard() {
+    window.removeEventListener("pointerdown", this.dropSecondClick, true);
+    window.removeEventListener("click", this.dropSecondClick, true);
+    if (this.guardEnd !== null) clearTimeout(this.guardEnd);
+    this.guardEnd = null;
+    this.answeredBy = null;
+  }
 
   private updateMap = [
     [GameUpdateType.AllianceRequest, this.onAllianceRequestEvent.bind(this)],
@@ -182,6 +218,11 @@ export class ActionableEvents extends LitElement implements Controller {
 
   createRenderRoot() {
     return this;
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.endGuard();
   }
 
   private addEvent(event: Omit<ActionableEvent, "id">) {
@@ -591,9 +632,14 @@ export class ActionableEvents extends LitElement implements Controller {
                             ?inert=${answered !== undefined && btn.kind !== answered}
                             ?disabled=${answered !== undefined}
                             @mousedown=${pressWithoutFocus}
-                            @click=${() => {
+                            @click=${(e: MouseEvent) => {
                               btn.action();
-                              if (!btn.preventClose) event.answered = btn.kind;
+                              if (!btn.preventClose) {
+                                event.answered = btn.kind;
+                                // A keyboard's click has no place: it's never
+                                // half of a double click.
+                                if (e.detail > 0) this.guardSecondClick(e);
+                              }
                               this.requestUpdate();
                             }}
                           >

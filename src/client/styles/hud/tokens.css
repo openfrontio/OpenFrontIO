@@ -54,7 +54,7 @@
      space is clipped while it opens, and only then, so the card's shadow
      shows at rest. A browser that cannot interpolate fr rows shows the
      space at once. */
-  --animate-card-open: card-open 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-card-open: card-open 140ms cubic-bezier(0.22, 1, 0.36, 1);
   @keyframes card-open {
     from {
       grid-template-rows: 0fr;
@@ -64,7 +64,7 @@
       clip-path: inset(0);
     }
   }
-  --animate-card-rise: hud-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+  --animate-card-rise: hud-rise 140ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 
   /* A gold gain popping up from the gold chip, for two seconds: in with a
      small overshoot by 165 ms, settled by 270 ms, then up and out over the
@@ -192,12 +192,12 @@
   }
 
   /* An answered alliance card shows its answer, then folds its space away
-     over 280 ms: a yes holds for 880 ms, a no or an ignore for 640 ms.
+     over 120 ms: a yes holds for 360 ms, a no or an ignore for 280 ms.
      ActionableEvents removes the card when the fold ends. The space is
      clipped only while it folds, so the card's shadow shows while it holds. */
-  --animate-card-accepted: card-fold 280ms cubic-bezier(0.4, 0, 0.2, 1) 880ms
+  --animate-card-accepted: card-fold 120ms cubic-bezier(0.4, 0, 0.2, 1) 360ms
     forwards;
-  --animate-card-declined: card-fold 280ms cubic-bezier(0.4, 0, 0.2, 1) 640ms
+  --animate-card-declined: card-fold 120ms cubic-bezier(0.4, 0, 0.2, 1) 280ms
     forwards;
   @keyframes card-fold {
     from {
@@ -211,14 +211,14 @@
   }
   /* The same lives without the fold, for reduced motion: the card goes in
      one step at the end, and the animation still ends. */
-  --animate-card-accepted-still: card-fold 280ms steps(1, jump-end) 880ms
+  --animate-card-accepted-still: card-fold 120ms steps(1, jump-end) 360ms
     forwards;
-  --animate-card-declined-still: card-fold 280ms steps(1, jump-end) 640ms
+  --animate-card-declined-still: card-fold 120ms steps(1, jump-end) 280ms
     forwards;
   /* The icon of the button that answered pops once, as the other buttons
      close up around it. */
-  --animate-card-answer-pop: card-answer-pop 380ms
-    cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+  --animate-card-answer-pop: card-answer-pop 160ms
+    cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
   @keyframes card-answer-pop {
     from {
       transform: scale(0.5);
