@@ -251,6 +251,8 @@ export const ANONYMIZE_COSMETICS_MODE_KEY = "settings.anonymizeCosmeticsMode";
 export const ANONYMIZE_HIDE_CLAN_TAG_IN_TEAMS_KEY =
   "settings.anonymizeHideClanTagInTeams";
 export const RANDOM_NAME_STYLE_KEY = "settings.randomNameStyle";
+// Its own key, outside settings.graphics, so presets and imports leave it alone.
+export const REDUCE_MOTION_KEY = "settings.reduceMotion";
 
 export type AnonymizeCosmeticsMode =
   | "unchanged"
@@ -479,6 +481,19 @@ export class UserSettings {
 
   setHudScale(value: number | null) {
     this.setString("settings.hudScale", value === null ? "auto" : `${value}`);
+  }
+
+  /** The player's Reduce motion choice, or null to follow the system (ReducedMotion.ts). */
+  reduceMotion(): boolean | null {
+    const value = this.getCached(REDUCE_MOTION_KEY);
+    if (value === "true") return true;
+    if (value === "false") return false;
+    return null;
+  }
+
+  setReduceMotion(value: boolean | null) {
+    if (value === null) this.removeCached(REDUCE_MOTION_KEY);
+    else this.setBool(REDUCE_MOTION_KEY, value);
   }
 
   performanceOverlay() {

@@ -5,6 +5,10 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant hover (&:hover);
+/* Motion follows the Reduce motion setting, which starts from the system's
+   (ReducedMotion.ts marks <html>). */
+@custom-variant motion-reduce (&:where(.reduce-motion, .reduce-motion *));
+@custom-variant motion-safe (&:where(:not(.reduce-motion, .reduce-motion *)));
 /* The Steam shell has no ad slots, so it can use the width they reserve. */
 @custom-variant desktop (&:where(.desktop-shell, .desktop-shell *));
 /* Short or narrow viewports (small laptops, phones, Poki's embedded frame): an

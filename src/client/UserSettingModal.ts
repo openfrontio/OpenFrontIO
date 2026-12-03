@@ -25,6 +25,7 @@ import type { GraphicsSettingsModal } from "./components/GraphicsSettingsModal";
 import { hudOpacitySetting } from "./components/ui/HudOpacitySetting";
 import { hudScaleSetting } from "./components/ui/HudScaleSetting";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { reduceMotionSetting } from "./components/ui/ReduceMotionSetting";
 import {
   desktopDisplay,
   DISPLAY_SETTLE_TIMEOUT_MS,
@@ -1947,6 +1948,7 @@ export class UserSettingModal extends BaseModal {
    */
   private renderGraphicsSettings() {
     return html`
+      ${reduceMotionSetting(this.userSettings)}
       ${hudOpacitySetting(this.userSettings)}
       ${hudScaleSetting(this.userSettings)}
       <!-- 🎨 Graphics preset -->
