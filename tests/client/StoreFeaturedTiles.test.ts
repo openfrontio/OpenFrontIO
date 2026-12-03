@@ -1,0 +1,318 @@
+import type { ExperimentAssignment } from "@openfront/shared/ApiSchemas";
+import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CosmeticCard } from "../../src/client/components/CosmeticCard";
+import {
+  cosmeticsCacheIsStale,
+  fetchCosmetics,
+  getCachedCosmetics,
+  refreshStaleCosmetics,
+  resolveCosmetics,
+  type ResolvedCosmetic,
+} from "../../src/client/Cosmetics";
+import { recordExposure, uiAssignment } from "../../src/client/Experiments";
+import { dailyRank, type StoreModal } from "../../src/client/Store";
+
+vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),
+  fetchCosmetics: vi.fn(),
+  cosmeticsCacheIsStale: vi.fn(() => false),
+  getCachedCosmetics: vi.fn(() => null),
+  purchaseCosmetic: vi.fn(),
+  refreshStaleCosmetics: vi.fn(() => false),
+  resolveCosmetics: vi.fn(),
+}));
+
+vi.mock("../../src/client/Experiments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Experiments")>()),
+  uiAssignment: vi.fn(() => null),
+  recordExposure: vi.fn(async () => true),
+}));
+
+const TEST = "store_featured_layout";
+
+type Internals = {
+  placementFor(el: Element): unknown;
+};
+const internals = (modal: StoreModal) => modal as unknown as Internals;
+
+const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+
+function skin(
+  name: string,
+  extra: Record<string, unknown> = {},
+  relationship: ResolvedCosmetic["relationship"] = "purchasable",
+): ResolvedCosmetic {
+  return {
+    type: "pattern",
+    cosmetic: {
+      name,
+      pattern: "AAAAAA",
+      product: null,
+      priceHard: 120,
+      rarity: "rare",
+      affiliateCode: null,
+      ...extra,
+    } as never,
+    colorPalette: null,
+    relationship,
+    key: `pattern:${name}`,
+  };
+}
+
+function pack(name: string, price: string): ResolvedCosmetic {
+  return {
+    type: "pack",
+    cosmetic: {
+      name,
+      displayName: name,
+      currency: "hard",
+      amount: 100,
+      product: { productId: name, priceId: `${name}-price`, price },
+      rarity: "common",
+      affiliateCode: null,
+    } as never,
+    colorPalette: null,
+    relationship: "purchasable",
+    key: `pack:${name}`,
+  };
+}
+
+const arm = (variant: string): ExperimentAssignment => ({
+  key: TEST,
+  surface: "ui",
+  variant,
+  counted: true,
+  params: {},
+});
+
+let resolvedCatalog: ResolvedCosmetic[];
+const stores: StoreModal[] = [];
+
+async function openStore(): Promise<StoreModal> {
+  const store = document.createElement("store-modal") as StoreModal;
+  store.inline = true;
+  document.body.appendChild(store);
+  stores.push(store);
+  await store.updateComplete;
+  store.open();
+  const state = store as unknown as {
+    catalogRequest: number;
+    settledCatalogRequest: number;
+  };
+  await vi.waitFor(() =>
+    expect(state.settledCatalogRequest).toBe(state.catalogRequest),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await store.updateComplete;
+  return store;
+}
+
+const keysIn = (root: ParentNode | null) =>
+  [...(root?.querySelectorAll<CosmeticCard>("cosmetic-card") ?? [])].map(
+    (card) => card.resolved.key,
+  );
+const section = (modal: StoreModal, name: string) =>
+  modal.querySelector(`[data-featured-section="${name}"]`);
+
+describe("store Featured layout test (store_featured_layout)", () => {
+  Element.prototype.animate ??= () => ({ cancel: () => {} }) as Animation;
+
+  beforeEach(() => {
+    localStorage.clear();
+    resolvedCatalog = [
+      skin("fresh", { newUntil: days(3) }),
+      skin("newer", { newUntil: days(5) }),
+      ...["a", "b", "c", "d", "e", "f"].map((name) => skin(name)),
+    ];
+    vi.mocked(fetchCosmetics).mockReset();
+    vi.mocked(fetchCosmetics).mockResolvedValue({
+      patterns: {},
+      flags: {},
+      promotions: [],
+    } as unknown as Cosmetics);
+    vi.mocked(getCachedCosmetics).mockReturnValue(null);
+    vi.mocked(refreshStaleCosmetics).mockReturnValue(false);
+    vi.mocked(cosmeticsCacheIsStale).mockReturnValue(false);
+    vi.mocked(resolveCosmetics).mockReset();
+    vi.mocked(resolveCosmetics).mockImplementation(() => resolvedCatalog);
+    vi.mocked(uiAssignment).mockReset();
+    vi.mocked(uiAssignment).mockReturnValue(null);
+    vi.mocked(recordExposure).mockClear();
+  });
+
+  afterEach(() => {
+    for (const mounted of stores.splice(0)) mounted.remove();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  describe("arms", () => {
+    it("shows today's Featured tab and sends no exposure with no arm", async () => {
+      const modal = await openStore();
+      expect(modal.querySelector("[data-featured]")).not.toBeNull();
+      expect(modal.querySelector("[data-featured-layout]")).toBeNull();
+      expect(modal.querySelector("cosmetic-card[tile]")).toBeNull();
+      expect(recordExposure).not.toHaveBeenCalled();
+    });
+
+    it("shows today's Featured tab in control and still sends the exposure", async () => {
+      vi.mocked(uiAssignment).mockReturnValue(arm("control"));
+      const modal = await openStore();
+      expect(modal.querySelector("[data-featured-layout]")).toBeNull();
+      expect(recordExposure).toHaveBeenCalledWith(TEST, "ui");
+      expect(recordExposure).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows Featured as tiles in the treatment and sends the exposure once", async () => {
+      vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));
+      const modal = await openStore();
+      expect(
+        modal.querySelector('[data-featured-layout="tiles"]'),
+      ).not.toBeNull();
+      const cards = [...modal.querySelectorAll<CosmeticCard>("cosmetic-card")];
+      expect(cards.length).toBeGreaterThan(0);
+      expect(cards.every((card) => card.tile)).toBe(true);
+      modal.requestUpdate();
+      await modal.updateComplete;
+      expect(recordExposure).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the arm it opened with while the store stays open", async () => {
+      vi.mocked(uiAssignment).mockReturnValue(null);
+      const modal = await openStore();
+      vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));
+      modal.requestUpdate();
+      await modal.updateComplete;
+      expect(modal.querySelector("[data-featured-layout]")).toBeNull();
+      expect(recordExposure).not.toHaveBeenCalled();
+    });
+
+    it("reads the arm again on the next open", async () => {
+      const modal = await openStore();
+      modal.close();
+      vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));
+      modal.open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await modal.updateComplete;
+      expect(
+        modal.querySelector('[data-featured-layout="tiles"]'),
+      ).not.toBeNull();
+    });
+  });
+
+  describe("the tiled tab", () => {
+    beforeEach(() => {
+      vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));
+    });
+
+    it("leads with the newest pattern and lists the other new items under New", async () => {
+      const modal = await openStore();
+      expect(keysIn(modal.querySelector("[data-featured-just-added]"))).toEqual(
+        ["pattern:newer"],
+      );
+      // The banner is placed as "new" too; the row is the other one.
+      const row = modal.querySelector(
+        '[data-featured-section="new"]:not([data-featured-just-added])',
+      );
+      expect(keysIn(row)).toEqual(["pattern:fresh"]);
+    });
+
+    it("picks four items that aren't new and that the player can buy", async () => {
+      resolvedCatalog.push(skin("owned", {}, "owned"));
+      const modal = await openStore();
+      const picks = keysIn(section(modal, "picks"));
+      expect(picks).toHaveLength(4);
+      expect(picks).not.toContain("pattern:fresh");
+      expect(picks).not.toContain("pattern:newer");
+      expect(picks).not.toContain("pattern:owned");
+    });
+
+    it("includes an item priced in Caps when the catalogue has one", async () => {
+      resolvedCatalog.push(
+        skin("capsonly", { priceHard: undefined, priceSoft: 900 }),
+      );
+      const modal = await openStore();
+      const picks = section(modal, "picks")!;
+      const soft = [
+        ...picks.querySelectorAll<CosmeticCard>("cosmetic-card"),
+      ].filter(
+        (card) =>
+          (card.resolved.cosmetic as { priceSoft?: number }).priceSoft !==
+          undefined,
+      );
+      expect(soft.length).toBeGreaterThan(0);
+    });
+
+    it("shows the same picks all day and different ones the next day", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date("2026-12-02T08:00:00Z"));
+      const morning = keysIn(section(await openStore(), "picks"));
+      vi.setSystemTime(new Date("2026-12-02T22:00:00Z"));
+      const evening = keysIn(section(await openStore(), "picks"));
+      expect(evening).toEqual(morning);
+      const tomorrow = ["2026-12-03", "2026-12-04", "2026-12-05"].map((day) =>
+        ["a", "b", "c", "d", "e", "f"]
+          .map((name) => `pattern:${name}`)
+          .sort((x, y) => dailyRank(day, x) - dailyRank(day, y))
+          .slice(0, 4),
+      );
+      // The order is the date's: at least one of the next days differs.
+      expect(tomorrow.some((picks) => picks.join() !== morning.join())).toBe(
+        true,
+      );
+    });
+
+    it("lists Plutonium packs cheapest first", async () => {
+      resolvedCatalog.push(pack("big", "$49.99"), pack("small", "$4.99"));
+      const modal = await openStore();
+      expect(keysIn(section(modal, "packs"))).toEqual([
+        "pack:small",
+        "pack:big",
+      ]);
+    });
+
+    it("places purchases from Daily picks and the pack row under their own sections", async () => {
+      resolvedCatalog.push(pack("small", "$4.99"));
+      const modal = await openStore();
+      const pick = section(modal, "picks")!.querySelector(
+        "[data-store-product]",
+      )!;
+      const packCard = section(modal, "packs")!.querySelector(
+        "[data-store-product]",
+      )!;
+      expect(internals(modal).placementFor(pick)).toEqual({
+        kind: "featured",
+        section: "picks",
+      });
+      expect(internals(modal).placementFor(packCard)).toEqual({
+        kind: "featured",
+        section: "packs",
+      });
+    });
+  });
+
+  describe("tile", () => {
+    beforeEach(() => {
+      vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));
+    });
+
+    it("puts a pattern's name over its art, and leaves a pack's art clear", async () => {
+      resolvedCatalog.push(pack("small", "$4.99"));
+      const modal = await openStore();
+      const pick = section(modal, "picks")!.querySelector("cosmetic-card")!;
+      expect(
+        pick.querySelector("[data-cosmetic-tile-label] [data-cosmetic-name]"),
+      ).not.toBeNull();
+      const packCard = section(modal, "packs")!.querySelector("cosmetic-card")!;
+      expect(packCard.querySelector("[data-cosmetic-tile-label]")).toBeNull();
+    });
+
+    it("drops the name from the banner's tile, which its title already says", async () => {
+      const modal = await openStore();
+      const hero = modal.querySelector("[data-featured-just-added]")!;
+      const tile = hero.querySelector("cosmetic-card")!;
+      expect(tile.className).toContain("[&_[data-cosmetic-tile-label]]:hidden");
+    });
+  });
+});

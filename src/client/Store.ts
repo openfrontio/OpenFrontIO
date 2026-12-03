@@ -1,4 +1,5 @@
 import {
+  type ExperimentAssignment,
   paidSubscriptionOf,
   StorePlacement,
   StorePlacementFeaturedSection,
@@ -26,7 +27,10 @@ import {
 } from "./components/card/CardStoreGrid";
 import "./components/CosmeticCard";
 import type { CosmeticCard } from "./components/CosmeticCard";
-import { cosmeticSelectionLabel } from "./components/CosmeticPresentation";
+import {
+  cosmeticRarity,
+  cosmeticSelectionLabel,
+} from "./components/CosmeticPresentation";
 import { isPreviewableCosmetic } from "./components/CosmeticPreviewBubble";
 import "./components/CosmeticPreviewModal";
 import "./components/CurrencyDisplay";
@@ -63,7 +67,12 @@ import {
   ResolvedCosmetic,
 } from "./Cosmetics";
 import { matchesStoreItem } from "./EquippedCosmetics";
-import { COSMETICS_CHANGED, exposureWatcher } from "./Experiments";
+import {
+  COSMETICS_CHANGED,
+  exposureWatcher,
+  recordExposure,
+  uiAssignment,
+} from "./Experiments";
 import {
   featuredSections,
   type FeaturedSections,
@@ -104,6 +113,35 @@ const usdFormatter = new Intl.NumberFormat("en-US", {
 
 function formatUsdCents(cents: number): string {
   return usdFormatter.format(cents / 100);
+}
+
+/** The ui test whose treatment shows Featured as tiles (infra docs/ui-experiments.md). */
+const FEATURED_LAYOUT_TEST = "store_featured_layout";
+/** Daily picks shown on the tiled Featured tab. */
+const DAILY_PICKS = 4;
+/** Columns in the tiled New row from lg up (phones scroll the rest). */
+const NEW_COLUMNS = 3;
+
+/** The keys of every item in some groups. */
+function keysIn(groups: readonly Group[]): Set<string> {
+  return new Set(groups.flatMap((group) => group.map((item) => item.key)));
+}
+
+/** When the day's picks change: the next UTC midnight. */
+function nextUtcMidnight(): string {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+  ).toISOString();
+}
+
+/** An item's place in a day's picks: FNV-1a of the date and its key. */
+export function dailyRank(day: string, key: string): number {
+  let hash = 2166136261;
+  for (const ch of `${day}:${key}`) {
+    hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  }
+  return hash >>> 0;
 }
 
 // The store's tabs are the placement schema's, plus Featured: a tab the store
@@ -263,6 +301,15 @@ export class StoreModal extends BaseModal {
   private shownFlashPromotionId: string | null = null;
   /** The New row Featured last selected, to drop items that stop being new. */
   private featuredNewGroups: readonly Group[] = [];
+  /**
+   * The player's arm in the store_featured_layout ui test, read as the store
+   * opens so the layout never changes while it's open. Null (signed out,
+   * Steam, not in the test, groups not loaded yet) shows control and sends no
+   * exposure.
+   */
+  private featuredLayoutArm: ExperimentAssignment | null = null;
+  /** Whether this open already sent the layout test's exposure. */
+  private featuredLayoutExposed = false;
 
   protected modalConfig() {
     if (this.affiliateCode) {
@@ -309,6 +356,8 @@ export class StoreModal extends BaseModal {
         hasEndedSale(this.cosmetics) ||
         this.featuredHasContent();
       this.firstOnOpen = true;
+      this.featuredLayoutArm = uiAssignment(FEATURED_LAYOUT_TEST);
+      this.featuredLayoutExposed = false;
     }
     super.open(args);
   }
@@ -386,6 +435,7 @@ export class StoreModal extends BaseModal {
     super.updated(changed);
     this.observeProducts();
     this.observeFlashExposure();
+    this.recordFeaturedLayoutExposure();
     // The cards are nested components, so their purchase buttons only exist
     // (and only have positions) after their own updates commit — a frame later.
     alignPurchaseRows(this);
@@ -394,6 +444,27 @@ export class StoreModal extends BaseModal {
       this.alignFrame = null;
       alignPurchaseRows(this);
     });
+  }
+
+  /** Whether this open shows Featured as tiles (the layout test's treatment). */
+  private showsTiledFeatured(): boolean {
+    return (
+      this.featuredLayoutArm !== null &&
+      this.featuredLayoutArm.variant !== "control"
+    );
+  }
+
+  /**
+   * The layout test's exposure, in every arm (control too, or there's nothing
+   * to compare with), once Featured is on screen with something in it. The
+   * server keeps the first; Experiments.ts dedupes per page and account.
+   */
+  private recordFeaturedLayoutExposure(): void {
+    if (this.featuredLayoutArm === null || this.featuredLayoutExposed) return;
+    if (!this.isModalOpen || this.activeTab !== "featured") return;
+    if (this.querySelector("[data-featured]") === null) return;
+    this.featuredLayoutExposed = true;
+    void recordExposure(FEATURED_LAYOUT_TEST, "ui");
   }
 
   /**
@@ -933,6 +1004,7 @@ export class StoreModal extends BaseModal {
     cardClass = "block h-full min-w-0",
     previewSize: "card" | "detail" = "card",
     withAction = true,
+    tile = false,
   ): TemplateResult {
     return html`${groups.map((group) => {
       const focused = group.find((item) => item.key === this.inspected?.key);
@@ -946,6 +1018,7 @@ export class StoreModal extends BaseModal {
         class=${cardClass}
         previewSize=${previewSize}
         showNewBadge
+        ?tile=${tile}
         .resolved=${group[0]}
         .variants=${
           group.length > 1 ||
@@ -1354,6 +1427,7 @@ export class StoreModal extends BaseModal {
         ${translateText("store.featured_empty")}
       </div>`;
     }
+    if (this.showsTiledFeatured()) return this.renderTiledFeatured(sections);
     return html`<div data-featured class="pb-3">
         ${deal} ${this.renderFeaturedRow("new", sections.new)}
         ${this.renderFeaturedRow("sale", sections.sale)}
@@ -1466,6 +1540,273 @@ export class StoreModal extends BaseModal {
         )}
       </div>
     </div>`;
+  }
+
+  // ---- The store_featured_layout ui test's treatment: Featured as tiles ----
+
+  /**
+   * The day's picks: skins and flags the player can buy that aren't new and
+   * aren't already on Featured, ordered by a hash of the UTC date so everyone
+   * sees the same ones and they change at midnight UTC. At least one is
+   * priced in Caps when any candidate is, so a player who doesn't spend money
+   * has something to look at too.
+   */
+  private dailyPicks(exclude: Set<string>, count: number): Group[] {
+    const pool = [
+      ...this.cosmeticsGroups("patterns"),
+      ...this.cosmeticsGroups("flags"),
+    ].filter(
+      (group) =>
+        group[0].relationship === "purchasable" &&
+        !groupIsNew(group) &&
+        !group.some((item) => exclude.has(item.key)),
+    );
+    const day = new Date().toISOString().slice(0, 10);
+    const ordered = [...pool].sort(
+      (a, b) => dailyRank(day, a[0].key) - dailyRank(day, b[0].key),
+    );
+    const picks = ordered.slice(0, count);
+    const inCaps = (group: Group) =>
+      group[0].cosmetic !== null &&
+      shownPrice(group[0].cosmetic as PricedItem, "soft") !== null;
+    if (picks.length === count && !picks.some(inCaps)) {
+      const caps = ordered.slice(count).find(inCaps);
+      if (caps !== undefined) picks[count - 1] = caps;
+    }
+    return picks;
+  }
+
+  /** Plutonium packs for sale, cheapest first. */
+  private plutoniumPacks(): Group[] {
+    const cents = (group: Group) => {
+      const price = (group[0].cosmetic as { product?: Product | null } | null)
+        ?.product?.price;
+      return price ? (priceStringToCents(price) ?? 0) : 0;
+    };
+    return [...this.groupsForTab("packs")]
+      .filter((group) => group[0].relationship === "purchasable")
+      .sort((a, b) => cents(a) - cents(b));
+  }
+
+  /** A tiled section's heading, with "See all" or when it next changes. */
+  private renderTiledHeading(
+    label: string,
+    endsAt: string | null,
+    seeAll?: "new" | "sale",
+  ): TemplateResult {
+    return html`<div
+      class="mx-3 mt-5 flex items-center justify-between gap-3 border-b border-white/10 pb-2"
+    >
+      <h3
+        class="flex items-center gap-3 text-base font-black uppercase tracking-wider text-white"
+      >
+        ${label}
+        ${
+          endsAt
+            ? html`<sale-countdown
+                data-featured-picks-countdown
+                class="rounded-full border border-malibu-blue/50 bg-deep-navy px-2.5 py-0.5 text-xs font-bold normal-case tracking-normal text-dawn-blue"
+                format="ends-in"
+                .endsAt=${endsAt}
+              ></sale-countdown>`
+            : nothing
+        }
+      </h3>
+      ${
+        seeAll
+          ? html`<button
+              data-featured-see-all=${seeAll}
+              class="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors hover:bg-white/10"
+              @click=${() => this.openCosmeticsSubTab(seeAll)}
+            >
+              ${translateText("store.see_all")}
+            </button>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  /**
+   * The newest pattern as a banner across the top, for when no flash deal is
+   * running: the same shape as the deal hero, without the clock. Its tile
+   * drops the name and swatches, which the title beside it already carries.
+   */
+  private renderJustAddedHero(group: Group): TemplateResult {
+    const active =
+      group.find((item) => item.key === this.inspected?.key) ?? group[0];
+    const rarity = cosmeticRarity(active);
+    const artist = (active.cosmetic as { artist?: string } | null)?.artist;
+    const card = this.renderCosmeticCards(
+      [group],
+      false,
+      "block h-full min-w-0 [&_[data-cosmetic-tile-label]]:hidden",
+      "card",
+      false,
+      true,
+    );
+    return html`<section
+      data-featured-section="new"
+      data-featured-just-added
+      class="mx-3 mt-3 flex flex-col gap-4 rounded-xl border border-cyber-yellow/40 bg-gradient-to-br from-deep-navy via-deep-navy to-amber-500/25 p-4 sm:flex-row sm:items-center"
+    >
+      <div class="mx-auto w-48 shrink-0 sm:mx-0 sm:w-60">${card}</div>
+      <div class="flex min-w-0 flex-1 flex-col items-start gap-2 sm:gap-3">
+        <span
+          class="text-xs font-black uppercase tracking-widest text-cyber-yellow sm:text-sm"
+          >${translateText("store.featured_just_added")}</span
+        >
+        <span class="text-2xl font-black leading-tight text-white sm:text-4xl"
+          >${cosmeticSelectionLabel(group[0])}</span
+        >
+        <span class="text-sm text-dawn-blue"
+          >${translateText(`cosmetics.${rarity}`)}${
+            artist
+              ? html` · ${translateText("cosmetics.artist_label")} ${artist}`
+              : nothing
+          }</span
+        >
+        <div
+          class="w-full max-w-xs [&_button]:min-h-12 [&_button]:text-xl sm:[&_button]:min-h-14 sm:[&_button]:text-2xl"
+        >
+          ${this.renderCardAction(active, false)}
+        </div>
+      </div>
+    </section>`;
+  }
+
+  /**
+   * The treatment's Featured tab: the deal (or the newest pattern), Daily
+   * picks, New, On sale, then Plutonium packs. Every card is a tile. On phones
+   * Daily picks and New scroll sideways; from lg up they're grids.
+   */
+  private renderTiledFeatured(sections: FeaturedSections): TemplateResult {
+    // Every new item, not one row's worth: the New row scrolls on phones.
+    const dealKeys = keysIn(sections.deal ? [sections.deal] : []);
+    const allNew = newOrSaleGroups(this.resolvedPurchasables(), "new").filter(
+      (group) => !group.some((item) => dealKeys.has(item.key)),
+    );
+    // The banner wants strong art: the deal, else the newest pattern.
+    const lead =
+      sections.deal ??
+      allNew.find((group) => group[0].type === "pattern") ??
+      allNew[0];
+    const fresh = allNew.filter((group) => group !== lead).slice(0, 6);
+    this.featuredNewGroups = fresh;
+    const hero = sections.deal
+      ? this.renderFeaturedDeal(sections.deal)
+      : lead
+        ? this.renderJustAddedHero(lead)
+        : this.renderFeaturedDeal(undefined);
+    const picks = this.dailyPicks(
+      keysIn([...(lead ? [lead] : []), ...fresh, ...sections.sale]),
+      DAILY_PICKS,
+    );
+    const packs = this.plutoniumPacks();
+    // About two and a half tiles in view on phones, so the cut-off one says
+    // there's more; a grid from lg up. scroll-px keeps the gutter when a
+    // snapped row is scrolled.
+    const rowTile =
+      "block h-full min-w-0 w-[42%] shrink-0 snap-start sm:w-[28%] lg:w-auto";
+    // A bundle shows its contents side by side, so it takes two columns.
+    const wideTile =
+      "block h-full min-w-0 w-[84%] shrink-0 snap-start sm:w-[56%] lg:col-span-2 lg:w-auto [&_[data-cosmetic-tile-art]]:aspect-[2/1]";
+    const row = (cols: string) =>
+      `flex snap-x scroll-px-3 gap-2 overflow-x-auto p-3 [scrollbar-width:none] lg:grid ${cols} lg:overflow-visible`;
+    // From lg up New is one row of three columns, and a bundle takes two:
+    // the items that fill it, in order. Phones scroll through them all.
+    const onDesktop: Group[] = [];
+    let columns = 0;
+    for (const group of fresh) {
+      columns += group[0].type === "cosmeticPack" ? 2 : 1;
+      if (columns > NEW_COLUMNS) break;
+      onDesktop.push(group);
+    }
+    const tiles = (groups: readonly Group[]) =>
+      groups.map((group) =>
+        this.renderCosmeticCards(
+          [group],
+          false,
+          group[0].type === "cosmeticPack" ? wideTile : rowTile,
+          "card",
+          true,
+          true,
+        ),
+      );
+    return html`<div data-featured data-featured-layout="tiles" class="pb-3">
+        ${hero}
+        ${
+          picks.length > 0
+            ? html`<div data-featured-section="picks">
+                ${this.renderTiledHeading(
+                  translateText("store.featured_daily_picks"),
+                  nextUtcMidnight(),
+                )}
+                <div class=${row("lg:grid-cols-4")}>${tiles(picks)}</div>
+              </div>`
+            : nothing
+        }
+        ${
+          fresh.length > 0
+            ? html`<div data-featured-section="new">
+                ${this.renderTiledHeading(
+                  translateText("store.new_tab"),
+                  null,
+                  "new",
+                )}
+                <div class=${row("lg:grid-cols-3")}>
+                  ${tiles(onDesktop)}
+                  ${fresh
+                    .slice(onDesktop.length)
+                    .map(
+                      (group) =>
+                        html`<div class="contents lg:hidden">
+                          ${tiles([group])}
+                        </div>`,
+                    )}
+                </div>
+              </div>`
+            : nothing
+        }
+        ${
+          sections.sale.length > 0
+            ? html`<div data-featured-section="sale">
+                ${this.renderTiledHeading(
+                  translateText("store.on_sale"),
+                  null,
+                  "sale",
+                )}
+                <div class=${row("lg:grid-cols-4")}>
+                  ${tiles(sections.sale)}
+                </div>
+              </div>`
+            : nothing
+        }
+        ${
+          packs.length > 0
+            ? html`<div data-featured-section="packs">
+                ${this.renderTiledHeading(
+                  translateText("store.featured_plutonium"),
+                  null,
+                )}
+                <div
+                  class="flex snap-x scroll-px-3 gap-2 overflow-x-auto p-3 [scrollbar-width:thin]"
+                >
+                  ${packs.map((group) =>
+                    this.renderCosmeticCards(
+                      [group],
+                      false,
+                      "block h-full w-32 min-w-0 shrink-0 snap-start sm:w-36",
+                      "card",
+                      true,
+                      true,
+                    ),
+                  )}
+                </div>
+              </div>`
+            : nothing
+        }
+      </div>
+      ${this.renderPackDialog()}`;
   }
 
   private renderFeaturedLoading(): TemplateResult {
