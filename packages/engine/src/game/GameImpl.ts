@@ -970,6 +970,13 @@ export class GameImpl implements Game {
     return this.player(id);
   }
 
+  /**
+   * A scenario bundle's players must all be ones the API screened, so an
+   * execution that adds players is one a restored snapshot can bring a new
+   * name in by: readSnapshotHeader lists their players (executionPlayerIDs)
+   * for the client's checkSnapshotNations. tests/core/snapshot/PlayerAdders
+   * fails when another execution starts calling this.
+   */
   addPlayer(playerInfo: PlayerInfo, team: Team | null = null): Player {
     const player = new PlayerImpl(
       this,
