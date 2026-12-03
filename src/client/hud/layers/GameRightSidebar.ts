@@ -405,7 +405,7 @@ export class GameRightSidebar extends LitElement implements Controller {
            dissolves (contents) and the panel moves under the doomsday clock. -->
       <div class="flex flex-col lg:contents">
         <aside
-          class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 hud-panel rounded-bl-lg transition-transform duration-300 ease-out transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
+          class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 hud-panel rounded-bl-lg transition-transform duration-300 ease-out motion-reduce:transition-none transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
             this._isVisible ? "translate-x-0" : "translate-x-full"
           }`}
           @contextmenu=${(e: Event) => e.preventDefault()}
