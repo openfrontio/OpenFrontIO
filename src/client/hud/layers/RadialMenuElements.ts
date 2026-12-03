@@ -33,6 +33,7 @@ import {
 } from "../../Transport";
 const allianceIcon = assetUrl("images/AllianceIconWhite.svg");
 const boatIcon = assetUrl("images/BoatIconWhite.svg");
+const paratrooperIcon = assetUrl("images/ParatrooperIconWhite.svg");
 const buildIcon = assetUrl("images/BuildIconWhite.svg");
 const chatIcon = assetUrl("images/ChatIconWhite.svg");
 const donateGoldIcon = assetUrl("images/DonateGoldIconWhite.svg");
@@ -96,6 +97,7 @@ export const COLORS = {
   build: "#e6c74a",
   building: "#1e3a5f",
   boat: "#2a82c9",
+  paratrooper: "#0ea5e9",
   disabled: "#94a3b8",
   ally: "#4ade80",
   breakAlly: "#dc2626",
@@ -126,6 +128,7 @@ export const COLORS = {
 export enum Slot {
   Info = "info",
   Boat = "boat",
+  Paratrooper = "paratrooper",
   Build = "build",
   Attack = "attack",
   Ally = "ally",
@@ -731,6 +734,26 @@ const boatMenuElement: MenuElement = {
   },
 };
 
+// GrosFront: drop troops by plane, from an airport whose range covers the tile.
+const paratrooperMenuElement: MenuElement = {
+  id: Slot.Paratrooper,
+  name: "paratrooper",
+  disabled: (params: MenuElementParams) =>
+    !params.playerActions.buildableUnits.some(
+      (unit) => unit.type === UnitType.ParatrooperPlane && unit.canBuild,
+    ),
+  icon: paratrooperIcon,
+  color: COLORS.paratrooper,
+
+  action: async (params: MenuElementParams) => {
+    params.playerActionHandler.handleParatrooperAttack(
+      params.myPlayer,
+      params.tile,
+    );
+    params.closeMenu();
+  },
+};
+
 export const centerButtonElement: CenterButtonElement = {
   disabled: (params: MenuElementParams): boolean => {
     const tileOwner = params.game.owner(params.tile);
@@ -818,6 +841,15 @@ export const rootMenuElement: MenuElement = {
             showDonateInsteadOfAttack
               ? donateGoldRadialElement
               : attackMenuElement,
+            // GrosFront: only when an airport of ours covers the tile.
+            !(isAllied && !isDisconnected) &&
+            (params.playerActions.buildableUnits?.some(
+              (bu) =>
+                bu.type === UnitType.ParatrooperPlane && bu.canBuild !== false,
+            ) ??
+              false)
+              ? paratrooperMenuElement
+              : null,
           ]),
     ];
 

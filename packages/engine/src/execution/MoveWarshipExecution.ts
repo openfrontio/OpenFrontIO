@@ -25,8 +25,11 @@ export class MoveWarshipExecution implements Execution {
     // Get water component of new TargetTile for connectivity check
     const newPatrolTileWaterComponent = mg.getWaterComponent(this.position);
     // Cache warship list and build a lookup map — avoids repeated iteration
+    // GrosFront: fighter jets are moved with the same intent.
     const warshipMap = new Map(
-      this.owner.units(UnitType.Warship).map((u) => [u.id(), u]),
+      this.owner
+        .units(UnitType.Warship, UnitType.FighterJet)
+        .map((u) => [u.id(), u]),
     );
     // Deduplicate ids so each warship is only moved once
     for (const unitId of new Set(this.unitIds)) {
@@ -37,6 +40,13 @@ export class MoveWarshipExecution implements Execution {
       }
       if (!warship.isActive()) {
         console.warn(`MoveWarshipExecution: warship ${unitId} is not active`);
+        continue;
+      }
+      // GrosFront: a fighter only patrols inside the range of its airports.
+      if (warship.type() === UnitType.FighterJet) {
+        if (this.owner.airportCovering(this.position) === null) continue;
+        warship.updateWarshipState({ patrolTile: this.position });
+        warship.setTargetTile(undefined);
         continue;
       }
       // Do not update the warship's patrolTile if it is in a different Water Component

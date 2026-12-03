@@ -5,6 +5,7 @@ import {
   SendAllianceRequestIntentEvent,
   SendAttackIntentEvent,
   SendBoatAttackIntentEvent,
+  SendParatrooperIntentEvent,
   SendBreakAllianceIntentEvent,
   SendDeleteUnitIntentEvent,
   SendDonateGoldIntentEvent,
@@ -35,6 +36,16 @@ export class PlayerActionHandler {
   handleBoatAttack(player: PlayerView, targetTile: TileRef) {
     this.eventBus.emit(
       new SendBoatAttackIntentEvent(
+        targetTile,
+        this.uiState.attackRatio * player.troops(),
+      ),
+    );
+  }
+
+  // GrosFront: send paratroopers with the current attack ratio of troops.
+  handleParatrooperAttack(player: PlayerView, targetTile: TileRef) {
+    this.eventBus.emit(
+      new SendParatrooperIntentEvent(
         targetTile,
         this.uiState.attackRatio * player.troops(),
       ),

@@ -16,13 +16,43 @@ OpenFront a deux parties côté serveur :
 On fait donc tourner le serveur avec `GAME_ENV=dev`, le mode qui n'a pas besoin
 de l'API : tout le monde joue en invité (pseudo libre), sans compte.
 
-| Fonction | Statut |
-| --- | --- |
-| Créer un lobby privé et le partager par lien | ✅ |
-| Lobbies publics | ✅ |
-| Solo contre les bots / nations | ✅ |
-| Toutes les cartes, tous les modes, équipes | ✅ |
+| Fonction                                                      | Statut          |
+| ------------------------------------------------------------- | --------------- |
+| Créer un lobby privé et le partager par lien                  | ✅              |
+| Lobbies publics                                               | ✅              |
+| Solo contre les bots / nations                                | ✅              |
+| Toutes les cartes, tous les modes, équipes                    | ✅              |
 | Comptes, connexion, stats, classement, skins, boutique, clans | ❌ (API fermée) |
+
+## Fonctionnalités ajoutées par GrosFront
+
+### Aéroports (fin de partie)
+
+- **Aéroport** : bâtiment cher (2 M, puis +1,5 M par aéroport, plafond 8 M).
+  Portée de 150 cases au niveau 1, +50 par niveau. Améliorable comme les
+  autres bâtiments.
+- **Avions de commerce** : partent tout seuls vers les aéroports des autres
+  joueurs dans la portée. À l'arrivée, l'envoyeur et le destinataire gagnent
+  chacun 1,5× ce que rapporterait un bateau de commerce sur la même distance.
+- **Parachutistes** : clic droit sur une case ennemie ou neutre dans la portée
+  d'un de tes aéroports → icône parachute. Envoie le ratio de troupes
+  d'attaque ; 10 % meurent au saut ; 3 avions en vol max.
+- **Avions de chasse** : menu de construction (près d'un aéroport). Ils
+  patrouillent, se sélectionnent et se déplacent comme les navires de guerre
+  (uniquement dans la portée de tes aéroports) et abattent les avions de
+  commerce et de parachutistes ennemis. Sans aéroport, ils s'écrasent.
+- Les SAM ne tirent pas sur les avions.
+
+Les réglages (prix, portée, vitesse, dégâts) sont dans
+`packages/engine/src/configuration/EngineConfig.ts` (section « GrosFront ») et
+`packages/engine-lib/src/configuration/Config.ts` (`airportRange`).
+Les icônes et sprites se régénèrent avec `python selfhost/gen_air_assets.py .`.
+
+### À faire
+
+- IA des nations : elles construisent des aéroports et commercent, mais
+  n'envoient pas encore de parachutistes ni de chasseurs
+  (TODO dans `packages/engine/src/execution/nation/NationStructureBehavior.ts`).
 
 ## Ce qu'il te faut
 

@@ -56,4 +56,9 @@ export {
   UT_TRAIN,
   UT_TRANSPORT,
   UT_WARSHIP,
+  // GrosFront: air units.
+  UT_AIRPORT,
+  UT_CARGO_PLANE,
+  UT_FIGHTER_JET,
+  UT_PARATROOPER_PLANE,
 } from "./UnitType";

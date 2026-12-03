@@ -48,6 +48,9 @@ import {
   UT_TRAIN,
   UT_TRANSPORT,
   UT_WARSHIP,
+  UT_CARGO_PLANE,
+  UT_PARATROOPER_PLANE,
+  UT_FIGHTER_JET,
 } from "../../types";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
@@ -85,6 +88,10 @@ const UNIT_ORDER = [
   "TrainEngine",
   "TrainCarriage",
   "TrainCarriageLoaded",
+  // GrosFront: air units (atlas columns appended by selfhost/gen_air_assets.py).
+  UT_CARGO_PLANE,
+  UT_PARATROOPER_PLANE,
+  UT_FIGHTER_JET,
 ] as const;
 
 const ATLAS_COLS = UNIT_ORDER.length;
@@ -147,6 +154,10 @@ const MISSILE_TYPES: ReadonlySet<string> = new Set([
   UT_SAM_MISSILE,
   UT_SHELL,
   UT_MIRV_WARHEAD,
+  // GrosFront: planes fly above structures.
+  UT_CARGO_PLANE,
+  UT_PARATROOPER_PLANE,
+  UT_FIGHTER_JET,
 ]);
 
 /** Values per smoothing segment in the flat `smoothSegs` array:

@@ -62,6 +62,7 @@ export class HoverHighlightController implements Controller {
         UnitType.Warship,
         UnitType.TradeShip,
         UnitType.TransportShip,
+        UnitType.FighterJet,
       )) {
         const distSquared = this.game.euclideanDistSquared(ref, u.tile());
         if (distSquared < closestDistSquared) {

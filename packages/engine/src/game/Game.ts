@@ -121,6 +121,22 @@ export interface UnitParamsMap {
   [UnitType.SAMLauncher]: Record<string, never>;
 
   [UnitType.City]: Record<string, never>;
+
+  // GrosFront: air units.
+  [UnitType.Airport]: Record<string, never>;
+
+  [UnitType.CargoPlane]: {
+    targetUnit: Unit;
+  };
+
+  [UnitType.ParatrooperPlane]: {
+    troops: number;
+    targetTile: TileRef;
+  };
+
+  [UnitType.FighterJet]: {
+    patrolTile: TileRef;
+  };
 }
 
 // Type helper to get params type for a specific unit type
@@ -425,6 +441,8 @@ export interface Player extends PlayerLike {
     targetTile: TileRef,
     validTiles?: TileRef[] | null,
   ): TileRef | false;
+  // GrosFront: the finished airport nearest to `tile` whose range covers it.
+  airportCovering(tile: TileRef): Unit | null;
   buildUnit<T extends UnitType>(
     type: T,
     spawnTile: TileRef,

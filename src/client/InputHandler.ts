@@ -140,6 +140,10 @@ export function highlightTypesForUnit(
       return [UnitType.MissileSilo, UnitType.SAMLauncher];
     case UnitType.Warship:
       return [UnitType.Port];
+    // GrosFront: fighters and paratroopers start from an airport.
+    case UnitType.FighterJet:
+    case UnitType.ParatrooperPlane:
+      return [UnitType.Airport];
     case UnitType.MIRV:
       return [UnitType.MissileSilo];
     default:

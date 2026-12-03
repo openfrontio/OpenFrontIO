@@ -138,6 +138,14 @@ export class SendBoatAttackIntentEvent implements GameEvent {
   ) {}
 }
 
+// GrosFront: drop troops by plane.
+export class SendParatrooperIntentEvent implements GameEvent {
+  constructor(
+    public readonly dst: TileRef,
+    public readonly troops: number,
+  ) {}
+}
+
 export class BuildUnitIntentEvent implements GameEvent {
   constructor(
     public readonly unit: UnitType,
@@ -334,6 +342,9 @@ export class Transport {
     );
     this.subscribe(SendBoatAttackIntentEvent, (e) =>
       this.onSendBoatAttackIntent(e),
+    );
+    this.subscribe(SendParatrooperIntentEvent, (e) =>
+      this.onSendParatrooperIntent(e),
     );
     this.subscribe(SendTargetPlayerIntentEvent, (e) =>
       this.onSendTargetPlayerIntent(e),
@@ -942,6 +953,15 @@ export class Transport {
     if (!this.isSendableTroops("boat", event.troops)) return;
     this.sendIntent({
       type: "boat",
+      troops: event.troops,
+      dst: event.dst,
+    });
+  }
+
+  private onSendParatrooperIntent(event: SendParatrooperIntentEvent) {
+    if (!this.isSendableTroops("paratrooper", event.troops)) return;
+    this.sendIntent({
+      type: "paratrooper",
       troops: event.troops,
       dst: event.dst,
     });

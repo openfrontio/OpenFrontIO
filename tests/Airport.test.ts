@@ -1,0 +1,189 @@
+// GrosFront: airports, cargo planes, paratroopers and fighter jets.
+import {
+  PlayerInfo,
+  PlayerType,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
+import { AirportExecution } from "@openfront/engine/execution/AirportExecution";
+import { CargoPlaneExecution } from "@openfront/engine/execution/CargoPlaneExecution";
+import { FighterJetExecution } from "@openfront/engine/execution/FighterJetExecution";
+import { ParatrooperExecution } from "@openfront/engine/execution/ParatrooperExecution";
+import { Game, Player, Unit } from "@openfront/engine/game/Game";
+import { setup } from "./util/Setup";
+import { expectSnapshotRoundTrip } from "./util/Snapshot";
+import { executeTicks } from "./util/utils";
+
+let game: Game;
+let p1: Player;
+let p2: Player;
+
+/** Give `player` a filled square of land centred on (cx, cy). */
+function claim(player: Player, cx: number, cy: number, r: number): void {
+  for (let x = cx - r; x <= cx + r; x++) {
+    for (let y = cy - r; y <= cy + r; y++) {
+      player.conquer(game.ref(x, y));
+    }
+  }
+}
+
+function airport(player: Player, x: number, y: number): Unit {
+  const a = player.buildUnit(UnitType.Airport, game.ref(x, y), {});
+  game.addExecution(new AirportExecution(a));
+  return a;
+}
+
+describe("Airport", () => {
+  beforeEach(async () => {
+    game = await setup("big_plains", { instantBuild: true }, [
+      new PlayerInfo("one", PlayerType.Human, null, "p1"),
+      new PlayerInfo("two", PlayerType.Human, null, "p2"),
+    ]);
+    p1 = game.player("p1");
+    p2 = game.player("p2");
+    claim(p1, 30, 30, 10);
+    claim(p2, 110, 30, 10);
+  });
+
+  test("each airport costs more, up to a cap", () => {
+    const cost = () => game.unitInfo(UnitType.Airport).cost(game, p1);
+    expect(cost()).toBe(2_000_000n);
+    p1.addGold(100_000_000n);
+    p1.buildUnit(UnitType.Airport, game.ref(30, 30), {});
+    expect(cost()).toBe(3_500_000n);
+    for (let i = 0; i < 6; i++) {
+      p1.buildUnit(UnitType.Airport, game.ref(25 + i, 25), {});
+    }
+    expect(cost()).toBe(8_000_000n);
+  });
+
+  test("range grows with level", () => {
+    const config = game.config();
+    expect(config.airportRange(2)).toBeGreaterThan(config.airportRange(1));
+    expect(config.airportRange(3)).toBeGreaterThan(config.airportRange(2));
+  });
+
+  test("builds only on its owner's land", () => {
+    p1.addGold(10_000_000n);
+    expect(p1.canBuild(UnitType.Airport, game.ref(30, 30))).not.toBe(false);
+    expect(p1.canBuild(UnitType.Airport, game.ref(110, 30))).toBe(false);
+  });
+
+  test("a cargo plane pays both airports' owners", () => {
+    game.config().cargoPlaneSpawnRate = () => 1;
+    airport(p1, 30, 30);
+    airport(p2, 110, 30);
+    executeTicks(game, 120);
+    expect(p1.gold()).toBeGreaterThan(0n);
+    expect(p2.gold()).toBeGreaterThan(0n);
+  });
+
+  test("no cargo plane leaves for an airport out of range", () => {
+    game.config().cargoPlaneSpawnRate = () => 1;
+    game.config().airportRange = () => 30;
+    airport(p1, 30, 30);
+    airport(p2, 110, 30);
+    executeTicks(game, 60);
+    expect(game.unitCount(UnitType.CargoPlane)).toBe(0);
+    expect(p1.gold()).toBe(0n);
+  });
+
+  test("no cargo plane leaves under embargo", () => {
+    game.config().cargoPlaneSpawnRate = () => 1;
+    airport(p1, 30, 30);
+    airport(p2, 110, 30);
+    p1.addEmbargo(p2, false);
+    p2.addEmbargo(p1, false);
+    executeTicks(game, 60);
+    expect(game.unitCount(UnitType.CargoPlane)).toBe(0);
+  });
+
+  test("paratroopers land in range and take the tile", () => {
+    airport(p1, 30, 30);
+    p1.addTroops(50_000);
+    const dst = game.ref(110, 30);
+    game.addExecution(new ParatrooperExecution(p1, dst, 10_000));
+    executeTicks(game, 2);
+    expect(game.unitCount(UnitType.ParatrooperPlane)).toBe(1);
+    executeTicks(game, 60);
+    expect(game.unitCount(UnitType.ParatrooperPlane)).toBe(0);
+    expect(game.owner(dst)).toBe(p1);
+  });
+
+  test("paratroopers cannot be sent out of range", () => {
+    game.config().airportRange = () => 30;
+    airport(p1, 30, 30);
+    p1.addTroops(50_000);
+    game.addExecution(new ParatrooperExecution(p1, game.ref(110, 30), 10_000));
+    executeTicks(game, 2);
+    expect(game.unitCount(UnitType.ParatrooperPlane)).toBe(0);
+  });
+
+  test("only a few paratrooper planes fly at once", () => {
+    airport(p1, 30, 30);
+    p1.addTroops(100_000);
+    const max = game.config().paratrooperMaxPlanes();
+    for (let i = 0; i < max + 2; i++) {
+      game.addExecution(
+        new ParatrooperExecution(p1, game.ref(110, 25 + i), 1_000),
+      );
+    }
+    executeTicks(game, 2);
+    expect(p1.unitCount(UnitType.ParatrooperPlane)).toBe(max);
+  });
+
+  test("a fighter shoots down enemy paratroopers", () => {
+    airport(p1, 30, 30);
+    airport(p2, 110, 30);
+    p1.addTroops(50_000);
+    p2.addGold(10_000_000n);
+    // Fighter patrols on the paratroopers' path.
+    game.addExecution(new FighterJetExecution(p2, game.ref(90, 30)));
+    executeTicks(game, 2);
+    expect(p2.unitCount(UnitType.FighterJet)).toBe(1);
+
+    const dst = game.ref(110, 30);
+    game.addExecution(new ParatrooperExecution(p1, dst, 10_000));
+    executeTicks(game, 80);
+    expect(game.unitCount(UnitType.ParatrooperPlane)).toBe(0);
+    expect(game.owner(dst)).toBe(p2);
+  });
+
+  test("a fighter leaves friendly planes alone", () => {
+    airport(p1, 30, 30);
+    p1.addTroops(50_000);
+    p1.addGold(10_000_000n);
+    game.addExecution(new FighterJetExecution(p1, game.ref(60, 30)));
+    executeTicks(game, 2);
+    expect(p1.unitCount(UnitType.FighterJet)).toBe(1);
+    const dst = game.ref(110, 30);
+    game.addExecution(new ParatrooperExecution(p1, dst, 10_000));
+    executeTicks(game, 80);
+    expect(game.owner(dst)).toBe(p1);
+  });
+
+  test("a fighter crashes when its last airport is gone", () => {
+    const a = airport(p2, 110, 30);
+    p2.addGold(10_000_000n);
+    game.addExecution(new FighterJetExecution(p2, game.ref(100, 30)));
+    executeTicks(game, 2);
+    expect(p2.unitCount(UnitType.FighterJet)).toBe(1);
+    a.delete();
+    executeTicks(game, 2);
+    expect(p2.unitCount(UnitType.FighterJet)).toBe(0);
+  });
+
+  test("snapshot round-trips with planes in the air", async () => {
+    // No config overrides here: the restored game gets a fresh config.
+    const a1 = airport(p1, 30, 30);
+    const a2 = airport(p2, 110, 30);
+    game.addExecution(new CargoPlaneExecution(p1, a1, a2));
+    p1.addTroops(50_000);
+    p2.addGold(10_000_000n);
+    game.addExecution(new FighterJetExecution(p2, game.ref(90, 30)));
+    game.addExecution(new ParatrooperExecution(p1, game.ref(110, 30), 10_000));
+    executeTicks(game, 12);
+    expect(game.unitCount(UnitType.ParatrooperPlane)).toBe(1);
+    expect(game.unitCount(UnitType.CargoPlane)).toBeGreaterThan(0);
+    await expectSnapshotRoundTrip(game, "big_plains", 30);
+  });
+});

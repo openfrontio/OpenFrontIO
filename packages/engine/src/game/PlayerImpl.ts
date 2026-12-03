@@ -1644,7 +1644,15 @@ export class PlayerImpl implements Player {
       case UnitType.SAMLauncher:
       case UnitType.City:
       case UnitType.Factory:
+      case UnitType.Airport:
         return this.landBasedStructureSpawn(targetTile, validTiles);
+      case UnitType.FighterJet:
+        return this.fighterSpawn(targetTile);
+      case UnitType.ParatrooperPlane:
+        return this.paratrooperSpawn(targetTile);
+      case UnitType.CargoPlane:
+        // Launched by AirportExecution from the airport's own tile.
+        return targetTile;
       default:
         assertNever(unitType);
     }
@@ -1729,6 +1737,46 @@ export class PlayerImpl implements Player {
     );
 
     return bestPort?.tile() ?? false;
+  }
+
+  // GrosFront: the player's finished airports, nearest to `tile` first.
+  readyAirportsNear(tile: TileRef): Unit[] {
+    return this.units(UnitType.Airport)
+      .filter(
+        (a) =>
+          a.isActive() && !a.isUnderConstruction() && !a.isMarkedForDeletion(),
+      )
+      .sort(
+        (a, b) =>
+          this.mg.manhattanDist(a.tile(), tile) -
+          this.mg.manhattanDist(b.tile(), tile),
+      );
+  }
+
+  // GrosFront: a fighter takes off from the nearest finished airport whose
+  // range covers the patrol tile.
+  fighterSpawn(tile: TileRef): TileRef | false {
+    const airport = this.airportCovering(tile);
+    return airport?.tile() ?? false;
+  }
+
+  // GrosFront: paratroopers drop on land, from the nearest finished airport
+  // whose range covers the drop tile.
+  paratrooperSpawn(tile: TileRef): TileRef | false {
+    if (!this.mg.isLand(tile) || this.mg.isImpassable(tile)) return false;
+    const airport = this.airportCovering(tile);
+    return airport?.tile() ?? false;
+  }
+
+  airportCovering(tile: TileRef): Unit | null {
+    const config = this.mg.config();
+    for (const airport of this.readyAirportsNear(tile)) {
+      const range = config.airportRange(airport.level());
+      if (this.mg.euclideanDistSquared(airport.tile(), tile) <= range * range) {
+        return airport;
+      }
+    }
+    return null;
   }
 
   landBasedUnitSpawn(tile: TileRef): TileRef | false {

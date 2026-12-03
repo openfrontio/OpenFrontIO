@@ -158,6 +158,8 @@ export class NationStructurePlacement {
       case UnitType.City:
         return this.cityValue();
       case UnitType.MissileSilo:
+      // GrosFront: an airport is placed like a silo, deep inside the land.
+      case UnitType.Airport:
         return this.missileSiloValue();
       case UnitType.Factory:
         return this.factoryValue();

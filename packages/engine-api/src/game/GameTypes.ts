@@ -220,6 +220,11 @@ export enum UnitType {
   MIRVWarhead = "MIRV Warhead",
   Train = "Train",
   Factory = "Factory",
+  // GrosFront: air units.
+  Airport = "Airport",
+  CargoPlane = "Cargo Plane",
+  ParatrooperPlane = "Paratrooper Plane",
+  FighterJet = "Fighter Jet",
 }
 
 export enum TrainType {
@@ -240,6 +245,7 @@ export const BuildableAttacks = unitTypeGroup([
   UnitType.HydrogenBomb,
   UnitType.MIRV,
   UnitType.Warship,
+  UnitType.FighterJet,
 ] as const);
 
 export const Structures = unitTypeGroup([
@@ -249,6 +255,14 @@ export const Structures = unitTypeGroup([
   UnitType.MissileSilo,
   UnitType.Port,
   UnitType.Factory,
+  UnitType.Airport,
+] as const);
+
+// GrosFront: every flying unit an airport launches.
+export const Planes = unitTypeGroup([
+  UnitType.CargoPlane,
+  UnitType.ParatrooperPlane,
+  UnitType.FighterJet,
 ] as const);
 
 export const BuildMenus = unitTypeGroup([
@@ -259,6 +273,7 @@ export const BuildMenus = unitTypeGroup([
 export const PlayerBuildable = unitTypeGroup([
   ...BuildMenus.types,
   UnitType.TransportShip,
+  UnitType.ParatrooperPlane,
 ] as const);
 
 export type PlayerBuildableUnitType = (typeof PlayerBuildable.types)[number];

@@ -203,6 +203,12 @@ export class Config {
     return 110;
   }
 
+  // GrosFront: radius (tiles) an airport trades and drops paratroopers in.
+  // Shared with the client, which draws it.
+  airportRange(level: number): number {
+    return 150 + 50 * (Math.max(1, level) - 1);
+  }
+
   unitInfo(type: UnitType): UnitInfo {
     const cached = this.unitInfoCache.get(type);
     if (cached !== undefined) {
@@ -246,6 +252,24 @@ export class Config {
           constructionDuration: this.instantBuild() ? 0 : 2 * 10,
           upgradable: true,
         };
+        break;
+      // GrosFront: air units.
+      case UnitType.Airport:
+        info = {
+          constructionDuration: this.instantBuild()
+            ? 0
+            : SAM_CONSTRUCTION_TICKS,
+          upgradable: true,
+        };
+        break;
+      case UnitType.FighterJet:
+        info = { maxHealth: 500 };
+        break;
+      case UnitType.CargoPlane:
+        info = { maxHealth: 250 };
+        break;
+      case UnitType.ParatrooperPlane:
+        info = { maxHealth: 500 };
         break;
       case UnitType.TransportShip:
       case UnitType.SAMMissile:

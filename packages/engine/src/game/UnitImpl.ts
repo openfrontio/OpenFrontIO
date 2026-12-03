@@ -401,10 +401,16 @@ export class UnitImpl implements Unit {
   private displayMessageOnDeleted(): void {
     // Only warships and transport ships are worth notifying about; everything
     // else is either visible on the map or too low-stakes to surface.
-    if (
-      this._type !== UnitType.Warship &&
-      this._type !== UnitType.TransportShip
-    ) {
+    // GrosFront: lost planes are worth a message too.
+    const unitKey: Partial<Record<UnitType, string>> = {
+      [UnitType.TransportShip]: "unit_type.boat",
+      [UnitType.Warship]: "unit_type.warship",
+      [UnitType.CargoPlane]: "unit_type.cargo_plane",
+      [UnitType.ParatrooperPlane]: "unit_type.paratrooper_plane",
+      [UnitType.FighterJet]: "unit_type.fighter_jet",
+    };
+    const key = unitKey[this._type];
+    if (key === undefined) {
       return;
     }
 
@@ -413,12 +419,7 @@ export class UnitImpl implements Unit {
       MessageType.UNIT_DESTROYED,
       this.owner().id(),
       undefined,
-      {
-        unit:
-          this._type === UnitType.TransportShip
-            ? "unit_type.boat"
-            : "unit_type.warship",
-      },
+      { unit: key },
       this.id(),
     );
   }

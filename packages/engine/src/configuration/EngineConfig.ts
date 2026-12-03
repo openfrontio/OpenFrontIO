@@ -397,6 +397,20 @@ export class EngineConfig extends Config {
           UnitType.Factory,
           UnitType.Port,
         );
+      // GrosFront: late-game airport, price rises with each one built.
+      case UnitType.Airport:
+        return this.costWrapper(
+          (numUnits: number) =>
+            Math.min(8_000_000, 2_000_000 + numUnits * 1_500_000),
+          UnitType.Airport,
+        );
+      case UnitType.FighterJet:
+        return this.costWrapper(
+          (numUnits: number) => Math.min(1_500_000, (numUnits + 1) * 300_000),
+          UnitType.FighterJet,
+        );
+      case UnitType.CargoPlane:
+      case UnitType.ParatrooperPlane:
       case UnitType.TransportShip:
       case UnitType.Shell:
       case UnitType.SAMMissile:
@@ -705,6 +719,52 @@ export class EngineConfig extends Config {
 
   defaultNukeTargetableRange(): number {
     return 150;
+  }
+
+  // --- GrosFront: airports and planes ---
+
+  /** Gold a cargo plane pays EACH of its two ends: 1.5x a trade ship. */
+  cargoPlaneGold(dist: number, player: PlayerLike): Gold {
+    return (this.tradeShipGold(dist, player) * 3n) / 2n;
+  }
+
+  /** Probability of a cargo plane launch per airport level = 1 / rate. */
+  cargoPlaneSpawnRate(rejections: number, numCargoPlanes: number): number {
+    const rejectionModifier = 1 / (rejections + 1);
+    const saturation = 1 - sigmoid(numCargoPlanes, Math.LN2 / 30, 150);
+    return Math.max(
+      1,
+      Math.floor((150 * rejectionModifier) / Math.max(0.05, saturation)),
+    );
+  }
+
+  /** Tiles a plane flies per tick (ships sail 1). */
+  planeTilesPerTick(): number {
+    return 2;
+  }
+
+  /** Paratrooper planes a player may have in the air at once. */
+  paratrooperMaxPlanes(): number {
+    return 3;
+  }
+
+  /** Share of the paratroopers lost on the jump (0..1). */
+  paratrooperLandingLoss(): number {
+    return 0.1;
+  }
+
+  /** Distance at which a fighter engages an enemy plane. */
+  fighterRange(): number {
+    return 40;
+  }
+
+  fighterDamage(): number {
+    return 250;
+  }
+
+  /** Ticks between two fighter shots. */
+  fighterAttackRate(): number {
+    return 10;
   }
 
   defaultSamRange(): number {

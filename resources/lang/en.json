@@ -218,10 +218,12 @@
   },
   "build_menu": {
     "desc": {
+      "airport": "Late game. Sends cargo planes and paratroopers within its range (bigger at higher level)",
       "atom_bomb": "Small explosion",
       "city": "Increases max population",
       "defense_post": "Increases defenses of nearby borders",
       "factory": "Creates railroads and spawns trains",
+      "fighter_jet": "Patrols near your airports and shoots down enemy planes",
       "hydrogen_bomb": "Large explosion",
       "mirv": "Huge explosion, only targets selected player",
       "missile_silo": "Used to launch nukes",
@@ -1287,6 +1289,8 @@
     "missile_intercepted": "SAM intercepted {unit}",
     "naval_invasion_inbound": "Naval invasion incoming from {name} ({troops})",
     "no_boats_available": "No boats available, max {max}",
+    "no_paratrooper_planes_available": "No paratrooper planes available, max {max}",
+    "paratroopers_inbound": "Paratroopers incoming from {name} ({troops})",
     "received_gold_from_captured_ship": "Received {gold} gold from ship captured from {name}",
     "received_gold_from_conquest": "Conquered {name}, received {gold} gold",
     "received_gold_from_player": "Received {gold} gold from {name}",
@@ -2146,7 +2150,6 @@
     "solo": "Solo",
     "store": "Store",
     "terms_of_service": "Terms of Service",
-    "title": "OpenFront (ALPHA)",
     "troubleshooting": "Troubleshooting",
     "tutorial": "Tutorial",
     "user_avatar_alt": "{username}'s avatar",
@@ -3685,14 +3688,18 @@
     "title": "Tutorial"
   },
   "unit_type": {
+    "airport": "Airport",
     "atom_bomb": "Atom Bomb",
     "boat": "Boat",
+    "cargo_plane": "Cargo Plane",
     "city": "City",
     "defense_post": "Defense Post",
     "factory": "Factory",
+    "fighter_jet": "Fighter Jet",
     "hydrogen_bomb": "Hydrogen Bomb",
     "mirv": "MIRV",
     "missile_silo": "Missile Silo",
+    "paratrooper_plane": "Paratrooper Plane",
     "port": "Port",
     "sam_launcher": "SAM Launcher",
     "warship": "Warship"

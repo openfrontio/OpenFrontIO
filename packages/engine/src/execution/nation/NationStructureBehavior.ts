@@ -87,6 +87,14 @@ function getStructureRatios(
       ratioPerCity: 0.2,
       perceivedCostIncreasePerOwned: 1,
     },
+    // GrosFront: about one airport per 7 cities, so only big late-game
+    // nations get one, and trade by air with the players.
+    // TODO GrosFront : IA aéroports — envoyer des parachutistes,
+    // construire/déplacer des chasseurs.
+    [UnitType.Airport]: {
+      ratioPerCity: 0.15,
+      perceivedCostIncreasePerOwned: 1,
+    },
   };
 }
 
@@ -750,6 +758,7 @@ export class NationStructureBehavior implements NukeFund {
       UnitType.Factory,
       UnitType.SAMLauncher,
       UnitType.MissileSilo,
+      UnitType.Airport,
     ];
 
     for (const structureType of buildOrder) {

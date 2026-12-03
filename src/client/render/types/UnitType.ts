@@ -30,6 +30,12 @@ export const UT_DEFENSE_POST = "Defense Post" as const;
 export const UT_SAM_LAUNCHER = "SAM Launcher" as const;
 export const UT_MISSILE_SILO = "Missile Silo" as const;
 
+// GrosFront: air units.
+export const UT_AIRPORT = "Airport" as const;
+export const UT_CARGO_PLANE = "Cargo Plane" as const;
+export const UT_PARATROOPER_PLANE = "Paratrooper Plane" as const;
+export const UT_FIGHTER_JET = "Fighter Jet" as const;
+
 // ---------------------------------------------------------------------------
 // Derived sets
 // ---------------------------------------------------------------------------
@@ -41,6 +47,7 @@ export const STRUCTURE_TYPES: ReadonlySet<string> = new Set([
   UT_DEFENSE_POST,
   UT_SAM_LAUNCHER,
   UT_MISSILE_SILO,
+  UT_AIRPORT,
 ]);
 
 export const NUKE_TYPES: ReadonlySet<string> = new Set([
@@ -99,4 +106,8 @@ export const ALL_UNIT_TYPES = [
   UT_SAM_LAUNCHER,
   UT_MISSILE_SILO,
   UT_TRAIN,
+  UT_AIRPORT,
+  UT_CARGO_PLANE,
+  UT_PARATROOPER_PLANE,
+  UT_FIGHTER_JET,
 ] as const;

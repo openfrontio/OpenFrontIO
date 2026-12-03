@@ -48,12 +48,14 @@ export type Intent =
   | TogglePauseIntent
   | UpdateGameConfigIntent
   | ToggleGameStartTimer
-  | SetLobbyScenarioIntent;
+  | SetLobbyScenarioIntent
+  | ParatrooperIntent;
 
 export type AttackIntent = z.infer<typeof AttackIntentSchema>;
 export type CancelAttackIntent = z.infer<typeof CancelAttackIntentSchema>;
 export type SpawnIntent = z.infer<typeof SpawnIntentSchema>;
 export type BoatAttackIntent = z.infer<typeof BoatAttackIntentSchema>;
+export type ParatrooperIntent = z.infer<typeof ParatrooperIntentSchema>;
 export type EmbargoAllIntent = z.infer<typeof EmbargoAllIntentSchema>;
 export type CancelBoatIntent = z.infer<typeof CancelBoatIntentSchema>;
 export type AllianceRequestIntent = z.infer<typeof AllianceRequestIntentSchema>;
@@ -445,6 +447,13 @@ export const BoatAttackIntentSchema = z.object({
   dst: zb.uint(),
 });
 
+// GrosFront: drop troops by plane on a tile inside one of your airports' range.
+export const ParatrooperIntentSchema = z.object({
+  type: z.literal("paratrooper"),
+  troops: zb.float({ min: 0 }),
+  dst: zb.uint(),
+});
+
 export const AllianceRequestIntentSchema = z.object({
   type: z.literal("allianceRequest"),
   recipient: MappedID,
@@ -626,6 +635,7 @@ export const IntentSchema = z.compile(
     UpdateGameConfigIntentSchema,
     ToggleGameStartTimerIntentSchema,
     SetLobbyScenarioIntentSchema,
+    ParatrooperIntentSchema,
   ]),
 );
 

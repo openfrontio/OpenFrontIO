@@ -878,6 +878,13 @@ export class BuildPreviewController implements Controller {
         return this.game.config().trainStationMaxRange();
       case UnitType.DefensePost:
         return this.game.config().defensePostRange();
+      // GrosFront: trade and paratrooper range of the airport.
+      case UnitType.Airport: {
+        const existing =
+          u.canUpgrade !== false ? this.game.unit(u.canUpgrade) : undefined;
+        const level = existing ? existing.level() + 1 : 1;
+        return this.game.config().airportRange(level);
+      }
       default:
         return 0;
     }

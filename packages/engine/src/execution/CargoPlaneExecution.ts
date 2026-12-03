@@ -1,0 +1,159 @@
+// GrosFront: a cargo plane flies straight from one airport to another. On
+// arrival both owners are paid. A fighter can shoot it down on the way, and
+// then nobody is paid.
+import { TileRef } from "@openfront/engine-api/game/GameMap";
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  zInt,
+  zPlayerRef,
+  zRef,
+} from "@openfront/engine-lib/snapshot/SnapshotType";
+import { z } from "zod";
+import { Execution, Game, Player, Unit } from "../game/Game";
+import { PathFinding } from "../pathfinding/PathFinder";
+import { PathStatus, SteppingPathFinder } from "../pathfinding/types";
+import { execSnapshotType } from "../snapshot/ExecutionSnapshot";
+import {
+  AirPathFinderSchema,
+  airPathFinderState,
+  restoreAirPathFinder,
+} from "../snapshot/PathfinderSnapshots";
+import type {
+  ExecRecord,
+  SnapshotReader,
+  SnapshotWriter,
+} from "../snapshot/SnapshotContext";
+
+export class CargoPlaneExecution implements Execution {
+  private active = true;
+  private mg: Game;
+  private pathFinder: SteppingPathFinder<TileRef>;
+  private plane: Unit | undefined;
+  private tilesTraveled = 0;
+
+  constructor(
+    private origOwner: Player,
+    private srcAirport: Unit,
+    private dstAirport: Unit,
+  ) {}
+
+  init(mg: Game, ticks: number): void {
+    this.mg = mg;
+    this.pathFinder = PathFinding.Air(mg);
+  }
+
+  tick(ticks: number): void {
+    if (this.plane === undefined) {
+      if (!this.srcAirport.isActive()) {
+        this.active = false;
+        return;
+      }
+      this.plane = this.origOwner.buildUnit(
+        UnitType.CargoPlane,
+        this.srcAirport.tile(),
+        { targetUnit: this.dstAirport },
+      );
+    }
+
+    // Shot down by a fighter (FighterJetExecution handles the message).
+    if (!this.plane.isActive()) {
+      this.active = false;
+      return;
+    }
+
+    const dstOwner = this.dstAirport.owner();
+    if (
+      !this.dstAirport.isActive() ||
+      dstOwner === this.origOwner ||
+      !this.origOwner.canTrade(dstOwner)
+    ) {
+      this.plane.delete(false);
+      this.active = false;
+      return;
+    }
+
+    const dst = this.dstAirport.tile();
+    const steps = this.mg.config().planeTilesPerTick();
+    for (let i = 0; i < steps; i++) {
+      const result = this.pathFinder.next(this.plane.tile(), dst);
+      if (result.status === PathStatus.COMPLETE) {
+        this.complete();
+        return;
+      }
+      if (result.status === PathStatus.NEXT) {
+        this.plane.move(result.node);
+        this.tilesTraveled++;
+      } else {
+        this.plane.delete(false);
+        this.active = false;
+        return;
+      }
+    }
+  }
+
+  private complete(): void {
+    this.active = false;
+    this.plane!.delete(false);
+    const gold = this.mg
+      .config()
+      .cargoPlaneGold(this.tilesTraveled, this.origOwner);
+    const dstOwner = this.dstAirport.owner();
+    this.origOwner.addGold(gold, this.srcAirport.tile());
+    dstOwner.addGold(gold, this.dstAirport.tile());
+    this.origOwner.addTradeGold(gold);
+    dstOwner.addTradeGold(gold);
+  }
+
+  isActive(): boolean {
+    return this.active;
+  }
+
+  activeDuringSpawnPhase(): boolean {
+    return false;
+  }
+
+  snapshot(w: SnapshotWriter): ExecRecord {
+    return CargoPlaneExecutionSnapshot.write({
+      active: this.active,
+      pathFinder:
+        this.mg === undefined ? null : airPathFinderState(this.pathFinder),
+      plane: this.plane === undefined ? null : w.unit(this.plane),
+      tilesTraveled: this.tilesTraveled,
+      origOwner: w.player(this.origOwner),
+      srcAirport: w.unit(this.srcAirport),
+      dstAirport: w.unit(this.dstAirport),
+    });
+  }
+
+  restoreSnapshot(s: CargoPlaneState, r: SnapshotReader): void {
+    this.active = s.active;
+    if (s.pathFinder !== null) {
+      this.mg = r.game;
+      this.pathFinder = restoreAirPathFinder(r.game, s.pathFinder);
+    }
+    this.plane = s.plane === null ? undefined : r.unit(s.plane);
+    this.tilesTraveled = s.tilesTraveled;
+    this.origOwner = r.player(s.origOwner);
+    this.srcAirport = r.unit(s.srcAirport);
+    this.dstAirport = r.unit(s.dstAirport);
+  }
+}
+
+const CargoPlaneStateSchema = z.object({
+  active: z.boolean(),
+  /** Null before init(). */
+  pathFinder: AirPathFinderSchema.nullable(),
+  plane: zRef().nullable(),
+  tilesTraveled: zInt(),
+  origOwner: zPlayerRef(),
+  srcAirport: zRef(),
+  dstAirport: zRef(),
+});
+type CargoPlaneState = z.infer<typeof CargoPlaneStateSchema>;
+
+export const CargoPlaneExecutionSnapshot = execSnapshotType({
+  name: "CargoPlane",
+  version: 1,
+  schema: CargoPlaneStateSchema,
+  cls: () => CargoPlaneExecution,
+});
