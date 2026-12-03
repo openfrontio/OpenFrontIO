@@ -49,7 +49,7 @@ interface BuildNeeds {
 // plus nine 2px gaps (1.125rem), so on short screens the tiles shrink, down
 // to 36px, instead of scrolling. From 586px tall they stay 48px.
 const TILE =
-  "relative flex w-full items-center justify-center rounded-sm border text-white cursor-pointer transition-colors h-6.5 lg:min-w-11 max-lg:landscape:h-7.5 side-bar:h-[clamp(2.25rem,calc((100dvh-6.625rem)/10),3rem)] side-bar:min-w-6.5";
+  "relative flex w-full items-center justify-center rounded-sm border text-white cursor-pointer transition-colors h-6.5 lg:min-w-11 max-lg:landscape:h-7.5 side-bar:h-[clamp(2.25rem,calc((100dvh/var(--hud-zoom,1)-6.625rem)/10),3rem)] side-bar:min-w-6.5";
 // The armed unit (picked, waiting for a spot on the map) is filled blue.
 const TILE_SELECTION = {
   idle: "border-white/15 pointer-fine:hover:bg-white/10 active:bg-white/15",
@@ -565,24 +565,27 @@ export class UnitDisplay extends LitElement implements Controller {
     if (!tooltip || !root || this._tooltipCenter === null) return;
     const rootBounds = root.getBoundingClientRect();
     const tooltipBounds = tooltip.getBoundingClientRect();
+    // Measured on screen, placed in the HUD's zoomed pixels.
+    const zoom = root.currentCSSZoom ?? 1;
+    const center = this._tooltipCenter * zoom;
     const margin = 8;
     if (this.isSideBar()) {
-      let top = rootBounds.top + this._tooltipCenter - tooltipBounds.height / 2;
+      let top = rootBounds.top + center - tooltipBounds.height / 2;
       const maxTop = window.innerHeight - margin - tooltipBounds.height;
       if (top > maxTop) top = maxTop;
       if (top < margin) top = margin;
-      tooltip.style.top = `${top - rootBounds.top + tooltipBounds.height / 2}px`;
+      tooltip.style.top = `${(top - rootBounds.top + tooltipBounds.height / 2) / zoom}px`;
       return;
     }
     // The tooltip is centred on the item, so its left edge sits half its
     // width to the left of that centre.
-    let left = rootBounds.left + this._tooltipCenter - tooltipBounds.width / 2;
+    let left = rootBounds.left + center - tooltipBounds.width / 2;
     const max = window.innerWidth - margin - tooltipBounds.width;
     if (left < margin) left = margin;
     else if (left > max) left = max;
     // The tooltip is pulled left by half its width with the transform, so the
     // style has to put that half back, or the box ends up twice shifted.
-    tooltip.style.left = `${left - rootBounds.left + tooltipBounds.width / 2}px`;
+    tooltip.style.left = `${(left - rootBounds.left + tooltipBounds.width / 2) / zoom}px`;
   }
 
   private cost(item: UnitType): Gold {
@@ -699,7 +702,7 @@ export class UnitDisplay extends LitElement implements Controller {
         @contextmenu=${(event: Event) => event.preventDefault()}
       >
         <div
-          class="unit-display-scroll overflow-x-auto overflow-y-hidden overscroll-x-contain touch-none lg:overflow-visible side-bar:overflow-x-hidden side-bar:overflow-y-auto side-bar:overscroll-y-contain side-bar:max-h-[calc(100dvh-5.5rem)]"
+          class="unit-display-scroll overflow-x-auto overflow-y-hidden overscroll-x-contain touch-none lg:overflow-visible side-bar:overflow-x-hidden side-bar:overflow-y-auto side-bar:overscroll-y-contain side-bar:max-h-[calc(100dvh/var(--hud-zoom,1)-5.5rem)]"
           @scroll=${this.onScroll}
         >
           <div
@@ -981,22 +984,28 @@ export class UnitDisplay extends LitElement implements Controller {
     const root = this.querySelector<HTMLElement>(".unit-display-root");
     const itemBounds = tooltip.element.getBoundingClientRect();
     const rootBounds = root?.getBoundingClientRect();
+    // The bounds are on screen; left and top are in the HUD's zoomed pixels.
+    const zoom = root?.currentCSSZoom ?? 1;
     const sideBar = this.isSideBar();
     let left: number;
     let top: number;
     let placement: string;
     if (sideBar) {
       // Left of the item, centred on it, so it doesn't cover the bar.
-      left = itemBounds.left - (rootBounds?.left ?? 0) - 6;
-      top = itemBounds.top + itemBounds.height / 2 - (rootBounds?.top ?? 0);
+      left = (itemBounds.left - (rootBounds?.left ?? 0)) / zoom - 6;
+      top =
+        (itemBounds.top + itemBounds.height / 2 - (rootBounds?.top ?? 0)) /
+        zoom;
       placement =
-        "-translate-x-full -translate-y-1/2 max-w-[min(16rem,100vw_-_5rem)]";
+        "-translate-x-full -translate-y-1/2 max-w-[min(16rem,100vw/var(--hud-zoom,1)_-_5rem)]";
       this._tooltipCenter = top;
     } else {
-      left = itemBounds.left + itemBounds.width / 2 - (rootBounds?.left ?? 0);
-      top = itemBounds.top - (rootBounds?.top ?? 0) - 4;
+      left =
+        (itemBounds.left + itemBounds.width / 2 - (rootBounds?.left ?? 0)) /
+        zoom;
+      top = (itemBounds.top - (rootBounds?.top ?? 0)) / zoom - 4;
       placement =
-        "-translate-x-1/2 -translate-y-full max-w-[min(100%_-_1rem,100vw_-_1rem)]";
+        "-translate-x-1/2 -translate-y-full max-w-[min(100%_-_1rem,100vw/var(--hud-zoom,1)_-_1rem)]";
       this._tooltipCenter = left;
     }
 

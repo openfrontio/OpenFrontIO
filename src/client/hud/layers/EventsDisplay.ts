@@ -1321,7 +1321,7 @@ export class EventsDisplay extends LitElement implements Controller {
           tier2Events.length > 0
             ? html`
                 <div
-                  class="${BLOCK} max-h-[12vh] lg:max-h-[22vh] events-container"
+                  class="${BLOCK} max-h-[calc(12vh/var(--hud-zoom,1))] lg:max-h-[calc(22vh/var(--hud-zoom,1))] events-container"
                 >
                   <ul role="list" class="pointer-events-auto">
                     ${repeat(
@@ -1338,7 +1338,7 @@ export class EventsDisplay extends LitElement implements Controller {
           tier1Events.length > 0 || showBetrayalTimer
             ? html`
                 <div
-                  class="${BLOCK} max-h-[30vh] lg:max-h-[40vh] important-events-container"
+                  class="${BLOCK} max-h-[calc(30vh/var(--hud-zoom,1))] lg:max-h-[calc(40vh/var(--hud-zoom,1))] important-events-container"
                 >
                   <ul role="list" class="pointer-events-auto">
                     ${repeat(

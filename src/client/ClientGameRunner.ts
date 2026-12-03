@@ -24,6 +24,7 @@ import {
 import { GameMapLoader } from "@openfront/shared/GameMapLoader";
 import { replacer } from "@openfront/shared/SharedUtil";
 import {
+  ClientAnonymize,
   GameRecord,
   GroupTokenEvent,
   LobbyInfoEvent,
@@ -127,6 +128,7 @@ import { WorkerClient } from "./WorkerClient";
 
 export interface LobbyConfig {
   cosmetics: PlayerCosmeticRefs;
+  anonymize?: ClientAnonymize;
   playerName: string;
   playerClanTag: string | null;
   // In-flight clan-tag ownership check; resolves to the tag to submit (null if
@@ -279,7 +281,13 @@ export function joinLobby(
       clientID = message.myClientID;
       rememberAdmitted(message.lobby.gameID);
       notifyTurnstileTokenAdmitted();
-      eventBus.emit(new LobbyInfoEvent(message.lobby, message.myClientID));
+      eventBus.emit(
+        new LobbyInfoEvent(
+          message.lobby,
+          message.myClientID,
+          message.myFriends ?? [],
+        ),
+      );
       // Kept past game start for the in-game level badges.
       rememberLobbyRoster(
         message.lobby.gameID,

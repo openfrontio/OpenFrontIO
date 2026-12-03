@@ -32,9 +32,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
           "clanTag": "HST",
           "clientID": "host0000",
           "cosmetics": undefined,
-          "friends": [
-            "p2000000",
-          ],
           "isLobbyCreator": true,
           "persistentID": "host-pid",
           "stats": undefined,
@@ -47,7 +44,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
           "cosmetics": {
             "verified": true,
           },
-          "friends": undefined,
           "isLobbyCreator": false,
           "persistentID": "p2-pid",
           "stats": undefined,
@@ -58,7 +54,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
           "clanTag": "TRD",
           "clientID": "p3000000",
           "cosmetics": undefined,
-          "friends": undefined,
           "isLobbyCreator": false,
           "persistentID": "p3-pid",
           "stats": undefined,
@@ -176,9 +171,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -230,9 +222,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -308,9 +297,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "isLobbyCreator": true,
               "username": "HostName",
             },
@@ -566,9 +552,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -611,6 +594,9 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
           "serverTime": 1700000001000,
         },
         "myClientID": "host0000",
+        "myFriends": [
+          "p2000000",
+        ],
         "type": "lobby_info",
       },
       {
@@ -620,9 +606,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -666,6 +649,9 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
           "startsAt": 1700000001000,
         },
         "myClientID": "host0000",
+        "myFriends": [
+          "p2000000",
+        ],
         "type": "lobby_info",
       },
       {
@@ -698,9 +684,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "isLobbyCreator": true,
               "username": "HostName",
             },
@@ -928,9 +911,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -982,9 +962,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -1060,9 +1037,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "isLobbyCreator": true,
               "username": "HostName",
             },
@@ -1284,9 +1258,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -1338,9 +1309,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "username": "HostName",
             },
             {
@@ -1416,9 +1384,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "isLobbyCreator": true,
               "username": "HostName",
             },
@@ -1665,9 +1630,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
             {
               "clanTag": "HST",
               "clientID": "host0000",
-              "friends": [
-                "p2000000",
-              ],
               "isLobbyCreator": true,
               "username": "HostName",
             },
@@ -1789,9 +1751,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
         "cardBackground": undefined,
         "clanTag": "HST",
         "clientID": "host0000",
-        "friends": [
-          "p2000000",
-        ],
         "levelBadge": undefined,
         "spectator": undefined,
         "teamIndex": undefined,
@@ -1802,7 +1761,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
         "cardBackground": undefined,
         "clanTag": null,
         "clientID": "p2000000",
-        "friends": undefined,
         "levelBadge": undefined,
         "spectator": undefined,
         "teamIndex": undefined,
@@ -1813,7 +1771,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
         "cardBackground": undefined,
         "clanTag": null,
         "clientID": "cast0000",
-        "friends": undefined,
         "levelBadge": undefined,
         "spectator": true,
         "teamIndex": undefined,
@@ -1824,7 +1781,6 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
         "cardBackground": undefined,
         "clanTag": "TRD",
         "clientID": "p3000000",
-        "friends": undefined,
         "levelBadge": undefined,
         "spectator": undefined,
         "teamIndex": undefined,

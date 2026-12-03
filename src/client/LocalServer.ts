@@ -315,19 +315,22 @@ export class LocalServer {
     if (this.lobbyConfig.snapshot !== undefined) {
       return;
     }
-    const players: PlayerRecord[] = [
-      {
-        persistentID: getPersistentID(),
-        username: this.lobbyConfig.playerName,
-        clanTag: this.lobbyConfig.playerClanTag ?? null,
-        clientID: this.clientID!,
-        stats: this.allPlayersStats[this.clientID!],
-        cosmetics: this.lobbyConfig.gameStartInfo?.players[0].cosmetics,
-      },
-    ];
     if (this.lobbyConfig.gameStartInfo === undefined) {
       throw new Error("missing gameStartInfo");
     }
+    const startPlayer = this.lobbyConfig.gameStartInfo.players[0];
+    const players: PlayerRecord[] = [
+      {
+        persistentID: getPersistentID(),
+        username: startPlayer?.username ?? this.lobbyConfig.playerName,
+        clanTag: startPlayer
+          ? (startPlayer.clanTag ?? null)
+          : (this.lobbyConfig.playerClanTag ?? null),
+        clientID: this.clientID!,
+        stats: this.allPlayersStats[this.clientID!],
+        cosmetics: startPlayer?.cosmetics,
+      },
+    ];
     const record = createPartialGameRecord(
       this.lobbyConfig.gameStartInfo.gameID,
       this.lobbyConfig.gameStartInfo.config,

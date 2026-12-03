@@ -7,6 +7,7 @@ import {
 } from "@openfront/shared/WireSchemas";
 import z from "zod";
 import { registeredSite } from "./ClusterCheckin";
+import { deploymentLastActiveAt } from "./DeploymentActivity";
 import { logger } from "./Logger";
 import { ServerEnv } from "./ServerEnv";
 
@@ -107,5 +108,6 @@ export function finalizeGameRecord(
     subdomain: ServerEnv.subdomain(),
     domain: ServerEnv.domain(),
     site: registeredSite(),
+    lastActiveAt: deploymentLastActiveAt(clientRecord.info.lobbyCreatedAt),
   };
 }
