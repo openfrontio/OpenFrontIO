@@ -84,7 +84,7 @@ const ALL_TAB = "all";
 const SLOT_CLASS = "h-40";
 
 /** How long a card takes to slide into a freed slot. */
-const SLIDE_MS = 220;
+const SLIDE_MS = 160;
 
 type BoundKey =
   | "minJoined"

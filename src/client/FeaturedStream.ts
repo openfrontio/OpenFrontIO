@@ -484,7 +484,7 @@ export class FeaturedStream extends LitElement {
         class="fixed z-[45000] overflow-hidden rounded-lg bg-black/95 shadow-2xl ring-1 ring-white/10 ${
           this.dragPos
             ? ""
-            : "transition-all duration-300 motion-reduce:transition-opacity " +
+            : "transition-all duration-200 motion-reduce:transition-opacity " +
               CORNER_CLASS[this.corner]
         } ${this.present() ? "opacity-100" : "pointer-events-none opacity-0"} ${
           min ? "w-[400px]" : "w-[clamp(400px,40vw,720px)]"
