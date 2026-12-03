@@ -64,6 +64,9 @@ Les icônes et sprites se régénèrent avec `python selfhost/gen_air_assets.py 
   ajoute du swap (voir plus bas).
 - Un **nom de domaine** qui pointe vers l'IP du serveur (enregistrement `A`).
   Un sous-domaine gratuit marche : DuckDNS (`grosfront.duckdns.org`) par ex.
+- **Un second enregistrement `A`** pour `api.` + ton domaine (par ex.
+  `api.grosfront.duckdns.org`), vers la même IP. Sans lui, « Créer » et
+  « Rejoindre » restent grisés.
 - Les ports **80 et 443** ouverts.
 
 ## Installation (une fois)

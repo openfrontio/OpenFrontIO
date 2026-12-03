@@ -18,9 +18,11 @@ services:
       # (accounts, Turnstile bot check, payments, server registry). Players
       # play as guests. This is what a private server without that API needs.
       GAME_ENV: dev
-      # Keep "localhost": with it, the client and server send their account /
-      # shop API calls to a local address that answers nothing, and fail fast.
-      DOMAIN: localhost
+      # The public domain. The client reads the server list from
+      # https://api.<DOMAIN>, which Caddy answers (see Caddyfile). Using the
+      # real domain, rather than "localhost", stops the client from polling
+      # its own machine and marking the whole backend as unreachable.
+      DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in selfhost/.env}
       GIT_COMMIT: ${GIT_COMMIT:-grosfront}
       NUM_WORKERS: ${NUM_WORKERS:-2}
       INSTANCE_LETTER: a
