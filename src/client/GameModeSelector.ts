@@ -55,10 +55,8 @@ import {
 } from "./Utils";
 import { isReplayShellHost } from "./VersionedReplay";
 
-const PRIMARY_ACTION =
-  "bg-malibu-blue hover:bg-aquarius active:bg-malibu-blue/80 hover:scale-y-105 hover:scale-x-[1.01]";
-const SECONDARY_ACTION =
-  "bg-surface hover:brightness-[1.08] active:brightness-[0.95] hover:scale-105 hover:shadow-[var(--shadow-action-card-hover)]";
+const PRIMARY_ACTION = "gf-btn gf-btn-primary";
+const SECONDARY_ACTION = "gf-btn";
 const DISABLED = "opacity-50 cursor-not-allowed pointer-events-none";
 /**
  * THE REACHABILITY RULE (OPE-439). Stated once, here; every other call site
@@ -677,9 +675,7 @@ export class GameModeSelector extends LitElement {
   // public lobby cards, ranked and the tutorial card are gone.
   render() {
     return html`
-      <div
-        class="flex flex-col gap-4 w-full max-w-3xl px-4 pb-4 mx-auto sm:px-0 sm:pb-0"
-      >
+      <div class="gf-home flex flex-col gap-3 w-full max-w-xl mx-auto">
         <div class="h-14">
           ${this.renderSmallActionCard(
             translateText("main.solo"),
@@ -687,7 +683,7 @@ export class GameModeSelector extends LitElement {
             PRIMARY_ACTION,
           )}
         </div>
-        <div class="grid grid-cols-2 gap-4 h-14">
+        <div class="grid grid-cols-2 gap-3 h-14">
           ${this.renderSmallActionCard(
             translateText("main.create"),
             this.openHostLobby,
@@ -902,7 +898,7 @@ export class GameModeSelector extends LitElement {
         @click=${onClick}
         ?disabled=${disabled}
         aria-disabled=${blocked || this.inLobby}
-        class="relative flex items-center justify-center w-full h-full rounded-lg ${bgClass} transition-all duration-200 text-sm lg:text-base font-medium text-white uppercase tracking-wider text-center ${
+        class="relative flex items-center justify-center w-full h-full ${bgClass} text-sm lg:text-base font-semibold uppercase text-center ${
           disabled ? DISABLED : blocked ? "opacity-50 cursor-not-allowed" : ""
         }"
       >

@@ -894,3 +894,134 @@ unit-display .tutorial-highlight::after {
 .unit-display-more-end::after {
   opacity: 1;
 }
+
+/* ---------------------------------------------------------------------------
+ * GrosFront home page: a field-map look -- olive canvas, sand ink, square
+ * corners and stencil-wide capitals. Scoped to .gf-home so the in-game HUD,
+ * which keeps OpenFront's blue, is untouched.
+ * ------------------------------------------------------------------------ */
+
+.gf-home {
+  --gf-sand: #e9e2cc;
+  --gf-sand-dim: #b3ac93;
+  --gf-khaki: #8d9560;
+  --gf-khaki-bright: #aab473;
+  --gf-panel: #2b3120;
+  --gf-panel-raised: #353c27;
+  --gf-line: #5d6440;
+}
+
+/* The map itself: olive paper under a 1 km grid and a faint contour wash. */
+.gf-field {
+  background-color: #1b2013;
+  background-image:
+    linear-gradient(rgba(141, 149, 96, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(141, 149, 96, 0.14) 1px, transparent 1px),
+    linear-gradient(rgba(141, 149, 96, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(141, 149, 96, 0.07) 1px, transparent 1px),
+    radial-gradient(
+      ellipse at 50% 35%,
+      rgba(141, 149, 96, 0.18),
+      transparent 70%
+    );
+  background-size:
+    8rem 8rem,
+    8rem 8rem,
+    1.6rem 1.6rem,
+    1.6rem 1.6rem,
+    100% 100%;
+}
+
+/* Stencil capitals. The game font is the display face; the wide tracking and
+   the clipped bar below do the military part. */
+.gf-title {
+  color: var(--gf-sand);
+  font-family: var(--font-display);
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+}
+
+.gf-label {
+  color: var(--gf-sand-dim);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+/* Corner ticks, the way a map frame is drawn. */
+.gf-frame {
+  position: relative;
+  border: 2px solid var(--gf-line);
+  background: rgba(43, 49, 32, 0.82);
+}
+
+/* Four corner brackets, drawn as eight bars so one pseudo-element does the
+   whole frame. --gf-tick is the bar; each pair is placed at one corner. */
+.gf-frame::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  pointer-events: none;
+  --gf-tick: linear-gradient(var(--gf-khaki-bright), var(--gf-khaki-bright));
+  background:
+    var(--gf-tick) 0 0 / 1rem 2px no-repeat,
+    var(--gf-tick) 0 0 / 2px 1rem no-repeat,
+    var(--gf-tick) 100% 0 / 1rem 2px no-repeat,
+    var(--gf-tick) 100% 0 / 2px 1rem no-repeat,
+    var(--gf-tick) 0 100% / 1rem 2px no-repeat,
+    var(--gf-tick) 0 100% / 2px 1rem no-repeat,
+    var(--gf-tick) 100% 100% / 1rem 2px no-repeat,
+    var(--gf-tick) 100% 100% / 2px 1rem no-repeat;
+}
+
+/* The home page's own buttons. Square, heavy-bordered, no gloss. */
+.gf-btn {
+  border: 2px solid var(--gf-line);
+  background: var(--gf-panel);
+  color: var(--gf-sand);
+  letter-spacing: 0.22em;
+  transition:
+    background-color 120ms linear,
+    border-color 120ms linear,
+    color 120ms linear;
+}
+
+.gf-btn:hover:not(:disabled) {
+  background: var(--gf-panel-raised);
+  border-color: var(--gf-khaki);
+}
+
+.gf-btn:active:not(:disabled) {
+  background: #222718;
+}
+
+.gf-btn-primary {
+  border-color: var(--gf-khaki);
+  background: #55603a;
+  color: #f4efdd;
+}
+
+.gf-btn-primary:hover:not(:disabled) {
+  background: #67744a;
+  border-color: var(--gf-khaki-bright);
+}
+
+.gf-btn-primary:active:not(:disabled) {
+  background: #4a5433;
+}
+
+/* The username row sits in the same frame, so its own rounding and surface
+   colour have to go. */
+.gf-home username-input input,
+.gf-home username-input button {
+  border-radius: 0;
+}
+
+.gf-home username-input :is(input, button):focus {
+  --tw-ring-color: var(--gf-khaki);
+  border-color: var(--gf-khaki);
+}
+
+.gf-home username-input ::placeholder {
+  color: var(--gf-sand-dim);
+}

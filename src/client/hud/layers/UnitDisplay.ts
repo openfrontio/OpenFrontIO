@@ -37,6 +37,8 @@ interface BuildNeeds {
   gold: Gold;
   hasSilo: boolean;
   hasPort: boolean;
+  /** GrosFront: a fighter jet needs an airport to fly from. */
+  hasAirport: boolean;
 }
 
 // Look. Sizes, colours, radii and spacing of each part live here, so a
@@ -105,6 +107,9 @@ export class UnitDisplay extends LitElement implements Controller {
   private keyboardLayout = new KeyboardLayoutController(this);
   private _cities = 0;
   private _warships = 0;
+  // GrosFront: air units.
+  private _airports = 0;
+  private _fighterJets = 0;
   private _factories = 0;
   private _missileSilo = 0;
   private _port = 0;
@@ -605,6 +610,8 @@ export class UnitDisplay extends LitElement implements Controller {
       gold: player?.gold() ?? 0n,
       hasSilo: (player?.units(UnitType.MissileSilo).length ?? 0) > 0,
       hasPort: (player?.units(UnitType.Port).length ?? 0) > 0,
+      // GrosFront: a fighter jet is built at an airport.
+      hasAirport: (player?.units(UnitType.Airport).length ?? 0) > 0,
     };
   }
 
@@ -620,6 +627,9 @@ export class UnitDisplay extends LitElement implements Controller {
       case UnitType.Warship:
         if (!needs.hasPort) return "locked";
         break;
+      case UnitType.FighterJet:
+        if (!needs.hasAirport) return "locked";
+        break;
     }
     return this.cost(item) <= needs.gold ? "ready" : "poor";
   }
@@ -634,10 +644,14 @@ export class UnitDisplay extends LitElement implements Controller {
     state: Exclude<BuildState, "ready">,
   ): string {
     if (state === "poor") return translateText("build_menu.not_enough_money");
+    const requires =
+      item === UnitType.Warship
+        ? "unit_type.port"
+        : item === UnitType.FighterJet
+          ? "unit_type.airport"
+          : "unit_type.missile_silo";
     return translateText("build_menu.requires", {
-      unit: translateText(
-        item === UnitType.Warship ? "unit_type.port" : "unit_type.missile_silo",
-      ),
+      unit: translateText(requires),
     });
   }
 
@@ -664,6 +678,8 @@ export class UnitDisplay extends LitElement implements Controller {
     this._samLauncher = player.totalUnitLevels(UnitType.SAMLauncher);
     this._factories = player.totalUnitLevels(UnitType.Factory);
     this._warships = player.totalUnitLevels(UnitType.Warship);
+    this._airports = player.totalUnitLevels(UnitType.Airport);
+    this._fighterJets = player.totalUnitLevels(UnitType.FighterJet);
     this.requestUpdate();
   }
 
@@ -762,6 +778,24 @@ export class UnitDisplay extends LitElement implements Controller {
               UnitType.Warship,
               "warship",
               this.getHotkey("buildWarship", "Digit7"),
+              needs,
+            )}
+            <!-- GrosFront: the digits are all taken, so these two have no
+                 hotkey of their own. -->
+            ${this.renderUnitItem(
+              "airport",
+              this._airports,
+              UnitType.Airport,
+              "airport",
+              "",
+              needs,
+            )}
+            ${this.renderUnitItem(
+              "fighter-jet",
+              this._fighterJets,
+              UnitType.FighterJet,
+              "fighter_jet",
+              "",
               needs,
             )}
             ${this.renderUnitItem(

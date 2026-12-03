@@ -2126,6 +2126,7 @@
   },
   "main": {
     "account": "Account",
+    "callsign": "Callsign",
     "clans": "Clans",
     "copyright": "© OpenFront™ and Contributors",
     "create": "Create Lobby",
