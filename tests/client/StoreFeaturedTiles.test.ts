@@ -188,6 +188,32 @@ describe("store Featured layout test (store_featured_layout)", () => {
       expect(recordExposure).not.toHaveBeenCalled();
     });
 
+    it("sends no exposure when the assignment no longer matches the layout on screen", async () => {
+      // Tiles at open; after a portal re-auth the account is in control.
+      vi.mocked(uiAssignment).mockReturnValueOnce(arm("tiles"));
+      vi.mocked(uiAssignment).mockReturnValue(arm("control"));
+      const modal = await openStore();
+      expect(
+        modal.querySelector('[data-featured-layout="tiles"]'),
+      ).not.toBeNull();
+      expect(recordExposure).not.toHaveBeenCalled();
+    });
+
+    it("tries the exposure again when it wasn't sent", async () => {
+      vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));
+      vi.mocked(recordExposure).mockResolvedValueOnce(false);
+      const modal = await openStore();
+      expect(recordExposure).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      modal.requestUpdate();
+      await modal.updateComplete;
+      expect(recordExposure).toHaveBeenCalledTimes(2);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      modal.requestUpdate();
+      await modal.updateComplete;
+      expect(recordExposure).toHaveBeenCalledTimes(2);
+    });
+
     it("reads the arm again on the next open", async () => {
       const modal = await openStore();
       modal.close();
@@ -261,6 +287,63 @@ describe("store Featured layout test (store_featured_layout)", () => {
       expect(tomorrow.some((picks) => picks.join() !== morning.join())).toBe(
         true,
       );
+    });
+
+    it("shows each new item once, even when it's also on sale", async () => {
+      const sale = {
+        priceHard: 90,
+        listPriceHard: 120,
+        promotion: { percentOff: 25, endsAt: days(2) },
+      };
+      resolvedCatalog = [
+        ...["n1", "n2", "n3", "n4", "n5"].map((name, i) =>
+          skin(name, { newUntil: days(5 - i), ...sale }),
+        ),
+        skin("old", sale),
+        ...["a", "b", "c", "d", "e", "f"].map((name) => skin(name)),
+      ];
+      const modal = await openStore();
+      const hero = keysIn(modal.querySelector("[data-featured-just-added]"));
+      const fresh = keysIn(
+        modal.querySelector(
+          '[data-featured-section="new"]:not([data-featured-just-added])',
+        ),
+      );
+      const onSale = keysIn(section(modal, "sale"));
+      const picks = keysIn(section(modal, "picks"));
+      const all = [...hero, ...fresh, ...onSale, ...picks];
+      expect(new Set(all).size).toBe(all.length);
+      expect(onSale).toEqual(["pattern:old"]);
+    });
+
+    it("keeps the ended deal's placeholder in the banner and the new items in New", async () => {
+      const modal = await openStore();
+      (modal as unknown as { dealRollover: unknown }).dealRollover = {
+        height: 300,
+      };
+      modal.requestUpdate();
+      await modal.updateComplete;
+      expect(modal.querySelector("[data-featured-rollover]")).not.toBeNull();
+      expect(modal.querySelector("[data-featured-just-added]")).toBeNull();
+      expect(keysIn(section(modal, "new"))).toEqual([
+        "pattern:newer",
+        "pattern:fresh",
+      ]);
+    });
+
+    it("moves on to the next day's picks at UTC midnight while open", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date("2026-12-02T23:59:30Z"));
+      const modal = await openStore();
+      const expected = (day: string) =>
+        ["a", "b", "c", "d", "e", "f"]
+          .map((name) => `pattern:${name}`)
+          .sort((x, y) => dailyRank(day, x) - dailyRank(day, y))
+          .slice(0, 4);
+      expect(keysIn(section(modal, "picks"))).toEqual(expected("2026-12-02"));
+      await vi.advanceTimersByTimeAsync(32_000);
+      await modal.updateComplete;
+      expect(keysIn(section(modal, "picks"))).toEqual(expected("2026-12-03"));
     });
 
     it("lists Plutonium packs cheapest first", async () => {

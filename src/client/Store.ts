@@ -310,6 +310,10 @@ export class StoreModal extends BaseModal {
   private featuredLayoutArm: ExperimentAssignment | null = null;
   /** Whether this open already sent the layout test's exposure. */
   private featuredLayoutExposed = false;
+  /** An exposure request is in flight; don't send another meanwhile. */
+  private featuredLayoutExposing = false;
+  /** Redraws at UTC midnight, when Daily picks change. */
+  private dailyPicksTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected modalConfig() {
     if (this.affiliateCode) {
@@ -416,6 +420,7 @@ export class StoreModal extends BaseModal {
     // timeout hold on to it, or a sale end start a rollover and refetch on
     // the detached element.
     this.clearNewEnd();
+    this.clearDailyPicksRollover();
     if (this.saleEndTimer !== null) clearTimeout(this.saleEndTimer);
     this.saleEndTimer = null;
     if (this.saleRetryTimer !== null) clearTimeout(this.saleRetryTimer);
@@ -436,6 +441,7 @@ export class StoreModal extends BaseModal {
     this.observeProducts();
     this.observeFlashExposure();
     this.recordFeaturedLayoutExposure();
+    this.scheduleDailyPicksRollover();
     // The cards are nested components, so their purchase buttons only exist
     // (and only have positions) after their own updates commit — a frame later.
     alignPurchaseRows(this);
@@ -460,11 +466,41 @@ export class StoreModal extends BaseModal {
    * server keeps the first; Experiments.ts dedupes per page and account.
    */
   private recordFeaturedLayoutExposure(): void {
-    if (this.featuredLayoutArm === null || this.featuredLayoutExposed) return;
+    const arm = this.featuredLayoutArm;
+    if (arm === null || this.featuredLayoutExposed) return;
+    if (this.featuredLayoutExposing) return;
     if (!this.isModalOpen || this.activeTab !== "featured") return;
     if (this.querySelector("[data-featured]") === null) return;
-    this.featuredLayoutExposed = true;
-    void recordExposure(FEATURED_LAYOUT_TEST, "ui");
+    // recordExposure reads the assignment again. After a portal re-auth it can
+    // be another account's arm than the layout on screen: record nothing then.
+    if (uiAssignment(FEATURED_LAYOUT_TEST)?.variant !== arm.variant) return;
+    this.featuredLayoutExposing = true;
+    void recordExposure(FEATURED_LAYOUT_TEST, "ui").then((sent) => {
+      this.featuredLayoutExposing = false;
+      // Not sent (mid re-auth, say): the next update tries again.
+      if (sent && arm === this.featuredLayoutArm) {
+        this.featuredLayoutExposed = true;
+      }
+    });
+  }
+
+  /**
+   * Daily picks change at UTC midnight: redraw then, so a store left open
+   * moves on to the next day's picks and its countdown.
+   */
+  private scheduleDailyPicksRollover(): void {
+    if (this.dailyPicksTimer !== null) return;
+    if (!this.isModalOpen || !this.showsTiledFeatured()) return;
+    const ms = Date.parse(nextUtcMidnight()) - Date.now() + 1000;
+    this.dailyPicksTimer = setTimeout(() => {
+      this.dailyPicksTimer = null;
+      this.requestUpdate();
+    }, ms);
+  }
+
+  private clearDailyPicksRollover(): void {
+    if (this.dailyPicksTimer !== null) clearTimeout(this.dailyPicksTimer);
+    this.dailyPicksTimer = null;
   }
 
   /**
@@ -1685,20 +1721,31 @@ export class StoreModal extends BaseModal {
     const allNew = newOrSaleGroups(this.resolvedPurchasables(), "new").filter(
       (group) => !group.some((item) => dealKeys.has(item.key)),
     );
+    // While an ended deal's placeholder holds the banner slot (until the
+    // refetch brings the next deal), it keeps the slot's height and no new
+    // item is taken out of New to fill it.
+    const rollingOver =
+      sections.deal === undefined && this.dealRollover !== null;
     // The banner wants strong art: the deal, else the newest pattern.
-    const lead =
-      sections.deal ??
-      allNew.find((group) => group[0].type === "pattern") ??
-      allNew[0];
+    const lead = rollingOver
+      ? undefined
+      : (sections.deal ??
+        allNew.find((group) => group[0].type === "pattern") ??
+        allNew[0]);
     const fresh = allNew.filter((group) => group !== lead).slice(0, 6);
     this.featuredNewGroups = fresh;
-    const hero = sections.deal
-      ? this.renderFeaturedDeal(sections.deal)
-      : lead
-        ? this.renderJustAddedHero(lead)
-        : this.renderFeaturedDeal(undefined);
+    const hero =
+      sections.deal !== undefined || rollingOver || lead === undefined
+        ? this.renderFeaturedDeal(sections.deal)
+        : this.renderJustAddedHero(lead);
+    // featuredSections() only takes one row's worth of New out of On sale;
+    // this New row shows more, so each item appears once on the tab.
+    const shown = keysIn([...(lead ? [lead] : []), ...fresh]);
+    const sale = sections.sale.filter(
+      (group) => !group.some((item) => shown.has(item.key)),
+    );
     const picks = this.dailyPicks(
-      keysIn([...(lead ? [lead] : []), ...fresh, ...sections.sale]),
+      new Set([...shown, ...keysIn(sale)]),
       DAILY_PICKS,
     );
     const packs = this.plutoniumPacks();
@@ -1768,16 +1815,14 @@ export class StoreModal extends BaseModal {
             : nothing
         }
         ${
-          sections.sale.length > 0
+          sale.length > 0
             ? html`<div data-featured-section="sale">
                 ${this.renderTiledHeading(
                   translateText("store.on_sale"),
                   null,
                   "sale",
                 )}
-                <div class=${row("lg:grid-cols-4")}>
-                  ${tiles(sections.sale)}
-                </div>
+                <div class=${row("lg:grid-cols-4")}>${tiles(sale)}</div>
               </div>`
             : nothing
         }
@@ -2393,6 +2438,7 @@ export class StoreModal extends BaseModal {
     if (this.saleEndTimer !== null) clearTimeout(this.saleEndTimer);
     this.saleEndTimer = null;
     this.clearNewEnd();
+    this.clearDailyPicksRollover();
     if (this.saleRetryTimer !== null) clearTimeout(this.saleRetryTimer);
     this.saleRetryTimer = null;
     this.saleRefetchGeneration++;
