@@ -16,6 +16,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig, TeamCountConfig } from "@openfront/engine-api/Schemas";
 import { SAM_CONSTRUCTION_TICKS } from "@openfront/engine-lib/configuration/Config";
+import { namedTeamSize } from "@openfront/engine-lib/game/TeamAssignment";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { mapPlayerCounts } from "@openfront/shared/MapPlayerCounts";
 import { ScheduledPublicGameType } from "@openfront/shared/WireSchemas";
@@ -264,11 +265,7 @@ export class MapPlaylist {
     }
 
     // Duos, Trios, and Quads should not get random spawn (as it defeats the purpose)
-    if (
-      playerTeams === Duos ||
-      playerTeams === Trios ||
-      playerTeams === Quads
-    ) {
+    if (playerTeams !== undefined && namedTeamSize(playerTeams) !== undefined) {
       excludedModifiers.push("isRandomSpawn");
     }
 
@@ -825,36 +822,34 @@ export class MapPlaylist {
     adjustedPlayerCount: number,
     playerTeams: TeamCountConfig,
   ): number {
-    switch (playerTeams) {
-      case Duos:
-        return Math.min(2, adjustedPlayerCount);
-      case Trios:
-        return Math.min(3, adjustedPlayerCount);
-      case Quads:
-        return Math.min(4, adjustedPlayerCount);
-      case HumansVsNations:
-        return adjustedPlayerCount; // adjustedPlayerCount is the human count
-      default:
-        return Math.floor(adjustedPlayerCount / playerTeams);
+    const fixedSize = namedTeamSize(playerTeams);
+    if (fixedSize !== undefined) {
+      return Math.min(fixedSize, adjustedPlayerCount);
     }
+    if (playerTeams === HumansVsNations) {
+      return adjustedPlayerCount; // adjustedPlayerCount is the human count
+    }
+    if (typeof playerTeams === "number") {
+      return Math.floor(adjustedPlayerCount / playerTeams);
+    }
+    throw new Error(`Unexpected TeamCountConfig: ${String(playerTeams)}`);
   }
 
   private numberOfTeams(
     adjustedPlayerCount: number,
     playerTeams: TeamCountConfig,
   ): number {
-    switch (playerTeams) {
-      case Duos:
-        return Math.floor(adjustedPlayerCount / 2);
-      case Trios:
-        return Math.floor(adjustedPlayerCount / 3);
-      case Quads:
-        return Math.floor(adjustedPlayerCount / 4);
-      case HumansVsNations:
-        return 2; // always 2 teams
-      default:
-        return playerTeams; // numeric value IS the team count
+    const fixedSize = namedTeamSize(playerTeams);
+    if (fixedSize !== undefined) {
+      return Math.floor(adjustedPlayerCount / fixedSize);
     }
+    if (playerTeams === HumansVsNations) {
+      return 2; // always 2 teams
+    }
+    if (typeof playerTeams === "number") {
+      return playerTeams; // numeric value IS the team count
+    }
+    throw new Error(`Unexpected TeamCountConfig: ${String(playerTeams)}`);
   }
 
   /**
