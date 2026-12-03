@@ -499,6 +499,7 @@ export function isClanOverflowBlocked<T>(
     playerTeams: TeamCountConfig | undefined;
     maxPlayers: number | undefined;
     nationCountFor: (humans: number) => number;
+    seatedCount?: number;
   },
 ): boolean {
   if (!target.spectator || target.spectatorReason !== "clan_overflow") {
@@ -511,7 +512,7 @@ export function isClanOverflowBlocked<T>(
   if (playerTeams === undefined) {
     return false;
   }
-  const seatedCount = countSeated(entries);
+  const seatedCount = opts.seatedCount ?? countSeated(entries);
   const atCap = maxPlayers !== undefined && seatedCount >= maxPlayers;
   const effectivePlayers = atCap ? maxPlayers : seatedCount;
   const resolved = resolveTeamBounds(

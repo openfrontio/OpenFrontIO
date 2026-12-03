@@ -62,6 +62,7 @@ import { z } from "zod";
 import { archive, finalizeGameRecord } from "./Archive";
 import {
   clanOverflowApplies,
+  countSeated,
   isClanOverflowBlocked,
   projectedSeatedCount,
   reconcileClanOverflow,
@@ -1261,6 +1262,7 @@ export class GameServer {
     overflowSnapshot: {
       entries: SeatEntry<Client>[];
       byClient: Map<Client, SeatEntry<Client>>;
+      seatedCount: number;
     } | null = null,
   ) {
     if (c.ws.readyState !== WebSocket.OPEN) return;
@@ -1530,6 +1532,7 @@ export class GameServer {
   private buildOverflowSnapshot(): {
     entries: SeatEntry<Client>[];
     byClient: Map<Client, SeatEntry<Client>>;
+    seatedCount: number;
   } {
     const pool =
       this.stage === "prestart"
@@ -1541,7 +1544,7 @@ export class GameServer {
     const entries = this.seatEntriesFor(pool);
     const byClient = new Map<Client, SeatEntry<Client>>();
     for (const e of entries) byClient.set(e.item, e);
-    return { entries, byClient };
+    return { entries, byClient, seatedCount: countSeated(entries) };
   }
 
   private isClanOverflowBlocked(
@@ -1549,6 +1552,7 @@ export class GameServer {
     snapshot?: {
       entries: SeatEntry<Client>[];
       byClient: Map<Client, SeatEntry<Client>>;
+      seatedCount: number;
     } | null,
   ): boolean {
     if (
@@ -1561,7 +1565,10 @@ export class GameServer {
     const snap = snapshot ?? this.buildOverflowSnapshot();
     const target =
       snap.byClient.get(client) ?? this.seatEntriesFor([client])[0];
-    return isClanOverflowBlocked(snap.entries, target, this.overflowOpts());
+    return isClanOverflowBlocked(snap.entries, target, {
+      ...this.overflowOpts(),
+      seatedCount: snap.seatedCount,
+    });
   }
 
   private canJoinSeatPool(client: Client): boolean {
