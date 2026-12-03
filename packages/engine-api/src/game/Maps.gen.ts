@@ -142,6 +142,7 @@ export enum GameMapType {
   TwoLakes = "Two Lakes", // map-generator/assets/maps/twolakes/info.json
   Ukraine = "Ukraine", // map-generator/assets/maps/ukraine/info.json
   UnitedStates = "United States", // map-generator/assets/maps/unitedstates/info.json
+  ValdesPeninsula = "Valdes Peninsula", // map-generator/assets/maps/valdespeninsula/info.json
   VancouverIsland = "Vancouver Island", // map-generator/assets/maps/vancouverisland/info.json
   Venice = "Venice", // map-generator/assets/maps/venice/info.json
   Vietnam = "Vietnam", // map-generator/assets/maps/vietnam/info.json
@@ -2819,6 +2820,17 @@ export const maps: readonly MapInfo[] = [
     author: "Tristar",
     descriptionKey: "map_description.unitedstates",
     location: { lat: 38.5, lon: -97 },
+  },
+  {
+    id: "ValdesPeninsula",
+    type: GameMapType.ValdesPeninsula,
+    translationKey: "map.valdespeninsula",
+    categories: ["south_america", "new"],
+    defaultNationCount: 12,
+    themes: ["south_america"],
+    author: "Tristar, jaziciz",
+    descriptionKey: "map_description.valdespeninsula",
+    location: { lat: -42.3, lon: -64 },
   },
   {
     id: "VancouverIsland",
