@@ -51,6 +51,7 @@ function setup(rate: Rate = "ok") {
 }
 
 const P1 = cid("p1");
+const P2 = cid("p2");
 const spawn = () =>
   clientFrame({ type: "intent", intent: { type: "spawn", tile: 1 } });
 
@@ -209,6 +210,75 @@ describe("SocketIngress.receive", () => {
       type: "ping",
       sentAt: 0,
     });
+  });
+
+  it("allows lobby and moderation intents from a spectator through to the game", () => {
+    const { ingress, view, observed, log } = setup();
+    const spectator = makeClient({ clientID: P1, spectator: true });
+
+    const allowedMessages = [
+      {
+        type: "intent" as const,
+        intent: { type: "update_game_config" as const, config: { bots: 5 } },
+      },
+      {
+        type: "intent" as const,
+        intent: { type: "toggle_game_start_timer" as const },
+      },
+      {
+        type: "intent" as const,
+        intent: { type: "kick_player" as const, targetClientID: P2 },
+      },
+      {
+        type: "intent" as const,
+        intent: { type: "set_lobby_scenario" as const, scenario: null },
+      },
+    ];
+
+    for (const msg of allowedMessages) {
+      ingress.receive(spectator, clientFrame(msg));
+      expect(view.onMessage).toHaveBeenCalledWith(spectator, msg);
+    }
+
+    expect(view.onMessage).toHaveBeenCalledTimes(allowedMessages.length);
+    expect(view.kick).not.toHaveBeenCalled();
+    expect(observed()).toEqual([]);
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.debug).not.toHaveBeenCalled();
+  });
+
+  it("silently drops toggle_pause, gameplay intents, winner, live_stats, hash, and report from a spectator", () => {
+    const { ingress, view, observed, log } = setup();
+    const spectator = makeClient({ clientID: P1, spectator: true });
+
+    const blockedFrames = [
+      clientFrame({
+        type: "intent",
+        intent: { type: "toggle_pause", paused: true },
+      }),
+      spawn(),
+      clientFrame({
+        type: "winner",
+        winner: ["player", P1],
+        allPlayersStats: {},
+      }),
+      clientFrame({
+        type: "live_stats",
+        stats: { turn: 1, players: [] },
+      }),
+      clientFrame({ type: "hash", turnNumber: 0, hash: 1 }),
+      clientFrame({ type: "report", reported: P2, reason: "griefing" }),
+    ];
+
+    for (const frame of blockedFrames) {
+      ingress.receive(spectator, frame);
+    }
+
+    expect(view.onMessage).not.toHaveBeenCalled();
+    expect(view.kick).not.toHaveBeenCalled();
+    expect(observed()).toEqual([]);
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.debug).toHaveBeenCalledTimes(blockedFrames.length);
   });
 });
 

@@ -101,6 +101,7 @@ export class JoinLobbyModal extends BaseModal {
   // `nations` setting look non-default and show a false "Nations" tag.
   @state() private nationCount: number | null = null;
   @state() private myFriends: ClientID[] = [];
+  @state() private clanOverflowBlocked: boolean = false;
   // The scenario the lobby starts from, if the host picked one.
   @state() private scenario: LobbyScenarioRef | null = null;
   @state() private lobbyStartAt: number | null = null;
@@ -147,6 +148,7 @@ export class JoinLobbyModal extends BaseModal {
   private leaveLobbyOnClose = true;
   private countdownTimerId: number | null = null;
   private handledJoinTimeout = false;
+  private pendingPlayAttempt: boolean = false;
 
   private readonly hostedLobbySocket = new PublicLobbySocket((lobbies) => {
     this.hostedServerTimeOffset = calculateServerTimeOffset(lobbies.serverTime);
@@ -171,13 +173,16 @@ export class JoinLobbyModal extends BaseModal {
   }
 
   private setSpectating(spectator: boolean) {
+    this.pendingPlayAttempt = !spectator;
     this.eventBus?.emit(new SendSpectateEvent(spectator));
   }
 
   private readonly handleLobbyInfo = (event: LobbyInfoEvent) => {
     const lobby = event.lobby;
+    const wasOverflowBlocked = this.clanOverflowBlocked;
     this.currentClientID = event.myClientID;
     this.myFriends = event.myFriends ?? [];
+    this.clanOverflowBlocked = event.clanOverflowBlocked;
     // Only stop showing spinner when we have player info
     if (this.isConnecting && lobby.clients) {
       this.isConnecting = false;
@@ -186,6 +191,21 @@ export class JoinLobbyModal extends BaseModal {
       ...lobby,
       startsAt: lobby.startsAt ?? undefined,
     });
+    if (this.isSpectating && this.clanOverflowBlocked) {
+      if (!wasOverflowBlocked || this.pendingPlayAttempt) {
+        this.showMessage(translateText("private_lobby.clan_team_full"), "red");
+      }
+    } else if (
+      wasOverflowBlocked &&
+      !this.clanOverflowBlocked &&
+      !this.isSpectating
+    ) {
+      this.showMessage(
+        translateText("private_lobby.clan_team_promoted"),
+        "green",
+      );
+    }
+    this.pendingPlayAttempt = false;
   };
 
   protected renderHeaderSlot() {
@@ -240,22 +260,30 @@ export class JoinLobbyModal extends BaseModal {
     // start, so no client-side start check is needed here.
     if (this.isConnecting) return html``;
     const spectating = this.isSpectating;
+    const playBlocked = this.clanOverflowBlocked;
     const cls = (on: boolean) =>
       `px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-widest transition ${
-        on ? "bg-white text-black" : "text-white/60 hover:text-white"
+        on
+          ? "bg-white text-black"
+          : "text-white/60 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-white/60"
       }`;
     return html`
       <div class="flex items-center gap-1 rounded-xl bg-white/5 p-1">
         <button
           class=${cls(!spectating)}
-          ?disabled=${!spectating}
+          ?disabled=${!spectating || playBlocked}
+          title=${
+            playBlocked
+              ? translateText("private_lobby.clan_team_full")
+              : nothing
+          }
           @click=${() => this.setSpectating(false)}
         >
           ${translateText("private_lobby.play")}
         </button>
         <button
-          class=${cls(spectating)}
-          ?disabled=${spectating}
+          class=${cls(spectating && !playBlocked)}
+          ?disabled=${spectating && !playBlocked}
           @click=${() => this.setSpectating(true)}
         >
           ${translateText("private_lobby.spectate")}
@@ -834,6 +862,8 @@ export class JoinLobbyModal extends BaseModal {
     // clientID will be assigned by server via lobby_info message
     this.currentClientID = "";
     this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
     this.gameConfig = null;
     this.players = [];
     this.previewPlayerCount = null;
@@ -864,6 +894,8 @@ export class JoinLobbyModal extends BaseModal {
     this.currentLobbyId = "";
     this.currentClientID = "";
     this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
     this.isConnecting = false;
   }
 
@@ -905,6 +937,8 @@ export class JoinLobbyModal extends BaseModal {
     this.currentClientID = "";
     this.nationCount = null;
     this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
     this.scenario = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
