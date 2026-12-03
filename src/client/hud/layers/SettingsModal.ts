@@ -414,7 +414,7 @@ export class SettingsModal extends LitElement implements Controller {
           </span>
         </div>
         <svg
-          class="size-3.5 shrink-0 text-white/55 transition-transform duration-200 group-open:-rotate-90 group-[.is-closing]:rotate-0"
+          class="size-3.5 shrink-0 text-white/55 transition-transform duration-120 group-open:-rotate-90 group-[.is-closing]:rotate-0"
           viewBox="0 0 16 16"
           fill="currentColor"
           aria-hidden="true"
@@ -436,7 +436,7 @@ export class SettingsModal extends LitElement implements Controller {
           details[data-game-modifiers] > .details-grid-wrapper {
             display: grid;
             grid-template-rows: 0fr;
-            transition: grid-template-rows 0.3s ease-out;
+            transition: grid-template-rows 0.16s ease-out;
           }
 
           details[data-game-modifiers][open] > .details-grid-wrapper {

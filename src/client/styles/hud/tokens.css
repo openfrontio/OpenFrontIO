@@ -32,7 +32,7 @@
 
   --radius-hud-modal: 1.25rem;
 
-  --animate-hud-rise: hud-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-hud-rise: hud-rise 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
   @keyframes hud-rise {
     from {
       opacity: 0;
@@ -42,7 +42,7 @@
 
   /* A new important row with a tone: its tint lands at full strength and
      settles to its resting level. */
-  --animate-event-arrive: event-arrive 900ms ease-out;
+  --animate-event-arrive: event-arrive 600ms ease-out;
   @keyframes event-arrive {
     from {
       opacity: 1;
@@ -106,7 +106,7 @@
     }
   }
   /* A merged gain bumps the pop's amount. */
-  --animate-gold-pop-bump: gold-pop-bump 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-gold-pop-bump: gold-pop-bump 160ms cubic-bezier(0.22, 1, 0.36, 1);
   @keyframes gold-pop-bump {
     from {
       transform: scale(1.2);
@@ -144,7 +144,7 @@
      it stays closed until EventsDisplay drops it when this ends. The row is
      a grid of one track for it, with no minimum, so padding cannot hold it
      open. A browser that cannot interpolate fr rows closes it in one step. */
-  --animate-event-out: event-out 300ms both;
+  --animate-event-out: event-out 200ms both;
   @keyframes event-out {
     from {
       grid-template-rows: minmax(0, 1fr);
