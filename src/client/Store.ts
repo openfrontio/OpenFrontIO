@@ -121,6 +121,8 @@ const FEATURED_LAYOUT_TEST = "store_featured_layout";
 const DAILY_PICKS = 4;
 /** Columns in the tiled New row from lg up (phones scroll the rest). */
 const NEW_COLUMNS = 3;
+/** The tiled On sale row: one desktop row of four (New's twins aside). */
+const SALE_TILES = 4;
 
 /** The keys of every item in some groups. */
 function keysIn(groups: readonly Group[]): Set<string> {
@@ -1752,19 +1754,25 @@ export class StoreModal extends BaseModal {
       if (columns > NEW_COLUMNS) break;
       onDesktop.push(group);
     }
-    // featuredSections() only takes one row's worth of New out of On sale;
-    // this New row shows more, so each item appears once at each width. A new
-    // item New shows only on phones stays under On sale from lg up.
+    // On sale is built here, not from sections.sale: featuredSections() takes
+    // the control layout's New row out of it, which isn't this New row. Each
+    // item appears once at each width, and a new item New shows only on
+    // phones stays under On sale from lg up.
     const shown = keysIn([...(lead ? [lead] : []), ...fresh]);
     const shownOnDesktop = keysIn([...(lead ? [lead] : []), ...onDesktop]);
     const touches = (group: Group, keys: Set<string>) =>
       group.some((item) => keys.has(item.key));
-    const sale = sections.sale.filter((group) => !touches(group, shown));
-    const saleOnDesktop = sections.sale.filter(
+    const allSale = newOrSaleGroups(this.resolvedPurchasables(), "sale").filter(
+      (group) => !touches(group, dealKeys),
+    );
+    const sale = allSale
+      .filter((group) => !touches(group, shown))
+      .slice(0, SALE_TILES);
+    const saleOnDesktop = allSale.filter(
       (group) => touches(group, shown) && !touches(group, shownOnDesktop),
     );
     const picks = this.dailyPicks(
-      new Set([...shown, ...keysIn(sections.sale)]),
+      new Set([...shown, ...keysIn(allSale)]),
       DAILY_PICKS,
     );
     const packs = this.plutoniumPacks();

@@ -290,6 +290,39 @@ describe("store Featured layout test (store_featured_layout)", () => {
       );
     });
 
+    it("keeps a new item on sale on desktop when a flash deal leads (xl row length)", async () => {
+      // No matchMedia in jsdom: the store takes the xl row length, 4, so
+      // featuredSections() drops all four new items from its own sale list.
+      const flash = {
+        priceHard: 60,
+        listPriceHard: 120,
+        promotion: { percentOff: 50, endsAt: days(1), kind: "flash" },
+      };
+      const sale = {
+        priceHard: 90,
+        listPriceHard: 120,
+        promotion: { percentOff: 25, endsAt: days(2) },
+      };
+      resolvedCatalog = [
+        skin("deal", flash),
+        skin("n1", { newUntil: days(5) }),
+        skin("n2", { newUntil: days(4) }),
+        skin("n3", { newUntil: days(3) }),
+        skin("n4", { newUntil: days(2), ...sale }),
+        ...["a", "b", "c", "d", "e", "f"].map((name) => skin(name)),
+      ];
+      const modal = await openStore();
+      expect(keysIn(section(modal, "deal"))).toEqual(["pattern:deal"]);
+      // New fills its three desktop columns with n1–n3; n4 scrolls in on
+      // phones only, so on desktop it is under On sale.
+      const desktopSale = [
+        ...section(modal, "sale")!.querySelectorAll<CosmeticCard>(
+          "[data-featured-desktop-only] cosmetic-card",
+        ),
+      ].map((card) => card.resolved.key);
+      expect(desktopSale).toEqual(["pattern:n4"]);
+    });
+
     it("shows each new item once, even when it's also on sale", async () => {
       const sale = {
         priceHard: 90,
