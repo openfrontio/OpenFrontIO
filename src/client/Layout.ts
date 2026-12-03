@@ -12,22 +12,12 @@ export function initLayout() {
       sidebar.style.display = "flex";
     }
 
-    if (!hb) {
-      console.error("Hamburger button not found");
-      return;
-    }
+    // GrosFront: the home page has no top bar and no side menu, so these are
+    // absent by design. Leave quietly instead of logging an error.
+    if (!hb || !sidebar || !backdrop) return;
 
     // Disable fallback inline handler now that JS is loaded
     hb.onclick = null;
-
-    if (!sidebar) {
-      console.error("Sidebar menu not found");
-      return;
-    }
-    if (!backdrop) {
-      console.error("Mobile menu backdrop not found");
-      return;
-    }
 
     const setMenuState = (open: boolean) => {
       sidebar.classList.toggle("open", open);

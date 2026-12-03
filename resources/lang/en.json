@@ -2140,7 +2140,6 @@
     "login_discord": "Login with Discord",
     "login_google": "Login with Google",
     "login_steam": "Login with Steam",
-    "menu": "Menu",
     "news": "News",
     "play": "Play",
     "privacy_policy": "Privacy Policy",
@@ -2151,7 +2150,6 @@
     "store": "Store",
     "terms_of_service": "Terms of Service",
     "troubleshooting": "Troubleshooting",
-    "tutorial": "Tutorial",
     "user_avatar_alt": "{username}'s avatar",
     "wiki": "Wiki"
   },

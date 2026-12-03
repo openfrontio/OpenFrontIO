@@ -43,7 +43,10 @@ function lobby(trusted: boolean): PublicGameInfo {
 let selector: HTMLElement & { updateComplete: Promise<unknown> };
 let joinLobby: ReturnType<typeof vi.fn>;
 
+let pushedLobby: PublicGameInfo | null = null;
+
 async function pushLobby(l: PublicGameInfo): Promise<void> {
+  pushedLobby = l;
   lobbiesCallbackRef.current?.({ serverTime: Date.now(), games: { ffa: [l] } });
   await selector.updateComplete;
 }
@@ -55,10 +58,15 @@ async function setViewerTrust(trustTier: string): Promise<void> {
   await selector.updateComplete;
 }
 
+// GrosFront: the home page no longer shows lobby cards, so the join the card
+// used to trigger is called directly.
 async function clickCard(): Promise<void> {
-  const card = selector.querySelector("button.group") as HTMLButtonElement;
-  expect(card).not.toBeNull();
-  card.click();
+  expect(pushedLobby).not.toBeNull();
+  (
+    selector as unknown as {
+      validateAndJoin: (lobby: PublicGameInfo) => void;
+    }
+  ).validateAndJoin(pushedLobby!);
   await selector.updateComplete;
 }
 
@@ -77,6 +85,7 @@ beforeEach(async () => {
   joinLobby = vi.fn();
   document.addEventListener("join-lobby", joinLobby as EventListener);
   lobbiesCallbackRef.current = null;
+  pushedLobby = null;
   selector = document.createElement("game-mode-selector") as HTMLElement & {
     updateComplete: Promise<unknown>;
   };

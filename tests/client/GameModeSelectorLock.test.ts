@@ -162,16 +162,9 @@ describe("GameModeSelector Click-Lock & In-Lobby State", () => {
         expect(btn.classList.contains("pointer-events-none")).toBe(true);
       }
 
-      // Clicking while locked does not dispatch any new join-lobby event
+      // GrosFront has no lobby cards to click, so the JS guard is checked
+      // on its own.
       joinEvents.length = 0;
-      const ffaCardBtn = selector!.querySelector(
-        ".min-w-0 button",
-      ) as HTMLButtonElement;
-      expect(ffaCardBtn).not.toBeNull();
-      ffaCardBtn.click();
-      expect(joinEvents.length).toBe(0);
-
-      // Also verify the JS guard directly (since disabled buttons suppress .click())
       const ffaLobby = mockLobbies.games.ffa?.[0];
       expect(ffaLobby).toBeDefined();
       (
@@ -232,42 +225,19 @@ describe("GameModeSelector Click-Lock & In-Lobby State", () => {
     expect(selector!.joiningLobbyId).toBeNull();
   });
 
-  it("displays connecting spinner and active card indicator while inLobby is true", async () => {
-    document.dispatchEvent(
-      new CustomEvent("join-lobby", {
-        detail: { gameID: "ffa-game-123" },
-      }),
-    );
-    await selector!.updateComplete;
-
-    const spinner = selector!.querySelector(".animate-spin");
-    expect(spinner).not.toBeNull();
-
-    const statusEl = selector!.querySelector('[role="status"]');
-    expect(statusEl).not.toBeNull();
-    expect(statusEl?.textContent).toContain("Connecting");
-
-    const activeRing = selector!.querySelector(".ring-2.ring-malibu-blue");
-    expect(activeRing).not.toBeNull();
-
-    // After leave-lobby, visual feedback is removed
-    document.dispatchEvent(new CustomEvent("leave-lobby"));
-    await selector!.updateComplete;
-
-    expect(selector!.querySelector(".animate-spin")).toBeNull();
-    expect(selector!.querySelector('[role="status"]')).toBeNull();
-  });
+  // GrosFront: the connecting spinner and the active-card ring lived on the
+  // lobby cards, which the home page no longer shows.
 
   it("resets lock immediately if join-lobby dispatch is cancelled", () => {
     const cancelJoin = vi.fn((e: Event) => e.preventDefault());
     document.addEventListener("join-lobby", cancelJoin);
 
     try {
-      const ffaCardBtn = selector!.querySelector(
-        ".min-w-0 button",
-      ) as HTMLButtonElement;
-      expect(ffaCardBtn).not.toBeNull();
-      ffaCardBtn.click();
+      const ffaLobby = mockLobbies.games.ffa?.[0];
+      expect(ffaLobby).toBeDefined();
+      (
+        selector as unknown as { validateAndJoin: (lobby: unknown) => void }
+      ).validateAndJoin(ffaLobby);
 
       expect(cancelJoin).toHaveBeenCalledTimes(1);
       expect(selector!.inLobby).toBe(false);

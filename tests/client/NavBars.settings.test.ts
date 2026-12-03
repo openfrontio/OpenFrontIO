@@ -113,13 +113,6 @@ describe("the nav bars that host the cluster", () => {
     );
   });
 
-  it("puts the cogwheel in the mobile top bar too", async () => {
-    const page = await mount("play-page");
-    const cluster = page.querySelector("nav-utility-icons")!;
-    expect(cluster.getAttribute("size")).toBe("mobile");
-    expect(settingsButton(cluster)).not.toBeNull();
-    expect(cluster.nextElementSibling?.tagName.toLowerCase()).toBe(
-      "nav-account-menu",
-    );
-  });
+  // GrosFront: the home page has no mobile top bar, so the cogwheel only
+  // lives in the desktop bar now.
 });
