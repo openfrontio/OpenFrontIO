@@ -581,15 +581,24 @@ body.halloween-theme:not(.in-game)
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  body.halloween-theme:not(.in-game) desktop-nav-bar img[src*="OpenFrontLogo"],
-  body.halloween-theme:not(.in-game) mobile-nav-bar img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
   body.halloween-theme:not(.in-game)
-    play-page
-    div.fixed
-    img[src*="OpenFrontLogo"],
-  body.halloween-theme:not(.in-game) img[src*="OpenFrontLogo"],
-  body.halloween-theme:not(.in-game) .l-header__highlightText {
-    animation: none !important;
-  }
+  desktop-nav-bar
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  mobile-nav-bar
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  play-page
+  div.fixed
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  .l-header__highlightText {
+  animation: none !important;
 }
