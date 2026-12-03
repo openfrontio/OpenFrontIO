@@ -524,15 +524,6 @@ body.halloween-theme:not(.in-game)
 }
 
 /* --- Animations --- */
-@keyframes hw-glow-pulse-orange {
-  from {
-    box-shadow: 0 0 3px rgba(234, 112, 8, 0.2);
-  }
-  to {
-    box-shadow: 0 0 10px rgba(234, 112, 8, 0.4);
-  }
-}
-
 /* Organic Jack-o'-Lantern Candlelight Flame Flicker */
 @keyframes hw-candle-flicker {
   0%,
