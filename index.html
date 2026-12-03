@@ -119,6 +119,14 @@
       body.page-open #pw-oop-flex {
         top: 0;
       }
+      /* Celtra-built skins (served in the flex slot) render outside
+         #pw-oop-flex: side panels pinned behind the page, plus a 250px
+         header band inserted in flow above <main>. With the document locked
+         while a page is open, that band squeezed the page into a strip.
+         Hide just the band there; it returns on the homepage, which scrolls. */
+      body.page-open #celtra-skin-container-top {
+        display: none !important;
+      }
 
       /* Google Funding Choices CCPA link override */
       .fc-dns-link,
