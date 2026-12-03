@@ -465,20 +465,22 @@ export class GameRightSidebar extends LitElement implements Controller {
           <img src=${exitIcon} alt="exit" width="20" height="20" />
         </div>
       </aside>
-      <doomsday-clock-panel
-        .game=${this.game}
-        .hasWinner=${this.hasWinner}
-        .refreshKey=${this.timer}
-      ></doomsday-clock-panel>
       <!-- Below lg the panel is a thin bar the timer box's width, flush
-           under it (the negative margin cancels the 6px stack gap). -->
+           under it (the negative margin cancels the 6px stack gap), so it
+           comes straight after the timer even when the doomsday clock shows
+           too. From lg up it moves back under the doomsday clock. -->
       <overtime-panel
-        class="max-lg:-mt-1.5 max-lg:self-stretch"
+        class="max-lg:-mt-1.5 max-lg:self-stretch lg:order-1"
         .game=${this.game}
         .hasWinner=${this.hasWinner}
         .refreshKey=${this.timer}
         .leaderboardOpen=${this.leaderboardOpen}
       ></overtime-panel>
+      <doomsday-clock-panel
+        .game=${this.game}
+        .hasWinner=${this.hasWinner}
+        .refreshKey=${this.timer}
+      ></doomsday-clock-panel>
     `;
   }
 
