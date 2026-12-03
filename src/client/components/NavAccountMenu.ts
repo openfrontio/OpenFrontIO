@@ -29,6 +29,7 @@ import {
 } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { copyToClipboard, showToast, translateText } from "../Utils";
 import { levelBadgeLabel } from "./LevelBadge";
 import { xpBar, xpProgressText } from "./XpBar";
@@ -60,14 +61,6 @@ export function navCatchUp(
   return next.level === shown.level && next.prestige === shown.prestige
     ? "grow"
     : "level_up";
-}
-
-function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
 }
 
 type MenuItem = {
@@ -692,10 +685,8 @@ export class NavAccountMenu extends LitElement {
                 animation: nav-level-pop ${NAV_LEVEL_POP_MS}ms
                   cubic-bezier(0.2, 0.9, 0.3, 1.3);
               }
-              @media (prefers-reduced-motion: reduce) {
-                .nav-level-pop level-badge {
-                  animation: none;
-                }
+              :where(:root.reduce-motion) .nav-level-pop level-badge {
+                animation: none;
               }
             </style>`
           : nothing
