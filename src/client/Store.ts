@@ -888,6 +888,10 @@ export class StoreModal extends BaseModal {
 
   /** The tile showing this item, or one of its variants. */
   private productFor(resolved: ResolvedCosmetic): Element | null {
+    // The tiled Featured tab can hold a second copy that only shows at the
+    // other width (a phone-only New tile, its desktop-only On sale twin):
+    // the copy on screen is the one the player used.
+    let first: HTMLElement | null = null;
     for (const el of this.querySelectorAll<HTMLElement>(
       "[data-store-product][data-cosmetic-key]",
     )) {
@@ -897,10 +901,11 @@ export class StoreModal extends BaseModal {
         card.resolved?.key === resolved.key ||
         card.variants?.some((variant) => variant.key === resolved.key)
       ) {
-        return el;
+        if (el.getClientRects().length > 0) return el;
+        first ??= el;
       }
     }
-    return null;
+    return first;
   }
 
   /** The custom amount card's placement, read when it is bought. */
@@ -1738,14 +1743,28 @@ export class StoreModal extends BaseModal {
       sections.deal !== undefined || rollingOver || lead === undefined
         ? this.renderFeaturedDeal(sections.deal)
         : this.renderJustAddedHero(lead);
+    // From lg up New is one row of three columns, and a bundle takes two:
+    // the items that fill it, in order. Phones scroll through them all.
+    const onDesktop: Group[] = [];
+    let columns = 0;
+    for (const group of fresh) {
+      columns += group[0].type === "cosmeticPack" ? 2 : 1;
+      if (columns > NEW_COLUMNS) break;
+      onDesktop.push(group);
+    }
     // featuredSections() only takes one row's worth of New out of On sale;
-    // this New row shows more, so each item appears once on the tab.
+    // this New row shows more, so each item appears once at each width. A new
+    // item New shows only on phones stays under On sale from lg up.
     const shown = keysIn([...(lead ? [lead] : []), ...fresh]);
-    const sale = sections.sale.filter(
-      (group) => !group.some((item) => shown.has(item.key)),
+    const shownOnDesktop = keysIn([...(lead ? [lead] : []), ...onDesktop]);
+    const touches = (group: Group, keys: Set<string>) =>
+      group.some((item) => keys.has(item.key));
+    const sale = sections.sale.filter((group) => !touches(group, shown));
+    const saleOnDesktop = sections.sale.filter(
+      (group) => touches(group, shown) && !touches(group, shownOnDesktop),
     );
     const picks = this.dailyPicks(
-      new Set([...shown, ...keysIn(sale)]),
+      new Set([...shown, ...keysIn(sections.sale)]),
       DAILY_PICKS,
     );
     const packs = this.plutoniumPacks();
@@ -1759,15 +1778,6 @@ export class StoreModal extends BaseModal {
       "block h-full min-w-0 w-[84%] shrink-0 snap-start sm:w-[56%] lg:col-span-2 lg:w-auto [&_[data-cosmetic-tile-art]]:aspect-[2/1]";
     const row = (cols: string) =>
       `flex snap-x scroll-px-3 gap-2 overflow-x-auto p-3 [scrollbar-width:none] lg:grid ${cols} lg:overflow-visible`;
-    // From lg up New is one row of three columns, and a bundle takes two:
-    // the items that fill it, in order. Phones scroll through them all.
-    const onDesktop: Group[] = [];
-    let columns = 0;
-    for (const group of fresh) {
-      columns += group[0].type === "cosmeticPack" ? 2 : 1;
-      if (columns > NEW_COLUMNS) break;
-      onDesktop.push(group);
-    }
     const tiles = (groups: readonly Group[]) =>
       groups.map((group) =>
         this.renderCosmeticCards(
@@ -1815,14 +1825,28 @@ export class StoreModal extends BaseModal {
             : nothing
         }
         ${
-          sale.length > 0
-            ? html`<div data-featured-section="sale">
+          sale.length + saleOnDesktop.length > 0
+            ? html`<div
+                data-featured-section="sale"
+                class=${sale.length === 0 ? "hidden lg:block" : ""}
+              >
                 ${this.renderTiledHeading(
                   translateText("store.on_sale"),
                   null,
                   "sale",
                 )}
-                <div class=${row("lg:grid-cols-4")}>${tiles(sale)}</div>
+                <div class=${row("lg:grid-cols-4")}>
+                  ${tiles(sale)}
+                  ${saleOnDesktop.map(
+                    (group) =>
+                      html`<div
+                        data-featured-desktop-only
+                        class="hidden lg:contents"
+                      >
+                        ${tiles([group])}
+                      </div>`,
+                  )}
+                </div>
               </div>`
             : nothing
         }

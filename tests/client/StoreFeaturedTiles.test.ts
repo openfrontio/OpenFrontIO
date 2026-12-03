@@ -33,6 +33,7 @@ const TEST = "store_featured_layout";
 
 type Internals = {
   placementFor(el: Element): unknown;
+  productFor(resolved: ResolvedCosmetic): Element | null;
 };
 const internals = (modal: StoreModal) => modal as unknown as Internals;
 
@@ -303,17 +304,47 @@ describe("store Featured layout test (store_featured_layout)", () => {
         ...["a", "b", "c", "d", "e", "f"].map((name) => skin(name)),
       ];
       const modal = await openStore();
-      const hero = keysIn(modal.querySelector("[data-featured-just-added]"));
-      const fresh = keysIn(
-        modal.querySelector(
-          '[data-featured-section="new"]:not([data-featured-just-added])',
-        ),
-      );
-      const onSale = keysIn(section(modal, "sale"));
-      const picks = keysIn(section(modal, "picks"));
-      const all = [...hero, ...fresh, ...onSale, ...picks];
-      expect(new Set(all).size).toBe(all.length);
-      expect(onSale).toEqual(["pattern:old"]);
+      // Cards wrapped for one width only: New's phone-only tail, and its
+      // desktop-only twin under On sale.
+      const phoneOnly = (card: Element) =>
+        card.closest(".lg\\:hidden") !== null;
+      const desktopOnly = (card: Element) =>
+        card.closest("[data-featured-desktop-only]") !== null;
+      const cards = [...modal.querySelectorAll<CosmeticCard>("cosmetic-card")];
+      const atWidth = (hidden: (card: Element) => boolean) =>
+        cards.filter((card) => !hidden(card)).map((card) => card.resolved.key);
+      const onPhone = atWidth(desktopOnly);
+      const onDesktop = atWidth(phoneOnly);
+      expect(new Set(onPhone).size).toBe(onPhone.length);
+      expect(new Set(onDesktop).size).toBe(onDesktop.length);
+      // n1 leads, n2–n4 fill New's three desktop columns, n5 scrolls in on
+      // phones: on desktop it is listed under On sale instead.
+      expect(onDesktop).toContain("pattern:n5");
+      const saleRow = section(modal, "sale")!;
+      expect(
+        [...saleRow.querySelectorAll<CosmeticCard>("cosmetic-card")]
+          .filter(desktopOnly)
+          .map((card) => card.resolved.key),
+      ).toEqual(["pattern:n5"]);
+      expect(
+        [...saleRow.querySelectorAll<CosmeticCard>("cosmetic-card")]
+          .filter((card) => !desktopOnly(card))
+          .map((card) => card.resolved.key),
+      ).toEqual(["pattern:old"]);
+
+      // A buy on desktop is placed where the player saw it: the copy on
+      // screen (jsdom lays nothing out, so mark which one is).
+      const twin = [
+        ...saleRow.querySelectorAll<CosmeticCard>("cosmetic-card"),
+      ].find(desktopOnly)!;
+      expect(twin.matches("[data-store-product]")).toBe(true);
+      twin.getClientRects = () => [{}] as unknown as DOMRectList;
+      const resolved = cards.find(
+        (card) => card.resolved.key === "pattern:n5",
+      )!.resolved;
+      expect(
+        internals(modal).placementFor(internals(modal).productFor(resolved)!),
+      ).toEqual({ kind: "featured", section: "sale" });
     });
 
     it("keeps the ended deal's placeholder in the banner and the new items in New", async () => {
