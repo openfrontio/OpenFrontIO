@@ -239,6 +239,7 @@ vi.mock("../../src/client/Transport", async (importOriginal) => {
 
 import {
   ClientGameRunner,
+  isClientGameSpectator,
   joinLobby,
   LobbyConfig,
 } from "../../src/client/ClientGameRunner";
@@ -1403,5 +1404,51 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
 
     vi.advanceTimersByTime(30_000);
     expect(transport.reconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe("isClientGameSpectator", () => {
+  const startInfo = {
+    players: [{ clientID: "player01" }, { clientID: "player02" }],
+  } as unknown as LobbyConfig["gameStartInfo"];
+
+  it("treats server-forced spectators absent from gameStartInfo.players as spectators even when lobbyConfig.spectator is false", () => {
+    expect(
+      isClientGameSpectator(
+        { gameStartInfo: startInfo, spectator: false },
+        "overflow1",
+      ),
+    ).toBe(true);
+    expect(
+      isClientGameSpectator({ gameStartInfo: startInfo }, "overflow1"),
+    ).toBe(true);
+  });
+
+  it("treats seated players in gameStartInfo.players as non-spectators", () => {
+    expect(
+      isClientGameSpectator(
+        { gameStartInfo: startInfo, spectator: false },
+        "player01",
+      ),
+    ).toBe(false);
+  });
+
+  it("falls back to lobbyConfig.spectator for replays or missing clientID", () => {
+    expect(
+      isClientGameSpectator(
+        {
+          gameStartInfo: startInfo,
+          gameRecord: {} as LobbyConfig["gameRecord"],
+          spectator: false,
+        },
+        "overflow1",
+      ),
+    ).toBe(false);
+    expect(
+      isClientGameSpectator(
+        { gameStartInfo: startInfo, spectator: true },
+        undefined,
+      ),
+    ).toBe(true);
   });
 });

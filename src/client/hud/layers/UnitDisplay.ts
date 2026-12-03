@@ -935,7 +935,8 @@ export class UnitDisplay extends LitElement implements Controller {
           new ToggleStructureEvent(highlightTypesForUnit(unitType)),
         );
       }
-    } else {
+    } else if (fromTouch) {
+      // A tap has no hover to fall back to: show the selected unit's.
       const selectedGhost = this.uiState.ghostStructure;
       this.eventBus?.emit(
         new ToggleStructureEvent(
@@ -958,12 +959,7 @@ export class UnitDisplay extends LitElement implements Controller {
 
   private onUnitPointerLeave(event: PointerEvent) {
     if (event.pointerType === "touch") return;
-    const selectedGhost = this.uiState.ghostStructure;
-    this.eventBus?.emit(
-      new ToggleStructureEvent(
-        selectedGhost === null ? null : highlightTypesForUnit(selectedGhost),
-      ),
-    );
+    this.eventBus?.emit(new ToggleStructureEvent(null));
   }
 
   private renderUnitTooltip(needs: BuildNeeds) {

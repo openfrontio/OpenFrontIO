@@ -286,6 +286,10 @@ export class BuildPreviewController implements Controller {
   // shows nothing valid until its own tile is checked.
   private touchPreviewDragged = false;
   private touchPlacementMode = false;
+  // At the last sync: whether the player was alive, and whether it held a
+  // nuke ghost with a silo to fire it. Losing either drops the ghost.
+  private wasAlive = false;
+  private hadSilo = false;
 
   // Buildable validation runs on the snapped tile under the cursor, but the
   // rendered icon follows the cursor at sub-tile precision so motion is
@@ -488,21 +492,23 @@ export class BuildPreviewController implements Controller {
    * @returns true when synchronization clears a ghost selection.
    */
   private syncGhostState(): boolean {
-    // A dead player keeps a ghost forever otherwise: on touch every map tap
-    // is routed to it, the build bar is gone, and a nuke never cancels on an
-    // invalid tap, so the radial menu is unreachable for the rest of the game.
+    // Dying, or losing the last silo while aiming a nuke, drops the ghost
+    // held at that moment. It would stay forever otherwise: on touch every
+    // map tap is routed to it and a nuke never cancels on an invalid tap, so
+    // the radial menu is unreachable. A ghost picked afterwards by hotkey (a
+    // dead player, a spectator, or a player planning before building a silo)
+    // stays: it can't build, it just shows SAM ranges and the nuke radius.
     const myPlayer = this.game.myPlayer();
-    if (myPlayer?.isAlive() === false) {
-      this.removeGhostStructure();
-      return true;
-    }
+    const alive = myPlayer?.isAlive() === true;
+    const died = this.wasAlive && !alive;
+    this.wasAlive = alive;
     const target = this.uiState.ghostStructure;
     const ghostType = target ?? this.ghostUnit?.buildableUnit.type;
-    if (
-      myPlayer &&
-      requiresMissileSilo(ghostType) &&
-      myPlayer.units(UnitType.MissileSilo).length === 0
-    ) {
+    const needsSilo = requiresMissileSilo(ghostType);
+    const hasSilo = (myPlayer?.units(UnitType.MissileSilo).length ?? 0) > 0;
+    const lostSilo = needsSilo && this.hadSilo && !hasSilo;
+    this.hadSilo = hasSilo;
+    if (died || lostSilo) {
       this.removeGhostStructure();
       return true;
     }
@@ -655,13 +661,14 @@ export class BuildPreviewController implements Controller {
   ): void {
     const ghost = this.ghostUnit;
     const myPlayer = this.game?.myPlayer();
-    if (!ghost || !myPlayer) {
+    if (!ghost) {
       this.isQueryInFlight = false;
       return;
     }
 
     const preventStacking = !!this.uiState.preventStacking;
-    const promise = myPlayer.buildables
+    // A spectator has nothing to query: its ghost only previews ranges.
+    const promise = myPlayer?.buildables
       ? myPlayer.buildables(
           tileRef,
           [ghost.buildableUnit.type],
@@ -894,7 +901,7 @@ export class BuildPreviewController implements Controller {
   }
 
   private resolveGhostAffordability(
-    myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
+    myPlayer: ReturnType<GameView["myPlayer"]>,
     u: BuildableUnit,
   ): { cost: number; multiplier: number; canAfford: boolean } {
     const isNuke = u.type === UnitType.AtomBomb;
@@ -903,6 +910,10 @@ export class BuildPreviewController implements Controller {
         ? (this.uiState.upgradeMultiplier ?? 1)
         : 1;
     const cost = bulkCost(u, multiplier);
+    // Spectators and dead players only preview: nothing is affordable.
+    if (!myPlayer?.isAlive()) {
+      return { cost: Number(cost), multiplier, canAfford: false };
+    }
     let canAfford = myPlayer.gold() >= cost;
     if (isNuke) {
       canAfford &&= myPlayer.readyMissileCount() >= multiplier;
@@ -934,7 +945,6 @@ export class BuildPreviewController implements Controller {
   ): GhostPreviewData | null {
     if (!this.ghostUnit || tileRef === undefined) return null;
     const myPlayer = this.game.myPlayer();
-    if (!myPlayer) return null;
 
     const u = this.effectiveBuildableUnit();
     if (!u) return null;
@@ -974,7 +984,8 @@ export class BuildPreviewController implements Controller {
       ghostRailPaths: u.canUpgrade === false ? u.ghostRailPaths : [],
       overlappingRailroads:
         u.canUpgrade === false ? u.overlappingRailroads : [],
-      ownerID: myPlayer.smallID(),
+      // A spectator's ghost takes the same 0 id as the renderer's local player.
+      ownerID: myPlayer?.smallID() ?? 0,
       upgradeTargetTile,
       rangeRadius,
       rangeWarning,
@@ -1063,7 +1074,10 @@ export class BuildPreviewController implements Controller {
 
     const player = this.game.myPlayer();
     if (!player?.buildables) {
+      // A spectator can't build: drop the queue, and the preview with it
+      // when the tap was meant to end placement.
       this.pendingConfirmations.length = 0;
+      if (confirmation.endsPlacement) this.removeGhostStructure();
       return;
     }
 
@@ -1415,7 +1429,6 @@ export class BuildPreviewController implements Controller {
 
   private createGhostStructure(type: PlayerBuildableUnitType | null) {
     if (type === null) return;
-    if (this.game.myPlayer() === null) return;
     this.ghostResolved = false;
     this.resolvedGhostTile = undefined;
     this.resetCursorCaches();

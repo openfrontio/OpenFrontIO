@@ -10,6 +10,7 @@ import {
   formatGbp,
   formatPackGbp,
   jingleJamFeed,
+  jingleJamAllowedHere,
   jingleJamPacksAllowedHere,
   matchPercent,
   packTiersOf,
@@ -523,10 +524,26 @@ describe("jj-banner and jj-tracker", () => {
       expect(el.querySelector(".jj-pack")).toBe(null);
     });
 
-    it("isn't offered in the Steam or Android shells", async () => {
+    it("isn't offered in the Android app", async () => {
       window.openfrontDesktop = {};
       expect(jingleJamPacksAllowedHere()).toBe(false);
       expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
+
+    it("shows the banner, Donate and the pack on Steam", async () => {
+      window.openfrontDesktop = { steam: {} };
+      expect(jingleJamAllowedHere()).toBe(true);
+      expect(jingleJamPacksAllowedHere()).toBe(true);
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(el.style.display).not.toBe("none");
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).not.toBe(null);
+      expect(el.querySelector(".jj-pack-statement")).not.toBe(null);
+    });
+
+    it("hides the whole event in the Android app", () => {
+      window.openfrontDesktop = {};
+      expect(jingleJamAllowedHere()).toBe(false);
     });
 
     it("isn't offered on a game portal", () => {

@@ -28,6 +28,13 @@ export type ScenarioApiError =
   | "conflict"
   // The API refused the request as sent: a name, a document or a bundle.
   | "rejected"
+  // The text screen refused one of the texts other players see.
+  | "name_not_allowed"
+  | "description_not_allowed"
+  | "nation_not_allowed"
+  | "map_name_not_allowed"
+  // A moderator took the scenario down; it can't be published again.
+  | "unpublished"
   | "not_found"
   | "request_failed";
 
@@ -109,13 +116,30 @@ async function errorFor(
 ): Promise<ScenarioApiError> {
   const body = (await res.json().catch(() => null)) as {
     reason?: unknown;
+    code?: unknown;
+    field?: unknown;
   } | null;
   console.warn(`scenarios API: ${res.status}`, body?.reason);
   if (res.status === 401) return "unauthorized";
   if (res.status === 403 && body?.reason === "scenario_editor_required") {
     return "entitlement";
   }
+  if (res.status === 403 && body?.reason === "scenario_unpublished") {
+    return "unpublished";
+  }
   if (res.status === 409) return conflict;
+  if (res.status === 400 && body?.code === "SCENARIO_TEXT_NOT_ALLOWED") {
+    switch (body.field) {
+      case "name":
+        return "name_not_allowed";
+      case "description":
+        return "description_not_allowed";
+      case "nation":
+        return "nation_not_allowed";
+      case "map_name":
+        return "map_name_not_allowed";
+    }
+  }
   if (res.status === 400) return "rejected";
   if (res.status === 404) return "not_found";
   return "request_failed";

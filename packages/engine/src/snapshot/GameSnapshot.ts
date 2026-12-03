@@ -3,7 +3,10 @@ import {
   Nation,
   TeamGameSpawnAreas,
 } from "@openfront/engine-api/game/GameTypes";
-import type { SnapshotHeader } from "@openfront/engine-api/game/SnapshotHeader";
+import type {
+  SnapshotHeader,
+  SnapshotHeaderPlayer,
+} from "@openfront/engine-api/game/SnapshotHeader";
 import { GameConfig, GameConfigSchema } from "@openfront/engine-api/Schemas";
 import {
   GameMapImpl,
@@ -19,6 +22,8 @@ import {
 } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { z } from "zod";
 import { EngineConfig } from "../configuration/EngineConfig";
+import { NationExecutionSnapshot } from "../execution/NationExecution";
+import { SpawnExecutionSnapshot } from "../execution/SpawnExecution";
 import { AllianceImpl, AllianceSnapshot } from "../game/AllianceImpl";
 import {
   AllianceRequestImpl,
@@ -37,7 +42,7 @@ import {
   TrainStationSnapshot,
 } from "../game/TrainStation";
 import { UnitImpl, UnitSnapshot } from "../game/UnitImpl";
-import { newCell, newPlayerInfo } from "./CommonSchemas";
+import { newCell, newPlayerInfo, type PlayerInfoData } from "./CommonSchemas";
 import { EXECUTION_SNAPSHOT_TYPES } from "./ExecutionRegistry";
 import { decodeSnapshotValue, encodeSnapshotValue } from "./SnapshotCodec";
 import {
@@ -241,13 +246,45 @@ function decodeRoot(bytes: Uint8Array): Root {
 
 /**
  * Reads what a restore needs to load first: the config and the map, and the
- * humans whose clientIDs a resumed game's intents must carry.
+ * humans whose clientIDs a resumed game's intents must carry. Also lists the
+ * players it restores, its nations and humans, and the players its
+ * executions can add, so a host can check a scenario's names before play.
  */
 export function readSnapshotHeader(bytes: Uint8Array): SnapshotHeader {
   const root = decodeRoot(bytes);
-  const humans = readVersioned(GameSnapshot, root.game).humans.flatMap((h) =>
+  const state = readVersioned(GameSnapshot, root.game);
+  const humans = state.humans.flatMap((h) =>
     h.clientID === null ? [] : [{ clientID: h.clientID, name: h.name }],
   );
+  // A restored player takes the info its game lists for its id before its
+  // own record's (GameImpl.findPlayerInfo), so its name and type come from
+  // there too.
+  const players = root.players.map((p) => {
+    const { info } = readVersioned(PlayerSnapshot, p);
+    const shown =
+      state.humans.find((h) => h.id === info.id) ??
+      state.nations.find((n) => n.playerInfo.id === info.id)?.playerInfo ??
+      info;
+    return { ...headerPlayer(shown), id: info.id };
+  });
+  // NationExecution.init and SpawnExecution.tick add their player when the
+  // game has none by its id (the only executions that add players; see
+  // tests/core/snapshot/PlayerAdders.test.ts). A Nation record names a
+  // nation by index, or inline; one whose index names none adds nothing.
+  const executionPlayerIDs = root.execs.flatMap((rec) => {
+    if (rec.t === NationExecutionSnapshot.name) {
+      const s = readVersioned(NationExecutionSnapshot, rec);
+      const info =
+        s.nationIndex !== null
+          ? state.nations[s.nationIndex]?.playerInfo
+          : s.nation?.playerInfo;
+      return info === undefined ? [] : [info.id];
+    }
+    if (rec.t === SpawnExecutionSnapshot.name) {
+      return [readVersioned(SpawnExecutionSnapshot, rec).playerInfo.id];
+    }
+    return [];
+  });
   return {
     format: root.format,
     gitCommit: root.gitCommit,
@@ -255,6 +292,19 @@ export function readSnapshotHeader(bytes: Uint8Array): SnapshotHeader {
     tick: root.tick,
     gameConfig: GameConfigSchema.parse(root.gameConfig),
     humans,
+    players,
+    nations: state.nations.map((n) => headerPlayer(n.playerInfo)),
+    humanIDs: state.humans.map((h) => h.id),
+    executionPlayerIDs,
+  };
+}
+
+function headerPlayer(info: PlayerInfoData): SnapshotHeaderPlayer {
+  return {
+    id: info.id,
+    name: info.name,
+    clanTag: info.clanTag,
+    type: info.playerType,
   };
 }
 
