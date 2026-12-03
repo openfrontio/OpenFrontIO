@@ -531,14 +531,14 @@ export class InputHandler {
    * See https://github.com/openfrontio/OpenFrontIO/issues/6122
    */
   private clearReleasedModifiers(e: MouseEvent | KeyboardEvent) {
-    if (!e.metaKey) this.releaseKeys("MetaLeft", "MetaRight");
-    if (!e.ctrlKey) this.releaseKeys("ControlLeft", "ControlRight");
-    if (!e.altKey) this.releaseKeys("AltLeft");
+    if (!e.metaKey) this.releaseKeys(["MetaLeft", "MetaRight"]);
+    if (!e.ctrlKey) this.releaseKeys(["ControlLeft", "ControlRight"]);
+    if (!e.altKey) this.releaseKeys(["AltLeft"]);
     if (!e.altKey && !e.getModifierState?.("AltGraph")) {
-      this.releaseKeys("AltRight");
+      this.releaseKeys(["AltRight"]);
     }
     if (!e.shiftKey) {
-      this.releaseKeys("ShiftLeft", "ShiftRight");
+      this.releaseKeys(["ShiftLeft", "ShiftRight"]);
       this.shiftHeld = false;
       if (this.parseKeybind(this.keybinds.preventStacking).shift) {
         this.uiState.preventStacking = false;
@@ -554,7 +554,7 @@ export class InputHandler {
     if (!crosshairInUse) this.canvas.style.cursor = "";
   }
 
-  private releaseKeys(...codes: string[]) {
+  private releaseKeys(codes: string[]) {
     for (const code of codes) this.activeKeys.delete(code);
   }
 
