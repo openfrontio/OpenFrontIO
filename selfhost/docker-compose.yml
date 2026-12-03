@@ -1,0 +1,53 @@
+# GrosFront: private self-hosted server (game + HTTPS).
+#
+#   cd selfhost
+#   cp env.example .env   # then set SITE_DOMAIN
+#   docker compose up -d --build
+#
+# See selfhost/README.md.
+services:
+  game:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-grosfront}
+    restart: unless-stopped
+    environment:
+      # "dev" turns off everything that needs OpenFront's closed-source API
+      # (accounts, Turnstile bot check, payments, server registry). Players
+      # play as guests. This is what a private server without that API needs.
+      GAME_ENV: dev
+      # Keep "localhost": with it, the client and server send their account /
+      # shop API calls to a local address that answers nothing, and fail fast.
+      DOMAIN: localhost
+      GIT_COMMIT: ${GIT_COMMIT:-grosfront}
+      NUM_WORKERS: ${NUM_WORKERS:-2}
+      INSTANCE_LETTER: a
+      # Cloudflare's public test key: always passes. Unused in dev mode.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      API_KEY: unused
+      # Ranked matchmaking needs OpenFront's API: off.
+      RANKED_CHECKIN: "off"
+    expose:
+      - "80"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - game
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in selfhost/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

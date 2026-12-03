@@ -1,0 +1,15 @@
+# Caddy gets and renews the HTTPS certificate on its own (Let's Encrypt).
+# WebSockets are proxied automatically.
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	# Optional: a shared password for the whole site, so only your friends
+	# get in. Make the hash with:
+	#   docker compose run --rm caddy caddy hash-password --plaintext 'your-password'
+	# then uncomment the 3 lines below and paste the hash.
+	# basic_auth {
+	# 	amis <paste-the-hash-here>
+	# }
+
+	reverse_proxy game:80
+}

@@ -318,7 +318,8 @@ export class LangSelector extends LitElement {
       "clan-map-view",
     ];
 
-    document.title = this.translateText("main.title") ?? document.title;
+    // GrosFront: fixed title (a fork may not use "OpenFront" as its title).
+    document.title = "GrosFront";
 
     document.querySelectorAll("[data-i18n]").forEach((element) => {
       const key = element.getAttribute("data-i18n");
