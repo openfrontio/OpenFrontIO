@@ -7,6 +7,7 @@
   "author": "I Clowned Out",
   "description": "In Latin America and much of southern Europe, the Americas are considered a single continent. The argument can be made that the landmass is a singular continent because the Isthmus of Panama connects the two geographically. However, the landmass is geologically split up into two separate pieces.",
   "categories": ["continental", "north_america", "south_america", "new"],
+  "location": { "lat": 48, "lon": 90 },
   "themes": ["north_america", "south_america"],
   "nations": [
     {
