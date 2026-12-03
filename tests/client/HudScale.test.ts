@@ -5,8 +5,33 @@ import {
   applyHudScale,
   autoHudScale,
   autoNotificationScale,
+  maxHudScale,
+  maxNotificationScale,
 } from "../../src/client/HudScale";
 import { UserSettings } from "../../src/client/UserSettings";
+
+/** Phones, tablets, laptop and desktop browser windows. */
+const WINDOWS: readonly [number, number][] = [
+  [375, 667],
+  [390, 844],
+  [667, 375],
+  [844, 390],
+  [768, 1024],
+  [1024, 768],
+  [820, 1180],
+  [1180, 820],
+  [1280, 720],
+  [1366, 657],
+  [1440, 790],
+  [1536, 730],
+  [1920, 1080],
+  [1920, 950],
+  [2560, 1297],
+  [2560, 1440],
+  [2560, 1080],
+  [3440, 1440],
+  [3840, 2160],
+];
 
 describe("autoHudScale", () => {
   it("keeps the HUD at its size on a 1080p screen", () => {
@@ -70,6 +95,79 @@ describe("autoNotificationScale", () => {
   });
 });
 
+describe("maxHudScale", () => {
+  it("never limits the HUD below 1 on phones and tablets", () => {
+    for (const [width, height] of WINDOWS.filter(([w]) => w <= 1180)) {
+      expect(maxHudScale(width, height)).toBe(1);
+    }
+  });
+
+  it("limits a large HUD on laptops", () => {
+    expect(maxHudScale(1280, 720)).toBe(1.05);
+    // A short window: its height limits it.
+    expect(maxHudScale(1366, 657)).toBe(1.05);
+    expect(maxHudScale(1440, 790)).toBe(1.2);
+    expect(maxHudScale(1536, 730)).toBe(1.2);
+  });
+
+  it("holds up to 1.6 at 1080p", () => {
+    expect(maxHudScale(1920, 1080)).toBe(1.6);
+    expect(maxHudScale(1920, 950)).toBe(1.55);
+    expect(maxHudScale(2560, 1080)).toBe(1.8);
+  });
+
+  it("holds a HUD of 2 on large screens", () => {
+    expect(maxHudScale(2560, 1297)).toBe(2.15);
+    expect(maxHudScale(2560, 1440)).toBe(2.15);
+    expect(maxHudScale(3440, 1440)).toBe(2.4);
+    expect(maxHudScale(3840, 2160)).toBe(3.25);
+  });
+
+  it("never limits the automatic size", () => {
+    for (const [width, height] of WINDOWS) {
+      expect(maxHudScale(width, height)).toBeGreaterThanOrEqual(
+        autoHudScale(width, height),
+      );
+    }
+  });
+});
+
+describe("maxNotificationScale", () => {
+  it("uses the whole width on phones held upright", () => {
+    expect(maxNotificationScale(1, 375)).toBe(1.15);
+    expect(maxNotificationScale(1, 390)).toBe(1.2);
+  });
+
+  it("keeps the HUD's size where the column next to it is narrow", () => {
+    for (const width of [667, 768, 820, 1024]) {
+      expect(maxNotificationScale(1, width)).toBe(1);
+    }
+    expect(maxNotificationScale(1, 844)).toBe(1.05);
+    expect(maxNotificationScale(1, 1180)).toBe(1.05);
+  });
+
+  it("leaves less room as the HUD grows", () => {
+    expect(maxNotificationScale(1, 1920)).toBe(2.15);
+    expect(maxNotificationScale(1.6, 1920)).toBe(1.65);
+    expect(maxNotificationScale(1.05, 1280)).toBe(1.1);
+    expect(maxNotificationScale(1.05, 1366)).toBe(1.25);
+    expect(maxNotificationScale(1.2, 1536)).toBe(1.4);
+    expect(maxNotificationScale(2, 2560)).toBe(2.3);
+  });
+
+  it("never limits the automatic size", () => {
+    for (const [width, height] of WINDOWS) {
+      const hud = Math.min(
+        autoHudScale(width, height),
+        maxHudScale(width, height),
+      );
+      expect(maxNotificationScale(hud, width)).toBeGreaterThanOrEqual(
+        autoNotificationScale(hud, width, height),
+      );
+    }
+  });
+});
+
 describe("applyHudScale", () => {
   const style = document.documentElement.style;
 
@@ -120,12 +218,38 @@ describe("applyHudScale", () => {
   });
 
   it("keeps automatic notifications at least at a chosen HUD size", () => {
-    resize(1920, 1080);
+    resize(2560, 1440);
     const settings = new UserSettings();
     settings.setHudScale(2);
     applyHudScale(settings);
     expect(style.getPropertyValue("--hud-scale")).toBe("2");
     expect(style.getPropertyValue("--hud-feed-scale")).toBe("2");
+  });
+
+  it("draws a chosen size the window can't hold at the largest it can", () => {
+    resize(1366, 657);
+    const settings = new UserSettings();
+    settings.setHudScale(2);
+    settings.setNotificationScale(2.5);
+    applyHudScale(settings);
+    expect(style.getPropertyValue("--hud-scale")).toBe("1.05");
+    expect(style.getPropertyValue("--hud-feed-scale")).toBe("1.25");
+
+    // The setting is kept: a larger window draws it again.
+    resize(3840, 2160);
+    expect(style.getPropertyValue("--hud-scale")).toBe("2");
+    expect(style.getPropertyValue("--hud-feed-scale")).toBe("2.5");
+    expect(settings.hudScale()).toBe(2);
+  });
+
+  it("keeps a chosen size below 1 on a phone", () => {
+    resize(390, 844);
+    const settings = new UserSettings();
+    settings.setHudScale(0.75);
+    settings.setNotificationScale(0.75);
+    applyHudScale(settings);
+    expect(style.getPropertyValue("--hud-scale")).toBe("0.75");
+    expect(style.getPropertyValue("--hud-feed-scale")).toBe("0.75");
   });
 
   it("uses a chosen notifications size whatever the HUD's", () => {
@@ -179,10 +303,10 @@ describe("applyHudScale", () => {
     expect(select.value).toBe("auto");
     expect([...select.options].map((option) => option.value)).toContain("2.5");
 
-    select.value = "2.5";
+    select.value = "2";
     select.dispatchEvent(new Event("change"));
-    expect(new UserSettings().notificationScale()).toBe(2.5);
-    expect(style.getPropertyValue("--hud-feed-scale")).toBe("2.5");
+    expect(new UserSettings().notificationScale()).toBe(2);
+    expect(style.getPropertyValue("--hud-feed-scale")).toBe("2");
 
     select.value = "auto";
     select.dispatchEvent(new Event("change"));

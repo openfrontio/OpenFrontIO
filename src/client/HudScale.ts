@@ -53,6 +53,57 @@ export function autoNotificationScale(
   return Math.max(hudScale, Math.min(FEED_AUTO_MAX, scale));
 }
 
+// The HUD's layouts switch on the window's width, but a zoomed HUD only has
+// the window divided by its zoom. This is the room, in the HUD's own pixels,
+// it needs at its widest: the top row (leaderboard, player card, sidebar) is
+// up to 1173 wide.
+const HUD_MIN_WIDTH = 1180;
+const HUD_MIN_HEIGHT = 600;
+
+/** Rounded down, so the size found always fits. */
+function floorToStep(value: number): number {
+  return Math.floor(value * 20 + 1e-9) / 20;
+}
+
+/**
+ * The largest HUD size the window holds: a chosen or automatic size above it
+ * is drawn at this one. Never below 1: a smaller window keeps its own layout
+ * at the HUD's size, and a size chosen below 1 stays as it is.
+ */
+export function maxHudScale(width: number, height: number): number {
+  const fit = Math.min(width / HUD_MIN_WIDTH, height / HUD_MIN_HEIGHT);
+  return Math.max(1, floorToStep(fit));
+}
+
+// Tailwind's sm and lg, and the bottom HUD's middle column (the control
+// panel) and side padding there, in the HUD's pixels.
+const SM = 640;
+const LG = 1024;
+const PADDED = 1200;
+const HUD_COLUMN = 500;
+const HUD_PADDING = 32;
+// Below this width, in its own pixels, the feed's rows wrap into a sliver.
+const FEED_MIN_WIDTH = 320;
+
+/** The width on screen of the bottom HUD's notifications column. */
+function feedColumnWidth(hudScale: number, width: number): number {
+  if (width < SM) return width;
+  if (width < LG) return width - HUD_COLUMN * hudScale;
+  const padding = width >= PADDED ? HUD_PADDING : 0;
+  return (width - (HUD_COLUMN + padding) * hudScale) / 2;
+}
+
+/**
+ * The largest notifications size the window holds next to a HUD drawn at
+ * `hudScale`: the feed keeps FEED_MIN_WIDTH of its own pixels in its column.
+ * Never below the HUD's size: the feed then wraps in its column as the HUD's
+ * own panels do.
+ */
+export function maxNotificationScale(hudScale: number, width: number): number {
+  const fit = feedColumnWidth(hudScale, width) / FEED_MIN_WIDTH;
+  return Math.max(hudScale, floorToStep(fit));
+}
+
 /**
  * Whether the browser has standardized CSS zoom (Chrome 128, Firefox 126,
  * Safari 26.4). Older ones zoom without currentCSSZoom, which the HUD reads to
@@ -73,10 +124,15 @@ function apply(settings: UserSettings) {
     // The Steam shell zooms the whole page through its own UI scale setting,
     // which already shrinks the viewport this would measure.
     const steam = isSteamShell();
-    scale = settings.hudScale() ?? (steam ? 1 : autoHudScale(width, height));
-    feedScale =
+    scale = Math.min(
+      settings.hudScale() ?? (steam ? 1 : autoHudScale(width, height)),
+      maxHudScale(width, height),
+    );
+    feedScale = Math.min(
       settings.notificationScale() ??
-      (steam ? scale : autoNotificationScale(scale, width, height));
+        (steam ? scale : autoNotificationScale(scale, width, height)),
+      maxNotificationScale(scale, width),
+    );
   }
   const style = document.documentElement.style;
   style.setProperty("--hud-scale", `${scale}`);
