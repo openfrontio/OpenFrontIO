@@ -599,6 +599,8 @@ describe("Client.initialize() booted from Main.ts module scope", () => {
 
     beforeAll(async () => {
       ServerList = await import("../../src/client/ServerList");
+      // GrosFront ships with the server-list fetch off; these tests drive it.
+      ServerList.enableServerListApiForTests();
       // The pinned-page test above joins once and leaves the call on the
       // mock; every join-count claim below counts from zero.
       mocks.joinLobby.mockClear();

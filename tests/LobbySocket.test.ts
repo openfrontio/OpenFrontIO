@@ -830,6 +830,8 @@ describe("PublicLobbySocket.start on a page its own game server rendered", () =>
     serverList = await vi.importActual<
       typeof import("../src/client/ServerList")
     >("../src/client/ServerList");
+    // GrosFront ships with the server-list fetch off; these tests drive it.
+    serverList.enableServerListApiForTests();
     mocks.ensureServerList.mockReset();
     mocks.ensureServerList.mockImplementation(serverList.ensureServerList);
     mocks.reloadWouldRescue.mockReset();

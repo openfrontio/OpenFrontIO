@@ -12,6 +12,7 @@ import { shouldBlockMultiplayerAction } from "../src/client/GameModeSelector";
 import {
   attemptInFlight,
   backendUnreachableConfirmed,
+  enableServerListApiForTests,
   ensureServerList,
   MANUAL_RETRY_COOLDOWN_MS,
   resetServerList,
@@ -136,6 +137,8 @@ async function confirmOutage(): Promise<void> {
 }
 
 beforeEach(() => {
+  // GrosFront ships with the server-list fetch off; these tests drive it.
+  enableServerListApiForTests();
   // connectedCallback reads ClientEnv.gameCreationRate(), which throws
   // without the config the server injects into index.html. No serverHost and
   // no openfrontDesktop: this is the web build, where the update and session

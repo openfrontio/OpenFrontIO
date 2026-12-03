@@ -12,6 +12,7 @@ import { ClientEnv } from "../src/client/ClientEnv";
 import type { DesktopUpdateState } from "../src/client/DesktopShell";
 import {
   backendUnreachableConfirmed,
+  enableServerListApiForTests,
   ensureServerList,
   resetServerList,
   retryServerList,
@@ -307,6 +308,8 @@ describe("DetailedGameViewModal and a confirmed backend outage", () => {
   }
 
   beforeEach(() => {
+    // GrosFront ships with the server-list fetch off; these tests drive it.
+    enableServerListApiForTests();
     // ServerList reads the site from ClientEnv, which throws without the
     // config the server injects into index.html -- and a site it cannot
     // resolve means it never fetches at all.

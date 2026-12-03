@@ -165,6 +165,18 @@ const manualRetry = new FlooredFetch();
 const refresh = new FlooredFetch();
 let warnedMalformed = false;
 
+// GrosFront: a private server has no API, so the server list is never
+// fetched. Each attempt settles as "the API answered, this site has no list"
+// (what a 404 used to mean): the backend counts as reachable, so Create and
+// Join are never greyed out, and the client falls back to the worker count
+// the game server injects into the page. Nothing leaves for api.<domain>.
+let serverListApiEnabled = false;
+
+/** Test-only: put back the real fetch, for the tests that exercise it. */
+export function enableServerListApiForTests(enabled = true): void {
+  serverListApiEnabled = enabled;
+}
+
 /** Test-only. */
 export function resetServerList(): void {
   stopServerListPolling();
@@ -362,6 +374,10 @@ function recordAttempt(answered: boolean, cause?: unknown): void {
 }
 
 async function fetchServerList(site: string): Promise<ServerList | null> {
+  if (!serverListApiEnabled) {
+    recordAttempt(true);
+    return null;
+  }
   let res: Response;
   try {
     res = await fetch(serverListUrl(site), {

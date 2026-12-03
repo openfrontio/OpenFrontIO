@@ -4,6 +4,7 @@ import { ClientEnv } from "../src/client/ClientEnv";
 import { barSource } from "../src/client/components/DesktopStatusBar";
 import {
   backendUnreachableConfirmed,
+  enableServerListApiForTests,
   ensureServerList,
   resetServerList,
   retryServerList,
@@ -185,6 +186,8 @@ describe("the rendered offline state", () => {
   }
 
   beforeEach(() => {
+    // GrosFront ships with the server-list fetch off; these tests drive it.
+    enableServerListApiForTests();
     // The bar renders nothing on the web, so every assertion here needs a
     // shell. No `update` bridge on it: a shell too old to expose one must
     // still show this.

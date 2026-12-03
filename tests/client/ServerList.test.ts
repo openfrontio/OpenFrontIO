@@ -5,6 +5,7 @@ import {
   attemptInFlight,
   backendReachable,
   backendUnreachableConfirmed,
+  enableServerListApiForTests,
   ensureServerList,
   MANUAL_RETRY_COOLDOWN_MS,
   manualRetryAvailable,
@@ -126,6 +127,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  // GrosFront ships with the API fetch off; these tests are about that path.
+  enableServerListApiForTests();
   fetchMock = vi.fn(async () => jsonResponse(API_LIST));
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -143,6 +146,22 @@ afterEach(() => {
   delete (window as any).openfrontDesktop;
   ClientEnv.reset();
   resetServerList();
+});
+
+describe("GrosFront: no API", () => {
+  beforeEach(() => enableServerListApiForTests(false));
+
+  it("never requests a list, and never calls the backend down", async () => {
+    // Twice and more: two failed attempts are what used to confirm an
+    // outage and grey out Create and Join.
+    await ensureServerList();
+    await retryServerList();
+    await refreshServerList();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(backendReachable()).toBe(true);
+    expect(backendUnreachableConfirmed()).toBe(false);
+  });
 });
 
 describe("which list a page asks for", () => {

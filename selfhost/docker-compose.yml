@@ -18,10 +18,8 @@ services:
       # (accounts, Turnstile bot check, payments, server registry). Players
       # play as guests. This is what a private server without that API needs.
       GAME_ENV: dev
-      # The public domain. The client reads the server list from
-      # https://api.<DOMAIN>, which Caddy answers (see Caddyfile). Using the
-      # real domain, rather than "localhost", stops the client from polling
-      # its own machine and marking the whole backend as unreachable.
+      # The address players type. GrosFront needs no API, so any host works,
+      # a subdomain included.
       DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in selfhost/.env}
       GIT_COMMIT: ${GIT_COMMIT:-grosfront}
       NUM_WORKERS: ${NUM_WORKERS:-2}

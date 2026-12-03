@@ -4,9 +4,9 @@ GrosFront est un fork d'OpenFront. Ce dossier contient tout ce qu'il faut pour l
 faire tourner sur un serveur à toi, avec HTTPS, pour toi et tes amis.
 
 > **Sur un Raspberry Pi chez toi ?** Suis plutôt [`pi/README.md`](pi/README.md) :
-> l'image est compilée par GitHub et le site passe par un tunnel Cloudflare,
-> sans ouvrir de port sur ta box. Le guide ci-dessous (Caddy, compilation sur
-> la machine) reste valable pour un VPS.
+> l'image est compilée par GitHub et le Pi la télécharge, au lieu de la
+> compiler. Le guide ci-dessous (compilation sur la machine) reste valable
+> pour un VPS.
 
 ## Ce qui marche et ce qui ne marche pas
 
@@ -69,9 +69,6 @@ Les icônes et sprites se régénèrent avec `python selfhost/gen_air_assets.py 
   ajoute du swap (voir plus bas).
 - Un **nom de domaine** qui pointe vers l'IP du serveur (enregistrement `A`).
   Un sous-domaine gratuit marche : DuckDNS (`grosfront.duckdns.org`) par ex.
-- **Un second enregistrement `A`** pour `api.` + ton domaine (par ex.
-  `api.grosfront.duckdns.org`), vers la même IP. Sans lui, « Créer » et
-  « Rejoindre » restent grisés.
 - Les ports **80 et 443** ouverts.
 
 ## Installation (une fois)

@@ -14,14 +14,3 @@
 	reverse_proxy game:80
 }
 
-# The account / shop API is closed-source and not hosted here. Answering 404
-# tells the client "the API is up, this site has no server list", so it keeps
-# its own bootstrap values instead of retrying forever. The CORS header is
-# required: without it the browser hides the 404 from the page, and the client
-# counts the request as "nothing answered" (an outage).
-api.{$SITE_DOMAIN} {
-	handle {
-		header Access-Control-Allow-Origin "*"
-		respond 404
-	}
-}

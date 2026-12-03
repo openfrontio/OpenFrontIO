@@ -1,48 +1,25 @@
-# GrosFront sur un Raspberry Pi (tunnel Cloudflare)
+# GrosFront sur un Raspberry Pi (ports ouverts sur la box)
 
-Ce guide fait tourner le serveur chez toi, sur un **Raspberry Pi 4 (4 Go ou plus)**.
-Tes amis y jouent en HTTPS depuis chez eux. **Rien n'est à ouvrir sur ta box** :
-le Pi se connecte lui-même à Cloudflare, qui sert le site.
+Ce guide fait tourner le serveur chez toi, sur un **Raspberry Pi 4 (4 Go ou
+plus)**. Tes amis y jouent en HTTPS depuis chez eux, à une adresse comme
+`https://jeu.exemple.fr`. Ni Cloudflare, ni API : GrosFront n'a besoin que du
+Pi.
 
 Le Pi ne compile rien. GitHub Actions construit l'image pour le Pi
 (`.github/workflows/grosfront-image.yml`) à chaque push sur `main`, et le Pi
 se contente de la télécharger.
 
 ```
-ami ──HTTPS──> Cloudflare ──tunnel──> Pi : cloudflared ─┬─> game      (le jeu)
-                                                        └─> api-stub  (répond 404)
+ami ──HTTPS──> ta box (ports 80, 443) ──> Pi : caddy (certificat) ──> game
 ```
 
 ## Ce qu'il te faut
 
 - Un **Raspberry Pi 4** (4 ou 8 Go), une carte microSD d'au moins 16 Go ou un
   SSD en USB, et de préférence un câble Ethernet.
-- Un **nom de domaine** (environ 1 à 10 €/an, chez OVH, Gandi, Porkbun ou
-  Cloudflare lui-même).
-- Un **compte Cloudflare** gratuit.
-
-### Le jeu sur un sous-domaine
-
-Le jeu n'occupe que **deux sous-domaines** de ton domaine. Le domaine
-lui-même (`exemple.fr`) et ses autres sous-domaines restent libres pour
-autre chose :
-
-| Adresse          | Sert à                                    |
-| ---------------- | ----------------------------------------- |
-| `jeu.exemple.fr` | le jeu (tu choisis le nom : `jeu`, `gf`…) |
-| `api.exemple.fr` | l'API factice qui répond 404 (nom imposé) |
-
-Dans `.env`, `SITE_DOMAIN` reste **le domaine nu** (`exemple.fr`) : c'est de
-lui que le jeu déduit l'adresse `api.exemple.fr`. Le nom du sous-domaine du
-jeu, lui, ne se règle que dans le tunnel (étape 4).
-
-> ⚠️ Ne mets pas `SITE_DOMAIN=jeu.exemple.fr` : le jeu appellerait alors
-> `api.jeu.exemple.fr`, et le certificat gratuit de Cloudflare ne couvre qu'un
-> niveau de sous-domaine. Pas de certificat, donc « Créer » et « Rejoindre »
-> restent grisés.
->
-> Le nom `api` est imposé par le jeu : s'il sert déjà à autre chose sur ton
-> domaine, ce guide ne marche pas tel quel. Dis-le avant de commencer.
+- Un **nom de domaine**. Le jeu prend un seul sous-domaine (`jeu.exemple.fr`) ;
+  le reste du domaine reste libre pour autre chose.
+- L'accès à l'interface de ta **box**, pour ouvrir les ports **80** et **443**.
 
 ## 1. Préparer le Pi
 
@@ -71,59 +48,70 @@ exit
 
 Reconnecte-toi en SSH, puis vérifie : `docker run --rm hello-world`.
 
-## 3. Mettre ton domaine sur Cloudflare
+## 3. Ouvrir les ports sur ta box
 
-Si ton domaine est **déjà sur Cloudflare** (acheté chez eux, ou déjà
-ajouté), saute cette étape.
+1. **Donne une adresse fixe au Pi sur ton réseau.** Dans l'interface de ta
+   box, cherche « baux DHCP » ou « réservation d'adresse », et réserve une
+   adresse au Pi (par exemple `192.168.1.50`). Pour voir son adresse
+   actuelle, tape `hostname -I` sur le Pi.
+2. **Redirige deux ports vers cette adresse**, en TCP :
 
-1. Sur cloudflare.com, clique sur **Add a domain**, entre ton domaine et
-   choisis l'offre **Free**.
-2. Cloudflare recopie les enregistrements DNS existants du domaine. **Vérifie
-   la liste avant de continuer** : si ton domaine sert déjà à autre chose (un
-   site, des mails), ses enregistrements doivent y être, sinon cet autre
-   service tombera au changement de serveurs de noms. Ajoute à la main ceux
-   qui manquent (copie-les depuis l'interface de ton registrar).
-3. Cloudflare te donne **deux serveurs de noms** (`xxx.ns.cloudflare.com`).
-   Chez le site où tu as acheté le domaine, remplace ses serveurs DNS par
-   ces deux-là.
-4. Attends que Cloudflare affiche le domaine comme **Active** (de quelques
-   minutes à quelques heures).
+   | Port externe | Port interne | Vers            |
+   | ------------ | ------------ | --------------- |
+   | 80           | 80           | l'adresse du Pi |
+   | 443          | 443          | l'adresse du Pi |
 
-## 4. Créer le tunnel
+   Le port 80 sert aussi à Caddy pour obtenir le certificat HTTPS : ouvre-le
+   même si tu ne comptes utiliser que le HTTPS.
 
-1. Dans Cloudflare : **Zero Trust → Networks → Tunnels → Create a tunnel**,
-   type **Cloudflared**, nom `grosfront`.
-2. À l'écran « Install connector », choisis Docker. Dans la commande affichée,
-   **copie seulement la longue suite après `--token`**. C'est ton
-   `TUNNEL_TOKEN`. Ne lance pas la commande : Docker Compose s'en chargera.
-3. Onglet **Public Hostnames**, ajoute **deux** routes :
+3. **Note ton adresse IP publique** : sur le Pi, tape `curl -4 ifconfig.me`.
+   C'est elle que tes amis atteindront.
 
-   | Subdomain | Domain       | Type | URL           |
-   | --------- | ------------ | ---- | ------------- |
-   | `jeu`     | `exemple.fr` | HTTP | `game:80`     |
-   | `api`     | `exemple.fr` | HTTP | `api-stub:80` |
+> ⚠️ **IP partagée.** Certains opérateurs (Free notamment) donnent par défaut
+> une IPv4 partagée entre plusieurs clients, et les ports 80 et 443 ne
+> peuvent alors pas être redirigés. Chez Free, demande une « IPv4 fixe
+> full-stack » dans ton espace abonné (gratuit). Si l'IP publique affichée
+> par ta box diffère de celle de `ifconfig.me`, c'est ce cas-là.
 
-   Le **Type** est bien `HTTP` : c'est la liaison entre le tunnel et le Pi.
-   Tes amis, eux, arrivent en HTTPS, que Cloudflare fournit tout seul.
+## 4. Pointer le sous-domaine vers chez toi
 
-   `game` et `api-stub` sont les noms des services dans `docker-compose.yml` :
-   cloudflared les trouve tout seul sur le réseau Docker.
+Chez le site où tu as acheté le domaine (Hostinger, OVH…), dans la zone
+**DNS** :
+
+1. Vérifie que le domaine utilise bien **les serveurs de noms de ce site**
+   (et non ceux d'un autre service).
+2. Ajoute un enregistrement :
+
+   | Type | Nom   | Valeur                    | TTL  |
+   | ---- | ----- | ------------------------- | ---- |
+   | `A`  | `jeu` | ton IP publique (étape 3) | 3600 |
+
+   Le nom `jeu` donne `jeu.exemple.fr`. Tu peux en choisir un autre.
+
+3. Vérifie depuis ton PC (quelques minutes après) :
+   ```sh
+   nslookup jeu.exemple.fr
+   ```
+   La réponse doit être ton IP publique.
+
+> Si ton IP publique change un jour (redémarrage de box, changement
+> d'offre), le site ne répondra plus : mets à jour cet enregistrement `A`
+> avec la nouvelle IP.
 
 ## 5. Autoriser le Pi à télécharger l'image
 
-L'image est publiée sur `ghcr.io/macsig74/grosfront`. Si elle est privée, le
-Pi doit se connecter :
+L'image est publiée sur `ghcr.io/macsig74/grosfront`. **Le plus simple** : sur
+GitHub, ton profil → **Packages** → `grosfront` → **Package settings** →
+**Change visibility** → **Public**.
 
-1. Sur GitHub : **Settings → Developer settings → Personal access tokens →
-   Tokens (classic) → Generate new token**. Coche **uniquement
-   `read:packages`**.
-2. Sur le Pi :
-   ```sh
-   docker login ghcr.io -u Macsig74
-   # Password : colle le jeton (rien ne s'affiche, c'est normal)
-   ```
+Pour la garder privée, crée sur GitHub un jeton classique (**Settings →
+Developer settings → Personal access tokens → Tokens (classic)**) avec
+**uniquement `read:packages`**, puis sur le Pi :
 
-Si l'image est publique, tu peux sauter cette étape.
+```sh
+docker login ghcr.io -u Macsig74
+# Password : colle le jeton (rien ne s'affiche, c'est normal)
+```
 
 ## 6. Lancer GrosFront
 
@@ -131,48 +119,62 @@ Si l'image est publique, tu peux sauter cette étape.
 git clone --depth 1 https://github.com/Macsig74/GrosFront.git
 cd GrosFront/selfhost/pi
 cp env.example .env
-nano .env        # remplis SITE_DOMAIN et TUNNEL_TOKEN, puis Ctrl+O, Entrée, Ctrl+X
+nano .env        # mets SITE_DOMAIN=jeu.exemple.fr, puis Ctrl+O, Entrée, Ctrl+X
 docker compose up -d
 ```
 
 Le premier démarrage télécharge environ 400 Mo. Vérifie ensuite :
 
 ```sh
-docker compose ps          # game, api-stub et cloudflared : "running"
+docker compose ps             # game et caddy : "running"
+docker compose logs caddy     # cherche "certificate obtained successfully"
 ```
 
-Puis, depuis n'importe quel navigateur :
+Puis ouvre `https://jeu.exemple.fr` : la page d'accueil de GrosFront doit
+s'afficher. Crée un lobby avec **Créer** et envoie le lien à un ami.
 
-- `https://jeu.exemple.fr` affiche la page d'accueil de GrosFront ;
-- `https://api.exemple.fr` affiche une **page vide en 404**. C'est voulu.
-
-Dans le jeu, le bouton **Créer** ne doit plus être grisé. Crée un lobby et
-envoie le lien à un ami.
+> Teste depuis ton **téléphone en 4G** (Wi-Fi coupé). Beaucoup de box ne
+> savent pas renvoyer vers ton réseau une connexion qui en part : depuis chez
+> toi, l'adresse peut sembler morte alors qu'elle marche pour tes amis.
 
 ## Mettre à jour
 
-À chaque push sur `main`, GitHub construit une nouvelle image (environ 15 à
+À chaque push sur `main`, GitHub construit une nouvelle image (environ 10 à
 25 minutes, à suivre dans l'onglet **Actions** du dépôt). Ensuite, sur le Pi :
 
 ```sh
 cd ~/GrosFront/selfhost/pi
+git pull                    # au cas où cette configuration a changé
 docker compose pull && docker compose up -d
-docker image prune -f      # supprime les anciennes images
+docker image prune -f       # supprime les anciennes images
 ```
 
 Pour revenir à une version précédente, mets `GROSFRONT_TAG=sha-xxxxxxx`
 (le tag est visible dans GitHub → Packages) dans `.env`, puis lance
 `docker compose up -d`.
 
+## Protéger l'accès par un mot de passe (facultatif)
+
+Le site est public : quiconque connaît l'adresse peut jouer. Pour le réserver
+à tes amis, ajoute un mot de passe commun. Sur le Pi :
+
+```sh
+docker compose run --rm caddy caddy hash-password --plaintext 'ton-mot-de-passe'
+```
+
+Puis dans `selfhost/Caddyfile`, décommente le bloc `basic_auth` et colle le
+résultat à la place de `<paste-the-hash-here>`. Termine par
+`docker compose restart caddy`.
+
 ## Dépannage
 
-| Symptôme                                              | Où regarder                                                                                                                                                         |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Le site ne répond pas (erreur Cloudflare 1033 ou 502) | `docker compose logs cloudflared` : jeton faux, ou tunnel pas « Healthy » dans Zero Trust                                                                           |
-| Le site répond, mais erreur 502                       | `docker compose logs -f game` : le jeu a peut-être planté au démarrage                                                                                              |
-| « Créer » et « Rejoindre » sont grisés                | Ouvre `https://api.exemple.fr` : il faut un 404, pas une erreur de certificat ou de connexion. Vérifie la 2ᵉ route du tunnel et que `SITE_DOMAIN` est le domaine nu |
-| `docker compose pull` affiche `denied`                | Refais l'étape 5 (`docker login ghcr.io`)                                                                                                                           |
-| `no matching manifest for linux/arm/v7`               | Le Pi est en 32 bits : réinstalle en 64 bits (étape 1)                                                                                                              |
+| Symptôme                                | Où regarder                                                                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Le site ne répond pas depuis la 4G      | Ports 80/443 redirigés vers la bonne adresse du Pi ? Enregistrement `A` sur la bonne IP (`nslookup`) ? IP partagée (étape 3) ? |
+| Erreur de certificat dans le navigateur | `docker compose logs caddy` : Let's Encrypt doit joindre le Pi sur le port 80 depuis Internet                                  |
+| Le site répond, mais erreur 502         | `docker compose logs -f game` : le jeu a peut-être planté au démarrage                                                         |
+| `docker compose pull` affiche `denied`  | Refais l'étape 5                                                                                                               |
+| `no matching manifest for linux/arm/v7` | Le Pi est en 32 bits : réinstalle en 64 bits (étape 1)                                                                         |
 
 Commandes utiles :
 
