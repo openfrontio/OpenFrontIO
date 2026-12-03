@@ -110,6 +110,7 @@ export enum GameMapType {
   Paris = "Paris", // map-generator/assets/maps/paris/info.json
   Passage = "Passage", // map-generator/assets/maps/passage/info.json
   Pluto = "Pluto", // map-generator/assets/maps/pluto/info.json
+  PowerhouseOfTheCell = "Powerhouse of the Cell", // map-generator/assets/maps/powerhouseofthecell/info.json
   PulicatLake = "Pulicat Lake", // map-generator/assets/maps/pulicatlake/info.json
   QingChina = "Qing China", // map-generator/assets/maps/qingchina/info.json
   RioDeJaneiro = "Rio de Janeiro", // map-generator/assets/maps/riodejaneiro/info.json
@@ -2339,6 +2340,16 @@ export const maps: readonly MapInfo[] = [
     defaultNationCount: 16,
     specialTeamCount: 2,
     author: "djmrFunnyMan",
+  },
+  {
+    id: "PowerhouseOfTheCell",
+    type: GameMapType.PowerhouseOfTheCell,
+    translationKey: "map.powerhouseofthecell",
+    categories: ["arcade"],
+    defaultNationCount: 31,
+    themes: ["weird"],
+    author: "Bembe (uploaded by crunchybbb)",
+    descriptionKey: "map_description.powerhouseofthecell",
   },
   {
     id: "PulicatLake",
