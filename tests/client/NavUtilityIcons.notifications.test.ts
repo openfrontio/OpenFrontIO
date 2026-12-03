@@ -179,4 +179,43 @@ describe("nav notification menu", () => {
     element.remove();
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
+
+  it("clamps the notifications panel within the viewport on narrow screens", async () => {
+    const prevInnerWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", {
+      value: 375,
+      configurable: true,
+    });
+    const element = await mount();
+    const bell = trigger(element);
+    vi.spyOn(bell, "getBoundingClientRect").mockReturnValue({
+      top: 10,
+      bottom: 46,
+      left: 164,
+      right: 200,
+      width: 36,
+      height: 36,
+      x: 164,
+      y: 10,
+      toJSON: () => ({}),
+    });
+
+    const menu = await openMenu(element);
+    const portal = menu.parentElement!;
+    Object.defineProperty(portal, "offsetWidth", {
+      value: 352,
+      configurable: true,
+    });
+    // Re-position with mocked offsetWidth
+    element.requestUpdate();
+    await element.updateComplete;
+
+    expect(Number.parseFloat(portal.style.right)).toBeLessThanOrEqual(
+      375 - 352 - 8,
+    );
+    Object.defineProperty(window, "innerWidth", {
+      value: prevInnerWidth,
+      configurable: true,
+    });
+  });
 });

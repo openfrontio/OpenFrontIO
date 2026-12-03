@@ -69,4 +69,43 @@ describe("CosmeticInfo — generative AI", () => {
     expect(en.cosmetics.ai_none_label).toBeTruthy();
     expect(en.cosmetics.ai_unknown_label).toBeTruthy();
   });
+
+  it("toggles open on ? click and closes on second ? click or tooltip click without bubbling", async () => {
+    const parentClicks: number[] = [];
+    const host = document.createElement("div");
+    host.addEventListener("click", () => parentClicks.push(1));
+    document.body.appendChild(host);
+
+    const el = new CosmeticInfo();
+    el.rarity = "rare";
+    host.appendChild(el);
+    await el.updateComplete;
+
+    const btn = el.querySelector<HTMLButtonElement>("button")!;
+    const tooltip = el.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(tooltip.classList.contains("hidden")).toBe(true);
+
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(tooltip.classList.contains("pointer-events-auto")).toBe(true);
+    expect(tooltip.classList.contains("flex")).toBe(true);
+
+    // Tapping the tooltip itself closes it without bubbling to the card behind it.
+    tooltip.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(tooltip.classList.contains("hidden")).toBe(true);
+    expect(parentClicks).toHaveLength(0);
+
+    // Second tap on ? toggles open then closed.
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(parentClicks).toHaveLength(0);
+  });
 });
