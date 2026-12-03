@@ -247,6 +247,20 @@ const BETRAYAL_ICON = "text-yellow-400";
 const ROW_SECONDS =
   "col-start-3 row-start-1 min-w-[3ch] text-end font-semibold tabular-nums";
 
+// A bomb on its way to me, then once it lands: in place of the tint, a bar
+// down the row's start and a wash from it in the bomb's colour, yellow while
+// it flies and red once it lands. The wash keeps its full strength while
+// the row stays, and the sentence is in white. The bar is the wash's start
+// border, so the block's rounded corner trims both alike.
+const THREATS: Partial<Record<MessageType, string>> = {
+  [MessageType.NUKE_INBOUND]: "text-yellow-300",
+  [MessageType.HYDROGEN_BOMB_INBOUND]: "text-yellow-300",
+  [MessageType.NUKE_DETONATED]: "text-red-500",
+};
+const THREAT_MARK =
+  "pointer-events-none absolute inset-0 border-s-3 border-current bg-linear-to-r rtl:bg-linear-to-l from-current/30 via-current/10 via-70% to-current/6";
+const THREAT_TEXT = "text-[15px]/5 lg:text-base/6 text-white";
+
 // The MIRV warning, the most dangerous event in the game: in place of the
 // tint, a dark red fill with a red outline and inner glow over the
 // strongest red wash, and two warning signs at each end. On arrival the glow
@@ -1218,7 +1232,16 @@ export class EventsDisplay extends LitElement implements Controller {
       (key) => severityColors[key] === toneClass,
     );
     const alarm = isAlarm(event);
-    const tinted = tier === "important" && tone !== "info" && !alarm;
+    const threat = tier === "important" ? THREATS[event.type] : undefined;
+    const tinted = tier === "important" && tone !== "info" && !alarm && !threat;
+    const iconTone = alarm ? ALARM_ICON : (threat ?? toneClass);
+    const text = alarm
+      ? ALARM_TEXT
+      : threat
+        ? THREAT_TEXT
+        : quiet
+          ? QUIET_TEXT
+          : look.text;
     // Keyed on the line's start, which each new MIRV restarts and a landing
     // one leaves alone, so the glow and the signs replay for a new MIRV.
     const alarmSigns = (place: string) =>
@@ -1238,15 +1261,13 @@ export class EventsDisplay extends LitElement implements Controller {
         </span>`,
       );
     const content = html`
-      <span class="${ICON_BOX} ${look.icon} ${alarm ? ALARM_ICON : toneClass}">
+      <span class="${ICON_BOX} ${look.icon} ${iconTone}">
         <of-icon
           name=${event.icon ?? EVENT_ICONS[event.type]}
           size=${look.iconSize}
         ></of-icon>
       </span>
-      <span
-        class="${TEXT} ${alarm ? ALARM_TEXT : quiet ? QUIET_TEXT : look.text}"
-      >
+      <span class="${TEXT} ${text}">
         ${
           alarm
             ? html`${alarmSigns("float-end ms-2 flex")}${alarmSigns(
@@ -1299,6 +1320,7 @@ export class EventsDisplay extends LitElement implements Controller {
         ?data-quiet=${quiet}
         ?data-request-pending=${event.requestedAt !== undefined}
         ?data-alarm=${alarm}
+        ?data-threat=${threat !== undefined}
         ?data-leaving=${leaving}
         ?inert=${leaving}
         class="${ROW} ${leaving ? LEAVING : ""}"
@@ -1306,6 +1328,14 @@ export class EventsDisplay extends LitElement implements Controller {
         @animationcancel=${(e: AnimationEvent) => this.endLeaving(e, event)}
       >
         ${tinted ? html`<span data-tint class="${TINT} ${toneClass}"></span>` : ""}
+        ${
+          threat
+            ? html`<span
+                data-threat-mark
+                class="${THREAT_MARK} ${threat}"
+              ></span>`
+            : ""
+        }
         ${
           alarm
             ? keyed(

@@ -1554,4 +1554,86 @@ describe("events-display", () => {
       ]);
     });
   });
+
+  describe("bomb warnings", () => {
+    const threats = () =>
+      rows().filter((row) => row.dataset.threat !== undefined);
+    const mark = (row: HTMLElement) => row.querySelector("[data-threat-mark]");
+    const tint = (row: HTMLElement) => row.querySelector("[data-tint]");
+
+    function launch(id: number, type: MessageType) {
+      const key =
+        type === MessageType.NUKE_INBOUND
+          ? "events_display.atom_bomb_inbound"
+          : "events_display.hydrogen_bomb_inbound";
+      feed().addInboundMissile(bomb(id), key, `${key}_count`, type);
+    }
+
+    it("marks a bomb on its way and one that landed, and no other row", async () => {
+      launch(1, MessageType.NUKE_INBOUND);
+      launch(2, MessageType.HYDROGEN_BOMB_INBOUND);
+      feed().addInboundMissile(
+        bomb(3),
+        "events_display.mirv_inbound_alarm",
+        "events_display.mirv_inbound_alarm_count",
+        MessageType.MIRV_INBOUND,
+      );
+      feed().addEvent({
+        description: "landed",
+        type: MessageType.NUKE_DETONATED,
+        createdAt: 0,
+      });
+      feed().addEvent({
+        description: "naval",
+        type: MessageType.NAVAL_INVASION_INBOUND,
+        createdAt: 0,
+      });
+      feed().addEvent({
+        description: "broke",
+        type: MessageType.ALLIANCE_BROKEN,
+        createdAt: 0,
+      });
+      await advanceTo(1);
+
+      expect(rows()).toHaveLength(6);
+      expect(threats()).toEqual([
+        rowSaying("atom bomb inbound"),
+        rowSaying("hydrogen_bomb_inbound"),
+        rowSaying("landed"),
+      ]);
+      for (const row of threats()) {
+        expect(mark(row)).not.toBeNull();
+        expect(tint(row)).toBeNull();
+      }
+      // Yellow on its way, red once it landed.
+      expect(threats().map((row) => row.dataset.tone)).toEqual([
+        "warn",
+        "warn",
+        "fail",
+      ]);
+
+      // The MIRV keeps its alarm; the other rows keep their tint.
+      const mirv = rowSaying("MIRV INBOUND");
+      expect(mirv.dataset.threat).toBeUndefined();
+      expect(mirv.dataset.alarm).toBeDefined();
+      for (const text of ["naval", "broke"]) {
+        expect(mark(rowSaying(text))).toBeNull();
+        expect(tint(rowSaying(text))).not.toBeNull();
+      }
+    });
+
+    it("keeps the mark on a missile line, on the same element, as bombs join it", async () => {
+      launch(1, MessageType.HYDROGEN_BOMB_INBOUND);
+      await advanceTo(1);
+      const line = threats()[0];
+      const before = mark(line);
+
+      launch(2, MessageType.HYDROGEN_BOMB_INBOUND);
+      launch(3, MessageType.HYDROGEN_BOMB_INBOUND);
+      await advanceTo(2);
+
+      expect(threats()).toEqual([line]);
+      expect(mark(line)).toBe(before);
+    });
+  });
 });
