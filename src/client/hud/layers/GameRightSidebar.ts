@@ -16,6 +16,7 @@ import { PauseGameIntentEvent, SendWinnerEvent } from "../../Transport";
 import { shareGame } from "../../utilities/ShareGame";
 import { exitGame, showToast, translateText } from "../../Utils";
 import { GameView } from "../../view";
+import { LeaderboardVisibleEvent } from "./GameLeftSidebar";
 import { ImmunityBarVisibleEvent } from "./ImmunityTimer";
 import { ShowReplayPanelEvent } from "./ReplayPanel";
 import { ShowSettingsModalEvent } from "./SettingsModal";
@@ -57,6 +58,9 @@ export class GameRightSidebar extends LitElement implements Controller {
 
   @state()
   private timer: number = 0;
+
+  @state()
+  private leaderboardOpen: boolean = false;
 
   // Portals provide their own fullscreen control around the game frame, and the
   // desktop shell owns its window mode from the settings Display tab, so hide
@@ -100,6 +104,10 @@ export class GameRightSidebar extends LitElement implements Controller {
     this.eventBus.on(ImmunityBarVisibleEvent, (e) => {
       this.immunityBarVisible = e.visible;
       this.updateParentOffset();
+    });
+
+    this.eventBus.on(LeaderboardVisibleEvent, (e) => {
+      this.leaderboardOpen = e.visible;
     });
 
     this.eventBus.on(SendWinnerEvent, () => {
@@ -469,6 +477,7 @@ export class GameRightSidebar extends LitElement implements Controller {
         .game=${this.game}
         .hasWinner=${this.hasWinner}
         .refreshKey=${this.timer}
+        .leaderboardOpen=${this.leaderboardOpen}
       ></overtime-panel>
     `;
   }

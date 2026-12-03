@@ -23,6 +23,8 @@ export class OvertimePanel extends LitElement {
   @property({ attribute: false }) hasWinner = false;
   // Bumped by the parent each tick so the readout advances every second.
   @property({ attribute: false }) refreshKey = 0;
+  // Whether the left sidebar's leaderboard is open; hides the compact bar.
+  @property({ attribute: false }) leaderboardOpen = false;
 
   // Light DOM so Tailwind classes apply and it stacks in the parent's flex.
   createRenderRoot() {
@@ -118,13 +120,13 @@ export class OvertimePanel extends LitElement {
     const panel =
       "w-fit flex flex-col gap-1.5 py-2 px-4 hud-panel rounded-l-lg text-white text-sm";
 
-    // Below lg the open leaderboard runs under the timer, so the readout
-    // shrinks to a thin bar hung flush under the timer box: the whole bar is
-    // the map's land, the fill first place's share, the orange line the
-    // share needed to win.
+    // Below lg the readout shrinks to a thin bar hung flush under the timer
+    // box: the whole bar is the map's land, the fill first place's share, the
+    // orange line the share needed to win. The open leaderboard runs under
+    // the timer there, so the bar steps aside while it is open.
     const compact = html`
       <div
-        class="relative h-4 w-full overflow-hidden rounded-bl-lg hud-panel lg:hidden"
+        class="relative h-4 w-full overflow-hidden rounded-bl-lg hud-panel lg:hidden ${this.leaderboardOpen ? "hidden" : ""}"
       >
         <div
           class="absolute inset-y-0 left-0 opacity-50 ${barClass}"
@@ -143,16 +145,6 @@ export class OvertimePanel extends LitElement {
           <span class="shrink-0 text-orange-200">
             ${translateText("overtime.to_win", { pct: requiredPct })}
           </span>
-          ${
-            leader !== null
-              ? html`<span class="min-w-0 truncate font-normal text-gray-200">
-                  ${translateText("overtime.first_place", {
-                    name: leader.name,
-                    pct: leaderPctShown,
-                  })}
-                </span>`
-              : ""
-          }
         </div>
       </div>
     `;
