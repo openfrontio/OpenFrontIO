@@ -1,5 +1,5 @@
 import { html, LitElement, nothing } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { translateCosmetic } from "../Cosmetics";
 import { translateText } from "../Utils";
 import { cosmeticAiLabelKey } from "./CosmeticPresentation";
@@ -26,10 +26,27 @@ export class CosmeticInfo extends LitElement {
   @property({ type: Array }) perks: Array<{ label: string; info: string }> = [];
   /** Display names of a pack's contents, listed under "Includes:". */
   @property({ type: Array }) items: string[] = [];
+  @state() private open = false;
 
   createRenderRoot() {
     return this;
   }
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("click", this.onDocClick);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("click", this.onDocClick);
+    super.disconnectedCallback();
+  }
+
+  private onDocClick = (event: Event) => {
+    if (this.open && !this.contains(event.target as Node | null)) {
+      this.open = false;
+    }
+  };
 
   render() {
     if (
@@ -59,13 +76,29 @@ export class CosmeticInfo extends LitElement {
       <button
         type="button"
         aria-label="Show cosmetic details"
+        aria-expanded=${this.open ? "true" : "false"}
+        @click=${(event: Event) => {
+          event.stopPropagation();
+          this.open = !this.open;
+          if (!this.open && event.currentTarget instanceof HTMLElement) {
+            event.currentTarget.blur();
+          }
+        }}
         class="pointer-events-auto flex h-7 w-7 cursor-help items-center justify-center rounded-full bg-black/55 text-xs font-black text-white/80 ring-1 ring-white/20 transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
       >
         ?
       </button>
       <div
         role="tooltip"
-        class="pointer-events-none absolute left-0 top-9 hidden w-max max-w-full flex-col gap-0.5 whitespace-normal rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs text-white shadow-xl group-hover/cosmetic-info:flex group-focus-within/cosmetic-info:flex"
+        @click=${(event: Event) => {
+          event.stopPropagation();
+          this.open = false;
+        }}
+        class="${
+          this.open
+            ? "pointer-events-auto flex"
+            : "pointer-events-none hidden pointer-fine:group-hover/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:flex"
+        } absolute left-0 top-9 w-max max-w-full flex-col gap-0.5 whitespace-normal rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs text-white shadow-xl"
       >
         ${
           this.rarity
