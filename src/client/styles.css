@@ -61,6 +61,16 @@
     0 0 0 1px #0084d1, 0 0 12px rgba(0, 132, 209, 0.35);
 }
 
+/* Reduce motion stills Tailwind's loops. Tailwind declares its theme on
+   :root and :host, so every shadow host that adopts this sheet (o-modal) is
+   named too, or its own copy of the tokens wins inside it. */
+:where(:root.reduce-motion),
+:where(:root.reduce-motion) o-modal {
+  --animate-pulse: none;
+  --animate-ping: none;
+  --animate-bounce: none;
+}
+
 /* Match the in-game HUD surface; opacity affects the surface, not the controls. */
 .graphics-panel-surface {
   background-color: var(--color-hud-panel);
@@ -734,6 +744,7 @@ unit-display .tutorial-highlight::after {
   font-size: 15px;
   line-height: 1;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  transform: translate(-50%, 0);
   animation: tutorialArrowBob 0.8s ease-in-out infinite;
   pointer-events: none;
 }
@@ -762,6 +773,7 @@ unit-display .tutorial-highlight::after {
     left: auto;
     top: 50%;
     right: calc(100% + 3px);
+    transform: translate(0, -50%);
     animation-name: tutorialArrowBobSide;
   }
 }
@@ -790,6 +802,25 @@ unit-display .tutorial-highlight::after {
       0 0 0 4px #ffd700,
       0 0 16px rgba(255, 215, 0, 0.9);
   }
+}
+
+/* Reduce motion: the tutorial's ring and the troop-bar alert hold steady and
+   the arrow stays put. */
+:where(:root.reduce-motion) .troop-bar-alert {
+  animation: none;
+  /* About the flash's average, so the troops under it still show. */
+  opacity: 0.4;
+}
+
+:where(:root.reduce-motion) .tutorial-highlight {
+  animation: none;
+  box-shadow:
+    0 0 0 2px #ffd700,
+    0 0 8px rgba(255, 215, 0, 0.5);
+}
+
+:where(:root.reduce-motion) unit-display .tutorial-highlight::after {
+  animation: none;
 }
 
 @keyframes newsPulse {
