@@ -390,15 +390,13 @@ export class GameRightSidebar extends LitElement implements Controller {
         .game-end-timer-sidebar-flash {
           animation: game-end-timer-sidebar-flash 1s ease-in-out infinite;
         }
-        @media (prefers-reduced-motion: reduce) {
-          .game-end-timer-flash {
-            animation: none;
-            color: white;
-          }
-          .game-end-timer-sidebar-flash {
-            animation: none;
-            background-color: rgb(185 28 28 / 0.96);
-          }
+        :where(:root.reduce-motion) .game-end-timer-flash {
+          animation: none;
+          color: white;
+        }
+        :where(:root.reduce-motion) .game-end-timer-sidebar-flash {
+          animation: none;
+          background-color: rgb(185 28 28 / 0.96);
         }
       </style>
       <!-- Below lg the timer and the compact Overtime bar share a column the
