@@ -342,10 +342,10 @@ describe("RadialMenu motion", () => {
     return radialMenu;
   }
 
-  function tap(id: string) {
+  function tap(id: string, at = { clientX: 0, clientY: 0 }) {
     const path = document.querySelector(`path[data-id="${id}"]`)!;
     path.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    path.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    path.dispatchEvent(new MouseEvent("click", { bubbles: true, ...at }));
   }
 
   // The ring an item is on.
@@ -370,6 +370,107 @@ describe("RadialMenu motion", () => {
       expect(levelOf("city").style.opacity).toBe(opacity);
     },
   );
+
+  test("takes a tap on a submenu while it is still opening", () => {
+    const action = vi.fn();
+    const menu = openMenu([
+      item("build", { subMenu: () => [item("city", { action })] }),
+    ]);
+
+    tap("build");
+    tap("city", { clientX: 40, clientY: 0 });
+
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(menu.isMenuVisible()).toBe(false);
+  });
+
+  test("opens a submenu once on a double tap", () => {
+    const menu = openMenu([item("build", { subMenu: () => [item("city")] })]);
+
+    tap("build");
+    tap("build");
+
+    expect(menu.getCurrentLevel()).toBe(1);
+  });
+
+  // The submenu opens under the pointer: the second click of a double click
+  // on "build" lands on one of its items.
+  test("drops the second click of a double click on the submenu it opened", () => {
+    const action = vi.fn();
+    const menu = openMenu([
+      item("build", { subMenu: () => [item("city", { action })] }),
+    ]);
+
+    tap("build", { clientX: 50, clientY: 50 });
+    tap("city", { clientX: 52, clientY: 49 });
+
+    expect(action).not.toHaveBeenCalled();
+    expect(menu.getCurrentLevel()).toBe(1);
+  });
+
+  test("drops the second tap of a double tap on the submenu it opened", () => {
+    const action = vi.fn();
+    const menu = openMenu([
+      item("build", { subMenu: () => [item("city", { action })] }),
+    ]);
+    // The items answer touchstart, whose place is on its touch point.
+    const touch = (id: string, clientX: number, clientY: number) =>
+      document
+        .querySelector(`path[data-id="${id}"]`)!
+        .dispatchEvent(
+          Object.defineProperty(
+            new TouchEvent("touchstart", { bubbles: true, cancelable: true }),
+            "changedTouches",
+            { value: [{ clientX, clientY }] },
+          ),
+        );
+
+    touch("build", 50, 50);
+    touch("city", 54, 47);
+
+    expect(action).not.toHaveBeenCalled();
+    expect(menu.getCurrentLevel()).toBe(1);
+  });
+
+  test("takes a click on the same spot once a double click's time has passed", () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date"] });
+    try {
+      const action = vi.fn();
+      openMenu([item("build", { subMenu: () => [item("city", { action })] })]);
+
+      tap("build", { clientX: 50, clientY: 50 });
+      vi.advanceTimersByTime(600);
+      tap("city", { clientX: 50, clientY: 50 });
+
+      expect(action).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("ignores a tap on a submenu on its way out", () => {
+    const action = vi.fn();
+    const menu = openMenu([
+      item("build", { subMenu: () => [item("city", { action })] }),
+    ]);
+    tap("build");
+    const back = document.querySelector(".center-button-hitbox")!;
+    back.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    back.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    tap("city");
+
+    expect(action).not.toHaveBeenCalled();
+    expect(menu.getCurrentLevel()).toBe(0);
+  });
+
+  test("opens with the centre button at its hovered size", () => {
+    openMenu([item("build")]);
+
+    expect(
+      document.querySelector(".center-button-visible")!.getAttribute("r"),
+    ).toBe("36");
+  });
 
   test.each([
     { reduce: true, blinks: 0, opacity: "0.5" },
