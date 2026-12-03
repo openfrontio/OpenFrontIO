@@ -1772,7 +1772,7 @@ export class StoreModal extends BaseModal {
       (group) => touches(group, shown) && !touches(group, shownOnDesktop),
     );
     const picks = this.dailyPicks(
-      new Set([...shown, ...keysIn(allSale)]),
+      new Set([...shown, ...keysIn(sale)]),
       DAILY_PICKS,
     );
     const packs = this.plutoniumPacks();

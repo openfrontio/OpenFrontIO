@@ -290,6 +290,23 @@ describe("store Featured layout test (store_featured_layout)", () => {
       );
     });
 
+    it("fills Daily picks from sale items On sale has no room for", async () => {
+      const sale = {
+        priceHard: 90,
+        listPriceHard: 120,
+        promotion: { percentOff: 25, endsAt: days(2) },
+      };
+      resolvedCatalog = ["a", "b", "c", "d", "e", "f", "g", "h"].map((name) =>
+        skin(name, sale),
+      );
+      const modal = await openStore();
+      const onSale = keysIn(section(modal, "sale"));
+      const picks = keysIn(section(modal, "picks"));
+      expect(onSale).toHaveLength(4);
+      expect(picks).toHaveLength(4);
+      expect(new Set([...onSale, ...picks]).size).toBe(8);
+    });
+
     it("keeps a new item on sale on desktop when a flash deal leads (xl row length)", async () => {
       // No matchMedia in jsdom: the store takes the xl row length, 4, so
       // featuredSections() drops all four new items from its own sale list.
