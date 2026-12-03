@@ -481,6 +481,21 @@ export class UserSettings {
     this.setString("settings.hudScale", value === null ? "auto" : `${value}`);
   }
 
+  /** The chosen notifications size, or null for automatic (see HudScale.ts). */
+  notificationScale(): number | null {
+    const value = parseFloat(
+      this.getString("settings.notificationScale", "auto"),
+    );
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+
+  setNotificationScale(value: number | null) {
+    this.setString(
+      "settings.notificationScale",
+      value === null ? "auto" : `${value}`,
+    );
+  }
+
   performanceOverlay() {
     return this.getBool(PERFORMANCE_OVERLAY_KEY, false);
   }

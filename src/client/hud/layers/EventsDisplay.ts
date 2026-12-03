@@ -1294,7 +1294,7 @@ export class EventsDisplay extends LitElement implements Controller {
     const spoken = this.events.filter((event) => event.spoken !== undefined);
     return html`
       <div
-        class="flex flex-col gap-1 w-full min-[1200px]:w-96"
+        class="flex flex-col gap-1 w-full min-[1200px]:w-96 max-w-full"
         @keydown=${keepPressKeysFromGame}
         @keyup=${keepPressKeysFromGame}
       >

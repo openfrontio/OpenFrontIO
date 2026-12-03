@@ -26,6 +26,34 @@ export function autoHudScale(width: number, height: number): number {
 }
 
 /**
+ * The notifications' size (the events column: chat, event feed, alliance
+ * requests), zoomed by `--hud-feed-scale` through the `hud-zoom-feed`
+ * utility. Options are absolute sizes, like the HUD's.
+ */
+export const NOTIFICATION_SCALE_OPTIONS: readonly number[] = [
+  0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5,
+];
+
+const FEED_AUTO_FACTOR = 1.15;
+const FEED_AUTO_MAX = 2.25;
+
+/**
+ * Automatic: a little larger than the HUD's share of a 1920x1080 screen, and
+ * past the HUD's cap on 4K, where text read at a glance is still small. From
+ * the unrounded ratio, so it grows smoothly from 1080p instead of jumping.
+ * Never below the HUD size in use: the feed shouldn't shrink next to it.
+ */
+export function autoNotificationScale(
+  hudScale: number,
+  width: number,
+  height: number,
+): number {
+  const ratio = Math.min(width / REFERENCE_WIDTH, height / REFERENCE_HEIGHT);
+  const scale = Math.round(ratio * FEED_AUTO_FACTOR * 20) / 20;
+  return Math.max(hudScale, Math.min(FEED_AUTO_MAX, scale));
+}
+
+/**
  * Whether the browser has standardized CSS zoom (Chrome 128, Firefox 126,
  * Safari 26.4). Older ones zoom without currentCSSZoom, which the HUD reads to
  * place what it positions, and measure zoomed boxes differently: the HUD
@@ -39,20 +67,28 @@ export function hudScaleSupported(): boolean {
 
 function apply(settings: UserSettings) {
   let scale = 1;
+  let feedScale = 1;
   if (hudScaleSupported()) {
+    const { innerWidth: width, innerHeight: height } = window;
     // The Steam shell zooms the whole page through its own UI scale setting,
     // which already shrinks the viewport this would measure.
-    const auto = isSteamShell()
-      ? 1
-      : autoHudScale(window.innerWidth, window.innerHeight);
-    scale = settings.hudScale() ?? auto;
+    const steam = isSteamShell();
+    scale = settings.hudScale() ?? (steam ? 1 : autoHudScale(width, height));
+    feedScale =
+      settings.notificationScale() ??
+      (steam ? scale : autoNotificationScale(scale, width, height));
   }
-  document.documentElement.style.setProperty("--hud-scale", `${scale}`);
+  const style = document.documentElement.style;
+  style.setProperty("--hud-scale", `${scale}`);
+  style.setProperty("--hud-feed-scale", `${feedScale}`);
 }
 
 let listening = false;
 
-/** Sets the HUD's zoom now and again whenever the window resizes. */
+/**
+ * Sets the HUD's and the notifications' zoom now and again whenever the
+ * window resizes.
+ */
 export function applyHudScale(settings: UserSettings) {
   apply(settings);
   if (listening) return;

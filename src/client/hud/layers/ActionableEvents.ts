@@ -36,7 +36,8 @@ type CardAction = "focus" | "accept" | "reject" | "renew" | "ignore";
 
 // The same flat block as the events feed above. The sentence starts in the
 // feed's 20px icon column, on the same edge as the event text.
-const LIST = "flex flex-col w-full min-[1200px]:w-96 pointer-events-auto";
+const LIST =
+  "flex flex-col w-full min-[1200px]:w-96 max-w-full pointer-events-auto";
 // A new card opens its height, so the feed above glides instead of jumping.
 // The card's space above it is a margin inside the opening part, so it
 // opens with the card.
