@@ -8,6 +8,7 @@ import {
   FORWARDED_TOUCH_CLICK,
 } from "../../InputHandler";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 import { getSvgAspectRatio, translateText } from "../../Utils";
 import {
   CenterButtonElement,
@@ -773,12 +774,18 @@ export class RadialMenu implements Controller {
       });
   }
 
+  // How long the menu takes to move between levels: no time at all under
+  // reduced motion, so a level is in place on the next frame.
+  private transitionMs(): number {
+    return prefersReducedMotion() ? 0 : this.config.menuTransitionDuration;
+  }
+
   private setupAnimations(
     menuGroup: d3.Selection<SVGGElement, unknown, null, undefined>,
   ) {
     menuGroup
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("opacity", 1)
       .style("transform", "scale(1)")
       .on("start", () => {
@@ -813,7 +820,7 @@ export class RadialMenu implements Controller {
         menuGroup.style("display", "block");
         menuGroup
           .transition()
-          .duration(this.config.menuTransitionDuration * 0.8)
+          .duration(this.transitionMs() * 0.8)
           .style("transform", "scale(1)")
           .style("opacity", 1);
 
@@ -824,7 +831,7 @@ export class RadialMenu implements Controller {
         menuGroup.style("display", "block");
         menuGroup
           .transition()
-          .duration(this.config.menuTransitionDuration * 0.8)
+          .duration(this.transitionMs() * 0.8)
           .style(
             "transform",
             `scale(${this.currentLevel === 1 ? "0.65" : "0.5"})`,
@@ -842,7 +849,7 @@ export class RadialMenu implements Controller {
         // Hide all other levels
         menuGroup
           .transition()
-          .duration(this.config.menuTransitionDuration * 0.5)
+          .duration(this.transitionMs() * 0.5)
           .style("transform", "scale(0.5)")
           .style("opacity", 0)
           .on("end", function () {
@@ -860,7 +867,7 @@ export class RadialMenu implements Controller {
 
     currentMenu
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", `scale(${this.currentLevel === 1 ? "0.65" : "0.5"})`)
       .style("opacity", 0.8)
       .on("end", () => {
@@ -920,7 +927,7 @@ export class RadialMenu implements Controller {
     // Animate the current submenu (sliding out)
     currentSubmenu
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", "scale(0.5)")
       .style("opacity", 0)
       .on("end", function () {
@@ -941,7 +948,7 @@ export class RadialMenu implements Controller {
       .style("transform", "scale(0.8)")
       .style("opacity", 0.3)
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", "scale(1)")
       .style("opacity", 1)
       .on("end", () => {
@@ -955,7 +962,7 @@ export class RadialMenu implements Controller {
   ) {
     previousMenu
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", "scale(1)")
       .style("opacity", 1)
       .on("end", () => {
@@ -1113,19 +1120,16 @@ export class RadialMenu implements Controller {
   private onCenterButtonHover(isHovering: boolean) {
     if (!this.isCenterButtonEnabled()) return;
 
-    const scale = isHovering ? 1.2 : 1;
-
-    this.menuElement
-      .select(".center-button-hitbox")
-      .transition()
-      .duration(200)
-      .attr("r", this.config.centerButtonSize * scale);
-
-    this.menuElement
-      .select(".center-button-visible")
-      .transition()
-      .duration(200)
-      .attr("r", this.config.centerButtonSize * scale);
+    const r = this.config.centerButtonSize * (isHovering ? 1.2 : 1);
+    const button = this.menuElement.selectAll(
+      ".center-button-hitbox, .center-button-visible",
+    );
+    // Under reduced motion it takes its size at once.
+    if (prefersReducedMotion()) {
+      button.interrupt().attr("r", r);
+    } else {
+      button.transition().duration(200).attr("r", r);
+    }
   }
 
   public isMenuVisible(): boolean {
@@ -1391,6 +1395,21 @@ export class RadialMenu implements Controller {
     const smallSize = iconSize * 0.8;
     const iconUrl = icon ?? "";
 
+    // The side that hasn't agreed yet blinks, or is dimmed under reduced
+    // motion.
+    const waiting = (img: SVGImageElement) => {
+      if (prefersReducedMotion()) {
+        img.setAttribute("opacity", disabled ? "0.25" : "0.5");
+        return;
+      }
+      const anim = document.createElementNS(ns, "animate");
+      anim.setAttribute("attributeName", "opacity");
+      anim.setAttribute("values", disabled ? "0.5;0.1;0.5" : "1;0.2;1");
+      anim.setAttribute("dur", "1.5s");
+      anim.setAttribute("repeatCount", "indefinite");
+      img.appendChild(anim);
+    };
+
     void getSvgAspectRatio(iconUrl).then((ratio) => {
       const width = smallSize * (ratio ?? 1);
       const gap = 2;
@@ -1405,14 +1424,7 @@ export class RadialMenu implements Controller {
       leftImg.setAttribute("y", (cy - smallSize / 2).toString());
       leftImg.setAttribute("opacity", disabled ? "0.5" : "1");
 
-      if (!myAgreed) {
-        const animLeft = document.createElementNS(ns, "animate");
-        animLeft.setAttribute("attributeName", "opacity");
-        animLeft.setAttribute("values", disabled ? "0.5;0.1;0.5" : "1;0.2;1");
-        animLeft.setAttribute("dur", "1.5s");
-        animLeft.setAttribute("repeatCount", "indefinite");
-        leftImg.appendChild(animLeft);
-      }
+      if (!myAgreed) waiting(leftImg);
 
       content.appendChild(leftImg);
 
@@ -1428,14 +1440,7 @@ export class RadialMenu implements Controller {
       rightImg.setAttribute("y", (cy - smallSize / 2).toString());
       rightImg.setAttribute("opacity", disabled ? "0.5" : "1");
 
-      if (!otherAgreed) {
-        const animRight = document.createElementNS(ns, "animate");
-        animRight.setAttribute("attributeName", "opacity");
-        animRight.setAttribute("values", disabled ? "0.5;0.1;0.5" : "1;0.2;1");
-        animRight.setAttribute("dur", "1.5s");
-        animRight.setAttribute("repeatCount", "indefinite");
-        rightImg.appendChild(animRight);
-      }
+      if (!otherAgreed) waiting(rightImg);
 
       content.appendChild(rightImg);
     });

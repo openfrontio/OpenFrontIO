@@ -1,11 +1,14 @@
 import { EventBus } from "@openfront/shared/EventBus";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { selectAll, timerFlush } from "d3";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   CloseRadialMenuEvent,
   RadialMenu,
 } from "../../src/client/hud/layers/RadialMenu";
 import {
   centerButtonElement,
+  MenuElement,
+  MenuElementParams,
   rootMenuElement,
 } from "../../src/client/hud/layers/RadialMenuElements";
 import {
@@ -13,6 +16,14 @@ import {
   FORWARDED_CLICK,
   FORWARDED_TOUCH_CLICK,
 } from "../../src/client/InputHandler";
+import { UserSettings } from "../../src/client/UserSettings";
+import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
+
+// jsdom can't load an icon to measure it.
+vi.mock("../../src/client/Utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Utils")>()),
+  getSvgAspectRatio: async () => 1,
+}));
 
 // jsdom has no layout, so there is no element under a point to forward to.
 function stubElementFromPoint(element: Element | null) {
@@ -277,4 +288,114 @@ describe("RadialMenu overlay click-through", () => {
 
     expect(closes).toHaveLength(0);
   });
+});
+
+describe("RadialMenu motion", () => {
+  const settings = new UserSettings();
+
+  beforeEach(() => {
+    // The canvas mock's DOMMatrix can't parse a CSS transform, which d3
+    // reads to interpolate the menu's scale.
+    vi.stubGlobal(
+      "DOMMatrix",
+      class {
+        isIdentity = true;
+      },
+    );
+  });
+
+  afterEach(() => {
+    selectAll(".radial-menu-container *").interrupt();
+    settings.setReduceMotion(null);
+    applyReducedMotion(settings);
+    document
+      .querySelectorAll(".radial-menu-container")
+      .forEach((el) => el.remove());
+    vi.unstubAllGlobals();
+  });
+
+  function setReduceMotion(on: boolean) {
+    settings.setReduceMotion(on);
+    applyReducedMotion(settings);
+  }
+
+  const item = (id: string, extra: Partial<MenuElement> = {}): MenuElement => ({
+    id,
+    name: id,
+    text: id,
+    disabled: () => false,
+    ...extra,
+  });
+
+  function openMenu(items: MenuElement[], params: object = {}) {
+    const root = item("root", { subMenu: () => items });
+    const radialMenu = new RadialMenu(new EventBus(), root, {
+      disabled: () => false,
+      action: () => {},
+    });
+    radialMenu.init();
+    radialMenu.setParams({
+      game: { inSpawnPhase: () => false },
+      ...params,
+    } as unknown as MenuElementParams);
+    radialMenu.showRadialMenu(100, 100);
+    return radialMenu;
+  }
+
+  function tap(id: string) {
+    const path = document.querySelector(`path[data-id="${id}"]`)!;
+    path.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    path.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  }
+
+  // The ring an item is on.
+  const levelOf = (id: string) =>
+    document
+      .querySelector(`path[data-id="${id}"]`)!
+      .closest<SVGGElement>("g[class^='menu-level-']")!;
+
+  test.each([
+    { reduce: true, opacity: "1" },
+    { reduce: false, opacity: "0" },
+  ])(
+    "puts a submenu in place on the frame after it opens: reduce $reduce",
+    ({ reduce, opacity }) => {
+      setReduceMotion(reduce);
+      openMenu([item("build", { subMenu: () => [item("city")] })]);
+
+      tap("build");
+      // Runs the timers due now: the first frame of the menu's transitions.
+      timerFlush();
+
+      expect(levelOf("city").style.opacity).toBe(opacity);
+    },
+  );
+
+  test.each([
+    { reduce: true, blinks: 0, opacity: "0.5" },
+    { reduce: false, blinks: 1, opacity: "1" },
+  ])(
+    "dims the side yet to agree to extend: reduce $reduce",
+    async ({ reduce, blinks, opacity }) => {
+      setReduceMotion(reduce);
+      openMenu([item("extend", { renderType: "allyExtend", icon: "" })], {
+        playerActions: {
+          interaction: {
+            allianceInfo: {
+              myPlayerAgreedToExtend: true,
+              otherAgreedToExtend: false,
+            },
+          },
+        },
+      });
+      const images = () =>
+        document.querySelectorAll('g[data-id="extend"] image');
+      await vi.waitFor(() => expect(images()).toHaveLength(2));
+
+      const [mine, theirs] = images();
+      expect(mine.getAttribute("opacity")).toBe("1");
+      expect(theirs.getAttribute("opacity")).toBe(opacity);
+      expect(theirs.querySelectorAll("animate")).toHaveLength(blinks);
+    },
+  );
 });
