@@ -21,11 +21,28 @@ ami ──HTTPS──> Cloudflare ──tunnel──> Pi : cloudflared ─┬─
   Cloudflare lui-même).
 - Un **compte Cloudflare** gratuit.
 
-> ⚠️ **Utilise le domaine nu**, par exemple `exemple.fr`, et non un
-> sous-domaine comme `jeu.exemple.fr`. Le jeu appelle aussi
-> `api.<ton domaine>`, et le certificat gratuit de Cloudflare ne couvre qu'un
-> niveau : `api.exemple.fr` marche, `api.jeu.exemple.fr` n'aurait pas de
-> certificat.
+### Le jeu sur un sous-domaine
+
+Le jeu n'occupe que **deux sous-domaines** de ton domaine. Le domaine
+lui-même (`exemple.fr`) et ses autres sous-domaines restent libres pour
+autre chose :
+
+| Adresse          | Sert à                                    |
+| ---------------- | ----------------------------------------- |
+| `jeu.exemple.fr` | le jeu (tu choisis le nom : `jeu`, `gf`…) |
+| `api.exemple.fr` | l'API factice qui répond 404 (nom imposé) |
+
+Dans `.env`, `SITE_DOMAIN` reste **le domaine nu** (`exemple.fr`) : c'est de
+lui que le jeu déduit l'adresse `api.exemple.fr`. Le nom du sous-domaine du
+jeu, lui, ne se règle que dans le tunnel (étape 4).
+
+> ⚠️ Ne mets pas `SITE_DOMAIN=jeu.exemple.fr` : le jeu appellerait alors
+> `api.jeu.exemple.fr`, et le certificat gratuit de Cloudflare ne couvre qu'un
+> niveau de sous-domaine. Pas de certificat, donc « Créer » et « Rejoindre »
+> restent grisés.
+>
+> Le nom `api` est imposé par le jeu : s'il sert déjà à autre chose sur ton
+> domaine, ce guide ne marche pas tel quel. Dis-le avant de commencer.
 
 ## 1. Préparer le Pi
 
@@ -56,12 +73,20 @@ Reconnecte-toi en SSH, puis vérifie : `docker run --rm hello-world`.
 
 ## 3. Mettre ton domaine sur Cloudflare
 
+Si ton domaine est **déjà sur Cloudflare** (acheté chez eux, ou déjà
+ajouté), saute cette étape.
+
 1. Sur cloudflare.com, clique sur **Add a domain**, entre ton domaine et
    choisis l'offre **Free**.
-2. Cloudflare te donne **deux serveurs de noms** (`xxx.ns.cloudflare.com`).
+2. Cloudflare recopie les enregistrements DNS existants du domaine. **Vérifie
+   la liste avant de continuer** : si ton domaine sert déjà à autre chose (un
+   site, des mails), ses enregistrements doivent y être, sinon cet autre
+   service tombera au changement de serveurs de noms. Ajoute à la main ceux
+   qui manquent (copie-les depuis l'interface de ton registrar).
+3. Cloudflare te donne **deux serveurs de noms** (`xxx.ns.cloudflare.com`).
    Chez le site où tu as acheté le domaine, remplace ses serveurs DNS par
    ces deux-là.
-3. Attends que Cloudflare affiche le domaine comme **Active** (de quelques
+4. Attends que Cloudflare affiche le domaine comme **Active** (de quelques
    minutes à quelques heures).
 
 ## 4. Créer le tunnel
@@ -75,8 +100,11 @@ Reconnecte-toi en SSH, puis vérifie : `docker run --rm hello-world`.
 
    | Subdomain | Domain       | Type | URL           |
    | --------- | ------------ | ---- | ------------- |
-   | _(vide)_  | `exemple.fr` | HTTP | `game:80`     |
+   | `jeu`     | `exemple.fr` | HTTP | `game:80`     |
    | `api`     | `exemple.fr` | HTTP | `api-stub:80` |
+
+   Le **Type** est bien `HTTP` : c'est la liaison entre le tunnel et le Pi.
+   Tes amis, eux, arrivent en HTTPS, que Cloudflare fournit tout seul.
 
    `game` et `api-stub` sont les noms des services dans `docker-compose.yml` :
    cloudflared les trouve tout seul sur le réseau Docker.
@@ -115,7 +143,7 @@ docker compose ps          # game, api-stub et cloudflared : "running"
 
 Puis, depuis n'importe quel navigateur :
 
-- `https://exemple.fr` affiche la page d'accueil de GrosFront ;
+- `https://jeu.exemple.fr` affiche la page d'accueil de GrosFront ;
 - `https://api.exemple.fr` affiche une **page vide en 404**. C'est voulu.
 
 Dans le jeu, le bouton **Créer** ne doit plus être grisé. Crée un lobby et

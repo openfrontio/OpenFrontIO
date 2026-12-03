@@ -11,6 +11,11 @@ name: 🍓 GrosFront image (Raspberry Pi)
 on:
   push:
     branches: [main]
+    # The image does not contain these: a guide or compose edit needs no
+    # rebuild (the Pi reads selfhost/pi straight from its git clone).
+    paths-ignore:
+      - "selfhost/**"
+      - "docs/**"
   # Run it by hand from the Actions tab, on any branch.
   workflow_dispatch:
 
