@@ -1712,6 +1712,7 @@
     "assigned_teams": "Assigned Teams",
     "auto_start_timer": "Time until the game starts automatically",
     "crowded": "Crowded modifier",
+    "disable_clan_tags": "Disable clan tags",
     "donate_gold": "Donate gold",
     "donate_troops": "Donate troops",
     "empty_team": "Empty",
@@ -2818,6 +2819,8 @@
     "unlocks": "Unlocks"
   },
   "private_lobby": {
+    "clan_team_full": "Your clan team is full. You will join automatically if a slot opens.",
+    "clan_team_promoted": "A spot opened up — you are now playing!",
     "disabled_units": "Disabled Units",
     "enter_id": "Enter Lobby ID",
     "error": "An error occurred. Please try again or contact support.",

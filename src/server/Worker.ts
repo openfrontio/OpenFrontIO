@@ -902,8 +902,17 @@ export async function startWorker() {
         // the verify was skipped, no identity update is passed: the stored
         // identity was screened at admission and must not be clobbered by
         // the coarser local fallback.
-        // If successful, skip the rest of the join authorization.
+        // If the pre-start reconnect introduces a new non-null clanTag, defer
+        // rejoin until getUserMe + resolveClanTag verify clan ownership.
+        const currentGame = gm.game(clientMsg.gameID);
+        const needsClanOwnershipCheck = needsPreStartClanOwnershipCheck({
+          verifySkipped,
+          gameStarted: currentGame?.hasStarted() ?? false,
+          stored: currentGame?.storedIdentity(persistentId) ?? null,
+          incomingClanTag: clanTag,
+        });
         if (
+          !needsClanOwnershipCheck &&
           gm.rejoinClient(
             ws,
             persistentId,
@@ -943,11 +952,26 @@ export async function startWorker() {
           // Verify token and get player permissions
           const result = await getUserMe(clientMsg.token);
           if (result.type === "error") {
+            const { code, reason } = userMeFailureClose(result);
+            if (
+              needsClanOwnershipCheck &&
+              code !== CloseCode.Unauthorized &&
+              !isSocketClosed(ws) &&
+              gm.rejoinClient(ws, persistentId, clientMsg.gameID, 0)
+            ) {
+              log.warn(
+                "Account lookup failed on pre-start clan change; reattached with stored identity",
+                {
+                  persistentID: persistentId,
+                  gameID: clientMsg.gameID,
+                },
+              );
+              return;
+            }
             log.warn(`Unauthorized: ${result.message}`, {
               persistentID: persistentId,
               gameID: clientMsg.gameID,
             });
-            const { code, reason } = userMeFailureClose(result);
             admissionGuard.rollback();
             ws.close(code, reason);
             return;
@@ -996,6 +1020,16 @@ export async function startWorker() {
           });
         }
         const resolvedClanTag = resolution.tag;
+
+        if (
+          needsClanOwnershipCheck &&
+          gm.rejoinClient(ws, persistentId, clientMsg.gameID, 0, {
+            username,
+            clanTag: resolvedClanTag,
+          })
+        ) {
+          return;
+        }
 
         const cosmeticResult = privilegeRefresher
           .get()
@@ -1205,7 +1239,10 @@ export function getListingEligibilityError(
       game.gameConfig.gameMode === GameMode.Team
         ? adjustForTeams(cap, game.gameConfig.playerTeams)
         : cap;
-    if (effectiveCap <= game.numPlayers()) {
+    const currentOrProjected = game.isListed()
+      ? game.numPlayers()
+      : game.projectedPlayerCountForMaxPlayers(effectiveCap);
+    if (effectiveCap <= currentOrProjected) {
       return "listing_max_players_too_low";
     }
     if (effectiveCap > MAX_HOSTED_LOBBY_PLAYERS) {
@@ -1213,4 +1250,22 @@ export function getListingEligibilityError(
     }
   }
   return null;
+}
+
+// Returns true when a pre-start reconnect introduces a new non-null clanTag
+// that must be checked against ownedClanTags via resolveClanTag() before
+// rejoinClient() can apply it.
+export function needsPreStartClanOwnershipCheck(opts: {
+  verifySkipped: boolean;
+  gameStarted: boolean;
+  stored: { username: string; clanTag: string | null } | null;
+  incomingClanTag: string | null;
+}): boolean {
+  if (opts.verifySkipped || opts.gameStarted || opts.stored === null) {
+    return false;
+  }
+  return (
+    opts.incomingClanTag !== null &&
+    opts.incomingClanTag !== opts.stored.clanTag
+  );
 }

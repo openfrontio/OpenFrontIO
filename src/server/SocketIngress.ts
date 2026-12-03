@@ -1,4 +1,4 @@
-import { ClientID } from "@openfront/engine-api/Schemas";
+import { ClientID, Intent } from "@openfront/engine-api/Schemas";
 import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
 import {
   ClientMessage,
@@ -20,11 +20,19 @@ export const KICK_REASON_INVALID_MESSAGE = "kick_reason.invalid_message";
 // is one player's word against another's. Ping and rejoin remain connection
 // housekeeping.
 const SPECTATOR_BLOCKED_MESSAGES = new Set([
-  "intent",
   "winner",
   "live_stats",
   "hash",
   "report",
+]);
+
+// Lobby and moderation intents a spectating host or admin may still issue;
+// IntentAuthorization downstream enforces host/admin permissions.
+const SPECTATOR_ALLOWED_INTENTS = new Set<Intent["type"]>([
+  "update_game_config",
+  "toggle_game_start_timer",
+  "kick_player",
+  "set_lobby_scenario",
 ]);
 
 // What the ingress needs from the game it feeds.
@@ -182,8 +190,14 @@ export class SocketIngress {
     }
     // A spectator is not in the simulation, so none of what it sends can be
     // game state. Without this, claiming to spectate is a way past the lobby
-    // cap and into the intent stream.
-    if (client.spectator && SPECTATOR_BLOCKED_MESSAGES.has(clientMsg.type)) {
+    // cap and into the intent stream. Lobby/moderation intents in
+    // SPECTATOR_ALLOWED_INTENTS pass through to IntentAuthorization.
+    if (
+      client.spectator &&
+      (SPECTATOR_BLOCKED_MESSAGES.has(clientMsg.type) ||
+        (clientMsg.type === "intent" &&
+          !SPECTATOR_ALLOWED_INTENTS.has(clientMsg.intent.type)))
+    ) {
       // Debug-only: a spectator probing blocked types produces one line per
       // message, which dominates warn volume at scale.
       this.log.debug(`dropping ${clientMsg.type} from spectator`, {
