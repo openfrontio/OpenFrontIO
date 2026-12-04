@@ -32,7 +32,7 @@
 
   --radius-hud-modal: 1.25rem;
 
-  --animate-hud-rise: hud-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-hud-rise: hud-rise 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
   @keyframes hud-rise {
     from {
       opacity: 0;
@@ -42,7 +42,7 @@
 
   /* A new important row with a tone: its tint lands at full strength and
      settles to its resting level. */
-  --animate-event-arrive: event-arrive 900ms ease-out;
+  --animate-event-arrive: event-arrive 600ms ease-out;
   @keyframes event-arrive {
     from {
       opacity: 1;
@@ -74,7 +74,7 @@
      space is clipped while it opens, and only then, so the card's shadow
      shows at rest. A browser that cannot interpolate fr rows shows the
      space at once. */
-  --animate-card-open: card-open 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-card-open: card-open 140ms cubic-bezier(0.22, 1, 0.36, 1);
   /* While the card is taller than its opening space, it is clipped with
      overflow too, not only painted away: the cards' scroller would count
      what spills out and show a scrollbar. */
@@ -89,53 +89,67 @@
       clip-path: inset(0);
     }
   }
-  --animate-card-rise: hud-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+  --animate-card-rise: hud-rise 140ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 
-  /* A gold gain popping up from the gold chip, for two seconds: in with a
-     small overshoot by 165 ms, settled by 270 ms, then up and out over the
-     last 420 ms. The animation is the pop's whole life: ControlPanel removes
-     the pop when it ends. */
-  --animate-gold-pop: gold-pop 2s both;
+  /* A gold gain popping up from the gold chip, for 1.8 s: it springs in by
+     280 ms (a little past full size, in a lighter green that settles), holds
+     with a 1px drift, and fades over the last 400 ms, rising 4px more: it
+     stays close to the chip. The animation is the pop's whole life:
+     ControlPanel removes the pop when it ends. */
+  --animate-gold-pop: gold-pop 1.8s both;
   @keyframes gold-pop {
     0% {
       opacity: 0;
-      transform: translateY(6px) scale(0.6);
-      animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
-    }
-    8.25% {
-      opacity: 1;
-      transform: translateY(-2px) scale(1.08);
-      animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
-    }
-    13.5% {
-      transform: none;
-    }
-    79% {
-      opacity: 1;
-      transform: none;
-      animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.2);
-    }
-    100% {
-      opacity: 0;
-      transform: translateY(-10px);
-    }
-  }
-  /* The same two seconds without movement, for reduced motion. */
-  --animate-gold-pop-fade: gold-pop-fade 2s both;
-  @keyframes gold-pop-fade {
-    79% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
-    }
-  }
-  /* A merged gain bumps the pop's amount. */
-  --animate-gold-pop-bump: gold-pop-bump 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  @keyframes gold-pop-bump {
-    from {
-      transform: scale(1.2);
+      transform: translateY(5px) scale(0.6);
       color: var(--color-green-200);
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    9% {
+      opacity: 1;
+      transform: translateY(-1px) scale(1.1);
+      color: var(--color-green-200);
+      animation-timing-function: cubic-bezier(0.33, 0, 0.2, 1);
+    }
+    16% {
+      transform: none;
+      color: var(--color-green-400);
+      animation-timing-function: linear;
+    }
+    78% {
+      opacity: 1;
+      transform: translateY(-1px);
+      animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-5px);
+    }
+  }
+  /* The same 1.8 s without movement, for reduced motion. */
+  --animate-gold-pop-fade: gold-pop-fade 1.8s both;
+  @keyframes gold-pop-fade {
+    78% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  /* A gain that joins the pop bumps its amount: up and back with a slight
+     bounce, in the lighter green. */
+  --animate-gold-pop-bump: gold-pop-bump 200ms;
+  @keyframes gold-pop-bump {
+    0% {
+      transform: scale(1);
+      animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1);
+    }
+    35% {
+      transform: scale(1.18);
+      color: var(--color-green-200);
+      animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+    100% {
+      transform: scale(1);
     }
   }
 
@@ -169,7 +183,7 @@
      it stays closed until EventsDisplay drops it when this ends. The row is
      a grid of one track for it, with no minimum, so padding cannot hold it
      open. A browser that cannot interpolate fr rows closes it in one step. */
-  --animate-event-out: event-out 300ms both;
+  --animate-event-out: event-out 200ms both;
   @keyframes event-out {
     from {
       grid-template-rows: minmax(0, 1fr);
@@ -217,12 +231,12 @@
   }
 
   /* An answered alliance card shows its answer, then folds its space away
-     over 280 ms: a yes holds for 880 ms, a no or an ignore for 640 ms.
+     over 120 ms: a yes holds for 360 ms, a no or an ignore for 280 ms.
      ActionableEvents removes the card when the fold ends. The space is
      clipped only while it folds, so the card's shadow shows while it holds. */
-  --animate-card-accepted: card-fold 280ms cubic-bezier(0.4, 0, 0.2, 1) 880ms
+  --animate-card-accepted: card-fold 120ms cubic-bezier(0.4, 0, 0.2, 1) 360ms
     forwards;
-  --animate-card-declined: card-fold 280ms cubic-bezier(0.4, 0, 0.2, 1) 640ms
+  --animate-card-declined: card-fold 120ms cubic-bezier(0.4, 0, 0.2, 1) 280ms
     forwards;
   @keyframes card-fold {
     from {
@@ -238,14 +252,14 @@
   }
   /* The same lives without the fold, for reduced motion: the card goes in
      one step at the end, and the animation still ends. */
-  --animate-card-accepted-still: card-fold 280ms steps(1, jump-end) 880ms
+  --animate-card-accepted-still: card-fold 120ms steps(1, jump-end) 360ms
     forwards;
-  --animate-card-declined-still: card-fold 280ms steps(1, jump-end) 640ms
+  --animate-card-declined-still: card-fold 120ms steps(1, jump-end) 280ms
     forwards;
   /* The icon of the button that answered pops once, as the other buttons
      close up around it. */
-  --animate-card-answer-pop: card-answer-pop 380ms
-    cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+  --animate-card-answer-pop: card-answer-pop 160ms
+    cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
   @keyframes card-answer-pop {
     from {
       transform: scale(0.5);

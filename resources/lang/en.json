@@ -3885,6 +3885,8 @@
     "random_name_style_desc": "Choose the name format used by the random name button next to your name.",
     "random_name_style_label": "Random Name Style",
     "random_name_tribe": "Tribe (e.g. Roman Empire)",
+    "reduce_motion_desc": "Things appear in place instead of sliding, and nothing pulses for show. Starts from your system setting.",
+    "reduce_motion_label": "Reduce motion",
     "render_debug_gui": "Render Debug GUI",
     "render_debug_gui_desc": "Toggle the renderer tuning panel",
     "replay_viewer_desc": "Open replays with rewind controls. Off opens the classic replay.",

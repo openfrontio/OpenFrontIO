@@ -89,7 +89,7 @@ const OVERSCAN_ROWS = 4;
 const GLIDE_MAX_ROWS = 4;
 const GLIDE_MAX_DISTANCE = 3;
 const GLIDE: KeyframeAnimationOptions = {
-  duration: 220,
+  duration: 160,
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
 };
 // A mouse on the list holds the rows in place while it aims, which takes
@@ -140,7 +140,7 @@ const HEADER_ICON_SIZE = 15;
 // Always drawn, so a header keeps its width when it becomes the sorted one.
 // Down for descending, which is what a first click gives.
 const CHEVRON =
-  "shrink-0 transition-transform duration-200 motion-reduce:transition-none";
+  "shrink-0 transition-transform duration-120 motion-reduce:transition-none";
 // Where the chevron sits, so the header's icon or text lines up with the
 // values below. Before an end-aligned visual, so both end on the same edge.
 // Out of the flow at the cell's end for a centred one, with its width as
@@ -868,7 +868,7 @@ export abstract class StatsTable extends LitElement {
             borderBottomWidth: "0px",
             opacity: 0,
           },
-          { duration: 220, easing: "ease-in", fill: "forwards" },
+          { duration: 140, easing: "ease-in", fill: "forwards" },
         )
         .finished.then(forget, forget);
     }

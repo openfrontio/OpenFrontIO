@@ -205,6 +205,7 @@ import {
   installSafariPinchZoomBlocker,
 } from "./utilities/DisableSafariPinchZoom";
 import { playerProfileRouteArgs } from "./utilities/PlayerProfileUrl";
+import { applyReducedMotion } from "./utilities/ReducedMotion";
 import {
   apexPathFor,
   currentPagePath,
@@ -459,6 +460,7 @@ class Client {
       String(this.userSettings.hudOpacity()),
     );
     applyHudScale(this.userSettings);
+    applyReducedMotion(this.userSettings);
 
     flushReloadToast();
 

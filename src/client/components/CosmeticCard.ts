@@ -228,13 +228,13 @@ if (!document.getElementById(COSMETIC_CARD_STYLE_ID)) {
     }
     /* Unlike the legendary hover, a flash item glows all the time, so it
        calms to a steady outline rather than pulsing and spinning. */
-    @media (prefers-reduced-motion: reduce) {
-      cosmetic-card [data-cosmetic-shell][data-cosmetic-flash],
-      cosmetic-card:hover [data-cosmetic-shell][data-cosmetic-flash] {
-        animation: none;
-        box-shadow: 0 0 0 2px var(--color-aquarius), 0 0 14px color-mix(in srgb, var(--color-aquarius) 60%, transparent);
-      }
-      [data-cosmetic-flash-ring] { display: none; }
+    :where(:root.reduce-motion) cosmetic-card [data-cosmetic-shell][data-cosmetic-flash],
+    :where(:root.reduce-motion) cosmetic-card:hover [data-cosmetic-shell][data-cosmetic-flash] {
+      animation: none;
+      box-shadow: 0 0 0 2px var(--color-aquarius), 0 0 14px color-mix(in srgb, var(--color-aquarius) 60%, transparent);
+    }
+    :where(:root.reduce-motion) [data-cosmetic-flash-ring] {
+      display: none;
     }
   `;
   document.head.appendChild(style);
