@@ -1,4 +1,4 @@
-import { PlayerType } from "@openfront/engine-api/game/GameTypes";
+import { PlayerType, UnitType } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import { CrowdControlController } from "../../src/client/crowdcontrol/CrowdControlController";
 import {
@@ -6,10 +6,7 @@ import {
   CrowdControlService,
 } from "../../src/client/crowdcontrol/CrowdControlService";
 import { TransformHandler } from "../../src/client/TransformHandler";
-import {
-  PauseGameIntentEvent,
-  SendCrowdControlIntentEvent,
-} from "../../src/client/Transport";
+import { SendCrowdControlIntentEvent } from "../../src/client/Transport";
 import { GameView } from "../../src/client/view";
 
 // A tile across the streamer's single border tile.
@@ -36,12 +33,16 @@ function harness(
     others?: Other[];
     tiles?: number;
     troops?: number;
+    gold?: bigint;
+    attacks?: { retreating: boolean }[];
+    structures?: { type: UnitType; markedForDeletion?: boolean }[];
     disabled?: string[];
   } = {},
 ) {
   let tick = 0;
   let acceptsIntents = true;
   let immunity = false;
+  let nationImmunity = false;
   let paused = false;
   let spawned = true;
   let spawnPhase = false;
@@ -57,13 +58,20 @@ function harness(
   }));
   const me = {
     smallID: () => ME,
+    type: () => PlayerType.Human,
     hasSpawned: () => spawned,
     isAlive: () => true,
     troops: () => opts.troops ?? 10_000,
     numTilesOwned: () => opts.tiles ?? 1_000,
-    units: () => [],
+    gold: () => opts.gold ?? 100_000n,
+    units: () =>
+      (opts.structures ?? []).map((u) => ({
+        type: () => u.type,
+        isUnderConstruction: () => false,
+        markedForDeletion: () => (u.markedForDeletion === true ? 300 : false),
+      })),
     alliances: () => [],
-    outgoingAttacks: () => [],
+    outgoingAttacks: () => opts.attacks ?? [],
     isFriendly: (p: Other) => p.friendly === true || p.team === true,
     isOnSameTeam: (p: Other) => p.team === true,
     borderTiles: () => Promise.resolve({ borderTiles: new Set([0]) }),
@@ -80,6 +88,7 @@ function harness(
     }),
     ticks: () => tick,
     isSpawnImmunityActive: () => immunity,
+    isNationSpawnImmunityActive: () => nationImmunity,
     myPlayer: () => me,
     players: () => [me, ...others],
     playerBySmallID: (id: number) => others.find((o) => o.smallID === id),
@@ -149,6 +158,7 @@ function harness(
     eventBus,
     setAcceptsIntents: (a: boolean) => (acceptsIntents = a),
     setImmunity: (i: boolean) => (immunity = i),
+    setNationImmunity: (i: boolean) => (nationImmunity = i),
     setPaused: (p: boolean) => (paused = p),
     setSpawned: (s: boolean) => (spawned = s),
     setSpawnPhase: (s: boolean) => (spawnPhase = s),
@@ -235,26 +245,17 @@ describe("CrowdControlController", () => {
     h.controller.stop();
   });
 
-  test("a cancel while paused stops the effect once the game resumes", () => {
+  test("a cancel while paused sends the stop at once, ahead of later effects", () => {
     const h = harness({ crowdControl: true });
     h.apply("famine", 20);
     h.setPaused(true);
     vi.advanceTimersByTime(250);
     h.handler()!.cancel("famine");
-    expect(h.intents).toEqual(["famine"]);
+    expect(h.intents).toEqual(["famine", "stop:famine"]);
     h.setPaused(false);
     vi.advanceTimersByTime(250);
-    expect(h.intents).toEqual(["famine", "stop:famine"]);
-    h.controller.stop();
-  });
-
-  test("refuses effects once this client has sent a pause", () => {
-    const h = harness({ crowdControl: true });
-    h.eventBus.emit(new PauseGameIntentEvent(true));
-    expect(h.apply("plague").status).toBe("failTemporary");
-    // The server never took it.
-    vi.advanceTimersByTime(5_000);
-    expect(h.apply("plague")).toEqual({ status: "success" });
+    h.apply("famine", 20);
+    expect(h.intents).toEqual(["famine", "stop:famine", "famine"]);
     h.controller.stop();
   });
 
@@ -390,6 +391,92 @@ describe("CrowdControlController", () => {
     h.setImmunity(false);
     expect(h.apply("nuke_strike")).toEqual({ status: "success" });
     h.controller.stop();
+  });
+
+  test("berserk is refunded when every neighbour is spawn immune", async () => {
+    const h = harness({
+      crowdControl: true,
+      across: [
+        { land: true, owner: 2 },
+        { land: true, owner: 3 },
+      ],
+      others: [{ smallID: 2 }, { smallID: 3, nation: true }],
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    h.setImmunity(true);
+    h.setNationImmunity(true);
+    expect(h.apply("berserk").status).toBe("failTemporary");
+    h.setNationImmunity(false);
+    expect(h.apply("berserk")).toEqual({ status: "success" });
+    h.controller.stop();
+
+    const open = harness({
+      crowdControl: true,
+      across: [{ land: true }, { land: true, owner: 2 }],
+      others: [{ smallID: 2 }],
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    open.setImmunity(true);
+    expect(open.apply("berserk")).toEqual({ status: "success" });
+    open.controller.stop();
+  });
+
+  test("cold_feet needs an attack that isn't already retreating", () => {
+    const retreating = harness({
+      crowdControl: true,
+      attacks: [{ retreating: true }],
+    });
+    expect(retreating.apply("cold_feet").status).toBe("failTemporary");
+    retreating.controller.stop();
+
+    const h = harness({
+      crowdControl: true,
+      attacks: [{ retreating: true }, { retreating: false }],
+    });
+    expect(h.apply("cold_feet")).toEqual({ status: "success" });
+    h.controller.stop();
+  });
+
+  test("building effects skip a building marked for deletion", () => {
+    const deleting = harness({
+      crowdControl: true,
+      structures: [{ type: UnitType.City, markedForDeletion: true }],
+    });
+    expect(deleting.apply("earthquake").status).toBe("failTemporary");
+    expect(deleting.apply("renovation").status).toBe("failTemporary");
+    deleting.controller.stop();
+
+    const h = harness({
+      crowdControl: true,
+      structures: [{ type: UnitType.City }],
+    });
+    expect(h.apply("earthquake")).toEqual({ status: "success" });
+    expect(h.apply("renovation")).toEqual({ status: "success" });
+    h.controller.stop();
+  });
+
+  test("quarter effects need at least four to take a quarter of", () => {
+    const h = harness({
+      crowdControl: true,
+      gold: 3n,
+      troops: 3,
+      others: [{ smallID: 2, gold: 3n }],
+    });
+    expect(h.apply("tax_gold").status).toBe("failTemporary");
+    expect(h.apply("plague").status).toBe("failTemporary");
+    expect(h.apply("robin_hood").status).toBe("failTemporary");
+    h.controller.stop();
+
+    const rich = harness({
+      crowdControl: true,
+      gold: 4n,
+      troops: 4,
+      others: [{ smallID: 2, gold: 4n }],
+    });
+    expect(rich.apply("tax_gold")).toEqual({ status: "success" });
+    expect(rich.apply("plague")).toEqual({ status: "success" });
+    expect(rich.apply("robin_hood")).toEqual({ status: "success" });
+    rich.controller.stop();
   });
 
   test("troop boosts are refunded at the troop cap", () => {

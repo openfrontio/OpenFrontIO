@@ -5,10 +5,7 @@ import {
 } from "@openfront/engine-api/Schemas";
 import { EventBus } from "@openfront/shared/EventBus";
 import { TransformHandler } from "../TransformHandler";
-import {
-  PauseGameIntentEvent,
-  SendCrowdControlIntentEvent,
-} from "../Transport";
+import { SendCrowdControlIntentEvent } from "../Transport";
 import { showToast, translateText } from "../Utils";
 import { GameView } from "../view";
 import {
@@ -33,9 +30,6 @@ import {
 const TICK_MS = 250;
 const NEIGHBOURHOOD_MS = 1_000;
 const SHAKE_PX = 6;
-// How long a pause this client sent counts before the view shows it, in case
-// the server never takes it.
-const PAUSE_SENT_MS = 5_000;
 
 const FILTERS: Partial<Record<TimedEffect, string>> = {
   grayscale: "grayscale(1)",
@@ -67,17 +61,6 @@ export class CrowdControlController {
   private near: Neighbourhood | null = null;
   private nearReadAt = -Infinity;
   private nearPending = false;
-  // The server pauses as soon as a pause intent reaches it and drops every
-  // other intent until it resumes, before the view shows the pause. So a
-  // pause this client sent counts from the moment it's sent, and stops for
-  // effects cancelled meanwhile wait for the resume.
-  private pauseSent: boolean | null = null;
-  private pauseSentAt = 0;
-  private pendingStops = new Set<CrowdControlTimedEffect>();
-  private onPauseSent = (e: PauseGameIntentEvent) => {
-    this.pauseSent = e.paused;
-    this.pauseSentAt = performance.now();
-  };
 
   constructor(
     private service: CrowdControlService,
@@ -97,7 +80,6 @@ export class CrowdControlController {
     });
     this.lastTickAt = performance.now();
     this.lastGameTick = this.gameView.ticks();
-    this.eventBus.on(PauseGameIntentEvent, this.onPauseSent);
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.service.enterGame();
     this.reportAvailability();
@@ -107,7 +89,6 @@ export class CrowdControlController {
     if (this.timer === null) return;
     clearInterval(this.timer);
     this.timer = null;
-    this.eventBus.off(PauseGameIntentEvent, this.onPauseSent);
     for (const id of [...this.active.keys()]) this.end(id, true);
     this.service.setEffectHandler(null);
     this.service.leaveGame();
@@ -123,7 +104,7 @@ export class CrowdControlController {
     if (me === null || !me.hasSpawned() || !me.isAlive()) {
       return { status: "failTemporary", message: "Player is not in play" };
     }
-    if (this.isPaused()) {
+    if (this.gameView.isPaused()) {
       return { status: "failTemporary", message: "Game is paused" };
     }
 
@@ -225,14 +206,6 @@ export class CrowdControlController {
     );
   }
 
-  private isPaused(): boolean {
-    return (
-      this.gameView.isPaused() ||
-      (this.pauseSent === true &&
-        performance.now() - this.pauseSentAt < PAUSE_SENT_MS)
-    );
-  }
-
   private isRunning(effect: TimedEffect): boolean {
     for (const a of this.active.values()) {
       if (a.effect === effect) return true;
@@ -264,7 +237,6 @@ export class CrowdControlController {
     const paused = this.gameView.isPaused();
     if (paused !== this.paused) {
       this.paused = paused;
-      this.pauseSent = null;
       for (const a of this.active.values()) {
         this.service.reportTimed(
           a.requestID,
@@ -274,14 +246,6 @@ export class CrowdControlController {
       }
     }
     if (paused) return;
-    if (!this.isPaused()) {
-      for (const effect of this.pendingStops) {
-        this.eventBus.emit(
-          new SendCrowdControlIntentEvent(effect, undefined, true),
-        );
-      }
-      this.pendingStops.clear();
-    }
 
     for (const a of [...this.active.values()]) {
       a.remainingMs -= isTimedGameEffect(a.effect) ? gameElapsed : elapsed;
@@ -315,7 +279,10 @@ export class CrowdControlController {
   private reportAvailability(): void {
     const me = this.gameView.myPlayer();
     const screen =
-      me !== null && me.hasSpawned() && me.isAlive() && !this.isPaused();
+      me !== null &&
+      me.hasSpawned() &&
+      me.isAlive() &&
+      !this.gameView.isPaused();
     this.service.setAvailable("screen", screen);
     this.service.setAvailable(
       "gameplay",
@@ -334,13 +301,11 @@ export class CrowdControlController {
     if (report) {
       this.service.reportTimed(requestID, "timedEnd");
     } else if (isTimedGameEffect(active.effect)) {
-      if (this.isPaused()) {
-        this.pendingStops.add(active.effect);
-      } else {
-        this.eventBus.emit(
-          new SendCrowdControlIntentEvent(active.effect, undefined, true),
-        );
-      }
+      // The servers keep crowd_control intents through a pause, so a stop
+      // sent now still lands before anything bought after the resume.
+      this.eventBus.emit(
+        new SendCrowdControlIntentEvent(active.effect, undefined, true),
+      );
     }
     this.render();
   }

@@ -34,6 +34,10 @@ import {
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { andFN, manhattanDistFN } from "@openfront/engine-lib/game/GameMapImpl";
+import {
+  isSpawnImmune,
+  spawnImmunityBlocksAttack,
+} from "@openfront/engine-lib/game/SpawnImmunity";
 import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
@@ -1921,24 +1925,17 @@ export class PlayerImpl implements Player {
   }
 
   public isImmune(): boolean {
-    if (this.type() === PlayerType.Human) {
-      return this.mg.isSpawnImmunityActive();
-    }
-    if (this.type() === PlayerType.Nation) {
-      return this.mg.isNationSpawnImmunityActive();
-    }
-    return false;
+    return isSpawnImmune(this, this.mg);
   }
 
   public canAttackPlayer(
     player: Player,
     treatAFKFriendly: boolean = false,
   ): boolean {
-    if (this.type() !== PlayerType.Human) {
-      // Only human attackers respect PVP immunity
-      return !this.isFriendly(player, treatAFKFriendly);
-    }
-    return !player.isImmune() && !this.isFriendly(player, treatAFKFriendly);
+    return (
+      !spawnImmunityBlocksAttack(this, player, this.mg) &&
+      !this.isFriendly(player, treatAFKFriendly)
+    );
   }
 
   public canAttack(tile: TileRef): boolean {

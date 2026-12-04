@@ -9,6 +9,7 @@ import {
   CrowdControlTimedEffect,
   CrowdControlTimedEffects,
 } from "@openfront/engine-api/Schemas";
+import { spawnImmunityBlocksAttack } from "@openfront/engine-lib/game/SpawnImmunity";
 import type { GameView, PlayerView } from "../view";
 
 // Screen effects only change what the streamer sees, so they skip the engine
@@ -96,6 +97,20 @@ function hasRival(me: PlayerView, near: Neighbourhood | null): boolean {
   return near === null || near.rivals.some((r) => !me.isFriendly(r));
 }
 
+// The rivals the engine's berserk can attack (Player.canAttackPlayer).
+function hasAttackableRival(
+  me: PlayerView,
+  game: GameView,
+  near: Neighbourhood | null,
+): boolean {
+  return (
+    near === null ||
+    near.rivals.some(
+      (r) => !me.isFriendly(r) && !spawnImmunityBlocksAttack(me, r, game),
+    )
+  );
+}
+
 function canNuke(game: GameView): boolean {
   return (
     !game.config().isUnitDisabled(UnitType.AtomBomb) &&
@@ -126,8 +141,11 @@ const PRECONDITIONS: Partial<Record<CrowdControlGameEffect, Precondition>> = {
   pirate_warship: (_, game, near) =>
     !game.config().isUnitDisabled(UnitType.Warship) && (near?.coast ?? true),
   rebel_nation: (me) => me.numTilesOwned() > CROWD_CONTROL_LAND_MIN,
+  // The engine takes a quarter, rounded down.
+  tax_gold: (me) => me.gold() >= 4n,
+  plague: (me) => Math.floor(me.troops() / 4) > 0,
   robin_hood: (me, game) =>
-    game.players().some((p) => p !== me && p.isAlive() && p.gold() > 0n),
+    game.players().some((p) => p !== me && p.isAlive() && p.gold() >= 4n),
   land_grab: (_, __, near) => near?.unownedLand ?? true,
   border_dispute: (me, _, near) =>
     me.numTilesOwned() > 1 &&
@@ -137,21 +155,26 @@ const PRECONDITIONS: Partial<Record<CrowdControlGameEffect, Precondition>> = {
   adrenaline: belowMaxTroops,
   charm_offensive: hasNation,
   diplomatic_incident: hasNation,
-  berserk: (me, _, near) =>
+  berserk: (me, game, near) =>
     Math.floor(me.troops() / 5) > 0 &&
-    (near?.openLand === true || hasRival(me, near)),
+    (near?.openLand === true || hasAttackableRival(me, game, near)),
   boomtown: (_, game) => !game.config().isUnitDisabled(UnitType.City),
   fortify: (_, game) => !game.config().isUnitDisabled(UnitType.DefensePost),
   earthquake: (me) => hasStructure(me, () => true),
   renovation: (me) => hasStructure(me, (t) => t !== UnitType.DefensePost),
   backstab: (me) => me.alliances().length > 0,
-  cold_feet: (me) => me.outgoingAttacks().length > 0,
+  cold_feet: (me) => me.outgoingAttacks().some((a) => !a.retreating),
 };
 
 function hasStructure(me: PlayerView, ok: (t: UnitType) => boolean): boolean {
   return me
     .units(...STRUCTURES)
-    .some((u) => ok(u.type()) && !u.isUnderConstruction());
+    .some(
+      (u) =>
+        ok(u.type()) &&
+        !u.isUnderConstruction() &&
+        u.markedForDeletion() === false,
+    );
 }
 
 export function isScreenEffect(id: string): id is CrowdControlScreenEffect {

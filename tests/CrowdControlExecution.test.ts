@@ -206,6 +206,15 @@ describe("CrowdControlExecution", () => {
     expect(player.troops()).toBeLessThan(10_000 * 0.85);
   });
 
+  test("berserk leaves a spawn-immune neighbour alone", () => {
+    (game.config() as TestConfig).setSpawnImmunityDuration(600);
+    // Enough to take every open tile along the streamer's border.
+    neighbour(PlayerType.Human, 10_000);
+    run("berserk");
+    expect(player.outgoingAttacks()).toHaveLength(0);
+    expect(player.troops()).toBeGreaterThanOrEqual(10_000);
+  });
+
   test("cold_feet calls off running attacks", () => {
     const rival = neighbour(PlayerType.Human, 200);
     game.addExecution(new AttackExecution(5_000, player, rival.id()));
