@@ -87,7 +87,7 @@ const ICON_STATE: Record<BuildState, string> = {
 // Without a keyboard (a touch screen nobody has typed on) there are no keys
 // to show: the column's icons are then 24px (KEYLESS).
 const CONTENT =
-  "grid min-w-0 grid-cols-[auto_minmax(0.75rem,auto)] grid-rows-[0.75rem_0.625rem] items-center gap-x-0.5 gap-y-0.5 side-bar:size-full side-bar:[container-type:size] side-bar:grid-cols-1 side-bar:grid-rows-[1fr_auto_1fr] side-bar:gap-0 side-bar:justify-items-center";
+  "grid min-w-0 grid-rows-[0.75rem_0.625rem] items-center gap-x-0.5 gap-y-0.5 side-bar:size-full side-bar:[container-type:size] side-bar:grid-cols-1 side-bar:grid-rows-[1fr_auto_1fr] side-bar:gap-0 side-bar:justify-items-center";
 const ICON = "col-start-1 row-span-2 side-bar:row-[2]";
 // With a key over it, the column's icon is as big as in a row: in a 26px tile
 // a larger one would touch the sides. On the shortest tiles (under 38.5px) it
@@ -96,13 +96,19 @@ const ICON_KEYED = "side-bar:[@container(height<36.5px)]:[zoom:0.85]";
 // A 48px column tile holds a key, an icon and a lock only with the icon 2px
 // smaller. A shorter one drops the key instead (HOTKEY_LOCKED).
 const ICON_CROWDED = "side-bar:[@container(height>=46px)]:[zoom:0.9]";
+// The row's columns: the icon, then the key over the count or the lock. With
+// nothing for the second (no key, no lock, and no count: a bomb never has
+// one, and below lg no tile shows it), one column keeps the icon in the
+// middle.
+const COLUMNS = {
+  two: "grid-cols-[auto_minmax(0.75rem,auto)]",
+  countOnly: "grid-cols-[auto_minmax(0.75rem,auto)] max-lg:grid-cols-1",
+  one: "grid-cols-1",
+} as const;
 // Without keys the column is 30px wide and its icon 24px. Over a lock the
-// icon fits from 40.5px tall; on shorter tiles it is 19px. Below lg a row
-// shows no count, so an open tile has nothing beside its icon: one column
-// keeps the icon in the middle.
+// icon fits from 40.5px tall; on shorter tiles it is 19px.
 const KEYLESS = {
   tile: "side-bar:min-w-7.5",
-  content: "max-lg:grid-cols-1",
   open: "side-bar:[zoom:1.2]",
   locked:
     "side-bar:[@container(height>=38.5px)]:[zoom:1.2] side-bar:[@container(height<38.5px)]:[zoom:0.95]",
@@ -921,7 +927,11 @@ export class UnitDisplay extends LitElement implements Controller {
         >
           <div
             class="${CONTENT} ${
-              hotkey || state === "locked" ? "" : KEYLESS.content
+              hotkey || state === "locked"
+                ? COLUMNS.two
+                : number === null
+                  ? COLUMNS.one
+                  : COLUMNS.countOnly
             }"
           >
             <of-icon

@@ -1950,6 +1950,43 @@ describe("what a build tile holds", () => {
     });
   });
 
+  // Nothing beside the icon: one column, so the icon stays in the middle.
+  test("a tile with nothing beside its icon has one column", async () => {
+    await withCoarsePointer(async () => {
+      const { display } = makeDisplay();
+      try {
+        await own(display, 1000n);
+        const player = display.game.myPlayer() as any;
+        player.units = (type?: UnitType) =>
+          type === UnitType.MissileSilo ? [{}] : [];
+        display.requestUpdate();
+        await display.updateComplete;
+
+        const content = (unit: string) =>
+          classes(part(display, unit, '[role="button"] > div'));
+        // A bomb has no count at any width.
+        expect(content("atom_bomb")).toContain("grid-cols-1");
+        expect(content("atom_bomb")).not.toContain(
+          "grid-cols-[auto_minmax(0.75rem,auto)]",
+        );
+        // A city's count shows from lg, so it keeps the second column there.
+        expect(content("city")).toEqual(
+          expect.arrayContaining([
+            "grid-cols-[auto_minmax(0.75rem,auto)]",
+            "max-lg:grid-cols-1",
+          ]),
+        );
+        // A locked tile keeps the column for its lock.
+        expect(content("warship")).toContain(
+          "grid-cols-[auto_minmax(0.75rem,auto)]",
+        );
+        expect(content("warship")).not.toContain("max-lg:grid-cols-1");
+      } finally {
+        display.remove();
+      }
+    });
+  });
+
   // A tablet with a Bluetooth keyboard and no mouse: once it types, the keys
   // work, so the column shows them as it does with a mouse.
   test("shows the keys in the column once a touch screen's keyboard is detected", async () => {
