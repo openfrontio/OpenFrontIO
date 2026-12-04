@@ -66,6 +66,7 @@ export enum GameMapType {
   GreatLakes = "Great Lakes", // map-generator/assets/maps/greatlakes/info.json
   GulfOfGuinea = "Gulf Of Guinea", // map-generator/assets/maps/gulfofguinea/info.json
   GulfOfMexico = "Gulf Of Mexico", // map-generator/assets/maps/gulfofmexico/info.json
+  GulfOfOb = "Gulf of Ob", // map-generator/assets/maps/gulfofob/info.json
   GulfOfStLawrence = "Gulf of St. Lawrence", // map-generator/assets/maps/gulfofstlawrence/info.json
   Halkidiki = "Halkidiki", // map-generator/assets/maps/halkidiki/info.json
   Hawaii = "Hawaii", // map-generator/assets/maps/hawaii/info.json
@@ -1687,6 +1688,16 @@ export const maps: readonly MapInfo[] = [
     author: "LounNight",
     descriptionKey: "map_description.gulfofmexico",
     location: { lat: 25, lon: -90 },
+  },
+  {
+    id: "GulfOfOb",
+    type: GameMapType.GulfOfOb,
+    translationKey: "map.gulfofob",
+    categories: ["new", "asia"],
+    defaultNationCount: 18,
+    author: "jaziciz",
+    descriptionKey: "map_description.gulfofob",
+    location: { lat: 69.3, lon: 73.3 },
   },
   {
     id: "GulfOfStLawrence",
