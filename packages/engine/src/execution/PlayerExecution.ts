@@ -21,6 +21,7 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
+import { ParatrooperExecution } from "./ParatrooperExecution";
 
 const TICKS_PER_CLUSTER_CALC = 20;
 
@@ -868,6 +869,33 @@ export class PlayerExecution implements Execution {
     return 0;
   }
 
+  /**
+   * Whether this player's paratroopers hold a landing zone inside the given
+   * bounds. A drop deep in enemy land is a pocket with no coast and no free
+   * land around it, which the enclosure rules would hand to the surrounding
+   * player at once, however many troops are in it. While the beachhead lasts
+   * (paratrooperBeachheadTicks) the pocket stays, so the landing force can
+   * break out to a coast, open land or its own territory. Bounds, not tiles:
+   * the border cluster that gets checked does not list a drop tile that has
+   * since become interior, but its bounding box still encloses it.
+   */
+  private isShieldedBeachhead(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+  ): boolean {
+    for (const exec of this.mg.executions()) {
+      if (!(exec instanceof ParatrooperExecution)) continue;
+      const drop = exec.beachheadFor(this.player);
+      if (drop === null) continue;
+      const x = this.map.x(drop);
+      const y = this.map.y(drop);
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) return true;
+    }
+    return false;
+  }
+
   private removeCluster(
     cluster: readonly TileRef[],
     minX?: number,
@@ -910,6 +938,11 @@ export class PlayerExecution implements Execution {
         if (x > maxX) maxX = x;
         if (y > maxY) maxY = y;
       }
+    }
+
+    // GrosFront: a paratrooper landing zone is shielded for a while.
+    if (this.isShieldedBeachhead(minX, minY, maxX, maxY)) {
+      return false;
     }
 
     const pinched = isPinched ?? this.hasDiagonalPinch(cluster);

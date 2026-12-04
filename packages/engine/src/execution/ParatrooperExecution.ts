@@ -2,6 +2,10 @@
 // range covers the drop tile, flies straight there and drops them. They land
 // and attack like a boat landing, minus a jump loss, and need no coast. A
 // fighter that shoots the plane down kills every trooper on board.
+//
+// After the landing the execution lives on as the beachhead: PlayerExecution
+// asks it (beachheadFor) before handing an enclosed pocket to its captor, so
+// the landing zone is not taken back at once for want of a coast.
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   MessageType,
@@ -10,6 +14,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import {
   zFinite,
+  zInt,
   zPlayerRef,
   zRef,
   zTile,
@@ -36,6 +41,8 @@ export class ParatrooperExecution implements Execution {
   private mg: Game;
   private pathFinder: SteppingPathFinder<TileRef>;
   private plane: Unit | undefined;
+  /** Tick the landing zone stops being shielded; null while still flying. */
+  private beachheadUntil: number | null = null;
 
   constructor(
     private attacker: Player,
@@ -115,7 +122,27 @@ export class ParatrooperExecution implements Execution {
     }
   }
 
+  /**
+   * The drop tile, while the landing zone is shielded from annexation and
+   * still `player`'s; null for anyone else's, before the landing and after.
+   */
+  beachheadFor(player: Player): TileRef | null {
+    if (
+      !this.active ||
+      this.beachheadUntil === null ||
+      this.attacker !== player ||
+      this.mg.owner(this.dst) !== player
+    ) {
+      return null;
+    }
+    return this.dst;
+  }
+
   tick(ticks: number): void {
+    if (this.beachheadUntil !== null) {
+      if (ticks >= this.beachheadUntil) this.active = false;
+      return;
+    }
     if (!this.active || this.plane === undefined) {
       this.active = false;
       return;
@@ -130,7 +157,7 @@ export class ParatrooperExecution implements Execution {
     for (let i = 0; i < steps; i++) {
       const result = this.pathFinder.next(this.plane.tile(), this.dst);
       if (result.status === PathStatus.COMPLETE) {
-        this.land();
+        this.land(ticks);
         return;
       }
       if (result.status === PathStatus.NEXT) {
@@ -144,11 +171,13 @@ export class ParatrooperExecution implements Execution {
     }
   }
 
-  private land(): void {
+  private land(ticks: number): void {
     const plane = this.plane!;
     this.active = false;
     const onBoard = plane.troops();
     plane.delete(false);
+    // Gone: a snapshot must not point at a deleted unit.
+    this.plane = undefined;
 
     const target: Player | TerraNullius = this.mg.owner(this.dst);
     // The tile became ours or a friend's while in the air: troops come home.
@@ -168,6 +197,9 @@ export class ParatrooperExecution implements Execution {
     this.mg.addExecution(
       new AttackExecution(landed, this.attacker, target.id(), this.dst, false),
     );
+    // Stay alive as the beachhead until the shield runs out.
+    this.beachheadUntil = ticks + this.mg.config().paratrooperBeachheadTicks();
+    this.active = true;
   }
 
   isActive(): boolean {
@@ -183,6 +215,7 @@ export class ParatrooperExecution implements Execution {
       attacker: w.player(this.attacker),
       dst: this.dst,
       troops: this.troops,
+      beachheadUntil: this.beachheadUntil,
     });
   }
 
@@ -196,6 +229,7 @@ export class ParatrooperExecution implements Execution {
     this.attacker = r.player(s.attacker);
     this.dst = s.dst;
     this.troops = s.troops;
+    this.beachheadUntil = s.beachheadUntil;
   }
 }
 
@@ -207,12 +241,17 @@ const ParatrooperStateSchema = z.object({
   attacker: zPlayerRef(),
   dst: zTile(),
   troops: zFinite().nullable(),
+  /** Null while flying. */
+  beachheadUntil: zInt().nullable(),
 });
 type ParatrooperState = z.infer<typeof ParatrooperStateSchema>;
 
 export const ParatrooperExecutionSnapshot = execSnapshotType({
   name: "Paratrooper",
-  version: 1,
+  version: 2,
   schema: ParatrooperStateSchema,
   cls: () => ParatrooperExecution,
+  migrations: {
+    1: (d) => ({ ...d, beachheadUntil: null }),
+  },
 });

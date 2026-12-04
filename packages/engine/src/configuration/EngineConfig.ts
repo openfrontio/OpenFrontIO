@@ -753,6 +753,17 @@ export class EngineConfig extends Config {
     return 0.1;
   }
 
+  /**
+   * Ticks a paratrooper landing zone is shielded from annexation (2 minutes).
+   * A landing deep inside enemy land is a pocket with no coast and no free
+   * land around it, which the enclosure rule hands to the surrounding player
+   * at the next cluster pass whatever the troops inside. The shield is the
+   * time the landing force has to break out of the pocket.
+   */
+  paratrooperBeachheadTicks(): number {
+    return 1200;
+  }
+
   /** Distance at which a fighter engages an enemy plane. */
   fighterRange(): number {
     return 40;
