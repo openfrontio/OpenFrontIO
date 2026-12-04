@@ -94,7 +94,12 @@ const NEIGHBOUR_BELOW_ROWS = 7;
 // Rows the player chose may take this much of the window's height.
 // In a window too short for that, they give way to it, down to one row:
 // only Auto keeps its five-row floor.
-const CHOSEN_ROWS_ROOM = "[--stats-room:50dvh] [--stats-floor:1]";
+// A phone on its side has the panel in a column at the left, clear of most
+// of the map: the rows may fill it to its bottom (its own limit is the
+// window less 80px, its bar and the header less 74px more than stats-rows
+// counts).
+const CHOSEN_ROWS_ROOM =
+  "[--stats-room:50dvh] [--stats-floor:1] max-lg:landscape:[--stats-room:calc(100dvh-(4.625rem+var(--game-health-offset,0px))*var(--hud-zoom,1))]";
 // Rows glide to a new rank. More rows in view than this changing place in
 // one refresh is a reshuffle (early in a game most rows trade places every
 // second): they snap. A row from further away glides the last few rows.

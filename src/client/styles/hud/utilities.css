@@ -91,7 +91,8 @@
    the top bar and the header (74px), eight at most, or --stats-max-rows when
    another table has to fit under it.
    Rows the player chose (--stats-rows, 3 to 10) are shown as chosen, in
-   --stats-room (half the window's height, set with them) under the header.
+   --stats-room (set with them: half the window's height, or on a phone on
+   its side down to the panel's bottom) under the header.
    In a window too short for them they give way to it: below 1024px wide
    down to five (or the count chosen, if fewer), so a phone never shows
    fewer than Auto does there; from 1024px wide down to --stats-floor rows
