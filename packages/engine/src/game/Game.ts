@@ -733,6 +733,8 @@ export interface Game extends GameLike {
   sharedWaterComponents(player: Player): Set<number> | null;
   /** Incremented each time the water navigation graph is rebuilt (e.g. after nuke terrain change). */
   waterGraphVersion(): number;
+  /** True when the simulation has no transient deferred-rebuild state that a snapshot restore wouldn't reproduce. */
+  isSafeToSnapshot(): boolean;
 
   /** Queue a land tile for conversion to water (batched every few ticks). Tile must be unowned. */
   queueWaterConversion(tile: TileRef): void;

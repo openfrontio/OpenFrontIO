@@ -42,6 +42,8 @@ export type WorkerMessageType =
   | "transport_ship_spawn_result"
   | "snapshot"
   | "snapshot_result"
+  | "snapshot_data"
+  | "snapshot_data_result"
   | "read_snapshot_header"
   | "read_snapshot_header_result"
   | "extract_snapshot"
@@ -69,6 +71,12 @@ export interface InitMessage extends BaseWorkerMessage {
   map: MapFiles;
   /** Resume from this game snapshot instead of starting a new game. */
   snapshot?: Uint8Array;
+  /**
+   * Whether to run scenario nation assignments when restoring a snapshot.
+   * Defaults to true (fresh scenario starts); live game reconnects pass false
+   * because the live snapshot already contains assigned human players.
+   */
+  applyScenarioAssignments?: boolean;
   /**
    * The scenario editor's engine: takes editor_command messages, which any
    * other worker rejects, and starts with no executions, since it never
@@ -237,6 +245,25 @@ export interface ReadSnapshotHeaderResultMessage extends BaseWorkerMessage {
   error?: string;
 }
 
+/**
+ * Captures unencoded snapshot data on the engine worker and transfers its
+ * typed-array buffers out so encoding, gzip, and persistence run off-worker.
+ */
+export interface SnapshotDataMessage extends BaseWorkerMessage {
+  type: "snapshot_data";
+  gitCommit?: string;
+  /** Bypass the pendingTurns === 0 check (e.g. on clean leave). */
+  force?: boolean;
+}
+
+export interface SnapshotDataResultMessage extends BaseWorkerMessage {
+  type: "snapshot_data_result";
+  data: unknown | null;
+  tick?: number;
+  captureMs?: number;
+  skipped?: "busy" | "unsafe";
+}
+
 export interface HumanStatsMessage extends BaseWorkerMessage {
   type: "human_stats";
 }
@@ -311,6 +338,7 @@ export type MainThreadMessage =
   | AttackClusteredPositionsMessage
   | TransportShipSpawnMessage
   | SnapshotMessage
+  | SnapshotDataMessage
   | ReadSnapshotHeaderMessage
   | ExtractSnapshotMessage
   | HumanStatsMessage
@@ -333,6 +361,7 @@ export type WorkerMessage =
   | AttackClusteredPositionsResultMessage
   | TransportShipSpawnResultMessage
   | SnapshotResultMessage
+  | SnapshotDataResultMessage
   | ReadSnapshotHeaderResultMessage
   | ExtractSnapshotResultMessage
   | ExtractSnapshotErrorMessage

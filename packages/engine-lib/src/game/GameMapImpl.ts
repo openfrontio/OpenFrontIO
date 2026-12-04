@@ -638,12 +638,19 @@ export class GameMapImpl implements GameMap {
     const defense: TileRef[] = [];
     const falloutMask = 1 << GameMapImpl.FALLOUT_BIT;
     const defenseMask = 1 << GameMapImpl.DEFENSE_BONUS_BIT;
+    const flagMask = falloutMask | defenseMask;
     const state = this.state;
     for (let i = 0; i < state.length; i++) {
       const v = state[i];
-      if (v & falloutMask) fallout.push(i);
-      if (v & defenseMask) defense.push(i);
+      if ((v & flagMask) !== 0) {
+        if ((v & falloutMask) !== 0) fallout.push(i);
+        if ((v & defenseMask) !== 0) defense.push(i);
+      }
     }
+    const falloutArr = new Uint32Array(fallout.length);
+    for (let i = 0; i < fallout.length; i++) falloutArr[i] = fallout[i];
+    const defenseArr = new Uint32Array(defense.length);
+    for (let i = 0; i < defense.length; i++) defenseArr[i] = defense[i];
     return {
       width: this.width_,
       height: this.height_,
@@ -651,8 +658,8 @@ export class GameMapImpl implements GameMap {
       editTiles,
       editOriginal: this.editOriginal.slice(0, this.editCount),
       editCurrent,
-      fallout: Uint32Array.from(fallout),
-      defense: Uint32Array.from(defense),
+      fallout: falloutArr,
+      defense: defenseArr,
       numLandTiles: this.numLandTiles_,
       waterVersion: this.waterVersion_,
       numTilesWithFallout: this._numTilesWithFallout,

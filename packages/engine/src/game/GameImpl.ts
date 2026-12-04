@@ -1761,6 +1761,12 @@ export class GameImpl implements Game {
   waterGraphVersion(): number {
     return this._waterManager.waterGraphVersion();
   }
+  isSafeToSnapshot(): boolean {
+    return this._waterManager.isGraphStableForSnapshot(
+      this._ticks,
+      WaterPathFinder.STAGGER_SPREAD,
+    );
+  }
   getWaterComponent(tile: TileRef): number | null {
     return this._waterManager.getWaterComponent(tile);
   }

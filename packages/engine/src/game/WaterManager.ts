@@ -236,6 +236,33 @@ export class WaterManager {
     return this._waterGraphVersion;
   }
 
+  /**
+   * True when the water graph matches current terrain and any post-rebuild
+   * ship pathfinder stagger window has elapsed, so a snapshot taken at this
+   * tick restores with identical water routing.
+   */
+  isGraphStableForSnapshot(
+    currentTick: number,
+    staggerSpread: number,
+  ): boolean {
+    if (this._pendingWaterTiles.size > 0) {
+      return false;
+    }
+    if (this.disableNavMesh) {
+      return true;
+    }
+    if (this._waterGraphDirty) {
+      return false;
+    }
+    if (
+      this._waterGraphVersion > 0 &&
+      currentTick - this._waterGraphLastRebuildTick < staggerSpread
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   miniWaterHPA(): PathFinder<number> | null {
     return this._miniWaterHPA;
   }

@@ -107,6 +107,12 @@ export class WorkerClient {
      * instead of loading the game's map.
      */
     private editorMap?: MapFiles,
+    /**
+     * Whether restoring `snapshotToRestore` should run scenario nation
+     * assignments. True for fresh scenario starts; false for live game
+     * reconnect snapshots where players are already assigned.
+     */
+    private applyScenarioAssignments = true,
   ) {
     this.messageHandlers = new Map();
   }
@@ -186,6 +192,7 @@ export class WorkerClient {
         clientID: this.clientID,
         map,
         snapshot: this.snapshotToRestore,
+        applyScenarioAssignments: this.applyScenarioAssignments,
         editor: this.editorMap !== undefined,
       };
       worker.postMessage(init, mapFilesTransfer(map));
@@ -267,6 +274,47 @@ export class WorkerClient {
         type: "snapshot",
         id: messageId,
         gitCommit,
+      });
+    });
+  }
+
+  /**
+   * Captures unencoded snapshot data on the engine worker so encoding,
+   * compression, and IndexedDB persistence can run asynchronously off-worker.
+   */
+  snapshotData(
+    gitCommit?: string,
+    force = false,
+  ): Promise<{
+    data: unknown | null;
+    tick?: number;
+    captureMs?: number;
+    skipped?: "busy" | "unsafe";
+  }> {
+    return new Promise((resolve, reject) => {
+      if (!this.isInitialized || !this.worker) {
+        reject(new Error("Worker not initialized"));
+        return;
+      }
+
+      const messageId = generateID();
+
+      this.messageHandlers.set(messageId, (message) => {
+        if (message.type === "snapshot_data_result") {
+          resolve({
+            data: message.data,
+            tick: message.tick,
+            captureMs: message.captureMs,
+            skipped: message.skipped,
+          });
+        }
+      });
+
+      this.worker.postMessage({
+        type: "snapshot_data",
+        id: messageId,
+        gitCommit,
+        force,
       });
     });
   }

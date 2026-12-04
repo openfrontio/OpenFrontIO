@@ -1,0 +1,378 @@
+import { GameID } from "@openfront/engine-api/Schemas";
+import { generateID } from "@openfront/shared/SharedUtil";
+import { LiveSnapshotStore, liveSnapshotStore } from "./LiveSnapshotStore";
+
+export interface LiveSnapshotWorkerSource {
+  snapshotData(
+    gitCommit?: string,
+    force?: boolean,
+  ): Promise<{
+    data: unknown | null;
+    tick?: number;
+    captureMs?: number;
+    skipped?: "busy" | "unsafe";
+  }>;
+}
+
+export interface SnapshotEncoder {
+  encode(
+    data: unknown,
+  ): Promise<{ bytes: Uint8Array; compressed: boolean } | null>;
+  terminate(): void;
+}
+
+export interface LiveSnapshotSchedulerConfig {
+  /** Base interval between live snapshots (ms). */
+  baseIntervalMs?: number;
+  /** Maximum backoff interval when captures are slow (ms). */
+  maxIntervalMs?: number;
+  /** Don't snapshot before this tick (early game reloads instantly). */
+  minTick?: number;
+  /** Tick duration threshold considered calm on normal devices (ms). */
+  calmTickMs?: number;
+  /** Extra wait past targetIntervalMs before adapting to slow devices (ms). */
+  slowDeviceGraceMs?: number;
+  /** Hard upper bound on deferral past targetIntervalMs (ms). */
+  maxDeferMs?: number;
+  /** Capture duration above which the interval doubles (ms). */
+  slowCaptureMs?: number;
+  /** Capture duration below which a backed-off interval recovers (ms). */
+  fastCaptureMs?: number;
+  /** Sliding window of recent ticks tracked for slow-device detection. */
+  tickWindowSize?: number;
+  /** Minimum staleness before capturing on tab hide (ms). */
+  hideMinAgeMs?: number;
+}
+
+const DEFAULTS: Required<LiveSnapshotSchedulerConfig> = {
+  baseIntervalMs: 30_000,
+  maxIntervalMs: 120_000,
+  minTick: 200,
+  calmTickMs: 35,
+  slowDeviceGraceMs: 30_000,
+  maxDeferMs: 60_000,
+  slowCaptureMs: 50,
+  fastCaptureMs: 20,
+  tickWindowSize: 300,
+  hideMinAgeMs: 15_000,
+};
+
+function collectTransferables(value: unknown): ArrayBuffer[] {
+  const seen = new Set<ArrayBuffer>();
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (cur === null || typeof cur !== "object") continue;
+    if (ArrayBuffer.isView(cur)) {
+      const buf = cur.buffer;
+      if (buf instanceof ArrayBuffer && buf.byteLength > 0) {
+        seen.add(buf);
+      }
+      continue;
+    }
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i++) stack.push(cur[i]);
+      continue;
+    }
+    for (const v of Object.values(cur as Record<string, unknown>)) {
+      if (v !== null && typeof v === "object") stack.push(v);
+    }
+  }
+  return [...seen];
+}
+
+class WorkerSnapshotEncoder implements SnapshotEncoder {
+  private workerPromise: Promise<Worker> | null = null;
+  private worker: Worker | null = null;
+  private pending = new Map<
+    string,
+    (res: { bytes: Uint8Array; compressed: boolean } | null) => void
+  >();
+  private terminated = false;
+
+  private async getWorker(): Promise<Worker | null> {
+    if (this.terminated) return null;
+    if (this.worker) return this.worker;
+    this.workerPromise ??=
+      import("@openfront/engine/worker/SnapshotEncoder.worker?worker&inline").then(
+        ({ default: EncoderWorker }) => {
+          const w: Worker = new EncoderWorker();
+          w.addEventListener(
+            "message",
+            (
+              e: MessageEvent<{
+                id: string;
+                bytes: Uint8Array | null;
+                compressed: boolean;
+              }>,
+            ) => {
+              const cb = this.pending.get(e.data.id);
+              if (!cb) return;
+              this.pending.delete(e.data.id);
+              cb(
+                e.data.bytes
+                  ? { bytes: e.data.bytes, compressed: e.data.compressed }
+                  : null,
+              );
+            },
+          );
+          w.addEventListener("error", () => {
+            for (const cb of this.pending.values()) cb(null);
+            this.pending.clear();
+          });
+          if (this.terminated) {
+            w.terminate();
+          } else {
+            this.worker = w;
+          }
+          return w;
+        },
+      );
+    try {
+      const w = await this.workerPromise;
+      return this.terminated ? null : w;
+    } catch {
+      return null;
+    }
+  }
+
+  async encode(
+    data: unknown,
+  ): Promise<{ bytes: Uint8Array; compressed: boolean } | null> {
+    const worker = await this.getWorker();
+    if (!worker) return null;
+    const id = generateID();
+    return new Promise((resolve) => {
+      this.pending.set(id, resolve);
+      const transfers = collectTransferables(data);
+      worker.postMessage({ id, data }, transfers);
+    });
+  }
+
+  terminate(): void {
+    this.terminated = true;
+    for (const cb of this.pending.values()) cb(null);
+    this.pending.clear();
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+  }
+}
+
+/**
+ * Coordinates periodic, low-impact live game snapshots:
+ * 1. Waits for calm ticks (or adapts to slow devices that never dip below
+ *    the calm cap, using a rolling window of recent tick durations).
+ * 2. Captures plain snapshot data synchronously on the engine worker at a
+ *    safe tick boundary (pendingTurns === 0 and stable water graph).
+ * 3. Transfers typed-array buffers zero-copy to a lightweight background
+ *    encoder worker for binary encoding + gzip, then persists to IndexedDB.
+ */
+export class LiveSnapshotScheduler {
+  private readonly cfg: Required<LiveSnapshotSchedulerConfig>;
+  private readonly encoder: SnapshotEncoder;
+  private readonly tickSamples: number[] = [];
+  private tickSampleIdx = 0;
+
+  private targetIntervalMs: number;
+  private lastSnapshotAt: number;
+  private lastSnapshotTick = 0;
+  private inFlight = false;
+  private stopped = false;
+  private pendingPersist: Promise<void> | null = null;
+
+  constructor(
+    private readonly gameID: GameID,
+    private readonly gitCommit: string,
+    private readonly worker: LiveSnapshotWorkerSource,
+    private readonly store: LiveSnapshotStore = liveSnapshotStore,
+    config: LiveSnapshotSchedulerConfig = {},
+    encoder?: SnapshotEncoder,
+    private readonly now: () => number = () => Date.now(),
+  ) {
+    this.cfg = { ...DEFAULTS, ...config };
+    this.targetIntervalMs = this.cfg.baseIntervalMs;
+    this.lastSnapshotAt = this.now();
+    this.encoder = encoder ?? new WorkerSnapshotEncoder();
+  }
+
+  /** Exposed for diagnostics and tests. */
+  currentIntervalMs(): number {
+    return this.targetIntervalMs;
+  }
+
+  /** Exposed for diagnostics and tests. */
+  lastCapturedTick(): number {
+    return this.lastSnapshotTick;
+  }
+
+  /**
+   * Called after each tick update reaches the client. Decides whether to
+   * trigger a non-blocking snapshot capture on this tick.
+   */
+  onTick(params: {
+    tick: number;
+    inSpawnPhase: boolean;
+    catchingUp: boolean;
+    paused: boolean;
+    tickDurationMs: number | undefined;
+  }): void {
+    if (this.stopped || !this.gitCommit) return;
+
+    if (
+      params.tickDurationMs !== undefined &&
+      Number.isFinite(params.tickDurationMs)
+    ) {
+      if (this.tickSamples.length < this.cfg.tickWindowSize) {
+        this.tickSamples.push(params.tickDurationMs);
+      } else {
+        this.tickSamples[this.tickSampleIdx] = params.tickDurationMs;
+        this.tickSampleIdx = (this.tickSampleIdx + 1) % this.cfg.tickWindowSize;
+      }
+    }
+
+    if (
+      this.inFlight ||
+      params.inSpawnPhase ||
+      params.catchingUp ||
+      params.paused ||
+      params.tick < this.cfg.minTick ||
+      params.tick <= this.lastSnapshotTick
+    ) {
+      return;
+    }
+
+    const elapsed = this.now() - this.lastSnapshotAt;
+    if (elapsed < this.targetIntervalMs) {
+      return;
+    }
+
+    const tickMs = params.tickDurationMs ?? 0;
+    if (!this.isTickCalmEnough(tickMs, elapsed)) {
+      return;
+    }
+
+    void this.capture(false);
+  }
+
+  /**
+   * Triggers a best-effort snapshot when the tab is hidden or the player is
+   * leaving, provided enough time has passed since the last checkpoint.
+   */
+  onVisibilityHidden(params: {
+    tick: number;
+    inSpawnPhase: boolean;
+    catchingUp: boolean;
+  }): void {
+    if (
+      this.stopped ||
+      !this.gitCommit ||
+      this.inFlight ||
+      params.inSpawnPhase ||
+      params.catchingUp ||
+      params.tick < this.cfg.minTick ||
+      params.tick <= this.lastSnapshotTick
+    ) {
+      return;
+    }
+    if (this.now() - this.lastSnapshotAt < this.cfg.hideMinAgeMs) {
+      return;
+    }
+    void this.capture(true);
+  }
+
+  /**
+   * Stops scheduling new snapshots. Any already-captured snapshot finishing
+   * encoding/saving in the background encoder is allowed to complete before
+   * the encoder worker is terminated.
+   */
+  stop(): void {
+    this.stopped = true;
+    const inflight = this.pendingPersist;
+    if (inflight) {
+      void inflight.finally(() => this.encoder.terminate());
+    } else {
+      this.encoder.terminate();
+    }
+  }
+
+  private isTickCalmEnough(tickMs: number, elapsedMs: number): boolean {
+    if (tickMs <= this.cfg.calmTickMs) {
+      return true;
+    }
+    const overDueMs = elapsedMs - this.targetIntervalMs;
+    if (overDueMs >= this.cfg.maxDeferMs) {
+      return true;
+    }
+    if (
+      overDueMs >= this.cfg.slowDeviceGraceMs &&
+      this.tickSamples.length > 0
+    ) {
+      let minMs = Infinity;
+      for (let i = 0; i < this.tickSamples.length; i++) {
+        if (this.tickSamples[i] < minMs) minMs = this.tickSamples[i];
+      }
+      // On slow devices whose baseline ticks never drop under calmTickMs,
+      // snapshot on a tick that is relatively calm for that device.
+      const adaptiveCap = Math.min(75, minMs + 15);
+      return tickMs <= adaptiveCap;
+    }
+    return false;
+  }
+
+  private adjustInterval(captureMs: number | undefined): void {
+    if (captureMs === undefined) return;
+    if (captureMs > this.cfg.slowCaptureMs) {
+      this.targetIntervalMs = Math.min(
+        this.cfg.maxIntervalMs,
+        this.targetIntervalMs * 2,
+      );
+    } else if (
+      captureMs < this.cfg.fastCaptureMs &&
+      this.targetIntervalMs > this.cfg.baseIntervalMs
+    ) {
+      this.targetIntervalMs = Math.max(
+        this.cfg.baseIntervalMs,
+        Math.floor(this.targetIntervalMs / 2),
+      );
+    }
+  }
+
+  private async capture(force: boolean): Promise<void> {
+    if (this.inFlight || this.stopped) return;
+    this.inFlight = true;
+    try {
+      const res = await this.worker.snapshotData(this.gitCommit, force);
+      if (res.data === null || res.tick === undefined) {
+        // Skipped ("busy" or "unsafe") — retry on a later calm tick.
+        return;
+      }
+
+      this.adjustInterval(res.captureMs);
+      this.lastSnapshotAt = this.now();
+      this.lastSnapshotTick = res.tick;
+
+      const capturedTick = res.tick;
+      const persistTask = (async () => {
+        const encoded = await this.encoder.encode(res.data);
+        if (!encoded) return;
+        await this.store.save({
+          gameID: this.gameID,
+          tick: capturedTick,
+          gitCommit: this.gitCommit,
+          savedAt: this.now(),
+          compressed: encoded.compressed,
+          bytes: encoded.bytes,
+        });
+      })();
+      this.pendingPersist = persistTask;
+      await persistTask;
+    } catch (err) {
+      console.warn("live snapshot capture failed:", err);
+    } finally {
+      this.pendingPersist = null;
+      this.inFlight = false;
+    }
+  }
+}

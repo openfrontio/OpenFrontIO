@@ -20,6 +20,7 @@ import {
   PlayerProfileResultMessage,
   ReadSnapshotHeaderResultMessage,
   RunTurnsResultMessage,
+  SnapshotDataResultMessage,
   SnapshotResultMessage,
   TransportShipSpawnResultMessage,
   WorkerMessage,
@@ -29,7 +30,10 @@ import {
   createGameRunnerFromSnapshot,
   GameRunner,
 } from "../GameRunner";
-import { readSnapshotHeader } from "../snapshot/GameSnapshot";
+import {
+  collectSnapshotTransferables,
+  readSnapshotHeader,
+} from "../snapshot/GameSnapshot";
 import { extractSnapshot } from "../snapshot/SnapshotExtractor";
 
 const ctx: Worker = self as any;
@@ -193,6 +197,7 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
                   message.clientID,
                   message.map,
                   gameUpdate,
+                  message.applyScenarioAssignments ?? true,
                 ).then((gr) => {
                   // The page's view starts empty, so the first tick carries
                   // the state the snapshot restored.
@@ -479,6 +484,55 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
           snapshot,
         } as SnapshotResultMessage,
         snapshot ? [snapshot.buffer] : [],
+      );
+      break;
+    }
+    case "snapshot_data": {
+      if (!gameRunner) {
+        throw new Error("Game runner not initialized");
+      }
+      const gr = await gameRunner;
+      if (!message.force && gr.pendingTurns() > 0) {
+        sendMessage({
+          type: "snapshot_data_result",
+          id: message.id,
+          data: null,
+          skipped: "busy",
+        } as SnapshotDataResultMessage);
+        break;
+      }
+      if (!gr.isSafeToSnapshot()) {
+        sendMessage({
+          type: "snapshot_data_result",
+          id: message.id,
+          data: null,
+          skipped: "unsafe",
+        } as SnapshotDataResultMessage);
+        break;
+      }
+      let data: unknown = null;
+      let tick: number | undefined;
+      let captureMs: number | undefined;
+      let transfers: Transferable[] = [];
+      try {
+        const start = performance.now();
+        const raw = gr.snapshotData(message.gitCommit);
+        captureMs = performance.now() - start;
+        tick = raw.tick;
+        data = raw;
+        transfers = collectSnapshotTransferables(raw);
+      } catch (error) {
+        console.error("Failed to capture snapshot data:", error);
+      }
+      out.postMessage(
+        {
+          type: "snapshot_data_result",
+          id: message.id,
+          data,
+          tick,
+          captureMs,
+        } as SnapshotDataResultMessage,
+        transfers,
       );
       break;
     }
