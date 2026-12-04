@@ -90,11 +90,12 @@
    rows; from 1024px wide, as many as fit in 30% of the window's height under
    the top bar and the header (74px), eight at most, or --stats-max-rows when
    another table has to fit under it.
-   Rows the player chose (--stats-rows, 3 to 10) are shown as chosen, fewer
-   below 1024px wide (five at most) and in a window too short to give them
-   --stats-room (half its height, set with them) under the header: there
-   they give way to it, down to --stats-floor rows (one, set with them),
-   where Auto keeps its five. */
+   Rows the player chose (--stats-rows, 3 to 10) are shown as chosen. Below
+   1024px wide they follow Auto's rule there: five at most, whatever the
+   window's height. From 1024px wide they may take --stats-room (half the
+   window's height, set with them) under the header, and in a window too
+   short for them they give way to it, down to --stats-floor rows (one, set
+   with them), where Auto keeps its five. */
 @utility stats-rows {
   --stats-row: 1.5rem;
   max-height: calc(
