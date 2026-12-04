@@ -130,7 +130,7 @@ export const COLUMN_DEFS: readonly ColumnDef[] = [
     id: "player",
     labelKey: "leaderboard.player",
     headerVisual: { kind: "icon", icon: "player" },
-    // The table widens it on large windows (--stats-name) and adds the
+    // The table sizes it from the game's names (--stats-name) and adds the
     // colour chip's room (--stats-chip), so names keep theirs. It gives up
     // the room a host leaves at the table's end (--stats-end-track), so the
     // table keeps its width.

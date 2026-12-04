@@ -4,17 +4,18 @@ import { repeat } from "lit/directives/repeat.js";
 import { TICKS_PER_SECOND } from "../hud/GameTicks";
 import { keepPressKeysFromGame } from "../hud/HudKeys";
 import { COLUMN_MEANING } from "../hud/layers/ColumnTooltip";
-import "./OfIcon";
 import {
   type ColumnAlignment,
   type ColumnDef,
   columnsFor,
 } from "../hud/layers/lib/StatsColumns";
+import "./OfIcon";
 import { type ColumnId, type StatsTableKind } from "../StatsConstants";
 import { UserSettings } from "../UserSettings";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
 import type { GameView } from "../view";
+import { fitNames, type NameFitRule, textWidth } from "./NameFit";
 import type { OfIconName } from "./OfIcon";
 import {
   RankTrends,
@@ -131,16 +132,24 @@ const GAUGE_FULL = 0.95;
 // The table has no surface of its own: it sits on the panel. Scrollbars keep
 // a fixed colour so they still show over the map at 0% HUD opacity.
 // The narrowest phones drop the colour chips and their room.
+// The name column fits the game's names (--stats-name-fit) from 1536px wide,
+// and never grows past 100px below.
 const TABLE =
-  "relative mt-1 text-xs md:text-[13px] text-white max-[360px]:[--stats-chip:0px]";
-// Names get more room on large windows, where it costs nothing: with few
-// columns. From MANY_COLUMNS chosen columns the table is wide already, and
-// names give some of it back.
+  "relative mt-1 text-xs md:text-[13px] text-white max-[360px]:[--stats-chip:0px] [--stats-name:min(var(--stats-name-fit,100px),100px)] 2xl:[--stats-name:var(--stats-name-fit,10rem)]";
+// How many names show whole (NameFit.ts). With few columns, room costs
+// nothing: nearly all of them, at most as wide as before. From MANY_COLUMNS
+// chosen columns the table is wide already: nine names in ten, and a lower
+// cap in case they are all long.
 const MANY_COLUMNS = 5;
-const NAME_ROOM = {
-  few: "2xl:[--stats-name:10rem]",
-  many: "2xl:[--stats-name:7.5rem]",
-} as const;
+const NAME_FIT: Record<"few" | "many", NameFitRule> = {
+  few: { share: 0.99, min: 72, max: 153 },
+  many: { share: 0.9, min: 72, max: 120 },
+};
+// Names are measured as drawn in other players' rows: 14px, medium.
+const NAME_FONT_SIZE = 14;
+const NAME_FONT_WEIGHT = 500;
+// The name cell's room beside its text: its padding (3px a side) and rule.
+const NAME_CELL_ROOM = 7;
 const SCROLLBAR =
   "[scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent]";
 const HEADER = "h-5.5 md:h-6 lg:h-6.5 border-b border-white/15 font-bold";
@@ -436,6 +445,12 @@ export abstract class StatsTable extends LitElement {
   private readonly clock = new RefreshClock(CLOCK_JUMP_TICKS);
   private readonly moves = new RowMoves();
   private readonly trends = new RankTrends();
+  // How wide each name in the game is drawn, by row key, and those widths in
+  // ascending order. A name is measured once, the first time its row shows,
+  // and stays counted after its player is out: the column only moves while
+  // players appear, early in the game.
+  private readonly nameWidths = new Map<string, number>();
+  private namesAscending: number[] = [];
   // The glides still running. A row keeps its element when the list is put
   // in another order, and would carry its glide there.
   private readonly glides = new Set<Animation>();
@@ -725,6 +740,7 @@ export abstract class StatsTable extends LitElement {
           );
     const placed = sorted.map((row, index) => ({ row, position: index + 1 }));
     this.rows = holdOrder ? this.inDrawnOrder(placed) : placed;
+    this.measureNames(rows);
     // Asked once: the glides, the trend marks and the folds compare this list
     // with the last refresh's, unless it does not follow on from it.
     const followsOn = this.clock.next(
@@ -745,6 +761,26 @@ export abstract class StatsTable extends LitElement {
     // A fold already moves the rows under it: none glides as well.
     if (this.leaving.length > 0) this.moves.drop();
     this.requestUpdate();
+  }
+
+  private measureNames(rows: readonly StatsRow[]) {
+    const fresh = rows.filter((row) => !this.nameWidths.has(row.key));
+    if (fresh.length === 0) return;
+    const font = `${NAME_FONT_WEIGHT} ${NAME_FONT_SIZE}px ${
+      getComputedStyle(this).fontFamily || "sans-serif"
+    }`;
+    for (const row of fresh) {
+      this.nameWidths.set(row.key, textWidth(row.name, font, NAME_FONT_SIZE));
+    }
+    this.namesAscending = [...this.nameWidths.values()].sort((a, b) => a - b);
+  }
+
+  /** The name column's room, in px, from the game's names; null before any. */
+  private nameColumnWidth(columns: readonly ColumnDef[]): number | null {
+    const many =
+      columns.filter((column) => column.isHideable).length >= MANY_COLUMNS;
+    const text = fitNames(this.namesAscending, NAME_FIT[many ? "many" : "few"]);
+    return text === null ? null : Math.ceil(text) + NAME_CELL_ROOM;
   }
 
   /** How many rows the list has room for. */
@@ -1228,16 +1264,13 @@ export abstract class StatsTable extends LitElement {
       ...columns.map((column) => column.width),
       "minmax(0px, max-content)",
     ].join(" ");
+    const nameFit = this.nameColumnWidth(columns);
 
     return html`
       <div
-        class="stats-table ${TABLE} ${
-          NAME_ROOM[
-            columns.filter((column) => column.isHideable).length >= MANY_COLUMNS
-              ? "many"
-              : "few"
-          ]
-        }"
+        class="stats-table ${TABLE}"
+        style=${nameFit === null ? nothing : `--stats-name-fit: ${nameFit}px`}
+        data-name-fit=${nameFit ?? nothing}
       >
         <!-- The room a host leaves at the table's end for a button over the
              header row (--stats-end-track) is kept outside the sideways
