@@ -142,6 +142,19 @@ describe("CrowdControlExecution", () => {
     expect(player.numTilesOwned()).toBeGreaterThanOrEqual(before + 50);
   });
 
+  test("land_grab skips impassable terrain", () => {
+    const edge = Math.max(...[...player.tiles()].map((t) => game.x(t)));
+    const wall = (t: number) => game.x(t) === edge + 1;
+    const isImpassable = game.isImpassable.bind(game);
+    vi.spyOn(game, "isImpassable").mockImplementation(
+      (t) => wall(t) || isImpassable(t),
+    );
+    const before = player.numTilesOwned();
+    run("land_grab");
+    expect(player.numTilesOwned()).toBeGreaterThanOrEqual(before + 50);
+    expect([...player.tiles()].some(wall)).toBe(false);
+  });
+
   test("border_dispute hands land to a neighbour, never the last tile", () => {
     const rival = neighbour();
     const before = player.numTilesOwned();

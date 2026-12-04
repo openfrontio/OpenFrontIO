@@ -297,11 +297,14 @@ export class CrowdControlExecution implements Execution {
   private landGrab(): void {
     const mg = this.mg;
     const limit = this.landShare();
+    // Impassable terrain counts as land but can never be owned.
+    const claimable = (t: TileRef) =>
+      mg.isLand(t) && !mg.isImpassable(t) && !mg.hasOwner(t);
     const seen = new Set<TileRef>();
     let frontier: TileRef[] = [];
     for (const border of this.player.borderTiles()) {
       mg.forEachNeighbor(border, (n) => {
-        if (!seen.has(n) && mg.isLand(n) && !mg.hasOwner(n)) {
+        if (!seen.has(n) && claimable(n)) {
           seen.add(n);
           frontier.push(n);
         }
@@ -315,7 +318,7 @@ export class CrowdControlExecution implements Execution {
         this.player.conquer(tile);
         claimed++;
         mg.forEachNeighbor(tile, (n) => {
-          if (!seen.has(n) && mg.isLand(n) && !mg.hasOwner(n)) {
+          if (!seen.has(n) && claimable(n)) {
             seen.add(n);
             next.push(n);
           }
