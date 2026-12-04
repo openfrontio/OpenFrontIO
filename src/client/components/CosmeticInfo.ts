@@ -28,6 +28,7 @@ export class CosmeticInfo extends LitElement {
   @property({ type: Array }) items: string[] = [];
   @state() private open = false;
   @state() private dismissed = false;
+  @state() private focused = false;
 
   createRenderRoot() {
     return this;
@@ -76,23 +77,27 @@ export class CosmeticInfo extends LitElement {
       @pointerleave=${() => {
         this.dismissed = false;
       }}
+      @focusin=${() => {
+        this.focused = true;
+      }}
       @focusout=${(event: FocusEvent) => {
         if (!this.contains(event.relatedTarget as Node | null)) {
+          this.open = false;
           this.dismissed = false;
+          this.focused = false;
         }
       }}
     >
       <button
         type="button"
         aria-label="Show cosmetic details"
-        aria-expanded=${this.open ? "true" : "false"}
+        aria-expanded=${
+          this.open || (this.focused && !this.dismissed) ? "true" : "false"
+        }
         @click=${(event: Event) => {
           event.stopPropagation();
           if (this.open) {
             this.open = false;
-            if (event.currentTarget instanceof HTMLElement) {
-              event.currentTarget.blur();
-            }
             this.dismissed = true;
           } else {
             this.open = true;

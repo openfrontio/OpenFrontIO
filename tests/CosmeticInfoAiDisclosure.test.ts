@@ -155,4 +155,31 @@ describe("CosmeticInfo — generative AI", () => {
       "pointer-fine:group-focus-within/cosmetic-info:flex",
     );
   });
+
+  it("syncs aria-expanded with focus and closes on focusout without blurring button", async () => {
+    const el = await renderInfo({ rarity: "rare" });
+    const wrapper = el.querySelector<HTMLElement>("[data-cosmetic-info]")!;
+    const btn = el.querySelector<HTMLButtonElement>("button")!;
+
+    btn.focus();
+    wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+
+    // Clicking ? opens, clicking again closes while keeping focus on the button.
+    btn.click();
+    await el.updateComplete;
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(btn);
+
+    // Tabbing away clears open and focused state.
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    wrapper.dispatchEvent(new FocusEvent("focusout", { relatedTarget: null }));
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+  });
 });
