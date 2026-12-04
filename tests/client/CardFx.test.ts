@@ -12,6 +12,8 @@ import {
   shimmerBand,
 } from "../../src/client/components/card/CardFx";
 import type { PlayerCardView } from "../../src/client/components/card/PlayerCardModel";
+import { UserSettings } from "../../src/client/UserSettings";
+import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
 
 if (!customElements.get("card-background")) {
   customElements.define("card-background", CardBackground);
@@ -611,6 +613,32 @@ describe("<card-background> effect layers", () => {
     expect(layerEls(el)).toHaveLength(2);
     el.remove();
     expect(motionListeners.size).toBe(0);
+  });
+
+  it("goes still when Reduce motion is turned on, the system unchanged", async () => {
+    const settings = new UserSettings();
+    const el = await mount(NEON);
+    loadBase(el);
+    await el.updateComplete;
+    loadLayers(el);
+    observers[0].report(true);
+    expect(rafCallbacks.size).toBe(1);
+    try {
+      settings.setReduceMotion(true);
+      applyReducedMotion(settings);
+      await el.updateComplete;
+      expect(layerEls(el)).toHaveLength(0);
+      expect(rafCallbacks.size).toBe(0);
+      settings.setReduceMotion(false);
+      applyReducedMotion(settings);
+      await el.updateComplete;
+      expect(layerEls(el)).toHaveLength(2);
+    } finally {
+      settings.setReduceMotion(null);
+      applyReducedMotion(settings);
+      document.documentElement.classList.remove("reduce-motion");
+      el.remove();
+    }
   });
 
   it("restarts when the animation changes under the same name and url", async () => {

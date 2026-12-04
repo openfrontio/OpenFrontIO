@@ -515,7 +515,7 @@ export class TutorialPanel extends LitElement implements Controller {
         class="h-0.5 basis-full overflow-hidden rounded-full bg-white/10"
       >
         <div
-          class="h-full bg-cyber-yellow transition-[width] duration-500 motion-reduce:transition-none"
+          class="h-full bg-cyber-yellow transition-[width] duration-250 motion-reduce:transition-none"
           style="width: ${(completed / total) * 100}%"
         ></div>
       </div>

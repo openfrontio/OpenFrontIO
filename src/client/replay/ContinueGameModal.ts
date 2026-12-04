@@ -114,7 +114,7 @@ export class ContinueGameModal extends LitElement {
 
     return html`
       <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
         @click=${(e: MouseEvent) => {
           if (e.target === e.currentTarget) this.close();
         }}

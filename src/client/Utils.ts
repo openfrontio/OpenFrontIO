@@ -358,6 +358,36 @@ function getKeybindShiftPrefix(): string {
     : shiftPrefix;
 }
 
+// Symbols for the keys whose names are too long for a build button, by
+// lower-cased name: a Shift bind saves its key upper-cased (Shift+ARROWUP).
+const COMPACT_KEYS: Record<string, string> = {
+  " ": "␣",
+  space: "␣",
+  arrowup: "↑",
+  arrowdown: "↓",
+  arrowleft: "←",
+  arrowright: "→",
+  enter: "↵",
+  backspace: "⌫",
+  tab: "⇥",
+};
+
+/**
+ * A key label short enough for a small button: "Shift+1" becomes "⇧1" and
+ * the arrows, Space, Enter, Backspace and Tab their symbols. Other labels are
+ * only upper-cased. Shift is read in the player's language and in English,
+ * since a Shift bind's saved key always starts with "Shift+".
+ */
+export function compactKeyLabel(label: string): string {
+  const prefix = [getKeybindShiftPrefix(), "Shift+"].find(
+    (p) => label.startsWith(p) && label.length > p.length,
+  );
+  const key = prefix ? label.slice(prefix.length) : label;
+  return (
+    (prefix ? "⇧" : "") + (COMPACT_KEYS[key.toLowerCase()] ?? key.toUpperCase())
+  );
+}
+
 /**
  * Resolve a saved physical key code into the character shown for the user's
  * active keyboard layout. Number-row actions intentionally keep numeric labels:
