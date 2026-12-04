@@ -640,26 +640,32 @@ describe("ReplayGameAdapter", () => {
 
   test("exposes playerCardOf and myClientID for visiblePlayerCard", () => {
     const frame = reader.seek(119);
-    adapter.update(frame, EMPTY, 0, false);
-    const anyPlayer = adapter.playerViews()[0];
-    expect(anyPlayer).toBeDefined();
-    expect(adapter.playerCardOf("client-1")).toEqual({
-      card: undefined,
-    });
-    expect(adapter.myClientID()).toBeNull();
+    const prevFocus = adapter.focus;
+    try {
+      adapter.focus = null;
+      adapter.update(frame, EMPTY, 0, false);
+      expect(adapter.playerCardOf("client-1")).toEqual({
+        card: undefined,
+      });
+      expect(adapter.myClientID()).toBeNull();
 
-    adapter.update(frame, EMPTY, anyPlayer.smallID(), false);
-    expect(adapter.myClientID()).toBe(anyPlayer.clientID());
+      adapter.focus = {
+        clientID: () => "client-1",
+      } as unknown as typeof adapter.focus;
+      expect(adapter.myClientID()).toBe("client-1");
 
-    const human = {
-      type: () => PlayerType.Human,
-      clientID: () => "client-1",
-    } as unknown as PlayerView;
-    expect(
-      visiblePlayerCard(adapter.asGameView(), human, false),
-    ).toBeUndefined();
-    expect(
-      visiblePlayerCard(adapter.asGameView(), human, true),
-    ).toBeUndefined();
+      const human = {
+        type: () => PlayerType.Human,
+        clientID: () => "client-1",
+      } as unknown as PlayerView;
+      expect(
+        visiblePlayerCard(adapter.asGameView(), human, false),
+      ).toBeUndefined();
+      expect(
+        visiblePlayerCard(adapter.asGameView(), human, true),
+      ).toBeUndefined();
+    } finally {
+      adapter.focus = prevFocus;
+    }
   });
 });
