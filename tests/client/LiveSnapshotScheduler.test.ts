@@ -36,6 +36,7 @@ function makeHarness(overrides?: {
   const store = {
     save: vi.fn(async (rec: { gameID: string; tick: number }) => {
       saved.push({ gameID: rec.gameID, tick: rec.tick });
+      return true;
     }),
     delete: vi.fn(async () => {
       saved.length = 0;
@@ -309,5 +310,35 @@ describe("LiveSnapshotScheduler", () => {
     });
     await flushMicrotasks();
     expect(h.snapshotData).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not suppress tab-hide capture after a failed encode", async () => {
+    const h = makeHarness();
+    (h.encoder.encode as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+
+    // Periodic attempt at 30s fails encoding -> nothing saved.
+    h.advanceTime(30_000);
+    h.setTick(300);
+    h.scheduler.onTick({
+      tick: 300,
+      inSpawnPhase: false,
+      catchingUp: false,
+      paused: false,
+      tickDurationMs: 5,
+    });
+    await flushMicrotasks();
+    expect(h.saved).toEqual([]);
+
+    // 5s later (still < 15s since attempt, but > 15s since lastSavedAt),
+    // hiding the tab on a newer tick still captures and saves.
+    h.advanceTime(5_000);
+    h.setTick(350);
+    h.scheduler.onVisibilityHidden({
+      tick: 350,
+      inSpawnPhase: false,
+      catchingUp: false,
+    });
+    await flushMicrotasks();
+    expect(h.saved).toEqual([{ gameID: "game_1", tick: 350 }]);
   });
 });

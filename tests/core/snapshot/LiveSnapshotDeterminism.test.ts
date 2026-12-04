@@ -151,6 +151,11 @@ describe("live snapshot determinism & transfer safety", () => {
       shipPf.findPath(game.ref(50, 50), game.ref(60, 60));
     }
     expect(game.isSafeToSnapshot()).toBe(true);
+
+    // A stationary warship (stagger === 0) swaps immediately on its next query
+    // identically on live and restored games, so it never blocks snapshots.
+    const warshipPf = new WaterPathFinder(game, 0);
+    expect(warshipPf.isBehindWaterGraph()).toBe(false);
     shipActive = false;
     game.executeNextTick();
 

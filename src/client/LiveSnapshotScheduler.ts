@@ -183,13 +183,14 @@ export class LiveSnapshotScheduler {
   private tickSampleIdx = 0;
 
   private targetIntervalMs: number;
-  private lastSnapshotAt: number;
-  private lastSnapshotTick = 0;
+  private lastAttemptAt: number;
+  private lastSavedAt: number;
+  private lastSavedTick = 0;
   private inFlight = false;
   private stopped = false;
   private invalidated = false;
   private pendingPersist: Promise<void> | null = null;
-  private pendingSave: Promise<void> | null = null;
+  private pendingSave: Promise<boolean> | null = null;
 
   constructor(
     private readonly gameID: GameID,
@@ -202,7 +203,9 @@ export class LiveSnapshotScheduler {
   ) {
     this.cfg = { ...DEFAULTS, ...config };
     this.targetIntervalMs = this.cfg.baseIntervalMs;
-    this.lastSnapshotAt = this.now();
+    const startNow = this.now();
+    this.lastAttemptAt = startNow;
+    this.lastSavedAt = startNow;
     this.encoder = encoder ?? new WorkerSnapshotEncoder();
   }
 
@@ -213,7 +216,7 @@ export class LiveSnapshotScheduler {
 
   /** Exposed for diagnostics and tests. */
   lastCapturedTick(): number {
-    return this.lastSnapshotTick;
+    return this.lastSavedTick;
   }
 
   /**
@@ -247,12 +250,12 @@ export class LiveSnapshotScheduler {
       params.catchingUp ||
       params.paused ||
       params.tick < this.cfg.minTick ||
-      params.tick <= this.lastSnapshotTick
+      params.tick <= this.lastSavedTick
     ) {
       return;
     }
 
-    const elapsed = this.now() - this.lastSnapshotAt;
+    const elapsed = this.now() - this.lastAttemptAt;
     if (elapsed < this.targetIntervalMs) {
       return;
     }
@@ -282,11 +285,11 @@ export class LiveSnapshotScheduler {
       params.inSpawnPhase ||
       params.catchingUp ||
       params.tick < this.cfg.minTick ||
-      params.tick <= this.lastSnapshotTick
+      params.tick <= this.lastSavedTick
     ) {
       return;
     }
-    if (this.now() - this.lastSnapshotAt < this.cfg.hideMinAgeMs) {
+    if (this.now() - this.lastSavedAt < this.cfg.hideMinAgeMs) {
       return;
     }
     void this.capture(true);
@@ -379,8 +382,7 @@ export class LiveSnapshotScheduler {
       }
 
       this.adjustInterval(res.captureMs);
-      this.lastSnapshotAt = this.now();
-      this.lastSnapshotTick = res.tick;
+      this.lastAttemptAt = this.now();
 
       const capturedTick = res.tick;
       const persistTask = (async () => {
@@ -396,7 +398,11 @@ export class LiveSnapshotScheduler {
         });
         this.pendingSave = saveTask;
         try {
-          await saveTask;
+          const committed = await saveTask;
+          if (committed && !this.invalidated) {
+            this.lastSavedAt = this.now();
+            this.lastSavedTick = capturedTick;
+          }
         } finally {
           if (this.pendingSave === saveTask) {
             this.pendingSave = null;

@@ -49,22 +49,25 @@ async function gzipBytes(
   const writeDone = writer
     .write(raw as Uint8Array<ArrayBuffer>)
     .then(() => writer.close());
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-  const reader = stream.readable.getReader();
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    totalLength += value.byteLength;
-  }
-  await writeDone;
-  const out = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const readAll = async (): Promise<Uint8Array> => {
+    const chunks: Uint8Array[] = [];
+    let totalLength = 0;
+    const reader = stream.readable.getReader();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      totalLength += value.byteLength;
+    }
+    const out = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  };
+  const [out] = await Promise.all([readAll(), writeDone]);
   return { bytes: out, compressed: true };
 }
 

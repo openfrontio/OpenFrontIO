@@ -1,4 +1,5 @@
 import { GameID } from "@openfront/engine-api/Schemas";
+import { generateID } from "@openfront/shared/SharedUtil";
 
 const DB_NAME = "openfront-live-snapshots";
 const DB_VERSION = 2;
@@ -25,6 +26,7 @@ interface StoredLiveSnapshotMeta {
   tick: number;
   gitCommit: string;
   savedAt: number;
+  generation?: string;
 }
 
 interface StoredLiveSnapshotBlob {
@@ -102,22 +104,25 @@ export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
   const writeDone = writer
     .write(bytes as Uint8Array<ArrayBuffer>)
     .then(() => writer.close());
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-  const reader = stream.readable.getReader();
-  while (true) {
-    const { value, done: readerDone } = await reader.read();
-    if (readerDone) break;
-    chunks.push(value);
-    totalLength += value.byteLength;
-  }
-  await writeDone;
-  const out = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const readAll = async (): Promise<Uint8Array> => {
+    const chunks: Uint8Array[] = [];
+    let totalLength = 0;
+    const reader = stream.readable.getReader();
+    while (true) {
+      const { value, done: readerDone } = await reader.read();
+      if (readerDone) break;
+      chunks.push(value);
+      totalLength += value.byteLength;
+    }
+    const out = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  };
+  const [out] = await Promise.all([readAll(), writeDone]);
   return out;
 }
 
@@ -150,10 +155,11 @@ export class LiveSnapshotStore {
    * Saves (or replaces) the live snapshot for `record.gameID` and evicts
    * expired or excess snapshots using metadata-only reads so unrelated
    * snapshot payloads are never deserialized during eviction.
+   * Returns true if the transaction committed.
    */
-  async save(record: StoredLiveSnapshot): Promise<void> {
+  async save(record: StoredLiveSnapshot): Promise<boolean> {
     const db = await this.getDb();
-    if (db === null) return;
+    if (db === null) return false;
     try {
       const tx = db.transaction([SNAPSHOTS_STORE, META_STORE], "readwrite");
       const txDone = done(tx);
@@ -165,6 +171,7 @@ export class LiveSnapshotStore {
         tick: record.tick,
         gitCommit: record.gitCommit,
         savedAt: record.savedAt,
+        generation: generateID(),
       };
       const blob: StoredLiveSnapshotBlob = {
         compressed: record.compressed,
@@ -194,15 +201,19 @@ export class LiveSnapshotStore {
         }
       }
       await txDone;
+      return true;
     } catch (err) {
       console.warn("live snapshot store: save failed", err);
+      return false;
     }
   }
 
   /**
    * Loads the live snapshot for `gameID` if it exists, is not expired, and was
-   * written by `expectedGitCommit`. Any stale, mismatched, or corrupt entry is
-   * deleted and `null` is returned so the caller falls back to full replay.
+   * written by `expectedGitCommit`. Metadata and payload are read in a single
+   * read-only transaction so they always come from the same checkpoint. Any
+   * stale, mismatched, or corrupt entry is conditionally deleted (only if its
+   * generation still matches) and `null` is returned for a clean replay fallback.
    */
   async load(
     gameID: GameID,
@@ -211,26 +222,23 @@ export class LiveSnapshotStore {
     if (!expectedGitCommit) return null;
     const db = await this.getDb();
     if (db === null) return null;
+    let loadedGeneration: string | undefined;
     try {
-      const metaTx = db.transaction(META_STORE, "readonly");
-      const meta = (await request(
-        metaTx.objectStore(META_STORE).get(gameID),
-      )) as StoredLiveSnapshotMeta | undefined;
+      const tx = db.transaction([META_STORE, SNAPSHOTS_STORE], "readonly");
+      const [meta, blob] = (await Promise.all([
+        request(tx.objectStore(META_STORE).get(gameID)),
+        request(tx.objectStore(SNAPSHOTS_STORE).get(gameID)),
+      ])) as [
+        StoredLiveSnapshotMeta | undefined,
+        StoredLiveSnapshotBlob | undefined,
+      ];
       if (meta === undefined) return null;
+      loadedGeneration = meta.generation;
 
       const expired = this.now() - meta.savedAt > LIVE_SNAPSHOT_TTL_MS;
       const commitMismatch = meta.gitCommit !== expectedGitCommit;
-      if (expired || commitMismatch || meta.tick <= 0) {
-        await this.delete(gameID);
-        return null;
-      }
-
-      const blobTx = db.transaction(SNAPSHOTS_STORE, "readonly");
-      const blob = (await request(
-        blobTx.objectStore(SNAPSHOTS_STORE).get(gameID),
-      )) as StoredLiveSnapshotBlob | undefined;
-      if (blob === undefined) {
-        await this.delete(gameID);
+      if (expired || commitMismatch || meta.tick <= 0 || blob === undefined) {
+        await this.deleteIfGeneration(gameID, loadedGeneration);
         return null;
       }
 
@@ -244,8 +252,35 @@ export class LiveSnapshotStore {
       };
     } catch (err) {
       console.warn("live snapshot store: load failed, discarding entry", err);
-      await this.delete(gameID);
+      await this.deleteIfGeneration(gameID, loadedGeneration);
       return null;
+    }
+  }
+
+  private async deleteIfGeneration(
+    gameID: GameID,
+    expectedGeneration: string | undefined,
+  ): Promise<void> {
+    const db = await this.getDb();
+    if (db === null) return;
+    try {
+      const tx = db.transaction([SNAPSHOTS_STORE, META_STORE], "readwrite");
+      const txDone = done(tx);
+      const metaStore = tx.objectStore(META_STORE);
+      const current = (await request(metaStore.get(gameID))) as
+        | StoredLiveSnapshotMeta
+        | undefined;
+      if (
+        current !== undefined &&
+        (expectedGeneration === undefined ||
+          current.generation === expectedGeneration)
+      ) {
+        tx.objectStore(SNAPSHOTS_STORE).delete(gameID);
+        metaStore.delete(gameID);
+      }
+      await txDone;
+    } catch (err) {
+      console.warn("live snapshot store: conditional delete failed", err);
     }
   }
 
