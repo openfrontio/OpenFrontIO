@@ -438,6 +438,19 @@ describe("CrowdControlExecution", () => {
     expect(Number(income(10))).toBeLessThan(Number(base) * 1.2);
   });
 
+  test("a second timed effect extends the first instead of stacking", () => {
+    run("gold_rush", 10);
+    run("gold_rush", 20);
+    const running = game
+      .executions()
+      .filter((e) => e instanceof CrowdControlExecution && e.isActive());
+    expect(running).toHaveLength(1);
+    executeTicks(game, 150);
+    expect(running[0].isActive()).toBe(true);
+    executeTicks(game, 60);
+    expect(running[0].isActive()).toBe(false);
+  });
+
   test("famine stops troop growth without draining troops", () => {
     run("famine", 60);
     for (const troops of [1_000, 5_000, 50_000]) {

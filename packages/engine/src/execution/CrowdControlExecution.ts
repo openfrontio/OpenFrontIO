@@ -94,11 +94,20 @@ export class CrowdControlExecution implements Execution {
       case "gold_rush":
       case "recession":
       case "adrenaline":
-      case "famine":
-        this.ticksLeft = Math.ceil(
+      case "famine": {
+        const ticks = Math.ceil(
           ((this.durationSec ?? 30) * 1000) / mg.config().msPerTick(),
         );
+        // A second one extends the first instead of stacking: the client's
+        // guard forgets running effects when the streamer reloads.
+        const running = this.running();
+        if (running !== null) {
+          running.ticksLeft = Math.max(running.ticksLeft, ticks);
+        } else {
+          this.ticksLeft = ticks;
+        }
         break;
+      }
       default:
         this.applyInstant(this.effect, this.random());
     }
@@ -143,6 +152,21 @@ export class CrowdControlExecution implements Execution {
 
   activeDuringSpawnPhase(): boolean {
     return false;
+  }
+
+  private running(): CrowdControlExecution | null {
+    for (const exec of this.mg.executions()) {
+      if (
+        exec !== this &&
+        exec instanceof CrowdControlExecution &&
+        exec.player === this.player &&
+        exec.effect === this.effect &&
+        exec.isActive()
+      ) {
+        return exec;
+      }
+    }
+    return null;
   }
 
   private random(): PseudoRandom {

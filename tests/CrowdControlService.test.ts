@@ -347,6 +347,21 @@ describe("CrowdControlService", () => {
     }
   });
 
+  test("drops a sign-in whose socket was lost", async () => {
+    const { service, sockets, store } = harness();
+    service.connect();
+    sockets[0].open();
+    await vi.waitFor(() => expect(sockets[0].sent).toHaveLength(1));
+    sockets[0].receive("application-auth-code-redeemed", { code: "ABC" });
+    sockets[0].drop();
+    await flush();
+    expect(store.has("crowdControl.token")).toBe(false);
+    expect(service.state()).toEqual({
+      kind: "disconnected",
+      error: "connection_lost",
+    });
+  });
+
   test("drops a sign-in the player cancelled", async () => {
     const { service, sockets, store } = harness();
     service.connect();

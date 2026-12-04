@@ -266,6 +266,7 @@ export class CrowdControlService {
     if (this.token === null) {
       // Mid sign-in: the auth code belonged to that socket.
       this.wanted = false;
+      this.attempt++;
       this.setState({ kind: "disconnected", error: "connection_lost" });
       return;
     }
