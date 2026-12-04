@@ -281,6 +281,8 @@ export class ScenarioEditor extends LitElement {
   /** What the next version published plays as: at least one of them. */
   @state() private publishScenario = true;
   @state() private publishMap = false;
+  /** The dialog that asks what to publish as. */
+  @state() private publishDialog = false;
   /** Whether the version this session last published reached the Workshop. */
   @state() private publishedToWorkshop = false;
 
@@ -671,6 +673,10 @@ export class ScenarioEditor extends LitElement {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (this.publishDialog && e.key === "Escape") {
+      this.publishDialog = false;
+      return;
+    }
     const t = e.target;
     // A text field keeps its keys, undo included. Other controls (a select,
     // a checkbox, a slider) keep only the brackets, so undo still works
@@ -841,6 +847,7 @@ export class ScenarioEditor extends LitElement {
       void showInGameAlert(translateText("scenario_editor.map_name_invalid"));
       return;
     }
+    this.publishDialog = false;
     this.endStroke();
     this.playMenu = false;
     this.starting = true;
@@ -1471,6 +1478,11 @@ export class ScenarioEditor extends LitElement {
         ${this.status === "ready" ? this.renderBar() : nothing}
         ${this.status === "ready" ? this.renderTools() : nothing}
         ${this.status === "ready" ? this.renderNations() : nothing}
+        ${
+          this.status === "ready" && this.publishDialog
+            ? this.renderPublishDialog()
+            : nothing
+        }
         ${this.status === "start" ? this.renderStart() : nothing}
         ${
           this.status === "loading"
@@ -1776,35 +1788,11 @@ export class ScenarioEditor extends LitElement {
               </span>`
             : nothing
         }
-        <label class="flex items-center gap-1 text-sm">
-          <input
-            type="checkbox"
-            .checked=${live(this.publishScenario)}
-            ?disabled=${this.publishing}
-            @change=${(e: Event) =>
-              (this.publishScenario = (e.target as HTMLInputElement).checked)}
-          />
-          ${translateText("scenario_editor.publish_scenario")}
-        </label>
-        <label
-          class="flex items-center gap-1 text-sm"
-          title=${translateText("scenario_editor.publish_map_hint")}
-        >
-          <input
-            type="checkbox"
-            .checked=${live(this.publishMap)}
-            ?disabled=${this.publishing}
-            @change=${(e: Event) =>
-              (this.publishMap = (e.target as HTMLInputElement).checked)}
-          />
-          ${translateText("scenario_editor.publish_map")}
-        </label>
         <button
           class=${button}
-          ?disabled=${
-            this.starting || (!this.publishScenario && !this.publishMap)
-          }
-          @click=${() => void this.publish()}
+          aria-haspopup="dialog"
+          ?disabled=${this.starting}
+          @click=${() => this.openPublishDialog()}
         >
           ${translateText(
             this.publishing
@@ -1812,22 +1800,6 @@ export class ScenarioEditor extends LitElement {
               : "scenario_editor.publish",
           )}
         </button>
-        ${
-          desktopWorkshop() !== null
-            ? html`<label class="flex items-center gap-1 text-sm">
-                <input
-                  type="checkbox"
-                  .checked=${live(this.alsoWorkshop)}
-                  ?disabled=${this.publishing}
-                  @change=${(e: Event) =>
-                    (this.alsoWorkshop = (
-                      e.target as HTMLInputElement
-                    ).checked)}
-                />
-                ${translateText("scenario_editor.publish_workshop")}
-              </label>`
-            : nothing
-        }
         <a class=${button} href=${homeHref()}>
           ${translateText("scenario_editor.exit")}
         </a>
@@ -1862,6 +1834,104 @@ export class ScenarioEditor extends LitElement {
         saver.pending() ? "scenario_editor.saving" : "scenario_editor.saved",
       )}
     </span>`;
+  }
+
+  private openPublishDialog(): void {
+    this.endStroke();
+    this.playMenu = false;
+    this.settingsOpen = false;
+    this.publishDialog = true;
+  }
+
+  /** What to publish the next version as, and whether to the Workshop too. */
+  private renderPublishDialog() {
+    const button =
+      "rounded bg-zinc-700 px-3 py-1 hover:bg-zinc-600 disabled:opacity-50";
+    const kind = (
+      checked: boolean,
+      set: (checked: boolean) => void,
+      label: string,
+      hint: string,
+    ) => html`
+      <label class="flex items-start gap-2">
+        <input
+          type="checkbox"
+          class="mt-1"
+          .checked=${live(checked)}
+          @change=${(e: Event) => set((e.target as HTMLInputElement).checked)}
+        />
+        <span>
+          <span class="font-semibold">${translateText(label)}</span>
+          <span class="block text-zinc-400">${translateText(hint)}</span>
+        </span>
+      </label>
+    `;
+    return html`
+      <div
+        class="absolute inset-0 z-10 flex items-center justify-center bg-black/60"
+        @click=${(e: Event) => {
+          if (e.target === e.currentTarget) this.publishDialog = false;
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="scenario-editor-publish-title"
+          class="flex w-96 max-w-[calc(100%-2rem)] flex-col gap-3 rounded-lg bg-zinc-900 p-4 text-sm"
+        >
+          <h2
+            id="scenario-editor-publish-title"
+            class="text-base font-semibold"
+          >
+            ${translateText("scenario_editor.publish_as")}
+          </h2>
+          ${kind(
+            this.publishScenario,
+            (c) => (this.publishScenario = c),
+            "scenario_editor.publish_scenario",
+            "scenario_editor.publish_scenario_hint",
+          )}
+          ${kind(
+            this.publishMap,
+            (c) => (this.publishMap = c),
+            "scenario_editor.publish_map",
+            "scenario_editor.publish_map_hint",
+          )}
+          ${
+            desktopWorkshop() !== null
+              ? html`<label class="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    .checked=${live(this.alsoWorkshop)}
+                    @change=${(e: Event) =>
+                      (this.alsoWorkshop = (
+                        e.target as HTMLInputElement
+                      ).checked)}
+                  />
+                  ${translateText("scenario_editor.publish_workshop")}
+                </label>`
+              : nothing
+          }
+          <div class="flex justify-end gap-2">
+            <button
+              class=${button}
+              @click=${() => (this.publishDialog = false)}
+            >
+              ${translateText("common.cancel")}
+            </button>
+            <button
+              class="rounded bg-blue-600 px-3 py-1 hover:bg-blue-500 disabled:opacity-50"
+              ?disabled=${
+                this.starting || (!this.publishScenario && !this.publishMap)
+              }
+              @click=${() => void this.publish()}
+            >
+              ${translateText("scenario_editor.publish")}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   /** The playable nations to test play as, or why there are none. */
