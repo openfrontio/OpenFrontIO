@@ -87,11 +87,13 @@ const GOLD_POP =
 const GOLD_POP_AMOUNT =
   "inline-block origin-[inherit] transition-opacity duration-220 group-data-[rank=1]:opacity-78 group-data-[rank=2]:opacity-56 group-data-[rank=3]:opacity-0 group-data-[rank=3]:duration-150 max-lg:group-data-[rank=1]:opacity-0 max-lg:group-data-[rank=2]:opacity-0 data-bump:animate-gold-pop-bump motion-reduce:data-bump:animate-none";
 // The percentage over the troops it sends below lg, both on one line from lg.
+// On one line they are the same size and share a baseline, so neither looks
+// higher than the other; the troops are dimmer.
 const RATIO =
   "gap-1 whitespace-nowrap font-bold tabular-nums text-white lg:ps-2";
 const RATIO_PERCENT = "text-xs leading-3.5 lg:text-[13px] lg:hud-caps";
 const RATIO_TROOPS =
-  "text-[11px] leading-3.5 text-white/70 lg:text-xs lg:hud-caps";
+  "text-[11px] leading-3.5 text-white/70 lg:text-[13px] lg:hud-caps";
 // The track is inset by half the thumb (1rem, hud-range), so its fill and
 // marks end under the thumb's centre.
 const SLIDER = "h-7 lg:h-5";
@@ -843,7 +845,7 @@ export class ControlPanel extends LitElement implements Controller {
     return html`
       <of-icon name="sword" size="12"></of-icon>
       <span
-        class="flex flex-col items-end lg:flex-row lg:items-center lg:gap-1"
+        class="flex flex-col items-end lg:flex-row lg:items-baseline lg:gap-1"
       >
         <span class=${RATIO_PERCENT}>${percent}</span>
         ${
