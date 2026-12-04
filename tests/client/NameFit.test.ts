@@ -157,6 +157,24 @@ describe("PlayerStats name column", () => {
     expect(fit(table)).toBe(before);
   });
 
+  it("measures the names again when they change", async () => {
+    // Anonymous Names turned on mid-game: every name changes.
+    const players = namesUpTo(20);
+    let anonymous = false;
+    players.forEach((p, i) => {
+      (p as unknown as { name: () => string }).name = () =>
+        anonymous ? "n".repeat(5) : "n".repeat(i + 1);
+    });
+    const table = await mount(players);
+    expect(fit(table)).toBe(140 + 7);
+
+    anonymous = true;
+    table.refresh();
+    await table.updateComplete;
+    // Twenty 35px names: under the 72px floor.
+    expect(fit(table)).toBe(72 + 7);
+  });
+
   it("leaves the name column at its default until there are names", async () => {
     const table = await mount([]);
     expect(table.querySelector(".stats-table")?.hasAttribute("style")).toBe(

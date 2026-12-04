@@ -448,8 +448,12 @@ export abstract class StatsTable extends LitElement {
   // How wide each name in the game is drawn, by row key, and those widths in
   // ascending order. A name is measured once, the first time its row shows,
   // and stays counted after its player is out: the column only moves while
-  // players appear, early in the game.
-  private readonly nameWidths = new Map<string, number>();
+  // players appear, early in the game, or when names change (Anonymous Names
+  // turned on or off), when each is measured again.
+  private readonly nameWidths = new Map<
+    string,
+    { name: string; width: number }
+  >();
   private namesAscending: number[] = [];
   // The glides still running. A row keeps its element when the list is put
   // in another order, and would carry its glide there.
@@ -764,15 +768,22 @@ export abstract class StatsTable extends LitElement {
   }
 
   private measureNames(rows: readonly StatsRow[]) {
-    const fresh = rows.filter((row) => !this.nameWidths.has(row.key));
+    const fresh = rows.filter(
+      (row) => this.nameWidths.get(row.key)?.name !== row.name,
+    );
     if (fresh.length === 0) return;
     const font = `${NAME_FONT_WEIGHT} ${NAME_FONT_SIZE}px ${
       getComputedStyle(this).fontFamily || "sans-serif"
     }`;
     for (const row of fresh) {
-      this.nameWidths.set(row.key, textWidth(row.name, font, NAME_FONT_SIZE));
+      this.nameWidths.set(row.key, {
+        name: row.name,
+        width: textWidth(row.name, font, NAME_FONT_SIZE),
+      });
     }
-    this.namesAscending = [...this.nameWidths.values()].sort((a, b) => a - b);
+    this.namesAscending = [...this.nameWidths.values()]
+      .map(({ width }) => width)
+      .sort((a, b) => a - b);
   }
 
   /** The name column's room, in px, from the game's names; null before any. */
