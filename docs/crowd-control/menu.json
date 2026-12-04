@@ -13,7 +13,8 @@
         },
         "category": ["Screen"],
         "group": ["screen"],
-        "image": "screen_shake.png"
+        "image": "screen_shake.png",
+        "inactive": true
       },
       "grayscale": {
         "name": "Grayscale",
