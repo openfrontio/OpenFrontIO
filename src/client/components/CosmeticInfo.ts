@@ -27,6 +27,7 @@ export class CosmeticInfo extends LitElement {
   /** Display names of a pack's contents, listed under "Includes:". */
   @property({ type: Array }) items: string[] = [];
   @state() private open = false;
+  @state() private dismissed = false;
 
   createRenderRoot() {
     return this;
@@ -72,6 +73,14 @@ export class CosmeticInfo extends LitElement {
       data-cosmetic-info
       class="group/cosmetic-info pointer-events-none absolute inset-x-2 top-2 z-10 flex justify-start"
       @click=${(event: Event) => event.stopPropagation()}
+      @pointerleave=${() => {
+        this.dismissed = false;
+      }}
+      @focusout=${(event: FocusEvent) => {
+        if (!this.contains(event.relatedTarget as Node | null)) {
+          this.dismissed = false;
+        }
+      }}
     >
       <button
         type="button"
@@ -79,9 +88,15 @@ export class CosmeticInfo extends LitElement {
         aria-expanded=${this.open ? "true" : "false"}
         @click=${(event: Event) => {
           event.stopPropagation();
-          this.open = !this.open;
-          if (!this.open && event.currentTarget instanceof HTMLElement) {
-            event.currentTarget.blur();
+          if (this.open) {
+            this.open = false;
+            this.dismissed = true;
+            if (event.currentTarget instanceof HTMLElement) {
+              event.currentTarget.blur();
+            }
+          } else {
+            this.open = true;
+            this.dismissed = false;
           }
         }}
         class="pointer-events-auto flex h-7 w-7 cursor-help items-center justify-center rounded-full bg-black/55 text-xs font-black text-white/80 ring-1 ring-white/20 transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
@@ -93,11 +108,14 @@ export class CosmeticInfo extends LitElement {
         @click=${(event: Event) => {
           event.stopPropagation();
           this.open = false;
+          this.dismissed = true;
         }}
         class="${
           this.open
             ? "pointer-events-auto flex"
-            : "pointer-events-none hidden pointer-fine:group-hover/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:flex"
+            : this.dismissed
+              ? "pointer-events-none hidden"
+              : "pointer-events-none hidden pointer-fine:group-hover/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:flex"
         } absolute left-0 top-9 w-max max-w-full flex-col gap-0.5 whitespace-normal rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs text-white shadow-xl"
       >
         ${

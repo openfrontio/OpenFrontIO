@@ -126,4 +126,33 @@ describe("CosmeticInfo — generative AI", () => {
     expect(firstBtn.getAttribute("aria-expanded")).toBe("false");
     expect(secondBtn.getAttribute("aria-expanded")).toBe("true");
   });
+
+  it("suppresses hover and focus reveal after explicit dismissal until pointer leaves", async () => {
+    const el = await renderInfo({ rarity: "rare" });
+    const wrapper = el.querySelector<HTMLElement>("[data-cosmetic-info]")!;
+    const btn = el.querySelector<HTMLButtonElement>("button")!;
+    const tooltip = el.querySelector<HTMLElement>('[role="tooltip"]')!;
+
+    btn.click();
+    await el.updateComplete;
+    btn.click();
+    await el.updateComplete;
+
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(tooltip.className).not.toContain(
+      "pointer-fine:group-hover/cosmetic-info:flex",
+    );
+    expect(tooltip.className).not.toContain(
+      "pointer-fine:group-focus-within/cosmetic-info:flex",
+    );
+
+    wrapper.dispatchEvent(new Event("pointerleave"));
+    await el.updateComplete;
+    expect(tooltip.className).toContain(
+      "pointer-fine:group-hover/cosmetic-info:flex",
+    );
+    expect(tooltip.className).toContain(
+      "pointer-fine:group-focus-within/cosmetic-info:flex",
+    );
+  });
 });
