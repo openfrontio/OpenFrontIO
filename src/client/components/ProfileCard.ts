@@ -630,16 +630,14 @@ const PROFILE_CARD_CSS = /* css */ `
   50% { opacity: 1; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .profile-card-intro level-badge,
-  .profile-card-intro [data-xp-bar-fill],
-  .profile-card-legend.profile-card-intro [data-profile-level-line],
-  .profile-prestige-button::before {
-    animation: none;
-  }
-  .profile-card-intro::after,
-  .profile-card-pulse {
-    display: none;
-  }
+:where(:root.reduce-motion) .profile-card-intro level-badge,
+:where(:root.reduce-motion) .profile-card-intro [data-xp-bar-fill],
+:where(:root.reduce-motion) .profile-card-legend.profile-card-intro [data-profile-level-line],
+:where(:root.reduce-motion) .profile-prestige-button::before {
+  animation: none;
+}
+:where(:root.reduce-motion) .profile-card-intro::after,
+:where(:root.reduce-motion) .profile-card-pulse {
+  display: none;
 }
 `;

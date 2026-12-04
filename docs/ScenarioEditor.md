@@ -13,6 +13,9 @@ the editor builds one, publishes it, and anyone it is shared with can play
 it, alone or in a private lobby where the host decides which human plays
 which nation.
 
+The same editor also publishes plain **maps**: terrain and spawn points
+with no starting position, played as a normal game (see "Maps").
+
 The editor is part of this repo and open source like the rest of the client.
 What a purchase buys is the service around it: storing and publishing
 scenarios on the API, and with that, playing them on the official servers.
@@ -168,9 +171,25 @@ comes first in every format, so any build can read its `format` and refuse
 one it doesn't know. The thumbnail is drawn from the 4x map as the map
 generator draws a stock map's; Safari can't encode webp, so it can't export.
 The hash is SHA-256 over every frame after the header, so the header can
-carry it. The header's nations are only for showing before play; the
-snapshot's own nations are what play. zbin is not used: it has no version and
-is tied to the build.
+carry it. The header's nations are for showing before play; the snapshot's
+own nations are what play. The API screens the header's names, not the
+snapshot's, so before play the client checks the snapshot against the header
+(`checkSnapshotNations`, on the header read it already makes for the config)
+and refuses the bundle as malformed unless:
+
+- its players are exactly the header's nations, in order, by id and name,
+  each a nation with no clan tag;
+- the game's nation list is the same;
+- the game lists no humans;
+- every Nation and Spawn execution record names one of those players. These
+  executions add their player when the game has none by its id, the only way
+  a restored game gains players (`tests/core/snapshot/PlayerAdders.test.ts`
+  fails when another execution starts adding them).
+
+An exported bundle always passes: its snapshot's players and nations are the
+document's nations, added in its order with its names, it has no humans, and
+each nation's execution names it by index.
+zbin is not used: it has no version and is tied to the build.
 
 The map files in the bundle are the finished terrain, so the snapshot's
 terrain diff is empty. Shipping a blank map and letting the diff carry the
@@ -546,7 +565,9 @@ the editor when it ends. No upload.
 - The lobby seats exactly the number of playable nations; the host can't
   change the cap. While a scenario is set, the map is Custom, map changes
   are ignored, and the lobby can't be a team game.
-- Scenario lobbies are invite only for now: they can't be listed publicly.
+- A host can list a scenario lobby publicly once its scenario is set.
+  Players join a listed lobby under its scenario, so after that the server
+  refuses `set_lobby_scenario`, and the client stops offering the picker.
 - At start, the server gives each player a random playable nation. Every
   player gets exactly one, spectators get none, and nations nobody took
   stay AI. If there are more players than nations, it refuses the start.
@@ -581,6 +602,79 @@ the editor when it ends. No upload.
 - Published versions are immutable, so a game record that names
   `{id, version, hash}` stays replayable.
 
+## Maps
+
+A published map is terrain plus nations as spawn points, with no starting
+position. It plays as a normal game: a spawn phase, any number of players,
+bots, teams, compact size and all the usual settings. Maps are part of the
+scenario editor: the same drafts, the same publish flow and the same
+entitlement. Not built yet.
+
+### Publishing as a map
+
+- The Publish dialog has two boxes, "Scenario" and "Map", and at least one
+  must be ticked. "Scenario" is ticked by default and "Map" isn't, so an
+  author decides whether their terrain is shared as a map. The choice is
+  per version.
+- A map keeps the terrain and each nation's name, flag and spawn point. It
+  drops territory, structures, warships, troops, gold, alliances, `playable`
+  and the config.
+- A nation gains an optional `spawn` in the document: a land tile, set with
+  a spawn point tool in the nations panel. Parsing rejects one that isn't
+  land, and a tile that stops being land loses it. Scenarios ignore it.
+- A map nation's coordinates are its `spawn`, failing that its land tile
+  nearest the centre of its land, failing that none. A manifest nation
+  without coordinates already spawns at a random place.
+- The client writes the manifest from the export's: its nations are the
+  document's nations, with those coordinates, and its name is the draft's.
+  No `additionalNations` and no `teamGameSpawnAreas` in v1, so team games
+  spawn anywhere.
+
+### Map bundles
+
+- The bundle keeps its frames, and the header gains `playAs`: `scenario`,
+  `map` or both. The snapshot frame is there exactly when `playAs` has
+  `scenario`. This is bundle `format` 2, so an older build says it needs
+  a newer one rather than calling a map-only bundle malformed. A build
+  reads formats 1 and 2, and a format 1 bundle is a scenario.
+- A map-only export skips the second engine and `finalize`: it is
+  `export_terrain` plus the thumbnail. A version that is both is one bundle,
+  and a client playing it as a map ignores the snapshot.
+- The API checks `playAs` against the frames, and screens the header's
+  nation names and the map name as it does for scenarios. Map play reads
+  the manifest's nations, not the header's, so before play the client
+  refuses a map bundle as malformed unless the manifest's nations are the
+  header's, in order, by name and flag, as `checkSnapshotNations` does for
+  a snapshot.
+
+### Playing a map
+
+- **Singleplayer**: the map picker has a "Custom" tab of published maps,
+  the player's own first. Picking one sets the map to `Custom` and the
+  config's `customMap` to `{id, version, hash}`. At start, the client
+  downloads the bundle, checks the hash, loads its map with
+  `setCustomMap`, and starts a normal game. Only the client checks the
+  entitlement, as for a scenario solo.
+- **Compact size** works as for stock maps: the bundle has all three map
+  files, and compact plays on the 4x map.
+- **Lobbies**: the host sets one with the `set_lobby_map` intent,
+  `{id, version, hash}` or null. The server checks the host's entitlement
+  as for `set_lobby_scenario`, then sets the map to `Custom`. The lobby
+  keeps its player cap, teams and settings. Picking a stock map clears it,
+  and a lobby has a custom map or a scenario, never both.
+- A custom-map lobby can be listed publicly, as a scenario lobby can, and
+  its map is then fixed: the server refuses `set_lobby_map`. The lobby list
+  shows the map's name and thumbnail from the API, both already screened.
+  Joining needs no entitlement. Custom maps are not in public matchmaking
+  or ranked.
+- Each client downloads the bundle as soon as lobby_info names it, as
+  `LobbyScenario.ts` does, and loads its map at start before the worker's
+  init.
+- The server never fetches the bundle. It can't replay a custom-map game to
+  settle a disputed winner, so the record keeps the vote, as for scenarios.
+- The game record's config names the map's `{id, version, hash}`, so a
+  replay downloads the same immutable version.
+
 ## Storage and API
 
 The API is the source of truth. Bytes live in R2. Steam is only one way the
@@ -598,11 +692,19 @@ DELETE /scenarios/:id                      unpublish             (owner, moderat
 ```
 
 - Publishing creates a new immutable version. It never overwrites one.
+- A version records its bundle's `playAs`. `GET /scenarios?kind=map` lists
+  those whose latest version plays as a map, and the default lists
+  scenarios, so older clients never see a map-only entry.
 - The API cannot run the engine, so it validates only the envelope: size
   caps, header schema, manifest schema, bin lengths against the manifest.
-- Names and descriptions go through the existing name filter. There is a
-  report and takedown path. Thumbnails are rendered from terrain, so terrain
-  itself can be offensive; moderation has to cover that.
+- Names and descriptions go through the existing name filter, as do a
+  published bundle's nation names and map name. A refusal is a 400 with
+  `code: "SCENARIO_TEXT_NOT_ALLOWED"` and the `field` refused (`name`,
+  `description`, `nation` or `map_name`), and the editor says which.
+- There is a report and takedown path. Publishing a scenario a moderator
+  took down is a 403 `scenario_unpublished`, which the editor says.
+  Thumbnails are rendered from terrain, so terrain itself can be offensive;
+  moderation has to cover that.
 
 ### Entitlement
 
@@ -674,6 +776,8 @@ are shareable.
    publish, the menu entry, and a scenario picker in the client.
 5. **Multiplayer** (client and server): scenario lobbies and nation
    assignment.
+6. **Maps**: spawn points and publishing as a map (bundle format 2), then
+   `playAs` in the API, then custom maps in singleplayer, then in lobbies.
 
 ## Later
 

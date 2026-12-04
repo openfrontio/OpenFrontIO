@@ -1120,9 +1120,29 @@ describe("InputHandler AutoUpgrade", () => {
       expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.MIRV);
     });
 
-    test("does not set ghost structure when the player is dead", () => {
+    test("sets the preview ghost when the player is dead", () => {
       mockGameView.myPlayer = () =>
         ({ isAlive: () => false }) as unknown as PlayerView;
+
+      window.dispatchEvent(
+        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
+      );
+
+      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
+    });
+
+    test("sets the preview ghost for a spectator", () => {
+      mockGameView.myPlayer = () => null;
+
+      window.dispatchEvent(
+        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
+      );
+
+      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
+    });
+
+    test("does not set ghost structure during the spawn phase", () => {
+      mockGameView.inSpawnPhase = () => true;
 
       window.dispatchEvent(
         new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
@@ -2025,18 +2045,14 @@ describe("mobile tap-preview placement", () => {
     expect(highlights[0].structureTypes).toBeNull();
   });
 
-  test("hotkey build selection updates structure highlight types", () => {
+  test("hotkey build selection leaves structures undimmed", () => {
     const highlights: ToggleStructureEvent[] = [];
     eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
 
     inputHandler.setGhostStructure(UnitType.SAMLauncher, "hotkey");
-
-    expect(highlights).toHaveLength(1);
-    expect(highlights[0].structureTypes).toEqual([UnitType.SAMLauncher]);
-
     inputHandler.setGhostStructure(UnitType.Warship, "hotkey");
-    expect(highlights).toHaveLength(2);
-    expect(highlights[1].structureTypes).toEqual([UnitType.Port]);
+
+    expect(highlights).toEqual([]);
   });
 
   test("touches return to the normal map action after the ghost is canceled", () => {

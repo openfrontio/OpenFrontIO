@@ -496,6 +496,66 @@ export function desktopGoogleSignIn():
   };
 }
 
+export type AppleSignInResult =
+  | {
+      status: "ok";
+      authorizationCode: string;
+      // Apple's identity token, read for is_private_email only.
+      idToken?: string;
+      // This Apple ID's first authorization of our apps.
+      firstTime: boolean;
+    }
+  | { status: "cancelled" } // the player dismissed the sheet
+  | { status: "error"; code: "failed" };
+
+/**
+ * The iOS app's native Sign in with Apple sheet, or null where there is none:
+ * the web (which uses Apple's popup instead), the Steam and Android shells,
+ * and an iOS app older than the bridge. Its authorization code is for the
+ * app's bundle id, so it goes to the API with `client: "ios"`.
+ *
+ * Never rejects, and checks what the shell hands back like
+ * desktopGoogleSignIn: anything malformed becomes `failed`.
+ */
+export function desktopAppleSignIn():
+  | (() => Promise<AppleSignInResult>)
+  | null {
+  if (typeof window === "undefined") return null;
+  const apple = (
+    window.openfrontDesktop as { apple?: { signIn?: unknown } } | undefined
+  )?.apple;
+  const signIn = apple?.signIn;
+  if (typeof signIn !== "function") return null;
+  return async () => {
+    try {
+      const result = (await signIn.call(apple)) as {
+        status?: unknown;
+        authorizationCode?: unknown;
+        idToken?: unknown;
+        firstTime?: unknown;
+      } | null;
+      if (
+        result?.status === "ok" &&
+        typeof result.authorizationCode === "string" &&
+        result.authorizationCode !== ""
+      ) {
+        return {
+          status: "ok",
+          authorizationCode: result.authorizationCode,
+          ...(typeof result.idToken === "string" && {
+            idToken: result.idToken,
+          }),
+          firstTime: result.firstTime === true,
+        };
+      }
+      if (result?.status === "cancelled") return { status: "cancelled" };
+    } catch {
+      // Treated as a failure below, like a malformed result.
+    }
+    return { status: "error", code: "failed" };
+  };
+}
+
 export interface PlayProduct {
   productId: string;
   /** Play's formatted local price, e.g. "€1,99". Shown as is. */

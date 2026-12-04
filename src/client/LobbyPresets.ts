@@ -55,6 +55,7 @@ export const LobbyPresetConfigSchema = z.object({
   playerLimitValue: z.number().int().min(2).max(1000).optional(),
   startDelayValue: z.number().int().min(0).max(600).optional(),
   anonymizeNames: z.boolean().optional(),
+  disableClanTags: z.boolean().optional(),
   whitelistEnabled: z.boolean().optional(),
   allowedPublicIds: z.string().optional(),
   hostCheatsEnabled: z.boolean().optional(),

@@ -42,6 +42,7 @@ function ffaGame(): GameView {
     }),
     gameID: () => "test-game",
     inSpawnPhase: () => false,
+    isSpectator: () => false,
     myPlayer: () => player,
     numLandTiles: () => 100,
     ticks: () => 600,
@@ -166,9 +167,9 @@ describe("GameLeftSidebar", () => {
 
     const aside = () => sidebar.querySelector("aside")!;
     const offsetMargin =
-      "max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px))]";
+      "max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
     const offsetHeight =
-      "max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px))]";
+      "max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px)-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
     expect(aside().classList).not.toContain(offsetMargin);
     expect(aside().classList).not.toContain(offsetHeight);
     expect(aside().style.marginTop).toBe("");
@@ -673,7 +674,7 @@ describe("GameLeftSidebar", () => {
     await sidebar.updateComplete;
     const columns = button("columns");
     expect(columns?.getAttribute("aria-label")).toBe(
-      translateText("leaderboard.configure_columns"),
+      translateText("leaderboard.settings"),
     );
     expect(columns?.getAttribute("aria-haspopup")).toBe("dialog");
     expect(columns?.getAttribute("aria-expanded")).toBe("false");
@@ -861,7 +862,9 @@ describe("GameLeftSidebar", () => {
     };
     const menu = () => document.body.querySelector("[data-column-menu]");
     const firstBox = () =>
-      menu()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      menu()?.querySelector<HTMLInputElement>(
+        '[data-column-section] input[type="checkbox"]',
+      );
 
     // The keyboard is on the gold header.
     const gold = sort("gold");
@@ -1177,6 +1180,54 @@ describe("GameLeftSidebar", () => {
     sidebar.tick();
     await sidebar.updateComplete;
     expect(line()).toBeNull();
+
+    sidebar.remove();
+  });
+
+  it("hides your team when the viewer is a spectator during the spawn phase", async () => {
+    const base = teamGame(() => true);
+    const spectatorGame = {
+      ...base,
+      isSpectator: () => true,
+      myPlayer: () => null,
+    } as unknown as GameView;
+
+    const sidebar = new GameLeftSidebar();
+    sidebar.game = spectatorGame;
+    sidebar.eventBus = new EventBus();
+    document.body.append(sidebar);
+    sidebar.init();
+    sidebar.tick();
+    await sidebar.updateComplete;
+
+    expect(sidebar.querySelector("[data-your-team]")).toBeNull();
+
+    sidebar.remove();
+  });
+
+  it("still shows your team during spawn phase when init runs before the player spawns (isSpectator is true initially)", async () => {
+    const base = teamGame(() => true);
+    let ready = false;
+    const preSpawnGame = {
+      ...base,
+      isSpectator: () => true,
+      myPlayer: () => (ready ? base.myPlayer() : null),
+    } as unknown as GameView;
+
+    const sidebar = new GameLeftSidebar();
+    sidebar.game = preSpawnGame;
+    sidebar.eventBus = new EventBus();
+    document.body.append(sidebar);
+    sidebar.init();
+    await sidebar.updateComplete;
+    expect(sidebar.querySelector("[data-your-team]")).toBeNull();
+
+    ready = true;
+    sidebar.tick();
+    await sidebar.updateComplete;
+    expect(sidebar.querySelector("[data-your-team]")?.textContent).toContain(
+      getTranslatedPlayerTeamLabel("Red"),
+    );
 
     sidebar.remove();
   });

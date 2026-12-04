@@ -288,6 +288,7 @@ export function joinLobby(
           message.lobby,
           message.myClientID,
           message.myFriends ?? [],
+          message.clanOverflowBlocked === true,
         ),
       );
       // Kept past game start for the in-game level badges.
@@ -803,6 +804,22 @@ function mountWebGLFrameLoop(
   return { builder, stopFrameLoop };
 }
 
+export function isClientGameSpectator(
+  lobbyConfig: Pick<LobbyConfig, "gameRecord" | "gameStartInfo" | "spectator">,
+  clientID: ClientID | undefined,
+): boolean {
+  if (
+    lobbyConfig.gameRecord === undefined &&
+    clientID !== undefined &&
+    lobbyConfig.gameStartInfo !== undefined
+  ) {
+    return !lobbyConfig.gameStartInfo.players.some(
+      (p) => p.clientID === clientID,
+    );
+  }
+  return lobbyConfig.spectator === true;
+}
+
 async function createClientGame(
   lobbyConfig: LobbyConfig,
   clientID: ClientID | undefined,
@@ -822,7 +839,7 @@ async function createClientGame(
     lobbyConfig.gameStartInfo.config,
     lobbyConfig.gameRecord !== undefined,
     lobbyConfig.gameStartInfo.listed,
-    lobbyConfig.spectator === true,
+    isClientGameSpectator(lobbyConfig, clientID),
   );
   let gameMap: TerrainMapData;
 

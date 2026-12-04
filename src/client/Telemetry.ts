@@ -161,14 +161,10 @@ export function initTelemetry(): Promise<Faro | null> {
 // event volume, none of it actionable since nothing is actually blocked.
 const DROPPED_EVENTS = new Set(["securitypolicyviolation"]);
 
-// Sent from this fraction of prod sessions, whatever their sampling: a
-// bottom rail report is looked up by game ID from a player's report, and the
-// ad partner is sent our ad reports. Ad frames turn up in thousands of games
-// a day, so a tenth of sessions is enough to see each format's rate.
-const EVENT_RATES = new Map([
-  ["bottom_rail_in_game", 1],
-  ["ad_frame_in_game", 0.1],
-]);
+// Sent from this fraction of prod sessions, whatever their sampling: the ad
+// partner is sent our ad reports. Ad frames turn up in thousands of games a
+// day, so a tenth of sessions is enough to see each format's rate.
+const EVENT_RATES = new Map([["ad_frame_in_game", 0.1]]);
 // These skip isRepeated, so each gets a page-wide cap of its own against an
 // ad script stuck re-adding what we remove.
 const MAX_EVENTS_PER_NAME = 20;
