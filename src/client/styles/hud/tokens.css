@@ -66,50 +66,47 @@
   }
   --animate-card-rise: hud-rise 140ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 
-  /* A gold gain popping up from the gold chip, for two seconds: in with a
-     small overshoot by 165 ms, settled by 270 ms, then up and out over the
-     last 420 ms. The animation is the pop's whole life: ControlPanel removes
-     the pop when it ends. */
-  --animate-gold-pop: gold-pop 2s both;
+  /* A gold gain drifting up from the gold chip, for 1.8 s: in by 180 ms,
+     then up 5px at an even pace, and out over the last 400 ms, rising 5px
+     more. The animation is the pop's whole life: ControlPanel removes the
+     pop when it ends. */
+  --animate-gold-pop: gold-pop 1.8s both;
   @keyframes gold-pop {
     0% {
       opacity: 0;
-      transform: translateY(6px) scale(0.6);
-      animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+      transform: translateY(4px) scale(0.92);
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
     }
-    8.25% {
-      opacity: 1;
-      transform: translateY(-2px) scale(1.08);
-      animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
-    }
-    13.5% {
-      transform: none;
-    }
-    79% {
+    10% {
       opacity: 1;
       transform: none;
-      animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.2);
+      animation-timing-function: linear;
+    }
+    78% {
+      opacity: 1;
+      transform: translateY(-5px);
+      animation-timing-function: cubic-bezier(0.4, 0.16, 1, 1);
     }
     100% {
       opacity: 0;
       transform: translateY(-10px);
     }
   }
-  /* The same two seconds without movement, for reduced motion. */
-  --animate-gold-pop-fade: gold-pop-fade 2s both;
+  /* The same 1.8 s without movement, for reduced motion. */
+  --animate-gold-pop-fade: gold-pop-fade 1.8s both;
   @keyframes gold-pop-fade {
-    79% {
+    78% {
       opacity: 1;
     }
     100% {
       opacity: 0;
     }
   }
-  /* A merged gain bumps the pop's amount. */
+  /* A gain that joins the pop bumps its amount. */
   --animate-gold-pop-bump: gold-pop-bump 160ms cubic-bezier(0.22, 1, 0.36, 1);
   @keyframes gold-pop-bump {
     from {
-      transform: scale(1.2);
+      transform: scale(1.12);
       color: var(--color-green-200);
     }
   }
