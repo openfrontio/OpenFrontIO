@@ -65,6 +65,9 @@ export class CosmeticInfo extends LitElement {
 
     const aiLabelKey = cosmeticAiLabelKey(this.aiDisclosed, this.artist);
     const rarityColor = rarityColors[this.rarity ?? ""] ?? "text-white/70";
+    const finePointer =
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(pointer: fine)")?.matches);
     // The strip spans the card so the bubble (left-aligned under the "?")
     // can be capped at the card's width and wrap. Sized to its longest line,
     // it used to run past the modal's edge and get clipped. Only the button
@@ -77,8 +80,11 @@ export class CosmeticInfo extends LitElement {
       @pointerleave=${() => {
         this.dismissed = false;
       }}
-      @focusin=${() => {
+      @focusin=${(event: FocusEvent) => {
         this.focused = true;
+        if (!this.contains(event.relatedTarget as Node | null)) {
+          this.dismissed = false;
+        }
       }}
       @focusout=${(event: FocusEvent) => {
         if (!this.contains(event.relatedTarget as Node | null)) {
@@ -92,7 +98,9 @@ export class CosmeticInfo extends LitElement {
         type="button"
         aria-label="Show cosmetic details"
         aria-expanded=${
-          this.open || (this.focused && !this.dismissed) ? "true" : "false"
+          this.open || (this.focused && !this.dismissed && finePointer)
+            ? "true"
+            : "false"
         }
         @click=${(event: Event) => {
           event.stopPropagation();

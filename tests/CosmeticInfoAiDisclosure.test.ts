@@ -156,30 +156,58 @@ describe("CosmeticInfo — generative AI", () => {
     );
   });
 
-  it("syncs aria-expanded with focus and closes on focusout without blurring button", async () => {
-    const el = await renderInfo({ rarity: "rare" });
-    const wrapper = el.querySelector<HTMLElement>("[data-cosmetic-info]")!;
-    const btn = el.querySelector<HTMLButtonElement>("button")!;
+  it("syncs aria-expanded with focus on fine-pointer devices and closes on focusout without blurring button", async () => {
+    const origMatchMedia = window.matchMedia;
+    let isFine = true;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: () => ({ matches: isFine }),
+    });
 
-    btn.focus();
-    wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-    await el.updateComplete;
-    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    try {
+      const el = await renderInfo({ rarity: "rare" });
+      const wrapper = el.querySelector<HTMLElement>("[data-cosmetic-info]")!;
+      const btn = el.querySelector<HTMLButtonElement>("button")!;
 
-    // Clicking ? opens, clicking again closes while keeping focus on the button.
-    btn.click();
-    await el.updateComplete;
-    btn.click();
-    await el.updateComplete;
-    expect(btn.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(btn);
+      btn.focus();
+      wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
 
-    // Tabbing away clears open and focused state.
-    btn.click();
-    await el.updateComplete;
-    expect(btn.getAttribute("aria-expanded")).toBe("true");
-    wrapper.dispatchEvent(new FocusEvent("focusout", { relatedTarget: null }));
-    await el.updateComplete;
-    expect(btn.getAttribute("aria-expanded")).toBe("false");
+      // Clicking ? opens, clicking again closes while keeping focus on the button.
+      btn.click();
+      await el.updateComplete;
+      btn.click();
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(btn);
+
+      // Tabbing away clears open and focused state.
+      btn.click();
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+      wrapper.dispatchEvent(
+        new FocusEvent("focusout", { relatedTarget: null }),
+      );
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+
+      // On coarse-pointer devices, focus alone does not report aria-expanded="true",
+      // while explicit click open still does.
+      isFine = false;
+      wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      btn.click();
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        configurable: true,
+        value: origMatchMedia,
+      });
+    }
   });
 });
