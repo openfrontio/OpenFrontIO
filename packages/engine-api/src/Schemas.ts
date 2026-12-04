@@ -622,6 +622,8 @@ export const CrowdControlInstantEffects = [
   "cold_feet",
   "nuke_strike",
   "airstrike",
+  "pirate_warship",
+  "rebel_nation",
 ] as const;
 // These last for the request's duration, in game time.
 export const CrowdControlTimedEffects = [
@@ -641,6 +643,9 @@ export type CrowdControlGameEffect = (typeof CrowdControlGameEffects)[number];
 
 // Crowd Control lets streamers set a timed effect's length within these bounds.
 export const CROWD_CONTROL_MAX_DURATION_SEC = 180;
+// Land effects move a tenth of the streamer's territory, within these bounds.
+export const CROWD_CONTROL_LAND_MIN = 50;
+export const CROWD_CONTROL_LAND_MAX = 5_000;
 
 // A viewer-bought effect on the sender's own nation. stop ends the sender's
 // running timed effect of that kind instead, when the streamer cancels it.

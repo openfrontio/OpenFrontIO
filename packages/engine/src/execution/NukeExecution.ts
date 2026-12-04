@@ -54,7 +54,8 @@ export class NukeExecution implements Execution {
     private waitTicks = 0,
     private rocketDirectionUp: boolean = true,
     // Launched from src with no silo and no cost, as the game's doing rather
-    // than the player's: it breaks no alliances and isn't counted as a launch.
+    // than the player's: the owner needs no land, and it breaks no alliances
+    // and isn't counted as a launch.
     private freeLaunch = false,
   ) {}
 
@@ -326,8 +327,7 @@ export class NukeExecution implements Execution {
     if (
       this.src === undefined ||
       this.src === null ||
-      this.mg.config().isUnitDisabled(this.nukeType) ||
-      !this.player.isAlive()
+      this.mg.config().isUnitDisabled(this.nukeType)
     ) {
       return false;
     }

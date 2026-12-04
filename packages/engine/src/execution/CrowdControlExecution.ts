@@ -1,9 +1,18 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
-import { PlayerType, UnitType } from "@openfront/engine-api/game/GameTypes";
 import {
+  ColoredTeams,
+  PlayerInfo,
+  PlayerType,
+  Team,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
+import {
+  CROWD_CONTROL_LAND_MAX,
+  CROWD_CONTROL_LAND_MIN,
   CrowdControlGameEffect,
   CrowdControlGameEffects,
   CrowdControlInstantEffect,
+  GameID,
 } from "@openfront/engine-api/Schemas";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { zInt, zPlayerRef } from "@openfront/engine-lib/snapshot/SnapshotType";
@@ -18,16 +27,20 @@ import type {
 } from "../snapshot/SnapshotContext";
 import { AttackExecution } from "./AttackExecution";
 import { structureExecution } from "./ConstructionExecution";
+import { NationExecution } from "./NationExecution";
 import { NukeExecution } from "./NukeExecution";
+import { PlayerExecution } from "./PlayerExecution";
 import { RetreatExecution } from "./RetreatExecution";
+import { WarshipExecution } from "./WarshipExecution";
 
 export const CROWD_CONTROL_GIFT_GOLD_MIN = 50_000n;
 export const CROWD_CONTROL_FORTIFY_POSTS = 3;
 // Enough to take a neutral nation to Friendly or Hostile (beyond ±50).
 export const CROWD_CONTROL_RELATION_SWING = 75;
-// Land effects move a tenth of the streamer's territory, within these bounds.
-export const CROWD_CONTROL_LAND_MIN = 50;
-export const CROWD_CONTROL_LAND_MAX = 5_000;
+// Owns what the viewers send at the streamer, so the streamer's SAMs and
+// warships fight it. It has no land, so it never shows on the leaderboard or
+// counts toward a win.
+export const CROWD_CONTROL_PLAYER_ID = "CrowdControl";
 const FREE_BUILD_ATTEMPTS = 30;
 
 const STRUCTURES = [
@@ -44,6 +57,7 @@ export class CrowdControlExecution implements Execution {
   private ticksLeft = 0;
 
   constructor(
+    private gameID: GameID,
     private player: Player,
     private effect: CrowdControlGameEffect,
     private durationSec: number | undefined = undefined,
@@ -201,6 +215,12 @@ export class CrowdControlExecution implements Execution {
         break;
       case "airstrike":
         this.airstrike(random);
+        break;
+      case "pirate_warship":
+        this.pirateWarship(random);
+        break;
+      case "rebel_nation":
+        this.rebelNation(random);
         break;
       default:
         assertNever(effect);
@@ -373,9 +393,22 @@ export class CrowdControlExecution implements Execution {
     );
   }
 
+  private crowdControlPlayer(): Player {
+    if (this.mg.hasPlayer(CROWD_CONTROL_PLAYER_ID)) {
+      return this.mg.player(CROWD_CONTROL_PLAYER_ID);
+    }
+    return this.mg.addPlayer(
+      new PlayerInfo(
+        "Crowd Control",
+        PlayerType.Bot,
+        null,
+        CROWD_CONTROL_PLAYER_ID,
+      ),
+    );
+  }
+
   // An atom bomb from the top of the map onto a random tile of the target,
-  // free-launched so it needs no silo or gold. The streamer owns it even when
-  // it lands on them, so their own SAMs won't shoot it down.
+  // free-launched so it needs no silo or gold.
   private nukeStrike(target: Player, random: PseudoRandom): void {
     if (this.mg.config().isUnitDisabled(UnitType.AtomBomb)) return;
     const tiles = [...target.tiles()];
@@ -384,7 +417,7 @@ export class CrowdControlExecution implements Execution {
     this.mg.addExecution(
       new NukeExecution(
         UnitType.AtomBomb,
-        this.player,
+        this.crowdControlPlayer(),
         dst,
         this.mg.ref(this.mg.x(dst), 0),
         -1,
@@ -409,8 +442,74 @@ export class CrowdControlExecution implements Execution {
     this.nukeStrike(random.randElement(rivals), random);
   }
 
+  // A warship that hunts the streamer's ships, launched off their coast.
+  private pirateWarship(random: PseudoRandom): void {
+    const mg = this.mg;
+    if (mg.config().isUnitDisabled(UnitType.Warship)) return;
+    const sea = new Set<TileRef>();
+    for (const border of this.player.borderTiles()) {
+      mg.forEachNeighbor(border, (n) => {
+        if (mg.isOcean(n)) sea.add(n);
+      });
+    }
+    if (sea.size === 0) return;
+    const tile = random.randElement([...sea]);
+    const warship = this.crowdControlPlayer().buildUnit(
+      UnitType.Warship,
+      tile,
+      { patrolTile: tile },
+      true,
+    );
+    mg.addExecution(new WarshipExecution(warship));
+  }
+
+  // A share of the streamer's land, troops in proportion, breaks away as a
+  // new nation that starts out hostile to them.
+  private rebelNation(random: PseudoRandom): void {
+    const mg = this.mg;
+    const p = this.player;
+    const owned = p.numTilesOwned();
+    const limit = Math.min(this.landShare(), owned - 1);
+    if (limit < CROWD_CONTROL_LAND_MIN) return;
+
+    const seed = random.randElement([...p.borderTiles()]);
+    const region: TileRef[] = [seed];
+    const seen = new Set<TileRef>(region);
+    for (let i = 0; i < region.length && region.length < limit; i++) {
+      mg.forEachNeighbor(region[i], (n) => {
+        if (region.length < limit && !seen.has(n) && mg.owner(n) === p) {
+          seen.add(n);
+          region.push(n);
+        }
+      });
+    }
+
+    let id = `CCRebels${mg.ticks()}`;
+    while (mg.hasPlayer(id)) id += "x";
+    const info = new PlayerInfo("Rebels", PlayerType.Nation, null, id);
+    const rebels = mg.addNation(info, this.rebelTeam(random));
+    for (const tile of region) rebels.conquer(tile);
+    rebels.setSpawnTile(seed);
+    const troops = Math.floor((p.troops() * region.length) / owned);
+    p.removeTroops(troops);
+    rebels.setTroops(troops);
+    rebels.updateRelation(p, -100);
+    mg.addExecution(new PlayerExecution(rebels));
+    const nation = mg.nations().find((n) => n.playerInfo === info)!;
+    mg.addExecution(new NationExecution(this.gameID, nation));
+  }
+
+  // In a team game, rebels join a side other than the streamer's.
+  private rebelTeam(random: PseudoRandom): Team | null {
+    const teams = this.mg
+      .teams()
+      .filter((t) => t !== this.player.team() && t !== ColoredTeams.Bot);
+    return teams.length > 0 ? random.randElement(teams) : null;
+  }
+
   snapshot(w: SnapshotWriter): ExecRecord {
     return CrowdControlExecutionSnapshot.write({
+      gameID: this.gameID,
       player: w.player(this.player),
       effect: this.effect,
       durationSec: this.durationSec ?? null,
@@ -422,6 +521,7 @@ export class CrowdControlExecution implements Execution {
 
   restoreSnapshot(s: CrowdControlState, r: SnapshotReader): void {
     if (s.initialized) this.mg = r.game;
+    this.gameID = s.gameID;
     this.player = r.player(s.player);
     this.effect = s.effect;
     this.durationSec = s.durationSec ?? undefined;
@@ -431,6 +531,7 @@ export class CrowdControlExecution implements Execution {
 }
 
 const CrowdControlStateSchema = z.object({
+  gameID: z.string(),
   player: zPlayerRef(),
   effect: z.enum(CrowdControlGameEffects),
   durationSec: zInt().nullable(),

@@ -147,6 +147,7 @@ export class Executor {
         return new PauseExecution(player, intent.paused);
       case "crowd_control":
         return new CrowdControlExecution(
+          this.gameID_,
           player,
           intent.effect,
           intent.durationSec,

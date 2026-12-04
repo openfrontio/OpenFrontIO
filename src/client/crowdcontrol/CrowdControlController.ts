@@ -18,6 +18,8 @@ import {
   isScreenEffect,
   isTimedGameEffect,
   MYSTERY_BOX,
+  Neighbourhood,
+  neighbourhood,
 } from "./CrowdControlEffects";
 import {
   CrowdControlEffectRequest,
@@ -26,6 +28,7 @@ import {
 } from "./CrowdControlService";
 
 const TICK_MS = 250;
+const NEIGHBOURHOOD_MS = 1_000;
 const SHAKE_PX = 6;
 
 const FILTERS: Partial<Record<TimedEffect, string>> = {
@@ -50,6 +53,11 @@ export class CrowdControlController {
   private shakeFrame: number | null = null;
   private lastTickAt = 0;
   private paused = false;
+  // Read off the main thread, so apply can stay synchronous and two requests
+  // arriving together can't both pass the same check.
+  private near: Neighbourhood | null = null;
+  private nearReadAt = -Infinity;
+  private nearPending = false;
 
   constructor(
     private service: CrowdControlService,
@@ -117,7 +125,7 @@ export class CrowdControlController {
         if (isTimedGameEffect(id) && this.isRunning(id)) {
           return { status: "failTemporary", message: "Already running" };
         }
-        if (!gameEffectApplies(id, me, this.gameView)) {
+        if (!gameEffectApplies(id, me, this.gameView, this.near)) {
           return { status: "failTemporary", message: "Nothing to affect" };
         }
         effect = id;
@@ -125,7 +133,7 @@ export class CrowdControlController {
         const options = CrowdControlGameEffects.filter(
           (e) =>
             !(isTimedGameEffect(e) && this.isRunning(e)) &&
-            gameEffectApplies(e, me, this.gameView),
+            gameEffectApplies(e, me, this.gameView, this.near),
         );
         if (options.length === 0) {
           return { status: "failTemporary", message: "Nothing to affect" };
@@ -210,6 +218,7 @@ export class CrowdControlController {
     this.lastTickAt = now;
 
     this.reportAvailability();
+    this.readNeighbourhood(now);
     const paused = this.gameView.isPaused();
     if (paused !== this.paused) {
       this.paused = paused;
@@ -227,6 +236,29 @@ export class CrowdControlController {
       a.remainingMs -= elapsed;
       if (a.remainingMs <= 0) this.end(a.requestID, true);
     }
+  }
+
+  private readNeighbourhood(now: number): void {
+    const me = this.gameView.myPlayer();
+    if (
+      this.nearPending ||
+      now - this.nearReadAt < NEIGHBOURHOOD_MS ||
+      me === null ||
+      !me.isAlive() ||
+      this.gameView.config().gameConfig().crowdControl !== true
+    ) {
+      return;
+    }
+    this.nearPending = true;
+    this.nearReadAt = now;
+    me.borderTiles()
+      .then(({ borderTiles }) => {
+        this.near = neighbourhood(this.gameView, me, borderTiles);
+      })
+      .catch((e) => console.warn("Crowd Control border read failed", e))
+      .finally(() => {
+        this.nearPending = false;
+      });
   }
 
   private reportAvailability(): void {

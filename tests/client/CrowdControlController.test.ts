@@ -8,10 +8,53 @@ import { TransformHandler } from "../../src/client/TransformHandler";
 import { SendCrowdControlIntentEvent } from "../../src/client/Transport";
 import { GameView } from "../../src/client/view";
 
-function harness(opts: { crowdControl?: boolean } = {}) {
+// A tile across the streamer's single border tile.
+interface Tile {
+  land?: boolean;
+  ocean?: boolean;
+  owner?: number;
+}
+
+interface Other {
+  smallID: number;
+  gold?: bigint;
+  friendly?: boolean;
+}
+
+const ME = 1;
+
+function harness(
+  opts: {
+    crowdControl?: boolean;
+    across?: Tile[];
+    others?: Other[];
+    tiles?: number;
+  } = {},
+) {
   let paused = false;
   let spawned = true;
   let spawnPhase = false;
+  // Tile 0 is the streamer's border tile; tiles 1.. are across it.
+  const across = opts.across ?? [];
+  const tile = (t: number) => across[t - 1];
+  const others = (opts.others ?? []).map((o) => ({
+    ...o,
+    isPlayer: () => true,
+    isAlive: () => true,
+    gold: () => o.gold ?? 0n,
+  }));
+  const me = {
+    smallID: () => ME,
+    hasSpawned: () => spawned,
+    isAlive: () => true,
+    troops: () => 10_000,
+    numTilesOwned: () => opts.tiles ?? 1_000,
+    units: () => [],
+    alliances: () => [],
+    outgoingAttacks: () => [],
+    isFriendly: (p: Other) => p.friendly === true,
+    borderTiles: () => Promise.resolve({ borderTiles: new Set([0]) }),
+  };
   const gameView = {
     config: () => ({
       isReplay: () => false,
@@ -19,13 +62,18 @@ function harness(opts: { crowdControl?: boolean } = {}) {
       gameConfig: () => ({ crowdControl: opts.crowdControl }),
       isUnitDisabled: () => false,
     }),
-    myPlayer: () => ({
-      hasSpawned: () => spawned,
-      isAlive: () => true,
-      units: () => [],
-      alliances: () => [],
-      outgoingAttacks: () => [],
-    }),
+    myPlayer: () => me,
+    players: () => [me, ...others],
+    playerBySmallID: (id: number) => others.find((o) => o.smallID === id),
+    forEachNeighbor: (t: number, cb: (n: number) => void) => {
+      if (t === 0) across.forEach((_, i) => cb(i + 1));
+    },
+    isLand: (t: number) => tile(t).land === true,
+    isOcean: (t: number) => tile(t).ocean === true,
+    isImpassable: () => false,
+    hasFallout: () => false,
+    hasOwner: (t: number) => tile(t).owner !== undefined,
+    ownerID: (t: number) => tile(t).owner ?? 0,
     isPaused: () => paused,
     inSpawnPhase: () => spawnPhase,
   } as unknown as GameView;
@@ -186,6 +234,72 @@ describe("CrowdControlController", () => {
     expect(h.apply("cold_feet").status).toBe("failTemporary");
     expect(h.intents).toEqual([]);
     h.controller.stop();
+  });
+
+  test("refunds effects the streamer's border can't support", async () => {
+    const h = harness({
+      crowdControl: true,
+      across: [{ land: true, owner: 2 }],
+      others: [{ smallID: 2, friendly: true }],
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    for (const effect of [
+      "land_grab",
+      "airstrike",
+      "berserk",
+      "pirate_warship",
+    ]) {
+      expect(h.apply(effect).status).toBe("failTemporary");
+    }
+    expect(h.intents).toEqual([]);
+    h.controller.stop();
+  });
+
+  test("sends border effects once there's something across it", async () => {
+    const h = harness({
+      crowdControl: true,
+      across: [{ land: true }, { ocean: true }, { land: true, owner: 2 }],
+      others: [{ smallID: 2 }],
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    for (const effect of [
+      "land_grab",
+      "airstrike",
+      "berserk",
+      "pirate_warship",
+    ]) {
+      expect(h.apply(effect)).toEqual({ status: "success" });
+    }
+    h.controller.stop();
+  });
+
+  test("lets border effects through before the first border read", () => {
+    const h = harness({ crowdControl: true });
+    expect(h.apply("airstrike")).toEqual({ status: "success" });
+    h.controller.stop();
+  });
+
+  test("robin_hood needs someone with gold to rob", () => {
+    const poor = harness({ crowdControl: true, others: [{ smallID: 2 }] });
+    expect(poor.apply("robin_hood").status).toBe("failTemporary");
+    poor.controller.stop();
+
+    const rich = harness({
+      crowdControl: true,
+      others: [{ smallID: 2, gold: 100n }],
+    });
+    expect(rich.apply("robin_hood")).toEqual({ status: "success" });
+    rich.controller.stop();
+  });
+
+  test("rebel_nation needs more land than the rebels would take", () => {
+    const small = harness({ crowdControl: true, tiles: 50 });
+    expect(small.apply("rebel_nation").status).toBe("failTemporary");
+    small.controller.stop();
+
+    const big = harness({ crowdControl: true, tiles: 51 });
+    expect(big.apply("rebel_nation")).toEqual({ status: "success" });
+    big.controller.stop();
   });
 
   test("refuses effects it does not know", () => {

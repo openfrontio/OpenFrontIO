@@ -674,8 +674,8 @@ export interface Game extends GameLike {
 
   // Nations
   nations(): Nation[];
+  addNation(info: PlayerInfo, team?: Team | null): Player;
   // Scenario editor (docs/ScenarioEditor.md)
-  addNation(info: PlayerInfo): Player;
   removeNation(nation: Player): void;
   restoreNation(info: PlayerInfo): void;
   removeAlliance(alliance: Alliance): void;

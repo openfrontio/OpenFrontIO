@@ -168,6 +168,13 @@
         "category": ["Land"],
         "group": ["gameplay"]
       },
+      "rebel_nation": {
+        "name": "Rebel Nation",
+        "price": 400,
+        "description": "A slice of the streamer's land and troops breaks away as a new nation that wants them gone",
+        "category": ["Land"],
+        "group": ["gameplay"]
+      },
       "backstab": {
         "name": "Backstab",
         "price": 300,
@@ -214,6 +221,13 @@
         "name": "Airstrike",
         "price": 400,
         "description": "An atom bomb falls on one of the streamer's neighbours, on the house",
+        "category": ["Chaos"],
+        "group": ["gameplay"]
+      },
+      "pirate_warship": {
+        "name": "Pirate Warship",
+        "price": 300,
+        "description": "A hostile warship appears off the streamer's coast and goes after their ships",
         "category": ["Chaos"],
         "group": ["gameplay"]
       },
