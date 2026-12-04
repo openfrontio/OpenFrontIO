@@ -76,6 +76,8 @@ interface HeldBlock {
   from: number;
   to: number;
   edge: "top" | "bottom" | null;
+  /** Ranked below the rows the list shows: a gap of ranks lies before it. */
+  apart: boolean;
 }
 
 // Fallbacks cover the first render before measurement and jsdom (tests),
@@ -83,6 +85,13 @@ interface HeldBlock {
 const FALLBACK_ROW_HEIGHT_PX = 24;
 const FALLBACK_VIEWPORT_HEIGHT_PX = 180;
 const OVERSCAN_ROWS = 4;
+// When you rank below the rows the list shows, the row above yours is held
+// with it on a list of this many rows or more, and the row below yours from
+// NEIGHBOUR_BELOW_ROWS. So a short list keeps two of its top rows in view.
+const NEIGHBOUR_ABOVE_ROWS = 4;
+const NEIGHBOUR_BELOW_ROWS = 7;
+// Rows the player chose may take this much of the window's height.
+const CHOSEN_ROWS_ROOM = "[--stats-room:50dvh]";
 // Rows glide to a new rank. More rows in view than this changing place in
 // one refresh is a reshuffle (early in a game most rows trade places every
 // second): they snap. A row from further away glides the last few rows.
@@ -725,18 +734,26 @@ export abstract class StatsTable extends LitElement {
     this.requestUpdate();
   }
 
+  /** How many rows the list has room for. */
+  get rowsShown(): number {
+    return Math.round(this.viewportHeightPx / this.rowHeightPx);
+  }
+
   /**
    * Your row, and when you rank below the rows the list shows, the row above
-   * it and, on a list of seven rows or more, the row below. Empty when no
-   * row is yours.
+   * it on a list of four rows or more and the row below on a list of seven
+   * or more, unless the player turned neighbours off. Empty when no row is
+   * yours.
    */
   private heldBlock(myIndex: number): HeldBlock {
-    if (myIndex < 0) return { from: 0, to: 0, edge: null };
-    const shown = Math.round(this.viewportHeightPx / this.rowHeightPx);
+    if (myIndex < 0) return { from: 0, to: 0, edge: null, apart: false };
+    const shown = this.rowsShown;
     const below = myIndex >= shown;
-    const from = below ? myIndex - 1 : myIndex;
+    const neighbours = below && this.userSettings.leaderboardNeighbours();
+    const from =
+      neighbours && shown >= NEIGHBOUR_ABOVE_ROWS ? myIndex - 1 : myIndex;
     const to =
-      below && shown >= 7
+      neighbours && shown >= NEIGHBOUR_BELOW_ROWS
         ? Math.min(myIndex + 2, this.rows.length)
         : myIndex + 1;
     const top = from * this.rowHeightPx;
@@ -746,7 +763,7 @@ export abstract class StatsTable extends LitElement {
     else if (bottom > this.scrollOffsetPx + this.viewportHeightPx) {
       edge = "bottom";
     }
-    return { from, to, edge };
+    return { from, to, edge, apart: below };
   }
 
   // Marks the rows whose rank moved over the last 30 seconds and held. The
@@ -1081,11 +1098,10 @@ export abstract class StatsTable extends LitElement {
     const held = !leaving && index >= block.from && index < block.to;
     const near = held && !row.pinned;
     const nearHeld = near && block.edge !== null;
-    // Held with neighbours, the block's open side gets the gap: under it at
-    // the top, over it at the bottom.
+    // Held apart from the rows in view, the block's open side gets the gap:
+    // under it at the top, over it at the bottom.
     const outer = block.edge === "bottom" ? block.from : block.to - 1;
-    const gap =
-      held && block.to - block.from > 1 && index === outer ? block.edge : null;
+    const gap = held && block.apart && index === outer ? block.edge : null;
     // translate="no": a page translator must not rewrite player names.
     // The empty last cell is where the list's scrollbar lands: the browser
     // counts the bar's width as the cell's margin and the end track grows to
@@ -1169,6 +1185,7 @@ export abstract class StatsTable extends LitElement {
     // no scroll anchor: the browser must not answer them by moving the
     // scroll position.
     const block = this.heldBlock(this.rows.findIndex(({ row }) => row.pinned));
+    const chosenRows = this.userSettings.leaderboardRows();
     const items: ListItem[] = [];
     let next = 0; // the first row not yet in items
     const spaceTo = (index: number) => {
@@ -1245,8 +1262,11 @@ export abstract class StatsTable extends LitElement {
             </div>
 
             <div
-              class="stats-table-scroll stats-rows grid col-span-full overflow-y-scroll overflow-x-hidden [overflow-anchor:none] ${SCROLLBAR} ${this.short ? "[--stats-max-rows:5]" : ""}"
-              style="grid-template-columns: subgrid; grid-column: 1 / -1;"
+              class="stats-table-scroll stats-rows grid col-span-full overflow-y-scroll overflow-x-hidden [overflow-anchor:none] ${SCROLLBAR} ${this.short ? "[--stats-max-rows:5]" : ""} ${chosenRows === null ? "" : CHOSEN_ROWS_ROOM}"
+              style="grid-template-columns: subgrid; grid-column: 1 / -1;${
+                chosenRows === null ? "" : ` --stats-rows: ${chosenRows};`
+              }"
+              data-rows=${chosenRows ?? nothing}
               role="rowgroup"
               @scroll=${this.onScroll}
               @pointerenter=${this.onListPointerMove}
