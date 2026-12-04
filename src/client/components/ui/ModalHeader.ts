@@ -16,7 +16,8 @@ export interface ModalHeaderProps {
 const DEFAULT_WRAPPER_CLASS = "flex flex-wrap items-center gap-2 shrink-0";
 const DEFAULT_DIVIDER_CLASS = "border-b border-white/10";
 const DEFAULT_PADDING_CLASS = "p-4 lg:p-6";
-const DEFAULT_LEFT_CLASS = "flex items-center gap-4 flex-1";
+const DEFAULT_LEFT_CLASS =
+  "flex items-center gap-4 flex-1 min-w-fit max-w-full";
 const DEFAULT_BUTTON_CLASS =
   "group flex items-center justify-center w-10 h-10 rounded-full shrink-0 " +
   "bg-white/5 hover:bg-white/10 transition-all border border-white/10";

@@ -232,7 +232,7 @@ export class JoinLobbyModal extends BaseModal {
       titleContent: html`<span class="${DEFAULT_TITLE_CLASS}"
           >${translateText("public_lobby.title")}</span
         >
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex items-center gap-2 shrink-0">
           ${this.renderQueuePosition()}${this.renderBoost()}${this.gameStartAlert.renderBell()}
         </div>`,
       onBack: () => this.closeAndLeave(),
