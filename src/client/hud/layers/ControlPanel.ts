@@ -70,12 +70,12 @@ const GOLD =
 // The top-layer box the pop is drawn in, laid over the chip.
 const GOLD_POP_LAYER =
   "fixed inset-auto m-0 p-0 border-0 bg-transparent overflow-visible pointer-events-none";
-// Just above the panel's edge, from the chip's start edge. On landscape phones
+// Just over the chip, from its start edge. On landscape phones
 // the unit bar is the row above the panel, so the pop goes beside the chip,
 // toward the map, and grows from that side. The rim keeps it readable on any
 // terrain.
 const GOLD_POP =
-  "pointer-events-none absolute bottom-full start-1 mb-2 lg:start-1.5 lg:mb-3 sm:max-lg:landscape:top-0.5 sm:max-lg:landscape:bottom-auto sm:max-lg:landscape:start-auto sm:max-lg:landscape:end-full sm:max-lg:landscape:mb-0 sm:max-lg:landscape:me-4 origin-left sm:max-lg:landscape:origin-right whitespace-nowrap text-sm leading-4.5 font-bold tabular-nums text-green-400 text-shadow-hud-rim animate-gold-pop motion-reduce:animate-gold-pop-fade";
+  "pointer-events-none absolute bottom-full start-1 mb-0.5 lg:start-1.5 lg:mb-1.5 sm:max-lg:landscape:top-0.5 sm:max-lg:landscape:bottom-auto sm:max-lg:landscape:start-auto sm:max-lg:landscape:end-full sm:max-lg:landscape:mb-0 sm:max-lg:landscape:me-4 origin-left sm:max-lg:landscape:origin-right whitespace-nowrap text-sm leading-4.5 font-bold tabular-nums text-green-400 text-shadow-hud-rim animate-gold-pop motion-reduce:animate-gold-pop-fade";
 // A gain that joins the pop bumps its amount.
 const GOLD_POP_AMOUNT =
   "inline-block origin-[inherit] data-bump:animate-gold-pop-bump motion-reduce:data-bump:animate-none";
