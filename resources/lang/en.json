@@ -969,6 +969,7 @@
     "copied": "Copied!",
     "copy": "Copy",
     "disabled": "Disabled",
+    "dismiss": "Dismiss",
     "duration_hour_short": "h",
     "duration_minute_short": "min",
     "duration_second_short": "s",
@@ -1926,6 +1927,18 @@
     "view_saved": "Saved",
     "was": "was {name} · not saved"
   },
+  "invite_modal": {
+    "clan_group": "Clan [{tag}] ({count})",
+    "cooldown": "Invite on cooldown. Please wait {seconds}s before retrying.",
+    "empty": "No friends or clan members found",
+    "friends": "Friends",
+    "invite": "Invite",
+    "invite_failed": "Could not send invite. Please try again.",
+    "invited": "Invited",
+    "search_placeholder": "Search friends and clan members...",
+    "steam_invite": "Invite via Steam",
+    "title": "Invite Friends"
+  },
   "jingle_jam": {
     "approx": "approx.",
     "charity_line": "Great Ormond Street Hospital Children’s Charity. Registered charity no. 1160024.",
@@ -2563,7 +2576,11 @@
   "notifications": {
     "empty": "No new notifications",
     "friend_request": "Friend request",
+    "invite_countdown": "{seconds}s",
+    "join_lobby": "Join Lobby",
+    "lobby_invite": "Lobby Invite",
     "new_version": "Version {version} is now live!",
+    "private_lobby": "Private Lobby",
     "title": "Notifications",
     "view_release_notes": "View release notes"
   },
