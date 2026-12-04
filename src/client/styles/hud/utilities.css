@@ -92,7 +92,9 @@
    another table has to fit under it.
    Rows the player chose (--stats-rows, 3 to 10) are shown as chosen, fewer
    below 1024px wide (five at most) and in a window too short to give them
-   --stats-room (half its height, set with them) under the header. */
+   --stats-room (half its height, set with them) under the header: there
+   they give way to it, down to --stats-floor rows (one, set with them),
+   where Auto keeps its five. */
 @utility stats-rows {
   --stats-row: 1.5rem;
   max-height: calc(
@@ -105,7 +107,9 @@
   @variant lg {
     @supports (height: round(down, 1px, 1px)) {
       max-height: clamp(
-        calc(min(5, var(--stats-rows, 5)) * var(--stats-row)),
+        calc(
+          min(var(--stats-floor, 5), var(--stats-rows, 5)) * var(--stats-row)
+        ),
         round(
           down,
           var(--stats-room, 30dvh) / var(--hud-zoom, 1) - 4.625rem,
