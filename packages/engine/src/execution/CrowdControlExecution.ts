@@ -251,6 +251,8 @@ export class CrowdControlExecution implements Execution {
   }
 
   // Builds up to count structures for free on random tiles of the candidates.
+  // Whatever finds no room is paid out at its cost instead: the client can't
+  // tell in advance, and the viewer shouldn't pay for nothing.
   private buildFree(
     type: UnitType,
     candidates: TileRef[],
@@ -269,6 +271,8 @@ export class CrowdControlExecution implements Execution {
       this.mg.addExecution(structureExecution(unit));
       built++;
     }
+    const cost = this.mg.unitInfo(type).cost(this.mg, this.player);
+    this.player.addGold(cost * BigInt(count - built));
   }
 
   private structures(): Unit[] {

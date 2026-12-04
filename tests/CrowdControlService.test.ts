@@ -285,6 +285,42 @@ describe("CrowdControlService", () => {
     }
   });
 
+  test("retries a failed session stop after a disconnect", async () => {
+    const { service, fetch } = await connected();
+    service.enterGame();
+    await flush();
+    vi.useFakeTimers();
+    try {
+      fetch.mockImplementationOnce(
+        async () => new Response("", { status: 503 }),
+      );
+      service.disconnect();
+      await vi.advanceTimersByTimeAsync(5_000);
+      const stops = fetch.mock.calls.filter((c) => c[0].endsWith("/stop"));
+      expect(stops).toHaveLength(2);
+      expect(stops[1][1]!.headers).toMatchObject({
+        Authorization: `cc-auth-token ${TOKEN}`,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("stops a session that started after a disconnect", async () => {
+    const { service, fetch } = await connected();
+    let finishStart!: (r: Response) => void;
+    fetch.mockImplementationOnce(
+      () => new Promise<Response>((r) => (finishStart = r)),
+    );
+    service.enterGame();
+    service.disconnect();
+    finishStart(new Response(JSON.stringify({ gameSessionID: "late" })));
+    await flush();
+    await flush();
+    const stop = fetch.mock.calls.find((c) => c[0].endsWith("/stop"));
+    expect(stop?.[1]!.body).toBe('{"gameSessionID":"late"}');
+  });
+
   test("re-reports availability after a reconnect mid-game", async () => {
     const { service, sockets, socket } = await connected();
     service.enterGame();
@@ -337,20 +373,57 @@ describe("CrowdControlService", () => {
     expect(store.has("crowdControl.token")).toBe(false);
   });
 
-  test("fails a request temporarily when no game is running", async () => {
-    const { socket } = await connected();
+  test("leaves requests to the tab running the session", async () => {
+    const { service, socket } = await connected();
+    const apply = vi.fn(() => ({ status: "success" as const }));
+    service.setEffectHandler({ apply, cancel: vi.fn() });
+    const sent = socket.sent.length;
     socket.receive("effect-request", request("plague"));
-    const arg = socket.last().data.call.args[0];
+    expect(socket.sent).toHaveLength(sent);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  test("answers a request the game can't take yet with failTemporary", async () => {
+    const { service, socket } = await connected();
+    service.enterGame();
+    await flush();
+    service.setEffectHandler({
+      apply: () => ({ status: "failTemporary", message: "Game is paused" }),
+      cancel: vi.fn(),
+    });
+    socket.receive("effect-request", request("plague"));
     expect(socket.last().data.call.method).toBe("effectResponse");
-    expect(arg).toMatchObject({
+    expect(socket.last().data.call.args[0]).toMatchObject({
       request: "req-1",
       status: "failTemporary",
       stamp: NOW / 1000,
     });
   });
 
+  test("retries a session start that failed", async () => {
+    const { service, fetch } = await connected();
+    vi.useFakeTimers();
+    try {
+      fetch.mockImplementationOnce(
+        async () => new Response("", { status: 503 }),
+      );
+      service.enterGame();
+      await vi.advanceTimersByTimeAsync(5_000);
+      const starts = fetch.mock.calls.filter((c) => c[0].endsWith("/start"));
+      expect(starts).toHaveLength(2);
+      service.leaveGame();
+      expect(fetch.mock.calls[fetch.mock.calls.length - 1][1]!.body).toBe(
+        '{"gameSessionID":"session"}',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("answers a timed effect with success and timedBegin", async () => {
     const { service, socket } = await connected();
+    service.enterGame();
+    await flush();
     const handler: CrowdControlEffectHandler = {
       apply: vi.fn(() => ({ status: "timed" as const, durationMs: 15_000 })),
       cancel: vi.fn(),

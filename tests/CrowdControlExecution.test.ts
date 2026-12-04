@@ -127,6 +127,19 @@ describe("CrowdControlExecution", () => {
     expect(player.gold()).toBeGreaterThanOrEqual(400_000n);
   });
 
+  test("building effects pay out the cost when there's no room", () => {
+    for (const tile of player.tiles()) {
+      if (player.canBuild(UnitType.City, tile, null, true) === false) continue;
+      player.buildUnit(UnitType.City, tile, {}, true);
+    }
+    const cities = player.units(UnitType.City).length;
+    const before = player.gold();
+    const cost = game.unitInfo(UnitType.City).cost(game, player);
+    run("boomtown");
+    expect(player.units(UnitType.City)).toHaveLength(cities);
+    expect(player.gold() - before).toBeGreaterThanOrEqual(cost);
+  });
+
   test("renovation upgrades a building and earthquake knocks it back", () => {
     run("boomtown");
     executeTicks(game, 50);

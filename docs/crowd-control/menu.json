@@ -144,7 +144,7 @@
       "boomtown": {
         "name": "Boomtown",
         "price": 250,
-        "description": "Builds the streamer a free city",
+        "description": "Builds the streamer a free city, or pays its cost if there's no room",
         "category": ["Buildings"],
         "group": ["gameplay"],
         "image": "boomtown.png"
@@ -152,7 +152,7 @@
       "fortify": {
         "name": "Fortify",
         "price": 200,
-        "description": "Builds three free defense posts along the streamer's border",
+        "description": "Builds three free defense posts along the streamer's border, or pays the cost of any that don't fit",
         "category": ["Buildings"],
         "group": ["gameplay"],
         "image": "fortify.png"

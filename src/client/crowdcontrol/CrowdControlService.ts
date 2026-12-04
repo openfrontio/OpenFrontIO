@@ -18,6 +18,8 @@ const PONG_TIMEOUT_MS = 15_000;
 const SOCKET_LIFETIME_MS = 115 * 60_000;
 const RECONNECT_DELAYS_MS = [1_000, 5_000, 15_000, 60_000];
 const SESSION_STOP_RETRIES_MS = [5_000, 30_000];
+// The last delay repeats for as long as the game lasts.
+const SESSION_START_RETRIES_MS = [5_000, 15_000, 60_000];
 
 export type CrowdControlState =
   | { kind: "unavailable" }
@@ -118,6 +120,8 @@ export class CrowdControlService {
   // moved on is stopped rather than kept.
   private game = 0;
   private sessionStarting = false;
+  private startFailures = 0;
+  private startRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private gameSessionID: string | null = null;
   private available: Record<CrowdControlGroup, boolean> = {
     screen: false,
@@ -166,6 +170,7 @@ export class CrowdControlService {
   disconnect(): void {
     this.wanted = false;
     this.attempt++;
+    this.cancelStartRetry();
     this.stopSession();
     this.token = null;
     this.deps.storage.removeItem(TOKEN_KEY);
@@ -179,12 +184,14 @@ export class CrowdControlService {
   enterGame(): void {
     this.inGame = true;
     this.game++;
+    this.cancelStartRetry();
     this.available = { screen: false, gameplay: false };
     if (this.isConnected()) void this.startSession();
   }
 
   leaveGame(): void {
     this.inGame = false;
+    this.cancelStartRetry();
     this.stopSession();
   }
 
@@ -434,6 +441,7 @@ export class CrowdControlService {
     if (!this.inGame || this.sessionStarting) return;
     this.sessionStarting = true;
     const game = this.game;
+    const token = this.token;
     const reported = { ...this.available };
     try {
       const res = await this.api("/game-session/start", {
@@ -441,12 +449,14 @@ export class CrowdControlService {
         effectReportArgs: GROUPS.map((g) => this.groupReport(g)),
       });
       const { gameSessionID } = SessionStartSchema.parse(await res.json());
-      if (!this.inGame || game !== this.game) {
-        // The player left, or moved on to another game, while it started.
-        this.stopSessionID(gameSessionID);
+      if (!this.inGame || game !== this.game || token !== this.token) {
+        // The player left, moved on to another game or disconnected while it
+        // started.
+        this.stopSessionID(gameSessionID, token);
         return;
       }
       this.gameSessionID = gameSessionID;
+      this.startFailures = 0;
       const changed = GROUPS.filter((g) => this.available[g] !== reported[g]);
       if (changed.length > 0) {
         this.rpc(
@@ -456,6 +466,14 @@ export class CrowdControlService {
       }
     } catch (e) {
       console.warn("Crowd Control session start failed", e);
+      if (this.inGame && game === this.game && this.isConnected()) {
+        const delays = SESSION_START_RETRIES_MS;
+        const delay = delays[Math.min(this.startFailures++, delays.length - 1)];
+        this.startRetryTimer = setTimeout(() => {
+          this.startRetryTimer = null;
+          void this.startSession();
+        }, delay);
+      }
     } finally {
       this.sessionStarting = false;
       if (
@@ -479,21 +497,29 @@ export class CrowdControlService {
     };
   }
 
+  private cancelStartRetry(): void {
+    this.startFailures = 0;
+    if (this.startRetryTimer === null) return;
+    clearTimeout(this.startRetryTimer);
+    this.startRetryTimer = null;
+  }
+
   private stopSession(): void {
     const id = this.gameSessionID;
     if (id === null) return;
     this.gameSessionID = null;
-    this.stopSessionID(id);
+    this.stopSessionID(id, this.token);
   }
 
   // A session left running keeps the viewers' menu open, so a failed stop is
-  // retried a couple of times.
-  private stopSessionID(id: string, retry = 0): void {
-    if (this.token === null) return;
-    this.api("/game-session/stop", { gameSessionID: id }).catch(() => {
+  // retried a couple of times. It takes the session's token, which a
+  // disconnect clears before the retries run.
+  private stopSessionID(id: string, token: string | null, retry = 0): void {
+    if (token === null) return;
+    this.api("/game-session/stop", { gameSessionID: id }, token).catch(() => {
       const delay = SESSION_STOP_RETRIES_MS[retry];
       if (delay === undefined) return;
-      setTimeout(() => this.stopSessionID(id, retry + 1), delay);
+      setTimeout(() => this.stopSessionID(id, token, retry + 1), delay);
     });
   }
 
@@ -503,11 +529,15 @@ export class CrowdControlService {
     this.setState({ kind: "disconnected", error });
   }
 
-  private async api(path: string, body: unknown): Promise<Response> {
+  private async api(
+    path: string,
+    body: unknown,
+    token = this.token,
+  ): Promise<Response> {
     const res = await this.deps.fetch(`${OPENAPI_URL}${path}`, {
       method: "POST",
       headers: {
-        Authorization: `cc-auth-token ${this.token}`,
+        Authorization: `cc-auth-token ${token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
@@ -523,16 +553,15 @@ export class CrowdControlService {
       durationSec: p.effect.duration ?? null,
       requester: p.requester?.name ?? null,
     };
+    // Every open tab hears every request. Only the one running the session
+    // answers, or a tab with no game would refund what the game tab applied.
+    if (this.handler === null || this.gameSessionID === null) return;
     let outcome: CrowdControlOutcome;
-    if (this.handler === null) {
-      outcome = { status: "failTemporary", message: "Not in a game" };
-    } else {
-      try {
-        outcome = this.handler.apply(request);
-      } catch (e) {
-        console.error("Crowd Control effect failed", e);
-        outcome = { status: "failTemporary", message: "Effect failed" };
-      }
+    try {
+      outcome = this.handler.apply(request);
+    } catch (e) {
+      console.error("Crowd Control effect failed", e);
+      outcome = { status: "failTemporary", message: "Effect failed" };
     }
     switch (outcome.status) {
       case "success":
