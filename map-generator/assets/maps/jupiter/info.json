@@ -1,0 +1,190 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "Jupiter",
+  "name": "Jupiter",
+  "translation_key": "map.jupiter",
+  "categories": ["cosmic"],
+  "author": "Patrick Plays Badly",
+  "description": "Jupiter, the largest planet in our solar system. Why have one river when you can have six rivers for six times the price? Want to go for a ride?",
+  "nations": [
+    {
+      "coordinates": [2000, 200],
+      "name": "North Polar Region",
+      "flag": ""
+    },
+    {
+      "coordinates": [1000, 225],
+      "name": "North Temperate Zone",
+      "flag": ""
+    },
+    {
+      "coordinates": [2000, 640],
+      "name": "North Temperate Belt",
+      "flag": ""
+    },
+    {
+      "coordinates": [3000, 750],
+      "name": "North Tropical Zone",
+      "flag": ""
+    },
+    {
+      "coordinates": [1000, 850],
+      "name": "North Equatorial Belt",
+      "flag": ""
+    },
+    {
+      "coordinates": [2000, 1000],
+      "name": "Equatorial Zone",
+      "flag": ""
+    },
+    {
+      "coordinates": [3000, 1200],
+      "name": "South Equatorial Belt",
+      "flag": ""
+    },
+    {
+      "coordinates": [1400, 1255],
+      "name": "Great Red Spot",
+      "flag": ""
+    },
+    {
+      "coordinates": [2000, 1350],
+      "name": "South Tropical Zone",
+      "flag": ""
+    },
+    {
+      "coordinates": [3000, 1465],
+      "name": "South Temperate Belt",
+      "flag": ""
+    },
+    {
+      "coordinates": [1000, 1700],
+      "name": "South Temperate Zone",
+      "flag": ""
+    },
+    {
+      "coordinates": [2000, 1800],
+      "name": "South Polar Region",
+      "flag": ""
+    },
+
+    {
+      "name": "Pioneer 10",
+      "flag": "us"
+    },
+    {
+      "name": "Pioneer 11",
+      "flag": "us"
+    },
+    {
+      "name": "Voyager 1",
+      "flag": "us"
+    },
+    {
+      "name": "Voyager 2",
+      "flag": "us"
+    },
+    {
+      "name": "Ulysses"
+    },
+    {
+      "name": "Cassini-Huygens",
+      "flag": "it"
+    },
+    {
+      "name": "New Horizons",
+      "flag": "us"
+    },
+    {
+      "name": "Galileo",
+      "flag": "us"
+    },
+    {
+      "name": "Juno",
+      "flag": "us"
+    }
+  ],
+
+  "additionalNations": [
+    {
+      "name": "SL-9 A"
+    },
+    {
+      "name": "SL-9 B"
+    },
+    {
+      "name": "SL-9 C"
+    },
+    {
+      "name": "SL-9 D"
+    },
+    {
+      "name": "SL-9 E"
+    },
+    {
+      "name": "SL-9 F"
+    },
+    {
+      "name": "SL-9 G"
+    },
+    {
+      "name": "SL-9 H"
+    },
+    {
+      "name": "SL-9 J"
+    },
+    {
+      "name": "SL-9 K"
+    },
+    {
+      "name": "SL-9 L"
+    },
+    {
+      "name": "SL-9 M"
+    },
+    {
+      "name": "SL-9 N"
+    },
+    {
+      "name": "SL-9 P"
+    },
+    {
+      "name": "SL-9 Q"
+    },
+    {
+      "name": "SL-9 R"
+    },
+    {
+      "name": "SL-9 S"
+    },
+    {
+      "name": "SL-9 T"
+    },
+    {
+      "name": "SL-9 U"
+    },
+    {
+      "name": "SL-9 V"
+    },
+    {
+      "name": "SL-9 W"
+    }
+  ],
+
+  "layers": [
+    {
+      "id": "jupiterland",
+      "placement": "land",
+      "alpha": 0.8,
+      "nukeable": true
+    },
+    {
+      "id": "jupiterwater",
+      "placement": "water",
+      "alpha": 0.4,
+      "nukeable": false
+    }
+  ],
+
+  "themes": ["space"]
+}
