@@ -343,11 +343,20 @@ async function readBundle(
   if ((await sha256(content)) !== header.hash) {
     throw new ScenarioBundleError("hash", "the bundle doesn't match its hash");
   }
-  const sections: Uint8Array[] = [];
-  while (reader.offset < raw.length) sections.push(reader.next());
   const hasSnapshot = header.kinds.includes("scenario");
   // The manifest, three map files, the snapshot if any and the thumbnail.
   const expected = hasSnapshot ? 6 : 5;
+  // Counted as they are read: an empty section costs only 4 bytes, so a
+  // bundle can hold millions of them.
+  const sections: Uint8Array[] = [];
+  while (reader.offset < raw.length) {
+    if (sections.length === expected) {
+      throw malformed(
+        `the bundle has more than ${expected} sections, its kinds (${header.kinds.join(", ")}) need ${expected}`,
+      );
+    }
+    sections.push(reader.next());
+  }
   if (sections.length !== expected) {
     throw malformed(
       `the bundle has ${sections.length} sections, its kinds (${header.kinds.join(", ")}) need ${expected}`,

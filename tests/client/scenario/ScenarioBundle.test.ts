@@ -27,6 +27,7 @@ import {
   GameRunner,
 } from "@openfront/engine/GameRunner";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
+import { createHash } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   gunzipInBrowser,
@@ -761,7 +762,28 @@ test("a bundle's snapshot goes with its kinds", async () => {
       sections[0] = new TextEncoder().encode(JSON.stringify(header));
     });
   await expect(loadMapBundle(await retitled(["map"]))).rejects.toThrow(
-    "the bundle has 6 sections, its kinds (map) need 5",
+    "the bundle has more than 5 sections, its kinds (map) need 5",
+  );
+  // Empty sections after the last, hashed by the uploader: refused at the
+  // first one too many, not after reading them all.
+  const padded = readFrames(
+    await gunzipInBrowser(await encodeScenarioBundle(valid)),
+  );
+  const rest = [
+    ...padded.slice(1),
+    ...Array.from({ length: 1000 }, () => new Uint8Array(0)),
+  ];
+  const paddedHeader = JSON.parse(new TextDecoder().decode(padded[0]));
+  paddedHeader.hash = createHash("sha256")
+    .update(writeFrames(rest))
+    .digest("hex");
+  const headerBytes = new TextEncoder().encode(JSON.stringify(paddedHeader));
+  await expect(
+    loadScenarioBundle(
+      await gzipInBrowser(writeFrames([headerBytes, ...rest])),
+    ),
+  ).rejects.toThrow(
+    "the bundle has more than 6 sections, its kinds (scenario) need 6",
   );
   const mapOnly = await encodeScenarioBundle({
     ...valid,
