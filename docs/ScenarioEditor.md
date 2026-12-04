@@ -77,7 +77,8 @@ ScenarioDocument
     width, height   multiples of 4
     tiles           one byte per tile, authored values only:
                     water, land with elevation 0-30, or impassable
-  nations[]         id (stable), name, flag, troops, gold, playable
+  nations[]         id (stable), name, flag, troops, gold, playable,
+                    spawn (optional)
   ownership         nation index per tile, run-length encoded
   structures[]      type, tile, nation, level
   alliances[]       pairs of nation ids allied at the start (optional)
@@ -94,6 +95,11 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 - `terrain.tiles` is the bytes in base64: 0 is water, `0x80` plus 0-30 is
   land, `0x9f` is impassable.
 - A nation's `id` is the engine's nation id, the one `add_nation` takes.
+- A nation's `spawn` is optional: a land tile, where it starts when the
+  document is published as a map (see "Maps"). It is left out when there is
+  none. Parsing rejects one that isn't land, a tile that stops being land
+  loses it, and resizing moves it with its tile or drops it with a cropped
+  one. Scenarios ignore it.
 - `ownership` is flat `[owner, count]` pairs that cover every tile in order.
   Owner 0 is nobody and owner `i` is `nations[i - 1]`. Only land can be
   owned.
@@ -124,12 +130,12 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 Parsing checks all of this and gives the editor its working form, with the
 terrain and owners as typed arrays.
 
-`alliances` and `warships` came after the first documents and did not
-change `format`: they are optional, so every format 1 document still
+`alliances`, `warships` and `spawn` came after the first documents and did
+not change `format`: they are optional, so every format 1 document still
 parses, unchanged. A new `format` is for a change an older document or
-build would read wrongly. The cost is that a build from before alliances
-or warships drops them, as zod drops a key it doesn't know, if it saves a
-document that has them.
+build would read wrongly. The cost is that a build from before them drops
+them, as zod drops a key it doesn't know, if it saves a document that has
+them.
 
 The document stores only what the author decided. Shoreline flags, ocean
 versus lake, water depth and the downscaled maps are all derived by the
@@ -303,6 +309,10 @@ command to the engine.
   starts. `set_nation` then restores its troops, gold and playable.
 - Undoing `add_alliance` is `remove_alliance`, and the other way round,
   and the same for `place_warship` and `remove_warship`.
+- `set_spawn` sets or clears a nation's spawn, and undoing it puts back the
+  one before. It is the document's alone and sends the engine nothing. A
+  tile that stops being land loses its spawn, and undoing that puts it back
+  after the terrain.
 - Undoing `set_config` restores the old settings first, then puts back the
   structures, warships and alliances the change removed.
 
@@ -632,20 +642,24 @@ entitlement. Not built yet.
 
 ### Map bundles
 
-- The bundle keeps its frames, and the header gains `playAs`: `scenario`,
-  `map` or both. The snapshot frame is there exactly when `playAs` has
-  `scenario`. This is bundle `format` 2, so an older build says it needs
-  a newer one rather than calling a map-only bundle malformed. A build
-  reads formats 1 and 2, and a format 1 bundle is a scenario.
+- The bundle keeps its frames, and the header gains `kinds`: `scenario`,
+  `map` or both, in that order. The snapshot frame is there exactly when
+  `kinds` has `scenario`. This is bundle `format` 2, so an older build says
+  it needs a newer one rather than calling a map-only bundle malformed. A
+  build reads formats 1 and 2, and a format 1 bundle is a scenario.
+- A scenario-only export still writes format 1, byte for byte as before, so
+  an API that takes only format 1 keeps taking it. Only an export with
+  "Map" ticked writes format 2.
 - A map-only export skips the second engine and `finalize`: it is
   `export_terrain` plus the thumbnail. A version that is both is one bundle,
   and a client playing it as a map ignores the snapshot.
-- The API checks `playAs` against the frames, and screens the header's
+- The API checks `kinds` against the frames, and screens the header's
   nation names and the map name as it does for scenarios. Map play reads
   the manifest's nations, not the header's, so before play the client
   refuses a map bundle as malformed unless the manifest's nations are the
-  header's, in order, by name and flag, as `checkSnapshotNations` does for
-  a snapshot.
+  header's, in order, by name and flag, and it adds none (no
+  `additionalNations` or `custom_tribes`), as `checkSnapshotNations` does
+  for a snapshot. `loadMapBundle` makes this check (`checkMapNations`).
 
 ### Playing a map
 
@@ -692,7 +706,7 @@ DELETE /scenarios/:id                      unpublish             (owner, moderat
 ```
 
 - Publishing creates a new immutable version. It never overwrites one.
-- A version records its bundle's `playAs`. `GET /scenarios?kind=map` lists
+- A version records its bundle's `kinds`. `GET /scenarios?kind=map` lists
   those whose latest version plays as a map, and the default lists
   scenarios, so older clients never see a map-only entry.
 - The API cannot run the engine, so it validates only the envelope: size
@@ -777,7 +791,7 @@ are shareable.
 5. **Multiplayer** (client and server): scenario lobbies and nation
    assignment.
 6. **Maps**: spawn points and publishing as a map (bundle format 2), then
-   `playAs` in the API, then custom maps in singleplayer, then in lobbies.
+   `kinds` in the API, then custom maps in singleplayer, then in lobbies.
 
 ## Later
 
