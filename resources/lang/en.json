@@ -20,6 +20,7 @@
     "delete_account_confirm_word": "DELETE",
     "delete_account_desc": "Permanently delete your account and all of its data.",
     "delete_account_failed": "Delete failed, please contact support at support@openfront.io",
+    "delete_account_purchases_warning": "Everything you have bought, including skins, flares, colours, packs, currency and any subscription, will be lost and cannot be recovered or refunded. We keep a record of each payment, without your account details, as proof of purchase.",
     "delete_account_rate_limited": "Account deletion is temporarily unavailable, please try again later.",
     "delete_account_scheduled": "Your account will be deleted in 24 hours. If you change your mind, please contact support to cancel.",
     "delete_account_title": "Delete account",

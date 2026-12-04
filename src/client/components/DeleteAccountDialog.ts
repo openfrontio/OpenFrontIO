@@ -71,8 +71,11 @@ export class DeleteAccountDialog extends LitElement {
           <h2 class="text-lg font-bold text-white mb-2">
             ${translateText("account_modal.delete_account_title")}
           </h2>
-          <p class="text-sm font-medium text-red-300 mb-5">
+          <p class="text-sm font-medium text-red-300 mb-3">
             ${translateText("account_modal.delete_account_warning")}
+          </p>
+          <p class="text-sm font-medium text-red-300 mb-5">
+            ${translateText("account_modal.delete_account_purchases_warning")}
           </p>
           <label class="block mb-5">
             <span class="text-white/50 text-xs">
