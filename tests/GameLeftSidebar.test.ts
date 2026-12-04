@@ -674,7 +674,7 @@ describe("GameLeftSidebar", () => {
     await sidebar.updateComplete;
     const columns = button("columns");
     expect(columns?.getAttribute("aria-label")).toBe(
-      translateText("leaderboard.configure_columns"),
+      translateText("leaderboard.settings"),
     );
     expect(columns?.getAttribute("aria-haspopup")).toBe("dialog");
     expect(columns?.getAttribute("aria-expanded")).toBe("false");
@@ -862,7 +862,9 @@ describe("GameLeftSidebar", () => {
     };
     const menu = () => document.body.querySelector("[data-column-menu]");
     const firstBox = () =>
-      menu()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      menu()?.querySelector<HTMLInputElement>(
+        '[data-column-section] input[type="checkbox"]',
+      );
 
     // The keyboard is on the gold header.
     const gold = sort("gold");

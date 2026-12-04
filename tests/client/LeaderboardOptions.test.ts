@@ -1,4 +1,5 @@
 import { colord } from "colord";
+import { ColumnPicker } from "../../src/client/hud/layers/ColumnPicker";
 import { PlayerStats } from "../../src/client/hud/layers/PlayerStats";
 import {
   LEADERBOARD_NEIGHBOURS_KEY,
@@ -218,5 +219,140 @@ describe("Leaderboard rows and neighbours", () => {
     const table = await mountTable(200);
     await table.updateComplete;
     expect(ranksOf(table, "data-near")).toEqual(["199", "201"]);
+  });
+});
+
+describe("Leaderboard settings menu", () => {
+  let holder: HTMLDivElement;
+
+  beforeEach(() => {
+    clearSettings();
+    holder = document.createElement("div");
+    document.body.appendChild(holder);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  async function open(withTable = false) {
+    let table: PlayerStats | null = null;
+    if (withTable) {
+      table = new PlayerStats();
+      table.game = game(200);
+      table.visible = true;
+      holder.append(table);
+      table.refresh();
+      await table.updateComplete;
+    }
+    const picker = new ColumnPicker();
+    picker.tables = ["player"];
+    holder.appendChild(picker);
+    await picker.updateComplete;
+    picker.toggleAt(0, 0);
+    await picker.updateComplete;
+    return picker;
+  }
+
+  const menu = () => document.body.querySelector("[data-column-menu]")!;
+  const value = () => menu().querySelector<HTMLElement>('[role="spinbutton"]')!;
+  const step = (by: 1 | -1) =>
+    menu().querySelector<HTMLButtonElement>(`[data-rows-step="${by}"]`)!;
+  const neighbours = () =>
+    menu().querySelector<HTMLInputElement>(
+      '[data-neighbours-setting] input[role="switch"]',
+    )!;
+
+  it("puts the row settings above the columns", async () => {
+    await open();
+    const settings = menu().querySelector("[data-row-settings]")!;
+    const columns = menu().querySelector("[data-column-section]")!;
+    expect(
+      settings.compareDocumentPosition(columns) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("shows the rows the open table has room for until the player chooses", async () => {
+    // jsdom: 180px of 24px rows, which rounds to eight.
+    await open(true);
+    expect(value().getAttribute("aria-valuenow")).toBe("8");
+    expect(value().getAttribute("aria-valuemin")).toBe("3");
+    expect(value().getAttribute("aria-valuemax")).toBe("10");
+    expect(new UserSettings().leaderboardRows()).toBeNull();
+  });
+
+  it("stores a row count from its buttons and tells the host", async () => {
+    const picker = await open();
+    const changed = vi.fn();
+    picker.addEventListener("columns-changed", changed);
+
+    step(1).click();
+    await picker.updateComplete;
+    expect(new UserSettings().leaderboardRows()).toBe(9);
+    expect(value().textContent?.trim()).toBe("9");
+    step(-1).click();
+    step(-1).click();
+    await picker.updateComplete;
+    expect(new UserSettings().leaderboardRows()).toBe(8);
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it("stops at 3 and 10, its buttons off at either end", async () => {
+    const picker = await open();
+    new UserSettings().setLeaderboardRows(10);
+    picker.requestUpdate();
+    await picker.updateComplete;
+    expect(step(1).disabled).toBe(true);
+    expect(step(-1).disabled).toBe(false);
+
+    new UserSettings().setLeaderboardRows(3);
+    picker.requestUpdate();
+    await picker.updateComplete;
+    expect(step(-1).disabled).toBe(true);
+    step(-1).click();
+    expect(new UserSettings().leaderboardRows()).toBe(3);
+  });
+
+  it("takes the arrows, Home and End on its number, and keeps them from the map", async () => {
+    const picker = await open();
+    const onWindow = vi.fn();
+    window.addEventListener("keydown", onWindow);
+    const press = async (key: string) => {
+      value().dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+      await picker.updateComplete;
+      return new UserSettings().leaderboardRows();
+    };
+    try {
+      expect(await press("ArrowUp")).toBe(9);
+      expect(await press("ArrowDown")).toBe(8);
+      expect(await press("End")).toBe(10);
+      expect(await press("ArrowUp")).toBe(10);
+      expect(await press("Home")).toBe(3);
+      expect(await press("ArrowLeft")).toBe(3);
+      expect(onWindow).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", onWindow);
+    }
+  });
+
+  it("turns neighbours off and on with its switch", async () => {
+    const picker = await open();
+    const changed = vi.fn();
+    picker.addEventListener("columns-changed", changed);
+    expect(neighbours().checked).toBe(true);
+
+    neighbours().click();
+    await picker.updateComplete;
+    expect(new UserSettings().leaderboardNeighbours()).toBe(false);
+    expect(neighbours().checked).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    neighbours().click();
+    await picker.updateComplete;
+    expect(new UserSettings().leaderboardNeighbours()).toBe(true);
   });
 });

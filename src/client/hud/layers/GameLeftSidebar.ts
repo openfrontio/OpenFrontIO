@@ -305,7 +305,7 @@ export class GameLeftSidebar extends LitElement implements Controller {
     const teams = translateText("help_modal.icon_alt_team_leaderboard");
     const view = translateText("user_setting.toggle_view_desc");
     const gameId = isTableShown ? (this.game?.gameID() ?? "") : "";
-    const columns = translateText("leaderboard.configure_columns");
+    const columns = translateText("leaderboard.settings");
     const tables: StatsTableKind[] = [];
     if (this.isPlayerStatsShown) tables.push("player");
     if (this.isTeamStatsShown && this.isTeamGame) tables.push("team");
