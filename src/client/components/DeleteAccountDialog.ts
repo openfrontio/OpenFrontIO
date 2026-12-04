@@ -66,7 +66,7 @@ export class DeleteAccountDialog extends LitElement {
         }}
       >
         <div
-          class="relative mx-4 w-full max-w-md p-6 rounded-2xl border border-red-500/50 bg-surface shadow-2xl"
+          class="relative mx-4 w-full max-w-md max-h-[90vh] overflow-y-auto p-6 rounded-2xl border border-red-500/50 bg-surface shadow-2xl"
         >
           <h2 class="text-lg font-bold text-white mb-2">
             ${translateText("account_modal.delete_account_title")}
