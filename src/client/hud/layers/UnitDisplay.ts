@@ -97,9 +97,12 @@ const ICON_KEYED = "side-bar:[@container(height<36.5px)]:[zoom:0.85]";
 // smaller. A shorter one drops the key instead (HOTKEY_LOCKED).
 const ICON_CROWDED = "side-bar:[@container(height>=46px)]:[zoom:0.9]";
 // Without keys the column is 30px wide and its icon 24px. Over a lock the
-// icon fits from 40.5px tall; on shorter tiles it is 19px.
+// icon fits from 40.5px tall; on shorter tiles it is 19px. Below lg a row
+// shows no count, so an open tile has nothing beside its icon: one column
+// keeps the icon in the middle.
 const KEYLESS = {
   tile: "side-bar:min-w-7.5",
+  content: "max-lg:grid-cols-1",
   open: "side-bar:[zoom:1.2]",
   locked:
     "side-bar:[@container(height>=38.5px)]:[zoom:1.2] side-bar:[@container(height<38.5px)]:[zoom:0.95]",
@@ -120,11 +123,13 @@ const DETAILS_PRICE: Record<BuildState, string> = {
 };
 // Drawn as a small keycap, so it does not read as a second number over the
 // count. It is 12px tall so an accented capital (Å, É) or a cedilla is not
-// cut off. A long key name (CapsLock) is cut short rather than widen the tile
-// past 32px, or past the room a phone's row leaves it; the tooltip has it in
-// full.
+// cut off, in pixels like the column's cutoffs, which a larger browser font
+// would otherwise break. A long key name (CapsLock) is cut short rather than
+// widen the tile past 32px, or past the room a phone's row leaves it; the
+// tooltip has it in full. The 32px is a plain length from lg: there the
+// column is sized by its content, and a percentage of it would not hold.
 const HOTKEY =
-  "col-start-2 row-start-1 justify-self-end h-3 min-w-3 max-w-[min(2rem,100%)] truncate rounded-[3px] bg-white/10 px-0.5 text-center text-[10px] leading-3 text-white/60 side-bar:col-[1] side-bar:row-[1] side-bar:justify-self-center side-bar:my-[1.5px] side-bar:max-w-full";
+  "col-start-2 row-start-1 justify-self-end h-[12px] min-w-[12px] max-w-8 max-lg:max-w-[min(2rem,100%)] truncate rounded-[3px] bg-white/10 px-0.5 text-center text-[10px] leading-[12px] text-white/60 side-bar:col-[1] side-bar:row-[1] side-bar:justify-self-center side-bar:my-[1.5px] side-bar:max-w-full";
 // A column tile under 48px has no room for a key, an icon and a lock: a
 // locked unit cannot be picked, so its key goes first.
 const HOTKEY_LOCKED = "side-bar:[@container(height<46px)]:hidden";
@@ -914,7 +919,11 @@ export class UnitDisplay extends LitElement implements Controller {
           @pointerleave=${(event: PointerEvent) =>
             this.onUnitPointerLeave(event)}
         >
-          <div class=${CONTENT}>
+          <div
+            class="${CONTENT} ${
+              hotkey || state === "locked" ? "" : KEYLESS.content
+            }"
+          >
             <of-icon
               name=${icon}
               size="20"
