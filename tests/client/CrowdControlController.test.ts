@@ -339,11 +339,11 @@ describe("CrowdControlController", () => {
   });
 
   test("nuke_strike waits until the streamer can survive one", () => {
-    const small = harness({ crowdControl: true, tiles: 5_000 });
+    const small = harness({ crowdControl: true, tiles: 2_800 });
     expect(small.apply("nuke_strike").status).toBe("failTemporary");
     small.controller.stop();
 
-    const big = harness({ crowdControl: true, tiles: 6_000 });
+    const big = harness({ crowdControl: true, tiles: 2_900 });
     expect(big.apply("nuke_strike")).toEqual({ status: "success" });
     big.controller.stop();
   });
