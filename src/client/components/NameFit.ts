@@ -12,7 +12,8 @@
 export interface NameFitRule {
   /** The share of names that show whole. */
   readonly share: number;
-  /** Text widths in px, whatever the names. */
+  /** Widths in px, whatever the names: of a name with what follows it in
+   * its cell (StatsTable counts room for a mark, or a team's alive count). */
   readonly min: number;
   readonly max: number;
 }

@@ -92,7 +92,9 @@ const OVERSCAN_ROWS = 4;
 const NEIGHBOUR_ABOVE_ROWS = 4;
 const NEIGHBOUR_BELOW_ROWS = 7;
 // Rows the player chose may take this much of the window's height.
-const CHOSEN_ROWS_ROOM = "[--stats-room:50dvh]";
+// In a window too short for that, they give way to it, down to one row:
+// only Auto keeps its five-row floor.
+const CHOSEN_ROWS_ROOM = "[--stats-room:50dvh] [--stats-floor:1]";
 // Rows glide to a new rank. More rows in view than this changing place in
 // one refresh is a reshuffle (early in a game most rows trade places every
 // second): they snap. A row from further away glides the last few rows.
@@ -150,6 +152,14 @@ const NAME_FONT_SIZE = 14;
 const NAME_FONT_WEIGHT = 500;
 // The name cell's room beside its text: its padding (3px a side) and rule.
 const NAME_CELL_ROOM = 7;
+// What follows a name in its cell, counted with it so it doesn't cut a name
+// that fits. Marks come and go (an attack, an alliance), so every player's
+// name gets room for one (ROW_MARK_BOX: 4px apart, 11px wide) and the column
+// stays put. A team's count of players alive is always there: it is measured
+// as at its widest, every player alive.
+const NAME_MARK_ROOM = 15;
+const ALIVE_FONT_SIZE = 11;
+const ALIVE_ROOM = 4;
 const SCROLLBAR =
   "[scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent]";
 const HEADER = "h-5.5 md:h-6 lg:h-6.5 border-b border-white/15 font-bold";
@@ -445,14 +455,14 @@ export abstract class StatsTable extends LitElement {
   private readonly clock = new RefreshClock(CLOCK_JUMP_TICKS);
   private readonly moves = new RowMoves();
   private readonly trends = new RankTrends();
-  // How wide each name in the game is drawn, by row key, and those widths in
-  // ascending order. A name is measured once, the first time its row shows,
+  // How wide each name in the game is drawn with what follows it, by row
+  // key, and those widths in ascending order. A name is measured once, the first time its row shows,
   // and stays counted after its player is out: the column only moves while
   // players appear, early in the game, or when names change (Anonymous Names
   // turned on or off), when each is measured again.
   private readonly nameWidths = new Map<
     string,
-    { name: string; width: number }
+    { label: string; width: number }
   >();
   private namesAscending: number[] = [];
   // The glides still running. A row keeps its element when the list is put
@@ -768,17 +778,30 @@ export abstract class StatsTable extends LitElement {
   }
 
   private measureNames(rows: readonly StatsRow[]) {
+    const label = (row: StatsRow) =>
+      row.alive === undefined
+        ? row.name
+        : `${row.name} ${row.alive.total}/${row.alive.total}`;
     const fresh = rows.filter(
-      (row) => this.nameWidths.get(row.key)?.name !== row.name,
+      (row) => this.nameWidths.get(row.key)?.label !== label(row),
     );
     if (fresh.length === 0) return;
-    const font = `${NAME_FONT_WEIGHT} ${NAME_FONT_SIZE}px ${
-      getComputedStyle(this).fontFamily || "sans-serif"
-    }`;
+    const family = getComputedStyle(this).fontFamily || "sans-serif";
+    const font = (size: number) => `${NAME_FONT_WEIGHT} ${size}px ${family}`;
     for (const row of fresh) {
+      const after =
+        row.alive === undefined
+          ? NAME_MARK_ROOM
+          : ALIVE_ROOM +
+            textWidth(
+              `${row.alive.total}/${row.alive.total}`,
+              font(ALIVE_FONT_SIZE),
+              ALIVE_FONT_SIZE,
+            );
       this.nameWidths.set(row.key, {
-        name: row.name,
-        width: textWidth(row.name, font, NAME_FONT_SIZE),
+        label: label(row),
+        width:
+          textWidth(row.name, font(NAME_FONT_SIZE), NAME_FONT_SIZE) + after,
       });
     }
     this.namesAscending = [...this.nameWidths.values()]

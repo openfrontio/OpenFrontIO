@@ -76,7 +76,8 @@ function gameOf(players: PlayerView[]): GameView {
 }
 
 // `count` players whose names are 1 to `count` characters long, so their
-// widths are 7px to 7*count px.
+// widths are 7px to 7*count px. Each name gets room for a mark after it.
+const MARK = 15;
 function namesUpTo(count: number): PlayerView[] {
   return Array.from({ length: count }, (_, i) =>
     player(`p${i}`, "n".repeat(i + 1), 100 - i),
@@ -109,12 +110,12 @@ describe("PlayerStats name column", () => {
   });
 
   it("gives the name column room for nearly every name with few columns", async () => {
-    // 20 names, 7 to 140px: the 99th percentile is the longest, 140px, under
-    // the 153px cap, plus the cell's 7px.
-    const table = await mount(namesUpTo(20));
-    expect(fit(table)).toBe(140 + 7);
+    // 18 names, 7 to 126px: the 99th percentile is the longest, 126px, with
+    // room for a mark after it under the 153px cap, plus the cell's 7px.
+    const table = await mount(namesUpTo(18));
+    expect(fit(table)).toBe(126 + MARK + 7);
     const style = table.querySelector(".stats-table")?.getAttribute("style");
-    expect(style).toContain("--stats-name-fit: 147px");
+    expect(style).toContain("--stats-name-fit: 148px");
   });
 
   it("fits nine names in ten from five chosen columns, and cuts the rest", async () => {
@@ -125,11 +126,12 @@ describe("PlayerStats name column", () => {
       "maxtroops",
       "cities",
     ]);
-    // 20 names: the 90th percentile is the 18th, 126px, over the 120px cap.
+    // 20 names: the 90th percentile is the 18th, 126px and a mark, over the
+    // 120px cap.
     const table = await mount(namesUpTo(20));
     expect(fit(table)).toBe(120 + 7);
-    // Ten names: the 9th is 63px, under the 72px floor.
-    const short = await mount(namesUpTo(10));
+    // Six names: the 6th is 42px and a mark, under the 72px floor.
+    const short = await mount(namesUpTo(6));
     expect(fit(short)).toBe(72 + 7);
   });
 
@@ -166,12 +168,12 @@ describe("PlayerStats name column", () => {
         anonymous ? "n".repeat(5) : "n".repeat(i + 1);
     });
     const table = await mount(players);
-    expect(fit(table)).toBe(140 + 7);
+    expect(fit(table)).toBe(153 + 7);
 
     anonymous = true;
     table.refresh();
     await table.updateComplete;
-    // Twenty 35px names: under the 72px floor.
+    // Twenty 35px names, with a mark: under the 72px floor.
     expect(fit(table)).toBe(72 + 7);
   });
 
