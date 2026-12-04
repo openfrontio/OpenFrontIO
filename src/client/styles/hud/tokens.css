@@ -87,6 +87,7 @@
     }
     16% {
       transform: none;
+      color: var(--color-green-400);
       animation-timing-function: linear;
     }
     78% {
