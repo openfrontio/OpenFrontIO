@@ -1,3 +1,4 @@
+import { PlayerType } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import { CrowdControlController } from "../../src/client/crowdcontrol/CrowdControlController";
 import {
@@ -19,6 +20,8 @@ interface Other {
   smallID: number;
   gold?: bigint;
   friendly?: boolean;
+  team?: boolean;
+  nation?: boolean;
 }
 
 const ME = 1;
@@ -29,8 +32,10 @@ function harness(
     across?: Tile[];
     others?: Other[];
     tiles?: number;
+    troops?: number;
   } = {},
 ) {
+  let tick = 0;
   let paused = false;
   let spawned = true;
   let spawnPhase = false;
@@ -42,17 +47,19 @@ function harness(
     isPlayer: () => true,
     isAlive: () => true,
     gold: () => o.gold ?? 0n,
+    type: () => (o.nation === true ? PlayerType.Nation : PlayerType.Human),
   }));
   const me = {
     smallID: () => ME,
     hasSpawned: () => spawned,
     isAlive: () => true,
-    troops: () => 10_000,
+    troops: () => opts.troops ?? 10_000,
     numTilesOwned: () => opts.tiles ?? 1_000,
     units: () => [],
     alliances: () => [],
     outgoingAttacks: () => [],
-    isFriendly: (p: Other) => p.friendly === true,
+    isFriendly: (p: Other) => p.friendly === true || p.team === true,
+    isOnSameTeam: (p: Other) => p.team === true,
     borderTiles: () => Promise.resolve({ borderTiles: new Set([0]) }),
   };
   const gameView = {
@@ -61,7 +68,11 @@ function harness(
       isIntentionalSpectator: () => false,
       gameConfig: () => ({ crowdControl: opts.crowdControl }),
       isUnitDisabled: () => false,
+      msPerTick: () => 100,
+      maxTroops: () => 100_000,
+      nukeMagnitudes: () => ({ inner: 12, outer: 30 }),
     }),
+    ticks: () => tick,
     myPlayer: () => me,
     players: () => [me, ...others],
     playerBySmallID: (id: number) => others.find((o) => o.smallID === id),
@@ -126,6 +137,7 @@ function harness(
     intents,
     durations,
     transform,
+    advanceGame: (ticks: number) => (tick += ticks),
     setPaused: (p: boolean) => (paused = p),
     setSpawned: (s: boolean) => (spawned = s),
     setSpawnPhase: (s: boolean) => (spawnPhase = s),
@@ -192,7 +204,11 @@ describe("CrowdControlController", () => {
     expect(h.durations).toEqual([12]);
     expect(h.apply("gold_rush").status).toBe("failTemporary");
 
+    // Wall-clock time alone doesn't end it: the engine counts game ticks.
     vi.advanceTimersByTime(12_250);
+    expect(h.reports).toEqual([]);
+    h.advanceGame(120);
+    vi.advanceTimersByTime(250);
     expect(h.reports).toEqual([["gold_rush", "timedEnd", undefined]]);
     h.apply("gold_rush");
     expect(h.durations).toEqual([12, 30]);
@@ -300,6 +316,57 @@ describe("CrowdControlController", () => {
     const big = harness({ crowdControl: true, tiles: 51 });
     expect(big.apply("rebel_nation")).toEqual({ status: "success" });
     big.controller.stop();
+  });
+
+  test("border_dispute needs a rival on the land border", async () => {
+    const team = harness({
+      crowdControl: true,
+      across: [{ land: true, owner: 2 }],
+      others: [{ smallID: 2, team: true }],
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(team.apply("border_dispute").status).toBe("failTemporary");
+    team.controller.stop();
+
+    const rival = harness({
+      crowdControl: true,
+      across: [{ land: true, owner: 2 }],
+      others: [{ smallID: 2 }],
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(rival.apply("border_dispute")).toEqual({ status: "success" });
+    rival.controller.stop();
+  });
+
+  test("nuke_strike waits until the streamer can survive one", () => {
+    const small = harness({ crowdControl: true, tiles: 5_000 });
+    expect(small.apply("nuke_strike").status).toBe("failTemporary");
+    small.controller.stop();
+
+    const big = harness({ crowdControl: true, tiles: 6_000 });
+    expect(big.apply("nuke_strike")).toEqual({ status: "success" });
+    big.controller.stop();
+  });
+
+  test("troop boosts are refunded at the troop cap", () => {
+    const h = harness({ crowdControl: true, troops: 100_000 });
+    expect(h.apply("reinforcements").status).toBe("failTemporary");
+    expect(h.apply("adrenaline").status).toBe("failTemporary");
+    h.controller.stop();
+  });
+
+  test("relation effects need a nation", () => {
+    const none = harness({ crowdControl: true, others: [{ smallID: 2 }] });
+    expect(none.apply("charm_offensive").status).toBe("failTemporary");
+    expect(none.apply("diplomatic_incident").status).toBe("failTemporary");
+    none.controller.stop();
+
+    const h = harness({
+      crowdControl: true,
+      others: [{ smallID: 2, nation: true }],
+    });
+    expect(h.apply("charm_offensive")).toEqual({ status: "success" });
+    h.controller.stop();
   });
 
   test("refuses effects it does not know", () => {

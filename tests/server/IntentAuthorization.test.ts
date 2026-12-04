@@ -43,7 +43,7 @@ const timer: Intent = { type: "toggle_game_start_timer" };
 const pause: Intent = { type: "toggle_pause", paused: true };
 const spawn: Intent = { type: "spawn", tile: 1 };
 const scenario: Intent = { type: "set_lobby_scenario", scenario: null };
-const crowd: Intent = { type: "crowd_control", effect: "plague" };
+const crowd: Intent = { type: "crowd_control", effect: "plague", seed: 1 };
 const ccGame = (over: Partial<IntentGameState> = {}) =>
   lobby({ crowdControl: true, hasStarted: true, ...over });
 

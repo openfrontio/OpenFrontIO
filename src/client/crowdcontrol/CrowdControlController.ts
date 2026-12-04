@@ -41,6 +41,8 @@ type TimedEffect = CrowdControlScreenEffect | CrowdControlTimedEffect;
 
 // Timed gameplay effects run their course in the engine; they're tracked here
 // only to report them to Crowd Control and to refuse a second one meanwhile.
+// They count down in game time, as the engine does, so game speed and a
+// lagging worker can't end them early here and let a second one stack.
 interface ActiveEffect {
   requestID: string;
   effect: TimedEffect;
@@ -52,6 +54,7 @@ export class CrowdControlController {
   private timer: ReturnType<typeof setInterval> | null = null;
   private shakeFrame: number | null = null;
   private lastTickAt = 0;
+  private lastGameTick = 0;
   private paused = false;
   // Read off the main thread, so apply can stay synchronous and two requests
   // arriving together can't both pass the same check.
@@ -75,6 +78,7 @@ export class CrowdControlController {
       cancel: (id) => this.end(id, false),
     });
     this.lastTickAt = performance.now();
+    this.lastGameTick = this.gameView.ticks();
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.service.enterGame();
     this.reportAvailability();
@@ -216,6 +220,10 @@ export class CrowdControlController {
     const now = performance.now();
     const elapsed = now - this.lastTickAt;
     this.lastTickAt = now;
+    const gameTick = this.gameView.ticks();
+    const gameElapsed =
+      (gameTick - this.lastGameTick) * this.gameView.config().msPerTick();
+    this.lastGameTick = gameTick;
 
     this.reportAvailability();
     this.readNeighbourhood(now);
@@ -233,7 +241,7 @@ export class CrowdControlController {
     if (paused) return;
 
     for (const a of [...this.active.values()]) {
-      a.remainingMs -= elapsed;
+      a.remainingMs -= isTimedGameEffect(a.effect) ? gameElapsed : elapsed;
       if (a.remainingMs <= 0) this.end(a.requestID, true);
     }
   }

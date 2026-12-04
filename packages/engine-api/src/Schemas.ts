@@ -647,11 +647,19 @@ export const CROWD_CONTROL_MAX_DURATION_SEC = 180;
 export const CROWD_CONTROL_LAND_MIN = 50;
 export const CROWD_CONTROL_LAND_MAX = 5_000;
 
+// A Nuke Strike waits until the streamer holds twice an atom bomb's blast
+// area, so one viewer can't wipe them out.
+export function crowdControlNukeMinTiles(outerRadius: number): number {
+  return Math.ceil(2 * Math.PI * outerRadius * outerRadius);
+}
+
 // A viewer-bought effect on the sender's own nation. stop ends the sender's
 // running timed effect of that kind instead, when the streamer cancels it.
 export const CrowdControlIntentSchema = z.object({
   type: z.literal("crowd_control"),
   effect: z.enum(CrowdControlGameEffects),
+  // Rolled by the sender, so effects that land in the same tick differ.
+  seed: zb.uint({ max: 0xffff_ffff }),
   stop: z.boolean().optional(),
   durationSec: zb
     .uint({ min: 1, max: CROWD_CONTROL_MAX_DURATION_SEC })

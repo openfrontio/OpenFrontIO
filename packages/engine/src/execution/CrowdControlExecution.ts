@@ -12,6 +12,7 @@ import {
   CrowdControlGameEffect,
   CrowdControlGameEffects,
   CrowdControlInstantEffect,
+  crowdControlNukeMinTiles,
   GameID,
 } from "@openfront/engine-api/Schemas";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
@@ -42,6 +43,8 @@ export const CROWD_CONTROL_RELATION_SWING = 75;
 // counts toward a win.
 export const CROWD_CONTROL_PLAYER_ID = "CrowdControl";
 const FREE_BUILD_ATTEMPTS = 30;
+const AIRSTRIKE_AIM_ATTEMPTS = 30;
+const REBEL_SEED_ATTEMPTS = 10;
 
 const STRUCTURES = [
   UnitType.City,
@@ -60,6 +63,7 @@ export class CrowdControlExecution implements Execution {
     private gameID: GameID,
     private player: Player,
     private effect: CrowdControlGameEffect,
+    private seed: number,
     private durationSec: number | undefined = undefined,
     private stop = false,
   ) {}
@@ -136,7 +140,7 @@ export class CrowdControlExecution implements Execution {
   }
 
   private random(): PseudoRandom {
-    return new PseudoRandom(this.mg.ticks() * 1_000 + this.player.smallID());
+    return new PseudoRandom(this.seed);
   }
 
   private applyInstant(
@@ -210,9 +214,12 @@ export class CrowdControlExecution implements Execution {
           this.mg.addExecution(new RetreatExecution(p, attack.id()));
         }
         break;
-      case "nuke_strike":
-        this.nukeStrike(p, random);
+      case "nuke_strike": {
+        const outer = config.nukeMagnitudes(UnitType.AtomBomb).outer;
+        if (p.numTilesOwned() < crowdControlNukeMinTiles(outer)) break;
+        this.nukeStrike(random.randElement([...p.tiles()]));
         break;
+      }
       case "airstrike":
         this.airstrike(random);
         break;
@@ -328,15 +335,32 @@ export class CrowdControlExecution implements Execution {
     }
   }
 
+  // What touches the streamer's land border. nearby() also counts players
+  // across a narrow river, whom an attack or a border can't reach.
+  private landBorder(): { players: Player[]; openLand: boolean } {
+    const mg = this.mg;
+    const players = new Set<Player>();
+    let openLand = false;
+    for (const border of this.player.borderTiles()) {
+      mg.forEachNeighbor(border, (n) => {
+        if (!mg.isLand(n) || mg.isImpassable(n)) return;
+        const owner = mg.owner(n);
+        if (owner.isPlayer()) {
+          if (owner !== this.player && owner.isAlive()) players.add(owner);
+        } else if (!mg.hasFallout(n)) {
+          openLand = true;
+        }
+      });
+    }
+    return { players: [...players], openLand };
+  }
+
   // A neighbour takes the streamer's land along their shared border.
   private borderDispute(random: PseudoRandom): void {
     const mg = this.mg;
-    const neighbours = this.player
-      .nearby()
-      .filter(
-        (n): n is Player =>
-          n.isPlayer() && n.isAlive() && !n.isOnSameTeam(this.player),
-      );
+    const neighbours = this.landBorder().players.filter(
+      (n) => !n.isOnSameTeam(this.player),
+    );
     if (neighbours.length === 0) return;
     const rival = random.randElement(neighbours);
     // Never the streamer's last tile: losing the effect shouldn't kill them.
@@ -382,17 +406,14 @@ export class CrowdControlExecution implements Execution {
   private berserk(random: PseudoRandom): void {
     const troops = Math.floor(this.player.troops() / 5);
     if (troops === 0) return;
-    const targets = this.player
-      .nearby()
-      .filter((n) => !n.isPlayer() || this.player.canAttackPlayer(n));
+    const border = this.landBorder();
+    const targets: (string | null)[] = border.players
+      .filter((n) => this.player.canAttackPlayer(n))
+      .map((n) => n.id());
+    if (border.openLand) targets.push(null);
     if (targets.length === 0) return;
-    const target = random.randElement(targets);
     this.mg.addExecution(
-      new AttackExecution(
-        troops,
-        this.player,
-        target.isPlayer() ? target.id() : null,
-      ),
+      new AttackExecution(troops, this.player, random.randElement(targets)),
     );
   }
 
@@ -410,13 +431,10 @@ export class CrowdControlExecution implements Execution {
     );
   }
 
-  // An atom bomb from the top of the map onto a random tile of the target,
-  // free-launched so it needs no silo or gold.
-  private nukeStrike(target: Player, random: PseudoRandom): void {
+  // An atom bomb from the top of the map, free-launched so it needs no silo
+  // or gold.
+  private nukeStrike(dst: TileRef): void {
     if (this.mg.config().isUnitDisabled(UnitType.AtomBomb)) return;
-    const tiles = [...target.tiles()];
-    if (tiles.length === 0) return;
-    const dst = random.randElement(tiles);
     this.mg.addExecution(
       new NukeExecution(
         UnitType.AtomBomb,
@@ -431,18 +449,33 @@ export class CrowdControlExecution implements Execution {
     );
   }
 
+  // Aims at a neighbour's tile out of blast range of the streamer, or failing
+  // that the furthest one tried.
   private airstrike(random: PseudoRandom): void {
-    const rivals = this.player
-      .nearby()
-      .filter(
-        (n): n is Player =>
-          n.isPlayer() &&
-          n.isAlive() &&
-          !this.player.isFriendly(n) &&
-          !this.player.isOnSameTeam(n),
-      );
+    const mg = this.mg;
+    const rivals = this.landBorder().players.filter(
+      (n) => !this.player.isFriendly(n) && !this.player.isOnSameTeam(n),
+    );
     if (rivals.length === 0) return;
-    this.nukeStrike(random.randElement(rivals), random);
+    const tiles = [...random.randElement(rivals).tiles()];
+    const ours = [...this.player.borderTiles()];
+    const outer = mg.config().nukeMagnitudes(UnitType.AtomBomb).outer;
+    let best = tiles[0];
+    let bestDist = -1;
+    for (let i = 0; i < AIRSTRIKE_AIM_ATTEMPTS; i++) {
+      const tile = random.randElement(tiles);
+      let dist = Infinity;
+      for (const own of ours) {
+        dist = Math.min(dist, mg.euclideanDistSquared(tile, own));
+        if (dist <= bestDist) break;
+      }
+      if (dist > bestDist) {
+        best = tile;
+        bestDist = dist;
+      }
+      if (bestDist > outer * outer) break;
+    }
+    this.nukeStrike(best);
   }
 
   // A warship that hunts the streamer's ships, launched off their coast.
@@ -475,17 +508,16 @@ export class CrowdControlExecution implements Execution {
     const limit = Math.min(this.landShare(), owned - 1);
     if (limit < CROWD_CONTROL_LAND_MIN) return;
 
-    const seed = random.randElement([...p.borderTiles()]);
-    const region: TileRef[] = [seed];
-    const seen = new Set<TileRef>(region);
-    for (let i = 0; i < region.length && region.length < limit; i++) {
-      mg.forEachNeighbor(region[i], (n) => {
-        if (region.length < limit && !seen.has(n) && mg.owner(n) === p) {
-          seen.add(n);
-          region.push(n);
-        }
-      });
+    // A border tile can be a beachhead cut off from the rest, so try a few.
+    const border = [...p.borderTiles()];
+    let region: TileRef[] = [];
+    for (let i = 0; i < REBEL_SEED_ATTEMPTS; i++) {
+      const tried = this.connectedRegion(random.randElement(border), limit);
+      if (tried.length > region.length) region = tried;
+      if (region.length >= CROWD_CONTROL_LAND_MIN) break;
     }
+    if (region.length < CROWD_CONTROL_LAND_MIN) return;
+    const seed = region[0];
 
     let id = `CCRebels${mg.ticks()}`;
     while (mg.hasPlayer(id)) id += "x";
@@ -502,6 +534,25 @@ export class CrowdControlExecution implements Execution {
     mg.addExecution(new NationExecution(this.gameID, nation));
   }
 
+  // Up to limit of the streamer's tiles, spreading out from start.
+  private connectedRegion(start: TileRef, limit: number): TileRef[] {
+    const region: TileRef[] = [start];
+    const seen = new Set<TileRef>(region);
+    for (let i = 0; i < region.length && region.length < limit; i++) {
+      this.mg.forEachNeighbor(region[i], (n) => {
+        if (
+          region.length < limit &&
+          !seen.has(n) &&
+          this.mg.owner(n) === this.player
+        ) {
+          seen.add(n);
+          region.push(n);
+        }
+      });
+    }
+    return region;
+  }
+
   // In a team game, rebels join a side other than the streamer's.
   private rebelTeam(random: PseudoRandom): Team | null {
     const teams = this.mg
@@ -515,6 +566,7 @@ export class CrowdControlExecution implements Execution {
       gameID: this.gameID,
       player: w.player(this.player),
       effect: this.effect,
+      seed: this.seed,
       durationSec: this.durationSec ?? null,
       stop: this.stop,
       initialized: this.mg !== undefined,
@@ -527,6 +579,7 @@ export class CrowdControlExecution implements Execution {
     this.gameID = s.gameID;
     this.player = r.player(s.player);
     this.effect = s.effect;
+    this.seed = s.seed;
     this.durationSec = s.durationSec ?? undefined;
     this.stop = s.stop;
     this.ticksLeft = s.ticksLeft;
@@ -537,6 +590,7 @@ const CrowdControlStateSchema = z.object({
   gameID: z.string(),
   player: zPlayerRef(),
   effect: z.enum(CrowdControlGameEffects),
+  seed: zInt(),
   durationSec: zInt().nullable(),
   stop: z.boolean(),
   initialized: z.boolean(),

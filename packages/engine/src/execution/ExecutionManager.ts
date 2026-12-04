@@ -150,6 +150,7 @@ export class Executor {
           this.gameID_,
           player,
           intent.effect,
+          intent.seed,
           intent.durationSec,
           intent.stop === true,
         );

@@ -387,6 +387,7 @@ export class Transport {
       this.sendIntent({
         type: "crowd_control",
         effect: e.effect,
+        seed: Math.floor(Math.random() * 0x1_0000_0000),
         durationSec: e.durationSec,
         stop: e.stop,
       }),

@@ -1,8 +1,9 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
-import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import { PlayerType, UnitType } from "@openfront/engine-api/game/GameTypes";
 import {
   CROWD_CONTROL_LAND_MIN,
   CROWD_CONTROL_MAX_DURATION_SEC,
+  crowdControlNukeMinTiles,
   CrowdControlGameEffect,
   CrowdControlGameEffects,
   CrowdControlTimedEffect,
@@ -44,8 +45,7 @@ const STRUCTURES = [
 ];
 
 // What lies across the streamer's border, read from the worker's border
-// tiles. Land contact only: the engine also counts neighbours across a narrow
-// river, so the client can refund an effect the engine would have run.
+// tiles. Land contact only, as the engine's targeting is.
 export interface Neighbourhood {
   unownedLand: boolean;
   // Unowned land free of fallout, which an attack can enter.
@@ -96,10 +96,25 @@ function hasRival(me: PlayerView, near: Neighbourhood | null): boolean {
   return near === null || near.rivals.some((r) => !me.isFriendly(r));
 }
 
+function belowMaxTroops(me: PlayerView, game: GameView): boolean {
+  return me.troops() < game.config().maxTroops(me);
+}
+
+function hasNation(me: PlayerView, game: GameView): boolean {
+  return game
+    .players()
+    .some((p) => p !== me && p.isAlive() && p.type() === PlayerType.Nation);
+}
+
 // Effects that would do nothing right now, so the viewer gets their coins
 // back. The engine still copes if the state changes before the intent lands.
 const PRECONDITIONS: Partial<Record<CrowdControlGameEffect, Precondition>> = {
-  nuke_strike: (_, game) => !game.config().isUnitDisabled(UnitType.AtomBomb),
+  nuke_strike: (me, game) =>
+    !game.config().isUnitDisabled(UnitType.AtomBomb) &&
+    me.numTilesOwned() >=
+      crowdControlNukeMinTiles(
+        game.config().nukeMagnitudes(UnitType.AtomBomb).outer,
+      ),
   airstrike: (me, game, near) =>
     !game.config().isUnitDisabled(UnitType.AtomBomb) && hasRival(me, near),
   pirate_warship: (_, game, near) =>
@@ -108,6 +123,14 @@ const PRECONDITIONS: Partial<Record<CrowdControlGameEffect, Precondition>> = {
   robin_hood: (me, game) =>
     game.players().some((p) => p !== me && p.isAlive() && p.gold() > 0n),
   land_grab: (_, __, near) => near?.unownedLand ?? true,
+  border_dispute: (me, _, near) =>
+    me.numTilesOwned() > 1 &&
+    (near === null || near.rivals.some((r) => !me.isOnSameTeam(r))),
+  reinforcements: (me, game) =>
+    Math.floor(me.troops() / 4) > 0 && belowMaxTroops(me, game),
+  adrenaline: belowMaxTroops,
+  charm_offensive: hasNation,
+  diplomatic_incident: hasNation,
   berserk: (me, _, near) =>
     Math.floor(me.troops() / 5) > 0 &&
     (near?.openLand === true || hasRival(me, near)),

@@ -44,9 +44,10 @@ describe("CrowdControlExecution", () => {
     player.setTroops(10_000);
   });
 
+  let seed = 0;
   function run(effect: CrowdControlGameEffect, durationSec?: number): void {
     game.addExecution(
-      new CrowdControlExecution("game_id", player, effect, durationSec),
+      new CrowdControlExecution("game_id", player, effect, ++seed, durationSec),
     );
     executeTicks(game, 1);
   }
@@ -235,6 +236,76 @@ describe("CrowdControlExecution", () => {
     expect(crowdControl.units(UnitType.AtomBomb)).toHaveLength(2);
   });
 
+  function realNukes(outer = 30): void {
+    vi.spyOn(game.config(), "nukeMagnitudes").mockReturnValue({
+      inner: Math.min(12, outer),
+      outer,
+    });
+  }
+
+  function bombTargets(): (number | undefined)[] {
+    return game
+      .player(CROWD_CONTROL_PLAYER_ID)
+      .units(UnitType.AtomBomb)
+      .map((b) => b.targetTile());
+  }
+
+  test("nuke_strike spares a streamer too small to survive one", () => {
+    realNukes();
+    run("nuke_strike");
+    expect(game.hasPlayer(CROWD_CONTROL_PLAYER_ID)).toBe(false);
+  });
+
+  test("strikes landing in the same tick aim at different tiles", () => {
+    run("land_grab");
+    for (const seed of [1, 2, 3]) {
+      game.addExecution(
+        new CrowdControlExecution("game_id", player, "nuke_strike", seed),
+      );
+    }
+    executeTicks(game, 2);
+    expect(new Set(bombTargets()).size).toBe(3);
+  });
+
+  test("airstrike aims out of blast range of the streamer", () => {
+    realNukes(5);
+    // Mostly along the streamer's border, with a few tiles far away.
+    const rival = neighbour(PlayerType.Human, 20);
+    for (let x = 60; x < 65; x++) rival.conquer(game.ref(x, 60));
+    run("airstrike");
+    executeTicks(game, 1);
+    const [target] = bombTargets();
+    for (const own of player.tiles()) {
+      expect(game.euclideanDistSquared(target!, own)).toBeGreaterThan(25);
+    }
+  });
+
+  test("berserk ignores a neighbour only reachable across water", async () => {
+    const { game, player } = await spawnedGame(
+      { crowdControl: true },
+      "half_land_half_ocean",
+      [6, 10],
+    );
+    const islander = game.addPlayer(
+      new PlayerInfo("islander", PlayerType.Human, null, "islander"),
+    );
+    // Claim the land around the streamer, so only the islander is nearby.
+    for (const border of player.borderTiles()) {
+      game.forEachNeighbor(border, (n) => {
+        if (game.isLand(n) && !game.hasOwner(n)) player.conquer(n);
+      });
+    }
+    vi.spyOn(player, "nearby").mockReturnValue([islander]);
+    const attacks = vi.spyOn(game, "addExecution");
+    game.addExecution(
+      new CrowdControlExecution("game_id", player, "berserk", 1),
+    );
+    executeTicks(game, 1);
+    expect(attacks.mock.calls.some(([e]) => e instanceof AttackExecution)).toBe(
+      false,
+    );
+  });
+
   test("airstrike drops a free atom bomb on a neighbour", () => {
     const rival = neighbour(PlayerType.Human, 400);
     const before = rival.numTilesOwned();
@@ -264,6 +335,29 @@ describe("CrowdControlExecution", () => {
     expect(rebels.isAlive()).toBe(true);
   });
 
+  test("rebel_nation doesn't break away from a one-tile outpost", async () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const { game, player } = await spawnedGame({ crowdControl: true });
+      for (const s of [100, 101]) {
+        game.addExecution(
+          new CrowdControlExecution("game_id", player, "land_grab", s),
+        );
+        executeTicks(game, 1);
+      }
+      // As many outposts as the main territory has border tiles.
+      for (let x = 50; x < 98; x += 8) {
+        for (let y = 50; y < 98; y += 8) player.conquer(game.ref(x, y));
+      }
+      executeTicks(game, seed);
+      game.addExecution(
+        new CrowdControlExecution("game_id", player, "rebel_nation", seed),
+      );
+      executeTicks(game, 1);
+      const rebels = game.players().find((p) => p.name() === "Rebels");
+      expect(rebels?.numTilesOwned()).toBeGreaterThanOrEqual(50);
+    }
+  });
+
   test("rebel_nation leaves a small streamer alone", () => {
     for (const tile of [...player.tiles()].slice(40)) player.relinquish(tile);
     const before = player.numTilesOwned();
@@ -281,12 +375,19 @@ describe("CrowdControlExecution", () => {
   });
 
   test("a stop intent ends the player's running timed effect", () => {
-    const exec = new CrowdControlExecution("game_id", player, "famine", 60);
+    const exec = new CrowdControlExecution("game_id", player, "famine", 1, 60);
     game.addExecution(exec);
     executeTicks(game, 1);
     expect(exec.isActive()).toBe(true);
     game.addExecution(
-      new CrowdControlExecution("game_id", player, "famine", undefined, true),
+      new CrowdControlExecution(
+        "game_id",
+        player,
+        "famine",
+        1,
+        undefined,
+        true,
+      ),
     );
     executeTicks(game, 1);
     expect(exec.isActive()).toBe(false);
@@ -299,7 +400,13 @@ describe("CrowdControlExecution", () => {
       return player.gold() - before;
     };
     const base = income(10);
-    const exec = new CrowdControlExecution("game_id", player, "gold_rush", 1);
+    const exec = new CrowdControlExecution(
+      "game_id",
+      player,
+      "gold_rush",
+      1,
+      1,
+    );
     game.addExecution(exec);
     executeTicks(game, 1);
     const boosted = income(10);
@@ -336,7 +443,12 @@ describe("CrowdControlExecution", () => {
     game.addExecution(new SpawnExecution("game_id", info, game.ref(10, 10)));
     executeTicks(game, 2);
     game.addExecution(
-      new CrowdControlExecution("game_id", game.player(info.id), "gift_gold"),
+      new CrowdControlExecution(
+        "game_id",
+        game.player(info.id),
+        "gift_gold",
+        1,
+      ),
     );
     const restored = await expectSnapshotRoundTrip(
       game,
@@ -359,7 +471,7 @@ describe("CrowdControlExecution", () => {
 
   test("survives a snapshot mid-way through a timed effect", async () => {
     game.addExecution(
-      new CrowdControlExecution("game_id", player, "adrenaline", 5),
+      new CrowdControlExecution("game_id", player, "adrenaline", 1, 5),
     );
     executeTicks(game, 5);
     await expectSnapshotRoundTrip(game, "plains", 5);
@@ -374,7 +486,7 @@ describe("CrowdControlExecution pirate_warship", () => {
       [6, 10],
     );
     game.addExecution(
-      new CrowdControlExecution("game_id", player, "pirate_warship"),
+      new CrowdControlExecution("game_id", player, "pirate_warship", 1),
     );
     executeTicks(game, 1);
     const [warship] = game
@@ -391,7 +503,7 @@ describe("CrowdControlExecution pirate_warship", () => {
   test("does nothing for a landlocked streamer", async () => {
     const { game, player } = await spawnedGame({ crowdControl: true });
     game.addExecution(
-      new CrowdControlExecution("game_id", player, "pirate_warship"),
+      new CrowdControlExecution("game_id", player, "pirate_warship", 1),
     );
     executeTicks(game, 1);
     expect(game.units(UnitType.Warship)).toHaveLength(0);
