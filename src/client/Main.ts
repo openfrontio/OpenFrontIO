@@ -2832,6 +2832,13 @@ const bootstrap = () => {
   if (gamePortal.isOnGamePortal()) {
     document.documentElement.classList.add("game-portal");
   }
+  // Poki shows its pill (a back button) over the game on touch devices.
+  if (
+    gamePortal.name() === "poki" &&
+    window.matchMedia("(pointer: coarse)").matches
+  ) {
+    document.documentElement.classList.add("poki-pill");
+  }
 
   // Populate the portal account buttons once the nav/top-bar have rendered
   // (onUserMe also refreshes them after auth and on mid-session sign-in).
