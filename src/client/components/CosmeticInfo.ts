@@ -94,7 +94,9 @@ export class CosmeticInfo extends LitElement {
       class="group/cosmetic-info pointer-events-none absolute inset-x-2 top-2 z-10 flex justify-start"
       @click=${(event: Event) => event.stopPropagation()}
       @pointerleave=${() => {
-        this.dismissed = false;
+        if (!this.focused) {
+          this.dismissed = false;
+        }
       }}
       @focusin=${(event: FocusEvent) => {
         this.focused = true;

@@ -199,6 +199,14 @@ describe("CosmeticInfo — generative AI", () => {
       expect(btn.getAttribute("aria-expanded")).toBe("false");
       expect(document.activeElement).toBe(btn);
 
+      // Moving the pointer away while still focused keeps the tooltip dismissed.
+      wrapper.dispatchEvent(new Event("pointerleave"));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      expect(tooltip.className).not.toContain(
+        "pointer-fine:group-focus-within/cosmetic-info:flex",
+      );
+
       // Re-open with keyboard, then tabbing away clears open and focused state.
       btn.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
       await el.updateComplete;
