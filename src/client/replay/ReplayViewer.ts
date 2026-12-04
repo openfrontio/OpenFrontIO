@@ -1270,7 +1270,7 @@ export class ReplayViewer extends LitElement {
 
   /** The game's leaderboard, in the same panel as in game (GameLeftSidebar). */
   private renderStats() {
-    const columns = translateText("leaderboard.configure_columns");
+    const columns = translateText("leaderboard.settings");
     const picker = () => this.querySelector<ColumnPicker>("column-picker");
     return html`
       <aside
