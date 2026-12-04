@@ -50,24 +50,9 @@
         padding-bottom: env(safe-area-inset-bottom) !important;
         padding-left: env(safe-area-inset-left);
       }
-      /* The bottom rail (position: fixed, a direct body child, inline
-         max-height: 100px) loads on lobby join, while the footer is still
-         shown under the lobby modal: reserve its height only while it's on
-         the page so it can't cover the footer links. */
-      html body:has(> #pw-oop-bottom_rail) {
-        padding-bottom: calc(100px + env(safe-area-inset-bottom)) !important;
-      }
-
-      /* Prevent Playwire bottom rail from affecting flex layout,
-         and keep it below the bottom HUD (z-[200]) so it can't cover the control panel */
-      [id^="pw-oop-bottom_rail"] {
-        position: fixed !important;
-        z-index: 150 !important;
-      }
-
       /* Playwire flex leaderboard (header ad): Playwire inlines
          z-index 2147483647 on it — cap it below modals and the mobile drawer,
-         like the bottom rail. The sticky nav shifts below it via
+         like the gutter rails. The sticky nav shifts below it via
          --top-ad-height, and page content via --top-ad-pad, both measured by
          HomepagePromos, so it never covers the menu bar. */
       #pw-oop-flex,

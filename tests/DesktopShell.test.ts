@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   composeVersionDisplay,
+  desktopAppleSignIn,
   desktopGoogleSignIn,
   desktopLinkGate,
   desktopPlayBilling,
@@ -241,6 +242,92 @@ describe("desktopGoogleSignIn", () => {
       },
     };
     await expect(desktopGoogleSignIn()!()).resolves.toEqual({
+      status: "error",
+      code: "failed",
+    });
+  });
+});
+
+// The iOS app's native Sign in with Apple sheet, checked like Google's.
+describe("desktopAppleSignIn", () => {
+  afterEach(() => {
+    window.openfrontDesktop = undefined;
+  });
+
+  it("is null without apple.signIn on the bridge", () => {
+    window.openfrontDesktop = undefined;
+    expect(desktopAppleSignIn()).toBeNull();
+    window.openfrontDesktop = { google: { signIn: async () => null } };
+    expect(desktopAppleSignIn()).toBeNull();
+    window.openfrontDesktop = { apple: { signIn: true } };
+    expect(desktopAppleSignIn()).toBeNull();
+  });
+
+  it("calls signIn on the bridge object and passes a code through", async () => {
+    const apple = {
+      signIn: vi.fn(async function (this: unknown) {
+        expect(this).toBe(apple);
+        return {
+          status: "ok",
+          authorizationCode: "code",
+          idToken: "token",
+          firstTime: true,
+        };
+      }),
+    };
+    window.openfrontDesktop = { apple };
+    await expect(desktopAppleSignIn()!()).resolves.toEqual({
+      status: "ok",
+      authorizationCode: "code",
+      idToken: "token",
+      firstTime: true,
+    });
+  });
+
+  it("drops a non-string token and reads a missing firstTime as false", async () => {
+    window.openfrontDesktop = {
+      apple: {
+        signIn: async () => ({
+          status: "ok",
+          authorizationCode: "code",
+          idToken: 42,
+        }),
+      },
+    };
+    await expect(desktopAppleSignIn()!()).resolves.toEqual({
+      status: "ok",
+      authorizationCode: "code",
+      firstTime: false,
+    });
+  });
+
+  it("passes a cancel through", async () => {
+    window.openfrontDesktop = {
+      apple: { signIn: async () => ({ status: "cancelled" }) },
+    };
+    await expect(desktopAppleSignIn()!()).resolves.toEqual({
+      status: "cancelled",
+    });
+  });
+
+  it.each([
+    ["an error", { status: "error", code: "failed" }],
+    ["ok without a code", { status: "ok", firstTime: true }],
+    ["ok with an empty code", { status: "ok", authorizationCode: "" }],
+    ["null", null],
+  ])("answers failed for %s", async (_label, raw) => {
+    window.openfrontDesktop = { apple: { signIn: async () => raw } };
+    await expect(desktopAppleSignIn()!()).resolves.toEqual({
+      status: "error",
+      code: "failed",
+    });
+  });
+
+  it("answers failed when signIn rejects", async () => {
+    window.openfrontDesktop = {
+      apple: { signIn: () => Promise.reject(new Error("ipc")) },
+    };
+    await expect(desktopAppleSignIn()!()).resolves.toEqual({
       status: "error",
       code: "failed",
     });
