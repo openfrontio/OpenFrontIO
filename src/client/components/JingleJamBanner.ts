@@ -372,7 +372,9 @@ export class JingleJamBanner extends LitElement {
     `;
   }
 
-  // One line: the logo, the total (with the match bar while live) and Donate. The pack
+  // One line: the logo, the total (with the match bar while live) and Donate. An
+  // estimated total keeps its "approx." label, and once the event ends an estimate
+  // gives the plain thank-you rather than a figure stated as exact. The pack
   // button stays in the full banner, beside the charity statement it must come with.
   private renderMinimised(feed: JingleJamFeed) {
     const t = feed.totals;
@@ -381,7 +383,7 @@ export class JingleJamBanner extends LitElement {
     if (ended) {
       body = html`<span class="min-w-0 truncate text-[13px] text-white"
         >${
-          t
+          t && !t.approx
             ? translateText("jingle_jam.thanks_short", {
                 amount: formatGbp(t.raisedPence),
               })
@@ -392,6 +394,13 @@ export class JingleJamBanner extends LitElement {
       body = html`<span
           class="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap"
         >
+          ${
+            t.approx
+              ? html`<span class="text-[11px] text-white/60"
+                  >${translateText("jingle_jam.approx")}</span
+                >`
+              : nothing
+          }
           <b
             class="jj-total text-lg font-black leading-none tabular-nums text-cyber-yellow"
             >${formatGbp(t.raisedPence)}</b

@@ -337,6 +337,25 @@ describe("jj-banner and jj-tracker", () => {
       );
       expect(el.querySelector("a.jj-donate")).toBe(null);
     });
+
+    it("keeps the approx. label on an estimated total", async () => {
+      localStorage.setItem("jingleJam.minimised", "1");
+      const approx = { ...totals, approx: true };
+      const live = await mount("jj-banner", feed({ totals: approx }));
+      const liveText = live.querySelector(".jj-minimised")?.textContent ?? "";
+      expect(liveText).toContain("jingle_jam.approx");
+      expect(liveText).toContain("£20,208");
+      live.remove();
+      jingleJamFeed.reset();
+      const ended = await mount(
+        "jj-banner",
+        feed({ mode: "ended", totals: approx }),
+      );
+      const endedText = ended.querySelector(".jj-minimised")?.textContent ?? "";
+      // An estimate never appears as an exact figure: the plain thank-you instead.
+      expect(endedText).not.toContain("jingle_jam.thanks_short");
+      expect(endedText).toContain("jingle_jam.thanks");
+    });
   });
 
   it("never shows a £ figure without a total", async () => {
