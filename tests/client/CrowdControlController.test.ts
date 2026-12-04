@@ -6,7 +6,10 @@ import {
   CrowdControlService,
 } from "../../src/client/crowdcontrol/CrowdControlService";
 import { TransformHandler } from "../../src/client/TransformHandler";
-import { SendCrowdControlIntentEvent } from "../../src/client/Transport";
+import {
+  PauseGameIntentEvent,
+  SendCrowdControlIntentEvent,
+} from "../../src/client/Transport";
 import { GameView } from "../../src/client/view";
 
 // A tile across the streamer's single border tile.
@@ -143,6 +146,7 @@ function harness(
     durations,
     transform,
     advanceGame: (ticks: number) => (tick += ticks),
+    eventBus,
     setAcceptsIntents: (a: boolean) => (acceptsIntents = a),
     setImmunity: (i: boolean) => (immunity = i),
     setPaused: (p: boolean) => (paused = p),
@@ -228,6 +232,29 @@ describe("CrowdControlController", () => {
     h.handler()!.cancel("famine");
     expect(h.intents).toEqual(["famine", "stop:famine"]);
     expect(h.reports).toEqual([]);
+    h.controller.stop();
+  });
+
+  test("a cancel while paused stops the effect once the game resumes", () => {
+    const h = harness({ crowdControl: true });
+    h.apply("famine", 20);
+    h.setPaused(true);
+    vi.advanceTimersByTime(250);
+    h.handler()!.cancel("famine");
+    expect(h.intents).toEqual(["famine"]);
+    h.setPaused(false);
+    vi.advanceTimersByTime(250);
+    expect(h.intents).toEqual(["famine", "stop:famine"]);
+    h.controller.stop();
+  });
+
+  test("refuses effects once this client has sent a pause", () => {
+    const h = harness({ crowdControl: true });
+    h.eventBus.emit(new PauseGameIntentEvent(true));
+    expect(h.apply("plague").status).toBe("failTemporary");
+    // The server never took it.
+    vi.advanceTimersByTime(5_000);
+    expect(h.apply("plague")).toEqual({ status: "success" });
     h.controller.stop();
   });
 

@@ -384,7 +384,9 @@ export class CrowdControlService {
             );
           }
         } else {
-          // The token was refused, so the next attempt signs in afresh.
+          // The token was refused, so the next attempt signs in afresh. Stop
+          // the session while there's still a token to stop it with.
+          this.stopSession();
           this.deps.storage.removeItem(TOKEN_KEY);
           this.token = null;
           this.fail("subscribe_failed");
@@ -526,6 +528,7 @@ export class CrowdControlService {
 
   private fail(error: string): void {
     this.wanted = false;
+    this.cancelStartRetry();
     this.closeSocket();
     this.setState({ kind: "disconnected", error });
   }

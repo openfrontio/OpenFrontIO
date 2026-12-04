@@ -321,6 +321,26 @@ describe("CrowdControlService", () => {
     expect(stop?.[1]!.body).toBe('{"gameSessionID":"late"}');
   });
 
+  test("stops the session when a resubscribe is refused", async () => {
+    const { service, sockets, socket, fetch } = await connected();
+    service.enterGame();
+    await flush();
+    vi.useFakeTimers();
+    try {
+      socket.drop();
+      vi.advanceTimersByTime(1_000);
+      sockets[1].open();
+      sockets[1].receive("subscription-result", { success: [], failure: [] });
+      const stop = fetch.mock.calls.find((c) => c[0].endsWith("/stop"));
+      expect(stop?.[1]!.headers).toMatchObject({
+        Authorization: `cc-auth-token ${TOKEN}`,
+      });
+      expect(service.state()).toMatchObject({ kind: "disconnected" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("re-reports availability after a reconnect mid-game", async () => {
     const { service, sockets, socket } = await connected();
     service.enterGame();

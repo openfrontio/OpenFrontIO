@@ -41,7 +41,8 @@ export const CROWD_CONTROL_RELATION_SWING = 75;
 // Owns what the viewers send at the streamer, so the streamer's SAMs and
 // warships fight it. It has no land, so it never shows on the leaderboard or
 // counts toward a win.
-export const CROWD_CONTROL_PLAYER_ID = "CrowdControl";
+// Player ids go over the wire, which takes 8 to 10 letters and digits.
+export const CROWD_CONTROL_PLAYER_ID = "CrowdCtrl";
 const FREE_BUILD_ATTEMPTS = 30;
 const AIRSTRIKE_AIM_ATTEMPTS = 30;
 const REBEL_SEED_ATTEMPTS = 10;
@@ -555,8 +556,8 @@ export class CrowdControlExecution implements Execution {
     if (region.length < CROWD_CONTROL_LAND_MIN) return;
     const seed = region[0];
 
-    let id = `CCRebels${mg.ticks()}`;
-    while (mg.hasPlayer(id)) id += "x";
+    let id = random.nextID();
+    while (mg.hasPlayer(id)) id = random.nextID();
     const info = new PlayerInfo("Rebels", PlayerType.Nation, null, id);
     const rebels = mg.addNation(info, this.rebelTeam(random));
     for (const tile of region) rebels.conquer(tile);

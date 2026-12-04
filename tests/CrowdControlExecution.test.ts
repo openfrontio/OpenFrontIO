@@ -7,6 +7,7 @@ import {
 import {
   CrowdControlGameEffect,
   GameConfig,
+  IntentSchema,
 } from "@openfront/engine-api/Schemas";
 import { AttackExecution } from "@openfront/engine/execution/AttackExecution";
 import { structureExecution } from "@openfront/engine/execution/ConstructionExecution";
@@ -378,6 +379,18 @@ describe("CrowdControlExecution", () => {
       executeTicks(game, 1);
       const rebels = game.players().find((p) => p.name() === "Rebels");
       expect(rebels?.numTilesOwned()).toBeGreaterThanOrEqual(50);
+    }
+  });
+
+  test("players can send intents at the rebels and the Crowd Control bot", () => {
+    run("land_grab");
+    run("land_grab");
+    run("rebel_nation");
+    run("nuke_strike");
+    const rebels = game.players().find((p) => p.name() === "Rebels")!;
+    for (const id of [rebels.id(), CROWD_CONTROL_PLAYER_ID]) {
+      const attack = { type: "attack", targetID: id, troops: 10 };
+      expect(IntentSchema.safeParse(attack).success, id).toBe(true);
     }
   });
 
