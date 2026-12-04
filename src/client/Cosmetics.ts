@@ -45,6 +45,7 @@ import {
   sessionUncertain,
   userAuth,
 } from "./Auth";
+import { isFirstColourOf } from "./ColourSetOffer";
 import {
   cardItemName,
   type CardItem,
@@ -1362,6 +1363,29 @@ export async function purchaseCosmetic(
   await showInGameAlert(
     purchaseSuccessMessage(c.name, price, result.amount, method),
   );
+  // The player's first colour of a pattern opens the colour-set offer (the
+  // rest of its colours at a discount): show it before the reload. Read from
+  // the profile this purchase was made with, not a fresh one, which already
+  // holds the colour just bought.
+  if (
+    resolved.type === "pattern" &&
+    isFirstColourOf(userMe.player.flares ?? [], c.name)
+  ) {
+    try {
+      const [{ offerColourSetAfterPurchase }, catalog] = await Promise.all([
+        import("./components/ColourSetOfferDialog"),
+        fetchCosmetics(),
+      ]);
+      await offerColourSetAfterPurchase(
+        c as Pattern,
+        method,
+        catalog?.colorPalettes ?? {},
+      );
+    } catch (e) {
+      // The offer is extra: the purchase is done either way.
+      console.warn("colour-set offer failed", e);
+    }
+  }
   invalidateUserMe();
   reloadAfterPurchase();
 }

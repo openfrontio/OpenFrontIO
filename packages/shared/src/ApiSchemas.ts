@@ -1128,6 +1128,22 @@ export const PurchasePackResponseSchema = z.object({
 });
 export type PurchasePackResponse = z.infer<typeof PurchasePackResponseSchema>;
 
+// GET /shop/colour-set-offers: the player's open colour-set offers. After a
+// player buys their first colour of a pattern, its other colours are 40% off
+// each, or 60% off all together, for 24 hours, in the currency they paid.
+export const ColourSetOfferSchema = z.object({
+  patternName: z.string(),
+  currencyType: z.enum(["hard", "soft"]),
+  // ISO time the offer ends.
+  expiresAt: z.string(),
+  // Colours (palette names) still unowned, sorted.
+  remaining: z.array(z.string()),
+});
+export type ColourSetOffer = z.infer<typeof ColourSetOfferSchema>;
+export const ColourSetOffersResponseSchema = z.object({
+  offers: z.array(ColourSetOfferSchema),
+});
+
 // GET /leaderboard/tribes?page=N — public, ranked by rolling 30-day player
 // reach. Pages are 1-based, 50 per page, capped at page 2 (top 100); the
 // response carries no total or hasMore, so a full page is the only signal

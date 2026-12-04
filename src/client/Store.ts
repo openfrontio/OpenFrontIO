@@ -11,6 +11,7 @@ import {
 import {
   CosmeticPack,
   Cosmetics,
+  Pattern,
   Product,
   Subscription,
 } from "@openfront/shared/CosmeticSchemas";
@@ -24,6 +25,7 @@ import {
   type CardStoreGrid,
   cardStoreItems,
 } from "./components/card/CardStoreGrid";
+import "./components/ColourSetOfferBadge";
 import "./components/CosmeticCard";
 import type { CosmeticCard } from "./components/CosmeticCard";
 import { cosmeticSelectionLabel } from "./components/CosmeticPresentation";
@@ -927,6 +929,18 @@ export class StoreModal extends BaseModal {
     return this.renderPurchaseAction(active, userHasSubscription);
   }
 
+  // A pattern's colour-set offer, while one is open (the badge renders
+  // nothing otherwise).
+  private renderColourSetBadge(
+    active: ResolvedCosmetic,
+  ): TemplateResult | typeof nothing {
+    if (active.type !== "pattern" || active.cosmetic === null) return nothing;
+    return html`<colour-set-offer-badge
+      .pattern=${active.cosmetic as Pattern}
+      .palettes=${this.cosmetics?.colorPalettes ?? {}}
+    ></colour-set-offer-badge>`;
+  }
+
   private renderCosmeticCards(
     groups: readonly (readonly ResolvedCosmetic[])[] = this.visibleGroups,
     userHasSubscription = false,
@@ -938,7 +952,7 @@ export class StoreModal extends BaseModal {
       const focused = group.find((item) => item.key === this.inspected?.key);
       const active = focused ?? group[0];
       const action = withAction
-        ? this.renderCardAction(active, userHasSubscription)
+        ? html`${this.renderCardAction(active, userHasSubscription)}${this.renderColourSetBadge(active)}`
         : nothing;
       return html`<cosmetic-card
         data-store-product

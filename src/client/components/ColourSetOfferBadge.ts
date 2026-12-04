@@ -1,0 +1,65 @@
+import type { ColourSetOffer } from "@openfront/shared/ApiSchemas";
+import type { ColorPalette, Pattern } from "@openfront/shared/CosmeticSchemas";
+import { html, LitElement, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { invalidateUserMe } from "../Api";
+import { loadColourSetOffers, openColourSetOffer } from "../ColourSetOffer";
+import { translateText } from "../Utils";
+
+const HOUR = 3_600_000;
+
+/**
+ * "Complete the set · 18h left" on a pattern's Store card and Inventory tile
+ * while the player's colour-set offer for it is open; nothing otherwise.
+ * Clicking it reopens the offer's prompt.
+ */
+@customElement("colour-set-offer-badge")
+export class ColourSetOfferBadge extends LitElement {
+  @property({ attribute: false }) pattern!: Pattern;
+  @property({ attribute: false }) palettes: Record<string, ColorPalette> = {};
+
+  @state() private offers: ColourSetOffer[] = [];
+
+  createRenderRoot() {
+    return this;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    void loadColourSetOffers().then((offers) => {
+      this.offers = offers;
+    });
+  }
+
+  private async open(event: Event) {
+    // The badge sits on a clickable card or tile.
+    event.stopPropagation();
+    const offer = openColourSetOffer(this.offers, this.pattern.name);
+    if (offer === null) return;
+    const { showColourSetOffer } = await import("./ColourSetOfferDialog");
+    const outcome = await showColourSetOffer(
+      offer,
+      this.pattern,
+      this.palettes,
+    );
+    if (outcome === "bought") {
+      invalidateUserMe();
+      window.location.reload();
+    }
+  }
+
+  render() {
+    if (!this.pattern) return nothing;
+    const offer = openColourSetOffer(this.offers, this.pattern.name);
+    if (offer === null) return nothing;
+    const hours = Math.max(1, Math.ceil((offer.expiresAt - Date.now()) / HOUR));
+    return html`<button
+      type="button"
+      data-colour-set-badge
+      class="mt-2 flex min-h-9 w-full items-center justify-center rounded-lg border border-amber-400/60 bg-amber-400/15 px-2 py-1 text-center text-xs font-bold text-amber-200 hover:bg-amber-400/25"
+      @click=${(e: Event) => void this.open(e)}
+    >
+      ${translateText("store.colour_set.badge", { hours })}
+    </button>`;
+  }
+}
