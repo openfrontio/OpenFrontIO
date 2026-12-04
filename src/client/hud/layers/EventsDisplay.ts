@@ -575,10 +575,12 @@ export class EventsDisplay extends LitElement implements Controller {
     });
 
     // The newest 30 rows stay, and my pending alliance requests past them:
-    // nothing would bring those back before their answer.
-    const capped = remainingEvents.filter(
-      (event) => event.requestedAt === undefined,
-    );
+    // nothing would bring those back before their answer. Newest by age, not
+    // by place: a missile or capture line that something joined is new again
+    // where it stands.
+    const capped = remainingEvents
+      .filter((event) => event.requestedAt === undefined)
+      .sort(byAge);
     if (capped.length > 30) {
       const cut = new Set(capped.slice(0, -30));
       remainingEvents = remainingEvents.filter((event) => !cut.has(event));

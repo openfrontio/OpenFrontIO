@@ -68,6 +68,7 @@ interface Feed {
   ): void;
   onDonateEvent(update: DonateEventUpdate): void;
   onDisplayMessageEvent(update: DisplayMessageUpdate): void;
+  events: { description: string; captureGroup?: unknown }[];
 }
 
 describe("events-display", () => {
@@ -1090,6 +1091,45 @@ describe("events-display", () => {
 
       const newest = rows()[rows().length - 1];
       expect(newest.textContent).toContain("Lost 2 trade ships");
+    });
+
+    it("keeps a line ships keep joining when the feed is full", async () => {
+      captured(0, ENEMY);
+      for (let i = 0; i < 31; i++) {
+        feed().addEvent({
+          description: `routine ${i}`,
+          type: MessageType.UNIT_DESTROYED,
+          createdAt: 10,
+        });
+      }
+      captured(20, 3);
+      await advanceTo(21);
+      captured(22, 3);
+      await advanceTo(23);
+
+      const line = feed().events.find((e) => e.captureGroup !== undefined);
+      expect(line?.description).toBe(
+        "Lost 3 trade ships to Player3 and Player2",
+      );
+    });
+
+    it("joins the names as English while the sentence is still English", async () => {
+      const { translations: english } = langSelector as HTMLElement & {
+        translations: Record<string, string>;
+      };
+      Object.assign(langSelector, {
+        currentLang: "de",
+        translations: {},
+        defaultTranslations: english,
+      });
+      captured(0, ENEMY);
+      captured(1, 3);
+      captured(2, 4);
+      await advanceTo(3);
+
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Lost 3 trade ships to Player2, Player3, and Player4",
+      );
     });
 
     it("does not join a line from later in a replay", async () => {

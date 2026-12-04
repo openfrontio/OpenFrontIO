@@ -1,5 +1,9 @@
 /// <reference lib="es2021.intl" />
-import { getCurrentLanguage, translateText } from "../../Utils";
+import {
+  getCurrentLanguage,
+  hasOwnTranslation,
+  translateText,
+} from "../../Utils";
 
 export interface EventTextPart {
   text: string;
@@ -32,9 +36,12 @@ export interface EventList {
 
 export type EventParam = string | number | EventList;
 
-function joinList(items: string[]): string {
+// In the language the sentence is shown in: a key not yet translated
+// falls back to English, and translateText formats it in English too.
+function joinList(items: string[], key: string): string {
+  const language = hasOwnTranslation(key) ? getCurrentLanguage() : "en";
   try {
-    return new Intl.ListFormat(getCurrentLanguage(), {
+    return new Intl.ListFormat(language, {
       type: "conjunction",
     }).format(items);
   } catch {
@@ -71,6 +78,7 @@ export function eventText(
       );
       marked[name] = joinList(
         value.rest === undefined ? values : [...values, value.rest],
+        key,
       );
     }
   }
