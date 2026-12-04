@@ -525,6 +525,39 @@ export class InputHandler {
     this.multiSelectionActive = false;
   }
 
+  /**
+   * In a few edge cases a modifier's keyup event fails to fire, so this ensures
+   * the modifier states are kept in sync.
+   * See https://github.com/openfrontio/OpenFrontIO/issues/6122
+   */
+  private clearReleasedModifiers(e: MouseEvent | KeyboardEvent) {
+    if (!e.metaKey) this.releaseKeys(["MetaLeft", "MetaRight"]);
+    if (!e.ctrlKey) this.releaseKeys(["ControlLeft", "ControlRight"]);
+    if (!e.altKey) this.releaseKeys(["AltLeft"]);
+    if (!e.altKey && !e.getModifierState?.("AltGraph")) {
+      this.releaseKeys(["AltRight"]);
+    }
+    if (!e.shiftKey) {
+      this.releaseKeys(["ShiftLeft", "ShiftRight"]);
+      this.shiftHeld = false;
+      if (this.parseKeybind(this.keybinds.preventStacking).shift) {
+        this.uiState.preventStacking = false;
+      }
+    }
+
+    const crosshairInUse =
+      this.activeKeys.has(this.keybinds.boxSelectWarships) ||
+      this.selectionBoxActive ||
+      this.unitSelectionActive ||
+      this.multiSelectionActive ||
+      this.longPressActive;
+    if (!crosshairInUse) this.canvas.style.cursor = "";
+  }
+
+  private releaseKeys(codes: string[]) {
+    for (const code of codes) this.activeKeys.delete(code);
+  }
+
   /** Re-read the player's keybinds and rebuild the key dispatch table. */
   private buildKeybindTable() {
     this.uiState.preventStacking = false;
@@ -865,6 +898,7 @@ export class InputHandler {
     window.addEventListener(
       "keydown",
       (e) => {
+        this.clearReleasedModifiers(e);
         const isTextInput = this.isTextInputTarget(e.target);
         if (isTextInput && e.code !== "Escape") {
           return;
@@ -1140,6 +1174,7 @@ export class InputHandler {
 
   private onPointerDown(event: PointerEvent) {
     this.lastPointerType = event.pointerType;
+    this.clearReleasedModifiers(event);
     if (event.button === 1) {
       event.preventDefault();
       this.eventBus.emit(new AutoUpgradeEvent(event.clientX, event.clientY));
@@ -1365,11 +1400,13 @@ export class InputHandler {
             event.clientY,
           ),
         );
+        this.clearReleasedModifiers(event);
         return;
       } else {
         this.eventBus.emit(new WarshipSelectionBoxCancelEvent());
       }
     }
+    this.clearReleasedModifiers(event);
 
     // macOS treats Ctrl+Left as secondary-click (context menu). Skip the
     // primary-click path so we don't also fire an attack (#4918), and do it
@@ -1510,6 +1547,7 @@ export class InputHandler {
   }
 
   private onPointerMove(event: PointerEvent) {
+    this.clearReleasedModifiers(event);
     if (event.pointerType !== "touch") {
       this.lastMouseX = event.clientX;
       this.lastMouseY = event.clientY;
