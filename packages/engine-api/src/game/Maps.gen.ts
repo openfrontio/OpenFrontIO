@@ -327,6 +327,7 @@ export const maps: readonly MapInfo[] = [
     themes: ["north_america", "south_america"],
     author: "I Clowned Out",
     descriptionKey: "map_description.americas",
+    location: { lat: 15, lon: -80 },
   },
   {
     id: "Antarctica",
