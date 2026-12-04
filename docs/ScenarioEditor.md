@@ -638,8 +638,12 @@ entitlement. Not built yet.
 - A map-only export skips the second engine and `finalize`: it is
   `export_terrain` plus the thumbnail. A version that is both is one bundle,
   and a client playing it as a map ignores the snapshot.
-- The API checks `playAs` against the frames, and screens the nation names
-  and map name as it does for scenarios.
+- The API checks `playAs` against the frames, and screens the header's
+  nation names and the map name as it does for scenarios. Map play reads
+  the manifest's nations, not the header's, so before play the client
+  refuses a map bundle as malformed unless the manifest's nations are the
+  header's, in order, by name and flag, as `checkSnapshotNations` does for
+  a snapshot.
 
 ### Playing a map
 
