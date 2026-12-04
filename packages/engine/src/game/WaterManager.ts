@@ -237,30 +237,17 @@ export class WaterManager {
   }
 
   /**
-   * True when the water graph matches current terrain and any post-rebuild
-   * ship pathfinder stagger window has elapsed, so a snapshot taken at this
-   * tick restores with identical water routing.
+   * True when no water conversions are pending and the water navigation graph
+   * matches the current terrain (no stale-graph window after a water nuke).
    */
-  isGraphStableForSnapshot(
-    currentTick: number,
-    staggerSpread: number,
-  ): boolean {
+  isGraphStableForSnapshot(): boolean {
     if (this._pendingWaterTiles.size > 0) {
       return false;
     }
     if (this.disableNavMesh) {
       return true;
     }
-    if (this._waterGraphDirty) {
-      return false;
-    }
-    if (
-      this._waterGraphVersion > 0 &&
-      currentTick - this._waterGraphLastRebuildTick < staggerSpread
-    ) {
-      return false;
-    }
-    return true;
+    return !this._waterGraphDirty;
   }
 
   miniWaterHPA(): PathFinder<number> | null {

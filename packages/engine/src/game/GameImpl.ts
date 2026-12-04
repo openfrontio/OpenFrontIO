@@ -1762,10 +1762,22 @@ export class GameImpl implements Game {
     return this._waterManager.waterGraphVersion();
   }
   isSafeToSnapshot(): boolean {
-    return this._waterManager.isGraphStableForSnapshot(
-      this._ticks,
-      WaterPathFinder.STAGGER_SPREAD,
-    );
+    if (!this._waterManager.isGraphStableForSnapshot()) {
+      return false;
+    }
+    if (this._waterManager.waterGraphVersion() > 0) {
+      for (const e of this.execs) {
+        if (e.isActive() && e.hasStaleWaterPathFinder?.()) {
+          return false;
+        }
+      }
+      for (const e of this.unInitExecs) {
+        if (e.isActive() && e.hasStaleWaterPathFinder?.()) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
   getWaterComponent(tile: TileRef): number | null {
     return this._waterManager.getWaterComponent(tile);

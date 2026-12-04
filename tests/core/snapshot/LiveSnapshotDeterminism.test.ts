@@ -104,14 +104,55 @@ describe("live snapshot determinism & transfer safety", () => {
     }
     expect(rebuildTick).toBeGreaterThan(0);
 
-    // Immediately after rebuild, still unsafe during WaterPathFinder.STAGGER_SPREAD.
-    expect(game.isSafeToSnapshot()).toBe(false);
+    // With no ships holding a stale WaterPathFinder, safe immediately after rebuild.
+    expect(game.isSafeToSnapshot()).toBe(true);
 
-    // Advance past STAGGER_SPREAD ticks -> becomes safe again.
-    for (let i = 0; i < WaterPathFinder.STAGGER_SPREAD; i++) {
+    // Add a ship execution with a WaterPathFinder constructed at the current
+    // version and a stagger of 5 ticks, then trigger another water rebuild.
+    const shipPf = new WaterPathFinder(game, 5);
+    let shipActive = true;
+    game.addExecution({
+      isActive: () => shipActive,
+      activeDuringSpawnPhase: () => false,
+      hasStaleWaterPathFinder: () => shipPf.isBehindWaterGraph(),
+      init: () => {},
+      tick: () => {},
+      snapshot: () => {
+        throw new Error("not used");
+      },
+    });
+    // Advance once so the execution moves from unInitExecs to execs.
+    game.executeNextTick();
+    expect(game.isSafeToSnapshot()).toBe(true);
+
+    // Queue a second water nuke and rebuild.
+    for (let dx = 0; dx < 4; dx++) {
+      for (let dy = 0; dy < 4; dy++) {
+        game.queueWaterConversion(game.ref(60 + dx, 60 + dy));
+      }
+    }
+    const prevVersion = game.waterGraphVersion();
+    for (let i = 0; i < 30; i++) {
+      game.executeNextTick();
+      if (game.waterGraphVersion() > prevVersion) break;
+    }
+    expect(game.waterGraphVersion()).toBeGreaterThan(prevVersion);
+
+    // Even well past 50 ticks, if the ship still hasn't swapped its WaterPathFinder,
+    // isSafeToSnapshot() remains false.
+    for (let i = 0; i < WaterPathFinder.STAGGER_SPREAD + 10; i++) {
       game.executeNextTick();
     }
+    expect(game.isSafeToSnapshot()).toBe(false);
+
+    // Step the ship's pathfinder through its 5-tick stagger countdown; once it
+    // swaps onto the new water graph, isSafeToSnapshot() becomes true again.
+    for (let i = 0; i < 6; i++) {
+      shipPf.findPath(game.ref(50, 50), game.ref(60, 60));
+    }
     expect(game.isSafeToSnapshot()).toBe(true);
+    shipActive = false;
+    game.executeNextTick();
 
     // Snapshot taken at this safe tick continues byte-identically with live game.
     const { restored } = await roundTrip(game, MAP);

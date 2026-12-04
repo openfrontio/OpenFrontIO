@@ -1206,13 +1206,33 @@ export class ClientGameRunner {
   private lastTick = 0;
 
   private onVisibilityChangeForSnapshot = (): void => {
-    if (!document.hidden || !this.liveSnapshotScheduler) return;
+    if (
+      !document.hidden ||
+      !this.liveSnapshotScheduler ||
+      this.gameView.gameOver?.()
+    ) {
+      return;
+    }
     this.liveSnapshotScheduler.onVisibilityHidden({
       tick: this.lastTick,
       inSpawnPhase: this.gameView.inSpawnPhase(),
       catchingUp: this.gameView.isCatchingUp(),
     });
   };
+
+  private invalidateLiveSnapshots(): void {
+    const scheduler = this.liveSnapshotScheduler;
+    this.liveSnapshotScheduler = null;
+    document.removeEventListener(
+      "visibilitychange",
+      this.onVisibilityChangeForSnapshot,
+    );
+    if (scheduler) {
+      void scheduler.invalidate();
+    } else {
+      void liveSnapshotStore.delete(this.lobby.gameID);
+    }
+  }
 
   private updateHealth = (): void => {
     const status = this.health.update(performance.now(), {
@@ -1366,15 +1386,16 @@ export class ClientGameRunner {
       }
 
       this.lastTick = gu.tick;
-      this.liveSnapshotScheduler?.onTick({
-        tick: gu.tick,
-        inSpawnPhase: this.gameView.inSpawnPhase(),
-        catchingUp: this.gameView.isCatchingUp(),
-        paused: this.healthPaused,
-        tickDurationMs: gu.tickExecutionDuration,
-      });
       if (gu.updates[GameUpdateType.Win]?.length) {
-        void liveSnapshotStore.delete(this.lobby.gameID);
+        this.invalidateLiveSnapshots();
+      } else if (!this.gameView.gameOver?.()) {
+        this.liveSnapshotScheduler?.onTick({
+          tick: gu.tick,
+          inSpawnPhase: this.gameView.inSpawnPhase(),
+          catchingUp: this.gameView.isCatchingUp(),
+          paused: this.healthPaused,
+          tickDurationMs: gu.tickExecutionDuration,
+        });
       }
 
       // Emit tick metrics event for performance overlay
@@ -1453,8 +1474,9 @@ export class ClientGameRunner {
         if (this.lobby.gameStartInfo === undefined) {
           throw new Error("missing gameStartInfo");
         }
-        // Discard any cached live snapshot so reloading recovers cleanly from turn 0.
-        void liveSnapshotStore.delete(this.lobby.gameID);
+        // Permanently disable live snapshots for this game and clear any cached
+        // checkpoint (including in-flight encodes/saves) so reload recovers from turn 0.
+        this.invalidateLiveSnapshots();
         showErrorModal(
           `desync from server: ${JSON.stringify(message)}`,
           "",

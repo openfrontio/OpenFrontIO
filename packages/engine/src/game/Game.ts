@@ -131,6 +131,8 @@ export type AllUnitParams = UnitParamsMap[keyof UnitParamsMap];
 export interface Execution {
   isActive(): boolean;
   activeDuringSpawnPhase(): boolean;
+  /** True while this execution still holds a WaterPathFinder on an older water graph version. */
+  hasStaleWaterPathFinder?(): boolean;
   init(mg: Game, ticks: number): void;
   tick(ticks: number): void;
   /**

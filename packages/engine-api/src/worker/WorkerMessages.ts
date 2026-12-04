@@ -44,6 +44,8 @@ export type WorkerMessageType =
   | "snapshot_result"
   | "snapshot_data"
   | "snapshot_data_result"
+  | "encode_snapshot"
+  | "encode_snapshot_result"
   | "read_snapshot_header"
   | "read_snapshot_header_result"
   | "extract_snapshot"
@@ -264,6 +266,22 @@ export interface SnapshotDataResultMessage extends BaseWorkerMessage {
   skipped?: "busy" | "unsafe";
 }
 
+/**
+ * Encodes (and gzips, when CompressionStream is available) an unencoded
+ * SnapshotData tree on a standalone background worker instance.
+ */
+export interface EncodeSnapshotMessage extends BaseWorkerMessage {
+  type: "encode_snapshot";
+  data: unknown;
+}
+
+export interface EncodeSnapshotResultMessage extends BaseWorkerMessage {
+  type: "encode_snapshot_result";
+  bytes: Uint8Array | null;
+  compressed: boolean;
+  error?: string;
+}
+
 export interface HumanStatsMessage extends BaseWorkerMessage {
   type: "human_stats";
 }
@@ -339,6 +357,7 @@ export type MainThreadMessage =
   | TransportShipSpawnMessage
   | SnapshotMessage
   | SnapshotDataMessage
+  | EncodeSnapshotMessage
   | ReadSnapshotHeaderMessage
   | ExtractSnapshotMessage
   | HumanStatsMessage
@@ -362,6 +381,7 @@ export type WorkerMessage =
   | TransportShipSpawnResultMessage
   | SnapshotResultMessage
   | SnapshotDataResultMessage
+  | EncodeSnapshotResultMessage
   | ReadSnapshotHeaderResultMessage
   | ExtractSnapshotResultMessage
   | ExtractSnapshotErrorMessage

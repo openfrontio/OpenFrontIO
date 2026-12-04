@@ -6,6 +6,7 @@ import { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import {
   AttackClusteredPositionsResultMessage,
   EditorCommandResultMessage,
+  EncodeSnapshotResultMessage,
   ExtractSnapshotErrorMessage,
   ExtractSnapshotResultMessage,
   HumanDisconnectsResultMessage,
@@ -34,7 +35,38 @@ import {
   collectSnapshotTransferables,
   readSnapshotHeader,
 } from "../snapshot/GameSnapshot";
+import { encodeSnapshotValue } from "../snapshot/SnapshotCodec";
 import { extractSnapshot } from "../snapshot/SnapshotExtractor";
+
+async function gzipBytes(
+  raw: Uint8Array,
+): Promise<{ bytes: Uint8Array; compressed: boolean }> {
+  if (typeof CompressionStream === "undefined") {
+    return { bytes: raw, compressed: false };
+  }
+  const stream = new CompressionStream("gzip");
+  const writer = stream.writable.getWriter();
+  const writeDone = writer
+    .write(raw as Uint8Array<ArrayBuffer>)
+    .then(() => writer.close());
+  const chunks: Uint8Array[] = [];
+  let totalLength = 0;
+  const reader = stream.readable.getReader();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    totalLength += value.byteLength;
+  }
+  await writeDone;
+  const out = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes: out, compressed: true };
+}
 
 const ctx: Worker = self as any;
 // Where answers go: the page that started this worker, or the port it
@@ -534,6 +566,32 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
         } as SnapshotDataResultMessage,
         transfers,
       );
+      break;
+    }
+    case "encode_snapshot": {
+      // Needs no game: runs on a dedicated background worker instance so
+      // encoding and gzip never block the live simulation worker or UI thread.
+      try {
+        const encoded = encodeSnapshotValue(message.data);
+        const { bytes, compressed } = await gzipBytes(encoded);
+        out.postMessage(
+          {
+            type: "encode_snapshot_result",
+            id: message.id,
+            bytes,
+            compressed,
+          } as EncodeSnapshotResultMessage,
+          [bytes.buffer],
+        );
+      } catch (err) {
+        sendMessage({
+          type: "encode_snapshot_result",
+          id: message.id,
+          bytes: null,
+          compressed: false,
+          error: err instanceof Error ? err.message : String(err),
+        } as EncodeSnapshotResultMessage);
+      }
       break;
     }
     case "read_snapshot_header": {

@@ -1,6 +1,11 @@
 import { GameID } from "@openfront/engine-api/Schemas";
+import {
+  EncodeSnapshotMessage,
+  WorkerMessage,
+} from "@openfront/engine-api/worker/WorkerMessages";
 import { generateID } from "@openfront/shared/SharedUtil";
 import { LiveSnapshotStore, liveSnapshotStore } from "./LiveSnapshotStore";
+import { createGameWorker } from "./WorkerClient";
 
 export interface LiveSnapshotWorkerSource {
   snapshotData(
@@ -90,48 +95,46 @@ class WorkerSnapshotEncoder implements SnapshotEncoder {
   >();
   private terminated = false;
 
+  private discardWorker(failed: Worker): void {
+    failed.terminate();
+    if (this.worker === failed) {
+      this.worker = null;
+    }
+    this.workerPromise = null;
+    for (const cb of this.pending.values()) cb(null);
+    this.pending.clear();
+  }
+
   private async getWorker(): Promise<Worker | null> {
     if (this.terminated) return null;
     if (this.worker) return this.worker;
-    this.workerPromise ??=
-      import("@openfront/engine/worker/SnapshotEncoder.worker?worker&inline").then(
-        ({ default: EncoderWorker }) => {
-          const w: Worker = new EncoderWorker();
-          w.addEventListener(
-            "message",
-            (
-              e: MessageEvent<{
-                id: string;
-                bytes: Uint8Array | null;
-                compressed: boolean;
-              }>,
-            ) => {
-              const cb = this.pending.get(e.data.id);
-              if (!cb) return;
-              this.pending.delete(e.data.id);
-              cb(
-                e.data.bytes
-                  ? { bytes: e.data.bytes, compressed: e.data.compressed }
-                  : null,
-              );
-            },
-          );
-          w.addEventListener("error", () => {
-            for (const cb of this.pending.values()) cb(null);
-            this.pending.clear();
-          });
-          if (this.terminated) {
-            w.terminate();
-          } else {
-            this.worker = w;
-          }
-          return w;
-        },
-      );
+    this.workerPromise ??= createGameWorker().then((w) => {
+      w.addEventListener("message", (e: MessageEvent<WorkerMessage>) => {
+        if (e.data.type !== "encode_snapshot_result" || !e.data.id) return;
+        const cb = this.pending.get(e.data.id);
+        if (!cb) return;
+        this.pending.delete(e.data.id);
+        cb(
+          e.data.bytes
+            ? { bytes: e.data.bytes, compressed: e.data.compressed }
+            : null,
+        );
+      });
+      w.addEventListener("error", () => {
+        this.discardWorker(w);
+      });
+      if (this.terminated) {
+        w.terminate();
+      } else {
+        this.worker = w;
+      }
+      return w;
+    });
     try {
       const w = await this.workerPromise;
       return this.terminated ? null : w;
     } catch {
+      this.workerPromise = null;
       return null;
     }
   }
@@ -145,7 +148,10 @@ class WorkerSnapshotEncoder implements SnapshotEncoder {
     return new Promise((resolve) => {
       this.pending.set(id, resolve);
       const transfers = collectTransferables(data);
-      worker.postMessage({ id, data }, transfers);
+      worker.postMessage(
+        { type: "encode_snapshot", id, data } satisfies EncodeSnapshotMessage,
+        transfers,
+      );
     });
   }
 
@@ -157,6 +163,7 @@ class WorkerSnapshotEncoder implements SnapshotEncoder {
       this.worker.terminate();
       this.worker = null;
     }
+    this.workerPromise = null;
   }
 }
 
@@ -166,8 +173,8 @@ class WorkerSnapshotEncoder implements SnapshotEncoder {
  *    the calm cap, using a rolling window of recent tick durations).
  * 2. Captures plain snapshot data synchronously on the engine worker at a
  *    safe tick boundary (pendingTurns === 0 and stable water graph).
- * 3. Transfers typed-array buffers zero-copy to a lightweight background
- *    encoder worker for binary encoding + gzip, then persists to IndexedDB.
+ * 3. Transfers typed-array buffers zero-copy to a separate background worker
+ *    instance for binary encoding + gzip, then persists to IndexedDB.
  */
 export class LiveSnapshotScheduler {
   private readonly cfg: Required<LiveSnapshotSchedulerConfig>;
@@ -180,7 +187,9 @@ export class LiveSnapshotScheduler {
   private lastSnapshotTick = 0;
   private inFlight = false;
   private stopped = false;
+  private invalidated = false;
   private pendingPersist: Promise<void> | null = null;
+  private pendingSave: Promise<void> | null = null;
 
   constructor(
     private readonly gameID: GameID,
@@ -218,7 +227,7 @@ export class LiveSnapshotScheduler {
     paused: boolean;
     tickDurationMs: number | undefined;
   }): void {
-    if (this.stopped || !this.gitCommit) return;
+    if (this.stopped || this.invalidated || !this.gitCommit) return;
 
     if (
       params.tickDurationMs !== undefined &&
@@ -267,6 +276,7 @@ export class LiveSnapshotScheduler {
   }): void {
     if (
       this.stopped ||
+      this.invalidated ||
       !this.gitCommit ||
       this.inFlight ||
       params.inSpawnPhase ||
@@ -283,9 +293,28 @@ export class LiveSnapshotScheduler {
   }
 
   /**
-   * Stops scheduling new snapshots. Any already-captured snapshot finishing
-   * encoding/saving in the background encoder is allowed to complete before
-   * the encoder worker is terminated.
+   * Permanently disables snapshots for this game (used on desync or win),
+   * prevents any in-flight encode from saving, waits for any in-progress save
+   * to finish, and deletes the cached snapshot so IndexedDB stays empty.
+   */
+  async invalidate(): Promise<void> {
+    this.invalidated = true;
+    this.stopped = true;
+    this.encoder.terminate();
+    if (this.pendingSave) {
+      try {
+        await this.pendingSave;
+      } catch {
+        // Ignore save errors; we are deleting the entry next.
+      }
+    }
+    await this.store.delete(this.gameID);
+  }
+
+  /**
+   * Stops scheduling new snapshots on a normal leave. Any already-captured
+   * valid snapshot finishing encoding/saving in the background encoder is
+   * allowed to complete before the encoder worker is terminated.
    */
   stop(): void {
     this.stopped = true;
@@ -340,12 +369,12 @@ export class LiveSnapshotScheduler {
   }
 
   private async capture(force: boolean): Promise<void> {
-    if (this.inFlight || this.stopped) return;
+    if (this.inFlight || this.stopped || this.invalidated) return;
     this.inFlight = true;
     try {
       const res = await this.worker.snapshotData(this.gitCommit, force);
-      if (res.data === null || res.tick === undefined) {
-        // Skipped ("busy" or "unsafe") — retry on a later calm tick.
+      if (this.invalidated || res.data === null || res.tick === undefined) {
+        // Skipped ("busy" or "unsafe") or invalidated mid-capture.
         return;
       }
 
@@ -356,8 +385,8 @@ export class LiveSnapshotScheduler {
       const capturedTick = res.tick;
       const persistTask = (async () => {
         const encoded = await this.encoder.encode(res.data);
-        if (!encoded) return;
-        await this.store.save({
+        if (!encoded || this.invalidated) return;
+        const saveTask = this.store.save({
           gameID: this.gameID,
           tick: capturedTick,
           gitCommit: this.gitCommit,
@@ -365,6 +394,14 @@ export class LiveSnapshotScheduler {
           compressed: encoded.compressed,
           bytes: encoded.bytes,
         });
+        this.pendingSave = saveTask;
+        try {
+          await saveTask;
+        } finally {
+          if (this.pendingSave === saveTask) {
+            this.pendingSave = null;
+          }
+        }
       })();
       this.pendingPersist = persistTask;
       await persistTask;

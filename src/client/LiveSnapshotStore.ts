@@ -1,8 +1,9 @@
 import { GameID } from "@openfront/engine-api/Schemas";
 
 const DB_NAME = "openfront-live-snapshots";
-const DB_VERSION = 1;
-const STORE_NAME = "snapshots";
+const DB_VERSION = 2;
+const SNAPSHOTS_STORE = "snapshots";
+const META_STORE = "meta";
 const OPEN_TIMEOUT_MS = 3_000;
 
 /** Keep at most this many live games' snapshots in IndexedDB. */
@@ -15,6 +16,18 @@ export interface StoredLiveSnapshot {
   tick: number;
   gitCommit: string;
   savedAt: number;
+  compressed: boolean;
+  bytes: Uint8Array;
+}
+
+interface StoredLiveSnapshotMeta {
+  gameID: GameID;
+  tick: number;
+  gitCommit: string;
+  savedAt: number;
+}
+
+interface StoredLiveSnapshotBlob {
   compressed: boolean;
   bytes: Uint8Array;
 }
@@ -57,7 +70,8 @@ function openDatabase(
       for (const name of [...db.objectStoreNames]) {
         db.deleteObjectStore(name);
       }
-      db.createObjectStore(STORE_NAME, { keyPath: "gameID" });
+      db.createObjectStore(SNAPSHOTS_STORE);
+      db.createObjectStore(META_STORE, { keyPath: "gameID" });
     };
     open.onsuccess = () => {
       const db = open.result;
@@ -85,9 +99,9 @@ export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
   }
   const stream = new DecompressionStream("gzip");
   const writer = stream.writable.getWriter();
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const writeDone = writer.write(copy).then(() => writer.close());
+  const writeDone = writer
+    .write(bytes as Uint8Array<ArrayBuffer>)
+    .then(() => writer.close());
   const chunks: Uint8Array[] = [];
   let totalLength = 0;
   const reader = stream.readable.getReader();
@@ -117,32 +131,57 @@ export class LiveSnapshotStore {
 
   private getDb(): Promise<IDBDatabase | null> {
     if (this.idb === undefined) return Promise.resolve(null);
-    this.dbPromise ??= openDatabase(this.idb).catch((err) => {
-      console.warn("live snapshot store: failed to open IndexedDB", err);
-      this.dbPromise = null;
-      return null;
-    });
+    this.dbPromise ??= openDatabase(this.idb)
+      .then((db) => {
+        if (db === null) {
+          this.dbPromise = null;
+        }
+        return db;
+      })
+      .catch((err) => {
+        console.warn("live snapshot store: failed to open IndexedDB", err);
+        this.dbPromise = null;
+        return null;
+      });
     return this.dbPromise;
   }
 
   /**
    * Saves (or replaces) the live snapshot for `record.gameID` and evicts
-   * expired or excess snapshots so IndexedDB usage stays bounded.
+   * expired or excess snapshots using metadata-only reads so unrelated
+   * snapshot payloads are never deserialized during eviction.
    */
   async save(record: StoredLiveSnapshot): Promise<void> {
     const db = await this.getDb();
     if (db === null) return;
     try {
-      const tx = db.transaction(STORE_NAME, "readwrite");
+      const tx = db.transaction([SNAPSHOTS_STORE, META_STORE], "readwrite");
       const txDone = done(tx);
-      const store = tx.objectStore(STORE_NAME);
-      store.put(record);
-      const all = (await request(store.getAll())) as StoredLiveSnapshot[];
+      const snapshots = tx.objectStore(SNAPSHOTS_STORE);
+      const metaStore = tx.objectStore(META_STORE);
+
+      const meta: StoredLiveSnapshotMeta = {
+        gameID: record.gameID,
+        tick: record.tick,
+        gitCommit: record.gitCommit,
+        savedAt: record.savedAt,
+      };
+      const blob: StoredLiveSnapshotBlob = {
+        compressed: record.compressed,
+        bytes: record.bytes,
+      };
+      snapshots.put(blob, record.gameID);
+      metaStore.put(meta);
+
+      const allMeta = (await request(
+        metaStore.getAll(),
+      )) as StoredLiveSnapshotMeta[];
       const cutoff = this.now() - LIVE_SNAPSHOT_TTL_MS;
-      const keep: StoredLiveSnapshot[] = [];
-      for (const entry of all) {
+      const keep: StoredLiveSnapshotMeta[] = [];
+      for (const entry of allMeta) {
         if (entry.savedAt < cutoff && entry.gameID !== record.gameID) {
-          store.delete(entry.gameID);
+          metaStore.delete(entry.gameID);
+          snapshots.delete(entry.gameID);
         } else {
           keep.push(entry);
         }
@@ -150,7 +189,8 @@ export class LiveSnapshotStore {
       if (keep.length > MAX_LIVE_SNAPSHOTS) {
         keep.sort((a, b) => b.savedAt - a.savedAt);
         for (const extra of keep.slice(MAX_LIVE_SNAPSHOTS)) {
-          store.delete(extra.gameID);
+          metaStore.delete(extra.gameID);
+          snapshots.delete(extra.gameID);
         }
       }
       await txDone;
@@ -172,25 +212,34 @@ export class LiveSnapshotStore {
     const db = await this.getDb();
     if (db === null) return null;
     try {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const record = (await request(tx.objectStore(STORE_NAME).get(gameID))) as
-        | StoredLiveSnapshot
-        | undefined;
-      if (record === undefined) return null;
+      const metaTx = db.transaction(META_STORE, "readonly");
+      const meta = (await request(
+        metaTx.objectStore(META_STORE).get(gameID),
+      )) as StoredLiveSnapshotMeta | undefined;
+      if (meta === undefined) return null;
 
-      const expired = this.now() - record.savedAt > LIVE_SNAPSHOT_TTL_MS;
-      const commitMismatch = record.gitCommit !== expectedGitCommit;
-      if (expired || commitMismatch || record.tick <= 0) {
+      const expired = this.now() - meta.savedAt > LIVE_SNAPSHOT_TTL_MS;
+      const commitMismatch = meta.gitCommit !== expectedGitCommit;
+      if (expired || commitMismatch || meta.tick <= 0) {
         await this.delete(gameID);
         return null;
       }
 
-      const rawBytes = record.compressed
-        ? await gunzipBytes(record.bytes)
-        : record.bytes;
+      const blobTx = db.transaction(SNAPSHOTS_STORE, "readonly");
+      const blob = (await request(
+        blobTx.objectStore(SNAPSHOTS_STORE).get(gameID),
+      )) as StoredLiveSnapshotBlob | undefined;
+      if (blob === undefined) {
+        await this.delete(gameID);
+        return null;
+      }
+
+      const rawBytes = blob.compressed
+        ? await gunzipBytes(blob.bytes)
+        : blob.bytes;
       return {
-        gameID: record.gameID,
-        tick: record.tick,
+        gameID: meta.gameID,
+        tick: meta.tick,
         bytes: rawBytes,
       };
     } catch (err) {
@@ -204,9 +253,11 @@ export class LiveSnapshotStore {
     const db = await this.getDb();
     if (db === null) return;
     try {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).delete(gameID);
-      await done(tx);
+      const tx = db.transaction([SNAPSHOTS_STORE, META_STORE], "readwrite");
+      const txDone = done(tx);
+      tx.objectStore(SNAPSHOTS_STORE).delete(gameID);
+      tx.objectStore(META_STORE).delete(gameID);
+      await txDone;
     } catch (err) {
       console.warn("live snapshot store: delete failed", err);
     }

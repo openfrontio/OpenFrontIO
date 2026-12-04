@@ -3,12 +3,15 @@ import {
   LIVE_SNAPSHOT_TTL_MS,
   LiveSnapshotStore,
   MAX_LIVE_SNAPSHOTS,
-  type StoredLiveSnapshot,
 } from "../../src/client/LiveSnapshotStore";
 
 /** Minimal in-memory IDBFactory sufficient for LiveSnapshotStore tests. */
-function makeMemoryIdb(): IDBFactory {
-  const stores = new Map<string, Map<string, StoredLiveSnapshot>>();
+function makeMemoryIdb() {
+  const stores = new Map<
+    string,
+    { keyPath?: string; data: Map<string, unknown> }
+  >();
+  let snapshotBlobGetAllCalls = 0;
 
   const makeReq = <T>(getVal: () => T): IDBRequest<T> => {
     const req = {} as IDBRequest<T>;
@@ -28,16 +31,19 @@ function makeMemoryIdb(): IDBFactory {
     get objectStoreNames() {
       return [...stores.keys()] as unknown as DOMStringList;
     },
-    createObjectStore(name: string) {
-      stores.set(name, new Map());
+    createObjectStore(name: string, options?: IDBObjectStoreParameters) {
+      stores.set(name, {
+        keyPath:
+          typeof options?.keyPath === "string" ? options.keyPath : undefined,
+        data: new Map(),
+      });
       return {} as IDBObjectStore;
     },
     deleteObjectStore(name: string) {
       stores.delete(name);
     },
     close() {},
-    transaction(name: string) {
-      const map = stores.get(name)!;
+    transaction(_names: string | string[]) {
       const tx = {} as IDBTransaction;
       let pending = 0;
       let completeScheduled = false;
@@ -56,36 +62,46 @@ function makeMemoryIdb(): IDBFactory {
           }
         });
       };
-      const store: Partial<IDBObjectStore> = {
-        put(value: StoredLiveSnapshot) {
-          scheduleComplete();
-          return makeReq<IDBValidKey>(() => {
-            map.set(value.gameID, value);
-            return value.gameID;
-          });
-        },
-        get(key: string) {
-          scheduleComplete();
-          return makeReq(() => map.get(key));
-        },
-        getAll() {
-          scheduleComplete();
-          return makeReq(() => [...map.values()]);
-        },
-        delete(key: string) {
-          scheduleComplete();
-          return makeReq(() => {
-            map.delete(key);
-            return undefined;
-          });
-        },
+      tx.objectStore = (storeName: string) => {
+        const entry = stores.get(storeName)!;
+        const store: Partial<IDBObjectStore> = {
+          put(value: unknown, key?: IDBValidKey) {
+            scheduleComplete();
+            return makeReq<IDBValidKey>(() => {
+              const k =
+                key !== undefined
+                  ? String(key)
+                  : String((value as Record<string, unknown>)[entry.keyPath!]);
+              entry.data.set(k, value);
+              return k;
+            });
+          },
+          get(key: string) {
+            scheduleComplete();
+            return makeReq(() => entry.data.get(key));
+          },
+          getAll() {
+            if (storeName === "snapshots") {
+              snapshotBlobGetAllCalls++;
+            }
+            scheduleComplete();
+            return makeReq(() => [...entry.data.values()]);
+          },
+          delete(key: string) {
+            scheduleComplete();
+            return makeReq(() => {
+              entry.data.delete(key);
+              return undefined;
+            });
+          },
+        };
+        return store as IDBObjectStore;
       };
-      tx.objectStore = () => store as IDBObjectStore;
       return tx;
     },
   };
 
-  return {
+  const factory = {
     open() {
       const req = { result: db as IDBDatabase } as IDBOpenDBRequest;
       queueMicrotask(() => {
@@ -97,12 +113,18 @@ function makeMemoryIdb(): IDBFactory {
       return req;
     },
   } as unknown as IDBFactory;
+
+  return {
+    factory,
+    getSnapshotBlobGetAllCalls: () => snapshotBlobGetAllCalls,
+  };
 }
 
 describe("LiveSnapshotStore", () => {
   it("saves and loads an uncompressed live snapshot", async () => {
-    let now = 1_000_000;
-    const store = new LiveSnapshotStore(makeMemoryIdb(), () => now);
+    const now = 1_000_000;
+    const { factory } = makeMemoryIdb();
+    const store = new LiveSnapshotStore(factory, () => now);
     const payload = new Uint8Array([1, 2, 3, 4, 5]);
 
     await store.save({
@@ -122,7 +144,8 @@ describe("LiveSnapshotStore", () => {
 
   it("rejects and deletes snapshots from a different gitCommit", async () => {
     const now = 1_000_000;
-    const store = new LiveSnapshotStore(makeMemoryIdb(), () => now);
+    const { factory } = makeMemoryIdb();
+    const store = new LiveSnapshotStore(factory, () => now);
 
     await store.save({
       gameID: "game_2",
@@ -140,7 +163,8 @@ describe("LiveSnapshotStore", () => {
 
   it("rejects and deletes expired snapshots", async () => {
     let now = 1_000_000;
-    const store = new LiveSnapshotStore(makeMemoryIdb(), () => now);
+    const { factory } = makeMemoryIdb();
+    const store = new LiveSnapshotStore(factory, () => now);
 
     await store.save({
       gameID: "game_3",
@@ -155,9 +179,10 @@ describe("LiveSnapshotStore", () => {
     expect(await store.load("game_3", "commit_a")).toBeNull();
   });
 
-  it("evicts oldest snapshots beyond MAX_LIVE_SNAPSHOTS", async () => {
+  it("evicts oldest snapshots beyond MAX_LIVE_SNAPSHOTS using metadata-only reads", async () => {
     let now = 1_000_000;
-    const store = new LiveSnapshotStore(makeMemoryIdb(), () => now);
+    const { factory, getSnapshotBlobGetAllCalls } = makeMemoryIdb();
+    const store = new LiveSnapshotStore(factory, () => now);
 
     for (let i = 1; i <= MAX_LIVE_SNAPSHOTS + 2; i++) {
       now += 1000;
@@ -170,6 +195,9 @@ describe("LiveSnapshotStore", () => {
         bytes: new Uint8Array([i]),
       });
     }
+
+    // Eviction must never call getAll() on the snapshot blobs store.
+    expect(getSnapshotBlobGetAllCalls()).toBe(0);
 
     // Oldest two should be evicted; newest MAX_LIVE_SNAPSHOTS retained.
     expect(await store.load("game_1", "commit_a")).toBeNull();

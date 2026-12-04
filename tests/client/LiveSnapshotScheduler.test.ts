@@ -37,6 +37,9 @@ function makeHarness(overrides?: {
     save: vi.fn(async (rec: { gameID: string; tick: number }) => {
       saved.push({ gameID: rec.gameID, tick: rec.tick });
     }),
+    delete: vi.fn(async () => {
+      saved.length = 0;
+    }),
   } as unknown as LiveSnapshotStore;
 
   let currentTick = 250;
@@ -259,5 +262,52 @@ describe("LiveSnapshotScheduler", () => {
     await flushMicrotasks();
     expect(h.snapshotData).toHaveBeenCalledWith("commit_sha", true);
     expect(h.saved).toEqual([{ gameID: "game_1", tick: 320 }]);
+  });
+
+  it("invalidate() cancels in-flight encodes, prevents future captures, and clears cache", async () => {
+    let resolveEncode!: (
+      val: { bytes: Uint8Array; compressed: boolean } | null,
+    ) => void;
+    const h = makeHarness();
+    (h.encoder.encode as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveEncode = resolve;
+        }),
+    );
+
+    h.advanceTime(30_000);
+    h.setTick(400);
+    h.scheduler.onTick({
+      tick: 400,
+      inSpawnPhase: false,
+      catchingUp: false,
+      paused: false,
+      tickDurationMs: 5,
+    });
+    await flushMicrotasks();
+
+    // Invalidate while encode is still pending
+    const invDone = h.scheduler.invalidate();
+    resolveEncode({ bytes: new Uint8Array([9, 9]), compressed: true });
+    await invDone;
+    await flushMicrotasks();
+
+    // The invalidated capture must not have saved, and delete must have run.
+    expect(h.saved).toEqual([]);
+    expect(h.store.delete).toHaveBeenCalledWith("game_1");
+
+    // Subsequent ticks must never start new captures.
+    h.advanceTime(60_000);
+    h.setTick(900);
+    h.scheduler.onTick({
+      tick: 900,
+      inSpawnPhase: false,
+      catchingUp: false,
+      paused: false,
+      tickDurationMs: 5,
+    });
+    await flushMicrotasks();
+    expect(h.snapshotData).toHaveBeenCalledTimes(1);
   });
 });
