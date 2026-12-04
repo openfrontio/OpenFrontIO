@@ -138,6 +138,17 @@ describe("BottomHudTop", () => {
       await mutationsDelivered();
       expect(topHudBottom()).toBe("40px");
     });
+
+    it("keeps it when another setting writes on the page", async () => {
+      dispose = new BottomHudTop().init();
+      show(true, 150);
+      show(false, 4);
+
+      document.documentElement.style.setProperty("--hud-opacity", "0.5");
+      await mutationsDelivered();
+      expect(topHudBottom()).toBe("150px");
+      document.documentElement.style.removeProperty("--hud-opacity");
+    });
   });
 
   it("follows the bar and health offsets and the HUD size", async () => {

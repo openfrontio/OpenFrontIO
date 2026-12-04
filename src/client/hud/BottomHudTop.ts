@@ -27,6 +27,11 @@ export class BottomHudTop implements Controller {
     let card: Element | null = null;
     // Where the card ended the last time it was shown.
     let cardBottom = 0;
+    // <html> carries other settings too (the HUD opacity): only a new HUD
+    // size moves the card.
+    const hudScale = () =>
+      document.documentElement.style.getPropertyValue("--hud-scale");
+    let lastHudScale = hudScale();
 
     const measure = () => {
       if (
@@ -57,7 +62,9 @@ export class BottomHudTop implements Controller {
     const style = { attributes: true, attributeFilter: ["style"] };
     const moved = new MutationObserver((records) => {
       findCard();
-      if (records.some((r) => r.target === document.documentElement)) {
+      const scale = hudScale();
+      if (scale !== lastHudScale) {
+        lastHudScale = scale;
         relayout();
       } else {
         measure();
