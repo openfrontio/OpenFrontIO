@@ -6,6 +6,7 @@ import { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import {
   AttackClusteredPositionsResultMessage,
   EditorCommandResultMessage,
+  EncodeSnapshotResultMessage,
   ExtractSnapshotErrorMessage,
   ExtractSnapshotResultMessage,
   HumanDisconnectsResultMessage,
@@ -20,6 +21,7 @@ import {
   PlayerProfileResultMessage,
   ReadSnapshotHeaderResultMessage,
   RunTurnsResultMessage,
+  SnapshotDataResultMessage,
   SnapshotResultMessage,
   TransportShipSpawnResultMessage,
   WorkerMessage,
@@ -29,8 +31,45 @@ import {
   createGameRunnerFromSnapshot,
   GameRunner,
 } from "../GameRunner";
-import { readSnapshotHeader } from "../snapshot/GameSnapshot";
+import {
+  collectSnapshotTransferables,
+  readSnapshotHeader,
+} from "../snapshot/GameSnapshot";
+import { encodeSnapshotValue } from "../snapshot/SnapshotCodec";
 import { extractSnapshot } from "../snapshot/SnapshotExtractor";
+
+async function gzipBytes(
+  raw: Uint8Array,
+): Promise<{ bytes: Uint8Array; compressed: boolean }> {
+  if (typeof CompressionStream === "undefined") {
+    return { bytes: raw, compressed: false };
+  }
+  const stream = new CompressionStream("gzip");
+  const writer = stream.writable.getWriter();
+  const writeDone = writer
+    .write(raw as Uint8Array<ArrayBuffer>)
+    .then(() => writer.close());
+  const readAll = async (): Promise<Uint8Array> => {
+    const chunks: Uint8Array[] = [];
+    let totalLength = 0;
+    const reader = stream.readable.getReader();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      totalLength += value.byteLength;
+    }
+    const out = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  };
+  const [out] = await Promise.all([readAll(), writeDone]);
+  return { bytes: out, compressed: true };
+}
 
 const ctx: Worker = self as any;
 // Where answers go: the page that started this worker, or the port it
@@ -193,6 +232,7 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
                   message.clientID,
                   message.map,
                   gameUpdate,
+                  message.applyScenarioAssignments ?? true,
                 ).then((gr) => {
                   // The page's view starts empty, so the first tick carries
                   // the state the snapshot restored.
@@ -480,6 +520,81 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
         } as SnapshotResultMessage,
         snapshot ? [snapshot.buffer] : [],
       );
+      break;
+    }
+    case "snapshot_data": {
+      if (!gameRunner) {
+        throw new Error("Game runner not initialized");
+      }
+      const gr = await gameRunner;
+      if (!message.force && gr.pendingTurns() > 0) {
+        sendMessage({
+          type: "snapshot_data_result",
+          id: message.id,
+          data: null,
+          skipped: "busy",
+        } as SnapshotDataResultMessage);
+        break;
+      }
+      if (!gr.isSafeToSnapshot()) {
+        sendMessage({
+          type: "snapshot_data_result",
+          id: message.id,
+          data: null,
+          skipped: "unsafe",
+        } as SnapshotDataResultMessage);
+        break;
+      }
+      let data: unknown = null;
+      let tick: number | undefined;
+      let captureMs: number | undefined;
+      let transfers: Transferable[] = [];
+      try {
+        const start = performance.now();
+        const raw = gr.snapshotData(message.gitCommit);
+        captureMs = performance.now() - start;
+        tick = raw.tick;
+        data = raw;
+        transfers = collectSnapshotTransferables(raw);
+      } catch (error) {
+        console.error("Failed to capture snapshot data:", error);
+      }
+      out.postMessage(
+        {
+          type: "snapshot_data_result",
+          id: message.id,
+          data,
+          tick,
+          captureMs,
+        } as SnapshotDataResultMessage,
+        transfers,
+      );
+      break;
+    }
+    case "encode_snapshot": {
+      // Needs no game: runs on a dedicated background worker instance so
+      // encoding and gzip never block the live simulation worker or UI thread.
+      try {
+        const encoded = encodeSnapshotValue(message.data);
+        const { bytes, compressed } = await gzipBytes(encoded);
+        out.postMessage(
+          {
+            type: "encode_snapshot_result",
+            id: message.id,
+            bytes,
+            compressed,
+          } as EncodeSnapshotResultMessage,
+          [bytes.buffer],
+        );
+      } catch (err) {
+        sendMessage({
+          type: "encode_snapshot_result",
+          id: message.id,
+          bytes: null,
+          compressed: false,
+          error: err instanceof Error ? err.message : String(err),
+        } as EncodeSnapshotResultMessage);
+      }
       break;
     }
     case "read_snapshot_header": {

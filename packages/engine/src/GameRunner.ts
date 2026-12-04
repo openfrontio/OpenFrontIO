@@ -57,7 +57,9 @@ import { createNationsForGame } from "./game/NationCreation";
 import {
   readSnapshotHeader,
   restoreGame,
+  type SnapshotData,
   snapshotGame,
+  snapshotGameData,
 } from "./snapshot/GameSnapshot";
 
 export async function createGameRunner(
@@ -153,6 +155,7 @@ export async function createGameRunnerFromSnapshot(
   clientID: ClientID | undefined,
   map: MapFiles,
   callBack: (gu: GameUpdateViewData | ErrorUpdate) => void,
+  applyScenarioAssignments = true,
 ): Promise<GameRunner> {
   const header = readSnapshotHeader(snapshot);
   const gameMap = await loadGameMap(header.gameConfig, map);
@@ -169,7 +172,7 @@ export async function createGameRunnerFromSnapshot(
     miniGameMap: gameMap.miniGameMap,
     teamGameSpawnAreas: gameMap.teamGameSpawnAreas,
   });
-  if (gameStart.scenario !== undefined) {
+  if (applyScenarioAssignments && gameStart.scenario !== undefined) {
     assignScenarioNations(game, gameStart);
   }
   // No init(): the snapshot already holds every execution init() adds.
@@ -266,6 +269,30 @@ export class GameRunner {
       gameID: this.execManager.gameID(),
       gitCommit,
     });
+  }
+
+  /**
+   * Captures the unencoded snapshot data at the current tick boundary so
+   * encoding, compression, and persistence can happen off the engine worker.
+   */
+  snapshotData(gitCommit?: string): SnapshotData {
+    if (this.isExecuting) {
+      throw new Error("cannot snapshot while a tick is executing");
+    }
+    return snapshotGameData(this.game, {
+      gameID: this.execManager.gameID(),
+      gitCommit,
+    });
+  }
+
+  /** True when the simulation can be snapshotted with 100% deterministic restore. */
+  isSafeToSnapshot(): boolean {
+    return !this.isExecuting && this.game.isSafeToSnapshot();
+  }
+
+  /** Current simulation tick count. */
+  ticks(): number {
+    return this.game.ticks();
   }
 
   init() {
