@@ -144,7 +144,7 @@ const HEADER_BOX = "flex h-full w-full items-center gap-0.5";
 const HEADER_PADDING = "px-0.75";
 const SORT_BUTTON =
   "group cursor-pointer pointer-fine:hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aquarius";
-const HEADER_TONE = { sorted: "text-white", other: "text-white/70" } as const;
+const HEADER_TONE = { sorted: "text-white", other: "text-white/85" } as const;
 const HEADER_ICON_SIZE = 15;
 // Always drawn, so a header keeps its width when it becomes the sorted one.
 // Down for descending, which is what a first click gives.
@@ -247,15 +247,18 @@ const CHIP =
 // It holds its hidden label in place (relative): placed against the panel
 // instead, the labels of the rows under the list would stretch its scroll.
 const ALIVE = "relative ms-auto shrink-0 ps-1 text-[11px]";
-const ALIVE_TONE = "text-white/55";
+const ALIVE_TONE = "text-white/65";
 const CELL_TONE: Partial<Record<ColumnId, string>> = {
-  rank: "text-white/55",
+  rank: "text-white/65",
   player: NAME_TONE,
   team: NAME_TONE,
 };
-const VALUE_TONE = "text-white/70";
-// Zeros, and the dash of a player without a clan, recede in every row.
-const ZERO_TONE = "text-white/40";
+// A little heavier than the text around them, and near white: numbers are
+// what the table is read for.
+const VALUE_TONE = "font-medium text-white/85";
+// Zeros, and the dash of a player without a clan, recede in every row, still
+// at 4.5:1 on the panel.
+const ZERO_TONE = "text-white/45";
 // The marks after a name. The name gives way to them, so they always show.
 const ROW_MARK: Record<
   RowMark,
@@ -326,8 +329,8 @@ const TREND_SHAPE: Record<Trend, string> = {
 // like the other headers' icons. The limit sign tucks into the icon's corner
 // as before, so max troops stays as narrow as its values.
 const MARKED_VISUAL = "inline-flex items-baseline gap-0.5";
-const MARK = "w-3.5 text-[11px] font-bold leading-0 text-white/55";
-const MARK_ICON = "-ms-1 text-white/55";
+const MARK = "w-3.5 text-[11px] font-bold leading-0 text-white/75";
+const MARK_ICON = "-ms-1 text-white/75";
 
 /** A column's header icon (with its mark) or text, `size` px tall. */
 export function renderColumnVisual(column: ColumnDef, size: number) {
