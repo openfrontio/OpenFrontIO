@@ -167,9 +167,9 @@ describe("GameLeftSidebar", () => {
 
     const aside = () => sidebar.querySelector("aside")!;
     const offsetMargin =
-      "max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px))]";
+      "max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
     const offsetHeight =
-      "max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px))]";
+      "max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px)-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
     expect(aside().classList).not.toContain(offsetMargin);
     expect(aside().classList).not.toContain(offsetHeight);
     expect(aside().style.marginTop).toBe("");

@@ -16,7 +16,10 @@ const GAME = "https://openfront.io";
 const page = readFileSync("src/client/poki/PokiWrapper.html", "utf8");
 const script = /<script>([\s\S]*?)<\/script>/i.exec(page)![1];
 
-type Poki = NonNullable<Window["PokiSDK"]>;
+// movePill is only called here, so the game's type for the SDK leaves it out.
+type Poki = NonNullable<Window["PokiSDK"]> & {
+  movePill: Mock<(topPercent: number, topPx: number) => void>;
+};
 type Handler = (event: Partial<MessageEvent>) => void;
 
 describe("Poki wrapper page", () => {
@@ -39,6 +42,7 @@ describe("Poki wrapper page", () => {
       login: vi.fn(async () => {}),
       getUser: vi.fn(async () => null),
       getToken: vi.fn(async () => "poki-token"),
+      movePill: vi.fn(),
     };
     window.PokiSDK = poki;
     sdkScripts = [];
@@ -101,6 +105,12 @@ describe("Poki wrapper page", () => {
       { ofPoki: true, id: "call-1", result: true },
       GAME,
     );
+  });
+
+  it("moves Poki's pill 20px below its default once Poki is up", async () => {
+    await gameLoad();
+    await gameLoad();
+    expect(poki.movePill).toHaveBeenCalledExactlyOnceWith(0, 44);
   });
 
   it("stops the gameplay a reloaded game left running", async () => {

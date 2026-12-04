@@ -84,7 +84,20 @@
             return sdkLoaded;
           },
           init: function () {
-            return initDone || (initDone = PokiSDK.init());
+            if (initDone) return initDone;
+            initDone = PokiSDK.init();
+            // Poki's pill (its back button on mobile) sits 24px from the top
+            // by default, over the homepage's menu button; 20px lower clears
+            // it. An open leaderboard drops below the pill (.poki-pill in
+            // styles.css). A failed init is the game's to handle, so it's
+            // ignored here.
+            initDone.then(
+              function () {
+                PokiSDK.movePill(0, 44);
+              },
+              function () {},
+            );
+            return initDone;
           },
           gameLoadingFinished: function () {
             if (loadingFinished) return;
