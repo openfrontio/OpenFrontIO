@@ -1,0 +1,93 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "MississippiRiverDelta",
+  "name": "Mississippi River Delta",
+  "translation_key": "map.mississippiriverdelta",
+  "categories": ["north_america", "new"],
+  "location": { "lat": 29.8, "lon": -89.9 },
+  "description": "Home to a blend of several different cultures and world-famous food, the Mississippi River Delta area is one of the most unique places in the United States. Where the country's most important river meets the Gulf of Mexico, there are plenty of canals, rivers and marshes to trade in and control.",
+  "themes": ["north_america"],
+  "author": "jaziciz",
+  "nations": [
+    {
+      "coordinates": [481, 532],
+      "flag": "Louisiana",
+      "name": "New Orleans"
+    },
+    {
+      "coordinates": [828, 245],
+      "flag": "Louisiana",
+      "name": "Slidell"
+    },
+    {
+      "coordinates": [502, 62],
+      "flag": "Louisiana",
+      "name": "Covington"
+    },
+    {
+      "coordinates": [167, 425],
+      "flag": "Louisiana",
+      "name": "Laplace"
+    },
+    {
+      "coordinates": [582, 614],
+      "flag": "Louisiana",
+      "name": "Belle Chasse"
+    },
+    {
+      "coordinates": [866, 1006],
+      "flag": "Louisiana",
+      "name": "Port Sulphur"
+    },
+    {
+      "coordinates": [337, 968],
+      "flag": "Louisiana",
+      "name": "Cut Off"
+    },
+    {
+      "coordinates": [66, 720],
+      "flag": "Louisiana",
+      "name": "Raceland"
+    },
+        {
+      "coordinates": [47, 64],
+      "flag": "Louisiana",
+      "name": "Killian"
+    },
+    {
+      "coordinates": [1452, 59],
+      "flag": "Mississippi",
+      "name": "Biloxi"
+    },
+        {
+      "coordinates": [1105, 74],
+      "flag": "Mississippi",
+      "name": "Diamondhead"
+    },
+    {
+      "coordinates": [1254, 147],
+      "flag": "Mississippi",
+      "name": "Gulfport"
+    },
+        {
+      "coordinates": [846, 17],
+      "flag": "Mississippi",
+      "name": "Picayune"
+    },
+    {
+      "coordinates": [224, 126],
+      "flag": "Louisiana",
+      "name": "Ponchatoula"
+    },
+    {
+      "coordinates": [888, 653],
+      "flag": "Louisiana",
+      "name": "Shell Beach"
+    },
+    {
+      "coordinates": [221, 665],
+      "flag": "Louisiana",
+      "name": "Des Allemands"
+    }
+  ]
+}
