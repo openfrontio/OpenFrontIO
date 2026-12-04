@@ -565,7 +565,9 @@ the editor when it ends. No upload.
 - The lobby seats exactly the number of playable nations; the host can't
   change the cap. While a scenario is set, the map is Custom, map changes
   are ignored, and the lobby can't be a team game.
-- Scenario lobbies are invite only for now: they can't be listed publicly.
+- A host can list a scenario lobby publicly once its scenario is set.
+  Players join a listed lobby under its scenario, so after that the server
+  refuses `set_lobby_scenario`, and the client stops offering the picker.
 - At start, the server gives each player a random playable nation. Every
   player gets exactly one, spectators get none, and nations nobody took
   stay AI. If there are more players than nations, it refuses the start.
@@ -660,10 +662,11 @@ entitlement. Not built yet.
   as for `set_lobby_scenario`, then sets the map to `Custom`. The lobby
   keeps its player cap, teams and settings. Picking a stock map clears it,
   and a lobby has a custom map or a scenario, never both.
-- Unlike a scenario lobby, a custom-map lobby can be listed publicly. The
-  lobby list shows the map's name and thumbnail from the API, both already
-  screened. Joining needs no entitlement. Custom maps are not in public
-  matchmaking or ranked.
+- A custom-map lobby can be listed publicly, as a scenario lobby can, and
+  its map is then fixed: the server refuses `set_lobby_map`. The lobby list
+  shows the map's name and thumbnail from the API, both already screened.
+  Joining needs no entitlement. Custom maps are not in public matchmaking
+  or ranked.
 - Each client downloads the bundle as soon as lobby_info names it, as
   `LobbyScenario.ts` does, and loads its map at start before the worker's
   init.
