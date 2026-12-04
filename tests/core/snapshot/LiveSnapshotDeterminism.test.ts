@@ -107,9 +107,10 @@ describe("live snapshot determinism & transfer safety", () => {
     // With no ships holding a stale WaterPathFinder, safe immediately after rebuild.
     expect(game.isSafeToSnapshot()).toBe(true);
 
-    // Add a ship execution with a WaterPathFinder constructed at the current
-    // version and a stagger of 5 ticks, then trigger another water rebuild.
+    // Add a staggered ship execution and a zero-stagger warship pathfinder at
+    // the current version, then trigger another water rebuild.
     const shipPf = new WaterPathFinder(game, 5);
+    const warshipPf = new WaterPathFinder(game, 0);
     let shipActive = true;
     game.addExecution({
       isActive: () => shipActive,
@@ -152,9 +153,9 @@ describe("live snapshot determinism & transfer safety", () => {
     }
     expect(game.isSafeToSnapshot()).toBe(true);
 
-    // A stationary warship (stagger === 0) swaps immediately on its next query
-    // identically on live and restored games, so it never blocks snapshots.
-    const warshipPf = new WaterPathFinder(game, 0);
+    // A stationary warship (stagger === 0) created before the rebuild swaps
+    // immediately on its next query identically on live and restored games,
+    // so it never blocks snapshots even though its stored version is behind.
     expect(warshipPf.isBehindWaterGraph()).toBe(false);
     shipActive = false;
     game.executeNextTick();

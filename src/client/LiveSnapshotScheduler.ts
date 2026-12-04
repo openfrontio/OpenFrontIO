@@ -371,21 +371,23 @@ export class LiveSnapshotScheduler {
     }
   }
 
-  private async capture(force: boolean): Promise<void> {
-    if (this.inFlight || this.stopped || this.invalidated) return;
+  private capture(force: boolean): Promise<void> {
+    if (this.inFlight || this.stopped || this.invalidated) {
+      return Promise.resolve();
+    }
     this.inFlight = true;
-    try {
-      const res = await this.worker.snapshotData(this.gitCommit, force);
-      if (this.invalidated || res.data === null || res.tick === undefined) {
-        // Skipped ("busy" or "unsafe") or invalidated mid-capture.
-        return;
-      }
+    const task = (async () => {
+      try {
+        const res = await this.worker.snapshotData(this.gitCommit, force);
+        if (this.invalidated || res.data === null || res.tick === undefined) {
+          // Skipped ("busy" or "unsafe") or invalidated mid-capture.
+          return;
+        }
 
-      this.adjustInterval(res.captureMs);
-      this.lastAttemptAt = this.now();
+        this.adjustInterval(res.captureMs);
+        this.lastAttemptAt = this.now();
 
-      const capturedTick = res.tick;
-      const persistTask = (async () => {
+        const capturedTick = res.tick;
         const encoded = await this.encoder.encode(res.data);
         if (!encoded || this.invalidated) return;
         const saveTask = this.store.save({
@@ -408,14 +410,14 @@ export class LiveSnapshotScheduler {
             this.pendingSave = null;
           }
         }
-      })();
-      this.pendingPersist = persistTask;
-      await persistTask;
-    } catch (err) {
-      console.warn("live snapshot capture failed:", err);
-    } finally {
-      this.pendingPersist = null;
-      this.inFlight = false;
-    }
+      } catch (err) {
+        console.warn("live snapshot capture failed:", err);
+      } finally {
+        this.pendingPersist = null;
+        this.inFlight = false;
+      }
+    })();
+    this.pendingPersist = task;
+    return task;
   }
 }
