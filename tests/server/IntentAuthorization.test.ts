@@ -30,6 +30,7 @@ const lobby = (over: Partial<IntentGameState> = {}): IntentGameState => ({
   isListed: false,
   isQueued: false,
   hasStarted: false,
+  crowdControl: false,
   ...over,
 });
 
@@ -42,6 +43,9 @@ const timer: Intent = { type: "toggle_game_start_timer" };
 const pause: Intent = { type: "toggle_pause", paused: true };
 const spawn: Intent = { type: "spawn", tile: 1 };
 const scenario: Intent = { type: "set_lobby_scenario", scenario: null };
+const crowd: Intent = { type: "crowd_control", effect: "plague", seed: 1 };
+const ccGame = (over: Partial<IntentGameState> = {}) =>
+  lobby({ crowdControl: true, hasStarted: true, ...over });
 
 describe("authorizeIntent", () => {
   it.each<[string, Intent, IntentActor, IntentGameState, number | null]>([
@@ -236,6 +240,31 @@ describe("authorizeIntent", () => {
     ],
     ["gameplay by an admin", spawn, admin, lobby(), null],
     ["gameplay by the bot", spawn, bot, lobby(), 400],
+
+    ["crowd control in an opted-in lobby", crowd, player, ccGame(), null],
+    ["crowd control without opting in", crowd, player, lobby(), 403],
+    [
+      "crowd control in a public game",
+      crowd,
+      player,
+      ccGame({ isPublic: true }),
+      403,
+    ],
+    [
+      "crowd control in a listed lobby",
+      crowd,
+      player,
+      ccGame({ isListed: true }),
+      403,
+    ],
+    ["crowd control from the bot", crowd, bot, ccGame(), 400],
+    [
+      "enabling crowd control on a listed lobby",
+      config({ crowdControl: true }),
+      bot,
+      lobby({ isListed: true }),
+      409,
+    ],
   ])("%s", (_name, intent, who, game, status) => {
     const outcome = authorizeIntent(intent, who, game);
     if (status === null) {

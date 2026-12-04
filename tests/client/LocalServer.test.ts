@@ -254,6 +254,27 @@ describe("LocalServer resuming a save", () => {
     server.endGame();
   });
 
+  it("holds crowd_control intents for the resume and drops the rest", () => {
+    const { server, turns } = startServer(new Uint8Array([1, 2, 3]));
+    const crowdControl = {
+      type: "crowd_control",
+      effect: "famine",
+      seed: 7,
+      stop: true,
+    } as const;
+    server.onMessage({ type: "intent", intent: crowdControl });
+    server.onMessage({ type: "intent", intent: { type: "spawn", tile: 1 } });
+    server.onMessage({
+      type: "intent",
+      intent: { type: "toggle_pause", paused: false },
+    } as ClientMessage);
+    expect(turns()[1].turn.intents).toEqual([
+      { ...crowdControl, clientID: CLIENT_ID },
+      { type: "toggle_pause", paused: false, clientID: CLIENT_ID },
+    ]);
+    server.endGame();
+  });
+
   it("starts a new game running", async () => {
     const { server, turns } = startServer();
     await vi.waitFor(() => expect(turns()).toHaveLength(1));
