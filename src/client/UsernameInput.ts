@@ -69,6 +69,11 @@ const verifiedDefaultAllowedKey: string = "verifiedNameDefaultAllowed";
 // Defined in PlayerName so boot sequencing can read the same key — it has to
 // ask whether a notice is owed before this component writes it.
 const lapseNoticeKey: string = LAPSE_NOTICE_KEY;
+// The at-risk reminder the player closed, as its lapseNoticeMarker. The
+// at-risk phase has no end date of its own — it lasts until someone takes the
+// name, which can be months — so a close that only held for the session put
+// the banner back over the homepage on every launch, indefinitely.
+const claimGraceDismissedKey: string = "verifiedClaimGraceDismissed";
 // setTimeout stores its delay in a 32-bit signed int. Anything larger does not
 // saturate — Node warns and fires after 1ms.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -166,9 +171,14 @@ export class UsernameInput extends LitElement {
   // grace value itself only changes on account events, which a sitting client
   // never receives.
   private claimGraceTimer: ReturnType<typeof setTimeout> | null = null;
-  // The reminder the player closed, as its lapseNoticeMarker. Session-only and
-  // keyed on the phase, so it returns next launch or when the name goes at risk.
-  @state() private claimGraceDismissed: string | null = null;
+  // The reminder the player closed, as its lapseNoticeMarker, keyed on the
+  // phase so closing "reserved until" never silences "can be taken now".
+  // Closing the 30-day countdown lasts the session, so it returns next launch;
+  // closing the at-risk reminder is remembered (claimGraceDismissedKey),
+  // because that phase never ends on its own.
+  @state() private claimGraceDismissed: string | null = localStorage.getItem(
+    claimGraceDismissedKey,
+  );
 
   // Clans aren't supported on portals — hide the tag input and never submit one.
   private readonly onGamePortal = gamePortal.isOnGamePortal();
@@ -483,6 +493,9 @@ export class UsernameInput extends LitElement {
     if (this.onGamePortal) return;
     if (this.verifiedName() !== null) {
       localStorage.removeItem(lapseNoticeKey);
+      // Eligible again, so a later lapse starts fresh and shows its reminder.
+      localStorage.removeItem(claimGraceDismissedKey);
+      this.claimGraceDismissed = null;
       return;
     }
     const grace = this.claimGrace;
@@ -1041,7 +1054,11 @@ export class UsernameInput extends LitElement {
         class="shrink-0 px-1 leading-none text-amber-200/70 hover:text-amber-100 cursor-pointer"
         aria-label=${translateText("common.close")}
         @click=${() => {
-          this.claimGraceDismissed = lapseNoticeMarker(grace);
+          const marker = lapseNoticeMarker(grace);
+          this.claimGraceDismissed = marker;
+          if (grace.atRisk) {
+            localStorage.setItem(claimGraceDismissedKey, marker);
+          }
         }}
       >
         ✕
