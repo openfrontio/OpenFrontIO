@@ -117,8 +117,10 @@ export const COLUMN_DEFS: readonly ColumnDef[] = [
     id: "clan",
     labelKey: "leaderboard.clan",
     headerVisual: { kind: "icon", icon: "clan" },
-    // Fits "WWWWW" — the widest 5-character tag — in the row font.
-    width: "80px",
+    // Fits "WWWWW" — the widest 5-character tag — bold at 11px (55px in
+    // Segoe UI), with the cell's padding and rule and some room for wider
+    // system fonts.
+    width: "66px",
     widest: () => [],
     align: "center",
     kinds: ["player"],

@@ -130,10 +130,17 @@ const GAUGE_FULL = 0.95;
 
 // The table has no surface of its own: it sits on the panel. Scrollbars keep
 // a fixed colour so they still show over the map at 0% HUD opacity.
-// Names get more room on large windows, where it costs nothing. The narrowest
-// phones drop the colour chips and their room.
+// The narrowest phones drop the colour chips and their room.
 const TABLE =
-  "relative mt-1 text-xs md:text-[13px] text-white 2xl:[--stats-name:10rem] max-[360px]:[--stats-chip:0px]";
+  "relative mt-1 text-xs md:text-[13px] text-white max-[360px]:[--stats-chip:0px]";
+// Names get more room on large windows, where it costs nothing: with few
+// columns. From MANY_COLUMNS chosen columns the table is wide already, and
+// names give some of it back.
+const MANY_COLUMNS = 5;
+const NAME_ROOM = {
+  few: "2xl:[--stats-name:10rem]",
+  many: "2xl:[--stats-name:7.5rem]",
+} as const;
 const SCROLLBAR =
   "[scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent]";
 const HEADER = "h-5.5 md:h-6 lg:h-6.5 border-b border-white/15 font-bold";
@@ -154,13 +161,14 @@ const CHEVRON =
 // values below. Before an end-aligned visual, so both end on the same edge.
 // Out of the flow at the cell's end for a centred one, with its width as
 // padding on both sides, so the visual stays on the column's centre.
+const CHEVRON_SIZE = 9;
 const CHEVRON_PLACE: Record<
   ColumnAlignment,
   { button: string; chevron: string }
 > = {
   start: { button: HEADER_PADDING, chevron: "" },
   center: {
-    button: "relative px-2.5",
+    button: "relative px-2.25",
     chevron: "absolute end-0 top-1/2 -translate-y-1/2",
   },
   end: { button: HEADER_PADDING, chevron: "order-first" },
@@ -231,9 +239,11 @@ const ALIGNMENT_CLASS: Record<ColumnAlignment, string> = {
   center: "justify-center text-center",
   end: "justify-end text-end",
 };
-// Names a step larger and ranks a step smaller than the numbers.
+// Names a step larger, ranks a step smaller than the numbers. Clan tags are
+// 11px everywhere, so the widest fits its narrow column.
 const CELL_SIZE: Partial<Record<ColumnId, string>> = {
   rank: "text-[11px] md:text-xs",
+  clan: "text-[11px]",
   player: "md:text-sm",
   team: "md:text-sm",
 };
@@ -328,8 +338,8 @@ const TREND_SHAPE: Record<Trend, string> = {
 // the text does not make the box taller than the icon, which stays centred
 // like the other headers' icons. The limit sign tucks into the icon's corner
 // as before, so max troops stays as narrow as its values.
-const MARKED_VISUAL = "inline-flex items-baseline gap-0.5";
-const MARK = "w-3.5 text-[11px] font-bold leading-0 text-white/75";
+const MARKED_VISUAL = "inline-flex items-baseline gap-px";
+const MARK = "w-3 text-[10px] font-bold leading-0 text-white/75";
 const MARK_ICON = "-ms-1 text-white/75";
 
 /** A column's header icon (with its mark) or text, `size` px tall. */
@@ -972,7 +982,7 @@ export abstract class StatsTable extends LitElement {
                     CHEVRON_STATE[sorted ? this.sortOrder : "none"]
                   }"
                   name="chevron-right"
-                  size="10"
+                  size=${CHEVRON_SIZE}
                 ></of-icon>
               </button>`
             : html`<span class="${box} ${HEADER_PADDING}">${visual}</span>`
@@ -1220,7 +1230,15 @@ export abstract class StatsTable extends LitElement {
     ].join(" ");
 
     return html`
-      <div class="stats-table ${TABLE}">
+      <div
+        class="stats-table ${TABLE} ${
+          NAME_ROOM[
+            columns.filter((column) => column.isHideable).length >= MANY_COLUMNS
+              ? "many"
+              : "few"
+          ]
+        }"
+      >
         <!-- The room a host leaves at the table's end for a button over the
              header row (--stats-end-track) is kept outside the sideways
              scroll: it stays at the visible end, over no column. -->
