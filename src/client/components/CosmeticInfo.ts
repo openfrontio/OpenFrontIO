@@ -34,11 +34,11 @@ export class CosmeticInfo extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("click", this.onDocClick);
+    document.addEventListener("click", this.onDocClick, true);
   }
 
   disconnectedCallback() {
-    document.removeEventListener("click", this.onDocClick);
+    document.removeEventListener("click", this.onDocClick, true);
     super.disconnectedCallback();
   }
 

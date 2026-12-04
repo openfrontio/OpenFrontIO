@@ -108,4 +108,22 @@ describe("CosmeticInfo — generative AI", () => {
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     expect(parentClicks).toHaveLength(0);
   });
+
+  it("closes an open tooltip when another card's ? button is clicked", async () => {
+    const first = await renderInfo({ rarity: "rare" });
+    const second = await renderInfo({ rarity: "epic" });
+
+    const firstBtn = first.querySelector<HTMLButtonElement>("button")!;
+    const secondBtn = second.querySelector<HTMLButtonElement>("button")!;
+
+    firstBtn.click();
+    await first.updateComplete;
+    expect(firstBtn.getAttribute("aria-expanded")).toBe("true");
+
+    secondBtn.click();
+    await first.updateComplete;
+    await second.updateComplete;
+    expect(firstBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(secondBtn.getAttribute("aria-expanded")).toBe("true");
+  });
 });
