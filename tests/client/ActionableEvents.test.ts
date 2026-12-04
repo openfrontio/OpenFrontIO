@@ -632,6 +632,15 @@ describe("actionable-events", () => {
           expect(mapHeard).toEqual(["pointerdown", "click"]);
         });
 
+        it("lets a click after the second one through", async () => {
+          await rejectAnna();
+          vi.advanceTimersByTime(300);
+          pressMap(104);
+          vi.advanceTimersByTime(100);
+          pressMap(104);
+          expect(mapHeard).toEqual(["pointerdown", "click"]);
+        });
+
         it("guards nothing after an answer from the keyboard", async () => {
           await rejectAnna(0);
           pressMap(0);

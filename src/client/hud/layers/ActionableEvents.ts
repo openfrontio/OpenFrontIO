@@ -193,6 +193,8 @@ export class ActionableEvents extends LitElement implements Controller {
     if (!isSecondClick(this.answeredBy, e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    // A double click has one second click: a click after it is meant.
+    if (e.type === "click") this.endGuard();
   };
 
   private endGuard() {
