@@ -1,4 +1,5 @@
-import { translateText } from "../../Utils";
+/// <reference lib="es2021.intl" />
+import { getCurrentLanguage, translateText } from "../../Utils";
 
 export interface EventTextPart {
   text: string;
@@ -20,6 +21,29 @@ const MARKS = /[-]/g;
 const MARKED_VALUE = /([][^-]*)/;
 
 /**
+ * A list of values for one param, joined as the language joins a list
+ * ("A, B and C"). Its values are marked when the param is; `rest` ends the
+ * list unmarked, for what the list leaves out ("3 others").
+ */
+export interface EventList {
+  values: readonly string[];
+  rest?: string;
+}
+
+export type EventParam = string | number | EventList;
+
+function joinList(items: string[]): string {
+  try {
+    return new Intl.ListFormat(getCurrentLanguage(), {
+      type: "conjunction",
+    }).format(items);
+  } catch {
+    // A language code the browser does not know.
+    return items.join(", ");
+  }
+}
+
+/**
  * Translates `key` and returns the sentence in parts, with the values of the
  * params named in `strong` marked, and the value of the param named `emoji`
  * marked as an emoji. Only string values can be marked: a number goes to the
@@ -27,20 +51,28 @@ const MARKED_VALUE = /([][^-]*)/;
  */
 export function eventText(
   key: string,
-  params: Record<string, string | number>,
+  params: Record<string, EventParam>,
   strong: readonly string[],
   emoji?: string,
 ): EventTextPart[] {
-  const marked = { ...params };
-  const mark = (name: string, open: string) => {
-    const value = params[name];
-    if (typeof value === "string") {
-      marked[name] = open + value.replace(MARKS, "") + CLOSE;
+  const wrap = (value: string, open: string) =>
+    open + value.replace(MARKS, "") + CLOSE;
+  const marked: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(params)) {
+    const open =
+      name === emoji ? EMOJI : strong.includes(name) ? STRONG : undefined;
+    if (typeof value === "number") {
+      marked[name] = value;
+    } else if (typeof value === "string") {
+      marked[name] = open ? wrap(value, open) : value;
+    } else {
+      const values = value.values.map((item) =>
+        open ? wrap(item, open) : item,
+      );
+      marked[name] = joinList(
+        value.rest === undefined ? values : [...values, value.rest],
+      );
     }
-  };
-  strong.forEach((name) => mark(name, STRONG));
-  if (emoji !== undefined) {
-    mark(emoji, EMOJI);
   }
   // split() with a capture group: odd pieces are the marked values.
   return translateText(key, marked)

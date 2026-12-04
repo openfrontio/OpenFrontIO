@@ -1287,6 +1287,7 @@
     "missile_intercepted": "SAM intercepted {unit}",
     "naval_invasion_inbound": "Naval invasion incoming from {name} ({troops})",
     "no_boats_available": "No boats available, max {max}",
+    "other_players_count": "{count, plural, one {# other} other {# others}}",
     "received_gold_from_captured_ship": "Received {gold} gold from ship captured from {name}",
     "received_gold_from_conquest": "Conquered {name}, received {gold} gold",
     "received_gold_from_player": "Received {gold} gold from {name}",
@@ -1301,6 +1302,7 @@
     "sent_troops_to_player": "Sent {troops} troops to {name}",
     "time_to_answer": "{seconds, plural, one {# second} other {# seconds}} to answer",
     "trade_ship_captured": "Your trade ship was captured by {name}",
+    "trade_ships_captured": "Lost {count, plural, other {# trade ships}} to {names}",
     "unit_destroyed": "Your {unit} was destroyed",
     "unit_voluntarily_deleted": "Unit voluntarily deleted",
     "wants_to_renew_alliance": "{name} wants to renew your alliance"

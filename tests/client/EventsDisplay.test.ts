@@ -139,6 +139,10 @@ describe("events-display", () => {
           "Received {gold} gold from {name}",
         "events_display.trade_ship_captured":
           "Your trade ship was captured by {name}",
+        "events_display.trade_ships_captured":
+          en.events_display.trade_ships_captured,
+        "events_display.other_players_count":
+          en.events_display.other_players_count,
         "events_display.unit_destroyed": "Your {unit} was destroyed",
       },
     });
@@ -973,6 +977,133 @@ describe("events-display", () => {
         (el) => el.textContent === "سارة",
       );
       expect(name?.getAttribute("dir")).toBe("auto");
+    });
+  });
+
+  // Pirates take trade ships in waves: one line counts them.
+  describe("captured trade ships", () => {
+    const strong = (row: HTMLElement) =>
+      [...row.querySelectorAll("strong")].map((el) => el.textContent);
+
+    function captured(at: number, by: number, ship = 100 + at) {
+      ticks = at;
+      feed().onDisplayMessageEvent({
+        type: GameUpdateType.DisplayEvent,
+        message: "events_display.trade_ship_captured",
+        messageType: MessageType.UNIT_DESTROYED,
+        playerID: ME,
+        // The engine's name is the real one; the line uses this viewer's.
+        params: { name: `Real${by}` },
+        unitID: ship,
+        focusPlayerID: by,
+      });
+    }
+
+    beforeEach(() => {
+      for (const id of [3, 4, 5]) players.set(id, player(id));
+    });
+
+    it("keeps a single capture's sentence", async () => {
+      captured(0, ENEMY);
+      await advanceTo(1);
+
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Your trade ship was captured by Player2",
+      );
+    });
+
+    it("counts captures on one line, naming who took the most first", async () => {
+      captured(0, 3);
+      captured(5, ENEMY);
+      captured(9, ENEMY);
+      await advanceTo(10);
+
+      expect(rows()).toHaveLength(1);
+      const row = rows()[0];
+      expect(row.textContent?.trim()).toBe(
+        "Lost 3 trade ships to Player2 and Player3",
+      );
+      expect(strong(row)).toEqual(["Player2", "Player3"]);
+      expect(row.textContent).not.toContain("Real");
+    });
+
+    it("names three capturers, and counts the rest past that", async () => {
+      captured(0, ENEMY);
+      captured(1, 3);
+      captured(2, 4);
+      await advanceTo(3);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Lost 3 trade ships to Player2, Player3, and Player4",
+      );
+
+      captured(4, 5);
+      captured(5, 5);
+      await advanceTo(6);
+      const row = rows()[0];
+      expect(row.textContent?.trim()).toBe(
+        "Lost 5 trade ships to Player5, Player2, and 2\u00a0others",
+      );
+      expect(strong(row)).toEqual(["Player5", "Player2"]);
+    });
+
+    it("stays while ships keep being taken, then starts over", async () => {
+      captured(0, ENEMY);
+      captured(60, ENEMY);
+      captured(120, 3);
+      await advanceTo(190);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent).toContain("Lost 3 trade ships");
+
+      // A row lives 80 ticks after the last capture.
+      await advanceTo(200);
+      expect(rows()).toHaveLength(0);
+
+      captured(210, 4);
+      await advanceTo(211);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Your trade ship was captured by Player4",
+      );
+    });
+
+    it("goes to whoever took the last ship", async () => {
+      captured(0, ENEMY);
+      captured(3, 3);
+      await advanceTo(4);
+
+      rows()[0].querySelector("button")!.click();
+      expect(goTo.map((e) => e.player.smallID())).toEqual([3]);
+    });
+
+    it("moves to the newest of the routine rows when a ship joins it", async () => {
+      captured(0, ENEMY);
+      for (const at of [1, 2, 3]) {
+        feed().addEvent({
+          description: `routine ${at}`,
+          type: MessageType.UNIT_DESTROYED,
+          createdAt: at,
+        });
+      }
+      captured(4, ENEMY);
+      await advanceTo(5);
+
+      const newest = rows()[rows().length - 1];
+      expect(newest.textContent).toContain("Lost 2 trade ships");
+    });
+
+    it("does not join a line from later in a replay", async () => {
+      replay = true;
+      captured(100, ENEMY);
+      await advanceTo(101);
+
+      // The viewer seeks back; a capture arrives before the feed ticks.
+      captured(50, 3);
+      await advanceTo(50);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Your trade ship was captured by Player3",
+      );
     });
   });
 

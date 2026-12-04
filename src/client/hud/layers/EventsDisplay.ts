@@ -43,7 +43,7 @@ import { requestTicksLeft, ticksToSeconds } from "../GameTicks";
 import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
-import { eventText, EventTextPart } from "./EventText";
+import { EventParam, eventText, EventTextPart } from "./EventText";
 
 interface GameEvent {
   /** Keys the event's row, so the row stays its own as others come and go. */
@@ -64,6 +64,8 @@ interface GameEvent {
   icon?: OfIconName;
   /** Set on a missile warning that stands for every bomb of one type from one sender. */
   missileGroup?: InboundMissileGroup;
+  /** Set on the line that stands for every trade ship of mine captured lately. */
+  captureGroup?: CapturedShipsGroup;
   /**
    * Set on the row of my own alliance request once the game has the
    * request: the tick it was made. The row then lives as long as it does.
@@ -90,6 +92,17 @@ interface InboundMissileGroup {
   countKey: string;
   units: UnitView[];
 }
+
+interface CapturedShipsGroup {
+  /** Ships captured since the line opened. */
+  count: number;
+  /** Each capturer's small ID and how many ships they took, in the order they first took one. */
+  capturers: Map<number, number>;
+}
+
+// The capture line names this many capturers. With more, it names the two
+// that took the most and counts the rest.
+const CAPTURERS_NAMED = 3;
 
 // Missile warnings get one line per sender and bomb type, with a count,
 // instead of one line per bomb. Maps each single-bomb key to its count key.
@@ -134,7 +147,7 @@ const shownRoutine = (events: GameEvent[]): GameEvent[] =>
 // marked.
 function sentence(
   key: string,
-  params: Record<string, string | number>,
+  params: Record<string, EventParam>,
   strong: readonly string[],
   emoji?: string,
 ): Pick<GameEvent, "description" | "parts"> {
@@ -723,6 +736,74 @@ export class EventsDisplay extends LitElement implements Controller {
     });
   }
 
+  // A captured trade ship of mine joins the capture line while the line is
+  // up, or starts one: a pirate raid is one line that keeps count, not a
+  // line per ship. Each capture restarts the line's timer, so it stays while
+  // ships keep being taken, and goes once none has been for a row's life.
+  private addCapturedShip(capturerID: number, unitView: UnitView | undefined) {
+    const now = this.game.ticks();
+    const existing = this.events.find((event) => {
+      const age = now - event.createdAt;
+      return event.captureGroup !== undefined && age >= 0 && age < 80;
+    });
+    const group = existing?.captureGroup ?? { count: 0, capturers: new Map() };
+    group.count++;
+    group.capturers.set(capturerID, (group.capturers.get(capturerID) ?? 0) + 1);
+    // A click goes to whoever took the last one.
+    const line = {
+      ...this.capturedShipsSentence(group),
+      createdAt: now,
+      focusID: capturerID,
+      unitView,
+    };
+    if (existing) {
+      Object.assign(existing, line);
+      this.events = [...this.events];
+      this.requestUpdate();
+      return;
+    }
+    this.addEvent({
+      ...line,
+      type: MessageType.UNIT_DESTROYED,
+      highlight: true,
+      captureGroup: group,
+    });
+  }
+
+  // One ship keeps the sentence a single capture has always had. More name
+  // the capturers who took the most first, in this viewer's names, so
+  // Anonymous Names hold.
+  private capturedShipsSentence(group: CapturedShipsGroup) {
+    const names = [...group.capturers.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) =>
+        (this.game.playerBySmallID(id) as PlayerView).displayName(),
+      );
+    if (group.count === 1) {
+      return sentence(
+        "events_display.trade_ship_captured",
+        { name: names[0] },
+        ["name"],
+      );
+    }
+    const named =
+      names.length <= CAPTURERS_NAMED
+        ? names
+        : names.slice(0, CAPTURERS_NAMED - 1);
+    // "2 others" stays on one line.
+    const rest =
+      named.length < names.length
+        ? translateText("events_display.other_players_count", {
+            count: names.length - named.length,
+          }).replace(/ /g, "\u00a0")
+        : undefined;
+    return sentence(
+      "events_display.trade_ships_captured",
+      { count: group.count, names: { values: named, rest } },
+      ["names"],
+    );
+  }
+
   // The core simulation runs identically for every client and has no notion
   // of Anonymous Names, so a params.name value it bakes into a DisplayEvent
   // is always the subject's real name. When the message identifies that
@@ -765,6 +846,17 @@ export class EventsDisplay extends LitElement implements Controller {
     // Captured trade-ship gold is surfaced as a transient +gold pip in
     // control-panel rather than as a scroll-list entry.
     if (event.message === "events_display.received_gold_from_captured_ship") {
+      return;
+    }
+
+    if (
+      event.message === "events_display.trade_ship_captured" &&
+      event.focusPlayerID !== undefined
+    ) {
+      this.addCapturedShip(
+        event.focusPlayerID,
+        event.unitID !== undefined ? this.game.unit(event.unitID) : undefined,
+      );
       return;
     }
 
