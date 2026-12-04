@@ -24,7 +24,7 @@ import {
   getUserMe,
   invalidateUserMe,
 } from "./Api";
-import { appleLogin, appleServicesId, linkApple } from "./AppleSignIn";
+import { appleLogin, appleSignInAvailable, linkApple } from "./AppleSignIn";
 import {
   discordLogin,
   googleLogin,
@@ -1046,7 +1046,8 @@ export class AccountModal extends BaseModal {
   }
 
   // Apple link state: a confirmation line when Apple is linked, otherwise the
-  // button to link it, on the website only (see appleServicesId).
+  // button to link it, on the website and in the iOS app only (see
+  // appleSignInAvailable).
   private renderAppleLink(): TemplateResult {
     if (this.userMeResponse?.user?.apple) {
       return html`
@@ -1056,7 +1057,7 @@ export class AccountModal extends BaseModal {
         </div>
       `;
     }
-    if (appleServicesId() === null) return html``;
+    if (!appleSignInAvailable()) return html``;
     return appleButton(this.handleLinkApple, "account_modal.link_apple");
   }
 
@@ -1293,9 +1294,10 @@ export class AccountModal extends BaseModal {
               >
             </button>
 
-            <!-- Sign in with Apple: on the website only (appleServicesId). -->
+            <!-- Sign in with Apple: on the website and in the iOS app only
+                 (appleSignInAvailable). -->
             ${
-              appleServicesId() === null
+              !appleSignInAvailable()
                 ? nothing
                 : appleButton(
                     this.handleAppleLogin,

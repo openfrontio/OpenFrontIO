@@ -176,6 +176,18 @@ describe("actionable-events", () => {
     expect(cards()[1]).toBe(anna);
   });
 
+  it("keeps the cards in one list, hidden while none is open", async () => {
+    const list = () => display.querySelector<HTMLElement>("[data-cards]")!;
+    await tick();
+    expect(list().hidden).toBe(true);
+
+    await tick({
+      [GameUpdateType.AllianceRequest]: [requestFrom(ANNA), requestFrom(BORIS)],
+    });
+    expect(list().hidden).toBe(false);
+    expect(cards().every((card) => list().contains(card))).toBe(true);
+  });
+
   it("keeps an open card's element when the card above it leaves", async () => {
     await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
     await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)] });
@@ -346,6 +358,77 @@ describe("actionable-events", () => {
 
     expect(seconds(anna).getAttribute("aria-hidden")).toBe("true");
     expect(line(anna).getAttribute("aria-hidden")).toBe("true");
+  });
+
+  // The scroller lets clicks through its margin to the map, but not while
+  // its scrollbar is there to drag.
+  describe("the scroller", () => {
+    let resized: () => void;
+    let observed: Element[];
+
+    beforeEach(() => {
+      observed = [];
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe(el: Element) {
+            observed.push(el);
+          }
+          disconnect() {
+            observed = [];
+          }
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    // jsdom lays nothing out: the cards' height and the scroller's own.
+    function layOut(scroller: HTMLElement, content: number, height: number) {
+      Object.defineProperty(scroller, "scrollHeight", {
+        configurable: true,
+        value: content,
+      });
+      Object.defineProperty(scroller, "clientHeight", {
+        configurable: true,
+        value: height,
+      });
+    }
+
+    it("takes the pointer only while the cards overflow", async () => {
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      const scroller = display.querySelector<HTMLElement>("[data-cards]")!;
+      expect(observed).toEqual([scroller, scroller.firstElementChild]);
+
+      layOut(scroller, 120, 120);
+      resized();
+      expect(scroller.hasAttribute("data-overflowing")).toBe(false);
+
+      layOut(scroller, 300, 120);
+      resized();
+      expect(scroller.hasAttribute("data-overflowing")).toBe(true);
+      expect(scroller.className).toContain(
+        "data-overflowing:pointer-events-auto",
+      );
+
+      layOut(scroller, 300, 400);
+      resized();
+      expect(scroller.hasAttribute("data-overflowing")).toBe(false);
+    });
+
+    it("lets go of the scroller when it leaves the page", async () => {
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      expect(observed).toHaveLength(2);
+
+      display.remove();
+
+      expect(observed).toEqual([]);
+    });
   });
 
   describe("keys", () => {

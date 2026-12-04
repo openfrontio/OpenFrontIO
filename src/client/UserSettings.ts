@@ -483,6 +483,21 @@ export class UserSettings {
     this.setString("settings.hudScale", value === null ? "auto" : `${value}`);
   }
 
+  /** The chosen notifications size, or null for automatic (see HudScale.ts). */
+  notificationScale(): number | null {
+    const value = parseFloat(
+      this.getString("settings.notificationScale", "auto"),
+    );
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+
+  setNotificationScale(value: number | null) {
+    this.setString(
+      "settings.notificationScale",
+      value === null ? "auto" : `${value}`,
+    );
+  }
+
   /** The player's Reduce motion choice, or null to follow the system (ReducedMotion.ts). */
   reduceMotion(): boolean | null {
     const value = this.getCached(REDUCE_MOTION_KEY);
