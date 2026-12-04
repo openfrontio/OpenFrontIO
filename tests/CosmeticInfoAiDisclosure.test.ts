@@ -159,32 +159,48 @@ describe("CosmeticInfo — generative AI", () => {
   it("syncs aria-expanded with focus on fine-pointer devices and closes on focusout without blurring button", async () => {
     const origMatchMedia = window.matchMedia;
     let isFine = true;
+    const changeListeners = new Set<(e: MediaQueryListEvent) => void>();
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       configurable: true,
-      value: () => ({ matches: isFine }),
+      value: () => ({
+        get matches() {
+          return isFine;
+        },
+        addEventListener: (
+          _type: string,
+          fn: (e: MediaQueryListEvent) => void,
+        ) => changeListeners.add(fn),
+        removeEventListener: (
+          _type: string,
+          fn: (e: MediaQueryListEvent) => void,
+        ) => changeListeners.delete(fn),
+      }),
     });
 
     try {
       const el = await renderInfo({ rarity: "rare" });
       const wrapper = el.querySelector<HTMLElement>("[data-cosmetic-info]")!;
       const btn = el.querySelector<HTMLButtonElement>("button")!;
+      const tooltip = el.querySelector<HTMLElement>('[role="tooltip"]')!;
+
+      expect(tooltip.className).toContain(
+        "pointer-fine:group-focus-within/cosmetic-info:pointer-events-auto",
+      );
 
       btn.focus();
       wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
       await el.updateComplete;
       expect(btn.getAttribute("aria-expanded")).toBe("true");
 
-      // Clicking ? opens, clicking again closes while keeping focus on the button.
-      btn.click();
-      await el.updateComplete;
-      btn.click();
+      // Keyboard activation (detail === 0) closes a focus-shown tooltip on the first press.
+      btn.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
       await el.updateComplete;
       expect(btn.getAttribute("aria-expanded")).toBe("false");
       expect(document.activeElement).toBe(btn);
 
-      // Tabbing away clears open and focused state.
-      btn.click();
+      // Re-open with keyboard, then tabbing away clears open and focused state.
+      btn.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
       await el.updateComplete;
       expect(btn.getAttribute("aria-expanded")).toBe("true");
       wrapper.dispatchEvent(
@@ -193,10 +209,14 @@ describe("CosmeticInfo — generative AI", () => {
       await el.updateComplete;
       expect(btn.getAttribute("aria-expanded")).toBe("false");
 
-      // On coarse-pointer devices, focus alone does not report aria-expanded="true",
-      // while explicit click open still does.
-      isFine = false;
+      // Media query change updates aria-expanded reactively while focused.
       wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+      isFine = false;
+      changeListeners.forEach((fn) =>
+        fn({ matches: false } as MediaQueryListEvent),
+      );
       await el.updateComplete;
       expect(btn.getAttribute("aria-expanded")).toBe("false");
       btn.click();

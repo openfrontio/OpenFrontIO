@@ -29,6 +29,8 @@ export class CosmeticInfo extends LitElement {
   @state() private open = false;
   @state() private dismissed = false;
   @state() private focused = false;
+  @state() private finePointer = false;
+  private pointerQuery: MediaQueryList | null = null;
 
   createRenderRoot() {
     return this;
@@ -37,12 +39,29 @@ export class CosmeticInfo extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     document.addEventListener("click", this.onDocClick, true);
+    try {
+      this.pointerQuery =
+        typeof window !== "undefined"
+          ? (window.matchMedia?.("(pointer: fine)") ?? null)
+          : null;
+      this.finePointer = Boolean(this.pointerQuery?.matches);
+      this.pointerQuery?.addEventListener?.("change", this.onPointerChange);
+    } catch {
+      this.pointerQuery = null;
+      this.finePointer = false;
+    }
   }
 
   disconnectedCallback() {
     document.removeEventListener("click", this.onDocClick, true);
+    this.pointerQuery?.removeEventListener?.("change", this.onPointerChange);
+    this.pointerQuery = null;
     super.disconnectedCallback();
   }
+
+  private onPointerChange = (event: MediaQueryListEvent) => {
+    this.finePointer = event.matches;
+  };
 
   private onDocClick = (event: Event) => {
     if (this.open && !this.contains(event.target as Node | null)) {
@@ -65,14 +84,6 @@ export class CosmeticInfo extends LitElement {
 
     const aiLabelKey = cosmeticAiLabelKey(this.aiDisclosed, this.artist);
     const rarityColor = rarityColors[this.rarity ?? ""] ?? "text-white/70";
-    let finePointer = false;
-    try {
-      finePointer =
-        typeof window !== "undefined" &&
-        Boolean(window.matchMedia?.("(pointer: fine)")?.matches);
-    } catch {
-      finePointer = false;
-    }
     // The strip spans the card so the bubble (left-aligned under the "?")
     // can be capped at the card's width and wrap. Sized to its longest line,
     // it used to run past the modal's edge and get clipped. Only the button
@@ -103,13 +114,16 @@ export class CosmeticInfo extends LitElement {
         type="button"
         aria-label="Show cosmetic details"
         aria-expanded=${
-          this.open || (this.focused && !this.dismissed && finePointer)
+          this.open || (this.focused && !this.dismissed && this.finePointer)
             ? "true"
             : "false"
         }
         @click=${(event: Event) => {
           event.stopPropagation();
-          if (this.open) {
+          const shownByFocus =
+            this.focused && !this.dismissed && this.finePointer;
+          const isKeyboard = event instanceof MouseEvent && event.detail === 0;
+          if (this.open || (isKeyboard && shownByFocus)) {
             this.open = false;
             this.dismissed = true;
           } else {
@@ -133,7 +147,7 @@ export class CosmeticInfo extends LitElement {
             ? "pointer-events-auto flex"
             : this.dismissed
               ? "pointer-events-none hidden"
-              : "pointer-events-none hidden pointer-fine:group-hover/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:flex"
+              : "pointer-events-none hidden pointer-fine:group-hover/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:pointer-events-auto"
         } absolute left-0 top-9 w-max max-w-full flex-col gap-0.5 whitespace-normal rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs text-white shadow-xl"
       >
         ${

@@ -126,7 +126,9 @@ function fakeWidth(px: number): ((next: number) => void) & {
   };
   window.matchMedia = ((query: string) => {
     const list = { query, listeners: new Set<() => void>() };
-    lists.push(list);
+    if (/min-width: (\d+)rem/.test(query)) {
+      lists.push(list);
+    }
     return {
       get matches() {
         return matches(query);
