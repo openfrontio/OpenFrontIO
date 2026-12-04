@@ -216,9 +216,11 @@ export class NukeExecution implements Execution {
       // The launch tile can be overridden by the caller (e.g. MIRV warheads
       // launch from the MIRV separation point, not a silo).
       this.src ??= spawn;
-      const silo = this.player
-        .units(UnitType.MissileSilo)
-        .find((silo) => silo.tile() === spawn);
+      const silo = this.freeLaunch
+        ? undefined
+        : this.player
+            .units(UnitType.MissileSilo)
+            .find((silo) => silo.tile() === spawn);
       // Stacked purchases launch several nukes across ticks; delay each missile
       // so launches from the same silo trail each other instead of overlapping,
       // need to check the entire queue because even if nukes have waitticks,

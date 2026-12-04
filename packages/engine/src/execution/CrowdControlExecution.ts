@@ -125,9 +125,15 @@ export class CrowdControlExecution implements Execution {
         if (added > 0) this.player.addTroops(added);
         break;
       }
-      case "famine":
-        this.player.removeTroops(config.troopIncreaseRate(this.player));
+      case "famine": {
+        // Growth landed earlier this tick at the count before it, so undo it
+        // at that count: undoing it at this one drains a small army.
+        const after = config.troopIncreaseRate(this.player);
+        if (after <= 0) break;
+        this.player.removeTroops(after);
+        this.player.addTroops(after - config.troopIncreaseRate(this.player));
         break;
+      }
     }
   }
 
@@ -435,6 +441,8 @@ export class CrowdControlExecution implements Execution {
   // or gold.
   private nukeStrike(dst: TileRef): void {
     if (this.mg.config().isUnitDisabled(UnitType.AtomBomb)) return;
+    // A free launch skips nukeSpawn, which is where immunity is enforced.
+    if (this.mg.isSpawnImmunityActive()) return;
     this.mg.addExecution(
       new NukeExecution(
         UnitType.AtomBomb,

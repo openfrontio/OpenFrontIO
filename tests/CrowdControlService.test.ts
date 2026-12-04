@@ -243,6 +243,86 @@ describe("CrowdControlService", () => {
     ]);
   });
 
+  test("stops a session that started for a game the player already left", async () => {
+    const { service, fetch } = await connected();
+    let finishStart!: (r: Response) => void;
+    fetch.mockImplementationOnce(
+      () => new Promise<Response>((r) => (finishStart = r)),
+    );
+    service.enterGame();
+    service.leaveGame();
+    service.enterGame();
+    finishStart(new Response(JSON.stringify({ gameSessionID: "stale" })));
+    await flush();
+    await flush();
+    service.leaveGame();
+    const calls = fetch.mock.calls.map(
+      (c) => `${c[0].split("/").pop()} ${c[1]!.body}`,
+    );
+    expect(calls).toEqual([
+      expect.stringMatching(/^start /),
+      'stop {"gameSessionID":"stale"}',
+      expect.stringMatching(/^start /),
+      'stop {"gameSessionID":"session"}',
+    ]);
+  });
+
+  test("retries a session stop that failed", async () => {
+    const { service, fetch } = await connected();
+    service.enterGame();
+    await flush();
+    vi.useFakeTimers();
+    try {
+      fetch.mockImplementationOnce(
+        async () => new Response("", { status: 503 }),
+      );
+      service.leaveGame();
+      await vi.advanceTimersByTimeAsync(5_000);
+      const stops = fetch.mock.calls.filter((c) => c[0].endsWith("/stop"));
+      expect(stops).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("re-reports availability after a reconnect mid-game", async () => {
+    const { service, sockets, socket } = await connected();
+    service.enterGame();
+    await flush();
+    vi.useFakeTimers();
+    try {
+      socket.drop();
+      service.setAvailable("gameplay", true);
+      vi.advanceTimersByTime(1_000);
+      sockets[1].open();
+      sockets[1].receive("subscription-result", {
+        success: ["pub/ccuid-streamer"],
+        failure: [],
+      });
+      expect(sockets[1].last().data.call).toMatchObject({
+        method: "effectReport",
+        args: [
+          { ids: ["screen"], status: "menuUnavailable" },
+          { ids: ["gameplay"], status: "menuAvailable" },
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("drops a sign-in the player cancelled", async () => {
+    const { service, sockets, store } = harness();
+    service.connect();
+    sockets[0].open();
+    await vi.waitFor(() => expect(sockets[0].sent).toHaveLength(1));
+    sockets[0].receive("application-auth-code-redeemed", { code: "ABC" });
+    service.disconnect();
+    await flush();
+    expect(store.has("crowdControl.token")).toBe(false);
+    expect(service.state()).toEqual({ kind: "disconnected" });
+  });
+
   test("resume skips sign-in with a stored token", async () => {
     const { service, socket } = await connected();
     expect(socket.sent[0].action).toBe("subscribe");

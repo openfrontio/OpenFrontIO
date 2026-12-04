@@ -33,9 +33,12 @@ function harness(
     others?: Other[];
     tiles?: number;
     troops?: number;
+    disabled?: string[];
   } = {},
 ) {
   let tick = 0;
+  let acceptsIntents = true;
+  let immunity = false;
   let paused = false;
   let spawned = true;
   let spawnPhase = false;
@@ -67,12 +70,13 @@ function harness(
       isReplay: () => false,
       isIntentionalSpectator: () => false,
       gameConfig: () => ({ crowdControl: opts.crowdControl }),
-      isUnitDisabled: () => false,
+      isUnitDisabled: (t: string) => opts.disabled?.includes(t) === true,
       msPerTick: () => 100,
       maxTroops: () => 100_000,
       nukeMagnitudes: () => ({ inner: 12, outer: 30 }),
     }),
     ticks: () => tick,
+    isSpawnImmunityActive: () => immunity,
     myPlayer: () => me,
     players: () => [me, ...others],
     playerBySmallID: (id: number) => others.find((o) => o.smallID === id),
@@ -118,6 +122,7 @@ function harness(
     eventBus,
     transform,
     canvas,
+    () => acceptsIntents,
   );
   controller.start();
   const apply = (effectID: string, durationSec: number | null = null) =>
@@ -138,6 +143,8 @@ function harness(
     durations,
     transform,
     advanceGame: (ticks: number) => (tick += ticks),
+    setAcceptsIntents: (a: boolean) => (acceptsIntents = a),
+    setImmunity: (i: boolean) => (immunity = i),
     setPaused: (p: boolean) => (paused = p),
     setSpawned: (s: boolean) => (spawned = s),
     setSpawnPhase: (s: boolean) => (spawnPhase = s),
@@ -348,6 +355,16 @@ describe("CrowdControlController", () => {
     big.controller.stop();
   });
 
+  test("strikes are refunded while spawn immunity lasts", () => {
+    const h = harness({ crowdControl: true, tiles: 6_000 });
+    h.setImmunity(true);
+    expect(h.apply("nuke_strike").status).toBe("failTemporary");
+    expect(h.apply("airstrike").status).toBe("failTemporary");
+    h.setImmunity(false);
+    expect(h.apply("nuke_strike")).toEqual({ status: "success" });
+    h.controller.stop();
+  });
+
   test("troop boosts are refunded at the troop cap", () => {
     const h = harness({ crowdControl: true, troops: 100_000 });
     expect(h.apply("reinforcements").status).toBe("failTemporary");
@@ -366,6 +383,25 @@ describe("CrowdControlController", () => {
       others: [{ smallID: 2, nation: true }],
     });
     expect(h.apply("charm_offensive")).toEqual({ status: "success" });
+    h.controller.stop();
+  });
+
+  test("refunds gameplay effects once the game connection is gone", () => {
+    const h = harness({ crowdControl: true });
+    h.setAcceptsIntents(false);
+    expect(h.apply("plague").status).toBe("failTemporary");
+    expect(h.apply("blur").status).toBe("timed");
+    expect(h.intents).toEqual([]);
+    h.controller.stop();
+  });
+
+  test("building effects are refunded when the building is disabled", () => {
+    const h = harness({
+      crowdControl: true,
+      disabled: ["City", "Defense Post"],
+    });
+    expect(h.apply("boomtown").status).toBe("failTemporary");
+    expect(h.apply("fortify").status).toBe("failTemporary");
     h.controller.stop();
   });
 

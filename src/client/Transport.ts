@@ -833,6 +833,12 @@ export class Transport {
     }
   }
 
+  // False once the game connection is given up for good, after which
+  // intents are dropped.
+  public acceptsIntents(): boolean {
+    return !this.connectionRefused;
+  }
+
   public turnComplete() {
     if (this.isLocal) {
       this.localServer.turnComplete();

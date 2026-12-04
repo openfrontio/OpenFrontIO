@@ -231,6 +231,7 @@ export class SinglePlayerModal extends BaseModal {
   @state() private randomSpawn: boolean = DEFAULT_OPTIONS.randomSpawn;
   @state() private crowdControl: boolean = DEFAULT_OPTIONS.crowdControl;
   @state() private crowdControlConnected = crowdControl().isConnected();
+  private stopWatchingCrowdControl: (() => void) | null = null;
   @state() private useRandomMap: boolean = DEFAULT_OPTIONS.useRandomMap;
   @state() private gameMode: GameMode = DEFAULT_OPTIONS.gameMode;
   @state() private teamCount: TeamCountConfig = DEFAULT_OPTIONS.teamCount;
@@ -283,6 +284,9 @@ export class SinglePlayerModal extends BaseModal {
 
   connectedCallback() {
     super.connectedCallback();
+    this.stopWatchingCrowdControl = crowdControl().onChange(() => {
+      this.crowdControlConnected = crowdControl().isConnected();
+    });
     this.lobbyPresets = this.userSettings.getLobbyPresets();
     document.addEventListener(
       "userMeResponse",
@@ -299,6 +303,8 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   disconnectedCallback() {
+    this.stopWatchingCrowdControl?.();
+    this.stopWatchingCrowdControl = null;
     document.removeEventListener(
       "userMeResponse",
       this.handleUserMeResponse as EventListener,
@@ -1407,9 +1413,9 @@ export class SinglePlayerModal extends BaseModal {
             infiniteTroops: this.infiniteTroops,
             instantBuild: this.instantBuild,
             randomSpawn: this.randomSpawn,
-            ...(this.crowdControl && crowdControl().isConnected()
-              ? { crowdControl: true }
-              : {}),
+            // The toggle only shows while connected, so a connection that
+            // drops at launch doesn't silently undo the streamer's choice.
+            ...(this.crowdControl ? { crowdControl: true } : {}),
             disabledUnits: this.disabledUnits.filter((unit): unit is UnitType =>
               Object.values(UnitType).includes(unit),
             ),

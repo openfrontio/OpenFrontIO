@@ -96,6 +96,13 @@ function hasRival(me: PlayerView, near: Neighbourhood | null): boolean {
   return near === null || near.rivals.some((r) => !me.isFriendly(r));
 }
 
+function canNuke(game: GameView): boolean {
+  return (
+    !game.config().isUnitDisabled(UnitType.AtomBomb) &&
+    !game.isSpawnImmunityActive()
+  );
+}
+
 function belowMaxTroops(me: PlayerView, game: GameView): boolean {
   return me.troops() < game.config().maxTroops(me);
 }
@@ -110,13 +117,12 @@ function hasNation(me: PlayerView, game: GameView): boolean {
 // back. The engine still copes if the state changes before the intent lands.
 const PRECONDITIONS: Partial<Record<CrowdControlGameEffect, Precondition>> = {
   nuke_strike: (me, game) =>
-    !game.config().isUnitDisabled(UnitType.AtomBomb) &&
+    canNuke(game) &&
     me.numTilesOwned() >=
       crowdControlNukeMinTiles(
         game.config().nukeMagnitudes(UnitType.AtomBomb).outer,
       ),
-  airstrike: (me, game, near) =>
-    !game.config().isUnitDisabled(UnitType.AtomBomb) && hasRival(me, near),
+  airstrike: (me, game, near) => canNuke(game) && hasRival(me, near),
   pirate_warship: (_, game, near) =>
     !game.config().isUnitDisabled(UnitType.Warship) && (near?.coast ?? true),
   rebel_nation: (me) => me.numTilesOwned() > CROWD_CONTROL_LAND_MIN,
@@ -134,6 +140,8 @@ const PRECONDITIONS: Partial<Record<CrowdControlGameEffect, Precondition>> = {
   berserk: (me, _, near) =>
     Math.floor(me.troops() / 5) > 0 &&
     (near?.openLand === true || hasRival(me, near)),
+  boomtown: (_, game) => !game.config().isUnitDisabled(UnitType.City),
+  fortify: (_, game) => !game.config().isUnitDisabled(UnitType.DefensePost),
   earthquake: (me) => hasStructure(me, () => true),
   renovation: (me) => hasStructure(me, (t) => t !== UnitType.DefensePost),
   backstab: (me) => me.alliances().length > 0,

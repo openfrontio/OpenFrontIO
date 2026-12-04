@@ -1111,6 +1111,7 @@ async function createClientGame(
         eventBus,
         gameRenderer.transformHandler,
         glCanvas,
+        () => transport.acceptsIntents(),
       ),
     );
   } catch (err) {

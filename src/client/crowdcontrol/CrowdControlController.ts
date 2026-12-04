@@ -68,6 +68,7 @@ export class CrowdControlController {
     private eventBus: EventBus,
     private transformHandler: TransformHandler,
     private canvas: HTMLElement,
+    private acceptsIntents: () => boolean,
   ) {}
 
   start(): void {
@@ -123,6 +124,12 @@ export class CrowdControlController {
       }
       if (this.gameView.inSpawnPhase()) {
         return { status: "failTemporary", message: "Game has not started" };
+      }
+      if (!this.acceptsIntents()) {
+        return {
+          status: "failTemporary",
+          message: "Not connected to the game",
+        };
       }
       let effect: CrowdControlGameEffect;
       if (isGameEffect(id)) {

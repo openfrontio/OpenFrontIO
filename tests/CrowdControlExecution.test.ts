@@ -15,10 +15,12 @@ import {
   CROWD_CONTROL_PLAYER_ID,
   CrowdControlExecution,
 } from "@openfront/engine/execution/CrowdControlExecution";
+import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { SpawnExecution } from "@openfront/engine/execution/SpawnExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
 import { setup } from "./util/Setup";
 import { expectSnapshotRoundTrip } from "./util/Snapshot";
+import { TestConfig } from "./util/TestConfig";
 import { executeTicks } from "./util/utils";
 
 async function spawnedGame(
@@ -256,6 +258,14 @@ describe("CrowdControlExecution", () => {
     expect(game.hasPlayer(CROWD_CONTROL_PLAYER_ID)).toBe(false);
   });
 
+  test("strikes hold off while spawn immunity lasts", () => {
+    (game.config() as TestConfig).setSpawnImmunityDuration(600);
+    neighbour(PlayerType.Human, 20);
+    run("nuke_strike");
+    run("airstrike");
+    expect(game.hasPlayer(CROWD_CONTROL_PLAYER_ID)).toBe(false);
+  });
+
   test("strikes landing in the same tick aim at different tiles", () => {
     run("land_grab");
     for (const seed of [1, 2, 3]) {
@@ -415,12 +425,39 @@ describe("CrowdControlExecution", () => {
     expect(Number(income(10))).toBeLessThan(Number(base) * 1.2);
   });
 
-  test("famine stops troop growth", () => {
-    player.setTroops(1_000);
-    run("famine", 2);
-    const before = player.troops();
-    executeTicks(game, 10);
-    expect(player.troops()).toBeLessThanOrEqual(before);
+  test("famine stops troop growth without draining troops", () => {
+    run("famine", 60);
+    for (const troops of [1_000, 5_000, 50_000]) {
+      player.setTroops(troops);
+      executeTicks(game, 1);
+      const before = player.troops();
+      executeTicks(game, 100);
+      // Troop counts round down each tick, so allow a troop or two.
+      expect(
+        Math.abs(player.troops() - before),
+        `${troops}`,
+      ).toBeLessThanOrEqual(2);
+    }
+  });
+
+  test("a free-launched nuke leaves a silo at its launch tile alone", () => {
+    const top = game.ref(10, 0);
+    player.conquer(top);
+    const silo = player.buildUnit(UnitType.MissileSilo, top, {});
+    game.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        player,
+        game.ref(50, 50),
+        top,
+        -1,
+        0,
+        true,
+        true,
+      ),
+    );
+    executeTicks(game, 2);
+    expect(silo.missileTimerQueue()).toHaveLength(0);
   });
 
   test("does nothing in a game without crowdControl", async () => {
