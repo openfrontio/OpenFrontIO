@@ -274,48 +274,62 @@ describe("Leaderboard settings menu", () => {
     ).toBeTruthy();
   });
 
-  it("shows the rows the open table has room for until the player chooses", async () => {
-    // jsdom: 180px of 24px rows, which rounds to eight.
+  it("shows Auto until the player chooses", async () => {
     await open(true);
-    expect(value().getAttribute("aria-valuenow")).toBe("8");
+    expect(value().textContent?.trim()).toBe("leaderboard.rows_auto");
+    expect(value().getAttribute("aria-valuetext")).toBe(
+      "leaderboard.rows_auto",
+    );
+    expect(value().hasAttribute("aria-valuenow")).toBe(false);
     expect(value().getAttribute("aria-valuemin")).toBe("3");
     expect(value().getAttribute("aria-valuemax")).toBe("10");
+    expect(step(-1).disabled).toBe(true);
     expect(new UserSettings().leaderboardRows()).toBeNull();
   });
 
-  it("stores a row count from its buttons and tells the host", async () => {
+  it("steps from Auto to 3 and back with its buttons, and tells the host", async () => {
     const picker = await open();
     const changed = vi.fn();
     picker.addEventListener("columns-changed", changed);
 
     step(1).click();
     await picker.updateComplete;
-    expect(new UserSettings().leaderboardRows()).toBe(9);
-    expect(value().textContent?.trim()).toBe("9");
-    step(-1).click();
+    expect(new UserSettings().leaderboardRows()).toBe(3);
+    expect(value().textContent?.trim()).toBe("3");
+    expect(value().getAttribute("aria-valuenow")).toBe("3");
+    step(1).click();
+    await picker.updateComplete;
+    expect(new UserSettings().leaderboardRows()).toBe(4);
+
     step(-1).click();
     await picker.updateComplete;
-    expect(new UserSettings().leaderboardRows()).toBe(8);
-    expect(changed).toHaveBeenCalled();
+    step(-1).click();
+    await picker.updateComplete;
+    // Back to Auto: nothing stored, the list fits the window again.
+    expect(new UserSettings().leaderboardRows()).toBeNull();
+    expect(localStorage.getItem(LEADERBOARD_ROWS_KEY)).toBeNull();
+    expect(value().textContent?.trim()).toBe("leaderboard.rows_auto");
+    expect(changed).toHaveBeenCalledTimes(4);
   });
 
-  it("stops at 3 and 10, its buttons off at either end", async () => {
+  it("stops at Auto and 10, its buttons off at either end", async () => {
     const picker = await open();
     new UserSettings().setLeaderboardRows(10);
     picker.requestUpdate();
     await picker.updateComplete;
     expect(step(1).disabled).toBe(true);
     expect(step(-1).disabled).toBe(false);
+    step(1).click();
+    expect(new UserSettings().leaderboardRows()).toBe(10);
 
-    new UserSettings().setLeaderboardRows(3);
+    new UserSettings().setLeaderboardRows(null);
     picker.requestUpdate();
     await picker.updateComplete;
     expect(step(-1).disabled).toBe(true);
-    step(-1).click();
-    expect(new UserSettings().leaderboardRows()).toBe(3);
+    expect(step(1).disabled).toBe(false);
   });
 
-  it("takes the arrows, Home and End on its number, and keeps them from the map", async () => {
+  it("takes the arrows, Home and End on its value, and keeps them from the map", async () => {
     const picker = await open();
     const onWindow = vi.fn();
     window.addEventListener("keydown", onWindow);
@@ -327,12 +341,14 @@ describe("Leaderboard settings menu", () => {
       return new UserSettings().leaderboardRows();
     };
     try {
-      expect(await press("ArrowUp")).toBe(9);
-      expect(await press("ArrowDown")).toBe(8);
+      expect(await press("ArrowUp")).toBe(3);
+      expect(await press("ArrowRight")).toBe(4);
       expect(await press("End")).toBe(10);
       expect(await press("ArrowUp")).toBe(10);
-      expect(await press("Home")).toBe(3);
-      expect(await press("ArrowLeft")).toBe(3);
+      expect(await press("ArrowDown")).toBe(9);
+      expect(await press("Home")).toBeNull();
+      expect(await press("ArrowLeft")).toBeNull();
+      expect(await press("End")).toBe(10);
       expect(onWindow).not.toHaveBeenCalled();
     } finally {
       window.removeEventListener("keydown", onWindow);

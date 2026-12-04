@@ -748,7 +748,7 @@ export abstract class StatsTable extends LitElement {
   }
 
   /** How many rows the list has room for. */
-  get rowsShown(): number {
+  private get rowsShown(): number {
     return Math.round(this.viewportHeightPx / this.rowHeightPx);
   }
 

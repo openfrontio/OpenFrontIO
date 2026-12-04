@@ -8,11 +8,7 @@ import {
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import "../../components/OfIcon";
-import {
-  renderColumnVisual,
-  type StatsTable,
-  TABLE_NAME,
-} from "../../components/StatsTable";
+import { renderColumnVisual, TABLE_NAME } from "../../components/StatsTable";
 import { matchHudZoom } from "../../HudScale";
 import type { ColumnId, StatsTableKind } from "../../StatsConstants";
 import {
@@ -79,19 +75,25 @@ const CHECK = "ms-2 shrink-0 text-aquarius invisible peer-checked:visible";
 // one under the other across the menu, so their longer names never widen it.
 const ROW_GROUP =
   "col-span-2 flex min-w-0 flex-col hud-sheet:w-full hud-sheet:landscape:break-inside-avoid";
-// The row count is a stepper: its number takes the keyboard (arrows, Home,
-// End), its buttons the mouse.
+// The row count is a stepper: its value takes the keyboard (arrows, Home,
+// End), its buttons the mouse. Its first step is Auto, the list fitting the
+// window. Its slot is as wide as "Auto", so the buttons never move.
 const STEPPER_LINE =
   "flex h-7 items-center gap-2 rounded-lg px-2 text-[13px] text-white hud-sheet:h-auto hud-sheet:min-h-9 hud-sheet:py-1 hud-sheet:landscape:min-h-8";
 const STEPPER = "ms-auto flex shrink-0 items-center";
 const STEP_BUTTON =
   "grid size-6 place-items-center rounded-md text-white/70 transition-colors hover:bg-white/10 hover:text-white active:bg-white/15 disabled:pointer-events-none disabled:opacity-35";
 const STEP_VALUE =
-  "w-6 rounded-sm text-center font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-aquarius";
+  "min-w-10 rounded-sm px-1 text-center font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-aquarius";
 const SWITCH_BOX = "ms-2 shrink-0";
-// Shown while the player has not chosen and no table is open to ask: the
-// most rows the window gives on its own.
-const FALLBACK_ROWS = 8;
+// The stepper's steps, in order: Auto (nothing stored), then each count.
+const ROW_STEPS: readonly (number | null)[] = [
+  null,
+  ...Array.from(
+    { length: LEADERBOARD_ROWS_MAX - LEADERBOARD_ROWS_MIN + 1 },
+    (_, i) => LEADERBOARD_ROWS_MIN + i,
+  ),
+];
 // Shown exactly where the host's bar hides its own copy of the game ID, so
 // one is on screen at a time, also when a phone is turned with the menu open.
 const FOOT =
@@ -373,48 +375,34 @@ export class ColumnPicker extends LitElement {
     );
   }
 
-  // The number the stepper shows: the player's choice, or while there is
-  // none, the most rows the host's open tables have room for.
-  private rows(): number {
-    const chosen = this.userSettings.leaderboardRows();
-    if (chosen !== null) return chosen;
-    const shown = [
-      ...(this.parentElement?.querySelectorAll<StatsTable>(
-        "player-stats, team-stats",
-      ) ?? []),
-    ]
-      .filter((table) => table.visible)
-      .map((table) => table.rowsShown);
-    const rows = shown.length > 0 ? Math.max(...shown) : FALLBACK_ROWS;
-    return Math.max(LEADERBOARD_ROWS_MIN, Math.min(LEADERBOARD_ROWS_MAX, rows));
+  // Where the stored row count is among the stepper's steps.
+  private rowStep(): number {
+    return ROW_STEPS.indexOf(this.userSettings.leaderboardRows());
   }
 
-  private setRows(rows: number) {
-    const next = Math.max(
-      LEADERBOARD_ROWS_MIN,
-      Math.min(LEADERBOARD_ROWS_MAX, rows),
-    );
-    if (next === this.userSettings.leaderboardRows()) return;
-    this.userSettings.setLeaderboardRows(next);
+  private setRowStep(step: number) {
+    const next = Math.max(0, Math.min(ROW_STEPS.length - 1, step));
+    if (next === this.rowStep()) return;
+    this.userSettings.setLeaderboardRows(ROW_STEPS[next]);
     this.changed();
   }
 
   private onRowsKeyDown = (e: KeyboardEvent) => {
-    const rows = this.rows();
+    const step = this.rowStep();
     const next: Partial<Record<string, number>> = {
-      ArrowUp: rows + 1,
-      ArrowRight: rows + 1,
-      ArrowDown: rows - 1,
-      ArrowLeft: rows - 1,
-      Home: LEADERBOARD_ROWS_MIN,
-      End: LEADERBOARD_ROWS_MAX,
+      ArrowUp: step + 1,
+      ArrowRight: step + 1,
+      ArrowDown: step - 1,
+      ArrowLeft: step - 1,
+      Home: 0,
+      End: ROW_STEPS.length - 1,
     };
     const value = next[e.key];
     if (value === undefined) return;
     // The arrows also move the map.
     e.preventDefault();
     e.stopPropagation();
-    this.setRows(value);
+    this.setRowStep(value);
   };
 
   // A mouse press on a line leaves focus on its box, where Space would tick
@@ -432,7 +420,10 @@ export class ColumnPicker extends LitElement {
     const fewer = translateText("leaderboard.fewer_rows");
     const more = translateText("leaderboard.more_rows");
     const neighbours = translateText("leaderboard.show_neighbours");
-    const rows = this.rows();
+    const step = this.rowStep();
+    const rows = ROW_STEPS[step];
+    const value =
+      rows === null ? translateText("leaderboard.rows_auto") : `${rows}`;
     const shown = this.userSettings.leaderboardNeighbours();
     return html`
       <div class=${SECTION} role="group" aria-label=${title} data-row-settings>
@@ -451,10 +442,10 @@ export class ColumnPicker extends LitElement {
                   tabindex="-1"
                   aria-label=${fewer}
                   title=${fewer}
-                  ?disabled=${rows <= LEADERBOARD_ROWS_MIN}
+                  ?disabled=${step === 0}
                   data-rows-step="-1"
                   @mousedown=${(e: MouseEvent) => e.preventDefault()}
-                  @click=${() => this.setRows(rows - 1)}
+                  @click=${() => this.setRowStep(step - 1)}
                 >
                   <of-icon name="minus" size="14"></of-icon>
                 </button>
@@ -465,10 +456,11 @@ export class ColumnPicker extends LitElement {
                   aria-labelledby="leaderboard-rows-label"
                   aria-valuemin=${LEADERBOARD_ROWS_MIN}
                   aria-valuemax=${LEADERBOARD_ROWS_MAX}
-                  aria-valuenow=${rows}
-                  data-rows-value
+                  aria-valuenow=${rows ?? nothing}
+                  aria-valuetext=${value}
+                  data-rows-value=${rows ?? "auto"}
                   @keydown=${this.onRowsKeyDown}
-                  >${rows}</span
+                  >${value}</span
                 >
                 <button
                   type="button"
@@ -476,10 +468,10 @@ export class ColumnPicker extends LitElement {
                   tabindex="-1"
                   aria-label=${more}
                   title=${more}
-                  ?disabled=${rows >= LEADERBOARD_ROWS_MAX}
+                  ?disabled=${step === ROW_STEPS.length - 1}
                   data-rows-step="1"
                   @mousedown=${(e: MouseEvent) => e.preventDefault()}
-                  @click=${() => this.setRows(rows + 1)}
+                  @click=${() => this.setRowStep(step + 1)}
                 >
                   <of-icon name="plus" size="14"></of-icon>
                 </button>
