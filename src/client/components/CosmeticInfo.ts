@@ -90,10 +90,10 @@ export class CosmeticInfo extends LitElement {
           event.stopPropagation();
           if (this.open) {
             this.open = false;
-            this.dismissed = true;
             if (event.currentTarget instanceof HTMLElement) {
               event.currentTarget.blur();
             }
+            this.dismissed = true;
           } else {
             this.open = true;
             this.dismissed = false;
