@@ -77,12 +77,13 @@ const ROW_GROUP =
   "col-span-2 flex min-w-0 flex-col hud-sheet:w-full hud-sheet:landscape:break-inside-avoid";
 // The row count is a stepper: its value takes the keyboard (arrows, Home,
 // End), its buttons the mouse. Its first step is Auto, the list fitting the
-// window. Its slot is as wide as "Auto", so the buttons never move.
+// window. Its slot is as wide as "Auto", so the buttons never move. In the
+// phone sheet the buttons are a finger's size, like the lines around them.
 const STEPPER_LINE =
   "flex h-7 items-center gap-2 rounded-lg px-2 text-[13px] text-white hud-sheet:h-auto hud-sheet:min-h-9 hud-sheet:py-1 hud-sheet:landscape:min-h-8";
 const STEPPER = "ms-auto flex shrink-0 items-center";
 const STEP_BUTTON =
-  "grid size-6 place-items-center rounded-md text-white/70 transition-colors hover:bg-white/10 hover:text-white active:bg-white/15 disabled:pointer-events-none disabled:opacity-35";
+  "grid size-6 hud-sheet:size-9 place-items-center rounded-md text-white/70 transition-colors hover:bg-white/10 hover:text-white active:bg-white/15 disabled:pointer-events-none disabled:opacity-35";
 const STEP_VALUE =
   "min-w-10 rounded-sm px-1 text-center font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-aquarius";
 const SWITCH_BOX = "ms-2 shrink-0";
