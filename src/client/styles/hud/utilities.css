@@ -27,6 +27,15 @@
   zoom: var(--hud-zoom);
 }
 
+/* The notifications, inside the bottom HUD: drawn at their own size
+   (--hud-feed-scale, set next to --hud-scale) instead of the HUD's. Zooms
+   multiply, so this one is the ratio of the two, and --hud-zoom is still the
+   size on screen for the viewport units inside. */
+@utility hud-zoom-feed {
+  --hud-zoom: var(--hud-feed-scale, 1);
+  zoom: calc(var(--hud-feed-scale, 1) / var(--hud-scale, 1));
+}
+
 /* An in-game dialog. */
 @utility hud-modal {
   border-radius: var(--radius-hud-modal);

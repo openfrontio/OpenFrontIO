@@ -49,18 +49,43 @@
     }
   }
 
+  /* An attack on me: a thin red outline. A new one brightens it and glows
+     twice, 400 ms each, under the three a second that is the limit for
+     flashing content. Its ends spell out the outline with an empty glow, so
+     the two shadows can blend. */
+  --shadow-hud-threat: inset 0 0 0 1px rgb(251 44 54 / 0.5);
+  --animate-hud-threat-arrive: hud-threat-arrive 400ms ease-in-out 2;
+  @keyframes hud-threat-arrive {
+    from,
+    to {
+      box-shadow:
+        inset 0 0 0 1px rgb(251 44 54 / 0.5),
+        0 0 0 0 transparent;
+    }
+    50% {
+      box-shadow:
+        inset 0 0 0 1px rgb(255 100 103 / 0.75),
+        0 0 8px 1px rgb(251 44 54 / 0.3);
+    }
+  }
+
   /* A new alliance card opens its space first, so the feed above glides up
      instead of jumping, and the card rises into it once there is room. The
      space is clipped while it opens, and only then, so the card's shadow
      shows at rest. A browser that cannot interpolate fr rows shows the
      space at once. */
   --animate-card-open: card-open 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* While the card is taller than its opening space, it is clipped with
+     overflow too, not only painted away: the cards' scroller would count
+     what spills out and show a scrollbar. */
   @keyframes card-open {
     from {
       grid-template-rows: 0fr;
+      overflow: clip;
       clip-path: inset(0);
     }
     to {
+      overflow: clip;
       clip-path: inset(0);
     }
   }
@@ -201,11 +226,13 @@
     forwards;
   @keyframes card-fold {
     from {
+      overflow: clip;
       clip-path: inset(0);
     }
     to {
       grid-template-rows: 0fr;
       opacity: 0;
+      overflow: clip;
       clip-path: inset(0);
     }
   }

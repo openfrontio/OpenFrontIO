@@ -23,7 +23,10 @@ import "./components/GraphicsPresetTools";
 import "./components/GraphicsSettingsModal";
 import type { GraphicsSettingsModal } from "./components/GraphicsSettingsModal";
 import { hudOpacitySetting } from "./components/ui/HudOpacitySetting";
-import { hudScaleSetting } from "./components/ui/HudScaleSetting";
+import {
+  hudScaleSetting,
+  notificationScaleSetting,
+} from "./components/ui/HudScaleSetting";
 import { modalHeader } from "./components/ui/ModalHeader";
 import {
   desktopDisplay,
@@ -1949,6 +1952,7 @@ export class UserSettingModal extends BaseModal {
     return html`
       ${hudOpacitySetting(this.userSettings)}
       ${hudScaleSetting(this.userSettings)}
+      ${notificationScaleSetting(this.userSettings)}
       <!-- 🎨 Graphics preset -->
       <div
         class="flex flex-col w-full p-4 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-all gap-3"
