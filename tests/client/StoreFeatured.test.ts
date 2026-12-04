@@ -120,8 +120,10 @@ function fakeWidth(px: number): ((next: number) => void) & {
 } {
   let width = px;
   const lists: { query: string; listeners: Set<() => void> }[] = [];
-  const matches = (query: string) =>
-    width >= Number(/min-width: (\d+)rem/.exec(query)![1]) * 16;
+  const matches = (query: string) => {
+    const match = /min-width: (\d+)rem/.exec(query);
+    return match ? width >= Number(match[1]) * 16 : false;
+  };
   window.matchMedia = ((query: string) => {
     const list = { query, listeners: new Set<() => void>() };
     lists.push(list);

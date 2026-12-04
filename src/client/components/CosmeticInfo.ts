@@ -65,9 +65,14 @@ export class CosmeticInfo extends LitElement {
 
     const aiLabelKey = cosmeticAiLabelKey(this.aiDisclosed, this.artist);
     const rarityColor = rarityColors[this.rarity ?? ""] ?? "text-white/70";
-    const finePointer =
-      typeof window !== "undefined" &&
-      Boolean(window.matchMedia?.("(pointer: fine)")?.matches);
+    let finePointer = false;
+    try {
+      finePointer =
+        typeof window !== "undefined" &&
+        Boolean(window.matchMedia?.("(pointer: fine)")?.matches);
+    } catch {
+      finePointer = false;
+    }
     // The strip spans the card so the bubble (left-aligned under the "?")
     // can be capped at the card's width and wrap. Sized to its longest line,
     // it used to run past the modal's edge and get clipped. Only the button
