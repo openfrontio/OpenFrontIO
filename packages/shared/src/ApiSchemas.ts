@@ -1859,6 +1859,11 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   "starter",
   "new",
   "sale",
+  // The tiled layout's Daily picks and Plutonium rows (the
+  // store_featured_layout ui test). The API takes them once infra ships them;
+  // before that the placement is dropped and the purchase goes through.
+  "picks",
+  "packs",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema
