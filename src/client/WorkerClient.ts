@@ -93,6 +93,7 @@ export class WorkerClient {
   private worker: Worker | null = null;
   private isInitialized = false;
   private messageHandlers: Map<string, (message: WorkerMessage) => void>;
+  private pendingSnapshotDataCancels = new Set<() => void>();
   private gameUpdateCallback?: (
     update: GameUpdateViewData | ErrorUpdate,
   ) => void;
@@ -298,9 +299,16 @@ export class WorkerClient {
       }
 
       const messageId = generateID();
+      const cancel = () => {
+        this.pendingSnapshotDataCancels.delete(cancel);
+        this.messageHandlers.delete(messageId);
+        resolve({ data: null });
+      };
+      this.pendingSnapshotDataCancels.add(cancel);
 
       this.messageHandlers.set(messageId, (message) => {
         if (message.type === "snapshot_data_result") {
+          this.pendingSnapshotDataCancels.delete(cancel);
           resolve({
             data: message.data,
             tick: message.tick,
@@ -587,6 +595,12 @@ export class WorkerClient {
 
   cleanup() {
     this.worker?.terminate();
+    this.worker = null;
+    this.isInitialized = false;
+    for (const cancel of this.pendingSnapshotDataCancels) {
+      cancel();
+    }
+    this.pendingSnapshotDataCancels.clear();
     this.messageHandlers.clear();
     this.gameUpdateCallback = undefined;
   }
