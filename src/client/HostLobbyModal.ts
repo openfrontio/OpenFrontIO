@@ -35,6 +35,7 @@ import "./components/baseComponents/Modal";
 import { BaseModal } from "./components/BaseModal";
 import "./components/ConfirmDialog";
 import { CopyButton } from "./components/CopyButton";
+import "./components/DiscordShareButton";
 import "./components/GameConfigSettings";
 import "./components/InputCard";
 import "./components/InsufficientCurrencyDialog";
@@ -457,8 +458,11 @@ export class HostLobbyModal extends BaseModal {
         // no shadow lobby behind it — the invite would silently no-op. The
         // join modal gets this free from its own !currentLobbyId early return.
         const invite = this.lobbyId ? inviteFriendsButton() : undefined;
+        const discord = html`<discord-share-button
+          .lobbyId=${this.lobbyId}
+        ></discord-share-button>`;
         return html`<div class="flex flex-wrap items-center gap-2">
-          ${presets}${copy}${invite}
+          ${presets}${copy}${discord}${invite}
         </div>`;
       })(),
     });

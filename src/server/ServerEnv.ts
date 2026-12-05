@@ -179,6 +179,11 @@ export class ServerEnv {
   static domain(): string {
     return process.env.DOMAIN ?? "";
   }
+  // GrosFront: the Discord webhook the lobby host posts its link to. A secret:
+  // environment only, never sent to the client. Empty when not configured.
+  static discordWebhookUrl(): string {
+    return process.env.DISCORD_WEBHOOK_URL ?? "";
+  }
   static subdomain(): string {
     return process.env.SUBDOMAIN ?? "";
   }

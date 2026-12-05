@@ -153,6 +153,24 @@ Pour revenir à une version précédente, mets `GROSFRONT_TAG=sha-xxxxxxx`
 (le tag est visible dans GitHub → Packages) dans `.env`, puis lance
 `docker compose up -d`.
 
+## Bouton « Envoyer sur Discord » (facultatif)
+
+Dans le salon d'un hôte, ce bouton poste le lien pour rejoindre dans un salon
+Discord. Il faut un **webhook** : dans Discord, réglages du salon → Intégrations
+→ Webhooks → Nouveau webhook → Copier l'URL.
+
+Sur le Pi, mets-la dans `selfhost/pi/.env` (ce fichier n'est jamais envoyé sur
+GitHub) :
+
+```sh
+DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+```
+
+puis `docker compose up -d`. Sans cette ligne, le bouton répond que Discord n'est
+pas configuré. L'URL n'est lue que par le serveur : le site ne la voit jamais.
+Qui possède cette URL peut écrire dans le salon : si elle fuit, supprime le
+webhook dans Discord et recrées-en un.
+
 ## Protéger l'accès par un mot de passe (facultatif)
 
 Le site est public : quiconque connaît l'adresse peut jouer. Pour le réserver
