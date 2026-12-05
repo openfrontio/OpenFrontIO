@@ -3221,6 +3221,7 @@
     "move_to_account": "Move to account",
     "moving": "Moving…",
     "name": "Name",
+    "name_invalid": "Use letters, numbers, spaces and ( ) . - only, so it can be published as a map.",
     "nations": "Nations ({count}/{max})",
     "new_nation_name": "Nation {n}",
     "new_scenario": "New scenario",

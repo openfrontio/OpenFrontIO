@@ -431,14 +431,14 @@ export class ScenarioEditor extends LitElement {
   }
 
   private async createBlank(): Promise<void> {
-    if (!isScenarioSize(this.width, this.height)) return;
+    if (!isScenarioSize(this.width, this.height) || !this.draftNameOk()) return;
     const doc = newScenarioDocument(this.draftName(), this.width, this.height);
     await this.create(async () => ({ doc }));
   }
 
   private async createFromStock(): Promise<void> {
     const map = maps.find((m) => m.type === this.stockMap);
-    if (map === undefined) return;
+    if (map === undefined || !this.draftNameOk()) return;
     await this.create(async () =>
       stockMapStart(
         this.draftName(),
@@ -474,7 +474,20 @@ export class ScenarioEditor extends LitElement {
   }
 
   private draftName(): string {
-    return this.name.trim() || translateText("scenario_editor.untitled");
+    const untitled = translateText("scenario_editor.untitled");
+    // A translated fallback may not be a name a map can have.
+    return (
+      this.name.trim() || (isMapName(untitled) ? untitled : "Untitled scenario")
+    );
+  }
+
+  /**
+   * Whether the name typed for a new draft is one it can publish under as a
+   * map (blank takes the fallback). A draft can't be renamed, so one that
+   * isn't could never be published as a map.
+   */
+  private draftNameOk(): boolean {
+    return this.name.trim() === "" || isMapName(this.name.trim());
   }
 
   private setDraft(id: string): void {
@@ -543,7 +556,11 @@ export class ScenarioEditor extends LitElement {
     const file = input.files?.[0];
     // Picking the same file again imports it again.
     input.value = "";
-    if (file === undefined || this.status !== "start") return;
+    if (file === undefined || this.status !== "start" || !this.draftNameOk()) {
+      return;
+    }
+    // The name checked: the field stays editable while the file is read.
+    const name = this.draftName();
     let doc: ScenarioDocument;
     let bitmap: ImageBitmap | null = null;
     try {
@@ -561,7 +578,7 @@ export class ScenarioEditor extends LitElement {
       }
       const { width, height } = size;
       doc = heightmapDocument(
-        this.draftName(),
+        name,
         width,
         height,
         heightmapPixels(bitmap, width, height),
@@ -583,13 +600,18 @@ export class ScenarioEditor extends LitElement {
 
   /**
    * Creates a draft from a scenario file: a document in its stored form, as
-   * the API keeps it. The draft takes the file's name and description.
+   * the API keeps it. The draft takes the file's name (unless no map could
+   * have it) and description.
    */
   private async createFromFile(input: HTMLInputElement): Promise<void> {
     const file = input.files?.[0];
     // Picking the same file again imports it again.
     input.value = "";
-    if (file === undefined || this.status !== "start") return;
+    if (file === undefined || this.status !== "start" || !this.draftNameOk()) {
+      return;
+    }
+    // The name checked: the field stays editable while the file is read.
+    const name = this.draftName();
     let doc: ScenarioDocument;
     try {
       doc = ScenarioDocumentSchema.parse(JSON.parse(await file.text()));
@@ -600,6 +622,10 @@ export class ScenarioEditor extends LitElement {
     }
     // Left the start screen (a draft opened, the editor closed) meanwhile.
     if (this.status !== "start" || this.abort.signal.aborted) return;
+    // A name no map can have (an older file's) gives way to the typed one.
+    if (!isMapName(doc.meta.name)) {
+      doc = { ...doc, meta: { ...doc.meta, name } };
+    }
     await this.create(async () => ({ doc }));
   }
 
@@ -1560,6 +1586,8 @@ export class ScenarioEditor extends LitElement {
     const stock = this.stockSize;
     const stockFits =
       stock !== null && isScenarioSize(stock.width, stock.height);
+    const nameOk = this.draftNameOk();
+    const fileButton = `${button} ${nameOk ? "cursor-pointer" : "pointer-events-none opacity-50"}`;
     const stockMaps = maps
       .filter((m) => m.hidden !== true)
       .map((m) => ({ type: m.type, name: translateText(m.translationKey) }))
@@ -1646,17 +1674,24 @@ export class ScenarioEditor extends LitElement {
         ${translateText("scenario_editor.name")}
         <input
           class="rounded bg-zinc-800 px-2 py-1 text-white"
-          maxlength="64"
+          maxlength="29"
           .value=${this.name}
           @input=${(e: Event) =>
             (this.name = (e.target as HTMLInputElement).value)}
         />
+        ${
+          nameOk
+            ? nothing
+            : html`<span class="text-sm text-red-400" data-name-invalid>
+                ${translateText("scenario_editor.name_invalid")}
+              </span>`
+        }
       </label>
       <div class="mb-2 flex flex-wrap items-center gap-3">
         ${this.sizeInputs()}
         <button
           class=${button}
-          ?disabled=${!isScenarioSize(this.width, this.height)}
+          ?disabled=${!nameOk || !isScenarioSize(this.width, this.height)}
           @click=${() => void this.createBlank()}
         >
           ${translateText("scenario_editor.create_blank")}
@@ -1678,7 +1713,7 @@ export class ScenarioEditor extends LitElement {
         </select>
         <button
           class=${button}
-          ?disabled=${!stockFits}
+          ?disabled=${!nameOk || !stockFits}
           @click=${() => void this.createFromStock()}
         >
           ${translateText("scenario_editor.create_from_stock")}
@@ -1701,12 +1736,13 @@ export class ScenarioEditor extends LitElement {
         }
       </div>
       <div class="mt-4 flex flex-wrap items-center gap-3">
-        <label class="${button} cursor-pointer">
+        <label class=${fileButton}>
           ${translateText("scenario_editor.create_from_heightmap")}
           <input
             type="file"
             accept="image/png"
             class="hidden"
+            ?disabled=${!nameOk}
             @change=${(e: Event) =>
               void this.createFromHeightmap(e.target as HTMLInputElement)}
           />
@@ -1719,12 +1755,13 @@ export class ScenarioEditor extends LitElement {
         </p>
       </div>
       <div class="mt-4 flex flex-wrap items-center gap-3">
-        <label class="${button} cursor-pointer">
+        <label class=${fileButton}>
           ${translateText("scenario_editor.import_file")}
           <input
             type="file"
             accept=".json,application/json"
             class="hidden"
+            ?disabled=${!nameOk}
             @change=${(e: Event) =>
               void this.createFromFile(e.target as HTMLInputElement)}
           />
