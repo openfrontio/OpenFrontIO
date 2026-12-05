@@ -1064,6 +1064,13 @@
     "title": "Support a Creator",
     "unsupport": "Unsupport"
   },
+  "custom_maps": {
+    "downloading": "Downloading the map…",
+    "mine": "My maps",
+    "mine_empty": "You haven't published a map yet.",
+    "shared": "Shared",
+    "shared_empty": "No maps have been shared yet."
+  },
   "desktop_gate": {
     "back_to_game": "Back to Game",
     "browser_fallback": "Couldn't open your browser automatically — use the link above.",
@@ -2209,6 +2216,7 @@
     "clearwaterlakes": "Clearwater Lakes",
     "conakry": "Conakry",
     "crimea": "Crimea",
+    "custom": "Custom",
     "danishstraits": "Danish Straits",
     "deglaciatedantarctica": "Deglaciated Antarctica",
     "didier": "Didier",

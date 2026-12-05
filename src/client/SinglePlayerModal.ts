@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Difficulty,
   GameMapSize,
   GameMapType,
@@ -46,12 +47,16 @@ import {
 import { JoinLobbyEvent } from "./Main";
 import { fallbackPlayerName, ResolvedPlayerName } from "./PlayerName";
 import { downloadSavedGame } from "./SavedGamesApi";
+import "./scenario/CustomMapList";
+import type { CustomMapPick } from "./scenario/CustomMapList";
 import {
   type ScenarioBundle,
   ScenarioBundleError,
   useScenarioMap,
 } from "./scenario/ScenarioBundle";
 import {
+  type CustomMapEntry,
+  downloadPlayableMap,
   scenarioPickerAllowed,
   scenarioPlayErrorKey,
 } from "./scenario/ScenarioPicker";
@@ -264,6 +269,12 @@ export class SinglePlayerModal extends BaseModal {
   @state() private sharedSaveId: string | null = null;
   // The scenario open in the picker: Start plays it instead of the settings.
   @state() private scenarioSelection: ScenarioSelection = null;
+  // A published map picked on the map picker's Custom tab: the game is played
+  // on it rather than on selectedMap. Offered only where scenarios are.
+  @state() private customMap: CustomMapPick | null = null;
+  // Bumped on every custom map pick and clear, so a download that finishes
+  // after its pick was replaced is dropped.
+  private customMapPick = 0;
   // Identifies the current start attempt. Bumped on every start and on every
   // close, so an attempt that outlives its modal can tell it has been retired.
   private startAttempt: number = 0;
@@ -338,7 +349,13 @@ export class SinglePlayerModal extends BaseModal {
   ) => {
     this.userMeResponse = event.detail;
     // The picker unmounts without telling us; drop what it had open.
-    if (!scenarioPickerAllowed(event.detail)) this.scenarioSelection = null;
+    if (!scenarioPickerAllowed(event.detail)) {
+      this.scenarioSelection = null;
+      if (this.customMap !== null) {
+        this.clearCustomMap();
+        void this.loadNationCount();
+      }
+    }
     this.applyAchievements(event.detail);
   };
 
@@ -587,10 +604,21 @@ export class SinglePlayerModal extends BaseModal {
             .sectionGapClass=${"space-y-6"}
             .settings=${{
               map: {
-                selected: this.selectedMap,
+                selected:
+                  this.customMap === null ? this.selectedMap : CustomGameMap,
                 useRandom: this.useRandomMap,
                 showMedals: this.showAchievements,
                 mapWins: this.mapWins,
+                customTab: scenarioPickerAllowed(this.userMeResponse)
+                  ? html`<custom-map-list
+                      .signedIn=${responseHasLinkedIdentity(
+                        this.userMeResponse,
+                      )}
+                      .busy=${this.starting}
+                      .selected=${this.customMap}
+                      @custom-map-pick=${this.handleCustomMapPick}
+                    ></custom-map-list>`
+                  : undefined,
               },
               difficulty: {
                 selected: this.selectedDifficulty,
@@ -689,7 +717,11 @@ export class SinglePlayerModal extends BaseModal {
             translationKey=${
               this.starting ? "game_settings.starting" : "game_settings.start"
             }
-            .disable=${this.starting || this.scenarioSelection === "pending"}
+            .disable=${
+              this.starting ||
+              this.scenarioSelection === "pending" ||
+              (this.scenarioSelection === null && !this.customMapReady())
+            }
             @click=${this.handleStart}
           ></o-button>
         </div>
@@ -826,6 +858,8 @@ export class SinglePlayerModal extends BaseModal {
     this.starting = false;
     this.selectedPresetName = "";
     this.selectedMap = DEFAULT_OPTIONS.selectedMap;
+    // Drops a downloaded map bundle, which can be large.
+    this.clearCustomMap();
     this.selectedDifficulty = DEFAULT_OPTIONS.selectedDifficulty;
     this.gameMode = DEFAULT_OPTIONS.gameMode;
     this.useRandomMap = DEFAULT_OPTIONS.useRandomMap;
@@ -902,6 +936,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   private async importPresetConfig(config: LobbyPresetConfig) {
+    this.clearCustomMap();
     this.useRandomMap = config.useRandomMap ?? false;
     this.selectedMap = this.useRandomMap ? getRandomMapType() : config.gameMap;
     this.compactMap = config.compactMap ?? false;
@@ -983,6 +1018,7 @@ export class SinglePlayerModal extends BaseModal {
   };
 
   private handleSelectRandomMap() {
+    this.clearCustomMap();
     this.useRandomMap = true;
     this.selectedMap = getRandomMapType();
     void this.loadNationCount();
@@ -993,10 +1029,41 @@ export class SinglePlayerModal extends BaseModal {
   };
 
   private handleMapSelection(value: GameMapType) {
+    this.clearCustomMap();
     this.selectedMap = value;
     this.useRandomMap = false;
     void this.loadNationCount();
   }
+
+  private clearCustomMap() {
+    this.customMapPick++;
+    this.customMap = null;
+  }
+
+  /** Whether Start can play the custom map, or none is picked. */
+  private customMapReady(): boolean {
+    return (
+      this.customMap === null || typeof this.customMap.download !== "string"
+    );
+  }
+
+  /**
+   * Downloads and checks the picked map's latest version now, so its nation
+   * count is known for the slider and Start doesn't wait on the download.
+   */
+  private handleCustomMapPick = async (e: Event) => {
+    const entry = (e as CustomEvent<CustomMapEntry>).detail;
+    if (this.starting) return;
+    const pick = ++this.customMapPick;
+    this.useRandomMap = false;
+    this.customMap = { entry, download: "loading" };
+    const download = await downloadPlayableMap(entry.id);
+    if (pick !== this.customMapPick) return;
+    this.customMap = { entry, download };
+    if (typeof download !== "string") {
+      this.setNationCount(download.bundle.files.manifest.nations.length);
+    }
+  };
 
   private handleConfigMapSelected = (e: Event) => {
     const customEvent = e as CustomEvent<{ map: GameMapType }>;
@@ -1354,9 +1421,18 @@ export class SinglePlayerModal extends BaseModal {
       finalMaxTimerValue = Math.max(1, Math.min(120, this.maxTimerValue));
     }
 
+    // Picked on the Custom tab, downloaded and checked: the game is played
+    // on it, from the bundle's own files.
+    const download = this.customMap?.download;
+    const custom =
+      download === undefined || typeof download === "string" ? null : download;
+    const useCustomMap =
+      custom === null ? undefined : () => useScenarioMap(custom.bundle);
     await this.launch(async ({ resolvedName, cosmetics }, usernameInput) => {
       console.log(
-        `Starting single player game with map: ${GameMapType[this.selectedMap as keyof typeof GameMapType]}${this.useRandomMap ? " (Randomly selected)" : ""}`,
+        custom === null
+          ? `Starting single player game with map: ${GameMapType[this.selectedMap as keyof typeof GameMapType]}${this.useRandomMap ? " (Randomly selected)" : ""}`
+          : `Starting single player game on custom map ${custom.customMap.id} v${custom.customMap.version}`,
       );
       const clientID = generateID();
       const gameID = generateSingleplayerGameID();
@@ -1373,7 +1449,9 @@ export class SinglePlayerModal extends BaseModal {
             },
           ],
           config: {
-            gameMap: this.selectedMap,
+            ...(custom === null
+              ? { gameMap: this.selectedMap }
+              : { gameMap: CustomGameMap, customMap: custom.customMap }),
             gameMapSize: this.compactMap
               ? GameMapSize.Compact
               : GameMapSize.Normal,
@@ -1429,7 +1507,7 @@ export class SinglePlayerModal extends BaseModal {
         },
         source: "singleplayer",
       };
-    });
+    }, useCustomMap);
   }
 
   private handleLoadSavedGame = (e: Event) => {
@@ -1675,16 +1753,21 @@ export class SinglePlayerModal extends BaseModal {
     try {
       const mapData = this.mapLoader.getMapData(currentMap);
       const manifest = await mapData.manifest();
-      // Only update if the map hasn't changed
-      if (this.selectedMap === currentMap) {
-        this.defaultNationCount = manifest.nations.length;
-        this.nations = this.compactMap
-          ? Math.max(0, Math.floor(manifest.nations.length * 0.25))
-          : manifest.nations.length;
+      // Only update if the map hasn't changed, and no custom map is picked
+      // (it sets its own count).
+      if (this.selectedMap === currentMap && this.customMap === null) {
+        this.setNationCount(manifest.nations.length);
       }
     } catch (error) {
       console.warn("Failed to load nation count", error);
       // Leave existing values unchanged so the UI stays consistent
     }
+  }
+
+  private setNationCount(count: number) {
+    this.defaultNationCount = count;
+    this.nations = this.compactMap
+      ? Math.max(0, Math.floor(count * 0.25))
+      : count;
   }
 }

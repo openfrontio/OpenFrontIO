@@ -265,6 +265,14 @@ export const PoolConfigSchema = z
   });
 export type PoolConfig = z.infer<typeof PoolConfigSchema>;
 
+// A published scenario version: its id, version and the bundle hash every
+// client checks its download against.
+export const ScenarioVersionSchema = z.object({
+  id: ID,
+  version: zb.uint(),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
 export const MAX_BOTS = 1000;
 
 export const GameConfigSchema = z.compile(
@@ -356,6 +364,9 @@ export const GameConfigSchema = z.compile(
     // Stripped from gameStartInfo and from the advertised lobby config: sibling
     // ids are private lobby ids, which are join secrets.
     pool: PoolConfigSchema.optional(),
+    // Set only with gameMap Custom on a published map: the version the game
+    // was played on, so a record names the exact bundle its terrain came from.
+    customMap: ScenarioVersionSchema.optional(),
   }),
 );
 
@@ -571,14 +582,6 @@ export const UpdateGameConfigIntentSchema = z.object({
 
 export const ToggleGameStartTimerIntentSchema = z.object({
   type: z.literal("toggle_game_start_timer"),
-});
-
-// A published scenario version: its id, version and the bundle hash every
-// client checks its download against.
-export const ScenarioVersionSchema = z.object({
-  id: ID,
-  version: zb.uint(),
-  hash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
 // The scenario a private lobby will start from, with its playable nations.
