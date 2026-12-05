@@ -230,6 +230,10 @@ export class TradeShipExecution implements Execution {
     return false;
   }
 
+  hasStaleWaterPathFinder(): boolean {
+    return this.pathFinder?.isBehindWaterGraph() ?? false;
+  }
+
   dstPort(): TileRef {
     return this._dstPort.tile();
   }

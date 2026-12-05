@@ -771,6 +771,10 @@ export class WarshipExecution implements Execution {
     return false;
   }
 
+  hasStaleWaterPathFinder(): boolean {
+    return this.pathfinder?.isBehindWaterGraph() ?? false;
+  }
+
   randomTile(allowShoreline: boolean = false): TileRef | undefined {
     let warshipPatrolRange = this.mg.config().warshipPatrolRange();
     const maxAttemptBeforeExpand: number = 500;
