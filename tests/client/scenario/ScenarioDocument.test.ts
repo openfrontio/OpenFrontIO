@@ -12,6 +12,7 @@ import {
   isScenarioSize,
   land,
   mapNationCoordinates,
+  mapNationTiles,
   MAX_NATIONS,
   MAX_WARSHIPS,
   newNation,
@@ -531,5 +532,15 @@ describe("mapNationCoordinates", () => {
     const doc = ScenarioDocumentSchema.parse(stored());
     const again = ScenarioDocumentSchema.parse(serializeScenarioDocument(doc));
     expect(mapNationCoordinates(again)).toEqual(mapNationCoordinates(doc));
+  });
+  test("as tiles, is every spawn once each nation has one, and -1 for none", () => {
+    const doc = ScenarioDocumentSchema.parse(stored());
+    expect(mapNationTiles(doc)).toEqual([49 * W + 19, 49 * W + 79]);
+    doc.nations[0].spawn = 3 * W + 5;
+    doc.nations[1].spawn = 50 * W + 2;
+    expect(mapNationTiles(doc)).toEqual([3 * W + 5, 50 * W + 2]);
+    doc.owners.fill(0);
+    delete doc.nations[1].spawn;
+    expect(mapNationTiles(doc)).toEqual([3 * W + 5, -1]);
   });
 });

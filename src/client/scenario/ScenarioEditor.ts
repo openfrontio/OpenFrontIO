@@ -5,9 +5,14 @@
  *
  * It owns the document and one editor engine in a worker. Each edit goes to
  * both; the worker's updates reach GameView, the renderer and the borrowed
- * HUD layers as in game. Resizing the map rebuilds the engine. Its tools
- * are the terrain and territory brushes, the units tool, the nations panel
- * and the settings panel.
+ * HUD layers as in game. Resizing the map rebuilds the engine.
+ *
+ * Two tabs split the tools by what a published map keeps. The Terrain tab
+ * has the terrain brush, the spawn tool, the map size and the nations'
+ * names, flags and spawns, with a marker at every nation's spawn and the
+ * territory and units hidden. The Scenario tab has the territory brush, the
+ * units tool, the nations' troops, gold, playable and allies, and the
+ * settings panel.
  */
 
 import { SetNationCommandSchema } from "@openfront/engine-api/EditorCommands";
@@ -47,6 +52,7 @@ import {
   MapRenderer,
   preloadAtlasData,
   renderDpr,
+  type RenderSettings,
   showGLGate,
 } from "../render/gl";
 import { ALL_UNIT_TYPES } from "../render/types";
@@ -82,6 +88,7 @@ import {
   isOwnable,
   isScenarioSize,
   land,
+  mapNationTiles,
   MAX_NATIONS,
   MAX_SIDE,
   MAX_WARSHIPS,
@@ -128,14 +135,79 @@ const MAX_BRUSH_RADIUS = 50;
 /** How far, in CSS px, a finger moves before its touch is a stroke. */
 const TOUCH_SLOP = 8;
 
-// The nations panel takes out the spawn tool, for the selected nation.
+// The spawn tool places the spawn of the nation picked in the nations panel.
 type Tool = "pan" | "terrain" | "territory" | "units" | "spawn";
 type TerrainKind = "water" | "land" | "impassable";
 type NationFields = Omit<Extract<Edit, { type: "set_nation" }>, "type" | "id">;
 
+/**
+ * The Terrain tab edits what a published map keeps; the Scenario tab what
+ * only a scenario adds.
+ */
+export type EditorTab = "terrain" | "scenario";
+
+/** Each tab's tools, in the order the tools panel lists them. */
+export const TAB_TOOLS: Record<EditorTab, readonly Tool[]> = {
+  terrain: ["pan", "terrain", "spawn"],
+  scenario: ["pan", "territory", "units"],
+};
+
+/** The tool to keep on `tab`: the current one if the tab has it, else pan. */
+export function toolOnTab(tool: Tool, tab: EditorTab): Tool {
+  return TAB_TOOLS[tab].includes(tool) ? tool : "pan";
+}
+
+/** A nation's marker on the Terrain tab, where it starts on the map. */
+export interface SpawnMarker {
+  id: string;
+  name: string;
+  tile: number;
+  /** Its spawn; else where a map starts it without one. */
+  placed: boolean;
+}
+
+/** The markers of the nations that start somewhere on the published map. */
+export function spawnMarkers(doc: ScenarioDocument): SpawnMarker[] {
+  const tiles = mapNationTiles(doc);
+  return doc.nations.flatMap((n, i) =>
+    tiles[i] === -1
+      ? []
+      : [
+          {
+            id: n.id,
+            name: n.name,
+            tile: tiles[i],
+            placed: n.spawn !== undefined,
+          },
+        ],
+  );
+}
+
+/**
+ * The render passes that draw what only a scenario adds (territory, its
+ * borders and names, structures, warships and their bars): off on the
+ * Terrain tab, so the map looks as published.
+ */
+const SCENARIO_PASSES = [
+  "territory",
+  "borderStamp",
+  "name",
+  "structure",
+  "unit",
+  "bar",
+] as const;
+
 /** How far from a unit, in CSS px, a click still hits it. */
 const UNIT_REACH = 10;
 const MAX_STRUCTURE_LEVEL = 100;
+
+const TOOL_NAMES: Record<Tool, string> = {
+  pan: "scenario_editor.tool_pan",
+  terrain: "scenario_editor.tool_terrain",
+  territory: "scenario_editor.tool_territory",
+  units: "scenario_editor.tool_units",
+  spawn: "scenario_editor.tool_spawn",
+};
 
 const UNIT_NAMES: Record<UnitPick, string> = {
   [UnitType.City]: "unit_type.city",
@@ -222,6 +294,11 @@ interface Session {
   view: MapRenderer | null;
   canvas: HTMLCanvasElement | null;
   rafId: number | null;
+  /** The renderer's pass switches, and what the settings had them at. */
+  passes: {
+    live: RenderSettings["passEnabled"];
+    shown: RenderSettings["passEnabled"];
+  } | null;
 }
 
 @customElement("scenario-editor")
@@ -246,6 +323,7 @@ export class ScenarioEditor extends LitElement {
   /** The picked stock map's size, once its manifest is in. */
   @state() private stockSize: { width: number; height: number } | null = null;
   @state() private doc: ScenarioDocument | null = null;
+  @state() private tab: EditorTab = "terrain";
   @state() private tool: Tool = "pan";
   @state() private terrainKind: TerrainKind = "land";
   @state() private elevation = 0;
@@ -287,7 +365,7 @@ export class ScenarioEditor extends LitElement {
   @state() private publishedToWorkshop = false;
 
   @query("#scenario-editor-brush") private brushPreview!: HTMLElement | null;
-  @query("#scenario-editor-spawn") private spawnMarker!: HTMLElement | null;
+  @query("#scenario-editor-spawns") private spawnLayer!: HTMLElement | null;
 
   private editor: DocumentEditor | null = null;
   /** The document the session started from: saved until it has an editor. */
@@ -318,6 +396,14 @@ export class ScenarioEditor extends LitElement {
     null;
   /** Where the pointer is over the map, in CSS px; null when off it. */
   private hover: { x: number; y: number } | null = null;
+  /** The spawn markers, and the editor and revision they were listed at. */
+  private spawnList: {
+    editor: DocumentEditor;
+    revision: number;
+    markers: SpawnMarker[];
+  } | null = null;
+  /** The camera the markers were last placed for; null places them again. */
+  private spawnsPlacedAt: string | null = null;
   /** Sends pointer moves to the HUD (InputHandler does this in game). */
   private hudBus = new EventBus();
   private readonly abort = new AbortController();
@@ -351,6 +437,11 @@ export class ScenarioEditor extends LitElement {
     this.abort.abort();
     void this.saver?.flush();
     this.endSession();
+  }
+
+  protected updated(): void {
+    // A render may have added, removed or reordered the spawn markers.
+    this.spawnsPlacedAt = null;
   }
 
   private async listDrafts(): Promise<void> {
@@ -739,6 +830,39 @@ export class ScenarioEditor extends LitElement {
     if (this.playMenu) this.settingsOpen = false;
   }
 
+  // ---- Tabs ----
+
+  private setTab(tab: EditorTab): void {
+    if (tab === this.tab) return;
+    this.tab = tab;
+    this.tool = toolOnTab(this.tool, tab);
+    this.unitProblem = null;
+    this.spawnProblem = false;
+    // The settings apply only to a scenario.
+    if (tab === "terrain") this.settingsOpen = false;
+    this.showScenarioPasses();
+  }
+
+  /** Draws territory and units on the Scenario tab only. */
+  private showScenarioPasses(): void {
+    const passes = this.session?.passes;
+    if (passes === null || passes === undefined) return;
+    for (const p of SCENARIO_PASSES) {
+      passes.live[p] = this.tab === "scenario" && passes.shown[p];
+    }
+  }
+
+  /** The Terrain tab's markers, listed again only when the document changed. */
+  private currentSpawnMarkers(editor: DocumentEditor): SpawnMarker[] {
+    const list = this.spawnList;
+    if (list?.editor === editor && list.revision === editor.revision) {
+      return list.markers;
+    }
+    const markers = spawnMarkers(editor.doc);
+    this.spawnList = { editor, revision: editor.revision, markers };
+    return markers;
+  }
+
   // ---- Settings ----
 
   private toggleSettings(): void {
@@ -987,6 +1111,7 @@ export class ScenarioEditor extends LitElement {
       view: null,
       canvas: null,
       rafId: null,
+      passes: null,
     };
     this.session = session;
     const { signal } = session.abort;
@@ -1119,6 +1244,12 @@ export class ScenarioEditor extends LitElement {
       throw err;
     }
     session.view = view;
+    // The renderer reads them each frame.
+    session.passes = {
+      live: settings.passEnabled,
+      shown: { ...settings.passEnabled },
+    };
+    this.showScenarioPasses();
     const builder = new WebGLFrameBuilder(view);
     // The editor never ticks, so nothing else would redraw the state.
     view.onContextRestored = () => builder.restoreContext(gameView);
@@ -1139,7 +1270,7 @@ export class ScenarioEditor extends LitElement {
       // At most one terrain edit a frame, however often the pointer moves.
       if (this.stroke?.confirmed) this.stroke.brush.flush();
       this.placeBrushPreview(canvas);
-      this.placeSpawnMarker(canvas);
+      this.placeSpawnMarkers(canvas);
     };
     session.rafId = requestAnimationFrame(loop);
     return builder;
@@ -1413,28 +1544,28 @@ export class ScenarioEditor extends LitElement {
     el.style.height = `${size}px`;
   }
 
-  /** Marks the selected nation's spawn, if it has one. */
-  private placeSpawnMarker(canvas: HTMLCanvasElement): void {
-    const el = this.spawnMarker;
+  /**
+   * Puts each spawn marker on its tile, when the camera has moved or the
+   * markers have rendered since they were last placed.
+   */
+  private placeSpawnMarkers(canvas: HTMLCanvasElement): void {
+    const layer = this.spawnLayer;
     const camera = this.camera;
     const doc = this.doc;
-    const spawn = this.selectedNation()?.spawn;
-    if (el === null) return;
-    if (spawn === undefined || camera === null || doc === null) {
-      el.style.display = "none";
-      return;
-    }
+    if (layer === null || camera === null || doc === null) return;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    const x = (spawn % doc.width) + 0.5;
-    const y = Math.floor(spawn / doc.width) + 0.5;
+    const at = `${camera.x} ${camera.y} ${camera.zoom} ${w} ${h}`;
+    if (at === this.spawnsPlacedAt) return;
+    this.spawnsPlacedAt = at;
     // At least a few pixels across, however far out the camera is.
-    const size = Math.max(12, camera.zoom);
-    el.style.display = "block";
-    el.style.left = `${(x - camera.x) * camera.zoom + w / 2 - size / 2}px`;
-    el.style.top = `${(y - camera.y) * camera.zoom + h / 2 - size / 2}px`;
-    el.style.width = `${size}px`;
-    el.style.height = `${size}px`;
+    layer.style.setProperty("--spawn-size", `${Math.max(12, camera.zoom)}px`);
+    for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
+      const tile = Number(el.dataset.tile);
+      const x = (tile % doc.width) + 0.5;
+      const y = Math.floor(tile / doc.width) + 0.5;
+      el.style.transform = `translate(${(x - camera.x) * camera.zoom + w / 2}px, ${(y - camera.y) * camera.zoom + h / 2}px)`;
+    }
   }
 
   private onWheel(e: WheelEvent): void {
@@ -1489,16 +1620,14 @@ export class ScenarioEditor extends LitElement {
                   id="scenario-editor-brush"
                   class="pointer-events-none absolute hidden rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
                 ></div>
-                <!-- And this one (placeSpawnMarker). -->
-                <div
-                  id="scenario-editor-spawn"
-                  class="pointer-events-none absolute hidden rounded-full border-2 border-yellow-300 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
-                ></div>
+                ${this.tab === "terrain" ? this.renderSpawnMarkers() : nothing}
               `
             : nothing
         }
-        <!-- Its offset puts the hover card below the bar. -->
+        <!-- Its offset puts the hover card below the bar. The Terrain tab
+             hides the territory and units it describes. -->
         <player-info-overlay
+          class=${this.tab === "terrain" ? "hidden" : ""}
           style="--game-health-offset: 3.5rem"
         ></player-info-overlay>
         ${this.status === "ready" ? this.renderBar() : nothing}
@@ -1527,6 +1656,41 @@ export class ScenarioEditor extends LitElement {
               `)
             : nothing
         }
+      </div>
+    `;
+  }
+
+  /**
+   * A marker at each nation's spawn, named, the picked one highlighted: a
+   * filled one for a spawn placed, a dashed ring where a map starts a nation
+   * without one. The frame loop places them (placeSpawnMarkers).
+   */
+  private renderSpawnMarkers() {
+    const selected = this.selectedNation()?.id;
+    return html`
+      <div
+        id="scenario-editor-spawns"
+        class="pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        ${this.currentSpawnMarkers(this.editor!).map((m) => {
+          const picked = m.id === selected;
+          const ring = picked ? "border-yellow-300" : "border-white";
+          const fill = picked ? "bg-yellow-300/50" : "bg-white/40";
+          return html`<div
+            class="absolute top-0 left-0 ${picked ? "z-10" : ""}"
+            data-spawn-marker=${m.id}
+            data-tile=${m.tile}
+            data-placed=${m.placed}
+          >
+            <div
+              class="absolute size-[var(--spawn-size)] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${ring} ${m.placed ? fill : "border-dashed"}"
+            ></div>
+            <span
+              class="absolute top-[calc(var(--spawn-size)/2_+_2px)] -translate-x-1/2 whitespace-nowrap text-xs [text-shadow:0_0_3px_black] ${picked ? "font-semibold text-yellow-300" : "text-white"}"
+              >${m.name}</span
+            >
+          </div>`;
+        })}
       </div>
     `;
   }
@@ -1777,30 +1941,45 @@ export class ScenarioEditor extends LitElement {
     const doc = this.doc!;
     const button =
       "rounded bg-zinc-700 px-3 py-1 hover:bg-zinc-600 disabled:opacity-50";
+    const tab = (t: EditorTab, label: string, hint: string) =>
+      html`<button
+        class="rounded px-3 py-1 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500"
+        aria-pressed=${this.tab === t}
+        title=${translateText(hint)}
+        data-tab=${t}
+        @click=${() => this.setTab(t)}
+      >
+        ${translateText(label)}
+      </button>`;
     return html`
       <div
         class="absolute top-0 left-0 right-0 flex flex-wrap items-center gap-3 bg-zinc-900/90 px-4 py-2"
       >
         <span class="font-semibold">${doc.meta.name}</span>
-        ${this.sizeInputs()}
-        <button
-          class=${button}
-          ?disabled=${
-            !isScenarioSize(this.width, this.height) ||
-            (this.width === doc.width && this.height === doc.height)
-          }
-          @click=${() => void this.resize()}
-        >
-          ${translateText("scenario_editor.resize")}
-        </button>
+        <div class="flex gap-1">
+          ${tab(
+            "terrain",
+            "scenario_editor.tab_terrain",
+            "scenario_editor.tab_terrain_hint",
+          )}
+          ${tab(
+            "scenario",
+            "scenario_editor.tab_scenario",
+            "scenario_editor.tab_scenario_hint",
+          )}
+        </div>
         ${this.renderSaveState()}
-        <button
-          class=${button}
-          aria-expanded=${this.settingsOpen}
-          @click=${() => this.toggleSettings()}
-        >
-          ${translateText("scenario_editor.settings")}
-        </button>
+        ${
+          this.tab === "scenario"
+            ? html`<button
+                class=${button}
+                aria-expanded=${this.settingsOpen}
+                @click=${() => this.toggleSettings()}
+              >
+                ${translateText("scenario_editor.settings")}
+              </button>`
+            : nothing
+        }
         <button
           class=${button}
           aria-expanded=${this.playMenu}
@@ -2252,11 +2431,8 @@ export class ScenarioEditor extends LitElement {
         class="absolute bottom-2 left-2 flex w-64 flex-col gap-2 rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
       >
-        <div class="grid grid-cols-2 gap-1">
-          ${tool("pan", "scenario_editor.tool_pan")}
-          ${tool("terrain", "scenario_editor.tool_terrain")}
-          ${tool("territory", "scenario_editor.tool_territory")}
-          ${tool("units", "scenario_editor.tool_units")}
+        <div class="flex gap-1">
+          ${TAB_TOOLS[this.tab].map((t) => tool(t, TOOL_NAMES[t]))}
         </div>
         <div class="flex gap-1">
           <button
@@ -2305,6 +2481,7 @@ export class ScenarioEditor extends LitElement {
             : nothing
         }
         ${this.tool === "units" ? this.renderUnitTool() : nothing}
+        ${this.tool === "spawn" ? this.renderSpawnTool() : nothing}
         ${
           this.tool === "terrain" || this.tool === "territory"
             ? html`
@@ -2329,7 +2506,53 @@ export class ScenarioEditor extends LitElement {
               `
             : nothing
         }
+        ${this.tab === "terrain" ? this.renderMapSize() : nothing}
       </div>
+    `;
+  }
+
+  /** The map's width and height, which a resize rebuilds the engine for. */
+  private renderMapSize() {
+    const doc = this.doc!;
+    return html`
+      <div
+        class="flex flex-wrap items-center gap-2 border-t border-zinc-700 pt-2"
+      >
+        ${this.sizeInputs()}
+        <button
+          class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 disabled:opacity-50"
+          ?disabled=${
+            !isScenarioSize(this.width, this.height) ||
+            (this.width === doc.width && this.height === doc.height)
+          }
+          @click=${() => void this.resize()}
+        >
+          ${translateText("scenario_editor.resize")}
+        </button>
+      </div>
+    `;
+  }
+
+  /** Whose spawn the spawn tool places, and why a click placed none. */
+  private renderSpawnTool() {
+    const nation = this.selectedNation();
+    return html`
+      <p class=${nation === null ? "text-amber-300" : "text-zinc-400"}>
+        ${
+          nation === null
+            ? translateText("scenario_editor.spawn_no_nation")
+            : translateText("scenario_editor.spawn_tool_hint", {
+                nation: nation.name,
+              })
+        }
+      </p>
+      ${
+        this.spawnProblem
+          ? html`<p class="text-red-400">
+              ${translateText("scenario_editor.spawn_land")}
+            </p>`
+          : nothing
+      }
     `;
   }
 
@@ -2432,8 +2655,9 @@ export class ScenarioEditor extends LitElement {
 
   /**
    * The nations: picking one makes it what the territory brush paints, or
-   * nobody to erase, and whose warships the units tool places, and the
-   * picked one's fields are edited below the list.
+   * nobody to erase, whose warships the units tool places and whose spawn
+   * the spawn tool places, and the picked one's fields are edited below the
+   * list.
    */
   private renderNations() {
     const doc = this.doc!;
@@ -2448,8 +2672,6 @@ export class ScenarioEditor extends LitElement {
           @click=${() => {
             this.nationId = id;
             this.spawnProblem = false;
-            // Nobody has no spawn to place.
-            if (id === null && this.tool === "spawn") this.tool = "pan";
           }}
         >
           ${label}
@@ -2478,7 +2700,12 @@ export class ScenarioEditor extends LitElement {
           </button>
         </div>
         <ul class="flex max-h-60 shrink-0 flex-col gap-1 overflow-y-auto">
-          ${pick(null, translateText("scenario_editor.nobody"))}
+          ${
+            // Nobody is the territory brush's eraser.
+            this.tab === "scenario"
+              ? pick(null, translateText("scenario_editor.nobody"))
+              : nothing
+          }
           ${doc.nations.map((n) => pick(n.id, n.name))}
         </ul>
         ${selected === null ? nothing : this.renderNation(selected)}
@@ -2525,43 +2752,11 @@ export class ScenarioEditor extends LitElement {
             )}
           </select>
         </label>
-        <label class="flex flex-col gap-1">
-          ${translateText("scenario_editor.troops")}
-          <input
-            type="number"
-            min="0"
-            step="1"
-            class=${input}
-            .value=${live(String(n.troops))}
-            @change=${(e: Event) =>
-              this.setNation(n, { troops: target(e).valueAsNumber })}
-          />
-        </label>
-        <label class="flex flex-col gap-1">
-          ${translateText("scenario_editor.gold")}
-          <input
-            type="number"
-            min="0"
-            step="1"
-            class=${input}
-            .value=${live(String(n.gold))}
-            @change=${(e: Event) =>
-              this.setNation(n, { gold: target(e).valueAsNumber })}
-          />
-        </label>
-        <label
-          class="flex items-center gap-2"
-          title=${translateText("scenario_editor.playable_hint")}
-        >
-          <input
-            type="checkbox"
-            .checked=${live(n.playable)}
-            @change=${(e: Event) =>
-              this.setNation(n, { playable: target(e).checked })}
-          />
-          ${translateText("scenario_editor.playable")}
-        </label>
-        ${this.renderSpawn(n)} ${this.renderAllies(n)}
+        ${
+          this.tab === "terrain"
+            ? this.renderSpawn(n)
+            : html`${this.renderScenarioFields(n)} ${this.renderAllies(n)}`
+        }
         <button
           class="rounded bg-red-700 px-2 py-1 hover:bg-red-600"
           @click=${() => this.applyEdit({ type: "remove_nation", id: n.id })}
@@ -2572,58 +2767,73 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
+  /** The nation's troops, gold and whether a player may take it. */
+  private renderScenarioFields(n: ScenarioNation) {
+    const input = "rounded bg-zinc-800 px-2 py-1 text-white";
+    const target = (e: Event) => e.target as HTMLInputElement;
+    return html`
+      <label class="flex flex-col gap-1">
+        ${translateText("scenario_editor.troops")}
+        <input
+          type="number"
+          min="0"
+          step="1"
+          class=${input}
+          .value=${live(String(n.troops))}
+          @change=${(e: Event) =>
+            this.setNation(n, { troops: target(e).valueAsNumber })}
+        />
+      </label>
+      <label class="flex flex-col gap-1">
+        ${translateText("scenario_editor.gold")}
+        <input
+          type="number"
+          min="0"
+          step="1"
+          class=${input}
+          .value=${live(String(n.gold))}
+          @change=${(e: Event) =>
+            this.setNation(n, { gold: target(e).valueAsNumber })}
+        />
+      </label>
+      <label
+        class="flex items-center gap-2"
+        title=${translateText("scenario_editor.playable_hint")}
+      >
+        <input
+          type="checkbox"
+          .checked=${live(n.playable)}
+          @change=${(e: Event) =>
+            this.setNation(n, { playable: target(e).checked })}
+        />
+        ${translateText("scenario_editor.playable")}
+      </label>
+    `;
+  }
+
   /**
    * The nation's spawn point, where it starts when the scenario is published
    * as a map: the spawn tool places it, and Clear takes it away.
    */
   private renderSpawn(n: ScenarioNation) {
-    const button =
-      "rounded px-2 py-1 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500";
-    const placing = this.tool === "spawn";
     return html`
       <div
         class="flex flex-col gap-1"
         title=${translateText("scenario_editor.spawn_hint")}
       >
         ${translateText("scenario_editor.spawn")}
-        <div class="flex gap-1">
-          <button
-            class="${button} flex-1"
-            aria-pressed=${placing}
-            @click=${() => {
-              this.tool = placing ? "pan" : "spawn";
-              this.spawnProblem = false;
-            }}
-          >
-            ${translateText("scenario_editor.spawn_place")}
-          </button>
-          ${
-            n.spawn === undefined
-              ? nothing
-              : html`<button
-                  class=${button}
-                  @click=${() =>
-                    this.applyEdit({ type: "set_spawn", id: n.id, tile: null })}
-                >
-                  ${translateText("scenario_editor.spawn_clear")}
-                </button>`
-          }
-        </div>
         ${
-          placing
+          n.spawn === undefined
             ? html`<p class="text-zinc-400">
-                ${translateText("scenario_editor.spawn_tool_hint", {
-                  nation: n.name,
-                })}
+                ${translateText("scenario_editor.spawn_none")}
               </p>`
-            : nothing
-        }
-        ${
-          this.spawnProblem
-            ? html`<p class="text-red-400">
-                ${translateText("scenario_editor.spawn_land")}
-              </p>`
-            : nothing
+            : html`<button
+                class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600"
+                @click=${() =>
+                  this.applyEdit({ type: "set_spawn", id: n.id, tile: null })}
+              >
+                ${translateText("scenario_editor.spawn_clear")}
+              </button>`
         }
       </div>
     `;
