@@ -257,6 +257,43 @@ describe("the scenario editor's tabs", () => {
     expect(south.dataset.tile).toBe(String(30 * W + 30));
     expect(south.dataset.placed).toBe("true");
   });
+
+  it("hides a spawn a stroke takes away before the markers render again", async () => {
+    const el = await open();
+    const editor = el as unknown as Session & {
+      camera: { x: number; y: number; zoom: number };
+      placeSpawnMarkers(canvas: {
+        clientWidth: number;
+        clientHeight: number;
+      }): void;
+    };
+    editor.camera = { x: 50, y: 50, zoom: 1 };
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const north = () =>
+      el.querySelector<HTMLElement>('[data-spawn-marker="NORTH001"]')!;
+    editor.placeSpawnMarkers(canvas);
+    expect(north().hidden).toBe(false);
+
+    // Mid-stroke: the document changes, and nothing renders until it ends.
+    editor.editor!.apply({ type: "set_spawn", id: "NORTH001", tile: null });
+    editor.placeSpawnMarkers(canvas);
+    expect(north().hidden).toBe(true);
+  });
+
+  it("ends a stroke and forgets a press when the tab changes", async () => {
+    const el = await open();
+    const editor = el as unknown as {
+      stroke: { brush: { end(): boolean } } | null;
+      pendingClick: { pointerId: number; x: number; y: number } | null;
+    };
+    const end = vi.fn(() => false);
+    editor.stroke = { brush: { end } };
+    editor.pendingClick = { pointerId: 1, x: 10, y: 10 };
+    await tab(el, "scenario");
+    expect(end).toHaveBeenCalledOnce();
+    expect(editor.stroke).toBeNull();
+    expect(editor.pendingClick).toBeNull();
+  });
 });
 
 describe("spawnMarkers", () => {

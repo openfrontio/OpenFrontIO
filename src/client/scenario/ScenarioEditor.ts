@@ -834,6 +834,9 @@ export class ScenarioEditor extends LitElement {
 
   private setTab(tab: EditorTab): void {
     if (tab === this.tab) return;
+    // A stroke or a press from the old tab's tool ends with it.
+    this.endStroke();
+    this.pendingClick = null;
     this.tab = tab;
     this.tool = toolOnTab(this.tool, tab);
     this.unitProblem = null;
@@ -1545,8 +1548,9 @@ export class ScenarioEditor extends LitElement {
   }
 
   /**
-   * Puts each spawn marker on its tile, when the camera has moved or the
-   * markers have rendered since they were last placed.
+   * Puts each spawn marker on its tile, when the camera has moved, the
+   * document has changed or the markers have rendered since they were last
+   * placed.
    */
   private placeSpawnMarkers(canvas: HTMLCanvasElement): void {
     const layer = this.spawnLayer;
@@ -1555,13 +1559,19 @@ export class ScenarioEditor extends LitElement {
     if (layer === null || camera === null || doc === null) return;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    const at = `${camera.x} ${camera.y} ${camera.zoom} ${w} ${h}`;
+    const revision = this.editor?.revision;
+    const at = `${revision} ${camera.x} ${camera.y} ${camera.zoom} ${w} ${h}`;
     if (at === this.spawnsPlacedAt) return;
     this.spawnsPlacedAt = at;
+    // A stroke can paint a spawn off land before the markers render again.
+    const spawns = new Map(doc.nations.map((n) => [n.id, n.spawn]));
     // At least a few pixels across, however far out the camera is.
     layer.style.setProperty("--spawn-size", `${Math.max(12, camera.zoom)}px`);
     for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
       const tile = Number(el.dataset.tile);
+      el.hidden =
+        el.dataset.placed === "true" &&
+        spawns.get(el.dataset.spawnMarker!) !== tile;
       const x = (tile % doc.width) + 0.5;
       const y = Math.floor(tile / doc.width) + 0.5;
       el.style.transform = `translate(${(x - camera.x) * camera.zoom + w / 2}px, ${(y - camera.y) * camera.zoom + h / 2}px)`;
