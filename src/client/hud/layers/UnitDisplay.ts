@@ -31,6 +31,7 @@ import {
   translateText,
 } from "../../Utils";
 import { GameView } from "../../view";
+import type { PlayerView } from "../../view/PlayerView";
 import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
 
 /** Why a unit can or cannot be picked: no gold for it, or something it needs is missing. */
@@ -159,6 +160,8 @@ export class UnitDisplay extends LitElement implements Controller {
   public uiState: UIState;
   public inputHandler: InputHandler;
   private playerBuildables: BuildableUnit[] | null = null;
+  // drawnState() as of the last tick that drew the bar.
+  private lastDrawnState: string | null = null;
   private keybinds: Record<string, { value: string; key: string }> = {};
   private keyboardLayout = new KeyboardLayoutController(this);
   private _cities = 0;
@@ -747,7 +750,37 @@ export class UnitDisplay extends LitElement implements Controller {
     this._samLauncher = player.totalUnitLevels(UnitType.SAMLauncher);
     this._factories = player.totalUnitLevels(UnitType.Factory);
     this._warships = player.totalUnitLevels(UnitType.Warship);
+    // Most ticks change nothing the bar shows: it draws again only when
+    // something did, or while a tooltip (with its live cost) is open.
+    const drawn = this.drawnState(player);
+    const tooltipOpen =
+      this._hoveredUnitTooltip !== null || this._peekedUnitTooltip !== null;
+    if (drawn === this.lastDrawnState && !tooltipOpen) return;
+    this.lastDrawnState = drawn;
     this.requestUpdate();
+  }
+
+  /**
+   * What the bar draws from the game, as a string to compare between ticks:
+   * whether it shows, the counts, which unit is held, and each unit's state
+   * (locked, too dear or ready).
+   */
+  private drawnState(player: PlayerView): string {
+    const needs = this.buildNeeds();
+    return [
+      this.game.inSpawnPhase(),
+      player.isAlive(),
+      needs.hasSilo,
+      this.uiState?.ghostStructure,
+      this._cities,
+      this._factories,
+      this._port,
+      this._defensePost,
+      this._missileSilo,
+      this._samLauncher,
+      this._warships,
+      ...BuildMenus.types.map((type) => this.buildState(type, needs)),
+    ].join();
   }
 
   render() {

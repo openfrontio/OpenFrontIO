@@ -1150,6 +1150,54 @@ describe("mobile UnitDisplay layout", () => {
     }
   });
 
+  test("draws again on a tick only when something it shows changed", async () => {
+    const { display } = makeDisplay();
+    const me = { gold: 1000n, cities: 0 };
+    const player = {
+      gold: () => me.gold,
+      isAlive: () => true,
+      units: () => [],
+      totalUnitLevels: (type: UnitType) =>
+        type === UnitType.City ? me.cities : 0,
+      buildables: async () =>
+        BuildMenus.types.map((type) => ({ type, cost: 5000n })),
+    };
+    display.game = { ...display.game, myPlayer: () => player } as any;
+    const render = vi.spyOn(display, "render");
+    const tick = async () => {
+      render.mockClear();
+      display.tick();
+      // The costs come back from the worker after the tick.
+      await Promise.resolve();
+      await display.updateComplete;
+      return render.mock.calls.length;
+    };
+    try {
+      await display.updateComplete;
+      expect(await tick()).toBe(1);
+      // The costs that came back make every unit too dear.
+      expect(await tick()).toBe(1);
+      expect(await tick()).toBe(0);
+
+      me.gold = 1500n;
+      expect(await tick()).toBe(0);
+      me.gold = 6000n;
+      expect(await tick()).toBe(1);
+      me.cities = 1;
+      expect(await tick()).toBe(1);
+      expect(await tick()).toBe(0);
+
+      // An open tooltip shows the live cost: it draws on every tick.
+      const city = display.querySelector('[data-unit="city"]')!;
+      city.dispatchEvent(new MouseEvent("mouseenter"));
+      await display.updateComplete;
+      expect(await tick()).toBe(1);
+      expect(await tick()).toBe(1);
+    } finally {
+      display.remove();
+    }
+  });
+
   test("does not measure the bar when it draws again", async () => {
     const { display } = makeDisplay();
     try {
