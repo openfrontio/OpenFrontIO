@@ -1,4 +1,8 @@
-import { GameMapType } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameMapType,
+  listedMaps,
+  type MapInfo,
+} from "@openfront/engine-api/game/GameTypes";
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { PublicGameInfo, PublicGames } from "@openfront/shared/WireSchemas";
 import { html, nothing, type PropertyValues, TemplateResult } from "lit";
@@ -86,6 +90,8 @@ const SLOT_CLASS = "h-40";
 /** How long a card takes to slide into a freed slot. */
 const SLIDE_MS = 160;
 
+const MAX_MAP_RESULTS = 20;
+
 type BoundKey =
   | "minJoined"
   | "maxJoined"
@@ -125,6 +131,7 @@ export class DetailedGameViewModal extends BaseModal {
   @state() private lobbies: PublicGames | null = null;
   @state() private filters: LobbyFilters = { ...DEFAULT_FILTERS };
   @state() private showFilters = false;
+  @state() private mapQuery = "";
   @state() private profiles: Record<string, LobbyFilters> = {};
   @state() private selectedProfile = "";
   @state() private defaultProfile = "";
@@ -595,6 +602,8 @@ export class DetailedGameViewModal extends BaseModal {
           )}
         </div>
 
+        ${this.renderMapFilter()}
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           ${this.renderChipGroup(
             translateText("detailed_view.per_team"),
@@ -683,6 +692,78 @@ export class DetailedGameViewModal extends BaseModal {
         </div>
       </div>
     `;
+  }
+
+  private renderMapFilter() {
+    const selected = this.filters.maps
+      .map((type) => listedMaps.find((map) => map.type === type))
+      .filter((map): map is MapInfo => map !== undefined)
+      .sort((a, b) => mapName(a).localeCompare(mapName(b)));
+    const query = this.mapQuery.trim().toLowerCase();
+    const matches = query === "" ? [] : searchMaps(query);
+    const label = translateText("detailed_view.maps");
+    return html`
+      <div>
+        <span class="${SECTION_LABEL}">${label}</span>
+        <div class="flex flex-col gap-2">
+          ${
+            selected.length > 0
+              ? html`<div class="flex flex-wrap gap-1.5">
+                  ${selected.map((map) => this.renderMapChip(map, true))}
+                </div>`
+              : nothing
+          }
+          <input
+            type="text"
+            class="${FIELD_CLASS} w-full sm:w-64"
+            placeholder=${translateText("map_component.search_maps")}
+            aria-label=${label}
+            .value=${this.mapQuery}
+            @input=${(e: Event) =>
+              (this.mapQuery = (e.target as HTMLInputElement).value)}
+          />
+          ${
+            query === ""
+              ? nothing
+              : matches.length === 0
+                ? html`<p class="text-xs text-white/40">
+                    ${translateText("map_component.no_results")}
+                  </p>`
+                : html`<div class="flex flex-wrap items-center gap-1.5">
+                    ${matches
+                      .slice(0, MAX_MAP_RESULTS)
+                      .map((map) => this.renderMapChip(map, false))}
+                    ${
+                      matches.length > MAX_MAP_RESULTS
+                        ? html`<span class="text-xs text-white/40">
+                            ${translateText("detailed_view.more_maps", {
+                              count: matches.length - MAX_MAP_RESULTS,
+                            })}
+                          </span>`
+                        : nothing
+                    }
+                  </div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  /** A selected chip carries a remove mark; a search result toggles in place. */
+  private renderMapChip(map: MapInfo, removable: boolean) {
+    const active = this.filters.maps.includes(map.type);
+    return html`<button
+      @click=${() =>
+        this.patchFilters({ maps: toggle(this.filters.maps, map.type) })}
+      aria-pressed=${active ? "true" : "false"}
+      class="${CHIP_BASE} ${active ? CHIP_ON : CHIP_OFF}"
+    >
+      ${mapName(map)}${
+        removable
+          ? html`<span class="ml-1.5" aria-hidden="true">×</span>`
+          : nothing
+      }
+    </button>`;
   }
 
   private renderRange(label: string, minKey: BoundKey, maxKey: BoundKey) {
@@ -794,6 +875,7 @@ export class DetailedGameViewModal extends BaseModal {
     return (
       (f.modes.length > 0 ? 1 : 0) +
       (f.sources.length > 0 ? 1 : 0) +
+      (f.maps.length > 0 ? 1 : 0) +
       (f.teamConfigs.length > 0 ? 1 : 0) +
       (f.hideEmpty ? 1 : 0) +
       bounds.filter((b) => b !== null).length
@@ -825,6 +907,7 @@ export class DetailedGameViewModal extends BaseModal {
   private resetFilters() {
     this.filters = { ...DEFAULT_FILTERS };
     this.selectedProfile = "";
+    this.mapQuery = "";
   }
 
   private applyProfile(name: string) {
@@ -939,6 +1022,28 @@ function toggle<T extends string>(values: T[], value: T): T[] {
   return values.includes(value)
     ? values.filter((v) => v !== value)
     : [...values, value];
+}
+
+function mapName(map: MapInfo): string {
+  return translateText(map.translationKey);
+}
+
+/** Maps whose name or id contains the query, name-prefix matches first. */
+function searchMaps(query: string): MapInfo[] {
+  return listedMaps
+    .map((map) => ({ map, name: mapName(map) }))
+    .filter(
+      ({ map, name }) =>
+        name.toLowerCase().includes(query) ||
+        map.id.toLowerCase().includes(query),
+    )
+    .sort(
+      (a, b) =>
+        Number(!a.name.toLowerCase().startsWith(query)) -
+          Number(!b.name.toLowerCase().startsWith(query)) ||
+        a.name.localeCompare(b.name),
+    )
+    .map(({ map }) => map);
 }
 
 function boundValue(value: number | null): string {
