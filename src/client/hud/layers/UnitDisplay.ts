@@ -207,6 +207,17 @@ export class UnitDisplay extends LitElement implements Controller {
   private moreActionsStart = false;
   private moreActionsEnd = false;
   private observedScroller: HTMLElement | null = null;
+  // Tells when the bar or its actions change size, which can hide actions
+  // off an edge or bring them back.
+  private scrollerResize: ResizeObserver | null = null;
+  // Below lg in portrait the bar is a column on the right edge of the
+  // screen, scrolling up and down; everywhere else it is a row in the bottom
+  // panel. Matches the `side-bar:` variant (styles.css) used by the bar and
+  // its host in index.html. Kept: a list's `matches` follows the window.
+  private readonly sideBarQuery: MediaQueryList | null =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(width < 64rem) and (orientation: portrait)")
+      : null;
   private windowListenersAttached = false;
   /**
    * A touch on a build button that may become a drag onto the map. It
@@ -309,11 +320,15 @@ export class UnitDisplay extends LitElement implements Controller {
     this.suppressNextClick = false;
     this.suppressReleaseClick = false;
     this.clearTouchClickTarget();
+    this.scrollerResize?.disconnect();
+    this.scrollerResize = null;
+    this.observedScroller = null;
     this.windowListenersAttached = false;
   }
 
   /** The bar moved or resized: the tooltip and the edge fades have to follow. */
   private onLayoutChange = () => {
+    this.measureScrollState();
     this.requestUpdate();
   };
 
@@ -563,26 +578,19 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   private onScroll = () => {
-    this.requestUpdate();
+    this.measureScrollState();
   };
 
-  /**
-   * Below lg in portrait the bar is a column on the right edge of the
-   * screen, scrolling up and down; everywhere else it is a row in the bottom
-   * panel. Matches the `side-bar:` variant (styles.css) used by the bar and
-   * its host in index.html.
-   */
   private isSideBar(): boolean {
-    return (
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(width < 64rem) and (orientation: portrait)").matches
-    );
+    return this.sideBarQuery?.matches === true;
   }
 
   /**
    * Track which end of the build bar still hides actions, so the fade can
    * point at it. The bar only scrolls where it does not fit, so on a big
-   * screen neither end is marked.
+   * screen neither end is marked. Measured when the bar scrolls or changes
+   * size, never on a tick: read before a render, the sizes would make the
+   * browser lay the page out again ten times a second.
    */
   private measureScrollState() {
     const scroller = this.getScroller();
@@ -590,26 +598,43 @@ export class UnitDisplay extends LitElement implements Controller {
     const [scrolled, visible, total] = this.isSideBar()
       ? [scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight]
       : [scroller.scrollLeft, scroller.clientWidth, scroller.scrollWidth];
-    this.moreActionsStart = scrolled > 1;
-    this.moreActionsEnd = scrolled + visible < total - 1;
+    const start = scrolled > 1;
+    const end = scrolled + visible < total - 1;
+    if (start === this.moreActionsStart && end === this.moreActionsEnd) return;
+    this.moreActionsStart = start;
+    this.moreActionsEnd = end;
+    this.requestUpdate();
   }
 
   private getScroller(): HTMLElement | null {
     return this.querySelector<HTMLElement>(".unit-display-scroll");
   }
 
-  willUpdate() {
-    this.measureScrollState();
-  }
-
   updated() {
     const scroller = this.getScroller();
     if (scroller !== this.observedScroller) {
-      this.observedScroller?.removeEventListener("scroll", this.onScroll);
       this.observedScroller = scroller;
-      scroller?.addEventListener("scroll", this.onScroll);
+      this.watchScroller(scroller);
     }
     this.clampTooltipToViewport();
+  }
+
+  /**
+   * A new bar (the first one, or one drawn again after the spawn phase or a
+   * death) is measured once it is laid out, then each time it or its actions
+   * change size.
+   */
+  private watchScroller(scroller: HTMLElement | null) {
+    this.scrollerResize?.disconnect();
+    if (scroller === null) return;
+    if (typeof ResizeObserver === "undefined") {
+      this.measureScrollState();
+      return;
+    }
+    this.scrollerResize ??= new ResizeObserver(() => this.measureScrollState());
+    this.scrollerResize.observe(scroller);
+    const grid = scroller.firstElementChild;
+    if (grid !== null) this.scrollerResize.observe(grid);
   }
 
   /**

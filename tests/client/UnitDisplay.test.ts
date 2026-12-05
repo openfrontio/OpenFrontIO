@@ -1150,6 +1150,34 @@ describe("mobile UnitDisplay layout", () => {
     }
   });
 
+  test("does not measure the bar when it draws again", async () => {
+    const { display } = makeDisplay();
+    try {
+      await display.updateComplete;
+      const scroller = display.querySelector(
+        ".unit-display-scroll",
+      ) as HTMLElement;
+      const read = vi.fn(() => 200);
+      for (const name of ["scrollLeft", "scrollWidth", "clientWidth"]) {
+        Object.defineProperty(scroller, name, {
+          get: read,
+          configurable: true,
+        });
+      }
+
+      // As on each tick: the bar draws again, nothing moved.
+      display.requestUpdate();
+      await display.updateComplete;
+      expect(read).not.toHaveBeenCalled();
+
+      // It scrolled: now it is measured.
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(read).toHaveBeenCalled();
+    } finally {
+      display.remove();
+    }
+  });
+
   test("tapping the selected item requests cancellation", async () => {
     const { display, inputHandler } = makeDisplay(UnitType.City);
     try {
