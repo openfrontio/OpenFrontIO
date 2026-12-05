@@ -556,6 +556,62 @@ export function desktopAppleSignIn():
   };
 }
 
+export type DiscordSignInResult =
+  // An OAuth authorization code and the PKCE verifier it was requested with,
+  // for the API to exchange.
+  | { status: "ok"; code: string; codeVerifier: string }
+  | { status: "cancelled" } // the player backed out
+  | { status: "error"; code: "failed" };
+
+/**
+ * The Android and iOS apps' native Discord sign-in, or null where there is
+ * none: the web and the Steam shell (which use the redirect), and an app older
+ * than the bridge.
+ *
+ * Inside the WebView Discord's web OAuth has no Discord session to use, so the
+ * player gets a bare password page (and on iOS it fails outright). The shell
+ * opens Discord outside the WebView instead and hands back the code.
+ *
+ * Never rejects, and checks what the shell hands back like
+ * desktopGoogleSignIn: anything malformed becomes `failed`.
+ */
+export function desktopDiscordSignIn():
+  | (() => Promise<DiscordSignInResult>)
+  | null {
+  if (typeof window === "undefined") return null;
+  const discord = (
+    window.openfrontDesktop as { discord?: { signIn?: unknown } } | undefined
+  )?.discord;
+  const signIn = discord?.signIn;
+  if (typeof signIn !== "function") return null;
+  return async () => {
+    try {
+      const result = (await signIn.call(discord)) as {
+        status?: unknown;
+        code?: unknown;
+        codeVerifier?: unknown;
+      } | null;
+      if (
+        result?.status === "ok" &&
+        typeof result.code === "string" &&
+        result.code !== "" &&
+        typeof result.codeVerifier === "string" &&
+        result.codeVerifier !== ""
+      ) {
+        return {
+          status: "ok",
+          code: result.code,
+          codeVerifier: result.codeVerifier,
+        };
+      }
+      if (result?.status === "cancelled") return { status: "cancelled" };
+    } catch {
+      // Treated as a failure below, like a malformed result.
+    }
+    return { status: "error", code: "failed" };
+  };
+}
+
 export interface PlayProduct {
   productId: string;
   /** Play's formatted local price, e.g. "€1,99". Shown as is. */

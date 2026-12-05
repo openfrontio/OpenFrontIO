@@ -14,6 +14,7 @@ vi.mock("../../src/client/Api", () => ({
 vi.mock("../../src/client/Auth", () => ({
   discordLogin: vi.fn(),
   googleLogin: vi.fn(),
+  linkDiscord: vi.fn(async () => true),
   linkGoogle: vi.fn(async () => true),
   linkSteam: vi.fn(async () => true),
   steamLogin: vi.fn(),
@@ -60,6 +61,7 @@ import { AccountModal } from "../../src/client/AccountModal";
 import {
   discordLogin,
   googleLogin,
+  linkDiscord,
   linkGoogle,
   linkSteam,
 } from "../../src/client/Auth";
@@ -498,6 +500,53 @@ describe("AccountModal — rendering", () => {
 
       findButtonByText("account_modal.link_google_on_web")!.click();
       expect(linkGoogle).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Linking Discord needs the apps' native Discord sign-in: there is no web
+  // Discord link flow, so the button exists only where the bridge does.
+  describe("Discord link button", () => {
+    function findLinkDiscordButton(): HTMLButtonElement | undefined {
+      return Array.from(modal.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "account_modal.link_discord",
+      );
+    }
+
+    it("is offered to a Google user in an app with native Discord sign-in", async () => {
+      (window as unknown as { openfrontDesktop: unknown }).openfrontDesktop = {
+        discord: { signIn: vi.fn() },
+      };
+      await setLoggedInUser(makeUserMe({ google: { email: "a@b.c" } }));
+
+      const button = findLinkDiscordButton();
+      expect(button).toBeTruthy();
+      button!.click();
+      expect(linkDiscord).toHaveBeenCalledTimes(1);
+    });
+
+    it("is not offered on the web", async () => {
+      await setLoggedInUser(makeUserMe({ google: { email: "a@b.c" } }));
+
+      expect(findLinkDiscordButton()).toBeUndefined();
+    });
+
+    it("is not offered to a Discord user", async () => {
+      (window as unknown as { openfrontDesktop: unknown }).openfrontDesktop = {
+        discord: { signIn: vi.fn() },
+      };
+      await setLoggedInUser(
+        makeUserMe({
+          discord: {
+            id: "1",
+            avatar: null,
+            username: "player",
+            global_name: null,
+            discriminator: "0",
+          },
+        }),
+      );
+
+      expect(findLinkDiscordButton()).toBeUndefined();
     });
   });
 

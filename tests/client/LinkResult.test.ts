@@ -64,6 +64,7 @@ describe("consumeLinkResult", () => {
     ["google", "account_modal.link_google_success"],
     ["already_linked", "account_modal.link_google_already_linked"],
     ["steam", "account_modal.link_steam_success"],
+    ["discord", "account_modal.link_discord_success"],
     [
       "account_already_has_steam",
       "steam_link_modal.reason_account_already_has_steam",

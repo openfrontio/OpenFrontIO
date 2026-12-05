@@ -24,6 +24,10 @@ const LINK_RESULT_KEYS: Record<string, string> = {
   // a redirect, so only the success comes back this way.
   apple: "account_modal.link_apple_success",
 
+  // Discord, from the apps' native sign-in only (see linkDiscord), which
+  // reports its refusals in place like Apple.
+  discord: "account_modal.link_discord_success",
+
   // Steam
   steam: "account_modal.link_steam_success",
   account_already_has_steam:

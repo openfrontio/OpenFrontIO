@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   discordLogin,
   googleLogin,
+  linkDiscord,
   linkGoogle,
   logOut,
 } from "../../src/client/Auth";
@@ -113,7 +114,7 @@ describe("provider login on the desktop shell", () => {
   });
 
   it("discordLogin opens the shell's link flow and never builds an app:// redirect", () => {
-    discordLogin();
+    void discordLogin();
 
     expect(showLinkGate).toHaveBeenCalledTimes(1);
     expect(location.href).toBe(DESKTOP_HREF);
@@ -236,7 +237,7 @@ describe("provider login on the desktop shell", () => {
     });
 
     it("discordLogin shows the update prompt and never navigates", () => {
-      discordLogin();
+      void discordLogin();
 
       expect(showInGameAlert).toHaveBeenCalledTimes(1);
       expect(vi.mocked(showInGameAlert).mock.calls[0][0]).toContain(
@@ -272,7 +273,7 @@ describe("provider login on a shell without Steam (Android)", () => {
   });
 
   it("discordLogin navigates to the API's Discord login, with no update prompt", () => {
-    discordLogin();
+    void discordLogin();
 
     expect(showInGameAlert).not.toHaveBeenCalled();
     expect(location.href).toBe(
@@ -332,7 +333,7 @@ describe("provider login on the web", () => {
   });
 
   it("discordLogin navigates to the API's Discord login with the page as redirect_uri", () => {
-    discordLogin();
+    void discordLogin();
 
     expect(location.href).toBe(
       `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
@@ -617,5 +618,256 @@ describe("Google with the Android shell's native sheet", () => {
 
       expect(signIn).not.toHaveBeenCalled();
     });
+  });
+});
+
+// Discord in the Android and iOS apps on a shell with native Discord sign-in
+// (window.openfrontDesktop.discord.signIn). Inside the WebView Discord's web
+// OAuth has no Discord session, so both buttons take an authorization code
+// from the shell and post it to the API instead of redirecting.
+describe("Discord with the app's native sign-in", () => {
+  const API = "https://api.openfront.dev";
+  const OK = { status: "ok", code: "auth-code", codeVerifier: "verifier" };
+  let location: {
+    href: string;
+    hash: string;
+    reload: ReturnType<typeof vi.fn>;
+  };
+  let signIn: ReturnType<typeof vi.fn>;
+
+  function alertKey(): string {
+    expect(showInGameAlert).toHaveBeenCalledTimes(1);
+    return vi.mocked(showInGameAlert).mock.calls[0][0];
+  }
+
+  // Answers /auth/refresh with a session (linking needs one) and `endpoint`
+  // with `response`; anything else fails the test.
+  function mockApi(endpoint: string, response: () => Response) {
+    const jwt = sessionJwt();
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `${API}/auth/refresh`) {
+        return new Response(JSON.stringify({ jwt, expiresIn: 900 }), {
+          status: 200,
+        });
+      }
+      if (url === `${API}${endpoint}`) return response();
+      throw new Error(`unexpected fetch ${url}`);
+    });
+  }
+
+  function json(status: number, body: unknown): Response {
+    return new Response(JSON.stringify(body), { status });
+  }
+
+  beforeEach(() => {
+    location = { href: WEB_HREF, hash: "#modal=account", reload: vi.fn() };
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: location,
+    });
+    signIn = vi.fn();
+    (window as unknown as { openfrontDesktop: unknown }).openfrontDesktop = {
+      shell: { version: "1.0.0", api: 7, platform: "ios" },
+      update: {},
+      discord: { signIn },
+    };
+  });
+
+  describe("discordLogin", () => {
+    it("posts the code and verifier to /auth/discord and reloads into the session", async () => {
+      signIn.mockResolvedValue(OK);
+      const fetchMock = mockApi("/auth/discord", () =>
+        json(200, { jwt: sessionJwt(), expiresIn: 900 }),
+      );
+
+      await discordLogin();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`${API}/auth/discord`);
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        code: "auth-code",
+        codeVerifier: "verifier",
+      });
+      // The refresh cookie it sets is what the reloaded page signs in with.
+      expect(init?.credentials).toBe("include");
+      expect(location.reload).toHaveBeenCalledTimes(1);
+      // Never the web redirect.
+      expect(location.href).toBe(WEB_HREF);
+      expect(showInGameAlert).not.toHaveBeenCalled();
+    });
+
+    it("says nothing and sends nothing when the player backs out", async () => {
+      signIn.mockResolvedValue({ status: "cancelled" });
+      const fetchMock = vi.spyOn(globalThis, "fetch");
+
+      await discordLogin();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(showInGameAlert).not.toHaveBeenCalled();
+      expect(location.reload).not.toHaveBeenCalled();
+      expect(location.href).toBe(WEB_HREF);
+    });
+
+    it("shows the generic failure when the shell's sign-in fails", async () => {
+      signIn.mockResolvedValue({ status: "error", code: "failed" });
+      const fetchMock = vi.spyOn(globalThis, "fetch");
+
+      await discordLogin();
+
+      expect(alertKey()).toContain("discord_sign_in_failed");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(location.href).toBe(WEB_HREF);
+    });
+
+    it("tells the player to sign in their usual way and link Discord on email_exists", async () => {
+      signIn.mockResolvedValue(OK);
+      mockApi("/auth/discord", () => json(409, { reason: "email_exists" }));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await discordLogin();
+
+      expect(alertKey()).toContain("login_email_exists");
+      expect(location.reload).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a 400", () => json(400, { error: "Bad Request" })],
+      ["a 401", () => json(401, { error: "Unauthorized" })],
+      ["a 500", () => json(500, { error: "Internal" })],
+      ["a 409 with another reason", () => json(409, { reason: "other" })],
+    ])("shows the generic failure for %s", async (_label, response) => {
+      signIn.mockResolvedValue(OK);
+      mockApi("/auth/discord", response);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await discordLogin();
+
+      expect(alertKey()).toContain("discord_sign_in_failed");
+      expect(location.reload).not.toHaveBeenCalled();
+    });
+
+    it("shows the generic failure when the request never completes", async () => {
+      signIn.mockResolvedValue(OK);
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await discordLogin();
+
+      expect(alertKey()).toContain("discord_sign_in_failed");
+      expect(location.reload).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("linkDiscord", () => {
+    it("posts the code and verifier with the session and returns through link=discord", async () => {
+      signIn.mockResolvedValue(OK);
+      const fetchMock = mockApi("/auth/discord/link", () =>
+        json(200, { linked: true }),
+      );
+      const replaceState = vi
+        .spyOn(history, "replaceState")
+        .mockImplementation(() => {});
+
+      await expect(linkDiscord()).resolves.toBe(true);
+
+      const linkCall = fetchMock.mock.calls.find(
+        ([input]) => String(input) === `${API}/auth/discord/link`,
+      );
+      expect(linkCall).toBeDefined();
+      const init = linkCall![1];
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("Authorization")).toMatch(
+        /^Bearer /,
+      );
+      expect(JSON.parse(String(init?.body))).toEqual({
+        code: "auth-code",
+        codeVerifier: "verifier",
+      });
+      expect(replaceState).toHaveBeenCalledWith(
+        null,
+        "",
+        "#modal=account&link=discord",
+      );
+      expect(location.reload).toHaveBeenCalledTimes(1);
+      expect(showInGameAlert).not.toHaveBeenCalled();
+    });
+
+    it("says the Discord account belongs to another player on already_linked", async () => {
+      signIn.mockResolvedValue(OK);
+      mockApi("/auth/discord/link", () =>
+        json(409, { reason: "already_linked" }),
+      );
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await expect(linkDiscord()).resolves.toBe(true);
+
+      expect(alertKey()).toContain("link_discord_already_linked");
+      expect(location.reload).not.toHaveBeenCalled();
+    });
+
+    it("shows the generic link failure for any other refusal", async () => {
+      signIn.mockResolvedValue(OK);
+      mockApi("/auth/discord/link", () => json(401, { error: "Unauthorized" }));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await expect(linkDiscord()).resolves.toBe(true);
+
+      expect(alertKey()).toContain("link_discord_error");
+      expect(location.reload).not.toHaveBeenCalled();
+    });
+
+    it("shows the generic link failure when the shell's sign-in fails", async () => {
+      signIn.mockResolvedValue({ status: "error", code: "failed" });
+      const fetchMock = mockApi("/auth/discord/link", () =>
+        json(200, { linked: true }),
+      );
+
+      await expect(linkDiscord()).resolves.toBe(true);
+
+      expect(alertKey()).toContain("link_discord_error");
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/auth/discord/link"),
+        ),
+      ).toBe(false);
+    });
+
+    it("says nothing and sends nothing when the player backs out", async () => {
+      signIn.mockResolvedValue({ status: "cancelled" });
+      const fetchMock = mockApi("/auth/discord/link", () =>
+        json(200, { linked: true }),
+      );
+
+      await expect(linkDiscord()).resolves.toBe(true);
+
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/auth/discord/link"),
+        ),
+      ).toBe(false);
+      expect(showInGameAlert).not.toHaveBeenCalled();
+    });
+
+    it("returns false without opening the sign-in when logged out", async () => {
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+
+      await expect(linkDiscord()).resolves.toBe(false);
+
+      expect(signIn).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("Discord without native sign-in", () => {
+  it("linkDiscord returns false and never fetches", async () => {
+    stubLocation(WEB_HREF);
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+
+    await expect(linkDiscord()).resolves.toBe(false);
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

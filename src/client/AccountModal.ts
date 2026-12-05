@@ -28,6 +28,7 @@ import { appleLogin, appleSignInAvailable, linkApple } from "./AppleSignIn";
 import {
   discordLogin,
   googleLogin,
+  linkDiscord,
   linkGoogle,
   linkSteam,
   logOut,
@@ -63,7 +64,11 @@ import { modalHeader } from "./components/ui/ModalHeader";
 import { steamGlyph, steamLinkButton } from "./components/ui/SteamLinkButton";
 import { xpProgressText } from "./components/XpBar";
 import { fetchCosmetics } from "./Cosmetics";
-import { desktopLinkGate, isSteamShell } from "./DesktopShell";
+import {
+  desktopDiscordSignIn,
+  desktopLinkGate,
+  isSteamShell,
+} from "./DesktopShell";
 import { gamePortal, type PortalUser } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
 import "./GameStatsModal";
@@ -965,8 +970,8 @@ export class AccountModal extends BaseModal {
               account_name: me.google.email,
             })}
           </div>
-          ${this.renderCurrency()} ${this.renderAppleLink()}
-          ${this.renderSteamLink()}
+          ${this.renderCurrency()} ${this.renderDiscordLink()}
+          ${this.renderAppleLink()} ${this.renderSteamLink()}
         </div>
       `;
     } else if (me?.email) {
@@ -977,8 +982,9 @@ export class AccountModal extends BaseModal {
               account_name: me.email,
             })}
           </div>
-          ${this.renderCurrency()} ${this.renderGoogleLink()}
-          ${this.renderAppleLink()} ${this.renderSteamLink()}
+          ${this.renderCurrency()} ${this.renderDiscordLink()}
+          ${this.renderGoogleLink()} ${this.renderAppleLink()}
+          ${this.renderSteamLink()}
         </div>
       `;
     } else if (me?.apple) {
@@ -990,8 +996,8 @@ export class AccountModal extends BaseModal {
           <div class="text-white text-lg font-medium">
             ${translateText("account_modal.signed_in_with_apple")}
           </div>
-          ${this.renderCurrency()} ${this.renderGoogleLink()}
-          ${this.renderSteamLink()}
+          ${this.renderCurrency()} ${this.renderDiscordLink()}
+          ${this.renderGoogleLink()} ${this.renderSteamLink()}
         </div>
       `;
     } else if (me?.steam) {
@@ -1005,6 +1011,29 @@ export class AccountModal extends BaseModal {
       `;
     }
     return html``;
+  }
+
+  // The button to link Discord, in the apps with native Discord sign-in only
+  // (see linkDiscord). A Discord account never reaches it: renderLoggedInAs
+  // takes the Discord branch first.
+  private renderDiscordLink(): TemplateResult {
+    if (this.userMeResponse?.user?.discord) return html``;
+    if (desktopDiscordSignIn() === null) return html``;
+    return html`
+      <button
+        @click=${this.handleLinkDiscord}
+        class="w-full px-6 py-3 text-white bg-[#5865F2] hover:bg-[#4752C4] border border-transparent rounded-xl focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#5865F2] transition-colors duration-200 flex items-center justify-center gap-3 shadow-lg"
+      >
+        <img
+          src=${assetUrl("images/DiscordLogo.svg")}
+          alt="Discord"
+          class="w-5 h-5"
+        />
+        <span class="font-bold tracking-wide"
+          >${translateText("account_modal.link_discord")}</span
+        >
+      </button>
+    `;
   }
 
   // Show the Google link state: a confirmation line when a Google account is
@@ -1398,7 +1427,7 @@ export class AccountModal extends BaseModal {
   }
 
   private handleDiscordLogin() {
-    discordLogin();
+    void discordLogin();
   }
 
   private handleGoogleLogin() {
@@ -1416,6 +1445,12 @@ export class AccountModal extends BaseModal {
   private handleLinkApple = async (): Promise<void> => {
     if (!(await linkApple())) {
       await showInGameAlert(translateText("account_modal.link_apple_error"));
+    }
+  };
+
+  private handleLinkDiscord = async (): Promise<void> => {
+    if (!(await linkDiscord())) {
+      await showInGameAlert(translateText("account_modal.link_discord_error"));
     }
   };
 

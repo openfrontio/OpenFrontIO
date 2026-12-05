@@ -11,6 +11,7 @@ import type {
   SessionFailureKind,
 } from "./DesktopShell";
 import {
+  desktopDiscordSignIn,
   desktopGoogleSignIn,
   desktopLinkGate,
   isDesktopShell,
@@ -126,10 +127,109 @@ function startDesktopLinkFlow(): boolean {
   return false;
 }
 
-export function discordLogin() {
+export async function discordLogin(): Promise<void> {
   if (startDesktopLinkFlow()) return;
+  // The Android and iOS apps' native sign-in, where the app has it (see
+  // desktopDiscordSignIn); an app without it keeps the redirect below.
+  const signIn = desktopDiscordSignIn();
+  if (signIn !== null) {
+    const result = await signIn();
+    if (result.status === "ok") {
+      await discordCodeLogin(result.code, result.codeVerifier);
+    } else if (result.status === "error") {
+      void showInGameAlert(
+        translateText("account_modal.discord_sign_in_failed"),
+      );
+    }
+    return;
+  }
   const redirectUri = encodeURIComponent(window.location.href);
   window.location.href = `${getApiBase()}/auth/login/discord?redirect_uri=${redirectUri}`;
+}
+
+async function discordCodeLogin(
+  code: string,
+  codeVerifier: string,
+): Promise<void> {
+  try {
+    const response = await fetch(`${getApiBase()}/auth/discord`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, codeVerifier }),
+      credentials: "include",
+    });
+    if (response.ok) {
+      // The response set the refresh cookie, as for Google's native sheet.
+      window.location.reload();
+      return;
+    }
+    console.error("Discord sign-in failed", response.status);
+    const body = await response.json().catch(() => null);
+    void showInGameAlert(
+      translateText(
+        response.status === 409 &&
+          (body as { reason?: unknown } | null)?.reason === "email_exists"
+          ? "account_modal.login_email_exists"
+          : "account_modal.discord_sign_in_failed",
+      ),
+    );
+  } catch (e) {
+    console.warn("Discord sign-in failed", e);
+    void showInGameAlert(translateText("account_modal.discord_sign_in_failed"));
+  }
+}
+
+// Link Discord to the signed-in player, in the apps with native Discord
+// sign-in only: elsewhere there is no Discord link flow, and the button is not
+// shown. Returns false only when it cannot start (no native sign-in, or not
+// signed in); every other outcome is reported here, like linkApple.
+export async function linkDiscord(): Promise<boolean> {
+  const signIn = desktopDiscordSignIn();
+  if (signIn === null) return false;
+  const authHeader = await getAuthHeader();
+  if (authHeader === "") return false;
+  const result = await signIn();
+  if (result.status === "cancelled") return true;
+  if (result.status === "error") {
+    void showInGameAlert(translateText("account_modal.link_discord_error"));
+    return true;
+  }
+  try {
+    const response = await fetch(`${getApiBase()}/auth/discord/link`, {
+      method: "POST",
+      headers: {
+        Authorization: authHeader,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        code: result.code,
+        codeVerifier: result.codeVerifier,
+      }),
+    });
+    if (response.ok) {
+      // Come back the way the other link flows do: a fresh page carrying
+      // `link=discord`, which consumeLinkResult announces.
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      params.set("link", "discord");
+      history.replaceState(null, "", `#${params}`);
+      window.location.reload();
+      return true;
+    }
+    console.error("Discord link failed", response.status);
+    const body = await response.json().catch(() => null);
+    void showInGameAlert(
+      translateText(
+        response.status === 409 &&
+          (body as { reason?: unknown } | null)?.reason === "already_linked"
+          ? "account_modal.link_discord_already_linked"
+          : "account_modal.link_discord_error",
+      ),
+    );
+  } catch (e) {
+    console.warn("Discord link failed", e);
+    void showInGameAlert(translateText("account_modal.link_discord_error"));
+  }
+  return true;
 }
 
 export async function googleLogin(): Promise<void> {
