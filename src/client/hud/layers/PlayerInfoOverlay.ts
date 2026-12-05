@@ -940,11 +940,24 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
     </div>`;
   }
 
-  // A troop fill ended its glide: the bar takes what changed meanwhile.
+  // A troop fill ended its glide: once both have, the bar takes what changed
+  // meanwhile.
   private onTroopGlideEnd = (event: TransitionEvent) => {
     if (!(event.target as Element).hasAttribute("data-troop-fill")) return;
-    if (this.troopGlide.settle()) this.requestUpdate();
+    if (this.troopGlide.check(this.troopFills(), { ended: true })) {
+      this.requestUpdate();
+    }
   };
+
+  private troopFills() {
+    return this.querySelectorAll("[data-troop-fill]");
+  }
+
+  // The card hid, or shows another player's bar drawn anew: a glide that
+  // can't run any more ends here.
+  updated() {
+    if (this.troopGlide.check(this.troopFills())) this.requestUpdate();
+  }
 
   private renderTroopBar(
     totalTroops: number,

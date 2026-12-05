@@ -36,6 +36,31 @@ export class BarGlide {
     return { lengths, glide };
   }
 
+  /**
+   * After a render, or when a fill ends its transition: a glide is over once
+   * none of the bar's fills is running one, whether it ended, the fills were
+   * drawn anew (a new element doesn't transition) or the bar was removed.
+   * An end from an earlier glide, arriving once a new one has started, finds
+   * the new one running. True if the bar has to draw again to catch up.
+   */
+  check(fills: Iterable<Element>, { ended = false } = {}): boolean {
+    if (!this.gliding) return false;
+    let drawn = false;
+    for (const fill of fills) {
+      drawn = true;
+      // Without the Web Animations API, only a fill's end event tells.
+      if (typeof fill.getAnimations !== "function") {
+        return ended && this.settle();
+      }
+      if (fill.getAnimations().length > 0) return false;
+    }
+    if (!drawn) {
+      this.forget();
+      return false;
+    }
+    return this.settle();
+  }
+
   /** The glide ended. True if the bar has to draw again to catch up. */
   settle(): boolean {
     const was = this.gliding;

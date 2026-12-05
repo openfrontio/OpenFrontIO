@@ -411,6 +411,7 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   updated() {
+    if (this.troopGlide.check(this.troopFills())) this.requestUpdate();
     const layer = this.querySelector<HTMLElement>("[data-gold-pop-layer]");
     if (layer === null) return;
     const chip = layer.parentElement!;
@@ -680,11 +681,18 @@ export class ControlPanel extends LitElement implements Controller {
     return { greenPercent, orangePercent };
   }
 
-  // A troop fill ended its glide: the bar takes what changed meanwhile.
+  // A troop fill ended its glide: once both have, the bar takes what changed
+  // meanwhile.
   private onTroopGlideEnd = (event: TransitionEvent) => {
     if (!(event.target as Element).hasAttribute("data-troop-fill")) return;
-    if (this.troopGlide.settle()) this.requestUpdate();
+    if (this.troopGlide.check(this.troopFills(), { ended: true })) {
+      this.requestUpdate();
+    }
   };
+
+  private troopFills() {
+    return this.querySelectorAll("[data-troop-fill]");
+  }
 
   private renderTroopBar() {
     // Troops above a shrunken cap drain away: the rate is then below zero.
