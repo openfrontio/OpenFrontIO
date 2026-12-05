@@ -33,6 +33,8 @@ import {
   PublicCreatorSchema,
   PublicPlayerGamesResponse,
   PublicPlayerGamesResponseSchema,
+  ColourSetOffer,
+  ColourSetOffersResponseSchema,
   PurchasePackResponse,
   PurchasePackResponseSchema,
   PutCreatorResponseSchema,
@@ -1507,6 +1509,120 @@ export async function purchaseWithCurrency(
     };
   } catch (e) {
     console.error("purchaseWithCurrency: request failed", e);
+    return { ok: false, code: "failed" };
+  }
+}
+
+// GET /shop/colour-set-offers: the signed-in player's open colour-set offers
+// (see ColourSetOfferSchema). false when it can't be read; callers then show
+// no offer.
+export async function fetchColourSetOffers(): Promise<
+  ColourSetOffer[] | false
+> {
+  try {
+    const response = await fetch(`${getApiBase()}/shop/colour-set-offers`, {
+      headers: { Authorization: await getAuthHeader() },
+    });
+    if (!response.ok) {
+      console.warn("fetchColourSetOffers: request failed", response.status);
+      return false;
+    }
+    const parsed = ColourSetOffersResponseSchema.safeParse(
+      await response.json(),
+    );
+    if (!parsed.success) {
+      console.warn("fetchColourSetOffers: Zod validation failed");
+      return false;
+    }
+    return parsed.data.offers;
+  } catch (e) {
+    console.warn("fetchColourSetOffers: request failed", e);
+    return false;
+  }
+}
+
+export type PurchaseColourSetResult =
+  // `amount` is what was charged, when the response says so.
+  | { ok: true; amount?: number }
+  // 403 offer_unavailable: no open offer for the pattern in this currency
+  // (expired, or never opened). Nothing charged.
+  | { ok: false; code: "offer_unavailable" }
+  | { ok: false; code: "insufficient_balance" }
+  | { ok: false; code: "debt"; debt: string }
+  // 409: one or more colours are owned already (also a retry after a
+  // timed-out success). Nothing charged.
+  | { ok: false; code: "already_owned"; ownedFlareNames: string[] }
+  | { ok: false; code: "price_changed"; amount?: number }
+  | { ok: false; code: "failed" };
+
+// POST /shop/purchase/colour-set: buy some or all of a pattern's remaining
+// colours through the colour-set offer, in one transaction. Any error means
+// no debit and no grants.
+export async function purchaseColourSet(
+  patternName: string,
+  colorPaletteNames: string[],
+  currencyType: "hard" | "soft",
+  priceCheck?: PurchasePriceCheck,
+): Promise<PurchaseColourSetResult> {
+  try {
+    const response = await fetch(`${getApiBase()}/shop/purchase/colour-set`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: await getAuthHeader(),
+      },
+      body: JSON.stringify({
+        patternName,
+        colorPaletteNames,
+        currencyType,
+        ...priceCheckFields(priceCheck),
+      }),
+    });
+    if (response.status === 401) {
+      await logOut();
+      return { ok: false, code: "failed" };
+    }
+    if (response.status === 403) {
+      return { ok: false, code: "offer_unavailable" };
+    }
+    if (response.status === 400) {
+      const body = await response.json().catch(() => null);
+      const debt = parseDebtRefusal(body, "purchaseColourSet");
+      if (debt !== undefined) return debt;
+      if (body?.code === "insufficient_balance") {
+        return { ok: false, code: "insufficient_balance" };
+      }
+      console.warn("purchaseColourSet: unrecognised 400 response");
+      return { ok: false, code: "failed" };
+    }
+    if (response.status === 409) {
+      const body = await response.json().catch(() => null);
+      const priceChanged = priceChangedRefusal(body);
+      if (priceChanged !== null) return priceChanged;
+      const owned: unknown = body?.ownedFlareNames;
+      return {
+        ok: false,
+        code: "already_owned",
+        ownedFlareNames: Array.isArray(owned)
+          ? owned.filter((f): f is string => typeof f === "string")
+          : [],
+      };
+    }
+    if (!response.ok) {
+      console.error("purchaseColourSet: request failed", response.status);
+      return { ok: false, code: "failed" };
+    }
+    const body = await response.json().catch(() => null);
+    const amount = Number(body?.amount);
+    return {
+      ok: true,
+      amount:
+        typeof body?.amount === "string" && Number.isFinite(amount)
+          ? amount
+          : undefined,
+    };
+  } catch (e) {
+    console.error("purchaseColourSet: request failed", e);
     return { ok: false, code: "failed" };
   }
 }

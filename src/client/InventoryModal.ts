@@ -8,6 +8,7 @@ import {
   effectiveCardBackground,
   isNukeExplosionEffect,
   ownsPlayerCard,
+  Pattern,
   Skin,
 } from "@openfront/shared/CosmeticSchemas";
 import type { TemplateResult } from "lit";
@@ -17,6 +18,7 @@ import Countries from "resources/countries.json" with { type: "json" };
 import { getUserMe } from "./Api";
 import { currentPublicId, userAuth } from "./Auth";
 import "./components/baseComponents/Button";
+import "./components/ColourSetOfferBadge";
 import { BaseModal } from "./components/BaseModal";
 import {
   cosmeticDisplayName,
@@ -894,6 +896,14 @@ export class InventoryModal extends BaseModal {
       .activeVariantKey=${entry.resolved.key}
       .state=${entry.state}
       .free=${entry.free}
+      .footerAction=${
+        entry.resolved.type === "pattern" && entry.resolved.cosmetic !== null
+          ? html`<colour-set-offer-badge
+              .pattern=${entry.resolved.cosmetic as Pattern}
+              .palettes=${this.cosmetics?.colorPalettes ?? {}}
+            ></colour-set-offer-badge>`
+          : null
+      }
       .onActivate=${(item: ResolvedCosmetic) =>
         this.activate(item, entry.state, slot)}
       .onVariantActivate=${(item: ResolvedCosmetic) =>
