@@ -1,5 +1,6 @@
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
+import { PATCHNOTES_VERSION, patchNotesUrl } from "../PatchNotes";
 import { translateText } from "../Utils";
 
 // GrosFront: a private server's home page -- the username and the game
@@ -43,6 +44,15 @@ export class PlayPage extends LitElement {
         </section>
 
         <game-mode-selector class="w-full"></game-mode-selector>
+
+        <!-- The version opens the patch notes. -->
+        <a
+          id="patchnotes-link"
+          href=${patchNotesUrl()}
+          title=${translateText("main.patch_notes")}
+          class="gf-label text-[0.65rem] sm:text-xs hover:text-white transition-colors"
+          >v${PATCHNOTES_VERSION} · ${translateText("main.patch_notes")}</a
+        >
       </div>
     `;
   }

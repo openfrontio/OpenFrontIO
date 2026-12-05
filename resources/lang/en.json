@@ -2127,6 +2127,7 @@
   "main": {
     "account": "Account",
     "callsign": "Callsign",
+    "patch_notes": "Patch notes",
     "clans": "Clans",
     "copyright": "© OpenFront™ and Contributors",
     "create": "Create Lobby",
