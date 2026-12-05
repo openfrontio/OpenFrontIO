@@ -1069,7 +1069,8 @@
     "mine": "My maps",
     "mine_empty": "You haven't published a map yet.",
     "shared": "Shared",
-    "shared_empty": "No maps have been shared yet."
+    "shared_empty": "No maps have been shared yet.",
+    "tab": "Custom"
   },
   "desktop_gate": {
     "back_to_game": "Back to Game",
@@ -2127,7 +2128,8 @@
       "deleted": "Preset deleted",
       "load": "Load",
       "loaded": "Preset loaded",
-      "no_presets": "No saved presets",
+      "no_custom_map": "Presets can't save a custom map. Pick a stock map first.",
+    "no_presets": "No saved presets",
       "placeholder": "Preset name...",
       "save": "Save Current",
       "save_failed": "Failed to save preset",
@@ -2216,7 +2218,6 @@
     "clearwaterlakes": "Clearwater Lakes",
     "conakry": "Conakry",
     "crimea": "Crimea",
-    "custom": "Custom",
     "danishstraits": "Danish Straits",
     "deglaciatedantarctica": "Deglaciated Antarctica",
     "didier": "Didier",

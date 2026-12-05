@@ -988,6 +988,12 @@ export class SinglePlayerModal extends BaseModal {
   };
 
   private handlePresetSave = (e: CustomEvent<string>) => {
+    // A preset names a stock map; with a custom map picked it would save
+    // selectedMap, which isn't the map on screen.
+    if (this.customMap !== null) {
+      showToast(translateText("lobby_config.preset.no_custom_map"), "red");
+      return;
+    }
     const name = e.detail;
     const config = this.exportPresetConfig();
     const updated = saveLobbyPreset(name, config, this.userSettings);

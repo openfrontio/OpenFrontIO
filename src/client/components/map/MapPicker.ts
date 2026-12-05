@@ -370,7 +370,7 @@ export class MapPicker extends LitElement {
                         ? null
                         : this.renderTabButton(
                             "custom",
-                            translateText("map.custom"),
+                            translateText("custom_maps.tab"),
                           )
                     }
                   </div>

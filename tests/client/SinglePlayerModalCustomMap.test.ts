@@ -118,6 +118,17 @@ describe("SinglePlayerModal custom maps", () => {
     expect(config.gameMapSize).toBe(GameMapSize.Compact);
   });
 
+  it("won't save a preset while a custom map is picked", async () => {
+    const { modal } = createModal();
+    modal.selectedMap = GameMapType.World;
+    await pick(modal);
+    const before = modal.lobbyPresets;
+
+    modal.handlePresetSave(new CustomEvent("preset-save", { detail: "X" }));
+
+    expect(modal.lobbyPresets).toBe(before);
+  });
+
   it("plays a stock map picked after a custom one", async () => {
     const { modal, joins } = createModal();
     await pick(modal);

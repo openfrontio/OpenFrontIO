@@ -1,4 +1,9 @@
-import { html, LitElement, type TemplateResult } from "lit";
+import {
+  html,
+  LitElement,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { translateText } from "../Utils";
 import { scenarioThumbnailUrl } from "./ScenarioName";
@@ -56,6 +61,14 @@ export class CustomMapList extends LitElement {
     super.connectedCallback();
     if (this.signedIn) void this.loadMine();
     void this.loadShared();
+  }
+
+  protected willUpdate(changed: PropertyValues<this>): void {
+    // Signing in while the list is open lists one's own maps then; the
+    // first render's is connectedCallback's.
+    if (changed.has("signedIn") && this.signedIn && this.hasUpdated) {
+      void this.loadMine();
+    }
   }
 
   disconnectedCallback(): void {

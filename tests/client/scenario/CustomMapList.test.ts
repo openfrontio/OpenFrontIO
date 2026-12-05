@@ -73,6 +73,7 @@ describe("<custom-map-list>", () => {
     const el = await list(true);
 
     expect(api.listPublishedScenarios).toHaveBeenCalledWith(1, 20, "map");
+    expect(picker.myPublishedMaps).toHaveBeenCalledTimes(1);
     expect(ids(el, "[data-my-maps]")).toEqual([entry(2).id]);
     // The player's own map isn't listed again among the shared ones.
     expect(ids(el, "[data-shared-maps]")).toEqual([entry(1).id]);
@@ -86,6 +87,18 @@ describe("<custom-map-list>", () => {
     expect(picker.myPublishedMaps).not.toHaveBeenCalled();
     expect(el.querySelector("[data-my-maps]")).toBeNull();
     expect(ids(el, "[data-shared-maps]")).toEqual([entry(1).id, entry(2).id]);
+  });
+
+  it("lists the player's own maps once they sign in with the list open", async () => {
+    const el = await list(false);
+    expect(picker.myPublishedMaps).not.toHaveBeenCalled();
+
+    el.signedIn = true;
+    await flush();
+    await el.updateComplete;
+
+    expect(picker.myPublishedMaps).toHaveBeenCalledTimes(1);
+    expect(ids(el, "[data-my-maps]")).toEqual([entry(2).id]);
   });
 
   it("asks the modal to play the map picked", async () => {
