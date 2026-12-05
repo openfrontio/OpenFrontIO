@@ -8,6 +8,7 @@ sur https://github.com/Macsig74/GrosFront (branche de travail `feature/airports`
 ## 1. Le jeu
 
 ### Aéroports et avions
+
 - **Aéroport** : nouveau bâtiment, constructible sur son propre territoire. Chaque
   aéroport coûte plus cher que le précédent (2 M, puis 3,5 M, jusqu'à un plafond
   de 8 M). Sa portée grandit avec son niveau.
@@ -23,6 +24,7 @@ sur https://github.com/Macsig74/GrosFront (branche de travail `feature/airports`
   en jeu.
 
 ### Correction des parachutistes : la tête de pont (commit `9818c6d`)
+
 - **Problème** : un largage en plein territoire ennemi donne une zone sans côte ni
   terre libre autour. La règle d'annexion du jeu donne alors la zone à l'ennemi qui
   l'entoure, quel que soit le nombre de troupes (même 2 M).
@@ -49,9 +51,11 @@ sur https://github.com/Macsig74/GrosFront (branche de travail `feature/airports`
 ## 3. Hébergement sur le Raspberry Pi
 
 ### Architecture
+
 ```
 ami ──HTTPS──> ta box (ports 80, 443) ──> Pi : Caddy (certificat) ──> jeu
 ```
+
 - Pas de Cloudflare Tunnel, pas d'API OpenFront : GrosFront ne dépend que du Pi.
 - Les boutons **Créer / Rejoindre** ne sont plus jamais grisés : la liste de
   serveurs d'OpenFront est désactivée (drapeau `serverListApiEnabled = false`),
@@ -64,6 +68,7 @@ ami ──HTTPS──> ta box (ports 80, 443) ──> Pi : Caddy (certificat) �
 - **Box** : ports 80 et 443 redirigés vers le Pi (`192.168.1.115`).
 
 ### Image Docker
+
 - Le Pi ne compile rien. **GitHub Actions** construit l'image `linux/arm64` à chaque
   push sur `main` (`.github/workflows/grosfront-image.yml`) et la publie sur
   `ghcr.io/macsig74/grosfront`. Compter 10 à 25 minutes.
@@ -73,6 +78,7 @@ ami ──HTTPS──> ta box (ports 80, 443) ──> Pi : Caddy (certificat) �
 - Les workflows d'OpenFront inutiles ont été supprimés ; `ci.yml` (les tests) reste.
 
 ### Fichiers du Pi
+
 - `selfhost/pi/docker-compose.yml` : services `game` et `caddy`.
 - `selfhost/pi/env.example`, `selfhost/pi/README.md` (guide pas à pas),
   `selfhost/Caddyfile`, `selfhost/README.md`.
@@ -87,6 +93,7 @@ ami ──HTTPS──> ta box (ports 80, 443) ──> Pi : Caddy (certificat) �
   correction des parachutistes. Disque 28 % utilisé, environ 2,8 Go de mémoire libre.
 
 ### Mettre à jour plus tard
+
 1. Pousser le code sur `main` et attendre que l'action GitHub « GrosFront image » soit verte.
 2. Sur le Pi :
    ```sh
@@ -99,6 +106,7 @@ ami ──HTTPS──> ta box (ports 80, 443) ──> Pi : Caddy (certificat) �
 3. Recharger la page avec **Ctrl+F5**.
 
 ### Commandes utiles
+
 ```sh
 docker compose ps                 # état des conteneurs
 docker compose logs -f game       # journaux du jeu
