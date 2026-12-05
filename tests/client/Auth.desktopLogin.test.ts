@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   discordLogin,
   googleLogin,
-  linkDiscord,
   linkGoogle,
   logOut,
 } from "../../src/client/Auth";
@@ -759,115 +758,5 @@ describe("Discord with the app's native sign-in", () => {
       expect(alertKey()).toContain("discord_sign_in_failed");
       expect(location.reload).not.toHaveBeenCalled();
     });
-  });
-
-  describe("linkDiscord", () => {
-    it("posts the code and verifier with the session and returns through link=discord", async () => {
-      signIn.mockResolvedValue(OK);
-      const fetchMock = mockApi("/auth/discord/link", () =>
-        json(200, { linked: true }),
-      );
-      const replaceState = vi
-        .spyOn(history, "replaceState")
-        .mockImplementation(() => {});
-
-      await expect(linkDiscord()).resolves.toBe(true);
-
-      const linkCall = fetchMock.mock.calls.find(
-        ([input]) => String(input) === `${API}/auth/discord/link`,
-      );
-      expect(linkCall).toBeDefined();
-      const init = linkCall![1];
-      expect(init?.method).toBe("POST");
-      expect(new Headers(init?.headers).get("Authorization")).toMatch(
-        /^Bearer /,
-      );
-      expect(JSON.parse(String(init?.body))).toEqual({
-        code: "auth-code",
-        codeVerifier: "verifier",
-      });
-      expect(replaceState).toHaveBeenCalledWith(
-        null,
-        "",
-        "#modal=account&link=discord",
-      );
-      expect(location.reload).toHaveBeenCalledTimes(1);
-      expect(showInGameAlert).not.toHaveBeenCalled();
-    });
-
-    it("says the Discord account belongs to another player on already_linked", async () => {
-      signIn.mockResolvedValue(OK);
-      mockApi("/auth/discord/link", () =>
-        json(409, { reason: "already_linked" }),
-      );
-      vi.spyOn(console, "error").mockImplementation(() => {});
-
-      await expect(linkDiscord()).resolves.toBe(true);
-
-      expect(alertKey()).toContain("link_discord_already_linked");
-      expect(location.reload).not.toHaveBeenCalled();
-    });
-
-    it("shows the generic link failure for any other refusal", async () => {
-      signIn.mockResolvedValue(OK);
-      mockApi("/auth/discord/link", () => json(401, { error: "Unauthorized" }));
-      vi.spyOn(console, "error").mockImplementation(() => {});
-
-      await expect(linkDiscord()).resolves.toBe(true);
-
-      expect(alertKey()).toContain("link_discord_error");
-      expect(location.reload).not.toHaveBeenCalled();
-    });
-
-    it("shows the generic link failure when the shell's sign-in fails", async () => {
-      signIn.mockResolvedValue({ status: "error", code: "failed" });
-      const fetchMock = mockApi("/auth/discord/link", () =>
-        json(200, { linked: true }),
-      );
-
-      await expect(linkDiscord()).resolves.toBe(true);
-
-      expect(alertKey()).toContain("link_discord_error");
-      expect(
-        fetchMock.mock.calls.some(([input]) =>
-          String(input).includes("/auth/discord/link"),
-        ),
-      ).toBe(false);
-    });
-
-    it("says nothing and sends nothing when the player backs out", async () => {
-      signIn.mockResolvedValue({ status: "cancelled" });
-      const fetchMock = mockApi("/auth/discord/link", () =>
-        json(200, { linked: true }),
-      );
-
-      await expect(linkDiscord()).resolves.toBe(true);
-
-      expect(
-        fetchMock.mock.calls.some(([input]) =>
-          String(input).includes("/auth/discord/link"),
-        ),
-      ).toBe(false);
-      expect(showInGameAlert).not.toHaveBeenCalled();
-    });
-
-    it("returns false without opening the sign-in when logged out", async () => {
-      vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
-
-      await expect(linkDiscord()).resolves.toBe(false);
-
-      expect(signIn).not.toHaveBeenCalled();
-    });
-  });
-});
-
-describe("Discord without native sign-in", () => {
-  it("linkDiscord returns false and never fetches", async () => {
-    stubLocation(WEB_HREF);
-    const fetchMock = vi.spyOn(globalThis, "fetch");
-
-    await expect(linkDiscord()).resolves.toBe(false);
-
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

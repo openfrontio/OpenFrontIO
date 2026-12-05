@@ -179,59 +179,6 @@ async function discordCodeLogin(
   }
 }
 
-// Link Discord to the signed-in player, in the apps with native Discord
-// sign-in only: elsewhere there is no Discord link flow, and the button is not
-// shown. Returns false only when it cannot start (no native sign-in, or not
-// signed in); every other outcome is reported here, like linkApple.
-export async function linkDiscord(): Promise<boolean> {
-  const signIn = desktopDiscordSignIn();
-  if (signIn === null) return false;
-  const authHeader = await getAuthHeader();
-  if (authHeader === "") return false;
-  const result = await signIn();
-  if (result.status === "cancelled") return true;
-  if (result.status === "error") {
-    void showInGameAlert(translateText("account_modal.link_discord_error"));
-    return true;
-  }
-  try {
-    const response = await fetch(`${getApiBase()}/auth/discord/link`, {
-      method: "POST",
-      headers: {
-        Authorization: authHeader,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        code: result.code,
-        codeVerifier: result.codeVerifier,
-      }),
-    });
-    if (response.ok) {
-      // Come back the way the other link flows do: a fresh page carrying
-      // `link=discord`, which consumeLinkResult announces.
-      const params = new URLSearchParams(window.location.hash.slice(1));
-      params.set("link", "discord");
-      history.replaceState(null, "", `#${params}`);
-      window.location.reload();
-      return true;
-    }
-    console.error("Discord link failed", response.status);
-    const body = await response.json().catch(() => null);
-    void showInGameAlert(
-      translateText(
-        response.status === 409 &&
-          (body as { reason?: unknown } | null)?.reason === "already_linked"
-          ? "account_modal.link_discord_already_linked"
-          : "account_modal.link_discord_error",
-      ),
-    );
-  } catch (e) {
-    console.warn("Discord link failed", e);
-    void showInGameAlert(translateText("account_modal.link_discord_error"));
-  }
-  return true;
-}
-
 export async function googleLogin(): Promise<void> {
   if (startDesktopLinkFlow()) return;
   // Past the Steam shell, so this is the Android app.
