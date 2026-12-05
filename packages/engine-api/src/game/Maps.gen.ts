@@ -8,6 +8,7 @@ export enum GameMapType {
   Africa = "Africa", // map-generator/assets/maps/africa/info.json
   Alps = "Alps", // map-generator/assets/maps/alps/info.json
   AmazonRiver = "Amazon River", // map-generator/assets/maps/amazonriver/info.json
+  Americas = "Americas", // map-generator/assets/maps/americas/info.json
   Antarctica = "Antarctica", // map-generator/assets/maps/antarctica/info.json
   ArchipelagoSea = "ArchipelagoSea", // map-generator/assets/maps/archipelagosea/info.json
   Arctic = "Arctic", // map-generator/assets/maps/arctic/info.json
@@ -319,6 +320,17 @@ export const maps: readonly MapInfo[] = [
     author: "FloPinguin",
     descriptionKey: "map_description.amazonriver",
     location: { lat: -3.4, lon: -68.6 },
+  },
+  {
+    id: "Americas",
+    type: GameMapType.Americas,
+    translationKey: "map.americas",
+    categories: ["continental", "north_america", "south_america", "new"],
+    defaultNationCount: 85,
+    themes: ["north_america", "south_america"],
+    author: "I Clowned Out",
+    descriptionKey: "map_description.americas",
+    location: { lat: 15, lon: -80 },
   },
   {
     id: "Antarctica",
