@@ -25,10 +25,11 @@
     -1px 0 0 rgb(0 0 0 / 0.55), 0 -1px 0 rgb(0 0 0 / 0.45),
     0 2px 3px rgb(0 0 0 / 0.55);
 
-  /* Same radius as backdrop-blur-sm, which the panels used, and like it the
-     blur stays at any HUD opacity: at 0% a panel is clear glass, so its text
-     stays readable over the map. */
-  --backdrop-blur-hud: 8px;
+  /* The blur stays at any HUD opacity: at 0% a panel is clear glass, so its
+     text stays readable over the map. 4px looks the same as the 8px of
+     backdrop-blur-sm, which the panels used, and costs the browser less on
+     every frame the map moves behind them. */
+  --backdrop-blur-hud: 4px;
 
   --radius-hud-modal: 1.25rem;
 
