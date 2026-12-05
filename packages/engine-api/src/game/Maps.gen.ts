@@ -129,6 +129,7 @@ export enum GameMapType {
   Svalmel = "Svalmel", // map-generator/assets/maps/svalmel/info.json
   TaiwanStrait = "Taiwan Strait", // map-generator/assets/maps/taiwanstrait/info.json
   TheBox = "The Box", // map-generator/assets/maps/thebox/info.json
+  Tidewater = "Tidewater", // map-generator/assets/maps/tidewater/info.json
   TierraDelFuego = "Tierra Del Fuego", // map-generator/assets/maps/tierradelfuego/info.json
   Titan = "Titan", // map-generator/assets/maps/titan/info.json
   Tongass = "Tongass", // map-generator/assets/maps/tongass/info.json
@@ -2591,6 +2592,17 @@ export const maps: readonly MapInfo[] = [
     defaultNationCount: 13,
     forcedModifiers: ["isWaterNukes:75"],
     author: "Sardi",
+  },
+  {
+    id: "Tidewater",
+    type: GameMapType.Tidewater,
+    translationKey: "map.tidewater",
+    categories: ["north_america", "new"],
+    defaultNationCount: 9,
+    themes: ["north_america"],
+    author: "jaziciz",
+    descriptionKey: "map_description.tidewater",
+    location: { lat: 35.7, lon: -76 },
   },
   {
     id: "TierraDelFuego",
