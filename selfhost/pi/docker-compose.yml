@@ -25,6 +25,9 @@ services:
       API_KEY: unused
       # Ranked matchmaking needs OpenFront's API: off.
       RANKED_CHECKIN: "off"
+      # Optional. The "Send to Discord" button of a lobby posts its link here.
+      # A secret: keep it in selfhost/pi/.env, never in git.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
     expose:
       - "80"
 

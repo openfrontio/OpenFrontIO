@@ -65,6 +65,12 @@ import { logger } from "./Logger";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
 import { resolveVerifiedJoin } from "./Privilege";
 
+import {
+  lobbyLink,
+  parseDiscordWebhook,
+  postToDiscord,
+  shareLobbyToDiscord,
+} from "./DiscordShare";
 import { loadGatekeeper } from "./Gatekeeper";
 import { MapPlaylist } from "./MapPlaylist";
 import { setNoStoreHeaders } from "./NoStoreHeaders";
@@ -498,6 +504,57 @@ export async function startWorker() {
   });
 
   registerListingRoute({ app, gm, lobbyService, log });
+
+  // GrosFront: the host posts the lobby link to the Discord webhook.
+  const discordSharedAt = new Map<string, number>();
+  app.post("/api/game/:id/discord", async (req, res) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith("Bearer ")) {
+      return res.status(400).json({ error: "Authorization header required" });
+    }
+    const auth = await verifyClientToken(
+      authHeader.substring("Bearer ".length),
+    );
+    if (auth.type !== "success") {
+      return res.status(401).json({ error: "Invalid token" });
+    }
+    const game = gm.game(req.params.id);
+    if (game === null) {
+      return res.status(404).json({ error: "Game not found" });
+    }
+    const outcome = await shareLobbyToDiscord(
+      {
+        isCreator: (id) => game.isCreator(id),
+        isPublic: () => game.isPublic(),
+        inLobby: () => game.phase() === GamePhase.Lobby && !game.hasStarted(),
+      },
+      auth.persistentId,
+      req.body?.hostName,
+      {
+        webhook: parseDiscordWebhook(ServerEnv.discordWebhookUrl()),
+        post: postToDiscord,
+        link: lobbyLink(
+          ServerEnv.domain(),
+          ServerEnv.workerPath(game.id),
+          game.id,
+        ),
+        now: () => Date.now(),
+        lastShared: () => discordSharedAt.get(game.id),
+        markShared: (at) => {
+          discordSharedAt.set(game.id, at);
+          // Forget old lobbies so the map cannot grow without bound.
+          for (const [id, when] of discordSharedAt) {
+            if (at - when > 10 * 60_000) discordSharedAt.delete(id);
+          }
+        },
+      },
+    );
+    if (outcome.status === 204) {
+      log.info("lobby link posted to discord", { gameID: game.id });
+      return res.status(204).end();
+    }
+    res.status(outcome.status).json(outcome.body);
+  });
 
   // The host of a listed lobby pays (plutonium, charged by the API with the
   // host's token) to put it in the public Special queue, right behind the
