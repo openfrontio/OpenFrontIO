@@ -140,6 +140,8 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
 
   private _isActive = false;
   private readonly troopGlide = new BarGlide();
+  // The player the troop bar was last drawn for.
+  private troopBarPlayer: PlayerView | null = null;
 
   private userSettings = new UserSettings();
 
@@ -755,7 +757,7 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
               </div>
             </div>
             <div translate="no">
-              ${this.renderTroopBar(totalTroops, attackingTroops, maxTroops)}
+              ${this.renderTroopBar(player, totalTroops, attackingTroops, maxTroops)}
             </div>
           </div>
           <!-- Right: Player identity + Units below -->
@@ -960,6 +962,7 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
   }
 
   private renderTroopBar(
+    player: PlayerView,
     totalTroops: number,
     attackingTroops: number,
     maxTroops: number,
@@ -973,6 +976,12 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       0,
       Math.min(100 - greenPercent, orangePercentRaw),
     );
+    // Another player's bar starts at their troops: gliding there from the
+    // last one, it would lag behind the card's numbers.
+    if (player !== this.troopBarPlayer) {
+      this.troopGlide.forget();
+      this.troopBarPlayer = player;
+    }
     const {
       lengths: [green, out],
       glide,
