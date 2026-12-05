@@ -1,22 +1,32 @@
 /**
  * Exports a scenario as a bundle (docs/ScenarioEditor.md, "Finalising for
- * export"). The editing engine writes its terrain out as map files; a
- * second engine on those files replays the rest of the document, is
- * finalised and snapshotted, and is discarded. The editing engine and the
- * document are left as they were, so editing carries on.
+ * export" and "Publishing as a map"). The editing engine writes its terrain
+ * out as map files; for a scenario, a second engine on those files replays
+ * the rest of the document, is finalised and snapshotted, and is discarded.
+ * A map needs only the files, with the document's nations in its manifest.
+ * The editing engine and the document are left as they were, so editing
+ * carries on.
  */
 
 import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
+import {
+  type MapManifest,
+  MapManifestSchema,
+} from "@openfront/engine-api/game/MapManifest";
 import type { GameStartInfo } from "@openfront/engine-api/Schemas";
 import { thumbnailPixels as mapThumbnailPixels } from "@openfront/engine-lib/mapgen/Thumbnail";
 import { WorkerClient } from "../WorkerClient";
 import { editorStartInfo } from "./EditorEngine";
 import {
+  type BundleKind,
   encodeScenarioBundle,
   type ScenarioBundleHeader,
 } from "./ScenarioBundle";
-import type { ScenarioDocument } from "./ScenarioDocument";
+import {
+  mapNationCoordinates,
+  type ScenarioDocument,
+} from "./ScenarioDocument";
 import { replayDocument } from "./ScenarioReplay";
 
 /** The engine export finalises: a worker in the page, a GameRunner in tests. */
@@ -27,10 +37,11 @@ export interface ExportEngine {
 }
 
 /**
- * The gzipped bundle of the document as it is now. `editing` sends a
- * command to the editing engine and resolves with what it returned.
- * `gitCommit` is this build's. Edits made while it runs go only into the
- * live document and engine.
+ * The gzipped bundle of the document as it is now, to play as `kinds`.
+ * `editing` sends a command to the editing engine and resolves with what it
+ * returned. `gitCommit` is this build's. Edits made while it runs go only
+ * into the live document and engine. A map takes the document's name, which
+ * must be one isMapName allows.
  */
 export async function exportScenario(
   doc: ScenarioDocument,
@@ -38,11 +49,13 @@ export async function exportScenario(
   {
     scenario,
     gitCommit,
+    kinds = ["scenario"],
     startEngine = startWorkerEngine,
     renderThumbnail = renderScenarioThumbnail,
   }: {
     scenario: ScenarioBundleHeader["scenario"];
     gitCommit: string;
+    kinds?: BundleKind[];
     startEngine?: (
       start: GameStartInfo,
       files: MapFiles,
@@ -52,21 +65,26 @@ export async function exportScenario(
 ): Promise<Uint8Array> {
   // In one step, so the copy holds exactly the edits the files do.
   const copy = structuredClone(doc);
+  if (kinds.includes("map") && !isMapName(copy.meta.name)) {
+    throw new Error(`"${copy.meta.name}" can't be a map's name`);
+  }
   const files = await editing({ type: "export_terrain" });
   if (files === undefined) throw new Error("export_terrain wrote no files");
 
-  const engine = await startEngine(exportStartInfo(copy), copyFiles(files));
-  let snapshot: Uint8Array;
-  try {
-    const applied: Promise<unknown>[] = [];
-    replayDocument(copy, (c) => applied.push(engine.command(c)), {
-      terrain: false,
-    });
-    applied.push(engine.command({ type: "finalize" }));
-    await Promise.all(applied);
-    snapshot = await engine.snapshot(gitCommit);
-  } finally {
-    engine.close();
+  let snapshot: Uint8Array | null = null;
+  if (kinds.includes("scenario")) {
+    const engine = await startEngine(exportStartInfo(copy), copyFiles(files));
+    try {
+      const applied: Promise<unknown>[] = [];
+      replayDocument(copy, (c) => applied.push(engine.command(c)), {
+        terrain: false,
+      });
+      applied.push(engine.command({ type: "finalize" }));
+      await Promise.all(applied);
+      snapshot = await engine.snapshot(gitCommit);
+    } finally {
+      engine.close();
+    }
   }
 
   return encodeScenarioBundle({
@@ -79,11 +97,39 @@ export async function exportScenario(
         flag,
         playable,
       })),
+      kinds,
     },
-    files,
+    files: kinds.includes("map")
+      ? { ...files, manifest: mapManifest(copy, files.manifest) }
+      : files,
     snapshot,
     thumbnail: await renderThumbnail(files),
   });
+}
+
+/** Whether a document's name can be a map's, as its manifest needs. */
+export function isMapName(name: string): boolean {
+  return MapManifestSchema.shape.name.safeParse(name).success;
+}
+
+/**
+ * The manifest of the document published as a map: its name, and its
+ * nations at their mapNationCoordinates (a random spawn with none).
+ */
+function mapManifest(
+  doc: ScenarioDocument,
+  manifest: MapManifest,
+): MapManifest {
+  const coordinates = mapNationCoordinates(doc);
+  return {
+    ...manifest,
+    name: doc.meta.name,
+    nations: doc.nations.map((n, i) => ({
+      name: n.name,
+      ...(coordinates[i] !== undefined ? { coordinates: coordinates[i] } : {}),
+      ...(n.flag !== null ? { flag: n.flag } : {}),
+    })),
+  };
 }
 
 /** The editor's game with the document's settings, which the snapshot keeps. */

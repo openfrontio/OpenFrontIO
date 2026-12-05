@@ -323,6 +323,11 @@ export class LocalServer {
     if (this.lobbyConfig.gameStartInfo === undefined) {
       throw new Error("missing gameStartInfo");
     }
+    // Nor is a game on a published custom map: anyone can publish a map
+    // that's won in a minute, so it mustn't award XP or achievements.
+    if (this.lobbyConfig.gameStartInfo.config.customMap !== undefined) {
+      return;
+    }
     const startPlayer = this.lobbyConfig.gameStartInfo.players[0];
     const players: PlayerRecord[] = [
       {

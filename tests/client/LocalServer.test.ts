@@ -199,6 +199,38 @@ describe("LocalServer archiving", () => {
     );
     expect(archiveCalls).toEqual([]);
   });
+
+  it("never archives a game on a published custom map", async () => {
+    const info = makeGameStartInfo();
+    info.config.gameMap = "Custom";
+    info.config.customMap = {
+      id: "abcd1234",
+      version: 1,
+      hash: "a".repeat(64),
+    };
+    const server = new LocalServer(
+      {
+        gameStartInfo: info,
+        playerName: "TestUser",
+        playerClanTag: null,
+      } as any,
+      false,
+      new EventBus(),
+    );
+    server.updateCallback(
+      () => {},
+      () => {},
+    );
+    server.start();
+
+    server.onMessage(winnerMsg);
+    server.endGame();
+    await new Promise((r) => setTimeout(r, 10));
+    const archiveCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/archive_singleplayer_game"),
+    );
+    expect(archiveCalls).toEqual([]);
+  });
 });
 
 describe("LocalServer resuming a save", () => {

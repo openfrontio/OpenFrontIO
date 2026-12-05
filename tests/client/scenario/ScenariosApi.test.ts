@@ -342,7 +342,19 @@ describe("ScenariosApi", () => {
       );
       expect(parsed.searchParams.get("page")).toBe("2");
       expect(parsed.searchParams.get("limit")).toBe("20");
+      expect(parsed.searchParams.has("kind")).toBe(false);
       expect(init?.headers?.Authorization).toBeUndefined();
+    });
+
+    it("lists the published maps with kind=map", async () => {
+      fetchMock.mockResolvedValue(
+        json({ scenarios: [PUBLISHED], page: 1, limit: 20 }),
+      );
+      await expect(listPublishedScenarios(1, 20, "map")).resolves.toEqual([
+        PUBLISHED,
+      ]);
+      const parsed = new URL(fetchMock.mock.calls[0][0]);
+      expect(parsed.searchParams.get("kind")).toBe("map");
     });
 
     it("gets a scenario's versions", async () => {

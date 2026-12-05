@@ -26,7 +26,8 @@ describe("Poki wrapper page", () => {
   let poki: Poki;
   let frame: HTMLIFrameElement;
   let replies: Mock<(message: unknown, targetOrigin?: unknown) => void>;
-  let onMessage: Handler;
+  // The page's listeners, by event type.
+  let listeners: Map<string, Handler>;
   let sdkScripts: HTMLScriptElement[];
 
   beforeEach(() => {
@@ -50,12 +51,13 @@ describe("Poki wrapper page", () => {
       sdkScripts.push(node as HTMLScriptElement);
       return node;
     });
+    listeners = new Map();
     frame = document.createElement("iframe");
     document.body.appendChild(frame);
     // oxlint-disable-next-line no-implied-eval -- Running the page's own script is the test.
     new Function("f", "addEventListener", script)(
       frame,
-      (_type: string, handler: Handler) => (onMessage = handler),
+      (type: string, handler: Handler) => listeners.set(type, handler),
     );
     // After the script sets the frame's src, which gives it a new window.
     replies = vi.fn();
@@ -75,7 +77,7 @@ describe("Poki wrapper page", () => {
     args: unknown[] = [],
     options: { origin?: string; source?: Window | null; id?: string } = {},
   ): Promise<void> {
-    onMessage({
+    listeners.get("message")!({
       data: {
         ofPoki: true,
         id: options.id ?? `call-${++nextId}`,
@@ -111,6 +113,20 @@ describe("Poki wrapper page", () => {
     await gameLoad();
     await gameLoad();
     expect(poki.movePill).toHaveBeenCalledExactlyOnceWith(0, 44);
+  });
+
+  it("moves the pill again when Poki shows the game", async () => {
+    await gameLoad();
+    vi.useFakeTimers();
+    try {
+      listeners.get("resize")!({});
+      expect(poki.movePill).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(500);
+      expect(poki.movePill).toHaveBeenCalledTimes(3);
+      expect(poki.movePill).toHaveBeenLastCalledWith(0, 44);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops the gameplay a reloaded game left running", async () => {

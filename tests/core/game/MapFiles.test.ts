@@ -3,12 +3,14 @@ import {
   GameMapSize,
   GameMapType,
 } from "@openfront/engine-api/game/GameTypes";
+import { GameConfigSchema } from "@openfront/engine-api/Schemas";
 import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { createGameRunner } from "@openfront/engine/GameRunner";
 import {
   loadMapFiles,
   mapFilesTransfer,
 } from "@openfront/shared/GameMapLoader";
+import { zb } from "@openfront/zbin";
 import path from "path";
 import { fileURLToPath } from "url";
 import { NodeGameMapLoader } from "../../perf/fullgame/NodeGameMapLoader";
@@ -145,6 +147,44 @@ describe("MapFiles", () => {
     await expect(
       createGameRunner(start, undefined, otherSize, () => {}),
     ).rejects.toThrow(/the files passed are/);
+  });
+
+  test("a published map's game names its version and plays the manifest's nations", async () => {
+    const customMap = {
+      id: "MAPTEST1",
+      version: 3,
+      hash: "ab".repeat(32),
+    };
+    const start = scriptedGameStart({
+      gameMap: CustomGameMap,
+      gameMapSize: GameMapSize.Compact,
+      nations: "default",
+      customMap,
+    });
+    // The record keeps the version, on the wire and in JSON.
+    const Wire = zb.object({ config: GameConfigSchema });
+    const { config } = Wire.parseBytes(
+      Wire.serialize({ config: start.config }),
+    );
+    expect(config.customMap).toEqual(customMap);
+    expect(GameConfigSchema.parse(JSON.parse(JSON.stringify(config)))).toEqual(
+      config,
+    );
+
+    const files = await loadMapFiles(
+      maps,
+      GameMapType.Onion,
+      GameMapSize.Compact,
+    );
+    const runner = await createGameRunner(
+      { ...start, config },
+      undefined,
+      files,
+      () => {},
+    );
+    expect(runner.game.nations().map((n) => n.playerInfo.name)).toEqual(
+      files.manifest.nations.map((n) => n.name),
+    );
   });
 
   test("a Custom snapshot restores only onto the files it was taken on", async () => {
