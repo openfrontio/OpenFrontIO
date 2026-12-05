@@ -59,12 +59,29 @@ export function cleanHostName(raw: unknown): string {
     .slice(0, DISCORD_HOST_NAME_MAX);
 }
 
-/** The webhook body. `allowed_mentions` is empty so nothing can ping anyone. */
+/** The khaki of the game's field-map look. */
+const EMBED_COLOR = 0x8d9560;
+
+/**
+ * The webhook body: one embed whose title opens the lobby. `allowed_mentions`
+ * is empty so nothing can ping anyone.
+ */
 export function discordPayload(link: string, hostName: string) {
-  const who = hostName === "" ? "Un joueur" : `**${hostName}**`;
   return {
     username: "GrosFront",
-    content: `🎮 ${who} ouvre un salon GrosFront.\n${link}`,
+    embeds: [
+      {
+        title: "Un salon est ouvert",
+        url: link,
+        description:
+          hostName === ""
+            ? "Clique sur le titre ou sur le lien pour rejoindre."
+            : `**${hostName}** ouvre un salon. Clique sur le titre ou sur le lien pour le rejoindre.`,
+        color: EMBED_COLOR,
+        fields: [{ name: "Lien", value: link }],
+        footer: { text: "GrosFront" },
+      },
+    ],
     allowed_mentions: { parse: [] as string[] },
   };
 }
