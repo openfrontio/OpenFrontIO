@@ -12,6 +12,7 @@ import {
 import "../CosmeticInfo";
 import "../CosmeticPreview";
 import "../CosmeticPreviewBubble";
+import { formatCurrencyAmount } from "../CurrencyDisplay";
 import "../PlutoniumIcon";
 import { type ItemState, unlockLabel } from "./ItemState";
 
@@ -130,12 +131,12 @@ export class InventoryItemTile
           isHard ? "inventory.price_hard" : "inventory.price_soft",
         )}</span
       >
-      <span>${shown.price.toLocaleString()}</span>
+      <span>${formatCurrencyAmount(shown.price) ?? shown.price}</span>
       ${
         shown.listPrice !== null
           ? html`<s data-tile-list-price class="font-semibold opacity-60"
               ><span class="sr-only">${translateText("store.sale_was")} </span
-              >${shown.listPrice.toLocaleString()}</s
+              >${formatCurrencyAmount(shown.listPrice) ?? shown.listPrice}</s
             >`
           : nothing
       }
