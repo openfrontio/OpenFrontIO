@@ -137,7 +137,7 @@ export class CopyButton extends LitElement {
           this.showVisibilityToggle
             ? html`<button
                 @click=${this.toggleVisibility}
-                class="p-1.5 rounded-md hover:bg-white/10 text-white/60 hover:text-white transition-colors ${toggleClass}"
+                class="p-1.5 shrink-0 rounded-md hover:bg-white/10 text-white/60 hover:text-white transition-colors ${toggleClass}"
                 title="${translateText("user_setting.toggle_visibility")}"
                 ?disabled=${toggleDisabled}
                 type="button"
@@ -182,7 +182,7 @@ export class CopyButton extends LitElement {
           @click=${this.handleCopy}
           @dblclick=${this.enableSelectAll}
           @mouseleave=${this.clearSelectAll}
-          class="font-mono text-xs font-bold text-white px-2 cursor-pointer select-none min-w-[80px] text-center truncate tracking-wider bg-transparent border-0 ${disabledClass}"
+          class="font-mono text-xs font-bold text-white px-2 cursor-pointer select-none min-w-0 flex-1 text-center truncate tracking-wider bg-transparent border-0 ${disabledClass}"
           title="${translateText("common.click_to_copy")}"
           aria-label="${translateText("common.click_to_copy")}"
           ?disabled=${!canCopy}
@@ -194,7 +194,7 @@ export class CopyButton extends LitElement {
           this.showCopyIcon
             ? html`<button
                 @click=${this.handleCopy}
-                class="p-1.5 rounded-md hover:bg-white/10 text-white/60 hover:text-white transition-colors ${disabledClass}"
+                class="p-1.5 shrink-0 rounded-md hover:bg-white/10 text-white/60 hover:text-white transition-colors ${disabledClass}"
                 title="${translateText("common.click_to_copy")}"
                 aria-label="${translateText("common.click_to_copy")}"
                 ?disabled=${!canCopy}
