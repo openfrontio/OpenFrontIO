@@ -65,6 +65,8 @@ export const ScenarioVersionSchema = z.object({
   engineCommit: z.string(),
   sizeBytes: z.number(),
   createdAt: z.string(),
+  /** What the version plays as ("scenario", "map"); absent from older APIs. */
+  kinds: z.array(z.string()).optional(),
 });
 export type ScenarioVersion = z.infer<typeof ScenarioVersionSchema>;
 
@@ -178,15 +180,18 @@ export async function listMyScenarios(): Promise<
 /**
  * Published scenarios, anyone's, the most recently published first. `page`
  * counts from 1, and the API takes a `limit` of at most 50; a page shorter
- * than `limit` is the last.
+ * than `limit` is the last. `kind` "map" lists the ones that play as a map;
+ * the API's default is the ones that play as a scenario.
  */
 export async function listPublishedScenarios(
   page: number,
   limit: number,
+  kind?: "map",
 ): Promise<PublishedScenario[] | ScenarioApiError> {
   const params = new URLSearchParams({
     page: String(page),
     limit: String(limit),
+    ...(kind === undefined ? {} : { kind }),
   });
   try {
     const res = await fetch(`${getApiBase()}/scenarios?${params}`);
