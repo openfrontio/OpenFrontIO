@@ -393,4 +393,28 @@ describe("<player-card>", () => {
     expect(card.querySelector("level-badge")).toBeNull();
     expect(card.querySelector("[data-profile-level-line]")).toBeNull();
   });
+
+  it("renders a right-side scrim when trackers are on the right", async () => {
+    await render(VOLT);
+    const bg = card.querySelector("card-background") as CardBackground;
+    await bg.updateComplete;
+    expect(card.querySelector("[data-card-right-scrim]")).not.toBeNull();
+
+    await render(VOLT, { size: "panel" });
+    const panelBg = card.querySelector("card-background") as CardBackground;
+    await panelBg.updateComplete;
+    expect(card.querySelector("[data-card-right-scrim]")).not.toBeNull();
+  });
+
+  it("omits the right-side scrim when there are no right-aligned trackers", async () => {
+    await render(defaultPlayerCardView("Volt", null));
+    const bg = card.querySelector("card-background") as CardBackground;
+    await bg.updateComplete;
+    expect(card.querySelector("[data-card-right-scrim]")).toBeNull();
+
+    await render(VOLT, { narrow: true });
+    const narrowBg = card.querySelector("card-background") as CardBackground;
+    await narrowBg.updateComplete;
+    expect(card.querySelector("[data-card-right-scrim]")).toBeNull();
+  });
 });

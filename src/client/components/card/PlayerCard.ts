@@ -128,7 +128,10 @@ export class PlayerCard extends LitElement {
         )}
       </div>`;
     }
-    return html`<div data-card-trackers class="flex shrink-0 items-stretch">
+    return html`<div
+      data-card-trackers
+      class="flex shrink-0 items-stretch [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]"
+    >
       ${view.trackers.map(
         (t, i) =>
           html`<div
@@ -144,7 +147,7 @@ export class PlayerCard extends LitElement {
               >${formatTrackerValue(t.stat, t.value, false)}</span
             >
             <span
-              class="mt-1 text-[10px] font-bold uppercase tracking-wider text-white/55"
+              class="mt-1 text-[10px] font-bold uppercase tracking-wider text-white/80"
               >${translateText(`player_card.tracker_${t.stat}`)}</span
             >
           </div>`,
@@ -163,6 +166,7 @@ export class PlayerCard extends LitElement {
       <card-background
         .background=${view.background}
         .animated=${false}
+        .rightScrim=${view.trackers.length > 0}
       ></card-background>
       <div
         data-card-row
@@ -200,7 +204,7 @@ export class PlayerCard extends LitElement {
             ? nothing
             : html`<div
                 data-card-trackers-inline
-                class="flex min-w-0 items-stretch"
+                class="flex min-w-0 items-stretch [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]"
               >
                 ${view.trackers.map(
                   (t, i) =>
@@ -215,7 +219,7 @@ export class PlayerCard extends LitElement {
                         >${formatTrackerValue(t.stat, t.value, true)}</span
                       >
                       <span
-                        class="mt-0.5 max-w-full truncate text-[11px] leading-tight text-white/60"
+                        class="mt-0.5 max-w-full truncate text-[11px] leading-tight text-white/80"
                         >${translateText(`player_card.tracker_${t.stat}`)}</span
                       >
                     </div>`,
@@ -263,6 +267,7 @@ export class PlayerCard extends LitElement {
       <card-background
         .background=${view.background}
         .animated=${this.animated}
+        .rightScrim=${!this.narrow && view.trackers.length > 0}
       ></card-background>
       <div
         class="relative flex h-full items-center gap-4 ${
