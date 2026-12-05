@@ -553,10 +553,14 @@ export class CrowdControlExecution implements Execution {
       if (tried.length > region.length) region = tried;
       if (region.length >= CROWD_CONTROL_LAND_MIN) break;
     }
-    // Every seed can miss on land broken into pieces, so walk each piece once
-    // until one is big enough. Every piece has a border tile.
+    // Every seed can miss on land broken into pieces, so walk each piece once.
+    // With no piece big enough, the rebels take several: the client only
+    // checks the streamer's total, so the effect must never come up short.
+    // Every piece has a border tile.
     if (region.length < CROWD_CONTROL_LAND_MIN) {
       const seen = new Set<TileRef>();
+      const pieces: TileRef[] = [];
+      region = [];
       for (const tile of border) {
         if (seen.has(tile)) continue;
         const piece = this.connectedRegion(tile, Infinity, seen);
@@ -564,7 +568,9 @@ export class CrowdControlExecution implements Execution {
           region = this.connectedRegion(tile, limit);
           break;
         }
+        pieces.push(...piece.slice(0, limit - pieces.length));
       }
+      if (region.length === 0) region = pieces;
     }
     if (region.length < CROWD_CONTROL_LAND_MIN) return;
     const seed = region[0];

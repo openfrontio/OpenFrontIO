@@ -414,6 +414,29 @@ describe("CrowdControlExecution", () => {
     }
   });
 
+  test("rebel_nation gathers land from pieces too small on their own", async () => {
+    const { game, player } = await spawnedGame({ crowdControl: true });
+    for (const tile of [...player.tiles()]) player.relinquish(tile);
+    // Four 5x5 islands of land, 100 tiles, none of them 50 on its own.
+    for (const [x0, y0] of [
+      [20, 20],
+      [40, 20],
+      [20, 40],
+      [40, 40],
+    ]) {
+      for (let x = x0; x < x0 + 5; x++) {
+        for (let y = y0; y < y0 + 5; y++) player.conquer(game.ref(x, y));
+      }
+    }
+    game.addExecution(
+      new CrowdControlExecution("game_id", player, "rebel_nation", 1),
+    );
+    executeTicks(game, 1);
+    const rebels = game.players().find((p) => p.name() === "Rebels");
+    expect(rebels?.numTilesOwned()).toBe(50);
+    expect(player.numTilesOwned()).toBe(50);
+  });
+
   test("players can send intents at the rebels and the Crowd Control bot", () => {
     run("land_grab");
     run("land_grab");
