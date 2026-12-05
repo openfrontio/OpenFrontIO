@@ -1398,7 +1398,7 @@ export class AccountModal extends BaseModal {
   }
 
   private handleDiscordLogin() {
-    discordLogin();
+    void discordLogin();
   }
 
   private handleGoogleLogin() {
