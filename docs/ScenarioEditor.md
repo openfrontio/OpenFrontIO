@@ -248,9 +248,22 @@ advancing a tick, so the renderer and borrowed HUD layers show it the normal
 way. Terrain edits arrive as ordinary tile updates, which already carry the
 terrain byte; this is how water-nuke craters reach the screen today.
 
-Terrain, territory and units (structures and warships) are tools in the
-same view. There is no separate terrain mode and no engine to throw away
-when switching.
+The editor has two tabs over the same view and engine, split by what a
+published map keeps (see "Maps"); switching throws nothing away, and a tool
+the new tab doesn't have falls back to Move:
+
+- **Terrain**: the terrain brush, the spawn tool and the map's width and
+  height. The nations panel adds and removes nations and edits their name,
+  flag and spawn point. Every nation has a marker labelled with its name, the
+  picked one highlighted: a filled one at its spawn, or a dashed ring where a
+  map would start it without one (`mapNationTiles`); a nation with neither
+  has none. Territory, structures and warships are hidden (the renderer's
+  `passEnabled` switches, which it reads each frame), so the view looks like
+  the published map. The spawn tool places the picked nation's spawn, and
+  with none picked says to pick one.
+- **Scenario**: the territory brush and the units tool. The nations panel
+  edits the same nations' name, flag, troops, gold, playable and allies.
+  The Settings button is on this tab.
 
 The units tool places a unit of the picked type, a structure or a warship;
 a click on or near a unit of any type removes the nearest, and a drag pans.
@@ -270,7 +283,7 @@ The nations panel lists, under the picked nation, every other nation with a
 checkbox for an alliance between the two at the start; each change is one
 undo step. The list is hidden when the settings turn alliances off.
 
-The Settings button in the bar opens a panel with the document's game
+The Settings button in the bar (Scenario tab) opens a panel with the document's game
 settings: difficulty, instant build, infinite gold and troops, donating
 gold and troops, water nukes, the doomsday clock and its speed, the max
 timer, the gold multiplier, the alliance duration (0 turns alliances off),
@@ -630,7 +643,7 @@ entitlement. Not built yet.
   drops territory, structures, warships, troops, gold, alliances, `playable`
   and the config.
 - A nation gains an optional `spawn` in the document: a land tile, set with
-  a spawn point tool in the nations panel. Parsing rejects one that isn't
+  the spawn tool on the Terrain tab. Parsing rejects one that isn't
   land, and a tile that stops being land loses it. Scenarios ignore it.
 - A map nation's coordinates are its `spawn`, failing that its land tile
   nearest the centre of its land, failing that none. A manifest nation

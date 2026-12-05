@@ -92,6 +92,8 @@ export class DocumentEditor {
   // commit, in the order applied.
   private open: Edit[][] = [];
   private openTerrain = false;
+  /** Goes up with each edit run, undo and redo included. */
+  revision = 0;
 
   constructor(
     readonly doc: ScenarioDocument,
@@ -143,6 +145,7 @@ export class DocumentEditor {
 
   private run(edit: Edit): void {
     this.open.push(this.applyEdit(edit));
+    this.revision++;
     if (edit.type === "set_terrain") this.openTerrain = true;
   }
 
