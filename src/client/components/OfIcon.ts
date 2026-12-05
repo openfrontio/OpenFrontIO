@@ -72,6 +72,8 @@ export const OF_ICONS = {
   // GrosFront: air units.
   airport: { file: "AirportIconWhite.svg" },
   "fighter-jet": { file: "FighterJetIconWhite.svg" },
+  // GrosFront: oil.
+  "oil-derrick": { file: "OilDerrickIconWhite.svg" },
 } as const satisfies Record<string, IconFile>;
 
 export type OfIconName = keyof typeof OF_ICONS;
