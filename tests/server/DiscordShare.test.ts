@@ -84,12 +84,22 @@ describe("cleanHostName / discordPayload", () => {
     expect(cleanHostName(42)).toBe("");
   });
 
-  test("the payload can never ping anyone", () => {
+  test("the payload is one embed that opens the lobby, and pings no one", () => {
     const p = discordPayload("https://x/w1/game/a", "Max");
     expect(p.allowed_mentions).toEqual({ parse: [] });
-    expect(p.content).toContain("**Max**");
-    expect(p.content).toContain("https://x/w1/game/a");
-    expect(discordPayload("https://x", "").content).toContain("Un joueur");
+    expect(p.embeds).toHaveLength(1);
+    const embed = p.embeds[0];
+    expect(embed.url).toBe("https://x/w1/game/a");
+    expect(embed.fields[0].value).toBe("https://x/w1/game/a");
+    expect(embed.description).toContain("**Max**");
+    expect(discordPayload("https://x", "").embeds[0].description).not.toContain(
+      "**",
+    );
+  });
+
+  test("the message carries no emoji", () => {
+    const text = JSON.stringify(discordPayload("https://x/w1/game/a", "Max"));
+    expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
   });
 });
 
@@ -100,8 +110,8 @@ describe("shareLobbyToDiscord", () => {
     expect(out).toEqual({ status: 204 });
     expect(posted).toHaveLength(1);
     expect(posted[0].webhook).toBe(WEBHOOK);
-    expect(posted[0].payload.content).toContain(d.link);
-    expect(posted[0].payload.content).toContain("**Max**");
+    expect(posted[0].payload.embeds[0].url).toBe(d.link);
+    expect(posted[0].payload.embeds[0].description).toContain("**Max**");
   });
 
   test("only the creator can post", async () => {
