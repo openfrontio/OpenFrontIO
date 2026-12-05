@@ -559,6 +559,8 @@ export class ScenarioEditor extends LitElement {
     if (file === undefined || this.status !== "start" || !this.draftNameOk()) {
       return;
     }
+    // The name checked: the field stays editable while the file is read.
+    const name = this.draftName();
     let doc: ScenarioDocument;
     let bitmap: ImageBitmap | null = null;
     try {
@@ -576,7 +578,7 @@ export class ScenarioEditor extends LitElement {
       }
       const { width, height } = size;
       doc = heightmapDocument(
-        this.draftName(),
+        name,
         width,
         height,
         heightmapPixels(bitmap, width, height),
@@ -608,6 +610,8 @@ export class ScenarioEditor extends LitElement {
     if (file === undefined || this.status !== "start" || !this.draftNameOk()) {
       return;
     }
+    // The name checked: the field stays editable while the file is read.
+    const name = this.draftName();
     let doc: ScenarioDocument;
     try {
       doc = ScenarioDocumentSchema.parse(JSON.parse(await file.text()));
@@ -620,7 +624,7 @@ export class ScenarioEditor extends LitElement {
     if (this.status !== "start" || this.abort.signal.aborted) return;
     // A name no map can have (an older file's) gives way to the typed one.
     if (!isMapName(doc.meta.name)) {
-      doc = { ...doc, meta: { ...doc.meta, name: this.draftName() } };
+      doc = { ...doc, meta: { ...doc.meta, name } };
     }
     await this.create(async () => ({ doc }));
   }

@@ -67,6 +67,8 @@ function fileInputs(el: HTMLElement): HTMLInputElement[] {
 async function importFile(
   el: HTMLElement & { updateComplete: Promise<unknown> },
   contents: ReturnType<typeof newScenarioDocument>,
+  // Typed into the name field while the file is being read.
+  typedMeanwhile?: string,
 ) {
   const input = fileInputs(el).find((i) => i.accept.includes("json"))!;
   const file = new File(
@@ -75,6 +77,11 @@ async function importFile(
   );
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   input.dispatchEvent(new Event("change"));
+  if (typedMeanwhile !== undefined) {
+    const name = el.querySelector<HTMLInputElement>('input[maxlength="29"]')!;
+    name.value = typedMeanwhile;
+    name.dispatchEvent(new Event("input"));
+  }
   await vi.waitFor(() => expect(api.createScenario).toHaveBeenCalled());
 }
 
@@ -133,6 +140,17 @@ describe("the scenario editor's new-draft name", () => {
     const el = await mount();
     await typeName(el, "Imported");
     await importFile(el, newScenarioDocument("Ünïcode name!", 100, 100));
+    expect(api.createScenario.mock.calls[0][0].name).toBe("Imported");
+  });
+
+  it("names the import as the field read when it was picked", async () => {
+    const el = await mount();
+    await typeName(el, "Imported");
+    await importFile(
+      el,
+      newScenarioDocument("Ünïcode name!", 100, 100),
+      "Bad!",
+    );
     expect(api.createScenario.mock.calls[0][0].name).toBe("Imported");
   });
 
