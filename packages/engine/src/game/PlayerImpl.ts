@@ -34,6 +34,7 @@ import {
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { andFN, manhattanDistFN } from "@openfront/engine-lib/game/GameMapImpl";
+import { OIL_BUILD_REACH } from "@openfront/engine-lib/game/OilDeposits";
 import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
@@ -1636,6 +1637,8 @@ export class PlayerImpl implements Player {
       case UnitType.Factory:
       case UnitType.Airport:
         return this.landBasedStructureSpawn(targetTile, validTiles);
+      case UnitType.OilDerrick:
+        return this.oilDepositFor(targetTile);
       case UnitType.FighterJet:
         return this.fighterSpawn(targetTile);
       case UnitType.ParatrooperPlane:
@@ -1727,6 +1730,24 @@ export class PlayerImpl implements Player {
     );
 
     return bestPort?.tile() ?? false;
+  }
+
+  // GrosFront: a derrick goes on a deposit that is this player's own and has
+  // no derrick yet, within OIL_BUILD_REACH of `tile`; it is built on the deposit.
+  oilDepositFor(tile: TileRef): TileRef | false {
+    const mg = this.mg;
+    let best: TileRef | false = false;
+    let bestDist = Infinity;
+    for (const deposit of mg.oilDeposits()) {
+      const d = mg.euclideanDistSquared(deposit, tile);
+      if (d > OIL_BUILD_REACH * OIL_BUILD_REACH || d >= bestDist) continue;
+      if (mg.owner(deposit) !== this) continue;
+      if (mg.hasUnitNearby(deposit, 1, UnitType.OilDerrick, undefined, true))
+        continue;
+      best = deposit;
+      bestDist = d;
+    }
+    return best;
   }
 
   // GrosFront: the player's finished airports, nearest to `tile` first.

@@ -60,5 +60,6 @@ export {
   UT_AIRPORT,
   UT_CARGO_PLANE,
   UT_FIGHTER_JET,
+  UT_OIL_DERRICK,
   UT_PARATROOPER_PLANE,
 } from "./UnitType";

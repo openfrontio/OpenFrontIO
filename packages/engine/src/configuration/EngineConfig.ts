@@ -244,6 +244,11 @@ export class EngineConfig extends Config {
     return 1 + (0.5 * within((6 - levels) / 5, 0, 1)) / levels;
   }
 
+  /** GrosFront: an oil train pays this many times a normal train's gold. */
+  oilTrainMultiplier(): number {
+    return 2.5;
+  }
+
   trainGold(
     rel: "self" | "team" | "ally" | "other",
     citiesVisited: number,
@@ -403,6 +408,13 @@ export class EngineConfig extends Config {
           (numUnits: number) =>
             Math.min(3_000_000, 750_000 + numUnits * 750_000),
           UnitType.Airport,
+        );
+      // GrosFront: an oil derrick, price rises with each one built.
+      case UnitType.OilDerrick:
+        return this.costWrapper(
+          (numUnits: number) =>
+            Math.min(2_000_000, 1_000_000 + numUnits * 250_000),
+          UnitType.OilDerrick,
         );
       case UnitType.FighterJet:
         return this.costWrapper(

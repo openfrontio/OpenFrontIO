@@ -225,6 +225,8 @@ export enum UnitType {
   CargoPlane = "Cargo Plane",
   ParatrooperPlane = "Paratrooper Plane",
   FighterJet = "Fighter Jet",
+  // GrosFront: oil.
+  OilDerrick = "Oil Derrick",
 }
 
 export enum TrainType {
@@ -256,6 +258,7 @@ export const Structures = unitTypeGroup([
   UnitType.Port,
   UnitType.Factory,
   UnitType.Airport,
+  UnitType.OilDerrick,
 ] as const);
 
 // GrosFront: every flying unit an airport launches.

@@ -41,11 +41,11 @@ export class CityExecution implements Execution {
   }
 
   private createStation(): void {
-    const nearbyFactory = this.mg.hasUnitNearby(
-      this.city.tile()!,
-      this.mg.config().trainStationMaxRange(),
-      UnitType.Factory,
-    );
+    const range = this.mg.config().trainStationMaxRange();
+    // GrosFront: an oil derrick is a station hub like a factory.
+    const nearbyFactory =
+      this.mg.hasUnitNearby(this.city.tile()!, range, UnitType.Factory) ||
+      this.mg.hasUnitNearby(this.city.tile()!, range, UnitType.OilDerrick);
     if (nearbyFactory) {
       this.mg.addExecution(new TrainStationExecution(this.city));
     }

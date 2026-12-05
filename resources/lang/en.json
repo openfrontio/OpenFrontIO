@@ -227,6 +227,7 @@
       "hydrogen_bomb": "Large explosion",
       "mirv": "Huge explosion, only targets selected player",
       "missile_silo": "Used to launch nukes",
+      "oil_derrick": "Build on an oil deposit (black dot, hold Space). Sends oil trains that pay much more",
       "port": "Sends trade ships to generate gold",
       "sam_launcher": "Defends against incoming nukes",
       "warship": "Captures trade ships, destroys ships and boats"
@@ -3704,6 +3705,7 @@
     "hydrogen_bomb": "Hydrogen Bomb",
     "mirv": "MIRV",
     "missile_silo": "Missile Silo",
+    "oil_derrick": "Oil Derrick",
     "paratrooper_plane": "Paratrooper Plane",
     "port": "Port",
     "sam_launcher": "SAM Launcher",

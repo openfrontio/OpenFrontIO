@@ -40,6 +40,8 @@ const shieldIcon = assetUrl("images/ShieldIconWhite.svg");
 // GrosFront: air units.
 const airportIcon = assetUrl("images/AirportIconWhite.svg");
 const fighterJetIcon = assetUrl("images/FighterJetIconWhite.svg");
+// GrosFront: oil.
+const oilDerrickIcon = assetUrl("images/OilDerrickIconWhite.svg");
 
 export interface BuildItemDisplay {
   unitType: PlayerBuildableUnitType;
@@ -126,6 +128,13 @@ const buildTable: BuildItemDisplay[][] = [
       icon: airportIcon,
       description: "build_menu.desc.airport",
       key: "unit_type.airport",
+      countable: true,
+    },
+    {
+      unitType: UnitType.OilDerrick,
+      icon: oilDerrickIcon,
+      description: "build_menu.desc.oil_derrick",
+      key: "unit_type.oil_derrick",
       countable: true,
     },
     {

@@ -139,6 +139,7 @@ const UNIT_NAMES: Record<UnitPick, string> = {
   [UnitType.Factory]: "unit_type.factory",
   [UnitType.Warship]: "unit_type.warship",
   [UnitType.Airport]: "unit_type.airport",
+  [UnitType.OilDerrick]: "unit_type.oil_derrick",
 };
 
 const UNIT_PROBLEMS: Record<UnitProblem, string> = {

@@ -26,6 +26,7 @@ import { FighterJetExecution } from "./FighterJetExecution";
 import { MirvExecution } from "./MIRVExecution";
 import { MissileSiloExecution } from "./MissileSiloExecution";
 import { NukeExecution } from "./NukeExecution";
+import { OilDerrickExecution } from "./OilDerrickExecution";
 import { PortExecution } from "./PortExecution";
 import { SAMLauncherExecution } from "./SAMLauncherExecution";
 import { WarshipExecution } from "./WarshipExecution";
@@ -51,6 +52,8 @@ export function structureExecution(structure: Unit): Execution {
       return new FactoryExecution(structure);
     case UnitType.Airport:
       return new AirportExecution(structure);
+    case UnitType.OilDerrick:
+      return new OilDerrickExecution(structure);
     default:
       throw new Error(`${structure.type()} is not a structure`);
   }
@@ -186,6 +189,7 @@ export class ConstructionExecution implements Execution {
       case UnitType.City:
       case UnitType.Factory:
       case UnitType.Airport:
+      case UnitType.OilDerrick:
         this.mg.addExecution(structureExecution(this.structure!));
         break;
       default:
@@ -205,6 +209,7 @@ export class ConstructionExecution implements Execution {
       case UnitType.City:
       case UnitType.Factory:
       case UnitType.Airport:
+      case UnitType.OilDerrick:
         return true;
       default:
         return false;

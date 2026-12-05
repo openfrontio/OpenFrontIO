@@ -47,6 +47,7 @@ import { WinCheckExecutionSnapshot } from "../execution/WinCheckExecution";
 import { AirportExecutionSnapshot } from "../execution/AirportExecution";
 import { CargoPlaneExecutionSnapshot } from "../execution/CargoPlaneExecution";
 import { FighterJetExecutionSnapshot } from "../execution/FighterJetExecution";
+import { OilDerrickExecutionSnapshot } from "../execution/OilDerrickExecution";
 import { ParatrooperExecutionSnapshot } from "../execution/ParatrooperExecution";
 import type { ExecutionSnapshotType } from "./ExecutionSnapshot";
 
@@ -106,4 +107,5 @@ export const EXECUTION_SNAPSHOT_TYPES = [
   CargoPlaneExecutionSnapshot,
   FighterJetExecutionSnapshot,
   ParatrooperExecutionSnapshot,
+  OilDerrickExecutionSnapshot,
 ] as unknown as readonly ExecutionSnapshotType<unknown>[];
