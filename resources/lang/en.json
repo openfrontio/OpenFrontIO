@@ -2129,7 +2129,7 @@
       "load": "Load",
       "loaded": "Preset loaded",
       "no_custom_map": "Presets can't save a custom map. Pick a stock map first.",
-    "no_presets": "No saved presets",
+      "no_presets": "No saved presets",
       "placeholder": "Preset name...",
       "save": "Save Current",
       "save_failed": "Failed to save preset",
