@@ -385,6 +385,12 @@ export class ActionableEvents extends LitElement implements Controller {
         continue;
       }
 
+      const other = this.game.player(alliance.other) as PlayerView;
+
+      if (other.isDisconnected()) {
+        continue;
+      }
+
       if (
         (this.alliancesCheckedAt.get(alliance.id) ?? 0) >=
         this.game.ticks() - this.game.config().allianceExtensionPromptOffset()
@@ -394,8 +400,6 @@ export class ActionableEvents extends LitElement implements Controller {
       }
 
       this.alliancesCheckedAt.set(alliance.id, this.game.ticks());
-
-      const other = this.game.player(alliance.other) as PlayerView;
 
       this.addEvent({
         description: translateText("events_display.about_to_expire", {

@@ -30,6 +30,7 @@ function player(smallID: number, name: string) {
     smallID: () => smallID,
     displayName: () => name,
     isAlive: () => true,
+    isDisconnected: () => false,
     isAlliedWith: () => false,
     isRequestingAllianceWith: () => true,
     alliances: () => (smallID === ME ? myAlliances : []),
@@ -935,6 +936,38 @@ describe("actionable-events", () => {
       expect(intents()).toHaveLength(1);
       expect((intents()[0] as GoToPlayerEvent).player).toBe(players.get(BORIS));
       expect(cards()).toEqual([card]);
+    });
+
+    it("prompt doesn't go off if the ally is disconnected", async () => {
+      const boris = players.get(BORIS)!;
+      boris.isDisconnected = () => true;
+
+      try {
+        await renewalWith(BORIS);
+
+        expect(cards()).toEqual([]);
+      } finally {
+        boris.isDisconnected = () => false;
+      }
+    });
+
+    it("prompt show when ally reconnects during the prompt time window", async () => {
+      const boris = players.get(BORIS)!;
+      boris.isDisconnected = () => true;
+
+      try {
+        await renewalWith(BORIS);
+        expect(cards()).toEqual([]);
+
+        boris.isDisconnected = () => false;
+        await tick();
+        expect(cards()).toHaveLength(1);
+        expect(cards()[0].getAttribute("aria-label")).toBe(
+          "Your alliance with Boris ends soon",
+        );
+      } finally {
+        boris.isDisconnected = () => false;
+      }
     });
   });
 });
