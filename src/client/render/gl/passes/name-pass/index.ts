@@ -42,6 +42,7 @@ import {
   buildPlayerDataTex,
   buildStringTex,
   PLAYER_DATA_COLS,
+  resizeDataTexture,
 } from "./DataTextures";
 import { DebugProgram } from "./DebugProgram";
 import { FlagAtlasArray } from "./FlagAtlasArray";
@@ -51,6 +52,9 @@ import { layoutString } from "./TextLayout";
 import { TextProgram } from "./TextProgram";
 import type { PlayerSlot } from "./Types";
 import { LINES_PER_PLAYER, MAX_CHARS } from "./Types";
+
+/** Small IDs are 12-bit (GameImpl caps them at 0xfff), so no game has more. */
+const MAX_NAMEPLATE_PLAYERS = 0x1000;
 
 // Flag quad aspect ratio — must match FLAG_CELL_W / FLAG_CELL_H in FlagAtlasArray.ts.
 const FLAG_ASPECT = 128 / 85;
@@ -376,6 +380,13 @@ export class NamePass {
       let nextSlotIndex = 0;
       for (const p of this.playerByID.values()) {
         if (!this.slots.has(p.id)) {
+          // More players than the textures hold (e.g. 1000 tribes plus
+          // nations plus humans): grow them. Past what the GPU allows, the
+          // rest go without a nameplate rather than overflow the buffers.
+          if (nextSlotIndex >= this.maxPlayers) {
+            this.growCapacity(nextSlotIndex + 1);
+            if (nextSlotIndex >= this.maxPlayers) break;
+          }
           const slot: PlayerSlot = {
             index: nextSlotIndex++,
             playerID: p.id,
@@ -620,6 +631,75 @@ export class NamePass {
         this.writePlayerDataRow(slot);
       }
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Capacity
+  // -------------------------------------------------------------------------
+
+  /**
+   * Grow the per-player CPU mirrors and data textures to hold at least
+   * `needed` players (doubling, so a stream of late joiners reallocates
+   * rarely). Capped at the 12-bit small-ID range and at what the tallest
+   * texture (LINES_PER_PLAYER rows per player) may be on this GPU. Rows keep
+   * their slot index, so existing contents are copied as a prefix.
+   */
+  private growCapacity(needed: number): void {
+    const gl = this.gl;
+    const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const limit = Math.min(
+      MAX_NAMEPLATE_PLAYERS,
+      Math.floor(maxTex / LINES_PER_PLAYER),
+    );
+    if (this.maxPlayers >= limit) return;
+    const next = Math.min(limit, Math.max(needed, this.maxPlayers * 2));
+    const textRows = next * LINES_PER_PLAYER;
+
+    const playerData = new Float32Array(PLAYER_DATA_COLS * next * 4);
+    playerData.set(this.cpuPlayerData);
+    this.cpuPlayerData = playerData;
+    const stringData = new Uint8Array(MAX_CHARS * textRows);
+    stringData.set(this.cpuStringData);
+    this.cpuStringData = stringData;
+    const cursorData = new Float32Array(MAX_CHARS * textRows);
+    cursorData.set(this.cpuCursorData);
+    this.cpuCursorData = cursorData;
+
+    resizeDataTexture(
+      gl,
+      this.stringTex,
+      MAX_CHARS,
+      textRows,
+      gl.R8UI,
+      gl.RED_INTEGER,
+      gl.UNSIGNED_BYTE,
+      stringData,
+    );
+    resizeDataTexture(
+      gl,
+      this.cursorTex,
+      MAX_CHARS,
+      textRows,
+      gl.R32F,
+      gl.RED,
+      gl.FLOAT,
+      cursorData,
+    );
+    resizeDataTexture(
+      gl,
+      this.playerDataTex,
+      PLAYER_DATA_COLS,
+      next,
+      gl.RGBA32F,
+      gl.RGBA,
+      gl.FLOAT,
+      playerData,
+    );
+
+    this.maxPlayers = next;
+    this.iconProgram.setMaxPlayers(next);
+    this.statusIconProgram.setMaxPlayers(next);
+    this.debugProgram.setMaxPlayers(next);
   }
 
   // -------------------------------------------------------------------------
