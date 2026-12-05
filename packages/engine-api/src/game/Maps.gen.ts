@@ -52,6 +52,7 @@ export enum GameMapType {
   DidierFrance = "Didier France", // map-generator/assets/maps/didierfrance/info.json
   Dyslexdria = "Dyslexdria", // map-generator/assets/maps/dyslexdria/info.json
   EastAsia = "East Asia", // map-generator/assets/maps/eastasia/info.json
+  EnglishChannel = "English Channel", // map-generator/assets/maps/englishchannel/info.json
   Europe = "Europe", // map-generator/assets/maps/europe/info.json
   EuropeClassic = "Europe Classic", // map-generator/assets/maps/europeclassic/info.json
   FalklandIslands = "Falkland Islands", // map-generator/assets/maps/falklandislands/info.json
@@ -1129,6 +1130,17 @@ export const maps: readonly MapInfo[] = [
     themes: ["asia"],
     author: "Aotumuri",
     location: { lat: 43, lon: 132 },
+  },
+  {
+    id: "EnglishChannel",
+    type: GameMapType.EnglishChannel,
+    translationKey: "map.englishchannel",
+    categories: ["europe", "new"],
+    defaultNationCount: 16,
+    themes: ["medieval"],
+    author: "crunchybbb",
+    descriptionKey: "map_description.englishchannel",
+    location: { lat: 50, lon: 1 },
   },
   {
     id: "Europe",
