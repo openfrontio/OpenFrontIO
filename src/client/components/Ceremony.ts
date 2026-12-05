@@ -258,13 +258,11 @@ const CEREMONY_CSS = /* css */ `
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-charge .hx,
-  .hx-burst .hx,
-  .hx-idle .hx,
-  .ceremony-slam,
-  .ceremony-shockwave {
-    animation: none;
-  }
+:where(:root.reduce-motion) .hx-charge .hx,
+:where(:root.reduce-motion) .hx-burst .hx,
+:where(:root.reduce-motion) .hx-idle .hx,
+:where(:root.reduce-motion) .ceremony-slam,
+:where(:root.reduce-motion) .ceremony-shockwave {
+  animation: none;
 }
 `;

@@ -6,6 +6,7 @@ import {
   type LayerAnimation,
   LayerAnimationSchema,
 } from "@openfront/shared/CardBackgroundAnimation";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 
 // Effect layers for animated card backgrounds: the effect maths (pure, so
 // every client draws the same thing) and the controller that mounts and
@@ -270,36 +271,6 @@ function median(values: number[]): number {
   return sorted.length % 2 === 1
     ? sorted[mid]
     : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
-function prefersReducedMotion(): boolean {
-  return typeof matchMedia === "function" && matchMedia(REDUCED_MOTION).matches;
-}
-
-const motionSubscribers = new Set<() => void>();
-let motionQuery: MediaQueryList | null = null;
-const onMotionChange = (): void => {
-  for (const cb of [...motionSubscribers]) cb();
-};
-
-// Calls `cb` whenever the reduced-motion setting changes. Returns the
-// unsubscribe.
-export function onReducedMotionChange(cb: () => void): () => void {
-  if (typeof matchMedia !== "function") return () => {};
-  motionSubscribers.add(cb);
-  if (motionQuery === null) {
-    motionQuery = matchMedia(REDUCED_MOTION);
-    motionQuery.addEventListener("change", onMotionChange);
-  }
-  return () => {
-    motionSubscribers.delete(cb);
-    if (motionSubscribers.size === 0 && motionQuery !== null) {
-      motionQuery.removeEventListener("change", onMotionChange);
-      motionQuery = null;
-    }
-  };
 }
 
 // The effect layers a card should play, or null for a still image: not an

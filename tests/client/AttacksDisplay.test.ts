@@ -75,6 +75,7 @@ interface World {
   boatsAtMe?: ReturnType<typeof boat>[];
   alive?: boolean;
   spawnPhase?: boolean;
+  catchingUp?: boolean;
 }
 
 describe("attacks-display", () => {
@@ -99,6 +100,7 @@ describe("attacks-display", () => {
     );
     display.game = {
       inSpawnPhase: () => world.spawnPhase ?? false,
+      isCatchingUp: () => world.catchingUp ?? false,
       ticks: () => 100,
       myPlayer: () => me,
       playerBySmallID: (id: number) => (id === ME ? me : players.get(id)),
@@ -405,5 +407,82 @@ describe("attacks-display", () => {
     for (const r of rows()) {
       expect(r.getAttribute("translate")).toBe("no");
     }
+  });
+
+  describe("a new attack on me", () => {
+    const arrived = () =>
+      rows()
+        .filter((r) => r.hasAttribute("data-attack-arrived"))
+        .map((r) => r.textContent?.match(/Player\d/)?.[0]);
+
+    it("flashes as it comes in, and not the rows already there", async () => {
+      const outgoing = [attack(ME, ENEMY, "out-1")];
+      await setUp({ incoming: [attack(ENEMY, ME, "in-1")], outgoing });
+      expect(arrived()).toEqual([]);
+
+      await setUp({
+        incoming: [attack(ENEMY, ME, "in-1"), attack(RAIDER, ME, "in-2")],
+        outgoing: [...outgoing, attack(ME, RAIDER, "out-2")],
+      });
+      expect(arrived()).toEqual(["Player4"]);
+      expect(row("in", "attack").hasAttribute("data-attack-arrived")).toBe(
+        false,
+      );
+    });
+
+    it("flashes for a boat coming at me too", async () => {
+      await setUp({});
+      await setUp({ boatsAtMe: [boat(8, player(RAIDER))] });
+
+      expect(row("in", "boat").hasAttribute("data-attack-arrived")).toBe(true);
+    });
+
+    it("keeps its mark, on the same element, while it lasts", async () => {
+      await setUp({});
+      await setUp({ incoming: [attack(ENEMY, ME, "in-1")] });
+      const first = row("in", "attack");
+
+      await setUp({ incoming: [attack(ENEMY, ME, "in-1")] });
+      expect(row("in", "attack")).toBe(first);
+      expect(first.hasAttribute("data-attack-arrived")).toBe(true);
+    });
+
+    it("does not flash for the rows there when the list first shows", async () => {
+      await setUp({
+        incoming: [attack(ENEMY, ME, "in-1")],
+        boatsAtMe: [boat(8, player(RAIDER))],
+      });
+
+      expect(rows()).toHaveLength(2);
+      expect(arrived()).toEqual([]);
+    });
+
+    it("does not flash for attacks that came in while the game caught up", async () => {
+      await setUp({});
+      await setUp({ incoming: [attack(ENEMY, ME, "in-1")], catchingUp: true });
+
+      expect(arrived()).toEqual([]);
+    });
+
+    it("does not flash for attacks there when I come back to life or a new game", async () => {
+      await setUp({ alive: false });
+      await setUp({ incoming: [attack(ENEMY, ME, "in-1")] });
+      expect(arrived()).toEqual([]);
+
+      display.dispose();
+      await setUp({ incoming: [attack(RAIDER, ME, "in-2")] });
+      expect(arrived()).toEqual([]);
+    });
+
+    it("never marks my own attacks", async () => {
+      await setUp({});
+      await setUp({
+        outgoing: [attack(ME, ENEMY, "out-1"), attack(ME, 0, "land-1")],
+        myBoats: [boat(7, player(ME))],
+      });
+
+      expect(rows()).toHaveLength(3);
+      expect(arrived()).toEqual([]);
+    });
   });
 });

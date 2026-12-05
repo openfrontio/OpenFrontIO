@@ -205,6 +205,7 @@ import {
   installSafariPinchZoomBlocker,
 } from "./utilities/DisableSafariPinchZoom";
 import { playerProfileRouteArgs } from "./utilities/PlayerProfileUrl";
+import { applyReducedMotion } from "./utilities/ReducedMotion";
 import {
   apexPathFor,
   currentPagePath,
@@ -459,6 +460,7 @@ class Client {
       String(this.userSettings.hudOpacity()),
     );
     applyHudScale(this.userSettings);
+    applyReducedMotion(this.userSettings);
 
     flushReloadToast();
 
@@ -2829,6 +2831,13 @@ const bootstrap = () => {
   // Hides every .no-game-portal element on CrazyGames and Poki (styles.css).
   if (gamePortal.isOnGamePortal()) {
     document.documentElement.classList.add("game-portal");
+  }
+  // Poki shows its pill (a back button) over the game on touch devices.
+  if (
+    gamePortal.name() === "poki" &&
+    window.matchMedia("(pointer: coarse)").matches
+  ) {
+    document.documentElement.classList.add("poki-pill");
   }
 
   // Populate the portal account buttons once the nav/top-bar have rendered

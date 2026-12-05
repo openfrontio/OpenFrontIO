@@ -31,7 +31,7 @@ export class GameHealthIndicators extends LitElement {
     super.connectedCallback();
     this.topHudPanels = Array.from(
       document.querySelectorAll<HTMLElement>(
-        "player-info-overlay, game-left-sidebar, #game-right-hud",
+        "player-info-overlay, game-left-sidebar, #game-right-hud, #game-bottom-hud",
       ),
     );
     window.addEventListener("resize", this.reserveTopHudSpace);
@@ -51,7 +51,8 @@ export class GameHealthIndicators extends LitElement {
     this.reserveTopHudSpace();
   }
 
-  // Keep player cards, leaderboards and timer/mode readouts below warnings.
+  // Keep player cards, leaderboards and timer/mode readouts below warnings,
+  // and the bottom HUD, which reaches up to them, under all of it.
   // Only measure when warning state, tooltip or viewport size changes.
   private reserveTopHudSpace = (): void => {
     if (this.topHudPanels.length === 0) return;

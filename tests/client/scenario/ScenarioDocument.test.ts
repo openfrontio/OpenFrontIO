@@ -11,6 +11,7 @@ import {
   IMPASSABLE,
   isScenarioSize,
   land,
+  mapNationCoordinates,
   MAX_NATIONS,
   MAX_WARSHIPS,
   newNation,
@@ -454,5 +455,81 @@ describe("newNation", () => {
     expect(() =>
       ScenarioDocumentSchema.parse(serializeScenarioDocument(doc)),
     ).not.toThrow();
+  });
+});
+
+describe("spawn points", () => {
+  test("a nation's spawn is optional, kept on land, and round-trips", () => {
+    const s = stored();
+    const doc = ScenarioDocumentSchema.parse(s);
+    expect("spawn" in doc.nations[0]).toBe(false);
+    expect("spawn" in serializeScenarioDocument(doc).nations[0]).toBe(false);
+
+    // Land West doesn't own is fine: the spawn is only where it starts.
+    s.nations[0].spawn = 20 * W + 40;
+    const withSpawn = ScenarioDocumentSchema.parse(s);
+    expect(withSpawn.nations[0].spawn).toBe(20 * W + 40);
+    expect(serializeScenarioDocument(withSpawn).nations[0].spawn).toBe(
+      20 * W + 40,
+    );
+    expect(
+      ScenarioDocumentSchema.parse(
+        JSON.parse(JSON.stringify(serializeScenarioDocument(withSpawn))),
+      ),
+    ).toEqual(withSpawn);
+  });
+
+  test("rejects a spawn on water, on impassable land or off the map", () => {
+    rejects((s) => (s.nations[0].spawn = 3), /a spawn needs land, tile 3 /);
+    rejects((s) => (s.nations[1].spawn = 50), /a spawn needs land, tile 50 /);
+    rejects((s) => (s.nations[0].spawn = W * H), /not on the map/);
+    rejects((s) => (s.nations[0].spawn = -1), /too_small|>=0/);
+  });
+});
+
+describe("mapNationCoordinates", () => {
+  test("is the spawn, else the land tile nearest the centre of the land, else none", () => {
+    const s = stored();
+    s.nations.push({
+      id: "NOLAND01",
+      name: "Nowhere",
+      flag: null,
+      troops: 0,
+      gold: 0,
+      playable: false,
+    });
+    const doc = ScenarioDocumentSchema.parse(s);
+    // West owns columns 10-29 of every row: its centre, (19.5, 49.5), is
+    // as near four tiles, and the lowest of them is taken. East owns
+    // columns 70-89.
+    expect(mapNationCoordinates(doc)).toEqual([[19, 49], [79, 49], undefined]);
+
+    // A spawn wins, wherever it is.
+    doc.nations[1].spawn = 7 * W + 40;
+    expect(mapNationCoordinates(doc)[1]).toEqual([40, 7]);
+    // And a nation with no land still has one.
+    doc.nations[2].spawn = 99 * W + 60;
+    expect(mapNationCoordinates(doc)[2]).toEqual([60, 99]);
+  });
+
+  test("takes the nation's own tile nearest its centre when the centre isn't its", () => {
+    const doc = ScenarioDocumentSchema.parse(stored());
+    // West keeps columns 10-14 and 25-29 of rows 0-9: its centre, (19.5,
+    // 4.5), is land it doesn't own. Columns 14 and 25 are as near, and the
+    // lowest tile is (14, 4).
+    for (let t = 0; t < W * H; t++) {
+      const x = t % W;
+      const y = Math.floor(t / W);
+      if (doc.owners[t] === 1 && (y >= 10 || (x > 14 && x < 25))) {
+        doc.owners[t] = 0;
+      }
+    }
+    expect(mapNationCoordinates(doc)[0]).toEqual([14, 4]);
+  });
+
+  test("is the same for a document and its copy", () => {
+    const doc = ScenarioDocumentSchema.parse(stored());
+    const again = ScenarioDocumentSchema.parse(serializeScenarioDocument(doc));
+    expect(mapNationCoordinates(again)).toEqual(mapNationCoordinates(doc));
   });
 });

@@ -51,6 +51,7 @@ function header(
 ): ScenarioBundleHeader {
   return {
     format: 1,
+    kinds: ["scenario"],
     scenario: { id: ID, version: 2 },
     engineCommit: "abc",
     nations,
