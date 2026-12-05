@@ -5,7 +5,7 @@ import {
   HumansVsNations,
   RankedType,
 } from "@openfront/engine-api/game/GameTypes";
-import { ClanTagSchema } from "@openfront/engine-api/Schemas";
+import { ClanTagSchema, ID } from "@openfront/engine-api/Schemas";
 import {
   BigIntStringSchema,
   PlayerStatsSchema,
@@ -1979,4 +1979,91 @@ export const ExperimentExposureBodySchema = z.object({
 });
 export type ExperimentExposureBody = z.infer<
   typeof ExperimentExposureBodySchema
+>;
+
+// ============================================================================
+// /social API (v1): per-player inbox & lobby invitations
+// ============================================================================
+
+export const InboxSenderSchema = z.object({
+  publicId: z.string(),
+  username: z.string().nullable(), // display name; null -> show publicId
+});
+export type InboxSender = z.infer<typeof InboxSenderSchema>;
+
+const InboxEntryBase = {
+  id: z.string(),
+  createdAt: z.number(),
+  expiresAt: z.number(),
+  from: InboxSenderSchema,
+};
+
+export const LobbyInviteEntrySchema = z.object({
+  ...InboxEntryBase,
+  type: z.literal("lobby_invite"),
+  gameID: ID,
+});
+export type LobbyInviteEntry = z.infer<typeof LobbyInviteEntrySchema>;
+
+export const InboxEntrySchema = z.discriminatedUnion("type", [
+  LobbyInviteEntrySchema,
+]);
+export type InboxEntry = z.infer<typeof InboxEntrySchema>;
+
+/**
+ * Parses inbox entries one by one, skipping any entry that fails validation
+ * (e.g. future entry types) rather than rejecting the whole list.
+ */
+export function parseInboxEntries(
+  rawEntries: readonly unknown[],
+): InboxEntry[] {
+  const entries: InboxEntry[] = [];
+  for (const raw of rawEntries) {
+    const parsed = InboxEntrySchema.safeParse(raw);
+    if (parsed.success) {
+      entries.push(parsed.data);
+    }
+  }
+  return entries;
+}
+
+export const SendLobbyInvitesRequestSchema = z.object({
+  gameID: ID,
+  targets: z.array(z.string().min(1)).min(1).max(50),
+});
+export type SendLobbyInvitesRequest = z.infer<
+  typeof SendLobbyInvitesRequestSchema
+>;
+
+export const LobbyInviteSendStatusSchema = z.enum([
+  "sent",
+  "already_sent",
+  "not_eligible",
+]);
+export type LobbyInviteSendStatus = z.infer<typeof LobbyInviteSendStatusSchema>;
+
+export const SendLobbyInvitesResponseSchema = z.object({
+  results: z.array(
+    z.object({
+      publicId: z.string(),
+      status: LobbyInviteSendStatusSchema,
+    }),
+  ),
+  serverTime: z.number(),
+});
+export type SendLobbyInvitesResponse = z.infer<
+  typeof SendLobbyInvitesResponseSchema
+>;
+
+export const SocialInboxRawResponseSchema = z.object({
+  entries: z.array(z.unknown()),
+  serverTime: z.number(),
+});
+
+export const SocialSocketTicketResponseSchema = z.object({
+  ticket: z.string().min(1),
+  expiresAt: z.number(),
+});
+export type SocialSocketTicketResponse = z.infer<
+  typeof SocialSocketTicketResponseSchema
 >;
