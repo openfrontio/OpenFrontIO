@@ -125,6 +125,9 @@ export interface UnitParamsMap {
   // GrosFront: air units.
   [UnitType.Airport]: Record<string, never>;
 
+  // GrosFront: oil.
+  [UnitType.OilDerrick]: Record<string, never>;
+
   [UnitType.CargoPlane]: {
     targetUnit: Unit;
   };
@@ -441,6 +444,9 @@ export interface Player extends PlayerLike {
     targetTile: TileRef,
     validTiles?: TileRef[] | null,
   ): TileRef | false;
+  // GrosFront: where a derrick would go if built at `tile`: a free deposit of
+  // this player's, within reach. False otherwise.
+  oilDepositFor(tile: TileRef): TileRef | false;
   // GrosFront: the finished airport nearest to `tile` whose range covers it.
   airportCovering(tile: TileRef): Unit | null;
   buildUnit<T extends UnitType>(
@@ -627,6 +633,8 @@ export interface Game extends GameLike {
   units(type: UnitType, type2?: UnitType, type3?: UnitType): Unit[];
   unitCount(type: UnitType): number;
   unitInfo(type: UnitType): EngineUnitInfo;
+  // GrosFront: the oil deposits of this game (fixed at creation).
+  oilDeposits(): readonly TileRef[];
   hasUnitNearby(
     tile: TileRef,
     searchRange: number,

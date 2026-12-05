@@ -314,6 +314,8 @@ export interface RestoreDeps {
   gameMap: GameMap;
   miniGameMap: GameMap;
   teamGameSpawnAreas?: TeamGameSpawnAreas;
+  /** GrosFront: seed of the oil deposits (the game id's hash). */
+  oilSeed?: number;
 }
 
 /**
@@ -358,6 +360,7 @@ function restoreGameOnMap(bytes: Uint8Array, deps: RestoreDeps): Game {
     new StatsImpl(),
     deps.teamGameSpawnAreas,
     true,
+    deps.oilSeed ?? 0,
   );
 
   // Pass 1: an empty shell for every object, so references resolve.

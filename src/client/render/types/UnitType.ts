@@ -35,6 +35,7 @@ export const UT_AIRPORT = "Airport" as const;
 export const UT_CARGO_PLANE = "Cargo Plane" as const;
 export const UT_PARATROOPER_PLANE = "Paratrooper Plane" as const;
 export const UT_FIGHTER_JET = "Fighter Jet" as const;
+export const UT_OIL_DERRICK = "Oil Derrick" as const;
 
 // ---------------------------------------------------------------------------
 // Derived sets
@@ -48,6 +49,7 @@ export const STRUCTURE_TYPES: ReadonlySet<string> = new Set([
   UT_SAM_LAUNCHER,
   UT_MISSILE_SILO,
   UT_AIRPORT,
+  UT_OIL_DERRICK,
 ]);
 
 export const NUKE_TYPES: ReadonlySet<string> = new Set([
@@ -110,4 +112,5 @@ export const ALL_UNIT_TYPES = [
   UT_CARGO_PLANE,
   UT_PARATROOPER_PLANE,
   UT_FIGHTER_JET,
+  UT_OIL_DERRICK,
 ] as const;

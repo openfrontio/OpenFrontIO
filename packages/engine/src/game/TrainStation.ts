@@ -31,13 +31,19 @@ class TradeStationStopHandler implements TrainStopHandler {
   ): void {
     const stationOwner = station.unit.owner();
     const trainOwner = trainExecution.owner();
-    const gold = mg
+    const baseGold = mg
       .config()
       .trainGold(
         rel(trainOwner, stationOwner),
         trainExecution.tradeStopsVisited(),
         trainOwner,
       );
+    // GrosFront: a train carrying oil is worth more at every stop.
+    const gold = trainExecution.isOil()
+      ? (baseGold *
+          BigInt(Math.round(mg.config().oilTrainMultiplier() * 100))) /
+        100n
+      : baseGold;
     // Share revenue with the station owner if it's not the current player
     if (trainOwner !== stationOwner) {
       stationOwner.addGold(gold, station.tile());
@@ -65,6 +71,7 @@ export function createTrainStopHandlers(
     [UnitType.City]: new TradeStationStopHandler(),
     [UnitType.Port]: new TradeStationStopHandler(),
     [UnitType.Factory]: new FactoryStopHandler(),
+    [UnitType.OilDerrick]: new FactoryStopHandler(),
   };
 }
 

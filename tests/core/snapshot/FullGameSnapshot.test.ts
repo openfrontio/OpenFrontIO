@@ -204,6 +204,8 @@ describe.each(VARIANTS)("full game snapshots: %s", (_, overrides) => {
         "CargoPlane",
         "FighterJet",
         "Paratrooper",
+        // Round-tripped in tests/Oil.test.ts.
+        "OilDerrick",
       ]);
       const missing = EXECUTION_SNAPSHOT_TYPES.map((t) => t.name).filter(
         (name) => !reference.execTypes.has(name) && !neverStored.has(name),

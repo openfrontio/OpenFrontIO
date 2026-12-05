@@ -26,6 +26,7 @@ import {
 import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { unpackMotionPlans } from "@openfront/engine-lib/game/MotionPlans";
+import { generateOilDeposits } from "@openfront/engine-lib/game/OilDeposits";
 import {
   PackedUnitUpdateDecoder,
   UNIT_UPDATE_STRIDE,
@@ -34,6 +35,7 @@ import {
 import { TerrainMapData } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { TerraNulliusImpl } from "@openfront/engine-lib/game/TerraNulliusImpl";
 import { UnitGrid } from "@openfront/engine-lib/game/UnitGrid";
+import { simpleHash } from "@openfront/engine-lib/Util";
 import type { PlayerCard } from "@openfront/shared/PlayerCardSchemas";
 import { PlayerCosmetics, WirePlayer } from "@openfront/shared/WireSchemas";
 import { computeAllianceClusters } from "../render/frame/derive/AllianceClusters";
@@ -1157,6 +1159,17 @@ export class GameView implements GameLike {
   }
   gameID(): GameID {
     return this._gameID;
+  }
+
+  // GrosFront: the oil deposits, the same list the engine computed from the
+  // map and the game id's hash.
+  private _oilDeposits: TileRef[] | null = null;
+  oilDeposits(): readonly TileRef[] {
+    this._oilDeposits ??= generateOilDeposits(
+      this._map,
+      simpleHash(this._gameID),
+    );
+    return this._oilDeposits;
   }
 
   // Started from a saved game rather than from the beginning. Such a game is

@@ -106,4 +106,26 @@ elif units.width == 13 * 12:
         out.paste(cell, (13 * (12 + i), 0))
     out.save(unit_path)
 
+# GrosFront: oil derrick icon (a lattice tower with a crown and a pump arm).
+DERRICK = [(12, 2), (14, 2), (19, 22), (16.5, 22), (12, 8), (7.5, 22),
+           (5, 22), (10, 2)]
+ARM = [(3, 6), (15, 5), (15, 7.2), (3, 8.2)]
+(img / "OilDerrickIconWhite.svg").write_text(
+    svg(poly(DERRICK) + poly(ARM) + '<rect x="3" y="21" width="18" height="2.5" rx="1"/>'),
+    encoding="utf-8",
+)
+icons = Image.open(icon_path).convert("RGBA")
+if icons.width == 64 * 7:
+    big = Image.new("RGBA", (64 * 4, 64 * 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    k = 64 * 4 / 24
+    for shape in (DERRICK, ARM):
+        d.polygon(scaled(shape, k * 0.8, 64 * 0.4, 64 * 0.3), fill="white")
+    d.rounded_rectangle((4 * k, 21.5 * k, 20 * k, 23 * k), radius=k, fill="white")
+    cell = big.resize((64, 64), Image.LANCZOS)
+    out = Image.new("RGBA", (64 * 8, 64), (0, 0, 0, 0))
+    out.paste(icons, (0, 0))
+    out.paste(cell, (64 * 7, 0))
+    out.save(icon_path)
+
 print("done")

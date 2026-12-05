@@ -20,6 +20,7 @@ import {
   UT_FACTORY,
   UT_MISSILE_SILO,
   UT_AIRPORT,
+  UT_OIL_DERRICK,
   UT_PORT,
   UT_SAM_LAUNCHER,
 } from "../../types";
@@ -53,6 +54,7 @@ const STRUCTURE_ORDER = [
   UT_SAM_LAUNCHER,
   UT_MISSILE_SILO,
   UT_AIRPORT,
+  UT_OIL_DERRICK,
 ] as const;
 
 /** Max characters per level label (handles up to "99"). */

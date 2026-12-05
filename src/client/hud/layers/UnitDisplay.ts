@@ -110,6 +110,7 @@ export class UnitDisplay extends LitElement implements Controller {
   // GrosFront: air units.
   private _airports = 0;
   private _fighterJets = 0;
+  private _oilDerricks = 0;
   private _factories = 0;
   private _missileSilo = 0;
   private _port = 0;
@@ -680,6 +681,7 @@ export class UnitDisplay extends LitElement implements Controller {
     this._warships = player.totalUnitLevels(UnitType.Warship);
     this._airports = player.totalUnitLevels(UnitType.Airport);
     this._fighterJets = player.totalUnitLevels(UnitType.FighterJet);
+    this._oilDerricks = player.totalUnitLevels(UnitType.OilDerrick);
     this.requestUpdate();
   }
 
@@ -787,6 +789,14 @@ export class UnitDisplay extends LitElement implements Controller {
               this._airports,
               UnitType.Airport,
               "airport",
+              "",
+              needs,
+            )}
+            ${this.renderUnitItem(
+              "oil-derrick",
+              this._oilDerricks,
+              UnitType.OilDerrick,
+              "oil_derrick",
               "",
               needs,
             )}

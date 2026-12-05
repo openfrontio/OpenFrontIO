@@ -774,10 +774,36 @@ export class NationStructureBehavior implements NukeFund {
       }
     }
 
+    // GrosFront: once the usual structures are done, oil.
+    if (cityCount >= 3 && this.maybeBuildOilDerrick()) {
+      return true;
+    }
+
     if (!citiesDisabled && this.maybeSpawnStructure(UnitType.City)) {
       return true;
     }
 
+    return false;
+  }
+
+  /** GrosFront: a nation puts a derrick on any free deposit of its own. */
+  private maybeBuildOilDerrick(): boolean {
+    const config = this.game.config();
+    if (config.isUnitDisabled(UnitType.OilDerrick)) return false;
+    // Easy nations keep to the basics.
+    if (config.gameConfig().difficulty === Difficulty.Easy) return false;
+    const cost = config
+      .unitInfo(UnitType.OilDerrick)
+      .cost(this.game, this.player);
+    if (this.spendableGold() < cost) return false;
+    for (const deposit of this.game.oilDeposits()) {
+      if (this.player.canBuild(UnitType.OilDerrick, deposit) === false)
+        continue;
+      this.game.addExecution(
+        new ConstructionExecution(this.player, UnitType.OilDerrick, deposit),
+      );
+      return true;
+    }
     return false;
   }
 

@@ -41,10 +41,16 @@ export class TrainExecution implements Execution {
     private source: TrainStation,
     private destination: TrainStation,
     private numCars: number,
+    // GrosFront: trains born at an oil derrick carry oil and pay more.
+    private oil: boolean = false,
   ) {}
 
   public owner(): Player {
     return this.player;
+  }
+
+  public isOil(): boolean {
+    return this.oil;
   }
 
   public tradeStopsVisited(): number {
@@ -429,6 +435,7 @@ export class TrainExecution implements Execution {
       source: w.station(this.source),
       destination: w.station(this.destination),
       numCars: this.numCars,
+      oil: this.oil,
     });
   }
 
@@ -460,6 +467,7 @@ export class TrainExecution implements Execution {
     this.source = r.station(s.source);
     this.destination = r.station(s.destination);
     this.numCars = s.numCars;
+    this.oil = s.oil;
   }
 }
 
@@ -488,12 +496,16 @@ const TrainExecutionStateSchema = z.object({
   source: zRef(),
   destination: zRef(),
   numCars: zInt().min(0).max(TRAIN_CARS),
+  oil: z.boolean(),
 });
 type TrainExecutionState = z.infer<typeof TrainExecutionStateSchema>;
 
 export const TrainExecutionSnapshot = execSnapshotType({
   name: "Train",
-  version: 1,
+  version: 2,
   schema: TrainExecutionStateSchema,
   cls: () => TrainExecution,
+  migrations: {
+    1: (d) => ({ ...d, oil: false }),
+  },
 });

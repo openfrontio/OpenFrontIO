@@ -105,11 +105,11 @@ export class PortExecution implements Execution {
   }
 
   createStation(): void {
-    const nearbyFactory = this.mg.hasUnitNearby(
-      this.port.tile()!,
-      this.mg.config().trainStationMaxRange(),
-      UnitType.Factory,
-    );
+    const range = this.mg.config().trainStationMaxRange();
+    // GrosFront: an oil derrick is a station hub like a factory.
+    const nearbyFactory =
+      this.mg.hasUnitNearby(this.port.tile()!, range, UnitType.Factory) ||
+      this.mg.hasUnitNearby(this.port.tile()!, range, UnitType.OilDerrick);
     if (nearbyFactory) {
       this.mg.addExecution(new TrainStationExecution(this.port));
     }

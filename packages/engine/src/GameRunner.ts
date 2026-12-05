@@ -101,6 +101,7 @@ export async function createGameRunner(
     gameMap.miniGameMap,
     config,
     gameMap.teamGameSpawnAreas,
+    simpleHash(gameStart.gameID),
   );
 
   const gr = new GameRunner(
@@ -168,6 +169,7 @@ export async function createGameRunnerFromSnapshot(
     gameMap: gameMap.gameMap,
     miniGameMap: gameMap.miniGameMap,
     teamGameSpawnAreas: gameMap.teamGameSpawnAreas,
+    oilSeed: simpleHash(gameStart.gameID),
   });
   if (gameStart.scenario !== undefined) {
     assignScenarioNations(game, gameStart);

@@ -45,6 +45,7 @@ import {
   MotionPlanRecord,
   packMotionPlans,
 } from "@openfront/engine-lib/game/MotionPlans";
+import { generateOilDeposits } from "@openfront/engine-lib/game/OilDeposits";
 import {
   assignTeams,
   resolveTeamsList,
@@ -116,6 +117,7 @@ export function createGame(
   miniGameMap: GameMap,
   config: EngineConfig,
   teamGameSpawnAreas?: TeamGameSpawnAreas,
+  oilSeed: number = 0,
 ): Game {
   const stats = new StatsImpl();
   return new GameImpl(
@@ -126,6 +128,8 @@ export function createGame(
     config,
     stats,
     teamGameSpawnAreas,
+    false,
+    oilSeed,
   );
 }
 
@@ -178,6 +182,11 @@ export class GameImpl implements Game {
   private _waterManager: WaterManager;
   private _sharedWaterCache: SharedWaterCache;
   private _teamGameSpawnAreas: TeamGameSpawnAreas | undefined;
+  // GrosFront: oil deposits, a pure function of the map and the game's seed.
+  private _oilDeposits: TileRef[];
+  oilDeposits(): readonly TileRef[] {
+    return this._oilDeposits;
+  }
   /** Tiles from nuke blast radii this tick, drained by the renderer. */
   private _nukeImpactQueue: TileRef[] = [];
 
@@ -192,8 +201,10 @@ export class GameImpl implements Game {
     // Restoring a snapshot: skip team and player setup, the snapshot
     // supplies both (see restoreState).
     restoring: boolean = false,
+    oilSeed: number = 0,
   ) {
     const constructorStart = performance.now();
+    this._oilDeposits = generateOilDeposits(_map, oilSeed);
 
     this._teamGameSpawnAreas = teamGameSpawnAreas;
     this._terraNullius = new TerraNulliusImpl();
@@ -1488,7 +1499,8 @@ export class GameImpl implements Game {
     if (
       type === UnitType.City ||
       type === UnitType.Port ||
-      type === UnitType.Factory
+      type === UnitType.Factory ||
+      type === UnitType.OilDerrick
     ) {
       this._structureVersion++;
     }
