@@ -362,3 +362,42 @@ describe("Self donation prevention", () => {
     expect(n2.relation(sender)).toBe(Relation.Neutral);
   });
 });
+
+// GrosFront: the lobby's donation toggles are off by default in free-for-all,
+// yet allied humans must always be able to help each other.
+describe("Donations between allied humans with the lobby toggles off", () => {
+  async function allies() {
+    const game = await setup("ocean_and_land", {
+      infiniteTroops: false,
+      donateGold: false,
+      donateTroops: false,
+    });
+    const a = new PlayerInfo("a", PlayerType.Human, null, "a_id");
+    const b = new PlayerInfo("b", PlayerType.Human, null, "b_id");
+    const c = new PlayerInfo("c", PlayerType.Human, null, "c_id");
+    game.addPlayer(a);
+    game.addPlayer(b);
+    game.addPlayer(c);
+    game.addExecution(
+      new SpawnExecution("game_id", a, game.ref(0, 10)),
+      new SpawnExecution("game_id", b, game.ref(0, 15)),
+      new SpawnExecution("game_id", c, game.ref(0, 5)),
+    );
+    for (let i = 0; i < 3; i++) game.executeNextTick();
+    const [pa, pb, pc] = [a, b, c].map((i) => game.player(i.id));
+    pa.createAllianceRequest(pb)?.accept();
+    return { game, pa, pb, pc };
+  }
+
+  it("allies can donate gold and troops", async () => {
+    const { pa, pb } = await allies();
+    expect(pa.canDonateGold(pb)).toBe(true);
+    expect(pa.canDonateTroops(pb)).toBe(true);
+  });
+
+  it("a player who is not an ally still cannot receive", async () => {
+    const { pa, pc } = await allies();
+    expect(pa.canDonateGold(pc)).toBe(false);
+    expect(pa.canDonateTroops(pc)).toBe(false);
+  });
+});
