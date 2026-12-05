@@ -1374,7 +1374,9 @@ export class InventoryModal extends BaseModal {
       <div
         class="grid gap-4 p-3 md:grid-cols-[14rem_minmax(0,1fr)] md:items-start"
       >
-        <div class="hidden md:block md:border-r md:border-white/10 md:pr-4">
+        <div
+          class="hidden min-w-0 md:block md:border-r md:border-white/10 md:pr-4"
+        >
           <inventory-your-look
             .slots=${this.lookSlots()}
             .effects=${this.lookEffects()}

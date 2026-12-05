@@ -846,6 +846,17 @@ describe("Inventory In game tab", () => {
           .length,
       ).toBe(8);
     });
+
+    it("Your look truncates long equipped item names inside the slot column", async () => {
+      await open("crowns");
+      const crownValue = modal.querySelector(
+        '[data-your-look-slot="crowns"] [data-your-look-value]',
+      );
+      expect(crownValue?.classList.contains("truncate")).toBe(true);
+      expect(crownValue?.parentElement?.classList.contains("min-w-0")).toBe(
+        true,
+      );
+    });
   });
 
   describe("unowned preview and buy", () => {
