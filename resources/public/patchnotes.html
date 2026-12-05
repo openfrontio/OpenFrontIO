@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GrosFront - Patchnotes</title>
+    <style>
+      :root {
+        --sand: #e9e2cc;
+        --sand-dim: #b3ac93;
+        --khaki: #8d9560;
+        --khaki-bright: #aab473;
+        --panel: #2b3120;
+        --panel-raised: #353c27;
+        --line: #5d6440;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--sand);
+        font-family: Inter, Arial, sans-serif;
+        background-color: #1b2013;
+        background-image:
+          linear-gradient(rgba(141, 149, 96, 0.14) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(141, 149, 96, 0.14) 1px, transparent 1px),
+          linear-gradient(rgba(141, 149, 96, 0.07) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(141, 149, 96, 0.07) 1px, transparent 1px);
+        background-size:
+          8rem 8rem,
+          8rem 8rem,
+          1.6rem 1.6rem,
+          1.6rem 1.6rem;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        max-width: 64rem;
+        margin: 0 auto;
+        padding: 1.5rem 1rem 0;
+      }
+      h1 {
+        margin: 0;
+        font:
+          700 1.6rem Impact,
+          "Arial Narrow",
+          Inter,
+          sans-serif;
+        letter-spacing: 0.35em;
+        text-transform: uppercase;
+        text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+      }
+      a {
+        color: var(--khaki-bright);
+      }
+      .back {
+        font-size: 0.8rem;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        text-decoration: none;
+        border: 2px solid var(--line);
+        background: var(--panel);
+        color: var(--sand);
+        padding: 0.5rem 0.9rem;
+      }
+      .back:hover {
+        border-color: var(--khaki);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 1fr 15rem;
+        gap: 1.25rem;
+        max-width: 64rem;
+        margin: 1.25rem auto 3rem;
+        padding: 0 1rem;
+        align-items: start;
+      }
+      .frame {
+        border: 2px solid var(--line);
+        background: rgba(43, 49, 32, 0.88);
+        padding: 1.5rem;
+      }
+      .tag {
+        display: inline-block;
+        color: var(--sand-dim);
+        font-size: 0.7rem;
+        letter-spacing: 0.3em;
+        text-transform: uppercase;
+      }
+      .note h2 {
+        margin: 0.25rem 0 0;
+        font-size: 2rem;
+      }
+      .note .name {
+        color: var(--khaki-bright);
+        font-size: 1.1rem;
+        margin: 0.25rem 0 0;
+      }
+      .rule {
+        height: 3px;
+        background: var(--khaki);
+        opacity: 0.7;
+        margin: 1rem 0 0.5rem;
+      }
+      .note h3 {
+        margin: 1.4rem 0 0.4rem;
+        font-size: 0.8rem;
+        letter-spacing: 0.25em;
+        text-transform: uppercase;
+        color: var(--khaki-bright);
+      }
+      .note ul {
+        margin: 0;
+        padding-left: 1.2rem;
+        line-height: 1.65;
+      }
+      .note li::marker {
+        color: var(--khaki);
+      }
+      .side {
+        position: sticky;
+        top: 1rem;
+        padding: 0.75rem;
+      }
+      .side .tag {
+        margin: 0.25rem 0.4rem 0.6rem;
+      }
+      .side a {
+        display: block;
+        padding: 0.6rem 0.7rem;
+        margin-bottom: 0.4rem;
+        border: 2px solid var(--line);
+        background: var(--panel);
+        color: var(--sand);
+        text-decoration: none;
+      }
+      .side a:hover {
+        border-color: var(--khaki);
+      }
+      .side a.active {
+        border-color: var(--khaki-bright);
+        background: var(--panel-raised);
+      }
+      .side b {
+        display: block;
+        font-size: 1rem;
+      }
+      .side span {
+        display: block;
+        color: var(--sand-dim);
+        font-size: 0.75rem;
+        margin-top: 0.15rem;
+      }
+      @media (max-width: 700px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        .side {
+          position: static;
+          order: -1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Patchnotes</h1>
+      <a class="back" href="/">Retour au jeu</a>
+    </header>
+
+    <main class="layout">
+      <article class="frame note" id="note"></article>
+      <nav class="frame side" id="versions" aria-label="Versions"></nav>
+    </main>
+
+    <!--
+      Pour chaque mise a jour : ajouter une entree EN HAUT de la liste, puis
+      mettre le meme numero dans src/client/PatchNotes.ts (le test
+      tests/client/PatchNotes.test.ts verifie qu'ils sont identiques).
+      "date" : AAAA-MM-JJ. Chaque section : un titre et une liste de lignes.
+    -->
+    <script id="patchnotes" type="application/json">
+      [
+        {
+          "version": "1.1.0",
+          "name": "Tête de pont",
+          "date": "2026-12-05",
+          "sections": [
+            {
+              "title": "Correctif",
+              "items": [
+                "Parachutistes : la zone de largage est protégée pendant 2 minutes. Avant, un largage en plein territoire ennemi était repris immédiatement, même avec des millions de troupes.",
+                "Pendant ces 2 minutes, étends la zone jusqu'à une côte, de la terre libre ou ton territoire pour la garder. Sinon la règle normale reprend."
+              ]
+            },
+            {
+              "title": "Site",
+              "items": [
+                "Nouvelle page de patchnotes, avec la liste des versions à droite.",
+                "Le numéro de version est affiché sur l'accueil et ouvre cette page."
+              ]
+            }
+          ]
+        },
+        {
+          "version": "1.0.0",
+          "name": "Premier envol",
+          "date": "2026-12-03",
+          "sections": [
+            {
+              "title": "Nouveautés",
+              "items": [
+                "Aéroports : constructibles sur ton territoire, portée selon le niveau, coût croissant (2 M, 3,5 M, jusqu'à 8 M).",
+                "Avions cargo : d'un aéroport à l'autre, ils rapportent de l'or aux deux propriétaires.",
+                "Parachutistes : largage sans côte, 10 % de pertes au saut, 3 avions en vol au maximum.",
+                "Avions de chasse : abattent les avions de parachutistes ennemis.",
+                "Aéroport et avion de chasse dans la barre de construction rapide."
+              ]
+            },
+            {
+              "title": "Interface",
+              "items": [
+                "Accueil réduit à l'essentiel : pseudo, Solo, Créer, Rejoindre.",
+                "Nouveau style carte d'état-major.",
+                "Publicités supprimées."
+              ]
+            },
+            {
+              "title": "Serveur",
+              "items": [
+                "Hébergé sur un Raspberry Pi, en HTTPS.",
+                "Créer et Rejoindre fonctionnent sans dépendre d'OpenFront."
+              ]
+            }
+          ]
+        }
+      ]
+    </script>
+
+    <script>
+      const versions = JSON.parse(
+        document.getElementById("patchnotes").textContent,
+      );
+      const note = document.getElementById("note");
+      const list = document.getElementById("versions");
+
+      function el(tag, text, className) {
+        const node = document.createElement(tag);
+        if (text !== undefined) node.textContent = text;
+        if (className) node.className = className;
+        return node;
+      }
+
+      function wanted() {
+        const hash = decodeURIComponent(location.hash.slice(1)).replace(
+          /^v/,
+          "",
+        );
+        return versions.find((v) => v.version === hash) ?? versions[0];
+      }
+
+      function render() {
+        const current = wanted();
+
+        note.replaceChildren(
+          el("span", "Version", "tag"),
+          el("h2", "v" + current.version),
+          el("p", current.name + " · " + current.date, "name"),
+          el("div", undefined, "rule"),
+        );
+        for (const section of current.sections) {
+          note.append(el("h3", section.title));
+          const ul = el("ul");
+          for (const item of section.items) ul.append(el("li", item));
+          note.append(ul);
+        }
+
+        list.replaceChildren(el("span", "Versions", "tag"));
+        for (const v of versions) {
+          const a = el("a");
+          a.href = "#v" + v.version;
+          a.append(
+            el("b", "v" + v.version),
+            el("span", v.name + " · " + v.date),
+          );
+          if (v === current) a.className = "active";
+          list.append(a);
+        }
+        document.title = "GrosFront - Patchnotes v" + current.version;
+      }
+
+      addEventListener("hashchange", render);
+      render();
+    </script>
+  </body>
+</html>
