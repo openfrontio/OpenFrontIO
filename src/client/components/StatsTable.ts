@@ -212,7 +212,7 @@ const ROW = "h-6 md:h-7 pb-px not-last:border-b not-last:border-white/5";
 // the HUD opacity like the panel: the rows passing under it are hidden, or
 // blurred like the map below full opacity, so no text shows through yours.
 const ROW_STATE: Record<RowState, string> = {
-  me: "bg-hud-panel bg-linear-to-r from-malibu-blue/25 to-malibu-blue/25 backdrop-blur-hud font-bold text-white",
+  me: "bg-hud-held bg-linear-to-r from-malibu-blue/25 to-malibu-blue/25 hud-backdrop font-bold text-white",
   mate: "font-bold text-white",
   other: "",
 };
@@ -245,7 +245,7 @@ const HOLD_BOTTOM = [
 ];
 // Held, your neighbours hide the rows passing under them as yours does. The
 // hover lies over that fill instead of replacing it.
-const NEAR_HELD = "bg-hud-panel backdrop-blur-hud";
+const NEAR_HELD = "bg-hud-held hud-backdrop";
 const NEAR_HELD_HOVER =
   "pointer-fine:hover:bg-linear-to-r pointer-fine:hover:from-white/6 pointer-fine:hover:to-white/6";
 // A dashed line on the held block's open side stands for the ranks between

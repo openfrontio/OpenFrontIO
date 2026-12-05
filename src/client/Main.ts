@@ -97,6 +97,7 @@ import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
 import "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
@@ -455,10 +456,7 @@ class Client {
     // URL, so take the value while it is still the URL we were served at.
     // See PagePin.ts.
     capturePagePin();
-    document.documentElement.style.setProperty(
-      "--hud-opacity",
-      String(this.userSettings.hudOpacity()),
-    );
+    applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
     applyReducedMotion(this.userSettings);
 
