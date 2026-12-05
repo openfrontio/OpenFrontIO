@@ -422,7 +422,7 @@ let thumbnailUrl: string | null = null;
  * Makes the client's map loader answer for the Custom map from this
  * bundle, so a game on it loads as one on a stock map does.
  */
-export function useScenarioMap(bundle: ScenarioBundle): void {
+export function useScenarioMap(bundle: MapBundle): void {
   if (thumbnailUrl !== null) URL.revokeObjectURL(thumbnailUrl);
   thumbnailUrl = URL.createObjectURL(
     new Blob([bundle.thumbnail as BlobPart], { type: "image/webp" }),
