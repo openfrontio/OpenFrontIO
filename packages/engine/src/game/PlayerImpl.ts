@@ -1097,6 +1097,8 @@ export class PlayerImpl implements Player {
     this.outgoingQuickChats_.set(recipient.smallID(), this.mg.ticks());
   }
 
+  // GrosFront: allies may always donate to each other, humans included; the
+  // lobby's donation toggles no longer apply.
   canDonateGold(recipient: Player): boolean {
     if (recipient === this) {
       return false;
@@ -1105,12 +1107,6 @@ export class PlayerImpl implements Player {
       !this.isAlive() ||
       !recipient.isAlive() ||
       !this.isFriendly(recipient)
-    ) {
-      return false;
-    }
-    if (
-      recipient.type() === PlayerType.Human &&
-      this.mg.config().donateGold() === false
     ) {
       return false;
     }
@@ -1135,12 +1131,6 @@ export class PlayerImpl implements Player {
       !this.isAlive() ||
       !recipient.isAlive() ||
       !this.isFriendly(recipient)
-    ) {
-      return false;
-    }
-    if (
-      recipient.type() === PlayerType.Human &&
-      this.mg.config().donateTroops() === false
     ) {
       return false;
     }
