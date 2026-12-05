@@ -10,8 +10,8 @@ sur https://github.com/Macsig74/GrosFront (branche de travail `feature/airports`
 ### Aéroports et avions
 
 - **Aéroport** : nouveau bâtiment, constructible sur son propre territoire. Chaque
-  aéroport coûte plus cher que le précédent (2 M, puis 3,5 M, jusqu'à un plafond
-  de 8 M). Sa portée grandit avec son niveau.
+  aéroport coûte plus cher que le précédent (750 k, puis +750 k par aéroport, plafond
+  3 M). Sa portée grandit avec son niveau.
 - **Avions cargo** : partent d'un aéroport vers un autre et rapportent de l'or aux
   deux propriétaires. Rien ne part vers un aéroport hors de portée ou sous embargo.
 - **Parachutistes** : un avion décolle de l'aéroport le plus proche dont la portée

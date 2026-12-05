@@ -21,6 +21,11 @@ PLANE = [(12, 1), (13.5, 3), (13.5, 9), (22, 14), (22, 16.5), (13.5, 13.5),
          (13.5, 19), (16.5, 21.5), (16.5, 23), (12, 21.8), (7.5, 23),
          (7.5, 21.5), (10.5, 19), (10.5, 13.5), (2, 16.5), (2, 14),
          (10.5, 9), (10.5, 3)]
+# Cargo plane: small, straight wings and a fat body, so it reads as a freighter
+# next to the swept fighter jet.
+CARGO = [(12, 4), (13.6, 6), (13.6, 10), (20, 11.5), (20, 14), (13.6, 13.5),
+         (13.6, 18.5), (16, 20), (16, 21.5), (12, 20.8), (8, 21.5), (8, 20),
+         (10.4, 18.5), (10.4, 13.5), (4, 14), (4, 11.5), (10.4, 10), (10.4, 6)]
 JET = [(12, 0.5), (13.4, 5), (13.4, 9), (21.5, 18), (21.5, 20), (13.4, 17),
        (14.8, 21), (14.8, 23), (12, 21.8), (9.2, 23), (9.2, 21), (10.6, 17),
        (2.5, 20), (2.5, 18), (10.6, 9), (10.6, 5)]
@@ -78,11 +83,20 @@ if icons.width == 64 * 6:
 # the shader tints with the owner's colours).
 unit_path = res / "atlases" / "unit-atlas.png"
 units = Image.open(unit_path).convert("RGBA")
-if units.width == 13 * 12:
+if units.width == 13 * 15:
+    # Already extended: only repaint the cargo column (index 12).
+    big = Image.new("RGBA", (13 * 8, 13 * 8), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    d.polygon(scaled(CARGO, 13 * 8 / 24), fill=(235, 235, 235, 255),
+              outline=(70, 70, 70, 255), width=5)
+    units.paste((0, 0, 0, 0), (13 * 12, 0, 13 * 13, 13))
+    units.paste(big.resize((13, 13), Image.NEAREST), (13 * 12, 0))
+    units.save(unit_path)
+elif units.width == 13 * 12:
     out = Image.new("RGBA", (13 * 15, 13), (0, 0, 0, 0))
     out.paste(units, (0, 0))
     for i, (shape, body) in enumerate(
-        [(PLANE, 180), (PLANE, 100), (JET, 180)]
+        [(CARGO, 235), (PLANE, 100), (JET, 180)]
     ):
         big = Image.new("RGBA", (13 * 8, 13 * 8), (0, 0, 0, 0))
         d = ImageDraw.Draw(big)

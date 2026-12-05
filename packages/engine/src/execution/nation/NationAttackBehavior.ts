@@ -33,6 +33,8 @@ import type {
 } from "../../snapshot/SnapshotContext";
 import { AttackExecution, INSTANT_CONQUEST_TILES } from "../AttackExecution";
 import { DonateTroopsExecution } from "../DonateTroopExecution";
+import { FighterJetExecution } from "../FighterJetExecution";
+import { ParatrooperExecution } from "../ParatrooperExecution";
 import { TransportShipExecution } from "../TransportShipExecution";
 import { AiAttackBehavior, BoatRoute } from "../utils/AiAttackBehavior";
 import { planBotAttacks, walledInBots } from "./BotAnnexation";
@@ -241,6 +243,8 @@ export class NationAttackBehavior extends AiAttackBehavior {
       if (this.sendAttack(this.game.terraNullius())) return;
     }
 
+    if (this.useAirpower(borderingEnemies)) return;
+
     const holdBoats = this.holdsBoatsUnderAttack();
     if (borderingEnemies.length === 0) {
       if (!holdBoats && this.random.chance(5)) {
@@ -256,6 +260,54 @@ export class NationAttackBehavior extends AiAttackBehavior {
     }
 
     this.attackBestTarget(borderingFriends, borderingEnemies);
+  }
+
+  /**
+   * GrosFront: a nation with an airport keeps a fighter or two in the air
+   * and now and then drops paratroopers on an enemy within airport range.
+   * Returns true when it acted, so the caller skips the rest of this pass.
+   */
+  private useAirpower(enemies: Player[]): boolean {
+    const me = this.player;
+    const airports = me.units(UnitType.Airport);
+    if (airports.length === 0) return false;
+    const config = this.game.config();
+
+    if (
+      !config.isUnitDisabled(UnitType.FighterJet) &&
+      me.unitCount(UnitType.FighterJet) < Math.min(2, airports.length) &&
+      this.random.chance(15)
+    ) {
+      const patrol = this.random.randElement(airports).tile();
+      if (me.canBuild(UnitType.FighterJet, patrol) !== false) {
+        this.game.addExecution(new FighterJetExecution(me, patrol));
+        return true;
+      }
+    }
+
+    if (
+      enemies.length === 0 ||
+      config.isUnitDisabled(UnitType.ParatrooperPlane) ||
+      me.unitCount(UnitType.ParatrooperPlane) >=
+        config.paratrooperMaxPlanes() ||
+      !this.random.chance(20)
+    ) {
+      return false;
+    }
+    const target = this.random.randElement(enemies);
+    const troops = Math.min(this.homeTroops() / 5, this.troopSendCap());
+    if (troops < 1 || this.isAttackTooWeak(troops, target)) return false;
+
+    // Try a few of the target's border tiles; the first one an airport covers.
+    const border: TileRef[] = [];
+    target.borderTiles().forEach((t) => border.push(t));
+    for (let i = 0; i < 8 && border.length > 0; i++) {
+      const dst = this.random.randElement(border);
+      if (me.canBuild(UnitType.ParatrooperPlane, dst) === false) continue;
+      this.send(new ParatrooperExecution(me, dst, troops), troops);
+      return true;
+    }
+    return false;
   }
 
   private attackWithRandomBoat(borderingEnemies: Player[] = []) {
