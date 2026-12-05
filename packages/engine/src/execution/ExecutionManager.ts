@@ -14,6 +14,7 @@ import { BreakAllianceExecution } from "./alliance/BreakAllianceExecution";
 import { AttackExecution } from "./AttackExecution";
 import { BoatRetreatExecution } from "./BoatRetreatExecution";
 import { ConstructionExecution } from "./ConstructionExecution";
+import { CrowdControlExecution } from "./CrowdControlExecution";
 import { DeleteUnitExecution } from "./DeleteUnitExecution";
 import { DonateGoldExecution } from "./DonateGoldExecution";
 import { DonateTroopsExecution } from "./DonateTroopExecution";
@@ -144,6 +145,15 @@ export class Executor {
         return new MarkDisconnectedExecution(player, intent.isDisconnected);
       case "toggle_pause":
         return new PauseExecution(player, intent.paused);
+      case "crowd_control":
+        return new CrowdControlExecution(
+          this.gameID_,
+          player,
+          intent.effect,
+          intent.seed,
+          intent.durationSec,
+          intent.stop === true,
+        );
       default:
         throw new Error(`intent type ${intent} not found`);
     }

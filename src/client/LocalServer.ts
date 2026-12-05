@@ -8,6 +8,7 @@ import { EventBus } from "@openfront/shared/EventBus";
 import {
   createPartialGameRecord,
   decompressGameRecord,
+  keptWhilePaused,
   replacer,
 } from "@openfront/shared/SharedUtil";
 import {
@@ -206,8 +207,12 @@ export class LocalServer {
         }
         return;
       }
-      // Don't process non-pause intents during replays or while paused
-      if (this.lobbyConfig.gameRecord || this.paused) {
+      // Replays take no intents, and a pause drops all but the ones kept for
+      // the resume.
+      if (
+        this.lobbyConfig.gameRecord ||
+        (this.paused && !keptWhilePaused(stampedIntent))
+      ) {
         return;
       }
 

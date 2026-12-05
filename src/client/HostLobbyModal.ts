@@ -149,6 +149,7 @@ export class HostLobbyModal extends BaseModal {
   @state() private useRandomMap: boolean = false;
   @state() private disabledUnits: UnitType[] = [];
   @state() private hostCheatsEnabled: boolean = false;
+  @state() private crowdControl: boolean = false;
   @state() private hostCheatInfiniteGold: boolean = false;
   @state() private hostCheatInfiniteTroops: boolean = false;
   @state() private hostCheatGoldMultiplier: boolean = false;
@@ -927,6 +928,10 @@ export class HostLobbyModal extends BaseModal {
                           labelKey: "host_modal.host_cheats",
                           checked: this.hostCheatsEnabled,
                         },
+                        {
+                          labelKey: "host_modal.crowd_control",
+                          checked: this.crowdControl,
+                        },
                       ]),
                 ],
                 inputCards,
@@ -1296,6 +1301,7 @@ export class HostLobbyModal extends BaseModal {
     this.allowedPublicIds = "";
     this.waterNukes = false;
     this.hostCheatsEnabled = false;
+    this.crowdControl = false;
     this.hostCheatInfiniteGold = false;
     this.hostCheatInfiniteTroops = false;
     this.hostCheatGoldMultiplier = false;
@@ -1500,6 +1506,10 @@ export class HostLobbyModal extends BaseModal {
         break;
       case "host_modal.host_cheats":
         this.hostCheatsEnabled = checked;
+        void this.putGameConfig();
+        break;
+      case "host_modal.crowd_control":
+        this.crowdControl = checked;
         void this.putGameConfig();
         break;
       default:
@@ -1977,6 +1987,8 @@ export class HostLobbyModal extends BaseModal {
       key = "private_lobby.listing_whitelist_enabled";
     } else if (serverError === "listing_host_cheats_enabled") {
       key = "private_lobby.listing_host_cheats_enabled";
+    } else if (serverError === "listing_crowd_control_enabled") {
+      key = "private_lobby.listing_crowd_control_enabled";
     } else if (serverError === "listing_full") {
       key = "private_lobby.listing_full";
     } else if (serverError === "listing_max_players_too_low") {
@@ -2216,6 +2228,7 @@ export class HostLobbyModal extends BaseModal {
             donateTroops: this.donateTroops,
             instantBuild: this.instantBuild,
             randomSpawn: this.randomSpawn,
+            crowdControl: this.crowdControl,
             gameMode: this.gameMode,
             disabledUnits: this.disabledUnits,
             spawnImmunityDuration: this.spawnImmunity
