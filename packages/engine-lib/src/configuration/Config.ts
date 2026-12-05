@@ -255,7 +255,10 @@ export class Config {
         break;
       // GrosFront: oil.
       case UnitType.OilDerrick:
-        info = { constructionDuration: this.instantBuild() ? 0 : 2 * 10 };
+        info = {
+          constructionDuration: this.instantBuild() ? 0 : 2 * 10,
+          upgradable: true,
+        };
         break;
       // GrosFront: air units.
       case UnitType.Airport:

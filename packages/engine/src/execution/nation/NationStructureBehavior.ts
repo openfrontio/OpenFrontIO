@@ -751,10 +751,6 @@ export class NationStructureBehavior implements NukeFund {
       return true;
     }
 
-    if (cityCount >= 3 && this.maybeBuildOilDerrick()) {
-      return true;
-    }
-
     // Build order for non-city structures (priority order)
     const buildOrder: UnitType[] = [
       UnitType.Port,
@@ -778,6 +774,11 @@ export class NationStructureBehavior implements NukeFund {
       }
     }
 
+    // GrosFront: once the usual structures are done, oil.
+    if (cityCount >= 3 && this.maybeBuildOilDerrick()) {
+      return true;
+    }
+
     if (!citiesDisabled && this.maybeSpawnStructure(UnitType.City)) {
       return true;
     }
@@ -789,6 +790,8 @@ export class NationStructureBehavior implements NukeFund {
   private maybeBuildOilDerrick(): boolean {
     const config = this.game.config();
     if (config.isUnitDisabled(UnitType.OilDerrick)) return false;
+    // Easy nations keep to the basics.
+    if (config.gameConfig().difficulty === Difficulty.Easy) return false;
     const cost = config
       .unitInfo(UnitType.OilDerrick)
       .cost(this.game, this.player);
