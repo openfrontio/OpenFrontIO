@@ -1174,7 +1174,8 @@ describe("mobile UnitDisplay layout", () => {
     };
     try {
       await display.updateComplete;
-      expect(await tick()).toBe(1);
+      // Nothing changed since the bar was first drawn.
+      expect(await tick()).toBe(0);
       // The costs that came back make every unit too dear.
       expect(await tick()).toBe(1);
       expect(await tick()).toBe(0);
@@ -1198,10 +1199,69 @@ describe("mobile UnitDisplay layout", () => {
     }
   });
 
-  test("does not measure the bar when it draws again", async () => {
+  test("a unit let go between two ticks is drawn let go at the next", async () => {
+    const { display } = makeDisplay();
+    const player = {
+      gold: () => 1000n,
+      isAlive: () => true,
+      units: () => [],
+      totalUnitLevels: () => 0,
+      buildables: async () => [],
+    };
+    display.game = { ...display.game, myPlayer: () => player } as any;
+    const selected = () =>
+      display
+        .querySelector('[data-unit="city"] [role="button"]')
+        ?.getAttribute("aria-pressed");
+    try {
+      await display.updateComplete;
+      display.tick();
+      await display.updateComplete;
+      // Picked, and drawn picked, between ticks (as a tap does).
+      display.uiState.ghostStructure = UnitType.City;
+      display.requestUpdate();
+      await display.updateComplete;
+      expect(selected()).toBe("true");
+      // Escape lets it go without telling the bar.
+      display.uiState.ghostStructure = null;
+      display.tick();
+      await display.updateComplete;
+      expect(selected()).toBe("false");
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("an open tooltip follows its tile when the bar scrolls", async () => {
     const { display } = makeDisplay();
     try {
       await display.updateComplete;
+      display
+        .querySelector('[data-unit="city"]')!
+        .dispatchEvent(new MouseEvent("mouseenter"));
+      await display.updateComplete;
+      const render = vi.spyOn(display, "render");
+      display
+        .querySelector(".unit-display-scroll")!
+        .dispatchEvent(new Event("scroll"));
+      await display.updateComplete;
+      expect(render).toHaveBeenCalledTimes(1);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("does not measure the bar when it draws again", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+      frames.push(run);
+      return frames.length;
+    });
+    const { display } = makeDisplay();
+    try {
+      await display.updateComplete;
+      // The first draw is measured at the next frame.
+      frames.splice(0).forEach((run) => run(0));
       const scroller = display.querySelector(
         ".unit-display-scroll",
       ) as HTMLElement;
@@ -1213,16 +1273,24 @@ describe("mobile UnitDisplay layout", () => {
         });
       }
 
-      // As on each tick: the bar draws again, nothing moved.
+      // The bar draws again: nothing is measured before or during it, only
+      // at the next frame, once, however many renders came first.
+      display.requestUpdate();
+      await display.updateComplete;
       display.requestUpdate();
       await display.updateComplete;
       expect(read).not.toHaveBeenCalled();
+      expect(frames).toHaveLength(1);
+      frames[0](0);
+      expect(read).toHaveBeenCalled();
 
-      // It scrolled: now it is measured.
+      // It scrolled: measured at once.
+      read.mockClear();
       scroller.dispatchEvent(new Event("scroll"));
       expect(read).toHaveBeenCalled();
     } finally {
       display.remove();
+      vi.unstubAllGlobals();
     }
   });
 

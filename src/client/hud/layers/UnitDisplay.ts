@@ -160,8 +160,12 @@ export class UnitDisplay extends LitElement implements Controller {
   public uiState: UIState;
   public inputHandler: InputHandler;
   private playerBuildables: BuildableUnit[] | null = null;
-  // drawnState() as of the last tick that drew the bar.
+  // What this render builds from, read once in willUpdate().
+  private needs: BuildNeeds = { gold: 0n, hasSilo: false, hasPort: false };
+  // drawnState() as of the bar's last render, whatever asked for it.
   private lastDrawnState: string | null = null;
+  // A measure of the hidden actions waits for the next frame.
+  private measureQueued = false;
   private keybinds: Record<string, { value: string; key: string }> = {};
   private keyboardLayout = new KeyboardLayoutController(this);
   private _cities = 0;
@@ -582,6 +586,8 @@ export class UnitDisplay extends LitElement implements Controller {
 
   private onScroll = () => {
     this.measureScrollState();
+    // An open tooltip follows its tile.
+    if (this.tooltipOpen()) this.requestUpdate();
   };
 
   private isSideBar(): boolean {
@@ -613,13 +619,38 @@ export class UnitDisplay extends LitElement implements Controller {
     return this.querySelector<HTMLElement>(".unit-display-scroll");
   }
 
+  willUpdate() {
+    const player = this.game?.myPlayer();
+    this.needs = this.buildNeeds();
+    this.lastDrawnState = player ? this.drawnState(player, this.needs) : null;
+  }
+
   updated() {
     const scroller = this.getScroller();
     if (scroller !== this.observedScroller) {
       this.observedScroller = scroller;
       this.watchScroller(scroller);
     }
+    this.measureNextFrame();
     this.clampTooltipToViewport();
+  }
+
+  /**
+   * What a render changed in the tiles (a count, a lock, the hotkeys once a
+   * keyboard shows up) can hide actions without resizing the bar or its
+   * grid, which the ResizeObserver would see. So the bar is measured again
+   * at the next frame, once the browser has laid it out for that frame
+   * anyway, never before a render.
+   */
+  private measureNextFrame() {
+    if (this.measureQueued || typeof requestAnimationFrame !== "function") {
+      return;
+    }
+    this.measureQueued = true;
+    requestAnimationFrame(() => {
+      this.measureQueued = false;
+      if (this.isConnected) this.measureScrollState();
+    });
   }
 
   /**
@@ -751,13 +782,17 @@ export class UnitDisplay extends LitElement implements Controller {
     this._factories = player.totalUnitLevels(UnitType.Factory);
     this._warships = player.totalUnitLevels(UnitType.Warship);
     // Most ticks change nothing the bar shows: it draws again only when
-    // something did, or while a tooltip (with its live cost) is open.
-    const drawn = this.drawnState(player);
-    const tooltipOpen =
-      this._hoveredUnitTooltip !== null || this._peekedUnitTooltip !== null;
-    if (drawn === this.lastDrawnState && !tooltipOpen) return;
-    this.lastDrawnState = drawn;
+    // something did since it last drew, or while a tooltip (with its live
+    // cost) is open.
+    if (this.drawnState(player) === this.lastDrawnState && !this.tooltipOpen())
+      return;
     this.requestUpdate();
+  }
+
+  private tooltipOpen(): boolean {
+    return (
+      this._hoveredUnitTooltip !== null || this._peekedUnitTooltip !== null
+    );
   }
 
   /**
@@ -765,8 +800,7 @@ export class UnitDisplay extends LitElement implements Controller {
    * whether it shows, the counts, which unit is held, and each unit's state
    * (locked, too dear or ready).
    */
-  private drawnState(player: PlayerView): string {
-    const needs = this.buildNeeds();
+  private drawnState(player: PlayerView, needs = this.buildNeeds()): string {
     return [
       this.game.inSpawnPhase(),
       player.isAlive(),
@@ -804,7 +838,7 @@ export class UnitDisplay extends LitElement implements Controller {
     ) {
       return null;
     }
-    const needs = this.buildNeeds();
+    const needs = this.needs;
     // A row in the bottom panel: below the control panel from lg up, above
     // it on landscape phones (index.html orders it), spread over the panel's
     // width there. Below lg in portrait (side-bar) it is a column on the
