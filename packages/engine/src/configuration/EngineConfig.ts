@@ -401,7 +401,7 @@ export class EngineConfig extends Config {
       case UnitType.Airport:
         return this.costWrapper(
           (numUnits: number) =>
-            Math.min(8_000_000, 2_000_000 + numUnits * 1_500_000),
+            Math.min(3_000_000, 750_000 + numUnits * 750_000),
           UnitType.Airport,
         );
       case UnitType.FighterJet:

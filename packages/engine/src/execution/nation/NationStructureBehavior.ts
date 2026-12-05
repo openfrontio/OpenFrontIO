@@ -89,8 +89,7 @@ function getStructureRatios(
     },
     // GrosFront: about one airport per 7 cities, so only big late-game
     // nations get one, and trade by air with the players.
-    // TODO GrosFront : IA aéroports — envoyer des parachutistes,
-    // construire/déplacer des chasseurs.
+    // Nations also fly fighters and drop paratroopers (NationAttackBehavior).
     [UnitType.Airport]: {
       ratioPerCity: 0.15,
       perceivedCostIncreasePerOwned: 1,

@@ -47,14 +47,14 @@ describe("Airport", () => {
 
   test("each airport costs more, up to a cap", () => {
     const cost = () => game.unitInfo(UnitType.Airport).cost(game, p1);
-    expect(cost()).toBe(2_000_000n);
+    expect(cost()).toBe(750_000n);
     p1.addGold(100_000_000n);
     p1.buildUnit(UnitType.Airport, game.ref(30, 30), {});
-    expect(cost()).toBe(3_500_000n);
+    expect(cost()).toBe(1_500_000n);
     for (let i = 0; i < 6; i++) {
       p1.buildUnit(UnitType.Airport, game.ref(25 + i, 25), {});
     }
-    expect(cost()).toBe(8_000_000n);
+    expect(cost()).toBe(3_000_000n);
   });
 
   test("range grows with level", () => {
