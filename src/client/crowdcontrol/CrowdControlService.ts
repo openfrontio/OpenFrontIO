@@ -113,6 +113,7 @@ export class CrowdControlService {
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private lifetimeTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   // Whether the player is in a game. A Crowd Control session only runs while
   // they are, so viewers can't buy effects while the streamer is in menus.
   private inGame = false;
@@ -163,6 +164,7 @@ export class CrowdControlService {
     this.wanted = true;
     this.attempt++;
     this.token = this.validStoredToken();
+    this.watchExpiry();
     this.setState({ kind: "connecting" });
     this.openSocket();
   }
@@ -173,6 +175,7 @@ export class CrowdControlService {
     this.cancelStartRetry();
     this.stopSession();
     this.token = null;
+    this.watchExpiry();
     this.deps.storage.removeItem(TOKEN_KEY);
     this.closeSocket();
     if (this.current.kind !== "unavailable") {
@@ -214,6 +217,23 @@ export class CrowdControlService {
   private setState(next: CrowdControlState): void {
     this.current = next;
     for (const listener of this.listeners) listener(next);
+  }
+
+  // Every Crowd Control call needs the token, so once it expires the session
+  // can't even be stopped. Sign out while there's still time to stop it.
+  private watchExpiry(): void {
+    if (this.expiryTimer !== null) clearTimeout(this.expiryTimer);
+    this.expiryTimer = null;
+    const payload = this.token === null ? null : decodeJwt(this.token);
+    if (payload === null) return;
+    const delay = payload.exp * 1000 - 60_000 - this.deps.now();
+    this.expiryTimer = setTimeout(
+      () => {
+        this.disconnect();
+        this.setState({ kind: "disconnected", error: "token_expired" });
+      },
+      Math.max(0, delay),
+    );
   }
 
   private validStoredToken(): string | null {
@@ -389,6 +409,7 @@ export class CrowdControlService {
           this.stopSession();
           this.deps.storage.removeItem(TOKEN_KEY);
           this.token = null;
+          this.watchExpiry();
           this.fail("subscribe_failed");
         }
         break;
@@ -430,6 +451,7 @@ export class CrowdControlService {
       if (decodeJwt(token) === null) throw new Error("unreadable token");
       this.codeVerifier = null;
       this.token = token;
+      this.watchExpiry();
       this.deps.storage.setItem(TOKEN_KEY, token);
       this.setState({ kind: "connecting" });
       this.subscribe();

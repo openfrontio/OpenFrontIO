@@ -391,6 +391,29 @@ describe("CrowdControlExecution", () => {
     }
   });
 
+  test("rebel_nation finds the main territory among thousands of outposts", async () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const { game, player } = await spawnedGame({ crowdControl: true });
+      for (const s of [100, 101]) {
+        game.addExecution(
+          new CrowdControlExecution("game_id", player, "land_grab", s),
+        );
+        executeTicks(game, 1);
+      }
+      for (let x = 50; x < game.width(); x += 2) {
+        for (let y = 50; y < game.height(); y += 2) {
+          player.conquer(game.ref(x, y));
+        }
+      }
+      game.addExecution(
+        new CrowdControlExecution("game_id", player, "rebel_nation", seed),
+      );
+      executeTicks(game, 1);
+      const rebels = game.players().find((p) => p.name() === "Rebels");
+      expect(rebels?.numTilesOwned()).toBeGreaterThanOrEqual(50);
+    }
+  });
+
   test("players can send intents at the rebels and the Crowd Control bot", () => {
     run("land_grab");
     run("land_grab");

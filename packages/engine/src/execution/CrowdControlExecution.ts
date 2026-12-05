@@ -553,6 +553,19 @@ export class CrowdControlExecution implements Execution {
       if (tried.length > region.length) region = tried;
       if (region.length >= CROWD_CONTROL_LAND_MIN) break;
     }
+    // Every seed can miss on land broken into pieces, so walk each piece once
+    // until one is big enough. Every piece has a border tile.
+    if (region.length < CROWD_CONTROL_LAND_MIN) {
+      const seen = new Set<TileRef>();
+      for (const tile of border) {
+        if (seen.has(tile)) continue;
+        const piece = this.connectedRegion(tile, Infinity, seen);
+        if (piece.length >= CROWD_CONTROL_LAND_MIN) {
+          region = this.connectedRegion(tile, limit);
+          break;
+        }
+      }
+    }
     if (region.length < CROWD_CONTROL_LAND_MIN) return;
     const seed = region[0];
 
@@ -572,9 +585,13 @@ export class CrowdControlExecution implements Execution {
   }
 
   // Up to limit of the streamer's tiles, spreading out from start.
-  private connectedRegion(start: TileRef, limit: number): TileRef[] {
+  private connectedRegion(
+    start: TileRef,
+    limit: number,
+    seen = new Set<TileRef>(),
+  ): TileRef[] {
     const region: TileRef[] = [start];
-    const seen = new Set<TileRef>(region);
+    seen.add(start);
     for (let i = 0; i < region.length && region.length < limit; i++) {
       this.mg.forEachNeighbor(region[i], (n) => {
         if (

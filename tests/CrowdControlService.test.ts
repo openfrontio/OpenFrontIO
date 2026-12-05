@@ -306,6 +306,29 @@ describe("CrowdControlService", () => {
     }
   });
 
+  test("signs out and stops the session a minute before the token expires", async () => {
+    const expiring = jwt({
+      ccUID: "ccuid-streamer",
+      name: "streamer",
+      exp: NOW / 1000 + 60.05,
+    });
+    const { service, fetch, store } = await connected(expiring);
+    service.enterGame();
+    await flush();
+    await vi.waitFor(() =>
+      expect(service.state()).toEqual({
+        kind: "disconnected",
+        error: "token_expired",
+      }),
+    );
+    const stops = fetch.mock.calls.filter((c) => c[0].endsWith("/stop"));
+    expect(stops).toHaveLength(1);
+    expect(stops[0][1]!.headers).toMatchObject({
+      Authorization: `cc-auth-token ${expiring}`,
+    });
+    expect(store.has("crowdControl.token")).toBe(false);
+  });
+
   test("stops a session that started after a disconnect", async () => {
     const { service, fetch } = await connected();
     let finishStart!: (r: Response) => void;
