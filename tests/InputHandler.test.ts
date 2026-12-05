@@ -80,6 +80,7 @@ function dispatchDomPointer(
   x: number,
   y: number,
   pointerId = 1,
+  pointerType = "mouse",
 ): void {
   const event = new Event(type, { bubbles: true, composed: true });
   Object.assign(event, {
@@ -89,7 +90,7 @@ function dispatchDomPointer(
     x,
     y,
     pointerId,
-    pointerType: "mouse",
+    pointerType,
   });
   target.dispatchEvent(event);
 }
@@ -589,6 +590,30 @@ describe("InputHandler AutoUpgrade", () => {
   });
 
   describe("Pointer Event Handling", () => {
+    test("cancels the browser action for map touches while dispatching both game taps", () => {
+      const taps: TouchEvent[] = [];
+      eventBus.on(TouchEvent, (tap) => taps.push(tap));
+      inputHandler.initialize();
+      document.body.appendChild(mockCanvas);
+
+      for (const x of [640, 650]) {
+        dispatchDomPointer(mockCanvas, "pointerdown", x, 450, 1, "touch");
+        dispatchDomPointer(mockCanvas, "pointerup", x, 450, 1, "touch");
+        const touchEnd = new Event("touchend", {
+          bubbles: true,
+          cancelable: true,
+        });
+        mockCanvas.dispatchEvent(touchEnd);
+        expect(touchEnd.defaultPrevented).toBe(true);
+      }
+
+      expect(taps.map(({ x, y }) => [x, y])).toEqual([
+        [640, 450],
+        [650, 450],
+      ]);
+      mockCanvas.remove();
+    });
+
     test("passes a toast tap through to the game input", () => {
       const mouseDown = vi.fn();
       const mouseUp = vi.fn();
