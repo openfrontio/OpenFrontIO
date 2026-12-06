@@ -1,6 +1,7 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
+import "./ChristmasStage";
 import "./CosmeticBackground";
 import "./JingleJamBanner";
 import "./NavAccountMenu";
@@ -112,6 +113,14 @@ export class PlayPage extends LitElement {
                 <username-input
                   class="flex-1 min-w-0 h-10 sm:h-[50px] sm:compact:h-[38px]"
                 ></username-input>
+              </div>
+              <div
+                class="lg:hidden absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none z-20"
+                aria-hidden="true"
+              >
+                <div
+                  class="christmas-icicles-strip relative w-full h-0 overflow-visible"
+                ></div>
               </div>
             </div>
           </div>

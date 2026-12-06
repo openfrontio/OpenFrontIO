@@ -12,7 +12,7 @@
   --xmas-sky-deep: #040d1d;
   --xmas-frost-surface: rgba(9, 24, 50, 0.88);
   --xmas-frost-surface-strong: rgba(7, 20, 43, 0.92);
-  --xmas-frost-border: rgba(196, 226, 255, 0.18);
+  --xmas-frost-border: rgba(210, 234, 255, 0.24);
 
   --xmas-red: #c41e2e;
   --xmas-red-bright: #dc2638;
@@ -39,10 +39,20 @@
 
   /* Seamless 520x520 foreground snowfall tile (crisp snow flakes + delicate 6-point crystals) */
   --xmas-snow-near-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' viewBox='0 0 520 520'%3E%3Cdefs%3E%3CradialGradient id='f'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='1'/%3E%3Cstop offset='60%25' stop-color='%23eef7ff' stop-opacity='0.68'/%3E%3Cstop offset='100%25' stop-color='%23ffffff' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cg id='c' stroke='%23ffffff' stroke-width='1.25' stroke-linecap='round' fill='none'%3E%3Cline x1='0' y1='-8' x2='0' y2='8'/%3E%3Cline x1='-6.93' y1='-4' x2='6.93' y2='4'/%3E%3Cline x1='-6.93' y1='4' x2='6.93' y2='-4'/%3E%3Cpath d='M-2.2,-5.6 L0,-3.6 L2.2,-5.6 M-2.2,5.6 L0,3.6 L2.2,5.6'/%3E%3C/g%3E%3C/defs%3E%3Ccircle cx='42' cy='58' r='4.2' fill='url(%23f)'/%3E%3Ccircle cx='184' cy='96' r='3.4' fill='url(%23f)'/%3E%3Ccircle cx='348' cy='46' r='5.0' fill='url(%23f)'/%3E%3Ccircle cx='472' cy='112' r='3.6' fill='url(%23f)'/%3E%3Ccircle cx='116' cy='218' r='4.8' fill='url(%23f)'/%3E%3Ccircle cx='278' cy='186' r='3.5' fill='url(%23f)'/%3E%3Ccircle cx='418' cy='244' r='4.5' fill='url(%23f)'/%3E%3Ccircle cx='64' cy='356' r='3.8' fill='url(%23f)'/%3E%3Ccircle cx='226' cy='324' r='5.2' fill='url(%23f)'/%3E%3Ccircle cx='366' cy='382' r='3.6' fill='url(%23f)'/%3E%3Ccircle cx='486' cy='340' r='4.2' fill='url(%23f)'/%3E%3Ccircle cx='144' cy='464' r='4.0' fill='url(%23f)'/%3E%3Ccircle cx='308' cy='478' r='3.4' fill='url(%23f)'/%3E%3Ccircle cx='444' cy='468' r='4.6' fill='url(%23f)'/%3E%3Cuse href='%23c' transform='translate(94,124) scale(1.1)' opacity='0.78'/%3E%3Cuse href='%23c' transform='translate(410,152) rotate(18) scale(0.95)' opacity='0.7'/%3E%3Cuse href='%23c' transform='translate(202,418) rotate(30) scale(1.15)' opacity='0.74'/%3E%3Cuse href='%23c' transform='translate(458,408) rotate(12) scale(0.9)' opacity='0.66'/%3E%3C/svg%3E");
+
+  /* Shared Swiss alpine cedar wood-grain SVG texture for chalet top bar & footer */
+  --xmas-chalet-wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='75' viewBox='0 0 320 75'%3E%3Cg fill='none' stroke='%23201109' stroke-opacity='0.34'%3E%3Cpath d='M0,8 Q80,5 160,9 T320,7' stroke-width='1.2'/%3E%3Cpath d='M0,16 Q95,19 190,14 T320,17' stroke-width='0.9'/%3E%3Cpath d='M0,33 Q70,30 155,34 T320,32' stroke-width='1.1'/%3E%3Cpath d='M0,42 Q110,45 210,40 T320,43' stroke-width='0.8'/%3E%3Cpath d='M0,58 Q85,55 170,59 T320,57' stroke-width='1.2'/%3E%3Cpath d='M0,67 Q100,70 205,65 T320,68' stroke-width='0.9'/%3E%3Cellipse cx='72' cy='38' rx='11' ry='3.2' stroke-width='0.9'/%3E%3Cellipse cx='236' cy='13' rx='9' ry='2.6' stroke-width='0.85'/%3E%3C/g%3E%3Cg fill='none' stroke='%238c5a36' stroke-opacity='0.14'%3E%3Cpath d='M0,12 Q90,10 180,13 T320,11' stroke-width='1'/%3E%3Cpath d='M0,37 Q105,35 200,38 T320,36' stroke-width='1'/%3E%3Cpath d='M0,62 Q75,60 165,63 T320,61' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
+
+  /* Strewn-up 680x50 Classic 4-color glowing fairy lights */
+  --xmas-lights-classic-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='680' height='50' viewBox='0 0 680 50'%3E%3Cdefs%3E%3CradialGradient id='gr'%3E%3Cstop offset='0%25' stop-color='%23ff9aa4' stop-opacity='0.88'/%3E%3Cstop offset='38%25' stop-color='%23e02438' stop-opacity='0.48'/%3E%3Cstop offset='100%25' stop-color='%23e02438' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='gg'%3E%3Cstop offset='0%25' stop-color='%2399ffc4' stop-opacity='0.85'/%3E%3Cstop offset='38%25' stop-color='%231db860' stop-opacity='0.45'/%3E%3Cstop offset='100%25' stop-color='%231db860' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M0,2 C44,24 108,25 156,3 C186,15 220,14 252,2 C308,32 384,33 446,4 C486,20 528,22 568,5 C608,24 648,21 680,2' fill='none' stroke='%2312291e' stroke-width='2'/%3E%3Cg transform='translate(37.7 14.9) rotate(5)'%3E%3Ccircle cy='8' r='11.5' fill='url(%23gr)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.6' fill='%23e83348'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23ffd6db' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(131.9 11.8) rotate(-7)'%3E%3Ccircle cy='8' r='11.5' fill='url(%23gg)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.5' fill='%2322bd66'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.7' fill='%23d4ffe5' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(224.8 9.4) rotate(-4)'%3E%3Ccircle cy='8' r='11.5' fill='url(%23gr)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.6' fill='%23e83348'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23ffd6db' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(342.7 25) rotate(1)'%3E%3Ccircle cy='8' r='12' fill='url(%23gg)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.6' fill='%2322bd66'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23d4ffe5' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(482.4 14.5) rotate(4)'%3E%3Ccircle cy='8' r='11.5' fill='url(%23gr)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.6' fill='%23e83348'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23ffd6db' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(606.1 16.7) rotate(4)'%3E%3Ccircle cy='8' r='11.5' fill='url(%23gg)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.5' fill='%2322bd66'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.7' fill='%23d4ffe5' opacity='0.82'/%3E%3C/g%3E%3C/svg%3E");
+  --xmas-lights-classic-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='680' height='50' viewBox='0 0 680 50'%3E%3Cdefs%3E%3CradialGradient id='go'%3E%3Cstop offset='0%25' stop-color='%23ffefb8' stop-opacity='0.88'/%3E%3Cstop offset='38%25' stop-color='%23e8a82e' stop-opacity='0.48'/%3E%3Cstop offset='100%25' stop-color='%23e8a82e' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='gw'%3E%3Cstop offset='0%25' stop-color='%23eef6ff' stop-opacity='0.85'/%3E%3Cstop offset='40%25' stop-color='%238dc8f2' stop-opacity='0.44'/%3E%3Cstop offset='100%25' stop-color='%238dc8f2' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cg transform='translate(86.4 18.9) rotate(-1)'%3E%3Ccircle cy='8' r='12' fill='url(%23go)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.6' fill='%23f0c44d'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23fffbe0' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(187.8 10.8) rotate(3)'%3E%3Ccircle cy='8' r='11.5' fill='url(%23gw)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='2.9' ry='4.5' fill='%23dceeff'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.7' fill='%23ffffff' opacity='0.85'/%3E%3C/g%3E%3Cg transform='translate(291.5 17.6) rotate(7)'%3E%3Ccircle cy='8' r='12' fill='url(%23go)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.6' fill='%23f0c44d'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23fffbe0' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(399.4 19.7) rotate(-6)'%3E%3Ccircle cy='8' r='12' fill='url(%23gw)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.5' fill='%23dceeff'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23ffffff' opacity='0.85'/%3E%3C/g%3E%3Cg transform='translate(529.1 15.6) rotate(-3)'%3E%3Ccircle cy='8' r='12' fill='url(%23go)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='3' ry='4.6' fill='%23f0c44d'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.8' fill='%23fffbe0' opacity='0.82'/%3E%3C/g%3E%3Cg transform='translate(651.4 14.1) rotate(-7)'%3E%3Ccircle cy='8' r='11.5' fill='url(%23gw)'/%3E%3Crect x='-2.1' y='-1.2' width='4.2' height='4' rx='0.9' fill='%23b58c2a'/%3E%3Cellipse cy='7.2' rx='2.9' ry='4.5' fill='%23dceeff'/%3E%3Cellipse cx='-0.9' cy='5.8' rx='1' ry='1.7' fill='%23ffffff' opacity='0.85'/%3E%3C/g%3E%3C/svg%3E");
+  --xmas-icicles-only: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='26' viewBox='0 0 560 26'%3E%3Cdefs%3E%3ClinearGradient id='ice' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23d2eaff' stop-opacity='0.36'/%3E%3Cstop offset='46%25' stop-color='%23b8dcfa' stop-opacity='0.24'/%3E%3Cstop offset='100%25' stop-color='%238fc2ee' stop-opacity='0.04'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23ice)' d='M0,0 L560,0 L560,1.4 L547,1.4 C543,1.4 542.5,5.2 541.4,10.5 C540.5,5.5 539.5,2.2 537,1.4 L518,1.4 C513.5,1.4 512,6.5 510.2,17.2 C509.1,10.2 508,6.2 506.2,6 C504.7,5.8 503.8,9.8 503.1,12.2 C502.1,6.4 501.2,1.4 497.5,1.4 L471,1.4 C468,1.4 467,4.2 465.8,6.8 C464.5,4.2 463.8,1.4 460.5,1.4 L424,1.4 C418.5,1.4 416.8,7.4 415.6,14 C414.4,18.2 414.1,21.5 413.6,22.4 C412.6,16.8 411.8,7.2 409,1.4 L394,1.4 C390.8,1.4 390,4.8 389.1,8.6 C388,5 387,1.4 384,1.4 L352,1.4 C347.5,1.4 346.2,5.8 345.1,11.6 C344.2,7.2 343.2,4.4 341.4,4.2 C339.8,4.1 338.8,8.8 337.7,16.4 C336.4,9.6 335.4,4.8 333.5,4.6 C332,4.5 331.3,7.2 330.6,9.2 C329.6,5 328.6,1.4 325.2,1.4 L288,1.4 C284.8,1.4 284,4 282.6,5.8 C281.2,4 280.4,1.4 277.5,1.4 L249,1.4 C244.2,1.4 242.5,6.8 241.5,12.6 C240.6,16.8 239.9,19.4 239.3,20.2 C238.1,14.8 237.4,6.4 234.6,1.4 L217,1.4 C213.2,1.4 212.2,5 211.2,9.8 C210.4,6.4 209.2,4.6 207.8,4.6 C206.4,4.6 205.5,7.8 204.6,13.5 C203.4,7.4 202.4,1.4 198.5,1.4 L161,1.4 C157.5,1.4 156.4,4.6 155.1,7.8 C153.8,4.6 153,1.4 149.8,1.4 L121,1.4 C115.6,1.4 114,7.8 112.9,15.5 C112.1,19.5 111.7,22.2 111.1,23.2 C110,17.2 109.1,7.6 106.2,1.4 L92,1.4 C89,1.4 88.2,4.4 87.2,7.2 C86,4.4 85.2,1.4 82,1.4 L54,1.4 C49.5,1.4 48.2,5.6 47,12.4 C46,7.6 45,5 43.2,5 C41.6,5 40.6,9 39.6,15.2 C38.5,8.8 37.5,1.4 33.8,1.4 L15,1.4 C12,1.4 11.2,4.2 10.2,6.8 C9,4.2 8.2,1.4 5,1.4 L0,1.4 Z'/%3E%3Cg stroke='%23e8f5ff' stroke-opacity='0.22' stroke-width='0.7' fill='none' stroke-linecap='round'%3E%3Cpath d='M39.3,6.5 C39.4,9.5 39.5,12 39.6,13.8'/%3E%3Cpath d='M110.5,3 C110.8,9 111,15 111.1,20.2'/%3E%3Cpath d='M238.7,3 C239,8.5 239.2,13.5 239.3,17.5'/%3E%3Cpath d='M337.2,5.5 C337.4,9.5 337.6,12.5 337.7,14.6'/%3E%3Cpath d='M413,3 C413.3,9 413.5,15 413.6,19.6'/%3E%3Cpath d='M509.7,3 C509.9,7.8 510.1,12 510.2,15'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-/* Snow layers stay hidden unless Christmas theme is active outside gameplay */
-.christmas-snow {
+/* Snow & nav-light layers stay hidden unless Christmas theme is active outside gameplay */
+.christmas-snow,
+.christmas-lights-strip,
+.christmas-icicles-strip {
   display: none;
 }
 
@@ -136,8 +146,8 @@ body.christmas-theme:not(.in-game) #hex-grid::after {
   z-index: 1;
 }
 
-/* Layered white snow (compositor-only transform drift; static when reduced-motion) */
-body.christmas-theme:not(.in-game) .christmas-snow {
+/* Layered white snow (compositor-only transform drift; disabled via Graphics toggle) */
+body.christmas-theme:not(.in-game):not(.christmas-snow-off) .christmas-snow {
   display: block;
   position: absolute;
   pointer-events: none;
@@ -145,7 +155,12 @@ body.christmas-theme:not(.in-game) .christmas-snow {
   z-index: 2;
 }
 
-body.christmas-theme:not(.in-game) .christmas-snow--far {
+body.christmas-snow-off .christmas-snow {
+  display: none !important;
+}
+
+body.christmas-theme:not(.in-game):not(.christmas-snow-off)
+  .christmas-snow--far {
   top: -400px;
   right: -60px;
   bottom: 0;
@@ -160,7 +175,8 @@ body.christmas-theme:not(.in-game) .christmas-snow--far {
   }
 }
 
-body.christmas-theme:not(.in-game) .christmas-snow--near {
+body.christmas-theme:not(.in-game):not(.christmas-snow-off)
+  .christmas-snow--near {
   top: -520px;
   right: -80px;
   bottom: 0;
@@ -175,24 +191,173 @@ body.christmas-theme:not(.in-game) .christmas-snow--near {
   }
 }
 
-/* --- Navigation Bars (Desktop & Mobile) & Homepage Footer --- */
-body.christmas-theme:not(.in-game) desktop-nav-bar nav,
-body.christmas-theme:not(.in-game) desktop-nav-bar > div,
+/* --- Navigation Bars (Desktop & Mobile), String Lights & Alpine Wood Framing --- */
 body.christmas-theme:not(.in-game) mobile-nav-bar,
-body.christmas-theme:not(.in-game) #sidebar-menu,
-body.christmas-theme:not(.in-game) play-page > div > div.fixed.bg-surface,
-body.christmas-theme:not(.in-game) page-footer footer {
+body.christmas-theme:not(.in-game) #sidebar-menu {
   background-color: var(--xmas-frost-surface-strong) !important;
   box-shadow: 0 4px 24px rgba(2, 10, 24, 0.72) !important;
 }
 
+/* Quiet dark Swiss alpine chalet timber framing so focus stays on the center content */
 body.christmas-theme:not(.in-game) desktop-nav-bar nav,
+body.christmas-theme:not(.in-game) desktop-nav-bar > div,
+body.christmas-theme:not(.in-game) play-page > div > div.fixed.bg-surface,
+body.christmas-theme:not(.in-game) page-footer footer {
+  background-color: #26170e !important;
+  background-image:
+    linear-gradient(
+      180deg,
+      rgba(10, 5, 2, 0.45) 0%,
+      rgba(16, 8, 4, 0.14) 38%,
+      rgba(8, 4, 2, 0.44) 100%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 214, 165, 0.035) 0px,
+      rgba(255, 214, 165, 0.035) 1px,
+      transparent 1px,
+      transparent 23px,
+      rgba(8, 3, 1, 0.42) 23px,
+      rgba(8, 3, 1, 0.42) 25px
+    ),
+    var(--xmas-chalet-wood-grain) !important;
+  background-size:
+    100% 100%,
+    100% 100%,
+    320px 75px !important;
+  backdrop-filter: none !important;
+}
+
+body.christmas-theme:not(.in-game) desktop-nav-bar nav,
+body.christmas-theme:not(.in-game) desktop-nav-bar > div,
 body.christmas-theme:not(.in-game) play-page > div > div.fixed.bg-surface {
-  border-bottom: 1px solid rgba(245, 197, 66, 0.28) !important;
+  border-bottom: 2px solid #24130a !important;
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 224, 182, 0.12),
+    0 5px 20px rgba(2, 10, 24, 0.7) !important;
 }
 
 body.christmas-theme:not(.in-game) page-footer footer {
-  border-top: 1px solid rgba(245, 197, 66, 0.28) !important;
+  border-top: 2px solid #24130a !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 224, 182, 0.12),
+    0 -4px 18px rgba(2, 10, 24, 0.65) !important;
+  color: rgba(255, 242, 224, 0.72) !important;
+}
+
+body.christmas-theme:not(.in-game) page-footer footer a:hover {
+  color: var(--xmas-gold-bright) !important;
+}
+
+/* Festive string lights & icicles welded to the bottom of the wooden top bar */
+body.christmas-theme:not(.in-game) .christmas-lights-strip,
+body.christmas-theme:not(.in-game) .christmas-icicles-strip {
+  display: block;
+}
+
+body.christmas-theme:not(.in-game) .christmas-icicles-strip::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 26px;
+  background-image: var(--xmas-icicles-only);
+  background-repeat: repeat-x;
+  background-size: 560px 26px;
+  background-position: left top;
+  pointer-events: none;
+}
+
+body.christmas-theme:not(.in-game) .christmas-lights-strip::before,
+body.christmas-theme:not(.in-game) .christmas-lights-strip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 50px;
+  background-repeat: repeat-x;
+  background-size: 680px 50px;
+  background-position: left top;
+  pointer-events: none;
+}
+
+/* Softly glowing Classic 4-color strewn fairy lights so they frame without overpowering center content */
+body.christmas-theme:not(.in-game) .christmas-lights-strip::before {
+  background-image: var(--xmas-lights-classic-a);
+  filter: drop-shadow(0 2px 4px rgba(220, 52, 68, 0.28));
+  opacity: 0.78;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: xmas-lights-twinkle 3.4s ease-in-out infinite;
+  }
+}
+
+body.christmas-theme:not(.in-game) .christmas-lights-strip::after {
+  background-image: var(--xmas-lights-classic-b);
+  filter: drop-shadow(0 2px 5px rgba(245, 197, 66, 0.3));
+  opacity: 0.78;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: xmas-lights-twinkle 3.4s ease-in-out -1.7s infinite;
+  }
+}
+
+/* --- Interactive Christmas Physics Stage --- */
+christmas-stage {
+  display: none;
+}
+
+body.christmas-theme:not(.in-game):not(.page-open) christmas-stage {
+  display: contents;
+}
+
+/* Interactive Gift Package Hit Targets & Loot Reveal Cards */
+.xmas-gift-btn {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: filter 0.18s ease-out;
+  will-change: transform;
+}
+
+.xmas-gift-btn:hover,
+.xmas-gift-btn:focus-visible {
+  filter: drop-shadow(0 0 12px rgba(255, 217, 102, 0.9));
+  outline: none;
+}
+
+.xmas-loot-toast {
+  background: linear-gradient(
+    180deg,
+    rgba(11, 30, 62, 0.95) 0%,
+    rgba(6, 17, 38, 0.97) 100%
+  );
+  border: 1px solid var(--xmas-gold-border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 30px rgba(2, 10, 24, 0.78),
+    0 0 18px rgba(245, 197, 66, 0.22);
+  backdrop-filter: blur(12px);
+}
+
+.xmas-loot-toast--epic {
+  border-color: rgba(192, 132, 252, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 30px rgba(2, 10, 24, 0.8),
+    0 0 20px rgba(192, 132, 252, 0.35);
+}
+
+.xmas-loot-toast--legendary {
+  border-color: rgba(255, 215, 84, 0.98);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 12px 32px rgba(2, 10, 24, 0.82),
+    0 0 24px rgba(245, 197, 66, 0.48);
 }
 
 /* Crisp snow-white inactive nav items; warm festive gold for active & hover */
@@ -233,6 +398,36 @@ body.christmas-theme:not(.in-game) [data-account-avatar] {
   animation: none !important;
 }
 
+/* Subtle warm espresso-timber & brass Sign in pill (recedes cleanly into wood nav bar; warms on hover) */
+body.christmas-theme:not(.in-game) #nav-account-button {
+  border-color: rgba(245, 197, 66, 0.4) !important;
+  background-color: rgba(20, 11, 6, 0.72) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(56, 33, 18, 0.85) 0%,
+    rgba(28, 16, 9, 0.92) 100%
+  ) !important;
+  color: rgba(255, 244, 228, 0.88) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 182, 0.14),
+    0 2px 6px rgba(8, 3, 1, 0.5) !important;
+}
+
+body.christmas-theme:not(.in-game) #nav-account-button:hover {
+  border-color: var(--xmas-gold-border-strong) !important;
+  background-color: rgba(115, 16, 28, 0.85) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(148, 28, 42, 0.92) 0%,
+    rgba(98, 15, 25, 0.96) 100%
+  ) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0 10px rgba(245, 197, 66, 0.22),
+    0 3px 8px rgba(8, 3, 1, 0.55) !important;
+}
+
 body.christmas-theme:not(.in-game) #nav-account-button:hover svg,
 body.christmas-theme:not(.in-game) nav-utility-icons button:hover svg {
   color: var(--xmas-gold) !important;
@@ -241,7 +436,7 @@ body.christmas-theme:not(.in-game) nav-utility-icons button:hover svg {
 /* Nav Account Dropdown Menu */
 body.christmas-theme:not(.in-game) [role="menu"] {
   background-color: var(--xmas-frost-surface-strong) !important;
-  border-color: var(--xmas-frost-border) !important;
+  border-color: var(--xmas-gold-border) !important;
   box-shadow: 0 8px 28px rgba(2, 10, 24, 0.8) !important;
   backdrop-filter: blur(12px) !important;
 }
@@ -249,21 +444,45 @@ body.christmas-theme:not(.in-game) [role="menu"] {
 body.christmas-theme:not(.in-game)
   [role="menu"]
   button[role="menuitem"]:hover:not([class*="text-red"]) {
-  background-color: rgba(245, 197, 66, 0.14) !important;
+  background-color: rgba(25, 124, 72, 0.25) !important;
   color: #ffffff !important;
 }
 
-/* Modals & Panels (frosted midnight blue; excludes clan tag dropdown & in-game HUD) */
+/* --- Modals & Inline Pages (Store, Inventory, Leaderboard, Clans, Ranked, Settings) --- */
 body.christmas-theme:not(.in-game) .page-content > div,
 body.christmas-theme:not(.in-game) [role="dialog"]:not(#clan-tag-menu) > div {
   background-color: var(--xmas-frost-surface-strong) !important;
   border-color: var(--xmas-frost-border) !important;
-  box-shadow: 0 0 32px rgba(2, 10, 24, 0.8) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(245, 197, 66, 0.35),
+    0 0 32px rgba(2, 10, 24, 0.8) !important;
 }
 
 :host-context(body.christmas-theme:not(.in-game)) section.bg-black\/70 {
   background-color: var(--xmas-frost-surface-strong) !important;
-  box-shadow: 0 0 32px rgba(2, 10, 24, 0.8) !important;
+  border-color: rgba(245, 197, 66, 0.28) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(245, 197, 66, 0.35),
+    0 0 32px rgba(2, 10, 24, 0.8) !important;
+}
+
+:host-context(body.christmas-theme:not(.in-game)) [role="tablist"] {
+  border-bottom-color: rgba(245, 197, 66, 0.22) !important;
+}
+
+/* Modal scroll-to-top button in velvet crimson with gold rim */
+:host-context(body.christmas-theme:not(.in-game))
+  section.bg-black\/70
+  > button.rounded-full {
+  background-color: var(--xmas-crimson-bottom) !important;
+  border-color: var(--xmas-gold-border) !important;
+}
+
+:host-context(body.christmas-theme:not(.in-game))
+  section.bg-black\/70
+  > button.rounded-full:hover {
+  background-color: var(--xmas-crimson-hover-top) !important;
+  border-color: var(--xmas-gold-border-strong) !important;
 }
 
 /* --- Top Strip: News Banner, Identity Row & Streaming Now --- */
@@ -301,19 +520,27 @@ body.christmas-theme:not(.in-game) news-modal a:hover {
 }
 
 /* --- Lobby Cards & Upcoming Heading --- */
-body.christmas-theme:not(.in-game) game-mode-selector button.rounded-2xl {
+body.christmas-theme:not(.in-game) game-mode-selector button.rounded-2xl,
+body.christmas-theme:not(.in-game) detailed-game-view-modal button.rounded-2xl {
   box-shadow:
     inset 0 0 0 1px rgba(210, 232, 255, 0.16),
     0 8px 24px rgba(2, 10, 24, 0.55);
 }
 
-body.christmas-theme:not(.in-game) game-mode-selector button.rounded-2xl:hover {
+body.christmas-theme:not(.in-game) game-mode-selector button.rounded-2xl:hover,
+body.christmas-theme:not(.in-game)
+  detailed-game-view-modal
+  button.rounded-2xl:hover {
   box-shadow: var(--shadow-lobby-card-hover) !important;
 }
 
 /* Deep winter-blue tint on lobby card bottom title strip */
 body.christmas-theme:not(.in-game)
   game-mode-selector
+  button.rounded-2xl
+  .bg-black\/65,
+body.christmas-theme:not(.in-game)
+  detailed-game-view-modal
   button.rounded-2xl
   .bg-black\/65 {
   background-color: rgba(6, 17, 36, 0.78) !important;
@@ -331,12 +558,16 @@ body.christmas-theme:not(.in-game) game-mode-selector h2 > button:hover {
   border-color: var(--xmas-gold-border-strong) !important;
 }
 
-/* --- Homepage Action Buttons (Evergreen, Velvet Crimson & Burnished Gold) --- */
-/* Primary Action Button - Solo & Modal Primary CTAs (Rich Evergreen with Gold Trim) */
+/* --- Action Buttons Across Homepage & Menus (Evergreen, Velvet Crimson & Gold) --- */
+/* Primary Action Buttons - Solo, Store, Inventory, Clans, Lobby & Modal Primary CTAs */
 body.christmas-theme:not(.in-game) button.bg-malibu-blue,
 body.christmas-theme:not(.in-game) button.bg-aquarius,
 body.christmas-theme:not(.in-game) button.bg-bright-blue,
 body.christmas-theme:not(.in-game) button.bg-blue-600,
+body.christmas-theme:not(.in-game) button.bg-blue-500,
+body.christmas-theme:not(.in-game) button.bg-sky-600,
+body.christmas-theme:not(.in-game) button.bg-sky-500,
+body.christmas-theme:not(.in-game) .start-game-button,
 body.christmas-theme:not(.in-game) .btn-primary,
 body.christmas-theme:not(.in-game) #play-btn {
   background-color: var(--xmas-green) !important;
@@ -356,6 +587,10 @@ body.christmas-theme:not(.in-game) button.bg-malibu-blue:hover:not(:disabled),
 body.christmas-theme:not(.in-game) button.bg-aquarius:hover:not(:disabled),
 body.christmas-theme:not(.in-game) button.bg-bright-blue:hover:not(:disabled),
 body.christmas-theme:not(.in-game) button.bg-blue-600:hover:not(:disabled),
+body.christmas-theme:not(.in-game) button.bg-blue-500:hover:not(:disabled),
+body.christmas-theme:not(.in-game) button.bg-sky-600:hover:not(:disabled),
+body.christmas-theme:not(.in-game) button.bg-sky-500:hover:not(:disabled),
+body.christmas-theme:not(.in-game) .start-game-button:hover:not(:disabled),
 body.christmas-theme:not(.in-game) .btn-primary:hover:not(:disabled),
 body.christmas-theme:not(.in-game) #play-btn:hover:not(:disabled) {
   background-color: var(--xmas-green-hover-top) !important;
@@ -373,7 +608,10 @@ body.christmas-theme:not(.in-game) #play-btn:hover:not(:disabled) {
 }
 
 /* Keep disabled primary buttons muted gray */
-body.christmas-theme:not(.in-game) button.bg-malibu-blue:disabled {
+body.christmas-theme:not(.in-game) button.bg-malibu-blue:disabled,
+body.christmas-theme:not(.in-game) button.bg-blue-600:disabled,
+body.christmas-theme:not(.in-game) button.bg-sky-600:disabled,
+body.christmas-theme:not(.in-game) .start-game-button:disabled {
   background-color: #4b5563 !important;
   background-image: none !important;
   border-color: transparent !important;
@@ -418,6 +656,54 @@ body.christmas-theme:not(.in-game)
     0 8px 20px rgba(2, 10, 24, 0.62) !important;
 }
 
+/* Ranked Mode Cards - alternate Evergreen & Velvet Crimson with gold trim */
+body.christmas-theme:not(.in-game)
+  ranked-modal
+  button.bg-malibu-blue:nth-of-type(even) {
+  background-color: var(--xmas-crimson-bottom) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-crimson-top) 0%,
+    var(--xmas-crimson-bottom) 100%
+  ) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  ranked-modal
+  button.bg-malibu-blue:nth-of-type(even):hover:not(:disabled) {
+  background-color: var(--xmas-crimson-hover-top) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-crimson-hover-top) 0%,
+    var(--xmas-crimson-hover-bottom) 100%
+  ) !important;
+}
+
+/* Lobby Browser active filter chips in festive crimson */
+body.christmas-theme:not(.in-game)
+  detailed-game-view-modal
+  button.bg-malibu-blue.border-malibu-blue {
+  background-color: var(--xmas-red) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-crimson-top) 0%,
+    var(--xmas-crimson-bottom) 100%
+  ) !important;
+  border-color: var(--xmas-gold-border) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  detailed-game-view-modal
+  button.bg-malibu-blue.border-malibu-blue:hover:not(:disabled) {
+  background-color: var(--xmas-red-bright) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-crimson-hover-top) 0%,
+    var(--xmas-crimson-hover-bottom) 100%
+  ) !important;
+  border-color: var(--xmas-gold-border-strong) !important;
+}
+
 /* Tutorial Button - Burnished Festive Gold with Deep Ink Text */
 body.christmas-theme:not(.in-game) game-mode-selector button.bg-cyber-yellow,
 body.christmas-theme:not(.in-game) button.bg-cyber-yellow {
@@ -451,13 +737,106 @@ body.christmas-theme:not(.in-game) button.bg-cyber-yellow:hover {
     0 8px 20px rgba(2, 10, 24, 0.58) !important;
 }
 
+/* --- Store, Inventory, Leaderboard & Clans Festive Accents --- */
+/* Store active category tabs */
+body.christmas-theme:not(.in-game) .border-malibu-blue.text-aquarius {
+  border-color: var(--xmas-gold) !important;
+  color: var(--xmas-gold) !important;
+}
+
+/* Inventory active / equipped items, badges & cards (Evergreen + Gold) */
+body.christmas-theme:not(.in-game) .border-blue-400.bg-blue-500\/20,
+body.christmas-theme:not(.in-game) .border-blue-400\/70.bg-blue-500\/15 {
+  border-color: var(--xmas-gold-border-strong) !important;
+  background-color: rgba(25, 124, 72, 0.24) !important;
+}
+
+body.christmas-theme:not(.in-game) .bg-blue-500\/15:not(tr) {
+  background-color: rgba(25, 124, 72, 0.2) !important;
+}
+
+body.christmas-theme:not(.in-game) .bg-blue-600\/80 {
+  background-color: rgba(25, 124, 72, 0.88) !important;
+}
+
+body.christmas-theme:not(.in-game) span.bg-blue-600,
+body.christmas-theme:not(.in-game) div.bg-blue-600 {
+  background-color: var(--xmas-red) !important;
+}
+
+/* Leaderboard current-user rows, active filters, tags & progress bars */
+body.christmas-theme:not(.in-game) tr.bg-blue-600 {
+  background-color: var(--xmas-green-bottom) !important;
+  border-top-color: var(--xmas-gold-border) !important;
+}
+
+body.christmas-theme:not(.in-game) tr.bg-blue-700 {
+  background-color: var(--xmas-crimson-bottom) !important;
+}
+
+body.christmas-theme:not(.in-game) tr.bg-blue-500\/15 {
+  background-color: rgba(25, 124, 72, 0.22) !important;
+}
+
+body.christmas-theme:not(.in-game) .border-blue-400.bg-blue-500\/25 {
+  border-color: var(--xmas-gold-border-strong) !important;
+  background-color: rgba(196, 30, 46, 0.34) !important;
+}
+
+body.christmas-theme:not(.in-game) .bg-blue-500\/10.border-blue-500\/20 {
+  background-color: rgba(196, 30, 46, 0.22) !important;
+  border-color: rgba(245, 197, 66, 0.4) !important;
+  color: var(--xmas-gold-bright) !important;
+}
+
+body.christmas-theme:not(.in-game) .bg-blue-500\/50 {
+  background-image: linear-gradient(
+    90deg,
+    var(--xmas-green-top) 0%,
+    var(--xmas-gold) 100%
+  ) !important;
+}
+
+body.christmas-theme:not(.in-game) .text-blue-300,
+body.christmas-theme:not(.in-game) .text-blue-200\/80 {
+  color: var(--xmas-gold-bright) !important;
+}
+
+/* Legacy Host / Solo / Join modal selections & controls */
+body.christmas-theme:not(.in-game) .option-card.selected,
+body.christmas-theme:not(.in-game) .random-map.selected {
+  border-color: var(--xmas-gold) !important;
+  background: rgba(25, 124, 72, 0.22) !important;
+}
+
+body.christmas-theme:not(.in-game) .option-card.selected .checkbox-icon {
+  border-color: var(--xmas-green-top) !important;
+  background: var(--xmas-green) !important;
+}
+
+body.christmas-theme:not(.in-game) .player-tag.current-player {
+  background: rgba(25, 124, 72, 0.24) !important;
+  border-color: var(--xmas-gold-border) !important;
+}
+
+body.christmas-theme:not(.in-game) #bots-count::-moz-range-progress,
+body.christmas-theme:not(.in-game)
+  #private-lobby-bots-count::-moz-range-progress,
+body.christmas-theme:not(.in-game) #bots-count::-moz-range-thumb,
+body.christmas-theme:not(.in-game) #private-lobby-bots-count::-moz-range-thumb,
+body.christmas-theme:not(.in-game) #bots-count::-webkit-slider-thumb,
+body.christmas-theme:not(.in-game)
+  #private-lobby-bots-count::-webkit-slider-thumb {
+  background-color: var(--xmas-gold) !important;
+}
+
 /* Loading & Spawning Spinners */
 body.christmas-theme:not(.in-game) .border-t-blue-500 {
   border-color: rgba(245, 197, 66, 0.25) !important;
   border-top-color: var(--xmas-gold) !important;
 }
 
-/* --- Solo, Create Lobby & Join Lobby Settings (Gold & Evergreen Accents) --- */
+/* --- Solo, Create Lobby & Join Lobby Settings (Evergreen, Crimson & Gold) --- */
 body.christmas-theme:not(.in-game)
   game-config-settings
   .bg-malibu-blue\/20.border-malibu-blue\/50,
@@ -470,15 +849,21 @@ body.christmas-theme:not(.in-game)
 body.christmas-theme:not(.in-game)
   input-card
   .bg-malibu-blue\/20.border-malibu-blue\/50 {
-  background-color: rgba(245, 197, 66, 0.14) !important;
-  border-color: rgba(245, 197, 66, 0.55) !important;
+  background-color: rgba(25, 124, 72, 0.22) !important;
+  border-color: var(--xmas-gold-border) !important;
 }
 
 body.christmas-theme:not(.in-game)
   map-picker
   button[role="tab"][aria-selected="true"] {
-  background-color: rgba(196, 30, 46, 0.85) !important;
+  background-color: var(--xmas-red) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-crimson-top) 0%,
+    var(--xmas-crimson-bottom) 100%
+  ) !important;
   color: #ffffff !important;
+  border: 1px solid var(--xmas-gold-border) !important;
   box-shadow: 0 0 8px rgba(196, 30, 46, 0.3) !important;
 }
 
@@ -497,7 +882,8 @@ body.christmas-theme:not(.in-game) .focus\:border-malibu-blue:focus {
   border-color: var(--xmas-gold) !important;
 }
 
-body.christmas-theme:not(.in-game) .focus\:ring-blue-500:focus {
+body.christmas-theme:not(.in-game) .focus\:ring-blue-500:focus,
+body.christmas-theme:not(.in-game) .focus\:ring-blue-500\/50:focus {
   --tw-ring-color: var(--xmas-gold) !important;
 }
 
@@ -525,7 +911,7 @@ body.christmas-theme:not(.in-game)
   background-color: #ffffff !important;
 }
 
-/* Modal Underline Tabs */
+/* Modal Underline Tabs (Solid festive gold text + matching gold underline) */
 body.christmas-theme:not(.in-game)
   button[role="tab"][aria-selected="true"]:not(map-picker *) {
   color: var(--xmas-gold) !important;
@@ -538,14 +924,12 @@ body.christmas-theme:not(.in-game)
 
 body.christmas-theme:not(.in-game)
   button[role="tab"][aria-selected="true"]:not(map-picker *)
-  > div {
-  background-color: var(--xmas-gold) !important;
-}
-
+  > div,
 :host-context(body.christmas-theme:not(.in-game))
   button[role="tab"][aria-selected="true"]
   > div {
   background-color: var(--xmas-gold) !important;
+  background-image: none !important;
 }
 
 /* Setting Sliders */
@@ -581,7 +965,7 @@ body.christmas-theme:not(.in-game)
   background-color: var(--xmas-gold) !important;
 }
 
-/* --- Animations (Compositor-Only Seamless Snowfall) --- */
+/* --- Animations (Compositor-Only Seamless Snowfall & Gentle Light Twinkle) --- */
 @keyframes xmas-snow-far {
   0% {
     transform: translate3d(0, 0, 0);
@@ -606,9 +990,37 @@ body.christmas-theme:not(.in-game)
   }
 }
 
+@keyframes xmas-lights-twinkle {
+  0%,
+  100% {
+    opacity: 0.8;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+@keyframes xmas-lights-shimmer {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+/* Respect OpenFront's in-app Reduce Motion setting */
+:root.reduce-motion .christmas-snow,
+:root.reduce-motion .christmas-lights-strip::before,
+:root.reduce-motion .christmas-lights-strip::after {
+  animation: none !important;
+}
+
 /* Respect Windows High Contrast / Forced Colors Mode */
 @media (forced-colors: active) {
-  body.christmas-theme:not(.in-game) .christmas-snow {
+  body.christmas-theme:not(.in-game) .christmas-snow,
+  body.christmas-theme:not(.in-game) .christmas-lights-strip {
     display: none;
   }
 }

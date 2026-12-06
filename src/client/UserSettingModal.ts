@@ -627,6 +627,14 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private toggleChristmasSnow() {
+    this.userSettings.toggleChristmasSnow();
+    document.body.classList.toggle(
+      "christmas-snow-off",
+      !this.userSettings.christmasSnow(),
+    );
+  }
+
   private togglePerformanceOverlay() {
     this.userSettings.togglePerformanceOverlay();
   }
@@ -1971,6 +1979,17 @@ export class UserSettingModal extends BaseModal {
   private renderGraphicsSettings() {
     return html`
       ${reduceMotionSetting(this.userSettings)}
+      ${
+        isChristmasSeason()
+          ? html`<setting-toggle
+              label="${translateText("user_setting.christmas_snow_label")}"
+              description="${translateText("user_setting.christmas_snow_desc")}"
+              id="christmas-snow-toggle"
+              .checked=${this.userSettings.christmasSnow()}
+              @change=${this.toggleChristmasSnow}
+            ></setting-toggle>`
+          : nothing
+      }
       ${hudOpacitySetting(this.userSettings)}
       ${hudScaleSetting(this.userSettings)}
       ${notificationScaleSetting(this.userSettings)}

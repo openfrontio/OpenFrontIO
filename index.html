@@ -382,6 +382,9 @@
           if (localStorage.getItem("settings.christmasTheme") !== "false") {
             document.body.classList.add("christmas-theme");
           }
+          if (localStorage.getItem("settings.christmasSnow") === "false") {
+            document.body.classList.add("christmas-snow-off");
+          }
         }
       })();
     </script>
@@ -434,6 +437,7 @@
       <desktop-nav-bar
         class="sticky top-[var(--top-ad-height,0px)] z-[60] in-[.page-open]:static in-[.page-open]:compact:hidden"
       ></desktop-nav-bar>
+      <christmas-stage></christmas-stage>
 
       <div
         id="turnstile-container"

@@ -376,6 +376,29 @@
       "weak": "[P1] is weak."
     }
   },
+  "christmas": {
+    "gift_open_label": "Open dropped holiday package",
+    "loot_caps": "Caps",
+    "loot_coal": "Naughty List Coal",
+    "loot_coal_sub": "+40 consolation Caps",
+    "loot_cosmetic_badge": "Holiday Cosmetic",
+    "loot_crown": "Winter Sovereign Crown",
+    "loot_dismiss": "Dismiss reward",
+    "loot_plutonium": "Plutonium",
+    "loot_skin_aurora": "Aurora Borealis",
+    "loot_skin_badge": "Territory Skin",
+    "loot_skin_candycane": "Candy Cane Stripes",
+    "loot_skin_evergreen": "Evergreen Pine",
+    "loot_skin_frostbite": "Frostbite Territory",
+    "loot_skin_gingerbread": "Gingerbread Keep",
+    "loot_skin_polar": "Polar Camo",
+    "loot_skin_starlight": "Starlight Royal",
+    "loot_skin_velvet": "Crimson Velvet",
+    "rarity_common": "Common",
+    "rarity_epic": "Epic",
+    "rarity_legendary": "Legendary",
+    "rarity_rare": "Rare"
+  },
   "clan_map": {
     "activity_active_date": "Active {date}",
     "activity_active_today": "Active today at {time}",
@@ -3864,6 +3887,8 @@
     "camera_movement": "Camera Movement",
     "center_camera": "Center Camera",
     "center_camera_desc": "Center camera on player.",
+    "christmas_snow_desc": "Show falling snow on the home page and lobby screens.",
+    "christmas_snow_label": "Lobby Snowfall",
     "christmas_theme_desc": "Show the Christmas look on the home page.",
     "christmas_theme_label": "Christmas Theme",
     "coordinate_grid_desc": "Toggle the alphanumeric grid overlay.",

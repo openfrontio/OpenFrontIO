@@ -108,6 +108,7 @@ export const USER_SETTINGS_CHANGED_EVENT = "event:user-settings-changed";
 // index.html reads these keys directly to set the theme class before first paint.
 const HALLOWEEN_THEME_KEY = "settings.halloweenTheme";
 const CHRISTMAS_THEME_KEY = "settings.christmasTheme";
+const CHRISTMAS_SNOW_KEY = "settings.christmasSnow";
 
 /**
  * Mixer channels. Category is a pure function of the cue name (categoryOf in
@@ -764,6 +765,14 @@ export class UserSettings {
 
   toggleChristmasTheme() {
     this.setBool(CHRISTMAS_THEME_KEY, !this.christmasTheme());
+  }
+
+  christmasSnow() {
+    return this.getBool(CHRISTMAS_SNOW_KEY, true);
+  }
+
+  toggleChristmasSnow() {
+    this.setBool(CHRISTMAS_SNOW_KEY, !this.christmasSnow());
   }
 
   nukeAllianceSafetyDuration(): number {

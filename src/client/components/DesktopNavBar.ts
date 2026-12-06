@@ -124,6 +124,10 @@ export class DesktopNavBar extends LitElement {
           <nav-utility-icons size="desktop"></nav-utility-icons>
           <nav-account-menu variant="desktop"></nav-account-menu>
         </div>
+        <div
+          class="christmas-lights-strip absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none"
+          aria-hidden="true"
+        ></div>
       </nav>
     `;
   }
