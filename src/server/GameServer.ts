@@ -170,6 +170,10 @@ export interface GameServerOptions {
   matchmakingTeams?: string[][];
   // Clan wars: the clan each matchmade team plays for, in team order.
   matchmakingClanTags?: string[];
+  // Created from a matchmaking queue (ranked or casual), not a lobby. A
+  // casual match has no ranked type, so this is what marks it: it is
+  // cancelled short-handed and never seats clan overflow, like ranked.
+  matchmade?: boolean;
 }
 
 // Everything a GameServer reaches outside itself for. Production takes the
@@ -349,6 +353,7 @@ export class GameServer {
   // team. At start each client is stamped with its team's index.
   private matchmakingTeams?: string[][];
   private matchmakingClanTags?: string[];
+  private readonly matchmade: boolean;
   // Team indices resolved at start() for non-matchmade Team games; kept
   // separate from matchmakingTeams so lobby views never reveal teams early.
   private startTeamIndices?: Map<ClientID, number>;
@@ -366,6 +371,7 @@ export class GameServer {
     this.publicGameType = opts.publicGameType;
     this.matchmakingTeams = opts.matchmakingTeams;
     this.matchmakingClanTags = opts.matchmakingClanTags;
+    this.matchmade = opts.matchmade ?? false;
     this.deps = { ...defaultGameServerDeps(), ...deps };
     this.groupToken = this.deps.mintGroupToken();
     this.gatekeeper = this.deps.gatekeeper.matchOpened({ gameID: opts.id });
@@ -1109,13 +1115,15 @@ export class GameServer {
   // matched players connected.
   public cancelShortHandedMatch(): boolean {
     // Explicitly 1v1/2v2/clan wars only — a future ranked type must opt
-    // in rather than inherit pre-start cancellation.
+    // in rather than inherit pre-start cancellation. A casual (unrated)
+    // match has no ranked type but is matchmade, with its teams pinned.
     const rankedType = this.gameConfig.rankedType;
     let expected: number | undefined;
     if (
       rankedType === RankedType.OneVOne ||
       rankedType === RankedType.TwoVTwo ||
-      rankedType === RankedType.ClanWars
+      rankedType === RankedType.ClanWars ||
+      (rankedType === undefined && this.matchmade)
     ) {
       expected = this.gameConfig.maxPlayers;
     } else {
@@ -1312,7 +1320,9 @@ export class GameServer {
       ? null
       : this.gameInfo(undefined, friendsFor);
     const overflowSnapshot =
-      clanOverflowApplies(this.gameConfig) &&
+      clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      }) &&
       active.some((c) => c.spectator && c.spectatorReason === "clan_overflow")
         ? this.buildOverflowSnapshot()
         : null;
@@ -1484,7 +1494,9 @@ export class GameServer {
     maxPlayers: number | undefined = this.gameConfig.maxPlayers,
   ) {
     return {
-      playerTeams: clanOverflowApplies(this.gameConfig)
+      playerTeams: clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      })
         ? this.gameConfig.playerTeams
         : undefined,
       maxPlayers,
@@ -1562,7 +1574,9 @@ export class GameServer {
     if (
       !client.spectator ||
       client.spectatorReason !== "clan_overflow" ||
-      !clanOverflowApplies(this.gameConfig)
+      !clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      })
     ) {
       return false;
     }

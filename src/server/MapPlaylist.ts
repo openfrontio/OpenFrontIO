@@ -510,7 +510,10 @@ export class MapPlaylist {
     } satisfies GameConfig;
   }
 
-  public get1v1Config(): GameConfig {
+  // `ranked: false` is the casual queue's game: the same match, unrated.
+  public get1v1Config({
+    ranked = true,
+  }: { ranked?: boolean } = {}): GameConfig {
     const maps = [
       GameMapType.Australia, // 40%
       GameMapType.Australia,
@@ -527,7 +530,7 @@ export class MapPlaylist {
       gameType: GameType.Public,
       gameMapSize: isCompact ? GameMapSize.Compact : GameMapSize.Normal,
       difficulty: Difficulty.Medium, // Doesn't matter, nations are disabled
-      rankedType: RankedType.OneVOne,
+      rankedType: ranked ? RankedType.OneVOne : undefined,
       infiniteGold: false,
       infiniteTroops: false,
       maxTimerValue: isCompact ? 10 : 15,
@@ -541,7 +544,9 @@ export class MapPlaylist {
     } satisfies GameConfig;
   }
 
-  public get2v2Config(): GameConfig {
+  public get2v2Config({
+    ranked = true,
+  }: { ranked?: boolean } = {}): GameConfig {
     const maps = [
       GameMapType.Australia, // 40%
       GameMapType.Australia,
@@ -558,7 +563,7 @@ export class MapPlaylist {
       gameType: GameType.Public,
       gameMapSize: isCompact ? GameMapSize.Compact : GameMapSize.Normal,
       difficulty: Difficulty.Medium, // Doesn't matter, nations are disabled
-      rankedType: RankedType.TwoVTwo,
+      rankedType: ranked ? RankedType.TwoVTwo : undefined,
       infiniteGold: false,
       infiniteTroops: false,
       maxTimerValue: isCompact ? 10 : 15,
