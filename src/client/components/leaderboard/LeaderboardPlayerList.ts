@@ -300,6 +300,14 @@ export class LeaderboardPlayerList extends LitElement {
       </div>`;
     }
     return html`<div class="flex-1 min-h-0 overflow-y-auto">
+      <h3
+        data-past-season-title
+        class="px-4 py-3 text-sm font-bold uppercase tracking-wider text-orange-300"
+      >
+        ${translateText("leaderboard_modal.past_season_title", {
+          n: this.pastSeason.season,
+        })}
+      </h3>
       <table class="w-full text-sm border-collapse">
         <thead class="sticky top-0 z-10">
           <tr

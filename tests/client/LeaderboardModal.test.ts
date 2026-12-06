@@ -1016,6 +1016,9 @@ describe("LeaderboardModal", () => {
         await getPlayerList()!.updateComplete;
         expect(modal.querySelectorAll("[data-past-season-row]").length).toBe(2);
       });
+      expect(
+        modal.querySelector("[data-past-season-title]")?.textContent,
+      ).toContain("leaderboard_modal.past_season_title");
       const rows = modal.querySelectorAll("[data-past-season-row]");
       expect(rows[0].textContent).toContain("Champ");
       expect(rows[0].textContent).toContain("2140");
