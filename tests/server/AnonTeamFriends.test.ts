@@ -421,8 +421,8 @@ describe("anonymizeNames, Team mode, and myFriends privacy", () => {
     for (const c of clan) game.joinClient(c);
     startGame(game);
 
-    expect(clan.slice(0, 19).every((c) => !c.spectator)).toBe(true);
-    expect(clan[19].spectator).toBe(true);
+    expect(clan.slice(0, maxTeamSize).every((c) => !c.spectator)).toBe(true);
+    expect(clan[maxTeamSize].spectator).toBe(true);
   });
 
   it("partially-pinned matchmakingTeams lobby resolves unpinned friends/clans into teamIndex and keeps replayWinner wireGameStartInfo stripped", async () => {
