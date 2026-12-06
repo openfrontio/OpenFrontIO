@@ -531,6 +531,8 @@ export class MapPlaylist {
       gameMapSize: isCompact ? GameMapSize.Compact : GameMapSize.Normal,
       difficulty: Difficulty.Medium, // Doesn't matter, nations are disabled
       rankedType: ranked ? RankedType.OneVOne : undefined,
+      // A casual match plays by the ranked rules without a rating.
+      matchmade: ranked ? undefined : true,
       infiniteGold: false,
       infiniteTroops: false,
       maxTimerValue: isCompact ? 10 : 15,
@@ -564,6 +566,7 @@ export class MapPlaylist {
       gameMapSize: isCompact ? GameMapSize.Compact : GameMapSize.Normal,
       difficulty: Difficulty.Medium, // Doesn't matter, nations are disabled
       rankedType: ranked ? RankedType.TwoVTwo : undefined,
+      matchmade: ranked ? undefined : true,
       infiniteGold: false,
       infiniteTroops: false,
       maxTimerValue: isCompact ? 10 : 15,

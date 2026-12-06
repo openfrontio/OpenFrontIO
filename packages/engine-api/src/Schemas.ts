@@ -372,6 +372,9 @@ export const GameConfigSchema = z.compile(
     // Set only with gameMap Custom on a published map: the version the game
     // was played on, so a record names the exact bundle its terrain came from.
     customMap: ScenarioVersionSchema.optional(),
+    // Made by a matchmaking queue. Set on casual (unrated) 1v1/2v2 matches,
+    // which have no rankedType but play by the ranked rules (MatchRules.ts).
+    matchmade: z.boolean().optional(),
   }),
 );
 
