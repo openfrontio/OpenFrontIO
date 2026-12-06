@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import "../../src/client/UserSettingModal";
@@ -11,6 +11,7 @@ import {
   USER_SETTINGS_CHANGED_EVENT,
   UserSettings,
 } from "../../src/client/UserSettings";
+import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
 
 type TestModal = UserSettingModal & {
   updateComplete: Promise<unknown>;
@@ -737,5 +738,46 @@ describe("Graphics tab: the page instance has no game", () => {
     expect(el.querySelector("[data-map-layers]")).not.toBeNull();
     expect(el.querySelector("#map-layer-forest-toggle")).not.toBeNull();
     expect(el.querySelector("#map-layer-reef-toggle")).not.toBeNull();
+  });
+});
+
+describe("Graphics tab: Reduce motion", () => {
+  beforeEach(resetGraphicsSettings);
+
+  afterEach(() => {
+    const settings = new UserSettings();
+    settings.setReduceMotion(null);
+    applyReducedMotion(settings);
+    document.documentElement.classList.remove("reduce-motion");
+    vi.unstubAllGlobals();
+  });
+
+  function reduceMotionToggle(el: TestModal) {
+    const toggle = el.querySelector("setting-toggle#reduce-motion-toggle")!;
+    expect(toggle, "missing the Reduce motion toggle").not.toBeNull();
+    return { toggle, input: toggle.querySelector("input")! };
+  }
+
+  it("comes first in the tab and starts from the system", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+    }));
+    const el = await mountGraphics({ advanced: false });
+    const { toggle, input } = reduceMotionToggle(el);
+    expect(toggle.parentElement!.firstElementChild).toBe(toggle);
+    expect(input.checked).toBe(true);
+    expect(new UserSettings().reduceMotion()).toBeNull();
+  });
+
+  it("stores the player's choice and marks the page on a click", async () => {
+    const el = await mountGraphics({ advanced: false });
+    const { input } = reduceMotionToggle(el);
+    expect(input.checked).toBe(false);
+    input.click();
+    expect(new UserSettings().reduceMotion()).toBe(true);
+    expect(document.documentElement.classList).toContain("reduce-motion");
+    input.click();
+    expect(new UserSettings().reduceMotion()).toBe(false);
+    expect(document.documentElement.classList).not.toContain("reduce-motion");
   });
 });

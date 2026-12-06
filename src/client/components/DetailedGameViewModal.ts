@@ -28,6 +28,7 @@ import {
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { UsernameInput } from "../UsernameInput";
 import { UserSettings } from "../UserSettings";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import {
   calculateServerTimeOffset,
   getGameModeLabel,
@@ -83,7 +84,7 @@ const ALL_TAB = "all";
 const SLOT_CLASS = "h-40";
 
 /** How long a card takes to slide into a freed slot. */
-const SLIDE_MS = 220;
+const SLIDE_MS = 160;
 
 type BoundKey =
   | "minJoined"
@@ -295,7 +296,7 @@ export class DetailedGameViewModal extends BaseModal {
   }
 
   protected updated(): void {
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (prefersReducedMotion()) return;
     for (const el of this.slotElements()) {
       const previousTop = this.slotTops.get(el.dataset.lobbySlot ?? "");
       if (previousTop === undefined) continue;

@@ -59,6 +59,7 @@ export enum GameMapType {
   FingerLakes = "Finger Lakes", // map-generator/assets/maps/fingerlakes/info.json
   FourIslands = "Four Islands", // map-generator/assets/maps/fourislands/info.json
   France = "France", // map-generator/assets/maps/france/info.json
+  Galapagos = "Galapagos", // map-generator/assets/maps/galapagos/info.json
   GatewayToTheAtlantic = "Gateway to the Atlantic", // map-generator/assets/maps/gatewaytotheatlantic/info.json
   Germany = "Germany", // map-generator/assets/maps/germany/info.json
   GiantWorldMap = "Giant World Map", // map-generator/assets/maps/giantworldmap/info.json
@@ -73,6 +74,7 @@ export enum GameMapType {
   HornOfAfrica = "Horn Of Africa", // map-generator/assets/maps/hornofafrica/info.json
   Iceland = "Iceland", // map-generator/assets/maps/iceland/info.json
   IndianSubcontinent = "Indian Subcontinent", // map-generator/assets/maps/indiansubcontinent/info.json
+  Indochina = "Indochina", // map-generator/assets/maps/indochina/info.json
   IrishSea = "Irish Sea", // map-generator/assets/maps/irishsea/info.json
   Italia = "Italia", // map-generator/assets/maps/italia/info.json
   Japan = "Japan", // map-generator/assets/maps/japan/info.json
@@ -141,6 +143,7 @@ export enum GameMapType {
   TwoLakes = "Two Lakes", // map-generator/assets/maps/twolakes/info.json
   Ukraine = "Ukraine", // map-generator/assets/maps/ukraine/info.json
   UnitedStates = "United States", // map-generator/assets/maps/unitedstates/info.json
+  ValdesPeninsula = "Valdes Peninsula", // map-generator/assets/maps/valdespeninsula/info.json
   VancouverIsland = "Vancouver Island", // map-generator/assets/maps/vancouverisland/info.json
   Venice = "Venice", // map-generator/assets/maps/venice/info.json
   Vietnam = "Vietnam", // map-generator/assets/maps/vietnam/info.json
@@ -1204,6 +1207,17 @@ export const maps: readonly MapInfo[] = [
     location: { lat: 46.6, lon: 2.4 },
   },
   {
+    id: "Galapagos",
+    type: GameMapType.Galapagos,
+    translationKey: "map.galapagos",
+    categories: ["new", "south_america"],
+    defaultNationCount: 21,
+    themes: ["south_america"],
+    author: "Tristar",
+    descriptionKey: "map_description.galapagos",
+    location: { lat: -0.4, lon: -90.3 },
+  },
+  {
     id: "GatewayToTheAtlantic",
     type: GameMapType.GatewayToTheAtlantic,
     translationKey: "map.gatewaytotheatlantic",
@@ -1759,6 +1773,17 @@ export const maps: readonly MapInfo[] = [
     author: "Tristar",
     descriptionKey: "map_description.indiansubcontinent",
     location: { lat: 22, lon: 79 },
+  },
+  {
+    id: "Indochina",
+    type: GameMapType.Indochina,
+    translationKey: "map.indochina",
+    categories: ["new", "asia"],
+    defaultNationCount: 66,
+    themes: ["asia"],
+    author: "Tristar",
+    descriptionKey: "map_description.indochina",
+    location: { lat: 15, lon: 100 },
   },
   {
     id: "IrishSea",
@@ -2810,6 +2835,17 @@ export const maps: readonly MapInfo[] = [
     author: "Tristar",
     descriptionKey: "map_description.unitedstates",
     location: { lat: 38.5, lon: -97 },
+  },
+  {
+    id: "ValdesPeninsula",
+    type: GameMapType.ValdesPeninsula,
+    translationKey: "map.valdespeninsula",
+    categories: ["south_america", "new"],
+    defaultNationCount: 12,
+    themes: ["south_america"],
+    author: "Tristar, jaziciz",
+    descriptionKey: "map_description.valdespeninsula",
+    location: { lat: -42.3, lon: -64 },
   },
   {
     id: "VancouverIsland",

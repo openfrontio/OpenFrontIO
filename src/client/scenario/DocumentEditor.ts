@@ -4,7 +4,9 @@
  * the engine the matching commands and records its inverse. The document
  * makes the same side effects the engine does (a tile that stops being land
  * loses its owner and structure, one that stops being water its warship, a
- * port that loses its shore goes), so the two stay alike.
+ * port that loses its shore goes), so the two stay alike. A spawn is the
+ * document's alone: the engine never hears of it, and a tile that stops
+ * being land loses it.
  */
 
 import {
@@ -18,6 +20,7 @@ import {
   addWarship,
   allianceIndex,
   alliancesAllowed,
+  checkSpawn,
   checkTile,
   isAuthoredTerrain,
   isOwnable,
@@ -56,6 +59,8 @@ export type Edit =
       gold?: number;
       playable?: boolean;
     }
+  /** A nation's spawn: a land tile, or null for none. */
+  | { type: "set_spawn"; id: string; tile: number | null }
   | { type: "set_owner"; tiles: number[]; owner: string | null }
   | { type: "place_structure"; structure: ScenarioStructure }
   | { type: "remove_structure"; tile: number }
@@ -166,6 +171,7 @@ export class DocumentEditor {
         if (index < 0 || index > doc.nations.length) {
           throw new Error(`no place ${index} in the nation list`);
         }
+        if (nation.spawn !== undefined) checkSpawn(doc.terrain, nation.spawn);
         doc.nations.splice(index, 0, nation);
         // Owners after it move up one.
         const owners = doc.owners;
@@ -235,6 +241,14 @@ export class DocumentEditor {
         Object.assign(nation, fields);
         this.send({ type, id, ...fields });
         return [{ type, id, ...before }];
+      }
+      case "set_spawn": {
+        const nation = doc.nations[nationIndex(doc, edit.id)];
+        if (edit.tile !== null) checkSpawn(doc.terrain, edit.tile);
+        const before = nation.spawn ?? null;
+        if (edit.tile === null) delete nation.spawn;
+        else nation.spawn = edit.tile;
+        return [{ type: "set_spawn", id: edit.id, tile: before }];
       }
       case "set_owner": {
         const owner =
@@ -367,7 +381,7 @@ export class DocumentEditor {
         const tiles = [...terrain.keys()];
         const previous = tiles.map((t) => doc.terrain[t]);
         // A tile that changes between water, land and impassable loses its
-        // owner, its structure and its warship.
+        // owner, its structure, its warship and any spawn on it.
         const before = new Map<number, number[]>();
         const kindChanged = new Set<number>();
         for (const [t, value] of terrain) {
@@ -382,6 +396,7 @@ export class DocumentEditor {
         const lost = [
           ...this.removeStructures((s) => kindChanged.has(s.tile)),
           ...this.removeWarships((w) => kindChanged.has(w.tile)),
+          ...this.removeSpawns((t) => kindChanged.has(t)),
         ];
         // A port needs a shore, which an edit beside it can take away. The
         // engine checks after each set_terrain, so the document writes the
@@ -420,6 +435,16 @@ export class DocumentEditor {
     const removed = this.doc.warships.filter(remove);
     this.doc.warships = this.doc.warships.filter((w) => !remove(w));
     return removed.map((warship) => ({ type: "place_warship", warship }));
+  }
+
+  /** Removes the matching spawns; returns the edits that put them back. */
+  private removeSpawns(remove: (tile: number) => boolean): Edit[] {
+    return this.doc.nations.flatMap((n): Edit[] => {
+      if (n.spawn === undefined || !remove(n.spawn)) return [];
+      const tile = n.spawn;
+      delete n.spawn;
+      return [{ type: "set_spawn", id: n.id, tile }];
+    });
   }
 
   /** set_owner edits giving tiles back to their owners by index. */

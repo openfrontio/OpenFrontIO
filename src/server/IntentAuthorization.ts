@@ -23,6 +23,7 @@ export interface IntentGameState {
   isListed: boolean;
   isQueued: boolean;
   hasStarted: boolean;
+  crowdControl: boolean;
 }
 
 // The actor and game-state guards of GameServer.handleIntent, in the order
@@ -101,6 +102,12 @@ export function authorizeIntent(
       // Likewise a join whitelist: a listed lobby must stay joinable by
       // anyone who finds it, and listing is permanent, so the whitelist is
       // rejected rather than delisting the lobby.
+      if (game.isListed && intent.config.crowdControl === true) {
+        return {
+          status: 409,
+          error: "cannot enable crowd control in a publicly listed lobby",
+        };
+      }
       if (game.isListed && (intent.config.allowedPublicIds?.length ?? 0) > 0) {
         return {
           status: 409,
@@ -163,6 +170,17 @@ export function authorizeIntent(
       // Pausing only makes sense once the game is running.
       if (!game.hasStarted) {
         return { status: 409, error: "game not started" };
+      }
+      return null;
+
+    case "crowd_control":
+      if (actor.isAdminBot) {
+        return { status: 400, error: "intent not permitted for admin bot" };
+      }
+      // Paid viewer effects are an edge only the streamer gets, so only in
+      // games every player saw the setting before joining.
+      if (!game.crowdControl || game.isPublic || game.isListed) {
+        return { status: 403, error: "crowd control is not enabled" };
       }
       return null;
 

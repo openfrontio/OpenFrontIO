@@ -1705,7 +1705,7 @@ describe("PlayerStats clan column", () => {
     expect(
       playerStats.querySelector(".stats-table-content")?.getAttribute("style"),
     ).toContain(
-      "30px 80px calc(var(--stats-name, 100px) + var(--stats-chip, 0.75rem) - var(--stats-end-track, 0px))",
+      "30px 66px calc(var(--stats-name, 100px) + var(--stats-chip, 0.75rem) - var(--stats-end-track, 0px))",
     );
   });
 
@@ -1802,7 +1802,7 @@ describe("PlayerStats clan column", () => {
     expect(
       playerStats.querySelector(".stats-table-content")?.getAttribute("style"),
     ).toContain(
-      "grid-template-columns: 30px 80px calc(var(--stats-name, 100px) + var(--stats-chip, 0.75rem) - var(--stats-end-track, 0px)) minmax(0px, max-content);",
+      "grid-template-columns: 30px 66px calc(var(--stats-name, 100px) + var(--stats-chip, 0.75rem) - var(--stats-end-track, 0px)) minmax(0px, max-content);",
     );
     expect(
       [
