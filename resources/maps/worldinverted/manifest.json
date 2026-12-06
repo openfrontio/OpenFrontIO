@@ -953,18 +953,32 @@
   ],
   "categories": ["world", "fictional"],
   "id": "WorldInverted",
+  "layers": [
+    {
+      "alpha": 0.8,
+      "id": "landinverted",
+      "nukeable": true,
+      "placement": "land"
+    },
+    {
+      "alpha": 0.6,
+      "id": "waterinverted",
+      "nukeable": false,
+      "placement": "water"
+    }
+  ],
   "map": {
-    "height": 1248,
+    "height": 1300,
     "num_land_tiles": 1561743,
     "width": 2500
   },
   "map16x": {
-    "height": 312,
+    "height": 325,
     "num_land_tiles": 91866,
     "width": 625
   },
   "map4x": {
-    "height": 624,
+    "height": 650,
     "num_land_tiles": 381490,
     "width": 1250
   },

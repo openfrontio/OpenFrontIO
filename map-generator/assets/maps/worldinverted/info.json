@@ -1413,5 +1413,21 @@
       "flag": ""
     }
   ],
+
+  "layers": [
+    {
+      "id": "landinverted",
+      "placement": "land",
+      "alpha": 0.8,
+      "nukeable": true
+    },
+    {
+      "id": "waterinverted",
+      "placement": "water",
+      "alpha": 0.6,
+      "nukeable": false
+    }
+  ],
+
   "themes": ["under_ocean"]
 }
