@@ -303,12 +303,20 @@ export class ProfileCard extends LitElement {
       ${this.seasonResults.map(
         (r) =>
           html`<div data-season-result class="tabular-nums">
-            ${translateText("profile_card.season_result", {
-              season: r.season,
-              ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
-              rank: r.rank,
-              rating: Math.round(r.rating),
-            })}
+            ${
+              r.rating === null
+                ? translateText("profile_card.season_result_rank", {
+                    season: r.season,
+                    ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
+                    rank: r.rank,
+                  })
+                : translateText("profile_card.season_result", {
+                    season: r.season,
+                    ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
+                    rank: r.rank,
+                    rating: Math.round(r.rating),
+                  })
+            }
           </div>`,
       )}
     </div>`;

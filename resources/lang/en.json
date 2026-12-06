@@ -2929,7 +2929,8 @@
   "profile_card": {
     "lifetime_xp": "Lifetime XP",
     "past_seasons": "Past seasons",
-    "season_result": "S{season} {ladder}: #{rank}, {rating}"
+    "season_result": "S{season} {ladder}: #{rank}, {rating}",
+    "season_result_rank": "S{season} {ladder}: #{rank}"
   },
   "progression": {
     "awaiting_end": "XP is awarded when the game ends.",

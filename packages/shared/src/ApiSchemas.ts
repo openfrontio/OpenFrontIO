@@ -630,7 +630,8 @@ export const SeasonResultSchema = z.object({
   season: z.number().int(),
   ladder: z.enum(["ffa", "1v1", "2v2"]),
   rank: z.number().int(),
-  rating: z.number(),
+  // Null for a result staff added by hand: it has a rank but no rating.
+  rating: z.number().nullable(),
 });
 export type SeasonResult = z.infer<typeof SeasonResultSchema>;
 

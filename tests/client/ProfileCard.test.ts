@@ -94,6 +94,17 @@ describe("<profile-card>", () => {
     );
   });
 
+  it("shows only the rank for a result with no rating (added by staff)", async () => {
+    await render({
+      progress: PRESTIGE_3,
+      seasonResults: [{ season: 1, ladder: "2v2", rank: 40, rating: null }],
+    });
+    const [row] = card.querySelectorAll("[data-season-result]");
+    expect(row.textContent).toContain(
+      'profile_card.season_result_rank:{"season":1,"ladder":"2v2","rank":40}',
+    );
+  });
+
   it("shows no past seasons when there are none", async () => {
     await render({ progress: PRESTIGE_3 });
     expect(card.querySelector("[data-season-results]")).toBeNull();
