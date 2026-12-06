@@ -951,6 +951,7 @@
     "not_trusted": "This lobby is limited to trusted accounts. You can still join any other lobby.",
     "pool_redirect": "This lobby already sent you to another one. Please try again.",
     "protocol_error": "The connection was corrupted.",
+    "queue_closed": "This queue is closed right now. Check the ranked menu for when it opens.",
     "ranked_limit_reached": "You are out of free ranked matches for today.",
     "turnstile_failed": "The bot check failed. Please reload the page and try again.",
     "turnstile_pass_required": "Your verification pass expired. Please complete the bot check and try again.",
@@ -2541,6 +2542,7 @@
     "yes": "Yes please"
   },
   "matchmaking_modal": {
+    "casual_unrated": "Casual: no rating changes",
     "clan_queue_size": "From [{clan}] in queue: {count}",
     "clan_required": "Clan Wars is played for a clan. Select the tag of a clan you're a member of next to your username, then queue again.",
     "clan_verification_failed": "Clan membership could not be verified. Please try matchmaking again.",
@@ -2562,6 +2564,8 @@
     "searching": "Searching for game...",
     "title": "1v1 Ranked Matchmaking (ALPHA)",
     "title_2v2": "2v2 Ranked Matchmaking (ALPHA)",
+    "title_casual_1v1": "1v1 Casual Matchmaking",
+    "title_casual_2v2": "2v2 Casual Matchmaking",
     "title_clanwars": "Clan Wars Ranked Matchmaking (ALPHA)",
     "waiting_for_game": "Waiting for game to start..."
   },
@@ -3084,6 +3088,14 @@
     "delete_unit_description": "Click to delete the nearest unit",
     "delete_unit_title": "Delete Unit",
     "upgrade_x": "Upgrade x{amount}"
+  },
+  "ranked_modal": {
+    "casual_1v1": "Casual 1v1",
+    "casual_2v2": "Casual 2v2",
+    "casual_closed": "Closed right now",
+    "casual_open_until": "Open until {time}",
+    "casual_opens_in": "Opens in {time}",
+    "casual_title": "Casual (unrated, peak hours)"
   },
   "relation": {
     "default": "Default",

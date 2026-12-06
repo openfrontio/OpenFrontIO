@@ -5,12 +5,17 @@ import type { MatchmakingMode } from "./Matchmaking";
 // it statically.
 
 // The queue a `/?requeue=` value reopens: "" (a bare `/?requeue`) = 1v1,
-// "2v2" = 2v2, "clanwars" = clan wars. Ranked FFA has no queue any more, so
-// "ffa" (a stale link or bookmark) reopens nothing; any other value falls
-// back to 1v1.
+// "2v2" = 2v2, "clanwars" = clan wars, and the casual queues by name. Ranked
+// FFA has no queue any more, so "ffa" (a stale link or bookmark) reopens
+// nothing; any other value falls back to 1v1.
 export function requeueModeFromParam(param: string): MatchmakingMode | null {
   if (param === "ffa") return null;
-  return param === "2v2" || param === "clanwars" ? param : "1v1";
+  return param === "2v2" ||
+    param === "clanwars" ||
+    param === "casual1v1" ||
+    param === "casual2v2"
+    ? param
+    : "1v1";
 }
 
 // The queue the win modal's "play again" reopens for a finished game, or null

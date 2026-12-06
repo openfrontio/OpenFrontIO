@@ -12,6 +12,8 @@ describe("requeueModeFromParam", () => {
   it.each([
     ["", "1v1"],
     ["2v2", "2v2"],
+    ["casual1v1", "casual1v1"],
+    ["casual2v2", "casual2v2"],
     ["clanwars", "clanwars"],
     ["bogus", "1v1"],
   ] as const)("maps %j to %s", (param, mode) => {

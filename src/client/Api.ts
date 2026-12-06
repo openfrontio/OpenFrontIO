@@ -2561,6 +2561,31 @@ export function isPageBoundsMessage(body: unknown): boolean {
   );
 }
 
+// Whether the casual 1v1/2v2 queues are open, and when that next changes
+// (GET /matchmaking/hours). Null when it can't be read.
+export const CasualHoursSchema = z.object({
+  open: z.boolean(),
+  opensAt: z.string().nullable(),
+  closesAt: z.string().nullable(),
+});
+export type CasualHours = z.infer<typeof CasualHoursSchema>;
+
+export async function fetchCasualHours(): Promise<CasualHours | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/matchmaking/hours`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const parsed = z
+      .object({ casual: CasualHoursSchema })
+      .safeParse(await res.json());
+    return parsed.success ? parsed.data.casual : null;
+  } catch (error) {
+    console.warn("fetchCasualHours failed", error);
+    return null;
+  }
+}
+
 export async function fetchPlayerLeaderboard(
   page: number,
 ): Promise<RankedLeaderboardResponse | "reached_limit" | false> {

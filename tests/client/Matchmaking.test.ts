@@ -83,7 +83,10 @@ vi.mock("../../src/client/Utils", () => ({
   translateText: vi.fn((key: string) => key),
 }));
 
-import { MatchmakingModal } from "../../src/client/Matchmaking";
+import {
+  MatchmakingModal,
+  type MatchmakingMode,
+} from "../../src/client/Matchmaking";
 import { UserSettings } from "../../src/client/UserSettings";
 
 class FakeWebSocket {
@@ -181,7 +184,7 @@ function installClanSelection(tag: string | null) {
   return input;
 }
 
-async function openAndJoin(mode: "1v1" | "2v2" | "clanwars") {
+async function openAndJoin(mode: MatchmakingMode) {
   const modal = new MatchmakingModal();
   modal.mode = mode;
   modal.open();
@@ -363,6 +366,23 @@ describe("MatchmakingModal clan-aware joins", () => {
     const shown = (showMessage.mock.calls[0][0] as CustomEvent).detail.message;
     expect(shown).toBe(translateText(CloseReason.ModeRetired));
     expect(shown).not.toBe(translateText("matchmaking_modal.rejected"));
+    expect(sockets).toHaveLength(1);
+    window.removeEventListener("show-message", showMessage);
+  });
+
+  it("says the casual queue is closed, without reconnecting, on QueueClosed", async () => {
+    apiMocks.getUserMe.mockResolvedValue(userMe());
+    const showMessage = vi.fn();
+    window.addEventListener("show-message", showMessage);
+
+    const { modal, socket } = await openAndJoin("casual1v1");
+    socket.serverClose(CloseCode.QueueClosed, CloseReason.QueueClosed);
+    await vi.runAllTimersAsync();
+
+    expect(modal.isOpen()).toBe(false);
+    const { translateText } = await import("../../src/client/Utils");
+    const shown = (showMessage.mock.calls[0][0] as CustomEvent).detail.message;
+    expect(shown).toBe(translateText(CloseReason.QueueClosed));
     expect(sockets).toHaveLength(1);
     window.removeEventListener("show-message", showMessage);
   });
