@@ -5,6 +5,7 @@ import {
   GameType,
   RankedType,
 } from "@openfront/engine-api/game/GameTypes";
+import { getMaxTeamSize } from "@openfront/engine-lib/game/TeamAssignment";
 import {
   PartialGameRecord,
   ServerLobbyInfoMessage,
@@ -394,23 +395,24 @@ describe("anonymizeNames, Team mode, and myFriends privacy", () => {
   });
 
   it("aligns Public Compact nation scaling via nationCountForGame during overflow conversion and team assignment", () => {
-    // On Public + Compact, nationCountForConfig scales the map's defaultNationCount.
-    // Clan size is chosen so at least one player overflows maxTeamSize.
-    const config = {
-      gameType: GameType.Public,
-      gameMap: GameMapType.World,
-      gameMapSize: GameMapSize.Compact,
-      gameMode: GameMode.Team,
-      playerTeams: 2,
-      nations: "default" as const,
-      anonymizeNames: true,
-    };
-    const nations = nationCountForConfig(config, 0); // human count doesn't matter for Public Compact
-    const clanSize = 21;
-    const maxTeamSize = Math.ceil((clanSize + nations) / 2);
-    expect(maxTeamSize).toBeLessThan(clanSize); // otherwise nobody overflows and the test proves nothing
-
-    const game = makeGame({ config });
+    const game = makeGame({
+      config: {
+        gameType: GameType.Public,
+        gameMap: GameMapType.World,
+        gameMapSize: GameMapSize.Compact,
+        gameMode: GameMode.Team,
+        playerTeams: 2,
+        nations: "default",
+        anonymizeNames: true,
+      },
+    });
+    // Each clan member joins a lobby capped at ceil((humans + nations) / 2)
+    // per team, with nations scaled from the World manifest. The clan is as
+    // large as the first member who no longer fits that cap, so only the
+    // last one is converted to a spectator, whatever World's nation count.
+    const nations = nationCountForConfig(game.gameConfig, 0);
+    let clanSize = 1;
+    while (getMaxTeamSize(clanSize + nations, 2) >= clanSize) clanSize++;
     const clan = Array.from({ length: clanSize }, (_, i) =>
       makeClient({
         clientID: cid(`pc${String(i).padStart(2, "0")}`),
@@ -421,8 +423,8 @@ describe("anonymizeNames, Team mode, and myFriends privacy", () => {
     for (const c of clan) game.joinClient(c);
     startGame(game);
 
-    expect(clan.slice(0, maxTeamSize).every((c) => !c.spectator)).toBe(true);
-    expect(clan[maxTeamSize].spectator).toBe(true);
+    expect(clan.slice(0, -1).every((c) => !c.spectator)).toBe(true);
+    expect(clan[clanSize - 1].spectator).toBe(true);
   });
 
   it("partially-pinned matchmakingTeams lobby resolves unpinned friends/clans into teamIndex and keeps replayWinner wireGameStartInfo stripped", async () => {
