@@ -55,9 +55,17 @@ export function classicReplayHref(gameID: string): string {
   return `${page}?${CLASSIC_PARAM}=${encodeURIComponent(gameID)}`;
 }
 
-/** The page URL that opens the viewer for a game. */
-export function replayViewerHref(gameID: string): string {
-  return `${window.location.pathname}#replay-viewer=${encodeURIComponent(gameID)}`;
+/**
+ * The page URL that opens the viewer for a game, following the player with
+ * client id `follow` when one is given (ReplayFollow.ts).
+ */
+export function replayViewerHref(
+  gameID: string,
+  follow: string | null = null,
+): string {
+  const following =
+    follow === null ? "" : `&follow=${encodeURIComponent(follow)}`;
+  return `${window.location.pathname}#replay-viewer=${encodeURIComponent(gameID)}${following}`;
 }
 
 /**
@@ -66,11 +74,15 @@ export function replayViewerHref(gameID: string): string {
  * or the viewer sent this game back, and the caller should use the
  * client-side replay.
  */
-export function openReplayViewer(gameID: string, record: GameRecord): boolean {
+export function openReplayViewer(
+  gameID: string,
+  record: GameRecord,
+  follow: string | null = null,
+): boolean {
   if (!new UserSettings().replayViewer()) return false;
   if (sentBackToClassic(gameID)) return false;
   handOverRecord(gameID, record);
-  const href = replayViewerHref(gameID);
+  const href = replayViewerHref(gameID, follow);
   // Main opens the viewer on hashchange. Setting the same hash again
   // doesn't fire the event, so fire it ourselves.
   if (window.location.hash === new URL(href, window.location.href).hash) {

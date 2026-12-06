@@ -56,6 +56,11 @@ import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
 import { openReplayViewer } from "./replay/ReplayEntry";
+import {
+  followClientID,
+  followParam,
+  followSearch,
+} from "./replay/ReplayFollow";
 import type { LobbyScenarioRef } from "./scenario/LobbyScenario";
 import "./scenario/LobbyScenarioCard";
 import {
@@ -1468,7 +1473,13 @@ export class JoinLobbyModal extends BaseModal {
 
     // This build can replay it, so open the replay viewer if the player
     // turned it on (and it hasn't sent this game back to the classic replay).
-    if (openReplayViewer(lobbyId, parsed.data)) {
+    // A link may name a player to follow (`?player=<publicId>`): their
+    // client id is read from the record as served, which names accounts.
+    const follow = followClientID(
+      archiveData,
+      followParam(window.location.search),
+    );
+    if (openReplayViewer(lobbyId, parsed.data, follow)) {
       this.close();
       return "success";
     }
@@ -1501,7 +1512,9 @@ export class JoinLobbyModal extends BaseModal {
     if (url === null) {
       return false;
     }
-    window.location.href = url;
+    // Keep the player to follow: the shell's build opens the viewer.
+    window.location.href =
+      url + followSearch(followParam(window.location.search));
     return true;
   }
 }
