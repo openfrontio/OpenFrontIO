@@ -112,6 +112,7 @@ export enum GameMapType {
   Paris = "Paris", // map-generator/assets/maps/paris/info.json
   Passage = "Passage", // map-generator/assets/maps/passage/info.json
   Pluto = "Pluto", // map-generator/assets/maps/pluto/info.json
+  PortoAlegre = "Porto Alegre", // map-generator/assets/maps/portoalegre/info.json
   PulicatLake = "Pulicat Lake", // map-generator/assets/maps/pulicatlake/info.json
   QingChina = "Qing China", // map-generator/assets/maps/qingchina/info.json
   RioDeJaneiro = "Rio de Janeiro", // map-generator/assets/maps/riodejaneiro/info.json
@@ -2364,6 +2365,54 @@ export const maps: readonly MapInfo[] = [
     defaultNationCount: 16,
     specialTeamCount: 2,
     author: "djmrFunnyMan",
+  },
+  {
+    id: "PortoAlegre",
+    type: GameMapType.PortoAlegre,
+    translationKey: "map.portoalegre",
+    categories: ["south_america"],
+    defaultNationCount: 41,
+    themes: ["south_america"],
+    customTribes: [
+      { name: "Usina do Gasômetro" },
+      { name: "Cais Mauá" },
+      { name: "Mercado Público" },
+      { name: "Parque da Redenção" },
+      { name: "Parcão" },
+      { name: "Parque Marinha do Brasil" },
+      { name: "Orla do Guaíba" },
+      { name: "Beira-Rio" },
+      { name: "Arena do Grêmio" },
+      { name: "Morro Santana" },
+      { name: "Morro da Polícia" },
+      { name: "Morro do Osso" },
+      { name: "Morro Santa Teresa" },
+      { name: "Morro São Pedro" },
+      { name: "Morro da Tapera" },
+      { name: "Jardim Botânico" },
+      { name: "Praça da Alfândega" },
+      { name: "Praça da Matriz" },
+      { name: "Casa de Cultura" },
+      { name: "Fundação Iberê Camargo" },
+      { name: "Ponte do Guaíba" },
+      { name: "Salgado Filho" },
+      { name: "Parque Saint-Hilaire" },
+      { name: "Reserva do Lami" },
+      { name: "Lago Guaíba" },
+      { name: "Delta do Jacuí" },
+      { name: "Ilha do Presídio" },
+      { name: "Santuário Mãe de Deus" },
+      { name: "Brique da Redenção" },
+      { name: "Viaduto da Borges" },
+      { name: "Rua da Praia" },
+      { name: "Ponta do Arado" },
+      { name: "Praia da Alegria" },
+      { name: "Avenida Ipiranga" },
+      { name: "Avenida Protásio Alves" },
+    ],
+    author: "nelsondarosa",
+    descriptionKey: "map_description.portoalegre",
+    location: { lat: -30.03, lon: -51.23 },
   },
   {
     id: "PulicatLake",
