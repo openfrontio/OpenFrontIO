@@ -136,7 +136,7 @@ export class CardBackground extends LitElement {
           ? html`<div
               data-card-right-scrim
               class="absolute inset-0"
-              style="background: linear-gradient(270deg, rgba(8,15,30,0.88) 0%, rgba(8,15,30,0.62) 24%, rgba(8,15,30,0) 42%)"
+              style="background: linear-gradient(270deg, rgba(8,15,30,0.88) 0%, rgba(8,15,30,0.72) 38%, rgba(8,15,30,0) 58%)"
             ></div>`
           : nothing
       }
