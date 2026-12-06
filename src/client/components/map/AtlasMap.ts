@@ -1,4 +1,5 @@
 import {
+  type GameMapId,
   GameMapType,
   listedMaps,
   MapInfo,

@@ -199,6 +199,38 @@ describe("LocalServer archiving", () => {
     );
     expect(archiveCalls).toEqual([]);
   });
+
+  it("never archives a game on a published custom map", async () => {
+    const info = makeGameStartInfo();
+    info.config.gameMap = "Custom";
+    info.config.customMap = {
+      id: "abcd1234",
+      version: 1,
+      hash: "a".repeat(64),
+    };
+    const server = new LocalServer(
+      {
+        gameStartInfo: info,
+        playerName: "TestUser",
+        playerClanTag: null,
+      } as any,
+      false,
+      new EventBus(),
+    );
+    server.updateCallback(
+      () => {},
+      () => {},
+    );
+    server.start();
+
+    server.onMessage(winnerMsg);
+    server.endGame();
+    await new Promise((r) => setTimeout(r, 10));
+    const archiveCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/archive_singleplayer_game"),
+    );
+    expect(archiveCalls).toEqual([]);
+  });
 });
 
 describe("LocalServer resuming a save", () => {
@@ -249,6 +281,27 @@ describe("LocalServer resuming a save", () => {
       intent: { type: "toggle_pause", paused: false },
     } as ClientMessage);
     expect(turns()[1].turn.intents).toEqual([
+      { type: "toggle_pause", paused: false, clientID: CLIENT_ID },
+    ]);
+    server.endGame();
+  });
+
+  it("holds crowd_control intents for the resume and drops the rest", () => {
+    const { server, turns } = startServer(new Uint8Array([1, 2, 3]));
+    const crowdControl = {
+      type: "crowd_control",
+      effect: "famine",
+      seed: 7,
+      stop: true,
+    } as const;
+    server.onMessage({ type: "intent", intent: crowdControl });
+    server.onMessage({ type: "intent", intent: { type: "spawn", tile: 1 } });
+    server.onMessage({
+      type: "intent",
+      intent: { type: "toggle_pause", paused: false },
+    } as ClientMessage);
+    expect(turns()[1].turn.intents).toEqual([
+      { ...crowdControl, clientID: CLIENT_ID },
       { type: "toggle_pause", paused: false, clientID: CLIENT_ID },
     ]);
     server.endGame();

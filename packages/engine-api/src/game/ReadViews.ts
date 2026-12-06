@@ -41,6 +41,8 @@ export interface UnitLike {
 
 export interface GameLike extends GameMap {
   owner(ref: TileRef): PlayerLike | TerraNullius;
+  isSpawnImmunityActive(): boolean;
+  isNationSpawnImmunityActive(): boolean;
   anyUnitNearby(
     tile: TileRef,
     searchRange: number,

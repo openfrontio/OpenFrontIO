@@ -9,6 +9,7 @@ import {
 // This type is erased at runtime; retain the import to register the setting.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingKeybind";
+import "./components/CrowdControlSettings";
 import { SettingKeybind } from "./components/baseComponents/setting/SettingKeybind";
 import "./components/baseComponents/setting/SettingNumber";
 // This type is erased at runtime; retain the import to register the setting.
@@ -23,8 +24,12 @@ import "./components/GraphicsPresetTools";
 import "./components/GraphicsSettingsModal";
 import type { GraphicsSettingsModal } from "./components/GraphicsSettingsModal";
 import { hudOpacitySetting } from "./components/ui/HudOpacitySetting";
-import { hudScaleSetting } from "./components/ui/HudScaleSetting";
+import {
+  hudScaleSetting,
+  notificationScaleSetting,
+} from "./components/ui/HudScaleSetting";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { reduceMotionSetting } from "./components/ui/ReduceMotionSetting";
 import {
   desktopDisplay,
   DISPLAY_SETTLE_TIMEOUT_MS,
@@ -422,7 +427,7 @@ export class UserSettingModal extends BaseModal {
     this.showEasterEggSettings = true;
     const popup = document.createElement("div");
     popup.className =
-      "fixed top-10 left-1/2 p-4 px-6 bg-black/80 text-white text-xl rounded-xl animate-fadePop z-[9999]";
+      "fixed top-10 left-1/2 p-4 px-6 bg-black/80 text-white text-xl rounded-xl z-[9999]";
     popup.textContent = "🎉 You found a secret setting!";
     document.body.appendChild(popup);
 
@@ -858,6 +863,10 @@ export class UserSettingModal extends BaseModal {
                 label: translateText("user_setting.tab_keybinds"),
               },
             ]),
+        {
+          key: "crowd_control",
+          label: translateText("user_setting.tab_crowd_control"),
+        },
       ],
     };
   }
@@ -932,6 +941,9 @@ export class UserSettingModal extends BaseModal {
         break;
       case "display":
         body = this.renderDisplaySettings();
+        break;
+      case "crowd_control":
+        body = html`<crowd-control-settings></crowd-control-settings>`;
         break;
       default:
         body = this.renderGameplaySettings();
@@ -1947,8 +1959,10 @@ export class UserSettingModal extends BaseModal {
    */
   private renderGraphicsSettings() {
     return html`
+      ${reduceMotionSetting(this.userSettings)}
       ${hudOpacitySetting(this.userSettings)}
       ${hudScaleSetting(this.userSettings)}
+      ${notificationScaleSetting(this.userSettings)}
       <!-- 🎨 Graphics preset -->
       <div
         class="flex flex-col w-full p-4 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-all gap-3"

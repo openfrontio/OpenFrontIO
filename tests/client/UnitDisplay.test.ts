@@ -14,6 +14,7 @@ import {
   TouchGhostPlacementMoveEvent,
   TouchGhostPlacementSelectEvent,
 } from "../../src/client/InputHandler";
+import { KEYBOARD_DETECTED_EVENT } from "../../src/client/Platform";
 
 function makeDisplay(
   ghostStructure: UnitType | null = null,
@@ -1735,5 +1736,288 @@ describe("why a unit cannot be built", () => {
     } finally {
       display.remove();
     }
+  });
+});
+
+describe("what a build tile holds", () => {
+  /** Binds build actions to keys, as the keybind settings would. */
+  async function bind(
+    display: UnitDisplay,
+    keybinds: Record<string, { value: string; key: string }>,
+  ) {
+    (display as any).keybinds = keybinds;
+    display.requestUpdate();
+    await display.updateComplete;
+  }
+
+  /** My gold and buildings (none), and what the city costs. */
+  async function own(display: UnitDisplay, gold: bigint) {
+    const player = display.game.myPlayer() as any;
+    player.gold = () => gold;
+    player.units = () => [];
+    (display as any).playerBuildables = [
+      { type: UnitType.City, cost: 1000n },
+      { type: UnitType.Factory, cost: 500n },
+      { type: UnitType.Warship, cost: 500n },
+      { type: UnitType.AtomBomb, cost: 750n },
+    ];
+    display.requestUpdate();
+    await display.updateComplete;
+  }
+
+  const part = (display: UnitDisplay, unit: string, selector: string) =>
+    display.querySelector<HTMLElement>(`[data-unit="${unit}"] ${selector}`);
+  const key = (display: UnitDisplay, unit: string) =>
+    part(display, unit, ".unit-display-hotkey");
+  const icon = (display: UnitDisplay, unit: string) =>
+    part(display, unit, "of-icon:not([data-unit-lock])");
+  const classes = (el: Element | null) => [...(el?.classList ?? [])];
+
+  test("a bound key is drawn as a keycap with its short label", async () => {
+    const { display } = makeDisplay();
+    try {
+      await bind(display, {
+        buildCity: { value: "Shift+Digit1", key: "!" },
+        buildFactory: { value: "Backspace", key: "Backspace" },
+        buildPort: { value: "KeyE", key: "e" },
+      });
+
+      expect(key(display, "city")?.textContent?.trim()).toBe("⇧1");
+      expect(key(display, "factory")?.textContent?.trim()).toBe("⌫");
+      expect(key(display, "port")?.textContent?.trim()).toBe("E");
+      // The others keep their default digits.
+      expect(key(display, "defense_post")?.textContent?.trim()).toBe("4");
+      expect(classes(key(display, "city"))).toEqual(
+        expect.arrayContaining(["bg-white/10", "rounded-[3px]", "truncate"]),
+      );
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("a tile whose action has no key has no keycap", async () => {
+    const { display } = makeDisplay();
+    try {
+      await bind(display, { buildCity: { value: "Null", key: "" } });
+
+      expect(key(display, "city")).toBeNull();
+      expect(icon(display, "city")).not.toBeNull();
+      expect(part(display, "city", "[data-unit-count]")).not.toBeNull();
+      expect(key(display, "factory")).not.toBeNull();
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("the tooltip names the key in full", async () => {
+    const { display } = makeDisplay();
+    try {
+      await bind(display, {
+        buildCity: { value: "Backspace", key: "Backspace" },
+      });
+      display
+        .querySelector('[data-unit="city"]')
+        ?.dispatchEvent(new MouseEvent("mouseenter"));
+      await display.updateComplete;
+
+      expect(key(display, "city")?.textContent?.trim()).toBe("⌫");
+      expect(
+        display.querySelector(".unit-display-tooltip")?.textContent,
+      ).toContain("[BACKSPACE]");
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("a unit I cannot pick dims its icon and count, never its key", async () => {
+    // The city is armed and too dear, the factory is ready, the warship and
+    // the atom bomb are locked (no port, no silo).
+    const { display } = makeDisplay(UnitType.City);
+    try {
+      await own(display, 999n);
+
+      expect(
+        display.querySelector<HTMLElement>(
+          '[data-unit="city"] > [role="button"]',
+        )?.dataset.buildState,
+      ).toBe("poor");
+      expect(classes(icon(display, "city"))).toContain("opacity-50");
+      expect(classes(part(display, "city", "[data-unit-count]"))).toContain(
+        "opacity-50",
+      );
+      expect(classes(icon(display, "warship"))).toContain("opacity-30");
+      expect(classes(icon(display, "atom_bomb"))).toContain("opacity-30");
+      expect(classes(icon(display, "factory")).join(" ")).not.toMatch(
+        /opacity-/,
+      );
+      for (const unit of ["city", "factory", "warship", "atom_bomb"]) {
+        expect(classes(key(display, unit)).join(" ")).not.toMatch(/opacity-/);
+        expect(classes(key(display, unit))).toContain("text-white/60");
+      }
+      // Nor the lock, which says why.
+      expect(
+        classes(part(display, "warship", "[data-unit-lock]")).join(" "),
+      ).not.toMatch(/opacity-/);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("in a row the key sits over the count, or over the lock, beside the icon", async () => {
+    const { display } = makeDisplay();
+    try {
+      await own(display, 1000n);
+
+      expect(classes(icon(display, "city"))).toEqual(
+        expect.arrayContaining(["col-start-1", "row-span-2"]),
+      );
+      expect(classes(key(display, "city"))).toEqual(
+        expect.arrayContaining(["col-start-2", "row-start-1"]),
+      );
+      expect(classes(part(display, "city", "[data-unit-count]"))).toEqual(
+        expect.arrayContaining(["col-start-2", "row-start-2", "lg:block"]),
+      );
+      expect(part(display, "warship", "[data-unit-count]")).toBeNull();
+      expect(classes(part(display, "warship", "[data-unit-lock]"))).toEqual(
+        expect.arrayContaining(["col-start-2", "row-start-2"]),
+      );
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("in the column the key is above the icon and the lock below it", async () => {
+    const { display } = makeDisplay();
+    try {
+      await own(display, 1000n);
+
+      const grid = icon(display, "city")?.parentElement ?? null;
+      expect(classes(grid)).toEqual(
+        expect.arrayContaining([
+          "side-bar:grid-rows-[1fr_auto_1fr]",
+          "side-bar:[container-type:size]",
+        ]),
+      );
+      expect(classes(key(display, "city"))).toContain("side-bar:row-[1]");
+      expect(classes(icon(display, "city"))).toContain("side-bar:row-[2]");
+      expect(classes(part(display, "warship", "[data-unit-lock]"))).toContain(
+        "side-bar:row-[3]",
+      );
+      // A column tile under 48px has no room for all three: a locked one
+      // drops its key, the others keep theirs.
+      const dropsKey = "side-bar:[@container(height<46px)]:hidden";
+      expect(classes(key(display, "warship"))).toContain(dropsKey);
+      expect(classes(key(display, "city"))).not.toContain(dropsKey);
+      // In a 48px tile the three fit with the icon 2px smaller.
+      const crowded = "side-bar:[@container(height>=46px)]:[zoom:0.9]";
+      expect(classes(icon(display, "warship"))).toContain(crowded);
+      expect(classes(icon(display, "city"))).not.toContain(crowded);
+      await bind(display, { buildWarship: { value: "Null", key: "" } });
+      expect(classes(icon(display, "warship"))).not.toContain(crowded);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("without a keyboard the column has no keys and draws the icon at 24px", async () => {
+    await withCoarsePointer(async () => {
+      const { display } = makeDisplay();
+      try {
+        await own(display, 1000n);
+
+        const tile = (unit: string) =>
+          display.querySelector(`[data-unit="${unit}"] > [role="button"]`);
+        for (const unit of ["city", "warship"]) {
+          expect(key(display, unit)).toBeNull();
+          expect(classes(tile(unit))).toContain("side-bar:min-w-7.5");
+        }
+        expect(classes(icon(display, "city"))).toContain("side-bar:[zoom:1.2]");
+        // Over a lock the 24px icon needs a 40.5px tile; a shorter one draws
+        // it at 19px.
+        expect(classes(icon(display, "warship"))).toEqual(
+          expect.arrayContaining([
+            "side-bar:[@container(height>=38.5px)]:[zoom:1.2]",
+            "side-bar:[@container(height<38.5px)]:[zoom:0.95]",
+          ]),
+        );
+        // The sizes made for a key over the icon don't apply.
+        expect(classes(icon(display, "city"))).not.toContain(
+          "side-bar:[@container(height<36.5px)]:[zoom:0.85]",
+        );
+      } finally {
+        display.remove();
+      }
+    });
+  });
+
+  // Nothing beside the icon: one column, so the icon stays in the middle.
+  test("a tile with nothing beside its icon has one column", async () => {
+    await withCoarsePointer(async () => {
+      const { display } = makeDisplay();
+      try {
+        await own(display, 1000n);
+        const player = display.game.myPlayer() as any;
+        player.units = (type?: UnitType) =>
+          type === UnitType.MissileSilo ? [{}] : [];
+        display.requestUpdate();
+        await display.updateComplete;
+
+        const content = (unit: string) =>
+          classes(part(display, unit, '[role="button"] > div'));
+        // A bomb has no count at any width.
+        expect(content("atom_bomb")).toContain("grid-cols-1");
+        expect(content("atom_bomb")).not.toContain(
+          "grid-cols-[auto_minmax(0.75rem,auto)]",
+        );
+        // A city's count shows from lg, so it keeps the second column there.
+        expect(content("city")).toEqual(
+          expect.arrayContaining([
+            "grid-cols-[auto_minmax(0.75rem,auto)]",
+            "max-lg:grid-cols-1",
+          ]),
+        );
+        // A locked tile keeps the column for its lock.
+        expect(content("warship")).toContain(
+          "grid-cols-[auto_minmax(0.75rem,auto)]",
+        );
+        expect(content("warship")).not.toContain("max-lg:grid-cols-1");
+      } finally {
+        display.remove();
+      }
+    });
+  });
+
+  // A tablet with a Bluetooth keyboard and no mouse: once it types, the keys
+  // work, so the column shows them as it does with a mouse.
+  test("shows the keys in the column once a touch screen's keyboard is detected", async () => {
+    await withCoarsePointer(async () => {
+      const { display } = makeDisplay();
+      try {
+        await own(display, 1000n);
+        expect(key(display, "city")).toBeNull();
+
+        (window as unknown as { __hasKeyboard?: boolean }).__hasKeyboard = true;
+        window.dispatchEvent(new Event(KEYBOARD_DETECTED_EVENT));
+        await display.updateComplete;
+
+        expect(key(display, "city")?.textContent).toBe("1");
+        expect(
+          classes(key(display, "city")).filter((c) => c.endsWith(":hidden")),
+        ).toEqual([]);
+        const tile = display.querySelector(
+          '[data-unit="city"] > [role="button"]',
+        );
+        expect(classes(tile)).not.toContain("side-bar:min-w-7.5");
+        expect(classes(icon(display, "city"))).toContain(
+          "side-bar:[@container(height<36.5px)]:[zoom:0.85]",
+        );
+        expect(classes(icon(display, "city"))).not.toContain(
+          "side-bar:[zoom:1.2]",
+        );
+      } finally {
+        delete (window as unknown as { __hasKeyboard?: boolean }).__hasKeyboard;
+        display.remove();
+      }
+    });
   });
 });

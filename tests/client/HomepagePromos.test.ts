@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../src/client/HomepagePromos";
-import type { SlotRenderEndedEvent } from "../../src/client/GoogleTag";
 import type { HomepagePromos } from "../../src/client/HomepagePromos";
 import { hideMenuChrome, restoreMenuChrome } from "../../src/client/MenuChrome";
 import { reportEvent } from "../../src/client/Telemetry";
@@ -8,14 +7,13 @@ import { reportEvent } from "../../src/client/Telemetry";
 vi.mock("../../src/client/Telemetry", () => ({ reportEvent: vi.fn() }));
 
 // GPT, already loaded: <homepage-promos> subscribes to renders as it connects.
-let onRender: (event: SlotRenderEndedEvent) => void = () => {};
 window.googletag = {
   cmd: {
     push: (fn: () => void) => fn(),
   } as unknown as Array<() => void>,
   pubads: () => ({
     setTargeting: () => {},
-    addEventListener: (_type, listener) => (onRender = listener),
+    addEventListener: () => {},
   }),
 };
 
@@ -110,263 +108,11 @@ describe("HomepagePromos in a running game", () => {
   it("drops queued ads when the player turned out ad-free before ramp.js loaded", () => {
     const { ramp, drain } = stubRamp();
     userMe();
-    promos.loadBottomRail();
     window.adsEnabled = false;
 
     drain();
 
     expect(ramp.spaAddAds).not.toHaveBeenCalled();
-  });
-
-  it("drops a queued bottom rail that was destroyed before ramp.js loaded", () => {
-    const { ramp, drain } = stubRamp();
-    promos.loadBottomRail();
-    promos.destroyBottomRail();
-
-    drain();
-
-    expect(ramp.spaAddAds).not.toHaveBeenCalled();
-  });
-});
-
-describe("HomepagePromos bottom rail after its destroy", () => {
-  const flush = () => vi.advanceTimersByTimeAsync(0);
-  const slot =
-    "/154013155/1025558-w:75940-bottom_rail/1025558-w:75940-bottom_rail-HP_0";
-
-  function renderRail(): HTMLElement {
-    const rail = document.createElement("div");
-    rail.id = "pw-oop-bottom_rail";
-    rail.className = "pw-tag pointer-modifier pw-size-728x90";
-    const creative = document.createElement("iframe");
-    creative.id = `google_ads_iframe_${slot}`;
-    creative.setAttribute("data-google-container-id", "4");
-    rail.appendChild(creative);
-    document.body.appendChild(rail);
-    return rail;
-  }
-
-  function joinLobby(): void {
-    document.dispatchEvent(
-      new CustomEvent("join-lobby", {
-        detail: { gameID: "cSkwPxCLWx", source: "public" },
-      }),
-    );
-  }
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.mocked(reportEvent).mockClear();
-  });
-
-  afterEach(() => {
-    document.getElementById("pw-oop-bottom_rail")?.remove();
-    vi.useRealTimers();
-  });
-
-  it("destroys and reports a rail that finishes rendering after the destroy", async () => {
-    const { ramp, drain } = stubRamp();
-    joinLobby();
-    drain();
-    promos.destroyBottomRail();
-    await flush();
-
-    const rail = renderRail();
-    onRender({
-      slot: {
-        getSlotElementId: () => "pw-oop-bottom_rail",
-        getAdUnitPath: () => slot.slice(0, -"_0".length),
-        getTargeting: (key) => (key === "hb_bidder" ? ["rubicon"] : []),
-      },
-      isEmpty: false,
-      size: [728, 90],
-      creativeId: 138512345678,
-      lineItemId: 6789012345,
-      advertiserId: 4567,
-      campaignId: 8901,
-    });
-    await flush();
-
-    expect(ramp.destroyUnits).toHaveBeenCalledTimes(2);
-    expect(rail.isConnected).toBe(false);
-    expect(reportEvent).toHaveBeenCalledExactlyOnceWith("bottom_rail_in_game", {
-      gameID: "cSkwPxCLWx",
-      lobbySource: "public",
-      secondsAfterDestroy: "0",
-      size: "728x90",
-      adSlot: slot,
-      creativeMatch: "frame",
-      creativeId: "138512345678",
-      lineItemId: "6789012345",
-      advertiserId: "4567",
-      campaignId: "8901",
-      bidder: "rubicon",
-      bidId: "",
-      advertiserDomain: "",
-      destroyUnits: "resolved",
-      removedBy: "openfront",
-      outcome: "removed",
-    });
-  });
-
-  it("reports Playwire's removal when destroyUnits takes the rail away", async () => {
-    const { ramp } = stubRamp();
-    joinLobby();
-    promos.destroyBottomRail();
-    await flush();
-    const rail = renderRail();
-    ramp.destroyUnits.mockImplementation(() => {
-      rail.remove();
-      return Promise.resolve();
-    });
-
-    await flush();
-
-    expect(reportEvent).toHaveBeenCalledWith(
-      "bottom_rail_in_game",
-      expect.objectContaining({ removedBy: "playwire", outcome: "removed" }),
-    );
-  });
-
-  it("reports an unknown remover once the next lobby lifted the ban", async () => {
-    const { ramp } = stubRamp();
-    joinLobby();
-    promos.destroyBottomRail();
-    await flush();
-    let settle = () => {};
-    ramp.destroyUnits.mockImplementation(
-      () => new Promise<void>((resolve) => (settle = resolve)),
-    );
-    renderRail();
-    await flush();
-
-    joinLobby();
-    settle();
-    await flush();
-
-    expect(reportEvent).toHaveBeenCalledExactlyOnceWith(
-      "bottom_rail_in_game",
-      expect.objectContaining({ removedBy: "unknown", outcome: "removed" }),
-    );
-    expect(document.getElementById("pw-oop-bottom_rail")).not.toBeNull();
-  });
-
-  it("reports an unknown remover when a later lobby came and went mid-destroy", async () => {
-    const { ramp } = stubRamp();
-    joinLobby();
-    promos.destroyBottomRail();
-    await flush();
-    let settle = () => {};
-    ramp.destroyUnits.mockImplementation(
-      () => new Promise<void>((resolve) => (settle = resolve)),
-    );
-    renderRail();
-    await flush();
-
-    joinLobby();
-    promos.destroyBottomRail();
-    settle();
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(reportEvent).toHaveBeenCalledExactlyOnceWith(
-      "bottom_rail_in_game",
-      expect.objectContaining({ removedBy: "unknown", outcome: "removed" }),
-    );
-  });
-
-  it("removes and reports the rail when destroyUnits rejects", async () => {
-    const { ramp } = stubRamp();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    ramp.destroyUnits.mockImplementation(() =>
-      Promise.reject(new Error("unknown unit")),
-    );
-    joinLobby();
-    promos.destroyBottomRail();
-
-    const rail = renderRail();
-    await flush();
-
-    expect(rail.isConnected).toBe(false);
-    expect(reportEvent).toHaveBeenCalledWith(
-      "bottom_rail_in_game",
-      expect.objectContaining({ destroyUnits: "rejected" }),
-    );
-    warn.mockRestore();
-  });
-
-  it("reports a rail creative still on the page two seconds later", async () => {
-    stubRamp();
-    joinLobby();
-    promos.destroyBottomRail();
-    renderRail();
-    await flush();
-    const elsewhere = document.createElement("iframe");
-    elsewhere.id = `google_ads_iframe_${slot}`;
-    document.body.appendChild(elsewhere);
-
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(reportEvent).toHaveBeenLastCalledWith(
-      "bottom_rail_in_game",
-      expect.objectContaining({ outcome: "still_visible", adSlot: slot }),
-    );
-    elsewhere.remove();
-  });
-
-  it("does not pin a later lobby's rail on this one's game", async () => {
-    stubRamp();
-    joinLobby();
-    promos.destroyBottomRail();
-    renderRail();
-    await flush();
-
-    joinLobby();
-    promos.destroyBottomRail();
-    await flush();
-    const later = document.createElement("iframe");
-    later.id = `google_ads_iframe_${slot}`;
-    document.body.appendChild(later);
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(reportEvent).not.toHaveBeenCalledWith(
-      "bottom_rail_in_game",
-      expect.objectContaining({ outcome: "still_visible" }),
-    );
-    later.remove();
-  });
-
-  it("does not report a rail that its own destroy removes", async () => {
-    const { ramp, drain } = stubRamp();
-    const rail = renderRail();
-    ramp.destroyUnits.mockImplementation(() => {
-      rail.remove();
-      return Promise.resolve();
-    });
-    joinLobby();
-    drain();
-    promos.destroyBottomRail();
-    // An unrelated in-game DOM change while the destroy is in flight.
-    const unrelated = document.body.appendChild(document.createElement("div"));
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(ramp.destroyUnits).toHaveBeenCalledTimes(1);
-    expect(reportEvent).not.toHaveBeenCalled();
-    unrelated.remove();
-  });
-
-  it("leaves the rail of the next lobby alone", async () => {
-    const { ramp, drain } = stubRamp();
-    joinLobby();
-    promos.destroyBottomRail();
-    joinLobby();
-    drain();
-
-    const rail = renderRail();
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(rail.isConnected).toBe(true);
-    expect(ramp.destroyUnits).toHaveBeenCalledTimes(1);
-    expect(reportEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -405,7 +151,7 @@ describe("HomepagePromos ad frames over the game", () => {
   });
 
   it("reports an ad frame drawn over the game once, and leaves it there", async () => {
-    promos.destroyBottomRail();
+    promos.spawnPhaseEnded();
     await vi.advanceTimersByTimeAsync(0);
 
     const overlay = drawOverlay();
@@ -426,9 +172,9 @@ describe("HomepagePromos ad frames over the game", () => {
     expect(overlay.isConnected).toBe(true);
   });
 
-  it("reports an ad frame already over the game when the rail goes", async () => {
+  it("reports an ad frame already over the game when the spawn phase ends", async () => {
     drawOverlay();
-    promos.destroyBottomRail();
+    promos.spawnPhaseEnded();
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(reportEvent).toHaveBeenCalledWith(
@@ -438,7 +184,7 @@ describe("HomepagePromos ad frames over the game", () => {
   });
 
   it("reports an ad frame that a style change alone brings on screen", async () => {
-    promos.destroyBottomRail();
+    promos.spawnPhaseEnded();
     const overlay = drawOverlay();
     const frame = overlay.querySelector("iframe")!;
     frame.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
@@ -496,7 +242,7 @@ describe("HomepagePromos ad frames over the game", () => {
     // Offsets the stray-frame scan (ticks at 1.5s, 2.5s) from the
     // escaped-ad check (ticks at 1s, 2s, 3s), so the scan sees it first.
     await vi.advanceTimersByTimeAsync(500);
-    promos.destroyBottomRail();
+    promos.spawnPhaseEnded();
     await vi.advanceTimersByTimeAsync(1600);
     const stray = document.body.appendChild(document.createElement("div"));
     const frame = stray.appendChild(document.createElement("iframe"));
@@ -523,7 +269,7 @@ describe("HomepagePromos ad frames over the game", () => {
     overlay.remove();
   });
 
-  it("ignores ad frames during spawn, where the bottom rail belongs", async () => {
+  it("ignores ad frames during spawn", async () => {
     drawOverlay();
     await vi.advanceTimersByTimeAsync(1000);
 
@@ -531,7 +277,7 @@ describe("HomepagePromos ad frames over the game", () => {
   });
 
   it("ignores ad frames once the player is back on the menu", async () => {
-    promos.destroyBottomRail();
+    promos.spawnPhaseEnded();
     await vi.advanceTimersByTimeAsync(0);
     restoreMenuChrome();
 

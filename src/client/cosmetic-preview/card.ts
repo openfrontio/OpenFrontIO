@@ -27,7 +27,7 @@ import {
 } from "../components/card/StillCardBackdrop";
 import "../components/LevelBadge";
 import { translateText } from "../Translate";
-import { prefersReducedMotion } from "../utilities/ReducedMotion";
+import { systemReducedMotion } from "../utilities/ReducedMotion";
 import type {
   CardBackgroundFiles,
   CardBackgroundPreviewHandle,
@@ -379,7 +379,7 @@ export const cardPreviewModule: Omit<
       else if (place === "gone") live.delete(preview);
     }
   },
-  systemPrefersReducedMotion: () => prefersReducedMotion(),
+  systemPrefersReducedMotion: () => systemReducedMotion(),
   checkCardBackground: (files, animation) =>
     checkCardBackground(files, animation),
 };

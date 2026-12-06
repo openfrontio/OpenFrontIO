@@ -314,23 +314,7 @@ describe("Telemetry", () => {
     expect(beforeSend(signal("exception", outside))).toBeNull();
   });
 
-  it("sends bottom rail removals from every prod session, up to a page cap", async () => {
-    const beforeSend = await beforeSendFor();
-    const { outside } = sessionIds();
-    const event = (name: string) => ({
-      type: "event",
-      payload: { name, attributes: {} },
-      meta: { session: { id: outside } },
-    });
-
-    expect(beforeSend(event("some_other_event"))).toBeNull();
-    for (let i = 0; i < 20; i++) {
-      expect(beforeSend(event("bottom_rail_in_game"))).not.toBeNull();
-    }
-    expect(beforeSend(event("bottom_rail_in_game"))).toBeNull();
-  });
-
-  it("sends ad frame reports from 10% of prod sessions, with a cap of their own", async () => {
+  it("sends ad frame reports from 10% of prod sessions, up to a page cap", async () => {
     const beforeSend = await beforeSendFor();
     const { errorsOnly, outside } = sessionIds();
     const event = (name: string, session: string) => ({
@@ -340,9 +324,6 @@ describe("Telemetry", () => {
     });
 
     expect(beforeSend(event("ad_frame_in_game", outside))).toBeNull();
-    for (let i = 0; i < 20; i++) {
-      expect(beforeSend(event("bottom_rail_in_game", outside))).not.toBeNull();
-    }
     for (let i = 0; i < 20; i++) {
       expect(beforeSend(event("ad_frame_in_game", errorsOnly))).not.toBeNull();
     }

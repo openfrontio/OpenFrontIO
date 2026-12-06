@@ -28,12 +28,13 @@ import type { TeamStats } from "./TeamStats";
 // Look. Sizes, colours, radii and spacing of each part live here, so a
 // change of look is one edit. The templates below only hold structure.
 const PANEL =
-  "max-lg:fixed max-lg:top-0 max-lg:left-0 max-lg:z-900 lg:pointer-events-auto flex flex-col mt-(--bar-offset) max-h-[calc(100vh/var(--hud-zoom,1)-80px)] overflow-y-auto p-1 hud-panel rounded-br-lg text-white transition-[margin-top] duration-300 motion-reduce:transition-none max-[360px]:[--stats-end-track:2rem]";
+  "max-lg:fixed max-lg:top-0 max-lg:left-0 max-lg:z-900 lg:pointer-events-auto flex flex-col mt-(--bar-offset) max-h-[calc(100vh/var(--hud-zoom,1)-80px)] overflow-y-auto p-1 hud-panel rounded-br-lg text-white transition-[margin-top] duration-150 motion-reduce:transition-none max-[360px]:[--stats-end-track:2rem]";
 // In portrait below lg the unit bar is a 30px column on the right edge: the
 // open panel stops 10px before it, and a wide table scrolls sideways inside.
-// Below lg it also starts under the warning icons at the top.
+// Below lg it also starts under the warning icons at the top, and on Poki
+// under its pill (--poki-pill-offset, styles.css).
 const PANEL_OPEN =
-  "side-bar:max-w-[calc(100vw/var(--hud-zoom,1)-2.5rem-env(safe-area-inset-right))] max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px))] max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px))]";
+  "side-bar:max-w-[calc(100vw/var(--hud-zoom,1)-2.5rem-env(safe-area-inset-right))] max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))] max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px)-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
 // Below lg the timer bar is fixed over the top end of the panel, so the bar
 // wraps before it instead of running under it.
 const BAR =
@@ -57,11 +58,11 @@ const TEAM_SWATCH = "size-2.5 shrink-0 rounded-xs bg-(--color)";
 // The panel grows out of its bar when a table opens and shrinks back into it
 // when the last one closes, keeping its rounded-br-lg corner.
 const OPENING: KeyframeAnimationOptions = {
-  duration: 220,
+  duration: 140,
   easing: "cubic-bezier(0.2, 0, 0, 1)",
 };
 const CLOSING: KeyframeAnimationOptions = {
-  duration: 180,
+  duration: 110,
   easing: "cubic-bezier(0.4, 0, 1, 1)",
 };
 const PANEL_CORNER = "round 0 0 0.5rem 0";
@@ -305,7 +306,7 @@ export class GameLeftSidebar extends LitElement implements Controller {
     const teams = translateText("help_modal.icon_alt_team_leaderboard");
     const view = translateText("user_setting.toggle_view_desc");
     const gameId = isTableShown ? (this.game?.gameID() ?? "") : "";
-    const columns = translateText("leaderboard.configure_columns");
+    const columns = translateText("leaderboard.settings");
     const tables: StatsTableKind[] = [];
     if (this.isPlayerStatsShown) tables.push("player");
     if (this.isTeamStatsShown && this.isTeamGame) tables.push("team");

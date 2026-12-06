@@ -24,7 +24,10 @@ import { adjustForTeams } from "@openfront/engine-lib/game/TeamAssignment";
 import { isAdminRole } from "@openfront/shared/ApiSchemas";
 import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
 import { GameEnv } from "@openfront/shared/configuration/Env";
-import { createPartialGameRecord } from "@openfront/shared/SharedUtil";
+import {
+  createPartialGameRecord,
+  keptWhilePaused,
+} from "@openfront/shared/SharedUtil";
 import {
   ClientMessage,
   ClientReportMessage,
@@ -512,6 +515,7 @@ export class GameServer {
       isListed: this.isListed(),
       isQueued: this.listing.isQueued(),
       hasStarted: this.hasStarted(),
+      crowdControl: this.gameConfig.crowdControl === true,
     });
     if (denied !== null) {
       return finish(denied);
@@ -606,7 +610,7 @@ export class GameServer {
         // Gameplay intents, into the turn queue.
         // While paused the intent is accepted at ingress but not queued into a
         // turn; tag it so the gatekeeper can tell it apart from a queued intent.
-        const paused = this.paused;
+        const paused = this.paused && !keptWhilePaused(stamped);
         const outcome = finish({ status: 200 }, paused ? "paused" : undefined);
         if (!paused) this.addIntent(stamped);
         return outcome;

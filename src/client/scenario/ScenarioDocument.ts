@@ -73,6 +73,11 @@ export const ScenarioNationSchema = z.object({
   gold: Amount,
   /** A human may be assigned this nation. */
   playable: z.boolean(),
+  /**
+   * A land tile: where the nation starts when the scenario is played as a
+   * map. Optional, and left out when there is none. A scenario ignores it.
+   */
+  spawn: z.int().nonnegative().optional(),
 });
 export type ScenarioNation = z.infer<typeof ScenarioNationSchema>;
 
@@ -248,6 +253,9 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
       throw new Error(`tile ${tile} is owned but is not land`);
     }
   });
+  for (const n of stored.nations) {
+    if (n.spawn !== undefined) checkSpawn(terrain, n.spawn);
+  }
   const doc: ScenarioDocument = {
     meta: { ...stored.meta },
     width,
@@ -360,9 +368,9 @@ export function newScenarioDocument(
 
 /**
  * The document on a map of another size, which keeps its top-left corner:
- * cropped tiles go with their owners, structures and warships, new ones
- * are water, and a port left without a shore goes. Nations, alliances and
- * settings stay.
+ * cropped tiles go with their owners, structures, warships and spawns, new
+ * ones are water, and a port left without a shore goes. Nations, alliances
+ * and settings stay.
  */
 export function resizeScenarioDocument(
   doc: ScenarioDocument,
@@ -386,7 +394,13 @@ export function resizeScenarioDocument(
     width,
     height,
     terrain,
-    nations: doc.nations.map((n) => ({ ...n })),
+    // A tile kept keeps its terrain, so a spawn on one is still on land.
+    nations: doc.nations.map(({ spawn, ...n }) => {
+      if (spawn === undefined) return n;
+      const x = spawn % doc.width;
+      const y = Math.floor(spawn / doc.width);
+      return x < width && y < height ? { ...n, spawn: y * width + x } : n;
+    }),
     owners,
     structures: [],
     alliances: doc.alliances.map(([a, b]): ScenarioAlliance => [a, b]),
@@ -585,6 +599,56 @@ export function addAlliance(
   const i = doc.alliances.findIndex((p) => comparePairs(p, pair) > 0);
   doc.alliances.splice(i === -1 ? doc.alliances.length : i, 0, pair);
   return pair;
+}
+
+/** Throws unless a nation's spawn can be on the tile: on the map, and land. */
+export function checkSpawn(terrain: Uint8Array, tile: number): void {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= terrain.length) {
+    throw new Error(`tile ${tile} is not on the map`);
+  }
+  if (!isOwnable(terrain[tile])) {
+    throw new Error(`a spawn needs land, tile ${tile} is not`);
+  }
+}
+
+/**
+ * Each nation's coordinates when the document is published as a map, in
+ * the nations' order: its spawn; failing that, the tile of its land nearest
+ * the centre of that land (the lowest such tile on a tie); failing that,
+ * none.
+ */
+export function mapNationCoordinates(
+  doc: ScenarioDocument,
+): ([number, number] | undefined)[] {
+  const n = doc.nations.length;
+  const sumX = new Float64Array(n + 1);
+  const sumY = new Float64Array(n + 1);
+  const count = new Float64Array(n + 1);
+  for (let tile = 0; tile < doc.owners.length; tile++) {
+    const owner = doc.owners[tile];
+    if (owner === 0) continue;
+    sumX[owner] += tile % doc.width;
+    sumY[owner] += Math.floor(tile / doc.width);
+    count[owner]++;
+  }
+  const best = new Int32Array(n + 1).fill(-1);
+  const bestDistance = new Float64Array(n + 1).fill(Infinity);
+  for (let tile = 0; tile < doc.owners.length; tile++) {
+    const owner = doc.owners[tile];
+    if (owner === 0 || doc.nations[owner - 1].spawn !== undefined) continue;
+    const dx = (tile % doc.width) - sumX[owner] / count[owner];
+    const dy = Math.floor(tile / doc.width) - sumY[owner] / count[owner];
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance[owner]) {
+      bestDistance[owner] = distance;
+      best[owner] = tile;
+    }
+  }
+  return doc.nations.map((nation, i) => {
+    const tile = nation.spawn ?? best[i + 1];
+    if (tile === -1) return undefined;
+    return [tile % doc.width, Math.floor(tile / doc.width)];
+  });
 }
 
 export function checkTile(doc: ScenarioDocument, tile: number): void {

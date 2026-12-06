@@ -1,5 +1,6 @@
 import {
   Difficulty,
+  type GameMapId,
   GameMapType,
   MapCategory,
   mapCategoryOrder,
@@ -8,7 +9,7 @@ import {
   maps,
 } from "@openfront/engine-api/game/GameTypes";
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import { html, LitElement } from "lit";
+import { html, LitElement, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { translateText } from "../../Utils";
@@ -17,7 +18,7 @@ import "./MapDisplay";
 import { getFavoriteMaps, starIcon, toggleFavoriteMap } from "./MapFavorites";
 const randomMap = assetUrl("images/RandomMap.webp");
 
-type MapTab = "featured" | "all" | "atlas" | "favorites";
+type MapTab = "featured" | "all" | "atlas" | "favorites" | "custom";
 
 // Featured grid order: ranked maps first (1 = first), unranked alphabetical.
 const featuredMaps: MapInfo[] = listedMaps
@@ -43,6 +44,8 @@ export class MapPicker extends LitElement {
     new Map();
   @property({ attribute: false }) onSelectMap?: (map: GameMapType) => void;
   @property({ attribute: false }) onSelectRandom?: () => void;
+  // What the Custom tab shows (published maps); no tab without it.
+  @property({ attribute: false }) customTab?: TemplateResult;
   @state() private activeTab: MapTab = "featured";
   @state() private expandedCategories: Set<string> = new Set();
   @state() private favorites: GameMapType[] = getFavoriteMaps();
@@ -280,6 +283,9 @@ export class MapPicker extends LitElement {
         return this.renderAtlasTab();
       case "favorites":
         return this.renderFavoritesTab();
+      case "custom":
+        if (this.customTab !== undefined) return this.customTab;
+        return this.renderFeaturedTab();
       default:
         return this.renderFeaturedTab();
     }
@@ -343,7 +349,11 @@ export class MapPicker extends LitElement {
               : html`<div
                     role="tablist"
                     aria-label="${translateText("map.map")}"
-                    class="flex-1 grid grid-cols-4 gap-1 sm:gap-2 rounded-xl border border-white/10 bg-black/20 p-1"
+                    class="flex-1 grid ${
+                      this.customTab === undefined
+                        ? "grid-cols-4"
+                        : "grid-cols-5"
+                    } gap-1 sm:gap-2 rounded-xl border border-white/10 bg-black/20 p-1"
                   >
                     ${this.renderTabButton(
                       "featured",
@@ -355,6 +365,14 @@ export class MapPicker extends LitElement {
                       "favorites",
                       translateText("map.favorites"),
                     )}
+                    ${
+                      this.customTab === undefined
+                        ? null
+                        : this.renderTabButton(
+                            "custom",
+                            translateText("custom_maps.tab"),
+                          )
+                    }
                   </div>
                   ${this.activeTab === "all" ? this.renderExpandToggle() : null}`
           }

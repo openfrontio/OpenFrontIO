@@ -236,7 +236,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
                 >
                   <div
                     data-game-toast-content
-                    class="px-6 py-4 rounded-xl animate-fade-in-out"
+                    class="px-6 py-4 rounded-xl"
                     style="min-width: 200px; text-align: center;
                   transform: translate3d(${this.toastDragOffset.x}px, ${
                       this.toastDragOffset.y

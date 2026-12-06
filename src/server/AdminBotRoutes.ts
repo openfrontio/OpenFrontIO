@@ -212,6 +212,9 @@ function parseCreateGameRequest(reqBody: unknown): ParsedCreateGame {
     if (config.hostCheats !== undefined) {
       return fail(409, { error: "listing_host_cheats_enabled" });
     }
+    if (config.crowdControl === true) {
+      return fail(409, { error: "listing_crowd_control_enabled" });
+    }
   }
   // Featuring only means anything for a listed lobby: it governs the listing
   // deadline and the browser row. Refuse rather than silently ignore, so a
