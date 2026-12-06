@@ -87,7 +87,7 @@ describe("RankedModal casual queues", () => {
     for (const card of cards) {
       expect(card.disabled).toBe(true);
       expect(card.textContent).toContain(
-        'ranked_modal.casual_opens_in:{"time":"3h 20m"}',
+        'ranked_modal.casual_opens_in:{"time":"ranked_modal.wait_hours_minutes:{\\"h\\":3,\\"m\\":20}"}',
       );
     }
   });

@@ -3103,7 +3103,10 @@
     "casual_opens_in": "Opens in {time}",
     "casual_title": "Casual (unrated, peak hours)",
     "season_days_left": "Season {n}: {days} days left",
-    "season_running": "Season {n}"
+    "season_running": "Season {n}",
+    "time_utc": "{time} UTC",
+    "wait_hours_minutes": "{h}h {m}m",
+    "wait_minutes": "{m}m"
   },
   "relation": {
     "default": "Default",

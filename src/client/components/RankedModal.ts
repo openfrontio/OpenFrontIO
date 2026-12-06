@@ -332,11 +332,13 @@ export function formatWait(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  return h > 0
+    ? translateText("ranked_modal.wait_hours_minutes", { h, m })
+    : translateText("ranked_modal.wait_minutes", { m });
 }
 
 // "22:00 UTC" from an ISO timestamp.
 function formatUtcTime(iso: string | null): string {
   if (iso === null) return "";
-  return `${iso.slice(11, 16)} UTC`;
+  return translateText("ranked_modal.time_utc", { time: iso.slice(11, 16) });
 }
