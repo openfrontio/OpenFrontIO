@@ -1,3 +1,4 @@
+import type { SeasonResult } from "@openfront/shared/ApiSchemas";
 import {
   html,
   LitElement,
@@ -10,8 +11,8 @@ import {
 import { customElement, property, state } from "lit/decorators.js";
 import { levelFraction } from "../Progression";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
-import { translateText } from "../Utils";
 import "./ffaRating/FfaRatingSummary";
+import { translateText } from "../Utils";
 import {
   clanTemplate,
   levelLineTemplate,
@@ -109,6 +110,8 @@ export class ProfileCard extends LitElement {
   @property({ type: Boolean }) provisional = false;
   // The player's FFA rating, on the full card only. Null: nothing shows.
   @property({ attribute: false }) ffaRating: FfaRatingSummaryData | null = null;
+  // Past seasons' results, newest first (full card only).
+  @property({ attribute: false }) seasonResults: SeasonResult[] = [];
   // Names one opening of the page the card is on: the flourish plays once per
   // key, however often the card is rendered again (a tab switch builds a new
   // one). Without a key it plays once per card.
@@ -287,6 +290,27 @@ export class ProfileCard extends LitElement {
         ${xpProgressText(xpInLevel, progress.legend ? 0 : xpForNext)}
       </div>
       ${this.renderBar(fill)}
+    </div>`;
+  }
+
+  // One line per past season the player placed in, e.g. "S1 1v1: #57, 2140".
+  private renderSeasonResults() {
+    if (this.seasonResults.length === 0) return nothing;
+    return html`<div data-season-results class="mt-4 text-sm text-white/80">
+      <div class="text-xs uppercase tracking-wider text-white/60">
+        ${translateText("profile_card.past_seasons")}
+      </div>
+      ${this.seasonResults.map(
+        (r) =>
+          html`<div data-season-result class="tabular-nums">
+            ${translateText("profile_card.season_result", {
+              season: r.season,
+              ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
+              rank: r.rank,
+              rating: Math.round(r.rating),
+            })}
+          </div>`,
+      )}
     </div>`;
   }
 
@@ -477,6 +501,7 @@ export class ProfileCard extends LitElement {
                   .rating=${this.ffaRating}
                 ></ffa-rating-summary>`
           }
+          ${this.renderSeasonResults()}
           ${
             this.canPrestige(progress)
               ? html`<div

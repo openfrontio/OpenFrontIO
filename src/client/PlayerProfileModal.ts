@@ -3,6 +3,7 @@ import {
   type PlayerProfile,
   type PlayerStatsTree,
   type PublicProgress,
+  type SeasonResult,
 } from "@openfront/shared/ApiSchemas";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -60,6 +61,7 @@ export class PlayerProfileModal extends BaseModal {
   @state() private clans: NonNullable<PlayerProfile["clans"]> = [];
   @state() private displayClanTag: string | null = null;
   @state() private ffaRating: FfaRatingSummaryData | null = null;
+  @state() private seasonResults: SeasonResult[] = [];
   // Level / XP, when progression is on and the player has any.
   @state() private progress: PublicProgress | null = null;
   @state() private loading = false;
@@ -335,6 +337,7 @@ export class PlayerProfileModal extends BaseModal {
               .progress=${view.progress}
               .provisional=${view.provisional}
               .ffaRating=${this.ffaRating}
+              .seasonResults=${this.seasonResults}
               .openKey=${`profile-${this.openCount}`}
             ></profile-card>`
       }
@@ -514,6 +517,7 @@ export class PlayerProfileModal extends BaseModal {
     this.clans = [];
     this.displayClanTag = null;
     this.ffaRating = null;
+    this.seasonResults = [];
     this.progress = null;
     this.gameHistoryCache = null;
     this.gamesScrollTop = 0;
@@ -570,6 +574,7 @@ export class PlayerProfileModal extends BaseModal {
       profile === false ? null : (profile.displayClanTag ?? null);
     this.ffaRating =
       profile === false ? null : ffaSummaryFromProfile(profile.ffaRating);
+    this.seasonResults = profile === false ? [] : (profile.seasonResults ?? []);
   }
 
   // Intentionally preserves publicId/statsTree/history cache/scroll: the page

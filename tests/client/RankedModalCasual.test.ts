@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getUserMe = vi.fn<() => Promise<UserMeResponse | false>>();
 const fetchCasualHours = vi.fn();
+const fetchCurrentSeason = vi.fn(async (): Promise<unknown> => null);
 
 vi.mock("../../src/client/Api", () => ({
   getUserMe: () => getUserMe(),
   fetchCasualHours: () => fetchCasualHours(),
+  fetchCurrentSeason: () => fetchCurrentSeason(),
 }));
 
 vi.mock("../../src/client/Auth", () => ({
@@ -107,6 +109,22 @@ describe("RankedModal casual queues", () => {
       mode: "casual1v1",
     });
     document.removeEventListener("open-matchmaking", opened);
+  });
+
+  it("names the current season and the days left", async () => {
+    fetchCasualHours.mockResolvedValue(null);
+    fetchCurrentSeason.mockResolvedValueOnce({
+      number: 2,
+      startDate: "2026-12-14",
+      endDate: "2027-03-13",
+    });
+    await open();
+    await vi.waitFor(async () => {
+      await modal.updateComplete;
+      expect(modal.querySelector("[data-season-line]")?.textContent).toContain(
+        'ranked_modal.season_days_left:{"n":2,"days":89}',
+      );
+    });
   });
 
   it("treats unknown hours as closed", async () => {

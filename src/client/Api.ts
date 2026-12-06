@@ -45,6 +45,8 @@ import {
   FfaRankPositionResponseSchema,
   RankedLeaderboardResponse,
   RankedLeaderboardResponseSchema,
+  SeasonStandingsResponse,
+  SeasonStandingsResponseSchema,
   SteamFinalizeResponseSchema,
   SteamOrderResolution,
   StreamsFeedSchema,
@@ -2582,6 +2584,62 @@ export async function fetchCasualHours(): Promise<CasualHours | null> {
     return parsed.success ? parsed.data.casual : null;
   } catch (error) {
     console.warn("fetchCasualHours failed", error);
+    return null;
+  }
+}
+
+// A past season's frozen top 250 on one ladder, or null when it can't be read
+// (or the season isn't frozen yet).
+export async function fetchSeasonStandings(
+  season: number,
+  ladder: "ffa" | "1v1" | "2v2",
+): Promise<SeasonStandingsResponse | null> {
+  try {
+    const url = new URL(`${getApiBase()}/leaderboard/ranked/season/${season}`);
+    url.searchParams.set("ladder", ladder);
+    const res = await fetch(url.toString(), {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const parsed = SeasonStandingsResponseSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
+  } catch (error) {
+    console.warn("fetchSeasonStandings failed", error);
+    return null;
+  }
+}
+
+// The ranked season running today (every ladder shares one calendar), from
+// GET /public/ffa-rating/seasons. Null between seasons or when unreadable.
+export async function fetchCurrentSeason(): Promise<{
+  number: number;
+  startDate: string;
+  endDate: string | null;
+} | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/public/ffa-rating/seasons`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const parsed = z
+      .object({
+        seasons: z.array(
+          z.object({
+            number: z.number().int(),
+            startDate: z.string(),
+            endDate: z.string().nullable(),
+          }),
+        ),
+      })
+      .safeParse(await res.json());
+    if (!parsed.success) return null;
+    const today = new Date().toISOString().slice(0, 10);
+    const running = parsed.data.seasons.filter(
+      (s) => s.startDate <= today && (s.endDate === null || s.endDate >= today),
+    );
+    return running[running.length - 1] ?? null;
+  } catch (error) {
+    console.warn("fetchCurrentSeason failed", error);
     return null;
   }
 }

@@ -2131,14 +2131,18 @@
   "leaderboard_modal": {
     "clan": "Clan",
     "clans_tab": "Clans",
+    "current_season": "Current season",
     "elo": "ELO",
     "error": "Error loading leaderboard",
     "ffa_rating_tab": "FFA Rating",
     "games": "Games",
+    "loading": "Loading…",
     "loss_score": "Loss Score",
     "loss_score_tooltip": "Weighted losses based on clan participation and match difficulty",
     "no_data_yet": "No Data Yet",
     "no_stats": "No stats available",
+    "past_season": "Season {n} results",
+    "past_season_none": "No results for that season yet.",
     "player": "Player",
     "rank": "Rank",
     "ranked_2v2_tab": "2v2 Ranked",
@@ -2923,7 +2927,9 @@
     "version_mismatch": "This game was created with a different version. Cannot join."
   },
   "profile_card": {
-    "lifetime_xp": "Lifetime XP"
+    "lifetime_xp": "Lifetime XP",
+    "past_seasons": "Past seasons",
+    "season_result": "S{season} {ladder}: #{rank}, {rating}"
   },
   "progression": {
     "awaiting_end": "XP is awarded when the game ends.",
@@ -3095,7 +3101,9 @@
     "casual_closed": "Closed right now",
     "casual_open_until": "Open until {time}",
     "casual_opens_in": "Opens in {time}",
-    "casual_title": "Casual (unrated, peak hours)"
+    "casual_title": "Casual (unrated, peak hours)",
+    "season_days_left": "Season {n}: {days} days left",
+    "season_running": "Season {n}"
   },
   "relation": {
     "default": "Default",

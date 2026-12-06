@@ -846,6 +846,7 @@ export class AccountModal extends BaseModal {
       .progress=${view.progress}
       .provisional=${view.provisional}
       .ffaRating=${ffaRating}
+      .seasonResults=${player?.seasonResults ?? []}
       .openKey=${`account-${this.openCount}`}
       prestigeable
       @prestige-request=${this.handlePrestigeRequest}

@@ -2,12 +2,18 @@ import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { responseHasLinkedIdentity } from "../AccountIdentity";
-import { type CasualHours, fetchCasualHours, getUserMe } from "../Api";
+import {
+  type CasualHours,
+  fetchCasualHours,
+  fetchCurrentSeason,
+  getUserMe,
+} from "../Api";
 import { userAuth } from "../Auth";
 import { gamePortal } from "../GamePortal";
 import type { MatchmakingMode } from "../Matchmaking";
 import { translateText } from "../Utils";
 import { BaseModal } from "./BaseModal";
+import { seasonTiming } from "./ffaRating/FfaSeason";
 import {
   trustLockIcon,
   trustRequiredDialog,
@@ -33,6 +39,9 @@ export class RankedModal extends BaseModal {
   // The casual queues' opening hours; null until read, or when unreadable
   // (treated as closed).
   @state() private casualHours: CasualHours | null = null;
+  // The season every ladder is in, for the line above the cards.
+  @state() private season: Awaited<ReturnType<typeof fetchCurrentSeason>> =
+    null;
   // Re-renders the "opens in" countdown once a minute while open.
   private casualTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -107,6 +116,7 @@ export class RankedModal extends BaseModal {
 
   protected override async onOpen(): Promise<void> {
     void this.loadCasualHours();
+    void fetchCurrentSeason().then((season) => (this.season = season));
     this.stopCasualTimer();
     // Refetches as well as re-rendering, so the cards flip when the window
     // opens or closes while the menu is up.
@@ -150,6 +160,7 @@ export class RankedModal extends BaseModal {
   protected renderBody() {
     return html`
       <div class="custom-scrollbar p-6">
+        ${this.renderSeasonLine()}
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           ${this.renderCard(
             translateText("mode_selector.ranked_1v1_title"),
@@ -190,6 +201,24 @@ export class RankedModal extends BaseModal {
         }
       </div>
     `;
+  }
+
+  private renderSeasonLine() {
+    if (this.season === null) return nothing;
+    const { number, startDate, endDate } = this.season;
+    return html`<p
+      data-season-line
+      class="mb-4 text-center text-sm font-bold uppercase tracking-wider text-aquarius"
+    >
+      ${
+        endDate === null
+          ? translateText("ranked_modal.season_running", { n: number })
+          : translateText("ranked_modal.season_days_left", {
+              n: number,
+              days: seasonTiming(startDate, endDate, new Date()).daysLeft,
+            })
+      }
+    </p>`;
   }
 
   // The casual (unrated) 1v1/2v2 queues, open only at peak hours. Closed, the

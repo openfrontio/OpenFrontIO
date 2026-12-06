@@ -71,6 +71,7 @@ vi.mock("../../src/client/Api", async () => {
       return res.json();
     }),
     fetchFfaRankLeaderboard: vi.fn(async () => ({ players: [] })),
+    fetchSeasonStandings: vi.fn(async () => null),
     fetchFfaRankPosition: vi.fn(async () => null),
     // Mirrors the real fetchTribeLeaderboard: page 1, plus page 2 only when
     // page 1 came back exactly full.
@@ -956,7 +957,7 @@ describe("LeaderboardModal", () => {
       expect(value.textContent).toContain("± 61");
     });
 
-    it("labels a live FFA board with its season, and only that board", async () => {
+    it("labels every ladder with the season, the 1v1 tab included", async () => {
       fetchMock().mockResolvedValueOnce(
         jsonRes({
           "1v1": [entry(1, "p1", 1200)],
@@ -966,11 +967,58 @@ describe("LeaderboardModal", () => {
         }),
       );
       await getPlayerList()!.loadPlayerLeaderboard(true);
-      expect(modal.querySelector("[data-ffa-season]")).toBeNull(); // 1v1 tab
+      expect(modal.querySelector("[data-ffa-season]")).not.toBeNull(); // 1v1 tab
       await showLadder("playersFfa");
       const label = modal.querySelector("[data-ffa-season]")!;
       expect(label.textContent).toContain("ffa_rating.season");
       expect(label.textContent).toContain("ffa_rating.season_started");
+    });
+
+    it("shows the last season's frozen standings for the tab's ladder", async () => {
+      const { fetchSeasonStandings } = await import("../../src/client/Api");
+      vi.mocked(fetchSeasonStandings).mockResolvedValueOnce({
+        season: 1,
+        ladder: "1v1",
+        entries: [
+          {
+            rank: 1,
+            publicId: "champ",
+            username: "Champ",
+            rating: 2140,
+            games: 40,
+          },
+          {
+            rank: 2,
+            publicId: "second",
+            username: "Second",
+            rating: 2100,
+            games: 35,
+          },
+        ],
+      });
+      fetchMock().mockResolvedValueOnce(
+        jsonRes({
+          "1v1": [entry(1, "p1", 1532)],
+          "2v2": [],
+          ffa: [rated(1, "p4", 2012.6, "Diamond II")],
+          ffaSeason: { number: 2, startDate: "2026-12-14" },
+        }),
+      );
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      const toggle =
+        modal.querySelector<HTMLButtonElement>("[data-past-season]")!;
+      expect(toggle.textContent).toContain("leaderboard_modal.past_season");
+      toggle.click();
+      await vi.waitFor(() =>
+        expect(fetchSeasonStandings).toHaveBeenCalledWith(1, "1v1"),
+      );
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        expect(modal.querySelectorAll("[data-past-season-row]").length).toBe(2);
+      });
+      const rows = modal.querySelectorAll("[data-past-season-row]");
+      expect(rows[0].textContent).toContain("Champ");
+      expect(rows[0].textContent).toContain("2140");
     });
 
     it("shows a season's dates, days left and progress once it has an end", async () => {

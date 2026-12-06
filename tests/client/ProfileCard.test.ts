@@ -79,6 +79,26 @@ describe("<profile-card>", () => {
     );
   });
 
+  it("lists past season results on the full card", async () => {
+    await render({
+      progress: PRESTIGE_3,
+      seasonResults: [
+        { season: 2, ladder: "ffa", rank: 3, rating: 2300 },
+        { season: 1, ladder: "1v1", rank: 57, rating: 2140 },
+      ],
+    });
+    const rows = card.querySelectorAll("[data-season-result]");
+    expect(rows).toHaveLength(2);
+    expect(rows[1].textContent).toContain(
+      'profile_card.season_result:{"season":1,"ladder":"1v1","rank":57,"rating":2140}',
+    );
+  });
+
+  it("shows no past seasons when there are none", async () => {
+    await render({ progress: PRESTIGE_3 });
+    expect(card.querySelector("[data-season-results]")).toBeNull();
+  });
+
   it("shows no FFA rating without one", async () => {
     await render({ progress: PRESTIGE_3 });
     expect(card.querySelector("[data-ffa-rating-summary]")).toBeNull();
