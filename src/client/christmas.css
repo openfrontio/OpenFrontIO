@@ -1,0 +1,614 @@
+/* Christmas Theme Overrides for OpenFront (Winter Night Blue, White Snow, Red / Green / Gold Foreground) */
+
+/*
+  Crucial Constraint: This file ONLY contains decorative styling overrides
+  (colors, shadows, backgrounds, borders, filters).
+  It MUST NOT alter structural layout, padding, margin, or sizing.
+*/
+
+:root {
+  --xmas-sky-top: #102b54;
+  --xmas-sky-mid: #081832;
+  --xmas-sky-deep: #040d1d;
+  --xmas-frost-surface: rgba(9, 24, 50, 0.88);
+  --xmas-frost-surface-strong: rgba(7, 20, 43, 0.92);
+  --xmas-frost-border: rgba(196, 226, 255, 0.18);
+
+  --xmas-red: #c41e2e;
+  --xmas-red-bright: #dc2638;
+  --xmas-crimson-top: #a81c2c;
+  --xmas-crimson-bottom: #73101c;
+  --xmas-crimson-hover-top: #c22234;
+  --xmas-crimson-hover-bottom: #881423;
+
+  --xmas-green: #197c48;
+  --xmas-green-top: #218f54;
+  --xmas-green-bottom: #125d36;
+  --xmas-green-hover-top: #28a662;
+  --xmas-green-hover-bottom: #167042;
+
+  --xmas-gold: #f5c542;
+  --xmas-gold-bright: #ffd966;
+  --xmas-gold-deep: #d4961a;
+  --xmas-gold-border: rgba(245, 197, 66, 0.52);
+  --xmas-gold-border-strong: rgba(245, 197, 66, 0.88);
+  --xmas-gold-glow: 0 0 12px rgba(245, 197, 66, 0.45);
+
+  /* Seamless 400x400 distant snowfall tile (soft winter flakes + tiny ice glints) */
+  --xmas-snow-far-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400' viewBox='0 0 400 400'%3E%3Cg fill='%23ffffff'%3E%3Ccircle cx='28' cy='34' r='1.8' opacity='0.52'/%3E%3Ccircle cx='96' cy='72' r='2.3' opacity='0.58'/%3E%3Ccircle cx='164' cy='24' r='1.6' opacity='0.44'/%3E%3Ccircle cx='236' cy='58' r='2.5' opacity='0.6'/%3E%3Ccircle cx='318' cy='40' r='1.7' opacity='0.48'/%3E%3Ccircle cx='374' cy='88' r='2.1' opacity='0.54'/%3E%3Ccircle cx='52' cy='142' r='2.4' opacity='0.56'/%3E%3Ccircle cx='128' cy='168' r='1.7' opacity='0.44'/%3E%3Ccircle cx='208' cy='132' r='2.0' opacity='0.52'/%3E%3Ccircle cx='282' cy='176' r='2.6' opacity='0.58'/%3E%3Ccircle cx='352' cy='148' r='1.6' opacity='0.46'/%3E%3Ccircle cx='18' cy='236' r='1.9' opacity='0.5'/%3E%3Ccircle cx='88' cy='264' r='2.2' opacity='0.56'/%3E%3Ccircle cx='174' cy='228' r='2.5' opacity='0.58'/%3E%3Ccircle cx='252' cy='272' r='1.7' opacity='0.44'/%3E%3Ccircle cx='326' cy='238' r='2.3' opacity='0.54'/%3E%3Ccircle cx='386' cy='292' r='1.6' opacity='0.44'/%3E%3Ccircle cx='46' cy='348' r='2.4' opacity='0.58'/%3E%3Ccircle cx='136' cy='366' r='1.8' opacity='0.48'/%3E%3Ccircle cx='216' cy='334' r='2.1' opacity='0.54'/%3E%3Ccircle cx='298' cy='378' r='2.5' opacity='0.6'/%3E%3Ccircle cx='364' cy='344' r='1.8' opacity='0.48'/%3E%3C/g%3E%3C/svg%3E");
+
+  /* Seamless 520x520 foreground snowfall tile (crisp snow flakes + delicate 6-point crystals) */
+  --xmas-snow-near-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' viewBox='0 0 520 520'%3E%3Cdefs%3E%3CradialGradient id='f'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='1'/%3E%3Cstop offset='60%25' stop-color='%23eef7ff' stop-opacity='0.68'/%3E%3Cstop offset='100%25' stop-color='%23ffffff' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cg id='c' stroke='%23ffffff' stroke-width='1.25' stroke-linecap='round' fill='none'%3E%3Cline x1='0' y1='-8' x2='0' y2='8'/%3E%3Cline x1='-6.93' y1='-4' x2='6.93' y2='4'/%3E%3Cline x1='-6.93' y1='4' x2='6.93' y2='-4'/%3E%3Cpath d='M-2.2,-5.6 L0,-3.6 L2.2,-5.6 M-2.2,5.6 L0,3.6 L2.2,5.6'/%3E%3C/g%3E%3C/defs%3E%3Ccircle cx='42' cy='58' r='4.2' fill='url(%23f)'/%3E%3Ccircle cx='184' cy='96' r='3.4' fill='url(%23f)'/%3E%3Ccircle cx='348' cy='46' r='5.0' fill='url(%23f)'/%3E%3Ccircle cx='472' cy='112' r='3.6' fill='url(%23f)'/%3E%3Ccircle cx='116' cy='218' r='4.8' fill='url(%23f)'/%3E%3Ccircle cx='278' cy='186' r='3.5' fill='url(%23f)'/%3E%3Ccircle cx='418' cy='244' r='4.5' fill='url(%23f)'/%3E%3Ccircle cx='64' cy='356' r='3.8' fill='url(%23f)'/%3E%3Ccircle cx='226' cy='324' r='5.2' fill='url(%23f)'/%3E%3Ccircle cx='366' cy='382' r='3.6' fill='url(%23f)'/%3E%3Ccircle cx='486' cy='340' r='4.2' fill='url(%23f)'/%3E%3Ccircle cx='144' cy='464' r='4.0' fill='url(%23f)'/%3E%3Ccircle cx='308' cy='478' r='3.4' fill='url(%23f)'/%3E%3Ccircle cx='444' cy='468' r='4.6' fill='url(%23f)'/%3E%3Cuse href='%23c' transform='translate(94,124) scale(1.1)' opacity='0.78'/%3E%3Cuse href='%23c' transform='translate(410,152) rotate(18) scale(0.95)' opacity='0.7'/%3E%3Cuse href='%23c' transform='translate(202,418) rotate(30) scale(1.15)' opacity='0.74'/%3E%3Cuse href='%23c' transform='translate(458,408) rotate(12) scale(0.9)' opacity='0.66'/%3E%3C/svg%3E");
+}
+
+/* Snow layers stay hidden unless Christmas theme is active outside gameplay */
+.christmas-snow {
+  display: none;
+}
+
+/* Base body styles & OpenFront @theme variable overrides (Homepage & Modals).
+   Keep Shadow DOM <o-modal> overrides outside in-game modals, mirroring halloween.css. */
+body.christmas-theme:not(.in-game),
+body.christmas-theme:not(.in-game)
+  o-modal:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ) {
+  --color-malibu-blue: var(--xmas-red);
+  --color-aquarius: var(--xmas-red-bright);
+  --color-bright-blue: var(--xmas-gold);
+  --shadow-malibu-blue: 0 0 12px rgba(245, 197, 66, 0.22);
+  --shadow-malibu-blue-soft: 0 0 8px rgba(245, 197, 66, 0.16);
+  --shadow-malibu-blue-strong: 0 0 14px rgba(245, 197, 66, 0.3);
+  --shadow-malibu-blue-pill: 0 0 6px rgba(196, 30, 46, 0.35);
+  --shadow-malibu-blue-ring-sm: 0 0 0 4px rgba(245, 197, 66, 0.22);
+  --shadow-malibu-blue-ring-lg: 0 0 0 6px rgba(245, 197, 66, 0.32);
+  --shadow-lobby-card-hover:
+    0 0 0 2px rgba(245, 197, 66, 0.85), 0 10px 26px rgba(2, 10, 24, 0.65);
+  --shadow-action-card-hover:
+    0 0 0 1px rgba(245, 197, 66, 0.7), 0 8px 20px rgba(2, 10, 24, 0.6);
+}
+
+:host-context(body.christmas-theme:not(.in-game)) {
+  --color-malibu-blue: var(--xmas-red);
+  --color-aquarius: var(--xmas-red-bright);
+  --color-bright-blue: var(--xmas-gold);
+  --shadow-malibu-blue: 0 0 12px rgba(245, 197, 66, 0.22);
+  --shadow-malibu-blue-soft: 0 0 8px rgba(245, 197, 66, 0.16);
+  --shadow-malibu-blue-strong: 0 0 14px rgba(245, 197, 66, 0.3);
+  --shadow-malibu-blue-pill: 0 0 6px rgba(196, 30, 46, 0.35);
+  --shadow-malibu-blue-ring-sm: 0 0 0 4px rgba(245, 197, 66, 0.22);
+  --shadow-malibu-blue-ring-lg: 0 0 0 6px rgba(245, 197, 66, 0.32);
+  --shadow-lobby-card-hover:
+    0 0 0 2px rgba(245, 197, 66, 0.85), 0 10px 26px rgba(2, 10, 24, 0.65);
+  --shadow-action-card-hover:
+    0 0 0 1px rgba(245, 197, 66, 0.7), 0 8px 20px rgba(2, 10, 24, 0.6);
+}
+
+/* --- Crisp Winter-Night Blue Backdrop & White Snowfall --- */
+body.christmas-theme:not(.in-game) {
+  background-color: var(--xmas-sky-mid) !important;
+  background-image: radial-gradient(
+    ellipse 90% 70% at 50% 15%,
+    var(--xmas-sky-top) 0%,
+    var(--xmas-sky-mid) 58%,
+    var(--xmas-sky-deep) 100%
+  ) !important;
+}
+
+body.christmas-theme.in-game #hex-grid {
+  display: none !important;
+}
+
+body.christmas-theme:not(.in-game) #hex-grid {
+  overflow: hidden;
+}
+
+/* Preserve and brighten the crisp wintry cobalt world map */
+body.christmas-theme:not(.in-game) #background-layer {
+  opacity: 0.44 !important;
+  filter: saturate(1.18) brightness(0.95) contrast(1.08) !important;
+}
+
+/* Cool winter-night edge vignette + subtle upper frost glow */
+body.christmas-theme:not(.in-game) #hex-grid::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 70% 40% at 50% 0%,
+      rgba(165, 216, 255, 0.14) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      circle at center,
+      transparent 42%,
+      rgba(3, 10, 24, 0.65) 100%
+    );
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Layered white snow (compositor-only transform drift; static when reduced-motion) */
+body.christmas-theme:not(.in-game) .christmas-snow {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  background-repeat: repeat;
+  z-index: 2;
+}
+
+body.christmas-theme:not(.in-game) .christmas-snow--far {
+  top: -400px;
+  right: -60px;
+  bottom: 0;
+  left: -60px;
+  background-image: var(--xmas-snow-far-svg);
+  background-size: 400px 400px;
+  opacity: 0.85;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: xmas-snow-far 28s linear infinite;
+    will-change: transform;
+  }
+}
+
+body.christmas-theme:not(.in-game) .christmas-snow--near {
+  top: -520px;
+  right: -80px;
+  bottom: 0;
+  left: -80px;
+  background-image: var(--xmas-snow-near-svg);
+  background-size: 520px 520px;
+  opacity: 0.92;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: xmas-snow-near 18s linear infinite;
+    will-change: transform;
+  }
+}
+
+/* --- Navigation Bars (Desktop & Mobile) & Homepage Footer --- */
+body.christmas-theme:not(.in-game) desktop-nav-bar nav,
+body.christmas-theme:not(.in-game) desktop-nav-bar > div,
+body.christmas-theme:not(.in-game) mobile-nav-bar,
+body.christmas-theme:not(.in-game) #sidebar-menu,
+body.christmas-theme:not(.in-game) play-page > div > div.fixed.bg-surface,
+body.christmas-theme:not(.in-game) page-footer footer {
+  background-color: var(--xmas-frost-surface-strong) !important;
+  box-shadow: 0 4px 24px rgba(2, 10, 24, 0.72) !important;
+}
+
+body.christmas-theme:not(.in-game) desktop-nav-bar nav,
+body.christmas-theme:not(.in-game) play-page > div > div.fixed.bg-surface {
+  border-bottom: 1px solid rgba(245, 197, 66, 0.28) !important;
+}
+
+body.christmas-theme:not(.in-game) page-footer footer {
+  border-top: 1px solid rgba(245, 197, 66, 0.28) !important;
+}
+
+/* Crisp snow-white inactive nav items; warm festive gold for active & hover */
+body.christmas-theme:not(.in-game) desktop-nav-bar .nav-menu-item,
+body.christmas-theme:not(.in-game) mobile-nav-bar .nav-menu-item {
+  color: rgba(235, 245, 255, 0.84) !important;
+}
+
+body.christmas-theme:not(.in-game) desktop-nav-bar .nav-menu-item:hover,
+body.christmas-theme:not(.in-game) desktop-nav-bar .nav-menu-item.active,
+body.christmas-theme:not(.in-game) mobile-nav-bar .nav-menu-item:hover,
+body.christmas-theme:not(.in-game) mobile-nav-bar .nav-menu-item.active {
+  color: var(--xmas-gold) !important;
+  filter: drop-shadow(0 0 12px rgba(245, 197, 66, 0.45)) !important;
+}
+
+/* Nav Bar Logo Image (3D beveled bright festive gold with soft snowlight glow) */
+body.christmas-theme:not(.in-game) desktop-nav-bar img[src*="OpenFrontLogo"],
+body.christmas-theme:not(.in-game) mobile-nav-bar img[src*="OpenFrontLogo"],
+body.christmas-theme:not(.in-game)
+  play-page
+  div.fixed
+  img[src*="OpenFrontLogo"] {
+  filter: sepia(1) saturate(3.2) hue-rotate(8deg) brightness(1.45)
+    contrast(1.06) drop-shadow(0 0 10px rgba(245, 197, 66, 0.5));
+}
+
+/* Nav Bar Version Text */
+body.christmas-theme:not(.in-game) .l-header__highlightText {
+  color: var(--xmas-gold) !important;
+  text-shadow: var(--xmas-gold-glow);
+}
+
+/* Account / Profile Button & Utility Icons in Nav Bar */
+body.christmas-theme:not(.in-game) #nav-account-avatar,
+body.christmas-theme:not(.in-game) [data-account-avatar] {
+  filter: none !important;
+  animation: none !important;
+}
+
+body.christmas-theme:not(.in-game) #nav-account-button:hover svg,
+body.christmas-theme:not(.in-game) nav-utility-icons button:hover svg {
+  color: var(--xmas-gold) !important;
+}
+
+/* Nav Account Dropdown Menu */
+body.christmas-theme:not(.in-game) [role="menu"] {
+  background-color: var(--xmas-frost-surface-strong) !important;
+  border-color: var(--xmas-frost-border) !important;
+  box-shadow: 0 8px 28px rgba(2, 10, 24, 0.8) !important;
+  backdrop-filter: blur(12px) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  [role="menu"]
+  button[role="menuitem"]:hover:not([class*="text-red"]) {
+  background-color: rgba(245, 197, 66, 0.14) !important;
+  color: #ffffff !important;
+}
+
+/* Modals & Panels (frosted midnight blue; excludes clan tag dropdown & in-game HUD) */
+body.christmas-theme:not(.in-game) .page-content > div,
+body.christmas-theme:not(.in-game) [role="dialog"]:not(#clan-tag-menu) > div {
+  background-color: var(--xmas-frost-surface-strong) !important;
+  border-color: var(--xmas-frost-border) !important;
+  box-shadow: 0 0 32px rgba(2, 10, 24, 0.8) !important;
+}
+
+:host-context(body.christmas-theme:not(.in-game)) section.bg-black\/70 {
+  background-color: var(--xmas-frost-surface-strong) !important;
+  box-shadow: 0 0 32px rgba(2, 10, 24, 0.8) !important;
+}
+
+/* --- Top Strip: News Banner, Identity Row & Streaming Now --- */
+body.christmas-theme:not(.in-game) news-box > div,
+body.christmas-theme:not(.in-game) streaming-now > div {
+  background-color: var(--xmas-frost-surface) !important;
+  border: 1px solid var(--xmas-frost-border) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 18px rgba(2, 10, 24, 0.55) !important;
+  backdrop-filter: blur(10px) !important;
+}
+
+body.christmas-theme:not(.in-game) #page-play .bg-surface\/80 {
+  background-color: var(--xmas-frost-surface) !important;
+  box-shadow:
+    inset 0 0 0 1px var(--xmas-frost-border),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 18px rgba(2, 10, 24, 0.5);
+}
+
+body.christmas-theme:not(.in-game) news-box a:hover,
+body.christmas-theme:not(.in-game) news-box .text-xs a,
+body.christmas-theme:not(.in-game) news-modal a,
+body.christmas-theme:not(.in-game)
+  streaming-now
+  a:hover
+  .group-hover\:text-blue-300 {
+  color: var(--xmas-gold) !important;
+}
+
+body.christmas-theme:not(.in-game) news-box .text-xs a:hover,
+body.christmas-theme:not(.in-game) news-modal a:hover {
+  color: var(--xmas-gold-bright) !important;
+}
+
+/* --- Lobby Cards & Upcoming Heading --- */
+body.christmas-theme:not(.in-game) game-mode-selector button.rounded-2xl {
+  box-shadow:
+    inset 0 0 0 1px rgba(210, 232, 255, 0.16),
+    0 8px 24px rgba(2, 10, 24, 0.55);
+}
+
+body.christmas-theme:not(.in-game) game-mode-selector button.rounded-2xl:hover {
+  box-shadow: var(--shadow-lobby-card-hover) !important;
+}
+
+/* Deep winter-blue tint on lobby card bottom title strip */
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  button.rounded-2xl
+  .bg-black\/65 {
+  background-color: rgba(6, 17, 36, 0.78) !important;
+}
+
+/* Upcoming header bar */
+body.christmas-theme:not(.in-game) game-mode-selector h2 > button {
+  background-color: rgba(9, 24, 50, 0.82) !important;
+  border-color: var(--xmas-frost-border) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+body.christmas-theme:not(.in-game) game-mode-selector h2 > button:hover {
+  background-color: rgba(14, 35, 70, 0.9) !important;
+  border-color: var(--xmas-gold-border-strong) !important;
+}
+
+/* --- Homepage Action Buttons (Evergreen, Velvet Crimson & Burnished Gold) --- */
+/* Primary Action Button - Solo & Modal Primary CTAs (Rich Evergreen with Gold Trim) */
+body.christmas-theme:not(.in-game) button.bg-malibu-blue,
+body.christmas-theme:not(.in-game) button.bg-aquarius,
+body.christmas-theme:not(.in-game) button.bg-bright-blue,
+body.christmas-theme:not(.in-game) button.bg-blue-600,
+body.christmas-theme:not(.in-game) .btn-primary,
+body.christmas-theme:not(.in-game) #play-btn {
+  background-color: var(--xmas-green) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-green-top) 0%,
+    var(--xmas-green-bottom) 100%
+  ) !important;
+  color: #ffffff !important;
+  border: 1px solid var(--xmas-gold-border) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 6px 16px rgba(2, 10, 24, 0.5) !important;
+}
+
+body.christmas-theme:not(.in-game) button.bg-malibu-blue:hover:not(:disabled),
+body.christmas-theme:not(.in-game) button.bg-aquarius:hover:not(:disabled),
+body.christmas-theme:not(.in-game) button.bg-bright-blue:hover:not(:disabled),
+body.christmas-theme:not(.in-game) button.bg-blue-600:hover:not(:disabled),
+body.christmas-theme:not(.in-game) .btn-primary:hover:not(:disabled),
+body.christmas-theme:not(.in-game) #play-btn:hover:not(:disabled) {
+  background-color: var(--xmas-green-hover-top) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-green-hover-top) 0%,
+    var(--xmas-green-hover-bottom) 100%
+  ) !important;
+  color: #ffffff !important;
+  border-color: var(--xmas-gold-border-strong) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 0 16px rgba(245, 197, 66, 0.22),
+    0 8px 20px rgba(2, 10, 24, 0.58) !important;
+}
+
+/* Keep disabled primary buttons muted gray */
+body.christmas-theme:not(.in-game) button.bg-malibu-blue:disabled {
+  background-color: #4b5563 !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  color: #d1d5db !important;
+  box-shadow: none !important;
+}
+
+/* Secondary Action Buttons - Create Lobby, Ranked, Join Lobby
+   Scoped strictly to .grid-cols-3 so map cards keep their native map framing. */
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button.bg-surface {
+  background-color: var(--xmas-crimson-bottom) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-crimson-top) 0%,
+    var(--xmas-crimson-bottom) 100%
+  ) !important;
+  color: #fffcf5 !important;
+  border: 1px solid var(--xmas-gold-border) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 16px rgba(2, 10, 24, 0.55) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button.bg-surface:hover {
+  background-color: var(--xmas-crimson-hover-top) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-crimson-hover-top) 0%,
+    var(--xmas-crimson-hover-bottom) 100%
+  ) !important;
+  color: #ffffff !important;
+  border-color: var(--xmas-gold-border-strong) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 14px rgba(245, 197, 66, 0.25),
+    0 8px 20px rgba(2, 10, 24, 0.62) !important;
+}
+
+/* Tutorial Button - Burnished Festive Gold with Deep Ink Text */
+body.christmas-theme:not(.in-game) game-mode-selector button.bg-cyber-yellow,
+body.christmas-theme:not(.in-game) button.bg-cyber-yellow {
+  background-color: var(--xmas-gold) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-gold-bright) 0%,
+    var(--xmas-gold-deep) 100%
+  ) !important;
+  color: #1a1204 !important;
+  -webkit-text-fill-color: #1a1204 !important;
+  border: 1px solid rgba(255, 244, 196, 0.55) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 6px 16px rgba(2, 10, 24, 0.5) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  button.bg-cyber-yellow:hover,
+body.christmas-theme:not(.in-game) button.bg-cyber-yellow:hover {
+  background-color: var(--xmas-gold-bright) !important;
+  background-image: linear-gradient(
+    180deg,
+    #ffe382 0%,
+    #e0a422 100%
+  ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 0 16px rgba(245, 197, 66, 0.4),
+    0 8px 20px rgba(2, 10, 24, 0.58) !important;
+}
+
+/* Loading & Spawning Spinners */
+body.christmas-theme:not(.in-game) .border-t-blue-500 {
+  border-color: rgba(245, 197, 66, 0.25) !important;
+  border-top-color: var(--xmas-gold) !important;
+}
+
+/* --- Solo, Create Lobby & Join Lobby Settings (Gold & Evergreen Accents) --- */
+body.christmas-theme:not(.in-game)
+  game-config-settings
+  .bg-malibu-blue\/20.border-malibu-blue\/50,
+body.christmas-theme:not(.in-game)
+  map-picker
+  .bg-malibu-blue\/20.border-malibu-blue\/50,
+body.christmas-theme:not(.in-game)
+  toggle-input-card
+  .bg-malibu-blue\/20.border-malibu-blue\/50,
+body.christmas-theme:not(.in-game)
+  input-card
+  .bg-malibu-blue\/20.border-malibu-blue\/50 {
+  background-color: rgba(245, 197, 66, 0.14) !important;
+  border-color: rgba(245, 197, 66, 0.55) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  map-picker
+  button[role="tab"][aria-selected="true"] {
+  background-color: rgba(196, 30, 46, 0.85) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 8px rgba(196, 30, 46, 0.3) !important;
+}
+
+/* Checked checkboxes inside ToggleInputCard */
+body.christmas-theme:not(.in-game)
+  toggle-input-card
+  .bg-blue-500.border-blue-500,
+body.christmas-theme:not(.in-game) .bg-blue-500.border-blue-500 {
+  background-color: var(--xmas-green) !important;
+  border-color: var(--xmas-green) !important;
+}
+
+/* Focus rings and borders on slider/lobby inputs */
+body.christmas-theme:not(.in-game) .focus\:border-blue-500:focus,
+body.christmas-theme:not(.in-game) .focus\:border-malibu-blue:focus {
+  border-color: var(--xmas-gold) !important;
+}
+
+body.christmas-theme:not(.in-game) .focus\:ring-blue-500:focus {
+  --tw-ring-color: var(--xmas-gold) !important;
+}
+
+/* --- Game Settings Modal & Controls (Toggles, Tabs, Sliders) --- */
+body.christmas-theme:not(.in-game) setting-toggle input:checked ~ span,
+body.christmas-theme:not(.in-game) setting-toggle input.peer:checked ~ span,
+body.christmas-theme:not(.in-game) input[type="checkbox"].peer:checked ~ span,
+body.christmas-theme:not(.in-game) [role="switch"][aria-checked="true"],
+body.christmas-theme:not(.in-game) button[role="switch"][aria-checked="true"] {
+  background-color: var(--xmas-green) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--xmas-green-top) 0%,
+    var(--xmas-green-bottom) 100%
+  ) !important;
+  border-color: var(--xmas-gold-border) !important;
+  box-shadow: 0 2px 8px rgba(2, 10, 24, 0.4) !important;
+}
+
+body.christmas-theme:not(.in-game) setting-toggle input:checked ~ span::before,
+body.christmas-theme:not(.in-game)
+  setting-toggle
+  input.peer:checked
+  ~ span::before {
+  background-color: #ffffff !important;
+}
+
+/* Modal Underline Tabs */
+body.christmas-theme:not(.in-game)
+  button[role="tab"][aria-selected="true"]:not(map-picker *) {
+  color: var(--xmas-gold) !important;
+}
+
+:host-context(body.christmas-theme:not(.in-game))
+  button[role="tab"][aria-selected="true"] {
+  color: var(--xmas-gold) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  button[role="tab"][aria-selected="true"]:not(map-picker *)
+  > div {
+  background-color: var(--xmas-gold) !important;
+}
+
+:host-context(body.christmas-theme:not(.in-game))
+  button[role="tab"][aria-selected="true"]
+  > div {
+  background-color: var(--xmas-gold) !important;
+}
+
+/* Setting Sliders */
+body.christmas-theme:not(.in-game)
+  setting-slider
+  input[type="range"]::-webkit-slider-thumb {
+  background-color: var(--xmas-gold) !important;
+  box-shadow: 0 0 0 3px rgba(245, 197, 66, 0.25) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  setting-slider
+  input[type="range"]:active::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px rgba(245, 197, 66, 0.35) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  setting-slider
+  input[type="range"]::-moz-range-thumb {
+  background-color: var(--xmas-gold) !important;
+  box-shadow: 0 0 0 3px rgba(245, 197, 66, 0.25) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  setting-slider
+  input[type="range"]:active::-moz-range-thumb {
+  box-shadow: 0 0 0 5px rgba(245, 197, 66, 0.35) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  setting-slider
+  input[type="range"]::-moz-range-progress {
+  background-color: var(--xmas-gold) !important;
+}
+
+/* --- Animations (Compositor-Only Seamless Snowfall) --- */
+@keyframes xmas-snow-far {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(24px, 200px, 0);
+  }
+  100% {
+    transform: translate3d(0, 400px, 0);
+  }
+}
+
+@keyframes xmas-snow-near {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-32px, 260px, 0);
+  }
+  100% {
+    transform: translate3d(0, 520px, 0);
+  }
+}
+
+/* Respect Windows High Contrast / Forced Colors Mode */
+@media (forced-colors: active) {
+  body.christmas-theme:not(.in-game) .christmas-snow {
+    display: none;
+  }
+}

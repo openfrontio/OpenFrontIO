@@ -104,6 +104,9 @@ function isHalloweenSeason(): boolean {
   return document.body.dataset.halloweenSeason !== undefined;
 }
 
+const isChristmasSeason = (): boolean =>
+  document.body.dataset.christmasSeason !== undefined;
+
 @customElement("user-setting")
 export class UserSettingModal extends BaseModal {
   private keyboardLayout = new KeyboardLayoutController(this);
@@ -613,6 +616,14 @@ export class UserSettingModal extends BaseModal {
     document.body.classList.toggle(
       "halloween-theme",
       isHalloweenSeason() && this.userSettings.halloweenTheme(),
+    );
+  }
+
+  private toggleChristmasTheme() {
+    this.userSettings.toggleChristmasTheme();
+    document.body.classList.toggle(
+      "christmas-theme",
+      isChristmasSeason() && this.userSettings.christmasTheme(),
     );
   }
 
@@ -2239,6 +2250,17 @@ export class UserSettingModal extends BaseModal {
               id="halloween-theme-toggle"
               .checked=${this.userSettings.halloweenTheme()}
               @change=${this.toggleHalloweenTheme}
+            ></setting-toggle>`
+          : null
+      }
+      ${
+        isChristmasSeason()
+          ? html`<setting-toggle
+              label="${translateText("user_setting.christmas_theme_label")}"
+              description="${translateText("user_setting.christmas_theme_desc")}"
+              id="christmas-theme-toggle"
+              .checked=${this.userSettings.christmasTheme()}
+              @change=${this.toggleChristmasTheme}
             ></setting-toggle>`
           : null
       }

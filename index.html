@@ -375,6 +375,14 @@
             document.body.classList.add("halloween-theme");
           }
         }
+        // Christmas theme (src/client/christmas.css), Dec 1 through Dec 31 local
+        // time. Same season-marker + settings-toggle pattern as Halloween above.
+        if (month === 11) {
+          document.body.dataset.christmasSeason = "";
+          if (localStorage.getItem("settings.christmasTheme") !== "false") {
+            document.body.classList.add("christmas-theme");
+          }
+        }
       })();
     </script>
     <div id="hex-grid" class="fixed inset-0 -z-50 pointer-events-none">
@@ -386,6 +394,8 @@
           background-position: center top;
         "
       ></div>
+      <div class="christmas-snow christmas-snow--far" aria-hidden="true"></div>
+      <div class="christmas-snow christmas-snow--near" aria-hidden="true"></div>
       <div
         class="absolute inset-0 bg-center bg-no-repeat bg-contain hidden lg:block"
         style="background-image: var(--desktop-logo-image-url); opacity: 0.5"
