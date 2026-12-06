@@ -782,14 +782,12 @@ export class UnitDisplay extends LitElement implements Controller {
               this.getHotkey("buildWarship", "Digit7"),
               needs,
             )}
-            <!-- GrosFront: the digits are all taken, so these two have no
-                 hotkey of their own. -->
             ${this.renderUnitItem(
               "airport",
               this._airports,
               UnitType.Airport,
               "airport",
-              "",
+              this.getHotkey("buildAirport", "KeyV"),
               needs,
             )}
             ${this.renderUnitItem(
@@ -797,7 +795,7 @@ export class UnitDisplay extends LitElement implements Controller {
               this._oilDerricks,
               UnitType.OilDerrick,
               "oil_derrick",
-              "",
+              this.getHotkey("buildOilDerrick", "KeyZ"),
               needs,
             )}
             ${this.renderUnitItem(
@@ -805,7 +803,7 @@ export class UnitDisplay extends LitElement implements Controller {
               this._fighterJets,
               UnitType.FighterJet,
               "fighter_jet",
-              "",
+              this.getHotkey("buildFighterJet", "Semicolon"),
               needs,
             )}
             ${this.renderUnitItem(

@@ -87,8 +87,10 @@ if units.width == 13 * 15:
     # Already extended: only repaint the cargo column (index 12).
     big = Image.new("RGBA", (13 * 8, 13 * 8), (0, 0, 0, 0))
     d = ImageDraw.Draw(big)
-    d.polygon(scaled(CARGO, 13 * 8 / 24), fill=(235, 235, 235, 255),
-              outline=(70, 70, 70, 255), width=5)
+    # Smaller than the other planes (65 %), centred in the cell.
+    k = 13 * 8 / 24 * 0.65
+    d.polygon(scaled(CARGO, k, 52 - 12 * k, 52 - 13 * k),
+              fill=(235, 235, 235, 255), outline=(70, 70, 70, 255), width=4)
     units.paste((0, 0, 0, 0), (13 * 12, 0, 13 * 13, 13))
     units.paste(big.resize((13, 13), Image.NEAREST), (13 * 12, 0))
     units.save(unit_path)

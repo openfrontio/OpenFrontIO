@@ -149,6 +149,22 @@ describe("Airport", () => {
     expect(game.owner(dst)).toBe(p2);
   });
 
+  test("a fighter hijacks an enemy cargo plane and cashes it in", () => {
+    const a1 = airport(p1, 30, 30);
+    const a2 = airport(p2, 110, 30);
+    p2.addGold(10_000_000n);
+    game.addExecution(new FighterJetExecution(p2, game.ref(60, 30)));
+    executeTicks(game, 2);
+    const before1 = p1.gold();
+    const before2 = p2.gold();
+    game.addExecution(new CargoPlaneExecution(p1, a1, a2));
+    executeTicks(game, 150);
+    expect(game.unitCount(UnitType.CargoPlane)).toBe(0);
+    // Only the hijacker is paid.
+    expect(p1.gold()).toBe(before1);
+    expect(p2.gold()).toBeGreaterThan(before2);
+  });
+
   test("a fighter leaves friendly planes alone", () => {
     airport(p1, 30, 30);
     p1.addTroops(50_000);

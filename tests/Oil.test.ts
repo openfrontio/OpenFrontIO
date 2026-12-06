@@ -75,6 +75,24 @@ describe("Oil deposits", () => {
     expect(p1.canBuild(UnitType.OilDerrick, deposit)).toBe(false);
   });
 
+  test("a derrick previews its rails like a factory", () => {
+    claim(p1, 60, 60, 30);
+    p1.buildUnit(UnitType.City, game.ref(60, 85), {});
+    const paths = game
+      .railNetwork()
+      .computeGhostRailPaths(UnitType.OilDerrick, game.ref(60, 60));
+    expect(paths.length).toBeGreaterThan(0);
+  });
+
+  test("a derrick sends trains on a steady beat", () => {
+    const config = game.config();
+    expect(config.oilTrainInterval(1)).toBe(50);
+    expect(config.oilTrainInterval(2)).toBeLessThan(config.oilTrainInterval(1));
+    expect(config.oilTrainInterval(1)).toBeLessThan(
+      config.trainSpawnRate(1, 0),
+    );
+  });
+
   test("a derrick survives a snapshot", async () => {
     const deposit = game.oilDeposits()[0];
     claim(p1, game.x(deposit), game.y(deposit), 6);

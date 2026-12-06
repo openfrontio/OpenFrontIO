@@ -69,6 +69,8 @@ const targetIcon = assetUrl("images/TargetIconWhite.svg");
 const boatIcon = assetUrl("images/BoatIconWhite.svg");
 const cityIcon = assetUrl("images/CityIconWhite.svg");
 const factoryIcon = assetUrl("images/FactoryIconWhite.svg");
+const airportIcon = assetUrl("images/AirportIconWhite.svg");
+const oilDerrickIcon = assetUrl("images/OilDerrickIconWhite.svg");
 const goldCoinIcon = assetUrl("images/GoldCoinIcon.svg");
 const missileSiloIcon = assetUrl("images/MissileSiloIconWhite.svg");
 const portIcon = assetUrl("images/PortIcon.svg");
@@ -814,6 +816,12 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
               samLauncherIcon,
             )}
             ${this.displayUnitCount(player, UnitType.Warship, warshipIcon)}
+            ${this.displayUnitCount(player, UnitType.Airport, airportIcon)}
+            ${this.displayUnitCount(
+              player,
+              UnitType.OilDerrick,
+              oilDerrickIcon,
+            )}
           </div>
         </div>
         ${

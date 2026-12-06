@@ -464,7 +464,14 @@ export class RailNetworkImpl implements RailNetwork {
   }
 
   overlappingRailroads(unitType: UnitType, tile: TileRef): TileRef[] {
-    if (![UnitType.City, UnitType.Port, UnitType.Factory].includes(unitType)) {
+    if (
+      ![
+        UnitType.City,
+        UnitType.Port,
+        UnitType.Factory,
+        UnitType.OilDerrick,
+      ].includes(unitType)
+    ) {
       return [];
     }
     const tiles = new Set<TileRef>();
@@ -477,7 +484,14 @@ export class RailNetworkImpl implements RailNetwork {
   }
 
   computeGhostRailPaths(unitType: UnitType, tile: TileRef): TileRef[][] {
-    if (![UnitType.City, UnitType.Port, UnitType.Factory].includes(unitType)) {
+    if (
+      ![
+        UnitType.City,
+        UnitType.Port,
+        UnitType.Factory,
+        UnitType.OilDerrick,
+      ].includes(unitType)
+    ) {
       return [];
     }
 
@@ -519,7 +533,9 @@ export class RailNetworkImpl implements RailNetwork {
     // range (see CityExecution/PortExecution). A Factory always becomes a
     // station and pulls nearby City/Port/Factory into the network itself, so
     // it needs no pre-existing factory to connect to.
-    const buildingFactory = unitType === UnitType.Factory;
+    // GrosFront: a derrick is a station hub like a factory.
+    const buildingFactory =
+      unitType === UnitType.Factory || unitType === UnitType.OilDerrick;
     if (
       !buildingFactory &&
       this.railGrid.query(tile, this.stationRadius).size
@@ -570,6 +586,7 @@ export class RailNetworkImpl implements RailNetwork {
       UnitType.City,
       UnitType.Factory,
       UnitType.Port,
+      UnitType.OilDerrick,
     ]);
 
     // The structures the factory would promote, in the order the game
@@ -621,6 +638,7 @@ export class RailNetworkImpl implements RailNetwork {
       UnitType.City,
       UnitType.Factory,
       UnitType.Port,
+      UnitType.OilDerrick,
     ]);
     for (const { unit, distSquared } of nearbyUnits) {
       const neighbor = state.ghostForUnit(unit);

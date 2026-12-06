@@ -1,6 +1,7 @@
 // GrosFront: a fighter jet takes off from an airport, patrols around its patrol
 // tile (moved with the warship "move" intent, kept inside airport range) and
-// shoots down enemy cargo and paratrooper planes. Without any airport left it
+// shoots down enemy paratrooper planes and hijacks enemy cargo planes (see
+// CargoPlaneExecution). Without any airport left it
 // has nowhere to land and crashes.
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
@@ -81,9 +82,14 @@ export class FighterJetExecution implements Execution {
     if (target !== null) {
       this.waypoint = null;
       this.fly(fighter, target.tile(), speed);
-      if (
+      const close =
         this.mg.euclideanDistSquared(fighter.tile(), target.tile()) <=
-          FIRE_DISTANCE * FIRE_DISTANCE &&
+        FIRE_DISTANCE * FIRE_DISTANCE;
+      if (close && target.type() === UnitType.CargoPlane) {
+        // Hijack: the plane changes sides and flies to our nearest airport.
+        fighter.owner().captureUnit(target);
+      } else if (
+        close &&
         ticks - this.lastShotTick >= this.mg.config().fighterAttackRate()
       ) {
         this.lastShotTick = ticks;

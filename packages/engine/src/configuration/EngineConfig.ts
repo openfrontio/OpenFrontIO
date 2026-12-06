@@ -245,6 +245,11 @@ export class EngineConfig extends Config {
   }
 
   /** GrosFront: an oil train pays this many times a normal train's gold. */
+  /** Ticks between two trains of a derrick (5 s at level 1, steady, not random). */
+  oilTrainInterval(level: number): number {
+    return Math.max(10, Math.floor(50 / Math.max(1, level)));
+  }
+
   oilTrainMultiplier(): number {
     return 2.5;
   }
@@ -743,10 +748,10 @@ export class EngineConfig extends Config {
   /** Probability of a cargo plane launch per airport level = 1 / rate. */
   cargoPlaneSpawnRate(rejections: number, numCargoPlanes: number): number {
     const rejectionModifier = 1 / (rejections + 1);
-    const saturation = 1 - sigmoid(numCargoPlanes, Math.LN2 / 30, 150);
+    const saturation = 1 - sigmoid(numCargoPlanes, Math.LN2 / 20, 50);
     return Math.max(
       1,
-      Math.floor((150 * rejectionModifier) / Math.max(0.05, saturation)),
+      Math.floor((400 * rejectionModifier) / Math.max(0.05, saturation)),
     );
   }
 

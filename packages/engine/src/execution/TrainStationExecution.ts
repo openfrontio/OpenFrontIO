@@ -16,6 +16,9 @@ import type {
 } from "../snapshot/SnapshotContext";
 import { TRAIN_CARS, TrainExecution } from "./TrainExecution";
 
+/** No derrick sends a train while this many trains are already running. */
+const OIL_TRAIN_WORLD_CAP = 250;
+
 export class TrainStationExecution implements Execution {
   private mg: Game;
   private active: boolean = true;
@@ -92,7 +95,16 @@ export class TrainStationExecution implements Execution {
     if (!cluster.hasAnyTradeDestination(owner)) {
       return;
     }
-    if (!this.shouldSpawnTrain()) {
+    if (this.unit.type() === UnitType.OilDerrick) {
+      // GrosFront: a derrick sends its trains on a steady beat, not by chance.
+      const interval = this.mg.config().oilTrainInterval(this.unit.level());
+      if (
+        currentTick < this.lastSpawnTick + interval ||
+        this.mg.unitCount(UnitType.Train) >= OIL_TRAIN_WORLD_CAP
+      ) {
+        return;
+      }
+    } else if (!this.shouldSpawnTrain()) {
       return;
     }
 

@@ -875,6 +875,7 @@ export class BuildPreviewController implements Controller {
       case UnitType.HydrogenBomb:
         return this.game.config().nukeMagnitudes(u.type).outer;
       case UnitType.Factory:
+      case UnitType.OilDerrick:
         return this.game.config().trainStationMaxRange();
       case UnitType.DefensePost:
         return this.game.config().defensePostRange();

@@ -39,6 +39,10 @@ export function getDefaultKeybinds(isMac: boolean): Record<string, string> {
     buildAtomBomb: "Digit8",
     buildHydrogenBomb: "Digit9",
     buildMIRV: "Digit0",
+    // GrosFront: the digits are taken, so the new buildings use letters.
+    buildAirport: "KeyV",
+    buildOilDerrick: "KeyZ",
+    buildFighterJet: "Semicolon",
     attackRatioDown: "KeyT",
     attackRatioUp: "KeyY",
     boatAttack: "KeyB",
