@@ -71,10 +71,6 @@ body.christmas-theme:not(.in-game) {
   background-color: #071410 !important;
 }
 
-body.christmas-theme.in-game #hex-grid {
-  display: none !important;
-}
-
 body.christmas-theme:not(.in-game) #background-layer {
   filter: hue-rotate(-35deg) saturate(1.25) brightness(0.65) contrast(1.08) !important;
 }
@@ -1230,18 +1226,11 @@ body.christmas-theme:not(.in-game) .christmas-lights-strip::after {
   left: 0;
   right: 0;
   top: -4px;
-  height: 36px;
+  height: 26px;
   background-repeat: repeat-x;
-  background-size: 460px 36px;
+  background-size: 332px 26px;
   pointer-events: none;
   animation: xmas-lights-twinkle 3.4s ease-in-out infinite;
-}
-
-/* Give desktop homepage content slight top clearance so raised lights sit cleanly above the news banner */
-@media (min-width: 1024px) {
-  body.christmas-theme:not(.in-game):not(.page-open) main-layout > main {
-    padding-top: calc(clamp(0.75rem, 1.5vw, 1.5rem) + 18px);
-  }
 }
 
 body.christmas-theme:not(.in-game) .christmas-lights-strip::before {
@@ -1427,4 +1416,21 @@ body.christmas-theme:not(.in-game) #christmas-gift-toast.is-visible {
 body:not(.christmas-theme) #christmas-gift-toast,
 body.in-game #christmas-gift-toast {
   display: none !important;
+}
+
+:where(:root.reduce-motion)
+  body.christmas-theme:not(.in-game):not(.page-open)
+  #christmas-gift-egg {
+  transition: none !important;
+}
+
+:where(:root.reduce-motion)
+  body.christmas-theme:not(.in-game):not(.page-open)
+  #christmas-gift-egg:hover {
+  transform: none !important;
+}
+
+:where(:root.reduce-motion) #christmas-gift-toast {
+  transition: none !important;
+  transform: translateX(-50%) !important;
 }

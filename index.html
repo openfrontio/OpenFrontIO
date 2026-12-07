@@ -377,9 +377,12 @@
         }
       })();
       // Christmas theme (src/client/christmas.css), active by default unless
-      // toggled off in Settings (settings.christmasTheme).
+      // toggled off in Settings (settings.christmasTheme) or Halloween is active.
       (() => {
-        if (localStorage.getItem("settings.christmasTheme") !== "false") {
+        if (
+          !document.body.classList.contains("halloween-theme") &&
+          localStorage.getItem("settings.christmasTheme") !== "false"
+        ) {
           document.body.classList.add("christmas-theme");
         }
       })();
@@ -598,7 +601,9 @@
           id="christmas-gift-egg"
           type="button"
           aria-label="Holiday surprise"
+          data-i18n-aria-label="main.christmas_gift_aria"
           title="Holiday surprise"
+          data-i18n-title="main.christmas_gift_aria"
         ></button>
         <page-footer></page-footer>
       </div>
@@ -859,6 +864,7 @@
       role="status"
       aria-live="polite"
       aria-hidden="true"
+      data-i18n="main.christmas_gift_toast"
     >
       Merry Christmas from the Openfront Team
     </div>

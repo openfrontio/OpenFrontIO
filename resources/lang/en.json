@@ -2192,6 +2192,8 @@
   },
   "main": {
     "account": "Account",
+    "christmas_gift_aria": "Holiday surprise",
+    "christmas_gift_toast": "Merry Christmas from the Openfront Team",
     "clans": "Clans",
     "copyright": "© OpenFront™ and Contributors",
     "create": "Create Lobby",
