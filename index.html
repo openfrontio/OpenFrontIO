@@ -376,6 +376,13 @@
           }
         }
       })();
+      // Christmas theme (src/client/christmas.css), active by default unless
+      // toggled off in Settings (settings.christmasTheme).
+      (() => {
+        if (localStorage.getItem("settings.christmasTheme") !== "false") {
+          document.body.classList.add("christmas-theme");
+        }
+      })();
     </script>
     <div id="hex-grid" class="fixed inset-0 -z-50 pointer-events-none">
       <div
@@ -394,6 +401,64 @@
         class="absolute inset-0 bg-center bg-no-repeat bg-contain lg:hidden"
         style="background-image: var(--mobile-logo-image-url); opacity: 0.5"
       ></div>
+    </div>
+
+    <div id="christmas-snowflakes" aria-hidden="true">
+      <span
+        class="christmas-flake christmas-flake--1 christmas-flake--l1"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--2 christmas-flake--l2"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--3 christmas-flake--l3"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--1 christmas-flake--l4"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--2 christmas-flake--l5"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--3 christmas-flake--l6"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--1 christmas-flake--l7"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--2 christmas-flake--l8"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--3 christmas-flake--l9"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--2 christmas-flake--r1"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--1 christmas-flake--r2"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--3 christmas-flake--r3"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--2 christmas-flake--r4"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--1 christmas-flake--r5"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--3 christmas-flake--r6"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--2 christmas-flake--r7"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--1 christmas-flake--r8"
+      ></span>
+      <span
+        class="christmas-flake christmas-flake--3 christmas-flake--r9"
+      ></span>
+      <div class="christmas-sleigh" aria-hidden="true"></div>
     </div>
 
     <!-- LEFT SIDEBAR MENU -->
@@ -527,8 +592,14 @@
       </main-layout>
 
       <div
-        class="[.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
+        class="relative [.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
       >
+        <button
+          id="christmas-gift-egg"
+          type="button"
+          aria-label="Holiday surprise"
+          title="Holiday surprise"
+        ></button>
         <page-footer></page-footer>
       </div>
 
@@ -781,6 +852,39 @@
           }
         }
       });
+    </script>
+
+    <div
+      id="christmas-gift-toast"
+      role="status"
+      aria-live="polite"
+      aria-hidden="true"
+    >
+      Merry Christmas from the Openfront Team
+    </div>
+    <script>
+      (() => {
+        const gift = document.getElementById("christmas-gift-egg");
+        const toast = document.getElementById("christmas-gift-toast");
+        if (!gift || !toast) return;
+        let timer = null;
+        gift.addEventListener("click", () => {
+          if (
+            !document.body.classList.contains("christmas-theme") ||
+            document.body.classList.contains("in-game")
+          ) {
+            return;
+          }
+          toast.classList.add("is-visible");
+          toast.setAttribute("aria-hidden", "false");
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            toast.classList.remove("is-visible");
+            toast.setAttribute("aria-hidden", "true");
+            timer = null;
+          }, 2500);
+        });
+      })();
     </script>
 
     <!-- Analytics -->

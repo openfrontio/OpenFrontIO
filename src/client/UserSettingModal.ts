@@ -616,6 +616,14 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private toggleChristmasTheme() {
+    this.userSettings.toggleChristmasTheme();
+    document.body.classList.toggle(
+      "christmas-theme",
+      this.userSettings.christmasTheme(),
+    );
+  }
+
   private togglePerformanceOverlay() {
     this.userSettings.togglePerformanceOverlay();
   }
@@ -2242,6 +2250,14 @@ export class UserSettingModal extends BaseModal {
             ></setting-toggle>`
           : null
       }
+
+      <setting-toggle
+        label="${translateText("user_setting.christmas_theme_label")}"
+        description="${translateText("user_setting.christmas_theme_desc")}"
+        id="christmas-theme-toggle"
+        .checked=${this.userSettings.christmasTheme()}
+        @change=${this.toggleChristmasTheme}
+      ></setting-toggle>
 
       <!-- Help messages (moved here from the in-game menu) -->
       <setting-toggle
