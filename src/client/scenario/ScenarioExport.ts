@@ -3,7 +3,7 @@
  * export" and "Publishing as a map"). The editing engine writes its terrain
  * out as map files; for a scenario, a second engine on those files replays
  * the rest of the document, is finalised and snapshotted, and is discarded.
- * A map needs only the files, with the document's nations in its manifest.
+ * A map needs only the files, with the map's nations in its manifest.
  * The editing engine and the document are left as they were, so editing
  * carries on.
  */
@@ -23,10 +23,7 @@ import {
   encodeScenarioBundle,
   type ScenarioBundleHeader,
 } from "./ScenarioBundle";
-import {
-  mapNationCoordinates,
-  type ScenarioDocument,
-} from "./ScenarioDocument";
+import type { ScenarioDocument } from "./ScenarioDocument";
 import { replayDocument } from "./ScenarioReplay";
 
 /** The engine export finalises: a worker in the page, a GameRunner in tests. */
@@ -41,7 +38,9 @@ export interface ExportEngine {
  * `editing` sends a command to the editing engine and resolves with what it
  * returned. `gitCommit` is this build's. Edits made while it runs go only
  * into the live document and engine. A map takes the document's name, which
- * must be one isMapName allows.
+ * must be one isMapName allows. The header names the scenario's nations, or
+ * a map's alone its map nations; a bundle that is both needs the two lists
+ * alike (mapNationsMatch).
  */
 export async function exportScenario(
   doc: ScenarioDocument,
@@ -68,6 +67,9 @@ export async function exportScenario(
   if (kinds.includes("map") && !isMapName(copy.meta.name)) {
     throw new Error(`"${copy.meta.name}" can't be a map's name`);
   }
+  if (kinds.length > 1 && !mapNationsMatch(copy)) {
+    throw new Error("the map's nations aren't the scenario's");
+  }
   const files = await editing({ type: "export_terrain" });
   if (files === undefined) throw new Error("export_terrain wrote no files");
 
@@ -91,12 +93,19 @@ export async function exportScenario(
     header: {
       scenario,
       engineCommit: gitCommit,
-      nations: copy.nations.map(({ id, name, flag, playable }) => ({
-        id,
-        name,
-        flag,
-        playable,
-      })),
+      nations: kinds.includes("scenario")
+        ? copy.nations.map(({ id, name, flag, playable }) => ({
+            id,
+            name,
+            flag,
+            playable,
+          }))
+        : copy.mapNations.map(({ id, name, flag }) => ({
+            id,
+            name,
+            flag,
+            playable: false,
+          })),
       kinds,
     },
     files: kinds.includes("map")
@@ -113,20 +122,34 @@ export function isMapName(name: string): boolean {
 }
 
 /**
- * The manifest of the document published as a map: its name, and its
- * nations at their mapNationCoordinates (a random spawn with none).
+ * Whether the map's nations are the scenario's, in order, by name and flag,
+ * as a bundle that is both a scenario and a map needs: its header names the
+ * scenario's, and checkMapNations wants the manifest's to be those.
+ */
+export function mapNationsMatch(doc: ScenarioDocument): boolean {
+  return (
+    doc.mapNations.length === doc.nations.length &&
+    doc.mapNations.every(
+      (n, i) =>
+        n.name === doc.nations[i].name && n.flag === doc.nations[i].flag,
+    )
+  );
+}
+
+/**
+ * The manifest of the document published as a map: its name, and the map's
+ * nations at their spawns.
  */
 function mapManifest(
   doc: ScenarioDocument,
   manifest: MapManifest,
 ): MapManifest {
-  const coordinates = mapNationCoordinates(doc);
   return {
     ...manifest,
     name: doc.meta.name,
-    nations: doc.nations.map((n, i) => ({
+    nations: doc.mapNations.map((n) => ({
       name: n.name,
-      ...(coordinates[i] !== undefined ? { coordinates: coordinates[i] } : {}),
+      coordinates: [n.spawn % doc.width, Math.floor(n.spawn / doc.width)],
       ...(n.flag !== null ? { flag: n.flag } : {}),
     })),
   };
