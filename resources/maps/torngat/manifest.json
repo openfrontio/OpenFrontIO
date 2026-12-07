@@ -1,0 +1,83 @@
+{
+  "categories": ["north_america", "new"],
+  "display_name": "Torngat Mountains",
+  "id": "Torngat",
+  "layers": [
+    {
+      "alpha": 0.6,
+      "id": "background",
+      "nukeable": false,
+      "placement": "water"
+    },
+    {
+      "alpha": 1,
+      "id": "star",
+      "nukeable": true,
+      "placement": "water"
+    }
+  ],
+  "map": {
+    "height": 2500,
+    "num_land_tiles": 1862420,
+    "width": 3100
+  },
+  "map16x": {
+    "height": 625,
+    "num_land_tiles": 109359,
+    "width": 775
+  },
+  "map4x": {
+    "height": 1250,
+    "num_land_tiles": 454979,
+    "width": 1550
+  },
+  "name": "Torngat",
+  "nations": [
+    {
+      "coordinates": [2355, 2412],
+      "flag": "Nunatsiavut",
+      "name": "Hebron"
+    },
+    {
+      "coordinates": [1900, 1628],
+      "flag": "ca",
+      "name": "Torngat Mountains National Park"
+    },
+    {
+      "coordinates": [1559, 2213],
+      "flag": "Quebec",
+      "name": "Kuururjuaq National Park"
+    },
+    {
+      "coordinates": [1532, 624],
+      "flag": "Nunavik",
+      "name": "Killiniq"
+    },
+    {
+      "coordinates": [1056, 1996],
+      "flag": "Nunavik",
+      "name": "Kangiqsualujjuaq"
+    },
+    {
+      "coordinates": [148, 635],
+      "flag": "Nunavut",
+      "name": "Akpatok Island"
+    },
+    {
+      "coordinates": [19, 2455],
+      "flag": "Nunavik",
+      "name": "Kuujjuaq"
+    },
+    {
+      "coordinates": [1339, 1067],
+      "flag": "Nunavik",
+      "name": "Itijjaqattaq"
+    },
+    {
+      "flag": "santa_claus",
+      "name": "Santa Claus"
+    }
+  ],
+  "themes": ["north_america", "jolly"],
+  "translation_key": "map.torngat"
+}
