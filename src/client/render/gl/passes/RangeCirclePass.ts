@@ -15,6 +15,8 @@ import { createProgram } from "../utils/GlUtils";
 import fragSrc from "../shaders/range-circle/range-circle.frag.glsl?raw";
 import vertSrc from "../shaders/range-circle/range-circle.vert.glsl?raw";
 
+const TRAITOR_PULSE_FLOOR = 0.55;
+
 export class RangeCirclePass {
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
@@ -29,6 +31,7 @@ export class RangeCirclePass {
   private centerY = 0;
   private radius = 0;
   private warning: RangeWarning = "none";
+  private warningSince = 0;
   private settings: RenderSettings;
 
   constructor(gl: WebGL2RenderingContext, settings: RenderSettings) {
@@ -57,14 +60,19 @@ export class RangeCirclePass {
   }
 
   updateGhostPreview(data: GhostPreviewData | null): void {
+    const prevWarning = this.warning;
+    const nextWarning: RangeWarning =
+      data && data.rangeRadius > 0 ? data.rangeWarning : "none";
     if (data && data.rangeRadius > 0) {
       this.centerX = data.radiusTileX;
       this.centerY = data.radiusTileY;
       this.radius = data.rangeRadius;
-      this.warning = data.rangeWarning;
     } else {
       this.radius = 0;
-      this.warning = "none";
+    }
+    this.warning = nextWarning;
+    if (prevWarning !== "traitor" && nextWarning === "traitor") {
+      this.warningSince = performance.now();
     }
   }
 
@@ -87,15 +95,19 @@ export class RangeCirclePass {
         s.allianceColorB,
       );
     } else if (this.warning === "traitor") {
-      // Flash white↔traitor color so the traitor-mark warning is unmistakable.
-      const t =
-        0.5 +
-        0.5 * Math.sin((performance.now() / 1000) * s.flashHz * 2 * Math.PI);
+      // Phase-locked pulse starting at full traitor color, bounded to a 55% floor
+      // so the warning never fades all the way to white.
+      const elapsedSec = Math.max(
+        0,
+        (performance.now() - this.warningSince) / 1000,
+      );
+      const t = 0.5 + 0.5 * Math.cos(elapsedSec * s.flashHz * 2 * Math.PI);
+      const mix = TRAITOR_PULSE_FLOOR + (1 - TRAITOR_PULSE_FLOOR) * t;
       gl.uniform3f(
         this.uColor,
-        1.0 + (s.traitorColorR - 1.0) * t,
-        1.0 + (s.traitorColorG - 1.0) * t,
-        1.0 + (s.traitorColorB - 1.0) * t,
+        1.0 + (s.traitorColorR - 1.0) * mix,
+        1.0 + (s.traitorColorG - 1.0) * mix,
+        1.0 + (s.traitorColorB - 1.0) * mix,
       );
     } else {
       gl.uniform3f(this.uColor, 1.0, 1.0, 1.0);

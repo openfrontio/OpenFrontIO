@@ -1,4 +1,5 @@
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import { EventBus } from "@openfront/shared/EventBus";
 import { describe, expect, test, vi } from "vitest";
 import {
@@ -111,6 +112,7 @@ describe("BuildPreviewController nuke range warning", () => {
         predicate: (unit: unknown) => boolean,
       ) => allyPlayers.some((owner) => predicate({ owner: () => owner })),
       circleSearch: () => {},
+      forEachTileInCircle: () => {},
     };
     const controller = new BuildPreviewController(
       game as any,
@@ -2742,7 +2744,11 @@ describe("BuildPreviewController recent ally nuke safety", () => {
           units: () => [],
           alliances: () => [{ id: 1, other: "ally-1", createdAt: 98 }],
         }),
-        player: () => ({ smallID: () => allySmallId }),
+        player: () => ({
+          smallID: () => allySmallId,
+          isTraitor: () => false,
+          isDisconnected: () => false,
+        }),
         ticks: () => 100,
         ownerID: () => allySmallId,
         x: (ref: number) => Math.floor(ref / 100),
@@ -2790,7 +2796,11 @@ describe("BuildPreviewController recent ally nuke safety", () => {
           units: () => [],
           alliances: () => [{ id: 1, other: "ally-1", createdAt: 98 }],
         }),
-        player: () => ({ smallID: () => allySmallId }),
+        player: () => ({
+          smallID: () => allySmallId,
+          isTraitor: () => false,
+          isDisconnected: () => false,
+        }),
         ticks: () => 100,
         ownerID: () => allySmallId,
         x: (ref: number) => Math.floor(ref / 100),
@@ -2799,6 +2809,13 @@ describe("BuildPreviewController recent ally nuke safety", () => {
           nukeMagnitudes: () => ({ inner: 12, outer: 30 }),
           nukeAllianceBreakThreshold: () => 0,
         }),
+        forEachTileInCircle: (
+          tile: number,
+          _r: number,
+          cb: (t: number, d2: number) => boolean | void,
+        ) => {
+          cb(tile, 0);
+        },
         circleSearch: (
           tile: number,
           _r: number,
@@ -2833,5 +2850,928 @@ describe("BuildPreviewController recent ally nuke safety", () => {
     expect(emitted).toHaveLength(0);
     expect(triggerBlockedFlash).toHaveBeenCalledTimes(1);
     expect(triggerBlockedFlash).toHaveBeenCalledWith(3, 2);
+  });
+});
+
+describe("BuildPreviewController synchronous rangeWarning, allowBetrayal, and NukeLaunchBlocked", () => {
+  function createNukeBetrayalFixture(
+    unitType: UnitType = UnitType.AtomBomb,
+    initialX = 5,
+    initialY = 5,
+  ) {
+    let worldX = initialX;
+    let worldY = initialY;
+    let currentTick = 10;
+    let updates: Record<number, unknown[]> | null = null;
+    const width = 20;
+    const pendingBuildables: Array<{
+      tile: number | undefined;
+      resolve: (units: unknown[]) => void;
+    }> = [];
+    const allies: any[] = [];
+    let allyStructureTile: number | null = null;
+    let tileOwner: any = {
+      isPlayer: () => false,
+    };
+
+    const myPlayer: any = {
+      smallID: () => 1,
+      gold: () => 1000n,
+      isAlive: () => true,
+      readyMissileCount: () => 5,
+      units: (type: UnitType) =>
+        type === UnitType.MissileSilo
+          ? [
+              {
+                isActive: () => true,
+                isInCooldown: () => false,
+                isUnderConstruction: () => false,
+                tile: () => 0,
+              },
+            ]
+          : [],
+      allies: () => allies,
+      isOnSameTeam: () => false,
+      isAlliedWith: (other: any) =>
+        allies.some((a) => a.smallID() === other.smallID()),
+      buildables: vi.fn(
+        (tile: number | undefined) =>
+          new Promise<unknown[]>((resolve) => {
+            pendingBuildables.push({ tile, resolve });
+          }),
+      ),
+    };
+
+    const game = {
+      ticks: () => currentTick,
+      isValidCoord: (x: number, y: number) =>
+        x >= 0 && y >= 0 && x < width && y < width,
+      ref: (x: number, y: number) => y * width + x,
+      x: (t: number) => t % width,
+      y: (t: number) => Math.floor(t / width),
+      height: () => width,
+      isImpassable: () => false,
+      myPlayer: () => myPlayer,
+      players: () => [myPlayer, ...allies],
+      units: () => [],
+      owner: () => tileOwner,
+      updatesSinceLastTick: () => updates,
+      config: () => ({
+        samRange: () => 10,
+        nukeMagnitudes: () => ({ inner: 2, outer: 4 }),
+        nukeAllianceBreakThreshold: () => 100,
+        trainStationMaxRange: () => 10,
+        defensePostRange: () => 10,
+      }),
+      anyUnitNearby: (
+        targetTile: number,
+        radius: number,
+        _types: unknown,
+        predicate: (unit: unknown) => boolean,
+      ) => {
+        if (allyStructureTile === null || allies.length === 0) return false;
+        const dx = (allyStructureTile % width) - (targetTile % width);
+        const dy =
+          Math.floor(allyStructureTile / width) -
+          Math.floor(targetTile / width);
+        if (dx * dx + dy * dy > radius * radius) return false;
+        return allies.some((owner) => predicate({ owner: () => owner }));
+      },
+      nearbyUnits: () => [],
+      circleSearch: () => {},
+      forEachTileInCircle: () => {},
+    };
+
+    const transformHandler = {
+      screenToWorldCoordinates: () => ({
+        x: Math.floor(worldX),
+        y: Math.floor(worldY),
+      }),
+      screenToWorldCoordinatesFloat: () => ({ x: worldX, y: worldY }),
+    };
+
+    const updateGhostPreview = vi.fn();
+    const updateNukeTrajectory = vi.fn();
+    const triggerBlockedFlash = vi.fn();
+    const view = {
+      updateGhostPreview,
+      updateNukeTrajectory,
+      triggerBlockedFlash,
+    };
+
+    const uiState: any = {
+      ghostStructure: unitType,
+      rocketDirectionUp: true,
+      upgradeMultiplier: 1,
+    };
+
+    const userSettings: any = {
+      nukeAllianceSafetyDuration: () => 0,
+      cursorCostLabel: () => false,
+      snapBuildPreview: () => false,
+    };
+
+    const eventBus = new EventBus();
+    const emitted: unknown[] = [];
+    vi.spyOn(eventBus, "emit").mockImplementation((e) => {
+      emitted.push(e);
+    });
+
+    const controller = new BuildPreviewController(
+      game as any,
+      eventBus,
+      uiState,
+      transformHandler as any,
+      view as any,
+      userSettings,
+    );
+    (controller as any).ghostUnit = {
+      buildableUnit: {
+        type: unitType,
+        canBuild: 105,
+        canUpgrade: false,
+        cost: 10n,
+        overlappingRailroads: [],
+        ghostRailPaths: [],
+      },
+    };
+    (controller as any).ghostResolved = true;
+    (controller as any).resolvedGhostTile = initialY * width + initialX;
+
+    return {
+      controller,
+      game,
+      myPlayer,
+      allies,
+      pendingBuildables,
+      updateGhostPreview,
+      triggerBlockedFlash,
+      emitted,
+      setCoords: (x: number, y: number) => {
+        worldX = x;
+        worldY = y;
+      },
+      setTick: (t: number) => {
+        currentTick = t;
+      },
+      setAllyStructureTile: (tile: number | null) => {
+        allyStructureTile = tile;
+      },
+      setTileOwner: (owner: any) => {
+        tileOwner = owner;
+      },
+      setUpdates: (nextUpdates: Record<number, unknown[]> | null) => {
+        updates = nextUpdates;
+      },
+    };
+  }
+
+  test("cursorLoop updates rangeWarning synchronously while buildables() is pending and memoizes by (tileRef, tick)", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const checkSpy = vi.spyOn(c, "checkRangeWarning");
+
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+
+    // Seed initial preview at tile (5, 5) = 105 with no warning
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.cursorLoop();
+    expect(checkSpy).toHaveBeenCalledTimes(1);
+    expect(c.currentRangeWarning).toBe("none");
+
+    // Moving mouse via moveGhost must NOT run checkRangeWarning directly
+    f.setCoords(6, 5);
+    f.setAllyStructureTile(6 * 1 + 5 * 20); // tile 106
+    c.moveGhost(new MouseMoveEvent(60, 50));
+    expect(checkSpy).toHaveBeenCalledTimes(1);
+    expect(c.isQueryInFlight).toBe(true);
+    expect(f.pendingBuildables).toHaveLength(1);
+
+    // cursorLoop updates rangeWarning synchronously even while buildables() is in flight
+    c.cursorLoop();
+    expect(checkSpy).toHaveBeenCalledTimes(2);
+    expect(c.currentRangeWarning).toBe("traitor");
+    expect(c.lastGhostData.rangeWarning).toBe("traitor");
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "traitor" }),
+    );
+
+    // Same tile and same tick -> memoized (no redundant recompute)
+    c.cursorLoop();
+    expect(checkSpy).toHaveBeenCalledTimes(2);
+
+    // Tick changes -> recomputes
+    f.setTick(11);
+    c.cursorLoop();
+    expect(checkSpy).toHaveBeenCalledTimes(3);
+
+    // Tile changes -> recomputes
+    f.setCoords(15, 15);
+    c.cursorLoop();
+    expect(checkSpy).toHaveBeenCalledTimes(4);
+    expect(c.currentRangeWarning).toBe("none");
+  });
+
+  test("resolving a stale player.buildables() promise does not clobber a newer synchronous rangeWarning", async () => {
+    const f = createNukeBetrayalFixture(UnitType.HydrogenBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+
+    // Initial preview shows "none" at tile 105; dispatch buildables query
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.renderGhost();
+    expect(f.pendingBuildables).toHaveLength(1);
+
+    // While buildables() is still in flight, ally moves into blast radius on next tick
+    f.setTick(11);
+    f.setAllyStructureTile(105);
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("traitor");
+    expect(c.lastGhostData.rangeWarning).toBe("traitor");
+
+    // Stale pre-await buildables() resolves; synchronous "traitor" warning must survive
+    f.pendingBuildables[0].resolve([
+      {
+        type: UnitType.HydrogenBomb,
+        canBuild: 105,
+        canUpgrade: false,
+        cost: 10n,
+        overlappingRailroads: [],
+        ghostRailPaths: [],
+      },
+    ]);
+    await Promise.resolve();
+
+    expect(c.ghostResolved).toBe(true);
+    expect(c.lastGhostData.canBuild).toBe(true);
+    expect(c.currentRangeWarning).toBe("traitor");
+    expect(c.lastGhostData.rangeWarning).toBe("traitor");
+  });
+
+  test.each([UnitType.AtomBomb, UnitType.HydrogenBomb])(
+    "createStructure for %s forwards allowBetrayal from renderedWarning",
+    (nukeType) => {
+      const f = createNukeBetrayalFixture(nukeType, 5, 5);
+      const c = f.controller as any;
+      c.lastGhostData = c.buildGhostPreviewData(105, "traitor");
+      c.renderedWarningUnitType = nukeType;
+
+      c.renderedWarningTileRef = 105;
+      c.renderedWarning = "traitor";
+      c.createStructure(105);
+      c.renderedWarning = "none";
+      c.createStructure(105);
+      c.renderedWarning = "breaksAlliance";
+      c.createStructure(105);
+      // Mismatched renderedWarningTileRef without jitter match must not allow betrayal
+      c.renderedWarningTileRef = 106;
+      c.renderedWarning = "traitor";
+      c.renderedWarningScreenPos = null;
+      c.createStructure(105);
+
+      const intents = f.emitted.filter(
+        (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+      );
+      expect(intents).toHaveLength(4);
+      expect(intents[0].allowBetrayal).toBe(true);
+      expect(intents[1].allowBetrayal).toBe(false);
+      expect(intents[2].allowBetrayal).toBe(false);
+      expect(intents[3].allowBetrayal).toBe(false);
+    },
+  );
+
+  test("createStructure for MIRV derives allowBetrayal from rendered rAF frame state", () => {
+    const f = createNukeBetrayalFixture(UnitType.MIRV, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    const traitorAlly = {
+      smallID: () => 3,
+      isPlayer: () => true,
+      isTraitor: () => true,
+      isDisconnected: () => false,
+    };
+    const disconnectedAlly = {
+      smallID: () => 4,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => true,
+    };
+    const enemyPlayer = {
+      smallID: () => 5,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly, traitorAlly, disconnectedAlly);
+
+    const buildMirvWithOwner = (owner: any) => {
+      c.ghostUnit = {
+        buildableUnit: {
+          type: UnitType.MIRV,
+          canBuild: 105,
+          canUpgrade: false,
+          cost: 10n,
+          overlappingRailroads: [],
+          ghostRailPaths: [],
+        },
+      };
+      c.lastGhostData = c.buildGhostPreviewData(105, "none");
+      f.setTileOwner(owner);
+      c.cursorLoop();
+      c.createStructure(105);
+    };
+
+    buildMirvWithOwner(enemyPlayer);
+    buildMirvWithOwner(loyalAlly);
+    buildMirvWithOwner(traitorAlly);
+    buildMirvWithOwner(disconnectedAlly);
+
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents.map((i) => i.allowBetrayal)).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  test("tick triggers blocked flash for myPlayer NukeLaunchBlocked updates and ignores others", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    c.isQueryInFlight = true;
+
+    f.setUpdates({
+      [GameUpdateType.NukeLaunchBlocked]: [
+        { type: GameUpdateType.NukeLaunchBlocked, playerID: 1, tile: 43 }, // x=3, y=2
+        { type: GameUpdateType.NukeLaunchBlocked, playerID: 2, tile: 84 }, // other player
+      ],
+    });
+    f.controller.tick();
+
+    expect(f.triggerBlockedFlash).toHaveBeenCalledTimes(1);
+    expect(f.triggerBlockedFlash).toHaveBeenCalledWith(3, 2);
+  });
+
+  test("clicking a safe nuke tile and moving cursor onto an ally tile before buildables() resolves still emits allowBetrayal: false", async () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    f.setAllyStructureTile(15 * 20 + 15); // tile 315, far from tile 105 (5,5)
+
+    // Preview on safe tile 105 shows "none"
+    c.ghostResolved = false;
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("none");
+
+    // Click on safe tile 105 -> queues PendingConfirmation
+    c.requestConfirmStructure(new MouseUpEvent(50, 50));
+    expect(f.pendingBuildables).toHaveLength(1);
+
+    // Cursor moves onto ally tile 315 and cursorLoop updates warning to "traitor" while buildables() is pending
+    f.setCoords(15, 15);
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("traitor");
+
+    // Resolve click confirmation query -> must use click-time allowBetrayal: false
+    f.pendingBuildables[0].resolve([
+      {
+        type: UnitType.AtomBomb,
+        canBuild: 105,
+        canUpgrade: false,
+        cost: 10n,
+        overlappingRailroads: [],
+        ghostRailPaths: [],
+      },
+    ]);
+    await Promise.resolve();
+
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents).toHaveLength(1);
+    expect(intents[0].tile).toBe(105);
+    expect(intents[0].allowBetrayal).toBe(false);
+  });
+
+  test("clicking an ally nuke tile when preview showed traitor and moving away before buildables() resolves still emits allowBetrayal: true", async () => {
+    const f = createNukeBetrayalFixture(UnitType.HydrogenBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    f.setAllyStructureTile(105);
+
+    // Preview on tile 105 shows "traitor"
+    c.ghostResolved = false;
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("traitor");
+
+    // Click on ally tile 105 -> queues PendingConfirmation
+    c.requestConfirmStructure(new MouseUpEvent(50, 50));
+    expect(f.pendingBuildables).toHaveLength(1);
+
+    // Cursor moves away to safe tile (15, 15) and cursorLoop clears warning before buildables() resolves
+    f.setCoords(15, 15);
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("none");
+
+    // Resolve click confirmation query -> must preserve click-time allowBetrayal: true
+    f.pendingBuildables[0].resolve([
+      {
+        type: UnitType.HydrogenBomb,
+        canBuild: 105,
+        canUpgrade: false,
+        cost: 10n,
+        overlappingRailroads: [],
+        ghostRailPaths: [],
+      },
+    ]);
+    await Promise.resolve();
+
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents).toHaveLength(1);
+    expect(intents[0].tile).toBe(105);
+    expect(intents[0].allowBetrayal).toBe(true);
+  });
+
+  test("MIRV click captures allowBetrayal at click time even if tile is captured by an ally while buildables() awaits", async () => {
+    const f = createNukeBetrayalFixture(UnitType.MIRV, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    const enemyPlayer = {
+      smallID: () => 5,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+
+    // At click time, tile 105 is owned by enemy
+    c.ghostResolved = false;
+    f.setTileOwner(enemyPlayer);
+    c.requestConfirmStructure(new MouseUpEvent(50, 50));
+    expect(f.pendingBuildables).toHaveLength(1);
+
+    // Before buildables() resolves, ally captures tile 105
+    f.setTileOwner(loyalAlly);
+
+    f.pendingBuildables[0].resolve([
+      {
+        type: UnitType.MIRV,
+        canBuild: 105,
+        canUpgrade: false,
+        cost: 10n,
+        overlappingRailroads: [],
+        ghostRailPaths: [],
+      },
+    ]);
+    await Promise.resolve();
+
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents).toHaveLength(1);
+    expect(intents[0].tile).toBe(105);
+    expect(intents[0].allowBetrayal).toBe(false);
+  });
+
+  test("desktop click jitter within 8px allows betrayal after traitor rAF, while sub-frame flick from safe tile blocks", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    f.setAllyStructureTile(105); // (5, 5), outer radius 4 covers (6, 5) = 106 too
+
+    // Coordinate-aware transformHandler (10px per tile)
+    c.transformHandler = {
+      screenToWorldCoordinates: (sx: number, sy: number) => ({
+        x: Math.floor(sx / 10),
+        y: Math.floor(sy / 10),
+      }),
+      screenToWorldCoordinatesFloat: (sx: number, sy: number) => ({
+        x: sx / 10,
+        y: sy / 10,
+      }),
+    };
+
+    // 1. Hover at (58, 55) -> tile (5,5) = 105, rAF renders "traitor"
+    c.mousePos.x = 58;
+    c.mousePos.y = 55;
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.cursorLoop();
+    expect(c.renderedWarning).toBe("traitor");
+
+    // 2. Click jitters 4px to (62, 55) -> adjacent tile (6,5) = 106 (still traitor)
+    c.resolvedGhostTile = 106;
+    c.requestConfirmStructure(new MouseUpEvent(62, 55));
+
+    // 3. Click jumps 25px (> 8px) to (83, 55) -> tile (8,5) = 108 before rAF
+    c.resolvedGhostTile = 108;
+    c.requestConfirmStructure(new MouseUpEvent(83, 55));
+
+    // 4. Render "none" at (149, 150) -> tile (14, 15) = 314 (ally at (19, 15) = 319 is
+    //    distance 5 > outer=4), then flick 2px across tile boundary to (151, 150) -> tile 315
+    //    (distance 4 <= outer=4 -> traitor) before rAF.
+    f.setAllyStructureTile(319);
+    c.mousePos.x = 149;
+    c.mousePos.y = 150;
+    c.cursorLoop();
+    expect(c.renderedWarning).toBe("none");
+    c.resolvedGhostTile = 315;
+    c.requestConfirmStructure(new MouseUpEvent(151, 150));
+
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents.map((i) => i.allowBetrayal)).toEqual([true, false, false]);
+    expect(intents[2].tile).toBe(315);
+  });
+
+  test("cursorLoop resets rangeWarning and renderedWarning on non-finite world coordinates", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    f.setAllyStructureTile(105);
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("traitor");
+    expect(c.renderedWarning).toBe("traitor");
+
+    f.setCoords(Number.NaN, 5);
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("none");
+    expect(c.renderedWarning).toBe("none");
+  });
+
+  test("touch tap and Enter confirm use direct touchPreviewTile and require rendered rAF frame", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const rafSpy = vi
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockImplementation(() => 1);
+    try {
+      f.controller.init();
+      const loyalAlly = {
+        smallID: () => 2,
+        isPlayer: () => true,
+        isTraitor: () => false,
+        isDisconnected: () => false,
+      };
+      f.allies.push(loyalAlly);
+      f.setAllyStructureTile(105);
+
+      c.touchPlacementMode = true;
+      c.touchPreviewTile = 105;
+      // Simulate 1-ULP screenToWorld drift returning tile (4, 5) instead of (5, 5)
+      c.transformHandler = {
+        screenToWorldCoordinates: () => ({ x: 4, y: 5 }),
+        screenToWorldCoordinatesFloat: () => ({ x: 5.5, y: 5.5 }),
+        worldToScreenCoordinates: () => ({ x: 55, y: 55 }),
+      };
+
+      // Before first rAF paint -> allowBetrayal is false, tile is still 105 (direct touchPreviewTile)
+      c.resolvedGhostTile = 105;
+      c.handleTouchPlacement(new TouchGhostPlacementEvent(55, 55));
+      EventBus.prototype.emit.call(
+        c.eventBus,
+        new ConfirmGhostStructureEvent(false),
+      );
+
+      // After rAF paint -> both touch tap and Enter confirm emit tile 105 with allowBetrayal: true
+      c.lastGhostData = c.buildGhostPreviewData(105, "none");
+      c.cursorLoop();
+      expect(c.renderedWarning).toBe("traitor");
+      c.handleTouchPlacement(new TouchGhostPlacementEvent(55, 55));
+      EventBus.prototype.emit.call(
+        c.eventBus,
+        new ConfirmGhostStructureEvent(false),
+      );
+
+      const intents = f.emitted.filter(
+        (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+      );
+      expect(intents).toHaveLength(4);
+      expect(intents.map((i) => i.tile)).toEqual([105, 105, 105, 105]);
+      expect(intents.map((i) => i.allowBetrayal)).toEqual([
+        false,
+        false,
+        true,
+        true,
+      ]);
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  test("recent ally nuke safety does not consume usedSafetyAllies when allowBetrayal is false", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    f.setAllyStructureTile(105);
+    f.myPlayer.alliances = () => [{ id: 99, other: "ally-2", createdAt: 9 }];
+    (f.game as any).player = () => loyalAlly;
+    (f.game as any).nearbyUnits = () => [{ unit: { owner: () => loyalAlly } }];
+    c.userSettings.nukeAllianceSafetyDuration = () => 5;
+
+    // 1. Accidental click before rAF (allowBetrayal: false) -> blocked & flashes, but preserves safety
+    c.createStructure(105, false, undefined, false, false);
+    expect(f.triggerBlockedFlash).toHaveBeenCalledTimes(1);
+    expect(c.usedSafetyAllies.has(99)).toBe(false);
+
+    // 2. Deliberate click after rAF (allowBetrayal: true) -> still gets the 1-shot safety block
+    c.createStructure(105, false, undefined, false, true);
+    expect(f.triggerBlockedFlash).toHaveBeenCalledTimes(2);
+    expect(c.usedSafetyAllies.has(99)).toBe(true);
+
+    // 3. Second deliberate click -> launches!
+    c.createStructure(105, false, undefined, false, true);
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents).toHaveLength(1);
+    expect(intents[0].allowBetrayal).toBe(true);
+  });
+
+  test.each(["traitor", "disconnected"] as const)(
+    "recent ally nuke safety does not block a %s ally",
+    (state) => {
+      const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+      const c = f.controller as any;
+      const noMarkAlly = {
+        smallID: () => 2,
+        isPlayer: () => true,
+        isTraitor: () => state === "traitor",
+        isDisconnected: () => state === "disconnected",
+      };
+      f.allies.push(noMarkAlly);
+      f.setAllyStructureTile(105);
+      f.myPlayer.alliances = () => [{ id: 99, other: "ally-2", createdAt: 9 }];
+      (f.game as any).player = () => noMarkAlly;
+      (f.game as any).nearbyUnits = () => [
+        { unit: { owner: () => noMarkAlly } },
+      ];
+      c.userSettings.nukeAllianceSafetyDuration = () => 5;
+
+      c.createStructure(105, false, undefined, false, false);
+
+      expect(f.triggerBlockedFlash).not.toHaveBeenCalled();
+      const intents = f.emitted.filter(
+        (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+      );
+      expect(intents).toHaveLength(1);
+      expect(intents[0].allowBetrayal).toBe(false);
+    },
+  );
+
+  test("single-pass checkRangeWarning detects tile-threshold betrayal and prioritizes traitor over breaksAlliance", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    const traitorAlly = {
+      smallID: () => 3,
+      isPlayer: () => true,
+      isTraitor: () => true,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly, traitorAlly);
+    (f.game as any).config = () => ({
+      nukeMagnitudes: () => ({ inner: 2, outer: 4 }),
+      nukeAllianceBreakThreshold: () => 1,
+    });
+    const owners = new Map<number, number>([
+      [105, 3],
+      [106, 3],
+      [107, 2],
+      [108, 2],
+    ]);
+    (f.game as any).ownerID = (t: number) => owners.get(t) ?? 0;
+    const scanSpy = vi.fn(
+      (
+        _tile: number,
+        _r: number,
+        fn: (t: number, d2: number) => boolean | void,
+      ) => {
+        for (const t of owners.keys()) {
+          if (fn(t, 0) === false) return;
+        }
+      },
+    );
+    (f.game as any).forEachTileInCircle = scanSpy;
+
+    // Even though traitorAlly hits threshold first, loyalAlly also exceeds threshold -> "traitor" in 1 scan
+    expect(c.checkRangeWarning(105)).toBe("traitor");
+    expect(scanSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("stale buildables response from impassable tile is discarded after cursor moves to valid ally tile", async () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    f.setAllyStructureTile(106);
+
+    // Query starts on impassable tile (5, 5) -> tileRef = undefined
+    (f.game as any).isImpassable = (t: number) => t === 105;
+    c.renderGhost();
+    expect(f.pendingBuildables).toHaveLength(1);
+    expect(f.pendingBuildables[0].tile).toBeUndefined();
+
+    // Cursor moves to valid ally tile (6, 5) = 106 and ghost preview is active
+    f.setCoords(6, 5);
+    c.lastGhostData = c.buildGhostPreviewData(106, "traitor");
+    c.cursorLoop();
+    expect(c.currentRangeWarning).toBe("traitor");
+
+    // Stale impassable buildables response arrives -> must be discarded, not wipe lastGhostData
+    f.pendingBuildables[0].resolve([]);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(c.lastGhostData).not.toBeNull();
+    expect(c.currentRangeWarning).toBe("traitor");
+  });
+
+  test("pre-paint click and lastGhostData === null send allowBetrayal: false", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    f.setAllyStructureTile(105);
+
+    // No rAF has painted yet (lastGhostData is null)
+    c.syncRangeWarning(105);
+    expect(c.currentRangeWarning).toBe("traitor");
+    c.requestConfirmStructure(new MouseUpEvent(50, 50));
+
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents).toHaveLength(1);
+    expect(intents[0].allowBetrayal).toBe(false);
+  });
+
+  test("tick does not upload ghost preview directly; cursorLoop owns WebGL uploads on rAF", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    c.isQueryInFlight = true;
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.cursorLoop();
+    f.updateGhostPreview.mockClear();
+
+    // Ally enters blast zone on new tick
+    f.setTick(11);
+    f.setAllyStructureTile(105);
+    f.controller.tick();
+    expect(f.updateGhostPreview).not.toHaveBeenCalled();
+
+    // Next rAF updates warning and uploads to WebGL
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenCalledTimes(1);
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "traitor" }),
+    );
+  });
+
+  test("confirmationBatchSize splits queued confirmations with differing allowBetrayal", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const first = {
+      tile: 105,
+      ghostType: UnitType.AtomBomb,
+      preventStacking: false,
+      ghostGeneration: 0,
+      endsPlacement: false,
+      allowBetrayal: false,
+    };
+    const second = { ...first, allowBetrayal: true };
+    c.pendingConfirmations.push(first, second);
+    expect(c.confirmationBatchSize(first)).toBe(1);
+  });
+
+  test("MIRV mid-frame tile flip from enemy to ally sends allowBetrayal: false until rAF renders ally", () => {
+    const f = createNukeBetrayalFixture(UnitType.MIRV, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    const enemyPlayer = {
+      smallID: () => 5,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly);
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+
+    // rAF renders enemy tile
+    f.setTileOwner(enemyPlayer);
+    c.cursorLoop();
+
+    // Mid-frame flip: ally conquers tile 105 before click (no rAF in between)
+    f.setTileOwner(loyalAlly);
+    c.requestConfirmStructure(new MouseUpEvent(50, 50));
+
+    // Now re-equip MIRV, let rAF render the ally tile, and click deliberately
+    c.ghostUnit = {
+      buildableUnit: {
+        type: UnitType.MIRV,
+        canBuild: 105,
+        canUpgrade: false,
+        cost: 10n,
+        overlappingRailroads: [],
+        ghostRailPaths: [],
+      },
+    };
+    c.uiState.ghostStructure = UnitType.MIRV;
+    c.ghostResolved = true;
+    c.resolvedGhostTile = 105;
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+    c.cursorLoop();
+    c.requestConfirmStructure(new MouseUpEvent(50, 50));
+
+    const intents = f.emitted.filter(
+      (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
+    );
+    expect(intents.map((i) => i.allowBetrayal)).toEqual([false, true]);
   });
 });
