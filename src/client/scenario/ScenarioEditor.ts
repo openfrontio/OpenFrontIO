@@ -989,6 +989,8 @@ export class ScenarioEditor extends LitElement {
       );
       return;
     }
+    // A stroke still open may take away the last land.
+    this.endStroke();
     if (!doc.terrain.some(isOwnable)) {
       void showInGameAlert(translateText("scenario_editor.play_map_no_land"));
       return;

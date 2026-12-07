@@ -513,6 +513,24 @@ describe("the scenario editor's tabs", () => {
     );
     expect(exportScenario).toHaveBeenCalledOnce();
     editor.doc!.terrain.set(terrain);
+    // Including the land a stroke still open paints away.
+    const stroking = el as unknown as {
+      stroke: { brush: { end(): boolean } } | null;
+    };
+    stroking.stroke = {
+      brush: {
+        end: () => {
+          editor.doc!.terrain.fill(WATER);
+          return false;
+        },
+      },
+    };
+    await click(el, button(el, "scenario_editor.play"));
+    expect(showInGameAlert).toHaveBeenLastCalledWith(
+      "scenario_editor.play_map_no_land",
+    );
+    expect(exportScenario).toHaveBeenCalledOnce();
+    editor.doc!.terrain.set(terrain);
 
     // The Scenario tab's Play is as before: a nation to play first.
     await tab(el, "scenario");
