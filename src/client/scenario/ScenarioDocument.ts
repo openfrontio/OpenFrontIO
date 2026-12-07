@@ -612,14 +612,15 @@ export function checkSpawn(terrain: Uint8Array, tile: number): void {
 }
 
 /**
- * Each nation's coordinates when the document is published as a map, in
- * the nations' order: its spawn; failing that, the tile of its land nearest
- * the centre of that land (the lowest such tile on a tie); failing that,
- * none.
+ * Each nation's tile when the document is published as a map, in the
+ * nations' order: its spawn; failing that, the tile of its land nearest the
+ * centre of that land (the lowest such tile on a tie); failing that, -1.
  */
-export function mapNationCoordinates(
-  doc: ScenarioDocument,
-): ([number, number] | undefined)[] {
+export function mapNationTiles(doc: ScenarioDocument): number[] {
+  // With every spawn placed, there is no land to look through.
+  if (doc.nations.every((nation) => nation.spawn !== undefined)) {
+    return doc.nations.map((nation) => nation.spawn ?? -1);
+  }
   const n = doc.nations.length;
   const sumX = new Float64Array(n + 1);
   const sumY = new Float64Array(n + 1);
@@ -644,11 +645,16 @@ export function mapNationCoordinates(
       best[owner] = tile;
     }
   }
-  return doc.nations.map((nation, i) => {
-    const tile = nation.spawn ?? best[i + 1];
-    if (tile === -1) return undefined;
-    return [tile % doc.width, Math.floor(tile / doc.width)];
-  });
+  return doc.nations.map((nation, i) => nation.spawn ?? best[i + 1]);
+}
+
+/** Each nation's mapNationTiles tile as coordinates, or none. */
+export function mapNationCoordinates(
+  doc: ScenarioDocument,
+): ([number, number] | undefined)[] {
+  return mapNationTiles(doc).map((tile) =>
+    tile === -1 ? undefined : [tile % doc.width, Math.floor(tile / doc.width)],
+  );
 }
 
 export function checkTile(doc: ScenarioDocument, tile: number): void {
