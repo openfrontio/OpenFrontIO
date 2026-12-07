@@ -2929,6 +2929,9 @@
     "version_mismatch": "This game was created with a different version. Cannot join."
   },
   "profile_card": {
+    "ladder_1v1": "1v1",
+    "ladder_2v2": "2v2",
+    "ladder_ffa": "FFA",
     "lifetime_xp": "Lifetime XP",
     "past_seasons": "Past seasons",
     "season_result": "S{season} {ladder}: #{rank}, {rating}",

@@ -2588,8 +2588,6 @@ export async function fetchCasualHours(): Promise<CasualHours | null> {
   }
 }
 
-// A past season's frozen top 250 on one ladder, or null when it can't be read
-// (or the season isn't frozen yet).
 // A season's frozen standings for one ladder; empty when it has none (yet),
 // null when the request failed.
 export async function fetchSeasonStandings(

@@ -2,6 +2,12 @@ import type { SeasonResult } from "@openfront/shared/ApiSchemas";
 import { html, nothing, type TemplateResult } from "lit";
 import { translateText } from "../Utils";
 
+const LADDER_KEYS = {
+  ffa: "profile_card.ladder_ffa",
+  "1v1": "profile_card.ladder_1v1",
+  "2v2": "profile_card.ladder_2v2",
+} as const;
+
 // One line per past season the player placed in, e.g. "S1 1v1: #57, 2140".
 // Shown on the profile card, and on its own where a profile has no card.
 export function renderSeasonResults(
@@ -23,12 +29,12 @@ export function renderSeasonResults(
             r.rating === null
               ? translateText("profile_card.season_result_rank", {
                   season: r.season,
-                  ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
+                  ladder: translateText(LADDER_KEYS[r.ladder]),
                   rank: r.rank,
                 })
               : translateText("profile_card.season_result", {
                   season: r.season,
-                  ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
+                  ladder: translateText(LADDER_KEYS[r.ladder]),
                   rank: r.rank,
                   rating: Math.round(r.rating),
                 })

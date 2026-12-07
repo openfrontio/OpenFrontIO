@@ -1094,6 +1094,18 @@ describe("LeaderboardModal", () => {
       expect(rows[0].textContent).toContain("Duo");
     });
 
+    it("hides the FFA rank tabs while the past season is shown", async () => {
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      const list = await showLadder("playersFfa");
+      (list as unknown as { ffaAllRanks: boolean }).ffaAllRanks = true;
+      await list.updateComplete;
+      expect(modal.querySelector('[role="tablist"]')).not.toBeNull();
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      await list.updateComplete;
+      expect(modal.querySelector('[role="tablist"]')).toBeNull();
+    });
+
     it("offers the last season on a ladder with nobody on it this season", async () => {
       seasonTwo();
       await getPlayerList()!.loadPlayerLeaderboard(true);

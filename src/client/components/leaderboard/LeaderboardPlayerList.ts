@@ -1612,7 +1612,10 @@ export class LeaderboardPlayerList extends LitElement {
           ${showSeason ? this.renderSeasonLabel() : nothing}
           ${this.pastSeasonOpen ? this.renderPastSeason() : nothing}
           ${
-            ratingLive && (this.ffaRank !== null || this.ffaAllRanks)
+            // The rank tabs filter the live board, not the past season.
+            ratingLive &&
+            !this.pastSeasonOpen &&
+            (this.ffaRank !== null || this.ffaAllRanks)
               ? this.renderRankTabs()
               : nothing
           }
