@@ -27,7 +27,29 @@ const vec2 kRing[8] = vec2[8](
 );
 
 void main() {
-  if (uIsDiagonal > 0.5) {
+  if (uIsDiagonal > 1.5) {
+    // Betrayal shield badge for MIRV, atom and hydrogen bombs (col 1, row 0 in status-atlas.png, 256x256, 16px pad)
+    if (uHasAtlas <= 0.5) discard;
+    vec2 iconUV = vec2(vLocal.x * 0.5 + 0.5, 1.0 - (vLocal.y * 0.5 + 0.5));
+    vec2 atlasUV = vec2(
+      mix(0.3541667, 0.6458333, iconUV.x),
+      mix(0.015625, 0.234375, iconUV.y)
+    );
+    vec4 iconTexel = texture(uStatusAtlas, atlasUV);
+
+    // Subtle 8-ring dark outline for legibility over red/dark territory
+    vec2 uStatusTexel = vec2(1.0 / 768.0, 1.0 / 1024.0);
+    vec2 sampleStep = uStatusTexel * 3.0;
+    float ring = 0.0;
+    for (int i = 0; i < 8; i++) {
+      ring = max(ring, texture(uStatusAtlas, atlasUV + kRing[i] * sampleStep).a);
+    }
+    float outlineA = ring * (1.0 - iconTexel.a) * 0.65;
+    float finalAlpha = max(iconTexel.a, outlineA);
+    if (finalAlpha < 0.01) discard;
+    vec3 finalCol = mix(OUTLINE_BLACK, iconTexel.rgb, iconTexel.a / finalAlpha);
+    fragColor = vec4(finalCol, finalAlpha * uAlpha);
+  } else if (uIsDiagonal > 0.5) {
     // 1. Calculate Diagonal X with black outline
     float d1 = abs(vLocal.x - vLocal.y) * 0.7071;
     float d2 = abs(vLocal.x + vLocal.y) * 0.7071;

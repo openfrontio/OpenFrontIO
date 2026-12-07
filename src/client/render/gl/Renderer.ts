@@ -1414,6 +1414,10 @@ export class GPURenderer {
     this.worldTextPass.tick(zoom, textBounds);
     this.worldTextPass.draw(cam, zoom);
 
+    // The betrayal badge is a safety warning, so it sits above everything,
+    // including structures, names and world text.
+    this.crosshairPass.drawBetrayalBadge(cam);
+
     gl.disable(gl.BLEND);
   }
 

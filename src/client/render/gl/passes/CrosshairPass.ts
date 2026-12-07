@@ -4,10 +4,20 @@
  *
  * Screen-space quad with a crosshair SDF in the fragment shader.
  * Darker red when placement is invalid.
+ *
+ * When a MIRV, atom bomb or hydrogen bomb would mark the player a traitor
+ * (rangeWarning "traitor"), a traitor-shield badge is drawn beside the cursor.
+ * Bombs get only the badge, since their range circle stands in for the crosshair.
+ * The renderer draws the badge separately (drawBetrayalBadge), as the last overlay.
  */
 
 import type { GhostPreviewData } from "../../types";
-import { UT_MIRV, UT_WARSHIP } from "../../types";
+import {
+  UT_ATOM_BOMB,
+  UT_HYDROGEN_BOMB,
+  UT_MIRV,
+  UT_WARSHIP,
+} from "../../types";
 import { createProgram } from "../utils/GlUtils";
 
 import fragSrc from "../shaders/crosshair/crosshair.frag.glsl?raw";
@@ -19,6 +29,12 @@ const statusAtlasUrl = assetUrl("atlases/status-atlas.png");
 
 /** Half-size of the crosshair quad in screen pixels. */
 const CROSSHAIR_PX = 20;
+const BETRAYAL_BADGE_HALF_PX = 14;
+// Offsets grow with the badge so the gap between the cursor and the badge's
+// nearest edges stays 7px horizontally and 11px vertically.
+const BETRAYAL_BADGE_OFFSET_X_PX = 7 + BETRAYAL_BADGE_HALF_PX;
+const BETRAYAL_BADGE_OFFSET_Y_PX = 11 + BETRAYAL_BADGE_HALF_PX;
+const BETRAYAL_BADGE_ALPHA = 0.8;
 const QUAD_VERTS = new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]);
 
 export class CrosshairPass {
@@ -28,6 +44,7 @@ export class CrosshairPass {
 
   private uCamera: WebGLUniformLocation;
   private uCenter: WebGLUniformLocation;
+  private uScreenOffset: WebGLUniformLocation;
   private uHalfSize: WebGLUniformLocation;
   private uViewport: WebGLUniformLocation;
   private uColor: WebGLUniformLocation;
@@ -39,10 +56,12 @@ export class CrosshairPass {
   private statusAtlasTex: WebGLTexture | null = null;
   private disposed = false;
 
-  private active = false;
+  // Bombs show only the betrayal badge; their range circle replaces the crosshair.
+  private showCrosshair = false;
   private centerX = 0;
   private centerY = 0;
   private canBuild = false;
+  private showBetrayalBadge = false;
 
   private blockedXTile: {
     x: number;
@@ -57,6 +76,7 @@ export class CrosshairPass {
 
     this.uCamera = gl.getUniformLocation(this.program, "uCamera")!;
     this.uCenter = gl.getUniformLocation(this.program, "uCenter")!;
+    this.uScreenOffset = gl.getUniformLocation(this.program, "uScreenOffset")!;
     this.uHalfSize = gl.getUniformLocation(this.program, "uHalfSize")!;
     this.uViewport = gl.getUniformLocation(this.program, "uViewport")!;
     this.uColor = gl.getUniformLocation(this.program, "uColor")!;
@@ -98,14 +118,47 @@ export class CrosshairPass {
   }
 
   updateGhostPreview(data: GhostPreviewData | null): void {
-    if (data && (data.ghostType === UT_WARSHIP || data.ghostType === UT_MIRV)) {
-      this.active = true;
+    const type = data?.ghostType;
+    this.showCrosshair = type === UT_WARSHIP || type === UT_MIRV;
+    this.showBetrayalBadge =
+      data !== null &&
+      data.rangeWarning === "traitor" &&
+      (type === UT_MIRV || type === UT_ATOM_BOMB || type === UT_HYDROGEN_BOMB);
+    if (data && (this.showCrosshair || this.showBetrayalBadge)) {
       this.centerX = data.tileX;
       this.centerY = data.tileY;
       this.canBuild = data.canBuild || data.canUpgrade;
-    } else {
-      this.active = false;
     }
+  }
+
+  /**
+   * Draws the betrayal badge. Called by the renderer as the very last overlay,
+   * after structures, names and world text, so nothing on the map can cover it.
+   */
+  drawBetrayalBadge(cameraMatrix: Float32Array): void {
+    if (!this.showBetrayalBadge || !this.statusAtlasTex) return;
+    const gl = this.gl;
+    gl.useProgram(this.program);
+    gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
+    gl.uniform2f(this.uCenter, this.centerX, this.centerY);
+    gl.uniform2f(this.uViewport, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.statusAtlasTex);
+    gl.uniform1i(this.uStatusAtlas, 1);
+    gl.uniform1f(this.uHasAtlas, 1.0);
+    gl.uniform2f(
+      this.uScreenOffset,
+      BETRAYAL_BADGE_OFFSET_X_PX,
+      BETRAYAL_BADGE_OFFSET_Y_PX,
+    );
+    gl.uniform1f(this.uHalfSize, BETRAYAL_BADGE_HALF_PX);
+    gl.uniform1f(this.uIsDiagonal, 2.0);
+    gl.uniform1f(this.uAlpha, BETRAYAL_BADGE_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    // Texture uploads elsewhere bind to whichever unit is active and assume
+    // TEXTURE0 (see RailroadPass.draw, Renderer.updatePalette), so restore it.
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   triggerBlockedFlash(tileX: number, tileY: number): void {
@@ -140,6 +193,7 @@ export class CrosshairPass {
         }
         gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
         gl.uniform2f(this.uCenter, this.blockedXTile.x, animY);
+        gl.uniform2f(this.uScreenOffset, 0.0, 0.0);
         gl.uniform1f(this.uHalfSize, CROSSHAIR_PX * 2.2);
         gl.uniform2f(
           this.uViewport,
@@ -151,27 +205,27 @@ export class CrosshairPass {
         gl.uniform1f(this.uAlpha, animAlpha);
         gl.bindVertexArray(this.vao);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.activeTexture(gl.TEXTURE0);
       } else {
         this.blockedXTile = null;
       }
     }
 
-    if (!this.active) return;
+    if (!this.showCrosshair) return;
 
     gl.useProgram(this.program);
     gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
     gl.uniform2f(this.uCenter, this.centerX, this.centerY);
+    gl.uniform2f(this.uScreenOffset, 0.0, 0.0);
     gl.uniform1f(this.uHalfSize, CROSSHAIR_PX);
     gl.uniform2f(this.uViewport, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.uniform1f(this.uIsDiagonal, 0.0);
     gl.uniform1f(this.uAlpha, 1.0);
-
     if (this.canBuild) {
       gl.uniform3f(this.uColor, 0.9, 0.15, 0.15); // red crosshair
     } else {
       gl.uniform3f(this.uColor, 0.4, 0.1, 0.1); // dark red = can't build
     }
-
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
