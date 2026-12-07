@@ -2637,7 +2637,7 @@ export const maps: readonly MapInfo[] = [
       { id: "background", placement: "water" },
       { id: "star", placement: "water", nukeable: true },
     ],
-    author: "Tristar",
+    author: "Tristar, nikas",
     descriptionKey: "map_description.torngat",
     location: { lat: 59.2, lon: -64.3 },
   },
