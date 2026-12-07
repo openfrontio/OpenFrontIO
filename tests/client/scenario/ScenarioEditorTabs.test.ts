@@ -137,7 +137,7 @@ describe("the scenario editor's tabs", () => {
   it("opens on the Terrain tab, with the map's tools and size", async () => {
     const el = await open();
     expect(
-      el.querySelector('[data-tab="terrain"]')!.getAttribute("aria-pressed"),
+      el.querySelector('[data-tab="terrain"]')!.getAttribute("aria-selected"),
     ).toBe("true");
     expect(tools(el)).toEqual([
       "scenario_editor.tool_pan",

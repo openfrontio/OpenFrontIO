@@ -1953,8 +1953,9 @@ export class ScenarioEditor extends LitElement {
       "rounded bg-zinc-700 px-3 py-1 hover:bg-zinc-600 disabled:opacity-50";
     const tab = (t: EditorTab, label: string, hint: string) =>
       html`<button
-        class="rounded px-3 py-1 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500"
-        aria-pressed=${this.tab === t}
+        class="flex-1 border-b-4 border-transparent px-4 text-base font-semibold text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 aria-selected:border-blue-500 aria-selected:bg-zinc-800 aria-selected:text-white"
+        role="tab"
+        aria-selected=${this.tab === t}
         title=${translateText(hint)}
         data-tab=${t}
         @click=${() => this.setTab(t)}
@@ -1963,10 +1964,10 @@ export class ScenarioEditor extends LitElement {
       </button>`;
     return html`
       <div
-        class="absolute top-0 left-0 right-0 flex flex-wrap items-center gap-3 bg-zinc-900/90 px-4 py-2"
+        class="absolute top-0 left-0 right-0 flex min-h-12 flex-wrap items-center gap-3 bg-zinc-900/90 px-4"
       >
         <span class="font-semibold">${doc.meta.name}</span>
-        <div class="flex gap-1">
+        <div class="flex max-w-xl flex-1 self-stretch" role="tablist">
           ${tab(
             "terrain",
             "scenario_editor.tab_terrain",
