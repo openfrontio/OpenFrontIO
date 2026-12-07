@@ -97,7 +97,7 @@ import {
   PlayerIdentity,
   Unit,
 } from "./Game";
-import { PlayerImpl } from "./PlayerImpl";
+import { MIN_ACTIVE_BORDER_NEIGHBOR_TILES, PlayerImpl } from "./PlayerImpl";
 import { RailNetwork } from "./RailNetwork";
 import {
   createRailNetwork,
@@ -842,6 +842,33 @@ export class GameImpl implements Game {
 
   players(): Player[] {
     return this._playersBySmallID.filter((p) => p.isAlive());
+  }
+
+  private aliveMajorPlayerCountMemo: {
+    version: number;
+    count: number;
+  } | null = null;
+
+  aliveMajorPlayerCount(): number {
+    const version = this._territoryVersion;
+    if (
+      this.aliveMajorPlayerCountMemo !== null &&
+      this.aliveMajorPlayerCountMemo.version === version
+    ) {
+      return this.aliveMajorPlayerCountMemo.count;
+    }
+    let count = 0;
+    for (const p of this._playersBySmallID) {
+      if (
+        p.isAlive() &&
+        p.type() !== PlayerType.Bot &&
+        p.numTilesOwned() >= MIN_ACTIVE_BORDER_NEIGHBOR_TILES
+      ) {
+        count++;
+      }
+    }
+    this.aliveMajorPlayerCountMemo = { version, count };
+    return count;
   }
 
   allPlayers(): Player[] {

@@ -197,4 +197,36 @@ describe("train golden values", () => {
       prev = total;
     }
   });
+
+  test("borderSpawnMultiplier: borders × alive players × economy levels grid", () => {
+    const table: Record<string, number> = {};
+    for (const alive of [2, 4, 6, 15]) {
+      for (const borders of [0, 1, 2, 3, 5]) {
+        for (const levels of [1, 2, 4, 8, 20]) {
+          table[`alive=${alive} borders=${borders} levels=${levels}`] = sig(
+            config.borderSpawnMultiplier(borders, alive, levels),
+          );
+        }
+      }
+    }
+    expect(table).toMatchSnapshot();
+  });
+
+  test("borderSpawnMultiplier: every level built still adds spawns", () => {
+    // Combined with smallEconomySpawnBoost, total effective spawns must rise
+    // strictly with every added level for any border count and lobby size.
+    for (const alive of [2, 4, 6, 20]) {
+      for (const borders of [0, 1, 2, 3, 5]) {
+        let prev = 0;
+        for (let levels = 1; levels <= 20; levels++) {
+          const total =
+            levels *
+            config.smallEconomySpawnBoost(levels) *
+            config.borderSpawnMultiplier(borders, alive, levels);
+          expect(total).toBeGreaterThan(prev);
+          prev = total;
+        }
+      }
+    }
+  });
 });

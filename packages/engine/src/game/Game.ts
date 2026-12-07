@@ -445,6 +445,7 @@ export interface Player extends PlayerLike {
 
   // Relations & Diplomacy
   nearby(): (Player | TerraNullius)[];
+  activeBorderCount(): number;
   sharesBorderWith(other: Player | TerraNullius): boolean;
   relation(other: Player): Relation;
   allRelationsSorted(): { player: Player; relation: Relation }[];
@@ -555,6 +556,7 @@ export interface Game extends GameLike {
   // Player Management
   player(id: PlayerID): Player;
   players(): Player[];
+  aliveMajorPlayerCount(): number;
   allPlayers(): Player[];
   playerByClientID(id: ClientID): Player | null;
   playerBySmallID(id: number): Player | TerraNullius;

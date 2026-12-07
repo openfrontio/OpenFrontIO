@@ -64,11 +64,25 @@ export class TrainStationExecution implements Execution {
   }
 
   private shouldSpawnTrain(): boolean {
+    const owner = this.unit.owner();
+    const factoryLevels = owner.unitCount(UnitType.Factory);
+    const economyLevels = factoryLevels + owner.unitCount(UnitType.Port);
+    const borderMult =
+      economyLevels <= 2
+        ? 1
+        : this.mg
+            .config()
+            .borderSpawnMultiplier(
+              owner.activeBorderCount(),
+              this.mg.aliveMajorPlayerCount(),
+              economyLevels,
+            );
     const spawnRate = this.mg
       .config()
       .trainSpawnRate(
-        this.unit.owner().unitCount(UnitType.Factory),
+        factoryLevels,
         this.mg.unitCount(UnitType.Train),
+        borderMult,
       );
     for (let i = 0; i < this.unit!.level(); i++) {
       if (this.random.chance(spawnRate)) {
