@@ -98,7 +98,8 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 - `mapNations` are the nations of the document published as a map (see
   "Maps"), at most `MAX_NATIONS`. They are a list of their own, with no
   link to `nations`: editing one list never changes the other. A map
-  nation's `spawn` is a land tile, where it starts in a game on the map.
+  nation's `spawn` is a land tile; in a game on the map it starts on land
+  within 25 tiles of it.
   Parsing rejects one that isn't land and two with the same id. A tile that
   stops being land loses its map nation, and resizing moves one with its
   tile or drops it with a cropped one.

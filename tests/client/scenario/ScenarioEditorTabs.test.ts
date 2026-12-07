@@ -340,6 +340,16 @@ describe("the scenario editor's tabs", () => {
     expect(text(el)).toContain("scenario_editor.spawn_add_hint");
     editor.editor!.undo();
     expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
+
+    // Move goes before picking: a click in reach of Alpha's marker moves
+    // Beta there.
+    await click(el, button(el, "scenario_editor.spawn_move"));
+    editor.onPointerDown(pointer(6.5, 5.5));
+    editor.onPointerUp(pointer(6.5, 5.5));
+    await el.updateComplete;
+    expect(editor.doc!.mapNations[1].spawn).toBe(5 * W + 6);
+    expect(editor.doc!.mapNations[0].spawn).toBe(5 * W + 5);
+    expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("moves a map nation its marker is dragged, and picks one clicked", async () => {
@@ -348,9 +358,10 @@ describe("the scenario editor's tabs", () => {
     await click(el, button(el, "scenario_editor.tool_spawn"));
     editor.onPointerDown(pointer(5.5, 5.5));
     editor.onPointerMove(pointer(25.5, 15.5));
-    editor.onPointerUp(pointer(25.5, 15.5));
+    // It lands where the pointer lifts, not where it last moved.
+    editor.onPointerUp(pointer(26.5, 15.5));
     await el.updateComplete;
-    expect(editor.doc!.mapNations[0].spawn).toBe(15 * W + 25);
+    expect(editor.doc!.mapNations[0].spawn).toBe(15 * W + 26);
     expect(editor.doc!.mapNations).toHaveLength(2);
     expect(button(el, "Alpha")!.getAttribute("aria-pressed")).toBe("true");
 
@@ -360,6 +371,25 @@ describe("the scenario editor's tabs", () => {
     await el.updateComplete;
     expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
     expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("picks the highlighted marker of two on one tile", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    editor.editor!.apply({
+      type: "set_map_nation",
+      id: "BETA0001",
+      spawn: 5 * W + 5,
+    });
+    editor.editor!.commit();
+    await click(el, button(el, "scenario_editor.tool_spawn"));
+    for (const name of ["Alpha", "Beta"]) {
+      await click(el, button(el, name));
+      editor.onPointerDown(pointer(5.5, 5.5));
+      editor.onPointerUp(pointer(5.5, 5.5));
+      await el.updateComplete;
+      expect(button(el, name)!.getAttribute("aria-pressed")).toBe("true");
+    }
   });
 
   it("drops a tool the new tab doesn't have to Move, and keeps Move", async () => {
@@ -472,6 +502,17 @@ describe("the scenario editor's tabs", () => {
       "scenario_editor.play_map_name_invalid",
     );
     expect(exportScenario).toHaveBeenCalledOnce();
+
+    // And some land to spawn on.
+    editor.doc!.meta.name = "Tabs";
+    const terrain = editor.doc!.terrain.slice();
+    editor.doc!.terrain.fill(WATER);
+    await click(el, button(el, "scenario_editor.play"));
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "scenario_editor.play_map_no_land",
+    );
+    expect(exportScenario).toHaveBeenCalledOnce();
+    editor.doc!.terrain.set(terrain);
 
     // The Scenario tab's Play is as before: a nation to play first.
     await tab(el, "scenario");

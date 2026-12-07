@@ -989,6 +989,10 @@ export class ScenarioEditor extends LitElement {
       );
       return;
     }
+    if (!doc.terrain.some(isOwnable)) {
+      void showInGameAlert(translateText("scenario_editor.play_map_no_land"));
+      return;
+    }
     void this.testPlay(["map"], mapGameStart);
   }
 
@@ -1400,6 +1404,7 @@ export class ScenarioEditor extends LitElement {
     // A stroke still open is dropped with the editor it paints through.
     this.stroke = null;
     this.pendingClick = null;
+    this.markerDrag = null;
     this.camera = null;
     this.gestures = null;
     // The overlay listens on the bus; a new one leaves the old listeners.
@@ -1425,6 +1430,7 @@ export class ScenarioEditor extends LitElement {
       stroke === null &&
       drag === null &&
       this.tool === "spawn" &&
+      !this.movingMapNation &&
       e.button === 0 &&
       this.gestures?.active === false
         ? this.markerAt(x, y, rect)
@@ -1599,7 +1605,11 @@ export class ScenarioEditor extends LitElement {
       this.spawnsPlacedAt = null;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
       this.pickMapNation(drag.id);
-      if (drag.moved) this.moveMapNation(drag.id, drag.x, drag.y, rect);
+      if (drag.moved) {
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        this.moveMapNation(drag.id, x, y, rect);
+      }
     }
     const click = this.pendingClick;
     if (click?.pointerId === e.pointerId) {
@@ -1666,7 +1676,13 @@ export class ScenarioEditor extends LitElement {
         (Math.floor(n.spawn / doc.width) + 0.5 - camera.y) * camera.zoom +
         rect.height / 2;
       const distance = Math.hypot(x - mx, y - my);
-      if (distance <= bestDistance) {
+      // On a tie the later marker wins, as it's drawn on top, but the
+      // picked one is drawn above them all.
+      if (
+        distance < bestDistance ||
+        (distance === bestDistance &&
+          (best === null || best !== this.mapNationId))
+      ) {
         bestDistance = distance;
         best = n.id;
       }
