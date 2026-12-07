@@ -21,6 +21,7 @@ import {
 } from "./card/ProfileIdentity";
 import type { FfaRatingSummaryData } from "./ffaRating/FfaRatingSummary";
 import { levelBadgeAccent } from "./LevelBadge";
+import { renderSeasonResults } from "./SeasonResults";
 import { formatXp, xpProgressText } from "./XpBar";
 
 // The level side of a player, at a glance: their badge, name and clan, the
@@ -293,35 +294,6 @@ export class ProfileCard extends LitElement {
     </div>`;
   }
 
-  // One line per past season the player placed in, e.g. "S1 1v1: #57, 2140".
-  private renderSeasonResults() {
-    if (this.seasonResults.length === 0) return nothing;
-    return html`<div data-season-results class="mt-4 text-sm text-white/80">
-      <div class="text-xs uppercase tracking-wider text-white/60">
-        ${translateText("profile_card.past_seasons")}
-      </div>
-      ${this.seasonResults.map(
-        (r) =>
-          html`<div data-season-result class="tabular-nums">
-            ${
-              r.rating === null
-                ? translateText("profile_card.season_result_rank", {
-                    season: r.season,
-                    ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
-                    rank: r.rank,
-                  })
-                : translateText("profile_card.season_result", {
-                    season: r.season,
-                    ladder: r.ladder === "ffa" ? "FFA" : r.ladder,
-                    rank: r.rank,
-                    rating: Math.round(r.rating),
-                  })
-            }
-          </div>`,
-      )}
-    </div>`;
-  }
-
   private canPrestige(progress: ProfileCardProgress): boolean {
     return this.prestigeable && progress.canPrestige === true;
   }
@@ -509,7 +481,7 @@ export class ProfileCard extends LitElement {
                   .rating=${this.ffaRating}
                 ></ffa-rating-summary>`
           }
-          ${this.renderSeasonResults()}
+          ${renderSeasonResults(this.seasonResults)}
           ${
             this.canPrestige(progress)
               ? html`<div

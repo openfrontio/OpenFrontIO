@@ -2590,6 +2590,8 @@ export async function fetchCasualHours(): Promise<CasualHours | null> {
 
 // A past season's frozen top 250 on one ladder, or null when it can't be read
 // (or the season isn't frozen yet).
+// A season's frozen standings for one ladder; empty when it has none (yet),
+// null when the request failed.
 export async function fetchSeasonStandings(
   season: number,
   ladder: "ffa" | "1v1" | "2v2",
@@ -2600,6 +2602,8 @@ export async function fetchSeasonStandings(
     const res = await fetch(url.toString(), {
       headers: { Accept: "application/json" },
     });
+    // 404 until the season is frozen: no standings yet, not a failure.
+    if (res.status === 404) return { season, ladder, entries: [] };
     if (!res.ok) return null;
     const parsed = SeasonStandingsResponseSchema.safeParse(await res.json());
     return parsed.success ? parsed.data : null;

@@ -2143,6 +2143,7 @@
     "no_stats": "No stats available",
     "past_season": "Season {n} results",
     "past_season_none": "No results for that season yet.",
+    "past_season_error": "Couldn't load that season's results.",
     "past_season_title": "Season {n} final standings",
     "player": "Player",
     "rank": "Rank",

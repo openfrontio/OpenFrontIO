@@ -22,6 +22,7 @@ import {
 } from "./components/ffaRating/FfaRatingSummary";
 import "./components/PlayerName";
 import "./components/ProfileCard";
+import { renderSeasonResults } from "./components/SeasonResults";
 import "./components/ProfileProgression";
 import "./components/ProfileShare";
 import { modalHeader } from "./components/ui/ModalHeader";
@@ -324,12 +325,15 @@ export class PlayerProfileModal extends BaseModal {
     return html`
       ${
         view === null
-          ? this.ffaRating === null
-            ? nothing
-            : html`<ffa-rating-summary
-                class="mb-4 block"
-                .rating=${this.ffaRating}
-              ></ffa-rating-summary>`
+          ? html`${
+              this.ffaRating === null
+                ? nothing
+                : html`<ffa-rating-summary
+                    class="mb-4 block"
+                    .rating=${this.ffaRating}
+                  ></ffa-rating-summary>`
+            }
+            ${renderSeasonResults(this.seasonResults, "mb-4")}`
           : html`<profile-card
               class="mb-4 block"
               .username=${this.username ?? this.publicId ?? ""}

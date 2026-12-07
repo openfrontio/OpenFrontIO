@@ -101,6 +101,7 @@ export class RankedModal extends BaseModal {
 
   protected override onClose(): void {
     this.stopCasualTimer();
+    this.hoursRequest++;
   }
 
   private stopCasualTimer() {
@@ -110,8 +111,14 @@ export class RankedModal extends BaseModal {
     }
   }
 
+  // Bumped per request and on close: a late answer from an earlier request,
+  // or an earlier opening, is dropped rather than overwriting newer hours.
+  private hoursRequest = 0;
+
   private async loadCasualHours() {
-    this.casualHours = await fetchCasualHours();
+    const request = ++this.hoursRequest;
+    const hours = await fetchCasualHours();
+    if (request === this.hoursRequest) this.casualHours = hours;
   }
 
   protected override async onOpen(): Promise<void> {

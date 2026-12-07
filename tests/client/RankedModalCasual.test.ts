@@ -132,4 +132,22 @@ describe("RankedModal casual queues", () => {
     const cards = await open();
     expect(cards.every((c) => c.disabled)).toBe(true);
   });
+
+  it("ignores hours from an earlier opening that answer late", async () => {
+    let late!: (hours: unknown) => void;
+    fetchCasualHours.mockReturnValueOnce(new Promise((r) => (late = r)));
+    modal.open();
+    await vi.waitFor(() => expect(fetchCasualHours).toHaveBeenCalledTimes(1));
+    modal.close();
+    fetchCasualHours.mockResolvedValue({
+      open: false,
+      opensAt: "2026-12-14T12:00:00.000Z",
+      closesAt: null,
+    });
+    const cards = await open();
+    late({ open: true, opensAt: null, closesAt: "2026-12-14T22:00:00.000Z" });
+    await new Promise((r) => setTimeout(r, 0));
+    await modal.updateComplete;
+    expect(cards.every((c) => c.disabled)).toBe(true);
+  });
 });

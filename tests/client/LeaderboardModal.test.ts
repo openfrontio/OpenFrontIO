@@ -1024,6 +1024,83 @@ describe("LeaderboardModal", () => {
       expect(rows[0].textContent).toContain("2140");
     });
 
+    const standings = (ladder: "1v1" | "2v2", username: string) => ({
+      season: 1,
+      ladder,
+      entries: [
+        { rank: 1, publicId: username, username, rating: 2000, games: 30 },
+      ],
+    });
+
+    const seasonTwo = () =>
+      fetchMock().mockResolvedValueOnce(
+        jsonRes({
+          "1v1": [entry(1, "p1", 1532)],
+          "2v2": [],
+          ffa: [rated(1, "p4", 2012.6, "Diamond II")],
+          ffaSeason: { number: 2, startDate: "2026-12-14" },
+        }),
+      );
+
+    it("offers a retry when the last season's standings fail to load", async () => {
+      const { fetchSeasonStandings } = await import("../../src/client/Api");
+      vi.mocked(fetchSeasonStandings)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(standings("1v1", "Champ"));
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      let retry: HTMLButtonElement | null = null;
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        retry = modal.querySelector<HTMLButtonElement>(
+          "[data-past-season-retry]",
+        );
+        expect(retry).not.toBeNull();
+      });
+      expect(modal.textContent).not.toContain(
+        "leaderboard_modal.past_season_none",
+      );
+      retry!.click();
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        expect(modal.querySelectorAll("[data-past-season-row]").length).toBe(1);
+      });
+    });
+
+    it("keeps the tab's own past season when another tab's answers late", async () => {
+      const { fetchSeasonStandings } = await import("../../src/client/Api");
+      let late!: (v: unknown) => void;
+      vi.mocked(fetchSeasonStandings)
+        .mockReturnValueOnce(new Promise((r) => (late = r)) as never)
+        .mockResolvedValueOnce(standings("2v2", "Duo"));
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      await vi.waitFor(() =>
+        expect(fetchSeasonStandings).toHaveBeenCalledWith(1, "1v1"),
+      );
+      await showLadder("players2v2");
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        expect(modal.querySelectorAll("[data-past-season-row]").length).toBe(1);
+      });
+      late(standings("1v1", "Solo"));
+      await new Promise((r) => setTimeout(r, 0));
+      await getPlayerList()!.updateComplete;
+      const rows = modal.querySelectorAll("[data-past-season-row]");
+      expect(rows.length).toBe(1);
+      expect(rows[0].textContent).toContain("Duo");
+    });
+
+    it("offers the last season on a ladder with nobody on it this season", async () => {
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      await showLadder("players2v2");
+      expect(modal.querySelector("[data-past-season]")).not.toBeNull();
+    });
+
     it("shows a season's dates, days left and progress once it has an end", async () => {
       vi.useFakeTimers({
         now: new Date("2026-11-29T12:00:00Z"),
