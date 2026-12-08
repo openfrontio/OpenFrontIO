@@ -538,3 +538,42 @@ describe("HostLobbyModal stock and custom map picks", () => {
     expect(sent[0].gameMap).toBeUndefined();
   });
 });
+
+describe("HostLobbyModal nation counts", () => {
+  type Access = {
+    customMap: unknown;
+    customMapPicks: number;
+    defaultNationCount: number;
+    mapLoader: unknown;
+    loadNationCount(): Promise<void>;
+  };
+  const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
+
+  function withManifest(nations: number, during: (m: Access) => void) {
+    const modal = new HostLobbyModal() as unknown as Access;
+    modal.mapLoader = {
+      getMapData: () => ({
+        manifest: async () => {
+          during(modal);
+          return { nations: Array.from({ length: nations }, () => ({})) };
+        },
+      }),
+    };
+    return modal;
+  }
+
+  it("applies a stock map's count though lobby info still names the custom map", async () => {
+    const modal = withManifest(7, (m) => (m.customMap = MAP));
+    await modal.loadNationCount();
+    expect(modal.defaultNationCount).toBe(7);
+  });
+
+  it("drops a stock map's count once a custom map is picked", async () => {
+    const modal = withManifest(7, (m) => {
+      m.defaultNationCount = 20;
+      m.customMapPicks++;
+    });
+    await modal.loadNationCount();
+    expect(modal.defaultNationCount).toBe(20);
+  });
+});

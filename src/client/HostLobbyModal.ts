@@ -2480,12 +2480,13 @@ export class HostLobbyModal extends BaseModal {
 
   private async loadNationCount() {
     const currentMap = this.selectedMap;
+    const pick = this.customMapPicks;
     try {
       const mapData = this.mapLoader.getMapData(currentMap);
       const manifest = await mapData.manifest();
-      // Only update if the map hasn't changed. A custom map pick leaves
-      // selectedMap alone and brings its own counts.
-      if (this.selectedMap === currentMap && this.shownCustomMap() === null) {
+      // Only update if no other map was chosen meanwhile. A custom map pick
+      // leaves selectedMap alone and brings its own counts.
+      if (this.selectedMap === currentMap && pick === this.customMapPicks) {
         this.defaultNationCount = manifest.nations.length;
         this.nations = this.compactMap
           ? Math.max(0, Math.floor(manifest.nations.length * 0.25))
