@@ -1333,6 +1333,12 @@ export const PlayerProfileSchema = z.object({
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   ffaRating: PublicFfaRatingSchema.nullable().optional().catch(undefined),
+  // The player's saved card, as /users/@me sends it; null when they own no
+  // card. Read as leniently as there: an unknown stat drops only that
+  // tracker, a null value (win rate under 10 games) keeps it with none, and a
+  // malformed card reads as absent. Optional so responses from an API without
+  // the field still parse (→ the header without a card).
+  card: UserMeCardSchema.nullable().optional().catch(undefined),
 });
 export type PlayerProfile = z.infer<typeof PlayerProfileSchema>;
 

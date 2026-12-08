@@ -4,28 +4,36 @@ import {
   type PlayerStatsTree,
   type PublicProgress,
 } from "@openfront/shared/ApiSchemas";
+import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
+import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import { fetchPublicPlayerProfile } from "./Api";
+import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
 import "./ClanModal";
 import "./components/baseComponents/Button";
 import "./components/baseComponents/stats/PlayerGameHistoryView";
-import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
-import "./components/baseComponents/stats/PlayerStatsTree";
 import { BaseModal } from "./components/BaseModal";
+import "./components/baseComponents/stats/PlayerStatsTree";
+import {
+  buildPlayerCardView,
+  type PlayerCardView,
+} from "./components/card/PlayerCardModel";
 import "./components/clan/ClanCard";
 import {
   ffaSummaryFromProfile,
   type FfaRatingSummaryData,
 } from "./components/ffaRating/FfaRatingSummary";
 import "./components/PlayerName";
+import { modalHeader } from "./components/ui/ModalHeader";
+import "./components/card/PlayerCard";
 import "./components/ProfileCard";
 import "./components/ProfileProgression";
 import "./components/ProfileShare";
-import { modalHeader } from "./components/ui/ModalHeader";
 import { usernameText } from "./components/ui/UsernameText";
 import { verifiedBadge } from "./components/ui/VerifiedBadge";
+import { fetchCosmetics } from "./Cosmetics";
 import "./GameStatsModal";
 import "./LeaderboardModal";
 import { modalRouter } from "./ModalRouter";
@@ -60,6 +68,10 @@ export class PlayerProfileModal extends BaseModal {
   @state() private clans: NonNullable<PlayerProfile["clans"]> = [];
   @state() private displayClanTag: string | null = null;
   @state() private ffaRating: FfaRatingSummaryData | null = null;
+  // The player's saved card (null without one), and the catalogue its items
+  // are looked up in (null until it loads: the card then shows without art).
+  @state() private card: PlayerCardRefs | null = null;
+  @state() private cardCosmetics: Cosmetics | null = null;
   // Level / XP, when progression is on and the player has any.
   @state() private progress: PublicProgress | null = null;
   @state() private loading = false;
@@ -319,15 +331,28 @@ export class PlayerProfileModal extends BaseModal {
     // The card heads the stats; games and wins stay in the stats below it,
     // and the ways to share the profile follow it.
     const view = this.progressView();
+    const card = this.cardView(view?.progress ?? null);
     return html`
       ${
         view === null
-          ? this.ffaRating === null
-            ? nothing
-            : html`<ffa-rating-summary
-                class="mb-4 block"
-                .rating=${this.ffaRating}
-              ></ffa-rating-summary>`
+          ? html`${
+              card === null
+                ? nothing
+                : html`<player-card
+                    class="mb-4 block"
+                    size="account"
+                    animated
+                    .view=${card}
+                  ></player-card>`
+            }
+            ${
+              this.ffaRating === null
+                ? nothing
+                : html`<ffa-rating-summary
+                    class="mb-4 block"
+                    .rating=${this.ffaRating}
+                  ></ffa-rating-summary>`
+            }`
           : html`<profile-card
               class="mb-4 block"
               .username=${this.username ?? this.publicId ?? ""}
@@ -335,6 +360,7 @@ export class PlayerProfileModal extends BaseModal {
               .progress=${view.progress}
               .provisional=${view.provisional}
               .ffaRating=${this.ffaRating}
+              .card=${card}
               .openKey=${`profile-${this.openCount}`}
             ></profile-card>`
       }
@@ -363,6 +389,31 @@ export class PlayerProfileModal extends BaseModal {
       .publicId=${this.publicId}
       .popKey=${`profile-${this.openCount}`}
     ></profile-progression>`;
+  }
+
+  // The header's player card, or null for a player without one: their saved
+  // items looked up in the catalogue (one it no longer has shows the slot's
+  // default), with their name, clan tag and level badge.
+  private cardView(
+    progress: { level: number; prestige: number; legend: boolean } | null,
+  ): PlayerCardView | null {
+    if (this.card === null) return null;
+    return buildPlayerCardView(
+      {
+        username: this.username ?? this.publicId ?? "",
+        clanTag: this.displayClanTag,
+        badge:
+          progress === null
+            ? null
+            : {
+                level: progress.level,
+                prestige: progress.prestige,
+                legend: progress.legend,
+              },
+        card: this.card,
+      },
+      this.cardCosmetics,
+    );
   }
 
   // False when the fetch failed (missing player, network, bad schema).
@@ -514,6 +565,7 @@ export class PlayerProfileModal extends BaseModal {
     this.clans = [];
     this.displayClanTag = null;
     this.ffaRating = null;
+    this.card = null;
     this.progress = null;
     this.gameHistoryCache = null;
     this.gamesScrollTop = 0;
@@ -570,6 +622,16 @@ export class PlayerProfileModal extends BaseModal {
       profile === false ? null : (profile.displayClanTag ?? null);
     this.ffaRating =
       profile === false ? null : ffaSummaryFromProfile(profile.ffaRating);
+    this.card = profile === false ? null : (profile.card ?? null);
+    // The catalogue the card's items are named in: cached after the first
+    // read, so only the first card waits for it.
+    if (this.card !== null && this.cardCosmetics === null) {
+      void fetchCosmetics()
+        .then((cosmetics) => {
+          if (cosmetics) this.cardCosmetics = cosmetics;
+        })
+        .catch(() => {});
+    }
   }
 
   // Intentionally preserves publicId/statsTree/history cache/scroll: the page

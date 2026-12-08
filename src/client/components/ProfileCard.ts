@@ -12,12 +12,14 @@ import { levelFraction } from "../Progression";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
 import "./ffaRating/FfaRatingSummary";
+import type { PlayerCardView } from "./card/PlayerCardModel";
 import {
   clanTemplate,
   levelLineTemplate,
   nameTemplate,
   xpBarTemplate,
 } from "./card/ProfileIdentity";
+import "./card/PlayerCard";
 import type { FfaRatingSummaryData } from "./ffaRating/FfaRatingSummary";
 import { levelBadgeAccent } from "./LevelBadge";
 import { formatXp, xpProgressText } from "./XpBar";
@@ -109,6 +111,10 @@ export class ProfileCard extends LitElement {
   @property({ type: Boolean }) provisional = false;
   // The player's FFA rating, on the full card only. Null: nothing shows.
   @property({ attribute: false }) ffaRating: FfaRatingSummaryData | null = null;
+  // The player's saved card (full variant only). With one, it heads the card
+  // in place of the badge, name and level line it already shows; the XP,
+  // the FFA rating and Prestige stay under it.
+  @property({ attribute: false }) card: PlayerCardView | null = null;
   // Names one opening of the page the card is on: the flourish plays once per
   // key, however often the card is rendered again (a tab switch builds a new
   // one). Without a key it plays once per card.
@@ -142,6 +148,8 @@ export class ProfileCard extends LitElement {
     // Decided before the first paint with a progress, so the badge never
     // shows once and then jumps into its entrance.
     if (this.introDecided || this.compact || this.progress === null) return;
+    // The player card has its own art and motion: no flourish over it.
+    if (this.card !== null) return;
     this.introDecided = true;
     const key = this.openKey;
     if (key !== undefined) {
@@ -410,6 +418,47 @@ export class ProfileCard extends LitElement {
     </div>`;
   }
 
+  // The full card for a player who owns a player card: their card on top
+  // (badge, clan, name, level line, title, trackers), and the level's
+  // progress, the FFA rating and Prestige in a panel under it.
+  private renderWithCard(
+    progress: ProfileCardProgress,
+    card: PlayerCardView,
+  ): TemplateResult {
+    return html`<section
+      data-profile-card="full"
+      data-profile-with-card
+      class="flex flex-col gap-3 text-white"
+    >
+      <player-card size="account" animated .view=${card}></player-card>
+      <div
+        class="rounded-xl border border-white/10 bg-gradient-to-br from-[#0b1424] to-[#132644] px-5 py-4 sm:px-6"
+      >
+        ${this.renderProvisional()} ${this.renderXp(progress)}
+        ${
+          this.ffaRating === null
+            ? nothing
+            : html`<ffa-rating-summary
+                class="mt-4 block"
+                .rating=${this.ffaRating}
+              ></ffa-rating-summary>`
+        }
+        ${
+          this.canPrestige(progress)
+            ? html`<div
+                class="mt-4 flex flex-col items-center gap-3 sm:flex-row sm:justify-between"
+              >
+                <span class="text-sm text-yellow-100/80"
+                  >${translateText("prestige.ready")}</span
+                >
+                ${this.renderPrestigeButton()}
+              </div>`
+            : nothing
+        }
+      </div>
+    </section>`;
+  }
+
   render() {
     const progress = this.progress;
     if (progress === null) return nothing;
@@ -451,6 +500,8 @@ export class ProfileCard extends LitElement {
         </div>
       </section>`;
     }
+
+    if (this.card !== null) return this.renderWithCard(progress, this.card);
 
     const legend = progress.legend;
     return html`<section
