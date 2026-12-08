@@ -1114,10 +1114,12 @@
   },
   "custom_maps": {
     "downloading": "Downloading the map…",
+    "lobby_label": "Custom map",
     "mine": "My maps",
     "mine_empty": "You haven't published a map yet.",
     "shared": "Shared",
     "shared_empty": "No maps have been shared yet.",
+    "start_failed": "Couldn't start the custom map.",
     "tab": "Custom"
   },
   "desktop_gate": {

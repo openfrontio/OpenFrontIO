@@ -529,6 +529,16 @@ export class DetailedGameViewModal extends BaseModal {
           lobby.scenario.version,
         ),
       },
+      customMap: lobby.gameConfig?.customMap && {
+        name:
+          publishedScenarioName(lobby.gameConfig.customMap.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("custom_maps.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.gameConfig.customMap.id,
+          lobby.gameConfig.customMap.version,
+        ),
+      },
     });
   }
 

@@ -56,7 +56,7 @@ import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
 import { openReplayViewer } from "./replay/ReplayEntry";
-import type { LobbyScenarioRef } from "./scenario/LobbyScenario";
+import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
 import "./scenario/LobbyScenarioCard";
 import {
   publishedScenarioName,
@@ -632,21 +632,27 @@ export class JoinLobbyModal extends BaseModal {
     const c = lobby.gameConfig;
     // A scenario lobby plays on the scenario's map, so it shows the scenario
     // rather than the Custom map. Its snapshot has its own settings, so the
-    // lobby's don't apply and get no chips.
+    // lobby's don't apply and get no chips. A custom-map lobby shows its map.
     const scenario = lobby.scenario;
+    const customMap = c?.customMap;
     const mapName = scenario
       ? (publishedScenarioName(scenario.id, () => this.requestUpdate()) ??
         translateText("scenario_picker.lobby_label"))
-      : c
-        ? (getMapName(c.gameMap) ?? c.gameMap)
-        : "";
+      : customMap
+        ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+          translateText("custom_maps.lobby_label"))
+        : c
+          ? (getMapName(c.gameMap) ?? c.gameMap)
+          : "";
     const thumbnailUrl = scenario
       ? scenarioThumbnailUrl(scenario.id, scenario.version)
-      : c
-        ? assetUrl(
-            `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
-          )
-        : "";
+      : customMap
+        ? scenarioThumbnailUrl(customMap.id, customMap.version)
+        : c
+          ? assetUrl(
+              `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
+            )
+          : "";
     // Nation count for this map isn't loaded pre-join, so the numeric-nations
     // default comparison is skipped in the row chips.
     const settings = c && !scenario ? notableLobbySettings(c, null) : [];
@@ -1015,11 +1021,18 @@ export class JoinLobbyModal extends BaseModal {
     }
 
     const c = this.gameConfig;
-    const mapName = getMapName(c.gameMap);
-    const normalizedMap = normaliseMapKey(c.gameMap);
-    const thumbnailUrl = assetUrl(
-      `maps/${encodeURIComponent(normalizedMap)}/thumbnail.webp`,
-    );
+    // A custom map is a published one: its name and thumbnail come from the
+    // API.
+    const customMap = c.customMap;
+    const mapName = customMap
+      ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+        translateText("custom_maps.lobby_label"))
+      : getMapName(c.gameMap);
+    const thumbnailUrl = customMap
+      ? scenarioThumbnailUrl(customMap.id, customMap.version)
+      : assetUrl(
+          `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
+        );
     const modeSubtitle = getGameModeLabel(c);
 
     const tags = notableLobbySettings(c, this.nationCount).map(
@@ -1101,7 +1114,9 @@ export class JoinLobbyModal extends BaseModal {
     this.syncCountdownTimer();
     this.scenario = ("scenario" in lobby ? lobby.scenario : undefined) ?? null;
     if (lobby.gameConfig) {
-      const mapChanged = this.gameConfig?.gameMap !== lobby.gameConfig.gameMap;
+      const mapChanged =
+        this.gameConfig?.gameMap !== lobby.gameConfig.gameMap ||
+        this.gameConfig?.customMap?.hash !== lobby.gameConfig.customMap?.hash;
       this.gameConfig = lobby.gameConfig;
       if (mapChanged) {
         void this.loadNationCount();
@@ -1200,6 +1215,22 @@ export class JoinLobbyModal extends BaseModal {
   // --- Nation count ---
 
   private async loadNationCount() {
+    const customMap = this.gameConfig?.customMap;
+    if (customMap !== undefined) {
+      // The bundle the lobby downloads on lobby info (ClientGameRunner).
+      try {
+        const bundle = await loadLobbyMap(customMap);
+        if (this.gameConfig?.customMap?.hash === customMap.hash) {
+          this.nationCount = bundle.files.manifest.nations.length;
+        }
+      } catch {
+        // The start reports why it failed; no nations to count meanwhile.
+        if (this.gameConfig?.customMap?.hash === customMap.hash) {
+          this.nationCount = 0;
+        }
+      }
+      return;
+    }
     // A scenario's Custom map has no manifest until its bundle loads.
     if (!this.gameConfig || this.gameConfig.gameMap === CustomGameMap) {
       this.nationCount = 0;
