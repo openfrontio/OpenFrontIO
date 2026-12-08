@@ -392,10 +392,15 @@ describe("the scenario editor's tabs", () => {
     editor.placeSpawnMarkers(canvas);
     expect(beta().style.transform).toBe("translate(70px, 20px)");
 
-    // Water: nothing moves, and it keeps waiting for land.
+    // Water, or off the map: nothing moves, and it keeps waiting for land.
     await leftClick(60.5, 80.5);
     expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
     expect(text(el)).toContain("scenario_editor.spawn_land");
+    expect(setSpawn().getAttribute("aria-pressed")).toBe("true");
+    await click(el, setSpawn());
+    await click(el, setSpawn());
+    await leftClick(-5, 40.5);
+    expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
     expect(setSpawn().getAttribute("aria-pressed")).toBe("true");
 
     // On Alpha's marker: Beta's spawn goes there, rather than Alpha picked,
@@ -421,6 +426,16 @@ describe("the scenario editor's tabs", () => {
     await click(el, setSpawn());
     await click(el, button(el, "Alpha"));
     expect(setSpawn().getAttribute("aria-pressed")).toBe("false");
+
+    // The nation placed removed: a click adds a nation again. (The one
+    // added above goes too: jsdom names every new nation the same.)
+    await click(el, setSpawn());
+    for (const n of editor.doc!.mapNations.filter((n) => n.id !== "BETA0001")) {
+      editor.editor!.apply({ type: "remove_map_nation", id: n.id });
+    }
+    await el.updateComplete;
+    await leftClick(90.5, 45.5);
+    expect(editor.doc!.mapNations.map((n) => n.spawn)).toContain(45 * W + 90);
   });
 
   it("moves a map nation its marker is dragged, and picks one clicked", async () => {

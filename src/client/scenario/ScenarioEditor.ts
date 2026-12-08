@@ -796,6 +796,11 @@ export class ScenarioEditor extends LitElement {
     return this.doc?.mapNations.find((n) => n.id === this.mapNationId) ?? null;
   }
 
+  /** The map nation Set spawn is placing: the picked one, unless removed. */
+  private placingNation(): MapNation | null {
+    return this.placingSpawn ? this.selectedMapNation() : null;
+  }
+
   private pickMapNation(id: string | null): void {
     if (id !== this.mapNationId) this.placingSpawn = false;
     this.mapNationId = id;
@@ -1451,7 +1456,7 @@ export class ScenarioEditor extends LitElement {
       stroke === null &&
       drag === null &&
       this.tool === "spawn" &&
-      !this.placingSpawn &&
+      this.placingNation() === null &&
       e.button === 0 &&
       this.gestures?.active === false
         ? this.markerAt(x, y, rect)
@@ -1639,7 +1644,10 @@ export class ScenarioEditor extends LitElement {
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      if (click.button === 2 || (this.tool === "spawn" && this.placingSpawn)) {
+      if (
+        click.button === 2 ||
+        (this.tool === "spawn" && this.placingNation() !== null)
+      ) {
         this.placeSpawn(click.x, click.y, rect);
       } else if (this.tool === "spawn") this.clickSpawn(click.x, click.y, rect);
       else this.clickUnit(click.x, click.y, rect);
@@ -1743,20 +1751,29 @@ export class ScenarioEditor extends LitElement {
   private placeSpawn(x: number, y: number, rect: DOMRect): void {
     const nation = this.selectedMapNation();
     if (nation === null) return;
-    this.moveMapNation(nation.id, x, y, rect);
-    if (!this.spawnProblem) this.placingSpawn = false;
+    if (this.moveMapNation(nation.id, x, y, rect)) this.placingSpawn = false;
   }
 
-  /** Moves the map nation's spawn to the land under (x, y). */
-  private moveMapNation(id: string, x: number, y: number, rect: DOMRect): void {
+  /**
+   * Moves the map nation's spawn to the land under (x, y). False when (x, y)
+   * is off the map or not on land.
+   */
+  private moveMapNation(
+    id: string,
+    x: number,
+    y: number,
+    rect: DOMRect,
+  ): boolean {
     const doc = this.doc;
     const tile = this.tileAt(x, y, rect);
-    if (doc === null || tile === null) return;
+    if (doc === null || tile === null) return false;
     this.spawnProblem = !isOwnable(doc.terrain[tile]);
-    if (this.spawnProblem) return;
+    if (this.spawnProblem) return false;
     const nation = doc.mapNations.find((n) => n.id === id);
-    if (nation === undefined || nation.spawn === tile) return;
-    this.applyEdit({ type: "set_map_nation", id, spawn: tile });
+    if (nation !== undefined && nation.spawn !== tile) {
+      this.applyEdit({ type: "set_map_nation", id, spawn: tile });
+    }
+    return true;
   }
 
   private setBrushRadius(radius: number): void {
@@ -1807,7 +1824,7 @@ export class ScenarioEditor extends LitElement {
     const revision = this.editor?.revision;
     // A marker dragged follows the pointer, as does the picked one after Set
     // spawn while the pointer is over the map.
-    const placing = this.placingSpawn ? this.selectedMapNation() : null;
+    const placing = this.placingNation();
     const drag =
       this.markerDrag?.moved === true
         ? this.markerDrag
