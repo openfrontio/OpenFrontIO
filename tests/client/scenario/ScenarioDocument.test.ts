@@ -469,6 +469,8 @@ describe("map nations", () => {
     s.mapNations = [
       { id: "MAPNAT01", name: "Alpha", flag: "de", spawn: 20 * W + 40 },
       { id: "WESTNAT1", name: "Beta", flag: null, spawn: 5 * W + 12 },
+      // Added, and not placed yet.
+      { id: "MAPNAT02", name: "Gamma", flag: null, spawn: null },
     ];
     const doc = ScenarioDocumentSchema.parse(s);
     expect(doc.mapNations).toEqual(s.mapNations);
@@ -503,19 +505,19 @@ describe("map nations", () => {
     }, /spawn/);
   });
 
-  test("newMapNation takes the first free name and a new id among them", () => {
+  test("newMapNation takes the first free name and a new id among them, and no spawn", () => {
     const doc = newScenarioDocument("Map", W, H);
     const name = (n: number) => `Nation ${n}`;
     // The scenario's nations don't take its names.
     doc.nations.push(newNation(doc, name));
-    const first = newMapNation(doc, name, 7);
-    expect(first).toMatchObject({ name: "Nation 1", flag: null, spawn: 7 });
+    const first = newMapNation(doc, name);
+    expect(first).toMatchObject({ name: "Nation 1", flag: null, spawn: null });
     expect(ID.safeParse(first.id).success).toBe(true);
     doc.mapNations.push(first, {
-      ...newMapNation(doc, name, 8),
+      ...newMapNation(doc, name),
       name: "Nation 3",
     });
-    expect(newMapNation(doc, name, 9).name).toBe("Nation 2");
+    expect(newMapNation(doc, name).name).toBe("Nation 2");
   });
 });
 
