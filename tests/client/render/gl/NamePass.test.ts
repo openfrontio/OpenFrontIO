@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { NamePass } from "../../../../src/client/render/gl/passes/name-pass";
+import { PLAYER_DATA_COLS } from "../../../../src/client/render/gl/passes/name-pass/DataTextures";
 import { FlagAtlasArray } from "../../../../src/client/render/gl/passes/name-pass/FlagAtlasArray";
+import {
+  LINES_PER_PLAYER,
+  MAX_CHARS,
+} from "../../../../src/client/render/gl/passes/name-pass/Types";
 import { SkinAtlasArray } from "../../../../src/client/render/gl/passes/SkinAtlasArray";
 
 describe("NamePass verified badge hover", () => {
@@ -87,6 +92,85 @@ describe("NamePass targeted nameplate hover", () => {
     // Without a flag, the same position stays outside the plate.
     slot.flagLayerIdx = -1;
     expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(0);
+  });
+});
+
+describe("NamePass hover test cost", () => {
+  function plate(smallID: number, x: number, y: number): any {
+    return {
+      alive: true,
+      startTime: 0,
+      nameHalfWidth: 50,
+      target: false,
+      flagLayerIdx: 0,
+      emojiAtlasIdx: -1,
+      srcX: x,
+      tgtX: x,
+      srcY: y,
+      tgtY: y,
+      srcScale: 10,
+      tgtScale: 10,
+      static: { smallID, verified: true },
+    };
+  }
+
+  function passWith(slots: any[]): any {
+    const pass = Object.create(NamePass.prototype) as any;
+    Object.assign(pass, {
+      settings: {
+        name: {
+          lerpSpeed: 10,
+          nameScaleCap: 10,
+          nameScaleFactor: 1,
+          cullThreshold: 0.1,
+          troopSizeMultiplier: 0.8,
+          statusRowOffset: 0.9,
+          emojiRowOffset: 1.2,
+        },
+      },
+      slots: new Map(slots.map((slot, i) => [`p${i}`, slot])),
+      fontBase: 32,
+      fontSize: 32,
+    });
+    return pass;
+  }
+
+  const cameraMatrix = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+  it("works out the glide only for plates near the cursor", () => {
+    const exp = vi.spyOn(Math, "exp");
+    try {
+      const pass = passWith([
+        plate(1, 100, 200),
+        plate(2, 5000, 5000),
+        plate(3, -4000, 300),
+      ]);
+      pass.setMouseWorldPos(120, 200);
+      expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(1);
+      expect(exp).toHaveBeenCalledTimes(1);
+
+      pass.setMouseWorldPos(2000, 2000);
+      exp.mockClear();
+      expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(0);
+      expect(exp).not.toHaveBeenCalled();
+    } finally {
+      exp.mockRestore();
+    }
+  });
+
+  it("still finds a plate partway through its glide and growth", () => {
+    const slot = plate(7, 0, 0);
+    slot.tgtX = 1000;
+    slot.tgtY = 400;
+    slot.srcScale = 2;
+    slot.tgtScale = 20;
+    const pass = passWith([slot]);
+    // Halfway there: 1 - e^(-10 t) = 0.5.
+    const now = Math.log(2) / 10;
+    pass.setMouseWorldPos(500, 200);
+    expect(pass.hitTestNamePlate(now, cameraMatrix)).toBe(7);
+    pass.setMouseWorldPos(1000, 400);
+    expect(pass.hitTestNamePlate(now, cameraMatrix)).toBe(0);
   });
 });
 
@@ -213,5 +297,101 @@ describe("SkinAtlasArray", () => {
     expect(canvasCount).toBe(1);
     expect(sub).toHaveBeenCalledTimes(2);
     atlas.dispose();
+  });
+});
+
+describe("NamePass capacity", () => {
+  function fakeGl(maxTextureSize: number) {
+    return {
+      MAX_TEXTURE_SIZE: 0x0d33,
+      TEXTURE_2D: 0x0de1,
+      getParameter: () => maxTextureSize,
+      bindTexture: () => {},
+      texImage2D: vi.fn(),
+    };
+  }
+
+  // A pass with room for `capacity` players and `players` registered, built
+  // without a GL context (the constructor needs one for shaders and atlases).
+  function makePass(capacity: number, players: number, maxTextureSize: number) {
+    const pass = Object.create(NamePass.prototype) as any;
+    const playerByID = new Map<string, any>();
+    for (let i = 0; i < players; i++) {
+      const id = `p${i}`;
+      playerByID.set(id, { id, smallID: i + 1, displayName: `Tribe ${i}` });
+    }
+    const textRows = capacity * LINES_PER_PLAYER;
+    Object.assign(pass, {
+      gl: fakeGl(maxTextureSize),
+      settings: { name: { lerpSpeed: 10 } },
+      playerByID,
+      slots: new Map(),
+      playerColors: new Map(),
+      slotsWaitingForFlag: new Map(),
+      slotsWaitingForCrown: new Map(),
+      emojiCharToIndex: new Map(),
+      maxPlayers: capacity,
+      cpuPlayerData: new Float32Array(PLAYER_DATA_COLS * capacity * 4),
+      cpuStringData: new Uint8Array(MAX_CHARS * textRows),
+      cpuCursorData: new Float32Array(MAX_CHARS * textRows),
+      stringRow: new Uint8Array(MAX_CHARS),
+      cursorRow: new Float32Array(MAX_CHARS),
+      glyph: {
+        advance: new Float32Array(256),
+        xOffset: new Float32Array(256),
+        visW: new Float32Array(256),
+      },
+      kernTable: new Int8Array(256 * 256),
+      slicePhase: 0,
+      stringTex: {},
+      cursorTex: {},
+      playerDataTex: {},
+      iconProgram: { setMaxPlayers: vi.fn() },
+      statusIconProgram: { setMaxPlayers: vi.fn() },
+      debugProgram: { setMaxPlayers: vi.fn() },
+    });
+    return pass;
+  }
+
+  function tick(pass: any, players: number) {
+    const names = new Map<string, any>();
+    const states = new Map<number, any>();
+    for (let i = 0; i < players; i++) {
+      names.set(`p${i}`, { x: i, y: i, size: 10 });
+      states.set(i + 1, { isAlive: true, troops: 1000 });
+    }
+    pass.updateNames(names, states, true);
+  }
+
+  it("grows past the header's maxPlayers instead of overflowing", () => {
+    const pass = makePass(4, 10, 16384);
+    expect(() => tick(pass, 10)).not.toThrow();
+    expect(pass.slots.size).toBe(10);
+    expect(pass.maxPlayers).toBeGreaterThanOrEqual(10);
+    expect(pass.cpuStringData.length).toBe(
+      MAX_CHARS * pass.maxPlayers * LINES_PER_PLAYER,
+    );
+    expect(pass.cpuPlayerData.length).toBe(
+      PLAYER_DATA_COLS * pass.maxPlayers * 4,
+    );
+    expect(pass.iconProgram.setMaxPlayers).toHaveBeenCalledWith(
+      pass.maxPlayers,
+    );
+    // The last player's name row was written into the grown buffer.
+    const last = pass.slots.get("p9");
+    const row = last.index * LINES_PER_PLAYER * MAX_CHARS;
+    expect(pass.cpuStringData[row]).not.toBe(0);
+    // Later ticks keep working.
+    expect(() => tick(pass, 10)).not.toThrow();
+  });
+
+  it("skips nameplates past the GPU's texture limit rather than throwing", () => {
+    // MAX_TEXTURE_SIZE 8 holds 8 / LINES_PER_PLAYER = 4 players.
+    const pass = makePass(2, 6, 8);
+    expect(() => tick(pass, 6)).not.toThrow();
+    expect(pass.maxPlayers).toBe(4);
+    expect(pass.slots.size).toBe(4);
+    expect(pass.slots.has("p5")).toBe(false);
+    expect(() => tick(pass, 6)).not.toThrow();
   });
 });
