@@ -21,8 +21,6 @@ export class CardBackground extends LitElement {
   background: PlayerCardView["background"] = null;
   // Whether this card may animate.
   @property({ type: Boolean }) animated = false;
-  // Add a matching dark gradient on the right when trackers sit over it.
-  @property({ type: Boolean }) rightScrim = false;
 
   @state() private failedUrl: string | null = null;
   @state() private loadedUrl: string | null = null;
@@ -131,15 +129,6 @@ export class CardBackground extends LitElement {
         class="absolute inset-0"
         style="background: linear-gradient(90deg, rgba(8,15,30,0.92) 0%, rgba(8,15,30,0.7) 30%, rgba(8,15,30,0) 45%)"
       ></div>
-      ${
-        this.rightScrim
-          ? html`<div
-              data-card-right-scrim
-              class="absolute inset-0"
-              style="background: linear-gradient(270deg, rgba(8,15,30,0.88) 0%, rgba(8,15,30,0.72) 38%, rgba(8,15,30,0) 58%)"
-            ></div>`
-          : nothing
-      }
     </div>`;
   }
 }

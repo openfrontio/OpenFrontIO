@@ -108,6 +108,22 @@ export class PlayerCard extends LitElement {
     </div>`;
   }
 
+  private renderOutlinedText(
+    text: string,
+    strokePx: number,
+    className: string,
+  ): TemplateResult {
+    return html`<span class="relative inline-block">
+      <span
+        aria-hidden="true"
+        style="-webkit-text-stroke: ${strokePx}px rgba(15, 23, 42, 0.55)"
+        class="pointer-events-none absolute inset-0 select-none text-transparent ${className}"
+        >${text}</span
+      >
+      <span class="relative ${className}">${text}</span>
+    </span>`;
+  }
+
   private renderTrackers(
     view: PlayerCardView,
   ): TemplateResult | typeof nothing {
@@ -115,22 +131,28 @@ export class PlayerCard extends LitElement {
     if (this.narrow) {
       return html`<div
         data-card-trackers-inline
-        class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-white/70"
+        class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.7)]"
       >
         ${view.trackers.map(
           (t) =>
             html`<span data-card-tracker=${t.stat}
-              ><span class="font-black text-white tabular-nums"
-                >${formatTrackerValue(t.stat, t.value, true)}</span
-              >
-              ${translateText(`player_card.tracker_${t.stat}`)}</span
+              >${this.renderOutlinedText(
+                formatTrackerValue(t.stat, t.value, true),
+                2,
+                "font-black text-white tabular-nums",
+              )}
+              ${this.renderOutlinedText(
+                translateText(`player_card.tracker_${t.stat}`),
+                1.5,
+                "",
+              )}</span
             >`,
         )}
       </div>`;
     }
     return html`<div
       data-card-trackers
-      class="flex shrink-0 items-stretch [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]"
+      class="flex shrink-0 items-stretch [text-shadow:0_1px_4px_rgba(0,0,0,0.7),0_0_8px_rgba(0,0,0,0.45)]"
     >
       ${view.trackers.map(
         (t, i) =>
@@ -140,16 +162,18 @@ export class PlayerCard extends LitElement {
               i > 0 ? "border-l border-white/15" : ""
             }"
           >
-            <span
-              class="font-black tabular-nums leading-none text-white ${
+            ${this.renderOutlinedText(
+              formatTrackerValue(t.stat, t.value, false),
+              2.5,
+              `font-black tabular-nums leading-none text-white ${
                 this.size === "account" ? "text-2xl" : "text-xl"
-              }"
-              >${formatTrackerValue(t.stat, t.value, false)}</span
-            >
-            <span
-              class="mt-1 text-[10px] font-bold uppercase tracking-wider text-white/80"
-              >${translateText(`player_card.tracker_${t.stat}`)}</span
-            >
+              }`,
+            )}
+            ${this.renderOutlinedText(
+              translateText(`player_card.tracker_${t.stat}`),
+              1.5,
+              "mt-1 text-[10px] font-bold uppercase tracking-wider text-white/90",
+            )}
           </div>`,
       )}
     </div>`;
@@ -166,7 +190,6 @@ export class PlayerCard extends LitElement {
       <card-background
         .background=${view.background}
         .animated=${false}
-        .rightScrim=${view.trackers.length > 0}
       ></card-background>
       <div
         data-card-row
@@ -267,7 +290,6 @@ export class PlayerCard extends LitElement {
       <card-background
         .background=${view.background}
         .animated=${this.animated}
-        .rightScrim=${!this.narrow && view.trackers.length > 0}
       ></card-background>
       <div
         class="relative flex h-full items-center gap-4 ${
