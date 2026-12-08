@@ -2,7 +2,7 @@
 
 Status: design, 2026-11-19. The engine's editor mode, the document model
 (with undo and local drafts), the editor page, the terrain, territory and
-units tools, the nations panel, the settings panel, bundle export and
+units tools, the nations lists, the settings panel, bundle export and
 loading and test play are built. PNG import is not.
 
 ## What it is
@@ -261,23 +261,27 @@ way. Terrain edits arrive as ordinary tile updates, which already carry the
 terrain byte; this is how water-nuke craters reach the screen today.
 
 The editor has two tabs over the same view and engine, split by what a
-published map keeps (see "Maps"); switching throws nothing away, and a tool
-the new tab doesn't have falls back to Move:
+published map keeps (see "Maps"); switching throws nothing away. One panel,
+top right, holds the tab's tools as tabs of its own, with undo and redo. A
+tool the new tab doesn't have falls back to its first, except that Nations
+stays Nations. The right and middle buttons, and two fingers, move the camera
+with any tool, and a drag with the units tool or on the Terrain tab's
+Nations moves it too.
 
-- **Terrain**: the terrain brush, the spawn tool and the map's width and
-  height. The nations panel lists the map's nations (`mapNations`), and
-  edits the picked one's name and flag, moves it or removes it. Each map
-  nation has a marker at its spawn, labelled with its name, the picked one
-  highlighted. A click with the spawn tool on land adds a map nation there,
-  named "Nation n" with no flag, and picks it. A click on a marker picks
-  it, and dragging a marker moves it to the land it is dropped on. The
-  panel's Move button makes the next land click move the picked one
-  instead. Territory, structures and warships are hidden (the renderer's
+- **Terrain**: the terrain brush, with the map's width and height, and
+  Nations, which lists the map's nations (`mapNations`) and edits the picked
+  one's name and flag or removes it. Each map nation has a marker at its
+  spawn, labelled with its name, the picked one highlighted. A click on land
+  adds a map nation there, named "Nation n" with no flag, and picks it. A
+  click on a marker picks it, dragging a marker moves it to the land it is
+  dropped on, and a right click on land moves the picked one there.
+  Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
   like the published map.
-- **Scenario**: the territory brush and the units tool. The nations panel
-  lists the scenario's nations and edits their name, flag, troops, gold,
-  playable and allies. The Settings button is on this tab.
+- **Scenario**: Nations and the units tool. Nations lists the scenario's
+  nations and edits their name, flag, troops, gold, playable and allies; the
+  brush paints the picked one's territory, or erases with Nobody picked. The
+  Settings button is on this tab.
 
 The units tool places a unit of the picked type, a structure or a warship;
 a click on or near a unit of any type removes the nearest, and a drag pans.
@@ -289,11 +293,11 @@ level 1) and nothing more: the in-game spacing between structures
 author may place structures closer than a player could build them.
 
 A warship goes on the clicked water tile, for the nation picked in the
-nations panel. With no nation picked, on land, with warships disabled or at
+units tool, which is the one Nations has picked. With no nation picked, on land, with warships disabled or at
 `MAX_WARSHIPS` it places nothing and says why. Warships
 render as in game, from the engine's unit updates.
 
-The nations panel lists, under the picked nation, every other nation with a
+The Scenario tab's Nations lists, under the picked nation, every other nation with a
 checkbox for an alliance between the two at the start; each change is one
 undo step. The list is hidden when the settings turn alliances off.
 

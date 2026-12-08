@@ -1,11 +1,12 @@
 /**
  * The scenario editor's Terrain and Scenario tabs: which tools and nations
- * each shows, the tool a switch keeps, the Terrain tab's map nations and
- * their markers, and what Play starts on each. The editor engine and
+ * each shows in the one panel, the tool a switch keeps, the Terrain tab's
+ * map nations and their markers, and what Play starts on each. The editor engine and
  * renderer don't run in jsdom, so the test opens the editor on a document by
  * setting the state a session would.
  */
 
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock(
@@ -201,7 +202,7 @@ function lookAtMap(el: Editor): Internals {
   return editor;
 }
 
-function pointer(x: number, y: number) {
+function pointer(x: number, y: number, button = 0) {
   return {
     currentTarget: {
       setPointerCapture() {},
@@ -209,8 +210,8 @@ function pointer(x: number, y: number) {
     },
     pointerId: 1,
     pointerType: "mouse",
-    button: 0,
-    buttons: 1,
+    button,
+    buttons: button === 2 ? 2 : 1,
     clientX: x,
     clientY: y,
   };
@@ -227,10 +228,10 @@ describe("the scenario editor's tabs", () => {
       el.querySelector('[data-tab="terrain"]')!.getAttribute("aria-selected"),
     ).toBe("true");
     expect(tools(el)).toEqual([
-      "scenario_editor.tool_pan",
       "scenario_editor.tool_terrain",
-      "scenario_editor.tool_spawn",
+      "scenario_editor.tool_nations",
     ]);
+    expect(pressed(el)).toBe("scenario_editor.tool_terrain");
     expect(button(el, "scenario_editor.resize")).toBeDefined();
     expect(button(el, "scenario_editor.settings")).toBeUndefined();
     // The territory brush's eraser is a scenario thing.
@@ -241,8 +242,7 @@ describe("the scenario editor's tabs", () => {
     const el = await open();
     await tab(el, "scenario");
     expect(tools(el)).toEqual([
-      "scenario_editor.tool_pan",
-      "scenario_editor.tool_territory",
+      "scenario_editor.tool_nations",
       "scenario_editor.tool_units",
     ]);
     expect(button(el, "scenario_editor.resize")).toBeUndefined();
@@ -255,17 +255,21 @@ describe("the scenario editor's tabs", () => {
 
   it("lists the map's nations on Terrain and the scenario's on Scenario", async () => {
     const el = await open();
+    // In the one panel, under Nations.
+    expect(button(el, "Alpha")).toBeUndefined();
+    await click(el, button(el, "scenario_editor.tool_nations"));
     expect(button(el, "North")).toBeUndefined();
     await click(el, button(el, "Alpha"));
     expect(text(el)).toContain("scenario_editor.name");
     expect(text(el)).toContain("scenario_editor.flag");
     expect(text(el)).toContain("scenario_editor.spawn_at");
-    expect(button(el, "scenario_editor.spawn_move")).toBeDefined();
     for (const field of ["troops", "gold", "playable", "allies"]) {
       expect(text(el)).not.toContain(`scenario_editor.${field}`);
     }
 
+    // Nations stays picked.
     await tab(el, "scenario");
+    expect(pressed(el)).toBe("scenario_editor.tool_nations");
     expect(button(el, "Alpha")).toBeUndefined();
     await click(el, button(el, "North"));
     expect(text(el)).toContain("scenario_editor.name");
@@ -280,6 +284,7 @@ describe("the scenario editor's tabs", () => {
     const el = await open();
     const session = el as unknown as Session;
     const nations = structuredClone(session.doc!.nations);
+    await click(el, button(el, "scenario_editor.tool_nations"));
     await click(el, button(el, "Alpha"));
     await click(el, button(el, "scenario_editor.remove_nation"));
     expect(session.doc!.mapNations.map((n) => n.id)).toEqual(["BETA0001"]);
@@ -295,7 +300,7 @@ describe("the scenario editor's tabs", () => {
   it("adds a map nation where the spawn tool clicks land, and picks it", async () => {
     const el = await open();
     const editor = lookAtMap(el);
-    await click(el, button(el, "scenario_editor.tool_spawn"));
+    await click(el, button(el, "scenario_editor.tool_nations"));
     expect(text(el)).toContain("scenario_editor.spawn_add_hint");
 
     // Water: nothing, and why.
@@ -316,37 +321,44 @@ describe("the scenario editor's tabs", () => {
     expect(editor.doc!.mapNations).toHaveLength(2);
   });
 
-  it("moves the picked map nation to the next land click after Move", async () => {
+  it("moves the picked map nation where a right click lands", async () => {
     const el = await open();
     const editor = lookAtMap(el);
-    await click(el, button(el, "Beta"));
-    await click(el, button(el, "scenario_editor.spawn_move"));
-    expect(pressed(el)).toBe("scenario_editor.tool_spawn");
-    expect(
-      button(el, "scenario_editor.spawn_move")!.getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(text(el)).toContain("scenario_editor.spawn_move_hint");
+    const rightClick = async (x: number, y: number) => {
+      editor.onPointerDown(pointer(x, y, 2));
+      editor.onPointerUp(pointer(x, y, 2));
+      await el.updateComplete;
+    };
+    await click(el, button(el, "scenario_editor.tool_nations"));
 
-    // Water: Beta stays, and Move is still on.
-    editor.clickSpawn(60.5, 80.5, RECT);
-    await el.updateComplete;
+    // Nobody picked: nothing.
+    await rightClick(60.5, 40.5);
+    expect(editor.doc!.mapNations.map((n) => n.spawn)).toEqual([
+      5 * W + 5,
+      30 * W + 30,
+    ]);
+
+    await click(el, button(el, "Beta"));
+    // Water: Beta stays, and why.
+    await rightClick(60.5, 80.5);
     expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
     expect(text(el)).toContain("scenario_editor.spawn_land");
 
-    editor.clickSpawn(60.5, 40.5, RECT);
-    await el.updateComplete;
+    await rightClick(60.5, 40.5);
     expect(editor.doc!.mapNations).toHaveLength(2);
     expect(editor.doc!.mapNations[1].spawn).toBe(40 * W + 60);
-    expect(text(el)).toContain("scenario_editor.spawn_add_hint");
+    expect(text(el)).not.toContain("scenario_editor.spawn_land");
     editor.editor!.undo();
     expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
 
-    // Move goes before picking: a click in reach of Alpha's marker moves
-    // Beta there.
-    await click(el, button(el, "scenario_editor.spawn_move"));
-    editor.onPointerDown(pointer(6.5, 5.5));
-    editor.onPointerUp(pointer(6.5, 5.5));
-    await el.updateComplete;
+    // A right drag pans, and moves nothing.
+    editor.onPointerDown(pointer(60.5, 40.5, 2));
+    editor.onPointerMove(pointer(80.5, 40.5, 2));
+    editor.onPointerUp(pointer(80.5, 40.5, 2));
+    expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
+
+    // Right on Alpha's marker: Beta moves there, and stays picked.
+    await rightClick(6.5, 5.5);
     expect(editor.doc!.mapNations[1].spawn).toBe(5 * W + 6);
     expect(editor.doc!.mapNations[0].spawn).toBe(5 * W + 5);
     expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
@@ -355,7 +367,7 @@ describe("the scenario editor's tabs", () => {
   it("moves a map nation its marker is dragged, and picks one clicked", async () => {
     const el = await open();
     const editor = lookAtMap(el);
-    await click(el, button(el, "scenario_editor.tool_spawn"));
+    await click(el, button(el, "scenario_editor.tool_nations"));
     editor.onPointerDown(pointer(5.5, 5.5));
     editor.onPointerMove(pointer(25.5, 15.5));
     // It lands where the pointer lifts, not where it last moved.
@@ -382,7 +394,7 @@ describe("the scenario editor's tabs", () => {
       spawn: 5 * W + 5,
     });
     editor.editor!.commit();
-    await click(el, button(el, "scenario_editor.tool_spawn"));
+    await click(el, button(el, "scenario_editor.tool_nations"));
     for (const name of ["Alpha", "Beta"]) {
       await click(el, button(el, name));
       editor.onPointerDown(pointer(5.5, 5.5));
@@ -392,21 +404,45 @@ describe("the scenario editor's tabs", () => {
     }
   });
 
-  it("drops a tool the new tab doesn't have to Move, and keeps Move", async () => {
+  it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
-    await click(el, button(el, "scenario_editor.tool_terrain"));
     expect(pressed(el)).toBe("scenario_editor.tool_terrain");
     await tab(el, "scenario");
-    expect(pressed(el)).toBe("scenario_editor.tool_pan");
+    expect(pressed(el)).toBe("scenario_editor.tool_nations");
 
     await click(el, button(el, "scenario_editor.tool_units"));
     await tab(el, "terrain");
-    expect(pressed(el)).toBe("scenario_editor.tool_pan");
+    expect(pressed(el)).toBe("scenario_editor.tool_terrain");
 
     expect(toolOnTab("spawn", "terrain")).toBe("spawn");
-    expect(toolOnTab("spawn", "scenario")).toBe("pan");
+    expect(toolOnTab("spawn", "scenario")).toBe("territory");
     expect(toolOnTab("territory", "scenario")).toBe("territory");
-    expect(toolOnTab("territory", "terrain")).toBe("pan");
+    expect(toolOnTab("territory", "terrain")).toBe("spawn");
+    expect(toolOnTab("units", "terrain")).toBe("terrain");
+    expect(toolOnTab("terrain", "scenario")).toBe("territory");
+  });
+
+  it("picks the warship's nation in the units tool", async () => {
+    const el = await open();
+    await tab(el, "scenario");
+    await click(el, button(el, "scenario_editor.tool_units"));
+    const type = el.querySelector<HTMLSelectElement>("select")!;
+    type.value = String(UnitType.Warship);
+    type.dispatchEvent(new Event("change"));
+    await el.updateComplete;
+    const owner = el.querySelectorAll<HTMLSelectElement>("select")[1];
+    expect([...owner.options].map((o) => o.textContent!.trim())).toEqual([
+      "scenario_editor.no_nation",
+      "North",
+      "South",
+      "Nowhere",
+    ]);
+    owner.value = "SOUTH001";
+    owner.dispatchEvent(new Event("change"));
+    await el.updateComplete;
+    // The same pick as Nations'.
+    await click(el, button(el, "scenario_editor.tool_nations"));
+    expect(button(el, "South")!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("marks each map nation's spawn on the Terrain tab only", async () => {
@@ -437,7 +473,7 @@ describe("the scenario editor's tabs", () => {
     });
     session.editor!.commit();
     // Any render reads the document again.
-    await click(el, button(el, "Beta"));
+    await click(el, button(el, "scenario_editor.tool_nations"));
     const beta = el.querySelector<HTMLElement>(
       '[data-spawn-marker="BETA0001"]',
     )!;
