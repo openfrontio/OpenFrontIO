@@ -362,6 +362,11 @@ describe("the scenario editor's tabs", () => {
     expect(editor.doc!.mapNations[1].spawn).toBe(5 * W + 6);
     expect(editor.doc!.mapNations[0].spawn).toBe(5 * W + 5);
     expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
+
+    // The picked nation gone: a right click adds no nation in its place.
+    editor.editor!.apply({ type: "remove_map_nation", id: "BETA0001" });
+    await rightClick(60.5, 40.5);
+    expect(editor.doc!.mapNations.map((n) => n.id)).toEqual(["ALPHA001"]);
   });
 
   it("moves a map nation its marker is dragged, and picks one clicked", async () => {

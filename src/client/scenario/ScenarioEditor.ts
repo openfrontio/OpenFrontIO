@@ -1626,10 +1626,12 @@ export class ScenarioEditor extends LitElement {
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      const moving = click.button === 2 ? this.selectedMapNation() : null;
-      if (moving !== null)
-        this.moveMapNation(moving.id, click.x, click.y, rect);
-      else if (this.tool === "spawn") this.clickSpawn(click.x, click.y, rect);
+      if (click.button === 2) {
+        // The picked nation may be gone (removed, undone): then do nothing.
+        const moving = this.selectedMapNation();
+        if (moving !== null)
+          this.moveMapNation(moving.id, click.x, click.y, rect);
+      } else if (this.tool === "spawn") this.clickSpawn(click.x, click.y, rect);
       else this.clickUnit(click.x, click.y, rect);
     }
     this.gestures?.up(e.pointerId);
