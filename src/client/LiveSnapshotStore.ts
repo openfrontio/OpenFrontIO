@@ -19,6 +19,7 @@ export interface StoredLiveSnapshot {
   savedAt: number;
   compressed: boolean;
   bytes: Uint8Array;
+  playerAlive?: boolean;
 }
 
 interface StoredLiveSnapshotMeta {
@@ -27,6 +28,13 @@ interface StoredLiveSnapshotMeta {
   gitCommit: string;
   savedAt: number;
   generation?: string;
+  playerAlive?: boolean;
+}
+
+export interface RejoinableSnapshotMeta {
+  gameID: GameID;
+  tick: number;
+  savedAt: number;
 }
 
 interface StoredLiveSnapshotBlob {
@@ -172,6 +180,7 @@ export class LiveSnapshotStore {
         gitCommit: record.gitCommit,
         savedAt: record.savedAt,
         generation: generateID(),
+        playerAlive: record.playerAlive ?? true,
       };
       const blob: StoredLiveSnapshotBlob = {
         compressed: record.compressed,
@@ -281,6 +290,82 @@ export class LiveSnapshotStore {
       await txDone;
     } catch (err) {
       console.warn("live snapshot store: conditional delete failed", err);
+    }
+  }
+
+  /**
+   * Lists metadata for snapshots that are eligible for the homepage rejoin
+   * prompt (matching `expectedGitCommit`, not expired, positive tick, and the
+   * player was still alive when last seen), sorted newest-first by `savedAt`.
+   * Reads only `META_STORE` so snapshot payloads are never deserialized.
+   * Expired or commit-mismatched entries are pruned opportunistically.
+   */
+  async listRejoinableMeta(
+    expectedGitCommit: string,
+  ): Promise<RejoinableSnapshotMeta[]> {
+    if (!expectedGitCommit) return [];
+    const db = await this.getDb();
+    if (db === null) return [];
+    try {
+      const tx = db.transaction([META_STORE], "readonly");
+      const allMeta = (await request(
+        tx.objectStore(META_STORE).getAll(),
+      )) as StoredLiveSnapshotMeta[];
+      const now = this.now();
+      const eligible: RejoinableSnapshotMeta[] = [];
+      const stale: StoredLiveSnapshotMeta[] = [];
+      for (const entry of allMeta) {
+        const expired = now - entry.savedAt > LIVE_SNAPSHOT_TTL_MS;
+        const commitMismatch = entry.gitCommit !== expectedGitCommit;
+        if (expired || commitMismatch || entry.tick <= 0) {
+          stale.push(entry);
+          continue;
+        }
+        if (entry.playerAlive === false) {
+          continue;
+        }
+        eligible.push({
+          gameID: entry.gameID,
+          tick: entry.tick,
+          savedAt: entry.savedAt,
+        });
+      }
+      if (stale.length > 0) {
+        await Promise.all(
+          stale.map((entry) =>
+            this.deleteIfGeneration(entry.gameID, entry.generation),
+          ),
+        );
+      }
+      eligible.sort((a, b) => b.savedAt - a.savedAt);
+      return eligible;
+    } catch (err) {
+      console.warn("live snapshot store: listRejoinableMeta failed", err);
+      return [];
+    }
+  }
+
+  /**
+   * Marks an existing snapshot's metadata as `playerAlive: false` so dead
+   * players are not prompted to rejoin on the homepage, while keeping the
+   * snapshot blob intact for fast manual reload of `/game/<id>`.
+   */
+  async markPlayerDead(gameID: GameID): Promise<void> {
+    const db = await this.getDb();
+    if (db === null) return;
+    try {
+      const tx = db.transaction([META_STORE], "readwrite");
+      const txDone = done(tx);
+      const metaStore = tx.objectStore(META_STORE);
+      const current = (await request(metaStore.get(gameID))) as
+        | StoredLiveSnapshotMeta
+        | undefined;
+      if (current !== undefined && current.playerAlive !== false) {
+        metaStore.put({ ...current, playerAlive: false });
+      }
+      await txDone;
+    } catch (err) {
+      console.warn("live snapshot store: markPlayerDead failed", err);
     }
   }
 

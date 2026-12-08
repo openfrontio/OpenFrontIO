@@ -67,6 +67,7 @@ import {
   TickMetricsEvent,
   ToggleRenderDebugGuiEvent,
 } from "./InputHandler";
+import { clearIntentionalGameExit } from "./LiveSnapshotRejoinPrompt";
 import { LiveSnapshotScheduler } from "./LiveSnapshotScheduler";
 import {
   type LoadedLiveSnapshot,
@@ -1204,6 +1205,14 @@ export class ClientGameRunner {
   private healthIndicators: GameHealthIndicators | null = null;
   private liveSnapshotScheduler: LiveSnapshotScheduler | null = null;
   private lastTick = 0;
+  private wasAliveForSnapshot = false;
+
+  private isPlayerAliveForSnapshot(): boolean {
+    return (
+      !(this.gameView.config()?.isIntentionalSpectator?.() ?? false) &&
+      (this.gameView.myPlayer?.()?.isAlive?.() ?? false)
+    );
+  }
 
   private onVisibilityChangeForSnapshot = (): void => {
     if (
@@ -1318,10 +1327,14 @@ export class ClientGameRunner {
     this.healthTimer = setInterval(this.updateHealth, 250);
     document.addEventListener("visibilitychange", this.updateHealth);
     if (!this.transport.isLocal && !this.gameView.config().isReplay()) {
+      clearIntentionalGameExit(this.lobby.gameID);
+      this.wasAliveForSnapshot = false;
       this.liveSnapshotScheduler = new LiveSnapshotScheduler(
         this.lobby.gameID,
         ClientEnv.gitCommit(),
         this.worker,
+        liveSnapshotStore,
+        { isPlayerAlive: () => this.isPlayerAliveForSnapshot() },
       );
       document.addEventListener(
         "visibilitychange",
@@ -1389,6 +1402,15 @@ export class ClientGameRunner {
       if (gu.updates[GameUpdateType.Win]?.length) {
         this.invalidateLiveSnapshots();
       } else if (!this.gameView.gameOver?.()) {
+        if (this.liveSnapshotScheduler && !this.gameView.inSpawnPhase()) {
+          const alive = this.isPlayerAliveForSnapshot();
+          if (alive) {
+            this.wasAliveForSnapshot = true;
+          } else if (this.wasAliveForSnapshot) {
+            this.wasAliveForSnapshot = false;
+            void liveSnapshotStore.markPlayerDead(this.lobby.gameID);
+          }
+        }
         this.liveSnapshotScheduler?.onTick({
           tick: gu.tick,
           inSpawnPhase: this.gameView.inSpawnPhase(),

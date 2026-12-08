@@ -15,6 +15,7 @@ import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
 import { stripVersionPrefix } from "@openfront/shared/ServerList";
 import { ClientEnv } from "./ClientEnv";
 import type { KeyboardLayoutMap } from "./KeyboardLayout";
+import { recordIntentionalGameExit } from "./LiveSnapshotRejoinPrompt";
 import { pagePin } from "./PagePin";
 import { isRTL, translateText } from "./Translate";
 
@@ -935,6 +936,7 @@ export function returnFromGameTo(hash: string | null): void {
  * hash wouldn't reload, so the return sets the URL and reloads.
  */
 export function exitGame(): void {
+  recordIntentionalGameExit();
   if (gameReturnHash === null) {
     window.location.href = homeHref();
     return;

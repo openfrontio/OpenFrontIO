@@ -3016,6 +3016,12 @@
     "delete_unit_title": "Delete Unit",
     "upgrade_x": "Upgrade x{amount}"
   },
+  "rejoin_snapshot_prompt": {
+    "body": "It looks like you left an active game. Would you like to rejoin?",
+    "dismiss": "Dismiss",
+    "heading": "Game Still In Progress",
+    "rejoin": "Rejoin"
+  },
   "relation": {
     "default": "Default",
     "distrustful": "Distrustful",

@@ -207,4 +207,80 @@ describe("LiveSnapshotStore", () => {
       expect(loaded?.tick).toBe(200 + i);
     }
   });
+
+  it("lists rejoinable metadata newest-first, filters dead players, and prunes stale entries", async () => {
+    let now = 1_000_000;
+    const { factory, getSnapshotBlobGetAllCalls } = makeMemoryIdb();
+    const store = new LiveSnapshotStore(factory, () => now);
+
+    // 1. Stale commit snapshot (should be pruned)
+    await store.save({
+      gameID: "game_old_commit",
+      tick: 300,
+      gitCommit: "commit_old",
+      savedAt: now,
+      compressed: false,
+      bytes: new Uint8Array([1]),
+      playerAlive: true,
+    });
+    // 2. Alive player (older)
+    now += 1000;
+    await store.save({
+      gameID: "game_alive_1",
+      tick: 400,
+      gitCommit: "commit_a",
+      savedAt: now,
+      compressed: false,
+      bytes: new Uint8Array([2]),
+      playerAlive: true,
+    });
+    // 3. Dead player (should not be listed for prompt, but blob stays loadable)
+    now += 1000;
+    await store.save({
+      gameID: "game_dead",
+      tick: 500,
+      gitCommit: "commit_a",
+      savedAt: now,
+      compressed: false,
+      bytes: new Uint8Array([3]),
+      playerAlive: false,
+    });
+
+    const listed = await store.listRejoinableMeta("commit_a");
+    expect(getSnapshotBlobGetAllCalls()).toBe(0);
+    expect(listed.map((m) => m.gameID)).toEqual(["game_alive_1"]);
+
+    // Commit-mismatched entry was pruned.
+    expect(await store.load("game_old_commit", "commit_old")).toBeNull();
+    // Dead player's snapshot blob is still preserved for manual /game/<id> reload.
+    expect((await store.load("game_dead", "commit_a"))?.tick).toBe(500);
+  });
+
+  it("markPlayerDead suppresses rejoin prompt while keeping snapshot loadable", async () => {
+    const now = 1_000_000;
+    const { factory } = makeMemoryIdb();
+    const store = new LiveSnapshotStore(factory, () => now);
+
+    await store.save({
+      gameID: "game_live",
+      tick: 350,
+      gitCommit: "commit_a",
+      savedAt: now,
+      compressed: false,
+      bytes: new Uint8Array([4, 5]),
+      playerAlive: true,
+    });
+
+    expect(
+      (await store.listRejoinableMeta("commit_a")).map((m) => m.gameID),
+    ).toEqual(["game_live"]);
+
+    await store.markPlayerDead("game_live");
+
+    expect(await store.listRejoinableMeta("commit_a")).toEqual([]);
+    // Still loadable if the player manually refreshes /game/game_live.
+    const loaded = await store.load("game_live", "commit_a");
+    expect(loaded?.tick).toBe(350);
+    expect(loaded?.bytes).toEqual(new Uint8Array([4, 5]));
+  });
 });

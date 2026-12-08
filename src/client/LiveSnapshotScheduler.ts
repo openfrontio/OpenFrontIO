@@ -47,9 +47,11 @@ export interface LiveSnapshotSchedulerConfig {
   tickWindowSize?: number;
   /** Minimum staleness before capturing on tab hide (ms). */
   hideMinAgeMs?: number;
+  /** Returns whether the local player is still an alive participant. */
+  isPlayerAlive?: () => boolean;
 }
 
-const DEFAULTS: Required<LiveSnapshotSchedulerConfig> = {
+const DEFAULTS: Required<Omit<LiveSnapshotSchedulerConfig, "isPlayerAlive">> = {
   baseIntervalMs: 30_000,
   maxIntervalMs: 120_000,
   minTick: 200,
@@ -177,7 +179,10 @@ class WorkerSnapshotEncoder implements SnapshotEncoder {
  *    instance for binary encoding + gzip, then persists to IndexedDB.
  */
 export class LiveSnapshotScheduler {
-  private readonly cfg: Required<LiveSnapshotSchedulerConfig>;
+  private readonly cfg: Required<
+    Omit<LiveSnapshotSchedulerConfig, "isPlayerAlive">
+  >;
+  private readonly isPlayerAlive: () => boolean;
   private readonly encoder: SnapshotEncoder;
   private readonly tickSamples: number[] = [];
   private tickSampleIdx = 0;
@@ -202,6 +207,7 @@ export class LiveSnapshotScheduler {
     private readonly now: () => number = () => Date.now(),
   ) {
     this.cfg = { ...DEFAULTS, ...config };
+    this.isPlayerAlive = config.isPlayerAlive ?? (() => true);
     this.targetIntervalMs = this.cfg.baseIntervalMs;
     const startNow = this.now();
     this.lastAttemptAt = startNow;
@@ -397,6 +403,7 @@ export class LiveSnapshotScheduler {
           savedAt: this.now(),
           compressed: encoded.compressed,
           bytes: encoded.bytes,
+          playerAlive: this.isPlayerAlive(),
         });
         this.pendingSave = saveTask;
         try {
