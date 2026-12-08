@@ -357,7 +357,7 @@
   "id": "Ohio",
   "map": {
     "height": 960,
-    "num_land_tiles": 493517,
+    "num_land_tiles": 493505,
     "width": 864
   },
   "map16x": {
@@ -367,7 +367,7 @@
   },
   "map4x": {
     "height": 480,
-    "num_land_tiles": 121140,
+    "num_land_tiles": 121137,
     "width": 432
   },
   "name": "Ohio",

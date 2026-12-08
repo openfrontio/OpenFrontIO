@@ -357,17 +357,17 @@
   "id": "OhioSmall",
   "map": {
     "height": 640,
-    "num_land_tiles": 217754,
+    "num_land_tiles": 217921,
     "width": 576
   },
   "map16x": {
     "height": 160,
-    "num_land_tiles": 12588,
+    "num_land_tiles": 12627,
     "width": 144
   },
   "map4x": {
     "height": 320,
-    "num_land_tiles": 52982,
+    "num_land_tiles": 53058,
     "width": 288
   },
   "name": "Ohio (Small)",
