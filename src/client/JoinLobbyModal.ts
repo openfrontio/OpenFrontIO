@@ -225,7 +225,15 @@ export class JoinLobbyModal extends BaseModal {
     const copy = canShare
       ? html`<copy-button .lobbyId=${this.currentLobbyId}></copy-button>`
       : undefined;
-    const invite = canShare ? inviteFriendsButton() : undefined;
+    const capturedLobbyId = this.currentLobbyId;
+    const invite =
+      canShare && capturedLobbyId
+        ? inviteFriendsButton({
+            lobbyId: capturedLobbyId,
+            isStillInLobby: () =>
+              this.isOpen() && this.currentLobbyId === capturedLobbyId,
+          })
+        : undefined;
     return modalHeader({
       // titleContent (not title) so boost and the bell can sit at the right edge of the
       // title row via ml-auto, next to the copy/invite cluster.
@@ -897,6 +905,11 @@ export class JoinLobbyModal extends BaseModal {
   }
 
   protected onClose(): void {
+    (
+      document.querySelector("invite-lobby-modal") as
+        | (HTMLElement & { close?: () => void })
+        | null
+    )?.close?.();
     this.hostedLobbySocket.stop();
     this.hostedLobbies = [];
     this.hostedLobbiesLoaded = false;
