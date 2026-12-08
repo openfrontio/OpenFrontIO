@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CrosshairPass } from "../../../src/client/render/gl/passes/CrosshairPass";
+import { createRenderSettings } from "../../../src/client/render/gl/RenderSettings";
 import {
   UT_ATOM_BOMB,
   UT_HYDROGEN_BOMB,
@@ -30,6 +31,12 @@ function createMockGl() {
       uniform: "uStatusAtlas",
     } as unknown as WebGLUniformLocation,
     uHasAtlas: { uniform: "uHasAtlas" } as unknown as WebGLUniformLocation,
+    uBadgeOutlinePx: {
+      uniform: "uBadgeOutlinePx",
+    } as unknown as WebGLUniformLocation,
+    uBadgeOutlineAlpha: {
+      uniform: "uBadgeOutlineAlpha",
+    } as unknown as WebGLUniformLocation,
   };
 
   const mock = {
@@ -157,7 +164,7 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
   it("draws top-right betrayal shield badge for MIRV when rangeWarning is traitor", () => {
     const atlas = stubAtlasImage();
     const { gl, uniforms, uniform1f, uniform2f, drawArrays } = createMockGl();
-    const pass = new CrosshairPass(gl);
+    const pass = new CrosshairPass(gl, createRenderSettings());
     const camera = new Float32Array(9);
 
     pass.updateGhostPreview(makePreview(UT_MIRV, "traitor"));
@@ -185,7 +192,7 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
   it("does not draw betrayal badge for MIRV when rangeWarning is none or for Warship", () => {
     const atlas = stubAtlasImage();
     const { gl, drawArrays } = createMockGl();
-    const pass = new CrosshairPass(gl);
+    const pass = new CrosshairPass(gl, createRenderSettings());
     atlas.triggerLoad();
     const camera = new Float32Array(9);
 
@@ -209,7 +216,7 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
     (ghostType) => {
       const atlas = stubAtlasImage();
       const { gl, uniforms, uniform1f, uniform2f, drawArrays } = createMockGl();
-      const pass = new CrosshairPass(gl);
+      const pass = new CrosshairPass(gl, createRenderSettings());
       atlas.triggerLoad();
       const camera = new Float32Array(9);
 
@@ -229,7 +236,7 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
     (ghostType) => {
       const atlas = stubAtlasImage();
       const { gl, drawArrays } = createMockGl();
-      const pass = new CrosshairPass(gl);
+      const pass = new CrosshairPass(gl, createRenderSettings());
       atlas.triggerLoad();
       const camera = new Float32Array(9);
 
@@ -245,7 +252,7 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
   it("draws nothing for a traitor bomb before the status atlas loads", () => {
     stubAtlasImage();
     const { gl, drawArrays } = createMockGl();
-    const pass = new CrosshairPass(gl);
+    const pass = new CrosshairPass(gl, createRenderSettings());
 
     pass.updateGhostPreview(makePreview(UT_ATOM_BOMB, "traitor"));
     drawFrame(pass, new Float32Array(9));
@@ -256,7 +263,7 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
   it("draw() leaves the badge to drawBetrayalBadge, so it can be layered above structures", () => {
     const atlas = stubAtlasImage();
     const { gl, uniforms, uniform1f, drawArrays } = createMockGl();
-    const pass = new CrosshairPass(gl);
+    const pass = new CrosshairPass(gl, createRenderSettings());
     atlas.triggerLoad();
     const camera = new Float32Array(9);
 
@@ -271,14 +278,14 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
     expect(drawArrays).not.toHaveBeenCalled();
     pass.drawBetrayalBadge(camera);
     expect(drawArrays).toHaveBeenCalledTimes(1);
-    expect(uniform1f).toHaveBeenLastCalledWith(uniforms.uAlpha, 0.8);
+    expect(uniform1f).toHaveBeenCalledWith(uniforms.uAlpha, 0.8);
   });
 
   it("drawBetrayalBadge sets its own camera and viewport and restores TEXTURE0", () => {
     const atlas = stubAtlasImage();
     const { gl, uniforms, uniform2f, activeTexture, uniformMatrix3fv } =
       createMockGl();
-    const pass = new CrosshairPass(gl);
+    const pass = new CrosshairPass(gl, createRenderSettings());
     atlas.triggerLoad();
     const camera = new Float32Array(9);
 
@@ -299,7 +306,7 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
   it("blocked flash restores TEXTURE0 after binding the status atlas", () => {
     const atlas = stubAtlasImage();
     const { gl, activeTexture } = createMockGl();
-    const pass = new CrosshairPass(gl);
+    const pass = new CrosshairPass(gl, createRenderSettings());
     atlas.triggerLoad();
 
     pass.triggerBlockedFlash(3, 2);
@@ -308,5 +315,31 @@ describe("CrosshairPass betrayal badge (MIRV, atom and hydrogen bombs)", () => {
 
     expect(activeTexture).toHaveBeenCalledWith(gl.TEXTURE1);
     expect(activeTexture).toHaveBeenLastCalledWith(gl.TEXTURE0);
+  });
+
+  it("reads badge size, gaps, opacity and outline from render settings", () => {
+    const atlas = stubAtlasImage();
+    const { gl, uniforms, uniform1f, uniform2f } = createMockGl();
+    const settings = createRenderSettings();
+    const pass = new CrosshairPass(gl, settings);
+    atlas.triggerLoad();
+    const camera = new Float32Array(9);
+    pass.updateGhostPreview(makePreview(UT_HYDROGEN_BOMB, "traitor"));
+
+    Object.assign(settings.betrayalBadge, {
+      halfSizePx: 20,
+      gapXPx: 4,
+      gapYPx: 6,
+      alpha: 0.5,
+      outlineTexels: 5,
+      outlineAlpha: 0.9,
+    });
+    pass.drawBetrayalBadge(camera);
+
+    expect(uniform2f).toHaveBeenCalledWith(uniforms.uScreenOffset, 24, 26);
+    expect(uniform1f).toHaveBeenCalledWith(uniforms.uHalfSize, 20);
+    expect(uniform1f).toHaveBeenCalledWith(uniforms.uAlpha, 0.5);
+    expect(uniform1f).toHaveBeenCalledWith(uniforms.uBadgeOutlinePx, 5);
+    expect(uniform1f).toHaveBeenCalledWith(uniforms.uBadgeOutlineAlpha, 0.9);
   });
 });

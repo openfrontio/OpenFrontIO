@@ -9,6 +9,8 @@ uniform float uAlpha;
 
 uniform sampler2D uStatusAtlas;
 uniform float uHasAtlas;
+uniform float uBadgeOutlinePx;    // betrayal badge outline reach, in atlas texels
+uniform float uBadgeOutlineAlpha; // betrayal badge outline strength (0–1)
 
 out vec4 fragColor;
 
@@ -39,12 +41,12 @@ void main() {
 
     // Subtle 8-ring dark outline for legibility over red/dark territory
     vec2 uStatusTexel = vec2(1.0 / 768.0, 1.0 / 1024.0);
-    vec2 sampleStep = uStatusTexel * 3.0;
+    vec2 sampleStep = uStatusTexel * uBadgeOutlinePx;
     float ring = 0.0;
     for (int i = 0; i < 8; i++) {
       ring = max(ring, texture(uStatusAtlas, atlasUV + kRing[i] * sampleStep).a);
     }
-    float outlineA = ring * (1.0 - iconTexel.a) * 0.65;
+    float outlineA = ring * (1.0 - iconTexel.a) * uBadgeOutlineAlpha;
     float finalAlpha = max(iconTexel.a, outlineA);
     if (finalAlpha < 0.01) discard;
     vec3 finalCol = mix(OUTLINE_BLACK, iconTexel.rgb, iconTexel.a / finalAlpha);

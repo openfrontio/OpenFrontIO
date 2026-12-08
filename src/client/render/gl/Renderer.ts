@@ -577,7 +577,7 @@ export class GPURenderer {
     this.samRadiusPass.setPaletteData(paletteData);
 
     // --- Crosshair (warship placement) ---
-    this.crosshairPass = new CrosshairPass(gl);
+    this.crosshairPass = new CrosshairPass(gl, this.settings);
 
     // --- Remaining passes (unchanged from v1) ---
     this.structurePass = new StructurePass(

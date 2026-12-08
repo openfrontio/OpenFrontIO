@@ -18,6 +18,7 @@ import {
   UT_MIRV,
   UT_WARSHIP,
 } from "../../types";
+import type { RenderSettings } from "../RenderSettings";
 import { createProgram } from "../utils/GlUtils";
 
 import fragSrc from "../shaders/crosshair/crosshair.frag.glsl?raw";
@@ -29,12 +30,6 @@ const statusAtlasUrl = assetUrl("atlases/status-atlas.png");
 
 /** Half-size of the crosshair quad in screen pixels. */
 const CROSSHAIR_PX = 20;
-const BETRAYAL_BADGE_HALF_PX = 14;
-// Offsets grow with the badge so the gap between the cursor and the badge's
-// nearest edges stays 7px horizontally and 11px vertically.
-const BETRAYAL_BADGE_OFFSET_X_PX = 7 + BETRAYAL_BADGE_HALF_PX;
-const BETRAYAL_BADGE_OFFSET_Y_PX = 11 + BETRAYAL_BADGE_HALF_PX;
-const BETRAYAL_BADGE_ALPHA = 0.8;
 const QUAD_VERTS = new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]);
 
 export class CrosshairPass {
@@ -52,6 +47,9 @@ export class CrosshairPass {
   private uAlpha: WebGLUniformLocation;
   private uStatusAtlas: WebGLUniformLocation;
   private uHasAtlas: WebGLUniformLocation;
+  private uBadgeOutlinePx: WebGLUniformLocation;
+  private uBadgeOutlineAlpha: WebGLUniformLocation;
+  private settings: RenderSettings;
 
   private statusAtlasTex: WebGLTexture | null = null;
   private disposed = false;
@@ -70,8 +68,9 @@ export class CrosshairPass {
     duration: number;
   } | null = null;
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, settings: RenderSettings) {
     this.gl = gl;
+    this.settings = settings;
     this.program = createProgram(gl, vertSrc, fragSrc, "CrosshairPass");
 
     this.uCamera = gl.getUniformLocation(this.program, "uCamera")!;
@@ -84,6 +83,14 @@ export class CrosshairPass {
     this.uAlpha = gl.getUniformLocation(this.program, "uAlpha")!;
     this.uStatusAtlas = gl.getUniformLocation(this.program, "uStatusAtlas")!;
     this.uHasAtlas = gl.getUniformLocation(this.program, "uHasAtlas")!;
+    this.uBadgeOutlinePx = gl.getUniformLocation(
+      this.program,
+      "uBadgeOutlinePx",
+    )!;
+    this.uBadgeOutlineAlpha = gl.getUniformLocation(
+      this.program,
+      "uBadgeOutlineAlpha",
+    )!;
 
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -147,14 +154,19 @@ export class CrosshairPass {
     gl.bindTexture(gl.TEXTURE_2D, this.statusAtlasTex);
     gl.uniform1i(this.uStatusAtlas, 1);
     gl.uniform1f(this.uHasAtlas, 1.0);
+    // Read every frame so debug-panel edits apply live. The offset grows with
+    // the badge so the gaps between the cursor and its nearest edges stay fixed.
+    const b = this.settings.betrayalBadge;
     gl.uniform2f(
       this.uScreenOffset,
-      BETRAYAL_BADGE_OFFSET_X_PX,
-      BETRAYAL_BADGE_OFFSET_Y_PX,
+      b.gapXPx + b.halfSizePx,
+      b.gapYPx + b.halfSizePx,
     );
-    gl.uniform1f(this.uHalfSize, BETRAYAL_BADGE_HALF_PX);
+    gl.uniform1f(this.uHalfSize, b.halfSizePx);
     gl.uniform1f(this.uIsDiagonal, 2.0);
-    gl.uniform1f(this.uAlpha, BETRAYAL_BADGE_ALPHA);
+    gl.uniform1f(this.uAlpha, b.alpha);
+    gl.uniform1f(this.uBadgeOutlinePx, b.outlineTexels);
+    gl.uniform1f(this.uBadgeOutlineAlpha, b.outlineAlpha);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     // Texture uploads elsewhere bind to whichever unit is active and assume
     // TEXTURE0 (see RailroadPass.draw, Renderer.updatePalette), so restore it.
