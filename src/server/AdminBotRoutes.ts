@@ -101,9 +101,9 @@ function parseCreateGameRequest(reqBody: unknown): ParsedCreateGame {
   if (config.pool !== undefined) {
     return fail(400, { error: "pool_is_generated" });
   }
-  // A lobby gets a Custom map only from its host's set_lobby_scenario, and a
-  // bot lobby has no host, so stock maps only (as on the public create_game
-  // route).
+  // A lobby gets a Custom map only from its host's set_lobby_map or
+  // set_lobby_scenario, and a bot lobby has no host, so stock maps only (as
+  // on the public create_game route).
   if (config.gameMap === CustomGameMap) {
     return fail(400, { error: "custom_map_unsupported" });
   }

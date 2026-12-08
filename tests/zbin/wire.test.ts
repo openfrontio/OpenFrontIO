@@ -127,6 +127,12 @@ const SAMPLE_INTENTS: StampedIntent[] = [
     },
   },
   { type: "set_lobby_scenario", clientID: P1, scenario: null },
+  {
+    type: "set_lobby_map",
+    clientID: P1,
+    customMap: { id: "MAP00001", version: 2, hash: "cd".repeat(32) },
+  },
+  { type: "set_lobby_map", clientID: P1, customMap: null },
 ];
 
 const SERVER_MESSAGES: ServerMessage[] = [

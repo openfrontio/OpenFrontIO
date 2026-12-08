@@ -33,6 +33,7 @@ const SPECTATOR_ALLOWED_INTENTS = new Set<Intent["type"]>([
   "toggle_game_start_timer",
   "kick_player",
   "set_lobby_scenario",
+  "set_lobby_map",
 ]);
 
 // What the ingress needs from the game it feeds.

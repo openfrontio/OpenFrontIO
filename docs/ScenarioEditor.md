@@ -655,7 +655,7 @@ A published map is terrain plus nations as spawn points, with no starting
 position. It plays as a normal game: a spawn phase, any number of players,
 bots, teams, compact size and all the usual settings. Maps are part of the
 scenario editor: the same drafts, the same publish flow and the same
-entitlement. Not built yet.
+entitlement.
 
 ### Publishing as a map
 
@@ -710,22 +710,41 @@ entitlement. Not built yet.
 - **Compact size** works as for stock maps: the bundle has all three map
   files, and compact plays on the 4x map.
 - **Lobbies**: the host sets one with the `set_lobby_map` intent,
-  `{id, version, hash}` or null. The server checks the host's entitlement
-  as for `set_lobby_scenario`, then sets the map to `Custom`. The lobby
-  keeps its player cap, teams and settings. Picking a stock map clears it,
-  and a lobby has a custom map or a scenario, never both.
+  `{customMap: {id, version, hash} | null}`. Like `set_lobby_scenario`, it
+  is host only, private only, lobby only and never reaches a turn. The
+  server checks the host's entitlement, then sets the map to `Custom` and
+  the config's `customMap`. The lobby keeps its size, player cap, teams and
+  settings. Null gives back the stock map the lobby had before the first
+  custom map.
+- `update_game_config` can't set either: its `gameMap` takes stock maps
+  only, and the patch never copies `customMap`. A patch that names a stock
+  map clears the custom map. A lobby has a custom map or a scenario, never
+  both: setting one clears the other.
+- In the client, the host modal's map picker has a "Custom" tab
+  (`CustomMapList`) for hosts with the entitlement while the lobby isn't
+  listed. Picking a map downloads it, sends the intent and sets the nation
+  count from its manifest. The map shows on a `LobbyScenarioCard` (`map`)
+  with its name and thumbnail, and a button that clears it. The other
+  settings stay editable. A host can't save a preset while a custom map is
+  set, since a preset names only a stock map.
 - A custom-map lobby can be listed publicly, as a scenario lobby can, and
-  its map is then fixed: the server refuses `set_lobby_map`. The lobby list
-  shows the map's name and thumbnail from the API, both already screened.
-  Joining needs no entitlement. Custom maps are not in public matchmaking
-  or ranked.
-- Each client downloads the bundle as soon as lobby_info names it, as
-  `LobbyScenario.ts` does, and loads its map at start before the worker's
-  init.
+  its map is then fixed: the server refuses `set_lobby_map` and the client
+  hides the tab. lobby_info carries the map in `gameConfig.customMap`; the
+  lobby list, the join modal and the game mode cards show its name and
+  thumbnail from the API, both already screened. Joining needs no
+  entitlement. Custom maps are not in public matchmaking or ranked.
+- Each client downloads the bundle as soon as lobby_info names it and
+  checks it against the hash (`loadLobbyMap` in `LobbyScenario.ts`). It
+  keeps one map bundle, apart from the scenario one, and a failure stands
+  until the start retries it. Joiners count the map's nations from it. At
+  start, the client loads its map (`useScenarioMap`) before the worker's
+  init. If that fails, it shows an error saying why instead of starting.
 - The server never fetches the bundle. It can't replay a custom-map game to
   settle a disputed winner, so the record keeps the vote, as for scenarios.
 - The game record's config names the map's `{id, version, hash}`, so a
-  replay downloads the same immutable version.
+  replay downloads the same immutable version at its start. The replay
+  viewer can't play a Custom map yet; it fails and offers the classic
+  replay, which can.
 
 ## Storage and API
 
