@@ -345,8 +345,9 @@ command to the engine.
 - `add_map_nation`, `remove_map_nation` and `set_map_nation` (name, flag,
   spawn) edit the map's nations. Undoing one puts back what was before, a
   removed map nation at its place in the list. They are the document's
-  alone and send the engine nothing. A tile that stops being land loses its
-  map nation, and undoing that puts it back after the terrain.
+  alone and send the engine nothing. A tile that stops being land clears
+  the spawn of a map nation on it (the nation stays), and undoing that puts
+  the spawn back after the terrain.
 - Undoing `set_config` restores the old settings first, then puts back the
   structures, warships and alliances the change removed.
 
