@@ -52,6 +52,8 @@ const MENU_BUTTON_TOP = {
   yourTeam: "max-[360px]:top-[63.5px]",
 } as const;
 const BAR_ICON_SIZE = 20;
+// The longest a tick's table refresh waits for the browser to be idle.
+const REFRESH_WAIT_MS = 250;
 // As wide as its text, so the panel can tell its closed size (closedBox).
 const YOUR_TEAM = "mt-1 flex items-center gap-1.5 self-start px-1 text-[13px]";
 const TEAM_SWATCH = "size-2.5 shrink-0 rounded-xs bg-(--color)";
@@ -122,6 +124,9 @@ export class GameLeftSidebar extends LitElement implements Controller {
     return this;
   }
 
+  // A table refresh is waiting for the browser to be idle.
+  private refreshPending = false;
+
   init() {
     this.isVisible = true;
     this.eventBus?.on(SpawnBarVisibleEvent, (e) => {
@@ -169,8 +174,29 @@ export class GameLeftSidebar extends LitElement implements Controller {
       this.isPlayerTeamLabelVisible = false;
     }
 
-    this.playerStats?.refresh();
-    this.teamStats?.refresh();
+    this.refreshTablesWhenIdle();
+  }
+
+  /**
+   * The tables refresh in a task of their own, once the browser has a moment:
+   * run in the tick, the refresh and the tick's other work made one long task
+   * every second, and slower machines dropped a frame on it. Within
+   * REFRESH_WAIT_MS at most, so the ranks still move once a second.
+   */
+  private refreshTablesWhenIdle() {
+    if (this.refreshPending) return;
+    this.refreshPending = true;
+    const refresh = () => {
+      this.refreshPending = false;
+      if (!this.isConnected) return;
+      this.playerStats?.refresh();
+      this.teamStats?.refresh();
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(refresh, { timeout: REFRESH_WAIT_MS });
+    } else {
+      setTimeout(refresh, 0);
+    }
   }
 
   updated(): void {

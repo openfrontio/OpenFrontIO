@@ -482,3 +482,98 @@ describe("HostLobbyModal disableClanTags", () => {
     expect(dispatched[0].disableClanTags).toBe(true);
   });
 });
+
+// A custom map picked while a stock pick is still loading wins: the stock
+// pick's config must not name its map (the server would drop the custom map).
+describe("HostLobbyModal stock and custom map picks", () => {
+  type Access = {
+    lobbyId: string;
+    customMap: unknown;
+    pendingCustomMap: unknown;
+    customMapPicks: number;
+    loadNationCount(): Promise<void>;
+    handleMapSelection(map: GameMapType): Promise<void>;
+  };
+  const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
+
+  function hostModal(): { modal: Access; sent: GameConfigPatch[] } {
+    const el = new HostLobbyModal();
+    const modal = el as unknown as Access;
+    modal.lobbyId = "ABCD1234";
+    const sent: GameConfigPatch[] = [];
+    el.addEventListener("update-game-config", (e: Event) => {
+      sent.push((e as CustomEvent<{ config: GameConfigPatch }>).detail.config);
+    });
+    return { modal, sent };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(ClientEnv, "gamePath").mockImplementation((id) => `/w0/${id}`);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sends the stock map even while lobby info still has the custom one", async () => {
+    const { modal, sent } = hostModal();
+    vi.spyOn(modal, "loadNationCount").mockImplementation(async () => {
+      // Lobby info from before the server saw the stock pick.
+      modal.customMap = MAP;
+    });
+    await modal.handleMapSelection(GameMapType.Africa);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].gameMap).toBe(GameMapType.Africa);
+  });
+
+  it("leaves the map alone when a custom map is picked during a stock pick", async () => {
+    const { modal, sent } = hostModal();
+    vi.spyOn(modal, "loadNationCount").mockImplementation(async () => {
+      // handleCustomMapPick finishing first.
+      modal.customMapPicks++;
+      modal.pendingCustomMap = MAP;
+    });
+    await modal.handleMapSelection(GameMapType.Africa);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].gameMap).toBeUndefined();
+  });
+});
+
+describe("HostLobbyModal nation counts", () => {
+  type Access = {
+    customMap: unknown;
+    customMapPicks: number;
+    defaultNationCount: number;
+    mapLoader: unknown;
+    loadNationCount(): Promise<void>;
+  };
+  const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
+
+  function withManifest(nations: number, during: (m: Access) => void) {
+    const modal = new HostLobbyModal() as unknown as Access;
+    modal.mapLoader = {
+      getMapData: () => ({
+        manifest: async () => {
+          during(modal);
+          return { nations: Array.from({ length: nations }, () => ({})) };
+        },
+      }),
+    };
+    return modal;
+  }
+
+  it("applies a stock map's count though lobby info still names the custom map", async () => {
+    const modal = withManifest(7, (m) => (m.customMap = MAP));
+    await modal.loadNationCount();
+    expect(modal.defaultNationCount).toBe(7);
+  });
+
+  it("drops a stock map's count once a custom map is picked", async () => {
+    const modal = withManifest(7, (m) => {
+      m.defaultNationCount = 20;
+      m.customMapPicks++;
+    });
+    await modal.loadNationCount();
+    expect(modal.defaultNationCount).toBe(20);
+  });
+});

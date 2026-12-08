@@ -286,3 +286,29 @@ describe("player summary: card background", () => {
     expect(out).toContain("--card-backdrop");
   });
 });
+
+describe("player summary: troop bar", () => {
+  // Whether the bar this draw returns glides (its fills carry the transition).
+  const glides = (bar: unknown) =>
+    flatten(bar).includes("transition-transform");
+  const somebody = () => ({}) as never;
+
+  it("jumps to another player's troops instead of gliding from the last one", () => {
+    const overlay = new PlayerInfoOverlay() as unknown as {
+      renderTroopBar: (
+        player: never,
+        troops: number,
+        attacking: number,
+        max: number,
+      ) => unknown;
+    };
+    const a = somebody();
+    const b = somebody();
+    expect(glides(overlay.renderTroopBar(a, 800, 0, 1000))).toBe(false);
+    // The same player losing troops glides.
+    expect(glides(overlay.renderTroopBar(a, 400, 0, 1000))).toBe(true);
+    // Another player, even mid-glide: the bar starts at their troops.
+    expect(glides(overlay.renderTroopBar(b, 200, 0, 1000))).toBe(false);
+    expect(glides(overlay.renderTroopBar(b, 600, 0, 1000))).toBe(true);
+  });
+});

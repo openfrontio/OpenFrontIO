@@ -49,7 +49,8 @@ export type Intent =
   | UpdateGameConfigIntent
   | ToggleGameStartTimer
   | SetLobbyScenarioIntent
-  | CrowdControlIntent;
+  | CrowdControlIntent
+  | SetLobbyMapIntent;
 
 export type AttackIntent = z.infer<typeof AttackIntentSchema>;
 export type CancelAttackIntent = z.infer<typeof CancelAttackIntentSchema>;
@@ -90,6 +91,7 @@ export type SetLobbyScenarioIntent = z.infer<
   typeof SetLobbyScenarioIntentSchema
 >;
 export type CrowdControlIntent = z.infer<typeof CrowdControlIntentSchema>;
+export type SetLobbyMapIntent = z.infer<typeof SetLobbyMapIntentSchema>;
 
 export type Turn = z.infer<typeof TurnSchema>;
 export type GameConfig = z.infer<typeof GameConfigSchema>;
@@ -371,6 +373,7 @@ export const GameConfigSchema = z.compile(
     pool: PoolConfigSchema.optional(),
     // Set only with gameMap Custom on a published map: the version the game
     // was played on, so a record names the exact bundle its terrain came from.
+    // A lobby gets one only from its host's set_lobby_map.
     customMap: ScenarioVersionSchema.optional(),
   }),
 );
@@ -379,7 +382,8 @@ export const GameConfigSchema = z.compile(
 // player cap: nullable so the host can lift it (null clears, undefined leaves
 // it alone), and at least 2 so a lobby can't be capped down to the host alone.
 export const GameConfigPatchSchema = GameConfigSchema.partial().extend({
-  // Stock maps only: a lobby gets a Custom map from set_lobby_scenario.
+  // Stock maps only: a lobby gets a Custom map from set_lobby_map or
+  // set_lobby_scenario. Picking one takes a custom map off the lobby.
   gameMap: z.enum(GameMapType).optional(),
   maxPlayers: zb.uint({ min: 2, max: 1000 }).nullable().optional(),
 });
@@ -606,6 +610,17 @@ export const SetLobbyScenarioIntentSchema = z.object({
   scenario: LobbyScenarioSchema.nullable(),
 });
 
+// Host only, lobby only, never reaches a turn: the published map the lobby
+// plays on (gameMap Custom). null clears it.
+export const SetLobbyMapIntentSchema = z.object({
+  type: z.literal("set_lobby_map"),
+  customMap: ScenarioVersionSchema.extend({
+    // How many nations the map's manifest has. The server never reads the
+    // bundle, and sizes teams with it (MAX_NATIONS is 400).
+    nationCount: zb.uint({ max: 400 }),
+  }).nullable(),
+});
+
 export const CrowdControlInstantEffects = [
   "gift_gold",
   "tax_gold",
@@ -698,6 +713,7 @@ export const IntentSchema = z.compile(
     ToggleGameStartTimerIntentSchema,
     SetLobbyScenarioIntentSchema,
     CrowdControlIntentSchema,
+    SetLobbyMapIntentSchema,
   ]),
 );
 
