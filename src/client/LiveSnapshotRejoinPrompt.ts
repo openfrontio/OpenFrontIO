@@ -18,6 +18,10 @@ export function setActiveLiveGameID(gameID: GameID | null): void {
   activeLiveGameID = gameID;
 }
 
+export function getActiveLiveGameID(): GameID | null {
+  return activeLiveGameID;
+}
+
 /**
  * Synchronously records that the player intentionally left the current game
  * via an in-game exit action so the homepage does not immediately prompt them

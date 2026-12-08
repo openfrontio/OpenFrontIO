@@ -141,8 +141,9 @@ test("snapshot_data captures transferable data after init and respects busy/forc
   expect(okMsg.data).not.toBeNull();
   expect(okTransfers.length).toBeGreaterThan(0);
 
-  // 2. Queue a turn without starting the loop so pendingTurns() > 0:
-  // non-forced capture skips as "busy", forced capture proceeds.
+  // 2. Queue a turn without starting the loop so pendingTurns() > 0, and
+  // dispatch both non-forced and forced requests before awaiting either so
+  // both execute under the exact same queued-turn busy condition.
   self.postMessage.mockClear();
   self.dispatchEvent(
     new MessageEvent("message", {
@@ -162,18 +163,6 @@ test("snapshot_data captures transferable data after init and respects busy/forc
       },
     }),
   );
-  let busyMsg: SnapshotDataResultMessage | undefined;
-  await vi.waitFor(() => {
-    const found = self.postMessage.mock.calls.find(
-      (call) => (call[0] as SnapshotDataResultMessage).id === "snap_busy",
-    );
-    expect(found).toBeDefined();
-    busyMsg = found![0] as SnapshotDataResultMessage;
-  });
-  expect(busyMsg!.data).toBeNull();
-  expect(busyMsg!.skipped).toBe("busy");
-
-  self.postMessage.mockClear();
   self.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -184,14 +173,23 @@ test("snapshot_data captures transferable data after init and respects busy/forc
       },
     }),
   );
+
+  let busyMsg: SnapshotDataResultMessage | undefined;
   let forceMsg: SnapshotDataResultMessage | undefined;
   await vi.waitFor(() => {
-    const found = self.postMessage.mock.calls.find(
+    const busyCall = self.postMessage.mock.calls.find(
+      (call) => (call[0] as SnapshotDataResultMessage).id === "snap_busy",
+    );
+    const forceCall = self.postMessage.mock.calls.find(
       (call) => (call[0] as SnapshotDataResultMessage).id === "snap_force",
     );
-    expect(found).toBeDefined();
-    forceMsg = found![0] as SnapshotDataResultMessage;
+    expect(busyCall).toBeDefined();
+    expect(forceCall).toBeDefined();
+    busyMsg = busyCall![0] as SnapshotDataResultMessage;
+    forceMsg = forceCall![0] as SnapshotDataResultMessage;
   });
+  expect(busyMsg!.data).toBeNull();
+  expect(busyMsg!.skipped).toBe("busy");
   expect(forceMsg!.skipped).toBeUndefined();
   expect(forceMsg!.data).not.toBeNull();
 });

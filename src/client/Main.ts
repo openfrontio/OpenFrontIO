@@ -113,7 +113,9 @@ import {
   checkAndPromptLiveSnapshotRejoin,
   clearIntentionalGameExit,
   fetchGameExists,
+  getActiveLiveGameID,
   peekIntentionalGameExit,
+  recordIntentionalGameExit,
 } from "./LiveSnapshotRejoinPrompt";
 import { liveSnapshotStore } from "./LiveSnapshotStore";
 import {
@@ -1379,6 +1381,7 @@ class Client {
       }
       if (this.currentUrl !== null && this.lobbyHandle !== null) {
         console.info("Game is active");
+        const activeGameID = getActiveLiveGameID();
 
         if (!this.lobbyHandle.stop()) {
           console.info("Player is active, ask before leaving game");
@@ -1395,6 +1398,9 @@ class Client {
         }
 
         console.info("Player is not active, leave the game immediately");
+        if (activeGameID !== null) {
+          recordIntentionalGameExit(`/game/${activeGameID}`);
+        }
 
         leaveGame();
       } else {
