@@ -64,6 +64,7 @@ import {
   saveLobbyPreset,
 } from "./LobbyPresets";
 import { JoinLobbyEvent } from "./Main";
+import { type BrowserPick, browserPickFrom } from "./scenario/BrowserPick";
 import "./scenario/CustomMapList";
 import type { CustomMapPick } from "./scenario/CustomMapList";
 import {
@@ -76,7 +77,9 @@ import {
   type CustomMapEntry,
   type DownloadedScenario,
   downloadPlayableMap,
+  downloadPlayableScenario,
   scenarioPickerAllowed,
+  scenarioPlayErrorKey,
 } from "./scenario/ScenarioPicker";
 import "./scenario/ScenarioPickerPanel";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
@@ -212,6 +215,9 @@ export class HostLobbyModal extends BaseModal {
   // (clearCustomMap), so the work of a choice that was replaced is dropped.
   @state() private customMapPick: CustomMapPick | null = null;
   private customMapPicks = 0;
+  // A scenario or map picked in the scenario browser, put on the lobby once
+  // the server has made it (its first lobby info).
+  private browserPick: BrowserPick | null = null;
   // The lobby's mode as the server has it: a host returning to a lobby
   // (?host) doesn't load it into the mode setting.
   @state() private lobbyGameMode: GameMode | undefined = undefined;
@@ -383,7 +389,27 @@ export class HostLobbyModal extends BaseModal {
     }
     this.autoStartAt = lobby.autoStartAt ?? null;
     this.queued = lobby.queued ?? false;
+    if (this.browserPick !== null) {
+      const pick = this.browserPick;
+      this.browserPick = null;
+      void this.applyBrowserPick(pick);
+    }
   };
+
+  private async applyBrowserPick(pick: BrowserPick): Promise<void> {
+    if (pick.kind === "map") {
+      await this.pickCustomMap(pick.entry);
+      return;
+    }
+    const lobbyId = this.lobbyId;
+    const download = await downloadPlayableScenario(pick.entry.id);
+    if (!this.isModalOpen || lobbyId !== this.lobbyId) return;
+    if (typeof download === "string") {
+      showToast(translateText(scenarioPlayErrorKey(download)), "red");
+      return;
+    }
+    this.applyScenario(download);
+  }
 
   private getRandomString(): string {
     const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -1130,6 +1156,7 @@ export class HostLobbyModal extends BaseModal {
     this.clanOverflowBlocked = false;
     this.pendingPlayAttempt = false;
     this.currentClientID = "";
+    this.browserPick = browserPickFrom(args);
     this.startLobbyUpdates();
     void getUserMe().then((userMe) => {
       // Dev skips the entitlement gate (matching the server) so the
@@ -1265,6 +1292,7 @@ export class HostLobbyModal extends BaseModal {
 
   protected onClose(): void {
     console.log("Closing host lobby modal");
+    this.browserPick = null;
     this.stopLobbyUpdates();
     if (this.leaveLobbyOnClose) {
       this.leaveLobby();
@@ -1407,8 +1435,10 @@ export class HostLobbyModal extends BaseModal {
    * Downloads and checks the picked map's latest version, then puts it on
    * the lobby: the server takes it from the host only (set_lobby_map).
    */
-  private handleCustomMapPick = async (e: Event) => {
-    const entry = (e as CustomEvent<CustomMapEntry>).detail;
+  private handleCustomMapPick = (e: Event) =>
+    this.pickCustomMap((e as CustomEvent<CustomMapEntry>).detail);
+
+  private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
     const pick = ++this.customMapPicks;
     this.customMapPick = { entry, download: "loading" };
     const download = await downloadPlayableMap(entry.id);
@@ -1427,7 +1457,7 @@ export class HostLobbyModal extends BaseModal {
       ? Math.max(0, Math.floor(nations * 0.25))
       : nations;
     void this.putGameConfig();
-  };
+  }
 
   private renderCustomMap() {
     const customMap = this.shownCustomMap();
@@ -1480,8 +1510,11 @@ export class HostLobbyModal extends BaseModal {
 
   // The server refuses a scenario without a word back (it only logs the
   // rejected intent), so what it would refuse is checked here first.
-  private chooseScenario = (e: CustomEvent<DownloadedScenario>) => {
-    const { id, version, bundle, nations } = e.detail;
+  private chooseScenario = (e: CustomEvent<DownloadedScenario>) =>
+    this.applyScenario(e.detail);
+
+  private applyScenario(download: DownloadedScenario): void {
+    const { id, version, bundle, nations } = download;
     if (
       this.gameMode === GameMode.Team ||
       this.lobbyGameMode === GameMode.Team
@@ -1517,7 +1550,7 @@ export class HostLobbyModal extends BaseModal {
       }),
     );
     this.querySelector("scenario-picker-panel")?.reset();
-  };
+  }
 
   private async handleSelectRandomMap() {
     this.clearCustomMap();
