@@ -344,6 +344,11 @@ export class ScenarioEditor extends LitElement {
   /** The map nation picked on the Terrain tab. */
   @state() private mapNationId: string | null = null;
   /**
+   * After Set spawn: the picked map nation's marker follows the pointer, and
+   * a click on land puts its spawn there.
+   */
+  @state() private placingSpawn = false;
+  /**
    * The scenario nation picked, which the territory brush paints (null, or
    * a nation since removed, erases) and the units tool places warships for.
    */
@@ -792,6 +797,7 @@ export class ScenarioEditor extends LitElement {
   }
 
   private pickMapNation(id: string | null): void {
+    if (id !== this.mapNationId) this.placingSpawn = false;
     this.mapNationId = id;
     this.spawnProblem = false;
   }
@@ -842,6 +848,11 @@ export class ScenarioEditor extends LitElement {
   private onKey(e: KeyboardEvent): void {
     if (this.publishDialog && e.key === "Escape") {
       this.publishDialog = false;
+      return;
+    }
+    if (this.placingSpawn && e.key === "Escape") {
+      this.placingSpawn = false;
+      this.spawnProblem = false;
       return;
     }
     const t = e.target;
@@ -897,6 +908,7 @@ export class ScenarioEditor extends LitElement {
     this.unitProblem = null;
     this.spawnProblem = false;
     this.markerDrag = null;
+    this.placingSpawn = false;
     // The settings and the play menu's nations are a scenario's.
     if (tab === "terrain") {
       this.settingsOpen = false;
@@ -1424,8 +1436,8 @@ export class ScenarioEditor extends LitElement {
   // With a brush tool, the primary button or a single finger paints.
   // The other buttons and two fingers move the camera. With the units and
   // spawn tools, a click places or removes and a drag pans, but the spawn
-  // tool drags a map nation's marker to move it, and its right click moves
-  // the picked one.
+  // tool drags a map nation's marker to move it, and its right click, or a
+  // click after Set spawn, moves the picked one.
 
   private onPointerDown(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement;
@@ -1439,6 +1451,7 @@ export class ScenarioEditor extends LitElement {
       stroke === null &&
       drag === null &&
       this.tool === "spawn" &&
+      !this.placingSpawn &&
       e.button === 0 &&
       this.gestures?.active === false
         ? this.markerAt(x, y, rect)
@@ -1626,11 +1639,8 @@ export class ScenarioEditor extends LitElement {
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      if (click.button === 2) {
-        // The picked nation may be gone (removed, undone): then do nothing.
-        const moving = this.selectedMapNation();
-        if (moving !== null)
-          this.moveMapNation(moving.id, click.x, click.y, rect);
+      if (click.button === 2 || (this.tool === "spawn" && this.placingSpawn)) {
+        this.placeSpawn(click.x, click.y, rect);
       } else if (this.tool === "spawn") this.clickSpawn(click.x, click.y, rect);
       else this.clickUnit(click.x, click.y, rect);
     }
@@ -1725,6 +1735,18 @@ export class ScenarioEditor extends LitElement {
     this.pickMapNation(nation.id);
   }
 
+  /**
+   * Moves the picked map nation's spawn to the land under (x, y), which ends
+   * a Set spawn. The picked nation may be gone (removed, undone): then it
+   * does nothing.
+   */
+  private placeSpawn(x: number, y: number, rect: DOMRect): void {
+    const nation = this.selectedMapNation();
+    if (nation === null) return;
+    this.moveMapNation(nation.id, x, y, rect);
+    if (!this.spawnProblem) this.placingSpawn = false;
+  }
+
   /** Moves the map nation's spawn to the land under (x, y). */
   private moveMapNation(id: string, x: number, y: number, rect: DOMRect): void {
     const doc = this.doc;
@@ -1783,8 +1805,15 @@ export class ScenarioEditor extends LitElement {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const revision = this.editor?.revision;
-    // A marker dragged follows the pointer.
-    const drag = this.markerDrag?.moved === true ? this.markerDrag : null;
+    // A marker dragged follows the pointer, as does the picked one after Set
+    // spawn while the pointer is over the map.
+    const placing = this.placingSpawn ? this.selectedMapNation() : null;
+    const drag =
+      this.markerDrag?.moved === true
+        ? this.markerDrag
+        : placing !== null && this.hover !== null
+          ? { id: placing.id, ...this.hover }
+          : null;
     const dragAt = drag === null ? "" : `${drag.id} ${drag.x} ${drag.y}`;
     const at = `${revision} ${camera.x} ${camera.y} ${camera.zoom} ${w} ${h} ${dragAt}`;
     if (at === this.spawnsPlacedAt) return;
@@ -2655,7 +2684,10 @@ export class ScenarioEditor extends LitElement {
       html`<button
         class="flex-1 border-b-2 border-transparent px-2 py-1 font-semibold text-zinc-400 hover:text-zinc-100 aria-pressed:border-blue-500 aria-pressed:text-white"
         aria-pressed=${t === this.tool}
-        @click=${() => (this.tool = t)}
+        @click=${() => {
+          this.tool = t;
+          this.placingSpawn = false;
+        }}
       >
         ${translateText(TOOL_NAMES[t])}
       </button>`;
@@ -2999,6 +3031,23 @@ export class ScenarioEditor extends LitElement {
             y: Math.floor(n.spawn / doc.width),
           })}
         </p>
+        <button
+          class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 aria-pressed:bg-blue-600 aria-pressed:hover:bg-blue-500"
+          aria-pressed=${this.placingSpawn}
+          @click=${() => {
+            this.placingSpawn = !this.placingSpawn;
+            this.spawnProblem = false;
+          }}
+        >
+          ${translateText("scenario_editor.spawn_set")}
+        </button>
+        ${
+          this.placingSpawn
+            ? html`<p class="text-zinc-400">
+                ${translateText("scenario_editor.spawn_set_hint")}
+              </p>`
+            : nothing
+        }
         <button
           class="rounded bg-red-700 px-2 py-1 hover:bg-red-600"
           @click=${() => this.applyEdit({ type: "remove_map_nation", id: n.id })}

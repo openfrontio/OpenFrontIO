@@ -274,7 +274,9 @@ Nations moves it too.
   spawn, labelled with its name, the picked one highlighted. A click on land
   adds a map nation there, named "Nation n" with no flag, and picks it. A
   click on a marker picks it, dragging a marker moves it to the land it is
-  dropped on, and a right click on land moves the picked one there.
+  dropped on, and a right click on land moves the picked one there. The
+  picked one's Set spawn button makes its marker follow the pointer until a
+  click on land puts its spawn there (Escape cancels).
   Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
   like the published map.

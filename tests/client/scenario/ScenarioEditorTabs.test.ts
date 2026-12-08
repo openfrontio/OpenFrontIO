@@ -369,6 +369,60 @@ describe("the scenario editor's tabs", () => {
     expect(editor.doc!.mapNations.map((n) => n.id)).toEqual(["ALPHA001"]);
   });
 
+  it("sets the picked map nation's spawn where a click lands after Set spawn", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const leftClick = async (x: number, y: number) => {
+      editor.onPointerDown(pointer(x, y));
+      editor.onPointerUp(pointer(x, y));
+      await el.updateComplete;
+    };
+    const setSpawn = () => button(el, "scenario_editor.spawn_set")!;
+    const beta = () =>
+      el.querySelector<HTMLElement>('[data-spawn-marker="BETA0001"]')!;
+    await click(el, button(el, "scenario_editor.tool_nations"));
+    await click(el, button(el, "Beta"));
+    await click(el, setSpawn());
+    expect(setSpawn().getAttribute("aria-pressed")).toBe("true");
+    expect(text(el)).toContain("scenario_editor.spawn_set_hint");
+
+    // The marker follows the pointer.
+    editor.onPointerMove(pointer(70, 20));
+    editor.placeSpawnMarkers(canvas);
+    expect(beta().style.transform).toBe("translate(70px, 20px)");
+
+    // Water: nothing moves, and it keeps waiting for land.
+    await leftClick(60.5, 80.5);
+    expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
+    expect(text(el)).toContain("scenario_editor.spawn_land");
+    expect(setSpawn().getAttribute("aria-pressed")).toBe("true");
+
+    // On Alpha's marker: Beta's spawn goes there, rather than Alpha picked,
+    // and that ends it.
+    await leftClick(5.5, 5.5);
+    expect(editor.doc!.mapNations[1].spawn).toBe(5 * W + 5);
+    expect(editor.doc!.mapNations).toHaveLength(2);
+    expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
+    expect(setSpawn().getAttribute("aria-pressed")).toBe("false");
+    editor.placeSpawnMarkers(canvas);
+    expect(beta().style.transform).toBe("translate(5.5px, 5.5px)");
+
+    // A click now adds a nation, as before.
+    await leftClick(60.5, 40.5);
+    expect(editor.doc!.mapNations).toHaveLength(3);
+
+    // Escape, or picking another nation, cancels.
+    await click(el, button(el, "Beta"));
+    await click(el, setSpawn());
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await el.updateComplete;
+    expect(setSpawn().getAttribute("aria-pressed")).toBe("false");
+    await click(el, setSpawn());
+    await click(el, button(el, "Alpha"));
+    expect(setSpawn().getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("moves a map nation its marker is dragged, and picks one clicked", async () => {
     const el = await open();
     const editor = lookAtMap(el);
