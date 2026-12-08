@@ -8,6 +8,11 @@ import { reportEvent, reportGraphicsError } from "./Telemetry";
  * there, with a stale heartbeat, on a later page load belongs to a page that
  * never unloaded, and is reported then.
  *
+ * The live page also holds a Web Lock named after its marker. The browser
+ * drops it when the page dies, so a held lock means "alive" however late the
+ * heartbeat is: background tabs get their timers throttled to about once a
+ * minute, or frozen.
+ *
  * Kept free of game-client imports: Main.ts calls reportStalePages at boot.
  */
 
@@ -16,6 +21,9 @@ const HEARTBEAT_MS = 10_000;
 // Another tab's live game heartbeats every HEARTBEAT_MS, so only a marker
 // this far behind is a dead page.
 const STALE_MS = 3 * HEARTBEAT_MS;
+// Without Web Locks a hidden tab's throttled or frozen heartbeat can't be
+// told from a dead one, so hidden markers wait much longer.
+const HIDDEN_STALE_MS = 15 * 60_000;
 
 export interface LiveGameState {
   gameID: string;
@@ -48,6 +56,7 @@ export class CrashMarker {
   private readonly key = KEY_PREFIX + Math.random().toString(36).slice(2, 10);
   private readonly startedAt = Date.now();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private releaseLock: (() => void) | null = null;
 
   constructor(
     private readonly read: () => LiveGameState,
@@ -58,6 +67,19 @@ export class CrashMarker {
     if (this.timer !== null) return;
     this.timer = setInterval(() => this.write(), HEARTBEAT_MS);
     this.write();
+    try {
+      void navigator.locks
+        ?.request(
+          this.key,
+          () =>
+            new Promise<void>((resolve) => {
+              this.releaseLock = resolve;
+            }),
+        )
+        .catch(() => {});
+    } catch {
+      // No lock: other pages fall back to the heartbeat alone.
+    }
     document.addEventListener("visibilitychange", this.write);
     window.addEventListener("pagehide", this.onPageHide);
     window.addEventListener("pageshow", this.write);
@@ -70,6 +92,8 @@ export class CrashMarker {
     document.removeEventListener("visibilitychange", this.write);
     window.removeEventListener("pagehide", this.onPageHide);
     window.removeEventListener("pageshow", this.write);
+    this.releaseLock?.();
+    this.releaseLock = null;
     this.remove();
   }
 
@@ -104,10 +128,13 @@ export class CrashMarker {
 
 /**
  * Report (and clear) every marker left by a page that died mid-game. A page
- * last seen visible is reported as a graphics error; one last seen hidden,
- * or this tab reloading after the browser discarded it, is only an event.
+ * last seen visible is reported as a graphics error; one last seen hidden is
+ * only an event, since browsers discard background tabs routinely.
  */
-export function reportStalePages(now = Date.now()): void {
+export async function reportStalePages(
+  now = Date.now(),
+  recheck = true,
+): Promise<void> {
   const store = storage();
   if (store === null) return;
   let keys: string[];
@@ -116,15 +143,26 @@ export function reportStalePages(now = Date.now()): void {
   } catch {
     return;
   }
+  if (keys.length === 0) return;
+  const live = await liveLockNames();
+  // Only ever about this tab, whose own marker (written under a different
+  // key) it cannot recognise, so it is context, never the classification.
   const discarded =
     (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
+  let skippedFresh = false;
   for (const key of keys) {
+    if (live?.has(key)) continue;
     let marker: Marker;
     try {
       const raw = store.getItem(key);
       if (raw === null) continue;
       marker = JSON.parse(raw) as Marker;
-      if (now - marker.heartbeatAt < STALE_MS) continue;
+      const staleAfter =
+        live === null && !marker.visible ? HIDDEN_STALE_MS : STALE_MS;
+      if (now - marker.heartbeatAt < staleAfter) {
+        skippedFresh = true;
+        continue;
+      }
       store.removeItem(key);
     } catch {
       try {
@@ -147,14 +185,28 @@ export function reportStalePages(now = Date.now()): void {
       ),
       silentS: String(Math.round((now - marker.heartbeatAt) / 1000)),
       version: String(marker.version),
+      reporterDiscarded: String(discarded),
     };
-    if (marker.visible && !discarded) {
+    if (marker.visible) {
       reportGraphicsError("Game page died without unloading", context);
     } else {
-      reportEvent("game_page_lost_hidden", {
-        ...context,
-        discarded: String(discarded),
-      });
+      reportEvent("game_page_lost_hidden", context);
     }
+  }
+  // A crash followed by a quick reload leaves a marker that isn't stale yet.
+  // Look once more after the window; a live tab's heartbeat keeps it fresh.
+  if (skippedFresh && recheck) {
+    setTimeout(() => void reportStalePages(Date.now(), false), STALE_MS);
+  }
+}
+
+/** Names of the Web Locks held right now, or null without the API. */
+async function liveLockNames(): Promise<Set<string> | null> {
+  try {
+    if (navigator.locks === undefined) return null;
+    const { held } = await navigator.locks.query();
+    return new Set((held ?? []).map((l) => l.name ?? ""));
+  } catch {
+    return null;
   }
 }

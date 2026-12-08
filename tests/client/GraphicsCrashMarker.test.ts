@@ -70,14 +70,14 @@ describe("GraphicsCrashMarker", () => {
     marker.stop();
   });
 
-  it("reports a stale marker left visible as a graphics error, once", () => {
+  it("reports a stale marker left visible as a graphics error, once", async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const marker = new CrashMarker(() => state, "abc");
     marker.start();
     // The page dies: no stop(), no pagehide.
 
-    reportStalePages(1_000_000 + 60_000);
-    reportStalePages(1_000_000 + 60_000);
+    await reportStalePages(1_000_000 + 60_000);
+    await reportStalePages(1_000_000 + 60_000);
 
     expect(telemetry.reportGraphicsError).toHaveBeenCalledOnce();
     expect(telemetry.reportGraphicsError).toHaveBeenCalledWith(
@@ -91,37 +91,101 @@ describe("GraphicsCrashMarker", () => {
     expect(markerKeys()).toHaveLength(0);
   });
 
-  it("leaves another tab's live marker alone", () => {
+  it("leaves another tab's live marker alone", async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const marker = new CrashMarker(() => state, "abc");
     marker.start();
 
-    reportStalePages(1_000_000 + 5_000);
+    await reportStalePages(1_000_000 + 5_000);
 
     expect(telemetry.reportGraphicsError).not.toHaveBeenCalled();
     expect(markerKeys()).toHaveLength(1);
     marker.stop();
   });
 
-  it("reports a page last seen hidden only as an event", () => {
+  it("reports a page last seen hidden only as an event", async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     setVisibility("hidden");
     const marker = new CrashMarker(() => state, "abc");
     marker.start();
 
-    reportStalePages(1_000_000 + 60_000);
+    // Without Web Locks a hidden tab's heartbeat may just be throttled.
+    await reportStalePages(1_000_000 + 60_000);
+    expect(telemetry.reportEvent).not.toHaveBeenCalled();
 
+    await reportStalePages(1_000_000 + 20 * 60_000);
     expect(telemetry.reportGraphicsError).not.toHaveBeenCalled();
     expect(telemetry.reportEvent).toHaveBeenCalledWith(
       "game_page_lost_hidden",
-      expect.objectContaining({ gameID: "g1", discarded: "false" }),
+      expect.objectContaining({ gameID: "g1" }),
     );
   });
 
-  it("drops an unreadable marker", () => {
+  it("does not let a discarded tab's reload downgrade another page's crash", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    new CrashMarker(() => state, "abc").start();
+    Object.defineProperty(document, "wasDiscarded", {
+      configurable: true,
+      value: true,
+    });
+
+    await reportStalePages(1_000_000 + 60_000);
+
+    expect(telemetry.reportGraphicsError).toHaveBeenCalledWith(
+      "Game page died without unloading",
+      expect.objectContaining({ reporterDiscarded: "true" }),
+    );
+    delete (document as { wasDiscarded?: boolean }).wasDiscarded;
+  });
+
+  it("skips a marker whose page still holds its lock, however stale", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const held: string[] = [];
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (name: string) => {
+          held.push(name);
+          return new Promise(() => {});
+        },
+        query: async () => ({ held: held.map((name) => ({ name })) }),
+      },
+    });
+    try {
+      new CrashMarker(() => state, "abc").start();
+
+      await reportStalePages(1_000_000 + 60 * 60_000);
+      expect(telemetry.reportGraphicsError).not.toHaveBeenCalled();
+      expect(markerKeys()).toHaveLength(1);
+
+      // The page died: the browser released its lock.
+      held.length = 0;
+      await reportStalePages(1_000_000 + 60 * 60_000);
+      expect(telemetry.reportGraphicsError).toHaveBeenCalledOnce();
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
+  it("reports a crash found too fresh at boot once its window passes", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    new CrashMarker(() => state, "abc").start();
+    // The page dies and the player reloads straight away.
+    vi.clearAllTimers();
+    vi.setSystemTime(1_000_000 + 5_000);
+
+    await reportStalePages();
+    expect(telemetry.reportGraphicsError).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(telemetry.reportGraphicsError).toHaveBeenCalledOnce();
+    expect(markerKeys()).toHaveLength(0);
+  });
+
+  it("drops an unreadable marker", async () => {
     localStorage.setItem("of.liveGame.bad", "{not json");
 
-    reportStalePages();
+    await reportStalePages();
 
     expect(markerKeys()).toHaveLength(0);
     expect(telemetry.reportGraphicsError).not.toHaveBeenCalled();

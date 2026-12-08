@@ -180,29 +180,49 @@ export class MapRenderer {
       });
       return;
     }
-    this.emitContextEvent({
-      kind: "restored",
-      lossCount: this.lossCount,
-      restoreMs: Math.round(performance.now() - this.lostAt),
-    });
-    // Re-apply stored layers to the new renderer.
-    if (this.storedLayers.length > 0 && this.storedLayerImages.size > 0) {
-      this.renderer?.setMapLayers(this.storedLayers, this.storedLayerImages);
-      // Re-apply visibility overrides.
-      for (const [id, vis] of this.layerVisibility) {
-        this.renderer?.setLayerVisible(id, vis);
-      }
-      // Re-apply alpha overrides.
-      for (const [id, alpha] of this.layerAlpha) {
-        this.renderer?.setLayerAlpha(id, alpha);
-      }
-      // Re-apply destroyed masks.
-      for (const [id, mask] of this.layerDestroyedMasks) {
-        this.renderer?.setLayerDestroyedMask(id, mask);
-      }
+    // A map layer whose program fails to build must not stop the owner's
+    // re-upload, and either failure makes this restore a failed one.
+    let failure: unknown = null;
+    try {
+      this.restoreMapLayers();
+    } catch (err) {
+      failure = err;
+      console.error("[Renderer] map layer restore failed", err);
     }
-    this.onContextRestored?.();
+    try {
+      this.onContextRestored?.();
+    } catch (err) {
+      failure ??= err;
+      console.error("[Renderer] state re-upload after restore failed", err);
+    }
+    const restoreMs = Math.round(performance.now() - this.lostAt);
+    this.emitContextEvent(
+      failure === null
+        ? { kind: "restored", lossCount: this.lossCount, restoreMs }
+        : {
+            kind: "restore_failed",
+            lossCount: this.lossCount,
+            restoreMs,
+            error: failure,
+          },
+    );
   };
+
+  private restoreMapLayers(): void {
+    if (this.storedLayers.length === 0 || this.storedLayerImages.size === 0) {
+      return;
+    }
+    this.renderer?.setMapLayers(this.storedLayers, this.storedLayerImages);
+    for (const [id, vis] of this.layerVisibility) {
+      this.renderer?.setLayerVisible(id, vis);
+    }
+    for (const [id, alpha] of this.layerAlpha) {
+      this.renderer?.setLayerAlpha(id, alpha);
+    }
+    for (const [id, mask] of this.layerDestroyedMasks) {
+      this.renderer?.setLayerDestroyedMask(id, mask);
+    }
+  }
 
   /**
    * Set when the context is hardware-accelerated but its MAX_TEXTURE_SIZE is

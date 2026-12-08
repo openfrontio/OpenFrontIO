@@ -8,6 +8,7 @@ const stub = vi.hoisted(() => ({
   constructed: 0,
   disposeArgs: [] as Array<{ releaseContext?: boolean } | undefined>,
   failConstruct: false,
+  failLayers: false,
   memory: { bytes: 0, peakBytes: 0, reset: () => {} },
 }));
 
@@ -22,7 +23,9 @@ vi.mock("../../src/client/render/gl/Renderer", () => ({
       stub.disposeArgs.push(opts);
     }
     resize() {}
-    setMapLayers() {}
+    setMapLayers() {
+      if (stub.failLayers) throw new Error("layer program link failed");
+    }
     setLayerVisible() {}
     setLayerAlpha() {}
     setLayerDestroyedMask() {}
@@ -54,6 +57,7 @@ describe("MapRenderer context loss", () => {
     stub.constructed = 0;
     stub.disposeArgs = [];
     stub.failConstruct = false;
+    stub.failLayers = false;
     stub.memory.bytes = 0;
     stub.memory.peakBytes = 0;
   });
@@ -178,6 +182,29 @@ describe("MapRenderer context loss", () => {
     canvas.dispatchEvent(new Event("webglcontextrestored"));
 
     expect(reupload).toHaveBeenCalledOnce();
+    view.dispose();
+  });
+
+  it("counts a restore whose map layers fail as failed, and still re-uploads", () => {
+    const { view, canvas } = makeRenderer();
+    view.setMapLayers(
+      [{ id: "layer" }] as never,
+      new Map([["layer", {} as ImageBitmap]]),
+    );
+    const reupload = vi.fn();
+    const events = vi.fn();
+    view.onContextRestored = reupload;
+    view.onContextEvent = events;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    stub.failLayers = true;
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+
+    expect(reupload).toHaveBeenCalledOnce();
+    expect(events).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "restore_failed", lossCount: 1 }),
+    );
     view.dispose();
   });
 });
