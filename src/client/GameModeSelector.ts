@@ -930,6 +930,12 @@ export class GameModeSelector extends LitElement {
   // buttons here, with the pick already made.
   private onPlayScenario = (e: Event) => {
     const { mode, pick } = (e as CustomEvent<PlayScenarioRequest>).detail;
+    // The browser's buttons aren't disabled for a bad name, and the error
+    // shows under the name on the homepage: go there.
+    if (!this.validateUsername()) {
+      window.showPage?.("page-play");
+      return;
+    }
     if (mode === "solo") {
       this.openSinglePlayer({ pick });
     } else {

@@ -399,11 +399,25 @@ export class HostLobbyModal extends BaseModal {
   private async applyBrowserPick(pick: BrowserPick): Promise<void> {
     if (pick.kind === "map") {
       await this.pickCustomMap(pick.entry);
+      // The custom map list shows a failure beside the map, but a map found
+      // in the browser may not be on the list's first page.
+      const download = this.customMapPick?.download;
+      if (
+        this.customMapPick?.entry === pick.entry &&
+        typeof download === "string" &&
+        download !== "loading"
+      ) {
+        showToast(translateText(scenarioPlayErrorKey(download)), "red");
+      }
       return;
     }
     const lobbyId = this.lobbyId;
+    // Any map or scenario the host picks meanwhile bumps the count
+    // (clearCustomMap), and wins.
+    const mapPick = ++this.customMapPicks;
     const download = await downloadPlayableScenario(pick.entry.id);
     if (!this.isModalOpen || lobbyId !== this.lobbyId) return;
+    if (mapPick !== this.customMapPicks) return;
     if (typeof download === "string") {
       showToast(translateText(scenarioPlayErrorKey(download)), "red");
       return;

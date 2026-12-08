@@ -96,7 +96,8 @@ export class ScenarioBrowserModal extends BaseModal {
     "loading";
   @state() private detail: {
     card: Card;
-    kind: BrowserPick["kind"] | "loading";
+    // An error when looking up what one's own entry plays as failed.
+    kind: BrowserPick["kind"] | "loading" | ScenarioPlayError;
   } | null = null;
   @state() private report: ReportState = "closed";
   @state() private userMe: UserMeResponse | false = false;
@@ -123,7 +124,14 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private onUserMe = (e: Event) => {
+    const before = this.userMe === false ? false : this.userMe.player.publicId;
     this.userMe = (e as CustomEvent<UserMeResponse | false>).detail;
+    const after = this.userMe === false ? false : this.userMe.player.publicId;
+    // Another account (or none): the list of one's own was the old one's.
+    if (before !== after && this.isModalOpen && this.tab === "mine") {
+      this.closeDetail();
+      this.reload();
+    }
   };
 
   protected modalConfig() {
@@ -228,6 +236,10 @@ export class ScenarioBrowserModal extends BaseModal {
   private onSearchInput(e: Event) {
     this.search = (e.target as HTMLInputElement).value;
     if (this.tab === "mine") return;
+    // The listed pages are the old search's: drop any still loading, and
+    // hold Load more until the new search runs.
+    this.generation++;
+    this.listState = "loading";
     this.clearSearchTimer();
     this.searchTimer = setTimeout(() => {
       this.searchTimer = null;
@@ -251,10 +263,11 @@ export class ScenarioBrowserModal extends BaseModal {
     this.detail = { card, kind: "loading" };
     void getPublishedScenario(card.id).then((d) => {
       if (load !== this.detailLoad) return;
-      const kinds =
-        typeof d === "string"
-          ? []
-          : (d.versions[d.versions.length - 1].kinds ?? []);
+      if (typeof d === "string") {
+        this.detail = { card, kind: d };
+        return;
+      }
+      const kinds = d.versions[d.versions.length - 1].kinds ?? [];
       // A scenario's map plays too, but the scenario is what it was made as.
       const kind =
         kinds.includes("map") && !kinds.includes("scenario")
@@ -412,7 +425,7 @@ export class ScenarioBrowserModal extends BaseModal {
     }
     if (this.listState === "done") {
       return this.message(
-        this.tab === "mine"
+        this.tab === "mine" && this.cards.length === 0
           ? "scenario_picker.mine_empty"
           : "scenario_browser.empty",
       );
@@ -593,8 +606,33 @@ export class ScenarioBrowserModal extends BaseModal {
           </div>
         </div>
       </div>
-      ${kind === "loading" ? this.message("scenario_picker.loading") : this.renderPlay(card, kind)}
+      ${
+        kind === "loading"
+          ? this.message("scenario_picker.loading")
+          : kind === "scenario" || kind === "map"
+            ? this.renderPlay(card, kind)
+            : this.renderLookupError(card, kind)
+      }
       ${this.tab === "mine" ? null : this.renderReport(card)}
+    </div>`;
+  }
+
+  private renderLookupError(
+    card: Card,
+    error: ScenarioPlayError,
+  ): TemplateResult {
+    return html`<div class="flex flex-wrap items-center gap-3">
+      <div class="text-sm text-red-400" data-scenario-error>
+        ${translateText(scenarioPlayErrorKey(error))}
+      </div>
+      <button
+        type="button"
+        class="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+        data-retry-detail
+        @click=${() => this.openDetail(card)}
+      >
+        ${translateText("scenario_picker.retry")}
+      </button>
     </div>`;
   }
 

@@ -52,7 +52,7 @@ function published(n: number, extra: object = {}) {
 }
 
 const entitled = {
-  response: { player: { scenarioEditor: true, flares: [] } },
+  response: { player: { publicId: "first", scenarioEditor: true, flares: [] } },
 };
 const notEntitled = {
   response: { player: { scenarioEditor: false, flares: [] } },
@@ -178,6 +178,28 @@ describe("<scenario-browser-modal>", () => {
     });
   });
 
+  it("holds Load more while a new search waits to run", async () => {
+    let resolvePage2!: (v: unknown) => void;
+    const page1 = Array.from({ length: 24 }, (_, i) => published(i + 1));
+    api.listPublishedScenarios
+      .mockResolvedValueOnce(page1)
+      .mockReturnValueOnce(new Promise((r) => (resolvePage2 = r)));
+    const el = await browser();
+    el.querySelector<HTMLElement>("[data-load-more]")!.click();
+    const input = el.querySelector<HTMLInputElement>("[data-search]")!;
+    input.value = "balk";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    // The old search's page 2 lands, and is dropped.
+    resolvePage2([published(25)]);
+    await settle(el);
+    expect(ids(el)).toHaveLength(24);
+    expect(
+      el.querySelector<HTMLButtonElement>("[data-load-more]")?.disabled,
+    ).toBe(true);
+  });
+
   it("loads the next page, skipping what is already listed", async () => {
     const page1 = Array.from({ length: 24 }, (_, i) => published(i + 1));
     api.listPublishedScenarios
@@ -234,6 +256,34 @@ describe("<scenario-browser-modal>", () => {
 
     expect(ids(el)).toEqual([published(2).id]);
     expect(api.listMyScenarios).toHaveBeenCalledTimes(1);
+
+    input.value = "desert";
+    input.dispatchEvent(new Event("input"));
+    await settle(el);
+    expect(el.textContent).toContain("scenario_browser.empty");
+    expect(el.textContent).not.toContain("scenario_picker.mine_empty");
+  });
+
+  it("reloads the player's own when the account changes", async () => {
+    api.listMyScenarios
+      .mockResolvedValueOnce([published(1)])
+      .mockResolvedValueOnce([published(2)]);
+    const el = await browser();
+    el.setActiveTab("mine");
+    await settle(el);
+    const account = (publicId: string) =>
+      new CustomEvent("userMeResponse", {
+        detail: { player: { publicId, scenarioEditor: true, flares: [] } },
+      });
+    // The same account's profile again: same list.
+    document.dispatchEvent(account("first"));
+    await settle(el);
+    expect(api.listMyScenarios).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(account("second"));
+    await settle(el);
+
+    expect(api.listMyScenarios).toHaveBeenCalledTimes(2);
+    expect(ids(el)).toEqual([published(2).id]);
   });
 
   describe("detail", () => {
@@ -319,6 +369,34 @@ describe("<scenario-browser-modal>", () => {
       expect(requests[0].pick.kind).toBe("map");
       // No reporting one's own.
       expect(el.querySelector("[data-report]")).toBeNull();
+    });
+
+    it("offers a retry when it can't tell what one's own plays as", async () => {
+      api.listMyScenarios.mockResolvedValue([published(1)]);
+      api.getPublishedScenario
+        .mockResolvedValueOnce("request_failed")
+        .mockResolvedValueOnce({
+          id: published(1).id,
+          name: "Scenario 1",
+          description: "About 1",
+          createdAt: "",
+          versions: [{ version: 2, kinds: ["map"] }],
+        });
+      const requests: PlayScenarioRequest[] = [];
+      const listener = (e: Event) =>
+        requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
+      document.addEventListener("play-scenario", listener);
+      const el = await browser();
+      el.setActiveTab("mine");
+      await settle(el);
+      await click(el, "[data-scenario-id]");
+
+      expect(el.querySelector("[data-play-solo]")).toBeNull();
+      expect(el.querySelector("[data-scenario-error]")).not.toBeNull();
+      await click(el, "[data-retry-detail]");
+      await click(el, "[data-play-solo]");
+      document.removeEventListener("play-scenario", listener);
+      expect(requests[0].pick.kind).toBe("map");
     });
 
     it("reports the version shown, for the reason picked", async () => {
