@@ -413,8 +413,9 @@ export class HostLobbyModal extends BaseModal {
     }
     const lobbyId = this.lobbyId;
     // Any map or scenario the host picks meanwhile bumps the count
-    // (clearCustomMap), and wins.
-    const mapPick = ++this.customMapPicks;
+    // (clearCustomMap), and wins. Not bumped here: that would also drop the
+    // stock map's nation count still loading.
+    const mapPick = this.customMapPicks;
     const download = await downloadPlayableScenario(pick.entry.id);
     if (!this.isModalOpen || lobbyId !== this.lobbyId) return;
     if (mapPick !== this.customMapPicks) return;
