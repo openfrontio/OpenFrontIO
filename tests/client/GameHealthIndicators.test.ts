@@ -46,8 +46,8 @@ describe("GameHealthIndicators", () => {
   const tooltip = () =>
     element.shadowRoot!.querySelector<HTMLElement>('[role="tooltip"]');
 
-  function expectOffsets(value: string): void {
-    for (const panel of [playerInfo, sidebar, rightHud, bottomHud]) {
+  function expectTopHudOffsets(value: string): void {
+    for (const panel of [playerInfo, sidebar, rightHud]) {
       expect(panel.style.getPropertyValue("--game-health-offset")).toBe(value);
     }
   }
@@ -139,7 +139,7 @@ describe("GameHealthIndicators", () => {
     expect(tooltip()).toBeNull();
   });
 
-  it("positions warnings below overlapping top HUD menus without shifting the HUD", async () => {
+  it("positions warnings below overlapping top HUD menus and reserves room only on bottomHud", async () => {
     const card = document.createElement("div");
     playerInfo.appendChild(card);
     const centerX = window.innerWidth / 2;
@@ -153,19 +153,48 @@ describe("GameHealthIndicators", () => {
     vi.spyOn(rightHud, "getBoundingClientRect").mockReturnValue(
       new DOMRect(window.innerWidth - 120, 0, 120, 200),
     );
+    const indicatorBounds = vi.spyOn(element, "getBoundingClientRect");
+    indicatorBounds.mockReturnValue(new DOMRect(centerX - 68, 64, 136, 44));
 
-    expectOffsets("");
+    expectTopHudOffsets("");
+    expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe("");
     await warn();
-    // Top HUD menus are never shifted down.
-    expectOffsets("");
+    // Top HUD menus are never shifted down; bottomHud reserves room below the badge.
+    expectTopHudOffsets("");
     expect(element.style.getPropertyValue("--game-health-top")).toBe("64px");
+    expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe(
+      "calc(116px / var(--hud-zoom, 1))",
+    );
+
+    // Opening a tooltip expands the reserved room on bottomHud.
+    button("highLatency").click();
+    await element.updateComplete;
+    vi.spyOn(tooltip()!, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(centerX - 142, 114, 284, 72),
+    );
+    window.dispatchEvent(new Event("resize"));
+    expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe(
+      "calc(194px / var(--hud-zoom, 1))",
+    );
+    button("highLatency").click();
+    await element.updateComplete;
 
     // Hiding the player card returns the indicator to the default top edge.
     card.innerHTML = '<div class="hud-panel invisible"></div>';
     window.dispatchEvent(new Event("resize"));
     expect(element.style.getPropertyValue("--game-health-top")).toBe("");
 
-    // Showing it again moves the indicator back below it.
+    // Open portrait leaderboard aside (rendered as game-left-sidebar's child) moves the badge below it.
+    const aside = document.createElement("aside");
+    sidebar.appendChild(aside);
+    vi.spyOn(aside, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, centerX + 100, 140),
+    );
+    window.dispatchEvent(new Event("resize"));
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("148px");
+    aside.remove();
+
+    // Showing the card again moves the indicator back below it.
     card.innerHTML = '<div class="hud-panel"></div>';
     window.dispatchEvent(new Event("resize"));
     expect(element.style.getPropertyValue("--game-health-top")).toBe("64px");
@@ -173,7 +202,8 @@ describe("GameHealthIndicators", () => {
     element.clear();
     await element.updateComplete;
     expect(element.style.getPropertyValue("--game-health-top")).toBe("");
-    expectOffsets("");
+    expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe("");
+    expectTopHudOffsets("");
   });
 
   it("updates indicator position on resize and clears it on game teardown", async () => {
@@ -182,6 +212,9 @@ describe("GameHealthIndicators", () => {
     const centerX = window.innerWidth / 2;
     const bounds = vi.spyOn(card, "getBoundingClientRect");
     bounds.mockReturnValue(new DOMRect(centerX - 150, 0, 300, 56));
+    vi.spyOn(element, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(centerX - 68, 64, 136, 44),
+    );
     await warn();
     expect(element.style.getPropertyValue("--game-health-top")).toBe("64px");
 
@@ -191,7 +224,9 @@ describe("GameHealthIndicators", () => {
 
     element.remove();
     expect(element.style.getPropertyValue("--game-health-top")).toBe("");
+    expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe("");
     window.dispatchEvent(new Event("resize"));
     expect(element.style.getPropertyValue("--game-health-top")).toBe("");
+    expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe("");
   });
 });

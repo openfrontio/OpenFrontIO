@@ -26,6 +26,7 @@ export class GameHealthIndicators extends LitElement {
   private pinned: Warning | null = null;
   private spaceDownOnControl = false;
   private topHudPanels: HTMLElement[] = [];
+  private bottomHud: HTMLElement | null = null;
   private hudObserver: MutationObserver | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
@@ -36,6 +37,7 @@ export class GameHealthIndicators extends LitElement {
         "player-info-overlay, game-left-sidebar, #game-right-hud",
       ),
     );
+    this.bottomHud = document.getElementById("game-bottom-hud");
     this.hudObserver = new MutationObserver(this.positionBelowTopHud);
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(this.positionBelowTopHud);
@@ -61,6 +63,8 @@ export class GameHealthIndicators extends LitElement {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.style.removeProperty("--game-health-top");
+    this.bottomHud?.style.removeProperty("--game-health-offset");
+    this.bottomHud = null;
     this.topHudPanels = [];
   }
 
@@ -69,18 +73,24 @@ export class GameHealthIndicators extends LitElement {
   }
 
   // Position warning icons below any visible overlapping top HUD menus so
-  // warnings never push the HUD panels down when they appear or clear.
+  // warnings never push the top HUD panels down when they appear or clear.
+  // Only the bottom HUD, which reaches up toward the top HUD, keeps room
+  // reserved below the warnings (and an open tooltip).
   private positionBelowTopHud = (): void => {
     if (!Object.values(this.status).some(Boolean)) {
       this.style.removeProperty("--game-health-top");
+      this.bottomHud?.style.removeProperty("--game-health-offset");
       return;
     }
     const centerX = window.innerWidth / 2;
     const halfWidth = Math.max(72, this.getBoundingClientRect().width / 2);
     let top = 0;
     for (const panel of this.topHudPanels) {
+      // The card and the sidebar render their visible box as a child; their
+      // hosts can be zero-size (the sidebar's aside is fixed below lg).
       const target =
-        panel.tagName === "PLAYER-INFO-OVERLAY"
+        panel.tagName === "PLAYER-INFO-OVERLAY" ||
+        panel.tagName === "GAME-LEFT-SIDEBAR"
           ? panel.firstElementChild
           : panel;
       if (!target || target.querySelector(".hud-panel.invisible") !== null) {
@@ -100,6 +110,18 @@ export class GameHealthIndicators extends LitElement {
       this.style.setProperty("--game-health-top", `${Math.ceil(top) + 8}px`);
     } else {
       this.style.removeProperty("--game-health-top");
+    }
+    if (this.bottomHud) {
+      const tooltip = this.renderRoot.querySelector('[role="tooltip"]');
+      const bottom = Math.max(
+        this.getBoundingClientRect().bottom,
+        tooltip?.getBoundingClientRect().bottom ?? 0,
+      );
+      // Measured on screen; the bottom HUD's `zoom` scales its own pixels.
+      this.bottomHud.style.setProperty(
+        "--game-health-offset",
+        `calc(${Math.ceil(bottom) + 8}px / var(--hud-zoom, 1))`,
+      );
     }
   };
 
