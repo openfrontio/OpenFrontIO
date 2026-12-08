@@ -1405,6 +1405,23 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
     vi.advanceTimersByTime(30_000);
     expect(transport.reconnect).not.toHaveBeenCalled();
   });
+
+  it("shouldPreventWindowClose checks gameView.myPlayer() even before any input action", () => {
+    const { runner } = makeRunner(false);
+    expect(runner.shouldPreventWindowClose()).toBe(false);
+
+    let alive = true;
+    const gameView = (
+      runner as unknown as {
+        gameView: { myPlayer: () => { isAlive: () => boolean } | null };
+      }
+    ).gameView;
+    gameView.myPlayer = () => ({ isAlive: () => alive });
+
+    expect(runner.shouldPreventWindowClose()).toBe(true);
+    alive = false;
+    expect(runner.shouldPreventWindowClose()).toBe(false);
+  });
 });
 
 describe("isClientGameSpectator", () => {

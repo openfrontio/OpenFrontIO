@@ -1310,8 +1310,9 @@ export class ClientGameRunner {
    * (when the player is not alive or doesn't exist)
    */
   public shouldPreventWindowClose(): boolean {
-    // Show confirmation dialog if player is alive in the game
-    return !!this.myPlayer?.isAlive();
+    // Show confirmation dialog if player is alive in the game, including
+    // restored/rejoined players who haven't clicked the map yet.
+    return !!(this.myPlayer ?? this.gameView.myPlayer?.())?.isAlive();
   }
 
   private onBus<T extends GameEvent>(
