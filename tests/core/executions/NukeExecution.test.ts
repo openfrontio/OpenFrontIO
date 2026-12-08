@@ -1136,6 +1136,9 @@ describe("NukeExecution and MirvExecution allowBetrayal guard", () => {
 
   test("bulk ConstructionExecution with allowBetrayal=false on enemy launches 1 per ready silo without spurious blocks", async () => {
     const { g, launcher } = await setupBetrayalGame(true);
+    // A second ready silo: the batch must keep launching past the first bomb.
+    launcher.conquer(g.ref(1, 3));
+    launcher.buildUnit(UnitType.MissileSilo, g.ref(1, 3), {});
     const enemyTarget = g.ref(150, 150);
 
     g.addExecution(
@@ -1156,7 +1159,7 @@ describe("NukeExecution and MirvExecution allowBetrayal guard", () => {
     }
 
     expect(blockedCount).toBe(0);
-    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(1);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(2);
   });
 
   test("HydrogenBomb respects allowBetrayal=false and allowBetrayal=true", async () => {
