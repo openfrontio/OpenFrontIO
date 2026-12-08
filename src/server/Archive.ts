@@ -7,7 +7,10 @@ import {
 } from "@openfront/shared/WireSchemas";
 import z from "zod";
 import { registeredSite } from "./ClusterCheckin";
-import { deploymentLastActiveAt } from "./DeploymentActivity";
+import {
+  deploymentIdleDuring,
+  deploymentLastActiveAt,
+} from "./DeploymentActivity";
 import { logger } from "./Logger";
 import { ServerEnv } from "./ServerEnv";
 
@@ -109,5 +112,9 @@ export function finalizeGameRecord(
     domain: ServerEnv.domain(),
     site: registeredSite(),
     lastActiveAt: deploymentLastActiveAt(clientRecord.info.lobbyCreatedAt),
+    idleBeforeStart: deploymentIdleDuring(
+      clientRecord.info.visibleAt ?? clientRecord.info.lobbyCreatedAt,
+      clientRecord.info.start,
+    ),
   };
 }
