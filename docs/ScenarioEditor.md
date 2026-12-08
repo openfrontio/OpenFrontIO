@@ -100,9 +100,10 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
   link to `nations`: editing one list never changes the other. A map
   nation's `spawn` is a land tile, or null until the author places it; in a
   game on the map it starts on land within 25 tiles of it.
-  Parsing rejects one that isn't land and two with the same id. A tile that
-  stops being land loses its map nation, and resizing moves one with its
-  tile or drops it with a cropped one. One with no spawn stays through both.
+  Parsing rejects one that isn't land and two with the same id. When a
+  spawn's tile stops being land, or resizing crops it, the nation stays and
+  its spawn goes back to null; resizing otherwise moves a spawn with its
+  tile.
 - `ownership` is flat `[owner, count]` pairs that cover every tile in order.
   Owner 0 is nobody and owner `i` is `nations[i - 1]`. Only land can be
   owned.
@@ -859,11 +860,16 @@ are shareable.
   already in every build.
 - Units, team scenarios, triggers.
 
-## Open questions
+## Decided questions
 
-1. Do web players get a scenario browser in v1, or only join by invite?
-2. A snapshot restored on a newer build continues sensibly but runs that
-   build's rules. Is that acceptable for old scenarios after a balance
-   change, or should authors be prompted to re-publish from the document?
-3. Should a published scenario's document be downloadable by others so they
-   can remix it?
+1. **A browser for every player.** Web players see the scenario and map
+   browser too, so they can see what the DLC gives before buying it.
+   Playing one solo or hosting a lobby with one needs the entitlement, and
+   the browser offers the DLC instead. Joining a friend's lobby stays free.
+   Not built yet.
+2. **Old scenarios on newer builds.** Accepted. Snapshots stay backwards
+   compatible, so an old scenario restores and runs the current build's
+   rules. Authors aren't asked to re-publish.
+3. **Remixing.** A published version's document can be downloaded by other
+   players. Opening it makes a new draft on their account, which needs the
+   entitlement, as importing does. Not built yet.
