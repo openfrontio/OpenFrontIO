@@ -44,6 +44,7 @@ import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { isDesktopShell } from "./DesktopShell";
 import { GameHealth } from "./GameHealth";
 import { GameMetrics } from "./GameMetrics";
+import { GraphicsMonitor } from "./GraphicsMonitor";
 import { createRenderer, GameRenderer } from "./hud/GameRenderer";
 import {
   HUD_BUTTON_MAIN,
@@ -682,7 +683,11 @@ function createWebGLView(
     );
   } catch (e) {
     if (e instanceof GLUnavailableError) {
-      trackGLInit(e.glStatus, e.renderer);
+      trackGLInit({
+        status: e.glStatus,
+        renderer: e.renderer,
+        statusMessage: e.statusMessage,
+      });
     }
     // The renderer never took ownership of the canvas, so remove it here —
     // otherwise it lingers in the DOM holding a (possibly software) GL context.
@@ -692,14 +697,18 @@ function createWebGLView(
   // Fingerprint-capped context (#4357): the game runs, but the map may render
   // with black areas. Warn with fix instructions; the player can continue.
   if (view.glLimited) {
-    trackGLInit(
-      "limited",
-      view.glLimited.renderer,
-      view.glLimited.maxTextureSize,
-    );
+    trackGLInit({
+      status: "limited",
+      renderer: view.glLimited.renderer,
+      maxTextureSize: view.glLimited.maxTextureSize,
+    });
     showGLGate("limited");
   } else {
-    trackGLInit("ok", "");
+    trackGLInit({
+      status: "ok",
+      renderer: view.gpu?.renderer ?? "",
+      maxTextureSize: view.gpu?.maxTextureSize,
+    });
   }
 
   (window as unknown as { __webglView?: unknown }).__webglView = view;
@@ -924,6 +933,13 @@ async function createClientGame(
       config,
       resolveRenderSettings(),
     );
+    const graphicsMonitor = new GraphicsMonitor(view, {
+      gameID: lobbyConfig.gameID,
+      map: String(lobbyConfig.gameStartInfo.config.gameMap),
+      players: () => gameView.playerViews().length,
+      tick: () => gameView.ticks(),
+    });
+    graphicsMonitor.start();
 
     const graphicsListenerAbort = new AbortController();
 
@@ -1035,6 +1051,7 @@ async function createClientGame(
     );
 
     const metrics = new GameMetrics(lobbyConfig.gameID, clientID);
+    metrics.gpuMB = () => graphicsMonitor.gpuMB();
     const health = new GameHealth();
     const { builder: webglBuilder, stopFrameLoop } = mountWebGLFrameLoop(
       gameMap,
@@ -1047,6 +1064,7 @@ async function createClientGame(
       (nowMs) => {
         metrics.recordFrame(nowMs);
         health.recordFrame(nowMs);
+        graphicsMonitor.onFrame();
       },
     );
 
@@ -1058,6 +1076,7 @@ async function createClientGame(
     const disposeRenderer = (): void => {
       if (rendererDisposed) return;
       rendererDisposed = true;
+      graphicsMonitor.stop();
       gameRenderer.dispose();
       stopFrameLoop();
       view.dispose();
