@@ -3,7 +3,7 @@ import { replayViewerHref } from "../../../src/client/replay/ReplayEntry";
 import {
   followClientID,
   followParam,
-  followSearch,
+  followingUrl,
   pickFocus,
 } from "../../../src/client/replay/ReplayFollow";
 import {
@@ -24,8 +24,14 @@ describe("the game link's player to follow", () => {
   });
 
   it("is kept as ?player= on a link that should keep following", () => {
-    expect(followSearch("SYNTHPUBLIC1")).toBe("?player=SYNTHPUBLIC1");
-    expect(followSearch(null)).toBe("");
+    const shell = "https://replay.example.com/abcd1234";
+    expect(followingUrl(shell, "?player=SYNTHPUBLIC1")).toBe(
+      `${shell}?player=SYNTHPUBLIC1`,
+    );
+    expect(followingUrl(shell, "")).toBe(shell);
+    // Anything that isn't a public id is dropped, never carried along.
+    expect(followingUrl(shell, "?player=javascript:alert(1)")).toBe(shell);
+    expect(followingUrl(shell, "?player=%3Cscript%3E")).toBe(shell);
   });
 
   it("is matched to their client id in the record as the API served it", () => {

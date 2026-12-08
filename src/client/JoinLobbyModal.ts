@@ -59,7 +59,7 @@ import { openReplayViewer } from "./replay/ReplayEntry";
 import {
   followClientID,
   followParam,
-  followSearch,
+  followingUrl,
 } from "./replay/ReplayFollow";
 import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
 import "./scenario/LobbyScenarioCard";
@@ -1544,8 +1544,7 @@ export class JoinLobbyModal extends BaseModal {
       return false;
     }
     // Keep the player to follow: the shell's build opens the viewer.
-    window.location.href =
-      url + followSearch(followParam(window.location.search));
+    window.location.href = followingUrl(url, window.location.search);
     return true;
   }
 }
