@@ -261,6 +261,13 @@ body.page-open {
   display: none !important;
 }
 
+/* Main adds .poki-pill to <html> on Poki touch devices, where Poki's pill
+   (its back button) sits on the left edge, 44px from the top
+   (PokiWrapper.html) and 62px tall. The open leaderboard starts below it. */
+.poki-pill {
+  --poki-pill-offset: 110px;
+}
+
 .options-layout {
   display: grid;
   grid-template-columns: 1fr;

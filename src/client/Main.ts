@@ -70,6 +70,7 @@ import {
   consumeCreatorCodePath,
   resumePendingCreatorCode,
 } from "./CreatorCode";
+import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { desktopPresence, type PresencePayload } from "./DesktopPresence";
 import { subscribeDesktopSessionRecovery } from "./DesktopSessionRecovery";
 import {
@@ -908,6 +909,7 @@ class Client {
       refreshUserMe: broadcastFreshUserMe,
     });
     setPurchaseAccountRefresh(broadcastFreshUserMe);
+    crowdControl().resume();
     // Before the first userMeResponse below, which starts the first drain.
     watchPlayPurchases();
 
@@ -2884,6 +2886,13 @@ const bootstrap = () => {
   // Hides every .no-game-portal element on CrazyGames and Poki (styles.css).
   if (gamePortal.isOnGamePortal()) {
     document.documentElement.classList.add("game-portal");
+  }
+  // Poki shows its pill (a back button) over the game on touch devices.
+  if (
+    gamePortal.name() === "poki" &&
+    window.matchMedia("(pointer: coarse)").matches
+  ) {
+    document.documentElement.classList.add("poki-pill");
   }
 
   // Populate the portal account buttons once the nav/top-bar have rendered

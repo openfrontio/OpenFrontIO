@@ -40,6 +40,9 @@ test("only Nation and Spawn executions, and the editor, add players", () => {
     // Editor commands come from the editor, never from a snapshot.
     "editor/EditorCommands.ts addNation",
     "editor/EditorCommands.ts restoreNation",
+    // Fixed names ("Crowd Control", "Rebels"), never read from the record.
+    "execution/CrowdControlExecution.ts addNation",
+    "execution/CrowdControlExecution.ts addPlayer",
     "execution/NationExecution.ts addPlayer",
     "execution/SpawnExecution.ts addPlayer",
   ]);

@@ -48,7 +48,8 @@ export type Intent =
   | TogglePauseIntent
   | UpdateGameConfigIntent
   | ToggleGameStartTimer
-  | SetLobbyScenarioIntent;
+  | SetLobbyScenarioIntent
+  | CrowdControlIntent;
 
 export type AttackIntent = z.infer<typeof AttackIntentSchema>;
 export type CancelAttackIntent = z.infer<typeof CancelAttackIntentSchema>;
@@ -88,6 +89,7 @@ export type ToggleGameStartTimer = z.infer<
 export type SetLobbyScenarioIntent = z.infer<
   typeof SetLobbyScenarioIntentSchema
 >;
+export type CrowdControlIntent = z.infer<typeof CrowdControlIntentSchema>;
 
 export type Turn = z.infer<typeof TurnSchema>;
 export type GameConfig = z.infer<typeof GameConfigSchema>;
@@ -265,6 +267,14 @@ export const PoolConfigSchema = z
   });
 export type PoolConfig = z.infer<typeof PoolConfigSchema>;
 
+// A published scenario version: its id, version and the bundle hash every
+// client checks its download against.
+export const ScenarioVersionSchema = z.object({
+  id: ID,
+  version: zb.uint(),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
 export const MAX_BOTS = 1000;
 
 export const GameConfigSchema = z.compile(
@@ -353,9 +363,15 @@ export const GameConfigSchema = z.compile(
         startingGold: zb.uint({ max: 1000000000 }).nullable().optional(),
       })
       .optional(),
+    // Lets players' Crowd Control viewers buy crowd_control effects on them.
+    // Singleplayer and unlisted private lobbies only (IntentAuthorization).
+    crowdControl: z.boolean().optional(),
     // Stripped from gameStartInfo and from the advertised lobby config: sibling
     // ids are private lobby ids, which are join secrets.
     pool: PoolConfigSchema.optional(),
+    // Set only with gameMap Custom on a published map: the version the game
+    // was played on, so a record names the exact bundle its terrain came from.
+    customMap: ScenarioVersionSchema.optional(),
   }),
 );
 
@@ -573,14 +589,6 @@ export const ToggleGameStartTimerIntentSchema = z.object({
   type: z.literal("toggle_game_start_timer"),
 });
 
-// A published scenario version: its id, version and the bundle hash every
-// client checks its download against.
-export const ScenarioVersionSchema = z.object({
-  id: ID,
-  version: zb.uint(),
-  hash: z.string().regex(/^[0-9a-f]{64}$/),
-});
-
 // The scenario a private lobby will start from, with its playable nations.
 // The server hands them out at start, so it never reads the bundle.
 export const LobbyScenarioSchema = ScenarioVersionSchema.extend({
@@ -596,6 +604,69 @@ export type LobbyScenario = z.infer<typeof LobbyScenarioSchema>;
 export const SetLobbyScenarioIntentSchema = z.object({
   type: z.literal("set_lobby_scenario"),
   scenario: LobbyScenarioSchema.nullable(),
+});
+
+export const CrowdControlInstantEffects = [
+  "gift_gold",
+  "tax_gold",
+  "reinforcements",
+  "plague",
+  "robin_hood",
+  "boomtown",
+  "fortify",
+  "renovation",
+  "earthquake",
+  "land_grab",
+  "border_dispute",
+  "backstab",
+  "charm_offensive",
+  "diplomatic_incident",
+  "berserk",
+  "cold_feet",
+  "nuke_strike",
+  "airstrike",
+  "pirate_warship",
+  "rebel_nation",
+] as const;
+// These last for the request's duration, in game time.
+export const CrowdControlTimedEffects = [
+  "gold_rush",
+  "recession",
+  "adrenaline",
+  "famine",
+] as const;
+export const CrowdControlGameEffects = [
+  ...CrowdControlInstantEffects,
+  ...CrowdControlTimedEffects,
+] as const;
+export type CrowdControlInstantEffect =
+  (typeof CrowdControlInstantEffects)[number];
+export type CrowdControlTimedEffect = (typeof CrowdControlTimedEffects)[number];
+export type CrowdControlGameEffect = (typeof CrowdControlGameEffects)[number];
+
+// Crowd Control lets streamers set a timed effect's length within these bounds.
+export const CROWD_CONTROL_MAX_DURATION_SEC = 180;
+// Land effects move a tenth of the streamer's territory, within these bounds.
+export const CROWD_CONTROL_LAND_MIN = 50;
+export const CROWD_CONTROL_LAND_MAX = 5_000;
+
+// A Nuke Strike waits until the streamer holds an atom bomb's blast area.
+// Only the inner radius is sure to burn, so one viewer can't wipe them out.
+export function crowdControlNukeMinTiles(outerRadius: number): number {
+  return Math.ceil(Math.PI * outerRadius * outerRadius);
+}
+
+// A viewer-bought effect on the sender's own nation. stop ends the sender's
+// running timed effect of that kind instead, when the streamer cancels it.
+export const CrowdControlIntentSchema = z.object({
+  type: z.literal("crowd_control"),
+  effect: z.enum(CrowdControlGameEffects),
+  // Rolled by the sender, so effects that land in the same tick differ.
+  seed: zb.uint({ max: 0xffff_ffff }),
+  stop: z.boolean().optional(),
+  durationSec: zb
+    .uint({ min: 1, max: CROWD_CONTROL_MAX_DURATION_SEC })
+    .optional(),
 });
 
 export const IntentSchema = z.compile(
@@ -626,6 +697,7 @@ export const IntentSchema = z.compile(
     UpdateGameConfigIntentSchema,
     ToggleGameStartTimerIntentSchema,
     SetLobbyScenarioIntentSchema,
+    CrowdControlIntentSchema,
   ]),
 );
 

@@ -4,7 +4,9 @@
  * the engine the matching commands and records its inverse. The document
  * makes the same side effects the engine does (a tile that stops being land
  * loses its owner and structure, one that stops being water its warship, a
- * port that loses its shore goes), so the two stay alike.
+ * port that loses its shore goes), so the two stay alike. The map's nations
+ * are the document's alone: the engine never hears of them, and one whose
+ * spawn stops being land goes.
  */
 
 import {
@@ -12,16 +14,20 @@ import {
   SetNationCommandSchema,
 } from "@openfront/engine-api/EditorCommands";
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import { z } from "zod";
 import {
   addAlliance,
   addStructure,
   addWarship,
   allianceIndex,
   alliancesAllowed,
+  checkSpawn,
   checkTile,
   isAuthoredTerrain,
   isOwnable,
   isShore,
+  type MapNation,
+  MapNationSchema,
   MAX_NATIONS,
   nationIndex,
   type ScenarioConfig,
@@ -56,6 +62,17 @@ export type Edit =
       gold?: number;
       playable?: boolean;
     }
+  /** At `index` in the map's nation list, or at its end. */
+  | { type: "add_map_nation"; nation: MapNation; index?: number }
+  | { type: "remove_map_nation"; id: string }
+  /** Changes only the fields given. */
+  | {
+      type: "set_map_nation";
+      id: string;
+      name?: string;
+      flag?: string | null;
+      spawn?: number;
+    }
   | { type: "set_owner"; tiles: number[]; owner: string | null }
   | { type: "place_structure"; structure: ScenarioStructure }
   | { type: "remove_structure"; tile: number }
@@ -77,6 +94,11 @@ export type Edit =
       terrain: readonly number[];
     };
 
+const SetMapNationSchema = MapNationSchema.partial().extend({
+  type: z.literal("set_map_nation"),
+  id: z.string(),
+});
+
 /** One undo step: the edits that undo a step, in order. */
 type Step = Edit[];
 
@@ -87,6 +109,8 @@ export class DocumentEditor {
   // commit, in the order applied.
   private open: Edit[][] = [];
   private openTerrain = false;
+  /** Goes up with each edit run, undo and redo included. */
+  revision = 0;
 
   constructor(
     readonly doc: ScenarioDocument,
@@ -138,6 +162,7 @@ export class DocumentEditor {
 
   private run(edit: Edit): void {
     this.open.push(this.applyEdit(edit));
+    this.revision++;
     if (edit.type === "set_terrain") this.openTerrain = true;
   }
 
@@ -234,6 +259,41 @@ export class DocumentEditor {
         const before = Object.fromEntries(keys.map((k) => [k, nation[k]]));
         Object.assign(nation, fields);
         this.send({ type, id, ...fields });
+        return [{ type, id, ...before }];
+      }
+      case "add_map_nation": {
+        const nation = MapNationSchema.parse(edit.nation);
+        const index = edit.index ?? doc.mapNations.length;
+        if (doc.mapNations.some((n) => n.id === nation.id)) {
+          throw new Error(`map nation ${nation.id} already exists`);
+        }
+        if (doc.mapNations.length >= MAX_NATIONS) {
+          throw new Error(`a map has at most ${MAX_NATIONS} nations`);
+        }
+        if (index < 0 || index > doc.mapNations.length) {
+          throw new Error(`no place ${index} in the map's nation list`);
+        }
+        checkSpawn(doc.terrain, nation.spawn);
+        doc.mapNations.splice(index, 0, nation);
+        return [{ type: "remove_map_nation", id: nation.id }];
+      }
+      case "remove_map_nation": {
+        const index = mapNationIndex(doc, edit.id);
+        const [nation] = doc.mapNations.splice(index, 1);
+        return [{ type: "add_map_nation", nation, index }];
+      }
+      case "set_map_nation": {
+        const nation = doc.mapNations[mapNationIndex(doc, edit.id)];
+        const { type, id, ...given } = SetMapNationSchema.parse(edit);
+        if (given.spawn !== undefined) checkSpawn(doc.terrain, given.spawn);
+        const keys = (Object.keys(given) as (keyof typeof given)[]).filter(
+          (k) => given[k] !== undefined,
+        );
+        const before = Object.fromEntries(keys.map((k) => [k, nation[k]]));
+        Object.assign(
+          nation,
+          Object.fromEntries(keys.map((k) => [k, given[k]])),
+        );
         return [{ type, id, ...before }];
       }
       case "set_owner": {
@@ -367,7 +427,7 @@ export class DocumentEditor {
         const tiles = [...terrain.keys()];
         const previous = tiles.map((t) => doc.terrain[t]);
         // A tile that changes between water, land and impassable loses its
-        // owner, its structure and its warship.
+        // owner, its structure, its warship and any map nation on it.
         const before = new Map<number, number[]>();
         const kindChanged = new Set<number>();
         for (const [t, value] of terrain) {
@@ -382,6 +442,7 @@ export class DocumentEditor {
         const lost = [
           ...this.removeStructures((s) => kindChanged.has(s.tile)),
           ...this.removeWarships((w) => kindChanged.has(w.tile)),
+          ...this.removeMapNations((t) => kindChanged.has(t)),
         ];
         // A port needs a shore, which an edit beside it can take away. The
         // engine checks after each set_terrain, so the document writes the
@@ -422,6 +483,18 @@ export class DocumentEditor {
     return removed.map((warship) => ({ type: "place_warship", warship }));
   }
 
+  /**
+   * Removes the map nations whose spawn matches; returns the edits that put
+   * them back, first place first.
+   */
+  private removeMapNations(remove: (spawn: number) => boolean): Edit[] {
+    const back = this.doc.mapNations.flatMap((nation, index): Edit[] =>
+      remove(nation.spawn) ? [{ type: "add_map_nation", nation, index }] : [],
+    );
+    this.doc.mapNations = this.doc.mapNations.filter((n) => !remove(n.spawn));
+    return back;
+  }
+
   /** set_owner edits giving tiles back to their owners by index. */
   private ownerEdits(before: Map<number, number[]>): Edit[] {
     return [...before].map(([owner, tiles]) => ({
@@ -430,6 +503,12 @@ export class DocumentEditor {
       owner: owner === 0 ? null : this.doc.nations[owner - 1].id,
     }));
   }
+}
+
+function mapNationIndex(doc: ScenarioDocument, id: string): number {
+  const index = doc.mapNations.findIndex((n) => n.id === id);
+  if (index === -1) throw new Error(`no map nation ${id}`);
+  return index;
 }
 
 function kind(b: number): "water" | "land" | "impassable" {

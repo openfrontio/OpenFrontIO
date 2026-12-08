@@ -243,6 +243,13 @@ export const ACTIVE_LOADOUT_KEY = "settings.activeLoadout";
 // Keep the existing storage key so the rename does not reset saved columns.
 export const PLAYER_STATS_COLUMNS_KEY = "settings.leaderboardColumns";
 export const TEAM_STATS_COLUMNS_KEY = "settings.teamStatsColumns";
+// The leaderboard's rows: how many (unset: as many as the window has room
+// for, as before the setting) and whether the players ranked either side of
+// yours are kept in view with your row.
+export const LEADERBOARD_ROWS_KEY = "settings.leaderboardRows";
+export const LEADERBOARD_NEIGHBOURS_KEY = "settings.leaderboardNeighbours";
+export const LEADERBOARD_ROWS_MIN = 3;
+export const LEADERBOARD_ROWS_MAX = 10;
 export const FAVORITE_EMOJIS_KEY = "settings.favoriteEmojis";
 // Players in the Steam app can turn off the sale banners (account settings).
 export const HIDE_SALE_BANNERS_KEY = "settings.hideSaleBanners";
@@ -1054,6 +1061,42 @@ export class UserSettings {
 
   setStatsColumns(kind: StatsTableKind, ids: ColumnId[]): void {
     this.setString(STATS_COLUMNS_KEYS[kind], JSON.stringify(ids));
+  }
+
+  /**
+   * How many rows the leaderboard's tables show, from LEADERBOARD_ROWS_MIN to
+   * LEADERBOARD_ROWS_MAX, or null when the player never chose: then the list
+   * fits the window. A stored number out of range is brought into it.
+   */
+  leaderboardRows(): number | null {
+    const value = parseInt(this.getString(LEADERBOARD_ROWS_KEY, ""), 10);
+    if (isNaN(value)) return null;
+    return Math.max(
+      LEADERBOARD_ROWS_MIN,
+      Math.min(LEADERBOARD_ROWS_MAX, value),
+    );
+  }
+
+  /** Null goes back to fitting the window. */
+  setLeaderboardRows(rows: number | null): void {
+    if (rows === null) {
+      this.removeCached(LEADERBOARD_ROWS_KEY);
+      return;
+    }
+    const clamped = Math.max(
+      LEADERBOARD_ROWS_MIN,
+      Math.min(LEADERBOARD_ROWS_MAX, Math.round(rows)),
+    );
+    this.setString(LEADERBOARD_ROWS_KEY, `${clamped}`);
+  }
+
+  /** Whether your neighbours in the ranking are kept in view with your row. */
+  leaderboardNeighbours(): boolean {
+    return this.getBool(LEADERBOARD_NEIGHBOURS_KEY, true);
+  }
+
+  setLeaderboardNeighbours(shown: boolean): void {
+    this.setBool(LEADERBOARD_NEIGHBOURS_KEY, shown);
   }
 
   /**

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   composeVersionDisplay,
   desktopAppleSignIn,
+  desktopDiscordSignIn,
   desktopGoogleSignIn,
   desktopLinkGate,
   desktopPlayBilling,
@@ -328,6 +329,95 @@ describe("desktopAppleSignIn", () => {
       apple: { signIn: () => Promise.reject(new Error("ipc")) },
     };
     await expect(desktopAppleSignIn()!()).resolves.toEqual({
+      status: "error",
+      code: "failed",
+    });
+  });
+});
+
+// The Android and iOS apps' native Discord sign-in, checked like Google's.
+describe("desktopDiscordSignIn", () => {
+  afterEach(() => {
+    window.openfrontDesktop = undefined;
+  });
+
+  it("is null without discord.signIn on the bridge", () => {
+    window.openfrontDesktop = undefined;
+    expect(desktopDiscordSignIn()).toBeNull();
+    window.openfrontDesktop = { shell: { platform: "android" }, update: {} };
+    expect(desktopDiscordSignIn()).toBeNull();
+    window.openfrontDesktop = { discord: {} };
+    expect(desktopDiscordSignIn()).toBeNull();
+    window.openfrontDesktop = { discord: { signIn: true } };
+    expect(desktopDiscordSignIn()).toBeNull();
+  });
+
+  it("calls signIn on the bridge object and passes a code through", async () => {
+    const discord = {
+      signIn: vi.fn(async function (this: unknown) {
+        expect(this).toBe(discord);
+        return { status: "ok", code: "code", codeVerifier: "verifier" };
+      }),
+    };
+    window.openfrontDesktop = { discord };
+    await expect(desktopDiscordSignIn()!()).resolves.toEqual({
+      status: "ok",
+      code: "code",
+      codeVerifier: "verifier",
+    });
+    expect(discord.signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a cancel through", async () => {
+    window.openfrontDesktop = {
+      discord: { signIn: async () => ({ status: "cancelled" }) },
+    };
+    await expect(desktopDiscordSignIn()!()).resolves.toEqual({
+      status: "cancelled",
+    });
+  });
+
+  it.each([
+    ["an error", { status: "error", code: "failed" }],
+    ["an unknown error code", { status: "error", code: "something_new" }],
+    ["ok without a code", { status: "ok", codeVerifier: "verifier" }],
+    ["ok with an empty code", { status: "ok", code: "", codeVerifier: "v" }],
+    [
+      "ok with a non-string code",
+      { status: "ok", code: 42, codeVerifier: "v" },
+    ],
+    ["ok without a verifier", { status: "ok", code: "code" }],
+    [
+      "ok with an empty verifier",
+      { status: "ok", code: "c", codeVerifier: "" },
+    ],
+    ["an unknown status", { status: "maybe" }],
+    ["null", null],
+    ["a string", "ok"],
+  ])("answers failed for %s", async (_label, raw) => {
+    window.openfrontDesktop = { discord: { signIn: async () => raw } };
+    await expect(desktopDiscordSignIn()!()).resolves.toEqual({
+      status: "error",
+      code: "failed",
+    });
+  });
+
+  it("answers failed when signIn rejects or throws", async () => {
+    window.openfrontDesktop = {
+      discord: { signIn: () => Promise.reject(new Error("ipc")) },
+    };
+    await expect(desktopDiscordSignIn()!()).resolves.toEqual({
+      status: "error",
+      code: "failed",
+    });
+    window.openfrontDesktop = {
+      discord: {
+        signIn: () => {
+          throw new Error("sync");
+        },
+      },
+    };
+    await expect(desktopDiscordSignIn()!()).resolves.toEqual({
       status: "error",
       code: "failed",
     });

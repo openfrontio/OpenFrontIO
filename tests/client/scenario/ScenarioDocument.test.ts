@@ -13,6 +13,7 @@ import {
   land,
   MAX_NATIONS,
   MAX_WARSHIPS,
+  newMapNation,
   newNation,
   newScenarioDocument,
   SCENARIO_FORMAT,
@@ -65,6 +66,7 @@ function stored(): StoredScenarioDocument {
         playable: false,
       },
     ],
+    mapNations: [],
     ownership: encodeOwnership(owners),
     structures: [
       { type: UnitType.Port, tile: 10 * W + 10, nation: "WESTNAT1", level: 1 },
@@ -138,7 +140,10 @@ describe("ScenarioDocumentSchema", () => {
   });
 
   test("rejects an unknown format version", () => {
-    rejects((s) => ((s as { format: number }).format = 2), /expected 1/i);
+    rejects(
+      (s) => ((s as { format: number }).format = 3),
+      /discriminator|invalid/i,
+    );
   });
 
   test("rejects sides that aren't multiples of 4 or are too small", () => {
@@ -454,5 +459,146 @@ describe("newNation", () => {
     expect(() =>
       ScenarioDocumentSchema.parse(serializeScenarioDocument(doc)),
     ).not.toThrow();
+  });
+});
+
+describe("map nations", () => {
+  test("are a list apart from the nations, kept on land, and round-trip", () => {
+    const s = stored();
+    // Land West doesn't own is fine: the spawn is only where it starts.
+    s.mapNations = [
+      { id: "MAPNAT01", name: "Alpha", flag: "de", spawn: 20 * W + 40 },
+      { id: "WESTNAT1", name: "Beta", flag: null, spawn: 5 * W + 12 },
+    ];
+    const doc = ScenarioDocumentSchema.parse(s);
+    expect(doc.mapNations).toEqual(s.mapNations);
+    expect(doc.nations.map((n) => n.name)).toEqual(["West", "East"]);
+    expect(serializeScenarioDocument(doc)).toEqual(s);
+    expect(
+      ScenarioDocumentSchema.parse(
+        JSON.parse(JSON.stringify(serializeScenarioDocument(doc))),
+      ),
+    ).toEqual(doc);
+  });
+
+  test("rejects a spawn on water, on impassable land or off the map", () => {
+    const at = (spawn: number) => (s: StoredScenarioDocument) => {
+      s.mapNations = [{ id: "MAPNAT01", name: "Alpha", flag: null, spawn }];
+    };
+    rejects(at(3), /a spawn needs land, tile 3 /);
+    rejects(at(50), /a spawn needs land, tile 50 /);
+    rejects(at(W * H), /not on the map/);
+    rejects(at(-1), /too_small|>=0/);
+  });
+
+  test("rejects two with the same id, or one with no spawn", () => {
+    rejects((s) => {
+      s.mapNations = [
+        { id: "MAPNAT01", name: "Alpha", flag: null, spawn: 20 },
+        { id: "MAPNAT01", name: "Beta", flag: null, spawn: 21 },
+      ];
+    }, /same id/);
+    rejects((s) => {
+      s.mapNations = [{ id: "MAPNAT01", name: "Alpha", flag: null }] as never;
+    }, /spawn/);
+  });
+
+  test("newMapNation takes the first free name and a new id among them", () => {
+    const doc = newScenarioDocument("Map", W, H);
+    const name = (n: number) => `Nation ${n}`;
+    // The scenario's nations don't take its names.
+    doc.nations.push(newNation(doc, name));
+    const first = newMapNation(doc, name, 7);
+    expect(first).toMatchObject({ name: "Nation 1", flag: null, spawn: 7 });
+    expect(ID.safeParse(first.id).success).toBe(true);
+    doc.mapNations.push(first, {
+      ...newMapNation(doc, name, 8),
+      name: "Nation 3",
+    });
+    expect(newMapNation(doc, name, 9).name).toBe("Nation 2");
+  });
+});
+
+describe("format 1 documents", () => {
+  /**
+   * The stored document as format 1 had it: no map nations, and a spawn
+   * on each nation that had one.
+   */
+  function format1(spawns: (number | undefined)[]): StoredScenarioDocument {
+    const s = stored();
+    delete (s as { mapNations?: unknown }).mapNations;
+    s.nations.push({
+      id: "NOLAND01",
+      name: "Nowhere",
+      flag: "jp",
+      troops: 0,
+      gold: 0,
+      playable: false,
+    });
+    return {
+      ...s,
+      format: 1,
+      nations: s.nations.map((n, i) =>
+        spawns[i] === undefined ? n : { ...n, spawn: spawns[i] },
+      ),
+    } as unknown as StoredScenarioDocument;
+  }
+
+  test("is this format, with a map nation where each nation started", () => {
+    const doc = ScenarioDocumentSchema.parse(
+      format1([undefined, 7 * W + 40, undefined]),
+    );
+    // West has no spawn: West owns columns 10-29 of every row, and of the
+    // four tiles as near its centre, (19.5, 49.5), the lowest is taken.
+    // East's spawn wins, even off its land. Nowhere has neither, so the
+    // map has no nation for it.
+    expect(doc.mapNations).toEqual([
+      { id: "WESTNAT1", name: "West", flag: "fr", spawn: 49 * W + 19 },
+      { id: "EASTNAT1", name: "East", flag: null, spawn: 7 * W + 40 },
+    ]);
+    // The scenario's nations lose their spawns and keep the rest.
+    expect(doc.nations.map((n) => Object.keys(n).sort())).toEqual(
+      Array(3).fill(["flag", "gold", "id", "name", "playable", "troops"]),
+    );
+    expect(doc.nations.map((n) => n.name)).toEqual(["West", "East", "Nowhere"]);
+    // It saves as this format.
+    const saved = serializeScenarioDocument(doc);
+    expect(saved.format).toBe(SCENARIO_FORMAT);
+    expect(ScenarioDocumentSchema.parse(saved)).toEqual(doc);
+  });
+
+  test("a nation with no land but a spawn gets a map nation", () => {
+    const doc = ScenarioDocumentSchema.parse(
+      format1([3 * W + 15, 50 * W + 60, 99 * W + 60]),
+    );
+    expect(doc.mapNations.map((n) => [n.id, n.flag, n.spawn])).toEqual([
+      ["WESTNAT1", "fr", 3 * W + 15],
+      ["EASTNAT1", null, 50 * W + 60],
+      ["NOLAND01", "jp", 99 * W + 60],
+    ]);
+  });
+
+  test("takes the nation's own tile nearest its centre when the centre isn't its", () => {
+    const s = format1([]);
+    // West keeps columns 10-14 and 25-29 of rows 0-9: its centre, (19.5,
+    // 4.5), is land it doesn't own. Columns 14 and 25 are as near, and the
+    // lowest tile is (14, 4).
+    const owners = decodeOwnership(s.ownership, W * H, 3);
+    for (let t = 0; t < W * H; t++) {
+      const x = t % W;
+      const y = Math.floor(t / W);
+      if (owners[t] === 1 && (y >= 10 || (x > 14 && x < 25))) owners[t] = 0;
+    }
+    s.ownership = encodeOwnership(owners);
+    // The structures stood on land West no longer owns.
+    s.structures = [];
+    const doc = ScenarioDocumentSchema.parse(s);
+    expect(doc.mapNations[0].spawn).toBe(4 * W + 14);
+  });
+
+  test("rejects a spawn that isn't on land", () => {
+    const result = ScenarioDocumentSchema.safeParse(format1([3]));
+    expect(result.success).toBe(false);
+    expect(result.error!.message).toMatch(/a spawn needs land, tile 3 /);
   });
 });

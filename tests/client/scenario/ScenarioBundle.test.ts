@@ -4,7 +4,8 @@
  * exports to bundle bytes, the bytes load back through the client's map
  * loader, and the snapshot restores onto the bundle's map files and plays.
  * Loading refuses a bundle that is too large, corrupt, or tampered with,
- * and exporting leaves the live editor as it was.
+ * and exporting leaves the live editor as it was. A bundle can play as a
+ * scenario, a map ("Map bundles"), or both.
  */
 
 import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
@@ -26,6 +27,7 @@ import {
   GameRunner,
 } from "@openfront/engine/GameRunner";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
+import { createHash } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   gunzipInBrowser,
@@ -40,7 +42,10 @@ import {
   editorStartInfo,
 } from "../../../src/client/scenario/EditorEngine";
 import {
+  type BundleKind,
+  checkMapNations,
   encodeScenarioBundle,
+  loadMapBundle,
   loadScenarioBundle,
   MAX_BUNDLE_BYTES,
   type ScenarioBundleContent,
@@ -110,7 +115,7 @@ const CONTINENT = rect(20, 30, 160, 100);
 
 /**
  * Painted land with a mountain range, two allied nations with land, a city,
- * a port and a warship each.
+ * a port and a warship each, and a map nation for each.
  */
 const BUILD: Edit[] = [
   {
@@ -157,6 +162,14 @@ const BUILD: Edit[] = [
     warship: { nation: "EASTNAT1", tile: tile(190, 90) },
   },
   { type: "add_alliance", nations: ["WESTNAT1", "EASTNAT1"] },
+  {
+    type: "add_map_nation",
+    nation: { id: "WESTMAP1", name: "WEST", flag: null, spawn: tile(32, 72) },
+  },
+  {
+    type: "add_map_nation",
+    nation: { id: "EASTMAP1", name: "EAST", flag: "fr", spawn: tile(167, 92) },
+  },
 ];
 
 interface Live {
@@ -208,11 +221,17 @@ async function runnerEngine(
   };
 }
 
-function exportLive(live: Live): Promise<Uint8Array> {
-  return exportScenario(live.doc, live.editing, {
+function exportLive(
+  live: Live,
+  kinds?: BundleKind[],
+  editing = live.editing,
+  startEngine = runnerEngine,
+): Promise<Uint8Array> {
+  return exportScenario(live.doc, editing, {
     scenario: SCENARIO,
     gitCommit: COMMIT,
-    startEngine: runnerEngine,
+    kinds,
+    startEngine,
     renderThumbnail: async () => WEBP,
   });
 }
@@ -599,7 +618,7 @@ test("a bundle whose content doesn't match its hash is refused", async () => {
 });
 
 test("a bundle of another format is refused before anything else is read", async () => {
-  for (const format of [2, 0, "1", undefined]) {
+  for (const format of [3, 0, "1", undefined]) {
     const bundle = await tampered((sections) => {
       const header = JSON.parse(new TextDecoder().decode(sections[0]));
       header.format = format;
@@ -607,13 +626,295 @@ test("a bundle of another format is refused before anything else is read", async
       sections[1] = new Uint8Array([1, 2, 3]);
     });
     await expect(loadScenarioBundle(bundle)).rejects.toThrow(
-      `bundle format ${String(format)}, this build reads 1`,
+      `bundle format ${String(format)}, this build reads 1 to 2`,
     );
     await expect(loadScenarioBundle(bundle)).rejects.toMatchObject({
       problem: "format",
     });
   }
 });
+
+// --- Kinds: scenario, map, or both ---
+
+/** The header a bundle was written with, as JSON, and its frame count. */
+async function written(gzipped: Uint8Array) {
+  const sections = readFrames(await gunzipInBrowser(gzipped));
+  return {
+    header: JSON.parse(new TextDecoder().decode(sections[0])),
+    frames: sections.length,
+  };
+}
+
+test("a scenario-only export is format 1, as before, and doesn't play as a map", async () => {
+  const gzipped = await exportLive(await liveEditor(), ["scenario"]);
+  const { header, frames } = await written(gzipped);
+  expect(Object.keys(header)).toEqual([
+    "format",
+    "scenario",
+    "engineCommit",
+    "nations",
+    "hash",
+  ]);
+  expect(header.format).toBe(1);
+  // The header, four map sections, the snapshot and the thumbnail.
+  expect(frames).toBe(7);
+  expect((await loadScenarioBundle(gzipped)).header.kinds).toEqual([
+    "scenario",
+  ]);
+  await expect(loadMapBundle(gzipped)).rejects.toThrow(
+    "the bundle doesn't play as a map",
+  );
+}, 30_000);
+
+test("a map-only export writes only the files, with the map's nations at their spawns", async () => {
+  const live = await liveEditor();
+  // The map's nations alone: one the scenario doesn't have, and a scenario
+  // nation the map doesn't have.
+  live.editor.apply({
+    type: "set_map_nation",
+    id: "WESTMAP1",
+    spawn: tile(60, 50),
+  });
+  live.editor.apply({
+    type: "add_map_nation",
+    nation: { id: "NORTHMAP", name: "NORTH", flag: "de", spawn: tile(100, 35) },
+  });
+  live.editor.apply({ type: "remove_map_nation", id: "EASTMAP1" });
+  live.editor.commit();
+  const sent: EditorCommand[] = [];
+  const gzipped = await exportLive(
+    live,
+    ["map"],
+    async (c) => {
+      sent.push(c);
+      return live.editing(c);
+    },
+    async () => {
+      throw new Error("a map needs no second engine");
+    },
+  );
+  expect(sent).toEqual([{ type: "export_terrain" }]);
+
+  const { header, frames } = await written(gzipped);
+  expect(header.format).toBe(2);
+  expect(header.kinds).toEqual(["map"]);
+  expect(header.nations).toEqual([
+    { id: "WESTMAP1", name: "WEST", flag: null, playable: false },
+    { id: "NORTHMAP", name: "NORTH", flag: "de", playable: false },
+  ]);
+  // No snapshot.
+  expect(frames).toBe(6);
+
+  const bundle = await loadMapBundle(gzipped);
+  expect(bundle.header.kinds).toEqual(["map"]);
+  expect(bundle.files.manifest.name).toBe("Test");
+  expect(bundle.files.manifest.nations).toEqual([
+    { name: "WEST", coordinates: [60, 50] },
+    { name: "NORTH", coordinates: [100, 35], flag: "de" },
+  ]);
+  expect(bundle.files.manifest.additionalNations).toBeUndefined();
+  expect(bundle.files.manifest.teamGameSpawnAreas).toBeUndefined();
+  expect(bundle.thumbnail).toEqual(WEBP);
+  await expect(loadScenarioBundle(gzipped)).rejects.toThrow(
+    "the bundle doesn't play as a scenario",
+  );
+
+  // A map's name is one a manifest can have.
+  live.doc.meta.name = "No/slashes";
+  await expect(exportLive(live, ["map"])).rejects.toThrow(
+    `"No/slashes" can't be a map's name`,
+  );
+}, 30_000);
+
+test("an export as both plays as a scenario and as a map", async () => {
+  const live = await liveEditor();
+  live.editor.apply({
+    type: "set_map_nation",
+    id: "EASTMAP1",
+    spawn: tile(150, 50),
+  });
+  live.editor.commit();
+  const gzipped = await exportLive(live, ["scenario", "map"]);
+  const { header, frames } = await written(gzipped);
+  expect(header.format).toBe(2);
+  expect(header.kinds).toEqual(["scenario", "map"]);
+  expect(frames).toBe(7);
+
+  expect(gameState(await restore(gzipped))).toEqual(documentState(live.doc));
+  const map = await loadMapBundle(gzipped);
+  expect(map.files.manifest.nations).toEqual([
+    { name: "WEST", coordinates: [32, 72] },
+    { name: "EAST", coordinates: [150, 50], flag: "fr" },
+  ]);
+
+  // The header names the scenario's nations, so the map's must be them.
+  live.editor.apply({ type: "set_map_nation", id: "EASTMAP1", flag: "de" });
+  live.editor.commit();
+  await expect(exportLive(live, ["scenario", "map"])).rejects.toThrow(
+    "the map's nations aren't the scenario's",
+  );
+  await expect(exportLive(live, ["map"])).resolves.toBeInstanceOf(Uint8Array);
+}, 30_000);
+
+test("a bundle's snapshot goes with its kinds", async () => {
+  const valid = await validContent();
+  const encode = (kinds: BundleKind[], snapshot: Uint8Array | null) =>
+    encodeScenarioBundle({
+      ...valid,
+      header: { ...valid.header, kinds },
+      snapshot,
+    });
+  await expect(encode(["scenario"], null)).rejects.toThrow(
+    "a bundle has a snapshot exactly when it is a scenario",
+  );
+  await expect(encode(["scenario", "map"], null)).rejects.toThrow(
+    "a bundle has a snapshot exactly when it is a scenario",
+  );
+  await expect(encode(["map"], valid.snapshot)).rejects.toThrow(
+    "a bundle has a snapshot exactly when it is a scenario",
+  );
+  await expect(encode([], valid.snapshot)).rejects.toThrow("too_small");
+  for (const kinds of [
+    ["map", "scenario"],
+    ["map", "map"],
+  ]) {
+    await expect(encode(kinds as BundleKind[], valid.snapshot)).rejects.toThrow(
+      "kinds must not repeat",
+    );
+  }
+
+  // A header changed after the bundle was written: its kinds don't match
+  // the sections there are.
+  const retitled = (kinds: BundleKind[]) =>
+    tampered((sections) => {
+      const header = JSON.parse(new TextDecoder().decode(sections[0]));
+      header.format = 2;
+      header.kinds = kinds;
+      sections[0] = new TextEncoder().encode(JSON.stringify(header));
+    });
+  await expect(loadMapBundle(await retitled(["map"]))).rejects.toThrow(
+    "the bundle has more than 5 sections, its kinds (map) need 5",
+  );
+  // Empty sections after the last, hashed by the uploader: refused at the
+  // first one too many, not after reading them all.
+  const padded = readFrames(
+    await gunzipInBrowser(await encodeScenarioBundle(valid)),
+  );
+  const rest = [
+    ...padded.slice(1),
+    ...Array.from({ length: 1000 }, () => new Uint8Array(0)),
+  ];
+  const paddedHeader = JSON.parse(new TextDecoder().decode(padded[0]));
+  paddedHeader.hash = createHash("sha256")
+    .update(writeFrames(rest))
+    .digest("hex");
+  const headerBytes = new TextEncoder().encode(JSON.stringify(paddedHeader));
+  await expect(
+    loadScenarioBundle(
+      await gzipInBrowser(writeFrames([headerBytes, ...rest])),
+    ),
+  ).rejects.toThrow(
+    "the bundle has more than 6 sections, its kinds (scenario) need 6",
+  );
+  const mapOnly = await encodeScenarioBundle({
+    ...valid,
+    header: { ...valid.header, kinds: ["map"] },
+    snapshot: null,
+  });
+  const raw = readFrames(await gunzipInBrowser(mapOnly));
+  const header = JSON.parse(new TextDecoder().decode(raw[0]));
+  header.kinds = ["scenario", "map"];
+  raw[0] = new TextEncoder().encode(JSON.stringify(header));
+  await expect(
+    loadScenarioBundle(await gzipInBrowser(writeFrames(raw))),
+  ).rejects.toMatchObject({
+    problem: "malformed",
+    message: "the bundle has 5 sections, its kinds (scenario, map) need 6",
+  });
+
+  // Format 2 lists its kinds, in order and once each; format 1 doesn't.
+  const headed = (change: (header: Record<string, unknown>) => void) =>
+    tampered((sections) => {
+      const header = JSON.parse(new TextDecoder().decode(sections[0]));
+      change(header);
+      sections[0] = new TextEncoder().encode(JSON.stringify(header));
+    });
+  for (const change of [
+    (h: Record<string, unknown>) => (h.format = 2),
+    (h: Record<string, unknown>) => (h.kinds = ["scenario"]),
+    (h: Record<string, unknown>) => {
+      h.format = 2;
+      h.kinds = ["map", "scenario"];
+    },
+    (h: Record<string, unknown>) => {
+      h.format = 2;
+      h.kinds = [];
+    },
+    (h: Record<string, unknown>) => {
+      h.format = 2;
+      h.kinds = ["scenario", "level"];
+    },
+  ]) {
+    await expect(loadScenarioBundle(await headed(change))).rejects.toThrow(
+      "the bundle's header",
+    );
+  }
+}, 30_000);
+
+test("a map's manifest nations are exactly the header's", async () => {
+  const live = await liveEditor();
+  const gzipped = await exportLive(live, ["map"]);
+  const { header, files } = await loadMapBundle(gzipped);
+  const nations = files.manifest.nations;
+  expect(() => checkMapNations(header, files.manifest)).not.toThrow();
+
+  const refused = [
+    // Renamed, flag changed or dropped, reordered, missing, extra.
+    { nations: [{ ...nations[0], name: "Other" }, nations[1]] },
+    { nations: [nations[0], { ...nations[1], flag: "de" }] },
+    { nations: [nations[0], { name: nations[1].name }] },
+    { nations: [nations[1], nations[0]] },
+    { nations: [nations[0]] },
+    { nations: [...nations, { name: "EXTRA" }] },
+    {
+      nations,
+      additionalNations: [{ name: "Other", coordinates: [1, 1] as const }],
+    },
+    { nations, custom_tribes: [{ name: "Other" }] },
+  ];
+  for (const manifest of refused) {
+    expect(() =>
+      checkMapNations(
+        header,
+        manifest as Parameters<typeof checkMapNations>[1],
+      ),
+    ).toThrow(ScenarioBundleError);
+  }
+  expect(() =>
+    checkMapNations(header, { nations: [nations[1], nations[0]] }),
+  ).toThrow("the manifest's nations aren't the header's");
+  expect(() =>
+    checkMapNations(header, { nations, custom_tribes: [{ name: "Other" }] }),
+  ).toThrow("the manifest adds nations the header doesn't name");
+
+  // A bundle written with other nations in its manifest doesn't load.
+  const renamed = await encodeScenarioBundle({
+    header,
+    files: {
+      ...files,
+      manifest: {
+        ...files.manifest,
+        nations: [{ ...nations[0], name: "Other" }, nations[1]],
+      },
+    },
+    snapshot: null,
+    thumbnail: WEBP,
+  });
+  await expect(loadMapBundle(renamed)).rejects.toMatchObject({
+    problem: "malformed",
+    message: "the manifest's nations aren't the header's",
+  });
+}, 30_000);
 
 test("the thumbnail is drawn from the 4x map as the map generator draws one", () => {
   const terrain = [
