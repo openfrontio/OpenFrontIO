@@ -41,9 +41,7 @@ export class GameHealthIndicators extends LitElement {
     super.disconnectedCallback();
     this.spaceDownOnControl = false;
     window.removeEventListener("resize", this.reserveTopHudSpace);
-    for (const panel of this.topHudPanels) {
-      panel.style.removeProperty("--game-health-offset");
-    }
+    this.style.removeProperty("--game-health-top");
     this.topHudPanels = [];
   }
 
@@ -55,32 +53,35 @@ export class GameHealthIndicators extends LitElement {
   // and the bottom HUD, which reaches up to them, under all of it.
   // Only measure when warning state, tooltip or viewport size changes.
   private reserveTopHudSpace = (): void => {
-    if (this.topHudPanels.length === 0) return;
     if (!Object.values(this.status).some(Boolean)) {
-      for (const panel of this.topHudPanels) {
-        panel.style.removeProperty("--game-health-offset");
-      }
+      this.style.removeProperty("--game-health-top");
       return;
     }
-    const tooltip = this.renderRoot.querySelector('[role="tooltip"]');
-    const bottom = Math.max(
-      this.getBoundingClientRect().bottom,
-      tooltip?.getBoundingClientRect().bottom ?? 0,
-    );
-    // Measured on screen; the panels' `zoom` (--hud-zoom) scales their own
-    // pixels, so divided by it, in CSS so it follows a change of HUD size.
+    const centerX = window.innerWidth / 2;
+    let top = 0;
     for (const panel of this.topHudPanels) {
-      panel.style.setProperty(
-        "--game-health-offset",
-        `calc(${Math.ceil(bottom) + 8}px / var(--hud-zoom, 1))`,
-      );
+      if (panel.id === "game-bottom-hud") continue;
+      const target =
+        panel.tagName === "PLAYER-INFO-OVERLAY"
+          ? panel.firstElementChild
+          : panel;
+      if (!target || target.querySelector(".hud-panel.invisible")) continue;
+      const r = target.getBoundingClientRect();
+      if (r.height > 0 && r.left <= centerX + 72 && r.right >= centerX - 72) {
+        top = Math.max(top, r.bottom);
+      }
+    }
+    if (top > 0) {
+      this.style.setProperty("--game-health-top", `${Math.ceil(top) + 8}px`);
+    } else {
+      this.style.removeProperty("--game-health-top");
     }
   };
 
   static styles = css`
     :host {
       position: fixed;
-      top: calc(env(safe-area-inset-top, 0px) + 8px);
+      top: var(--game-health-top, calc(env(safe-area-inset-top, 0px) + 8px));
       left: 50%;
       transform: translateX(-50%);
       z-index: 800;
