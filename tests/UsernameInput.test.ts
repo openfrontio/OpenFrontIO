@@ -1315,6 +1315,76 @@ describe("UsernameInput claim grace, live behaviour", () => {
     expect(q(el, GRACE)!.textContent).toContain("username.claim_at_risk");
   });
 
+  // The at-risk phase lasts until someone takes the name — months, in the
+  // ticket that found this — so a close that held only for the session put the
+  // banner back over the homepage on every launch.
+  it("keeps the at-risk reminder closed on the next launch", async () => {
+    vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
+    const first = await mount();
+    await signIn(first, lapsedUser());
+    q(first, "#username-claim-grace-close")!.click();
+    await first.updateComplete;
+    expect(q(first, GRACE)).toBeNull();
+    first.remove();
+
+    const second = await mount();
+    await signIn(second, lapsedUser());
+    expect(q(second, GRACE)).toBeNull();
+  });
+
+  // The countdown is still worth repeating each launch: it has an end, and
+  // the player can still act before it.
+  it("brings the 'reserved until' reminder back on the next launch", async () => {
+    vi.setSystemTime(new Date("2026-09-01T00:00:00.000Z"));
+    const first = await mount();
+    await signIn(first, lapsedUser());
+    q(first, "#username-claim-grace-close")!.click();
+    await first.updateComplete;
+    first.remove();
+
+    const second = await mount();
+    await signIn(second, lapsedUser());
+    expect(q(second, GRACE)!.textContent).toContain("username.claim_reserved");
+  });
+
+  // The resubscribe happened on another device, so this browser never saw the
+  // player eligible again: only the new lapse's own expiry can tell it apart.
+  it("shows the at-risk reminder for a later lapse of the same name", async () => {
+    vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
+    const first = await mount();
+    await signIn(first, lapsedUser());
+    q(first, "#username-claim-grace-close")!.click();
+    await first.updateComplete;
+    first.remove();
+
+    vi.setSystemTime(new Date("2027-04-01T00:00:00.000Z"));
+    const second = await mount();
+    await signIn(
+      second,
+      lapsedUser({ usernameClaimExpiresAt: "2027-03-01T00:00:00.000Z" }),
+    );
+    expect(q(second, GRACE)!.textContent).toContain("username.claim_at_risk");
+  });
+
+  // Another account on the same browser holding its name must not undo the
+  // close: player A's reminder stays closed when A signs in again.
+  it("keeps the at-risk close after another account signs in", async () => {
+    vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
+    const first = await mount();
+    await signIn(first, lapsedUser());
+    q(first, "#username-claim-grace-close")!.click();
+    await first.updateComplete;
+    first.remove();
+
+    const second = await mount();
+    await signIn(second, premiumUser());
+    second.remove();
+
+    const third = await mount();
+    await signIn(third, lapsedUser());
+    expect(q(third, GRACE)).toBeNull();
+  });
+
   it("escalates on reconnect when the deadline passed while detached", async () => {
     vi.setSystemTime(new Date("2026-09-01T00:00:00.000Z"));
     const el = await mount();

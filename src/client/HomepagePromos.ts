@@ -9,6 +9,7 @@ import {
 import { adGatekeeper } from "./AdGatekeeper";
 import { menuChromeIsTornDown } from "./MenuChrome";
 import { reportEvent } from "./Telemetry";
+import { getGamesPlayed } from "./Utils";
 
 const STRAY_FRAME_SCAN_MS = 1000;
 // A docked flex unit is a 90px leaderboard. Taller is a skin/takeover
@@ -20,6 +21,10 @@ const MAX_DOCKED_AD_HEIGHT = 120;
 // A normal unit can measure tall for a moment as it docks, before its frame
 // shrinks to the leaderboard.
 const OVERSIZE_SETTLE_MS = 1000;
+// The flex unit covers much of the homepage, so a new player doesn't see it on
+// their first two menu visits. gamesPlayed counts up as each game is joined,
+// so 2 means the player is back on the menu for the third time.
+const FLEX_AD_MIN_GAMES_PLAYED = 2;
 
 const pageIsOpen = () => document.body.classList.contains("page-open");
 
@@ -409,7 +414,9 @@ export class HomepagePromos extends LitElement {
             { type: "right_rail" },
             // Header ad (GumGum flex leaderboard); the page shifts below it
             // via --top-ad-height / --top-ad-pad (see syncTopAd).
-            { type: "flex" },
+            ...(getGamesPlayed() >= FLEX_AD_MIN_GAMES_PLAYED
+              ? [{ type: "flex" }]
+              : []),
           ]);
           this.adLoaded = true;
           console.log("Gutter rails and header ad loaded");
