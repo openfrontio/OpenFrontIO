@@ -116,6 +116,11 @@ export class ScenarioPickerPanel extends LitElement {
     this.nationID = null;
   }
 
+  /** Whether a scenario is picked here, downloading or downloaded. */
+  hasPick(): boolean {
+    return this.selected !== null;
+  }
+
   /**
    * Opens with `entry` picked, as a click on it would: the scenario browser
    * hands its pick here. Back shows the lists, as after a click.

@@ -419,6 +419,9 @@ export class HostLobbyModal extends BaseModal {
     const download = await downloadPlayableScenario(pick.entry.id);
     if (!this.isModalOpen || lobbyId !== this.lobbyId) return;
     if (mapPick !== this.customMapPicks) return;
+    // A scenario picked in the panel meanwhile, still downloading, wins too:
+    // applying this one would reset the panel and drop it.
+    if (this.querySelector("scenario-picker-panel")?.hasPick()) return;
     if (typeof download === "string") {
       showToast(translateText(scenarioPlayErrorKey(download)), "red");
       return;
