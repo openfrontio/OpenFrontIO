@@ -608,20 +608,24 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private syncSeasonalThemeClasses() {
+    const halloweenActive =
+      isHalloweenSeason() && this.userSettings.halloweenTheme();
+    document.body.classList.toggle("halloween-theme", halloweenActive);
+    document.body.classList.toggle(
+      "christmas-theme",
+      !halloweenActive && this.userSettings.christmasTheme(),
+    );
+  }
+
   private toggleHalloweenTheme() {
     this.userSettings.toggleHalloweenTheme();
-    document.body.classList.toggle(
-      "halloween-theme",
-      isHalloweenSeason() && this.userSettings.halloweenTheme(),
-    );
+    this.syncSeasonalThemeClasses();
   }
 
   private toggleChristmasTheme() {
     this.userSettings.toggleChristmasTheme();
-    document.body.classList.toggle(
-      "christmas-theme",
-      this.userSettings.christmasTheme(),
-    );
+    this.syncSeasonalThemeClasses();
   }
 
   private togglePerformanceOverlay() {
