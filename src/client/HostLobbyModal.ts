@@ -1525,9 +1525,7 @@ export class HostLobbyModal extends BaseModal {
     this.useRandomMap = true;
     this.selectedMap = getRandomMapType();
     await this.loadNationCount();
-    // A later pick of any map replaces this one.
-    if (pick !== this.customMapPicks) return;
-    void this.putGameConfig(true);
+    void this.putGameConfig(pick);
   }
 
   private handleConfigRandomMapSelected = () => {
@@ -1540,9 +1538,7 @@ export class HostLobbyModal extends BaseModal {
     this.selectedMap = value;
     this.useRandomMap = false;
     await this.loadNationCount();
-    // A later pick of any map replaces this one.
-    if (pick !== this.customMapPicks) return;
-    void this.putGameConfig(true);
+    void this.putGameConfig(pick);
   }
 
   private handleConfigMapSelected = (e: Event) => {
@@ -2186,6 +2182,7 @@ export class HostLobbyModal extends BaseModal {
 
   private async importPresetConfig(config: LobbyPresetConfig) {
     this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.useRandomMap = config.useRandomMap ?? false;
     this.selectedMap = this.useRandomMap ? getRandomMapType() : config.gameMap;
     this.compactMap = config.compactMap ?? false;
@@ -2277,7 +2274,7 @@ export class HostLobbyModal extends BaseModal {
     }
     // Re-assert preset mode in case a lobby_info frame arrived during loadNationCount().
     this.lobbyGameMode = config.gameMode;
-    await this.putGameConfig(true);
+    await this.putGameConfig(pick);
   }
 
   private handlePresetSelect = (e: CustomEvent<string>) => {
@@ -2331,10 +2328,11 @@ export class HostLobbyModal extends BaseModal {
     showToast(translateText("lobby_config.preset.deleted"), "green");
   };
 
-  // `stockMap`: the host just picked the stock map (or a preset with one),
-  // which goes even if lobby info still has a custom map. Otherwise a custom
-  // map on the lobby keeps it, as a stock map would replace it.
-  private async putGameConfig(stockMap = false) {
+  // `stockPick`: the host picked the stock map (or a preset with one) at
+  // that customMapPicks count. It goes even if lobby info still has a custom
+  // map, unless another map was chosen since. Otherwise a custom map on the
+  // lobby keeps it, as a stock map would replace it.
+  private async putGameConfig(stockPick?: number) {
     const spawnImmunityTicks = this.spawnImmunityDurationMinutes
       ? this.spawnImmunityDurationMinutes * 60 * 10
       : 0;
@@ -2345,7 +2343,8 @@ export class HostLobbyModal extends BaseModal {
         detail: {
           config: {
             gameMap:
-              stockMap || this.shownCustomMap() === null
+              stockPick === this.customMapPicks ||
+              this.shownCustomMap() === null
                 ? this.selectedMap
                 : undefined,
             gameMapSize: this.compactMap
