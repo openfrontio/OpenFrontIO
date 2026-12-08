@@ -2,6 +2,7 @@ import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
   CustomGameMap,
+  GameType,
   PlayerType,
   Structures,
   UnitType,
@@ -87,6 +88,7 @@ import {
 } from "./render/gl";
 import { ALL_UNIT_TYPES } from "./render/types";
 import {
+  loadLobbyMap,
   loadLobbyScenario,
   lobbyScenarioErrorKey,
   scenarioStartInfo,
@@ -320,6 +322,12 @@ export function joinLobby(
           console.warn("lobby: scenario download failed", e),
         );
       }
+      if (gameConfig?.customMap !== undefined) {
+        // A custom-map lobby's likewise.
+        loadLobbyMap(gameConfig.customMap).catch((e) =>
+          console.warn("lobby: custom map download failed", e),
+        );
+      }
       if (gameConfig === undefined || gameConfig.gameMap === CustomGameMap) {
         // No config in this broadcast — reset the debounce so a stale key /
         // streak can't prematurely trigger a preload on a later matching one.
@@ -343,7 +351,8 @@ export function joinLobby(
       console.log(
         `lobby: game prestarting: ${JSON.stringify(message, replacer)}`,
       );
-      // A Custom map is a scenario's, loaded with its bundle at start.
+      // A Custom map comes with a scenario's or a custom map's bundle,
+      // loaded at start.
       if (message.gameMap !== CustomGameMap) {
         void requestTerrainLoad(message.gameMap, message.gameMapSize);
       }
@@ -378,10 +387,34 @@ export function joinLobby(
         lobbyConfig.snapshot === undefined
           ? lobbyConfig.gameStartInfo?.scenario
           : undefined;
+      // A custom-map lobby's game, or a replay of a custom-map game, plays on
+      // the map version its config names. A singleplayer game's was loaded
+      // when it was picked.
+      const customMap =
+        lobbyConfig.snapshot === undefined &&
+        scenario === undefined &&
+        (lobbyConfig.gameRecord !== undefined ||
+          lobbyConfig.gameStartInfo?.config.gameType !== GameType.Singleplayer)
+          ? lobbyConfig.gameStartInfo?.config.customMap
+          : undefined;
       let scenarioFailed = false;
+      let customMapFailed = false;
       const scenarioSnapshot =
         scenario === undefined
-          ? Promise.resolve(undefined)
+          ? customMap === undefined
+            ? Promise.resolve(undefined)
+            : loadLobbyMap(customMap, true).then(
+                (bundle) => {
+                  // As for a scenario, below.
+                  if (lobbyStopped) throw new Error("lobby left");
+                  useScenarioMap(bundle);
+                  return undefined;
+                },
+                (e: unknown) => {
+                  customMapFailed = true;
+                  throw e;
+                },
+              )
           : loadLobbyScenario(scenario, true).then(
               ({ bundle, gameConfig }) => {
                 // Left while it downloaded: the map slot may be a newer
@@ -408,8 +441,11 @@ export function joinLobby(
             eventBus,
             transport,
             userSettings,
-            // A lobby map preloaded before the scenario was picked isn't it.
-            scenario === undefined ? terrainLoad : null,
+            // A lobby map preloaded before the scenario or custom map was
+            // picked isn't it.
+            scenario === undefined && customMap === undefined
+              ? terrainLoad
+              : null,
             terrainMapFileLoader,
             () => lobbyStopped,
             snapshot,
@@ -448,15 +484,18 @@ export function joinLobby(
             showGLGate(e.glStatus);
             return;
           }
-          if (scenarioFailed) {
+          if (scenarioFailed || customMapFailed) {
             showErrorModal(
               lobbyScenarioErrorKey(e),
               String(e),
               lobbyConfig.gameID,
               clientID,
-              true,
+              // The game can't run, so the dialog stays and offers Exit.
               false,
-              "scenario_picker.error.start_failed",
+              false,
+              scenarioFailed
+                ? "scenario_picker.error.start_failed"
+                : "custom_maps.start_failed",
             );
             return;
           }

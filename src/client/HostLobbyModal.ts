@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Difficulty,
   GameMapSize,
   GameMapType,
@@ -51,7 +52,11 @@ import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
-import { SendSetLobbyScenarioEvent, SendSpectateEvent } from "./LobbyEvents";
+import {
+  SendSetLobbyMapEvent,
+  SendSetLobbyScenarioEvent,
+  SendSpectateEvent,
+} from "./LobbyEvents";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -59,13 +64,18 @@ import {
   saveLobbyPreset,
 } from "./LobbyPresets";
 import { JoinLobbyEvent } from "./Main";
+import "./scenario/CustomMapList";
+import type { CustomMapPick } from "./scenario/CustomMapList";
 import {
   type LobbyScenarioRef,
+  rememberLobbyMap,
   rememberLobbyScenario,
 } from "./scenario/LobbyScenario";
 import "./scenario/LobbyScenarioCard";
 import {
+  type CustomMapEntry,
   type DownloadedScenario,
+  downloadPlayableMap,
   scenarioPickerAllowed,
 } from "./scenario/ScenarioPicker";
 import "./scenario/ScenarioPickerPanel";
@@ -190,6 +200,18 @@ export class HostLobbyModal extends BaseModal {
   // The players the shown scenario seats, one per nation: the cap the
   // server gives the lobby while it's set, listed or not.
   private scenarioSeats: number | undefined = undefined;
+  // The custom map the lobby plays on (gameConfig.customMap), as lobby info
+  // has it, and the one the host just picked, shown until lobby info has it
+  // (as pendingScenario). Only the map changes: the other settings stay the
+  // host's.
+  @state() private customMap: LobbyScenarioRef | null = null;
+  @state() private pendingCustomMap: LobbyScenarioRef | null = null;
+  private pendingCustomMapTimer: number | null = null;
+  // The map picked in the map picker's Custom tab, and how its download is
+  // going. The count is bumped on every map choice, custom or not
+  // (clearCustomMap), so the work of a choice that was replaced is dropped.
+  @state() private customMapPick: CustomMapPick | null = null;
+  private customMapPicks = 0;
   // The lobby's mode as the server has it: a host returning to a lobby
   // (?host) doesn't load it into the mode setting.
   @state() private lobbyGameMode: GameMode | undefined = undefined;
@@ -326,6 +348,8 @@ export class HostLobbyModal extends BaseModal {
       this.setPendingScenario(null);
       this.scenarioSeats = lobby.gameConfig?.maxPlayers;
     }
+    this.customMap = lobby.gameConfig?.customMap ?? null;
+    if (this.customMap !== null) this.setPendingCustomMap(null);
     this.lobbyGameMode = lobby.gameConfig?.gameMode ?? this.lobbyGameMode;
     this.currentClientID = event.myClientID;
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
@@ -833,7 +857,7 @@ export class HostLobbyModal extends BaseModal {
                 </div>`
               : nothing
           }
-          ${this.renderScenario()}
+          ${this.renderScenario()} ${this.renderCustomMap()}
           <!-- Players joined a listed lobby for its advertised settings, so
                they are frozen (the server rejects changes too). A scenario's
                snapshot has its own, so the lobby's don't apply. -->
@@ -844,9 +868,21 @@ export class HostLobbyModal extends BaseModal {
             .sectionGapClass=${"space-y-10"}
             .settings=${{
               map: {
-                selected: this.selectedMap,
+                selected:
+                  this.shownCustomMap() === null
+                    ? this.selectedMap
+                    : CustomGameMap,
                 useRandom: this.useRandomMap,
                 randomMapDivider: true,
+                // Like the scenario, frozen once the lobby is listed.
+                customTab:
+                  this.scenarioAllowed && !this.publiclyListed
+                    ? html`<custom-map-list
+                        signedIn
+                        .selected=${this.customMapPick}
+                        @custom-map-pick=${this.handleCustomMapPick}
+                      ></custom-map-list>`
+                    : undefined,
               },
               difficulty: {
                 selected: this.selectedDifficulty,
@@ -1319,6 +1355,7 @@ export class HostLobbyModal extends BaseModal {
     this.scenarioAllowed = false;
     this.scenario = null;
     this.setPendingScenario(null);
+    this.clearCustomMap();
     this.lobbyGameMode = undefined;
     this.querySelector("scenario-picker-panel")?.reset();
   }
@@ -1338,6 +1375,79 @@ export class HostLobbyModal extends BaseModal {
       this.pendingScenarioTimer = null;
       this.pendingScenario = null;
     }, PENDING_SCENARIO_MS);
+  }
+
+  private shownCustomMap(): LobbyScenarioRef | null {
+    return this.customMap ?? this.pendingCustomMap;
+  }
+
+  private setPendingCustomMap(customMap: LobbyScenarioRef | null) {
+    if (this.pendingCustomMapTimer !== null) {
+      clearTimeout(this.pendingCustomMapTimer);
+      this.pendingCustomMapTimer = null;
+    }
+    this.pendingCustomMap = customMap;
+    if (customMap === null) return;
+    this.pendingCustomMapTimer = window.setTimeout(() => {
+      this.pendingCustomMapTimer = null;
+      this.pendingCustomMap = null;
+    }, PENDING_SCENARIO_MS);
+  }
+
+  // Locally only: the server drops the custom map itself when the lobby
+  // gets a stock map or a scenario.
+  private clearCustomMap() {
+    this.customMapPicks++;
+    this.customMapPick = null;
+    this.customMap = null;
+    this.setPendingCustomMap(null);
+  }
+
+  /**
+   * Downloads and checks the picked map's latest version, then puts it on
+   * the lobby: the server takes it from the host only (set_lobby_map).
+   */
+  private handleCustomMapPick = async (e: Event) => {
+    const entry = (e as CustomEvent<CustomMapEntry>).detail;
+    const pick = ++this.customMapPicks;
+    this.customMapPick = { entry, download: "loading" };
+    const download = await downloadPlayableMap(entry.id);
+    if (pick !== this.customMapPicks) return;
+    this.customMapPick = { entry, download };
+    if (typeof download === "string") return;
+    rememberLobbyMap(download.customMap, download.bundle);
+    this.setPendingCustomMap(download.customMap);
+    this.useRandomMap = false;
+    const nations = download.bundle.files.manifest.nations.length;
+    this.eventBus?.emit(
+      new SendSetLobbyMapEvent({ ...download.customMap, nationCount: nations }),
+    );
+    this.defaultNationCount = nations;
+    this.nations = this.compactMap
+      ? Math.max(0, Math.floor(nations * 0.25))
+      : nations;
+    void this.putGameConfig();
+  };
+
+  private renderCustomMap() {
+    const customMap = this.shownCustomMap();
+    if (customMap === null) return nothing;
+    return html`<lobby-scenario-card
+      class="block mb-10"
+      map
+      .scenario=${customMap}
+      .onClear=${
+        // Players joined a listed lobby for its map, so it stays (the server
+        // refuses changes too).
+        this.publiclyListed
+          ? undefined
+          : () => {
+              this.clearCustomMap();
+              this.eventBus?.emit(new SendSetLobbyMapEvent(null));
+              void this.loadNationCount().then(() => this.putGameConfig());
+            }
+      }
+    ></lobby-scenario-card>`;
   }
 
   private renderScenario() {
@@ -1396,6 +1506,7 @@ export class HostLobbyModal extends BaseModal {
       return;
     }
     const ref = { id, version, hash: bundle.header.hash };
+    this.clearCustomMap();
     rememberLobbyScenario(ref, bundle);
     this.setPendingScenario(ref);
     this.scenarioSeats = nations.length;
@@ -1409,10 +1520,12 @@ export class HostLobbyModal extends BaseModal {
   };
 
   private async handleSelectRandomMap() {
+    this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.useRandomMap = true;
     this.selectedMap = getRandomMapType();
     await this.loadNationCount();
-    void this.putGameConfig();
+    void this.putGameConfig(pick);
   }
 
   private handleConfigRandomMapSelected = () => {
@@ -1420,10 +1533,12 @@ export class HostLobbyModal extends BaseModal {
   };
 
   private async handleMapSelection(value: GameMapType) {
+    this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.selectedMap = value;
     this.useRandomMap = false;
     await this.loadNationCount();
-    void this.putGameConfig();
+    void this.putGameConfig(pick);
   }
 
   private handleConfigMapSelected = (e: Event) => {
@@ -2066,6 +2181,8 @@ export class HostLobbyModal extends BaseModal {
   }
 
   private async importPresetConfig(config: LobbyPresetConfig) {
+    this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.useRandomMap = config.useRandomMap ?? false;
     this.selectedMap = this.useRandomMap ? getRandomMapType() : config.gameMap;
     this.compactMap = config.compactMap ?? false;
@@ -2157,7 +2274,7 @@ export class HostLobbyModal extends BaseModal {
     }
     // Re-assert preset mode in case a lobby_info frame arrived during loadNationCount().
     this.lobbyGameMode = config.gameMode;
-    await this.putGameConfig();
+    await this.putGameConfig(pick);
   }
 
   private handlePresetSelect = (e: CustomEvent<string>) => {
@@ -2177,6 +2294,11 @@ export class HostLobbyModal extends BaseModal {
   };
 
   private handlePresetSave = (e: CustomEvent<string>) => {
+    // As in the Solo modal: a preset names a stock map.
+    if (this.shownCustomMap() !== null) {
+      showToast(translateText("lobby_config.preset.no_custom_map"), "red");
+      return;
+    }
     const name = e.detail;
     const config = this.exportPresetConfig();
     const updated = saveLobbyPreset(name, config, this.userSettings);
@@ -2206,7 +2328,11 @@ export class HostLobbyModal extends BaseModal {
     showToast(translateText("lobby_config.preset.deleted"), "green");
   };
 
-  private async putGameConfig() {
+  // `stockPick`: the host picked the stock map (or a preset with one) at
+  // that customMapPicks count. It goes even if lobby info still has a custom
+  // map, unless another map was chosen since. Otherwise a custom map on the
+  // lobby keeps it, as a stock map would replace it.
+  private async putGameConfig(stockPick?: number) {
     const spawnImmunityTicks = this.spawnImmunityDurationMinutes
       ? this.spawnImmunityDurationMinutes * 60 * 10
       : 0;
@@ -2216,7 +2342,11 @@ export class HostLobbyModal extends BaseModal {
       new CustomEvent("update-game-config", {
         detail: {
           config: {
-            gameMap: this.selectedMap,
+            gameMap:
+              stockPick === this.customMapPicks ||
+              this.shownCustomMap() === null
+                ? this.selectedMap
+                : undefined,
             gameMapSize: this.compactMap
               ? GameMapSize.Compact
               : GameMapSize.Normal,
@@ -2350,11 +2480,13 @@ export class HostLobbyModal extends BaseModal {
 
   private async loadNationCount() {
     const currentMap = this.selectedMap;
+    const pick = this.customMapPicks;
     try {
       const mapData = this.mapLoader.getMapData(currentMap);
       const manifest = await mapData.manifest();
-      // Only update if the map hasn't changed
-      if (this.selectedMap === currentMap) {
+      // Only update if no other map was chosen meanwhile. A custom map pick
+      // leaves selectedMap alone and brings its own counts.
+      if (this.selectedMap === currentMap && pick === this.customMapPicks) {
         this.defaultNationCount = manifest.nations.length;
         this.nations = this.compactMap
           ? Math.max(0, Math.floor(manifest.nations.length * 0.25))
