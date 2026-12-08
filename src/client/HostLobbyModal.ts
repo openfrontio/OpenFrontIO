@@ -208,7 +208,8 @@ export class HostLobbyModal extends BaseModal {
   @state() private pendingCustomMap: LobbyScenarioRef | null = null;
   private pendingCustomMapTimer: number | null = null;
   // The map picked in the map picker's Custom tab, and how its download is
-  // going; bumped per pick so a slower earlier download is dropped.
+  // going. The count is bumped on every map choice, custom or not
+  // (clearCustomMap), so the work of a choice that was replaced is dropped.
   @state() private customMapPick: CustomMapPick | null = null;
   private customMapPicks = 0;
   // The lobby's mode as the server has it: a host returning to a lobby
@@ -1417,8 +1418,10 @@ export class HostLobbyModal extends BaseModal {
     rememberLobbyMap(download.customMap, download.bundle);
     this.setPendingCustomMap(download.customMap);
     this.useRandomMap = false;
-    this.eventBus?.emit(new SendSetLobbyMapEvent(download.customMap));
     const nations = download.bundle.files.manifest.nations.length;
+    this.eventBus?.emit(
+      new SendSetLobbyMapEvent({ ...download.customMap, nationCount: nations }),
+    );
     this.defaultNationCount = nations;
     this.nations = this.compactMap
       ? Math.max(0, Math.floor(nations * 0.25))
@@ -1518,9 +1521,12 @@ export class HostLobbyModal extends BaseModal {
 
   private async handleSelectRandomMap() {
     this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.useRandomMap = true;
     this.selectedMap = getRandomMapType();
     await this.loadNationCount();
+    // A later pick of any map replaces this one.
+    if (pick !== this.customMapPicks) return;
     void this.putGameConfig(true);
   }
 
@@ -1530,9 +1536,12 @@ export class HostLobbyModal extends BaseModal {
 
   private async handleMapSelection(value: GameMapType) {
     this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.selectedMap = value;
     this.useRandomMap = false;
     await this.loadNationCount();
+    // A later pick of any map replaces this one.
+    if (pick !== this.customMapPicks) return;
     void this.putGameConfig(true);
   }
 
@@ -2475,8 +2484,9 @@ export class HostLobbyModal extends BaseModal {
     try {
       const mapData = this.mapLoader.getMapData(currentMap);
       const manifest = await mapData.manifest();
-      // Only update if the map hasn't changed
-      if (this.selectedMap === currentMap) {
+      // Only update if the map hasn't changed. A custom map pick leaves
+      // selectedMap alone and brings its own counts.
+      if (this.selectedMap === currentMap && this.shownCustomMap() === null) {
         this.defaultNationCount = manifest.nations.length;
         this.nations = this.compactMap
           ? Math.max(0, Math.floor(manifest.nations.length * 0.25))

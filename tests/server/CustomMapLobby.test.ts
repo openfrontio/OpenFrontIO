@@ -33,6 +33,8 @@ const CREATOR = "11111111-1111-4111-8111-111111111111";
 const HOST = cid("host");
 
 const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
+// What the host sends: the version plus its manifest's nation count.
+const PICK = { ...MAP, nationCount: 20 };
 const SCENARIO: LobbyScenario = {
   id: "SCEN0001",
   version: 3,
@@ -96,7 +98,7 @@ describe("custom-map lobbies", () => {
   const setMap = (
     game: GameServer,
     client: Client,
-    customMap: typeof MAP | null,
+    customMap: typeof PICK | null,
   ) =>
     game.handleIntent({ type: "set_lobby_map", customMap }, asHost(client))
       .status;
@@ -117,7 +119,7 @@ describe("custom-map lobbies", () => {
     const { game, host } = lobby();
     await mockWsOf(host).emit({
       type: "intent",
-      intent: { type: "set_lobby_map", customMap: MAP },
+      intent: { type: "set_lobby_map", customMap: PICK },
     });
 
     expect(game.gameConfig.gameMap).toBe(CustomGameMap);
@@ -141,19 +143,19 @@ describe("custom-map lobbies", () => {
 
   it("is the host's alone, and needs the scenario editor", () => {
     const { game, host } = lobby({ scenarioEditor: false });
-    expect(setMap(game, host, MAP)).toBe(403);
+    expect(setMap(game, host, PICK)).toBe(403);
     const player = makeClient({ clientID: cid("p2"), scenarioEditor: true });
     game.joinClient(player);
-    expect(setMap(game, player, MAP)).toBe(403);
+    expect(setMap(game, player, PICK)).toBe(403);
     expect(game.gameConfig.gameMap).toBe(GameMapType.Europe);
     expect(game.gameConfig.customMap).toBeUndefined();
   });
 
   it("gives the lobby back its stock map when cleared", () => {
     const { game, host } = lobby();
-    expect(setMap(game, host, MAP)).toBe(200);
+    expect(setMap(game, host, PICK)).toBe(200);
     // Switching maps keeps what the lobby had before the first.
-    expect(setMap(game, host, { ...MAP, version: 3 })).toBe(200);
+    expect(setMap(game, host, { ...PICK, version: 3 })).toBe(200);
     expect(game.gameConfig.customMap?.version).toBe(3);
 
     expect(setMap(game, host, null)).toBe(200);
@@ -164,7 +166,7 @@ describe("custom-map lobbies", () => {
 
   it("ends when the host picks a stock map, and not on other settings", () => {
     const { game, host } = lobby();
-    setMap(game, host, MAP);
+    setMap(game, host, PICK);
     expect(update(game, { bots: 7, gameMapSize: GameMapSize.Normal })).toBe(
       200,
     );
@@ -175,6 +177,24 @@ describe("custom-map lobbies", () => {
     expect(update(game, { gameMap: GameMapType.World })).toBe(200);
     expect(game.gameConfig.gameMap).toBe(GameMapType.World);
     expect(game.gameConfig.customMap).toBeUndefined();
+  });
+
+  it("counts the map's nations when it sizes teams", () => {
+    const { game, host } = lobby();
+    setMap(game, host, { ...PICK, nationCount: 0 });
+    const clan = [1, 2, 3, 4].map((i) =>
+      makeClient({ clientID: cid(`clan${i}`), clanTag: "CLAN" }),
+    );
+    for (const c of clan) game.joinClient(c);
+    game.joinClient(makeClient({ clientID: cid("other") }));
+    // 6 players and no nations: two teams of 3 can't hold the clan of 4.
+    expect(
+      clan.filter((c) => c.spectatorReason === "clan_overflow"),
+    ).toHaveLength(1);
+
+    // With the map's 20 nations, teams of 13 hold all of them.
+    expect(setMap(game, host, PICK)).toBe(200);
+    expect(clan.every((c) => !c.spectator)).toBe(true);
   });
 
   it("can't be set through the config intent", () => {
@@ -196,7 +216,7 @@ describe("custom-map lobbies", () => {
     const { game, host } = lobby();
     update(game, { gameMode: GameMode.FFA });
     expect(setScenario(game, SCENARIO)).toBe(200);
-    expect(setMap(game, host, MAP)).toBe(200);
+    expect(setMap(game, host, PICK)).toBe(200);
     expect(game.hasScenario()).toBe(false);
     expect(game.gameConfig.customMap).toEqual(MAP);
     // The scenario's cap is gone with it.
@@ -215,25 +235,25 @@ describe("custom-map lobbies", () => {
 
   it("can be listed, and then not changed", () => {
     const { game, host } = lobby();
-    setMap(game, host, MAP);
+    setMap(game, host, PICK);
     game.setListed(true);
     expect(game.isListed()).toBe(true);
     expect(game.gameInfo().gameConfig?.customMap).toEqual(MAP);
 
     expect(setMap(game, host, null)).toBe(409);
-    expect(setMap(game, host, { ...MAP, version: 3 })).toBe(409);
+    expect(setMap(game, host, { ...PICK, version: 3 })).toBe(409);
     expect(game.gameConfig.customMap).toEqual(MAP);
   });
 
   it("can't be set once the game has started", () => {
     const { game, host } = lobby();
     startGame(game);
-    expect(setMap(game, host, MAP)).toBe(409);
+    expect(setMap(game, host, PICK)).toBe(409);
   });
 
   it("names the map in the start info and the record, and isn't replayed on the server", async () => {
     const { game, host } = lobby();
-    setMap(game, host, MAP);
+    setMap(game, host, PICK);
     const p2 = makeClient({ clientID: cid("p2") });
     game.joinClient(p2);
     startGame(game);

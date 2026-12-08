@@ -130,7 +130,12 @@ const SAMPLE_INTENTS: StampedIntent[] = [
   {
     type: "set_lobby_map",
     clientID: P1,
-    customMap: { id: "MAP00001", version: 2, hash: "cd".repeat(32) },
+    customMap: {
+      id: "MAP00001",
+      version: 2,
+      hash: "cd".repeat(32),
+      nationCount: 12,
+    },
   },
   { type: "set_lobby_map", clientID: P1, customMap: null },
 ];

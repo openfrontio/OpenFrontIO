@@ -15,6 +15,7 @@ import {
   Intent,
   LobbyScenario,
   ScenarioStart,
+  SetLobbyMapIntent,
   StampedIntent,
   Tribe,
   Turn,
@@ -305,6 +306,9 @@ export class GameServer {
   // (set_lobby_map, which puts the map in gameConfig.customMap); clearing
   // the custom map restores it.
   private mapBeforeCustom?: GameConfig["gameMap"];
+  // The custom map's nation count, from its host: it isn't in the stock map
+  // list, and the lobby sizes teams with it.
+  private customMapNations?: number;
 
   // A pool member other than the entry is never listed, so it has no listing
   // deadline of its own and takes the entry's; otherwise nothing starts it.
@@ -481,7 +485,7 @@ export class GameServer {
   // Only the map changes: a custom map plays at any size, cap and teams.
   private setCustomMap(
     client: Client | undefined,
-    customMap: NonNullable<GameConfig["customMap"]>,
+    customMap: NonNullable<SetLobbyMapIntent["customMap"]>,
   ): IntentOutcome {
     if (client?.scenarioEditor !== true) {
       return {
@@ -492,8 +496,10 @@ export class GameServer {
     this.clearScenario();
     // Switching custom maps keeps the stock map the lobby had before the first.
     this.mapBeforeCustom ??= this.gameConfig.gameMap;
+    const { nationCount, ...version } = customMap;
     this.gameConfig.gameMap = CustomGameMap;
-    this.gameConfig.customMap = customMap;
+    this.gameConfig.customMap = version;
+    this.customMapNations = nationCount;
     return { status: 200 };
   }
 
@@ -502,6 +508,7 @@ export class GameServer {
     this.gameConfig.gameMap = this.mapBeforeCustom;
     delete this.gameConfig.customMap;
     this.mapBeforeCustom = undefined;
+    this.customMapNations = undefined;
   }
 
   // Filling up starts host-less games (public, matchmade, admin bot) and
@@ -636,6 +643,10 @@ export class GameServer {
             this.clients.get(actor.clientID),
             stamped.customMap,
           );
+        }
+        // The map's nations count toward team sizes.
+        if (outcome.status === 200 && !this.ended && !this.hasStarted()) {
+          this.reconcileClanOverflow();
         }
         return finish(outcome);
       }
@@ -1538,7 +1549,8 @@ export class GameServer {
         ? this.gameConfig.playerTeams
         : undefined,
       maxPlayers,
-      nationCountFor: (n: number) => nationCountForConfig(this.gameConfig, n),
+      nationCountFor: (n: number) =>
+        nationCountForConfig(this.gameConfig, n, this.customMapNations),
     };
   }
 
@@ -1720,7 +1732,7 @@ export class GameServer {
       teamClients,
       this.gameConfig,
       (tc) => friendsFor(tc.client),
-      opts,
+      { ...opts, customMapNations: this.customMapNations },
     );
   }
 

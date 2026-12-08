@@ -614,7 +614,11 @@ export const SetLobbyScenarioIntentSchema = z.object({
 // plays on (gameMap Custom). null clears it.
 export const SetLobbyMapIntentSchema = z.object({
   type: z.literal("set_lobby_map"),
-  customMap: ScenarioVersionSchema.nullable(),
+  customMap: ScenarioVersionSchema.extend({
+    // How many nations the map's manifest has. The server never reads the
+    // bundle, and sizes teams with it (MAX_NATIONS is 400).
+    nationCount: zb.uint({ max: 400 }),
+  }).nullable(),
 });
 
 export const CrowdControlInstantEffects = [

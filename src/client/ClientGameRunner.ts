@@ -490,7 +490,8 @@ export function joinLobby(
               String(e),
               lobbyConfig.gameID,
               clientID,
-              true,
+              // The game can't run, so the dialog stays and offers Exit.
+              false,
               false,
               scenarioFailed
                 ? "scenario_picker.error.start_failed"
