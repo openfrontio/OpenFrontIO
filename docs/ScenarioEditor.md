@@ -77,8 +77,8 @@ ScenarioDocument
     width, height   multiples of 4
     tiles           one byte per tile, authored values only:
                     water, land with elevation 0-30, or impassable
-  nations[]         id (stable), name, flag, troops, gold, playable,
-                    spawn (optional)
+  nations[]         id (stable), name, flag, troops, gold, playable
+  mapNations[]      id (stable), name, flag, spawn
   ownership         nation index per tile, run-length encoded
   structures[]      type, tile, nation, level
   alliances[]       pairs of nation ids allied at the start (optional)
@@ -91,15 +91,18 @@ are run by the nation AI.
 
 The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 
-- `format` is 1.
+- `format` is 2.
 - `terrain.tiles` is the bytes in base64: 0 is water, `0x80` plus 0-30 is
   land, `0x9f` is impassable.
 - A nation's `id` is the engine's nation id, the one `add_nation` takes.
-- A nation's `spawn` is optional: a land tile, where it starts when the
-  document is published as a map (see "Maps"). It is left out when there is
-  none. Parsing rejects one that isn't land, a tile that stops being land
-  loses it, and resizing moves it with its tile or drops it with a cropped
-  one. Scenarios ignore it.
+- `mapNations` are the nations of the document published as a map (see
+  "Maps"), at most `MAX_NATIONS`. They are a list of their own, with no
+  link to `nations`: editing one list never changes the other. A map
+  nation's `spawn` is a land tile; in a game on the map it starts on land
+  within 25 tiles of it.
+  Parsing rejects one that isn't land and two with the same id. A tile that
+  stops being land loses its map nation, and resizing moves one with its
+  tile or drops it with a cropped one.
 - `ownership` is flat `[owner, count]` pairs that cover every tile in order.
   Owner 0 is nobody and owner `i` is `nations[i - 1]`. Only land can be
   owned.
@@ -130,12 +133,21 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 Parsing checks all of this and gives the editor its working form, with the
 terrain and owners as typed arrays.
 
-`alliances`, `warships` and `spawn` came after the first documents and did
-not change `format`: they are optional, so every format 1 document still
-parses, unchanged. A new `format` is for a change an older document or
-build would read wrongly. The cost is that a build from before them drops
-them, as zod drops a key it doesn't know, if it saves a document that has
-them.
+`alliances` and `warships` came after the first documents and did not
+change `format`: they are optional, so every older document still parses,
+unchanged. A new `format` is for a change an older document or build would
+read wrongly. The cost is that a build from before them drops them, as zod
+drops a key it doesn't know, if it saves a document that has them.
+
+Format 2 split the map's nations from the scenario's. In format 1 a nation
+had an optional `spawn`, and a map took the document's nations: each at its
+spawn, failing that at its land tile nearest the centre of its land,
+failing that at a random place. Parsing a format 1 document converts it:
+its nations lose `spawn`, and each one that had a spawn or land becomes a
+map nation with its id, name and flag at that tile. A nation with neither
+gets no map nation. Saving writes format 2. The conversion is
+`fromFormat1` in `ScenarioDocument.ts`. Only the document's `format`
+changed: bundles and what is already published are as before.
 
 The document stores only what the author decided. Shoreline flags, ocean
 versus lake, water depth and the downscaled maps are all derived by the
@@ -253,17 +265,19 @@ published map keeps (see "Maps"); switching throws nothing away, and a tool
 the new tab doesn't have falls back to Move:
 
 - **Terrain**: the terrain brush, the spawn tool and the map's width and
-  height. The nations panel adds and removes nations and edits their name,
-  flag and spawn point. Every nation has a marker labelled with its name, the
-  picked one highlighted: a filled one at its spawn, or a dashed ring where a
-  map would start it without one (`mapNationTiles`); a nation with neither
-  has none. Territory, structures and warships are hidden (the renderer's
-  `passEnabled` switches, which it reads each frame), so the view looks like
-  the published map. The spawn tool places the picked nation's spawn, and
-  with none picked says to pick one.
+  height. The nations panel lists the map's nations (`mapNations`), and
+  edits the picked one's name and flag, moves it or removes it. Each map
+  nation has a marker at its spawn, labelled with its name, the picked one
+  highlighted. A click with the spawn tool on land adds a map nation there,
+  named "Nation n" with no flag, and picks it. A click on a marker picks
+  it, and dragging a marker moves it to the land it is dropped on. The
+  panel's Move button makes the next land click move the picked one
+  instead. Territory, structures and warships are hidden (the renderer's
+  `passEnabled` switches, which it reads each frame), so the view looks
+  like the published map.
 - **Scenario**: the territory brush and the units tool. The nations panel
-  edits the same nations' name, flag, troops, gold, playable and allies.
-  The Settings button is on this tab.
+  lists the scenario's nations and edits their name, flag, troops, gold,
+  playable and allies. The Settings button is on this tab.
 
 The units tool places a unit of the picked type, a structure or a warship;
 a click on or near a unit of any type removes the nearest, and a drag pans.
@@ -322,10 +336,11 @@ command to the engine.
   starts. `set_nation` then restores its troops, gold and playable.
 - Undoing `add_alliance` is `remove_alliance`, and the other way round,
   and the same for `place_warship` and `remove_warship`.
-- `set_spawn` sets or clears a nation's spawn, and undoing it puts back the
-  one before. It is the document's alone and sends the engine nothing. A
-  tile that stops being land loses its spawn, and undoing that puts it back
-  after the terrain.
+- `add_map_nation`, `remove_map_nation` and `set_map_nation` (name, flag,
+  spawn) edit the map's nations. Undoing one puts back what was before, a
+  removed map nation at its place in the list. They are the document's
+  alone and send the engine nothing. A tile that stops being land loses its
+  map nation, and undoing that puts it back after the terrain.
 - Undoing `set_config` restores the old settings first, then puts back the
   structures, warships and alliances the change removed.
 
@@ -564,7 +579,11 @@ not archived and awards nothing.
 ### Test play from the editor
 
 Export in memory, start a singleplayer game from the bundle, and return to
-the editor when it ends. No upload.
+the editor when it ends. No upload. Play on the Scenario tab exports a
+scenario and plays the picked nation. Play on the Terrain tab exports a map
+and starts a normal singleplayer game on it, as the Solo modal does for a
+published map (`mapGameStart`): `customMap` names the draft at version 0,
+and the game has the Solo modal's default settings.
 
 ### Multiplayer
 
@@ -639,19 +658,18 @@ entitlement. Not built yet.
   must be ticked. "Scenario" is ticked by default and "Map" isn't, so an
   author decides whether their terrain is shared as a map. The choice is
   per version.
-- A map keeps the terrain and each nation's name, flag and spawn point. It
-  drops territory, structures, warships, troops, gold, alliances, `playable`
-  and the config.
-- A nation gains an optional `spawn` in the document: a land tile, set with
-  the spawn tool on the Terrain tab. Parsing rejects one that isn't
-  land, and a tile that stops being land loses it. Scenarios ignore it.
-- A map nation's coordinates are its `spawn`, failing that its land tile
-  nearest the centre of its land, failing that none. A manifest nation
-  without coordinates already spawns at a random place.
+- A map keeps the terrain and the map's nations (`mapNations`), each with
+  its name, flag and spawn. It drops the scenario's nations, territory,
+  structures, warships, troops, gold, alliances and the config.
 - The client writes the manifest from the export's: its nations are the
-  document's nations, with those coordinates, and its name is the draft's.
-  No `additionalNations` and no `teamGameSpawnAreas` in v1, so team games
+  map's nations at their spawns, and its name is the draft's. No
+  `additionalNations` and no `teamGameSpawnAreas` in v1, so team games
   spawn anywhere.
+- A map-only bundle's header lists the map's nations, none playable. A
+  bundle that is both lists the scenario's, and `checkMapNations` wants the
+  manifest's to be the header's. So publishing both needs the two lists
+  alike, in order, by name and flag; otherwise the editor says so and
+  publishes nothing (`mapNationsMatch`).
 
 ### Map bundles
 
