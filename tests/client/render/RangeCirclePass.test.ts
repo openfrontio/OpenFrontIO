@@ -118,7 +118,7 @@ describe("RangeCirclePass", () => {
     expect(b).toBeCloseTo(s.traitorColorB, 6);
   });
 
-  it("pulses down to the 55% non-white floor at half-cycle (elapsed = 0.5 / flashHz)", () => {
+  it("pulses down to the traitorPulseFloor non-white floor at half-cycle (elapsed = 0.5 / flashHz)", () => {
     let now = 5000;
     vi.spyOn(performance, "now").mockImplementation(() => now);
     const { gl, uColor, uniform3f } = createMockGl();
@@ -132,9 +132,18 @@ describe("RangeCirclePass", () => {
     pass.draw(camera);
 
     const [r, g, b] = lastColorCall(uniform3f, uColor);
-    expect(r).toBeCloseTo(1.0 + (s.traitorColorR - 1.0) * 0.55, 6);
-    expect(g).toBeCloseTo(1.0 + (s.traitorColorG - 1.0) * 0.55, 6);
-    expect(b).toBeCloseTo(1.0 + (s.traitorColorB - 1.0) * 0.55, 6);
+    expect(r).toBeCloseTo(
+      1.0 + (s.traitorColorR - 1.0) * s.traitorPulseFloor,
+      6,
+    );
+    expect(g).toBeCloseTo(
+      1.0 + (s.traitorColorG - 1.0) * s.traitorPulseFloor,
+      6,
+    );
+    expect(b).toBeCloseTo(
+      1.0 + (s.traitorColorB - 1.0) * s.traitorPulseFloor,
+      6,
+    );
     expect(Math.min(r, g, b)).toBeLessThan(1.0);
   });
 
@@ -153,11 +162,20 @@ describe("RangeCirclePass", () => {
     now += (0.25 / s.flashHz) * 1000;
     pass.draw(camera);
 
-    // Total elapsed since initial entry is 0.5 / flashHz => floor (t = 0, mix = 0.55).
+    // Total elapsed since initial entry is 0.5 / flashHz => floor (t = 0, mix = traitorPulseFloor).
     const [r, g, b] = lastColorCall(uniform3f, uColor);
-    expect(r).toBeCloseTo(1.0 + (s.traitorColorR - 1.0) * 0.55, 6);
-    expect(g).toBeCloseTo(1.0 + (s.traitorColorG - 1.0) * 0.55, 6);
-    expect(b).toBeCloseTo(1.0 + (s.traitorColorB - 1.0) * 0.55, 6);
+    expect(r).toBeCloseTo(
+      1.0 + (s.traitorColorR - 1.0) * s.traitorPulseFloor,
+      6,
+    );
+    expect(g).toBeCloseTo(
+      1.0 + (s.traitorColorG - 1.0) * s.traitorPulseFloor,
+      6,
+    );
+    expect(b).toBeCloseTo(
+      1.0 + (s.traitorColorB - 1.0) * s.traitorPulseFloor,
+      6,
+    );
   });
 
   it("re-anchors warningSince when leaving traitor (none / null / radius 0) and re-entering", () => {
@@ -250,5 +268,25 @@ describe("RangeCirclePass", () => {
     expect(r).toBeCloseTo(s.traitorColorR, 6);
     expect(g).toBeCloseTo(s.traitorColorG, 6);
     expect(b).toBeCloseTo(s.traitorColorB, 6);
+  });
+
+  it("reads traitorPulseFloor from settings so it can be tuned live", () => {
+    let now = 3000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { gl, uColor, uniform3f } = createMockGl();
+    const settings = createRenderSettings();
+    const s = settings.rangeCircle;
+    s.traitorPulseFloor = 0.2;
+    const pass = new RangeCirclePass(gl, settings);
+    const camera = new Float32Array(9);
+
+    pass.updateGhostPreview(makePreview("traitor"));
+    now += (0.5 / s.flashHz) * 1000;
+    pass.draw(camera);
+
+    const [r, g, b] = lastColorCall(uniform3f, uColor);
+    expect(r).toBeCloseTo(1.0 + (s.traitorColorR - 1.0) * 0.2, 6);
+    expect(g).toBeCloseTo(1.0 + (s.traitorColorG - 1.0) * 0.2, 6);
+    expect(b).toBeCloseTo(1.0 + (s.traitorColorB - 1.0) * 0.2, 6);
   });
 });

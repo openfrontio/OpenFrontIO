@@ -15,8 +15,6 @@ import { createProgram } from "../utils/GlUtils";
 import fragSrc from "../shaders/range-circle/range-circle.frag.glsl?raw";
 import vertSrc from "../shaders/range-circle/range-circle.vert.glsl?raw";
 
-const TRAITOR_PULSE_FLOOR = 0.55;
-
 export class RangeCirclePass {
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
@@ -95,14 +93,14 @@ export class RangeCirclePass {
         s.allianceColorB,
       );
     } else if (this.warning === "traitor") {
-      // Phase-locked pulse starting at full traitor color, bounded to a 55% floor
-      // so the warning never fades all the way to white.
+      // Phase-locked pulse starting at full traitor color, bounded to
+      // traitorPulseFloor so the warning never fades all the way to white.
       const elapsedSec = Math.max(
         0,
         (performance.now() - this.warningSince) / 1000,
       );
       const t = 0.5 + 0.5 * Math.cos(elapsedSec * s.flashHz * 2 * Math.PI);
-      const mix = TRAITOR_PULSE_FLOOR + (1 - TRAITOR_PULSE_FLOOR) * t;
+      const mix = s.traitorPulseFloor + (1 - s.traitorPulseFloor) * t;
       gl.uniform3f(
         this.uColor,
         1.0 + (s.traitorColorR - 1.0) * mix,
