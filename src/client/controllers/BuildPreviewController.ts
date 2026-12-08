@@ -366,7 +366,7 @@ export class BuildPreviewController implements Controller {
         this.requestConfirmStructure(
           new MouseUpEvent(target.x, target.y),
           e.endsPlacement,
-          this.touchPreviewTile ?? undefined,
+          this.touchConfirmTile(),
         );
         return;
       }
@@ -1602,7 +1602,7 @@ export class BuildPreviewController implements Controller {
           new MouseUpEvent(preview.x, preview.y),
           this.ghostUnit !== null &&
             Structures.has(this.ghostUnit.buildableUnit.type),
-          this.touchPreviewTile,
+          this.touchConfirmTile(),
         );
       }
       return;
@@ -1677,6 +1677,20 @@ export class BuildPreviewController implements Controller {
       preview !== null &&
       Math.hypot(x - preview.x, y - preview.y) <= TOUCH_CONFIRM_DISTANCE_PX
     );
+  }
+
+  /**
+   * The tile a touch confirmation builds on: the tile the ghost is shown on.
+   * A snapped preview (buildings only) shows on its placement tile, which the
+   * player may still own after losing the touched tile; anything else,
+   * including every nuke, uses the touched tile.
+   */
+  private touchConfirmTile(): TileRef | undefined {
+    if (this.touchPreviewTile === null) return undefined;
+    const ghost = this.lastGhostData;
+    return ghost?.snapToPlacement === true
+      ? this.game.ref(ghost.tileX, ghost.tileY)
+      : this.touchPreviewTile;
   }
 
   private touchPreviewScreenPosition(): { x: number; y: number } | null {

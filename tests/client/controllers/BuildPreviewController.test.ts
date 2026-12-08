@@ -2638,6 +2638,55 @@ describe("BuildPreviewController touch preview", () => {
     await flushBuildables();
   });
 
+  test("touch confirmation builds on the snapped tile shown, not the touched tile", async () => {
+    // Touched tile 101 snapped to 505 (worldToScreen puts 505 at 200,200).
+    // If 101 is lost but 505 is still owned, only 505 can be built on.
+    for (const confirm of [
+      (c: any) =>
+        c.handleTouchPlacement(new TouchGhostPlacementEvent(200, 200)),
+      (c: any, bus: EventBus) => bus.emit(new ConfirmGhostStructureEvent()),
+    ]) {
+      const { controller, builds, player, eventBus } = makeController(
+        UnitType.City,
+      );
+      const c = controller as any;
+      const raf = vi
+        .spyOn(globalThis, "requestAnimationFrame")
+        .mockImplementation(() => 0);
+      try {
+        controller.init();
+        c.touchPlacementMode = true;
+        c.touchPreviewTile = 101;
+        c.lastGhostData = { snapToPlacement: true, tileX: 5, tileY: 5 };
+
+        confirm(c, eventBus);
+        await flushBuildables();
+
+        expect(player.buildables).toHaveBeenCalledWith(
+          505,
+          [UnitType.City],
+          false,
+        );
+        expect(builds.map((b) => b.tile)).toEqual([505]);
+      } finally {
+        raf.mockRestore();
+      }
+    }
+  });
+
+  test("touch confirmation of an unsnapped preview builds on the touched tile", async () => {
+    const { controller, builds } = makeController(UnitType.City);
+    const c = controller as any;
+    c.touchPlacementMode = true;
+    c.touchPreviewTile = 101;
+    c.lastGhostData = { snapToPlacement: false, tileX: 1, tileY: 1 };
+
+    c.handleTouchPlacement(new TouchGhostPlacementEvent(100, 100));
+    await flushBuildables();
+
+    expect(builds.map((b) => b.tile)).toEqual([101]);
+  });
+
   test("hit testing follows the snapped preview position only when snapping is enabled", () => {
     const { controller } = makeController(UnitType.City);
     const c = controller as any;
