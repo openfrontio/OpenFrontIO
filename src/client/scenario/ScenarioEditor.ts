@@ -1582,11 +1582,15 @@ export class ScenarioEditor extends LitElement {
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      if (this.tool === "units") this.clickUnit(click.x, click.y, rect);
+      // A move under the slop still pans, which keeps the pressed point
+      // under the pointer: the release point is the one clicked.
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (this.tool === "units") this.clickUnit(x, y, rect);
       else if (this.placingNation() !== null) {
-        this.placeSpawn(click.x, click.y, rect);
+        this.placeSpawn(x, y, rect);
       } else {
-        const marker = this.markerAt(click.x, click.y, rect);
+        const marker = this.markerAt(x, y, rect);
         if (marker !== null) this.pickMapNation(marker);
       }
     }

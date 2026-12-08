@@ -434,6 +434,14 @@ describe("the scenario editor's tabs", () => {
     // Undo takes the spawn away again.
     editor.editor!.undo();
     expect(editor.doc!.mapNations[1].spawn).toBeNull();
+
+    // A move under the slop pans the map with the pointer, so the release
+    // point is the one clicked.
+    await click(el, setSpawn());
+    editor.onPointerDown(pointer(40.5, 20.5));
+    editor.onPointerMove(pointer(43.5, 20.5));
+    editor.onPointerUp(pointer(43.5, 20.5));
+    expect(editor.doc!.mapNations[1].spawn).toBe(20 * W + 43);
   });
 
   it("picks the highlighted marker of two on one tile", async () => {
