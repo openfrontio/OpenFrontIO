@@ -139,54 +139,59 @@ describe("GameHealthIndicators", () => {
     expect(tooltip()).toBeNull();
   });
 
-  it("reserves room above the player card, sidebar and mode panels for warnings and tooltips", async () => {
-    vi.spyOn(element, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(572, 8, 136, 44),
+  it("positions warnings below overlapping top HUD menus without shifting the HUD", async () => {
+    const card = document.createElement("div");
+    playerInfo.appendChild(card);
+    const centerX = window.innerWidth / 2;
+    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(centerX - 150, 0, 300, 56),
     );
+    // Side panels that do not overlap center should not affect icon position.
+    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 120, 400),
+    );
+    vi.spyOn(rightHud, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(window.innerWidth - 120, 0, 120, 200),
+    );
+
     expectOffsets("");
     await warn();
-    expectOffsets("calc(60px / var(--hud-zoom, 1))");
+    // Top HUD menus are never shifted down.
+    expectOffsets("");
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("64px");
 
-    button("highLatency").click();
-    await element.updateComplete;
-    vi.spyOn(tooltip()!, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(498, 58, 284, 72),
-    );
+    // Hiding the player card returns the indicator to the default top edge.
+    card.innerHTML = '<div class="hud-panel invisible"></div>';
     window.dispatchEvent(new Event("resize"));
-    expectOffsets("calc(138px / var(--hud-zoom, 1))");
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("");
 
-    button("highLatency").click();
-    await element.updateComplete;
-    expectOffsets("calc(60px / var(--hud-zoom, 1))");
+    // Showing it again moves the indicator back below it.
+    card.innerHTML = '<div class="hud-panel"></div>';
+    window.dispatchEvent(new Event("resize"));
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("64px");
+
     element.clear();
     await element.updateComplete;
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("");
     expectOffsets("");
   });
 
-  it("reserves sidebar space even without a player card", async () => {
-    element.remove();
-    playerInfo.remove();
-    document.body.appendChild(element);
-    vi.spyOn(element, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(127, 8, 136, 44),
-    );
+  it("updates indicator position on resize and clears it on game teardown", async () => {
+    const card = document.createElement("div");
+    playerInfo.appendChild(card);
+    const centerX = window.innerWidth / 2;
+    const bounds = vi.spyOn(card, "getBoundingClientRect");
+    bounds.mockReturnValue(new DOMRect(centerX - 150, 0, 300, 56));
     await warn();
-    expect(sidebar.style.getPropertyValue("--game-health-offset")).toBe(
-      "calc(60px / var(--hud-zoom, 1))",
-    );
-  });
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("64px");
 
-  it("updates the reserved space on resize and removes it on game teardown", async () => {
-    const bounds = vi.spyOn(element, "getBoundingClientRect");
-    bounds.mockReturnValue(new DOMRect(127, 8, 136, 44));
-    await warn();
-    bounds.mockReturnValue(new DOMRect(127, 34, 136, 44));
+    bounds.mockReturnValue(new DOMRect(centerX - 150, 0, 300, 92));
     window.dispatchEvent(new Event("resize"));
-    expectOffsets("calc(86px / var(--hud-zoom, 1))");
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("100px");
 
     element.remove();
-    expectOffsets("");
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("");
     window.dispatchEvent(new Event("resize"));
-    expectOffsets("");
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("");
   });
 });

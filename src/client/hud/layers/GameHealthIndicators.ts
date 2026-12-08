@@ -26,48 +26,73 @@ export class GameHealthIndicators extends LitElement {
   private pinned: Warning | null = null;
   private spaceDownOnControl = false;
   private topHudPanels: HTMLElement[] = [];
+  private hudObserver: MutationObserver | null = null;
+  private resizeObserver: ResizeObserver | null = null;
 
   connectedCallback(): void {
     super.connectedCallback();
     this.topHudPanels = Array.from(
       document.querySelectorAll<HTMLElement>(
-        "player-info-overlay, game-left-sidebar, #game-right-hud, #game-bottom-hud",
+        "player-info-overlay, game-left-sidebar, #game-right-hud",
       ),
     );
-    window.addEventListener("resize", this.reserveTopHudSpace);
+    this.hudObserver = new MutationObserver(this.positionBelowTopHud);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(this.positionBelowTopHud);
+    }
+    for (const panel of this.topHudPanels) {
+      this.hudObserver.observe(panel, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "style"],
+      });
+      this.resizeObserver?.observe(panel);
+    }
+    window.addEventListener("resize", this.positionBelowTopHud);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.spaceDownOnControl = false;
-    window.removeEventListener("resize", this.reserveTopHudSpace);
+    window.removeEventListener("resize", this.positionBelowTopHud);
+    this.hudObserver?.disconnect();
+    this.hudObserver = null;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.style.removeProperty("--game-health-top");
     this.topHudPanels = [];
   }
 
   protected updated(): void {
-    this.reserveTopHudSpace();
+    this.positionBelowTopHud();
   }
 
-  // Keep player cards, leaderboards and timer/mode readouts below warnings,
-  // and the bottom HUD, which reaches up to them, under all of it.
-  // Only measure when warning state, tooltip or viewport size changes.
-  private reserveTopHudSpace = (): void => {
+  // Position warning icons below any visible overlapping top HUD menus so
+  // warnings never push the HUD panels down when they appear or clear.
+  private positionBelowTopHud = (): void => {
     if (!Object.values(this.status).some(Boolean)) {
       this.style.removeProperty("--game-health-top");
       return;
     }
     const centerX = window.innerWidth / 2;
+    const halfWidth = Math.max(72, this.getBoundingClientRect().width / 2);
     let top = 0;
     for (const panel of this.topHudPanels) {
-      if (panel.id === "game-bottom-hud") continue;
       const target =
         panel.tagName === "PLAYER-INFO-OVERLAY"
           ? panel.firstElementChild
           : panel;
-      if (!target || target.querySelector(".hud-panel.invisible")) continue;
+      if (!target || target.querySelector(".hud-panel.invisible") !== null) {
+        continue;
+      }
       const r = target.getBoundingClientRect();
-      if (r.height > 0 && r.left <= centerX + 72 && r.right >= centerX - 72) {
+      if (
+        r.height > 0 &&
+        r.width > 0 &&
+        r.left <= centerX + halfWidth &&
+        r.right >= centerX - halfWidth
+      ) {
         top = Math.max(top, r.bottom);
       }
     }
