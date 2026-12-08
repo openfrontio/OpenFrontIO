@@ -4,7 +4,7 @@
  * a game from a bundle"): the restore hands each assigned nation to its
  * player, in list order, the same way on every run, and refuses the whole
  * start if any assignment is bad. The client's start path turns bundle bytes
- * into a singleplayer join on one nation.
+ * into a singleplayer join on one nation, or a map's into a game on the map.
  */
 
 import {
@@ -50,7 +50,10 @@ import {
 } from "../../../src/client/scenario/ScenarioDocument";
 import { exportScenario } from "../../../src/client/scenario/ScenarioExport";
 import { replayDocument } from "../../../src/client/scenario/ScenarioReplay";
-import { scenarioGameStart } from "../../../src/client/scenario/ScenarioStart";
+import {
+  mapGameStart,
+  scenarioGameStart,
+} from "../../../src/client/scenario/ScenarioStart";
 import { terrainMapFileLoader } from "../../../src/client/TerrainMapFileLoader";
 import { UnreadableSnapshotError } from "../../../src/client/WorkerClient";
 
@@ -403,6 +406,85 @@ test("the start path makes a singleplayer join on the chosen nation", async () =
   expect(runner.game.player("EASTNAT1").name()).toBe("Tester");
   play(runner, 10);
   expect(runner.game.player("EASTNAT1").isAlive()).toBe(true);
+}, 30_000);
+
+test("a map's start path makes a singleplayer game on the map, with its map nations", async () => {
+  const doc = newScenarioDocument("Test", W, H);
+  const runner = await engine(editorStartInfo(), blankMapFiles(W, H));
+  replayDocument(doc, (c) => runner.applyEditorCommand(c));
+  const editor = new DocumentEditor(doc, (c) => runner.applyEditorCommand(c));
+  const continent = rect(10, 10, 80, 80);
+  editor.apply({
+    type: "set_terrain",
+    tiles: continent,
+    terrain: continent.map(() => land(5)),
+  });
+  editor.apply({ type: "add_nation", nation: nation("WESTNAT1", true) });
+  editor.apply({
+    type: "add_map_nation",
+    nation: { id: "MAPNAT01", name: "Alpha", flag: "fr", spawn: 20 * W + 20 },
+  });
+  editor.apply({
+    type: "add_map_nation",
+    nation: { id: "MAPNAT02", name: "Beta", flag: null, spawn: 70 * W + 70 },
+  });
+  editor.commit();
+  const gzipped = await exportScenario(
+    doc,
+    async (c) => runner.applyEditorCommand(c),
+    {
+      scenario: { id: "DRAFT001", version: 0 },
+      gitCommit: COMMIT,
+      kinds: ["map"],
+      renderThumbnail: async () =>
+        new Uint8Array([
+          ...new TextEncoder().encode("RIFF"),
+          4,
+          0,
+          0,
+          0,
+          ...new TextEncoder().encode("WEBP"),
+        ]),
+    },
+  );
+
+  const event = await mapGameStart(gzipped, "DRAFT001", {
+    username: "Tester",
+    clanTag: null,
+  });
+  expect(event.source).toBe("singleplayer");
+  expect(event.snapshot).toBeUndefined();
+  const gameStart = WireGameStartInfoSchema.parse(event.gameStartInfo);
+  expect(gameStart.gameID).toBe(event.gameID);
+  expect(gameStart.scenario).toBeUndefined();
+  expect(gameStart.config).toMatchObject({
+    gameMap: CustomGameMap,
+    gameMapSize: GameMapSize.Normal,
+    gameType: GameType.Singleplayer,
+    customMap: { id: "DRAFT001", version: 0 },
+  });
+  expect(gameStart.players).toHaveLength(1);
+  const { clientID } = gameStart.players[0];
+
+  // The map loader now answers for the bundle's map, with the map's
+  // nations and not the scenario's.
+  const files = await loadMapFiles(
+    terrainMapFileLoader,
+    CustomGameMap,
+    GameMapSize.Normal,
+  );
+  expect(files.manifest.nations).toEqual([
+    { name: "Alpha", coordinates: [20, 20], flag: "fr" },
+    { name: "Beta", coordinates: [70, 70] },
+  ]);
+  const game = await createGameRunner(gameStart, clientID, files, throwOnError);
+  play(game, 10);
+  expect(
+    game.game
+      .nations()
+      .map((n) => n.playerInfo.name)
+      .sort(),
+  ).toEqual(["Alpha", "Beta"]);
 }, 30_000);
 
 test("an exported snapshot's players are its header's nations", async () => {
