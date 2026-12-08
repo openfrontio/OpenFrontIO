@@ -23,7 +23,7 @@ import {
   encodeScenarioBundle,
   type ScenarioBundleHeader,
 } from "./ScenarioBundle";
-import type { ScenarioDocument } from "./ScenarioDocument";
+import type { MapNation, ScenarioDocument } from "./ScenarioDocument";
 import { replayDocument } from "./ScenarioReplay";
 
 /** The engine export finalises: a worker in the page, a GameRunner in tests. */
@@ -100,7 +100,7 @@ export async function exportScenario(
             flag,
             playable,
           }))
-        : copy.mapNations.map(({ id, name, flag }) => ({
+        : placedMapNations(copy).map(({ id, name, flag }) => ({
             id,
             name,
             flag,
@@ -137,6 +137,18 @@ export function mapNationsMatch(doc: ScenarioDocument): boolean {
 }
 
 /**
+ * The map's nations a map bundle has: those with a spawn. Publishing needs
+ * them all placed; a test play leaves out those that aren't.
+ */
+function placedMapNations(
+  doc: ScenarioDocument,
+): (MapNation & { spawn: number })[] {
+  return doc.mapNations.flatMap((n) =>
+    n.spawn === null ? [] : [{ ...n, spawn: n.spawn }],
+  );
+}
+
+/**
  * The manifest of the document published as a map: its name, and the map's
  * nations at their spawns.
  */
@@ -147,7 +159,7 @@ function mapManifest(
   return {
     ...manifest,
     name: doc.meta.name,
-    nations: doc.mapNations.map((n) => ({
+    nations: placedMapNations(doc).map((n) => ({
       name: n.name,
       coordinates: [n.spawn % doc.width, Math.floor(n.spawn / doc.width)],
       ...(n.flag !== null ? { flag: n.flag } : {}),

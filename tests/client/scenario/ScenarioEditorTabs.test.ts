@@ -14,6 +14,8 @@ vi.mock(
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
     listMyScenarios: vi.fn(async () => []),
+    // Publishing goes no further than the request.
+    publishScenarioVersion: vi.fn(async () => "request_failed"),
   }),
 );
 
@@ -63,6 +65,7 @@ import {
   toolOnTab,
 } from "../../../src/client/scenario/ScenarioEditor";
 import { exportScenario } from "../../../src/client/scenario/ScenarioExport";
+import { listMyScenarios } from "../../../src/client/scenario/ScenariosApi";
 import {
   mapGameStart,
   scenarioGameStart,
@@ -173,7 +176,6 @@ type Internals = Session & {
   draftId: string | null;
   session: unknown;
   saver: unknown;
-  clickSpawn(x: number, y: number, rect: DOMRect): void;
   onPointerDown(e: unknown): void;
   onPointerMove(e: unknown): void;
   onPointerUp(e: unknown): void;
@@ -297,76 +299,54 @@ describe("the scenario editor's tabs", () => {
     ]);
   });
 
-  it("adds a map nation where the spawn tool clicks land, and picks it", async () => {
+  it("adds a map nation with no spawn from Add nation, and picks it", async () => {
     const el = await open();
     const editor = lookAtMap(el);
+    const canvas = { clientWidth: 100, clientHeight: 100 };
     await click(el, button(el, "scenario_editor.tool_nations"));
     expect(text(el)).toContain("scenario_editor.spawn_add_hint");
 
-    // Water: nothing, and why.
-    editor.clickSpawn(20.5, 70.5, RECT);
-    await el.updateComplete;
-    expect(editor.doc!.mapNations).toHaveLength(2);
-    expect(text(el)).toContain("scenario_editor.spawn_land");
-
-    editor.clickSpawn(20.5, 40.5, RECT);
-    await el.updateComplete;
+    await click(el, button(el, "scenario_editor.add_nation"));
     const added = editor.doc!.mapNations[2];
-    expect(added).toMatchObject({ flag: null, spawn: 40 * W + 20 });
-    expect(text(el)).not.toContain("scenario_editor.spawn_land");
-    // Picked: its panel is open.
-    expect(text(el)).toContain("scenario_editor.spawn_at");
+    expect(added).toMatchObject({ flag: null, spawn: null });
+    // Picked: its panel is open, and says it has no spawn.
+    expect(text(el)).toContain("scenario_editor.spawn_none");
+    // No marker until Set spawn places it.
+    const marker = el.querySelector<HTMLElement>(
+      `[data-spawn-marker="${added.id}"]`,
+    )!;
+    editor.placeSpawnMarkers(canvas);
+    expect(marker.hidden).toBe(true);
     // One undo step.
     editor.editor!.undo();
     expect(editor.doc!.mapNations).toHaveLength(2);
   });
 
-  it("moves the picked map nation where a right click lands", async () => {
+  it("picks a map nation by its marker, and a click, right click or drag moves or adds none", async () => {
     const el = await open();
     const editor = lookAtMap(el);
-    const rightClick = async (x: number, y: number) => {
-      editor.onPointerDown(pointer(x, y, 2));
-      editor.onPointerUp(pointer(x, y, 2));
-      await el.updateComplete;
-    };
+    const spawns = () => editor.doc!.mapNations.map((n) => n.spawn);
     await click(el, button(el, "scenario_editor.tool_nations"));
 
-    // Nobody picked: nothing.
-    await rightClick(60.5, 40.5);
-    expect(editor.doc!.mapNations.map((n) => n.spawn)).toEqual([
-      5 * W + 5,
-      30 * W + 30,
-    ]);
-
-    await click(el, button(el, "Beta"));
-    // Water: Beta stays, and why.
-    await rightClick(60.5, 80.5);
-    expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
-    expect(text(el)).toContain("scenario_editor.spawn_land");
-
-    await rightClick(60.5, 40.5);
-    expect(editor.doc!.mapNations).toHaveLength(2);
-    expect(editor.doc!.mapNations[1].spawn).toBe(40 * W + 60);
-    expect(text(el)).not.toContain("scenario_editor.spawn_land");
-    editor.editor!.undo();
-    expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
-
-    // A right drag pans, and moves nothing.
-    editor.onPointerDown(pointer(60.5, 40.5, 2));
-    editor.onPointerMove(pointer(80.5, 40.5, 2));
-    editor.onPointerUp(pointer(80.5, 40.5, 2));
-    expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
-
-    // Right on Alpha's marker: Beta moves there, and stays picked.
-    await rightClick(6.5, 5.5);
-    expect(editor.doc!.mapNations[1].spawn).toBe(5 * W + 6);
-    expect(editor.doc!.mapNations[0].spawn).toBe(5 * W + 5);
+    // A click on a marker picks it and moves nothing.
+    editor.onPointerDown(pointer(30.5, 30.5));
+    editor.onPointerUp(pointer(30.5, 30.5));
+    await el.updateComplete;
     expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
 
-    // The picked nation gone: a right click adds no nation in its place.
-    editor.editor!.apply({ type: "remove_map_nation", id: "BETA0001" });
-    await rightClick(60.5, 40.5);
-    expect(editor.doc!.mapNations.map((n) => n.id)).toEqual(["ALPHA001"]);
+    // On land away from a marker: no nation added.
+    editor.onPointerDown(pointer(60.5, 40.5));
+    editor.onPointerUp(pointer(60.5, 40.5));
+    // A right click with Beta picked: Beta stays.
+    editor.onPointerDown(pointer(60.5, 40.5, 2));
+    editor.onPointerUp(pointer(60.5, 40.5, 2));
+    // A drag from Alpha's marker pans.
+    editor.onPointerDown(pointer(5.5, 5.5));
+    editor.onPointerMove(pointer(25.5, 15.5));
+    editor.onPointerUp(pointer(25.5, 15.5));
+    await el.updateComplete;
+    expect(spawns()).toEqual([5 * W + 5, 30 * W + 30]);
+    expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("sets the picked map nation's spawn where a click lands after Set spawn", async () => {
@@ -413,9 +393,12 @@ describe("the scenario editor's tabs", () => {
     editor.placeSpawnMarkers(canvas);
     expect(beta().style.transform).toBe("translate(5.5px, 5.5px)");
 
-    // A click now adds a nation, as before.
+    // A click now places nothing.
     await leftClick(60.5, 40.5);
-    expect(editor.doc!.mapNations).toHaveLength(3);
+    expect(editor.doc!.mapNations.map((n) => n.spawn)).toEqual([
+      5 * W + 5,
+      5 * W + 5,
+    ]);
 
     // Escape, or picking another nation, cancels.
     await click(el, button(el, "Beta"));
@@ -427,36 +410,30 @@ describe("the scenario editor's tabs", () => {
     await click(el, button(el, "Alpha"));
     expect(setSpawn().getAttribute("aria-pressed")).toBe("false");
 
-    // The nation placed removed: a click adds a nation again. (The one
-    // added above goes too: jsdom names every new nation the same.)
+    // The nation placed removed: a click places nothing, and picks Alpha's
+    // marker as a click does.
     await click(el, setSpawn());
-    for (const n of editor.doc!.mapNations.filter((n) => n.id !== "BETA0001")) {
-      editor.editor!.apply({ type: "remove_map_nation", id: n.id });
-    }
+    editor.editor!.apply({ type: "remove_map_nation", id: "ALPHA001" });
     await el.updateComplete;
     await leftClick(90.5, 45.5);
-    expect(editor.doc!.mapNations.map((n) => n.spawn)).toContain(45 * W + 90);
-  });
+    expect(editor.doc!.mapNations.map((n) => n.spawn)).toEqual([5 * W + 5]);
 
-  it("moves a map nation its marker is dragged, and picks one clicked", async () => {
-    const el = await open();
-    const editor = lookAtMap(el);
-    await click(el, button(el, "scenario_editor.tool_nations"));
-    editor.onPointerDown(pointer(5.5, 5.5));
-    editor.onPointerMove(pointer(25.5, 15.5));
-    // It lands where the pointer lifts, not where it last moved.
-    editor.onPointerUp(pointer(26.5, 15.5));
-    await el.updateComplete;
-    expect(editor.doc!.mapNations[0].spawn).toBe(15 * W + 26);
-    expect(editor.doc!.mapNations).toHaveLength(2);
-    expect(button(el, "Alpha")!.getAttribute("aria-pressed")).toBe("true");
-
-    // A click on a marker picks it and moves nothing.
-    editor.onPointerDown(pointer(30.5, 30.5));
-    editor.onPointerUp(pointer(30.5, 30.5));
-    await el.updateComplete;
-    expect(editor.doc!.mapNations[1].spawn).toBe(30 * W + 30);
-    expect(button(el, "Beta")!.getAttribute("aria-pressed")).toBe("true");
+    // A nation just added: its marker shows once it follows the pointer.
+    await click(el, button(el, "scenario_editor.add_nation"));
+    const added = editor.doc!.mapNations[1];
+    const marker = () =>
+      el.querySelector<HTMLElement>(`[data-spawn-marker="${added.id}"]`)!;
+    await click(el, setSpawn());
+    editor.onPointerMove(pointer(40, 20));
+    editor.placeSpawnMarkers(canvas);
+    expect(marker().hidden).toBe(false);
+    expect(marker().style.transform).toBe("translate(40px, 20px)");
+    await leftClick(40.5, 20.5);
+    expect(added.spawn).toBe(20 * W + 40);
+    expect(text(el)).toContain("scenario_editor.spawn_at");
+    // Undo takes the spawn away again.
+    editor.editor!.undo();
+    expect(editor.doc!.mapNations[1].spawn).toBeNull();
   });
 
   it("picks the highlighted marker of two on one tile", async () => {
@@ -652,6 +629,49 @@ describe("the scenario editor's tabs", () => {
     });
     expect(vi.mocked(scenarioGameStart).mock.calls[0][1]).toBe("SOUTH001");
     expect(mapGameStart).toHaveBeenCalledOnce();
+  });
+
+  it("publishes no map while a map nation has no spawn", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & {
+      publishScenario: boolean;
+      publishMap: boolean;
+      publish(): Promise<void>;
+    };
+    editor.session = {
+      abort: new AbortController(),
+      worker: { editorCommand: vi.fn(), cleanup() {} },
+      view: null,
+      canvas: null,
+      rafId: null,
+      passes: null,
+    };
+    editor.draftId = "DRAFT001";
+    editor.saver = { flush: async () => null };
+    editor.editor!.apply({
+      type: "add_map_nation",
+      nation: { id: "GAMMA001", name: "Gamma", flag: null, spawn: null },
+    });
+    editor.publishScenario = false;
+    editor.publishMap = true;
+    const exports = vi.mocked(exportScenario).mock.calls.length;
+    await editor.publish();
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "scenario_editor.map_nation_no_spawn",
+    );
+    expect(exportScenario).toHaveBeenCalledTimes(exports);
+
+    // Placed, it goes on to the export.
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", latestVersion: null },
+    ] as never);
+    editor.editor!.apply({
+      type: "set_map_nation",
+      id: "GAMMA001",
+      spawn: 20 * W + 20,
+    });
+    await editor.publish();
+    expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
   });
 
   it("ends a stroke and forgets a press when the tab changes", async () => {

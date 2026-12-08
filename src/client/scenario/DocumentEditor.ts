@@ -71,7 +71,7 @@ export type Edit =
       id: string;
       name?: string;
       flag?: string | null;
-      spawn?: number;
+      spawn?: number | null;
     }
   | { type: "set_owner"; tiles: number[]; owner: string | null }
   | { type: "place_structure"; structure: ScenarioStructure }
@@ -273,7 +273,7 @@ export class DocumentEditor {
         if (index < 0 || index > doc.mapNations.length) {
           throw new Error(`no place ${index} in the map's nation list`);
         }
-        checkSpawn(doc.terrain, nation.spawn);
+        if (nation.spawn !== null) checkSpawn(doc.terrain, nation.spawn);
         doc.mapNations.splice(index, 0, nation);
         return [{ type: "remove_map_nation", id: nation.id }];
       }
@@ -285,7 +285,9 @@ export class DocumentEditor {
       case "set_map_nation": {
         const nation = doc.mapNations[mapNationIndex(doc, edit.id)];
         const { type, id, ...given } = SetMapNationSchema.parse(edit);
-        if (given.spawn !== undefined) checkSpawn(doc.terrain, given.spawn);
+        if (given.spawn !== undefined && given.spawn !== null) {
+          checkSpawn(doc.terrain, given.spawn);
+        }
         const keys = (Object.keys(given) as (keyof typeof given)[]).filter(
           (k) => given[k] !== undefined,
         );
@@ -485,13 +487,14 @@ export class DocumentEditor {
 
   /**
    * Removes the map nations whose spawn matches; returns the edits that put
-   * them back, first place first.
+   * them back, first place first. One with no spawn stays.
    */
   private removeMapNations(remove: (spawn: number) => boolean): Edit[] {
+    const removed = (n: MapNation) => n.spawn !== null && remove(n.spawn);
     const back = this.doc.mapNations.flatMap((nation, index): Edit[] =>
-      remove(nation.spawn) ? [{ type: "add_map_nation", nation, index }] : [],
+      removed(nation) ? [{ type: "add_map_nation", nation, index }] : [],
     );
-    this.doc.mapNations = this.doc.mapNations.filter((n) => !remove(n.spawn));
+    this.doc.mapNations = this.doc.mapNations.filter((n) => !removed(n));
     return back;
   }
 

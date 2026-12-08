@@ -669,7 +669,8 @@ test("a scenario-only export is format 1, as before, and doesn't play as a map",
 test("a map-only export writes only the files, with the map's nations at their spawns", async () => {
   const live = await liveEditor();
   // The map's nations alone: one the scenario doesn't have, and a scenario
-  // nation the map doesn't have.
+  // nation the map doesn't have. One with no spawn yet is left out, as a
+  // test play has it.
   live.editor.apply({
     type: "set_map_nation",
     id: "WESTMAP1",
@@ -680,6 +681,10 @@ test("a map-only export writes only the files, with the map's nations at their s
     nation: { id: "NORTHMAP", name: "NORTH", flag: "de", spawn: tile(100, 35) },
   });
   live.editor.apply({ type: "remove_map_nation", id: "EASTMAP1" });
+  live.editor.apply({
+    type: "add_map_nation",
+    nation: { id: "SOUTHMAP", name: "SOUTH", flag: null, spawn: null },
+  });
   live.editor.commit();
   const sent: EditorCommand[] = [];
   const gzipped = await exportLive(

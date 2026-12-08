@@ -98,11 +98,11 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 - `mapNations` are the nations of the document published as a map (see
   "Maps"), at most `MAX_NATIONS`. They are a list of their own, with no
   link to `nations`: editing one list never changes the other. A map
-  nation's `spawn` is a land tile; in a game on the map it starts on land
-  within 25 tiles of it.
+  nation's `spawn` is a land tile, or null until the author places it; in a
+  game on the map it starts on land within 25 tiles of it.
   Parsing rejects one that isn't land and two with the same id. A tile that
   stops being land loses its map nation, and resizing moves one with its
-  tile or drops it with a cropped one.
+  tile or drops it with a cropped one. One with no spawn stays through both.
 - `ownership` is flat `[owner, count]` pairs that cover every tile in order.
   Owner 0 is nobody and owner `i` is `nations[i - 1]`. Only land can be
   owned.
@@ -270,13 +270,12 @@ Nations moves it too.
 
 - **Terrain**: the terrain brush, with the map's width and height, and
   Nations, which lists the map's nations (`mapNations`) and edits the picked
-  one's name and flag or removes it. Each map nation has a marker at its
-  spawn, labelled with its name, the picked one highlighted. A click on land
-  adds a map nation there, named "Nation n" with no flag, and picks it. A
-  click on a marker picks it, dragging a marker moves it to the land it is
-  dropped on, and a right click on land moves the picked one there. The
-  picked one's Set spawn button makes its marker follow the pointer until a
-  click on land puts its spawn there (Escape cancels).
+  one's name and flag or removes it. Add nation adds one named "Nation n"
+  with no flag and no spawn, and picks it. The picked one's Set spawn
+  button makes its marker follow the pointer until a click on land puts its
+  spawn there (Escape cancels); that is the only way to place or move a
+  spawn. Each map nation with a spawn has a marker there, labelled with its
+  name, the picked one highlighted, and a click on a marker picks it.
   Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
   like the published map.
@@ -665,8 +664,10 @@ entitlement. Not built yet.
   author decides whether their terrain is shared as a map. The choice is
   per version.
 - A map keeps the terrain and the map's nations (`mapNations`), each with
-  its name, flag and spawn. It drops the scenario's nations, territory,
-  structures, warships, troops, gold, alliances and the config.
+  its name, flag and spawn. While one has no spawn, the editor names it and
+  publishes nothing as a map; a test play leaves it out. It drops the
+  scenario's nations, territory, structures, warships, troops, gold,
+  alliances and the config.
 - The client writes the manifest from the export's: its nations are the
   map's nations at their spawns, and its name is the draft's. No
   `additionalNations` and no `teamGameSpawnAreas` in v1, so team games

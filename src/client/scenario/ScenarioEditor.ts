@@ -144,8 +144,8 @@ const MAX_BRUSH_RADIUS = 50;
 /** How far, in CSS px, a finger moves before its touch is a stroke. */
 const TOUCH_SLOP = 8;
 
-// Each tab's Nations tool: the spawn tool adds and moves the map's nations,
-// and the territory brush paints the scenario's.
+// Each tab's Nations tool: the spawn tool adds the map's nations and places
+// their spawns, and the territory brush paints the scenario's.
 type Tool = "terrain" | "territory" | "units" | "spawn";
 type TerrainKind = "water" | "land" | "impassable";
 type NationFields = Omit<Extract<Edit, { type: "set_nation" }>, "type" | "id">;
@@ -178,7 +178,8 @@ export function toolOnTab(tool: Tool, tab: EditorTab): Tool {
 export interface SpawnMarker {
   id: string;
   name: string;
-  tile: number;
+  /** Null until Set spawn places it: then it shows only while placing. */
+  tile: number | null;
 }
 
 /** The markers of the map's nations. */
@@ -339,7 +340,7 @@ export class ScenarioEditor extends LitElement {
   @state() private structureLevel = 1;
   /** Why the units tool's last click placed nothing. */
   @state() private unitProblem: UnitProblem | null = null;
-  /** The spawn tool's last click or drag was not on land. */
+  /** Set spawn's last click was not on land. */
   @state() private spawnProblem = false;
   /** The map nation picked on the Terrain tab. */
   @state() private mapNationId: string | null = null;
@@ -406,22 +407,8 @@ export class ScenarioEditor extends LitElement {
    */
   private pendingClick: {
     pointerId: number;
-    button: number;
     x: number;
     y: number;
-  } | null = null;
-  /**
-   * A map nation's marker held by the spawn tool, which moves it where the
-   * pointer lifts once it has moved, or picks it if it hasn't.
-   */
-  private markerDrag: {
-    pointerId: number;
-    id: string;
-    x: number;
-    y: number;
-    startX: number;
-    startY: number;
-    moved: boolean;
   } | null = null;
   /** Where the pointer is over the map, in CSS px; null when off it. */
   private hover: { x: number; y: number } | null = null;
@@ -912,7 +899,6 @@ export class ScenarioEditor extends LitElement {
     this.tool = toolOnTab(this.tool, tab);
     this.unitProblem = null;
     this.spawnProblem = false;
-    this.markerDrag = null;
     this.placingSpawn = false;
     // The settings and the play menu's nations are a scenario's.
     if (tab === "terrain") {
@@ -1114,6 +1100,15 @@ export class ScenarioEditor extends LitElement {
     if (kinds.length === 0) return;
     if (this.publishMap && !isMapName(editor.doc.meta.name)) {
       void showInGameAlert(translateText("scenario_editor.map_name_invalid"));
+      return;
+    }
+    const unplaced = editor.doc.mapNations.find((n) => n.spawn === null);
+    if (this.publishMap && unplaced !== undefined) {
+      void showInGameAlert(
+        translateText("scenario_editor.map_nation_no_spawn", {
+          name: unplaced.name,
+        }),
+      );
       return;
     }
     if (kinds.length > 1 && !mapNationsMatch(editor.doc)) {
@@ -1429,7 +1424,6 @@ export class ScenarioEditor extends LitElement {
     // A stroke still open is dropped with the editor it paints through.
     this.stroke = null;
     this.pendingClick = null;
-    this.markerDrag = null;
     this.camera = null;
     this.gestures = null;
     // The overlay listens on the bus; a new one leaves the old listeners.
@@ -1439,10 +1433,10 @@ export class ScenarioEditor extends LitElement {
   // ---- Pointer ----
 
   // With a brush tool, the primary button or a single finger paints.
-  // The other buttons and two fingers move the camera. With the units and
-  // spawn tools, a click places or removes and a drag pans, but the spawn
-  // tool drags a map nation's marker to move it, and its right click, or a
-  // click after Set spawn, moves the picked one.
+  // The other buttons and two fingers move the camera. With the units
+  // tool, a click places or removes and a drag pans. With the spawn tool, a
+  // click picks the map nation whose marker it's on, or after Set spawn puts
+  // the picked one's spawn there, and a drag pans.
 
   private onPointerDown(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement;
@@ -1451,47 +1445,17 @@ export class ScenarioEditor extends LitElement {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const stroke = this.stroke;
-    const drag = this.markerDrag;
-    const marker =
-      stroke === null &&
-      drag === null &&
-      this.tool === "spawn" &&
-      this.placingNation() === null &&
-      e.button === 0 &&
-      this.gestures?.active === false
-        ? this.markerAt(x, y, rect)
-        : null;
     if (stroke !== null) {
       // A second finger: the two pinch. A touch that hasn't painted yet
       // was the start of the pinch, so it paints nothing.
       if (stroke.confirmed) this.endStroke();
       else this.stroke = null;
       this.gestures?.down(stroke.pointerId, stroke.x, stroke.y);
-    } else if (drag !== null) {
-      // A second finger: the marker goes back and the two pinch.
-      this.markerDrag = null;
-      this.spawnsPlacedAt = null;
-      this.gestures?.down(drag.pointerId, drag.x, drag.y);
-    } else if (marker !== null) {
-      this.markerDrag = {
-        pointerId: e.pointerId,
-        id: marker,
-        x,
-        y,
-        startX: x,
-        startY: y,
-        moved: false,
-      };
-      return;
     } else if (this.tool === "units" || this.tool === "spawn") {
       // A second finger makes the first one's press a pinch.
-      const button =
-        e.button === 2 && this.tool === "spawn" && this.mapNationId !== null
-          ? 2
-          : 0;
       this.pendingClick =
-        e.button === button && this.gestures?.active === false
-          ? { pointerId: e.pointerId, button, x, y }
+        e.button === 0 && this.gestures?.active === false
+          ? { pointerId: e.pointerId, x, y }
           : null;
     } else if (
       e.button === 0 &&
@@ -1574,16 +1538,6 @@ export class ScenarioEditor extends LitElement {
     ) {
       this.pendingClick = null;
     }
-    const drag = this.markerDrag;
-    if (drag?.pointerId === e.pointerId) {
-      const { x, y } = this.hover;
-      drag.x = x;
-      drag.y = y;
-      if (Math.hypot(x - drag.startX, y - drag.startY) > TOUCH_SLOP) {
-        drag.moved = true;
-      }
-      return;
-    }
     const stroke = this.stroke;
     if (stroke?.pointerId === e.pointerId) {
       if ((e.buttons & 1) !== 0) {
@@ -1614,10 +1568,6 @@ export class ScenarioEditor extends LitElement {
 
   private onPointerCancel(e: PointerEvent): void {
     this.pendingClick = null;
-    if (this.markerDrag?.pointerId === e.pointerId) {
-      this.markerDrag = null;
-      this.spawnsPlacedAt = null;
-    }
     // A cancelled touch, as palm rejection sends, is not a lift: if it
     // hasn't painted yet, it paints nothing.
     if (this.stroke?.pointerId === e.pointerId && !this.stroke.confirmed) {
@@ -1628,29 +1578,17 @@ export class ScenarioEditor extends LitElement {
 
   private onPointerUp(e: PointerEvent): void {
     if (this.stroke?.pointerId === e.pointerId) this.endStroke();
-    const drag = this.markerDrag;
-    if (drag?.pointerId === e.pointerId) {
-      this.markerDrag = null;
-      this.spawnsPlacedAt = null;
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      this.pickMapNation(drag.id);
-      if (drag.moved) {
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        this.moveMapNation(drag.id, x, y, rect);
-      }
-    }
     const click = this.pendingClick;
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      if (
-        click.button === 2 ||
-        (this.tool === "spawn" && this.placingNation() !== null)
-      ) {
+      if (this.tool === "units") this.clickUnit(click.x, click.y, rect);
+      else if (this.placingNation() !== null) {
         this.placeSpawn(click.x, click.y, rect);
-      } else if (this.tool === "spawn") this.clickSpawn(click.x, click.y, rect);
-      else this.clickUnit(click.x, click.y, rect);
+      } else {
+        const marker = this.markerAt(click.x, click.y, rect);
+        if (marker !== null) this.pickMapNation(marker);
+      }
     }
     this.gestures?.up(e.pointerId);
     // A finger lifted leaves nothing to preview the brush under.
@@ -1704,6 +1642,7 @@ export class ScenarioEditor extends LitElement {
     let best: string | null = null;
     let bestDistance = reach;
     for (const n of doc.mapNations) {
+      if (n.spawn === null) continue;
       const mx =
         ((n.spawn % doc.width) + 0.5 - camera.x) * camera.zoom + rect.width / 2;
       const my =
@@ -1724,56 +1663,33 @@ export class ScenarioEditor extends LitElement {
     return best;
   }
 
-  /**
-   * The spawn tool's click at (x, y), on no marker: on land, adds a map
-   * nation there.
-   */
-  private clickSpawn(x: number, y: number, rect: DOMRect): void {
+  /** Adds a map nation with no spawn yet, and picks it. */
+  private addMapNation(): void {
     const doc = this.doc;
-    const tile = this.tileAt(x, y, rect);
-    if (doc === null || tile === null) return;
-    this.spawnProblem = !isOwnable(doc.terrain[tile]);
-    if (this.spawnProblem || doc.mapNations.length >= MAX_NATIONS) return;
-    const nation = newMapNation(
-      doc,
-      (n) => translateText("scenario_editor.new_nation_name", { n }),
-      tile,
+    if (doc === null || doc.mapNations.length >= MAX_NATIONS) return;
+    const nation = newMapNation(doc, (n) =>
+      translateText("scenario_editor.new_nation_name", { n }),
     );
     this.applyEdit({ type: "add_map_nation", nation });
     this.pickMapNation(nation.id);
   }
 
   /**
-   * Moves the picked map nation's spawn to the land under (x, y), which ends
-   * a Set spawn. The picked nation may be gone (removed, undone): then it
-   * does nothing.
+   * Set spawn's click at (x, y): on land, puts the picked map nation's spawn
+   * there, which ends the Set spawn. Off the map or on water, it keeps
+   * waiting.
    */
   private placeSpawn(x: number, y: number, rect: DOMRect): void {
-    const nation = this.selectedMapNation();
-    if (nation === null) return;
-    if (this.moveMapNation(nation.id, x, y, rect)) this.placingSpawn = false;
-  }
-
-  /**
-   * Moves the map nation's spawn to the land under (x, y). False when (x, y)
-   * is off the map or not on land.
-   */
-  private moveMapNation(
-    id: string,
-    x: number,
-    y: number,
-    rect: DOMRect,
-  ): boolean {
     const doc = this.doc;
+    const nation = this.placingNation();
     const tile = this.tileAt(x, y, rect);
-    if (doc === null || tile === null) return false;
+    if (doc === null || nation === null || tile === null) return;
     this.spawnProblem = !isOwnable(doc.terrain[tile]);
-    if (this.spawnProblem) return false;
-    const nation = doc.mapNations.find((n) => n.id === id);
-    if (nation !== undefined && nation.spawn !== tile) {
-      this.applyEdit({ type: "set_map_nation", id, spawn: tile });
+    if (this.spawnProblem) return;
+    this.placingSpawn = false;
+    if (nation.spawn !== tile) {
+      this.applyEdit({ type: "set_map_nation", id: nation.id, spawn: tile });
     }
-    return true;
   }
 
   private setBrushRadius(radius: number): void {
@@ -1822,17 +1738,16 @@ export class ScenarioEditor extends LitElement {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const revision = this.editor?.revision;
-    // A marker dragged follows the pointer, as does the picked one after Set
-    // spawn while the pointer is over the map.
+    // After Set spawn, the picked one's marker follows the pointer while
+    // it's over the map.
     const placing = this.placingNation();
-    const drag =
-      this.markerDrag?.moved === true
-        ? this.markerDrag
-        : placing !== null && this.hover !== null
-          ? { id: placing.id, ...this.hover }
-          : null;
-    const dragAt = drag === null ? "" : `${drag.id} ${drag.x} ${drag.y}`;
-    const at = `${revision} ${camera.x} ${camera.y} ${camera.zoom} ${w} ${h} ${dragAt}`;
+    const follow =
+      placing !== null && this.hover !== null
+        ? { id: placing.id, ...this.hover }
+        : null;
+    const followAt =
+      follow === null ? "" : `${follow.id} ${follow.x} ${follow.y}`;
+    const at = `${revision} ${camera.x} ${camera.y} ${camera.zoom} ${w} ${h} ${followAt}`;
     if (at === this.spawnsPlacedAt) return;
     this.spawnsPlacedAt = at;
     // A stroke can take a map nation's land before the markers render again.
@@ -1841,12 +1756,14 @@ export class ScenarioEditor extends LitElement {
     layer.style.setProperty("--spawn-size", `${Math.max(12, camera.zoom)}px`);
     for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
       const id = el.dataset.spawnMarker!;
-      const tile = Number(el.dataset.tile);
-      el.hidden = spawns.get(id) !== tile;
-      if (drag?.id === id) {
-        el.style.transform = `translate(${drag.x}px, ${drag.y}px)`;
+      if (follow?.id === id) {
+        el.hidden = !spawns.has(id);
+        el.style.transform = `translate(${follow.x}px, ${follow.y}px)`;
         continue;
       }
+      const tile = el.dataset.tile === "" ? null : Number(el.dataset.tile);
+      el.hidden = tile === null || spawns.get(id) !== tile;
+      if (tile === null) continue;
       const x = (tile % doc.width) + 0.5;
       const y = Math.floor(tile / doc.width) + 0.5;
       el.style.transform = `translate(${(x - camera.x) * camera.zoom + w / 2}px, ${(y - camera.y) * camera.zoom + h / 2}px)`;
@@ -1950,7 +1867,7 @@ export class ScenarioEditor extends LitElement {
           return html`<div
             class="absolute top-0 left-0 ${picked ? "z-10" : ""}"
             data-spawn-marker=${m.id}
-            data-tile=${m.tile}
+            data-tile=${m.tile ?? ""}
           >
             <div
               class="absolute size-[var(--spawn-size)] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${ring} ${fill}"
@@ -2985,9 +2902,9 @@ export class ScenarioEditor extends LitElement {
   }
 
   /**
-   * The map's nations, the Terrain tab's Nations tool, which adds and moves
-   * them. Picking one, in the list or by its marker, edits it below the
-   * list.
+   * The map's nations, the Terrain tab's Nations tool, which adds them and
+   * places their spawns. Picking one, in the list or by its marker, edits it
+   * below the list.
    */
   private renderMapNations() {
     const doc = this.doc!;
@@ -3005,12 +2922,23 @@ export class ScenarioEditor extends LitElement {
             </p>`
           : nothing
       }
-      <h2 class="border-t border-zinc-700 pt-2 font-semibold">
-        ${translateText("scenario_editor.nations", {
-          count: doc.mapNations.length,
-          max: MAX_NATIONS,
-        })}
-      </h2>
+      <div
+        class="flex items-center justify-between gap-2 border-t border-zinc-700 pt-2"
+      >
+        <h2 class="font-semibold">
+          ${translateText("scenario_editor.nations", {
+            count: doc.mapNations.length,
+            max: MAX_NATIONS,
+          })}
+        </h2>
+        <button
+          class=${button}
+          ?disabled=${doc.mapNations.length >= MAX_NATIONS}
+          @click=${() => this.addMapNation()}
+        >
+          ${translateText("scenario_editor.add_nation")}
+        </button>
+      </div>
       ${
         doc.mapNations.length === 0
           ? html`<p class="text-zinc-400">
@@ -3042,12 +2970,18 @@ export class ScenarioEditor extends LitElement {
     return html`
       <div class="flex flex-col gap-2 border-t border-zinc-700 pt-2">
         ${this.renderNameAndFlag(n, (fields) => this.setMapNation(n, fields))}
-        <p>
-          ${translateText("scenario_editor.spawn_at", {
-            x: n.spawn % doc.width,
-            y: Math.floor(n.spawn / doc.width),
-          })}
-        </p>
+        ${
+          n.spawn === null
+            ? html`<p class="text-amber-300">
+                ${translateText("scenario_editor.spawn_none")}
+              </p>`
+            : html`<p>
+                ${translateText("scenario_editor.spawn_at", {
+                  x: n.spawn % doc.width,
+                  y: Math.floor(n.spawn / doc.width),
+                })}
+              </p>`
+        }
         <button
           class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 aria-pressed:bg-blue-600 aria-pressed:hover:bg-blue-500"
           aria-pressed=${this.placingSpawn}
