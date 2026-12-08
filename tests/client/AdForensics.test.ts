@@ -3,6 +3,7 @@ import {
   creativeAttributes,
   findEscapedAds,
   findStrayAdFrames,
+  mayAddEscapedAd,
   resetAdForensics,
   trackAdCreatives,
 } from "../../src/client/AdForensics";
@@ -379,5 +380,51 @@ describe("findEscapedAds", () => {
     ttxOverlay(rail);
 
     expect(findEscapedAds()).toEqual([]);
+  });
+});
+
+describe("mayAddEscapedAd", () => {
+  // The records a MutationObserver on the body hands over for `change`.
+  async function recordsOf(change: () => void): Promise<MutationRecord[]> {
+    const records: MutationRecord[] = [];
+    const observer = new MutationObserver((batch) => records.push(...batch));
+    observer.observe(document.body, { childList: true, subtree: true });
+    change();
+    await Promise.resolve();
+    observer.disconnect();
+    return records;
+  }
+
+  it("is true for an element added on the page, not for text", async () => {
+    const wrapper = document.body.appendChild(document.createElement("div"));
+    expect(
+      mayAddEscapedAd(await recordsOf(() => document.body.append("text"))),
+    ).toBe(false);
+    expect(
+      mayAddEscapedAd(
+        await recordsOf(() =>
+          wrapper.appendChild(document.createElement("div")),
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("is false for our own UI and Playwire's containers changing", async () => {
+    customElements.define("mutating-test-hud", class extends HTMLElement {});
+    const hud = document.body.appendChild(
+      document.createElement("mutating-test-hud"),
+    );
+    const row = hud.appendChild(document.createElement("div"));
+    const rail = document.body.appendChild(document.createElement("div"));
+    rail.id = "pw-oop-bottom_rail";
+
+    const records = await recordsOf(() => {
+      row.appendChild(document.createElement("span"));
+      hud.appendChild(document.createElement("div"));
+      rail.appendChild(document.createElement("iframe"));
+    });
+
+    expect(records).toHaveLength(3);
+    expect(mayAddEscapedAd(records)).toBe(false);
   });
 });

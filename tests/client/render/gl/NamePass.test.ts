@@ -95,6 +95,85 @@ describe("NamePass targeted nameplate hover", () => {
   });
 });
 
+describe("NamePass hover test cost", () => {
+  function plate(smallID: number, x: number, y: number): any {
+    return {
+      alive: true,
+      startTime: 0,
+      nameHalfWidth: 50,
+      target: false,
+      flagLayerIdx: 0,
+      emojiAtlasIdx: -1,
+      srcX: x,
+      tgtX: x,
+      srcY: y,
+      tgtY: y,
+      srcScale: 10,
+      tgtScale: 10,
+      static: { smallID, verified: true },
+    };
+  }
+
+  function passWith(slots: any[]): any {
+    const pass = Object.create(NamePass.prototype) as any;
+    Object.assign(pass, {
+      settings: {
+        name: {
+          lerpSpeed: 10,
+          nameScaleCap: 10,
+          nameScaleFactor: 1,
+          cullThreshold: 0.1,
+          troopSizeMultiplier: 0.8,
+          statusRowOffset: 0.9,
+          emojiRowOffset: 1.2,
+        },
+      },
+      slots: new Map(slots.map((slot, i) => [`p${i}`, slot])),
+      fontBase: 32,
+      fontSize: 32,
+    });
+    return pass;
+  }
+
+  const cameraMatrix = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+  it("works out the glide only for plates near the cursor", () => {
+    const exp = vi.spyOn(Math, "exp");
+    try {
+      const pass = passWith([
+        plate(1, 100, 200),
+        plate(2, 5000, 5000),
+        plate(3, -4000, 300),
+      ]);
+      pass.setMouseWorldPos(120, 200);
+      expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(1);
+      expect(exp).toHaveBeenCalledTimes(1);
+
+      pass.setMouseWorldPos(2000, 2000);
+      exp.mockClear();
+      expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(0);
+      expect(exp).not.toHaveBeenCalled();
+    } finally {
+      exp.mockRestore();
+    }
+  });
+
+  it("still finds a plate partway through its glide and growth", () => {
+    const slot = plate(7, 0, 0);
+    slot.tgtX = 1000;
+    slot.tgtY = 400;
+    slot.srcScale = 2;
+    slot.tgtScale = 20;
+    const pass = passWith([slot]);
+    // Halfway there: 1 - e^(-10 t) = 0.5.
+    const now = Math.log(2) / 10;
+    pass.setMouseWorldPos(500, 200);
+    expect(pass.hitTestNamePlate(now, cameraMatrix)).toBe(7);
+    pass.setMouseWorldPos(1000, 400);
+    expect(pass.hitTestNamePlate(now, cameraMatrix)).toBe(0);
+  });
+});
+
 describe("NamePass draw hover-owner forwarding", () => {
   it("forwards the camera matrix and hover owner", () => {
     const nowSpy = vi.spyOn(performance, "now").mockReturnValue(1000);
