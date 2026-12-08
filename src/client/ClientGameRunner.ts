@@ -1344,7 +1344,9 @@ export class ClientGameRunner {
     if (!this.transport.isLocal && !this.gameView.config().isReplay()) {
       setActiveLiveGameID(this.lobby.gameID);
       clearIntentionalGameExit(this.lobby.gameID);
-      this.wasAliveForSnapshot = false;
+      this.wasAliveForSnapshot =
+        this.turnsSeen > 0 &&
+        !(this.gameView.config()?.isIntentionalSpectator?.() ?? false);
       this.liveSnapshotScheduler = new LiveSnapshotScheduler(
         this.lobby.gameID,
         ClientEnv.gitCommit(),
