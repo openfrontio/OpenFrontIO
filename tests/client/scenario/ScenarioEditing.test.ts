@@ -784,6 +784,38 @@ describe("map nations", () => {
     ).toThrow(/at most/);
   });
 
+  test("one with no spawn yet stays through terrain and resizing, and undo takes its spawn away again", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    const unplaced: MapNation = { ...mapNation("MAPNAT01", 0), spawn: null };
+    applySteps(editor, [
+      [{ type: "add_map_nation", nation: unplaced }],
+      // All of it water: nothing to take away.
+      [
+        {
+          type: "set_terrain",
+          tiles: rect(0, 0, W, H),
+          terrain: rect(0, 0, W, H).map(() => WATER),
+        },
+      ],
+    ]);
+    expect(doc.mapNations).toEqual([unplaced]);
+    expect(resizeScenarioDocument(doc, 160, 120).mapNations).toEqual([
+      unplaced,
+    ]);
+    editor.undo();
+
+    applySteps(editor, [
+      [{ type: "set_map_nation", id: "MAPNAT01", spawn: tile(40, 80) }],
+    ]);
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+    editor.undo();
+    expect(doc.mapNations).toEqual([unplaced]);
+    editor.redo();
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+  });
+
   test("moves with its tile when the map is resized, and goes when its tile does", () => {
     const doc = built();
     doc.mapNations = [
