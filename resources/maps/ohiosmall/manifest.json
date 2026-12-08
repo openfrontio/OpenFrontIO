@@ -1,0 +1,597 @@
+{
+  "categories": ["north_america"],
+  "custom_tribes": [
+    {
+      "coordinates": [192, 539],
+      "name": "Adams County"
+    },
+    {
+      "coordinates": [123, 234],
+      "name": "Allen County"
+    },
+    {
+      "coordinates": [337, 216],
+      "name": "Ashland County"
+    },
+    {
+      "coordinates": [527, 85],
+      "name": "Ashtabula County"
+    },
+    {
+      "coordinates": [355, 463],
+      "name": "Athens County"
+    },
+    {
+      "coordinates": [80, 265],
+      "name": "Auglaize County"
+    },
+    {
+      "coordinates": [502, 357],
+      "name": "Belmont County"
+    },
+    {
+      "coordinates": [146, 536],
+      "name": "Brown County"
+    },
+    {
+      "coordinates": [65, 447],
+      "name": "Butler County"
+    },
+    {
+      "coordinates": [485, 265],
+      "name": "Carroll County"
+    },
+    {
+      "coordinates": [136, 334],
+      "name": "Champaign County"
+    },
+    {
+      "coordinates": [163, 374],
+      "name": "Clark County"
+    },
+    {
+      "coordinates": [104, 508],
+      "name": "Clermont County"
+    },
+    {
+      "coordinates": [144, 453],
+      "name": "Clinton County"
+    },
+    {
+      "coordinates": [528, 238],
+      "name": "Columbiana County"
+    },
+    {
+      "coordinates": [364, 309],
+      "name": "Coshocton County"
+    },
+    {
+      "coordinates": [252, 222],
+      "name": "Crawford County"
+    },
+    {
+      "coordinates": [427, 123],
+      "name": "Cuyahoga County"
+    },
+    {
+      "coordinates": [48, 341],
+      "name": "Darke County"
+    },
+    {
+      "coordinates": [82, 147],
+      "name": "Defiance County"
+    },
+    {
+      "coordinates": [242, 314],
+      "name": "Delaware County"
+    },
+    {
+      "coordinates": [284, 139],
+      "name": "Erie County"
+    },
+    {
+      "coordinates": [290, 395],
+      "name": "Fairfield County"
+    },
+    {
+      "coordinates": [194, 429],
+      "name": "Fayette County"
+    },
+    {
+      "coordinates": [241, 361],
+      "name": "Franklin County"
+    },
+    {
+      "coordinates": [122, 102],
+      "name": "Fulton County"
+    },
+    {
+      "coordinates": [331, 537],
+      "name": "Gallia County"
+    },
+    {
+      "coordinates": [475, 119],
+      "name": "Geauga County"
+    },
+    {
+      "coordinates": [127, 406],
+      "name": "Greene County"
+    },
+    {
+      "coordinates": [426, 348],
+      "name": "Guernsey County"
+    },
+    {
+      "coordinates": [49, 486],
+      "name": "Hamilton County"
+    },
+    {
+      "coordinates": [160, 199],
+      "name": "Hancock County"
+    },
+    {
+      "coordinates": [168, 251],
+      "name": "Hardin County"
+    },
+    {
+      "coordinates": [492, 311],
+      "name": "Harrison County"
+    },
+    {
+      "coordinates": [118, 146],
+      "name": "Henry County"
+    },
+    {
+      "coordinates": [179, 485],
+      "name": "Highland County"
+    },
+    {
+      "coordinates": [315, 437],
+      "name": "Hocking County"
+    },
+    {
+      "coordinates": [397, 269],
+      "name": "Holmes County"
+    },
+    {
+      "coordinates": [298, 175],
+      "name": "Huron County"
+    },
+    {
+      "coordinates": [295, 517],
+      "name": "Jackson County"
+    },
+    {
+      "coordinates": [524, 305],
+      "name": "Jefferson County"
+    },
+    {
+      "coordinates": [328, 294],
+      "name": "Knox County"
+    },
+    {
+      "coordinates": [472, 84],
+      "name": "Lake County"
+    },
+    {
+      "coordinates": [308, 590],
+      "name": "Lawrence County"
+    },
+    {
+      "coordinates": [298, 342],
+      "name": "Licking County"
+    },
+    {
+      "coordinates": [164, 297],
+      "name": "Logan County"
+    },
+    {
+      "coordinates": [347, 151],
+      "name": "Lorain County"
+    },
+    {
+      "coordinates": [152, 99],
+      "name": "Lucas County"
+    },
+    {
+      "coordinates": [198, 381],
+      "name": "Madison County"
+    },
+    {
+      "coordinates": [533, 195],
+      "name": "Mahoning County"
+    },
+    {
+      "coordinates": [232, 267],
+      "name": "Marion County"
+    },
+    {
+      "coordinates": [391, 177],
+      "name": "Medina County"
+    },
+    {
+      "coordinates": [381, 504],
+      "name": "Meigs County"
+    },
+    {
+      "coordinates": [46, 274],
+      "name": "Mercer County"
+    },
+    {
+      "coordinates": [93, 348],
+      "name": "Miami County"
+    },
+    {
+      "coordinates": [476, 403],
+      "name": "Monroe County"
+    },
+    {
+      "coordinates": [91, 397],
+      "name": "Montgomery County"
+    },
+    {
+      "coordinates": [384, 419],
+      "name": "Morgan County"
+    },
+    {
+      "coordinates": [272, 277],
+      "name": "Morrow County"
+    },
+    {
+      "coordinates": [377, 364],
+      "name": "Muskingum County"
+    },
+    {
+      "coordinates": [439, 395],
+      "name": "Noble County"
+    },
+    {
+      "coordinates": [225, 111],
+      "name": "Ottawa County"
+    },
+    {
+      "coordinates": [48, 178],
+      "name": "Paulding County"
+    },
+    {
+      "coordinates": [340, 403],
+      "name": "Perry County"
+    },
+    {
+      "coordinates": [242, 413],
+      "name": "Pickaway County"
+    },
+    {
+      "coordinates": [230, 506],
+      "name": "Pike County"
+    },
+    {
+      "coordinates": [468, 171],
+      "name": "Portage County"
+    },
+    {
+      "coordinates": [44, 401],
+      "name": "Preble County"
+    },
+    {
+      "coordinates": [100, 195],
+      "name": "Putnam County"
+    },
+    {
+      "coordinates": [300, 223],
+      "name": "Richland County"
+    },
+    {
+      "coordinates": [236, 462],
+      "name": "Ross County"
+    },
+    {
+      "coordinates": [220, 141],
+      "name": "Sandusky County"
+    },
+    {
+      "coordinates": [231, 547],
+      "name": "Scioto County"
+    },
+    {
+      "coordinates": [238, 178],
+      "name": "Seneca County"
+    },
+    {
+      "coordinates": [105, 304],
+      "name": "Shelby County"
+    },
+    {
+      "coordinates": [457, 222],
+      "name": "Stark County"
+    },
+    {
+      "coordinates": [427, 180],
+      "name": "Summit County"
+    },
+    {
+      "coordinates": [516, 147],
+      "name": "Trumbull County"
+    },
+    {
+      "coordinates": [437, 287],
+      "name": "Tuscarawas County"
+    },
+    {
+      "coordinates": [198, 305],
+      "name": "Union County"
+    },
+    {
+      "coordinates": [46, 221],
+      "name": "Van Wert County"
+    },
+    {
+      "coordinates": [316, 475],
+      "name": "Vinton County"
+    },
+    {
+      "coordinates": [102, 450],
+      "name": "Warren County"
+    },
+    {
+      "coordinates": [421, 443],
+      "name": "Washington County"
+    },
+    {
+      "coordinates": [379, 225],
+      "name": "Wayne County"
+    },
+    {
+      "coordinates": [59, 107],
+      "name": "Williams County"
+    },
+    {
+      "coordinates": [173, 142],
+      "name": "Wood County"
+    },
+    {
+      "coordinates": [205, 223],
+      "name": "Wyandot County"
+    }
+  ],
+  "id": "OhioSmall",
+  "map": {
+    "height": 640,
+    "num_land_tiles": 217754,
+    "width": 576
+  },
+  "map16x": {
+    "height": 160,
+    "num_land_tiles": 12588,
+    "width": 144
+  },
+  "map4x": {
+    "height": 320,
+    "num_land_tiles": 52982,
+    "width": 288
+  },
+  "name": "Ohio (Small)",
+  "nations": [
+    {
+      "coordinates": [429, 185],
+      "flag": "Ohio",
+      "name": "Akron"
+    },
+    {
+      "coordinates": [478, 212],
+      "flag": "Ohio",
+      "name": "Alliance"
+    },
+    {
+      "coordinates": [331, 219],
+      "flag": "Ohio",
+      "name": "Ashland"
+    },
+    {
+      "coordinates": [518, 57],
+      "flag": "Ohio",
+      "name": "Ashtabula"
+    },
+    {
+      "coordinates": [358, 468],
+      "flag": "Ohio",
+      "name": "Athens"
+    },
+    {
+      "coordinates": [167, 137],
+      "flag": "Ohio",
+      "name": "Bowling Green"
+    },
+    {
+      "coordinates": [421, 355],
+      "flag": "Ohio",
+      "name": "Cambridge"
+    },
+    {
+      "coordinates": [448, 229],
+      "flag": "Ohio",
+      "name": "Canton"
+    },
+    {
+      "coordinates": [247, 463],
+      "flag": "Ohio",
+      "name": "Chillicothe"
+    },
+    {
+      "coordinates": [62, 495],
+      "flag": "Ohio",
+      "name": "Cincinnati"
+    },
+    {
+      "coordinates": [409, 122],
+      "flag": "Ohio",
+      "name": "Cleveland"
+    },
+    {
+      "coordinates": [249, 360],
+      "flag": "Ohio",
+      "name": "Columbus"
+    },
+    {
+      "coordinates": [389, 316],
+      "flag": "Ohio",
+      "name": "Coshocton"
+    },
+    {
+      "coordinates": [99, 391],
+      "flag": "Ohio",
+      "name": "Dayton"
+    },
+    {
+      "coordinates": [79, 151],
+      "flag": "Ohio",
+      "name": "Defiance"
+    },
+    {
+      "coordinates": [546, 257],
+      "flag": "Ohio",
+      "name": "East Liverpool"
+    },
+    {
+      "coordinates": [168, 189],
+      "flag": "Ohio",
+      "name": "Findlay"
+    },
+    {
+      "coordinates": [234, 142],
+      "flag": "Ohio",
+      "name": "Fremont"
+    },
+    {
+      "coordinates": [47, 341],
+      "flag": "Ohio",
+      "name": "Greenville"
+    },
+    {
+      "coordinates": [56, 455],
+      "flag": "Ohio",
+      "name": "Hamilton"
+    },
+    {
+      "coordinates": [291, 511],
+      "flag": "Ohio",
+      "name": "Jackson"
+    },
+    {
+      "coordinates": [296, 402],
+      "flag": "Ohio",
+      "name": "Lancaster"
+    },
+    {
+      "coordinates": [110, 239],
+      "flag": "Ohio",
+      "name": "Lima"
+    },
+    {
+      "coordinates": [320, 431],
+      "flag": "Ohio",
+      "name": "Logan"
+    },
+    {
+      "coordinates": [348, 128],
+      "flag": "Ohio",
+      "name": "Lorain"
+    },
+    {
+      "coordinates": [305, 235],
+      "flag": "Ohio",
+      "name": "Mansfield"
+    },
+    {
+      "coordinates": [438, 450],
+      "flag": "Ohio",
+      "name": "Marietta"
+    },
+    {
+      "coordinates": [203, 321],
+      "flag": "Ohio",
+      "name": "Marysville"
+    },
+    {
+      "coordinates": [312, 296],
+      "flag": "Ohio",
+      "name": "Mount Vernon"
+    },
+    {
+      "coordinates": [439, 279],
+      "flag": "Ohio",
+      "name": "New Philadelphia"
+    },
+    {
+      "coordinates": [318, 346],
+      "flag": "Ohio",
+      "name": "Newark"
+    },
+    {
+      "coordinates": [295, 159],
+      "flag": "Ohio",
+      "name": "Norwalk"
+    },
+    {
+      "coordinates": [253, 557],
+      "flag": "Ohio",
+      "name": "Portsmouth"
+    },
+    {
+      "coordinates": [282, 126],
+      "flag": "Ohio",
+      "name": "Sandusky"
+    },
+    {
+      "coordinates": [103, 312],
+      "flag": "Ohio",
+      "name": "Sidney"
+    },
+    {
+      "coordinates": [535, 299],
+      "flag": "Ohio",
+      "name": "Steubenville"
+    },
+    {
+      "coordinates": [175, 92],
+      "flag": "Ohio",
+      "name": "Toledo"
+    },
+    {
+      "coordinates": [51, 220],
+      "flag": "Ohio",
+      "name": "Van Wert"
+    },
+    {
+      "coordinates": [100, 268],
+      "flag": "Ohio",
+      "name": "Wapakoneta"
+    },
+    {
+      "coordinates": [516, 159],
+      "flag": "Ohio",
+      "name": "Warren"
+    },
+    {
+      "coordinates": [146, 449],
+      "flag": "Ohio",
+      "name": "Wilmington"
+    },
+    {
+      "coordinates": [378, 227],
+      "flag": "Ohio",
+      "name": "Wooster"
+    },
+    {
+      "coordinates": [537, 181],
+      "flag": "Ohio",
+      "name": "Youngstown"
+    },
+    {
+      "coordinates": [368, 365],
+      "flag": "Ohio",
+      "name": "Zanesville"
+    }
+  ],
+  "translation_key": "map.ohiosmall"
+}
