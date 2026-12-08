@@ -26,6 +26,7 @@ export class GameHealthIndicators extends LitElement {
   private pinned: Warning | null = null;
   private spaceDownOnControl = false;
   private topHudPanels: HTMLElement[] = [];
+  private leftSidebar: HTMLElement | null = null;
   private bottomHud: HTMLElement | null = null;
   private hudObserver: MutationObserver | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -34,9 +35,10 @@ export class GameHealthIndicators extends LitElement {
     super.connectedCallback();
     this.topHudPanels = Array.from(
       document.querySelectorAll<HTMLElement>(
-        "player-info-overlay, game-left-sidebar, #game-right-hud",
+        "player-info-overlay, #game-right-hud",
       ),
     );
+    this.leftSidebar = document.querySelector<HTMLElement>("game-left-sidebar");
     this.bottomHud = document.getElementById("game-bottom-hud");
     this.hudObserver = new MutationObserver(this.positionBelowTopHud);
     if (typeof ResizeObserver !== "undefined") {
@@ -51,6 +53,10 @@ export class GameHealthIndicators extends LitElement {
       });
       this.resizeObserver?.observe(panel);
     }
+    this.hudObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
     window.addEventListener("resize", this.positionBelowTopHud);
   }
 
@@ -63,7 +69,9 @@ export class GameHealthIndicators extends LitElement {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.style.removeProperty("--game-health-top");
+    this.leftSidebar?.style.removeProperty("--game-health-offset");
     this.bottomHud?.style.removeProperty("--game-health-offset");
+    this.leftSidebar = null;
     this.bottomHud = null;
     this.topHudPanels = [];
   }
@@ -73,12 +81,13 @@ export class GameHealthIndicators extends LitElement {
   }
 
   // Position warning icons below any visible overlapping top HUD menus so
-  // warnings never push the top HUD panels down when they appear or clear.
-  // Only the bottom HUD, which reaches up toward the top HUD, keeps room
-  // reserved below the warnings (and an open tooltip).
+  // warnings never push the player card or right HUD down when they appear.
+  // Reserve room below the warnings on #game-bottom-hud and on the portrait
+  // game-left-sidebar aside so neither is covered by the badge or tooltip.
   private positionBelowTopHud = (): void => {
     if (!Object.values(this.status).some(Boolean)) {
       this.style.removeProperty("--game-health-top");
+      this.leftSidebar?.style.removeProperty("--game-health-offset");
       this.bottomHud?.style.removeProperty("--game-health-offset");
       return;
     }
@@ -86,11 +95,9 @@ export class GameHealthIndicators extends LitElement {
     const halfWidth = Math.max(72, this.getBoundingClientRect().width / 2);
     let top = 0;
     for (const panel of this.topHudPanels) {
-      // The card and the sidebar render their visible box as a child; their
-      // hosts can be zero-size (the sidebar's aside is fixed below lg).
+      // The player card renders its visible box as a child; its host can be zero-size.
       const target =
-        panel.tagName === "PLAYER-INFO-OVERLAY" ||
-        panel.tagName === "GAME-LEFT-SIDEBAR"
+        panel.tagName === "PLAYER-INFO-OVERLAY"
           ? panel.firstElementChild
           : panel;
       if (!target || target.querySelector(".hud-panel.invisible") !== null) {
@@ -111,18 +118,15 @@ export class GameHealthIndicators extends LitElement {
     } else {
       this.style.removeProperty("--game-health-top");
     }
-    if (this.bottomHud) {
-      const tooltip = this.renderRoot.querySelector('[role="tooltip"]');
-      const bottom = Math.max(
-        this.getBoundingClientRect().bottom,
-        tooltip?.getBoundingClientRect().bottom ?? 0,
-      );
-      // Measured on screen; the bottom HUD's `zoom` scales its own pixels.
-      this.bottomHud.style.setProperty(
-        "--game-health-offset",
-        `calc(${Math.ceil(bottom) + 8}px / var(--hud-zoom, 1))`,
-      );
-    }
+    const tooltip = this.renderRoot.querySelector('[role="tooltip"]');
+    const bottom = Math.max(
+      this.getBoundingClientRect().bottom,
+      tooltip?.getBoundingClientRect().bottom ?? 0,
+    );
+    // Measured on screen; the target panels' `zoom` scales their own pixels.
+    const offset = `calc(${Math.ceil(bottom) + 8}px / var(--hud-zoom, 1))`;
+    this.leftSidebar?.style.setProperty("--game-health-offset", offset);
+    this.bottomHud?.style.setProperty("--game-health-offset", offset);
   };
 
   static styles = css`

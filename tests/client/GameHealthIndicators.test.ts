@@ -47,7 +47,7 @@ describe("GameHealthIndicators", () => {
     element.shadowRoot!.querySelector<HTMLElement>('[role="tooltip"]');
 
   function expectTopHudOffsets(value: string): void {
-    for (const panel of [playerInfo, sidebar, rightHud]) {
+    for (const panel of [playerInfo, rightHud]) {
       expect(panel.style.getPropertyValue("--game-health-offset")).toBe(value);
     }
   }
@@ -184,24 +184,32 @@ describe("GameHealthIndicators", () => {
     window.dispatchEvent(new Event("resize"));
     expect(element.style.getPropertyValue("--game-health-top")).toBe("");
 
-    // Open portrait leaderboard aside (rendered as game-left-sidebar's child) moves the badge below it.
+    // Tall open portrait leaderboard aside gets --game-health-offset and never pushes the badge or bottomHud down.
     const aside = document.createElement("aside");
     sidebar.appendChild(aside);
     vi.spyOn(aside, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(0, 0, centerX + 100, 140),
+      new DOMRect(0, 0, centerX + 100, 600),
     );
     window.dispatchEvent(new Event("resize"));
-    expect(element.style.getPropertyValue("--game-health-top")).toBe("148px");
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("");
+    expect(sidebar.style.getPropertyValue("--game-health-offset")).toBe(
+      "calc(116px / var(--hud-zoom, 1))",
+    );
+    expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe(
+      "calc(116px / var(--hud-zoom, 1))",
+    );
     aside.remove();
 
-    // Showing the card again moves the indicator back below it.
+    // Showing the card again moves the indicator back below it, and HUD scale changes recalculate placement.
     card.innerHTML = '<div class="hud-panel"></div>';
-    window.dispatchEvent(new Event("resize"));
+    document.documentElement.style.setProperty("--hud-scale", "1.25");
+    await Promise.resolve();
     expect(element.style.getPropertyValue("--game-health-top")).toBe("64px");
 
     element.clear();
     await element.updateComplete;
     expect(element.style.getPropertyValue("--game-health-top")).toBe("");
+    expect(sidebar.style.getPropertyValue("--game-health-offset")).toBe("");
     expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe("");
     expectTopHudOffsets("");
   });
