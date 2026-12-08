@@ -803,6 +803,16 @@ export async function runBootInterrupt(
 
 let dialogOpen = false;
 
+export function isBootDialogOpen(): boolean {
+  return dialogOpen;
+}
+
+export async function whileBootDialogOpen<T>(
+  open: () => Promise<T>,
+): Promise<T> {
+  return whileDialogOpen(open);
+}
+
 async function whileDialogOpen<T>(open: () => Promise<T>): Promise<T> {
   dialogOpen = true;
   try {

@@ -7,6 +7,17 @@ export const INTENTIONAL_EXIT_STORAGE_KEY =
   "openfront:live-snapshot-intentional-exit";
 const GAME_PATH_REGEX = /^(?:\/v\/[^/]+)?\/(?:w\d+\/)?game\/([^/]+)/;
 
+let activeLiveGameID: GameID | null = null;
+
+/**
+ * Tracks the currently running multiplayer game ID independently of the
+ * visible URL so intentional exits still record the game ID when streamer mode
+ * replaces the URL with `/streamer-mode`.
+ */
+export function setActiveLiveGameID(gameID: GameID | null): void {
+  activeLiveGameID = gameID;
+}
+
 /**
  * Synchronously records that the player intentionally left the current game
  * via an in-game exit action so the homepage does not immediately prompt them
@@ -19,7 +30,7 @@ export function recordIntentionalGameExit(
     : "",
 ): void {
   const match = pathname.match(GAME_PATH_REGEX);
-  const gameID = match?.[1];
+  const gameID = activeLiveGameID ?? match?.[1];
   if (!gameID) return;
   try {
     localStorage.setItem(INTENTIONAL_EXIT_STORAGE_KEY, gameID);
@@ -30,8 +41,7 @@ export function recordIntentionalGameExit(
 
 /**
  * Clears any pending intentional-exit marker for `gameID` (called when the
- * player joins/rejoins that game, so a later crash or accidental tab close
- * still offers to rejoin).
+ * player joins/rejoins that game, or after the snapshot is confirmed deleted).
  */
 export function clearIntentionalGameExit(gameID: GameID): void {
   try {
@@ -44,19 +54,26 @@ export function clearIntentionalGameExit(gameID: GameID): void {
 }
 
 /**
+ * Reads the pending intentional-exit game ID without clearing it.
+ */
+export function peekIntentionalGameExit(): GameID | null {
+  try {
+    const val = localStorage.getItem(INTENTIONAL_EXIT_STORAGE_KEY);
+    return val !== null && val.length > 0 ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Reads and clears the intentional-exit game ID, if any.
  */
 export function consumeIntentionalGameExit(): GameID | null {
-  try {
-    const gameID = localStorage.getItem(INTENTIONAL_EXIT_STORAGE_KEY);
-    if (gameID) {
-      localStorage.removeItem(INTENTIONAL_EXIT_STORAGE_KEY);
-      return gameID;
-    }
-  } catch {
-    // Ignore storage failures.
+  const gameID = peekIntentionalGameExit();
+  if (gameID !== null) {
+    clearIntentionalGameExit(gameID);
   }
-  return null;
+  return gameID;
 }
 
 export interface GameExistsResponse {
@@ -73,26 +90,31 @@ export interface LiveSnapshotRejoinDeps {
   listRejoinableMeta: (
     expectedGitCommit: string,
   ) => Promise<RejoinableSnapshotMeta[]>;
-  deleteSnapshot: (gameID: GameID) => Promise<void>;
+  deleteSnapshot: (gameID: GameID) => Promise<boolean>;
   checkGameExists: (
     gameID: GameID,
     signal: AbortSignal,
   ) => Promise<GameExistsResponse | null>;
   confirmRejoin: (gameID: GameID) => Promise<boolean>;
   rejoinGame: (gameID: GameID) => void;
-  consumeIntentionalExit?: () => GameID | null;
+  peekIntentionalExit?: () => GameID | null;
+  clearIntentionalExit?: (gameID: GameID) => void;
   timeoutMs?: number;
 }
 
 /**
  * Checks whether a live game still exists and has not ended on its worker.
- * Returns `null` on network/timeout/parse errors so callers can distinguish
- * transient failures from a confirmed missing or ended game.
+ * Returns `null` on unknown deployment letters or network/timeout/parse errors
+ * so callers never treat a non-owner miss or transient failure as proof that a
+ * game is gone.
  */
 export async function fetchGameExists(
   gameID: GameID,
   signal: AbortSignal,
 ): Promise<GameExistsResponse | null> {
+  if (ClientEnv.gameLetterUnknown(gameID)) {
+    return null;
+  }
   const url = `${ClientEnv.gameHttpBase(gameID)}/${ClientEnv.gameWorkerPath(gameID)}/api/game/${encodeURIComponent(gameID)}/exists`;
   try {
     const res = await fetch(url, { signal });
@@ -121,9 +143,12 @@ export async function checkAndPromptLiveSnapshotRejoin(
     return "skipped";
   }
 
-  const intentionalExitGameID = deps.consumeIntentionalExit?.() ?? null;
+  const intentionalExitGameID = deps.peekIntentionalExit?.() ?? null;
   if (intentionalExitGameID !== null) {
-    await deps.deleteSnapshot(intentionalExitGameID);
+    const deleted = await deps.deleteSnapshot(intentionalExitGameID);
+    if (deleted) {
+      deps.clearIntentionalExit?.(intentionalExitGameID);
+    }
   }
 
   const candidates = (await deps.listRejoinableMeta(deps.gitCommit)).filter(

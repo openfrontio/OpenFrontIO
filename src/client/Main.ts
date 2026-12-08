@@ -44,6 +44,7 @@ import {
   claimPromptDue,
   claimPromptStringsReady,
   giftEndingStringsReady,
+  isBootDialogOpen,
   joinOwnsInFlightFlag,
   lapseShownAfterDispatch,
   nextBootInterrupt,
@@ -56,6 +57,7 @@ import {
   reportThanksStringsReady,
   runBootInterrupt,
   steamGrantStringsReady,
+  whileBootDialogOpen,
 } from "./BootInterrupts";
 import type { JoinLobbyResult } from "./ClientGameRunner";
 import {
@@ -109,8 +111,9 @@ import { initLayout } from "./Layout";
 import { loadModal, prefetchModals, whenModalLoaded } from "./LazyModals";
 import {
   checkAndPromptLiveSnapshotRejoin,
-  consumeIntentionalGameExit,
+  clearIntentionalGameExit,
   fetchGameExists,
+  peekIntentionalGameExit,
 } from "./LiveSnapshotRejoinPrompt";
 import { liveSnapshotStore } from "./LiveSnapshotStore";
 import {
@@ -1347,7 +1350,7 @@ class Client {
     const leaveGame = () => {
       void gamePortal.gameplayStop().then(() => {
         // redirect to the home page
-        exitGame();
+        exitGame({ intentional: true });
       });
     };
 
@@ -1902,28 +1905,34 @@ class Client {
         isDesktopShell(),
         { joinInFlight: this.joinInFlight, lobbyHandle: this.lobbyHandle },
         getDesktopUpdateState(),
-      ) && document.querySelector("confirm-dialog") === null;
+      ) &&
+      !isBootDialogOpen() &&
+      document.querySelector("confirm-dialog") === null;
 
     await checkAndPromptLiveSnapshotRejoin({
       gitCommit: ClientEnv.gitCommit(),
       canPrompt,
-      consumeIntentionalExit: consumeIntentionalGameExit,
+      peekIntentionalExit: peekIntentionalGameExit,
+      clearIntentionalExit: clearIntentionalGameExit,
       ensureServerList,
       listRejoinableMeta: (commit) =>
         liveSnapshotStore.listRejoinableMeta(commit),
       deleteSnapshot: (gameID) => liveSnapshotStore.delete(gameID),
       checkGameExists: fetchGameExists,
       confirmRejoin: () =>
-        showInGameConfirm(translateText("rejoin_snapshot_prompt.body"), {
-          heading: translateText("rejoin_snapshot_prompt.heading"),
-          variant: "warning",
-          confirmText: translateText("rejoin_snapshot_prompt.rejoin"),
-          cancelText: translateText("rejoin_snapshot_prompt.dismiss"),
-        }),
+        whileBootDialogOpen(() =>
+          showInGameConfirm(translateText("rejoin_snapshot_prompt.body"), {
+            heading: translateText("rejoin_snapshot_prompt.heading"),
+            variant: "warning",
+            confirmText: translateText("rejoin_snapshot_prompt.rejoin"),
+            cancelText: translateText("rejoin_snapshot_prompt.dismiss"),
+          }),
+        ),
       rejoinGame: (lobbyId) => {
         if (this.redirectUnknownLetterToApex(lobbyId)) return;
         if (redirectToGameVersion(lobbyId)) return;
         whenModalLoaded("join-lobby-modal", () => {
+          if (!canPrompt()) return;
           window.showPage?.("page-join-lobby");
           this.joinModal.open({ lobbyId });
         });

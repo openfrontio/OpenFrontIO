@@ -2121,7 +2121,7 @@ export class GameServer {
   }
 
   isOver(): boolean {
-    return this.ended || this.winnerVote.winner() !== null;
+    return this.ended;
   }
 
   isPaused(): boolean {

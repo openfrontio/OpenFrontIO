@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  isBootDialogOpen,
+  whileBootDialogOpen,
+} from "../../src/client/BootInterrupts";
+import {
   checkAndPromptLiveSnapshotRejoin,
   clearIntentionalGameExit,
   consumeIntentionalGameExit,
   GameExistsResponse,
   LiveSnapshotRejoinDeps,
+  peekIntentionalGameExit,
   recordIntentionalGameExit,
+  setActiveLiveGameID,
 } from "../../src/client/LiveSnapshotRejoinPrompt";
 import { RejoinableSnapshotMeta } from "../../src/client/LiveSnapshotStore";
 
@@ -26,6 +32,7 @@ function makeDeps(
     listRejoinableMeta: vi.fn(async () => []),
     deleteSnapshot: vi.fn(async (gameID) => {
       deleted.push(gameID);
+      return true;
     }),
     checkGameExists: vi.fn(async () => ({ exists: true, ended: false })),
     confirmRejoin: vi.fn(async (gameID) => {
@@ -146,25 +153,60 @@ describe("checkAndPromptLiveSnapshotRejoin", () => {
   });
 
   it("deletes and does not prompt for a game left via intentional exit", async () => {
+    const cleared: string[] = [];
     const deps = makeDeps({
       listRejoinableMeta: vi.fn(async () => [CAND_NEW]),
-      consumeIntentionalExit: () => CAND_NEW.gameID,
+      peekIntentionalExit: () => CAND_NEW.gameID,
+      clearIntentionalExit: (id) => cleared.push(id),
     });
 
     expect(await checkAndPromptLiveSnapshotRejoin(deps)).toBe("none");
     expect(deps.deleted).toEqual(["game_new"]);
+    expect(cleared).toEqual(["game_new"]);
     expect(deps.checkGameExists).not.toHaveBeenCalled();
     expect(deps.prompted).toEqual([]);
     expect(deps.rejoined).toEqual([]);
   });
 
-  it("records, clears, and consumes intentional game exit paths", () => {
+  it("retains the intentional exit marker when snapshot deletion fails", async () => {
+    const cleared: string[] = [];
+    const deps = makeDeps({
+      listRejoinableMeta: vi.fn(async () => [CAND_NEW]),
+      deleteSnapshot: vi.fn(async () => false),
+      peekIntentionalExit: () => CAND_NEW.gameID,
+      clearIntentionalExit: (id) => cleared.push(id),
+    });
+
+    expect(await checkAndPromptLiveSnapshotRejoin(deps)).toBe("none");
+    expect(cleared).toEqual([]);
+    expect(deps.prompted).toEqual([]);
+  });
+
+  it("records, clears, and consumes intentional game exit paths including streamer mode", () => {
+    setActiveLiveGameID(null);
     recordIntentionalGameExit("/w0/game/abc12345");
+    expect(peekIntentionalGameExit()).toBe("abc12345");
     expect(consumeIntentionalGameExit()).toBe("abc12345");
     expect(consumeIntentionalGameExit()).toBeNull();
+
+    // Streamer mode hides the game ID from window.location.pathname.
+    setActiveLiveGameID("streamer99");
+    recordIntentionalGameExit("/streamer-mode");
+    expect(consumeIntentionalGameExit()).toBe("streamer99");
+    setActiveLiveGameID(null);
 
     recordIntentionalGameExit("/v/deadbeef/w1/game/xyz98765");
     clearIntentionalGameExit("xyz98765");
     expect(consumeIntentionalGameExit()).toBeNull();
+  });
+
+  it("tracks boot dialog open state via whileBootDialogOpen", async () => {
+    expect(isBootDialogOpen()).toBe(false);
+    let inside = false;
+    await whileBootDialogOpen(async () => {
+      inside = isBootDialogOpen();
+    });
+    expect(inside).toBe(true);
+    expect(isBootDialogOpen()).toBe(false);
   });
 });

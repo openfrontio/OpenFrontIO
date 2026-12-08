@@ -935,8 +935,10 @@ export function returnFromGameTo(hash: string | null): void {
  * has no in-place teardown (MenuChrome.ts). A href that differs only in its
  * hash wouldn't reload, so the return sets the URL and reloads.
  */
-export function exitGame(): void {
-  recordIntentionalGameExit();
+export function exitGame(options?: { intentional?: boolean }): void {
+  if (options?.intentional) {
+    recordIntentionalGameExit();
+  }
   if (gameReturnHash === null) {
     window.location.href = homeHref();
     return;

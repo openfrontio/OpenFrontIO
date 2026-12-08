@@ -5,16 +5,33 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
 import { WinCheckExecution } from "@openfront/engine/execution/WinCheckExecution";
+import { createGameRunnerFromSnapshot } from "@openfront/engine/GameRunner";
 import { WaterPathFinder } from "@openfront/engine/pathfinding/PathFinder";
 import {
   collectSnapshotTransferables,
+  readSnapshotHeader,
   snapshotGame,
   snapshotGameData,
 } from "@openfront/engine/snapshot/GameSnapshot";
 import { encodeSnapshotValue } from "@openfront/engine/snapshot/SnapshotCodec";
+import { loadMapFiles } from "@openfront/shared/GameMapLoader";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 import { describe, expect, test } from "vitest";
+import { gunzipSync } from "zlib";
+import { scriptedGameStart, TestDataMapLoader } from "../../util/ScriptedGame";
 import { setup } from "../../util/Setup";
 import { diffSnapshots, roundTrip } from "../../util/Snapshot";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SNAPSHOT_FIXTURE = new Uint8Array(
+  gunzipSync(
+    fs.readFileSync(
+      path.join(__dirname, "../../testdata/snapshots/format-1.snapshot.gz"),
+    ),
+  ),
+);
 
 const MAP = "plains";
 
@@ -169,5 +186,42 @@ describe("live snapshot determinism & transfer safety", () => {
     expect(diffSnapshots(snapshotGame(game), snapshotGame(restored))).toEqual(
       [],
     );
+  });
+
+  test("createGameRunnerFromSnapshot skips scenario nation reassignment when applyScenarioAssignments is false", async () => {
+    const header = readSnapshotHeader(SNAPSHOT_FIXTURE);
+    const files = await loadMapFiles(
+      new TestDataMapLoader("world"),
+      header.gameConfig.gameMap,
+      header.gameConfig.gameMapSize,
+    );
+    const startInfo = {
+      ...scriptedGameStart(),
+      players: [
+        {
+          clientID: "reassigned_client",
+          username: "Newcomer",
+          clanTag: null,
+        },
+      ],
+    };
+
+    const runner = await createGameRunnerFromSnapshot(
+      startInfo,
+      SNAPSHOT_FIXTURE,
+      undefined,
+      files,
+      () => {},
+      false,
+    );
+
+    const restoredHumans = runner.game
+      .allPlayers()
+      .filter((p) => p.type() === PlayerType.Human)
+      .map((p) => p.clientID())
+      .sort();
+    const expectedHumans = header.humans.map((h) => h.clientID).sort();
+    expect(restoredHumans).toEqual(expectedHumans);
+    expect(restoredHumans).not.toContain("reassigned_client");
   });
 });

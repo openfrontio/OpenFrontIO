@@ -283,4 +283,38 @@ describe("LiveSnapshotStore", () => {
     expect(loaded?.tick).toBe(350);
     expect(loaded?.bytes).toEqual(new Uint8Array([4, 5]));
   });
+
+  it("preserves the newly saved snapshot even if savedAt is older than existing entries", async () => {
+    const now = 2_000_000;
+    const { factory } = makeMemoryIdb();
+    const store = new LiveSnapshotStore(factory, () => now);
+
+    for (let i = 1; i <= MAX_LIVE_SNAPSHOTS; i++) {
+      await store.save({
+        gameID: `existing_${i}`,
+        tick: 200 + i,
+        gitCommit: "commit_a",
+        savedAt: now - (MAX_LIVE_SNAPSHOTS - i) * 1000,
+        compressed: false,
+        bytes: new Uint8Array([i]),
+      });
+    }
+
+    // Clock stepped backward: new snapshot has an older savedAt than all existing rows.
+    const saved = await store.save({
+      gameID: "just_saved",
+      tick: 500,
+      gitCommit: "commit_a",
+      savedAt: now - 60_000,
+      compressed: false,
+      bytes: new Uint8Array([99]),
+    });
+    expect(saved).toBe(true);
+
+    const loaded = await store.load("just_saved", "commit_a");
+    expect(loaded?.tick).toBe(500);
+    expect(loaded?.bytes).toEqual(new Uint8Array([99]));
+    // Oldest existing entry was evicted to stay within MAX_LIVE_SNAPSHOTS.
+    expect(await store.load("existing_1", "commit_a")).toBeNull();
+  });
 });

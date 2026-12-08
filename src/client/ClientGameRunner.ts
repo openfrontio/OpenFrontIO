@@ -69,7 +69,10 @@ import {
   TickMetricsEvent,
   ToggleRenderDebugGuiEvent,
 } from "./InputHandler";
-import { clearIntentionalGameExit } from "./LiveSnapshotRejoinPrompt";
+import {
+  clearIntentionalGameExit,
+  setActiveLiveGameID,
+} from "./LiveSnapshotRejoinPrompt";
 import { LiveSnapshotScheduler } from "./LiveSnapshotScheduler";
 import {
   type LoadedLiveSnapshot,
@@ -415,7 +418,7 @@ export function joinLobby(
           ? liveSnapshotStore
               .load(lobbyConfig.gameID, ClientEnv.gitCommit())
               .then((snap) =>
-                snap && snap.tick > 0 && snap.tick <= serverTurnCount
+                snap && snap.tick > 0 && snap.tick < serverTurnCount
                   ? snap
                   : undefined,
               )
@@ -1338,6 +1341,7 @@ export class ClientGameRunner {
     this.healthTimer = setInterval(this.updateHealth, 250);
     document.addEventListener("visibilitychange", this.updateHealth);
     if (!this.transport.isLocal && !this.gameView.config().isReplay()) {
+      setActiveLiveGameID(this.lobby.gameID);
       clearIntentionalGameExit(this.lobby.gameID);
       this.wasAliveForSnapshot = false;
       this.liveSnapshotScheduler = new LiveSnapshotScheduler(
@@ -1650,6 +1654,7 @@ export class ClientGameRunner {
     );
     this.liveSnapshotScheduler?.stop();
     this.liveSnapshotScheduler = null;
+    setActiveLiveGameID(null);
     this.healthIndicators?.remove();
     this.healthIndicators = null;
     this.health.reset(performance.now());

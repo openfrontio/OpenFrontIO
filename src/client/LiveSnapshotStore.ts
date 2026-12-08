@@ -171,6 +171,8 @@ export class LiveSnapshotStore {
     try {
       const tx = db.transaction([SNAPSHOTS_STORE, META_STORE], "readwrite");
       const txDone = done(tx);
+      // Prevent unhandled rejection if a request rejects before awaiting txDone.
+      void txDone.catch(() => {});
       const snapshots = tx.objectStore(SNAPSHOTS_STORE);
       const metaStore = tx.objectStore(META_STORE);
 
@@ -203,8 +205,9 @@ export class LiveSnapshotStore {
         }
       }
       if (keep.length > MAX_LIVE_SNAPSHOTS) {
-        keep.sort((a, b) => b.savedAt - a.savedAt);
-        for (const extra of keep.slice(MAX_LIVE_SNAPSHOTS)) {
+        const others = keep.filter((entry) => entry.gameID !== record.gameID);
+        others.sort((a, b) => b.savedAt - a.savedAt);
+        for (const extra of others.slice(Math.max(0, MAX_LIVE_SNAPSHOTS - 1))) {
           metaStore.delete(extra.gameID);
           snapshots.delete(extra.gameID);
         }
@@ -232,6 +235,7 @@ export class LiveSnapshotStore {
     const db = await this.getDb();
     if (db === null) return null;
     let loadedGeneration: string | undefined;
+    let hasLoadedMeta = false;
     try {
       const tx = db.transaction([META_STORE, SNAPSHOTS_STORE], "readonly");
       const [meta, blob] = (await Promise.all([
@@ -242,6 +246,7 @@ export class LiveSnapshotStore {
         StoredLiveSnapshotBlob | undefined,
       ];
       if (meta === undefined) return null;
+      hasLoadedMeta = true;
       loadedGeneration = meta.generation;
 
       const expired = this.now() - meta.savedAt > LIVE_SNAPSHOT_TTL_MS;
@@ -261,7 +266,9 @@ export class LiveSnapshotStore {
       };
     } catch (err) {
       console.warn("live snapshot store: load failed, discarding entry", err);
-      await this.deleteIfGeneration(gameID, loadedGeneration);
+      if (hasLoadedMeta) {
+        await this.deleteIfGeneration(gameID, loadedGeneration);
+      }
       return null;
     }
   }
@@ -275,15 +282,12 @@ export class LiveSnapshotStore {
     try {
       const tx = db.transaction([SNAPSHOTS_STORE, META_STORE], "readwrite");
       const txDone = done(tx);
+      void txDone.catch(() => {});
       const metaStore = tx.objectStore(META_STORE);
       const current = (await request(metaStore.get(gameID))) as
         | StoredLiveSnapshotMeta
         | undefined;
-      if (
-        current !== undefined &&
-        (expectedGeneration === undefined ||
-          current.generation === expectedGeneration)
-      ) {
+      if (current !== undefined && current.generation === expectedGeneration) {
         tx.objectStore(SNAPSHOTS_STORE).delete(gameID);
         metaStore.delete(gameID);
       }
@@ -356,6 +360,7 @@ export class LiveSnapshotStore {
     try {
       const tx = db.transaction([META_STORE], "readwrite");
       const txDone = done(tx);
+      void txDone.catch(() => {});
       const metaStore = tx.objectStore(META_STORE);
       const current = (await request(metaStore.get(gameID))) as
         | StoredLiveSnapshotMeta
@@ -369,17 +374,20 @@ export class LiveSnapshotStore {
     }
   }
 
-  async delete(gameID: GameID): Promise<void> {
+  async delete(gameID: GameID): Promise<boolean> {
     const db = await this.getDb();
-    if (db === null) return;
+    if (db === null) return false;
     try {
       const tx = db.transaction([SNAPSHOTS_STORE, META_STORE], "readwrite");
       const txDone = done(tx);
+      void txDone.catch(() => {});
       tx.objectStore(SNAPSHOTS_STORE).delete(gameID);
       tx.objectStore(META_STORE).delete(gameID);
       await txDone;
+      return true;
     } catch (err) {
       console.warn("live snapshot store: delete failed", err);
+      return false;
     }
   }
 }
