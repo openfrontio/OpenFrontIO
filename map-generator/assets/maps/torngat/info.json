@@ -2,7 +2,7 @@
   "$schema": "../../../info.schema.json",
   "id": "Torngat",
   "name": "Torngat",
-  "display_name":"Torngat Mountains",
+  "display_name": "Torngat Mountains",
   "translation_key": "map.torngat",
   "categories": ["north_america", "new"],
   "author": "Tristar, nikas",
