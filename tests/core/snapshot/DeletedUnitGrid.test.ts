@@ -12,20 +12,23 @@ import { TrainStation } from "@openfront/engine/game/TrainStation";
 import { snapshotGame } from "@openfront/engine/snapshot/GameSnapshot";
 import { setup } from "../../util/Setup";
 import { restoreTestGame, roundTrip } from "../../util/Snapshot";
+import { executeTicks } from "../../util/utils";
 
 const MAP = "big_plains";
+const CELL_EDGE_X = 100;
 
 /**
- * A train on a straight rail across the x=100 edge between unit grid cells,
- * so its cars change cell on the way.
+ * A train run by the game on a long straight rail across the x=100 edge
+ * between unit grid cells, with one carriage destroyed (as by a nuke) while
+ * the engine runs on.
  */
-async function trainAcrossCells() {
+async function damagedTrain() {
   const game = await setup(MAP, { instantBuild: true }, [
     new PlayerInfo("p1", PlayerType.Human, null, "p1"),
   ]);
   const player = game.player("p1");
   const railTiles: TileRef[] = [];
-  for (let x = 80; x <= 130; x++) railTiles.push(game.ref(x, 50));
+  for (let x = 60; x <= 190; x++) railTiles.push(game.ref(x, 50));
   railTiles.forEach((t) => player.conquer(t));
   const [a, b] = [railTiles[0], railTiles[railTiles.length - 1]].map(
     (t) => new TrainStation(game, player.buildUnit(UnitType.City, t, {})),
@@ -36,48 +39,77 @@ async function trainAcrossCells() {
   const rail = new Railroad(a, b, railTiles, 1);
   a.addRailroad(rail);
   b.addRailroad(rail);
+
   const exec = new TrainExecution(net, player, a, b, 3);
-  exec.init(game, 0);
-  const cars = player.units(UnitType.Train);
-  expect(cars.length).toBeGreaterThan(2);
-  return { game, exec, cars };
+  game.addExecution(exec);
+  executeTicks(game, 1);
+  const units = player.units(UnitType.Train);
+  expect(units.length).toBeGreaterThan(2);
+
+  const victim = units[units.length - 1];
+  const victimTile = victim.tile();
+  victim.delete(true);
+  const survivors = player.units(UnitType.Train);
+  return { game, exec, victim, victimTile, survivors };
 }
 
-function gridHolds(game: Game, unit: Unit): boolean {
+/** Ticks until every surviving train unit has crossed into the next cell. */
+function runPastCellEdge(game: Game, survivors: Unit[]) {
+  for (let i = 0; i < 100; i++) {
+    if (survivors.every((u) => game.x(u.tile()) >= CELL_EDGE_X)) return;
+    executeTicks(game, 1);
+  }
+  throw new Error("train never crossed the cell edge");
+}
+
+function gridHolds(game: Game, unitId: number): boolean {
   const grid = (game as unknown as { unitGrid: UnitGrid<Unit> }).unitGrid;
   return grid
     .snapshot((u) => u.id())
-    .some((cell) => cell.some(([, ids]) => ids.includes(unit.id())));
+    .some((cell) => cell.some(([, ids]) => ids.includes(unitId)));
+}
+
+function trainTiles(game: Game): Map<number, TileRef> {
+  return new Map(game.units(UnitType.Train).map((u) => [u.id(), u.tile()]));
 }
 
 describe("deleted units and the unit grid", () => {
-  test("a train car destroyed mid-trip stays out of the grid and the save loads", async () => {
-    const { game, exec, cars } = await trainAcrossCells();
-    // A nuke takes out the last car while the engine runs on.
-    const victim = cars[cars.length - 1];
-    const tile = victim.tile();
-    victim.delete(true);
+  test("a damaged train saved mid-trip loads and runs on without its dead car", async () => {
+    const { game, exec, victim, victimTile, survivors } = await damagedTrain();
+    runPastCellEdge(game, survivors);
+    expect(exec.isActive()).toBe(true);
+    expect(victim.tile()).toBe(victimTile);
+    expect(gridHolds(game, victim.id())).toBe(false);
 
-    for (let t = 1; t < 40 && exec.isActive(); t++) exec.tick(t);
-
-    expect(victim.tile()).toBe(tile);
-    expect(gridHolds(game, victim)).toBe(false);
     const { restored } = await roundTrip(game, MAP);
-    expect(restored.units(UnitType.Train).length).toBe(
-      game.units(UnitType.Train).length,
+    const before = trainTiles(restored);
+    expect([...before.keys()].sort()).toEqual(
+      survivors.map((u) => u.id()).sort(),
     );
+    expect(gridHolds(restored, victim.id())).toBe(false);
+
+    executeTicks(restored, 3);
+    const after = trainTiles(restored);
+    expect(after.size).toBe(before.size);
+    for (const [id, tile] of before) expect(after.get(id)).not.toBe(tile);
+    expect(gridHolds(restored, victim.id())).toBe(false);
   });
 
-  test("a save that already holds a deleted unit in its grid still loads", async () => {
-    const { game, cars } = await trainAcrossCells();
-    // What a save from before the fix holds: a deleted car left in the grid.
-    const victim = cars[cars.length - 1];
-    victim.delete(true);
+  test("a save that already holds a dead car in its grid still loads", async () => {
+    const { game, victim, survivors } = await damagedTrain();
+    runPastCellEdge(game, survivors);
+    // What a save from before the fix holds: the dead car left in the grid.
     (game as unknown as { unitGrid: UnitGrid<Unit> }).unitGrid.addUnit(victim);
-    expect(gridHolds(game, victim)).toBe(true);
+    expect(gridHolds(game, victim.id())).toBe(true);
 
     const restored = await restoreTestGame(snapshotGame(game), MAP);
-    expect(gridHolds(restored, victim)).toBe(false);
-    expect(restored.units(UnitType.Train).length).toBe(cars.length - 1);
+    expect(gridHolds(restored, victim.id())).toBe(false);
+    expect(restored.units(UnitType.Train).length).toBe(survivors.length);
+
+    const before = trainTiles(restored);
+    executeTicks(restored, 3);
+    const after = trainTiles(restored);
+    for (const [id, tile] of before) expect(after.get(id)).not.toBe(tile);
+    expect(gridHolds(restored, victim.id())).toBe(false);
   });
 });
