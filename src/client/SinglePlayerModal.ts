@@ -48,6 +48,7 @@ import {
 import { JoinLobbyEvent } from "./Main";
 import { fallbackPlayerName, ResolvedPlayerName } from "./PlayerName";
 import { downloadSavedGame } from "./SavedGamesApi";
+import { browserPickFrom } from "./scenario/BrowserPick";
 import "./scenario/CustomMapList";
 import type { CustomMapPick } from "./scenario/CustomMapList";
 import {
@@ -916,6 +917,16 @@ export class SinglePlayerModal extends BaseModal {
     // Saves made since the list last loaded (a game played in between).
     void this.querySelector("saved-games-panel")?.refresh();
     void this.loadNationCount();
+    // Opened from the scenario browser with its pick.
+    const pick = browserPickFrom(args);
+    if (pick?.kind === "map") {
+      void this.pickCustomMap(pick.entry);
+    } else if (pick?.kind === "scenario") {
+      // The panel shows once the render after open has run.
+      void this.updateComplete.then(() =>
+        this.querySelector("scenario-picker-panel")?.preselect(pick.entry),
+      );
+    }
     // Spend the cosmetics round trip while the player is picking a map, not
     // after they commit. startGame() still resolves cosmetics properly; this
     // only moves the network time off the click, for the slow-but-reachable
@@ -1078,8 +1089,10 @@ export class SinglePlayerModal extends BaseModal {
    * Downloads and checks the picked map's latest version now, so its nation
    * count is known for the slider and Start doesn't wait on the download.
    */
-  private handleCustomMapPick = async (e: Event) => {
-    const entry = (e as CustomEvent<CustomMapEntry>).detail;
+  private handleCustomMapPick = (e: Event) =>
+    this.pickCustomMap((e as CustomEvent<CustomMapEntry>).detail);
+
+  private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
     if (this.starting) return;
     const pick = ++this.customMapPick;
     this.useRandomMap = false;
@@ -1090,7 +1103,7 @@ export class SinglePlayerModal extends BaseModal {
     if (typeof download !== "string") {
       this.setNationCount(download.bundle.files.manifest.nations.length);
     }
-  };
+  }
 
   private handleConfigMapSelected = (e: Event) => {
     const customEvent = e as CustomEvent<{ map: GameMapType }>;

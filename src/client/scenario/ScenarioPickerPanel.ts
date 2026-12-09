@@ -8,6 +8,7 @@ import {
 import { customElement, property, state } from "lit/decorators.js";
 import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
 import { translateText } from "../Utils";
+import type { BrowserPickEntry } from "./BrowserPick";
 import type { ScenarioBundle } from "./ScenarioBundle";
 import { scenarioThumbnailUrl } from "./ScenarioName";
 import {
@@ -113,6 +114,23 @@ export class ScenarioPickerPanel extends LitElement {
     this.sharedState = "idle";
     this.selected = null;
     this.nationID = null;
+  }
+
+  /** Whether a scenario is picked here, downloading or downloaded. */
+  hasPick(): boolean {
+    return this.selected !== null;
+  }
+
+  /**
+   * Opens with `entry` picked, as a click on it would: the scenario browser
+   * hands its pick here. Back shows the lists, as after a click.
+   */
+  preselect(entry: BrowserPickEntry): void {
+    if (!this.expanded) {
+      this.expanded = true;
+      this.showTab(this.signedIn ? "mine" : "shared");
+    }
+    void this.select(entry);
   }
 
   private toggle() {
