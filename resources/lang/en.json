@@ -1370,6 +1370,9 @@
     "trade_ships_captured": "Lost {count, plural, other {# trade ships}} to {names}",
     "unit_destroyed": "Your {unit} was destroyed",
     "unit_voluntarily_deleted": "Unit voluntarily deleted",
+    "units_lost_boats": "Lost {count, plural, one {# boat} other {# boats}}",
+    "units_lost_warships": "Lost {count, plural, one {# warship} other {# warships}}",
+    "units_lost_warships_boats": "Lost {warships, plural, one {# warship} other {# warships}} and {boats, plural, one {# boat} other {# boats}}",
     "wants_to_renew_alliance": "{name} wants to renew your alliance"
   },
   "featured_stream": {

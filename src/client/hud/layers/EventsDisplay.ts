@@ -114,6 +114,12 @@ interface Conquests {
   anyGold: boolean;
 }
 
+/** My ships destroyed lately, by kind. */
+interface ShipsLost {
+  warships: number;
+  boats: number;
+}
+
 /** What a group's row shows: its sentence, and where a click on it goes. */
 type GroupLine = Pick<GameEvent, "description"> &
   Partial<Pick<GameEvent, "parts" | "focusID" | "unitView">>;
@@ -927,6 +933,15 @@ export class EventsDisplay extends LitElement implements Controller {
       return;
     }
 
+    const lost =
+      event.message === "events_display.unit_destroyed"
+        ? event.params?.unit
+        : undefined;
+    if (lost === "unit_type.warship" || lost === "unit_type.boat") {
+      this.addShipLost(event, lost === "unit_type.warship");
+      return;
+    }
+
     const intercepted =
       event.message === "events_display.missile_intercepted"
         ? event.params?.unit
@@ -992,6 +1007,45 @@ export class EventsDisplay extends LitElement implements Controller {
       () => {},
       (group) =>
         group.count === 1 ? single : { ...single, ...countLine(group.count) },
+      { type: event.messageType, highlight: true, unsafeDescription: true },
+    );
+  }
+
+  // My warships and boats destroyed share one row that counts each kind.
+  // Trade ships taken from me have their own row: they come as the same
+  // message type, not the same message. One ship keeps its own sentence.
+  private addShipLost(event: DisplayMessageUpdate, warship: boolean) {
+    const single = this.messageLine(event);
+    this.addToGroup<ShipsLost>(
+      event.message,
+      () => ({ warships: 0, boats: 0 }),
+      (lost) => {
+        if (warship) lost.warships++;
+        else lost.boats++;
+      },
+      (group) => {
+        if (group.count === 1) return single;
+        const { warships, boats } = group.data;
+        const line =
+          warships > 0 && boats > 0
+            ? sentence(
+                "events_display.units_lost_warships_boats",
+                { warships, boats },
+                [],
+              )
+            : warships > 0
+              ? sentence(
+                  "events_display.units_lost_warships",
+                  { count: warships },
+                  [],
+                )
+              : sentence(
+                  "events_display.units_lost_boats",
+                  { count: boats },
+                  [],
+                );
+        return { ...single, ...line };
+      },
       { type: event.messageType, highlight: true, unsafeDescription: true },
     );
   }

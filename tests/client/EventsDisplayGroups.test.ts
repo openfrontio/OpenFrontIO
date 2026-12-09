@@ -326,4 +326,98 @@ describe("events-display groups", () => {
       ]);
     });
   });
+
+  describe("my ships lost", () => {
+    const lost = (unit: "unit_type.warship" | "unit_type.boat") =>
+      message("events_display.unit_destroyed", MessageType.UNIT_DESTROYED, {
+        unit,
+      });
+    const captured = (by: number) =>
+      message(
+        "events_display.trade_ship_captured",
+        MessageType.UNIT_DESTROYED,
+        { name: `Real${by}` },
+        { focusPlayerID: by },
+      );
+    const feedRows = () =>
+      (display as unknown as { events: unknown[] }).events.length;
+
+    it("keeps one ship's sentence", async () => {
+      await arrive(1, shown(lost("unit_type.boat")));
+
+      expect(texts()).toEqual(["Your Boat was destroyed"]);
+    });
+
+    it("counts warships, boats, and both", async () => {
+      await arrive(
+        1,
+        shown(lost("unit_type.warship"), lost("unit_type.warship")),
+      );
+      expect(texts()).toEqual(["Lost 2 warships"]);
+
+      await arrive(100, shown(lost("unit_type.boat"), lost("unit_type.boat")));
+      expect(texts()).toEqual(["Lost 2 boats"]);
+
+      await arrive(101, shown(lost("unit_type.warship")));
+      expect(texts()).toEqual(["Lost 1 warship and 2 boats"]);
+    });
+
+    it("keeps trade ships taken from me on their own row", async () => {
+      // Both come as UNIT_DESTROYED; only the message tells them apart.
+      await arrive(1, shown(lost("unit_type.warship"), captured(ENEMY)));
+      await arrive(2, shown(captured(ENEMY), lost("unit_type.boat")));
+
+      expect(texts().sort()).toEqual([
+        "Lost 1 warship and 1 boat",
+        "Lost 2 trade ships to Player2",
+      ]);
+    });
+
+    it("keeps the rows of each player the replay follows apart", async () => {
+      replay = true;
+      await arrive(1, shown(lost("unit_type.warship")));
+      viewer = OTHER;
+      await arrive(2, shown(lost("unit_type.warship")));
+
+      expect(texts()).toEqual([
+        "Your Warship was destroyed",
+        "Your Warship was destroyed",
+      ]);
+    });
+
+    it("goes when a replay seeks back before its last ship", async () => {
+      replay = true;
+      await arrive(10, shown(lost("unit_type.warship")));
+      await arrive(50, shown(lost("unit_type.warship")));
+      expect(texts()).toEqual(["Lost 2 warships"]);
+
+      // Its first ship was lost by then, but the row as it stands was not.
+      await arrive(30);
+      expect(rows()).toHaveLength(0);
+    });
+
+    it("stays among the newest four routine rows, in its place, while ships join it", async () => {
+      await arrive(1, shown(lost("unit_type.warship")));
+      for (let tick = 2; tick <= 5; tick++)
+        await arrive(tick, shown(newerRoutine()));
+      await arrive(6, shown(lost("unit_type.boat")));
+
+      expect(rows()).toHaveLength(4);
+      expect(texts()[0]).toBe("Lost 1 warship and 1 boat");
+    });
+
+    it("keeps a row ships keep joining when the feed is full", async () => {
+      await arrive(1, shown(lost("unit_type.warship")));
+      await arrive(5, shown(...Array.from({ length: 29 }, newerRoutine)));
+      await arrive(
+        10,
+        shown(newerRoutine(), newerRoutine(), lost("unit_type.boat")),
+      );
+
+      // 32 rows: the 30 with the newest news stay, the ship row among them
+      // though it came first.
+      expect(feedRows()).toBe(30);
+      expect(texts()).toContain("Lost 1 warship and 1 boat");
+    });
+  });
 });
