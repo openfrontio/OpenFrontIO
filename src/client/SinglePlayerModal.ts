@@ -48,7 +48,7 @@ import {
 import { JoinLobbyEvent } from "./Main";
 import { fallbackPlayerName, ResolvedPlayerName } from "./PlayerName";
 import { downloadSavedGame } from "./SavedGamesApi";
-import { browserPickFrom } from "./scenario/BrowserPick";
+import { type BrowserPick, browserPickFrom } from "./scenario/BrowserPick";
 import "./scenario/CustomMapList";
 import type { CustomMapPick } from "./scenario/CustomMapList";
 import {
@@ -62,6 +62,7 @@ import {
   scenarioPickerAllowed,
   scenarioPlayErrorKey,
 } from "./scenario/ScenarioPicker";
+import "./scenario/ScenarioBrowserModal";
 import "./scenario/ScenarioPickerPanel";
 import type { ScenarioSelection } from "./scenario/ScenarioPickerPanel";
 import { lastUserMeResponse } from "./UserMeBroadcast";
@@ -504,6 +505,14 @@ export class SinglePlayerModal extends BaseModal {
     </div>`;
   }
 
+  render(): TemplateResult {
+    // Outside the inline o-modal, so its overlay covers the whole screen.
+    return html`${super.render()}
+      <scenario-browser-picker
+        @browser-pick=${this.handleBrowserPick}
+      ></scenario-browser-picker>`;
+  }
+
   protected renderBody() {
     const inputCards = [
       html`<toggle-input-card
@@ -604,9 +613,9 @@ export class SinglePlayerModal extends BaseModal {
             scenarioPickerAllowed(this.userMeResponse)
               ? html`<scenario-picker-panel
                   class="block mb-6"
-                  .signedIn=${responseHasLinkedIdentity(this.userMeResponse)}
                   .busy=${this.starting}
                   @scenario-selection=${this.handleScenarioSelection}
+                  @open-scenario-browser=${this.openBrowser}
                 ></scenario-picker-panel>`
               : null
           }
@@ -622,12 +631,10 @@ export class SinglePlayerModal extends BaseModal {
                 mapWins: this.mapWins,
                 customTab: scenarioPickerAllowed(this.userMeResponse)
                   ? html`<custom-map-list
-                      .signedIn=${responseHasLinkedIdentity(
-                        this.userMeResponse,
-                      )}
                       .busy=${this.starting}
                       .selected=${this.customMap}
                       @custom-map-pick=${this.handleCustomMapPick}
+                      @open-scenario-browser=${this.openBrowser}
                     ></custom-map-list>`
                   : undefined,
               },
@@ -796,6 +803,8 @@ export class SinglePlayerModal extends BaseModal {
     }
     this.sharedSaveId = null;
     this.scenarioSelection = null;
+    const picker = this.querySelector("scenario-browser-picker");
+    if (picker?.isOpen()) picker.close();
     // Drops a downloaded scenario bundle, which can be large.
     this.querySelector("scenario-picker-panel")?.reset();
     this.resetOptions();
@@ -919,14 +928,7 @@ export class SinglePlayerModal extends BaseModal {
     void this.loadNationCount();
     // Opened from the scenario browser with its pick.
     const pick = browserPickFrom(args);
-    if (pick?.kind === "map") {
-      void this.pickCustomMap(pick.entry);
-    } else if (pick?.kind === "scenario") {
-      // The panel shows once the render after open has run.
-      void this.updateComplete.then(() =>
-        this.querySelector("scenario-picker-panel")?.preselect(pick.entry),
-      );
-    }
+    if (pick !== null) this.applyBrowserPick(pick);
     // Spend the cosmetics round trip while the player is picking a map, not
     // after they commit. startGame() still resolves cosmetics properly; this
     // only moves the network time off the click, for the slow-but-reachable
@@ -1084,6 +1086,24 @@ export class SinglePlayerModal extends BaseModal {
       this.customMap === null || typeof this.customMap.download !== "string"
     );
   }
+
+  private applyBrowserPick(pick: BrowserPick) {
+    if (pick.kind === "map") {
+      void this.pickCustomMap(pick.entry);
+    } else {
+      // The panel shows once the render after open has run.
+      void this.updateComplete.then(() =>
+        this.querySelector("scenario-picker-panel")?.preselect(pick.entry),
+      );
+    }
+  }
+
+  private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
+    this.querySelector("scenario-browser-picker")?.open({ tab: e.detail });
+  };
+
+  private handleBrowserPick = (e: CustomEvent<BrowserPick>) =>
+    this.applyBrowserPick(e.detail);
 
   /**
    * Downloads and checks the picked map's latest version now, so its nation
