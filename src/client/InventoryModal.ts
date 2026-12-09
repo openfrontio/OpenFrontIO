@@ -899,6 +899,7 @@ export class InventoryModal extends BaseModal {
       .footerAction=${
         entry.resolved.type === "pattern" && entry.resolved.cosmetic !== null
           ? html`<colour-set-offer-badge
+              class="block px-2 pb-2 empty:hidden"
               .pattern=${entry.resolved.cosmetic as Pattern}
               .palettes=${this.cosmetics?.colorPalettes ?? {}}
             ></colour-set-offer-badge>`

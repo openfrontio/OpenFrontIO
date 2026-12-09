@@ -168,6 +168,44 @@ describe("colour-set-offer-badge", () => {
     await vi.waitFor(() => expect(el.querySelector("button")).not.toBeNull());
   });
 
+  it("doesn't keep a failed read", async () => {
+    vi.mocked(fetchColourSetOffers).mockResolvedValue(false);
+    const el = await mountBadge();
+    expect(el.querySelector("button")).toBeNull();
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(3_600_000),
+    ]);
+    document.dispatchEvent(new CustomEvent("userMeResponse"));
+    await vi.waitFor(() => expect(el.querySelector("button")).not.toBeNull());
+  });
+
+  it("keeps only the latest reload's answer", async () => {
+    let answerA!: (offers: never[]) => void;
+    vi.mocked(fetchColourSetOffers).mockReturnValueOnce(
+      new Promise((r) => {
+        answerA = r as never;
+      }),
+    );
+    const el = document.createElement("colour-set-offer-badge") as HTMLElement &
+      Record<string, unknown> & { updateComplete: Promise<unknown> };
+    el.pattern = pattern;
+    el.palettes = {};
+    document.body.appendChild(el);
+    await new Promise((r) => setTimeout(r, 0));
+    // Session b's read answers first: an open offer.
+    vi.mocked(currentSessionSub).mockReturnValue("session-b");
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(3_600_000),
+    ]);
+    document.dispatchEvent(new CustomEvent("userMeResponse"));
+    await vi.waitFor(() => expect(el.querySelector("button")).not.toBeNull());
+    // Session a's late answer (none) doesn't replace it.
+    answerA([]);
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(el.querySelector("button")).not.toBeNull();
+  });
+
   it("counts the hours down and goes when the offer ends", async () => {
     vi.useFakeTimers();
     vi.mocked(fetchColourSetOffers).mockResolvedValue([
@@ -206,6 +244,27 @@ describe("colour-set-offer-badge", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("starts no timer when removed before its offers arrive", async () => {
+    vi.useFakeTimers();
+    let answer!: (offers: unknown[]) => void;
+    vi.mocked(fetchColourSetOffers).mockReturnValueOnce(
+      new Promise((r) => {
+        answer = r as never;
+      }),
+    );
+    const el = document.createElement("colour-set-offer-badge") as HTMLElement &
+      Record<string, unknown> & { updateComplete: Promise<unknown> };
+    el.pattern = pattern;
+    el.palettes = {};
+    document.body.appendChild(el);
+    await vi.advanceTimersByTimeAsync(0);
+    el.remove();
+    answer([offerEndingIn(90 * 60_000)]);
+    await vi.advanceTimersByTimeAsync(0);
+    await el.updateComplete;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("an Inventory tile shows the badge it is given", async () => {
     vi.mocked(fetchColourSetOffers).mockResolvedValue([
       offerEndingIn(3_600_000),
@@ -229,5 +288,7 @@ describe("colour-set-offer-badge", () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
     expect(tile.querySelector("colour-set-offer-badge")).not.toBeNull();
+    // Unwrapped: with no offer it adds no padding to the tile.
+    expect(tile.querySelector("div.px-2.pb-2")).toBeNull();
   });
 });

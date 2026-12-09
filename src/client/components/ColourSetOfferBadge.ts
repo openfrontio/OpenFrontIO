@@ -24,6 +24,9 @@ export class ColourSetOfferBadge extends LitElement {
   @state() private loaded: LoadedColourSetOffers | null = null;
   // Re-renders when the hours left next change, or the offer ends.
   private tick: ReturnType<typeof setTimeout> | null = null;
+  // Bumped by each reload: only the latest one's answer is kept, so a slow
+  // read for an earlier session can't overwrite the current one's.
+  private generation = 0;
 
   createRenderRoot() {
     return this;
@@ -44,8 +47,9 @@ export class ColourSetOfferBadge extends LitElement {
   // On connect, and on every sign-in, sign-out or account switch: the
   // offers are the session's.
   private reload = () => {
+    const generation = ++this.generation;
     void loadColourSetOffers().then((loaded) => {
-      this.loaded = loaded;
+      if (generation === this.generation) this.loaded = loaded;
     });
   };
 
@@ -91,6 +95,9 @@ export class ColourSetOfferBadge extends LitElement {
   // screen counts down and goes once the offer ends.
   updated() {
     this.clearTick();
+    // An answer that lands after the badge was removed still renders it:
+    // no timer for a badge that is off the page.
+    if (!this.isConnected) return;
     const offer = this.offer();
     if (offer === null) return;
     const left = offer.expiresAt - Date.now();
