@@ -280,6 +280,13 @@ export class CosmeticCard extends LitElement {
   @property({ type: Boolean })
   compact = false;
 
+  /**
+   * A shop tile (the tiled Featured tab): the art fills the card, the name and
+   * swatches sit over its foot, and the prices stack compactly under it.
+   */
+  @property({ type: Boolean })
+  tile = false;
+
   @property({ attribute: false })
   onActivate?: (resolved: ResolvedCosmetic) => void;
 
@@ -574,7 +581,200 @@ export class CosmeticCard extends LitElement {
     return sale?.kind === "flash" ? sale : null;
   }
 
+  /** The tile's colour swatches: small dots over the art, five at most. */
+  private renderTileSwatches() {
+    const variants = this.variants.filter(
+      (variant) =>
+        variant.colorPalette !== null ||
+        (variant.type === "pattern" && variant.cosmetic !== null),
+    );
+    if (!this.interactive || !this.showSwatches || variants.length < 2) {
+      return nothing;
+    }
+    const activeKey = this.activeResolved.key;
+    const shown = variants.slice(0, 5);
+    // Phones get a count, not 16px dots on top of the art: the tile itself
+    // opens the item, where every colour is a full-size choice.
+    const count = html`<span
+      data-cosmetic-swatch-count
+      class="text-[11px] font-bold text-white/80 sm:hidden"
+      >${translateText("store.featured_colors", { count: variants.length })}</span
+    >`;
+    return html`${count}
+      <div data-cosmetic-swatches class="hidden items-center gap-1 sm:flex">
+        ${shown.map((variant) => {
+          const palette = variant.colorPalette;
+          const primary = palette?.primaryColor ?? "#ffffff";
+          const secondary = palette?.secondaryColor ?? "#000000";
+          const isActive = variant.key === activeKey;
+          const label = palette
+            ? translateCosmetic(
+                "territory_patterns.color_palette",
+                palette.name,
+              )
+            : translateText("territory_patterns.pattern.default");
+          return html`<button
+            type="button"
+            data-variant-key=${variant.key}
+            title=${label}
+            aria-label=${label}
+            aria-pressed=${isActive ? "true" : "false"}
+            class="pointer-events-auto h-4 w-4 shrink-0 cursor-pointer rounded-full p-0 ring-1 transition-transform hover:scale-125 ${
+              isActive ? "scale-110 ring-2 ring-white" : "ring-black/60"
+            }"
+            style="background-image: linear-gradient(135deg, ${primary} 0 50%, ${secondary} 50% 100%);"
+            @click=${(event: Event) => {
+              event.stopPropagation();
+              this.onVariantActivate?.(variant);
+            }}
+          ></button>`;
+        })}
+        ${
+          variants.length > shown.length
+            ? html`<span class="text-[10px] font-black text-white/80"
+                >+${variants.length - shown.length}</span
+              >`
+            : nothing
+        }
+      </div>`;
+  }
+
+  /** The rarity's hover effects and the flash ring, shared by both shapes. */
+  private renderShellEffects(rarity: string, isFlash: boolean) {
+    return html`${
+      isFlash
+        ? html`<span data-cosmetic-flash-ring aria-hidden="true"></span>`
+        : nothing
+    }${
+      rarity === "epic" || rarity === "legendary"
+        ? html`<span data-cosmetic-shimmer aria-hidden="true"></span>`
+        : nothing
+    }${
+      rarity === "legendary"
+        ? html`<span data-cosmetic-border-sweep aria-hidden="true"></span>`
+        : nothing
+    }`;
+  }
+
+  private renderTile() {
+    const active = this.activeResolved;
+    const rarity = cosmeticRarity(active);
+    const displayName = cosmeticDisplayName(active);
+    const isEquipped = this.state === "equipped";
+    const isFlash = this.flashSale(active) !== null;
+    const priced = active.cosmetic as {
+      artist?: string;
+      aiDisclosed?: boolean;
+      priceHard?: number;
+    } | null;
+    const usdValue =
+      priced?.priceHard !== undefined && !sellsOnlyThroughPlay()
+        ? priced.priceHard / 20
+        : undefined;
+    // Patterns are drawn whole-tile, so they letterbox in a square: cover
+    // crops them to fill it. Images (flags, skins) keep their whole shape.
+    // A pack's price is already on its buy button, and the short tile clips
+    // the art's copy of it.
+    const art = html`<div
+      class="absolute inset-0 flex items-center justify-center [&_[data-cosmetic-preview]]:!aspect-auto [&_[data-cosmetic-preview]]:h-full [&_canvas]:!object-cover [&_[data-pack-price]]:hidden"
+    >
+      <cosmetic-preview .resolved=${active} size="card"></cosmetic-preview>
+    </div>`;
+    return html`<div
+      data-cosmetic-shell
+      data-cosmetic-tile
+      data-cosmetic-state=${this.state}
+      data-cosmetic-rarity=${rarity}
+      ?data-cosmetic-flash=${isFlash}
+      class="relative flex h-full flex-col overflow-visible rounded-xl border transition-all duration-200 ease-out hover:-translate-y-1 ${this.rarityClass(
+        rarity,
+      )} ${this.rarityHoverClass(rarity)} ${
+        isEquipped
+          ? "ring-2 ring-emerald-400/70 shadow-[0_0_24px_rgba(52,211,153,0.45)]"
+          : ""
+      }"
+    >
+      ${this.renderShellEffects(rarity, isFlash)}
+      <div
+        data-cosmetic-tile-art
+        class="relative aspect-square w-full shrink-0 overflow-visible"
+      >
+        <button
+          type="button"
+          data-cosmetic-main
+          aria-label=${displayName}
+          class="!absolute inset-0 !z-[1] block overflow-hidden rounded-t-[11px] bg-black/35 p-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          @click=${() => this.interactive && this.onActivate?.(active)}
+        >
+          ${art}
+        </button>
+        ${this.renderSaleRibbon(active)} ${this.renderNewBadge(active)}
+        ${
+          // A currency pack's art is its amount and price; a label would
+          // cover them.
+          active.type === "pack"
+            ? nothing
+            : html`<div
+                data-cosmetic-tile-label
+                class="pointer-events-none absolute inset-x-0 bottom-0 z-[3] flex flex-col gap-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1.5 pt-8"
+              >
+                ${this.renderTileSwatches()}
+                ${
+                  this.showName
+                    ? html`<span
+                        data-cosmetic-name
+                        class="line-clamp-2 break-words text-left text-sm font-black capitalize leading-tight text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
+                        >${displayName}</span
+                      >`
+                    : nothing
+                }
+              </div>`
+        }
+        ${this.renderFlashTimer(active)}
+        ${
+          isEquipped
+            ? html`<span
+                data-cosmetic-equipped="true"
+                class="absolute left-1 top-9 z-[4] rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white"
+                >✓ ${translateText("inventory.equipped")}</span
+              >`
+            : nothing
+        }
+        ${
+          this.interactive && active.cosmetic !== null
+            ? html`<cosmetic-info
+                  .artist=${priced?.artist}
+                  .aiDisclosed=${priced?.aiDisclosed}
+                  .rarity=${rarity}
+                  .colorPalette=${active.colorPalette?.name}
+                  .showAdFree=${
+                    active.relationship === "purchasable" && !isDesktopShell()
+                  }
+                  .usdValue=${usdValue}
+                  .perks=${this.subscriptionPerks()}
+                  .items=${(active.packItems ?? []).map(cosmeticSelectionLabel)}
+                ></cosmetic-info>
+                <cosmetic-preview-bubble
+                  .resolved=${active}
+                ></cosmetic-preview-bubble>`
+            : nothing
+        }
+      </div>
+      ${
+        this.actionContent !== nothing
+          ? html`<div
+              data-cosmetic-action
+              class="relative z-[3] mt-auto w-full rounded-b-[11px] bg-black/45 p-1.5 [&_.purchase-btn-wrap]:mt-0 [&_button]:min-h-9 [&_button]:px-1 [&_button]:py-1 [&_button]:text-sm [&_span.invisible]:min-h-9 [&_span.invisible]:py-1 [&_[data-store-status]]:mt-0 [&_[data-store-status]]:min-h-9"
+            >
+              ${this.actionContent}
+            </div>`
+          : nothing
+      }
+    </div>`;
+  }
+
   render() {
+    if (this.tile) return this.renderTile();
     const active = this.activeResolved;
     const rarity = cosmeticRarity(active);
     const displayName = cosmeticDisplayName(active);
