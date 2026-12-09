@@ -185,7 +185,10 @@ import {
 import "./UserMeBroadcast";
 import { loadExperiments } from "./Experiments";
 import { classicReplayHref } from "./replay/ReplayEntry";
-import { parseReplayViewerHash } from "./replay/ReplayViewerRoute";
+import {
+  parseReplayViewerFollow,
+  parseReplayViewerHash,
+} from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
 import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
@@ -1527,6 +1530,7 @@ class Client {
     setInGameSignal(true);
     const viewer = new ReplayViewer();
     viewer.gameID = gameID;
+    viewer.follow = parseReplayViewerFollow(window.location.hash);
     document.body.appendChild(viewer);
   }
 
