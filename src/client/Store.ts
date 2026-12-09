@@ -137,6 +137,10 @@ const FLASH_EXPOSURE_SELECTOR = "[data-store-flash], [data-featured-deal-hero]";
 
 // How many cards a Featured row holds: one row at every width, 2 cards on
 // phones, 3 from Tailwind's sm and 4 from its xl. Without matchMedia, 4.
+// The colour-set badge in a flash hero, under its buy button. Hidden while
+// it renders nothing (no open offer), so it adds no gap.
+const HERO_BADGE_CLASS = "block w-full max-w-xs empty:hidden";
+
 const FEATURED_ROW_SM = "(min-width: 40rem)";
 const FEATURED_ROW_XL = "(min-width: 80rem)";
 
@@ -933,9 +937,11 @@ export class StoreModal extends BaseModal {
   // nothing otherwise).
   private renderColourSetBadge(
     active: ResolvedCosmetic,
+    cls = "",
   ): TemplateResult | typeof nothing {
     if (active.type !== "pattern" || active.cosmetic === null) return nothing;
     return html`<colour-set-offer-badge
+      class=${cls}
       .pattern=${active.cosmetic as Pattern}
       .palettes=${this.cosmetics?.colorPalettes ?? {}}
     ></colour-set-offer-badge>`;
@@ -1297,6 +1303,7 @@ export class StoreModal extends BaseModal {
           >
             ${this.renderCardAction(active, false)}
           </div>
+          ${this.renderColourSetBadge(active, HERO_BADGE_CLASS)}
           ${countdown("text-xl sm:text-2xl")}
           <span data-featured-deal-at class="text-xs text-dawn-blue"
             >${translateText("store.featured_next_deal_at", {
@@ -1333,6 +1340,8 @@ export class StoreModal extends BaseModal {
         >
           ${this.renderCardAction(active, false)}
         </div>
+        <!-- Beside the buy button, not on the card, which has no action. -->
+        ${this.renderColourSetBadge(active, HERO_BADGE_CLASS)}
         ${countdown("text-2xl")}
       </div>
     </section>`;
