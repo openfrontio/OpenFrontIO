@@ -47,6 +47,7 @@ interface BuildNeeds {
 // Look. Sizes, colours, radii and spacing of each part live here, so a
 // change of look is one edit. The templates below only hold structure.
 // The border is a real one: the tutorial highlight in styles.css recolours it.
+// A tile in a row is 30px tall, 34px from lg, where there is room for it.
 // From lg a tile is at least 44px wide, so the row does not shift when a
 // count goes from 9 to 10, and wider when its count needs it (1.19K), so the
 // count never spills over the tiles beside it. The side padding keeps a wide
@@ -56,7 +57,7 @@ interface BuildNeeds {
 // to 36px, instead of scrolling. From 586px tall they stay 48px. Without a
 // mouse the column is 30px wide, for its 24px icons.
 const TILE =
-  "relative flex w-full items-center justify-center rounded-sm border px-0.5 text-white cursor-pointer transition-colors h-7.5 lg:min-w-11 side-bar:h-[clamp(2.25rem,calc((100dvh/var(--hud-zoom,1)-6.625rem)/10),3rem)] side-bar:min-w-6.5";
+  "relative flex w-full items-center justify-center rounded-sm border px-0.5 text-white cursor-pointer transition-colors h-7.5 lg:h-8.5 lg:min-w-11 side-bar:h-[clamp(2.25rem,calc((100dvh/var(--hud-zoom,1)-6.625rem)/10),3rem)] side-bar:min-w-6.5";
 // The armed unit (picked, waiting for a spot on the map) is filled blue.
 // A unit you can build lights its tile up, with a brighter edge and a fill,
 // so the eye finds what it can afford without reading the counts. Its hover
@@ -81,7 +82,8 @@ const CONTENT_STATE: Record<BuildState, string> = {
 // at least 1.5px between any two parts and between a part and the border.
 // In a row the icon is on the start side and beside it the hotkey sits over
 // the count (or the lock), in rows of 12px and 10px: every tile's key is at
-// the same height, and the 30px tile leaves 2px above and below them.
+// the same height, and a 30px tile leaves 2px above and below them (4px in
+// the 34px tile from lg).
 // The key's column keeps the keycap's 12px, and a key wider than its column
 // (a Shift bind in a window under about 480px) is cut there, not drawn over
 // the icon.
@@ -848,7 +850,9 @@ export class UnitDisplay extends LitElement implements Controller {
     // A row in the bottom panel: below the control panel from lg up, above
     // it on landscape phones (index.html orders it), spread over the panel's
     // width there. Below lg in portrait (side-bar) it is a column on the
-    // right edge of the screen, where index.html fixes the host.
+    // right edge of the screen, where index.html fixes the host. The tiles
+    // are 2px apart, 6px from lg: ten tiles of at least 44px make the row,
+    // and the panel above it, about 510px wide.
     return html`
       <div
         class="unit-display-root relative p-1 w-full lg:px-2 lg:pb-2 lg:pt-0 side-bar:p-0.5 side-bar:w-auto side-bar:rounded-l-lg side-bar:hud-panel
@@ -862,7 +866,7 @@ export class UnitDisplay extends LitElement implements Controller {
           @scroll=${this.onScroll}
         >
           <div
-            class="unit-display-grid grid gap-0.5 lg:gap-1 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
+            class="unit-display-grid grid gap-0.5 lg:gap-1.5 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
           >
             ${this.renderUnitItem(
               "city",
