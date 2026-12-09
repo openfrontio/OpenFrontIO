@@ -176,6 +176,73 @@ describe("actionable-events", () => {
     expect(cards()[1]).toBe(anna);
   });
 
+  // The stack grows from the bottom: the newest card on top, so an arrival
+  // never moves a card the pointer may be on.
+  describe("order", () => {
+    const names = () =>
+      cards().map((card) => card.getAttribute("aria-label")!.split(" ")[0]);
+    const renewalCard = () =>
+      cards().find((card) => card.dataset.cardKind === "renewal");
+
+    it("puts a request that arrives after a renewal above it", async () => {
+      ticks = 1000;
+      myAlliances = [{ id: 7, other: BORIS, expiresAt: ticks + 250 }];
+      await tick();
+      const renewal = renewalCard()!;
+
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+
+      expect(cards()).toEqual([cardOf("Anna"), renewal]);
+    });
+
+    it("puts a renewal that arrives after a request above it", async () => {
+      ticks = 1000;
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      const anna = cardOf("Anna")!;
+
+      myAlliances = [{ id: 7, other: BORIS, expiresAt: ticks + 250 }];
+      await tick();
+
+      expect(cards()).toEqual([renewalCard(), anna]);
+    });
+
+    it("puts a request that arrives late on top all the same", async () => {
+      ticks = 100;
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      const anna = cardOf("Anna")!;
+
+      // Made 50 ticks before Anna's, but it arrives after it.
+      await tick({
+        [GameUpdateType.AllianceRequest]: [requestFrom(BORIS, ticks - 50)],
+      });
+
+      expect(cards()).toEqual([cardOf("Boris"), anna]);
+    });
+
+    it("puts the later of two cards from one tick on top", async () => {
+      await tick({
+        [GameUpdateType.AllianceRequest]: [
+          requestFrom(ANNA),
+          requestFrom(BORIS),
+        ],
+      });
+
+      expect(names()).toEqual(["Boris", "Anna"]);
+    });
+
+    it("keeps every open card's element as cards arrive", async () => {
+      ticks = 1000;
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      const anna = cardOf("Anna")!;
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)] });
+      const boris = cardOf("Boris")!;
+      myAlliances = [{ id: 7, other: ANNA, expiresAt: ticks + 250 }];
+      await tick();
+
+      expect(cards()).toEqual([renewalCard(), boris, anna]);
+    });
+  });
+
   it("keeps the cards in one list, hidden while none is open", async () => {
     const list = () => display.querySelector<HTMLElement>("[data-cards]")!;
     await tick();

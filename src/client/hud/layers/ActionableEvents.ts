@@ -165,7 +165,6 @@ interface ActionableEvent {
     action: () => void;
     preventClose?: boolean;
   }[];
-  priority?: number;
   allianceID?: number;
   duration?: Tick;
   requestorID: number;
@@ -489,7 +488,6 @@ export class ActionableEvents extends LitElement implements Controller {
       // The engine lets the request lapse from the tick it made it, which
       // an update that arrives late is already past.
       createdAt: update.createdAt,
-      priority: 0,
       duration: this.game.config().allianceRequestDuration(),
       focusID: update.requestorID,
       requestorID: update.requestorID,
@@ -578,14 +576,11 @@ export class ActionableEvents extends LitElement implements Controller {
       return html``;
     }
 
-    const sorted = [...this.events].sort((a, b) => {
-      const aPrior = a.priority ?? 100000;
-      const bPrior = b.priority ?? 100000;
-      if (aPrior === bPrior) {
-        return b.createdAt - a.createdAt;
-      }
-      return bPrior - aPrior;
-    });
+    // The newest card is on top, whatever its kind, and an arrival never
+    // moves a card already open: the stack grows upwards from the bottom.
+    // By arrival, not by createdAt: a request that arrives late was made on
+    // a tick that is already past, and would slide in under the pointer.
+    const sorted = [...this.events].sort((a, b) => b.id - a.id);
 
     // The region stays while the cards are shown, even with none open: a
     // screen reader may not read out a region that appears with its first line.
