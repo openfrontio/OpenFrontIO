@@ -35,12 +35,13 @@ import { getColoredSprite } from "../SpriteLoader";
 // Look. Sizes, colours, radii and spacing of each part live here, so a
 // change of look is one edit. The templates below only hold structure.
 
-// Three 26px rows and two gaps, then the list scrolls. The scrollbar has a
-// fixed colour so it still shows over the map at 0% HUD opacity.
+// Three 30px rows and two gaps (3 x 1.875rem + 2 x 0.25rem), then the list
+// scrolls. The scrollbar has a fixed colour so it still shows over the map
+// at 0% HUD opacity.
 const LIST =
-  "pointer-events-auto grid w-full grid-cols-2 gap-1 mb-1 mt-1 sm:mt-0 px-1 sm:px-0 max-h-[5.375rem] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent] text-[13px] text-white";
+  "pointer-events-auto grid w-full grid-cols-2 gap-1 mb-1 mt-1 sm:mt-0 px-1 sm:px-0 max-h-[6.125rem] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent] text-sm text-white";
 const ROW =
-  "@container relative flex h-6.5 min-w-0 items-center hud-panel rounded-md";
+  "@container relative flex h-7.5 min-w-0 items-center hud-panel rounded-md";
 // An attack on me stands out from mine: a wash and a thin outline in the
 // threat colour (tokens.css, orange with the colourblind palette). Both on a
 // child, not the row itself: the row's background and shadow are the HUD
@@ -62,7 +63,8 @@ const ICON_SIZE = {
 const BOAT_ICON = "size-4.5 shrink-0";
 const TROOPS = "shrink-0 font-bold tabular-nums";
 const NAME = "min-w-0 truncate";
-const NAME_IN = "text-white/90";
+// Who attacks me reads in full white, above the dimmer names of my own.
+const NAME_IN = "text-white";
 const NAME_TONE = {
   attack: "text-white/70",
   boat: "text-white/70",
