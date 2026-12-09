@@ -81,7 +81,10 @@ vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(async () => {}),
 }));
 
-vi.mock("../../src/client/utilities/ReducedMotion", () => ({
+vi.mock("../../src/client/utilities/ReducedMotion", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/utilities/ReducedMotion")
+  >()),
   prefersReducedMotion: () => reducedMotion.value,
 }));
 

@@ -4,7 +4,7 @@
  * a game from a bundle"): the restore hands each assigned nation to its
  * player, in list order, the same way on every run, and refuses the whole
  * start if any assignment is bad. The client's start path turns bundle bytes
- * into a singleplayer join on one nation.
+ * into a singleplayer join on one nation, or a map's into a game on the map.
  */
 
 import {
@@ -24,6 +24,11 @@ import {
   createGameRunnerFromSnapshot,
   GameRunner,
 } from "@openfront/engine/GameRunner";
+import { readSnapshotHeader } from "@openfront/engine/snapshot/GameSnapshot";
+import {
+  decodeSnapshotValue,
+  encodeSnapshotValue,
+} from "@openfront/engine/snapshot/SnapshotCodec";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
 import { WireGameStartInfoSchema } from "@openfront/shared/WireSchemas";
 import { expect, test, vi } from "vitest";
@@ -33,7 +38,9 @@ import {
   editorStartInfo,
 } from "../../../src/client/scenario/EditorEngine";
 import {
+  encodeScenarioBundle,
   loadScenarioBundle,
+  type ScenarioBundleHeader,
   ScenarioBundleError,
   useScenarioMap,
 } from "../../../src/client/scenario/ScenarioBundle";
@@ -43,7 +50,10 @@ import {
 } from "../../../src/client/scenario/ScenarioDocument";
 import { exportScenario } from "../../../src/client/scenario/ScenarioExport";
 import { replayDocument } from "../../../src/client/scenario/ScenarioReplay";
-import { scenarioGameStart } from "../../../src/client/scenario/ScenarioStart";
+import {
+  mapGameStart,
+  scenarioGameStart,
+} from "../../../src/client/scenario/ScenarioStart";
 import { terrainMapFileLoader } from "../../../src/client/TerrainMapFileLoader";
 import { UnreadableSnapshotError } from "../../../src/client/WorkerClient";
 
@@ -396,6 +406,197 @@ test("the start path makes a singleplayer join on the chosen nation", async () =
   expect(runner.game.player("EASTNAT1").name()).toBe("Tester");
   play(runner, 10);
   expect(runner.game.player("EASTNAT1").isAlive()).toBe(true);
+}, 30_000);
+
+test("a map's start path makes a singleplayer game on the map, with its map nations", async () => {
+  const doc = newScenarioDocument("Test", W, H);
+  const runner = await engine(editorStartInfo(), blankMapFiles(W, H));
+  replayDocument(doc, (c) => runner.applyEditorCommand(c));
+  const editor = new DocumentEditor(doc, (c) => runner.applyEditorCommand(c));
+  const continent = rect(10, 10, 80, 80);
+  editor.apply({
+    type: "set_terrain",
+    tiles: continent,
+    terrain: continent.map(() => land(5)),
+  });
+  editor.apply({ type: "add_nation", nation: nation("WESTNAT1", true) });
+  editor.apply({
+    type: "add_map_nation",
+    nation: { id: "MAPNAT01", name: "Alpha", flag: "fr", spawn: 20 * W + 20 },
+  });
+  editor.apply({
+    type: "add_map_nation",
+    nation: { id: "MAPNAT02", name: "Beta", flag: null, spawn: 70 * W + 70 },
+  });
+  editor.commit();
+  const gzipped = await exportScenario(
+    doc,
+    async (c) => runner.applyEditorCommand(c),
+    {
+      scenario: { id: "DRAFT001", version: 0 },
+      gitCommit: COMMIT,
+      kinds: ["map"],
+      renderThumbnail: async () =>
+        new Uint8Array([
+          ...new TextEncoder().encode("RIFF"),
+          4,
+          0,
+          0,
+          0,
+          ...new TextEncoder().encode("WEBP"),
+        ]),
+    },
+  );
+
+  const event = await mapGameStart(gzipped, "DRAFT001", {
+    username: "Tester",
+    clanTag: null,
+  });
+  expect(event.source).toBe("singleplayer");
+  expect(event.snapshot).toBeUndefined();
+  const gameStart = WireGameStartInfoSchema.parse(event.gameStartInfo);
+  expect(gameStart.gameID).toBe(event.gameID);
+  expect(gameStart.scenario).toBeUndefined();
+  expect(gameStart.config).toMatchObject({
+    gameMap: CustomGameMap,
+    gameMapSize: GameMapSize.Normal,
+    gameType: GameType.Singleplayer,
+    customMap: { id: "DRAFT001", version: 0 },
+  });
+  expect(gameStart.players).toHaveLength(1);
+  const { clientID } = gameStart.players[0];
+
+  // The map loader now answers for the bundle's map, with the map's
+  // nations and not the scenario's.
+  const files = await loadMapFiles(
+    terrainMapFileLoader,
+    CustomGameMap,
+    GameMapSize.Normal,
+  );
+  expect(files.manifest.nations).toEqual([
+    { name: "Alpha", coordinates: [20, 20], flag: "fr" },
+    { name: "Beta", coordinates: [70, 70] },
+  ]);
+  const game = await createGameRunner(gameStart, clientID, files, throwOnError);
+  play(game, 10);
+  expect(
+    game.game
+      .nations()
+      .map((n) => n.playerInfo.name)
+      .sort(),
+  ).toEqual(["Alpha", "Beta"]);
+}, 30_000);
+
+test("an exported snapshot's players are its header's nations", async () => {
+  const { header, snapshot } = await loadScenarioBundle(await scenarioBundle());
+  const read = readSnapshotHeader(snapshot);
+  const nations = header.nations.map(({ id, name }) => ({
+    id,
+    name,
+    clanTag: null,
+    type: PlayerType.Nation,
+  }));
+  expect(read.players).toEqual(nations);
+  expect(read.nations).toEqual(nations);
+  expect(read.humanIDs).toEqual([]);
+  // finalize gives every nation its NationExecution.
+  expect(read.executionPlayerIDs).toEqual(header.nations.map((n) => n.id));
+}, 30_000);
+
+test("the start path refuses a snapshot that can bring in a name the header lacks", async () => {
+  const loaded = await loadScenarioBundle(await scenarioBundle());
+  const { header } = loaded;
+  type Info = Record<string, unknown>;
+  type Root = {
+    game: { d: { nations: { spawnCell: unknown; playerInfo: Info }[] } };
+    execs: { t: string; d: Record<string, unknown> }[];
+  };
+  const tampered = async (edit: (root: Root) => void) => {
+    const root = decodeSnapshotValue(loaded.snapshot) as Root;
+    edit(root);
+    return encodeScenarioBundle({
+      ...loaded,
+      snapshot: encodeSnapshotValue(root),
+      header: {
+        scenario: header.scenario,
+        engineCommit: header.engineCommit,
+        nations: header.nations,
+      },
+    });
+  };
+  const unscreened = (root: Root) => ({
+    spawnCell: null,
+    playerInfo: {
+      ...root.game.d.nations[0].playerInfo,
+      id: "EVILNAT1",
+      name: "Unscreened",
+    },
+  });
+  const extraNation = await tampered((root) => {
+    root.game.d.nations.push(unscreened(root));
+  });
+  // A NationExecution that names its nation inline adds it on its first
+  // tick: the snapshot's players and nations still match the header.
+  const inlineNation = await tampered((root) => {
+    const rec = root.execs.find((e) => e.t === "Nation")!;
+    rec.d.nationIndex = null;
+    rec.d.nation = unscreened(root);
+  });
+  for (const [gzipped, why] of [
+    [extraNation, "nations aren't the header's"],
+    [inlineNation, "executions add a player"],
+  ] as const) {
+    const refused = await scenarioGameStart(gzipped, "EASTNAT1", {
+      username: "Tester",
+      clanTag: null,
+    }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ScenarioBundleError);
+    expect((refused as ScenarioBundleError).problem).toBe("malformed");
+    expect((refused as Error).message).toContain(why);
+  }
+
+  // Without the check, the inline nation would join the game.
+  const runner = await start(inlineNation, startInfo([], []));
+  expect(runner.game.hasPlayer("EVILNAT1")).toBe(false);
+  play(runner, 1);
+  expect(runner.game.player("EVILNAT1").name()).toBe("Unscreened");
+}, 30_000);
+
+test("the start path refuses a bundle whose header names other nations", async () => {
+  const loaded = await loadScenarioBundle(await scenarioBundle());
+  const { nations } = loaded.header;
+  const withNations = async (n: ScenarioBundleHeader["nations"]) =>
+    encodeScenarioBundle({
+      ...loaded,
+      header: {
+        scenario: loaded.header.scenario,
+        engineCommit: loaded.header.engineCommit,
+        nations: n,
+      },
+    });
+  const cases = [
+    nations.map((n, i) => (i === 0 ? { ...n, name: "Screened" } : n)),
+    nations.slice(1),
+    [...nations, { ...nations[0], id: "EXTRANAT" }],
+    [...nations].reverse(),
+  ];
+  for (const altered of cases) {
+    const refused = await scenarioGameStart(
+      await withNations(altered),
+      "EASTNAT1",
+      { username: "Tester", clanTag: null },
+    ).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ScenarioBundleError);
+    expect((refused as ScenarioBundleError).problem).toBe("malformed");
+    expect((refused as Error).message).toContain("aren't the header's nations");
+  }
+  // The same bundle re-encoded with its own nations still starts.
+  await expect(
+    scenarioGameStart(await withNations(nations), "EASTNAT1", {
+      username: "Tester",
+      clanTag: null,
+    }),
+  ).resolves.toBeDefined();
 }, 30_000);
 
 test("the start path refuses a bundle that isn't the version asked for", async () => {

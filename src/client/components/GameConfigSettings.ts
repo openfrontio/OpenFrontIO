@@ -1,6 +1,7 @@
 import {
   Difficulty,
   Duos,
+  type GameMapId,
   GameMapType,
   GameMode,
   HumansVsNations,
@@ -186,11 +187,13 @@ export interface ToggleOptionConfig {
 
 export interface GameConfigSettingsData {
   map: {
-    selected: GameMapType;
+    selected: GameMapId;
     useRandom: boolean;
     randomMapDivider?: boolean;
     showMedals?: boolean;
     mapWins?: Map<GameMapType, Set<Difficulty>>;
+    // The map picker's Custom tab; no tab without it.
+    customTab?: TemplateResult;
   };
   difficulty: {
     selected: Difficulty;
@@ -479,6 +482,7 @@ export class GameConfigSettings extends LitElement {
               .mapWins=${settings.map.mapWins ?? new Map()}
               .onSelectMap=${this.handleSelectMap}
               .onSelectRandom=${this.handleSelectRandom}
+              .customTab=${settings.map.customTab}
               .searchQuery=${this.mapSearchQuery}
             ></map-picker>`,
             undefined,

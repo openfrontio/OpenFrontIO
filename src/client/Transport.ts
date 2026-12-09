@@ -10,6 +10,7 @@ import {
 import {
   AllPlayersStats,
   ClientID,
+  CrowdControlGameEffect,
   Intent,
   Winner,
 } from "@openfront/engine-api/Schemas";
@@ -53,6 +54,7 @@ import { isDesktopShell } from "./DesktopShell";
 import { showInGameConfirm } from "./InGameModal";
 import {
   SendKickPlayerIntentEvent,
+  SendSetLobbyMapEvent,
   SendSetLobbyScenarioEvent,
   SendSpectateEvent,
   SendToggleGameStartTimer,
@@ -193,6 +195,14 @@ export class SendEmbargoAllIntentEvent implements GameEvent {
 
 export class SendDeleteUnitIntentEvent implements GameEvent {
   constructor(public readonly unitId: number) {}
+}
+
+export class SendCrowdControlIntentEvent implements GameEvent {
+  constructor(
+    public readonly effect: CrowdControlGameEffect,
+    public readonly durationSec?: number,
+    public readonly stop?: boolean,
+  ) {}
 }
 
 export class CancelAttackIntentEvent implements GameEvent {
@@ -374,6 +384,16 @@ export class Transport {
       this.onSendDeleteUnitIntent(e),
     );
 
+    this.subscribe(SendCrowdControlIntentEvent, (e) =>
+      this.sendIntent({
+        type: "crowd_control",
+        effect: e.effect,
+        seed: Math.floor(Math.random() * 0x1_0000_0000),
+        durationSec: e.durationSec,
+        stop: e.stop,
+      }),
+    );
+
     this.subscribe(SendKickPlayerIntentEvent, (e) =>
       this.onSendKickPlayerIntent(e),
     );
@@ -387,6 +407,9 @@ export class Transport {
     );
     this.subscribe(SendSetLobbyScenarioEvent, (e) =>
       this.sendIntent({ type: "set_lobby_scenario", scenario: e.scenario }),
+    );
+    this.subscribe(SendSetLobbyMapEvent, (e) =>
+      this.sendIntent({ type: "set_lobby_map", customMap: e.customMap }),
     );
     this.subscribe(SendSpectateEvent, (e) => {
       this.lobbyConfig.spectator = e.spectator;
@@ -812,6 +835,12 @@ export class Transport {
       window.clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
+  }
+
+  // False once the game connection is given up for good, after which
+  // intents are dropped.
+  public acceptsIntents(): boolean {
+    return !this.connectionRefused;
   }
 
   public turnComplete() {

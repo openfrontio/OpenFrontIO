@@ -2,6 +2,7 @@ import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
   CustomGameMap,
+  GameType,
   PlayerType,
   Structures,
   UnitType,
@@ -39,9 +40,12 @@ import { rememberAdmitted } from "./AdmittedLobbies";
 import { clearSavedLooks } from "./components/card/SavedLooks";
 import { MapLayerController } from "./controllers/MapLayerController";
 import { cancelPendingResume, setGameInProgress } from "./Cosmetics";
+import { CrowdControlController } from "./crowdcontrol/CrowdControlController";
+import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { isDesktopShell } from "./DesktopShell";
 import { GameHealth } from "./GameHealth";
 import { GameMetrics } from "./GameMetrics";
+import { GraphicsMonitor } from "./GraphicsMonitor";
 import { createRenderer, GameRenderer } from "./hud/GameRenderer";
 import {
   HUD_BUTTON_MAIN,
@@ -85,6 +89,7 @@ import {
 } from "./render/gl";
 import { ALL_UNIT_TYPES } from "./render/types";
 import {
+  loadLobbyMap,
   loadLobbyScenario,
   lobbyScenarioErrorKey,
   scenarioStartInfo,
@@ -286,6 +291,7 @@ export function joinLobby(
           message.lobby,
           message.myClientID,
           message.myFriends ?? [],
+          message.clanOverflowBlocked === true,
         ),
       );
       // Kept past game start for the in-game level badges.
@@ -317,6 +323,12 @@ export function joinLobby(
           console.warn("lobby: scenario download failed", e),
         );
       }
+      if (gameConfig?.customMap !== undefined) {
+        // A custom-map lobby's likewise.
+        loadLobbyMap(gameConfig.customMap).catch((e) =>
+          console.warn("lobby: custom map download failed", e),
+        );
+      }
       if (gameConfig === undefined || gameConfig.gameMap === CustomGameMap) {
         // No config in this broadcast — reset the debounce so a stale key /
         // streak can't prematurely trigger a preload on a later matching one.
@@ -340,7 +352,8 @@ export function joinLobby(
       console.log(
         `lobby: game prestarting: ${JSON.stringify(message, replacer)}`,
       );
-      // A Custom map is a scenario's, loaded with its bundle at start.
+      // A Custom map comes with a scenario's or a custom map's bundle,
+      // loaded at start.
       if (message.gameMap !== CustomGameMap) {
         void requestTerrainLoad(message.gameMap, message.gameMapSize);
       }
@@ -375,10 +388,34 @@ export function joinLobby(
         lobbyConfig.snapshot === undefined
           ? lobbyConfig.gameStartInfo?.scenario
           : undefined;
+      // A custom-map lobby's game, or a replay of a custom-map game, plays on
+      // the map version its config names. A singleplayer game's was loaded
+      // when it was picked.
+      const customMap =
+        lobbyConfig.snapshot === undefined &&
+        scenario === undefined &&
+        (lobbyConfig.gameRecord !== undefined ||
+          lobbyConfig.gameStartInfo?.config.gameType !== GameType.Singleplayer)
+          ? lobbyConfig.gameStartInfo?.config.customMap
+          : undefined;
       let scenarioFailed = false;
+      let customMapFailed = false;
       const scenarioSnapshot =
         scenario === undefined
-          ? Promise.resolve(undefined)
+          ? customMap === undefined
+            ? Promise.resolve(undefined)
+            : loadLobbyMap(customMap, true).then(
+                (bundle) => {
+                  // As for a scenario, below.
+                  if (lobbyStopped) throw new Error("lobby left");
+                  useScenarioMap(bundle);
+                  return undefined;
+                },
+                (e: unknown) => {
+                  customMapFailed = true;
+                  throw e;
+                },
+              )
           : loadLobbyScenario(scenario, true).then(
               ({ bundle, gameConfig }) => {
                 // Left while it downloaded: the map slot may be a newer
@@ -405,8 +442,11 @@ export function joinLobby(
             eventBus,
             transport,
             userSettings,
-            // A lobby map preloaded before the scenario was picked isn't it.
-            scenario === undefined ? terrainLoad : null,
+            // A lobby map preloaded before the scenario or custom map was
+            // picked isn't it.
+            scenario === undefined && customMap === undefined
+              ? terrainLoad
+              : null,
             terrainMapFileLoader,
             () => lobbyStopped,
             snapshot,
@@ -445,15 +485,18 @@ export function joinLobby(
             showGLGate(e.glStatus);
             return;
           }
-          if (scenarioFailed) {
+          if (scenarioFailed || customMapFailed) {
             showErrorModal(
               lobbyScenarioErrorKey(e),
               String(e),
               lobbyConfig.gameID,
               clientID,
-              true,
+              // The game can't run, so the dialog stays and offers Exit.
               false,
-              "scenario_picker.error.start_failed",
+              false,
+              scenarioFailed
+                ? "scenario_picker.error.start_failed"
+                : "custom_maps.start_failed",
             );
             return;
           }
@@ -665,10 +708,9 @@ function createWebGLView(
         mapHeight,
         unitTypes: [...ALL_UNIT_TYPES],
         players: [],
-        // Pre-allocate renderer textures for up to 1024 players. We add players
-        // dynamically via view.addPlayers() as they come in from the simulation,
-        // but the NamePass / palette / relation matrix all need a static upper
-        // bound at construction time.
+        // Pre-allocate NamePass textures for 1024 players. We add players
+        // dynamically via view.addPlayers() as they come in from the
+        // simulation; NamePass grows its textures if a game has more.
         maxPlayers: 1024,
       },
       terrainSource,
@@ -680,7 +722,11 @@ function createWebGLView(
     );
   } catch (e) {
     if (e instanceof GLUnavailableError) {
-      trackGLInit(e.glStatus, e.renderer);
+      trackGLInit({
+        status: e.glStatus,
+        renderer: e.renderer,
+        statusMessage: e.statusMessage,
+      });
     }
     // The renderer never took ownership of the canvas, so remove it here —
     // otherwise it lingers in the DOM holding a (possibly software) GL context.
@@ -690,14 +736,18 @@ function createWebGLView(
   // Fingerprint-capped context (#4357): the game runs, but the map may render
   // with black areas. Warn with fix instructions; the player can continue.
   if (view.glLimited) {
-    trackGLInit(
-      "limited",
-      view.glLimited.renderer,
-      view.glLimited.maxTextureSize,
-    );
+    trackGLInit({
+      status: "limited",
+      renderer: view.glLimited.renderer,
+      maxTextureSize: view.glLimited.maxTextureSize,
+    });
     showGLGate("limited");
   } else {
-    trackGLInit("ok", "");
+    trackGLInit({
+      status: "ok",
+      renderer: view.gpu?.renderer ?? "",
+      maxTextureSize: view.gpu?.maxTextureSize,
+    });
   }
 
   (window as unknown as { __webglView?: unknown }).__webglView = view;
@@ -801,6 +851,22 @@ function mountWebGLFrameLoop(
   return { builder, stopFrameLoop };
 }
 
+export function isClientGameSpectator(
+  lobbyConfig: Pick<LobbyConfig, "gameRecord" | "gameStartInfo" | "spectator">,
+  clientID: ClientID | undefined,
+): boolean {
+  if (
+    lobbyConfig.gameRecord === undefined &&
+    clientID !== undefined &&
+    lobbyConfig.gameStartInfo !== undefined
+  ) {
+    return !lobbyConfig.gameStartInfo.players.some(
+      (p) => p.clientID === clientID,
+    );
+  }
+  return lobbyConfig.spectator === true;
+}
+
 async function createClientGame(
   lobbyConfig: LobbyConfig,
   clientID: ClientID | undefined,
@@ -820,7 +886,7 @@ async function createClientGame(
     lobbyConfig.gameStartInfo.config,
     lobbyConfig.gameRecord !== undefined,
     lobbyConfig.gameStartInfo.listed,
-    lobbyConfig.spectator === true,
+    isClientGameSpectator(lobbyConfig, clientID),
   );
   let gameMap: TerrainMapData;
 
@@ -906,6 +972,13 @@ async function createClientGame(
       config,
       resolveRenderSettings(),
     );
+    const graphicsMonitor = new GraphicsMonitor(view, {
+      gameID: lobbyConfig.gameID,
+      map: String(lobbyConfig.gameStartInfo.config.gameMap),
+      players: () => gameView.playerViews().length,
+      tick: () => gameView.ticks(),
+    });
+    graphicsMonitor.start();
 
     const graphicsListenerAbort = new AbortController();
 
@@ -1017,6 +1090,7 @@ async function createClientGame(
     );
 
     const metrics = new GameMetrics(lobbyConfig.gameID, clientID);
+    metrics.gpuMB = () => graphicsMonitor.gpuMB();
     const health = new GameHealth();
     const { builder: webglBuilder, stopFrameLoop } = mountWebGLFrameLoop(
       gameMap,
@@ -1029,6 +1103,7 @@ async function createClientGame(
       (nowMs) => {
         metrics.recordFrame(nowMs);
         health.recordFrame(nowMs);
+        graphicsMonitor.onFrame();
       },
     );
 
@@ -1040,6 +1115,7 @@ async function createClientGame(
     const disposeRenderer = (): void => {
       if (rendererDisposed) return;
       rendererDisposed = true;
+      graphicsMonitor.stop();
       gameRenderer.dispose();
       stopFrameLoop();
       view.dispose();
@@ -1086,6 +1162,14 @@ async function createClientGame(
       disposeRenderer,
       metrics,
       health,
+      new CrowdControlController(
+        crowdControl(),
+        gameView,
+        eventBus,
+        gameRenderer.transformHandler,
+        glCanvas,
+        () => transport.acceptsIntents(),
+      ),
     );
   } catch (err) {
     soundManager.dispose();
@@ -1154,6 +1238,7 @@ export class ClientGameRunner {
     private disposeRenderer: (() => void) | null = null,
     private metrics: GameMetrics | null = null,
     private health: GameHealth = new GameHealth(),
+    private crowdControl: CrowdControlController | null = null,
   ) {
     this.lastMessageTime = Date.now();
   }
@@ -1224,6 +1309,7 @@ export class ClientGameRunner {
 
     this.renderer.initialize();
     this.input.initialize();
+    this.crowdControl?.start();
     this.worker.start((gu: GameUpdateViewData | ErrorUpdate) => {
       if (this.lobby.gameStartInfo === undefined) {
         throw new Error("missing gameStartInfo");
@@ -1477,6 +1563,7 @@ export class ClientGameRunner {
     // page reload stacked a second live handler on top. Idempotent, like the
     // disposals around it.
     this.input.destroy();
+    this.crowdControl?.stop();
     this.disposeRenderer?.();
     // Terminate the worker even if the runner never started (a lobby left while
     // it was loading), otherwise nothing else would ever stop it. Idempotent.

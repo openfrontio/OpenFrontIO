@@ -511,6 +511,13 @@ export class GameImpl implements Game {
       request,
     );
 
+    // Lift the embargoes attacks created; manual ones stay. Here rather than in
+    // AllianceRequestExecution so alliances nations and tribes accept lift them too.
+    if (requestor.hasEmbargoAgainst(recipient))
+      requestor.endTemporaryEmbargo(recipient);
+    if (recipient.hasEmbargoAgainst(requestor))
+      recipient.endTemporaryEmbargo(requestor);
+
     this.addUpdate({
       type: GameUpdateType.AllianceRequestReply,
       request: request.toUpdate(),
@@ -970,6 +977,13 @@ export class GameImpl implements Game {
     return this.player(id);
   }
 
+  /**
+   * A scenario bundle's players must all be ones the API screened, so an
+   * execution that adds players is one a restored snapshot can bring a new
+   * name in by: readSnapshotHeader lists their players (executionPlayerIDs)
+   * for the client's checkSnapshotNations. tests/core/snapshot/PlayerAdders
+   * fails when another execution starts calling this.
+   */
   addPlayer(playerInfo: PlayerInfo, team: Team | null = null): Player {
     const player = new PlayerImpl(
       this,
@@ -984,9 +998,12 @@ export class GameImpl implements Game {
     return player;
   }
 
-  /** Scenario editor: a nation with no spawn, which gets land by set_owner. */
-  addNation(info: PlayerInfo): Player {
-    const player = this.addPlayer(info);
+  /**
+   * A nation with no spawn cell, which gets its land some other way: the
+   * scenario editor's set_owner, or Crowd Control's rebels.
+   */
+  addNation(info: PlayerInfo, team: Team | null = null): Player {
+    const player = this.addPlayer(info, team);
     this._nations.push(new Nation(undefined, info));
     return player;
   }
