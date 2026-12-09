@@ -398,6 +398,10 @@ export const SafeString = z
   )
   .max(1000);
 
+// An emoji's index in flattenedEmojiTable is what goes on the wire and into
+// replays: only append, never reorder. Rows need not be full; nothing reads
+// the table by row and column. Each emoji also needs a cell in
+// resources/atlases/emoji-atlas-meta.json, or no bubble is drawn in game.
 export const emojiTable = [
   ["😀", "😊", "🥰", "😇", "😎"],
   ["😞", "🥺", "😭", "😱", "😡"],
@@ -411,7 +415,7 @@ export const emojiTable = [
   ["↙️", "⬇️", "↘️", "❤️", "💔"],
   ["💰", "⚓", "⛵", "🏡", "🛡️"],
   ["🏭", "🚂", "❓", "🐔", "🐀"],
-  ["🐈‍⬛"],
+  ["🐈"],
 ] as const;
 
 // 2d to 1d array

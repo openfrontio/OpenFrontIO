@@ -31,7 +31,6 @@ export const emojiSections: readonly EmojiSection[] = [
       "🥱",
       "🫡",
       "🤦‍♂️",
-      "🐈‍⬛",
     ],
   },
   {
@@ -58,6 +57,7 @@ export const emojiSections: readonly EmojiSection[] = [
       "🚂",
       "🐔",
       "🐀",
+      "🐈",
     ],
   },
   {
