@@ -26,7 +26,10 @@ import { unsafeHTML, UnsafeHTMLDirective } from "lit/directives/unsafe-html.js";
 import "../../components/OfIcon";
 import type { OfIconName } from "../../components/OfIcon";
 import { Controller } from "../../Controller";
-import { SendAllianceRequestIntentEvent } from "../../Transport";
+import {
+  SendAllianceExtensionIntentEvent,
+  SendAllianceRequestIntentEvent,
+} from "../../Transport";
 import { UserSettings } from "../../UserSettings";
 import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 
@@ -47,6 +50,7 @@ import { requestTicksLeft, ticksToSeconds } from "../GameTicks";
 import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
+import { allianceRenewals } from "./AllianceRenewals";
 import {
   asBigInt,
   asNumber,
@@ -88,6 +92,11 @@ interface GameEvent {
    * request: the tick it was made. The row then lives as long as it does.
    */
   requestedAt?: number;
+  /**
+   * Set on the row saying I asked to renew an alliance, until my ally
+   * answers: the alliance's ID.
+   */
+  renewing?: number;
   /**
    * The line read out when the event arrived. Kept apart from the
    * description, so a missile line's new count is not read out again when
@@ -495,6 +504,7 @@ export class EventsDisplay extends LitElement implements Controller {
   private allianceConfirmationUnsub: (() => void) | null = null;
   private onAllianceRequestSentConfirmationBound =
     this.onAllianceRequestSentConfirmation.bind(this);
+  private onRenewSentBound = this.onRenewSent.bind(this);
 
   private unsubscribeBus(): void {
     this.allianceConfirmationUnsub?.();
@@ -510,11 +520,15 @@ export class EventsDisplay extends LitElement implements Controller {
         SendAllianceRequestIntentEvent,
         this.onAllianceRequestSentConfirmationBound,
       );
-      this.allianceConfirmationUnsub = () =>
+      // The renewal card, the radial menu and the ally key all send this.
+      bus.on(SendAllianceExtensionIntentEvent, this.onRenewSentBound);
+      this.allianceConfirmationUnsub = () => {
         bus.off?.(
           SendAllianceRequestIntentEvent,
           this.onAllianceRequestSentConfirmationBound,
         );
+        bus.off?.(SendAllianceExtensionIntentEvent, this.onRenewSentBound);
+      };
     }
     return () => {
       if (gen === this.initGeneration) {
@@ -561,6 +575,36 @@ export class EventsDisplay extends LitElement implements Controller {
     });
   }
 
+  // I asked to renew an alliance: a small row says so until my ally
+  // answers. None when they already asked: the game renews it at once and
+  // says so itself. One per alliance, from whichever control sent it.
+  private onRenewSent(e: SendAllianceExtensionIntentEvent) {
+    const renewals = allianceRenewals(this.game);
+    const alliance = renewals.allianceWith(e.recipient);
+    if (alliance === undefined || renewals.allyAgreed(alliance)) return;
+    if (this.events.some((event) => event.renewing === alliance.id)) return;
+    this.addEvent({
+      ...sentence(
+        "events_display.renew_waiting",
+        { name: e.recipient.displayName() },
+        ["name"],
+      ),
+      type: MessageType.RENEW_ALLIANCE,
+      icon: "hourglass",
+      minor: true,
+      createdAt: this.game.ticks(),
+      focusID: e.recipient.smallID(),
+      renewing: alliance.id,
+    });
+  }
+
+  // Takes rows out at once, when a new row takes their place.
+  private dropRows(drop: (event: GameEvent) => boolean) {
+    if (!this.events.some(drop)) return;
+    this.events = this.events.filter((event) => !drop(event));
+    this.requestUpdate();
+  }
+
   tick() {
     this.active = true;
 
@@ -598,6 +642,7 @@ export class EventsDisplay extends LitElement implements Controller {
 
     const firstNewID = this.nextEventID;
     const updates = this.game.updatesSinceLastTick();
+    allianceRenewals(this.game).read(updates);
     if (updates) {
       for (const [ut, fn] of this.updateMap) {
         updates[ut]?.forEach(fn as (event: unknown) => void);
@@ -624,6 +669,10 @@ export class EventsDisplay extends LitElement implements Controller {
       event.joined = false;
     }
 
+    // The alliances a renewal row can still be waiting on.
+    const alliances = this.events.some((event) => event.renewing !== undefined)
+      ? new Set(myPlayer.alliances().map((alliance) => alliance.id))
+      : undefined;
     let remainingEvents = this.events.filter((event) => {
       const age = this.game.ticks() - lastNews(event);
       // A negative age is an event from later in the game: the replay
@@ -641,6 +690,9 @@ export class EventsDisplay extends LitElement implements Controller {
       }
       if (event.requestedAt !== undefined) {
         return age >= 0 && this.isRequestOpen(event);
+      }
+      if (event.renewing !== undefined && !alliances?.has(event.renewing)) {
+        return false;
       }
       const isInboundWarning =
         event.type === MessageType.NUKE_INBOUND ||
@@ -1023,6 +1075,18 @@ export class EventsDisplay extends LitElement implements Controller {
       return;
     }
 
+    // The renewal I asked for: this row takes the place of the one that
+    // waited for it.
+    if (
+      event.message === "events_display.alliance_renewed" &&
+      event.focusPlayerID !== undefined
+    ) {
+      this.dropRows(
+        (row) =>
+          row.renewing !== undefined && row.focusID === event.focusPlayerID,
+      );
+    }
+
     this.addEvent({
       ...this.messageLine(event),
       createdAt: this.game.ticks(),
@@ -1311,6 +1375,7 @@ export class EventsDisplay extends LitElement implements Controller {
   onBrokeAllianceEvent(update: BrokeAllianceUpdate) {
     const myPlayer = this.game.myPlayer();
     if (!myPlayer) return;
+    this.dropRows((row) => row.renewing === update.allianceID);
 
     const betrayed = this.game.playerBySmallID(update.betrayedID) as PlayerView;
     const traitor = this.game.playerBySmallID(update.traitorID) as PlayerView;
@@ -1377,6 +1442,13 @@ export class EventsDisplay extends LitElement implements Controller {
     if (otherID === null) return;
     const other = this.game.playerBySmallID(otherID) as PlayerView;
     if (!other || !myPlayer.isAlive() || !other.isAlive()) return;
+
+    // This row takes the place of the one that waited for a renewal. With
+    // no row to take it, the waiting row folds away once the alliance is
+    // gone, as any row does.
+    this.dropRows(
+      (row) => row.renewing !== undefined && row.focusID === otherID,
+    );
 
     this.addEvent({
       ...sentence(

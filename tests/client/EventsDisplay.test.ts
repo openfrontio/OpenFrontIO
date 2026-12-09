@@ -4,6 +4,7 @@ import { MessageType } from "@openfront/engine-api/game/GameTypes";
 import {
   AllianceRequestReplyUpdate,
   AllianceRequestUpdate,
+  AllianceView,
   DisplayMessageUpdate,
   DonateEventUpdate,
   EmojiUpdate,
@@ -21,7 +22,10 @@ import {
   GoToPlayerEvent,
   GoToUnitEvent,
 } from "../../src/client/TransformHandler";
-import { SendAllianceRequestIntentEvent } from "../../src/client/Transport";
+import {
+  SendAllianceExtensionIntentEvent,
+  SendAllianceRequestIntentEvent,
+} from "../../src/client/Transport";
 import type { GameView, PlayerView, UnitView } from "../../src/client/view";
 
 const ME = 1;
@@ -38,8 +42,13 @@ function player(smallID: number) {
     isTraitor: () => false,
     getTraitorRemainingTicks: () => 0,
     isRequestingAllianceWith: () => false,
+    isDisconnected: () => false,
+    // My alliances, as the renewal rows read them.
+    alliances: () => (smallID === ME ? myAlliances : []),
   };
 }
+
+let myAlliances: AllianceView[] = [];
 
 let players: Map<number, ReturnType<typeof player>>;
 
@@ -118,6 +127,7 @@ describe("events-display", () => {
       translations: {
         "common.duration_second_short": "s",
         "events_display.alliance_accepted": "accepted",
+        "events_display.alliance_renewed": en.events_display.alliance_renewed,
         "events_display.alliance_rejected": "rejected",
         "events_display.alliance_request_sent":
           "Alliance request sent to {name}.",
@@ -138,6 +148,7 @@ describe("events-display", () => {
         // Emoji first, as some languages put it.
         "events_display.sent_emoji": "{emoji} sent to {name}",
         "events_display.sent_emoji_all": "Sent everyone: {emoji}",
+        "events_display.renew_waiting": en.events_display.renew_waiting,
         "events_display.received_gold_from_player":
           "Received {gold} gold from {name}",
         "events_display.trade_ship_captured":
@@ -157,6 +168,7 @@ describe("events-display", () => {
     ]);
     ticks = 0;
     updates = null;
+    myAlliances = [];
     replay = false;
     catchingUp = false;
     goTo = [];
@@ -184,6 +196,7 @@ describe("events-display", () => {
         isReplay: () => replay,
         traitorDuration: () => 300,
         allianceRequestDuration: () => 200,
+        allianceExtensionPromptOffset: () => 300,
       }),
     } as unknown as GameView;
     document.body.appendChild(display);
@@ -1649,6 +1662,218 @@ describe("events-display", () => {
       others.request = { ...others.request, recipientID: 3 };
       updates = { [GameUpdateType.AllianceRequestReply]: [others] };
       await advanceTo(5);
+
+      expect(rows()).toEqual([]);
+    });
+  });
+
+  describe("my request to renew an alliance", () => {
+    const WAITING = "You asked Player2 to renew: waiting for their answer";
+    const waiting = () =>
+      rows().filter((row) => row.textContent?.includes(WAITING));
+    const icon = (row: HTMLElement) =>
+      row.querySelector("of-icon")?.getAttribute("name");
+    // What the renewal card, the radial menu and the ally key all send.
+    const renew = () =>
+      display.eventBus.emit(
+        new SendAllianceExtensionIntentEvent(
+          players.get(ENEMY) as unknown as PlayerView,
+        ),
+      );
+    const allyAsked = () => ({
+      [GameUpdateType.AllianceExtension]: [
+        {
+          type: GameUpdateType.AllianceExtension,
+          playerID: ENEMY,
+          allianceID: 7,
+        },
+      ],
+    });
+    const renewed = (): DisplayMessageUpdate => ({
+      type: GameUpdateType.DisplayEvent,
+      message: "events_display.alliance_renewed",
+      messageType: MessageType.ALLIANCE_ACCEPTED,
+      playerID: ME,
+      params: { name: "Player2" },
+      focusPlayerID: ENEMY,
+    });
+
+    beforeEach(async () => {
+      display.init();
+      // 25 seconds left: the renewal window opened at 950.
+      myAlliances = [
+        {
+          id: 7,
+          other: "p2",
+          createdAt: 0,
+          expiresAt: 1250,
+          hasExtensionRequest: true,
+        },
+      ];
+      await advanceTo(1000);
+    });
+
+    it("says that I asked, as a small row with the hourglass", async () => {
+      renew();
+      await advanceTo(1001);
+
+      expect(rows()).toEqual(waiting());
+      expect(waiting()).toHaveLength(1);
+      expect(waiting()[0].dataset.tier).toBe("routine");
+      expect(icon(waiting()[0])).toBe("hourglass");
+      expect(waiting()[0].querySelector("strong")?.textContent).toBe("Player2");
+    });
+
+    it("keeps one row for the alliance, however often I ask", async () => {
+      renew();
+      renew();
+      await advanceTo(1001);
+      renew();
+      await advanceTo(1002);
+
+      expect(rows()).toEqual(waiting());
+      expect(waiting()).toHaveLength(1);
+    });
+
+    it("gives way at once to the renewal, a small row too", async () => {
+      renew();
+      await advanceTo(1001);
+
+      updates = { [GameUpdateType.DisplayEvent]: [renewed()] };
+      await advanceTo(1002);
+
+      expect(waiting()).toEqual([]);
+      expect(leaving()).toEqual([]);
+      expect(rows().map((row) => row.textContent?.trim())).toEqual([
+        "Your alliance with Player2 has been renewed",
+      ]);
+      expect(rows()[0].dataset.tier).toBe("routine");
+    });
+
+    it("stays when another alliance is renewed", async () => {
+      players.set(3, player(3));
+      renew();
+      await advanceTo(1001);
+
+      updates = {
+        [GameUpdateType.DisplayEvent]: [{ ...renewed(), focusPlayerID: 3 }],
+      };
+      await advanceTo(1002);
+
+      expect(waiting()).toHaveLength(1);
+    });
+
+    it("goes when the alliance expires", async () => {
+      renew();
+      await advanceTo(1001);
+
+      myAlliances = [];
+      updates = {
+        [GameUpdateType.AllianceExpired]: [
+          {
+            type: GameUpdateType.AllianceExpired,
+            player1ID: ME,
+            player2ID: ENEMY,
+          },
+        ],
+      };
+      await advanceTo(1250);
+
+      expect(waiting()).toEqual([]);
+      expect(leaving()).toEqual([]);
+    });
+
+    it("folds away when the alliance ends with my ally dead, with no row to replace it", async () => {
+      renew();
+      await advanceTo(1001);
+      const row = waiting()[0];
+
+      players.get(ENEMY)!.isAlive = () => false;
+      myAlliances = [];
+      updates = {
+        [GameUpdateType.AllianceExpired]: [
+          {
+            type: GameUpdateType.AllianceExpired,
+            player1ID: ME,
+            player2ID: ENEMY,
+          },
+        ],
+      };
+      await advanceTo(1002);
+
+      expect(rows()).toEqual([]);
+      expect(leaving()).toEqual([row]);
+    });
+
+    it("goes when the alliance breaks", async () => {
+      renew();
+      await advanceTo(1001);
+
+      myAlliances = [];
+      updates = {
+        [GameUpdateType.BrokeAlliance]: [
+          {
+            type: GameUpdateType.BrokeAlliance,
+            traitorID: ENEMY,
+            betrayedID: ME,
+            allianceID: 7,
+          },
+        ],
+      };
+      await advanceTo(1002);
+
+      expect(waiting()).toEqual([]);
+      expect(leaving()).toEqual([]);
+      expect(rows()).toHaveLength(1);
+    });
+
+    it("goes when the alliance is gone without a word", async () => {
+      renew();
+      await advanceTo(1001);
+
+      myAlliances = [];
+      await advanceTo(1002);
+
+      expect(waiting()).toEqual([]);
+    });
+
+    it("lives as long as any row", async () => {
+      renew();
+      await advanceTo(1079);
+      expect(waiting()).toHaveLength(1);
+
+      await advanceTo(1080);
+      expect(waiting()).toEqual([]);
+    });
+
+    it("adds no row when my ally already asked", async () => {
+      updates = allyAsked();
+      await advanceTo(1001);
+
+      renew();
+      await advanceTo(1002);
+
+      expect(rows()).toEqual([]);
+    });
+
+    it("does not count what my ally asked in the last window", async () => {
+      updates = allyAsked();
+      await advanceTo(1001);
+      // Renewed at 1001 for another 3000 ticks, and in its window again.
+      myAlliances = [{ ...myAlliances[0], expiresAt: 4001 }];
+      await advanceTo(1002);
+      await advanceTo(3800);
+
+      renew();
+      await advanceTo(3801);
+
+      expect(waiting()).toHaveLength(1);
+    });
+
+    it("adds no row for a player I am not allied with", async () => {
+      myAlliances = [];
+      renew();
+      await advanceTo(1001);
 
       expect(rows()).toEqual([]);
     });

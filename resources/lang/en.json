@@ -1364,6 +1364,7 @@
     "received_troops_from_player": "Received {troops} troops from {name}",
     "reject_alliance": "Reject",
     "renew_alliance": "Request to renew",
+    "renew_waiting": "You asked {name} to renew: waiting for their answer",
     "request_alliance": "{name} requests an alliance!",
     "request_expired": "The alliance request from {name} expired",
     "retreating": "retreating",
