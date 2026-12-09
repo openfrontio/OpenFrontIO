@@ -12,6 +12,7 @@ import {
 import {
   CosmeticPack,
   Cosmetics,
+  Pattern,
   Product,
   Subscription,
 } from "@openfront/shared/CosmeticSchemas";
@@ -25,6 +26,7 @@ import {
   type CardStoreGrid,
   cardStoreItems,
 } from "./components/card/CardStoreGrid";
+import "./components/ColourSetOfferBadge";
 import "./components/CosmeticCard";
 import type { CosmeticCard } from "./components/CosmeticCard";
 import {
@@ -172,6 +174,10 @@ function isFeaturedSection(
 // as featured/deal, not flash, so it carries a marker of its own). Not the
 // deal slot's owned strip or rollover placeholder, which show no price.
 const FLASH_EXPOSURE_SELECTOR = "[data-store-flash], [data-featured-deal-hero]";
+
+// The colour-set badge in a flash hero, under its buy button. Hidden while
+// it renders nothing (no open offer), so it adds no gap.
+const HERO_BADGE_CLASS = "block w-full max-w-xs empty:hidden";
 
 // How many cards a Featured row holds: one row at every width, 2 cards on
 // phones, 3 from Tailwind's sm and 4 from its xl. Without matchMedia, 4.
@@ -1041,6 +1047,20 @@ export class StoreModal extends BaseModal {
     return this.renderPurchaseAction(active, userHasSubscription);
   }
 
+  // A pattern's colour-set offer, while one is open (the badge renders
+  // nothing otherwise).
+  private renderColourSetBadge(
+    active: ResolvedCosmetic,
+    cls = "",
+  ): TemplateResult | typeof nothing {
+    if (active.type !== "pattern" || active.cosmetic === null) return nothing;
+    return html`<colour-set-offer-badge
+      class=${cls}
+      .pattern=${active.cosmetic as Pattern}
+      .palettes=${this.cosmetics?.colorPalettes ?? {}}
+    ></colour-set-offer-badge>`;
+  }
+
   private renderCosmeticCards(
     groups: readonly (readonly ResolvedCosmetic[])[] = this.visibleGroups,
     userHasSubscription = false,
@@ -1053,7 +1073,7 @@ export class StoreModal extends BaseModal {
       const focused = group.find((item) => item.key === this.inspected?.key);
       const active = focused ?? group[0];
       const action = withAction
-        ? this.renderCardAction(active, userHasSubscription)
+        ? html`${this.renderCardAction(active, userHasSubscription)}${this.renderColourSetBadge(active)}`
         : nothing;
       return html`<cosmetic-card
         data-store-product
@@ -1399,6 +1419,7 @@ export class StoreModal extends BaseModal {
           >
             ${this.renderCardAction(active, false)}
           </div>
+          ${this.renderColourSetBadge(active, HERO_BADGE_CLASS)}
           ${countdown("text-xl sm:text-2xl")}
           <span data-featured-deal-at class="text-xs text-dawn-blue"
             >${translateText("store.featured_next_deal_at", {
@@ -1435,6 +1456,8 @@ export class StoreModal extends BaseModal {
         >
           ${this.renderCardAction(active, false)}
         </div>
+        <!-- Beside the buy button, not on the card, which has no action. -->
+        ${this.renderColourSetBadge(active, HERO_BADGE_CLASS)}
         ${countdown("text-2xl")}
       </div>
     </section>`;
