@@ -1353,6 +1353,7 @@
     "missile_intercepted_count_hydrogen": "SAM intercepted {count, plural, one {# hydrogen bomb} other {# hydrogen bombs}}",
     "missile_intercepted_count_mirv": "SAM intercepted {count, plural, one {# MIRV warhead} other {# MIRV warheads}}",
     "naval_invasion_inbound": "Naval invasion incoming from {name} ({troops})",
+    "naval_invasion_inbound_count": "{name}: {count, plural, one {# naval invasion} other {# naval invasions}}, {troops}",
     "no_boats_available": "No boats available, max {max}",
     "other_players_count": "{count, plural, one {# other} other {# others}}",
     "received_gold_from_captured_ship": "Received {gold} gold from ship captured from {name}",

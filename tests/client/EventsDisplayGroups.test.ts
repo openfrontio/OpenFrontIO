@@ -4,6 +4,7 @@ import { MessageType, PlayerType } from "@openfront/engine-api/game/GameTypes";
 import {
   DisplayMessageUpdate,
   GameUpdateType,
+  UnitIncomingUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
 import { renderNumber } from "@openfront/engine-lib/Format";
 import { EventBus } from "@openfront/shared/EventBus";
@@ -62,6 +63,8 @@ describe("events-display groups", () => {
   let players: Map<number, ReturnType<typeof player>>;
   let goTo: number[];
   let goToUnit: number[];
+  // The units the game knows, by ID: boats at sea while active.
+  let units: Map<number, { active: boolean; owner: number; troops: number }>;
 
   // The rows in the feed, not those folding away after it.
   const rows = () => [
@@ -138,6 +141,7 @@ describe("events-display groups", () => {
     viewer = ME;
     goTo = [];
     goToUnit = [];
+    units = new Map();
     const eventBus = new EventBus();
     eventBus.on(GoToPlayerEvent, (e) => goTo.push(e.player.smallID()));
     eventBus.on(GoToUnitEvent, (e) => goToUnit.push(e.unit.id()));
@@ -151,7 +155,15 @@ describe("events-display groups", () => {
       myPlayer: () => players.get(viewer),
       playerBySmallID: (id: number) => players.get(id),
       player: (id: string) => [...players.values()].find((p) => p.id() === id),
-      unit: (id: number) => ({ id: () => id, isActive: () => false }),
+      unit: (id: number) => {
+        const unit = units.get(id);
+        return {
+          id: () => id,
+          isActive: () => unit?.active ?? false,
+          owner: () => players.get(unit?.owner ?? ENEMY),
+          troops: () => unit?.troops ?? 0,
+        };
+      },
       updatesSinceLastTick: () => {
         const since = updates;
         updates = null;
@@ -483,6 +495,124 @@ describe("events-display groups", () => {
 
       rows()[0].querySelector("button")!.click();
       expect(goTo).toEqual([ENEMY]);
+    });
+  });
+
+  describe("naval invasions", () => {
+    // A boat sets out for me: the game knows it, then warns me.
+    function sent(id: number, owner: number, troops: number) {
+      units.set(id, { active: true, owner, troops });
+      const warning: UnitIncomingUpdate = {
+        type: GameUpdateType.UnitIncoming,
+        unitID: id,
+        message: "events_display.naval_invasion_inbound",
+        messageType: MessageType.NAVAL_INVASION_INBOUND,
+        playerID: viewer,
+      };
+      return warning;
+    }
+    const incoming = (...list: UnitIncomingUpdate[]) => ({
+      [GameUpdateType.UnitIncoming]: list,
+    });
+    const landed = (id: number) => (units.get(id)!.active = false);
+
+    it("keeps one boat's sentence", async () => {
+      await arrive(1, incoming(sent(10, ENEMY, 21_000)));
+
+      expect(texts()).toEqual(["Naval invasion incoming from Player2 (2.10K)"]);
+    });
+
+    it("counts one sender's boats on one row and adds up their troops", async () => {
+      await arrive(1, incoming(sent(10, ENEMY, 21_000)));
+      await arrive(15, incoming(sent(11, OTHER, 31_000)));
+      await arrive(25, incoming(sent(12, ENEMY, 24_000)));
+      await arrive(85, incoming(sent(13, ENEMY, 30_000)));
+
+      expect(texts()).toEqual([
+        "Player2: 3 naval invasions, 7.50K",
+        "Naval invasion incoming from Player3 (3.10K)",
+      ]);
+      const row = rowSaying("3 naval invasions");
+      expect(row.dataset.tier).toBe("important");
+      expect(strong(row)).toEqual(["Player2", "7.50K"]);
+    });
+
+    it("keeps its count as boats land, and goes when the last one lands", async () => {
+      await arrive(
+        1,
+        incoming(sent(10, ENEMY, 10_000), sent(11, ENEMY, 10_000)),
+      );
+      landed(10);
+      await arrive(2);
+      expect(texts()).toEqual(["Player2: 2 naval invasions, 2.00K"]);
+
+      landed(11);
+      await arrive(3);
+      expect(rows()).toHaveLength(0);
+
+      // The next boat starts a row of its own.
+      await arrive(4, incoming(sent(12, ENEMY, 10_000)));
+      expect(texts()).toEqual(["Naval invasion incoming from Player2 (1.00K)"]);
+    });
+
+    it("goes a row's life after the last boat sent, even with boats at sea", async () => {
+      await arrive(1, incoming(sent(10, ENEMY, 10_000)));
+      await arrive(30, incoming(sent(11, ENEMY, 10_000)));
+      await arrive(109);
+      expect(rows()).toHaveLength(1);
+
+      await arrive(110);
+      expect(rows()).toHaveLength(0);
+    });
+
+    it("goes to the newest boat still at sea", async () => {
+      await arrive(1, incoming(sent(10, ENEMY, 10_000)));
+      await arrive(2, incoming(sent(11, ENEMY, 10_000)));
+      rows()[0].querySelector("button")!.click();
+      expect(goToUnit).toEqual([11]);
+
+      landed(11);
+      await arrive(3);
+      rows()[0].querySelector("button")!.click();
+      expect(goToUnit).toEqual([11, 10]);
+    });
+
+    it("adds up the troops a replay's boats give, and runs the rest of the tick", async () => {
+      replay = true;
+      // A replay keeps troops as plain numbers, not always whole, and a
+      // boat it has no record of has none.
+      const missing = sent(11, ENEMY, 0);
+      units.get(11)!.troops = undefined as unknown as number;
+      await arrive(1, {
+        [GameUpdateType.UnitIncoming]: [
+          sent(10, ENEMY, 21_000.5),
+          missing,
+          sent(12, ENEMY, 9_000),
+        ],
+        [GameUpdateType.Emoji]: [
+          {
+            type: GameUpdateType.Emoji,
+            emoji: {
+              message: "😂",
+              senderID: OTHER,
+              recipientID: ME,
+              createdAt: 0,
+            },
+          },
+        ],
+      });
+
+      expect(texts()).toContain("Player2: 3 naval invasions, 3.00K");
+      expect(texts()).toContain("Player3: 😂");
+    });
+
+    it("reads the row out once, not again as boats join it", async () => {
+      await arrive(1, incoming(sent(10, ENEMY, 10_000)));
+      const line = log().querySelector("p");
+      await arrive(2, incoming(sent(11, ENEMY, 10_000)));
+
+      expect(said()).toEqual(["Naval invasion incoming from Player2 (1.00K)"]);
+      expect(log().querySelector("p")).toBe(line);
     });
   });
 });

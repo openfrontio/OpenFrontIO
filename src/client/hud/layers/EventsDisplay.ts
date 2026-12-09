@@ -45,6 +45,7 @@ import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
 import {
   asBigInt,
+  asNumber,
   EventGroup,
   groupKey,
   joinGroup,
@@ -118,6 +119,13 @@ interface Conquests {
 interface ShipsLost {
   warships: number;
   boats: number;
+}
+
+/** One sender's boats sent at me lately: the troops they set out with. */
+interface NavalInvasions {
+  /** Every boat in the group, landed or not, the newest last. */
+  boats: UnitView[];
+  troops: number;
 }
 
 /** What a group's row shows: its sentence, and where a click on it goes. */
@@ -608,6 +616,12 @@ export class EventsDisplay extends LitElement implements Controller {
       if (event.missileGroup) {
         return this.keepMissileGroup(event, expired);
       }
+      if (
+        event.group !== undefined &&
+        event.type === MessageType.NAVAL_INVASION_INBOUND
+      ) {
+        return this.keepNavalGroup(event, expired);
+      }
       if (event.requestedAt !== undefined) {
         return age >= 0 && this.isRequestOpen(event);
       }
@@ -739,6 +753,18 @@ export class EventsDisplay extends LitElement implements Controller {
       event.unitView = group.units[0];
       Object.assign(event, this.missileGroupSentence(group));
     }
+    return true;
+  }
+
+  // A naval invasion row stays while one of its boats is still at sea, a
+  // row's life from the last boat sent at most. A click goes to the newest
+  // boat still at sea. Its count and troops are those sent: a boat landing
+  // does not lower them.
+  private keepNavalGroup(event: GameEvent, expired: boolean): boolean {
+    const { boats } = event.group!.data as NavalInvasions;
+    const atSea = boats.filter((boat) => boat.isActive());
+    if (expired || atSea.length === 0) return false;
+    event.unitView = atSea[atSea.length - 1];
     return true;
   }
 
@@ -1464,6 +1490,14 @@ export class EventsDisplay extends LitElement implements Controller {
     }
 
     const unitView = this.game.unit(event.unitID);
+    if (
+      unitView &&
+      event.message === "events_display.naval_invasion_inbound" &&
+      event.messageType === MessageType.NAVAL_INVASION_INBOUND
+    ) {
+      this.addNavalInvasion(unitView, event.message);
+      return;
+    }
     const countKey = INBOUND_MISSILE_COUNT_KEYS[event.message];
     if (unitView && countKey) {
       this.addInboundMissile(
@@ -1496,6 +1530,40 @@ export class EventsDisplay extends LitElement implements Controller {
       createdAt: this.game.ticks(),
       unitView: unitView,
     });
+  }
+
+  // The boats one sender sends at me close together share one row that
+  // counts them and adds up their troops, and stays while one of them is at
+  // sea. One boat keeps its own sentence. It stays important.
+  private addNavalInvasion(boat: UnitView, messageKey: string) {
+    const sender = boat.owner();
+    const name = sender.displayName();
+    this.addToGroup<NavalInvasions>(
+      groupKey(messageKey, sender.smallID()),
+      () => ({ boats: [], troops: 0 }),
+      (invasions) => {
+        invasions.boats.push(boat);
+        // A replay's boats read their troops from its own records.
+        invasions.troops += asNumber(boat.troops());
+      },
+      (group) => {
+        const troops = renderTroops(group.data.troops);
+        const line =
+          group.count === 1
+            ? sentence(messageKey, { name, troops }, ["name", "troops"])
+            : sentence(
+                "events_display.naval_invasion_inbound_count",
+                { name, count: group.count, troops },
+                ["name", "troops"],
+              );
+        return { ...line, unitView: boat };
+      },
+      {
+        type: MessageType.NAVAL_INVASION_INBOUND,
+        unsafeDescription: false,
+        highlight: true,
+      },
+    );
   }
 
   private getEventDescription(
