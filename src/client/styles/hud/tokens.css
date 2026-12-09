@@ -282,6 +282,22 @@
     forwards;
   --animate-card-declined-still: card-fold 120ms steps(1, jump-end) 280ms
     forwards;
+  /* An alliance card whose question went (it lapsed, was withdrawn, or its
+     alliance ended) is greyed out by ActionableEvents at once, then fades
+     over 1 s and leaves an empty space of its height. ActionableEvents
+     empties it when the fade ends, and closes the space (card-close) once
+     the pointer is off the cards; both ends drive it, no timer. */
+  --animate-card-ended: card-ended 1s ease-in 300ms forwards;
+  @keyframes card-ended {
+    to {
+      opacity: 0;
+    }
+  }
+  --animate-card-close: card-fold 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  /* Reduced motion: the grey card goes in one step, with no fade, and the
+     space closes at once; the animations still end. */
+  --animate-card-ended-still: card-ended 1s steps(1, jump-end) 300ms forwards;
+  --animate-card-close-still: card-fold 1ms steps(1, jump-start) forwards;
   /* The icon of the button that answered pops once, as the other buttons
      close up around it. */
   --animate-card-answer-pop: card-answer-pop 160ms

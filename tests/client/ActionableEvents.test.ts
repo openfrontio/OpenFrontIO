@@ -119,6 +119,8 @@ describe("actionable-events", () => {
     (langSelector as any).translations = {
       "events_display.request_alliance": "{name} asks for an alliance",
       "events_display.about_to_expire": "Your alliance with {name} ends soon",
+      "events_display.request_expired":
+        "The alliance request from {name} expired",
       "common.duration_second_short": "s",
       "events_display.time_to_answer":
         "{seconds, plural, one {# second} other {# seconds}} to answer",
@@ -375,7 +377,7 @@ describe("actionable-events", () => {
     expect(cardOf("Anna")!.dataset.answered).toBe("reject");
   });
 
-  it("counts a request's 20 seconds down with the game and closes it at 0", async () => {
+  it("counts a request's 20 seconds down with the game and ends it at 0", async () => {
     await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
     const anna = cardOf("Anna")!;
     expect(timeLeft(anna)).toEqual({ seconds: "20s", line: 1 });
@@ -387,7 +389,8 @@ describe("actionable-events", () => {
     expect(timeLeft(anna)).toEqual({ seconds: "1s", line: 0.005 });
 
     await advance(1);
-    expect(cards()).toHaveLength(0);
+    expect(cards()).toEqual([anna]);
+    expect(anna.dataset.ended).toBe("expired");
   });
 
   it("counts from when the engine made a request that arrives late", async () => {
@@ -402,7 +405,8 @@ describe("actionable-events", () => {
     expect(timeLeft(anna)).toEqual({ seconds: "1s", line: 0.005 });
 
     await advance(1);
-    expect(cards()).toHaveLength(0);
+    expect(cards()).toEqual([anna]);
+    expect(anna.dataset.ended).toBe("expired");
   });
 
   it("holds the time left while the game does not tick", async () => {
@@ -1325,6 +1329,538 @@ describe("actionable-events", () => {
       }
 
       // Boris's card was still open: it is back with the player.
+      expect(cards()).toEqual([cardOf("Boris")]);
+    });
+  });
+
+  // A card whose question went greys out where it is, fades, and leaves an
+  // empty space while the pointer is on the stack, so the cards above stay
+  // where the pointer expects them.
+  describe("ended card", () => {
+    let map: HTMLElement;
+    let mapHeard: string[];
+
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ["performance", "setTimeout", "clearTimeout"],
+      });
+      map = document.createElement("canvas");
+      document.body.appendChild(map);
+      mapHeard = [];
+      for (const type of ["pointerdown", "click"])
+        map.addEventListener(type, () => mapHeard.push(type));
+    });
+    afterEach(() => {
+      map.remove();
+      vi.useRealTimers();
+    });
+
+    const list = () =>
+      display.querySelector<HTMLElement>("[data-cards]")!.firstElementChild!;
+    const slot = (card: HTMLElement) => card.hasAttribute("data-card-slot");
+    const pointer = (type: string, pointerType = "mouse") =>
+      list().dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: type === "pointerdown",
+          pointerType,
+        }),
+      );
+    const press = (target: HTMLElement, clientX = 100, detail = 1) => {
+      if (detail > 0) {
+        target.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true, clientX }),
+        );
+      }
+      target.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, clientX, detail }),
+      );
+    };
+    // The fade, then the close of the space.
+    const endFade = async (card: HTMLElement) => {
+      endFold(card, "card-ended");
+      await display.updateComplete;
+    };
+    const endClose = async (card: HTMLElement) => {
+      endFold(card, "card-fold");
+      await display.updateComplete;
+    };
+    const region = () =>
+      display.querySelector<HTMLElement>('[aria-live="assertive"]')!;
+    const said = () =>
+      [...region().querySelectorAll("p")].map((p) => p.textContent);
+
+    // Anna's card below, Boris's above it; Anna's lapses.
+    async function annaLapsesUnderBoris() {
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      await advance(50);
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)] });
+      const anna = cardOf("Anna")!;
+      const boris = cardOf("Boris")!;
+      await advance(149);
+      expect(anna.dataset.ended).toBe("expired");
+      events = [];
+      return { anna, boris };
+    }
+
+    it("greys out in place when it lapses, out of reach", async () => {
+      const { anna, boris } = await annaLapsesUnderBoris();
+
+      expect(cards()).toEqual([boris, anna]);
+      expect(boris.dataset.ended).toBeUndefined();
+      expect(anna.getAttribute("aria-disabled")).toBe("true");
+      for (const b of anna.querySelectorAll("button")) {
+        expect(b.getAttribute("aria-disabled")).toBe("true");
+        expect(b.getAttribute("tabindex")).toBe("-1");
+        expect(b.disabled).toBe(false);
+      }
+      expect(anna.querySelector("[data-time-left]")).toBeNull();
+    });
+
+    it("answers nothing, from the pointer or the keyboard", async () => {
+      const { anna } = await annaLapsesUnderBoris();
+
+      // Its title, Focus, Accept and Reject.
+      for (const b of anna.querySelectorAll("button")) {
+        press(b);
+        press(b, 0, 0);
+      }
+      await display.updateComplete;
+
+      expect(events).toEqual([]);
+      expect(anna.dataset.answered).toBeUndefined();
+      expect(mapHeard).toEqual([]);
+    });
+
+    // The game's answer to a request, as GameImpl sends it.
+    const replyTo = (
+      requestorID: number,
+      accepted: boolean,
+      createdAt = 1,
+    ) => ({
+      [GameUpdateType.AllianceRequestReply]: [
+        {
+          type: GameUpdateType.AllianceRequestReply,
+          request: requestFrom(requestorID, createdAt),
+          accepted,
+        },
+      ],
+    });
+
+    // Anna's and Boris's requests, 5 s in.
+    async function twoRequests() {
+      await tick({
+        [GameUpdateType.AllianceRequest]: [
+          requestFrom(ANNA),
+          requestFrom(BORIS),
+        ],
+      });
+      await advance(50);
+      events = [];
+      return { anna: cardOf("Anna")!, boris: cardOf("Boris")! };
+    }
+
+    // Every rejection the game makes with time left on the request:
+    // NukeExecution:186-193 when the requestor nukes me, and, when I strike
+    // at the requestor, AttackExecution:411-417, TransportShipExecution:
+    // 345-351 and NukeExecution:173-178. The feed tells of the strike.
+    it.each([
+      "the requestor nukes me",
+      "I attack the requestor",
+      "I send a boat to the requestor",
+      "my bomb hits the requestor",
+    ])(
+      "greys out, with nothing read out, when the game rejects it as %s",
+      async () => {
+        const { anna, boris } = await twoRequests();
+        const before = said();
+
+        await tick(replyTo(ANNA, false));
+
+        expect(cards()).toEqual([boris, anna]);
+        expect(anna.dataset.ended).toBe("closed");
+        expect(boris.dataset.ended).toBeUndefined();
+        expect(said()).toEqual(before);
+      },
+    );
+
+    it("closes, with nothing read out, when the requestor dies", async () => {
+      const { anna, boris } = await twoRequests();
+      const borisPlayer = players.get(BORIS)!;
+      borisPlayer.isAlive = () => false;
+      try {
+        await tick();
+      } finally {
+        borisPlayer.isAlive = () => true;
+      }
+
+      expect(cards()).toEqual([boris, anna]);
+      expect(boris.dataset.ended).toBe("closed");
+      expect(said()).toEqual([
+        "Anna asks for an alliance 20 seconds to answer",
+        "Boris asks for an alliance 20 seconds to answer",
+      ]);
+    });
+
+    it("goes at once when I accept it from somewhere else", async () => {
+      const { boris } = await twoRequests();
+
+      await tick(replyTo(ANNA, true));
+
+      expect(cards()).toEqual([boris]);
+    });
+
+    it("greys out when the game rejects the lapsed request on the same tick", async () => {
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      const anna = cardOf("Anna")!;
+      ticks += 199;
+      await tick({
+        [GameUpdateType.AllianceRequestReply]: [
+          {
+            type: GameUpdateType.AllianceRequestReply,
+            request: requestFrom(ANNA, 1),
+            accepted: false,
+          },
+        ],
+      });
+
+      expect(cards()).toEqual([anna]);
+      expect(anna.dataset.ended).toBe("expired");
+    });
+
+    describe("a renewal prompt", () => {
+      async function renewal() {
+        ticks = 1000;
+        myAlliances = [{ id: 7, other: BORIS, expiresAt: ticks + 250 }];
+        await tick();
+        return cards()[0];
+      }
+
+      it("greys out when the alliance breaks", async () => {
+        const card = await renewal();
+        myAlliances = [];
+        await tick({
+          [GameUpdateType.BrokeAlliance]: [
+            { type: GameUpdateType.BrokeAlliance, allianceID: 7 },
+          ],
+        });
+
+        expect(cards()).toEqual([card]);
+        expect(card.dataset.ended).toBe("closed");
+      });
+
+      it("greys out when the alliance ends, and leaves the line to the feed", async () => {
+        const card = await renewal();
+        myAlliances = [];
+        await tick();
+
+        expect(card.dataset.ended).toBe("closed");
+        expect(said()).toEqual([
+          "Your alliance with Boris ends soon 25 seconds to answer",
+        ]);
+      });
+    });
+
+    describe("its space", () => {
+      it("closes at once after the fade when the pointer is not on the cards", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+
+        await endFade(anna);
+        expect(slot(anna)).toBe(true);
+        await endClose(anna);
+
+        expect(cards()).toEqual([boris]);
+      });
+
+      it("stays while the pointer is on the cards, and closes when it leaves", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+        pointer("pointerenter");
+
+        await endFade(anna);
+        await advance(20);
+        expect(cards()).toEqual([boris, anna]);
+        expect(slot(anna)).toBe(true);
+        // Nothing asks the space to close: its close never ends.
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+
+        pointer("pointerleave");
+        await display.updateComplete;
+        await endClose(anna);
+        expect(cards()).toEqual([boris]);
+      });
+
+      it("keeps the card above out of the pointer's reach for a moment once it closes", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+        await endFade(anna);
+        await endClose(anna);
+
+        press(button(boris, "accept"));
+        await display.updateComplete;
+        expect(events).toEqual([]);
+
+        vi.advanceTimersByTime(500);
+        press(button(boris, "accept"));
+        await display.updateComplete;
+        expect(intents()).toHaveLength(1);
+      });
+
+      it("takes a click and lets nothing under it hear it", async () => {
+        const { anna } = await annaLapsesUnderBoris();
+        pointer("pointerenter");
+        await endFade(anna);
+
+        press(anna);
+        for (const b of anna.querySelectorAll("button")) press(b);
+        await display.updateComplete;
+
+        expect(mapHeard).toEqual([]);
+        expect(events).toEqual([]);
+        expect(anna.hasAttribute("inert")).toBe(false);
+        expect(
+          [...anna.querySelectorAll("*")].some((el) =>
+            el.hasAttribute("inert"),
+          ),
+        ).toBe(false);
+      });
+
+      it("stays while focus is in the cards", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+        button(boris, "focus").focus();
+
+        await endFade(anna);
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+
+        // The pointer passes over the cards and leaves; focus is still in.
+        pointer("pointerenter");
+        pointer("pointerleave");
+        await display.updateComplete;
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+
+        // Focus moves within the cards, then leaves them.
+        button(boris, "accept").focus();
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+        button(boris, "accept").blur();
+        await display.updateComplete;
+        await endClose(anna);
+        expect(cards()).toEqual([boris]);
+      });
+
+      it("stays while a finger is down, and 1.5 s after it lifts", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+        // A finger has no hover: it leaves as soon as it lifts.
+        pointer("pointerenter", "touch");
+        pointer("pointerdown", "touch");
+
+        // A long press.
+        await endFade(anna);
+        vi.advanceTimersByTime(3000);
+        await tick();
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+
+        pointer("pointerup", "touch");
+        pointer("pointerleave", "touch");
+        vi.advanceTimersByTime(1499);
+        await tick();
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+
+        vi.advanceTimersByTime(1);
+        await display.updateComplete;
+        await endClose(anna);
+        expect(cards()).toEqual([boris]);
+      });
+
+      it("stays while the finger scrolls the cards", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+        const scroller = display.querySelector<HTMLElement>("[data-cards]")!;
+        pointer("pointerdown", "touch");
+        // The browser takes the finger over to scroll.
+        pointer("pointercancel", "touch");
+        await endFade(anna);
+
+        for (let i = 0; i < 4; i++) {
+          vi.advanceTimersByTime(1000);
+          scroller.dispatchEvent(new Event("scroll"));
+        }
+        await tick();
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+
+        vi.advanceTimersByTime(1500);
+        await display.updateComplete;
+        await endClose(anna);
+        expect(cards()).toEqual([boris]);
+      });
+
+      it.each(["pointerdown", "pointermove"])(
+        "stays for a mouse that gives a %s on the cards without entering them",
+        async (type) => {
+          const { anna, boris } = await annaLapsesUnderBoris();
+          pointer(type);
+          await endFade(anna);
+          await tick();
+          await endClose(anna);
+          expect(cards()).toEqual([boris, anna]);
+
+          pointer("pointerleave");
+          await display.updateComplete;
+          await endClose(anna);
+          expect(cards()).toEqual([boris]);
+        },
+      );
+
+      it("hides the empty space from screen readers, but still takes clicks", async () => {
+        const { anna } = await annaLapsesUnderBoris();
+        pointer("pointerenter");
+        expect(anna.hasAttribute("aria-hidden")).toBe(false);
+
+        await endFade(anna);
+        expect(anna.getAttribute("aria-hidden")).toBe("true");
+        expect(anna.hasAttribute("inert")).toBe(false);
+      });
+
+      it("closes once focus left with a card answered from the keyboard", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+        button(boris, "accept").focus();
+        await endFade(anna);
+        expect(slot(anna)).toBe(true);
+        // Boris's card is the one card open: it holds its answer, then folds.
+        button(boris, "accept").click();
+        await display.updateComplete;
+        await endClose(anna);
+        expect(cards()).toEqual([boris, anna]);
+
+        // Its focused button goes with it, with no focusout on the cards.
+        endFold(boris);
+        await display.updateComplete;
+        await tick();
+        await endClose(anna);
+        expect(cards()).toEqual([]);
+      });
+
+      it("keeps the cards above out of the pointer's reach from the moment it starts closing", async () => {
+        const { anna, boris } = await annaLapsesUnderBoris();
+        pointer("pointerenter");
+        await endFade(anna);
+        pointer("pointerleave");
+        await display.updateComplete;
+
+        // The space is closing, and Boris's card drops with it.
+        vi.advanceTimersByTime(100);
+        press(button(boris, "accept"));
+        await display.updateComplete;
+        expect(events).toEqual([]);
+      });
+    });
+
+    describe("without animations", () => {
+      let running: Animation[];
+      beforeEach(() => {
+        running = [];
+        (
+          HTMLElement.prototype as { getAnimations?: () => Animation[] }
+        ).getAnimations = () => running;
+      });
+      afterEach(() => {
+        delete (HTMLElement.prototype as { getAnimations?: unknown })
+          .getAnimations;
+      });
+
+      it("fades and closes without waiting for an animation's end", async () => {
+        const { boris } = await annaLapsesUnderBoris();
+        await display.updateComplete;
+        await display.updateComplete;
+
+        expect(cards()).toEqual([boris]);
+      });
+
+      it("waits for the animation that runs", async () => {
+        running = [{} as Animation];
+        const { anna, boris } = await annaLapsesUnderBoris();
+        await display.updateComplete;
+
+        expect(cards()).toEqual([boris, anna]);
+        expect(slot(anna)).toBe(false);
+      });
+    });
+
+    it("does not count as open", async () => {
+      const { boris } = await annaLapsesUnderBoris();
+
+      // Boris's is the one card open: it holds its answer.
+      press(button(boris, "accept"));
+      await display.updateComplete;
+      expect(boris.dataset.answered).toBe("accept");
+    });
+
+    it("lets the guard keep the second click from the map when it is all that is above", async () => {
+      // A renewal at the bottom, Anna's request, and Boris's on top, which
+      // arrives late and lapses first.
+      ticks = 1000;
+      myAlliances = [{ id: 7, other: ANNA, expiresAt: ticks + 250 }];
+      await tick();
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      await tick({
+        [GameUpdateType.AllianceRequest]: [requestFrom(BORIS, ticks - 190)],
+      });
+      await advance(10);
+      const anna = cardOf("Anna")!;
+      expect(cardOf("Boris")!.dataset.ended).toBe("expired");
+      expect(cards()).toHaveLength(3);
+
+      // Two cards are open: Anna's goes at once, and no open card drops
+      // into its place.
+      press(button(anna, "reject"));
+      await display.updateComplete;
+      expect(cards()).not.toContain(anna);
+      vi.advanceTimersByTime(100);
+      map.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, clientX: 100 }),
+      );
+      expect(mapHeard).toEqual([]);
+    });
+
+    describe("screen readers", () => {
+      it("reads out once that a request lapsed", async () => {
+        const { anna } = await annaLapsesUnderBoris();
+        await advance(5);
+
+        expect(said()).toEqual([
+          "Anna asks for an alliance 20 seconds to answer",
+          "The alliance request from Anna expired",
+          "Boris asks for an alliance 20 seconds to answer",
+        ]);
+
+        await endFade(anna);
+        await endClose(anna);
+        expect(said()).toEqual([
+          "Boris asks for an alliance 20 seconds to answer",
+        ]);
+      });
+
+      it("stays silent in a replay", async () => {
+        replay = true;
+        await annaLapsesUnderBoris();
+
+        expect(said()).toEqual([]);
+      });
+    });
+
+    it("goes at once when the player dies, since it is no longer drawn", async () => {
+      await annaLapsesUnderBoris();
+      const me = players.get(ME)!;
+      me.isAlive = () => false;
+      try {
+        await tick();
+      } finally {
+        me.isAlive = () => true;
+      }
+      await tick();
+
       expect(cards()).toEqual([cardOf("Boris")]);
     });
   });
