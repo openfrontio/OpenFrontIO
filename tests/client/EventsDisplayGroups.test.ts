@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { MessageType, PlayerType } from "@openfront/engine-api/game/GameTypes";
 import {
+  AllianceRequestReplyUpdate,
   DisplayMessageUpdate,
   EmojiUpdate,
   GameUpdateType,
@@ -700,6 +701,68 @@ describe("events-display groups", () => {
 
       rows()[0].querySelector("button")!.click();
       expect(goTo).toEqual([ENEMY]);
+    });
+  });
+
+  describe("tiers", () => {
+    const tierOf = (text: string) => rowSaying(text).dataset.tier;
+    const emoji = (senderID: number): EmojiUpdate => ({
+      type: GameUpdateType.Emoji,
+      emoji: { message: "😂", senderID, recipientID: viewer, createdAt: 0 },
+    });
+
+    it("puts conquests in the small feed, one or many", async () => {
+      const conquered = (who: number) =>
+        message(
+          "events_display.received_gold_from_conquest",
+          MessageType.CONQUERED_PLAYER,
+          { name: `Real${who}`, gold: "1K" },
+          { goldAmount: 1_000n, focusPlayerID: who },
+        );
+      await arrive(1, shown(conquered(ENEMY)));
+      expect(tierOf("Conquered Player2")).toBe("routine");
+      expect(rowSaying("Conquered").hasAttribute("data-quiet")).toBe(false);
+
+      await arrive(2, shown(conquered(OTHER)));
+      expect(tierOf("Conquered 2 players")).toBe("routine");
+      expect(said()).toEqual([]);
+    });
+
+    it("puts a nation's and a bot's emojis in the small feed, a player's in the important one", async () => {
+      players.set(4, player(4, PlayerType.Nation));
+      players.set(5, player(5, PlayerType.Bot));
+      await arrive(1, {
+        [GameUpdateType.Emoji]: [emoji(ENEMY), emoji(4), emoji(5), emoji(4)],
+      });
+
+      expect(tierOf("Player2")).toBe("important");
+      expect(tierOf("Player4")).toBe("routine");
+      expect(tierOf("Player5")).toBe("routine");
+      expect(rowSaying("Player4").textContent?.trim()).toBe("Player4: 😂×2");
+      expect(said()).toEqual(["Player2: 😂"]);
+    });
+
+    it("puts a renewed alliance in the small feed, and keeps an accepted request important", async () => {
+      await arrive(
+        1,
+        shown(
+          message(
+            "events_display.alliance_renewed",
+            MessageType.ALLIANCE_ACCEPTED,
+            { name: "Real2" },
+            { focusPlayerID: ENEMY },
+          ),
+        ),
+      );
+      expect(tierOf("renewed")).toBe("routine");
+
+      display.onAllianceRequestReplyEvent({
+        type: GameUpdateType.AllianceRequestReply,
+        request: { requestorID: ME, recipientID: OTHER, createdAt: 0 },
+        accepted: true,
+      } as AllianceRequestReplyUpdate);
+      await arrive(2);
+      expect(tierOf("accepted your alliance request")).toBe("important");
     });
   });
 });

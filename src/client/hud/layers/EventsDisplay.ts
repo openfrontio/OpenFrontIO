@@ -1,4 +1,8 @@
-import { AllPlayers, MessageType } from "@openfront/engine-api/game/GameTypes";
+import {
+  AllPlayers,
+  MessageType,
+  PlayerType,
+} from "@openfront/engine-api/game/GameTypes";
 import {
   AllianceExpiredUpdate,
   AllianceRequestReplyUpdate,
@@ -184,7 +188,6 @@ const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
   MessageType.ALLIANCE_REJECTED,
   MessageType.ALLIANCE_BROKEN,
   MessageType.RENEW_ALLIANCE,
-  MessageType.CONQUERED_PLAYER,
   MessageType.CHAT,
   MessageType.DONATION_RECEIVED,
 ]);
@@ -253,8 +256,13 @@ const EVENT_ICONS: Record<MessageType, OfIconName> = {
 // Good news about gold or troops: important, but not a warning, so it reads
 // a size smaller than the rest of the important events.
 const QUIET_TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
-  MessageType.CONQUERED_PLAYER,
   MessageType.DONATION_RECEIVED,
+]);
+
+// Engine messages that go to the small feed though their type is tier 1:
+// a renewed alliance shares its type with "X accepted your request".
+const MINOR_MESSAGES: ReadonlySet<string> = new Set([
+  "events_display.alliance_renewed",
 ]);
 
 // Look. Sizes, colours and spacing of each part live here, so a change of
@@ -1019,6 +1027,7 @@ export class EventsDisplay extends LitElement implements Controller {
       ...this.messageLine(event),
       createdAt: this.game.ticks(),
       highlight: true,
+      minor: MINOR_MESSAGES.has(event.message),
       type: event.messageType,
       unsafeDescription: true,
     });
@@ -1480,7 +1489,8 @@ export class EventsDisplay extends LitElement implements Controller {
 
   // The emojis one player sends me close together share one row: each in
   // the order it came, a run of the same one counted, the last few runs
-  // shown. One emoji keeps its own row.
+  // shown. One emoji keeps its own row. A player's emojis are important; a
+  // nation's or a bot's go to the small feed.
   private addReceivedEmoji(sender: PlayerView, emoji: string) {
     const name = sender.displayName();
     this.addToGroup<EmojiRun[]>(
@@ -1524,6 +1534,7 @@ export class EventsDisplay extends LitElement implements Controller {
         type: MessageType.CHAT,
         icon: "emoji",
         highlight: true,
+        minor: sender.type() !== PlayerType.Human,
         focusID: sender.smallID(),
       },
     );

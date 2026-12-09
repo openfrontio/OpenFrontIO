@@ -59,7 +59,11 @@ function setEmojisEnabled(enabled: boolean) {
 describe("EventsDisplay emoji setting (#4430)", () => {
   let ed: EventsDisplay;
   const myPlayer = { smallID: () => 1, displayName: () => "Me" };
-  const sender = { smallID: () => 2, displayName: () => "Bob" };
+  const sender = {
+    smallID: () => 2,
+    type: () => "HUMAN",
+    displayName: () => "Bob",
+  };
 
   // A broadcast/direct emoji from Bob addressed to me (recipientID = my smallID).
   const emojiUpdate = {

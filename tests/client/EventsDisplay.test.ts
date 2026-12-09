@@ -31,6 +31,7 @@ function player(smallID: number) {
   return {
     smallID: () => smallID,
     id: () => `p${smallID}`,
+    type: () => "HUMAN",
     displayName: () => `Player${smallID}`,
     isPlayer: () => true,
     isAlive: () => true,
@@ -253,8 +254,8 @@ describe("events-display", () => {
   it("puts each event in its block, and quiet good news a size down", async () => {
     attackRequest("asked", 0);
     feed().addEvent({
-      description: "conquered",
-      type: MessageType.CONQUERED_PLAYER,
+      description: "donated",
+      type: MessageType.DONATION_RECEIVED,
       createdAt: 0,
     });
     feed().addEvent({
@@ -273,10 +274,10 @@ describe("events-display", () => {
 
     const tier = (text: string) => rowSaying(text).dataset.tier;
     expect(tier("asked")).toBe("important");
-    expect(tier("conquered")).toBe("important");
+    expect(tier("donated")).toBe("important");
     expect(tier("expired")).toBe("routine");
     expect(tier("sent")).toBe("routine");
-    expect(rowSaying("conquered").hasAttribute("data-quiet")).toBe(true);
+    expect(rowSaying("donated").hasAttribute("data-quiet")).toBe(true);
     expect(rowSaying("asked").hasAttribute("data-quiet")).toBe(false);
   });
 
