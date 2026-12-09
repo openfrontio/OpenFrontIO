@@ -26,8 +26,8 @@ import "./components/baseComponents/Button";
 import "./components/baseComponents/Modal";
 import { BaseModal } from "./components/BaseModal";
 import "./components/GameConfigSettings";
+import type { GameConfigSettings } from "./components/GameConfigSettings";
 import "./components/LobbyPresetControls";
-import type { MapPicker } from "./components/map/MapPicker";
 import { MEDAL_ORDER, medalIcon } from "./components/map/Medals";
 import {
   type LoadSavedGameDetail,
@@ -784,6 +784,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.closeCount++;
     // Retires whatever start is still in flight. resetOptions() below hands
     // back a live button, so the player can close, reopen and start again
     // while the previous attempt is still resolving — and that attempt is
@@ -1100,19 +1101,28 @@ export class SinglePlayerModal extends BaseModal {
     }
   }
 
+  // Bumped on close, so a Browse click still loading the browser's chunk
+  // doesn't open it over a closed modal.
+  private closeCount = 0;
+
   private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
     const tab = e.detail;
-    // The browser is its own chunk; the picker upgrades once it arrives.
-    whenModalLoaded("scenario-browser-modal", () =>
-      this.querySelector("scenario-browser-picker")?.open({ tab }),
-    );
+    const request = this.closeCount;
+    // The browser is its own chunk; the picker upgrades once it arrives,
+    // unless the modal was closed meanwhile.
+    whenModalLoaded("scenario-browser-modal", () => {
+      if (request !== this.closeCount) return;
+      this.querySelector("scenario-browser-picker")?.open({ tab });
+    });
   };
 
   private handleBrowserPick = (e: CustomEvent<BrowserPick>) => {
     // The custom map list shows the download and any failure, but only on
     // the map picker's Custom tab.
     if (e.detail.kind === "map") {
-      this.querySelector<MapPicker>("map-picker")?.showCustomTab();
+      this.querySelector<GameConfigSettings>(
+        "game-config-settings",
+      )?.showCustomMap();
     }
     this.applyBrowserPick(e.detail);
   };

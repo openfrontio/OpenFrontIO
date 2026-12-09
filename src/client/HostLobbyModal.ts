@@ -37,6 +37,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/ConfirmDialog";
 import { CopyButton } from "./components/CopyButton";
 import "./components/GameConfigSettings";
+import type { GameConfigSettings } from "./components/GameConfigSettings";
 import "./components/InputCard";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
@@ -44,7 +45,6 @@ import "./components/JingleJamTracker";
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/ListLobbyDialog";
 import { ListLobbyOptions } from "./components/ListLobbyDialog";
-import type { MapPicker } from "./components/map/MapPicker";
 import "./components/LobbyPlayerView";
 import "./components/LobbyPresetControls";
 import "./components/PlutoniumIcon";
@@ -1320,6 +1320,7 @@ export class HostLobbyModal extends BaseModal {
 
   protected onClose(): void {
     console.log("Closing host lobby modal");
+    this.closeCount++;
     this.browserPick = null;
     this.stopLobbyUpdates();
     if (this.leaveLobbyOnClose) {
@@ -1462,12 +1463,19 @@ export class HostLobbyModal extends BaseModal {
     this.setPendingCustomMap(null);
   }
 
+  // Bumped on close, so a Browse click still loading the browser's chunk
+  // doesn't open it over a closed modal.
+  private closeCount = 0;
+
   private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
     const tab = e.detail;
-    // The browser is its own chunk; the picker upgrades once it arrives.
-    whenModalLoaded("scenario-browser-modal", () =>
-      this.querySelector("scenario-browser-picker")?.open({ tab }),
-    );
+    const request = this.closeCount;
+    // The browser is its own chunk; the picker upgrades once it arrives,
+    // unless the modal was closed meanwhile.
+    whenModalLoaded("scenario-browser-modal", () => {
+      if (request !== this.closeCount) return;
+      this.querySelector("scenario-browser-picker")?.open({ tab });
+    });
   };
 
   /**
@@ -1482,7 +1490,9 @@ export class HostLobbyModal extends BaseModal {
     if (pick.kind === "map") {
       // The custom map list shows the download and any failure, but only on
       // the map picker's Custom tab.
-      this.querySelector<MapPicker>("map-picker")?.showCustomTab();
+      this.querySelector<GameConfigSettings>(
+        "game-config-settings",
+      )?.showCustomMap();
       void this.pickCustomMap(pick.entry);
     } else {
       const panel = this.querySelector("scenario-picker-panel");
