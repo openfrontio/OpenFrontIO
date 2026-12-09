@@ -1380,6 +1380,8 @@ export async function purchaseCosmetic(
         c as Pattern,
         method,
         catalog?.colorPalettes ?? {},
+        [...(userMe.player.flares ?? []), resolved.key],
+        boughtAs,
       );
     } catch (e) {
       // The offer is extra: the purchase is done either way.

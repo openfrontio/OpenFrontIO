@@ -1,9 +1,12 @@
-import type { ColourSetOffer } from "@openfront/shared/ApiSchemas";
 import type { ColorPalette, Pattern } from "@openfront/shared/CosmeticSchemas";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { invalidateUserMe } from "../Api";
-import { loadColourSetOffers, openColourSetOffer } from "../ColourSetOffer";
+import {
+  type LoadedColourSetOffers,
+  loadColourSetOffers,
+  openColourSetOffer,
+} from "../ColourSetOffer";
 import { translateText } from "../Utils";
 
 const HOUR = 3_600_000;
@@ -18,7 +21,7 @@ export class ColourSetOfferBadge extends LitElement {
   @property({ attribute: false }) pattern!: Pattern;
   @property({ attribute: false }) palettes: Record<string, ColorPalette> = {};
 
-  @state() private offers: ColourSetOffer[] = [];
+  @state() private loaded: LoadedColourSetOffers | null = null;
 
   createRenderRoot() {
     return this;
@@ -26,21 +29,48 @@ export class ColourSetOfferBadge extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    void loadColourSetOffers().then((offers) => {
-      this.offers = offers;
+    document.addEventListener("userMeResponse", this.reload);
+    this.reload();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener("userMeResponse", this.reload);
+  }
+
+  // On connect, and on every sign-in, sign-out or account switch: the
+  // offers are the session's.
+  private reload = () => {
+    void loadColourSetOffers().then((loaded) => {
+      this.loaded = loaded;
     });
+  };
+
+  private offer() {
+    if (!this.pattern || this.loaded === null) return null;
+    return openColourSetOffer(
+      this.loaded.offers,
+      this.pattern.name,
+      this.loaded.flares,
+    );
   }
 
   private async open(event: Event) {
     // The badge sits on a clickable card or tile.
     event.stopPropagation();
-    const offer = openColourSetOffer(this.offers, this.pattern.name);
-    if (offer === null) return;
+    const offer = this.offer();
+    const boughtAs = this.loaded?.publicId ?? null;
+    if (offer === null || boughtAs === null) {
+      // Ended since the last render: hide the badge.
+      this.requestUpdate();
+      return;
+    }
     const { showColourSetOffer } = await import("./ColourSetOfferDialog");
     const outcome = await showColourSetOffer(
       offer,
       this.pattern,
       this.palettes,
+      boughtAs,
     );
     if (outcome === "bought") {
       invalidateUserMe();
@@ -49,8 +79,7 @@ export class ColourSetOfferBadge extends LitElement {
   }
 
   render() {
-    if (!this.pattern) return nothing;
-    const offer = openColourSetOffer(this.offers, this.pattern.name);
+    const offer = this.offer();
     if (offer === null) return nothing;
     const hours = Math.max(1, Math.ceil((offer.expiresAt - Date.now()) / HOUR));
     return html`<button

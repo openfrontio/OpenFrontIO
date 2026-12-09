@@ -69,6 +69,9 @@ describe("purchaseCosmetic offers the rest of the colours", () => {
       expect.objectContaining({ name: "stripes" }),
       "hard",
       expect.any(Object),
+      // What the player owned, with the colour just bought.
+      ["flag:x", "pattern:stripes:Blue"],
+      "p1",
     );
     // The page reloads only once the offer is done with.
     expect(reload).toHaveBeenCalled();

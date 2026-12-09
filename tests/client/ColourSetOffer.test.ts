@@ -12,6 +12,7 @@ vi.mock("../../src/client/Auth", () => ({
 
 import { ColourSetOffersResponseSchema } from "@openfront/shared/ApiSchemas";
 import { fetchColourSetOffers, purchaseColourSet } from "../../src/client/Api";
+import { logOut } from "../../src/client/Auth";
 import {
   colourSetPrice,
   isFirstColourOf,
@@ -76,16 +77,39 @@ describe("openColourSetOffer", () => {
   const before = Date.parse("2026-12-03T11:00:00Z");
   const after = Date.parse("2026-12-03T12:00:01Z");
   it("finds the pattern's open offer", () => {
-    expect(openColourSetOffer([offer], "stripes", before)).toEqual({
+    expect(openColourSetOffer([offer], "stripes", [], before)).toEqual({
       ...offer,
       expiresAt: Date.parse(offer.expiresAt),
     });
   });
   it("null once expired, for other patterns, or with nothing left", () => {
-    expect(openColourSetOffer([offer], "stripes", after)).toBeNull();
-    expect(openColourSetOffer([offer], "camo", before)).toBeNull();
+    expect(openColourSetOffer([offer], "stripes", [], after)).toBeNull();
+    expect(openColourSetOffer([offer], "camo", [], before)).toBeNull();
     expect(
-      openColourSetOffer([{ ...offer, remaining: [] }], "stripes", before),
+      openColourSetOffer([{ ...offer, remaining: [] }], "stripes", [], before),
+    ).toBeNull();
+  });
+  it("drops colours the player already owns", () => {
+    expect(
+      openColourSetOffer(
+        [offer],
+        "stripes",
+        ["pattern:stripes:Cyan", "pattern:camo:Blue"],
+        before,
+      )?.remaining,
+    ).toEqual(["Blue"]);
+  });
+  it("null when the player owns every colour left, or the wildcard", () => {
+    expect(
+      openColourSetOffer(
+        [offer],
+        "stripes",
+        ["pattern:stripes:Blue", "pattern:stripes:Cyan"],
+        before,
+      ),
+    ).toBeNull();
+    expect(
+      openColourSetOffer([offer], "stripes", ["pattern:*"], before),
     ).toBeNull();
   });
 });
@@ -191,5 +215,39 @@ describe("Api colour-set calls", () => {
       ok: false,
       code: "insufficient_balance",
     });
+  });
+
+  it("purchaseColourSet sends nothing once another account is signed in", async () => {
+    const result = await purchaseColourSet(
+      "stripes",
+      ["Blue"],
+      "hard",
+      undefined,
+      () => false,
+    );
+    expect(result).toEqual({ ok: false, code: "cancelled" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a 401 for a replaced session doesn't log the new one out", async () => {
+    vi.mocked(logOut).mockClear();
+    let current = true;
+    fetchMock.mockImplementation(async () => {
+      current = false;
+      return res({}, 401);
+    });
+    expect(
+      await purchaseColourSet(
+        "stripes",
+        ["Blue"],
+        "hard",
+        undefined,
+        () => current,
+      ),
+    ).toEqual({ ok: false, code: "cancelled" });
+    expect(logOut).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValue(res({}, 401));
+    await purchaseColourSet("stripes", ["Blue"], "hard");
+    expect(logOut).toHaveBeenCalledTimes(1);
   });
 });

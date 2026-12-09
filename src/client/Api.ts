@@ -1553,23 +1553,31 @@ export type PurchaseColourSetResult =
   // timed-out success). Nothing charged.
   | { ok: false; code: "already_owned"; ownedFlareNames: string[] }
   | { ok: false; code: "price_changed"; amount?: number }
+  // `stillWanted` said no once the token was read (another account signed
+  // in meanwhile): nothing was sent.
+  | { ok: false; code: "cancelled" }
   | { ok: false; code: "failed" };
 
 // POST /shop/purchase/colour-set: buy some or all of a pattern's remaining
 // colours through the colour-set offer, in one transaction. Any error means
-// no debit and no grants.
+// no debit and no grants. `stillWanted` is asked once the token is in hand,
+// as purchaseWithCurrency does: reading it can refresh the JWT into another
+// tab's sign-in, which would charge that account.
 export async function purchaseColourSet(
   patternName: string,
   colorPaletteNames: string[],
   currencyType: "hard" | "soft",
   priceCheck?: PurchasePriceCheck,
+  stillWanted: () => boolean = () => true,
 ): Promise<PurchaseColourSetResult> {
   try {
+    const authorization = await getAuthHeader();
+    if (!stillWanted()) return { ok: false, code: "cancelled" };
     const response = await fetch(`${getApiBase()}/shop/purchase/colour-set`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: await getAuthHeader(),
+        Authorization: authorization,
       },
       body: JSON.stringify({
         patternName,
@@ -1579,6 +1587,9 @@ export async function purchaseColourSet(
       }),
     });
     if (response.status === 401) {
+      // A 401 for a token that's no longer the session's says nothing about
+      // the session now, so it mustn't end it.
+      if (!stillWanted()) return { ok: false, code: "cancelled" };
       await logOut();
       return { ok: false, code: "failed" };
     }

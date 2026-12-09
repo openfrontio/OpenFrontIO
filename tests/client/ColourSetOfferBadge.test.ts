@@ -5,6 +5,10 @@ vi.mock("../../src/client/Api", async (importOriginal) => ({
   getUserMe: vi.fn(),
   fetchColourSetOffers: vi.fn(),
 }));
+vi.mock("../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
+  currentSessionSub: vi.fn(() => "session-a"),
+}));
 vi.mock("../../src/client/components/ColourSetOfferDialog", () => ({
   showColourSetOffer: vi.fn().mockResolvedValue("closed"),
 }));
@@ -15,6 +19,7 @@ const { showColourSetOffer } =
   await import("../../src/client/components/ColourSetOfferDialog");
 const { resetColourSetOffers } =
   await import("../../src/client/ColourSetOffer");
+const { currentSessionSub } = await import("../../src/client/Auth");
 await import("../../src/client/components/ColourSetOfferBadge");
 await import("../../src/client/components/inventory/InventoryItemTile");
 
@@ -66,11 +71,15 @@ describe("colour-set-offer-badge", () => {
       currentLang: "en",
     });
     document.body.appendChild(lang);
-    vi.mocked(getUserMe).mockResolvedValue({ player: {} } as never);
+    vi.mocked(getUserMe).mockResolvedValue({
+      player: { publicId: "p1", flares: [] },
+    } as never);
+    vi.mocked(currentSessionSub).mockReturnValue("session-a");
   });
   afterEach(() => {
     document.body.innerHTML = "";
     vi.mocked(showColourSetOffer).mockClear();
+    vi.useRealTimers();
   });
 
   it("shows while an offer is open, hours rounded up", async () => {
@@ -114,7 +123,49 @@ describe("colour-set-offer-badge", () => {
       expect.objectContaining({ patternName: "stripes" }),
       pattern,
       {},
+      "p1",
     );
+  });
+
+  it("nothing when the player owns every colour left", async () => {
+    vi.mocked(getUserMe).mockResolvedValue({
+      player: { publicId: "p1", flares: ["pattern:stripes:Blue"] },
+    } as never);
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(3_600_000),
+    ]);
+    const el = await mountBadge();
+    expect(el.querySelector("button")).toBeNull();
+  });
+
+  it("reads the offers again for another session", async () => {
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([]);
+    const el = await mountBadge();
+    expect(el.querySelector("button")).toBeNull();
+    // Another account signs in without a reload.
+    vi.mocked(currentSessionSub).mockReturnValue("session-b");
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(3_600_000),
+    ]);
+    document.dispatchEvent(new CustomEvent("userMeResponse"));
+    await vi.waitFor(() => expect(el.querySelector("button")).not.toBeNull());
+  });
+
+  it("keeps nothing from a signed-out read", async () => {
+    vi.mocked(getUserMe).mockResolvedValue(false);
+    vi.mocked(currentSessionSub).mockReturnValue(null);
+    const el = await mountBadge();
+    expect(el.querySelector("button")).toBeNull();
+    // A sign-in that keeps the page and the (null) session key unchanged
+    // until the token is read.
+    vi.mocked(getUserMe).mockResolvedValue({
+      player: { publicId: "p1", flares: [] },
+    } as never);
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(3_600_000),
+    ]);
+    document.dispatchEvent(new CustomEvent("userMeResponse"));
+    await vi.waitFor(() => expect(el.querySelector("button")).not.toBeNull());
   });
 
   it("an Inventory tile shows the badge it is given", async () => {

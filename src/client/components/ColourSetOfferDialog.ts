@@ -2,6 +2,7 @@ import type { ColorPalette, Pattern } from "@openfront/shared/CosmeticSchemas";
 import { html, LitElement } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { fetchColourSetOffers, purchaseColourSet } from "../Api";
+import { currentPublicId } from "../Auth";
 import {
   colourSetPrice,
   type ColourSetOfferInfo,
@@ -30,12 +31,18 @@ export class ColourSetOfferDialog extends LitElement {
   @property({ attribute: false }) offer!: ColourSetOfferInfo;
   @property({ attribute: false }) pattern!: Pattern;
   @property({ attribute: false }) palettes: Record<string, ColorPalette> = {};
+  // The account the offer was read for: the purchase is sent only while it
+  // is still the signed-in one.
+  @property({ attribute: false }) boughtAs!: string;
 
   @state() private selected = new Set<string>();
   @state() private busy = false;
   // The server's price after a price_changed refusal, for the selection it
   // was quoted for; dropped as soon as the selection changes.
   @state() private quoted: { key: string; amount: number } | null = null;
+  // The price on screen at the last render: what Buy sends as
+  // expectedAmount, so a price that moved since is refused, not charged.
+  private shownAmount = 0;
 
   onDone: (outcome: ColourSetOfferOutcome) => void = () => {};
 
@@ -69,6 +76,7 @@ export class ColourSetOfferDialog extends LitElement {
   }
 
   private toggle(palette: string) {
+    if (this.busy) return;
     const next = new Set(this.selected);
     if (next.has(palette)) next.delete(palette);
     else next.add(palette);
@@ -80,18 +88,35 @@ export class ColourSetOfferDialog extends LitElement {
     this.onDone(outcome);
   }
 
+  // "No thanks" and the backdrop. Not while a purchase is in flight: the
+  // order may already have gone through, and closing would let the caller
+  // reload before its outcome is shown.
+  private dismiss() {
+    if (this.busy) return;
+    this.finish("closed");
+  }
+
   private async buy() {
     if (this.busy || this.selected.size === 0) return;
     this.busy = true;
+    try {
+      await this.purchase();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async purchase() {
     const palettes = this.offer.remaining.filter((p) => this.selected.has(p));
-    const { amount } = this.price();
+    const key = this.selectionKey();
+    const boughtAs = this.boughtAs;
     const result = await purchaseColourSet(
       this.pattern.name,
       palettes,
       this.currency,
-      { expectedAmount: amount, platform: storePlatform() },
+      { expectedAmount: this.shownAmount, platform: storePlatform() },
+      () => currentPublicId() === boughtAs,
     );
-    this.busy = false;
     if (result.ok) {
       await showInGameAlert(
         translateText("store.colour_set.success", {
@@ -109,7 +134,7 @@ export class ColourSetOfferDialog extends LitElement {
       case "price_changed":
         // Nothing charged: show the price now and let them decide again.
         if (result.amount !== undefined) {
-          this.quoted = { key: this.selectionKey(), amount: result.amount };
+          this.quoted = { key, amount: result.amount };
         }
         await showInGameAlert(translateText("store.price_changed"));
         return;
@@ -127,6 +152,12 @@ export class ColourSetOfferDialog extends LitElement {
         );
         this.finish("closed");
         return;
+      case "cancelled":
+        // Another account is signed in now and nothing was sent: the
+        // caller's reload shows the store for it.
+        await showInGameAlert(translateText("store.account_changed"));
+        this.finish("bought");
+        return;
       case "already_owned":
         // A retry of an order that went through: the reload shows it owned.
         await showInGameAlert(translateText("store.already_owned"));
@@ -140,6 +171,7 @@ export class ColourSetOfferDialog extends LitElement {
 
   render() {
     const { amount, listAmount, percentOff } = this.price();
+    this.shownAmount = amount;
     const count = this.selected.size;
     const all = this.offer.remaining.every((p) => this.selected.has(p));
     const name = translateCosmetic(
@@ -154,7 +186,7 @@ export class ColourSetOfferDialog extends LitElement {
       <div
         class="fixed inset-0 z-[10020] flex items-center justify-center bg-black/80"
         @click=${(e: Event) => {
-          if (e.target === e.currentTarget) this.finish("closed");
+          if (e.target === e.currentTarget) this.dismiss();
         }}
       >
         <div
@@ -192,6 +224,7 @@ export class ColourSetOfferDialog extends LitElement {
                       type="checkbox"
                       data-offer-colour=${palette}
                       .checked=${this.selected.has(palette)}
+                      ?disabled=${this.busy}
                       @change=${() => this.toggle(palette)}
                     />
                     ${translateCosmetic(
@@ -233,8 +266,9 @@ export class ColourSetOfferDialog extends LitElement {
           <div class="flex gap-3">
             <button
               data-offer-dismiss
-              @click=${() => this.finish("closed")}
-              class="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white/60 transition-all hover:bg-white/10 hover:text-white/80"
+              ?disabled=${this.busy}
+              @click=${() => this.dismiss()}
+              class="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white/60 transition-all hover:bg-white/10 hover:text-white/80 disabled:pointer-events-none disabled:opacity-50"
             >
               ${translateText("store.colour_set.no_thanks")}
             </button>
@@ -258,6 +292,7 @@ export function showColourSetOffer(
   offer: ColourSetOfferInfo,
   pattern: Pattern,
   palettes: Record<string, ColorPalette>,
+  boughtAs: string,
 ): Promise<ColourSetOfferOutcome> {
   document.querySelector("colour-set-offer-dialog")?.remove();
   const dialog = document.createElement(
@@ -266,6 +301,7 @@ export function showColourSetOffer(
   dialog.offer = offer;
   dialog.pattern = pattern;
   dialog.palettes = palettes;
+  dialog.boughtAs = boughtAs;
   return new Promise((resolve) => {
     dialog.onDone = resolve;
     document.body.appendChild(dialog);
@@ -275,16 +311,20 @@ export function showColourSetOffer(
 /**
  * Straight after a player's first colour of `pattern`: show the offer if the
  * API opened one in the currency they just paid with. Resolves "closed" at
- * once when there is none, so the purchase flow carries on.
+ * once when there is none, so the purchase flow carries on. `flares` are
+ * the colours the player owns (with the one just bought), and `boughtAs` the
+ * account that bought it.
  */
 export async function offerColourSetAfterPurchase(
   pattern: Pattern,
   currency: "hard" | "soft",
   palettes: Record<string, ColorPalette>,
+  flares: readonly string[],
+  boughtAs: string,
 ): Promise<ColourSetOfferOutcome> {
   const offers = await fetchColourSetOffers();
   if (offers === false) return "closed";
-  const offer = openColourSetOffer(offers, pattern.name);
+  const offer = openColourSetOffer(offers, pattern.name, flares);
   if (offer === null || offer.currencyType !== currency) return "closed";
-  return showColourSetOffer(offer, pattern, palettes);
+  return showColourSetOffer(offer, pattern, palettes, boughtAs);
 }
