@@ -43,6 +43,14 @@ import { requestTicksLeft, ticksToSeconds } from "../GameTicks";
 import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
+import {
+  EventGroup,
+  groupKey,
+  joinGroup,
+  openGroup,
+  ROW_LIFE_TICKS,
+  startGroup,
+} from "./EventGroup";
 import { EventParam, eventText, EventTextPart } from "./EventText";
 
 interface GameEvent {
@@ -64,8 +72,11 @@ interface GameEvent {
   icon?: OfIconName;
   /** Set on a missile warning that stands for every bomb of one type from one sender. */
   missileGroup?: InboundMissileGroup;
-  /** Set on the line that stands for every trade ship of mine captured lately. */
-  captureGroup?: CapturedShipsGroup;
+  /**
+   * Set on a row that stands for several events of one kind: it lives a
+   * row's life from the last one.
+   */
+  group?: EventGroup;
   /**
    * Set on the row of my own alliance request once the game has the
    * request: the tick it was made. The row then lives as long as it does.
@@ -93,12 +104,12 @@ interface InboundMissileGroup {
   units: UnitView[];
 }
 
-interface CapturedShipsGroup {
-  /** Ships captured since the line opened. */
-  count: number;
-  /** Each capturer's small ID and how many ships they took, in the order they first took one. */
-  capturers: Map<number, number>;
-}
+/** Each capturer's small ID and how many ships they took, in the order they first took one. */
+type Capturers = Map<number, number>;
+
+/** What a group's row shows: its sentence, and where a click on it goes. */
+type GroupLine = Pick<GameEvent, "description"> &
+  Partial<Pick<GameEvent, "parts" | "focusID" | "unitView">>;
 
 // The capture line names this many capturers. With more, it names the two
 // that took the most and counts the rest.
@@ -133,14 +144,23 @@ const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
 const isImportant = (event: GameEvent): boolean =>
   TIER_1_TYPES.has(event.type) && !event.minor;
 
+// A row's place: when it came. A group's row keeps the place of its first
+// event as others join it.
 const byAge = (a: GameEvent, b: GameEvent) => a.createdAt - b.createdAt;
 
-// The routine block shows the newest four; older ones wait in the feed.
+// When a row last had news: a group's row each time an event joins it.
+const lastNews = (event: GameEvent): number =>
+  event.group?.joinedAt ?? event.createdAt;
+const byNews = (a: GameEvent, b: GameEvent) => lastNews(a) - lastNews(b);
+
+// The routine block shows the four with the newest news, in their places;
+// older ones wait in the feed.
 const shownRoutine = (events: GameEvent[]): GameEvent[] =>
   events
     .filter((event) => !isImportant(event))
-    .sort(byAge)
-    .slice(-4);
+    .sort(byNews)
+    .slice(-4)
+    .sort(byAge);
 
 // A translated sentence for an event: plain as its description, and in parts
 // for its row, with the values of the params named in `strong` and `emoji`
@@ -548,10 +568,11 @@ export class EventsDisplay extends LitElement implements Controller {
     }
 
     let remainingEvents = this.events.filter((event) => {
-      const age = this.game.ticks() - event.createdAt;
+      const age = this.game.ticks() - lastNews(event);
       // A negative age is an event from later in the game: the replay
-      // viewer seeked back past it.
-      const expired = age >= 80 || age < 0;
+      // viewer seeked back past it. A group's row goes when its last event
+      // is, even if its first one came before.
+      const expired = age >= ROW_LIFE_TICKS || age < 0;
       if (event.missileGroup) {
         return this.keepMissileGroup(event, expired);
       }
@@ -575,12 +596,12 @@ export class EventsDisplay extends LitElement implements Controller {
     });
 
     // The newest 30 rows stay, and my pending alliance requests past them:
-    // nothing would bring those back before their answer. Newest by age, not
-    // by place: a missile or capture line that something joined is new again
-    // where it stands.
+    // nothing would bring those back before their answer. Newest by news,
+    // not by place: a line that something joined is new again where it
+    // stands.
     const capped = remainingEvents
       .filter((event) => event.requestedAt === undefined)
-      .sort(byAge);
+      .sort(byNews);
     if (capped.length > 30) {
       const cut = new Set(capped.slice(0, -30));
       remainingEvents = remainingEvents.filter((event) => !cut.has(event));
@@ -597,7 +618,7 @@ export class EventsDisplay extends LitElement implements Controller {
     // A row still folding is from later in the game when the replay viewer
     // seeked back before it: at this point it never was.
     const now = this.game.ticks();
-    this.leaving = this.leaving.filter((event) => event.createdAt <= now);
+    this.leaving = this.leaving.filter((event) => lastNews(event) <= now);
 
     this.requestUpdate();
   }
@@ -617,7 +638,7 @@ export class EventsDisplay extends LitElement implements Controller {
       ...this.leaving,
       ...gone.filter(
         (event) =>
-          event.createdAt <= now &&
+          lastNews(event) <= now &&
           this.drawn.has(event) &&
           (isImportant(event) || routine.includes(event)),
       ),
@@ -636,6 +657,39 @@ export class EventsDisplay extends LitElement implements Controller {
   private addEvent(event: Omit<GameEvent, "id">) {
     this.events = [...this.events, { ...event, id: this.nextEventID++ }];
     this.requestUpdate();
+  }
+
+  // An event joins the open row of its group, or starts a row: `key` tells
+  // the groups apart, `start` makes what a new group adds up, `add` adds
+  // this event to it, `line` says the row for the group so far, and `row`
+  // is the rest of a new row. The row keeps its place as events join it,
+  // so it does not move under the pointer, unless it `moves`: then it is the
+  // newest row again, as the capture line always was. A joining event is
+  // not read out: only a new row is.
+  private addToGroup<T>(
+    key: string,
+    start: () => T,
+    add: (data: T) => void,
+    line: (group: EventGroup<T>) => GroupLine,
+    row: Omit<GameEvent, "id" | "createdAt" | "description" | "group">,
+    moves = false,
+  ) {
+    const now = this.game.ticks();
+    // A replay can follow another player: their events are their own rows.
+    const fullKey = groupKey(key, this.game.myPlayer()?.smallID() ?? 0);
+    const existing = openGroup(this.events, fullKey, now);
+    if (existing) {
+      const group = existing.group as EventGroup<T>;
+      joinGroup(group, now);
+      add(group.data);
+      Object.assign(existing, line(group), moves ? { createdAt: now } : {});
+      this.events = [...this.events];
+      this.requestUpdate();
+      return;
+    }
+    const group = startGroup(fullKey, now, start());
+    add(group.data);
+    this.addEvent({ ...row, ...line(group), createdAt: now, group });
   }
 
   // Drops bombs that landed or were shot down and refreshes the count.
@@ -743,40 +797,27 @@ export class EventsDisplay extends LitElement implements Controller {
   // line per ship. Each capture restarts the line's timer, so it stays while
   // ships keep being taken, and goes once none has been for a row's life.
   private addCapturedShip(capturerID: number, unitView: UnitView | undefined) {
-    const now = this.game.ticks();
-    const existing = this.events.find((event) => {
-      const age = now - event.createdAt;
-      return event.captureGroup !== undefined && age >= 0 && age < 80;
-    });
-    const group = existing?.captureGroup ?? { count: 0, capturers: new Map() };
-    group.count++;
-    group.capturers.set(capturerID, (group.capturers.get(capturerID) ?? 0) + 1);
-    // A click goes to whoever took the last one.
-    const line = {
-      ...this.capturedShipsSentence(group),
-      createdAt: now,
-      focusID: capturerID,
-      unitView,
-    };
-    if (existing) {
-      Object.assign(existing, line);
-      this.events = [...this.events];
-      this.requestUpdate();
-      return;
-    }
-    this.addEvent({
-      ...line,
-      type: MessageType.UNIT_DESTROYED,
-      highlight: true,
-      captureGroup: group,
-    });
+    this.addToGroup<Capturers>(
+      "events_display.trade_ship_captured",
+      () => new Map(),
+      (capturers) =>
+        capturers.set(capturerID, (capturers.get(capturerID) ?? 0) + 1),
+      // A click goes to whoever took the last one.
+      (group) => ({
+        ...this.capturedShipsSentence(group),
+        focusID: capturerID,
+        unitView,
+      }),
+      { type: MessageType.UNIT_DESTROYED, highlight: true },
+      true,
+    );
   }
 
   // One ship keeps the sentence a single capture has always had. More name
   // the capturers who took the most first, in this viewer's names, so
   // Anonymous Names hold.
-  private capturedShipsSentence(group: CapturedShipsGroup) {
-    const names = [...group.capturers.entries()]
+  private capturedShipsSentence(group: EventGroup<Capturers>) {
+    const names = [...group.data.entries()]
       .sort((a, b) => b[1] - a[1])
       .map(([id]) =>
         (this.game.playerBySmallID(id) as PlayerView).displayName(),

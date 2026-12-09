@@ -68,7 +68,7 @@ interface Feed {
   ): void;
   onDonateEvent(update: DonateEventUpdate): void;
   onDisplayMessageEvent(update: DisplayMessageUpdate): void;
-  events: { description: string; captureGroup?: unknown }[];
+  events: { description: string; group?: unknown }[];
 }
 
 describe("events-display", () => {
@@ -1107,7 +1107,7 @@ describe("events-display", () => {
       captured(22, 3);
       await advanceTo(23);
 
-      const line = feed().events.find((e) => e.captureGroup !== undefined);
+      const line = feed().events.find((e) => e.group !== undefined);
       expect(line?.description).toBe(
         "Lost 3 trade ships to Player3 and Player2",
       );
