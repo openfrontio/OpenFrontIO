@@ -48,6 +48,18 @@ describe("the game link's player to follow", () => {
     expect(followClientID(raw, null)).toBeNull();
     expect(followClientID({}, "SYNTHPUBLIC1")).toBeNull();
   });
+
+  it("never matches the id every deleted account shares", () => {
+    const raw = {
+      info: {
+        players: [
+          { clientID: "aaaa1111", publicID: "SYNTHPUBLIC0" },
+          { clientID: "bbbb2222", publicID: "REDACTED" },
+        ],
+      },
+    };
+    expect(followClientID(raw, "REDACTED")).toBeNull();
+  });
 });
 
 describe("the viewer's hash", () => {

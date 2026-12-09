@@ -12,6 +12,9 @@
 
 import { GAME_ID_REGEX } from "@openfront/engine-api/Schemas";
 
+/** The public id every deleted account shares (docs/API.md): no one person. */
+const DELETED_PUBLIC_ID = "REDACTED";
+
 /** An account's public id as a game link may carry it. */
 const PUBLIC_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -48,7 +51,7 @@ export function followClientID(
   rawRecord: unknown,
   publicId: string | null,
 ): string | null {
-  if (publicId === null) return null;
+  if (publicId === null || publicId === DELETED_PUBLIC_ID) return null;
   const players = (rawRecord as { info?: { players?: unknown } } | null)?.info
     ?.players;
   if (!Array.isArray(players)) return null;
