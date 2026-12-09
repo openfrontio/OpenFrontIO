@@ -183,9 +183,21 @@ export class TradeShipExecution implements Execution {
   private complete() {
     this.active = false;
     this.tradeShip!.delete(false);
+    // Captured (and retaken) ships pay full: a pirate isn't punished for how
+    // long the two traders were allied.
     const gold = this.mg
       .config()
-      .tradeShipGold(this.tilesTraveled, this.tradeShip!.owner());
+      .tradeShipGold(
+        this.tilesTraveled,
+        this.tradeShip!.owner(),
+        this.wasCaptured
+          ? 1
+          : this.mg.allianceTradeMultiplier(
+              this.srcPort.owner(),
+              this._dstPort.owner(),
+              "ship",
+            ),
+      );
 
     if (this.wasCaptured && this.tradeShip!.owner() === this.origOwner) {
       // Retaken by its original owner: the payout stands, but nobody pirated it.

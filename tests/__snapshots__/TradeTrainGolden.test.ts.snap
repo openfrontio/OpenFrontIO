@@ -1,5 +1,65 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`alliance trade fatigue golden values > allianceTradeFatigueMultiplier: allied time sweep 1`] = `
+{
+  "allied=0min": 1,
+  "allied=10min": 0.9125,
+  "allied=15min": 0.825,
+  "allied=20min": 0.7375,
+  "allied=25min": 0.65,
+  "allied=30min": 0.65,
+  "allied=5min": 1,
+  "allied=60min": 0.65,
+  "allied=6min": 0.9825,
+}
+`;
+
+exports[`alliance trade fatigue golden values > allied payouts at the floor 1`] = `
+{
+  "tradeShipGold dist=100": 3370n,
+  "tradeShipGold dist=2000": 113750n,
+  "tradeShipGold dist=500": 64879n,
+  "trainGold ally stops=0": 22750n,
+  "trainGold ally stops=10": 17750n,
+  "trainGold ally stops=12": 7750n,
+}
+`;
+
+exports[`alliance trade fatigue golden values > unalliedTradeShipMultiplier: allied time × time since it ended 1`] = `
+{
+  "allied=10min since=0min": 0.9125,
+  "allied=10min since=1min": 0.965,
+  "allied=10min since=2min": 1,
+  "allied=10min since=4min": 1,
+  "allied=10min since=6min": 1,
+  "allied=10min since=7min": 1,
+  "allied=15min since=0min": 0.825,
+  "allied=15min since=1min": 0.8775,
+  "allied=15min since=2min": 0.93,
+  "allied=15min since=4min": 1,
+  "allied=15min since=6min": 1,
+  "allied=15min since=7min": 1,
+  "allied=25min since=0min": 0.7143,
+  "allied=25min since=1min": 0.7143,
+  "allied=25min since=2min": 0.755,
+  "allied=25min since=4min": 0.86,
+  "allied=25min since=6min": 0.965,
+  "allied=25min since=7min": 1,
+  "allied=5min since=0min": 1,
+  "allied=5min since=1min": 1,
+  "allied=5min since=2min": 1,
+  "allied=5min since=4min": 1,
+  "allied=5min since=6min": 1,
+  "allied=5min since=7min": 1,
+  "allied=60min since=0min": 0.7143,
+  "allied=60min since=1min": 0.7143,
+  "allied=60min since=2min": 0.755,
+  "allied=60min since=4min": 0.86,
+  "allied=60min since=6min": 0.965,
+  "allied=60min since=7min": 1,
+}
+`;
+
 exports[`trade ship golden values > tradeShipGold: distance sweep 1`] = `
 {
   "dist=0": 9n,
