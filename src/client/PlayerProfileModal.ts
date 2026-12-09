@@ -3,6 +3,7 @@ import {
   type PlayerProfile,
   type PlayerStatsTree,
   type PublicProgress,
+  type SeasonResult,
 } from "@openfront/shared/ApiSchemas";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -21,6 +22,7 @@ import {
 } from "./components/ffaRating/FfaRatingSummary";
 import "./components/PlayerName";
 import "./components/ProfileCard";
+import { renderSeasonResults } from "./components/SeasonResults";
 import "./components/ProfileProgression";
 import "./components/ProfileShare";
 import { modalHeader } from "./components/ui/ModalHeader";
@@ -60,6 +62,7 @@ export class PlayerProfileModal extends BaseModal {
   @state() private clans: NonNullable<PlayerProfile["clans"]> = [];
   @state() private displayClanTag: string | null = null;
   @state() private ffaRating: FfaRatingSummaryData | null = null;
+  @state() private seasonResults: SeasonResult[] = [];
   // Level / XP, when progression is on and the player has any.
   @state() private progress: PublicProgress | null = null;
   @state() private loading = false;
@@ -322,12 +325,15 @@ export class PlayerProfileModal extends BaseModal {
     return html`
       ${
         view === null
-          ? this.ffaRating === null
-            ? nothing
-            : html`<ffa-rating-summary
-                class="mb-4 block"
-                .rating=${this.ffaRating}
-              ></ffa-rating-summary>`
+          ? html`${
+              this.ffaRating === null
+                ? nothing
+                : html`<ffa-rating-summary
+                    class="mb-4 block"
+                    .rating=${this.ffaRating}
+                  ></ffa-rating-summary>`
+            }
+            ${renderSeasonResults(this.seasonResults, "mb-4")}`
           : html`<profile-card
               class="mb-4 block"
               .username=${this.username ?? this.publicId ?? ""}
@@ -335,6 +341,7 @@ export class PlayerProfileModal extends BaseModal {
               .progress=${view.progress}
               .provisional=${view.provisional}
               .ffaRating=${this.ffaRating}
+              .seasonResults=${this.seasonResults}
               .openKey=${`profile-${this.openCount}`}
             ></profile-card>`
       }
@@ -514,6 +521,7 @@ export class PlayerProfileModal extends BaseModal {
     this.clans = [];
     this.displayClanTag = null;
     this.ffaRating = null;
+    this.seasonResults = [];
     this.progress = null;
     this.gameHistoryCache = null;
     this.gamesScrollTop = 0;
@@ -570,6 +578,7 @@ export class PlayerProfileModal extends BaseModal {
       profile === false ? null : (profile.displayClanTag ?? null);
     this.ffaRating =
       profile === false ? null : ffaSummaryFromProfile(profile.ffaRating);
+    this.seasonResults = profile === false ? [] : (profile.seasonResults ?? []);
   }
 
   // Intentionally preserves publicId/statsTree/history cache/scroll: the page

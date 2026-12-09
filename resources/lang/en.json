@@ -951,6 +951,7 @@
     "not_trusted": "This lobby is limited to trusted accounts. You can still join any other lobby.",
     "pool_redirect": "This lobby already sent you to another one. Please try again.",
     "protocol_error": "The connection was corrupted.",
+    "queue_closed": "This queue is closed right now. Check the ranked menu for when it opens.",
     "ranked_limit_reached": "You are out of free ranked matches for today.",
     "turnstile_failed": "The bot check failed. Please reload the page and try again.",
     "turnstile_pass_required": "Your verification pass expired. Please complete the bot check and try again.",
@@ -2132,14 +2133,20 @@
   "leaderboard_modal": {
     "clan": "Clan",
     "clans_tab": "Clans",
+    "current_season": "Current season",
     "elo": "ELO",
     "error": "Error loading leaderboard",
     "ffa_rating_tab": "FFA Rating",
     "games": "Games",
+    "loading": "Loading…",
     "loss_score": "Loss Score",
     "loss_score_tooltip": "Weighted losses based on clan participation and match difficulty",
     "no_data_yet": "No Data Yet",
     "no_stats": "No stats available",
+    "past_season": "Season {n} results",
+    "past_season_error": "Couldn't load that season's results.",
+    "past_season_none": "No results for that season yet.",
+    "past_season_title": "Season {n} final standings",
     "player": "Player",
     "rank": "Rank",
     "ranked_2v2_tab": "2v2 Ranked",
@@ -2543,6 +2550,7 @@
     "yes": "Yes please"
   },
   "matchmaking_modal": {
+    "casual_unrated": "Casual: no rating changes",
     "clan_queue_size": "From [{clan}] in queue: {count}",
     "clan_required": "Clan Wars is played for a clan. Select the tag of a clan you're a member of next to your username, then queue again.",
     "clan_verification_failed": "Clan membership could not be verified. Please try matchmaking again.",
@@ -2564,6 +2572,8 @@
     "searching": "Searching for game...",
     "title": "1v1 Ranked Matchmaking (ALPHA)",
     "title_2v2": "2v2 Ranked Matchmaking (ALPHA)",
+    "title_casual_1v1": "1v1 Casual Matchmaking",
+    "title_casual_2v2": "2v2 Casual Matchmaking",
     "title_clanwars": "Clan Wars Ranked Matchmaking (ALPHA)",
     "waiting_for_game": "Waiting for game to start..."
   },
@@ -2922,7 +2932,13 @@
     "version_mismatch": "This game was created with a different version. Cannot join."
   },
   "profile_card": {
-    "lifetime_xp": "Lifetime XP"
+    "ladder_1v1": "1v1",
+    "ladder_2v2": "2v2",
+    "ladder_ffa": "FFA",
+    "lifetime_xp": "Lifetime XP",
+    "past_seasons": "Past seasons",
+    "season_result": "S{season} {ladder}: #{rank}, {rating}",
+    "season_result_rank": "S{season} {ladder}: #{rank}"
   },
   "progression": {
     "awaiting_end": "XP is awarded when the game ends.",
@@ -3087,6 +3103,19 @@
     "delete_unit_description": "Click to delete the nearest unit",
     "delete_unit_title": "Delete Unit",
     "upgrade_x": "Upgrade x{amount}"
+  },
+  "ranked_modal": {
+    "casual_1v1": "Casual 1v1",
+    "casual_2v2": "Casual 2v2",
+    "casual_closed": "Closed right now",
+    "casual_open_until": "Open until {time}",
+    "casual_opens_in": "Opens in {time}",
+    "casual_title": "Casual (unrated, peak hours)",
+    "season_days_left": "Season {n}: {days} days left",
+    "season_running": "Season {n}",
+    "time_utc": "{time} UTC",
+    "wait_hours_minutes": "{h}h {m}m",
+    "wait_minutes": "{m}m"
   },
   "relation": {
     "default": "Default",

@@ -624,6 +624,36 @@ const UserSubscriptionSchema = z.object({
   renewalPushedBy: z.string().nullable().optional(),
 });
 
+// A player's place in one past season's frozen standings (the API freezes each
+// ladder's top 250 when a season ends, and their titles come from it).
+export const SeasonResultSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  rank: z.number().int(),
+  // Null for a result staff added by hand: it has a rank but no rating.
+  rating: z.number().nullable(),
+});
+export type SeasonResult = z.infer<typeof SeasonResultSchema>;
+
+// GET /leaderboard/ranked/season/:season?ladder= — a past season's frozen top
+// 250 on one ladder.
+export const SeasonStandingsResponseSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  entries: z.array(
+    z.object({
+      rank: z.number().int(),
+      publicId: z.string(),
+      username: z.string(),
+      rating: z.number(),
+      games: z.number().int(),
+    }),
+  ),
+});
+export type SeasonStandingsResponse = z.infer<
+  typeof SeasonStandingsResponseSchema
+>;
+
 export const UserMeResponseSchema = z.object({
   user: z.object({
     discord: DiscordUserSchema.optional(),
@@ -703,6 +733,9 @@ export const UserMeResponseSchema = z.object({
     // on. Absent on an API that predates it; a malformed value reads as
     // absent, since the game server parses this response at join.
     scenarioEditor: z.boolean().optional().catch(undefined),
+    // Past seasons' results, newest first. Absent on an API that predates
+    // seasons; a malformed value reads as absent.
+    seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
     achievements: z.object({
       singleplayerMap: z.array(SingleplayerMapAchievementSchema),
       // Optional with a default rather than required: prod and staging deploy
@@ -1333,6 +1366,8 @@ export const PlayerProfileSchema = z.object({
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   ffaRating: PublicFfaRatingSchema.nullable().optional().catch(undefined),
+  // Past seasons' results, newest first; absent on an older API.
+  seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
 });
 export type PlayerProfile = z.infer<typeof PlayerProfileSchema>;
 

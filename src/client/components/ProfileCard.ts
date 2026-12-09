@@ -1,3 +1,4 @@
+import type { SeasonResult } from "@openfront/shared/ApiSchemas";
 import {
   html,
   LitElement,
@@ -10,8 +11,8 @@ import {
 import { customElement, property, state } from "lit/decorators.js";
 import { levelFraction } from "../Progression";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
-import { translateText } from "../Utils";
 import "./ffaRating/FfaRatingSummary";
+import { translateText } from "../Utils";
 import {
   clanTemplate,
   levelLineTemplate,
@@ -20,6 +21,7 @@ import {
 } from "./card/ProfileIdentity";
 import type { FfaRatingSummaryData } from "./ffaRating/FfaRatingSummary";
 import { levelBadgeAccent } from "./LevelBadge";
+import { renderSeasonResults } from "./SeasonResults";
 import { formatXp, xpProgressText } from "./XpBar";
 
 // The level side of a player, at a glance: their badge, name and clan, the
@@ -109,6 +111,8 @@ export class ProfileCard extends LitElement {
   @property({ type: Boolean }) provisional = false;
   // The player's FFA rating, on the full card only. Null: nothing shows.
   @property({ attribute: false }) ffaRating: FfaRatingSummaryData | null = null;
+  // Past seasons' results, newest first (full card only).
+  @property({ attribute: false }) seasonResults: SeasonResult[] = [];
   // Names one opening of the page the card is on: the flourish plays once per
   // key, however often the card is rendered again (a tab switch builds a new
   // one). Without a key it plays once per card.
@@ -477,6 +481,7 @@ export class ProfileCard extends LitElement {
                   .rating=${this.ffaRating}
                 ></ffa-rating-summary>`
           }
+          ${renderSeasonResults(this.seasonResults)}
           ${
             this.canPrestige(progress)
               ? html`<div
