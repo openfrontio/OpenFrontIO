@@ -206,6 +206,42 @@ describe("colour-set-offer-badge", () => {
     expect(el.querySelector("button")).not.toBeNull();
   });
 
+  it("re-renders its hours when attached again", async () => {
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(3 * 3_600_000 - 60_000),
+    ]);
+    const el = (await mountBadge()) as HTMLElement & {
+      updateComplete: Promise<unknown>;
+    };
+    expect(el.textContent?.trim()).toBe("Complete the set · 3h left");
+    el.remove();
+    const later = Date.now() + 3_600_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+      expect(el.textContent?.trim()).toBe("Complete the set · 2h left");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("doesn't keep offers read across a session change", async () => {
+    const { loadColourSetOffers } =
+      await import("../../src/client/ColourSetOffer");
+    vi.mocked(fetchColourSetOffers).mockClear().mockResolvedValue([]);
+    // Asked as session a; by the time the reads answer, it is session b.
+    let sub = "session-a";
+    vi.mocked(currentSessionSub).mockImplementation(() => sub);
+    const first = loadColourSetOffers();
+    sub = "session-b";
+    await first;
+    sub = "session-a";
+    await loadColourSetOffers();
+    expect(fetchColourSetOffers).toHaveBeenCalledTimes(2);
+  });
+
   it("counts the hours down and goes when the offer ends", async () => {
     vi.useFakeTimers();
     vi.mocked(fetchColourSetOffers).mockResolvedValue([

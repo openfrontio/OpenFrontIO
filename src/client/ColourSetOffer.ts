@@ -109,7 +109,10 @@ export function loadColourSetOffers(): Promise<LoadedColourSetOffers> {
       return NONE;
     }
     const offers = await fetchColourSetOffers();
-    if (offers === false && loaded === entry) loaded = null;
+    // Kept only if it read something, for the session it was asked under.
+    if (loaded === entry && (offers === false || currentSessionSub() !== sub)) {
+      loaded = null;
+    }
     return {
       offers: offers || [],
       flares: userMe.player.flares ?? [],

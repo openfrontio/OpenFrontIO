@@ -36,6 +36,9 @@ export class ColourSetOfferBadge extends LitElement {
     super.connectedCallback();
     document.addEventListener("userMeResponse", this.reload);
     this.reload();
+    // Attached again with the same offers: the hours left, and whether the
+    // offer has ended, are worked out afresh.
+    this.requestUpdate();
   }
 
   disconnectedCallback() {

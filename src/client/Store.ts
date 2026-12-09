@@ -135,12 +135,12 @@ function isFeaturedSection(
 // deal slot's owned strip or rollover placeholder, which show no price.
 const FLASH_EXPOSURE_SELECTOR = "[data-store-flash], [data-featured-deal-hero]";
 
-// How many cards a Featured row holds: one row at every width, 2 cards on
-// phones, 3 from Tailwind's sm and 4 from its xl. Without matchMedia, 4.
 // The colour-set badge in a flash hero, under its buy button. Hidden while
 // it renders nothing (no open offer), so it adds no gap.
 const HERO_BADGE_CLASS = "block w-full max-w-xs empty:hidden";
 
+// How many cards a Featured row holds: one row at every width, 2 cards on
+// phones, 3 from Tailwind's sm and 4 from its xl. Without matchMedia, 4.
 const FEATURED_ROW_SM = "(min-width: 40rem)";
 const FEATURED_ROW_XL = "(min-width: 80rem)";
 
