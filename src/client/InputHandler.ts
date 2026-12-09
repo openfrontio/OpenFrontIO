@@ -285,7 +285,7 @@ export class DoGroundAttackEvent implements GameEvent {}
 
 export class DoRetaliateAttackEvent implements GameEvent {}
 
-export class DoCancelAttackEvent implements GameEvent { }
+export class DoCancelAttackEvent implements GameEvent {}
 
 export class DoRequestAllianceEvent implements GameEvent {
   constructor(
