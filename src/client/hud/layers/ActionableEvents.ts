@@ -111,10 +111,11 @@ const EDGE =
 
 // How an answer shows while the card holds it, and how long it holds: a yes
 // longer than a no. Then it folds away, and the fold's end removes it. The
-// time-left line refills in the answer's colour. That can all be over before
-// the second click of a double click, which would land on the card that took
-// its place or on the map, where a click attacks: it is dropped
-// (guardSecondClick).
+// time-left line refills in the answer's colour. A card only holds its
+// answer when it is the one card open: with others waiting, it goes at once,
+// so the next answer is a click away (answerCard). Either way the second
+// click of a double click could land on the map, where a click attacks: it
+// is dropped (guardSecondClick).
 interface Answer {
   fold: string;
   edge: string;
@@ -172,7 +173,26 @@ interface ActionableEvent {
   spoken?: string;
   /** The button that answered the card, while the card shows the answer. */
   answered?: CardAction;
+  /** When the card last moved for something other than an answer here. */
+  movedAt?: number;
 }
+
+// A pointer's click on a card that moved under it this recently was aimed
+// at what was there before.
+const MOVED_CARD_MS = 500;
+
+// The buttons that stand for the same answer on either kind of card, so
+// focus can go from one card's answer to the same answer on the next.
+const ROLE: Record<CardAction, CardAction[]> = {
+  focus: ["focus"],
+  accept: ["accept", "renew"],
+  renew: ["accept", "renew"],
+  reject: ["reject", "ignore"],
+  ignore: ["reject", "ignore"],
+};
+
+const isPressKey = (e: KeyboardEvent) =>
+  e.key === "Enter" || e.key === " " || e.code === "Space";
 
 // An answered card stays until its fold ends: the reply, the expiry and a
 // withdrawn request do not cut it short.
@@ -222,6 +242,133 @@ export class ActionableEvents extends LitElement implements Controller {
     this.answeredBy = null;
   }
 
+  // The card the last press went down on, or null when it went down
+  // anywhere else. A card can go and another slide under a press that is
+  // still down; the browser then sends the click to the card under it.
+  private pressedCard: number | null = null;
+
+  private notePress = (e: PointerEvent) => {
+    const card =
+      e.target instanceof Element
+        ? e.target.closest<HTMLElement>("[data-card-id]")
+        : null;
+    this.pressedCard =
+      card && this.contains(card) ? Number(card.dataset.cardId) : null;
+  };
+
+  // Whether a click on one of the card's buttons is meant for it. A
+  // keyboard's click is: it has no place. A pointer's is only if the press
+  // went down on this card, and the card was not just moved under it.
+  private meantFor(e: MouseEvent, event: ActionableEvent): boolean {
+    if (e.detail === 0) return true;
+    if (this.pressedCard !== event.id) return false;
+    return (
+      event.movedAt === undefined ||
+      performance.now() - event.movedAt >= MOVED_CARD_MS
+    );
+  }
+
+  // The cards above a card that leaves drop into its place: a pointer on
+  // them was aiming at something else.
+  private markMovedAbove(gone: ActionableEvent) {
+    const now = performance.now();
+    for (const event of this.events) {
+      if (event.id > gone.id) event.movedAt = now;
+    }
+  }
+
+  // Takes the cards out at once, outside an answer here: they leave a hole
+  // that the cards above them close.
+  private dropEvents(drop: (event: ActionableEvent) => boolean): boolean {
+    const gone = this.events.filter(drop);
+    if (gone.length === 0) return false;
+    this.events = this.events.filter((event) => !drop(event));
+    for (const event of gone) this.markMovedAbove(event);
+    return true;
+  }
+
+  // Answers the card from one of its buttons. The one card open shows its
+  // answer, then folds away. With others open, it goes at once, so the next
+  // answer is a click away.
+  private answerCard(
+    e: MouseEvent,
+    event: ActionableEvent,
+    kind: CardAction,
+  ): void {
+    const open = this.events.filter(isOpen);
+    if (open.length < 2) {
+      event.answered = kind;
+      // A keyboard's click has no place: it's never half of a double click.
+      if (e.detail > 0) this.guardSecondClick(e);
+      this.requestUpdate();
+      return;
+    }
+    // In the bottom-anchored stack, the open card above drops into the
+    // answered card's place, and a second click there answers it, as fast
+    // clicking did before. With none above (the top card), nothing takes
+    // the place: the second click would fall on the feed or the map. A
+    // card of the other kind (a renewal after a request, or a request after
+    // a renewal) is not the answer the player was clicking through: the
+    // second click is dropped, and the card takes the pointer only once it
+    // has been still for a moment.
+    const above = open.filter((o) => o.id > event.id);
+    const below = open.filter((o) => o.id < event.id);
+    const dropsIn = above.reduce<ActionableEvent | null>(
+      (a, b) => (a === null || b.id < a.id ? b : a),
+      null,
+    );
+    const otherKind = dropsIn !== null && dropsIn.type !== event.type;
+    if (otherKind) dropsIn.movedAt = performance.now();
+    if (e.detail > 0 && (dropsIn === null || otherKind)) {
+      this.guardSecondClick(e);
+    }
+    const card = this.querySelector(`[data-card-id="${event.id}"]`);
+    const hadFocus = card?.contains(document.activeElement) ?? false;
+    this.events = this.events.filter((o) => o !== event);
+    this.requestUpdate();
+    if (!hadFocus) return;
+    // Focus goes to the same answer on the card that takes the place, or,
+    // when the top card went, on the card below it.
+    const next =
+      dropsIn ??
+      below.reduce<ActionableEvent | null>(
+        (a, b) => (a === null || b.id > a.id ? b : a),
+        null,
+      );
+    if (next === null) return;
+    void this.updateComplete.then(() => {
+      const nextCard = this.querySelector(`[data-card-id="${next.id}"]`);
+      const target = ROLE[kind]
+        .map((role) =>
+          nextCard?.querySelector<HTMLElement>(`[data-card-action="${role}"]`),
+        )
+        .find((button) => button);
+      target?.focus();
+    });
+  }
+
+  private onCardClick(
+    e: MouseEvent,
+    event: ActionableEvent,
+    btn: ActionableEvent["buttons"][number],
+  ) {
+    if (!this.meantFor(e, event)) return;
+    btn.action();
+    if (btn.preventClose) {
+      this.requestUpdate();
+      return;
+    }
+    this.answerCard(e, event, btn.kind);
+  }
+
+  // Holding Enter repeats its press, which would answer card after card as
+  // each one takes the last one's place and focus. Space presses on its
+  // release, but is held back the same way.
+  private onListKeydown = (e: KeyboardEvent) => {
+    if (e.repeat && isPressKey(e)) e.preventDefault();
+    keepPressKeysFromGame(e);
+  };
+
   private updateMap = [
     [GameUpdateType.AllianceRequest, this.onAllianceRequestEvent.bind(this)],
     [
@@ -263,8 +410,14 @@ export class ActionableEvents extends LitElement implements Controller {
     }
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("pointerdown", this.notePress, true);
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.removeEventListener("pointerdown", this.notePress, true);
     this.scrollerResize?.disconnect();
     this.observedScroller = null;
     this.endGuard();
@@ -283,13 +436,11 @@ export class ActionableEvents extends LitElement implements Controller {
   }
 
   private removeAllianceRenewalEvents(allianceID: number) {
-    this.events = this.events.filter(
+    this.dropEvents(
       (event) =>
-        !isOpen(event) ||
-        !(
-          event.type === MessageType.RENEW_ALLIANCE &&
-          event.allianceID === allianceID
-        ),
+        isOpen(event) &&
+        event.type === MessageType.RENEW_ALLIANCE &&
+        event.allianceID === allianceID,
     );
   }
 
@@ -342,12 +493,16 @@ export class ActionableEvents extends LitElement implements Controller {
       }
     }
 
-    const remainingEvents = this.events.filter(
+    const lapsed = this.dropEvents(
       (event) =>
-        !isOpen(event) ||
-        ((event.duration === undefined ||
-          requestTicksLeft(event.createdAt, this.game.ticks(), event.duration) >
-            0) &&
+        isOpen(event) &&
+        !(
+          (event.duration === undefined ||
+            requestTicksLeft(
+              event.createdAt,
+              this.game.ticks(),
+              event.duration,
+            ) > 0) &&
           (event.type !== MessageType.ALLIANCE_REQUEST ||
             // We remove Alliance Requests if the requestor is dead.
             ((
@@ -356,16 +511,12 @@ export class ActionableEvents extends LitElement implements Controller {
               // We remove Alliance Requests if the requestor is no longer requesting an alliance with us.
               (
                 this.game.playerBySmallID(event.requestorID) as PlayerView
-              ).isRequestingAllianceWith(this.game.myPlayer() as PlayerView)))),
+              ).isRequestingAllianceWith(this.game.myPlayer() as PlayerView)))
+        ),
     );
 
-    if (this.events.length !== remainingEvents.length) {
-      this.events = remainingEvents;
-      this.requestUpdate();
-    } else if (this.events.length > 0) {
-      // The time left on open cards moves with every tick.
-      this.requestUpdate();
-    }
+    // The time left on open cards moves with every tick.
+    if (lapsed || this.events.length > 0) this.requestUpdate();
   }
 
   private checkForAllianceExpirations() {
@@ -502,18 +653,13 @@ export class ActionableEvents extends LitElement implements Controller {
     // The incoming alliance request was resolved (accepted or rejected), so
     // remove any pending request card from that player.
     const requestorID = update.request.requestorID;
-    const remaining = this.events.filter(
+    const dropped = this.dropEvents(
       (event) =>
-        !isOpen(event) ||
-        !(
-          event.type === MessageType.ALLIANCE_REQUEST &&
-          event.focusID === requestorID
-        ),
+        isOpen(event) &&
+        event.type === MessageType.ALLIANCE_REQUEST &&
+        event.focusID === requestorID,
     );
-    if (remaining.length !== this.events.length) {
-      this.events = remaining;
-      this.requestUpdate();
-    }
+    if (dropped) this.requestUpdate();
   }
 
   onBrokeAllianceEvent(update: BrokeAllianceUpdate) {
@@ -561,7 +707,10 @@ export class ActionableEvents extends LitElement implements Controller {
     // that an answer cuts short is cancelled here.
     if (e.target !== e.currentTarget || e.animationName !== "card-fold") return;
     const index = this.events.indexOf(event);
-    if (index !== -1) this.removeEvent(index);
+    if (index === -1) return;
+    this.removeEvent(index);
+    // A card that came while this one held its answer drops into its place.
+    this.markMovedAbove(event);
     this.requestUpdate();
   }
 
@@ -595,7 +744,7 @@ export class ActionableEvents extends LitElement implements Controller {
       <div data-cards class=${SCROLLER} ?hidden=${sorted.length === 0}>
         <div
           class=${LIST}
-          @keydown=${keepPressKeysFromGame}
+          @keydown=${this.onListKeydown}
           @keyup=${keepPressKeysFromGame}
         >
           ${repeat(
@@ -617,6 +766,7 @@ export class ActionableEvents extends LitElement implements Controller {
                   <div class="min-h-0">
                     <div
                       data-event-card
+                      data-card-id=${event.id}
                       data-answered=${ifDefined(answered)}
                       data-card-kind=${renewal ? "renewal" : "request"}
                       role="group"
@@ -647,7 +797,11 @@ export class ActionableEvents extends LitElement implements Controller {
                         <button
                           class="${TITLE} ${answer?.title ?? ""}"
                           @mousedown=${pressWithoutFocus}
-                          @click=${() => this.emitGoToPlayerEvent(event.focusID)}
+                          @click=${(e: MouseEvent) => {
+                            if (this.meantFor(e, event)) {
+                              this.emitGoToPlayerEvent(event.focusID);
+                            }
+                          }}
                         >
                           ${event.description}
                         </button>
@@ -673,16 +827,8 @@ export class ActionableEvents extends LitElement implements Controller {
                               ?inert=${answered !== undefined && btn.kind !== answered}
                               ?disabled=${answered !== undefined}
                               @mousedown=${pressWithoutFocus}
-                              @click=${(e: MouseEvent) => {
-                                btn.action();
-                                if (!btn.preventClose) {
-                                  event.answered = btn.kind;
-                                  // A keyboard's click has no place: it's never
-                                  // half of a double click.
-                                  if (e.detail > 0) this.guardSecondClick(e);
-                                }
-                                this.requestUpdate();
-                              }}
+                              @click=${(e: MouseEvent) =>
+                                this.onCardClick(e, event, btn)}
                             >
                               ${
                                 CARD_BUTTON[btn.kind].icon

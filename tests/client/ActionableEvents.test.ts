@@ -695,17 +695,37 @@ describe("actionable-events", () => {
       expect(events).toEqual([]);
     });
 
-    // The answered card can be gone before a double click's second click:
-    // that click lands on the card below.
-    describe("then another card where it was", () => {
+    // A click must never reach the map, where it attacks, nor answer a card
+    // it did not start on.
+    describe("clicks", () => {
+      let map: HTMLElement;
+      let mapHeard: string[];
+
       beforeEach(() => {
         vi.useFakeTimers({ toFake: ["performance"] });
+        map = document.createElement("canvas");
+        document.body.appendChild(map);
+        mapHeard = [];
+        for (const type of ["pointerdown", "click"])
+          map.addEventListener(type, () => mapHeard.push(type));
       });
       afterEach(() => {
+        map.remove();
         vi.useRealTimers();
       });
 
-      const clickAt = (target: HTMLElement, clientX: number, detail = 1) =>
+      // A pointer's press and click at one spot; detail 0 is a keyboard's
+      // click, which has no press.
+      const press = (target: HTMLElement, clientX: number, detail = 1) => {
+        if (detail > 0) {
+          target.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              clientX,
+              clientY: 0,
+            }),
+          );
+        }
         target.dispatchEvent(
           new MouseEvent("click", {
             bubbles: true,
@@ -714,58 +734,226 @@ describe("actionable-events", () => {
             detail,
           }),
         );
+      };
+      const pressMap = (clientX: number) => {
+        map.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true, clientX }),
+        );
+        map.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, clientX, detail: 2 }),
+        );
+      };
 
-      async function rejectAnnaThenBoris(ms: number, x: number, detail = 1) {
+      // Anna's card below, Boris's above it.
+      async function annaThenBoris() {
         await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
         await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)] });
-        clickAt(button(cardOf("Anna")!, "reject"), 100);
-        await display.updateComplete;
         events = [];
-        vi.advanceTimersByTime(ms);
-        clickAt(button(cardOf("Boris")!, "reject"), x, detail);
-        await display.updateComplete;
-        return cardOf("Boris")!;
+        return { anna: cardOf("Anna")!, boris: cardOf("Boris")! };
       }
 
-      it("ignores the second click of a double click", async () => {
-        const boris = await rejectAnnaThenBoris(450, 104);
-        expect(intents()).toEqual([]);
-        expect(boris.dataset.answered).toBeUndefined();
+      describe("with other cards open", () => {
+        it("takes the answered card out at once and keeps the other's element", async () => {
+          const { anna, boris } = await annaThenBoris();
+
+          press(button(anna, "reject"), 100);
+          await display.updateComplete;
+
+          expect(cards()).toEqual([boris]);
+          expect(boris.dataset.answered).toBeUndefined();
+          expect(sounds()).toEqual(["alliance-declined"]);
+          expect(intents()).toHaveLength(1);
+          expect(intents()[0]).toBeInstanceOf(SendAllianceRejectIntentEvent);
+        });
+
+        it("sends the top card's answer and plays its sound once", async () => {
+          const { anna, boris } = await annaThenBoris();
+
+          press(button(boris, "accept"), 100);
+          await display.updateComplete;
+
+          expect(cards()).toEqual([anna]);
+          expect(sounds()).toEqual(["alliance-accepted"]);
+          expect(intents()).toHaveLength(1);
+          expect(
+            (intents()[0] as SendAllianceRequestIntentEvent).recipient,
+          ).toBe(players.get(BORIS));
+        });
+
+        it("does not count a card holding its answer as open", async () => {
+          await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+          const anna = cardOf("Anna")!;
+          press(button(anna, "accept"), 100);
+          await tick({
+            [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)],
+          });
+          const boris = cardOf("Boris")!;
+
+          // Boris's is the one card open: it shows its answer too.
+          press(button(boris, "reject"), 300);
+          await display.updateComplete;
+
+          expect(cards()).toEqual([boris, anna]);
+          expect(boris.dataset.answered).toBe("reject");
+          expect(anna.dataset.answered).toBe("accept");
+        });
+
+        it("keeps the answering click itself from the map", async () => {
+          const { anna } = await annaThenBoris();
+
+          press(button(anna, "reject"), 100);
+          await display.updateComplete;
+
+          expect(mapHeard).toEqual([]);
+        });
+
+        it("answers the card above with the second click after the lower card's answer", async () => {
+          const { anna, boris } = await annaThenBoris();
+          press(button(anna, "reject"), 100);
+          await display.updateComplete;
+          events = [];
+
+          // Boris's card dropped into Anna's place.
+          vi.advanceTimersByTime(450);
+          press(button(boris, "reject"), 104);
+          await display.updateComplete;
+
+          expect(intents()).toHaveLength(1);
+          expect(
+            (intents()[0] as SendAllianceRejectIntentEvent).requestor,
+          ).toBe(players.get(BORIS));
+          expect(boris.dataset.answered).toBe("reject");
+        });
+
+        // A renewal under a request, or a request under a renewal: the
+        // newer card drops into the older one's place when it is answered.
+        async function olderThenNewer(older: "request" | "renewal") {
+          ticks = 1000;
+          const request = () =>
+            tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+          const renewal = async () => {
+            myAlliances = [{ id: 7, other: BORIS, expiresAt: ticks + 250 }];
+            await tick();
+          };
+          if (older === "request") {
+            await request();
+            await renewal();
+          } else {
+            await renewal();
+            await request();
+          }
+          events = [];
+          return {
+            request: cardOf("Anna")!,
+            renewal: cards().find((c) => c.dataset.cardKind === "renewal")!,
+          };
+        }
+
+        it("keeps a quick second click from a renewal that drops into a request's place", async () => {
+          const { request, renewal } = await olderThenNewer("request");
+          press(button(request, "accept"), 100);
+          await display.updateComplete;
+          events = [];
+
+          vi.advanceTimersByTime(450);
+          press(button(renewal, "renew"), 104);
+          await display.updateComplete;
+          expect(events).toEqual([]);
+          expect(renewal.dataset.answered).toBeUndefined();
+          expect(mapHeard).toEqual([]);
+
+          // Still for 500 ms, it takes a click.
+          vi.advanceTimersByTime(50);
+          press(button(renewal, "renew"), 104);
+          await display.updateComplete;
+          expect(renewal.dataset.answered).toBe("renew");
+        });
+
+        it("keeps a quick second click from a request that drops into a renewal's place", async () => {
+          const { request, renewal } = await olderThenNewer("renewal");
+          press(button(renewal, "renew"), 100);
+          await display.updateComplete;
+          events = [];
+
+          vi.advanceTimersByTime(450);
+          press(button(request, "accept"), 104);
+          await display.updateComplete;
+          expect(events).toEqual([]);
+          expect(request.dataset.answered).toBeUndefined();
+
+          vi.advanceTimersByTime(50);
+          press(button(request, "accept"), 104);
+          await display.updateComplete;
+          expect(request.dataset.answered).toBe("accept");
+        });
+
+        it("answers renewal after renewal with quick clicks", async () => {
+          ticks = 1000;
+          myAlliances = [
+            { id: 7, other: ANNA, expiresAt: ticks + 250 },
+            { id: 8, other: BORIS, expiresAt: ticks + 250 },
+          ];
+          await tick();
+          const [upper, lower] = cards();
+          expect(upper.dataset.cardKind).toBe("renewal");
+          expect(lower.dataset.cardKind).toBe("renewal");
+          press(button(lower, "renew"), 100);
+          await display.updateComplete;
+          events = [];
+
+          vi.advanceTimersByTime(450);
+          press(button(upper, "renew"), 104);
+          await display.updateComplete;
+          expect(intents()).toHaveLength(1);
+          expect(upper.dataset.answered).toBe("renew");
+        });
+
+        it("keeps the second click after the top card's answer from the map", async () => {
+          const { boris } = await annaThenBoris();
+          press(button(boris, "reject"), 100);
+          await display.updateComplete;
+          events = [];
+
+          // Nothing took the top card's place.
+          vi.advanceTimersByTime(450);
+          pressMap(104);
+
+          expect(mapHeard).toEqual([]);
+        });
+
+        it("keeps the second click after the top card's answer from any card", async () => {
+          const { anna, boris } = await annaThenBoris();
+          press(button(boris, "reject"), 100);
+          await display.updateComplete;
+          events = [];
+
+          vi.advanceTimersByTime(450);
+          press(button(anna, "accept"), 104);
+          await display.updateComplete;
+
+          expect(events).toEqual([]);
+          expect(anna.dataset.answered).toBeUndefined();
+          expect(mapHeard).toEqual([]);
+        });
+
+        it("guards nothing after the top card's answer from the keyboard", async () => {
+          const { boris } = await annaThenBoris();
+          press(button(boris, "reject"), 0, 0);
+          await display.updateComplete;
+
+          pressMap(0);
+          expect(mapHeard).toEqual(["pointerdown", "click"]);
+        });
       });
 
-      // The card can be gone before that second click: under it is the map,
-      // where a click attacks.
-      describe("with nothing under it but the map", () => {
-        let map: HTMLElement;
-        let mapHeard: string[];
-
-        beforeEach(() => {
-          map = document.createElement("canvas");
-          document.body.appendChild(map);
-          mapHeard = [];
-          for (const type of ["pointerdown", "click"])
-            map.addEventListener(type, () => mapHeard.push(type));
-        });
-        afterEach(() => {
-          map.remove();
-        });
-
-        const pressMap = (clientX: number) => {
-          map.dispatchEvent(
-            new PointerEvent("pointerdown", { bubbles: true, clientX }),
-          );
-          map.dispatchEvent(
-            new MouseEvent("click", { bubbles: true, clientX, detail: 2 }),
-          );
-        };
-
+      describe("with no other card open", () => {
         async function rejectAnna(detail = 1) {
           await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
-          clickAt(button(cardOf("Anna")!, "reject"), 100, detail);
+          press(button(cardOf("Anna")!, "reject"), 100, detail);
           await display.updateComplete;
         }
 
-        it("keeps the second click of a double click from it", async () => {
+        it("keeps the second click of a double click from the map", async () => {
           await rejectAnna();
           vi.advanceTimersByTime(450);
           pressMap(104);
@@ -774,7 +962,7 @@ describe("actionable-events", () => {
 
         it.each([
           { what: "after a double click's time", ms: 500, x: 100 },
-          { what: "somewhere else", ms: 100, x: 160 },
+          { what: "17px away", ms: 100, x: 117 },
         ])("lets a click $what through", async ({ ms, x }) => {
           await rejectAnna();
           vi.advanceTimersByTime(ms);
@@ -803,16 +991,248 @@ describe("actionable-events", () => {
           pressMap(100);
           expect(mapHeard).toEqual(["pointerdown", "click"]);
         });
+
+        // The new card goes on top and drops into the answered card's place
+        // when its fold ends, with what is left of the guard's time.
+        describe("then a card arriving while it holds the answer", () => {
+          async function borisDuringTheHold() {
+            await rejectAnna();
+            vi.advanceTimersByTime(100);
+            await tick({
+              [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)],
+            });
+            const anna = cardOf("Anna")!;
+            const boris = cardOf("Boris")!;
+            expect(cards()).toEqual([boris, anna]);
+            vi.advanceTimersByTime(380);
+            endFold(anna);
+            await display.updateComplete;
+            expect(cards()).toEqual([boris]);
+            events = [];
+            return boris;
+          }
+
+          it("keeps the second click within the guard's time from it", async () => {
+            const boris = await borisDuringTheHold();
+
+            vi.advanceTimersByTime(10);
+            press(button(boris, "accept"), 104);
+            await display.updateComplete;
+
+            expect(events).toEqual([]);
+            expect(boris.dataset.answered).toBeUndefined();
+          });
+
+          it("takes a click once the card has been still for 500 ms", async () => {
+            const boris = await borisDuringTheHold();
+
+            // Past the guard, but the card only just dropped into place.
+            vi.advanceTimersByTime(200);
+            press(button(boris, "accept"), 104);
+            await display.updateComplete;
+            expect(events).toEqual([]);
+
+            vi.advanceTimersByTime(300);
+            press(button(boris, "accept"), 104);
+            await display.updateComplete;
+            expect(intents()).toHaveLength(1);
+            expect(boris.dataset.answered).toBe("accept");
+          });
+        });
       });
 
-      it.each([
-        { what: "after a double click's time", ms: 500, x: 100, detail: 1 },
-        { what: "somewhere else", ms: 100, x: 160, detail: 1 },
-        { what: "from the keyboard", ms: 100, x: 0, detail: 0 },
-      ])("answers a click $what", async ({ ms, x, detail }) => {
-        const boris = await rejectAnnaThenBoris(ms, x, detail);
-        expect(intents()).toHaveLength(1);
-        expect(boris.dataset.answered).toBe("reject");
+      describe("on a card that moved under the pointer", () => {
+        // A reply sent from somewhere else takes Anna's card out on a tick.
+        const annaAnsweredElsewhere = () =>
+          tick({
+            [GameUpdateType.AllianceRequestReply]: [
+              {
+                type: GameUpdateType.AllianceRequestReply,
+                request: requestFrom(ANNA),
+                accepted: true,
+              },
+            ],
+          });
+
+        it("ignores a click that went down on another card", async () => {
+          const { anna, boris } = await annaThenBoris();
+
+          // The press goes down on Boris's card, which goes on a tick.
+          button(boris, "reject").dispatchEvent(
+            new PointerEvent("pointerdown", { bubbles: true, clientX: 100 }),
+          );
+          await tick({
+            [GameUpdateType.AllianceRequestReply]: [
+              {
+                type: GameUpdateType.AllianceRequestReply,
+                request: requestFrom(BORIS),
+                accepted: true,
+              },
+            ],
+          });
+          expect(cards()).toEqual([anna]);
+          button(anna, "reject").dispatchEvent(
+            new MouseEvent("click", { bubbles: true, clientX: 100, detail: 1 }),
+          );
+          await display.updateComplete;
+
+          expect(events).toEqual([]);
+          expect(anna.dataset.answered).toBeUndefined();
+        });
+
+        it("ignores a click that went down off the cards", async () => {
+          const { anna } = await annaThenBoris();
+
+          pressMap(100);
+          button(anna, "reject").dispatchEvent(
+            new MouseEvent("click", { bubbles: true, clientX: 100, detail: 1 }),
+          );
+          await display.updateComplete;
+
+          expect(events).toEqual([]);
+        });
+
+        it("ignores the pointer for 500 ms after the card dropped into place", async () => {
+          const { boris } = await annaThenBoris();
+          await annaAnsweredElsewhere();
+          expect(cards()).toEqual([boris]);
+
+          vi.advanceTimersByTime(499);
+          press(button(boris, "reject"), 100);
+          press([...boris.querySelectorAll("button")][0], 100);
+          await display.updateComplete;
+          expect(events).toEqual([]);
+
+          vi.advanceTimersByTime(1);
+          press(button(boris, "reject"), 100);
+          await display.updateComplete;
+          expect(intents()).toHaveLength(1);
+        });
+
+        it("still takes the keyboard at once", async () => {
+          const { boris } = await annaThenBoris();
+          await annaAnsweredElsewhere();
+
+          press(button(boris, "reject"), 0, 0);
+          await display.updateComplete;
+          expect(intents()).toHaveLength(1);
+        });
+
+        it("leaves the cards below it alone", async () => {
+          const { anna, boris } = await annaThenBoris();
+          button(boris, "reject").dispatchEvent(
+            new PointerEvent("pointerdown", { bubbles: true }),
+          );
+          await tick({
+            [GameUpdateType.AllianceRequestReply]: [
+              {
+                type: GameUpdateType.AllianceRequestReply,
+                request: requestFrom(BORIS),
+                accepted: true,
+              },
+            ],
+          });
+
+          press(button(anna, "reject"), 100);
+          await display.updateComplete;
+          expect(intents()).toHaveLength(1);
+        });
+      });
+
+      describe("from the keyboard", () => {
+        const key = (
+          target: HTMLElement,
+          type: "keydown" | "keyup",
+          repeat = false,
+        ) => {
+          const event = new KeyboardEvent(type, {
+            key: "Enter",
+            code: "Enter",
+            repeat,
+            bubbles: true,
+            cancelable: true,
+          });
+          target.dispatchEvent(event);
+          // Enter presses a focused button on keydown, unless cancelled.
+          if (type === "keydown" && !event.defaultPrevented) {
+            (document.activeElement as HTMLElement | null)?.click();
+          }
+          return event;
+        };
+
+        it("answers one card for a held Enter", async () => {
+          const { anna, boris } = await annaThenBoris();
+          button(boris, "accept").focus();
+
+          key(button(boris, "accept"), "keydown");
+          await display.updateComplete;
+          const repeated = key(
+            document.activeElement as HTMLElement,
+            "keydown",
+            true,
+          );
+          await display.updateComplete;
+
+          expect(repeated.defaultPrevented).toBe(true);
+          expect(intents()).toHaveLength(1);
+          expect(cards()).toEqual([anna]);
+          expect(anna.dataset.answered).toBeUndefined();
+        });
+
+        it("moves focus to the same answer on the card that takes the place", async () => {
+          const { anna, boris } = await annaThenBoris();
+          button(anna, "reject").focus();
+
+          key(button(anna, "reject"), "keydown");
+          await display.updateComplete;
+          await display.updateComplete;
+
+          expect(cards()).toEqual([boris]);
+          expect(document.activeElement).toBe(button(boris, "reject"));
+        });
+
+        it("moves focus to the card below when the top card went", async () => {
+          const { anna, boris } = await annaThenBoris();
+          button(boris, "accept").focus();
+
+          key(button(boris, "accept"), "keydown");
+          await display.updateComplete;
+          await display.updateComplete;
+
+          expect(document.activeElement).toBe(button(anna, "accept"));
+        });
+
+        it("moves focus from a request's yes to a renewal's", async () => {
+          ticks = 1000;
+          await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+          myAlliances = [{ id: 7, other: BORIS, expiresAt: ticks + 250 }];
+          await tick();
+          const renewal = cards().find(
+            (card) => card.dataset.cardKind === "renewal",
+          )!;
+          const anna = cardOf("Anna")!;
+          expect(cards()).toEqual([renewal, anna]);
+          button(anna, "accept").focus();
+
+          key(button(anna, "accept"), "keydown");
+          await display.updateComplete;
+          await display.updateComplete;
+
+          expect(document.activeElement).toBe(button(renewal, "renew"));
+        });
+
+        it("moves focus nowhere when no card is left open", async () => {
+          await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+          const anna = cardOf("Anna")!;
+          button(anna, "reject").focus();
+
+          key(button(anna, "reject"), "keydown");
+          await display.updateComplete;
+
+          // It holds its answer: nothing took its place.
+          expect(cards()).toEqual([anna]);
+          expect(anna.dataset.answered).toBe("reject");
+        });
       });
     });
 
