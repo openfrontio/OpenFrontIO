@@ -130,6 +130,7 @@ describe("events-display", () => {
         "events_display.betrayal_debuff_ends":
           "{time} seconds left until betrayal debuff ends",
         "events_display.log_label": "Game events",
+        "events_display.now_allied": en.events_display.now_allied,
         "events_display.mirv_inbound_alarm":
           en.events_display.mirv_inbound_alarm,
         "events_display.mirv_inbound_alarm_count":
@@ -1556,6 +1557,100 @@ describe("events-display", () => {
       const counter = pending()[0].querySelector("[data-row-seconds]")!;
       expect(counter.getAttribute("aria-hidden")).toBe("true");
       expect(display.querySelectorAll('[role="log"] p')).toHaveLength(0);
+    });
+
+    it("shows the answer as an important row, as before", async () => {
+      await arrive(1, GameUpdateType.AllianceRequest, request(ENEMY, 0));
+      await arrive(
+        2,
+        GameUpdateType.AllianceRequestReply,
+        reply(ENEMY, 0, true),
+      );
+
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].dataset.tier).toBe("important");
+      expect(rows()[0].textContent).not.toContain("now allied");
+    });
+  });
+
+  describe("my yes to their alliance request", () => {
+    // Their request to me, and the game's answer to it.
+    const theirReply = (accepted: boolean): AllianceRequestReplyUpdate => ({
+      type: GameUpdateType.AllianceRequestReply,
+      request: {
+        type: GameUpdateType.AllianceRequest,
+        requestorID: ENEMY,
+        recipientID: ME,
+        createdAt: 0,
+      },
+      accepted,
+    });
+    const nowAllied = () =>
+      rows().filter((row) =>
+        row.textContent?.includes("You are now allied with Player2"),
+      );
+
+    beforeEach(() => display.init());
+
+    it("adds one small row saying we are allied", async () => {
+      updates = {
+        [GameUpdateType.AllianceRequestReply]: [theirReply(true)],
+      };
+      await advanceTo(5);
+
+      expect(rows()).toEqual(nowAllied());
+      expect(nowAllied()).toHaveLength(1);
+      expect(nowAllied()[0].dataset.tier).toBe("routine");
+      expect(nowAllied()[0].querySelector("strong")?.textContent).toBe(
+        "Player2",
+      );
+    });
+
+    it("goes to the new ally on a click", async () => {
+      updates = {
+        [GameUpdateType.AllianceRequestReply]: [theirReply(true)],
+      };
+      await advanceTo(5);
+
+      nowAllied()[0].querySelector("button")!.click();
+      expect(goTo.map((e) => e.player)).toEqual([players.get(ENEMY)]);
+    });
+
+    it("adds nothing when the request was rejected", async () => {
+      updates = {
+        [GameUpdateType.AllianceRequestReply]: [theirReply(false)],
+      };
+      await advanceTo(5);
+
+      expect(rows()).toEqual([]);
+    });
+
+    it("adds one row when I accept by asking them back", async () => {
+      players.get(ME)!.isRequestingAllianceWith = () => false;
+      players.get(ENEMY)!.isRequestingAllianceWith = () => true;
+      display.eventBus.emit(
+        new SendAllianceRequestIntentEvent(
+          players.get(ME) as unknown as PlayerView,
+          players.get(ENEMY) as unknown as PlayerView,
+        ),
+      );
+      await advanceTo(1);
+      updates = {
+        [GameUpdateType.AllianceRequestReply]: [theirReply(true)],
+      };
+      await advanceTo(2);
+
+      expect(rows()).toEqual(nowAllied());
+      expect(nowAllied()).toHaveLength(1);
+    });
+
+    it("leaves a reply between other players alone", async () => {
+      const others = theirReply(true);
+      others.request = { ...others.request, recipientID: 3 };
+      updates = { [GameUpdateType.AllianceRequestReply]: [others] };
+      await advanceTo(5);
+
+      expect(rows()).toEqual([]);
     });
   });
 

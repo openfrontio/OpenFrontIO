@@ -1246,7 +1246,12 @@ export class EventsDisplay extends LitElement implements Controller {
 
   onAllianceRequestReplyEvent(update: AllianceRequestReplyUpdate) {
     const myPlayer = this.game.myPlayer();
-    if (!myPlayer || update.request.requestorID !== myPlayer.smallID()) {
+    if (!myPlayer) return;
+    if (update.accepted && update.request.recipientID === myPlayer.smallID()) {
+      this.addNowAllied(update.request.requestorID);
+      return;
+    }
+    if (update.request.requestorID !== myPlayer.smallID()) {
       return;
     }
 
@@ -1282,6 +1287,25 @@ export class EventsDisplay extends LitElement implements Controller {
         update.accepted ? "alliance-accepted" : "alliance-declined",
       ),
     );
+  }
+
+  // I said yes to their request, from its card or by asking them back. With
+  // other cards waiting the card goes at once, with no answer to see: this
+  // small row confirms it. The requestor gets their own "accepted" row.
+  private addNowAllied(requestorID: number) {
+    const requestor = this.game.playerBySmallID(requestorID) as PlayerView;
+    this.addEvent({
+      ...sentence(
+        "events_display.now_allied",
+        { name: requestor.displayName() },
+        ["name"],
+      ),
+      type: MessageType.ALLIANCE_ACCEPTED,
+      minor: true,
+      highlight: true,
+      createdAt: this.game.ticks(),
+      focusID: requestorID,
+    });
   }
 
   onBrokeAllianceEvent(update: BrokeAllianceUpdate) {

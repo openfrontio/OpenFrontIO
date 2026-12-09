@@ -1356,6 +1356,7 @@
     "naval_invasion_inbound": "Naval invasion incoming from {name} ({troops})",
     "naval_invasion_inbound_count": "{name}: {count, plural, one {# naval invasion} other {# naval invasions}}, {troops}",
     "no_boats_available": "No boats available, max {max}",
+    "now_allied": "You are now allied with {name}",
     "other_players_count": "{count, plural, one {# other} other {# others}}",
     "received_gold_from_captured_ship": "Received {gold} gold from ship captured from {name}",
     "received_gold_from_conquest": "Conquered {name}, received {gold} gold",
