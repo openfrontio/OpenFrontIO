@@ -66,6 +66,10 @@ export class TransportShipExecution implements Execution {
     return false;
   }
 
+  hasStaleWaterPathFinder(): boolean {
+    return this.pathFinder?.isBehindWaterGraph() ?? false;
+  }
+
   init(mg: Game, ticks: number) {
     if (!mg.isValidRef(this.ref)) {
       console.warn(`TransportShipExecution: ref ${this.ref} not valid`);

@@ -325,7 +325,7 @@ export class SettingsModal extends LitElement implements Controller {
 
   private onExitButtonClick() {
     // redirect to the home page
-    exitGame();
+    exitGame({ intentional: true });
   }
 
   private renderHeaderBadges() {

@@ -131,6 +131,8 @@ export type AllUnitParams = UnitParamsMap[keyof UnitParamsMap];
 export interface Execution {
   isActive(): boolean;
   activeDuringSpawnPhase(): boolean;
+  /** True while this execution still holds a WaterPathFinder on an older water graph version. */
+  hasStaleWaterPathFinder?(): boolean;
   init(mg: Game, ticks: number): void;
   tick(ticks: number): void;
   /**
@@ -736,6 +738,8 @@ export interface Game extends GameLike {
   sharedWaterComponents(player: Player): Set<number> | null;
   /** Incremented each time the water navigation graph is rebuilt (e.g. after nuke terrain change). */
   waterGraphVersion(): number;
+  /** True when the simulation has no transient deferred-rebuild state that a snapshot restore wouldn't reproduce. */
+  isSafeToSnapshot(): boolean;
 
   /** Queue a land tile for conversion to water (batched every few ticks). Tile must be unowned. */
   queueWaterConversion(tile: TileRef): void;

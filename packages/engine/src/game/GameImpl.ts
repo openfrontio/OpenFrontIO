@@ -1771,6 +1771,24 @@ export class GameImpl implements Game {
   waterGraphVersion(): number {
     return this._waterManager.waterGraphVersion();
   }
+  isSafeToSnapshot(): boolean {
+    if (!this._waterManager.isGraphStableForSnapshot()) {
+      return false;
+    }
+    if (this._waterManager.waterGraphVersion() > 0) {
+      for (const e of this.execs) {
+        if (e.isActive() && e.hasStaleWaterPathFinder?.()) {
+          return false;
+        }
+      }
+      for (const e of this.unInitExecs) {
+        if (e.isActive() && e.hasStaleWaterPathFinder?.()) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
   getWaterComponent(tile: TileRef): number | null {
     return this._waterManager.getWaterComponent(tile);
   }

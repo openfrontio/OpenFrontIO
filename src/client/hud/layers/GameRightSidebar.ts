@@ -289,7 +289,7 @@ export class GameRightSidebar extends LitElement implements Controller {
     await gamePortal.requestMidgameAd();
     await gamePortal.gameplayStop();
     // redirect to the home page
-    exitGame();
+    exitGame({ intentional: true });
   }
 
   private onSettingsButtonClick() {

@@ -89,7 +89,36 @@ const RootSchema = z.compile(
     execs: z.array(ExecRecordSchema),
   }),
 );
-type Root = z.infer<typeof RootSchema>;
+export type SnapshotData = z.infer<typeof RootSchema>;
+type Root = SnapshotData;
+
+/**
+ * Collects every unique ArrayBuffer owned by typed arrays inside a
+ * SnapshotData tree so it can be transferred zero-copy via postMessage.
+ */
+export function collectSnapshotTransferables(value: unknown): ArrayBuffer[] {
+  const seen = new Set<ArrayBuffer>();
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (cur === null || typeof cur !== "object") continue;
+    if (ArrayBuffer.isView(cur)) {
+      const buf = cur.buffer;
+      if (buf instanceof ArrayBuffer && buf.byteLength > 0) {
+        seen.add(buf);
+      }
+      continue;
+    }
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i++) stack.push(cur[i]);
+      continue;
+    }
+    for (const v of Object.values(cur as Record<string, unknown>)) {
+      if (v !== null && typeof v === "object") stack.push(v);
+    }
+  }
+  return [...seen];
+}
 
 const EXEC_TYPES = EXECUTION_SNAPSHOT_TYPES;
 const execTypes = new Map(EXEC_TYPES.map((t) => [t.name, t]));

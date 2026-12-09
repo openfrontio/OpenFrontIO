@@ -1405,6 +1405,99 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
     vi.advanceTimersByTime(30_000);
     expect(transport.reconnect).not.toHaveBeenCalled();
   });
+
+  it("shouldPreventWindowClose checks gameView.myPlayer() even before any input action", () => {
+    const { runner } = makeRunner(false);
+    expect(runner.shouldPreventWindowClose()).toBe(false);
+
+    let alive = true;
+    const gameView = (
+      runner as unknown as {
+        gameView: { myPlayer: () => { isAlive: () => boolean } | null };
+      }
+    ).gameView;
+    gameView.myPlayer = () => ({ isAlive: () => alive });
+
+    expect(runner.shouldPreventWindowClose()).toBe(true);
+    alive = false;
+    expect(runner.shouldPreventWindowClose()).toBe(false);
+  });
+
+  it("marks restored live snapshot dead if the first replayed tick reports the player dead", async () => {
+    const { liveSnapshotStore } =
+      await import("../../src/client/LiveSnapshotStore");
+    const markDeadSpy = vi
+      .spyOn(liveSnapshotStore, "markPlayerDead")
+      .mockResolvedValue(undefined);
+
+    const eventBus = new EventBus();
+    const worker = { start: vi.fn(), sendTurn: vi.fn(), cleanup: vi.fn() };
+    const transport = {
+      updateCallback: vi.fn(),
+      rejoinGame: vi.fn(),
+      turnComplete: vi.fn(),
+      leaveGame: vi.fn(),
+      reconnect: vi.fn(),
+      isLocal: false,
+    };
+    const renderer = {
+      initialize: vi.fn(),
+      tick: vi.fn(),
+      uiState: { attackRatio: 0.5, ghostStructure: null },
+      transformHandler: {
+        screenToWorldCoordinates: vi.fn(() => ({ x: 0, y: 0 })),
+      },
+    };
+    const gameView = {
+      config: () => ({
+        isRandomSpawn: () => false,
+        isReplay: () => false,
+        isIntentionalSpectator: () => false,
+      }),
+      isCatchingUp: vi.fn(() => false),
+      inSpawnPhase: () => false,
+      myPlayer: () => ({ isAlive: () => false }),
+      update: vi.fn(),
+    };
+    const lobby = {
+      ...makeLobbyConfig(false),
+      gameStartInfo: {} as never,
+    };
+    const runner = new ClientGameRunner(
+      lobby,
+      "c0000001",
+      eventBus,
+      renderer as never,
+      { initialize: vi.fn(), destroy: vi.fn() } as never,
+      transport as never,
+      worker as never,
+      gameView as never,
+      { playBackgroundMusic: vi.fn(), dispose: vi.fn() } as never,
+      { goToPlayer: () => false } as never,
+      null,
+      null,
+      null,
+      null,
+      undefined,
+      null,
+      600,
+    );
+    startedRunners.push(runner);
+    runner.start();
+
+    const onUpdate = worker.start.mock.calls[0][0] as (gu: unknown) => void;
+    onUpdate({
+      tick: 601,
+      updates: {
+        [GameUpdateType.Hash]: [],
+        [GameUpdateType.GamePaused]: [],
+        [GameUpdateType.Win]: [],
+      },
+    });
+
+    expect(markDeadSpy).toHaveBeenCalledWith("game1234");
+    markDeadSpy.mockRestore();
+  });
 });
 
 describe("isClientGameSpectator", () => {
