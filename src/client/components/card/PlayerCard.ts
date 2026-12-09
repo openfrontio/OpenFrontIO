@@ -112,8 +112,9 @@ export class PlayerCard extends LitElement {
     text: string,
     strokePx: number,
     className: string,
+    wrapperClass = "",
   ): TemplateResult {
-    return html`<span class="relative inline-block">
+    return html`<span class="relative inline-block ${wrapperClass}">
       <span
         aria-hidden="true"
         style="-webkit-text-stroke: ${strokePx}px rgba(15, 23, 42, 0.55)"
@@ -172,7 +173,8 @@ export class PlayerCard extends LitElement {
             ${this.renderOutlinedText(
               translateText(`player_card.tracker_${t.stat}`),
               1.5,
-              "mt-1 text-[10px] font-bold uppercase tracking-wider text-white/90",
+              "text-[10px] font-bold uppercase tracking-wider text-white/90",
+              "mt-1",
             )}
           </div>`,
       )}
