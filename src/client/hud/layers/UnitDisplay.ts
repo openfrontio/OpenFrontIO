@@ -58,18 +58,24 @@ interface BuildNeeds {
 const TILE =
   "relative flex w-full items-center justify-center rounded-sm border px-0.5 text-white cursor-pointer transition-colors h-7.5 lg:min-w-11 side-bar:h-[clamp(2.25rem,calc((100dvh/var(--hud-zoom,1)-6.625rem)/10),3rem)] side-bar:min-w-6.5";
 // The armed unit (picked, waiting for a spot on the map) is filled blue.
+// A unit you can build lights its tile up, with a brighter edge and a fill,
+// so the eye finds what it can afford without reading the counts. Its hover
+// steps further up from that fill, or it could not be told from it.
 const TILE_SELECTION = {
+  ready:
+    "border-white/40 bg-white/8 pointer-fine:hover:bg-white/14 active:bg-white/20",
   idle: "border-white/15 pointer-fine:hover:bg-white/10 active:bg-white/15",
   selected:
     "border-aquarius bg-malibu-blue/25 pointer-fine:hover:bg-malibu-blue/35",
 } as const;
-// A unit you cannot build dims its icon and count but keeps its tile's edge,
-// so at the start of a game the bar does not look switched off.
-// A locked one (no silo for a bomb, no port for a warship) dims further.
-const ICON_STATE: Record<BuildState, string> = {
+// A unit you cannot build dims everything its tile holds (icon, key, count,
+// lock) together, but keeps its tile's edge, so at the start of a game the
+// bar does not look switched off. A locked one (no silo for a bomb, no port
+// for a warship) dims further.
+const CONTENT_STATE: Record<BuildState, string> = {
   ready: "",
-  poor: "opacity-50",
-  locked: "opacity-30",
+  poor: "opacity-40",
+  locked: "opacity-35",
 };
 // What a tile holds sits in a grid, so none of it runs into the rest, with
 // at least 1.5px between any two parts and between a part and the border.
@@ -114,9 +120,10 @@ const KEYLESS = {
   locked:
     "side-bar:[@container(height>=38.5px)]:[zoom:1.2] side-bar:[@container(height<38.5px)]:[zoom:0.95]",
 } as const;
-// In place of the count from lg, under the hotkey.
+// In place of the count from lg, under the hotkey. Full white: the locked
+// tile's dim is what fades it.
 const LOCK =
-  "col-start-2 row-start-2 justify-self-end text-white/60 side-bar:col-[1] side-bar:row-[3] side-bar:justify-self-center side-bar:my-[1.5px]";
+  "col-start-2 row-start-2 justify-self-end side-bar:col-[1] side-bar:row-[3] side-bar:justify-self-center side-bar:my-[1.5px]";
 const REASON_STATE: Record<Exclude<BuildState, "ready">, string> = {
   poor: "text-red-400",
   locked: "text-white/55",
@@ -136,13 +143,12 @@ const DETAILS_PRICE: Record<BuildState, string> = {
 // tooltip has it in full. The 32px is a plain length from lg: there the
 // column is sized by its content, and a percentage of it would not hold.
 const HOTKEY =
-  "col-start-2 row-start-1 justify-self-end h-[12px] min-w-[12px] max-w-8 max-lg:max-w-[min(2rem,100%)] truncate rounded-[3px] bg-white/10 px-0.5 text-center text-[10px] leading-[12px] text-white/60 side-bar:col-[1] side-bar:row-[1] side-bar:justify-self-center side-bar:my-[1.5px] side-bar:max-w-full";
+  "col-start-2 row-start-1 justify-self-end h-[12px] min-w-[12px] max-w-8 max-lg:max-w-[min(2rem,100%)] truncate rounded-[3px] bg-white/10 px-0.5 text-center text-[10px] leading-[12px] text-white/80 side-bar:col-[1] side-bar:row-[1] side-bar:justify-self-center side-bar:my-[1.5px] side-bar:max-w-full";
 // A column tile under 48px has no room for a key, an icon and a lock: a
 // locked unit cannot be picked, so its key goes first.
 const HOTKEY_LOCKED = "side-bar:[@container(height<46px)]:hidden";
 const COUNT =
   "hidden lg:block col-start-2 row-start-2 justify-self-start text-xs leading-none tabular-nums hud-caps";
-const COUNT_EMPTY = "text-white/45";
 
 /** How long a build button has to be held before it shows its details (cost etc.) */
 const PEEK_HOLD_MS = 450;
@@ -1002,7 +1008,11 @@ export class UnitDisplay extends LitElement implements Controller {
         }}
       >
         <div
-          class="${TILE} ${TILE_SELECTION[selected ? "selected" : "idle"]} ${
+          class="${TILE} ${
+            TILE_SELECTION[
+              selected ? "selected" : state === "ready" ? "ready" : "idle"
+            ]
+          } ${
             hotkey ? "" : KEYLESS.tile
           } ${highlighted ? "tutorial-highlight" : ""}"
           role="button"
@@ -1018,7 +1028,8 @@ export class UnitDisplay extends LitElement implements Controller {
             this.onUnitPointerLeave(event)}
         >
           <div
-            class="${CONTENT} ${
+            data-unit-content
+            class="${CONTENT} ${CONTENT_STATE[state]} ${
               hotkey || state === "locked"
                 ? COLUMNS.two
                 : number === null
@@ -1029,7 +1040,7 @@ export class UnitDisplay extends LitElement implements Controller {
             <of-icon
               name=${icon}
               size="20"
-              class="${ICON} ${ICON_STATE[state]} ${
+              class="${ICON} ${
                 hotkey
                   ? `${ICON_KEYED} ${state === "locked" ? ICON_CROWDED : ""}`
                   : KEYLESS[state === "locked" ? "locked" : "open"]
@@ -1047,11 +1058,7 @@ export class UnitDisplay extends LitElement implements Controller {
             }
             ${
               number !== null && state !== "locked"
-                ? html`<span
-                    data-unit-count
-                    class="${COUNT} ${ICON_STATE[state]} ${
-                      number === 0 ? COUNT_EMPTY : ""
-                    }"
+                ? html`<span data-unit-count class=${COUNT}
                     >${renderNumber(number)}</span
                   >`
                 : nothing
