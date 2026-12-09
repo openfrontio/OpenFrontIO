@@ -27,6 +27,7 @@ import "./components/baseComponents/Modal";
 import { BaseModal } from "./components/BaseModal";
 import "./components/GameConfigSettings";
 import "./components/LobbyPresetControls";
+import type { MapPicker } from "./components/map/MapPicker";
 import { MEDAL_ORDER, medalIcon } from "./components/map/Medals";
 import {
   type LoadSavedGameDetail,
@@ -39,6 +40,7 @@ import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
 import { showInGameAlert } from "./InGameModal";
+import { whenModalLoaded } from "./LazyModals";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -62,7 +64,6 @@ import {
   scenarioPickerAllowed,
   scenarioPlayErrorKey,
 } from "./scenario/ScenarioPicker";
-import "./scenario/ScenarioBrowserModal";
 import "./scenario/ScenarioPickerPanel";
 import type { ScenarioSelection } from "./scenario/ScenarioPickerPanel";
 import { lastUserMeResponse } from "./UserMeBroadcast";
@@ -803,8 +804,9 @@ export class SinglePlayerModal extends BaseModal {
     }
     this.sharedSaveId = null;
     this.scenarioSelection = null;
+    // Not upgraded until the browser's chunk loads, and then never opened.
     const picker = this.querySelector("scenario-browser-picker");
-    if (picker?.isOpen()) picker.close();
+    if (picker?.isOpen?.()) picker.close();
     // Drops a downloaded scenario bundle, which can be large.
     this.querySelector("scenario-picker-panel")?.reset();
     this.resetOptions();
@@ -1099,11 +1101,21 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
-    this.querySelector("scenario-browser-picker")?.open({ tab: e.detail });
+    const tab = e.detail;
+    // The browser is its own chunk; the picker upgrades once it arrives.
+    whenModalLoaded("scenario-browser-modal", () =>
+      this.querySelector("scenario-browser-picker")?.open({ tab }),
+    );
   };
 
-  private handleBrowserPick = (e: CustomEvent<BrowserPick>) =>
+  private handleBrowserPick = (e: CustomEvent<BrowserPick>) => {
+    // The custom map list shows the download and any failure, but only on
+    // the map picker's Custom tab.
+    if (e.detail.kind === "map") {
+      this.querySelector<MapPicker>("map-picker")?.showCustomTab();
+    }
     this.applyBrowserPick(e.detail);
+  };
 
   /**
    * Downloads and checks the picked map's latest version now, so its nation

@@ -44,6 +44,7 @@ import "./components/JingleJamTracker";
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/ListLobbyDialog";
 import { ListLobbyOptions } from "./components/ListLobbyDialog";
+import type { MapPicker } from "./components/map/MapPicker";
 import "./components/LobbyPlayerView";
 import "./components/LobbyPresetControls";
 import "./components/PlutoniumIcon";
@@ -52,6 +53,7 @@ import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
+import { whenModalLoaded } from "./LazyModals";
 import {
   SendSetLobbyMapEvent,
   SendSetLobbyScenarioEvent,
@@ -81,7 +83,6 @@ import {
   scenarioPickerAllowed,
   scenarioPlayErrorKey,
 } from "./scenario/ScenarioPicker";
-import "./scenario/ScenarioBrowserModal";
 import "./scenario/ScenarioPickerPanel";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import { UserSettings } from "./UserSettings";
@@ -1413,8 +1414,9 @@ export class HostLobbyModal extends BaseModal {
     this.clearCustomMap();
     this.lobbyGameMode = undefined;
     this.querySelector("scenario-picker-panel")?.reset();
+    // Not upgraded until the browser's chunk loads, and then never opened.
     const picker = this.querySelector("scenario-browser-picker");
-    if (picker?.isOpen()) picker.close();
+    if (picker?.isOpen?.()) picker.close();
   }
 
   private shownScenario(): LobbyScenarioRef | null {
@@ -1461,7 +1463,11 @@ export class HostLobbyModal extends BaseModal {
   }
 
   private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
-    this.querySelector("scenario-browser-picker")?.open({ tab: e.detail });
+    const tab = e.detail;
+    // The browser is its own chunk; the picker upgrades once it arrives.
+    whenModalLoaded("scenario-browser-modal", () =>
+      this.querySelector("scenario-browser-picker")?.open({ tab }),
+    );
   };
 
   /**
@@ -1474,9 +1480,16 @@ export class HostLobbyModal extends BaseModal {
     if (!this.scenarioAllowed || this.publiclyListed) return;
     const pick = e.detail;
     if (pick.kind === "map") {
+      // The custom map list shows the download and any failure, but only on
+      // the map picker's Custom tab.
+      this.querySelector<MapPicker>("map-picker")?.showCustomTab();
       void this.pickCustomMap(pick.entry);
     } else {
-      this.querySelector("scenario-picker-panel")?.preselect(pick.entry);
+      const panel = this.querySelector("scenario-picker-panel");
+      // The panel gives way to the scenario's card once one is set, maybe
+      // while the browser was open.
+      if (panel !== null) panel.preselect(pick.entry);
+      else void this.applyBrowserPick(pick);
     }
   };
 
