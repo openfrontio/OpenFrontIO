@@ -54,23 +54,44 @@
     }
   }
 
-  /* An attack on me: a thin red outline. A new one brightens it and glows
-     twice, 400 ms each, under the three a second that is the limit for
-     flashing content. Its ends spell out the outline with an empty glow, so
-     the two shadows can blend. */
-  --shadow-hud-threat: inset 0 0 0 1px rgb(251 44 54 / 0.5);
+  /* The threat colour: an attack coming at me. One hue (red-500, #fb2c36)
+     for washes and outlines, a lighter text (red-300) for the troops on the
+     navy, and a button fill (red-600) for Retaliate. HudThreat.ts swaps
+     them on <html> for the colourblind palette; the glows below derive from
+     the hue, so they follow it. */
+  --color-hud-threat: var(--color-red-500);
+  --color-hud-threat-text: var(--color-red-300);
+  --color-hud-threat-strong: var(--color-red-600);
+  /* The outline of an attack on me, at rest. */
+  --color-hud-threat-line: color-mix(
+    in srgb,
+    var(--color-hud-threat) 50%,
+    transparent
+  );
+
+  /* An attack on me: a thin outline in the threat colour. A new one
+     brightens it and glows twice, 400 ms each, under the three a second
+     that is the limit for flashing content. Its ends spell out the outline
+     with an empty glow, so the two shadows can blend. The bright outline is
+     the hue mixed toward white, red-400 by default. */
+  --shadow-hud-threat: inset 0 0 0 1px var(--color-hud-threat-line);
   --animate-hud-threat-arrive: hud-threat-arrive 400ms ease-in-out 2;
   @keyframes hud-threat-arrive {
     from,
     to {
       box-shadow:
-        inset 0 0 0 1px rgb(251 44 54 / 0.5),
+        inset 0 0 0 1px var(--color-hud-threat-line),
         0 0 0 0 transparent;
     }
     50% {
       box-shadow:
-        inset 0 0 0 1px rgb(255 100 103 / 0.75),
-        0 0 8px 1px rgb(251 44 54 / 0.3);
+        inset 0 0 0 1px
+          color-mix(
+            in srgb,
+            color-mix(in oklab, var(--color-hud-threat) 81.5%, white) 75%,
+            transparent
+          ),
+        0 0 8px 1px color-mix(in srgb, var(--color-hud-threat) 30%, transparent);
     }
   }
 

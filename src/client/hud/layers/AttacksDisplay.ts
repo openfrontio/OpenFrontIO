@@ -41,14 +41,15 @@ const LIST =
   "pointer-events-auto grid w-full grid-cols-2 gap-1 mb-1 mt-1 sm:mt-0 px-1 sm:px-0 max-h-[5.375rem] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent] text-[13px] text-white";
 const ROW =
   "@container relative flex h-6.5 min-w-0 items-center hud-panel rounded-md";
-// An attack on me stands out from mine: a stronger red wash and a thin red
-// outline. Both on a child, not the row itself: the row's background and
-// shadow are the HUD panel's.
+// An attack on me stands out from mine: a wash and a thin outline in the
+// threat colour (tokens.css, orange with the colourblind palette). Both on a
+// child, not the row itself: the row's background and shadow are the HUD
+// panel's.
 const ROW_TINT_IN =
-  "pointer-events-none absolute inset-0 rounded-[inherit] bg-linear-to-r rtl:bg-linear-to-l from-red-500/36 to-red-500/14 shadow-hud-threat";
+  "pointer-events-none absolute inset-0 rounded-[inherit] bg-linear-to-r rtl:bg-linear-to-l from-hud-threat/36 to-hud-threat/14 shadow-hud-threat";
 // A new one flashes its outline twice as it comes in.
 const ROW_ARRIVE = "animate-hud-threat-arrive motion-reduce:animate-none";
-const ROW_TONE = { in: "text-red-300", out: "text-aquarius" } as const;
+const ROW_TONE = { in: "text-hud-threat-text", out: "text-aquarius" } as const;
 const FOCUS =
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aquarius";
 const GO_TO = `relative flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-s-md ps-1.5 pe-1 text-start pointer-fine:hover:bg-white/5 ${FOCUS}`;
@@ -69,7 +70,9 @@ const NAME_TONE = {
 } as const;
 const ETA = "ms-auto shrink-0 text-[11px] tabular-nums text-white/55";
 const END_BUTTON = `relative me-0.5 grid size-5.5 shrink-0 place-items-center rounded-sm ${FOCUS}`;
-const RETALIATE = "bg-red-600 text-white hover:bg-red-700";
+// Hover darkens the fill a step: red-700 by default.
+const RETALIATE =
+  "bg-hud-threat-strong text-white hover:bg-[color-mix(in_oklab,var(--color-hud-threat-strong)_87.5%,black)]";
 const CANCEL = "text-white/55 hover:bg-white/10 hover:text-white";
 // A retreating row is dimmed and ends in an hourglass. The word shows only
 // where the row has room for it (not on portrait phones), and at most half
