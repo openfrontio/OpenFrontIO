@@ -22,6 +22,8 @@ export class ColourSetOfferBadge extends LitElement {
   @property({ attribute: false }) palettes: Record<string, ColorPalette> = {};
 
   @state() private loaded: LoadedColourSetOffers | null = null;
+  // Re-renders when the hours left next change, or the offer ends.
+  private tick: ReturnType<typeof setTimeout> | null = null;
 
   createRenderRoot() {
     return this;
@@ -36,6 +38,7 @@ export class ColourSetOfferBadge extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     document.removeEventListener("userMeResponse", this.reload);
+    this.clearTick();
   }
 
   // On connect, and on every sign-in, sign-out or account switch: the
@@ -45,6 +48,11 @@ export class ColourSetOfferBadge extends LitElement {
       this.loaded = loaded;
     });
   };
+
+  private clearTick() {
+    if (this.tick !== null) clearTimeout(this.tick);
+    this.tick = null;
+  }
 
   private offer() {
     if (!this.pattern || this.loaded === null) return null;
@@ -76,6 +84,17 @@ export class ColourSetOfferBadge extends LitElement {
       invalidateUserMe();
       window.location.reload();
     }
+  }
+
+  // Render again when the hours left next drop (each time the time left
+  // crosses a whole hour; under an hour, that's the end), so a badge left on
+  // screen counts down and goes once the offer ends.
+  updated() {
+    this.clearTick();
+    const offer = this.offer();
+    if (offer === null) return;
+    const left = offer.expiresAt - Date.now();
+    this.tick = setTimeout(() => this.requestUpdate(), left % HOUR || HOUR);
   }
 
   render() {

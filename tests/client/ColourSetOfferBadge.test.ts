@@ -168,6 +168,44 @@ describe("colour-set-offer-badge", () => {
     await vi.waitFor(() => expect(el.querySelector("button")).not.toBeNull());
   });
 
+  it("counts the hours down and goes when the offer ends", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(90 * 60_000),
+    ]);
+    const el = document.createElement("colour-set-offer-badge") as HTMLElement &
+      Record<string, unknown> & { updateComplete: Promise<unknown> };
+    el.pattern = pattern;
+    el.palettes = {};
+    document.body.appendChild(el);
+    await vi.advanceTimersByTimeAsync(0);
+    await el.updateComplete;
+    expect(el.textContent?.trim()).toBe("Complete the set · 2h left");
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await el.updateComplete;
+    expect(el.textContent?.trim()).toBe("Complete the set · 1h left");
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await el.updateComplete;
+    expect(el.querySelector("button")).toBeNull();
+  });
+
+  it("stops its timer once removed", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchColourSetOffers).mockResolvedValue([
+      offerEndingIn(90 * 60_000),
+    ]);
+    const el = document.createElement("colour-set-offer-badge") as HTMLElement &
+      Record<string, unknown> & { updateComplete: Promise<unknown> };
+    el.pattern = pattern;
+    el.palettes = {};
+    document.body.appendChild(el);
+    await vi.advanceTimersByTimeAsync(0);
+    await el.updateComplete;
+    expect(vi.getTimerCount()).toBe(1);
+    el.remove();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("an Inventory tile shows the badge it is given", async () => {
     vi.mocked(fetchColourSetOffers).mockResolvedValue([
       offerEndingIn(3_600_000),
