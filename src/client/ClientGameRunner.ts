@@ -61,6 +61,7 @@ import {
   AutoUpgradeEvent,
   DoBoatAttackEvent,
   DoBreakAllianceEvent,
+  DoCancelAttackEvent,
   DoGroundAttackEvent,
   DoRequestAllianceEvent,
   DoRetaliateAttackEvent,
@@ -107,6 +108,8 @@ import {
 import { themeProvider } from "./theme/ThemeProvider";
 import { GoToPlayerEvent } from "./TransformHandler";
 import {
+  CancelAttackIntentEvent,
+  CancelBoatIntentEvent,
   counterAttackTroops,
   MoveWarshipIntentEvent,
   NewLobbyEvent,
@@ -1298,6 +1301,7 @@ export class ClientGameRunner {
     this.onBus(AutoUpgradeEvent, (e) => this.autoUpgradeEvent(e));
     this.onBus(DoBoatAttackEvent, (e) => this.doBoatAttackUnderCursor(e));
     this.onBus(DoGroundAttackEvent, () => this.doGroundAttackUnderCursor());
+    this.onBus(DoCancelAttackEvent, () => this.doCancelAttackUnderCursor());
     this.onBus(DoRetaliateAttackEvent, () =>
       this.doRetaliateAttackMostRecent(),
     );
@@ -1800,6 +1804,61 @@ export class ClientGameRunner {
       .catch((error) => {
         console.warn("Failed to check ground attack actions:", error);
       });
+  }
+
+  private doCancelAttackUnderCursor(): void {
+    const tile = this.getTileUnderCursor();
+    if (tile === null) {
+      return;
+    }
+
+    if (this.myPlayer === null) {
+      if (!this.clientID) return;
+      const myPlayer = this.gameView.playerByClientID(this.clientID);
+      if (myPlayer === null) return;
+      this.myPlayer = myPlayer;
+    }
+    if (!this.myPlayer.isAlive()) {
+      return;
+    }
+
+    const mySmallID = this.myPlayer.smallID();
+
+    if (!this.gameView.isLand(tile)) {
+      for (const boat of this.myPlayer.units(UnitType.TransportShip)) {
+        if (!boat.isActive() || boat.transportShipState().isRetreating) {
+          continue;
+        }
+        if (this.gameView.manhattanDist(boat.tile(), tile) <= 6) {
+          this.eventBus.emit(new CancelBoatIntentEvent(boat.id()));
+        }
+      }
+      return;
+    }
+
+    const targetSmallID = this.gameView.ownerID(tile);
+    if (targetSmallID === mySmallID) {
+      return;
+    }
+
+    for (const attack of this.myPlayer.outgoingAttacks()) {
+      if (!attack.retreating && attack.targetID === targetSmallID) {
+        this.eventBus.emit(new CancelAttackIntentEvent(attack.id));
+      }
+    }
+
+    for (const boat of this.myPlayer.units(UnitType.TransportShip)) {
+      if (!boat.isActive() || boat.transportShipState().isRetreating) {
+        continue;
+      }
+      const boatTarget = boat.targetTile();
+      if (
+        boatTarget !== undefined &&
+        this.gameView.ownerID(boatTarget) === targetSmallID
+      ) {
+        this.eventBus.emit(new CancelBoatIntentEvent(boat.id()));
+      }
+    }
   }
 
   private doRetaliateAttackMostRecent(): void {

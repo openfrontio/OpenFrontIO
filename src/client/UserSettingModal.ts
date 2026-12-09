@@ -1702,6 +1702,16 @@ export class UserSettingModal extends BaseModal {
       ></setting-keybind>
 
       <setting-keybind
+        action="cancelAttack"
+        label=${translateText("user_setting.cancel_attack")}
+        description=${translateText("user_setting.cancel_attack_desc")}
+        defaultKey=${this.defaultKeybinds.cancelAttack}
+        .value=${this.getKeyValue("cancelAttack")}
+        .display=${this.getKeyChar("cancelAttack")}
+        @change=${this.handleKeybindChange}
+      ></setting-keybind>
+
+      <setting-keybind
         action="swapDirection"
         label=${translateText("user_setting.swap_direction")}
         description=${translateText("user_setting.swap_direction_desc")}

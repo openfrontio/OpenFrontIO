@@ -285,6 +285,8 @@ export class DoGroundAttackEvent implements GameEvent {}
 
 export class DoRetaliateAttackEvent implements GameEvent {}
 
+export class DoCancelAttackEvent implements GameEvent { }
+
 export class DoRequestAllianceEvent implements GameEvent {
   constructor(
     public readonly tile?: TileRef,
@@ -554,6 +556,9 @@ export class InputHandler {
     });
     this.addKeybindAndEvent(this.keybinds.targetPlayer, () => {
       this.eventBus.emit(new DoTargetPlayerEvent());
+    });
+    this.addKeybindAndEvent(this.keybinds.cancelAttack, () => {
+      this.eventBus.emit(new DoCancelAttackEvent());
     });
     this.addKeybindAndEvent(this.keybinds.donateTroops, () => {
       if (this.lastMouseX === null || this.lastMouseY === null) return;

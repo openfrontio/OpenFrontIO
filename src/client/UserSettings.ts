@@ -44,6 +44,7 @@ export function getDefaultKeybinds(isMac: boolean): Record<string, string> {
     boatAttack: "KeyB",
     groundAttack: "KeyG",
     retaliateAttack: "Shift+KeyR",
+    cancelAttack: "KeyZ",
     requestAlliance: "KeyK",
     breakAlliance: "KeyL",
     targetPlayer: "KeyN",
