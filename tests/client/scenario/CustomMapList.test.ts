@@ -72,7 +72,9 @@ describe("<custom-map-list>", () => {
   it("lists the player's own maps first, then everyone else's maps", async () => {
     const el = await list(true);
 
-    expect(api.listPublishedScenarios).toHaveBeenCalledWith(1, 20, "map");
+    expect(api.listPublishedScenarios).toHaveBeenCalledWith(1, 20, {
+      kind: "map",
+    });
     expect(picker.myPublishedMaps).toHaveBeenCalledTimes(1);
     expect(ids(el, "[data-my-maps]")).toEqual([entry(2).id]);
     // The player's own map isn't listed again among the shared ones.

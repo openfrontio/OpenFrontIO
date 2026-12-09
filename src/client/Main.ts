@@ -552,6 +552,10 @@ class Client {
       tag: "leaderboard-modal",
       pageId: "page-leaderboard",
     });
+    modalRouter.register("scenarios", {
+      tag: "scenario-browser-modal",
+      pageId: "page-scenarios",
+    });
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
       tag: "account-modal",
