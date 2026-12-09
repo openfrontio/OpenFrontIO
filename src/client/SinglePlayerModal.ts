@@ -1137,6 +1137,8 @@ export class SinglePlayerModal extends BaseModal {
   private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
     if (this.starting) return;
     const pick = ++this.customMapPick;
+    // A map or a scenario, not both: the map drops the picked scenario.
+    this.querySelector("scenario-picker-panel")?.reset();
     this.useRandomMap = false;
     this.customMap = { entry, download: "loading" };
     const download = await downloadPlayableMap(entry.id);
@@ -1684,6 +1686,11 @@ export class SinglePlayerModal extends BaseModal {
     // A panel unmounted mid-download still fires when the download lands.
     if (!(e.currentTarget as Element).isConnected) return;
     this.scenarioSelection = (e as CustomEvent<ScenarioSelection>).detail;
+    // A scenario or a map, not both: the scenario drops the picked map.
+    if (this.scenarioSelection !== null && this.customMap !== null) {
+      this.clearCustomMap();
+      void this.loadNationCount();
+    }
   };
 
   private handleStart = () => {

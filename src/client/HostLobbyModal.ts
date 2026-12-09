@@ -1512,6 +1512,10 @@ export class HostLobbyModal extends BaseModal {
 
   private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
     const pick = ++this.customMapPicks;
+    // A map or a scenario, not both: the map drops a scenario picked in the
+    // panel, so one still downloading doesn't replace it when it lands. (The
+    // server drops a set one when the map is set.)
+    this.querySelector("scenario-picker-panel")?.reset();
     this.customMapPick = { entry, download: "loading" };
     const download = await downloadPlayableMap(entry.id);
     if (pick !== this.customMapPicks) return;
