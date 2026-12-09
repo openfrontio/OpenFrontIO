@@ -132,6 +132,15 @@ const INBOUND_MISSILE_COUNT_KEYS: Readonly<Record<string, string>> = {
     "events_display.mirv_inbound_alarm_count",
 };
 
+// SAM interceptions get one row per bomb type, with a count. Maps the
+// intercepted unit the engine names to the row's count key.
+const INTERCEPTED_COUNT_KEYS: Readonly<Record<string, string>> = {
+  "unit_type.atom_bomb": "events_display.missile_intercepted_count_atom",
+  "unit_type.hydrogen_bomb":
+    "events_display.missile_intercepted_count_hydrogen",
+  "unit_type.mirv": "events_display.missile_intercepted_count_mirv",
+};
+
 const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
   MessageType.NUKE_INBOUND,
   MessageType.HYDROGEN_BOMB_INBOUND,
@@ -918,6 +927,23 @@ export class EventsDisplay extends LitElement implements Controller {
       return;
     }
 
+    const intercepted =
+      event.message === "events_display.missile_intercepted"
+        ? event.params?.unit
+        : undefined;
+    const interceptedKey =
+      typeof intercepted === "string"
+        ? INTERCEPTED_COUNT_KEYS[intercepted]
+        : undefined;
+    if (interceptedKey) {
+      this.addCountedMessage(
+        event,
+        groupKey(event.message, intercepted!),
+        (count) => sentence(interceptedKey, { count }, []),
+      );
+      return;
+    }
+
     this.addEvent({
       ...this.messageLine(event),
       createdAt: this.game.ticks(),
@@ -948,6 +974,26 @@ export class EventsDisplay extends LitElement implements Controller {
         event.unitID !== undefined ? this.game.unit(event.unitID) : undefined,
       focusID: event.focusPlayerID,
     };
+  }
+
+  // Events of an engine message close together share one row with a count.
+  // `key` tells their rows apart, and `countLine` says a row of two or
+  // more. One event keeps its own sentence. A click goes where the last
+  // event's would.
+  private addCountedMessage(
+    event: DisplayMessageUpdate,
+    key: string,
+    countLine: (count: number) => Pick<GameEvent, "description" | "parts">,
+  ) {
+    const single = this.messageLine(event);
+    this.addToGroup<null>(
+      key,
+      () => null,
+      () => {},
+      (group) =>
+        group.count === 1 ? single : { ...single, ...countLine(group.count) },
+      { type: event.messageType, highlight: true, unsafeDescription: true },
+    );
   }
 
   // My conquests share one row that counts them and adds up the gold they

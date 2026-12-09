@@ -288,4 +288,42 @@ describe("events-display groups", () => {
       expect(row.textContent).toContain("2 players");
     });
   });
+
+  describe("SAM interceptions", () => {
+    const intercepted = (unit: string) =>
+      message("events_display.missile_intercepted", MessageType.SAM_HIT, {
+        unit,
+      });
+
+    it("keeps one interception's sentence", async () => {
+      await arrive(1, shown(intercepted("unit_type.atom_bomb")));
+
+      expect(texts()).toEqual(["SAM intercepted Atom Bomb"]);
+    });
+
+    it("counts interceptions on one row per bomb type", async () => {
+      await arrive(
+        1,
+        shown(
+          intercepted("unit_type.atom_bomb"),
+          intercepted("unit_type.hydrogen_bomb"),
+        ),
+      );
+      await arrive(
+        6,
+        shown(
+          intercepted("unit_type.atom_bomb"),
+          intercepted("unit_type.mirv"),
+          intercepted("unit_type.mirv"),
+        ),
+      );
+      await arrive(12, shown(intercepted("unit_type.atom_bomb")));
+
+      expect(texts().sort()).toEqual([
+        "SAM intercepted 2 MIRV warheads",
+        "SAM intercepted 3 atom bombs",
+        "SAM intercepted Hydrogen Bomb",
+      ]);
+    });
+  });
 });
