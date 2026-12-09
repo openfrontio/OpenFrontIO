@@ -1339,6 +1339,7 @@
     "conquered_no_gold": "Conquered {name} (didn't play, no gold awarded)",
     "duration_second": "1 second",
     "duration_seconds_plural": "{seconds} seconds",
+    "emoji_run": "{emoji}×{count}",
     "focus": "Focus",
     "hydrogen_bomb_detonated": "{name} - hydrogen bomb detonated",
     "hydrogen_bomb_detonated_count": "{name} - {count, plural, one {# hydrogen bomb} other {# hydrogen bombs}} detonated",

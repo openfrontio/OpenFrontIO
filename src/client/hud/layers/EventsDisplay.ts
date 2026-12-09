@@ -128,6 +128,15 @@ interface NavalInvasions {
   troops: number;
 }
 
+/** A run of the same emoji in a row, received from one player. */
+interface EmojiRun {
+  emoji: string;
+  count: number;
+}
+
+// A received emoji row shows this many runs; older ones drop out.
+const EMOJI_RUNS_SHOWN = 6;
+
 /** What a group's row shows: its sentence, and where a click on it goes. */
 type GroupLine = Pick<GameEvent, "description"> &
   Partial<Pick<GameEvent, "parts" | "focusID" | "unitView">>;
@@ -1435,20 +1444,7 @@ export class EventsDisplay extends LitElement implements Controller {
       // the events feed either (#4430). Confirmations of emojis you sent
       // still show, since the setting doesn't stop you sending them.
       if (!this.userSettings.emojis()) return;
-      const name = sender.displayName();
-      this.addEvent({
-        description: `${name}: ${update.emoji.message}`,
-        parts: [
-          { text: name, strong: true },
-          { text: ": ", strong: false },
-          { text: update.emoji.message, strong: false, emoji: true },
-        ],
-        type: MessageType.CHAT,
-        icon: "emoji",
-        highlight: true,
-        createdAt: this.game.ticks(),
-        focusID: update.emoji.senderID,
-      });
+      this.addReceivedEmoji(sender, update.emoji.message);
     } else if (sender === myPlayer && recipient !== AllPlayers) {
       this.addEvent({
         ...sentence(
@@ -1480,6 +1476,57 @@ export class EventsDisplay extends LitElement implements Controller {
         createdAt: this.game.ticks(),
       });
     }
+  }
+
+  // The emojis one player sends me close together share one row: each in
+  // the order it came, a run of the same one counted, the last few runs
+  // shown. One emoji keeps its own row.
+  private addReceivedEmoji(sender: PlayerView, emoji: string) {
+    const name = sender.displayName();
+    this.addToGroup<EmojiRun[]>(
+      groupKey("emoji", sender.smallID()),
+      () => [],
+      (runs) => {
+        const last = runs[runs.length - 1];
+        if (last?.emoji === emoji) {
+          last.count++;
+          return;
+        }
+        runs.push({ emoji, count: 1 });
+        if (runs.length > EMOJI_RUNS_SHOWN) runs.shift();
+      },
+      (group) => {
+        const parts: EventTextPart[] = [
+          { text: name, strong: true },
+          { text: ": ", strong: false },
+        ];
+        group.data.forEach((run, i) => {
+          if (i > 0) parts.push({ text: " ", strong: false });
+          if (run.count === 1) {
+            parts.push({ text: run.emoji, strong: false, emoji: true });
+          } else {
+            parts.push(
+              ...eventText(
+                "events_display.emoji_run",
+                { emoji: run.emoji, count: run.count },
+                [],
+                "emoji",
+              ),
+            );
+          }
+        });
+        return {
+          description: parts.map((part) => part.text).join(""),
+          parts,
+        };
+      },
+      {
+        type: MessageType.CHAT,
+        icon: "emoji",
+        highlight: true,
+        focusID: sender.smallID(),
+      },
+    );
   }
 
   onUnitIncomingEvent(event: UnitIncomingUpdate) {

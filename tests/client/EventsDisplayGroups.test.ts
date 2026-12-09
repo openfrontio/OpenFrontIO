@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MessageType, PlayerType } from "@openfront/engine-api/game/GameTypes";
 import {
   DisplayMessageUpdate,
+  EmojiUpdate,
   GameUpdateType,
   UnitIncomingUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
@@ -16,6 +17,7 @@ import {
   GoToPlayerEvent,
   GoToUnitEvent,
 } from "../../src/client/TransformHandler";
+import { UserSettings } from "../../src/client/UserSettings";
 import type { GameView } from "../../src/client/view";
 
 // Grouped rows in the events feed: several events of one kind close
@@ -613,6 +615,91 @@ describe("events-display groups", () => {
 
       expect(said()).toEqual(["Naval invasion incoming from Player2 (1.00K)"]);
       expect(log().querySelector("p")).toBe(line);
+    });
+  });
+
+  describe("received emojis", () => {
+    const emoji = (senderID: number, message: string): EmojiUpdate => ({
+      type: GameUpdateType.Emoji,
+      emoji: { message, senderID, recipientID: viewer, createdAt: 0 },
+    });
+    const received = (...list: EmojiUpdate[]) => ({
+      [GameUpdateType.Emoji]: list,
+    });
+    const emojiParts = (row: HTMLElement) =>
+      [...row.querySelectorAll("[data-emoji]")].map((el) => el.textContent);
+    function setEmojisEnabled(enabled: boolean) {
+      localStorage.setItem("settings.emojis", String(enabled));
+      (
+        UserSettings as unknown as { cache: Map<string, string | null> }
+      ).cache.clear();
+    }
+
+    afterEach(() => {
+      localStorage.removeItem("settings.emojis");
+      (
+        UserSettings as unknown as { cache: Map<string, string | null> }
+      ).cache.clear();
+    });
+
+    it("keeps one emoji's row", async () => {
+      await arrive(1, received(emoji(ENEMY, "😂")));
+
+      expect(texts()).toEqual(["Player2: 😂"]);
+      expect(strong(rows()[0])).toEqual(["Player2"]);
+      expect(emojiParts(rows()[0])).toEqual(["😂"]);
+    });
+
+    it("shows one sender's emojis on one row, in order, a run counted", async () => {
+      await arrive(1, received(emoji(ENEMY, "👋")));
+      await arrive(5, received(emoji(OTHER, "😈"), emoji(ENEMY, "😂")));
+      await arrive(9, received(emoji(ENEMY, "😂"), emoji(ENEMY, "😂")));
+      await arrive(12, received(emoji(ENEMY, "🤝")));
+
+      expect(texts()).toEqual(["Player2: 👋 😂×3 🤝", "Player3: 😈"]);
+      expect(emojiParts(rowSaying("Player2"))).toEqual(["👋", "😂", "🤝"]);
+    });
+
+    it("shows the last six runs", async () => {
+      const sent = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "7️⃣"];
+      for (const [i, message] of sent.entries()) {
+        await arrive(i + 1, received(emoji(ENEMY, message)));
+      }
+
+      expect(texts()).toEqual(["Player2: 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣×2"]);
+    });
+
+    it("shows none with emojis disabled, and does not count them", async () => {
+      await arrive(1, received(emoji(ENEMY, "😂")));
+      setEmojisEnabled(false);
+      await arrive(2, received(emoji(ENEMY, "😂"), emoji(OTHER, "😈")));
+      setEmojisEnabled(true);
+      await arrive(3, received(emoji(ENEMY, "👋")));
+
+      expect(texts()).toEqual(["Player2: 😂 👋"]);
+    });
+
+    it("reads a player's row out once, not again as emojis join it", async () => {
+      await arrive(1, received(emoji(ENEMY, "😂")));
+      const line = log().querySelector("p");
+      await arrive(2, received(emoji(ENEMY, "😂")));
+      await arrive(3, received(emoji(ENEMY, "👋")));
+
+      expect(rows()[0].dataset.tier).toBe("important");
+      expect(texts()).toEqual(["Player2: 😂×2 👋"]);
+      expect(said()).toEqual(["Player2: 😂"]);
+      expect(log().querySelector("p")).toBe(line);
+
+      // Another player's emoji is a new row, read out.
+      await arrive(4, received(emoji(OTHER, "😈")));
+      expect(said()).toEqual(["Player2: 😂", "Player3: 😈"]);
+    });
+
+    it("goes to the sender", async () => {
+      await arrive(1, received(emoji(ENEMY, "😂"), emoji(ENEMY, "👋")));
+
+      rows()[0].querySelector("button")!.click();
+      expect(goTo).toEqual([ENEMY]);
     });
   });
 });
