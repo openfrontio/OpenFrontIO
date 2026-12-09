@@ -74,6 +74,9 @@ describe("events-display groups", () => {
     rows().find((r) => r.textContent?.includes(text)) as HTMLElement;
   const strong = (row: HTMLElement) =>
     [...row.querySelectorAll("strong")].map((el) => el.textContent);
+  const log = () => display.querySelector<HTMLElement>('[role="log"]')!;
+  const said = () =>
+    [...log().querySelectorAll("p")].map((line) => line.textContent);
   // The rows in the same block as `row`, in order.
   const inBlock = (row: HTMLElement) =>
     rows().filter((other) => other.dataset.tier === row.dataset.tier);
@@ -418,6 +421,68 @@ describe("events-display groups", () => {
       // though it came first.
       expect(feedRows()).toBe(30);
       expect(texts()).toContain("Lost 1 warship and 1 boat");
+    });
+  });
+
+  describe("bombs that landed", () => {
+    const detonated = (sender: number, key = "atom_bomb_detonated") =>
+      message(
+        `events_display.${key}`,
+        MessageType.NUKE_DETONATED,
+        { name: `Real${sender}` },
+        { focusPlayerID: sender },
+      );
+
+    it("keeps one bomb's sentence", async () => {
+      await arrive(1, shown(detonated(ENEMY)));
+
+      expect(texts()).toEqual(["Player2 - atom bomb detonated"]);
+    });
+
+    it("counts bombs on one row per sender and bomb type, in this viewer's names", async () => {
+      await arrive(1, shown(detonated(ENEMY), detonated(OTHER)));
+      await arrive(
+        8,
+        shown(
+          detonated(ENEMY),
+          detonated(ENEMY, "hydrogen_bomb_detonated"),
+          detonated(ENEMY),
+        ),
+      );
+
+      expect(texts()).toEqual([
+        "Player2 - 3 atom bombs detonated",
+        "Player3 - atom bomb detonated",
+        "Player2 - hydrogen bomb detonated",
+      ]);
+      expect(strong(rowSaying("3 atom bombs"))).toEqual(["Player2"]);
+    });
+
+    it("keeps the threat mark on the counted row, on the same element", async () => {
+      await arrive(1, shown(detonated(ENEMY)));
+      const row = rows()[0];
+      await arrive(2, shown(detonated(ENEMY)));
+
+      expect(rows()).toEqual([row]);
+      expect(row.dataset.tier).toBe("important");
+      expect(row.hasAttribute("data-threat")).toBe(true);
+      expect(row.querySelector("[data-threat-mark]")).not.toBeNull();
+    });
+
+    it("reads the row out once, not again as bombs join it", async () => {
+      await arrive(1, shown(detonated(ENEMY)));
+      await arrive(2, shown(detonated(ENEMY)));
+      await arrive(3, shown(detonated(ENEMY)));
+
+      expect(texts()).toEqual(["Player2 - 3 atom bombs detonated"]);
+      expect(said()).toEqual(["Player2 - atom bomb detonated"]);
+    });
+
+    it("goes to the sender of the last bomb", async () => {
+      await arrive(1, shown(detonated(ENEMY), detonated(ENEMY)));
+
+      rows()[0].querySelector("button")!.click();
+      expect(goTo).toEqual([ENEMY]);
     });
   });
 });

@@ -147,6 +147,15 @@ const INTERCEPTED_COUNT_KEYS: Readonly<Record<string, string>> = {
   "unit_type.mirv": "events_display.missile_intercepted_count_mirv",
 };
 
+// Bombs that landed on me get one row per sender and bomb type, with a
+// count. Maps each single-bomb key to its count key.
+const DETONATED_COUNT_KEYS: Readonly<Record<string, string>> = {
+  "events_display.atom_bomb_detonated":
+    "events_display.atom_bomb_detonated_count",
+  "events_display.hydrogen_bomb_detonated":
+    "events_display.hydrogen_bomb_detonated_count",
+};
+
 const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
   MessageType.NUKE_INBOUND,
   MessageType.HYDROGEN_BOMB_INBOUND,
@@ -304,13 +313,14 @@ const ROW_SECONDS =
 
 // A bomb on its way to me, then once it lands: in place of the tint, a bar
 // down the row's start and a wash from it in the bomb's colour, yellow while
-// it flies and red once it lands. The wash keeps its full strength while
-// the row stays, and the sentence is in white. The bar is the wash's start
-// border, so the block's rounded corner trims both alike.
+// it flies and the threat colour once it lands (red, or orange with the
+// colourblind palette). The wash keeps its full strength while the row
+// stays, and the sentence is in white. The bar is the wash's start border,
+// so the block's rounded corner trims both alike.
 const THREATS: Partial<Record<MessageType, string>> = {
   [MessageType.NUKE_INBOUND]: "text-yellow-300",
   [MessageType.HYDROGEN_BOMB_INBOUND]: "text-yellow-300",
-  [MessageType.NUKE_DETONATED]: "text-red-500",
+  [MessageType.NUKE_DETONATED]: "text-hud-threat",
 };
 const THREAT_MARK =
   "pointer-events-none absolute inset-0 border-s-3 border-current bg-linear-to-r rtl:bg-linear-to-l from-current/30 via-current/10 via-70% to-current/6";
@@ -939,6 +949,17 @@ export class EventsDisplay extends LitElement implements Controller {
         : undefined;
     if (lost === "unit_type.warship" || lost === "unit_type.boat") {
       this.addShipLost(event, lost === "unit_type.warship");
+      return;
+    }
+
+    const detonatedKey = DETONATED_COUNT_KEYS[event.message];
+    if (detonatedKey && event.focusPlayerID !== undefined) {
+      const name = String(this.resolveParams(event).name ?? "");
+      this.addCountedMessage(
+        event,
+        groupKey(event.message, event.focusPlayerID),
+        (count) => sentence(detonatedKey, { name, count }, ["name"]),
+      );
       return;
     }
 
