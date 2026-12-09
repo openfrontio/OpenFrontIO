@@ -21,6 +21,10 @@ import "./PlutoniumIcon";
 export interface RewardsChangedDetail {
   currency: { soft: number; hard: number } | null;
   rewards: Reward[];
+  // How many rewards this change credited, when it was a claim that went
+  // through. Left out when nothing was credited (a held refusal, a reward
+  // already claimed elsewhere) and by emitters that don't count.
+  claimed?: number;
 }
 
 @customElement("rewards-panel")
@@ -96,6 +100,7 @@ export class RewardsPanel extends LitElement {
       this.emitChanged({
         currency: result.currency,
         rewards: this.rewards.filter((r) => r.id !== reward.id),
+        claimed: 1,
       });
     } finally {
       this.claiming = false;
@@ -113,7 +118,11 @@ export class RewardsPanel extends LitElement {
       }
       invalidateUserMe();
       // Held rewards stay pending: keep showing them, with why.
-      this.emitChanged({ currency: result.currency, rewards: result.held });
+      this.emitChanged({
+        currency: result.currency,
+        rewards: result.held,
+        claimed: result.claimed.length,
+      });
     } finally {
       this.claiming = false;
     }
