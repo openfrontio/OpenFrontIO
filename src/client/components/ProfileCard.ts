@@ -424,7 +424,7 @@ export class ProfileCard extends LitElement {
 
   // The full card for a player who owns a player card: their card on top
   // (badge, clan, name, level line, title, trackers), and the level's
-  // progress, the FFA rating and Prestige in a panel under it.
+  // progress, the FFA rating, past seasons and Prestige in a panel under it.
   private renderWithCard(
     progress: ProfileCardProgress,
     card: PlayerCardView,
@@ -447,6 +447,7 @@ export class ProfileCard extends LitElement {
                 .rating=${this.ffaRating}
               ></ffa-rating-summary>`
         }
+        ${renderSeasonResults(this.seasonResults)}
         ${
           this.canPrestige(progress)
             ? html`<div

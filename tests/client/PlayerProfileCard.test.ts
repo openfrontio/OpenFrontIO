@@ -196,6 +196,22 @@ describe("profile header: the player's saved card", () => {
     ).toContain("1613 ± 85");
   });
 
+  it("a card owner with level data still sees their past seasons, once", async () => {
+    await open(
+      profile({
+        card: CARD,
+        seasonResults: [{ season: 1, ladder: "1v1", rank: 57, rating: 2140 }],
+      }),
+      '[data-profile-card="full"]',
+    );
+    await vi.waitFor(() =>
+      expect(modal.querySelectorAll("[data-season-results]")).toHaveLength(1),
+    );
+    expect(
+      modal.querySelector('[data-profile-card="full"] [data-season-results]'),
+    ).not.toBeNull();
+  });
+
   it("a player without a card keeps today's header", async () => {
     await open(profile({ card: null }), '[data-profile-card="full"]');
     expect(modal.querySelector("player-card")).toBeNull();
