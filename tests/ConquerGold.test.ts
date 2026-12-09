@@ -1,4 +1,9 @@
 import { PlayerInfo, PlayerType } from "@openfront/engine-api/game/GameTypes";
+import {
+  DisplayMessageUpdate,
+  GameUpdate,
+  GameUpdateType,
+} from "@openfront/engine-api/game/GameUpdates";
 import { GameID } from "@openfront/engine-api/Schemas";
 import { SpawnExecution } from "@openfront/engine/execution/SpawnExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
@@ -97,5 +102,55 @@ describe("Conquest gold transfer", () => {
     game.conquerPlayer(conqueror, victim);
     expect(conqueror.gold()).toBe(goldBefore);
     expect(victim.gold()).toBe(1000n);
+  });
+});
+
+describe("Conquest display event", () => {
+  let game: Game;
+  let conqueror: Player;
+  let shown: DisplayMessageUpdate[];
+
+  beforeEach(async () => {
+    game = await setup("ocean_and_land");
+    game.addPlayer(
+      new PlayerInfo("conqueror", PlayerType.Human, null, "conqueror"),
+    );
+    conqueror = game.player("conqueror");
+    shown = [];
+    const addUpdate = game.addUpdate.bind(game);
+    vi.spyOn(game, "addUpdate").mockImplementation((update: GameUpdate) => {
+      if (update.type === GameUpdateType.DisplayEvent) shown.push(update);
+      addUpdate(update);
+    });
+  });
+
+  // The feed sums this amount over a group of conquests: it must be the
+  // gold the conqueror received, not the gold the conquered player had.
+  test("carries the gold captured from a Human, half of what they had", () => {
+    game.addPlayer(
+      new PlayerInfo("victim", PlayerType.Human, "victim_client", "victim"),
+    );
+    const victim = game.player("victim");
+    victim.addGold(1000n);
+    game.stats().attack(victim, game.terraNullius(), 100);
+    game.conquerPlayer(conqueror, victim);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].message).toBe("events_display.received_gold_from_conquest");
+    expect(shown[0].goldAmount).toBe(500n);
+  });
+
+  test("carries all the gold captured from a Bot", () => {
+    const bot = addPlayerWithGold(game, "bot", PlayerType.Bot, 1000n);
+    game.conquerPlayer(conqueror, bot);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].goldAmount).toBe(1000n);
+  });
+
+  test("carries no gold when the conquered Human never attacked", () => {
+    const victim = addPlayerWithGold(game, "afk", PlayerType.Human, 1000n);
+    game.conquerPlayer(conqueror, victim);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].message).toBe("events_display.conquered_no_gold");
+    expect(shown[0].goldAmount).toBeUndefined();
   });
 });
