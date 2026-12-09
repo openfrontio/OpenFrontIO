@@ -89,7 +89,8 @@ const NONE: LoadedColourSetOffers = { offers: [], flares: [], publicId: null };
 // Read once per session: a purchase reloads the page, and an offer that ends
 // is dropped by openColourSetOffer's clock check. Another session (an in-page
 // sign-in or account switch) reads its own. Signed out: none, no request for
-// them, and nothing kept, so a sign-in without a reload still finds them.
+// them, and nothing kept, so a sign-in without a reload still finds them. A
+// read that failed is not kept either: the next badge to load asks again.
 let loaded: {
   sub: string | null;
   offers: Promise<LoadedColourSetOffers>;
@@ -107,8 +108,10 @@ export function loadColourSetOffers(): Promise<LoadedColourSetOffers> {
       if (loaded === entry) loaded = null;
       return NONE;
     }
+    const offers = await fetchColourSetOffers();
+    if (offers === false && loaded === entry) loaded = null;
     return {
-      offers: (await fetchColourSetOffers()) || [],
+      offers: offers || [],
       flares: userMe.player.flares ?? [],
       publicId: userMe.player.publicId,
     };

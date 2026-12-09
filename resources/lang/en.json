@@ -3568,7 +3568,8 @@
       "no_thanks": "No thanks",
       "subtitle": "Get the other colors of this pattern at a discount.",
       "success": "Added {count, plural, one {# color} other {# colors}} of {name} to your collection.",
-      "title": "Complete the set: {name}"
+      "title": "Complete the set: {name}",
+      "unconfirmed": "We couldn't confirm this purchase. It may have gone through, so check your collection and balance before trying again."
     },
     "confirm_downgrade": "Downgrade to {tier}? You'll get account credit for the unused portion of your current plan.",
     "confirm_purchase_body": "Buy {item} for {amount, number} {currency}?",

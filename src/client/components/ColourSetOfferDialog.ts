@@ -8,7 +8,11 @@ import {
   type ColourSetOfferInfo,
   openColourSetOffer,
 } from "../ColourSetOffer";
-import { translateCosmetic } from "../Cosmetics";
+import {
+  cancelledPurchaseKey,
+  reloadCosmetics,
+  translateCosmetic,
+} from "../Cosmetics";
 import { showInGameAlert } from "../InGameModal";
 import { shownPrice } from "../ShownPrice";
 import { storePlatform } from "../StoreTracking";
@@ -88,22 +92,33 @@ export class ColourSetOfferDialog extends LitElement {
     this.onDone(outcome);
   }
 
-  // "No thanks" and the backdrop. Not while a purchase is in flight: the
-  // order may already have gone through, and closing would let the caller
-  // reload before its outcome is shown.
-  private dismiss() {
+  // "No thanks", the backdrop, and a newer prompt replacing this one. Not
+  // while a purchase is in flight: the order may already have gone through,
+  // and closing would let the caller reload before its outcome is shown.
+  dismiss() {
     if (this.busy) return;
     this.finish("closed");
   }
 
+  /** The purchase in flight and its outcome handling, if any. */
+  inFlight: Promise<void> | null = null;
+
   private async buy() {
     if (this.busy || this.selected.size === 0) return;
     this.busy = true;
-    try {
-      await this.purchase();
-    } finally {
+    this.inFlight = this.purchase().finally(() => {
       this.busy = false;
-    }
+      this.inFlight = null;
+    });
+    await this.inFlight;
+  }
+
+  // After a price_changed refusal: the catalog now, so every selection is
+  // priced from it, not only the one the server quoted.
+  private async repriceFromCatalog() {
+    const fresh = await reloadCosmetics();
+    const pattern = fresh?.patterns[this.pattern.name];
+    if (pattern !== undefined) this.pattern = pattern;
   }
 
   private async purchase() {
@@ -131,13 +146,18 @@ export class ColourSetOfferDialog extends LitElement {
       return;
     }
     switch (result.code) {
-      case "price_changed":
+      case "price_changed": {
         // Nothing charged: show the price now and let them decide again.
+        // Buy stays locked until the catalog is re-read, which also prices
+        // a refusal that came without an amount.
         if (result.amount !== undefined) {
           this.quoted = { key, amount: result.amount };
         }
+        const reprice = this.repriceFromCatalog();
         await showInGameAlert(translateText("store.price_changed"));
+        await reprice;
         return;
+      }
       case "offer_unavailable":
         await showInGameAlert(translateText("store.colour_set.expired"));
         this.finish("closed");
@@ -152,10 +172,21 @@ export class ColourSetOfferDialog extends LitElement {
         );
         this.finish("closed");
         return;
-      case "cancelled":
-        // Another account is signed in now and nothing was sent: the
-        // caller's reload shows the store for it.
-        await showInGameAlert(translateText("store.account_changed"));
+      case "cancelled": {
+        // Nothing was sent: the account changed, or isn't known for now.
+        // Said the way a single purchase says it. Only another account
+        // reloads (the caller's reload shows the store for it); signed out,
+        // the prompt closes; otherwise it stays for another try.
+        const message = await cancelledPurchaseKey(boughtAs);
+        await showInGameAlert(translateText(message));
+        if (message === "store.account_changed") this.finish("bought");
+        else if (message === "store.login_required") this.finish("closed");
+        return;
+      }
+      case "unconfirmed":
+        // No answer in time, and the order may have gone through: the
+        // caller's reload shows what the player owns now.
+        await showInGameAlert(translateText("store.colour_set.unconfirmed"));
         this.finish("bought");
         return;
       case "already_owned":
@@ -192,7 +223,7 @@ export class ColourSetOfferDialog extends LitElement {
         <div
           role="dialog"
           aria-modal="true"
-          class="relative mx-4 w-full max-w-md rounded-2xl border border-amber-500/50 bg-surface p-6 shadow-2xl"
+          class="relative mx-4 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-500/50 bg-surface p-6 shadow-2xl"
         >
           <h2 class="mb-1 text-lg font-bold text-white">
             ${translateText("store.colour_set.title", { name })}
@@ -287,14 +318,24 @@ export class ColourSetOfferDialog extends LitElement {
   }
 }
 
-/** Open the prompt for an offer; resolves once it closes. */
-export function showColourSetOffer(
+const openDialog = () =>
+  document.querySelector<ColourSetOfferDialog>("colour-set-offer-dialog");
+
+/**
+ * Open the prompt for an offer; resolves once it closes. One prompt at a
+ * time: one whose purchase is in flight is waited out (its caller may be
+ * about to reload), and an idle one is closed, its caller told "closed".
+ */
+export async function showColourSetOffer(
   offer: ColourSetOfferInfo,
   pattern: Pattern,
   palettes: Record<string, ColorPalette>,
   boughtAs: string,
 ): Promise<ColourSetOfferOutcome> {
-  document.querySelector("colour-set-offer-dialog")?.remove();
+  for (let open = openDialog(); open?.inFlight; open = openDialog()) {
+    await open.inFlight;
+  }
+  openDialog()?.dismiss();
   const dialog = document.createElement(
     "colour-set-offer-dialog",
   ) as ColourSetOfferDialog;

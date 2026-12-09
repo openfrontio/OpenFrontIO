@@ -12,6 +12,11 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Auth")>()),
   currentPublicId: vi.fn(() => "p1"),
 }));
+vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),
+  cancelledPurchaseKey: vi.fn(),
+  reloadCosmetics: vi.fn(),
+}));
 vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn().mockResolvedValue(true),
   showInGameConfirm: vi.fn().mockResolvedValue(true),
@@ -21,6 +26,8 @@ const { purchaseColourSet, fetchColourSetOffers } =
   await import("../../src/client/Api");
 const { showInGameAlert } = await import("../../src/client/InGameModal");
 const { currentPublicId } = await import("../../src/client/Auth");
+const { cancelledPurchaseKey, reloadCosmetics } =
+  await import("../../src/client/Cosmetics");
 const { showColourSetOffer, offerColourSetAfterPurchase } =
   await import("../../src/client/components/ColourSetOfferDialog");
 
@@ -68,6 +75,10 @@ describe("colour-set-offer-dialog", () => {
   beforeEach(() => {
     vi.mocked(purchaseColourSet).mockReset();
     vi.mocked(showInGameAlert).mockClear();
+    vi.mocked(reloadCosmetics).mockReset().mockResolvedValue(null);
+    vi.mocked(cancelledPurchaseKey)
+      .mockReset()
+      .mockResolvedValue("store.account_changed");
   });
   afterEach(() => {
     document.querySelector("colour-set-offer-dialog")?.remove();
@@ -243,6 +254,135 @@ describe("colour-set-offer-dialog", () => {
     // Blue alone: its own 40% price, not the quote for both.
     expect(price()).toContain("60");
     expect(price()).not.toContain("90");
+  });
+
+  it("price_changed re-reads the catalog, so every selection re-prices", async () => {
+    // No amount in the refusal; the catalog now says 150 a colour.
+    vi.mocked(purchaseColourSet).mockResolvedValueOnce({
+      ok: false,
+      code: "price_changed",
+    });
+    vi.mocked(reloadCosmetics).mockResolvedValue({
+      patterns: { stripes: { ...(pattern as object), priceHard: 150 } },
+    } as never);
+    const done = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    buy().click();
+    await vi.waitFor(() => expect(price()).toContain("120"));
+    expect(reloadCosmetics).toHaveBeenCalled();
+    tick("Cyan").click();
+    await settle();
+    expect(price()).toContain("90");
+    tick("Cyan").click();
+    await settle();
+    vi.mocked(purchaseColourSet).mockResolvedValueOnce({ ok: true });
+    buy().click();
+    expect(await done).toBe("bought");
+    expect(vi.mocked(purchaseColourSet).mock.calls[1][3]).toMatchObject({
+      expectedAmount: 120,
+    });
+  });
+
+  it("cancelled for the same or an unknown session says so and stays open", async () => {
+    vi.mocked(purchaseColourSet).mockResolvedValue({
+      ok: false,
+      code: "cancelled",
+    });
+    vi.mocked(cancelledPurchaseKey).mockResolvedValue("store.purchase_failed");
+    let outcome: string | null = null;
+    void showColourSetOffer(offer, pattern, palettes, "p1").then((o) => {
+      outcome = o;
+    });
+    await settle();
+    buy().click();
+    await vi.waitFor(() =>
+      expect(showInGameAlert).toHaveBeenCalledWith("store.purchase_failed"),
+    );
+    await settle();
+    expect(cancelledPurchaseKey).toHaveBeenCalledWith("p1");
+    expect(outcome).toBeNull();
+    expect(buy().disabled).toBe(false);
+  });
+
+  it("cancelled with no session asks for a sign-in and closes", async () => {
+    vi.mocked(purchaseColourSet).mockResolvedValue({
+      ok: false,
+      code: "cancelled",
+    });
+    vi.mocked(cancelledPurchaseKey).mockResolvedValue("store.login_required");
+    const done = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    buy().click();
+    expect(await done).toBe("closed");
+    expect(showInGameAlert).toHaveBeenCalledWith("store.login_required");
+  });
+
+  it("an unconfirmed purchase says so and reloads", async () => {
+    vi.mocked(purchaseColourSet).mockResolvedValue({
+      ok: false,
+      code: "unconfirmed",
+    });
+    const done = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    buy().click();
+    expect(await done).toBe("bought");
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "store.colour_set.unconfirmed",
+    );
+  });
+
+  it("a second prompt waits for one whose purchase is in flight", async () => {
+    let respond!: (r: { ok: true }) => void;
+    vi.mocked(purchaseColourSet).mockReturnValueOnce(
+      new Promise((r) => {
+        respond = r;
+      }),
+    );
+    const first = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    buy().click();
+    await settle();
+    const firstEl = dialog();
+    let secondOpen = false;
+    const second = showColourSetOffer(
+      { ...offer, patternName: "camo" },
+      pattern,
+      palettes,
+      "p1",
+    ).then((o) => {
+      secondOpen = true;
+      return o;
+    });
+    await settle();
+    expect(document.querySelectorAll("colour-set-offer-dialog")).toHaveLength(
+      1,
+    );
+    expect(dialog()).toBe(firstEl);
+    respond({ ok: true });
+    expect(await first).toBe("bought");
+    await vi.waitFor(() => expect(dialog()).not.toBe(firstEl));
+    q("[data-offer-dismiss]").click();
+    expect(await second).toBe("closed");
+    expect(secondOpen).toBe(true);
+  });
+
+  it("a second prompt closes an idle one, which resolves closed", async () => {
+    const first = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    void showColourSetOffer(offer, pattern, palettes, "p1");
+    expect(await first).toBe("closed");
+    await settle();
+    expect(document.querySelectorAll("colour-set-offer-dialog")).toHaveLength(
+      1,
+    );
+  });
+
+  it("the panel scrolls rather than pushing the buttons off screen", async () => {
+    void showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    const panel = q('[role="dialog"]');
+    expect(panel.classList).toContain("overflow-y-auto");
+    expect(panel.className).toContain("max-h-[90vh]");
   });
 
   it("is bound to the account that opened it", async () => {

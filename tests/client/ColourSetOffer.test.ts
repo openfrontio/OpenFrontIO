@@ -229,6 +229,26 @@ describe("Api colour-set calls", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("both calls carry a deadline", async () => {
+    fetchMock.mockResolvedValue(res({ offers: [] }));
+    await fetchColourSetOffers();
+    await purchaseColourSet("stripes", ["Blue"], "hard");
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    }
+  });
+
+  it("a purchase past its deadline is unconfirmed, an offers read false", async () => {
+    const timeout = () =>
+      Promise.reject(new DOMException("timed out", "TimeoutError"));
+    fetchMock.mockImplementation(timeout);
+    expect(await purchaseColourSet("stripes", ["Blue"], "hard")).toEqual({
+      ok: false,
+      code: "unconfirmed",
+    });
+    expect(await fetchColourSetOffers()).toBe(false);
+  });
+
   it("a 401 for a replaced session doesn't log the new one out", async () => {
     vi.mocked(logOut).mockClear();
     let current = true;

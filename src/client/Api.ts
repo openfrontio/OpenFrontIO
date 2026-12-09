@@ -1513,15 +1513,22 @@ export async function purchaseWithCurrency(
   }
 }
 
+// How long the colour-set offers read and purchase may take. The read is
+// optional (a purchase's reload waits on it), and a purchase past its
+// deadline is reported as unconfirmed, so neither holds the page up.
+export const COLOUR_SET_OFFERS_TIMEOUT_MS = 10_000;
+export const COLOUR_SET_PURCHASE_TIMEOUT_MS = 30_000;
+
 // GET /shop/colour-set-offers: the signed-in player's open colour-set offers
-// (see ColourSetOfferSchema). false when it can't be read; callers then show
-// no offer.
+// (see ColourSetOfferSchema). false when it can't be read (or took too
+// long); callers then show no offer.
 export async function fetchColourSetOffers(): Promise<
   ColourSetOffer[] | false
 > {
   try {
     const response = await fetch(`${getApiBase()}/shop/colour-set-offers`, {
       headers: { Authorization: await getAuthHeader() },
+      signal: AbortSignal.timeout(COLOUR_SET_OFFERS_TIMEOUT_MS),
     });
     if (!response.ok) {
       console.warn("fetchColourSetOffers: request failed", response.status);
@@ -1556,6 +1563,9 @@ export type PurchaseColourSetResult =
   // `stillWanted` said no once the token was read (another account signed
   // in meanwhile): nothing was sent.
   | { ok: false; code: "cancelled" }
+  // No answer before the deadline. Giving up on the request doesn't undo it
+  // on the server, so the order may have gone through.
+  | { ok: false; code: "unconfirmed" }
   | { ok: false; code: "failed" };
 
 // POST /shop/purchase/colour-set: buy some or all of a pattern's remaining
@@ -1585,6 +1595,7 @@ export async function purchaseColourSet(
         currencyType,
         ...priceCheckFields(priceCheck),
       }),
+      signal: AbortSignal.timeout(COLOUR_SET_PURCHASE_TIMEOUT_MS),
     });
     if (response.status === 401) {
       // A 401 for a token that's no longer the session's says nothing about
@@ -1634,6 +1645,7 @@ export async function purchaseColourSet(
     };
   } catch (e) {
     console.error("purchaseColourSet: request failed", e);
+    if (isAbortError(e)) return { ok: false, code: "unconfirmed" };
     return { ok: false, code: "failed" };
   }
 }

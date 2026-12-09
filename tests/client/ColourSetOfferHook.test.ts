@@ -18,7 +18,7 @@ vi.mock("../../src/client/components/ColourSetOfferDialog", () => ({
   offerColourSetAfterPurchase: vi.fn().mockResolvedValue("closed"),
 }));
 
-const { getUserMe, purchaseWithCurrency } =
+const { getUserMe, invalidateUserMe, purchaseWithCurrency } =
   await import("../../src/client/Api");
 const { offerColourSetAfterPurchase } =
   await import("../../src/client/components/ColourSetOfferDialog");
@@ -75,6 +75,18 @@ describe("purchaseCosmetic offers the rest of the colours", () => {
     );
     // The page reloads only once the offer is done with.
     expect(reload).toHaveBeenCalled();
+  });
+
+  it("drops the profile before the offer loads", async () => {
+    vi.mocked(getUserMe).mockResolvedValue(userWith(["flag:x"]));
+    vi.mocked(invalidateUserMe).mockClear();
+    let droppedFirst = false;
+    vi.mocked(offerColourSetAfterPurchase).mockImplementationOnce(async () => {
+      droppedFirst = vi.mocked(invalidateUserMe).mock.calls.length > 0;
+      return "closed";
+    });
+    await purchaseCosmetic(blue, "hard");
+    expect(droppedFirst).toBe(true);
   });
 
   it("not after a second colour", async () => {
