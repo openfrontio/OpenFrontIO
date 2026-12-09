@@ -5,7 +5,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/RewardsPanel";
 import type { RewardsChangedDetail } from "./components/RewardsPanel";
 import { modalHeader } from "./components/ui/ModalHeader";
-import { translateText } from "./Utils";
+import { showToast, translateText } from "./Utils";
 
 // Popup shown at login when the player has unclaimed subscription rewards.
 // The list and claim actions are <rewards-panel>, shared with the account
@@ -49,7 +49,17 @@ export class RewardsModal extends BaseModal {
     event: CustomEvent<RewardsChangedDetail>,
   ): void => {
     this.rewards = event.detail.rewards;
-    if (!this.hasClaimable()) this.close();
+    if (this.hasClaimable()) return;
+    this.close();
+    // The popup closes on its last claim, so its list can't show that the
+    // claim went through: say so once it's gone.
+    const claimed = event.detail.claimed ?? 0;
+    if (claimed > 0) {
+      showToast(
+        translateText("rewards_modal.claimed", { count: claimed }),
+        "green",
+      );
+    }
   };
 
   protected renderBody(): TemplateResult {
