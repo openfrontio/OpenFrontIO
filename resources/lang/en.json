@@ -951,6 +951,7 @@
     "not_trusted": "This lobby is limited to trusted accounts. You can still join any other lobby.",
     "pool_redirect": "This lobby already sent you to another one. Please try again.",
     "protocol_error": "The connection was corrupted.",
+    "queue_closed": "This queue is closed right now. Check the ranked menu for when it opens.",
     "ranked_limit_reached": "You are out of free ranked matches for today.",
     "turnstile_failed": "The bot check failed. Please reload the page and try again.",
     "turnstile_pass_required": "Your verification pass expired. Please complete the bot check and try again.",
@@ -1114,10 +1115,12 @@
   },
   "custom_maps": {
     "downloading": "Downloading the map…",
+    "lobby_label": "Custom map",
     "mine": "My maps",
     "mine_empty": "You haven't published a map yet.",
     "shared": "Shared",
     "shared_empty": "No maps have been shared yet.",
+    "start_failed": "Couldn't start the custom map.",
     "tab": "Custom"
   },
   "desktop_gate": {
@@ -2130,14 +2133,20 @@
   "leaderboard_modal": {
     "clan": "Clan",
     "clans_tab": "Clans",
+    "current_season": "Current season",
     "elo": "ELO",
     "error": "Error loading leaderboard",
     "ffa_rating_tab": "FFA Rating",
     "games": "Games",
+    "loading": "Loading…",
     "loss_score": "Loss Score",
     "loss_score_tooltip": "Weighted losses based on clan participation and match difficulty",
     "no_data_yet": "No Data Yet",
     "no_stats": "No stats available",
+    "past_season": "Season {n} results",
+    "past_season_error": "Couldn't load that season's results.",
+    "past_season_none": "No results for that season yet.",
+    "past_season_title": "Season {n} final standings",
     "player": "Player",
     "rank": "Rank",
     "ranked_2v2_tab": "2v2 Ranked",
@@ -2541,6 +2550,7 @@
     "yes": "Yes please"
   },
   "matchmaking_modal": {
+    "casual_unrated": "Casual: no rating changes",
     "clan_queue_size": "From [{clan}] in queue: {count}",
     "clan_required": "Clan Wars is played for a clan. Select the tag of a clan you're a member of next to your username, then queue again.",
     "clan_verification_failed": "Clan membership could not be verified. Please try matchmaking again.",
@@ -2562,6 +2572,8 @@
     "searching": "Searching for game...",
     "title": "1v1 Ranked Matchmaking (ALPHA)",
     "title_2v2": "2v2 Ranked Matchmaking (ALPHA)",
+    "title_casual_1v1": "1v1 Casual Matchmaking",
+    "title_casual_2v2": "2v2 Casual Matchmaking",
     "title_clanwars": "Clan Wars Ranked Matchmaking (ALPHA)",
     "waiting_for_game": "Waiting for game to start..."
   },
@@ -2606,6 +2618,7 @@
     "log_out": "Log out",
     "log_out_confirm": "Log out of this account?",
     "scenario_editor": "Scenario editor",
+    "scenarios": "Scenarios",
     "title": "Account menu",
     "view_account": "View account"
   },
@@ -2919,7 +2932,13 @@
     "version_mismatch": "This game was created with a different version. Cannot join."
   },
   "profile_card": {
-    "lifetime_xp": "Lifetime XP"
+    "ladder_1v1": "1v1",
+    "ladder_2v2": "2v2",
+    "ladder_ffa": "FFA",
+    "lifetime_xp": "Lifetime XP",
+    "past_seasons": "Past seasons",
+    "season_result": "S{season} {ladder}: #{rank}, {rating}",
+    "season_result_rank": "S{season} {ladder}: #{rank}"
   },
   "progression": {
     "awaiting_end": "XP is awarded when the game ends.",
@@ -3085,6 +3104,19 @@
     "delete_unit_title": "Delete Unit",
     "upgrade_x": "Upgrade x{amount}"
   },
+  "ranked_modal": {
+    "casual_1v1": "Casual 1v1",
+    "casual_2v2": "Casual 2v2",
+    "casual_closed": "Closed right now",
+    "casual_open_until": "Open until {time}",
+    "casual_opens_in": "Opens in {time}",
+    "casual_title": "Casual (unrated, peak hours)",
+    "season_days_left": "Season {n}: {days} days left",
+    "season_running": "Season {n}",
+    "time_utc": "{time} UTC",
+    "wait_hours_minutes": "{h}h {m}m",
+    "wait_minutes": "{m}m"
+  },
   "relation": {
     "default": "Default",
     "distrustful": "Distrustful",
@@ -3225,6 +3257,47 @@
     "shared_title": "Shared game",
     "title": "Saved games",
     "unshare": "Unshare"
+  },
+  "scenario_browser": {
+    "badge_map": "Map",
+    "badge_scenario": "Scenario",
+    "by_author": "by {author}",
+    "dlc_needed": "Playing community scenarios and maps needs the Scenario Editor DLC. Joining a friend's lobby is free.",
+    "empty": "Nothing matches. Try another search or filter.",
+    "get_dlc": "Get the DLC",
+    "host": "Host",
+    "nation_count": "{count, plural, one {# nation} other {# nations}}",
+    "nations_any": "Any nations",
+    "nations_few": "Up to 10 nations",
+    "nations_many": "41+ nations",
+    "nations_some": "11–40 nations",
+    "play_solo": "Play solo",
+    "player_count": "{count, plural, one {# player} other {# players}}",
+    "published": "Published {date}",
+    "report": "Report",
+    "report_failed": "Couldn't send the report. Try again later.",
+    "report_own": "You can't report your own scenario.",
+    "report_reason": {
+      "copyright": "Copyright",
+      "inappropriate_content": "Inappropriate content",
+      "inappropriate_name": "Inappropriate name",
+      "spam": "Spam"
+    },
+    "report_sent": "Thanks. Your report was sent.",
+    "report_sign_in": "Log in to report a scenario.",
+    "report_title": "Why are you reporting this?",
+    "search_placeholder": "Search by name",
+    "size_any": "Any size",
+    "size_large": "Large maps",
+    "size_medium": "Medium maps",
+    "size_small": "Small maps",
+    "sort_newest": "Newest",
+    "sort_played": "Most played",
+    "tab_maps": "Maps",
+    "tab_mine": "Mine",
+    "tab_scenarios": "Scenarios",
+    "title": "Scenarios",
+    "unknown_author": "Unknown author"
   },
   "scenario_editor": {
     "add_nation": "Add nation",
@@ -3532,11 +3605,15 @@
     "earn_caps_hint": "Earn caps from level rewards as you play.",
     "effects": "Effects",
     "featured": "Featured",
+    "featured_colors": "{count} colors",
+    "featured_daily_picks": "Daily picks",
     "featured_deal_owned": "You already own {name}.",
     "featured_empty": "Nothing featured right now. Check back later.",
+    "featured_just_added": "Just added",
     "featured_next_deal_at": "Next deal at {time}",
     "featured_next_deal_in": "Next deal in",
     "featured_next_deal_loading": "Loading the next deal…",
+    "featured_plutonium": "Plutonium",
     "flags": "Flags",
     "flash_ends_in": "Ends in",
     "flash_sale": "Flash sale",

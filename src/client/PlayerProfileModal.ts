@@ -3,6 +3,7 @@ import {
   type PlayerProfile,
   type PlayerStatsTree,
   type PublicProgress,
+  type SeasonResult,
 } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
@@ -26,9 +27,10 @@ import {
   type FfaRatingSummaryData,
 } from "./components/ffaRating/FfaRatingSummary";
 import "./components/PlayerName";
-import { modalHeader } from "./components/ui/ModalHeader";
+import { renderSeasonResults } from "./components/SeasonResults";
 import "./components/card/PlayerCard";
 import "./components/ProfileCard";
+import { modalHeader } from "./components/ui/ModalHeader";
 import "./components/ProfileProgression";
 import "./components/ProfileShare";
 import { usernameText } from "./components/ui/UsernameText";
@@ -72,6 +74,7 @@ export class PlayerProfileModal extends BaseModal {
   // are looked up in (null until it loads: the card then shows without art).
   @state() private card: PlayerCardRefs | null = null;
   @state() private cardCosmetics: Cosmetics | null = null;
+  @state() private seasonResults: SeasonResult[] = [];
   // Level / XP, when progression is on and the player has any.
   @state() private progress: PublicProgress | null = null;
   @state() private loading = false;
@@ -352,7 +355,8 @@ export class PlayerProfileModal extends BaseModal {
                     class="mb-4 block"
                     .rating=${this.ffaRating}
                   ></ffa-rating-summary>`
-            }`
+            }
+            ${renderSeasonResults(this.seasonResults, "mb-4")}`
           : html`<profile-card
               class="mb-4 block"
               .username=${this.username ?? this.publicId ?? ""}
@@ -361,6 +365,7 @@ export class PlayerProfileModal extends BaseModal {
               .provisional=${view.provisional}
               .ffaRating=${this.ffaRating}
               .card=${card}
+              .seasonResults=${this.seasonResults}
               .openKey=${`profile-${this.openCount}`}
             ></profile-card>`
       }
@@ -566,6 +571,7 @@ export class PlayerProfileModal extends BaseModal {
     this.displayClanTag = null;
     this.ffaRating = null;
     this.card = null;
+    this.seasonResults = [];
     this.progress = null;
     this.gameHistoryCache = null;
     this.gamesScrollTop = 0;
@@ -632,6 +638,7 @@ export class PlayerProfileModal extends BaseModal {
         })
         .catch(() => {});
     }
+    this.seasonResults = profile === false ? [] : (profile.seasonResults ?? []);
   }
 
   // Intentionally preserves publicId/statsTree/history cache/scroll: the page

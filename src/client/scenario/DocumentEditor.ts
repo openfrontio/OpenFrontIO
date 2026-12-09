@@ -6,7 +6,7 @@
  * loses its owner and structure, one that stops being water its warship, a
  * port that loses its shore goes), so the two stay alike. The map's nations
  * are the document's alone: the engine never hears of them, and one whose
- * spawn stops being land goes.
+ * spawn stops being land loses its spawn.
  */
 
 import {
@@ -429,7 +429,7 @@ export class DocumentEditor {
         const tiles = [...terrain.keys()];
         const previous = tiles.map((t) => doc.terrain[t]);
         // A tile that changes between water, land and impassable loses its
-        // owner, its structure, its warship and any map nation on it.
+        // owner, its structure, its warship and any map nation's spawn on it.
         const before = new Map<number, number[]>();
         const kindChanged = new Set<number>();
         for (const [t, value] of terrain) {
@@ -444,7 +444,7 @@ export class DocumentEditor {
         const lost = [
           ...this.removeStructures((s) => kindChanged.has(s.tile)),
           ...this.removeWarships((w) => kindChanged.has(w.tile)),
-          ...this.removeMapNations((t) => kindChanged.has(t)),
+          ...this.clearSpawns((t) => kindChanged.has(t)),
         ];
         // A port needs a shore, which an edit beside it can take away. The
         // engine checks after each set_terrain, so the document writes the
@@ -486,16 +486,16 @@ export class DocumentEditor {
   }
 
   /**
-   * Removes the map nations whose spawn matches; returns the edits that put
-   * them back, first place first. One with no spawn stays.
+   * Clears the map nations' spawns that match; returns the edits that put
+   * them back.
    */
-  private removeMapNations(remove: (spawn: number) => boolean): Edit[] {
-    const removed = (n: MapNation) => n.spawn !== null && remove(n.spawn);
-    const back = this.doc.mapNations.flatMap((nation, index): Edit[] =>
-      removed(nation) ? [{ type: "add_map_nation", nation, index }] : [],
-    );
-    this.doc.mapNations = this.doc.mapNations.filter((n) => !removed(n));
-    return back;
+  private clearSpawns(clear: (spawn: number) => boolean): Edit[] {
+    return this.doc.mapNations.flatMap((nation): Edit[] => {
+      if (nation.spawn === null || !clear(nation.spawn)) return [];
+      const spawn = nation.spawn;
+      nation.spawn = null;
+      return [{ type: "set_map_nation", id: nation.id, spawn }];
+    });
   }
 
   /** set_owner edits giving tiles back to their owners by index. */

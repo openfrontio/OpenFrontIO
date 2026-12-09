@@ -99,6 +99,7 @@ import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
 import "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
@@ -184,7 +185,10 @@ import {
 import "./UserMeBroadcast";
 import { loadExperiments } from "./Experiments";
 import { classicReplayHref } from "./replay/ReplayEntry";
-import { parseReplayViewerHash } from "./replay/ReplayViewerRoute";
+import {
+  parseReplayViewerFollow,
+  parseReplayViewerHash,
+} from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
 import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
@@ -457,10 +461,7 @@ class Client {
     // URL, so take the value while it is still the URL we were served at.
     // See PagePin.ts.
     capturePagePin();
-    document.documentElement.style.setProperty(
-      "--hud-opacity",
-      String(this.userSettings.hudOpacity()),
-    );
+    applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
     applyReducedMotion(this.userSettings);
 
@@ -553,6 +554,10 @@ class Client {
     modalRouter.register("leaderboard", {
       tag: "leaderboard-modal",
       pageId: "page-leaderboard",
+    });
+    modalRouter.register("scenarios", {
+      tag: "scenario-browser-modal",
+      pageId: "page-scenarios",
     });
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
@@ -1525,6 +1530,7 @@ class Client {
     setInGameSignal(true);
     const viewer = new ReplayViewer();
     viewer.gameID = gameID;
+    viewer.follow = parseReplayViewerFollow(window.location.hash);
     document.body.appendChild(viewer);
   }
 
