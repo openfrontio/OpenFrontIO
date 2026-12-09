@@ -283,6 +283,30 @@ describe("colour-set-offer-dialog", () => {
     });
   });
 
+  it("a price_changed with no amount drops the earlier quote", async () => {
+    vi.mocked(purchaseColourSet)
+      .mockResolvedValueOnce({ ok: false, code: "price_changed", amount: 90 })
+      .mockResolvedValueOnce({ ok: false, code: "price_changed" });
+    const done = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    buy().click();
+    await vi.waitFor(() => expect(price()).toContain("90"));
+    await vi.waitFor(() => expect(buy().disabled).toBe(false));
+    // The catalog now says 150 a colour: 2 × 150 at 60% off is 120.
+    vi.mocked(reloadCosmetics).mockResolvedValue({
+      patterns: { stripes: { ...(pattern as object), priceHard: 150 } },
+    } as never);
+    buy().click();
+    await vi.waitFor(() => expect(price()).toContain("120"));
+    await vi.waitFor(() => expect(buy().disabled).toBe(false));
+    vi.mocked(purchaseColourSet).mockResolvedValueOnce({ ok: true });
+    buy().click();
+    expect(await done).toBe("bought");
+    expect(vi.mocked(purchaseColourSet).mock.calls[2][3]).toMatchObject({
+      expectedAmount: 120,
+    });
+  });
+
   it("cancelled for the same or an unknown session says so and stays open", async () => {
     vi.mocked(purchaseColourSet).mockResolvedValue({
       ok: false,
@@ -467,6 +491,43 @@ describe("offerColourSetAfterPurchase", () => {
       ),
     ).toBe("closed");
     expect(document.querySelector("colour-set-offer-dialog")).toBeNull();
+  });
+
+  it("waits out a purchase in flight before saying there is no offer", async () => {
+    let respond!: (r: { ok: true }) => void;
+    vi.mocked(purchaseColourSet).mockReturnValueOnce(
+      new Promise((r) => {
+        respond = r;
+      }),
+    );
+    const first = showColourSetOffer(
+      { ...offer, patternName: "camo" },
+      pattern,
+      palettes,
+      "p1",
+    );
+    await settle();
+    buy().click();
+    await settle();
+    // A failed read, and a read with no offer for this pattern.
+    vi.mocked(fetchColourSetOffers)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce([]);
+    const outcomes: string[] = [];
+    const lookups = [1, 2].map(() =>
+      offerColourSetAfterPurchase(pattern, "hard", palettes, [], "p1").then(
+        (o) => {
+          outcomes.push(o);
+          return o;
+        },
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    await settle();
+    expect(outcomes).toEqual([]);
+    respond({ ok: true });
+    expect(await first).toBe("bought");
+    expect(await Promise.all(lookups)).toEqual(["closed", "closed"]);
   });
 
   it("shows nothing for another currency or no offer", async () => {

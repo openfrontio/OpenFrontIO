@@ -150,9 +150,9 @@ export class ColourSetOfferDialog extends LitElement {
         // Nothing charged: show the price now and let them decide again.
         // Buy stays locked until the catalog is re-read, which also prices
         // a refusal that came without an amount.
-        if (result.amount !== undefined) {
-          this.quoted = { key, amount: result.amount };
-        }
+        // No amount: the reloaded catalog prices it, not an earlier quote.
+        this.quoted =
+          result.amount === undefined ? null : { key, amount: result.amount };
         const reprice = this.repriceFromCatalog();
         await showInGameAlert(translateText("store.price_changed"));
         await reprice;
@@ -321,6 +321,20 @@ export class ColourSetOfferDialog extends LitElement {
 const openDialog = () =>
   document.querySelector<ColourSetOfferDialog>("colour-set-offer-dialog");
 
+// Once no prompt has a purchase in flight.
+async function idle(): Promise<void> {
+  for (let open = openDialog(); open?.inFlight; open = openDialog()) {
+    await open.inFlight;
+  }
+}
+
+// "closed" for the post-purchase caller, which reloads: not while another
+// prompt's purchase is in flight, which the reload would cut off.
+async function closeWhenIdle(): Promise<"closed"> {
+  await idle();
+  return "closed";
+}
+
 /**
  * Open the prompt for an offer; resolves once it closes. One prompt at a
  * time: one whose purchase is in flight is waited out (its caller may be
@@ -332,9 +346,7 @@ export async function showColourSetOffer(
   palettes: Record<string, ColorPalette>,
   boughtAs: string,
 ): Promise<ColourSetOfferOutcome> {
-  for (let open = openDialog(); open?.inFlight; open = openDialog()) {
-    await open.inFlight;
-  }
+  await idle();
   openDialog()?.dismiss();
   const dialog = document.createElement(
     "colour-set-offer-dialog",
@@ -364,8 +376,10 @@ export async function offerColourSetAfterPurchase(
   boughtAs: string,
 ): Promise<ColourSetOfferOutcome> {
   const offers = await fetchColourSetOffers();
-  if (offers === false) return "closed";
+  if (offers === false) return closeWhenIdle();
   const offer = openColourSetOffer(offers, pattern.name, flares);
-  if (offer === null || offer.currencyType !== currency) return "closed";
+  if (offer === null || offer.currencyType !== currency) {
+    return closeWhenIdle();
+  }
   return showColourSetOffer(offer, pattern, palettes, boughtAs);
 }
