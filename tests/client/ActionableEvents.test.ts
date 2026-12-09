@@ -8,6 +8,7 @@ import { EventBus } from "@openfront/shared/EventBus";
 // Side-effect import: the @customElement decorator registers <actionable-events>.
 import "../../src/client/hud/layers/ActionableEvents";
 import type { ActionableEvents } from "../../src/client/hud/layers/ActionableEvents";
+import { allianceRenewals } from "../../src/client/hud/layers/AllianceRenewals";
 import { PlaySoundEffectEvent } from "../../src/client/sound/Sounds";
 import { GoToPlayerEvent } from "../../src/client/TransformHandler";
 import {
@@ -119,6 +120,8 @@ describe("actionable-events", () => {
     (langSelector as any).translations = {
       "events_display.request_alliance": "{name} asks for an alliance",
       "events_display.about_to_expire": "Your alliance with {name} ends soon",
+      "events_display.wants_to_renew_alliance":
+        "{name} wants to renew your alliance",
       "events_display.request_expired":
         "The alliance request from {name} expired",
       "common.duration_second_short": "s",
@@ -1958,6 +1961,135 @@ describe("actionable-events", () => {
       expect(intents()).toHaveLength(1);
       expect((intents()[0] as GoToPlayerEvent).player).toBe(players.get(BORIS));
       expect(cards()).toEqual([card]);
+    });
+
+    describe("when the ally asked to renew", () => {
+      const asks = (playerID: number, allianceID = 7) => ({
+        [GameUpdateType.AllianceExtension]: [
+          { type: GameUpdateType.AllianceExtension, playerID, allianceID },
+        ],
+      });
+      const region = () =>
+        display.querySelector<HTMLElement>('[aria-live="assertive"]')!;
+      const said = () =>
+        [...region().querySelectorAll("p")].map((p) => p.textContent);
+      const agreedLine = (card: HTMLElement) =>
+        card.querySelector<HTMLElement>("[data-card-agreed]");
+      // The card's own sentence, which the ally's line replaces.
+      const showsExpiry = (card: HTMLElement) =>
+        card.textContent?.includes("Your alliance with Boris ends soon");
+
+      it("says so in place of its sentence when they asked as it opened", async () => {
+        ticks = 1000;
+        myAlliances = [{ id: 7, other: BORIS, expiresAt: ticks + 250 }];
+        await tick(asks(BORIS));
+        const card = cards()[0];
+
+        expect(card.hasAttribute("data-agreed")).toBe(true);
+        expect(showsExpiry(card)).toBe(false);
+        expect(agreedLine(card)?.textContent?.trim()).toBe(
+          "Boris wants to renew your alliance",
+        );
+        expect(agreedLine(card)?.querySelector("strong")?.textContent).toBe(
+          "Boris",
+        );
+        // No mark of its own: the card's hourglass stays the only one.
+        expect(icons(card)).not.toContain("check");
+        expect(icons(card)).toContain("hourglass");
+        // The card's own line says it, in place of its sentence.
+        expect(said()).toEqual([
+          "Boris wants to renew your alliance 25 seconds to answer",
+        ]);
+        expect(card.getAttribute("aria-label")).toBe(
+          "Boris wants to renew your alliance",
+        );
+      });
+
+      it("says so, and reads it out once, when they ask while it is open", async () => {
+        const card = await renewalWith(BORIS);
+        expect(card.hasAttribute("data-agreed")).toBe(false);
+        expect(showsExpiry(card)).toBe(true);
+        expect(agreedLine(card)).toBeNull();
+
+        await tick(asks(BORIS));
+        expect(card.hasAttribute("data-agreed")).toBe(true);
+        expect(agreedLine(card)).not.toBeNull();
+        expect(showsExpiry(card)).toBe(false);
+
+        await advance(10);
+        await tick(asks(BORIS));
+        expect(said()).toEqual([
+          "Your alliance with Boris ends soon 25 seconds to answer",
+          "Boris wants to renew your alliance",
+        ]);
+      });
+
+      it("replaces the expiry sentence with the line, on screen and for screen readers", async () => {
+        const card = await renewalWith(BORIS);
+        expect(card.getAttribute("aria-label")).toBe(
+          "Your alliance with Boris ends soon",
+        );
+
+        await tick(asks(BORIS));
+        // One line in the title, not the two one over the other.
+        const title = agreedLine(card)!.parentElement!;
+        expect(title.textContent?.trim()).toBe(
+          "Boris wants to renew your alliance",
+        );
+        expect(showsExpiry(card)).toBe(false);
+        expect(card.getAttribute("aria-label")).toBe(
+          "Boris wants to renew your alliance",
+        );
+      });
+
+      it("ignores an ask for another alliance", async () => {
+        const card = await renewalWith(BORIS);
+        await tick(asks(BORIS, 8));
+
+        expect(card.hasAttribute("data-agreed")).toBe(false);
+      });
+
+      it("stays silent in a replay", async () => {
+        replay = true;
+        const card = await renewalWith(BORIS);
+        await tick(asks(BORIS));
+
+        expect(card.hasAttribute("data-agreed")).toBe(true);
+        expect(said()).toEqual([]);
+      });
+
+      it("starts the next window afresh once the alliance is renewed", async () => {
+        const card = await renewalWith(BORIS);
+        await tick(asks(BORIS));
+        button(card, "renew").click();
+        await display.updateComplete;
+
+        // My ask renews it on the next tick, for another 3000 ticks.
+        myAlliances = [{ id: 7, other: BORIS, expiresAt: ticks + 1 + 3000 }];
+        await tick(asks(ME));
+        endFold(card);
+        await display.updateComplete;
+        expect(cards()).toEqual([]);
+
+        await advance(2800);
+        const next = cards()[0];
+        expect(next.dataset.cardKind).toBe("renewal");
+        expect(next.hasAttribute("data-agreed")).toBe(false);
+        expect(agreedLine(next)).toBeNull();
+        expect(showsExpiry(next)).toBe(true);
+      });
+
+      it("tells the feed when I ignore the card, so it says their ask itself", async () => {
+        display.init();
+        const card = await renewalWith(BORIS);
+        const renewals = allianceRenewals(display.game);
+        expect(renewals.cardOpen(myAlliances[0] as never)).toBe(true);
+
+        button(card, "ignore").click();
+        await display.updateComplete;
+
+        expect(renewals.cardOpen(myAlliances[0] as never)).toBe(false);
+      });
     });
   });
 });

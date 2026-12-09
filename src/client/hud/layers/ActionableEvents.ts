@@ -34,6 +34,8 @@ import { requestTicksLeft, ticksToSeconds } from "../GameTicks";
 import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
+import { allianceRenewals } from "./AllianceRenewals";
+import { eventText } from "./EventText";
 
 type CardAction = "focus" | "accept" | "reject" | "renew" | "ignore";
 
@@ -68,6 +70,10 @@ const MARK =
   "flex h-5 lg:h-6 items-center justify-center transition-colors duration-100";
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius";
+// On a renewal card, the line saying the ally wants to renew takes the
+// title's place.
+const AGREED_TEXT = "font-normal text-white/80";
+const AGREED_NAME = "font-semibold text-white";
 const TITLE = `min-w-0 self-baseline cursor-pointer aria-disabled:cursor-default rounded-sm text-start text-sm/5 lg:text-base/6 font-semibold wrap-anywhere transition-colors duration-100 pointer-fine:hover:text-aquarius ${FOCUS_RING}`;
 // On the title's first baseline. The minimum width keeps the title from
 // shifting when the count drops a digit.
@@ -198,6 +204,10 @@ interface ActionableEvent {
   closing?: boolean;
   /** The step whose animation was checked for (endsWithoutAnimation). */
   checked?: "fade" | "close";
+  /** A renewal prompt's ally asked to renew: the title says so. */
+  agreed?: boolean;
+  /** The line read out when the ally asked after the card arrived. */
+  agreedSpoken?: string;
 }
 
 // A request lapses. Otherwise the question is just gone: the game rejected
@@ -590,6 +600,12 @@ export class ActionableEvents extends LitElement implements Controller {
     }
   }
 
+  // Before the first tick, so the feed, which ticks first, knows from then
+  // on that this game shows the renewal cards.
+  init() {
+    allianceRenewals(this.game).showCards();
+  }
+
   connectedCallback() {
     super.connectedCallback();
     window.addEventListener("pointerdown", this.notePress, true);
@@ -690,25 +706,28 @@ export class ActionableEvents extends LitElement implements Controller {
       this._isVisible &&
       !this.game.config().isReplay() &&
       !this.game.isCatchingUp();
+    const updates = this.game.updatesSinceLastTick();
+    allianceRenewals(this.game).read(updates);
     this.checkForAllianceExpirations();
 
-    const updates = this.game.updatesSinceLastTick();
     if (updates) {
       for (const [ut, fn] of this.updateMap) {
         updates[ut]?.forEach(fn as (event: unknown) => void);
       }
     }
 
+    this.noteAgreements(firstNewID);
+
     if (this.speaking) {
       for (const event of this.events) {
         if (event.id < firstNewID) continue;
         const time = this.timeLeft(event);
+        const line = this.titleText(event);
         event.spoken = time
-          ? `${event.description} ${translateText(
-              "events_display.time_to_answer",
-              { seconds: Math.ceil(ticksToSeconds(time.left)) },
-            )}`
-          : event.description;
+          ? `${line} ${translateText("events_display.time_to_answer", {
+              seconds: Math.ceil(ticksToSeconds(time.left)),
+            })}`
+          : line;
       }
     }
 
@@ -726,21 +745,51 @@ export class ActionableEvents extends LitElement implements Controller {
     if (this.events.length > 0) this.requestUpdate();
   }
 
+  // A renewal card says when the ally asked to renew. Asked after
+  // the card arrived, that is read out once on its own; before, the card's
+  // own line says it.
+  private noteAgreements(firstNewID: number) {
+    const renewals = allianceRenewals(this.game);
+    for (const event of this.events) {
+      if (
+        event.agreed ||
+        !isOpen(event) ||
+        event.type !== MessageType.RENEW_ALLIANCE
+      ) {
+        continue;
+      }
+      const alliance = renewals.alliance(event.allianceID);
+      if (alliance === undefined || !renewals.allyAgreed(alliance)) continue;
+      event.agreed = true;
+      if (this.speaking && event.id < firstNewID) {
+        event.agreedSpoken = this.agreedLine(event);
+      }
+      this.requestUpdate();
+    }
+  }
+
+  // The card's title: the ally's line once they asked to renew.
+  private titleText(event: ActionableEvent): string {
+    return event.agreed ? this.agreedLine(event) : event.description;
+  }
+
+  private agreedLine(event: ActionableEvent): string {
+    return translateText("events_display.wants_to_renew_alliance", {
+      name: event.name,
+    });
+  }
+
   private checkForAllianceExpirations() {
     const myPlayer = this.game.myPlayer();
     if (!myPlayer?.isAlive()) return;
 
+    const renewals = allianceRenewals(this.game);
     const currentAllianceIds = new Set<number>();
 
     for (const alliance of myPlayer.alliances()) {
       currentAllianceIds.add(alliance.id);
 
-      if (
-        alliance.expiresAt >
-        this.game.ticks() + this.game.config().allianceExtensionPromptOffset()
-      ) {
-        continue;
-      }
+      if (!renewals.inWindow(alliance)) continue;
 
       if (
         (this.alliancesCheckedAt.get(alliance.id) ?? 0) >=
@@ -778,7 +827,8 @@ export class ActionableEvents extends LitElement implements Controller {
           {
             kind: "ignore",
             text: translateText("events_display.ignore"),
-            action: () => {},
+            // The ally's ask now shows in the feed, as nothing else says it.
+            action: () => renewals.ignore(alliance.id),
           },
         ],
         createdAt: this.game.ticks(),
@@ -908,10 +958,7 @@ export class ActionableEvents extends LitElement implements Controller {
       };
     }
     // A renewal prompt lapses with the alliance itself.
-    const alliance = this.game
-      .myPlayer()
-      ?.alliances()
-      .find((a) => a.id === event.allianceID);
+    const alliance = allianceRenewals(this.game).alliance(event.allianceID);
     if (!alliance) return null;
     return {
       left: alliance.expiresAt - this.game.ticks(),
@@ -949,6 +996,28 @@ export class ActionableEvents extends LitElement implements Controller {
     this.eventBus.emit(new GoToPlayerEvent(target));
   }
 
+  // In place of the card's sentence once the ally asks, in the feed's own
+  // words: the next step is mine. The card's height follows the line. No
+  // mark of its own: the card has its hourglass.
+  private renderAgreed(event: ActionableEvent) {
+    const parts = eventText(
+      "events_display.wants_to_renew_alliance",
+      { name: event.name },
+      ["name"],
+    );
+    return html`<span data-card-agreed
+      ><span class=${AGREED_TEXT}
+        >${parts.map((part) =>
+          part.strong
+            ? html`<strong dir="auto" class=${AGREED_NAME}
+                >${part.text}</strong
+              >`
+            : part.text,
+        )}</span
+      ></span
+    >`;
+  }
+
   render() {
     if (!this.active || !this._isVisible) {
       // No stack to be on: no pointerleave will say so later.
@@ -971,6 +1040,9 @@ export class ActionableEvents extends LitElement implements Controller {
           this.events.flatMap((event) => [
             ...(event.spoken !== undefined
               ? [{ key: `${event.id}`, line: event.spoken }]
+              : []),
+            ...(event.agreedSpoken !== undefined
+              ? [{ key: `${event.id}-agreed`, line: event.agreedSpoken }]
               : []),
             ...(event.endSpoken !== undefined
               ? [{ key: `${event.id}-end`, line: event.endSpoken }]
@@ -1032,11 +1104,12 @@ export class ActionableEvents extends LitElement implements Controller {
                       data-card-id=${event.id}
                       data-answered=${ifDefined(answered)}
                       data-ended=${ifDefined(event.ended)}
+                      ?data-agreed=${event.agreed === true}
                       ?data-card-slot=${event.faded === true}
                       aria-hidden=${ifDefined(event.faded ? "true" : undefined)}
                       data-card-kind=${renewal ? "renewal" : "request"}
                       role="group"
-                      aria-label=${event.description}
+                      aria-label=${this.titleText(event)}
                       aria-disabled=${ifDefined(ended ? "true" : undefined)}
                       class="${CARD} ${ended ? ENDED_CARD : ""}"
                     >
@@ -1075,7 +1148,11 @@ export class ActionableEvents extends LitElement implements Controller {
                             }
                           }}
                         >
-                          ${event.description}
+                          ${
+                            event.agreed
+                              ? this.renderAgreed(event)
+                              : event.description
+                          }
                         </button>
                         ${
                           time

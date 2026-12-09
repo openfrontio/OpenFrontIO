@@ -16,6 +16,7 @@ import en from "../../resources/lang/en.json";
 import fr from "../../resources/lang/fr.json";
 import { OF_ICONS } from "../../src/client/components/OfIcon";
 // Side-effect import: the @customElement decorator registers <events-display>.
+import { allianceRenewals } from "../../src/client/hud/layers/AllianceRenewals";
 import "../../src/client/hud/layers/EventsDisplay";
 import type { EventsDisplay } from "../../src/client/hud/layers/EventsDisplay";
 import {
@@ -158,6 +159,8 @@ describe("events-display", () => {
         "events_display.other_players_count":
           en.events_display.other_players_count,
         "events_display.unit_destroyed": "Your {unit} was destroyed",
+        "events_display.wants_to_renew_alliance":
+          en.events_display.wants_to_renew_alliance,
       },
     });
     document.body.appendChild(langSelector);
@@ -1876,6 +1879,95 @@ describe("events-display", () => {
       await advanceTo(1001);
 
       expect(rows()).toEqual([]);
+    });
+
+    describe("then my ally's ask to renew", () => {
+      const WANTS = "Player2 wants to renew your alliance";
+      const wantsToRenew = (): DisplayMessageUpdate => ({
+        type: GameUpdateType.DisplayEvent,
+        message: "events_display.wants_to_renew_alliance",
+        messageType: MessageType.RENEW_ALLIANCE,
+        playerID: ME,
+        params: { name: "Player2" },
+        focusPlayerID: ENEMY,
+      });
+      // The game says it on the tick my ally asks, with their ask.
+      const allyAsks = () => ({
+        ...allyAsked(),
+        [GameUpdateType.DisplayEvent]: [wantsToRenew()],
+      });
+
+      // The cards layer says it runs before the first tick; the replay
+      // viewer has none.
+      beforeEach(() => allianceRenewals(display.game).showCards());
+
+      it("shows, as before, where no cards are shown, as in the replay viewer", async () => {
+        const feedAlone = { ...display.game } as GameView;
+        display.game = feedAlone;
+        updates = allyAsks();
+        await advanceTo(1001);
+
+        expect(rows().map((row) => row.textContent?.trim())).toEqual([WANTS]);
+      });
+
+      it("is left to the renewal card, even on the tick the card opens", async () => {
+        // The window opens on this tick, and the cards tick after the
+        // feed: the feed has no card to see yet.
+        myAlliances = [{ ...myAlliances[0], expiresAt: 1301 }];
+        updates = allyAsks();
+        await advanceTo(1001);
+
+        expect(rows()).toEqual([]);
+      });
+
+      it("is left to the card while it is open", async () => {
+        await advanceTo(1100);
+        updates = allyAsks();
+        await advanceTo(1101);
+
+        expect(rows()).toEqual([]);
+      });
+
+      it("shows, as before, once I ignored the card", async () => {
+        allianceRenewals(display.game).ignore(7);
+        updates = allyAsks();
+        await advanceTo(1001);
+
+        expect(rows().map((row) => row.textContent?.trim())).toEqual([WANTS]);
+        expect(rows()[0].dataset.tier).toBe("important");
+      });
+
+      it("shows once my own ask closed the card", async () => {
+        // Once I asked there is no card, so nothing hides the row.
+        updates = {
+          [GameUpdateType.AllianceExtension]: [
+            {
+              type: GameUpdateType.AllianceExtension,
+              playerID: ME,
+              allianceID: 7,
+            },
+          ],
+        };
+        await advanceTo(1001);
+        updates = { [GameUpdateType.DisplayEvent]: [wantsToRenew()] };
+        await advanceTo(1002);
+
+        expect(rows().map((row) => row.textContent?.trim())).toEqual([WANTS]);
+      });
+
+      it("leaves the next window's card to say it after an ignore", async () => {
+        allianceRenewals(display.game).ignore(7);
+        await advanceTo(1001);
+        // Renewed from elsewhere, and in its window again.
+        myAlliances = [{ ...myAlliances[0], expiresAt: 4001 }];
+        await advanceTo(1002);
+        await advanceTo(3800);
+
+        updates = allyAsks();
+        await advanceTo(3801);
+
+        expect(rows()).toEqual([]);
+      });
     });
   });
 

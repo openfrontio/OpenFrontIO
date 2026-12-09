@@ -1075,6 +1075,13 @@ export class EventsDisplay extends LitElement implements Controller {
       return;
     }
 
+    if (
+      event.message === "events_display.wants_to_renew_alliance" &&
+      this.renewalCardOpen(event.focusPlayerID)
+    ) {
+      return;
+    }
+
     // The renewal I asked for: this row takes the place of the one that
     // waited for it.
     if (
@@ -1095,6 +1102,18 @@ export class EventsDisplay extends LitElement implements Controller {
       type: event.messageType,
       unsafeDescription: true,
     });
+  }
+
+  // Whether the card asking me to renew my alliance with the player is
+  // open: it says that they already asked, so the feed does not say it too.
+  // Once I ignored the card, the feed says it, as there is no card.
+  private renewalCardOpen(playerSmallID: number | undefined): boolean {
+    if (playerSmallID === undefined) return false;
+    const ally = this.game.playerBySmallID(playerSmallID);
+    if (!ally?.isPlayer()) return false;
+    const renewals = allianceRenewals(this.game);
+    const alliance = renewals.allianceWith(ally as PlayerView);
+    return alliance !== undefined && renewals.cardOpen(alliance);
   }
 
   // The row an engine message has on its own: its sentence, and the unit and
