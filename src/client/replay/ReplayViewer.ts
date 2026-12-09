@@ -64,6 +64,7 @@ import {
 import type { TransformHandler } from "../TransformHandler";
 import { GoToPlayerEvent } from "../TransformHandler";
 import { PauseGameIntentEvent } from "../Transport";
+import { pickFocus } from "./ReplayFollow";
 // Defines #game-settings before start() wires its map layers.
 import "../UserSettingModal";
 import type { UserSettingModal } from "../UserSettingModal";
@@ -156,6 +157,8 @@ class UnreadableReplayError extends Error {
 @customElement("replay-viewer")
 export class ReplayViewer extends LitElement {
   @property() gameID = "";
+  /** The client id of the player to follow (ReplayFollow.ts), or null. */
+  @property({ attribute: false }) follow: string | null = null;
 
   @state() private status: "loading" | "processing" | "ready" | "error" =
     "loading";
@@ -731,19 +734,31 @@ export class ReplayViewer extends LitElement {
       },
     } as unknown as TransformHandler;
     // The event feed is written from one player's point of view, so we
-    // follow the human player by default, or whoever gets clicked in the
-    // leaderboard.
-    adapter.focus =
-      adapter
-        .playerViews()
-        .find((p) => p.clientID() !== null && p.type() === PlayerType.Human) ??
-      null;
+    // follow the player the link named, else the first human, or whoever
+    // gets clicked in the leaderboard.
+    adapter.focus = pickFocus(
+      adapter.playerViews(),
+      this.follow,
+      (p) => p.type() === PlayerType.Human,
+    );
     this.focusName = adapter.focus?.displayName() ?? "";
+    // A player the link named is looked at once they have land, as a click
+    // in the leaderboard does; a click first leaves the camera alone.
+    let lookAtNamed =
+      this.follow !== null && adapter.focus?.clientID() === this.follow;
+    const lookAtNamedOnce = () => {
+      if (!lookAtNamed) return;
+      const at = adapter.focus?.nameLocation();
+      if (at === undefined) return;
+      lookAtNamed = false;
+      camera.goTo(at.x, at.y);
+    };
     this.hudBus.on(GoToPlayerEvent, (e) => {
       const clicked = adapter.player(
         (e.player as unknown as { id(): string }).id(),
       );
       if (clicked === undefined) return;
+      lookAtNamed = false;
       adapter.focus = clicked;
       this.focusName = clicked.displayName();
       // And look at them, like in game.
@@ -770,7 +785,9 @@ export class ReplayViewer extends LitElement {
 
     // Rebuilding the leaderboard table isn't cheap, so update once a
     // second like the game does.
+    lookAtNamedOnce();
     this.hudTimer = window.setInterval(() => {
+      lookAtNamedOnce();
       this.querySelector<PlayerStats>("player-stats")?.refresh();
       overlay?.tick();
       events?.tick();
