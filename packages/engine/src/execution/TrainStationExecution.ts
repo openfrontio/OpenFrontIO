@@ -74,7 +74,7 @@ export class TrainStationExecution implements Execution {
             .config()
             .borderSpawnMultiplier(
               owner.activeBorderCount(),
-              this.mg.aliveMajorPlayerCount(),
+              this.mg.majorFactionCount(),
               economyLevels,
             );
     const spawnRate = this.mg

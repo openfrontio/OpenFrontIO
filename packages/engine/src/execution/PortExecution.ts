@@ -96,7 +96,7 @@ export class PortExecution implements Execution {
             .config()
             .borderSpawnMultiplier(
               owner.activeBorderCount(),
-              this.mg.aliveMajorPlayerCount(),
+              this.mg.majorFactionCount(),
               economyLevels,
             );
     for (let i = 0; i < this.port!.level(); i++) {

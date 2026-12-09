@@ -95,12 +95,6 @@ import { UnitImpl } from "./UnitImpl";
 
 // Rot re-stamps every second, so a little slack keeps the cue from strobing.
 const DECAY_CUE_GRACE_TICKS = 30;
-/** Minimum shared border tiles with a neighbor to count as an active trade border. */
-export const MIN_ACTIVE_BORDER_TILES = 20;
-/** Minimum tiles a Human/Nation must own to count as a major player or active border. */
-export const MIN_ACTIVE_BORDER_NEIGHBOR_TILES = 50;
-/** Matches shoreReachableNeighbors()'s 1-in-10 shore sampling cadence. */
-const RIVER_CROSSING_TILE_WEIGHT = 10;
 
 interface Target {
   tick: Tick;
@@ -132,8 +126,6 @@ const EMPTY_EMBARGOES = new Set<string>();
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
 const UNITS_SCRATCH: Unit[] = [];
 const TYPE_SET_SCRATCH = new Set<UnitType>();
-const BORDER_COUNTS_SCRATCH = new Map<number, number>();
-const TILE_OWNERS_SCRATCH: number[] = [0, 0, 0, 0];
 // N, S, W, E — the sampling directions used by shoreReachableNeighbors().
 const SHORE_DIRECTIONS_DX = [0, 0, -1, 1];
 const SHORE_DIRECTIONS_DY = [-1, 1, 0, 0];
@@ -709,117 +701,8 @@ export class PlayerImpl implements Player {
     return ns;
   }
 
-  private activeBorderCountMemo: {
-    version: number;
-    waterVersion: number;
-    count: number;
-  } | null = null;
-
   activeBorderCount(): number {
-    const version = this.mg.territoryVersion();
-    const waterVersion = this.mg.map().waterVersion();
-    if (
-      this.activeBorderCountMemo !== null &&
-      this.activeBorderCountMemo.version === version &&
-      this.activeBorderCountMemo.waterVersion === waterVersion
-    ) {
-      return this.activeBorderCountMemo.count;
-    }
-    const count = this.computeActiveBorderCount();
-    this.activeBorderCountMemo = { version, waterVersion, count };
-    return count;
-  }
-
-  private computeActiveBorderCount(): number {
-    const map = this.mg.map();
-    const counts = BORDER_COUNTS_SCRATCH;
-    counts.clear();
-    let shoreIdx = 0;
-    for (const border of this._borderTiles) {
-      this.addDirectBorderTile(border, counts);
-      if (map.isShore(border) && shoreIdx++ % 10 === 0) {
-        this.addRiverBorderTile(border, counts);
-      }
-    }
-    let active = 0;
-    for (const [ownerID, tiles] of counts) {
-      if (tiles < MIN_ACTIVE_BORDER_TILES) continue;
-      const other = this.mg.playerBySmallID(ownerID);
-      if (
-        other.isPlayer() &&
-        other.isAlive() &&
-        other.type() !== PlayerType.Bot &&
-        other.numTilesOwned() >= MIN_ACTIVE_BORDER_NEIGHBOR_TILES
-      ) {
-        active++;
-      }
-    }
-    return active;
-  }
-
-  private addDirectBorderTile(
-    border: TileRef,
-    counts: Map<number, number>,
-  ): void {
-    const map = this.mg.map();
-    const selfID = this.smallID();
-    const nbuf = NEIGHBOR_SCRATCH;
-    const n = map.neighbors4(border, nbuf);
-    let seenLen = 0;
-    for (let i = 0; i < n; i++) {
-      const tile = nbuf[i];
-      if (!map.isLand(tile) || map.isImpassable(tile)) continue;
-      const owner = map.ownerID(tile);
-      if (owner !== 0 && owner !== selfID) {
-        seenLen = this.addUniqueOwner(counts, seenLen, owner, 1);
-      }
-    }
-  }
-
-  private addRiverBorderTile(
-    border: TileRef,
-    counts: Map<number, number>,
-  ): void {
-    const map = this.mg.map();
-    const selfID = this.smallID();
-    const bx = map.x(border);
-    const by = map.y(border);
-    let seenLen = 0;
-    for (let d = 0; d < 4; d++) {
-      const dx = SHORE_DIRECTIONS_DX[d];
-      const dy = SHORE_DIRECTIONS_DY[d];
-      const x1 = bx + dx;
-      const y1 = by + dy;
-      if (!map.isValidCoord(x1, y1) || !map.isWater(map.ref(x1, y1))) continue;
-      const nx = bx + dx * 5;
-      const ny = by + dy * 5;
-      if (!map.isValidCoord(nx, ny)) continue;
-      const tile = map.ref(nx, ny);
-      if (!map.isLand(tile) || map.isImpassable(tile)) continue;
-      const owner = map.ownerID(tile);
-      if (owner !== 0 && owner !== selfID) {
-        seenLen = this.addUniqueOwner(
-          counts,
-          seenLen,
-          owner,
-          RIVER_CROSSING_TILE_WEIGHT,
-        );
-      }
-    }
-  }
-
-  private addUniqueOwner(
-    counts: Map<number, number>,
-    seenLen: number,
-    owner: number,
-    weight: number,
-  ): number {
-    for (let i = 0; i < seenLen; i++) {
-      if (TILE_OWNERS_SCRATCH[i] === owner) return seenLen;
-    }
-    TILE_OWNERS_SCRATCH[seenLen] = owner;
-    counts.set(owner, (counts.get(owner) ?? 0) + weight);
-    return seenLen + 1;
+    return this.mg.borderTracker().activeBorderCount(this);
   }
 
   isPlayer(): this is Player {
@@ -857,7 +740,12 @@ export class PlayerImpl implements Player {
     return this.playerInfo;
   }
   setPlayerInfo(info: PlayerInfo): void {
+    const wasBot = this.playerInfo.playerType === PlayerType.Bot;
     this.playerInfo = info;
+    // A Bot belongs to no faction, so becoming or ceasing to be one moves tiles.
+    if (wasBot !== (info.playerType === PlayerType.Bot)) {
+      this.mg.borderTracker().invalidate();
+    }
   }
 
   isLobbyCreator(): boolean {
@@ -1966,6 +1854,10 @@ export class PlayerImpl implements Player {
     isDisconnected: boolean,
     snapshot?: DisconnectSnapshot,
   ): void {
+    if (this._isDisconnected !== isDisconnected) {
+      // A disconnected player's land borders no one (BorderTracker).
+      this.mg.borderTracker().invalidate();
+    }
     this._isDisconnected = isDisconnected;
     if (isDisconnected) {
       if (this._disconnectSnapshot === null) {
