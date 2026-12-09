@@ -21,6 +21,8 @@ export class GameMapImpl implements GameMap {
   private readonly state: Uint16Array; // Mutable game state
   private readonly width_: number;
   private readonly height_: number;
+  // Passable land in the map file, before any terrain edits.
+  private readonly mapFileLandTiles_: number;
 
   // Row-start ref per y, so ref(x, y) avoids a multiply. x/y are derived from
   // a ref arithmetically (ref % width, ref / width) rather than via per-tile
@@ -52,6 +54,7 @@ export class GameMapImpl implements GameMap {
     terrainData: Uint8Array,
     private numLandTiles_: number,
   ) {
+    this.mapFileLandTiles_ = numLandTiles_;
     if (terrainData.length !== width * height) {
       throw new Error(
         `Terrain data length ${terrainData.length} doesn't match dimensions ${width}x${height}`,
@@ -184,6 +187,22 @@ export class GameMapImpl implements GameMap {
   /** Tiles whose terrain may differ from the map file's, in first-edit order. */
   editedTerrainTiles(): Uint32Array {
     return this.editTiles.slice(0, this.editCount);
+  }
+
+  /**
+   * Passable land tiles in the map file, before any terrain edits. Unlike
+   * numLandTiles(), water nukes don't lower it, and a restored map gives the
+   * same count as the live one.
+   */
+  mapFileLandTiles(): number {
+    return this.mapFileLandTiles_;
+  }
+
+  private static isPassableLand(b: number): boolean {
+    return (
+      (b & (1 << GameMapImpl.IS_LAND_BIT)) !== 0 &&
+      (b & GameMapImpl.MAGNITUDE_MASK) !== GameMapImpl.IMPASSABLE_MAGNITUDE
+    );
   }
 
   /** Whether the tile's terrain may differ from the map file's. */
@@ -694,9 +713,7 @@ export class GameMapImpl implements GameMap {
     }
     // Every edit that changes passability moves the land count with it
     // (setWater, setTerrainByte), so the stored count is exact.
-    const passable = (b: number) =>
-      (b & (1 << GameMapImpl.IS_LAND_BIT)) !== 0 &&
-      (b & GameMapImpl.MAGNITUDE_MASK) !== GameMapImpl.IMPASSABLE_MAGNITUDE;
+    const passable = GameMapImpl.isPassableLand;
     let numLandTiles = this.numLandTiles_;
     s.editTiles.forEach((ref, i) => {
       if (this.terrain[ref] !== s.editOriginal[i]) {

@@ -8,8 +8,21 @@ import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 
 /** Tiles each side must touch the other with for a border to count as active. */
 export const MIN_ACTIVE_BORDER_TILES = 20;
-/** Tiles a faction must own to count as major. */
+/** Fewest tiles a faction must own to count as major, on any map. */
 export const MIN_MAJOR_FACTION_TILES = 50;
+/** On bigger maps a faction needs 1 tile per this many land tiles: 0.1%. */
+const LAND_TILES_PER_MAJOR_TILE = 1000;
+
+/**
+ * Tiles a faction must own to count as major on a map with `landTiles` of
+ * land: 50 is a dying speck on a map of millions of tiles.
+ */
+export function majorFactionTiles(landTiles: number): number {
+  return Math.max(
+    MIN_MAJOR_FACTION_TILES,
+    Math.floor(landTiles / LAND_TILES_PER_MAJOR_TILE),
+  );
+}
 /** Widest stretch of water, in tiles, that still counts as a shared border. */
 export const MAX_RIVER_WIDTH = 4;
 
@@ -47,7 +60,8 @@ export interface BorderTrackedPlayer {
  *
  * touches[A].get(B) is the number of A's tiles with a neighbor owned by B.
  * A and B actively border when each touches the other with at least
- * MIN_ACTIVE_BORDER_TILES tiles and B is major.
+ * MIN_ACTIVE_BORDER_TILES tiles and B is major: owns majorFactionTiles() of
+ * the map file's land, fixed for the game so that water nukes don't move it.
  *
  * Updated on every ownership change while fresh; anything else that can make
  * it wrong (terrain edits, snapshot restores, raw owner writes, a player
@@ -68,15 +82,19 @@ export class BorderTracker {
 
   private readonly width: number;
   private readonly height: number;
+  private readonly minMajorTiles: number;
   private readonly nbuf: TileRef[] = [0, 0, 0, 0];
   private readonly factionsSeen: number[] = [0, 0, 0, 0];
 
   constructor(
     private readonly map: GameMap,
     private readonly players: () => readonly BorderTrackedPlayer[],
+    /** GameMapImpl.mapFileLandTiles(): unlike the live count, nukes don't move it. */
+    mapFileLandTiles: number,
   ) {
     this.width = map.width();
     this.height = map.height();
+    this.minMajorTiles = majorFactionTiles(mapFileLandTiles);
   }
 
   invalidate(): void {
@@ -96,7 +114,7 @@ export class BorderTracker {
     for (const [other, n] of this.touches[self]) {
       if (
         n >= MIN_ACTIVE_BORDER_TILES &&
-        this.factionTiles[other] >= MIN_MAJOR_FACTION_TILES &&
+        this.factionTiles[other] >= this.minMajorTiles &&
         (this.touches[other].get(self) ?? 0) >= MIN_ACTIVE_BORDER_TILES
       ) {
         count++;
@@ -105,9 +123,14 @@ export class BorderTracker {
     return count;
   }
 
+  /** Tiles a faction must own to count as major on this map. */
+  majorTiles(): number {
+    return this.minMajorTiles;
+  }
+
   /**
-   * Factions with 50+ tiles, leaving out Bots and disconnected players:
-   * teams in a team game, players otherwise.
+   * Major factions (majorTiles() or more), leaving out Bots and disconnected
+   * players: teams in a team game, players otherwise.
    */
   majorFactionCount(): number {
     this.ensureFresh();
@@ -272,8 +295,8 @@ export class BorderTracker {
     const before = this.factionTiles[f];
     const after = before + delta;
     this.factionTiles[f] = after;
-    const wasMajor = before >= MIN_MAJOR_FACTION_TILES;
-    const isMajor = after >= MIN_MAJOR_FACTION_TILES;
+    const wasMajor = before >= this.minMajorTiles;
+    const isMajor = after >= this.minMajorTiles;
     if (isMajor !== wasMajor) this.majorCount += isMajor ? 1 : -1;
   }
 

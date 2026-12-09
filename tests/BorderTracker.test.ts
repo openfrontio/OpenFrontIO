@@ -13,6 +13,7 @@ import {
   BorderTracker,
   MAX_RIVER_WIDTH,
   MIN_ACTIVE_BORDER_TILES,
+  majorFactionTiles,
   MIN_MAJOR_FACTION_TILES,
 } from "@openfront/engine/game/BorderTracker";
 import { Game, Player } from "@openfront/engine/game/Game";
@@ -78,6 +79,7 @@ function bruteForce(game: Game): {
   major: number;
 } {
   const map = game.map();
+  const minMajor = (game as GameImpl).borderTracker().majorTiles();
   const keyOf = (t: TileRef): string | null => {
     const o = game.owner(t);
     return o.isPlayer() ? entityKey(o) : null;
@@ -104,7 +106,7 @@ function bruteForce(game: Game): {
     if (k !== null) tiles.set(k, (tiles.get(k) ?? 0) + p.numTilesOwned());
   }
   let major = 0;
-  for (const n of tiles.values()) if (n >= MIN_MAJOR_FACTION_TILES) major++;
+  for (const n of tiles.values()) if (n >= minMajor) major++;
 
   const borders = new Map<string, number>();
   for (const p of game.allPlayers()) {
@@ -115,7 +117,7 @@ function bruteForce(game: Game): {
         if (
           n >= MIN_ACTIVE_BORDER_TILES &&
           (touches.get(b)?.get(a) ?? 0) >= MIN_ACTIVE_BORDER_TILES &&
-          (tiles.get(b) ?? 0) >= MIN_MAJOR_FACTION_TILES
+          (tiles.get(b) ?? 0) >= minMajor
         ) {
           count++;
         }
@@ -557,6 +559,62 @@ describe("BorderTracker", () => {
     expect(a.activeBorderCount()).toBe(1);
     expect(bot.activeBorderCount()).toBe(1);
     expect(game.majorFactionCount()).toBe(2);
+  });
+
+  test("on a big map a faction needs 0.1% of the land to be major", () => {
+    // 300x300 of land: 90 tiles, not the 50-tile floor.
+    const game = makeGame(
+      new Uint8Array(300 * 300).fill(LAND),
+      300,
+      300,
+      GameMode.FFA,
+    );
+    expect(game.borderTracker().majorTiles()).toBe(90);
+    const a = addPlayer(game, "a", PlayerType.Human);
+    const b = addPlayer(game, "b", PlayerType.Human);
+    for (let x = 0; x < 30; x++) {
+      for (let y = 0; y < 10; y++) a.conquer(game.ref(x, y));
+      for (let y = 10; y < 13; y++) b.conquer(game.ref(x, y));
+    }
+    b.relinquish(game.ref(29, 12)); // 89 tiles, 30 touching a
+    expect(a.activeBorderCount()).toBe(0);
+    expect(game.majorFactionCount()).toBe(1);
+    expectMatchesBruteForce(game, "89 tiles");
+
+    b.conquer(game.ref(29, 12));
+    expect(a.activeBorderCount()).toBe(1);
+    expect(game.majorFactionCount()).toBe(2);
+    expectMatchesBruteForce(game, "90 tiles");
+  });
+
+  test("a map that isn't a GameMapImpl throws instead of breaking the threshold", () => {
+    const real = new GameMapImpl(10, 10, new Uint8Array(100).fill(LAND), 100);
+    // Works like the real map, but isn't one.
+    const other = new Proxy(real, { getPrototypeOf: () => Object.prototype });
+    const mini = new GameMapImpl(1, 1, new Uint8Array(1), 0);
+    const cfg = new TestConfig({ instantBuild: true } as GameConfig, false);
+    expect(() => createGame([], [], other, mini, cfg)).toThrow(
+      "the border tracker needs a GameMapImpl",
+    );
+  });
+
+  test("water nukes don't move the threshold, live or after a restore", () => {
+    const fresh = () =>
+      new GameMapImpl(300, 300, new Uint8Array(300 * 300).fill(LAND), 90_000);
+    const map = fresh();
+    for (let t = 0; t < 20_000; t++) map.setWater(t);
+    expect(map.numLandTiles()).toBe(70_000);
+    const live = new BorderTracker(map, () => [], map.mapFileLandTiles());
+    expect(live.majorTiles()).toBe(majorFactionTiles(90_000));
+
+    const restored = fresh();
+    restored.restoreSnapshot(map.snapshot());
+    const after = new BorderTracker(
+      restored,
+      () => [],
+      restored.mapFileLandTiles(),
+    );
+    expect(after.majorTiles()).toBe(live.majorTiles());
   });
 
   describe("disconnected players", () => {

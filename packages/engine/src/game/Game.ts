@@ -558,8 +558,9 @@ export interface Game extends GameLike {
   player(id: PlayerID): Player;
   players(): Player[];
   /**
-   * Factions with 50+ tiles, leaving out Bots and disconnected players:
-   * teams in a team game, players otherwise.
+   * Factions owning at least 0.1% of the map's land (50 tiles at minimum),
+   * leaving out Bots and disconnected players: teams in a team game, players
+   * otherwise.
    */
   majorFactionCount(): number;
   allPlayers(): Player[];

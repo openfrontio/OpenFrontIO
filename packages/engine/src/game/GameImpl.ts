@@ -208,9 +208,15 @@ export class GameImpl implements Game {
       _config.disableNavMesh(),
     );
     this._sharedWaterCache = new SharedWaterCache(this);
+    const map = this._map;
+    if (!(map instanceof GameMapImpl)) {
+      // mapFileLandTiles() only exists on GameMapImpl.
+      throw new Error("the border tracker needs a GameMapImpl");
+    }
     this._borderTracker = new BorderTracker(
-      this._map,
+      map,
       () => this._playersBySmallID,
+      map.mapFileLandTiles(),
     );
 
     if (!restoring) {
