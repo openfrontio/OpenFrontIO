@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyHudThreat, THREAT_COLORBLIND } from "../../src/client/HudThreat";
+import {
+  applyHudThreat,
+  THREAT_COLORBLIND,
+  threatMapLabelColor,
+} from "../../src/client/HudThreat";
 import { UserSettings } from "../../src/client/UserSettings";
 
 describe("applyHudThreat", () => {
@@ -81,5 +85,19 @@ describe("applyHudThreat", () => {
     } finally {
       add.mockRestore();
     }
+  });
+});
+
+describe("threatMapLabelColor", () => {
+  const settings = new UserSettings();
+
+  afterEach(() => {
+    settings.setGraphicsOverrides({});
+  });
+
+  it("is red-400 by default and the colourblind orange with that palette", () => {
+    expect(threatMapLabelColor(settings)).toBe("#f87171");
+    settings.setGraphicsOverrides({ palette: "colorblind" });
+    expect(threatMapLabelColor(settings)).toBe("#d55e00");
   });
 });

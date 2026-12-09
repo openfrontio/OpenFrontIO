@@ -13,6 +13,9 @@ import {
  */
 export const THREAT_COLORBLIND = "#d55e00";
 
+/** The incoming troop labels on the map, by default: red-400. */
+const THREAT_MAP_LABEL = "#f87171";
+
 // The colourblind variants, from the one hue: the troop text is lighter so
 // it reads on the navy, and the Retaliate button is darker, so its white
 // icon keeps a 4.5:1 contrast (the hue itself gives 3.9:1).
@@ -37,6 +40,11 @@ const COLORBLIND_TOKENS: readonly [string, string][] = [
  */
 export function threatColorblind(settings: UserSettings): boolean {
   return settings.graphicsOverrides().palette === "colorblind";
+}
+
+/** The incoming troop labels' colour on the map, as #rrggbb. */
+export function threatMapLabelColor(settings: UserSettings): string {
+  return threatColorblind(settings) ? THREAT_COLORBLIND : THREAT_MAP_LABEL;
 }
 
 let current: UserSettings | null = null;

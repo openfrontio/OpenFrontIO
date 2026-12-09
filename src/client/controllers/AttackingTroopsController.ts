@@ -12,19 +12,24 @@ import { Cell, PlayerType } from "@openfront/engine-api/game/GameTypes";
 import { renderTroops } from "@openfront/engine-lib/Format";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
+import { threatMapLabelColor } from "../HudThreat";
 import { AlternateViewEvent } from "../InputHandler";
 import { MapRenderer } from "../render/gl";
 import type { AttackTroopLabel } from "../render/gl/passes/WorldTextPass";
-import { UserSettings } from "../UserSettings";
+import {
+  GRAPHICS_KEY,
+  USER_SETTINGS_CHANGED_EVENT,
+  UserSettings,
+} from "../UserSettings";
 import { GameView } from "../view";
 
-// Aquarius (#3fa9f5) for outgoing, red-400 (#f87171) for incoming.
+// Aquarius (#3fa9f5) for outgoing. Incoming labels take the threat colour
+// (HudThreat.ts): red-400 (#f87171), orange with the colourblind palette.
 const OUTGOING_R = 0x3f / 255;
 const OUTGOING_G = 0xa9 / 255;
 const OUTGOING_B = 0xf5 / 255;
-const INCOMING_R = 0xf8 / 255;
-const INCOMING_G = 0x71 / 255;
-const INCOMING_B = 0x71 / 255;
+/** Incoming labels are drawn larger, so size tells them apart, not only colour. */
+export const INCOMING_LABEL_SCALE = 1.3;
 
 /** Animation duration for cluster shifts — matches old CSS transition. */
 const ANIM_MS = 250;
@@ -71,6 +76,12 @@ export class AttackingTroopsController implements Controller {
   /** Reused buffer pushed to the view each frame. */
   private labelBuf: AttackTroopLabel[] = [];
   private labelPool: AttackTroopLabel[] = [];
+  // The incoming labels' colour, read from the graphics settings at init and
+  // when they change: graphicsOverrides() parses JSON on every call, too
+  // much for every frame.
+  private incomingR = 0xf8 / 255;
+  private incomingG = 0x71 / 255;
+  private incomingB = 0x71 / 255;
 
   constructor(
     private readonly game: GameView,
@@ -84,11 +95,27 @@ export class AttackingTroopsController implements Controller {
       this.alternateView = e.alternateView;
     });
 
+    this.readThreatColor();
+    const graphics = new AbortController();
+    globalThis.addEventListener(
+      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
+      () => this.readThreatColor(),
+      { signal: graphics.signal },
+    );
+
     const drive = () => {
       this.pushLabels();
       requestAnimationFrame(drive);
     };
     requestAnimationFrame(drive);
+    return () => graphics.abort();
+  }
+
+  private readThreatColor(): void {
+    const hex = parseInt(threatMapLabelColor(this.userSettings).slice(1), 16);
+    this.incomingR = ((hex >> 16) & 0xff) / 255;
+    this.incomingG = ((hex >> 8) & 0xff) / 255;
+    this.incomingB = (hex & 0xff) / 255;
   }
 
   getTickIntervalMs() {
@@ -240,9 +267,10 @@ export class AttackingTroopsController implements Controller {
     let idx = 0;
 
     for (const entry of this.attacks.values()) {
-      const r = entry.isIncoming ? INCOMING_R : OUTGOING_R;
-      const g = entry.isIncoming ? INCOMING_G : OUTGOING_G;
-      const b = entry.isIncoming ? INCOMING_B : OUTGOING_B;
+      const r = entry.isIncoming ? this.incomingR : OUTGOING_R;
+      const g = entry.isIncoming ? this.incomingG : OUTGOING_G;
+      const b = entry.isIncoming ? this.incomingB : OUTGOING_B;
+      const scale = entry.isIncoming ? INCOMING_LABEL_SCALE : 1;
       for (const slot of entry.slots) {
         const t = Math.min(1, (now - slot.startMs) / ANIM_MS);
         slot.curX = slot.srcX + (slot.dstX - slot.srcX) * t;
@@ -256,6 +284,7 @@ export class AttackingTroopsController implements Controller {
             colorR: 0,
             colorG: 0,
             colorB: 0,
+            scale: 1,
           };
           this.labelBuf.push(item);
         }
@@ -265,6 +294,7 @@ export class AttackingTroopsController implements Controller {
         item.colorR = r;
         item.colorG = g;
         item.colorB = b;
+        item.scale = scale;
         idx++;
       }
     }
