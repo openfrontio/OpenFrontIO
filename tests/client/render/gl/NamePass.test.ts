@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { NamePass } from "../../../../src/client/render/gl/passes/name-pass";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Camera } from "../../../../src/client/render/gl/Camera";
+import {
+  NamePass,
+  targetPlateFloor,
+} from "../../../../src/client/render/gl/passes/name-pass";
 import { PLAYER_DATA_COLS } from "../../../../src/client/render/gl/passes/name-pass/DataTextures";
 import { FlagAtlasArray } from "../../../../src/client/render/gl/passes/name-pass/FlagAtlasArray";
 import {
@@ -32,9 +36,9 @@ describe("NamePass verified badge hover", () => {
 
     const cameraMatrix = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
     pass.setMouseWorldPos(145, 182);
-    expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(42);
+    expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(42);
     slot.static.verified = false;
-    expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(0);
+    expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(0);
   });
 });
 
@@ -74,24 +78,157 @@ describe("NamePass targeted nameplate hover", () => {
     pass.setMouseWorldPos(160, 160);
 
     // This cursor position is outside the unboosted nameplate bounds.
-    expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(0);
+    expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(0);
 
-    // Targeting scales the plate to the cull threshold, expanding the bounds.
+    // Targeting scales the plate to its floor (here the cull threshold),
+    // expanding the bounds.
     slot.target = true;
-    expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(42);
+    expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(42);
 
     // Here the boost is 2, so the cursor remains outside the plate.
     const zoomedMatrix = new Float32Array([0.002, 0, 0, 0, 0.002, 0, 0, 0, 1]);
-    expect(pass.hitTestNamePlate(1, zoomedMatrix)).toBe(0);
+    expect(pass.hitTestNamePlate(1, zoomedMatrix, 0.1)).toBe(0);
 
     // The flag extends the hitbox beyond the name text on the left.
     slot.flagLayerIdx = 0;
     pass.setMouseWorldPos(-150, 200);
-    expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(42);
+    expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(42);
 
     // Without a flag, the same position stays outside the plate.
     slot.flagLayerIdx = -1;
-    expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(0);
+    expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(0);
+  });
+});
+
+describe("targeted plate floor", () => {
+  afterEach(() => {
+    window.devicePixelRatio = 1;
+  });
+
+  it("keeps the target mark about 12 CSS px tall, measured through the camera", () => {
+    for (const dpr of [1, 2]) {
+      for (const cssWidth of [1920, 1280]) {
+        window.devicePixelRatio = dpr;
+        // The renderer sizes its canvas as the Camera does: round(css * dpr).
+        const camera = new Camera(10000, 5000);
+        camera.resize(cssWidth, 800);
+        camera.zoomTo(camera.minZoom);
+        const matrix = camera.getMatrix();
+
+        const textDraw = vi.fn();
+        const slot: any = {
+          alive: true,
+          startTime: 0,
+          nameHalfWidth: 50,
+          target: true,
+          flagLayerIdx: -1,
+          emojiAtlasIdx: -1,
+          srcX: 5000,
+          tgtX: 5000,
+          srcY: 2500,
+          tgtY: 2500,
+          srcScale: 1,
+          tgtScale: 1,
+          static: { smallID: 42, verified: false },
+        };
+        const pass = Object.create(NamePass.prototype) as any;
+        Object.assign(pass, {
+          settings: {
+            name: {
+              lerpSpeed: 10,
+              nameScaleCap: 10,
+              nameScaleFactor: 1,
+              cullThreshold: 0.008,
+              troopSizeMultiplier: 0.8,
+              statusRowOffset: 0.6,
+              emojiRowOffset: 0.6,
+            },
+            passEnabled: { nameDebug: false },
+          },
+          slots: new Map([["p1", slot]]),
+          fontBase: 32,
+          fontSize: 32,
+          gl: { canvas: { width: Math.round(cssWidth * dpr) } },
+          textProgram: { ready: true, draw: textDraw },
+          statusIconProgram: { draw: vi.fn() },
+          iconProgram: { draw: vi.fn() },
+          stringDataDirty: false,
+          cursorDataDirty: false,
+          playerDataDirty: false,
+          vao: {},
+          maxPlayers: 1,
+          highlightOwnerID: 0,
+        });
+        pass.draw(matrix, 1);
+        const floor = textDraw.mock.calls[0][7];
+
+        // The shaders boost a targeted plate until its line, measured with
+        // the matrix's x scale, reaches the floor; the status row draws the
+        // mark 1.1 lines tall. Put that on screen with the camera.
+        const lineWorld = floor / Math.hypot(matrix[0], matrix[3]);
+        const markWorld = 1.1 * lineWorld;
+        const top = camera.worldToScreen(5000, 2500);
+        const bottom = camera.worldToScreen(5000, 2500 + markWorld);
+        expect(bottom.y - top.y).toBeCloseTo(12, 1);
+      }
+    }
+  });
+
+  it("never sits below the cull threshold, so the plate is always drawn", () => {
+    expect(targetPlateFloor(0.5, 1920, 1)).toBe(0.5);
+    expect(targetPlateFloor(0.008, 0, 1)).toBe(0.008);
+  });
+
+  it("grows the hover bounds of a targeted plate far zoomed out to match", () => {
+    const slot: any = {
+      alive: true,
+      startTime: 0,
+      nameHalfWidth: 50,
+      target: true,
+      flagLayerIdx: -1,
+      emojiAtlasIdx: -1,
+      srcX: 100,
+      tgtX: 100,
+      srcY: 200,
+      tgtY: 200,
+      srcScale: 10,
+      tgtScale: 10,
+      static: { smallID: 42, verified: false },
+    };
+    const pass = Object.create(NamePass.prototype) as any;
+    Object.assign(pass, {
+      settings: {
+        name: {
+          lerpSpeed: 10,
+          nameScaleCap: 10,
+          nameScaleFactor: 1,
+          cullThreshold: 0.008,
+          troopSizeMultiplier: 0.8,
+          statusRowOffset: 0.6,
+          emojiRowOffset: 0.6,
+        },
+      },
+      slots: new Map([["p1", slot]]),
+      fontBase: 32,
+      fontSize: 32,
+    });
+    // Far out: the plate's line is 0.0025 clip units, under the threshold.
+    const farOut = new Float32Array([0.0001, 0, 0, 0, 0.0001, 0, 0, 0, 1]);
+    const floor = targetPlateFloor(0.008, 1920, 1);
+
+    // The name reaches 100 + 50 * 25/32 * boost: 225 world units at the old
+    // floor (the cull threshold), about 278 at the new one.
+    pass.setMouseWorldPos(260, 200);
+    expect(pass.hitTestNamePlate(1, farOut, 0.008)).toBe(0);
+    expect(pass.hitTestNamePlate(1, farOut, floor)).toBe(42);
+
+    pass.setMouseWorldPos(290, 200);
+    expect(pass.hitTestNamePlate(1, farOut, floor)).toBe(0);
+
+    // Untargeted, the plate is not boosted at all.
+    slot.target = false;
+    pass.setMouseWorldPos(260, 200);
+    expect(pass.hitTestNamePlate(1, farOut, floor)).toBe(0);
   });
 });
 
@@ -146,12 +283,12 @@ describe("NamePass hover test cost", () => {
         plate(3, -4000, 300),
       ]);
       pass.setMouseWorldPos(120, 200);
-      expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(1);
+      expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(1);
       expect(exp).toHaveBeenCalledTimes(1);
 
       pass.setMouseWorldPos(2000, 2000);
       exp.mockClear();
-      expect(pass.hitTestNamePlate(1, cameraMatrix)).toBe(0);
+      expect(pass.hitTestNamePlate(1, cameraMatrix, 0.1)).toBe(0);
       expect(exp).not.toHaveBeenCalled();
     } finally {
       exp.mockRestore();
@@ -168,9 +305,9 @@ describe("NamePass hover test cost", () => {
     // Halfway there: 1 - e^(-10 t) = 0.5.
     const now = Math.log(2) / 10;
     pass.setMouseWorldPos(500, 200);
-    expect(pass.hitTestNamePlate(now, cameraMatrix)).toBe(7);
+    expect(pass.hitTestNamePlate(now, cameraMatrix, 0.1)).toBe(7);
     pass.setMouseWorldPos(1000, 400);
-    expect(pass.hitTestNamePlate(now, cameraMatrix)).toBe(0);
+    expect(pass.hitTestNamePlate(now, cameraMatrix, 0.1)).toBe(0);
   });
 });
 
@@ -212,6 +349,7 @@ describe("NamePass draw hover-owner forwarding", () => {
         slots: new Map([["p1", slot]]),
         fontBase: 32,
         fontSize: 32,
+        gl: { canvas: { width: 1920 } },
         textProgram: { ready: true, draw: textDraw },
         statusIconProgram: { draw: statusDraw },
         iconProgram: { draw: iconDraw },
@@ -232,6 +370,11 @@ describe("NamePass draw hover-owner forwarding", () => {
       expect(textDraw.mock.calls[0][6]).toBe(42);
       expect(statusDraw.mock.calls[0][3]).toBe(42);
       expect(iconDraw.mock.calls[0][3]).toBe(42);
+      // Every program boosts targeted plates to the same floor.
+      const floor = textDraw.mock.calls[0][7];
+      expect(floor).toBeGreaterThanOrEqual(0.1);
+      expect(statusDraw.mock.calls[0][4]).toBe(floor);
+      expect(iconDraw.mock.calls[0][4]).toBe(floor);
     } finally {
       nowSpy.mockRestore();
     }

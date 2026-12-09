@@ -26,6 +26,7 @@ import type {
 } from "../../../types";
 import { PlayerTypeEnum } from "../../../types";
 import type { RenderSettings } from "../../RenderSettings";
+import { renderDpr } from "../../utils/Dpr";
 import { createFullscreenQuad } from "../../utils/GlUtils";
 
 import { renderTroops } from "@openfront/engine-lib/Format";
@@ -66,6 +67,29 @@ const CROWN_CELL = 128;
 // (32 × 128×128 RGBA8 + mips ≈ 2.8 MB vs ~43 MB at the 512 flag default);
 // the atlas doubles itself if a game exceeds it.
 const CROWN_INITIAL_LAYERS = 32;
+
+// A targeted plate is never drawn smaller than this, whatever the zoom: its
+// target mark is then about 12 CSS px tall, a little over the bare cull
+// threshold's 8 at 1920px. The status row draws each icon 1.1 line heights
+// tall (status-icon.vert.glsl).
+const TARGET_MARK_MIN_PX = 12;
+const STATUS_ICON_LINE_HEIGHTS = 1.1;
+
+/**
+ * The smallest line height of a targeted name plate, in the unit the name
+ * shaders measure it in (clip space, 2 across the canvas width), for a canvas
+ * `canvasWidth` device pixels wide at `dpr`. Never below the cull threshold,
+ * so a targeted plate always survives the cull.
+ */
+export function targetPlateFloor(
+  cullThreshold: number,
+  canvasWidth: number,
+  dpr: number,
+): number {
+  if (!(canvasWidth > 0)) return cullThreshold;
+  const lineCssPx = TARGET_MARK_MIN_PX / STATUS_ICON_LINE_HEIGHTS;
+  return Math.max(cullThreshold, (lineCssPx * dpr * 2) / canvasWidth);
+}
 
 export class NamePass {
   private gl: WebGL2RenderingContext;
@@ -835,16 +859,21 @@ export class NamePass {
    * Find the player whose name plate (name + troops + flag + emoji/status row
    * + verified badge) is under the cursor, so the whole plate can fade as a
    * unit. Mirrors the lerp + sizing math in name.vert.glsl and
-   * status-icon.vert.glsl. Returns the smallID, or 0 for none.
+   * status-icon.vert.glsl. `targetFloor` is the targeted plates' floor
+   * (targetPlateFloor). Returns the smallID, or 0 for none.
    */
-  private hitTestNamePlate(now: number, cameraMatrix: Float32Array): number {
+  private hitTestNamePlate(
+    now: number,
+    cameraMatrix: Float32Array,
+    targetFloor: number,
+  ): number {
     const mx = this.mouseWorldX;
     const my = this.mouseWorldY;
     const ns = this.settings.name;
     // Match the camera-scale calculation in the name shaders.
     const cameraScale = Math.hypot(cameraMatrix[0], cameraMatrix[3]);
     // The scale a targeted plate is boosted to (see below).
-    const targetWorldScale = ns.cullThreshold / (this.fontBase * cameraScale);
+    const targetWorldScale = targetFloor / (this.fontBase * cameraScale);
     // How far a plate reaches from where it stands, in line heights: up to
     // its highest row, down past its troops, and sideways past the name to
     // the flag or the verified badge.
@@ -878,10 +907,10 @@ export class NamePass {
       let nameWorldScale = this.nameWorldScale(ws);
       let lineH = this.fontBase * nameWorldScale;
       const screenSize = lineH * cameraScale;
-      // The shaders enlarge targeted nameplates to the cull threshold so they
+      // The shaders enlarge targeted nameplates to the target floor so they
       // stay visible at any zoom. Apply the same boost to the hit-test bounds.
-      if (slot.target && screenSize < ns.cullThreshold) {
-        const boost = ns.cullThreshold / screenSize;
+      if (slot.target && screenSize < targetFloor) {
+        const boost = targetFloor / screenSize;
         nameWorldScale *= boost;
         lineH = this.fontBase * nameWorldScale;
       }
@@ -986,9 +1015,17 @@ export class NamePass {
       this.playerDataDirty = false;
     }
 
+    // From the canvas width the Camera's matrix is built on, not the drawing
+    // buffer's, which the GPU may clamp below it on a huge canvas.
+    const targetFloor = targetPlateFloor(
+      this.settings.name.cullThreshold,
+      gl.canvas.width,
+      renderDpr(),
+    );
     const fadeOwnerID = this.hitTestNamePlate(
       performance.now() / 1000,
       cameraMatrix,
+      targetFloor,
     );
 
     this.textProgram.draw(
@@ -999,14 +1036,22 @@ export class NamePass {
       ambient,
       this.highlightOwnerID,
       fadeOwnerID,
+      targetFloor,
     );
     this.statusIconProgram.draw(
       cameraMatrix,
       this.settings,
       this.vao,
       fadeOwnerID,
+      targetFloor,
     );
-    this.iconProgram.draw(cameraMatrix, this.settings, this.vao, fadeOwnerID);
+    this.iconProgram.draw(
+      cameraMatrix,
+      this.settings,
+      this.vao,
+      fadeOwnerID,
+      targetFloor,
+    );
 
     if (this.settings.passEnabled.nameDebug) {
       this.debugProgram.draw(cameraMatrix, this.settings, this.vao);
