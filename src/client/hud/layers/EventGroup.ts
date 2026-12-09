@@ -61,3 +61,34 @@ export function openGroup<R extends { group?: EventGroup }>(
     (row) => row.group?.key === key && isGroupOpen(row.group, now),
   );
 }
+
+// A replay stores the game's updates as JSON, where a bigint comes back as a
+// number, and an infinite or missing number as null. A group sums what the
+// live game and the replay both send, so it reads them through these.
+
+/** A whole amount as a bigint, from a bigint, a number or a numeric string; 0n otherwise. */
+export function asBigInt(value: unknown): bigint {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? BigInt(Math.trunc(value)) : 0n;
+  }
+  if (typeof value === "string") {
+    try {
+      return BigInt(value.trim().split(".")[0] || "0");
+    } catch {
+      return 0n;
+    }
+  }
+  return 0n;
+}
+
+/** An amount as a finite number, from a number, a bigint or a numeric string; 0 otherwise. */
+export function asNumber(value: unknown): number {
+  const number =
+    typeof value === "number" || typeof value === "bigint"
+      ? Number(value)
+      : typeof value === "string"
+        ? Number(value)
+        : NaN;
+  return Number.isFinite(number) ? number : 0;
+}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  asBigInt,
+  asNumber,
   EventGroup,
   groupKey,
   isGroupOpen,
@@ -63,5 +65,22 @@ describe("EventGroup", () => {
     expect(openGroup(rows, "a", 100)).toBe(rows[3]);
     expect(openGroup(rows, "c", 10)).toBeUndefined();
     expect(openGroup(rows, "b", 80)).toBeUndefined();
+  });
+
+  it("reads an amount a replay gives as a number, null or a string", () => {
+    expect(asBigInt(5n)).toBe(5n);
+    expect(asBigInt(380_000)).toBe(380_000n);
+    expect(asBigInt(12.7)).toBe(12n);
+    expect(asBigInt("42")).toBe(42n);
+    for (const odd of [null, undefined, NaN, Infinity, "abc", {}]) {
+      expect(asBigInt(odd)).toBe(0n);
+    }
+
+    expect(asNumber(21_000)).toBe(21_000);
+    expect(asNumber(7n)).toBe(7);
+    expect(asNumber("3.5")).toBe(3.5);
+    for (const odd of [null, undefined, NaN, Infinity, "abc", {}]) {
+      expect(asNumber(odd)).toBe(0);
+    }
   });
 });

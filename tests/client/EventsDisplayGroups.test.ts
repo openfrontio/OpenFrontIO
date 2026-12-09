@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { MessageType, PlayerType } from "@openfront/engine-api/game/GameTypes";
+import {
+  DisplayMessageUpdate,
+  GameUpdateType,
+} from "@openfront/engine-api/game/GameUpdates";
+import { renderNumber } from "@openfront/engine-lib/Format";
+import { EventBus } from "@openfront/shared/EventBus";
+import en from "../../resources/lang/en.json";
+// Side-effect import: the @customElement decorator registers <events-display>.
+import "../../src/client/hud/layers/EventsDisplay";
+import type { EventsDisplay } from "../../src/client/hud/layers/EventsDisplay";
+import {
+  GoToPlayerEvent,
+  GoToUnitEvent,
+} from "../../src/client/TransformHandler";
+import type { GameView } from "../../src/client/view";
+
+// Grouped rows in the events feed: several events of one kind close
+// together share one row that keeps count.
+
+const ME = 1;
+const ENEMY = 2;
+const OTHER = 3;
+
+// The English strings, flat, as the language selector holds them.
+function flatten(
+  value: Record<string, unknown>,
+  prefix = "",
+  out: Record<string, string> = {},
+): Record<string, string> {
+  for (const [key, child] of Object.entries(value)) {
+    if (typeof child === "string") out[prefix + key] = child;
+    else flatten(child as Record<string, unknown>, `${prefix}${key}.`, out);
+  }
+  return out;
+}
+const ENGLISH = flatten(en as Record<string, unknown>);
+
+function player(smallID: number, type = PlayerType.Human) {
+  return {
+    smallID: () => smallID,
+    id: () => `p${smallID}`,
+    type: () => type,
+    displayName: () => `Player${smallID}`,
+    isPlayer: () => true,
+    isAlive: () => true,
+    isTraitor: () => false,
+    getTraitorRemainingTicks: () => 0,
+    isRequestingAllianceWith: () => false,
+  };
+}
+
+describe("events-display groups", () => {
+  let display: EventsDisplay;
+  let langSelector: HTMLElement;
+  let ticks: number;
+  let updates: Partial<Record<GameUpdateType, unknown[]>> | null;
+  let replay: boolean;
+  let viewer: number;
+  let players: Map<number, ReturnType<typeof player>>;
+  let goTo: number[];
+  let goToUnit: number[];
+
+  // The rows in the feed, not those folding away after it.
+  const rows = () => [
+    ...display.querySelectorAll<HTMLElement>(
+      "[data-event-row]:not([data-leaving])",
+    ),
+  ];
+  const texts = () => rows().map((row) => row.textContent?.trim());
+  const rowSaying = (text: string) =>
+    rows().find((r) => r.textContent?.includes(text)) as HTMLElement;
+  const strong = (row: HTMLElement) =>
+    [...row.querySelectorAll("strong")].map((el) => el.textContent);
+  // The rows in the same block as `row`, in order.
+  const inBlock = (row: HTMLElement) =>
+    rows().filter((other) => other.dataset.tier === row.dataset.tier);
+  const newerRoutine = () =>
+    message(
+      "events_display.unit_voluntarily_deleted",
+      MessageType.UNIT_DESTROYED,
+      {},
+    );
+  const newerImportant = () =>
+    message("events_display.attack_request", MessageType.ATTACK_REQUEST, {
+      name: "Player2",
+      target: "Player3",
+    });
+  // Runs the game to `tick`, the HUD getting these updates on the way.
+  async function arrive(
+    tick: number,
+    list: Partial<Record<GameUpdateType, unknown[]>> = {},
+  ) {
+    ticks = tick;
+    updates = list;
+    display.tick();
+    await display.updateComplete;
+  }
+  const shown = (...list: DisplayMessageUpdate[]) => ({
+    [GameUpdateType.DisplayEvent]: list,
+  });
+
+  function message(
+    key: string,
+    messageType: MessageType,
+    params: Record<string, string>,
+    extra: Partial<DisplayMessageUpdate> = {},
+  ): DisplayMessageUpdate {
+    return {
+      type: GameUpdateType.DisplayEvent,
+      message: key,
+      messageType,
+      playerID: viewer,
+      params,
+      ...extra,
+    };
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    langSelector = document.createElement("lang-selector");
+    Object.assign(langSelector, { currentLang: "en", translations: ENGLISH });
+    document.body.appendChild(langSelector);
+
+    players = new Map([
+      [ME, player(ME)],
+      [ENEMY, player(ENEMY)],
+      [OTHER, player(OTHER)],
+    ]);
+    ticks = 0;
+    updates = null;
+    replay = false;
+    viewer = ME;
+    goTo = [];
+    goToUnit = [];
+    const eventBus = new EventBus();
+    eventBus.on(GoToPlayerEvent, (e) => goTo.push(e.player.smallID()));
+    eventBus.on(GoToUnitEvent, (e) => goToUnit.push(e.unit.id()));
+
+    display = document.createElement("events-display") as EventsDisplay;
+    display.eventBus = eventBus;
+    display.game = {
+      inSpawnPhase: () => false,
+      ticks: () => ticks,
+      isCatchingUp: () => false,
+      myPlayer: () => players.get(viewer),
+      playerBySmallID: (id: number) => players.get(id),
+      player: (id: string) => [...players.values()].find((p) => p.id() === id),
+      unit: (id: number) => ({ id: () => id, isActive: () => false }),
+      updatesSinceLastTick: () => {
+        const since = updates;
+        updates = null;
+        return since;
+      },
+      config: () => ({
+        isReplay: () => replay,
+        traitorDuration: () => 300,
+        allianceRequestDuration: () => 200,
+      }),
+    } as unknown as GameView;
+    document.body.appendChild(display);
+  });
+
+  afterEach(() => {
+    display.remove();
+    langSelector.remove();
+  });
+
+  describe("conquests", () => {
+    // The engine sends the gold the conqueror received, as a number, and
+    // the same amount already rendered in the sentence.
+    const conquered = (who: number, gold: bigint) =>
+      message(
+        "events_display.received_gold_from_conquest",
+        MessageType.CONQUERED_PLAYER,
+        { name: `Real${who}`, gold: renderNumber(gold) },
+        { goldAmount: gold, focusPlayerID: who },
+      );
+    const conqueredNoGold = (who: number) =>
+      message(
+        "events_display.conquered_no_gold",
+        MessageType.CONQUERED_PLAYER,
+        { name: `Real${who}` },
+        { focusPlayerID: who },
+      );
+
+    beforeEach(() => {
+      for (const id of [4, 5]) players.set(id, player(id));
+    });
+
+    it("keeps one conquest's sentence, in this viewer's names", async () => {
+      await arrive(1, shown(conquered(ENEMY, 380_000n)));
+
+      expect(texts()).toEqual(["Conquered Player2, received 380K gold"]);
+    });
+
+    it("counts conquests on one row and adds up their gold", async () => {
+      await arrive(1, shown(conquered(ENEMY, 380_000n)));
+      await arrive(20, shown(conquered(OTHER, 120_000n)));
+      await arrive(45, shown(conquered(4, 700_000n)));
+
+      expect(texts()).toEqual(["Conquered 3 players, received 1.20M gold"]);
+      expect(strong(rows()[0])).toEqual(["1.20M"]);
+    });
+
+    it("adds up only the gold of the conquests that brought any", async () => {
+      await arrive(1, shown(conqueredNoGold(ENEMY)));
+      await arrive(2, shown(conquered(OTHER, 50_000n)));
+
+      expect(texts()).toEqual(["Conquered 2 players, received 50.0K gold"]);
+    });
+
+    it("says no gold came when none of them brought any", async () => {
+      await arrive(1, shown(conqueredNoGold(ENEMY)));
+      expect(texts()).toEqual([
+        "Conquered Player2 (didn't play, no gold awarded)",
+      ]);
+
+      await arrive(2, shown(conqueredNoGold(OTHER)));
+      expect(texts()).toEqual([
+        "Conquered 2 players (they didn't play, no gold awarded)",
+      ]);
+    });
+
+    it("goes to the last player conquered", async () => {
+      await arrive(1, shown(conquered(ENEMY, 1_000n)));
+      await arrive(2, shown(conquered(OTHER, 1_000n)));
+
+      rows()[0].querySelector("button")!.click();
+      expect(goTo).toEqual([OTHER]);
+    });
+
+    it("takes a conquest 79 ticks after the last one, and starts over at 80", async () => {
+      await arrive(0, shown(conquered(ENEMY, 1_000n)));
+      await arrive(79, shown(conquered(OTHER, 1_000n)));
+      expect(texts()).toEqual(["Conquered 2 players, received 2.00K gold"]);
+
+      // 80 ticks after the last join, the row is gone and a new one starts.
+      await arrive(159, shown(conquered(4, 1_000n)));
+      expect(texts()).toEqual(["Conquered Player4, received 1.00K gold"]);
+    });
+
+    it("adds up gold a replay gives as a number, and runs the rest of the tick", async () => {
+      // A replay stores updates as JSON: the bigint comes back a number,
+      // or null.
+      const fromReplay = (who: number, gold: number | null) => ({
+        ...conquered(who, 0n),
+        goldAmount: gold as unknown as bigint,
+      });
+      replay = true;
+      await arrive(1, {
+        [GameUpdateType.DisplayEvent]: [
+          fromReplay(ENEMY, 380_000),
+          fromReplay(OTHER, 120_000),
+          fromReplay(4, null),
+          newerImportant(),
+        ],
+        // Handled after the engine messages.
+        [GameUpdateType.Emoji]: [
+          {
+            type: GameUpdateType.Emoji,
+            emoji: {
+              message: "😂",
+              senderID: ENEMY,
+              recipientID: ME,
+              createdAt: 0,
+            },
+          },
+        ],
+      });
+
+      expect(texts()).toContain("Conquered 3 players, received 500K gold");
+      expect(texts()).toContain("Player2 requests you attack Player3");
+      expect(texts()).toContain("Player2: 😂");
+    });
+
+    it("keeps its place and its element as conquests join it", async () => {
+      await arrive(1, shown(conquered(ENEMY, 1_000n)));
+      const row = rowSaying("Conquered");
+      // A newer row in each block, whichever block the conquest is in.
+      await arrive(2, shown(newerRoutine(), newerImportant()));
+      await arrive(3, shown(conquered(OTHER, 1_000n)));
+
+      expect(rowSaying("Conquered")).toBe(row);
+      expect(inBlock(row).indexOf(row)).toBe(0);
+      expect(row.textContent).toContain("2 players");
+    });
+  });
+});

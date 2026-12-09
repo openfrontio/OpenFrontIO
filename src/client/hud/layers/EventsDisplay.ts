@@ -44,6 +44,7 @@ import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
 import {
+  asBigInt,
   EventGroup,
   groupKey,
   joinGroup,
@@ -106,6 +107,12 @@ interface InboundMissileGroup {
 
 /** Each capturer's small ID and how many ships they took, in the order they first took one. */
 type Capturers = Map<number, number>;
+
+/** My conquests lately: the gold they brought, and whether any brought gold. */
+interface Conquests {
+  gold: bigint;
+  anyGold: boolean;
+}
 
 /** What a group's row shows: its sentence, and where a click on it goes. */
 type GroupLine = Pick<GameEvent, "description"> &
@@ -903,6 +910,26 @@ export class EventsDisplay extends LitElement implements Controller {
       return;
     }
 
+    if (
+      event.message === "events_display.received_gold_from_conquest" ||
+      event.message === "events_display.conquered_no_gold"
+    ) {
+      this.addConquest(event);
+      return;
+    }
+
+    this.addEvent({
+      ...this.messageLine(event),
+      createdAt: this.game.ticks(),
+      highlight: true,
+      type: event.messageType,
+      unsafeDescription: true,
+    });
+  }
+
+  // The row an engine message has on its own: its sentence, and the unit and
+  // the player it goes to.
+  private messageLine(event: DisplayMessageUpdate): GroupLine {
     // Every string value is a name, an amount or a unit, so all are marked.
     // They are the resolved ones, so an anonymised name is the one in bold.
     let text: Pick<GameEvent, "description" | "parts"> = {
@@ -915,18 +942,48 @@ export class EventsDisplay extends LitElement implements Controller {
       );
       text = sentence(event.message, params, strong);
     }
-
-    const unitView =
-      event.unitID !== undefined ? this.game.unit(event.unitID) : undefined;
-    this.addEvent({
+    return {
       ...text,
-      createdAt: this.game.ticks(),
-      highlight: true,
-      type: event.messageType,
-      unsafeDescription: true,
-      unitView: unitView,
+      unitView:
+        event.unitID !== undefined ? this.game.unit(event.unitID) : undefined,
       focusID: event.focusPlayerID,
-    });
+    };
+  }
+
+  // My conquests share one row that counts them and adds up the gold they
+  // brought (the gold the engine says was captured), with or without gold.
+  // One conquest keeps its own sentence. A click goes to the last player
+  // conquered.
+  private addConquest(event: DisplayMessageUpdate) {
+    const single = this.messageLine(event);
+    const withGold =
+      event.message === "events_display.received_gold_from_conquest";
+    this.addToGroup<Conquests>(
+      "events_display.received_gold_from_conquest",
+      () => ({ gold: 0n, anyGold: false }),
+      (conquests) => {
+        if (!withGold) return;
+        // A number in a replay, where it went through JSON.
+        conquests.gold += asBigInt(event.goldAmount);
+        conquests.anyGold = true;
+      },
+      (group) => {
+        if (group.count === 1) return single;
+        const line = group.data.anyGold
+          ? sentence(
+              "events_display.conquered_count",
+              { count: group.count, gold: renderNumber(group.data.gold) },
+              ["gold"],
+            )
+          : sentence(
+              "events_display.conquered_count_no_gold",
+              { count: group.count },
+              [],
+            );
+        return { ...line, focusID: event.focusPlayerID };
+      },
+      { type: event.messageType, highlight: true, unsafeDescription: true },
+    );
   }
 
   onDisplayChatEvent(event: DisplayChatMessageUpdate) {
