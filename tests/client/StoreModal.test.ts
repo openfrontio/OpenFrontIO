@@ -1949,6 +1949,25 @@ describe("StoreModal cosmetic browser", () => {
     expect(lone.previewSize).toBe("detail");
   });
 
+  it("drops a subscription offer past its availableUntil, keeping an owned tier", async () => {
+    resolvedCatalog = [
+      goldSubscription,
+      {
+        ...platinumSubscription,
+        cosmetic: {
+          ...(platinumSubscription.cosmetic as object),
+          availability: "limited",
+          availableUntil: new Date(Date.now() - 60_000).toISOString(),
+        } as never,
+      },
+    ];
+    const modal = await openStoreOnTab("subscriptions");
+    await modal.onUserMe({ player: { subscription: null } } as never);
+    await modal.updateComplete;
+    expect(card(modal, goldSubscription.key)).toBeTruthy();
+    expect(card(modal, platinumSubscription.key)).toBeFalsy();
+  });
+
   it("keeps several subscription cards at tile size", async () => {
     resolvedCatalog = [goldSubscription, platinumSubscription];
     const modal = await openStoreOnTab("subscriptions");
