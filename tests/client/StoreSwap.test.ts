@@ -844,6 +844,44 @@ describe("store swap", () => {
     );
   });
 
+  it("the tiled Today shows a new item in its last chance once, under Last chance, at any width", async () => {
+    const lastChanceItem = skin("ember", {
+      availability: "limited",
+      availableUntil: at(DAY),
+      leavingSoonFrom: at(-3 * DAY),
+      lastChanceFrom: at(-HOUR),
+      newUntil: at(2 * DAY),
+    });
+    serve(catalog(), [
+      skin("plain"),
+      skin("first", { newUntil: at(5 * DAY) }),
+      skin("second", { newUntil: at(4 * DAY) }),
+      lastChanceItem,
+    ]);
+    const modal = await mountStore();
+    await openOn(modal);
+    const state = modal as unknown as {
+      featuredLayoutArm: unknown;
+      featuredRowLength: number;
+    };
+    state.featuredLayoutArm = { variant: "tiles" };
+    // A phone: the control layout's New row (which the old Last chance row
+    // was picked against) holds two, so it never had ember.
+    state.featuredRowLength = 2;
+    modal.requestUpdate();
+    await modal.updateComplete;
+    const tiled = modal.querySelector('[data-featured-layout="tiles"]')!;
+    expect(tiled).toBeTruthy();
+    const all = cardKeys(tiled).filter((key) => key === "pattern:ember");
+    expect(all).toEqual(["pattern:ember"]);
+    expect(
+      cardKeys(tiled.querySelector('[data-featured-section="last_chance"]')!),
+    ).toEqual(["pattern:ember"]);
+    expect(
+      cardKeys(tiled.querySelector('[data-featured-section="new"]')!),
+    ).not.toContain("pattern:ember");
+  });
+
   it("opening after the swap refetches at once for that weekKey", async () => {
     vi.setSystemTime(Date.parse(NEXT_SWAP) + MINUTE);
     serve(

@@ -2284,13 +2284,27 @@ export class StoreModal extends BaseModal {
   private renderTiledFeatured(sections: FeaturedSections): TemplateResult {
     // Every new item, not one row's worth: the New row scrolls on phones.
     const dealKeys = keysIn(sections.deal ? [sections.deal] : []);
+    const touches = (group: Group, keys: Set<string>) =>
+      group.some((item) => keys.has(item.key));
+    // Leaving soon as on the control layout. Last chance is picked here, not
+    // taken from the control layout (which leaves out what its own, shorter
+    // New row shows): an item in it is shown there and kept out of this
+    // New, so it shows once at every width.
+    const leavingKeys = keysIn(sections.leaving);
+    const lastChance = (this.todayLists()?.lastChance ?? [])
+      .filter(
+        (group) => !touches(group, dealKeys) && !touches(group, leavingKeys),
+      )
+      .slice(0, this.featuredRowLength);
+    const lastChanceKeys = keysIn(lastChance);
     // New this week (the merged view) while a swap block is in hand.
     const allNew = (
       this.todayLists()?.new ??
       newOrSaleGroups(this.resolvedPurchasables(), "new")
-    ).filter((group) => !group.some((item) => dealKeys.has(item.key)));
-    // Leaving soon and Last chance rows, as on the control layout.
-    const swapRows = [...sections.leaving, ...sections.lastChance];
+    ).filter(
+      (group) => !touches(group, dealKeys) && !touches(group, lastChanceKeys),
+    );
+    const swapRows = [...sections.leaving, ...lastChance];
     // While an ended deal's placeholder holds the banner slot (until the
     // refetch brings the next deal), it keeps the slot's height and no new
     // item is taken out of New to fill it.
@@ -2333,8 +2347,6 @@ export class StoreModal extends BaseModal {
       ...onDesktop,
       ...swapRows,
     ]);
-    const touches = (group: Group, keys: Set<string>) =>
-      group.some((item) => keys.has(item.key));
     const allSale = newOrSaleGroups(this.resolvedPurchasables(), "sale").filter(
       (group) => !touches(group, dealKeys),
     );
@@ -2423,7 +2435,7 @@ export class StoreModal extends BaseModal {
             : nothing
         }
         ${this.renderFeaturedRow("leaving", sections.leaving)}
-        ${this.renderFeaturedRow("last_chance", sections.lastChance)}
+        ${this.renderFeaturedRow("last_chance", lastChance)}
         ${
           sale.length + saleOnDesktop.length > 0
             ? html`<div
