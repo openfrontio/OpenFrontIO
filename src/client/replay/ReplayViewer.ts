@@ -1226,7 +1226,7 @@ export class ReplayViewer extends LitElement {
     const lastTick = this.tick + (loaded - 1 - this.frame);
     return html`
       <div
-        class="absolute top-3 left-1/2 -translate-x-1/2 w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-red-500/40 bg-black/75 backdrop-blur-sm text-sm"
+        class="absolute top-3 left-1/2 -translate-x-1/2 z-[2] w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-red-500/40 bg-black/75 backdrop-blur-sm text-sm"
       >
         <div class="flex-1 flex flex-col gap-2">
           <p role="alert" class="font-medium text-red-300">
@@ -1260,7 +1260,7 @@ export class ReplayViewer extends LitElement {
   private renderUnverified() {
     return html`
       <div
-        class="absolute top-3 left-1/2 -translate-x-1/2 w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-amber-400/40 bg-black/75 backdrop-blur-sm text-sm"
+        class="absolute top-3 left-1/2 -translate-x-1/2 z-[2] w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-amber-400/40 bg-black/75 backdrop-blur-sm text-sm"
       >
         <p role="status" class="flex-1 text-amber-200">
           ${translateText("replay_viewer.unverified")}
