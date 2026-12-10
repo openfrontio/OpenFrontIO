@@ -619,14 +619,22 @@ export class CosmeticCard extends LitElement {
     return this.compact ? compact : normal;
   }
 
+  /**
+   * Where a foot sits: over the artwork's foot, fading up from it, or on a
+   * tile, in a strip beneath its label (so it never covers the name and
+   * swatches, and stays when a tile hides its label).
+   */
+  private footClass(inline: boolean): string {
+    return inline
+      ? "pointer-events-none bg-black/90 px-2 pb-1.5 pt-1 text-left leading-none"
+      : "pointer-events-none absolute inset-x-0 bottom-0 z-[3] rounded-b-lg bg-gradient-to-t from-deep-navy via-deep-navy/90 via-70% to-transparent pb-1.5 pt-6 text-center leading-none";
+  }
+
   /** A flash sale's item: when its deal ends, fading up from the artwork's foot. */
-  private renderFlashTimer(active: ResolvedCosmetic) {
+  private renderFlashTimer(active: ResolvedCosmetic, inline = false) {
     const sale = this.flashSale(active);
     if (sale === null) return nothing;
-    return html`<div
-      data-cosmetic-flash-timer
-      class="pointer-events-none absolute inset-x-0 bottom-0 z-[3] rounded-b-lg bg-gradient-to-t from-deep-navy via-deep-navy/90 via-70% to-transparent pb-1.5 pt-6 text-center leading-none"
-    >
+    return html`<div data-cosmetic-flash-timer class=${this.footClass(inline)}>
       <div
         class="mb-0.5 text-[9px] font-black uppercase tracking-[0.14em] text-aquarius [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
       >
@@ -644,15 +652,15 @@ export class CosmeticCard extends LitElement {
    * The artwork's foot: a flash sale's timer, or else "Leaving in 2d" on an
    * item about to leave the store. One wording for every leaver: a retired
    * one may still come back, and a swap item is never a "last chance".
+   * `inline` puts it in a tile's label rather than over the artwork.
    */
-  private renderFoot(active: ResolvedCosmetic) {
-    if (this.flashSale(active) !== null) return this.renderFlashTimer(active);
+  private renderFoot(active: ResolvedCosmetic, inline = false) {
+    if (this.flashSale(active) !== null) {
+      return this.renderFlashTimer(active, inline);
+    }
     const until = this.leavingUntil(active);
     if (until === null) return nothing;
-    return html`<div
-      data-cosmetic-leaving
-      class="pointer-events-none absolute inset-x-0 bottom-0 z-[3] rounded-b-lg bg-gradient-to-t from-deep-navy via-deep-navy/90 via-70% to-transparent pb-1.5 pt-6 text-center leading-none"
-    >
+    return html`<div data-cosmetic-leaving class=${this.footClass(inline)}>
       <div
         aria-hidden="true"
         class="mb-0.5 text-[9px] font-black uppercase tracking-[0.14em] text-white/70 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
@@ -804,26 +812,32 @@ export class CosmeticCard extends LitElement {
         ${this.renderSaleRibbon(active)} ${this.renderNewBadge(active)}
         ${
           // A currency pack's art is its amount and price; a label would
-          // cover them.
+          // cover them. Otherwise the label and any foot share one bottom
+          // strip, so the foot never covers the name and swatches.
           active.type === "pack"
-            ? nothing
+            ? this.renderFoot(active)
             : html`<div
-                data-cosmetic-tile-label
-                class="pointer-events-none absolute inset-x-0 bottom-0 z-[3] flex flex-col gap-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1.5 pt-8"
+                data-cosmetic-tile-bottom
+                class="pointer-events-none absolute inset-x-0 bottom-0 z-[3] flex flex-col"
               >
-                ${this.renderTileSwatches()}
-                ${
-                  this.showName
-                    ? html`<span
-                        data-cosmetic-name
-                        class="line-clamp-2 break-words text-left text-sm font-black capitalize leading-tight text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
-                        >${displayName}</span
-                      >`
-                    : nothing
-                }
+                <div
+                  data-cosmetic-tile-label
+                  class="flex flex-col gap-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1.5 pt-8"
+                >
+                  ${this.renderTileSwatches()}
+                  ${
+                    this.showName
+                      ? html`<span
+                          data-cosmetic-name
+                          class="line-clamp-2 break-words text-left text-sm font-black capitalize leading-tight text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
+                          >${displayName}</span
+                        >`
+                      : nothing
+                  }
+                </div>
+                ${this.renderFoot(active, true)}
               </div>`
         }
-        ${this.renderFoot(active)}
         ${
           isEquipped
             ? html`<span
