@@ -1948,9 +1948,19 @@ export class ScenarioEditor extends LitElement {
       .map((m) => ({ type: m.type, name: translateText(m.translationKey) }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return this.renderPanel(html`
-      <h1 class="mb-4 text-2xl font-bold">
-        ${translateText("scenario_editor.title")}
-      </h1>
+      <div class="mb-4 flex items-start gap-3">
+        <h1 class="flex-1 text-2xl font-bold">
+          ${translateText("scenario_editor.title")}
+        </h1>
+        <!-- Leaves like the editor bar's Exit: back home. -->
+        <a
+          class="px-1 text-2xl leading-none text-white/60 hover:text-white"
+          href=${homeHref()}
+          aria-label=${translateText("common.close")}
+          data-close-editor
+          >×</a
+        >
+      </div>
       ${
         this.listError !== ""
           ? html`<p class="mb-4 text-sm text-red-400">${this.listError}</p>`

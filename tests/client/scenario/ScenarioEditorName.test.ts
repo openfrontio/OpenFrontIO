@@ -120,6 +120,13 @@ describe("the scenario editor's new-draft name", () => {
     expect(api.createScenario).not.toHaveBeenCalled();
   });
 
+  it("offers a close button on the start screen that goes home", async () => {
+    const el = await mount();
+    const close = el.querySelector<HTMLAnchorElement>("[data-close-editor]");
+    expect(close).not.toBeNull();
+    expect(close!.getAttribute("href")).toBe("/");
+  });
+
   it("caps the name at a map name's length", async () => {
     const el = await mount();
     expect(
