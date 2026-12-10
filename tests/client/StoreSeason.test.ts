@@ -336,9 +336,17 @@ describe("store season", () => {
 
     // The clock jumps past the end before the end timer runs (a throttled
     // background tab, say): the next render starts the refetch, no jitter.
+    // Focus in the cards moves to the strip.
+    modal
+      .querySelector<HTMLElement>("cosmetic-card [data-cosmetic-main]")!
+      .focus();
     vi.setSystemTime(NOW + 60_000);
     modal.requestUpdate();
     await modal.updateComplete;
+    await modal.updateComplete;
+    expect(document.activeElement).toBe(
+      modal.querySelector("[data-store-surface-strip]"),
+    );
     expect(
       modal.querySelector("[data-store-surface-placeholder]"),
     ).toBeTruthy();
@@ -469,6 +477,43 @@ describe("store season", () => {
     expect(strip.textContent).toContain(en.store.last_chance_mixed);
     expect(strip.querySelector("sale-countdown")).toBeNull();
     expect(modal.querySelectorAll("[data-cosmetic-leaving]")).toHaveLength(2);
+  });
+
+  it("an effect whose window closes leaves the Effects list in the same tick", async () => {
+    const wake: ResolvedCosmetic = {
+      type: "effect",
+      cosmetic: {
+        name: "wake",
+        effectType: "transportShipTrail",
+        attributes: { colors: ["#ffffff"] },
+        product: null,
+        priceHard: 120,
+        rarity: "rare",
+        affiliateCode: null,
+        availability: "limited",
+        availableUntil: at(60_000),
+        leavingSoonFrom: at(-DAY),
+        lastChanceFrom: at(-HOUR),
+      } as never,
+      colorPalette: null,
+      relationship: "purchasable",
+      key: "effect:transportShipTrail:wake",
+      effectType: "transportShipTrail",
+    };
+    serve(catalog(), [skin("plain"), wake]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "effects" });
+    const grid = modal.querySelector("effects-grid")!;
+    await (grid as unknown as { updateComplete: Promise<unknown> })
+      .updateComplete;
+    expect(cardKeys(grid)).toEqual(["effect:transportShipTrail:wake"]);
+
+    // Its window closes: gone at once, before any refetch lands.
+    vi.mocked(fetchCosmetics).mockReturnValue(new Promise(() => {}));
+    await vi.advanceTimersByTimeAsync(60_500);
+    await (grid as unknown as { updateComplete: Promise<unknown> })
+      .updateComplete;
+    expect(cardKeys(grid)).toEqual([]);
   });
 
   it("no season block and no limited items renders the store as before", async () => {

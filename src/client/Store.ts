@@ -18,7 +18,7 @@ import {
   Subscription,
 } from "@openfront/shared/CosmeticSchemas";
 import type { LevelBadge } from "@openfront/shared/LevelBadgeWire";
-import type { PropertyValues, TemplateResult } from "lit";
+import type { LitElement, PropertyValues, TemplateResult } from "lit";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { CatalogEndRefetch } from "./CatalogEndRefetch";
@@ -2435,20 +2435,7 @@ export class StoreModal extends BaseModal {
     if (!this.isModalOpen) return;
     const season = this.cosmetics?.season;
     const ended = season && seasonEnded(season, serverNow()) ? season : null;
-    const body = this.querySelector("[data-store-season-body]");
-    if (ended !== null && body !== null) {
-      // The placeholder keeps the surface's height, so nothing below jumps.
-      this.seasonPlaceholderHeight =
-        body.getBoundingClientRect().height || null;
-      // Focus in the cards would be lost with them: move it to the strip.
-      if (body.contains(document.activeElement)) {
-        void this.updateComplete.then(() =>
-          this.querySelector<HTMLElement>(
-            "[data-store-surface-strip]",
-          )?.focus(),
-        );
-      }
-    }
+    if (ended !== null) this.prepareSeasonPlaceholder();
     this.redrawForCatalogChange();
     if (!this.catalogUpToDate()) {
       this.catalogRefetch.start(
@@ -2456,6 +2443,22 @@ export class StoreModal extends BaseModal {
         true,
       );
     }
+  }
+
+  /**
+   * The season surface is turning into its placeholder (at its end timer,
+   * or overdue): the placeholder keeps the surface's height, so nothing
+   * below jumps, and focus in the cards, lost with them, moves to the strip
+   * (UX§5.2, §12b).
+   */
+  private prepareSeasonPlaceholder(): void {
+    const body = this.querySelector("[data-store-season-body]");
+    if (body === null) return;
+    this.seasonPlaceholderHeight = body.getBoundingClientRect().height || null;
+    if (!body.contains(document.activeElement)) return;
+    void this.updateComplete.then(() =>
+      this.querySelector<HTMLElement>("[data-store-surface-strip]")?.focus(),
+    );
   }
 
   /**
@@ -2469,6 +2472,7 @@ export class StoreModal extends BaseModal {
     if (!season || !seasonEnded(season, serverNow())) return;
     const period = seasonPeriodKey(season);
     if (this.catalogRefetch.state(period) === "none") {
+      this.prepareSeasonPlaceholder();
       this.catalogRefetch.start([period], false);
     }
   }
@@ -2502,6 +2506,10 @@ export class StoreModal extends BaseModal {
     // (a "Leaving" foot that starts now, say).
     for (const card of this.querySelectorAll<CosmeticCard>("cosmetic-card")) {
       card.requestUpdate();
+    }
+    // Effects filters its own list: an item that just closed leaves it too.
+    for (const grid of this.querySelectorAll<LitElement>("effects-grid")) {
+      grid.requestUpdate();
     }
     this.requestUpdate();
   }
@@ -2724,9 +2732,11 @@ export class StoreModal extends BaseModal {
             : nothing
         }
         ${
-          seasonGroups.length === 0 && limited.length === 0
-            ? this.renderSurfaceLine(translateText("store.last_chance_empty"))
-            : this.renderSeasonGrid(seasonGroups, false)
+          seasonGroups.length > 0
+            ? this.renderSeasonGrid(seasonGroups, false)
+            : limited.length === 0
+              ? this.renderSurfaceLine(translateText("store.last_chance_empty"))
+              : nothing
         }
       </div>
       ${this.renderPackDialog()}`;

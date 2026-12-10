@@ -15,6 +15,8 @@ import {
   ResolvedCosmetic,
   translateCosmetic,
 } from "../Cosmetics";
+import { serverNow } from "../ServerClock";
+import { availableAt } from "../StoreAvailability";
 import {
   EFFECTS_KEY,
   USER_SETTINGS_CHANGED_EVENT,
@@ -222,7 +224,11 @@ export class EffectsGrid extends LitElement {
         this.matchesSearch(r),
     );
     if (this.mode === "purchase") {
-      return ofType.filter((r) => r.relationship === "purchasable");
+      // An item whose window has closed leaves the list at once (UX§5.1).
+      const now = serverNow();
+      return ofType.filter(
+        (r) => r.relationship === "purchasable" && availableAt(r.cosmetic, now),
+      );
     }
     return ofType.filter((r) => r.relationship === "owned");
   }
