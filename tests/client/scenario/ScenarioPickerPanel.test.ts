@@ -286,6 +286,25 @@ describe("<scenario-picker-panel>", () => {
     expect(selections).toEqual([]);
   });
 
+  it("says it has a pick from the click until a reset", async () => {
+    let resolve!: (v: unknown) => void;
+    picker.downloadPlayableScenario.mockReturnValue(
+      new Promise((r) => (resolve = r)),
+    );
+    const el = await panel(true);
+    el.lobby = true;
+    expect(el.hasPick()).toBe(false);
+    await click(el, "[data-scenarios-toggle]");
+    await click(el, '[data-scenario-tab="shared"]');
+    await click(el, `[data-scenario-id="${published(1).id}"]`);
+
+    // Still downloading.
+    expect(el.hasPick()).toBe(true);
+    el.reset();
+    expect(el.hasPick()).toBe(false);
+    resolve("request_failed");
+  });
+
   it("says why a pick can't be played", async () => {
     picker.downloadPlayableScenario.mockResolvedValue("hash");
     const el = await panel();

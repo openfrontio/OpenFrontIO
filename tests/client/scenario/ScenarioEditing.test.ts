@@ -32,6 +32,8 @@ import {
 import {
   IMPASSABLE,
   land,
+  type MapNation,
+  MAX_NATIONS,
   newScenarioDocument,
   resizeScenarioDocument,
   type ScenarioConfig,
@@ -194,11 +196,8 @@ function expectEngineHolds(runner: GameRunner, doc: ScenarioDocument): void {
   expect(state.owners).toEqual(
     Array.from(doc.owners, (o) => (o === 0 ? null : doc.nations[o - 1].id)),
   );
-  // A spawn is the document's alone.
   expect(state.nations).toEqual(
-    doc.nations
-      .map(({ spawn: _, ...n }) => n)
-      .sort((a, b) => a.id.localeCompare(b.id)),
+    [...doc.nations].sort((a, b) => a.id.localeCompare(b.id)),
   );
   expect(state.structures).toEqual(doc.structures);
   expect(state.warships).toEqual(doc.warships);
@@ -591,61 +590,93 @@ test("an edit that can't apply changes nothing", () => {
   expect(editor.canUndo()).toBe(false);
 });
 
-describe("spawn points", () => {
-  test("set and cleared in one undo step each, and never sent to the engine", async () => {
+function mapNation(id: string, spawn: number | null): MapNation {
+  return { id, name: id.slice(0, 4), flag: null, spawn };
+}
+
+describe("map nations", () => {
+  test("added, moved, renamed and removed in one undo step each, and never sent to the engine", async () => {
     const doc = built();
     const original = copy(doc);
     const live = await replayed(doc);
     const editor = new DocumentEditor(doc, live.send);
     const sent = live.sent.length;
-    // Anywhere on land, owned by the nation or not.
-    editor.apply({ type: "set_spawn", id: "WESTNAT1", tile: tile(30, 70) });
-    editor.commit();
-    editor.apply({ type: "set_spawn", id: "NOLAND01", tile: tile(100, 35) });
-    editor.commit();
-    expect(doc.nations.map((n) => n.spawn)).toEqual([
-      tile(30, 70),
-      undefined,
-      tile(100, 35),
+    // Anywhere on land, owned by a nation or not.
+    applySteps(editor, [
+      [{ type: "add_map_nation", nation: mapNation("MAPNAT01", tile(30, 70)) }],
+      [
+        {
+          type: "add_map_nation",
+          nation: mapNation("MAPNAT02", tile(100, 35)),
+        },
+      ],
+      [
+        {
+          type: "add_map_nation",
+          nation: mapNation("MAPNAT03", tile(160, 85)),
+          index: 0,
+        },
+      ],
     ]);
-    const placed = copy(doc);
-    expect(copy(doc)).toEqual(doc);
-    editor.apply({ type: "set_spawn", id: "WESTNAT1", tile: tile(40, 80) });
-    editor.commit();
-    editor.apply({ type: "set_spawn", id: "NOLAND01", tile: null });
-    editor.commit();
-    expect(doc.nations.map((n) => n.spawn)).toEqual([
-      tile(40, 80),
-      undefined,
-      undefined,
+    expect(doc.mapNations.map((n) => n.id)).toEqual([
+      "MAPNAT03",
+      "MAPNAT01",
+      "MAPNAT02",
     ]);
-    expect("spawn" in doc.nations[2]).toBe(false);
+    const added = copy(doc);
+    expect(added).toEqual(doc);
+    applySteps(editor, [
+      [{ type: "set_map_nation", id: "MAPNAT01", spawn: tile(40, 80) }],
+      [{ type: "set_map_nation", id: "MAPNAT02", name: "Alpha", flag: "de" }],
+      [{ type: "remove_map_nation", id: "MAPNAT03" }],
+    ]);
+    expect(doc.mapNations).toEqual([
+      mapNation("MAPNAT01", tile(40, 80)),
+      { id: "MAPNAT02", name: "Alpha", flag: "de", spawn: tile(100, 35) },
+    ]);
     expect(live.sent.length).toBe(sent);
     expectEngineHolds(live.runner, doc);
 
     editor.undo();
+    expect(doc.mapNations.map((n) => n.id)).toEqual([
+      "MAPNAT03",
+      "MAPNAT01",
+      "MAPNAT02",
+    ]);
     editor.undo();
-    expect(doc).toEqual(placed);
+    editor.undo();
+    expect(doc).toEqual(added);
+    editor.undo();
     editor.undo();
     editor.undo();
     expect(doc).toEqual(original);
-    editor.redo();
-    editor.redo();
-    expect(doc).toEqual(placed);
+    for (let i = 0; i < 6; i++) editor.redo();
+    expect(doc.mapNations.map((n) => n.name)).toEqual(["MAPN", "Alpha"]);
     expect(live.sent.length).toBe(sent);
   });
 
-  test("goes with its land, and undo brings both back", async () => {
+  test("loses its spawn with its land, and undo brings both back", async () => {
     const doc = built();
     const live = await replayed(doc);
     const editor = new DocumentEditor(doc, live.send);
     applySteps(editor, [
-      [{ type: "set_spawn", id: "WESTNAT1", tile: tile(30, 70) }],
-      [{ type: "set_spawn", id: "EASTNAT1", tile: tile(160, 85) }],
-      [{ type: "set_spawn", id: "NOLAND01", tile: tile(100, 35) }],
+      [{ type: "add_map_nation", nation: mapNation("MAPNAT01", tile(30, 70)) }],
+      [
+        {
+          type: "add_map_nation",
+          nation: mapNation("MAPNAT02", tile(160, 85)),
+        },
+      ],
+      [
+        {
+          type: "add_map_nation",
+          nation: mapNation("MAPNAT03", tile(100, 35)),
+        },
+      ],
+      [{ type: "add_map_nation", nation: mapNation("MAPNAT04", tile(90, 90)) }],
     ]);
     const before = copy(doc);
-    // Elevation only keeps a spawn; water and mountain take one away.
+    // Elevation keeps a map nation's spawn; water and mountain clear it.
     applySteps(editor, [
       [
         {
@@ -655,7 +686,9 @@ describe("spawn points", () => {
         },
       ],
     ]);
-    expect(doc.nations[1].spawn).toBe(tile(160, 85));
+    expect(doc.mapNations.map((n) => n.spawn)).toEqual(
+      before.mapNations.map((n) => n.spawn),
+    );
     applySteps(editor, [
       [
         {
@@ -670,10 +703,12 @@ describe("spawn points", () => {
         },
       ],
     ]);
-    expect(doc.nations.map((n) => n.spawn)).toEqual([
-      undefined,
-      tile(160, 85),
-      undefined,
+    // The nations all stay, in their places.
+    expect(doc.mapNations).toEqual([
+      mapNation("MAPNAT01", null),
+      mapNation("MAPNAT02", tile(160, 85)),
+      mapNation("MAPNAT03", null),
+      mapNation("MAPNAT04", tile(90, 90)),
     ]);
     expectEngineHolds(live.runner, doc);
 
@@ -683,46 +718,134 @@ describe("spawn points", () => {
     expectEngineHolds(live.runner, doc);
   });
 
-  test("a nation removed and brought back keeps its spawn", () => {
+  test("are apart from the scenario's nations", () => {
+    const doc = built();
+    const editor = new DocumentEditor(doc, () => {});
+    // A map nation may have a scenario nation's id and name, as a format 1
+    // document's become.
+    applySteps(editor, [
+      [
+        {
+          type: "add_map_nation",
+          nation: { ...mapNation("WESTNAT1", tile(30, 70)), name: "West" },
+        },
+      ],
+    ]);
+    const mapNations = structuredClone(doc.mapNations);
+    applySteps(editor, [
+      [{ type: "set_nation", id: "WESTNAT1", name: "Western", flag: "fr" }],
+      [{ type: "remove_nation", id: "WESTNAT1" }],
+      [{ type: "add_nation", nation: nation("NEWNAT01") }],
+    ]);
+    expect(doc.mapNations).toEqual(mapNations);
+    const nations = structuredClone(doc.nations);
+    applySteps(editor, [
+      [{ type: "set_map_nation", id: "WESTNAT1", name: "Other", flag: "de" }],
+      [{ type: "add_map_nation", nation: mapNation("MAPNAT01", tile(40, 80)) }],
+      [{ type: "remove_map_nation", id: "WESTNAT1" }],
+    ]);
+    expect(doc.nations).toEqual(nations);
+  });
+
+  test("only on land, with a valid name, a new id and room in the list", () => {
     const doc = built();
     const editor = new DocumentEditor(doc, () => {});
     applySteps(editor, [
-      [{ type: "set_spawn", id: "WESTNAT1", tile: tile(30, 70) }],
-      [{ type: "remove_nation", id: "WESTNAT1" }],
+      [{ type: "add_map_nation", nation: mapNation("MAPNAT01", tile(30, 70)) }],
     ]);
-    editor.undo();
-    expect(doc.nations[0].spawn).toBe(tile(30, 70));
-  });
-
-  test("only on land, and only for a nation", () => {
-    const doc = built();
     const original = copy(doc);
-    const editor = new DocumentEditor(doc, () => {});
+    const undoable = editor.canUndo();
     const bad: Edit[] = [
-      { type: "set_spawn", id: "WESTNAT1", tile: tile(0, 0) },
-      { type: "set_spawn", id: "WESTNAT1", tile: tile(96, 50) },
-      { type: "set_spawn", id: "WESTNAT1", tile: W * H },
-      { type: "set_spawn", id: "NOBODY01", tile: tile(30, 70) },
+      { type: "add_map_nation", nation: mapNation("MAPNAT02", tile(0, 0)) },
+      { type: "add_map_nation", nation: mapNation("MAPNAT02", tile(96, 50)) },
+      { type: "add_map_nation", nation: mapNation("MAPNAT02", W * H) },
+      { type: "add_map_nation", nation: mapNation("MAPNAT01", tile(40, 80)) },
       {
-        type: "add_nation",
-        nation: nation("SEAFARER", { spawn: tile(0, 0) }),
+        type: "add_map_nation",
+        nation: mapNation("MAPNAT02", tile(40, 80)),
+        index: 2,
       },
+      {
+        type: "add_map_nation",
+        nation: { ...mapNation("MAPNAT02", tile(40, 80)), name: "" },
+      },
+      { type: "set_map_nation", id: "MAPNAT01", spawn: tile(0, 0) },
+      { type: "set_map_nation", id: "MAPNAT01", name: "" },
+      { type: "set_map_nation", id: "NOBODY01", name: "Alpha" },
+      { type: "remove_map_nation", id: "NOBODY01" },
     ];
     for (const edit of bad) expect(() => editor.apply(edit)).toThrow();
     expect(doc).toEqual(original);
-    expect(editor.canUndo()).toBe(false);
+    expect(editor.canUndo()).toBe(undoable);
+
+    for (let i = 2; i <= MAX_NATIONS; i++) {
+      editor.apply({
+        type: "add_map_nation",
+        nation: mapNation(`MAPN${String(i).padStart(4, "0")}`, tile(40, 80)),
+      });
+    }
+    expect(() =>
+      editor.apply({
+        type: "add_map_nation",
+        nation: mapNation("ONEMORE1", tile(40, 80)),
+      }),
+    ).toThrow(/at most/);
   });
 
-  test("moves with its tile when the map is resized, and goes when its tile does", () => {
+  test("one with no spawn yet stays through terrain and resizing, and undo takes its spawn away again", async () => {
     const doc = built();
-    doc.nations[0].spawn = tile(30, 70);
-    doc.nations[1].spawn = tile(170, 85);
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    const unplaced: MapNation = { ...mapNation("MAPNAT01", 0), spawn: null };
+    applySteps(editor, [
+      [{ type: "add_map_nation", nation: unplaced }],
+      // All of it water: nothing to take away.
+      [
+        {
+          type: "set_terrain",
+          tiles: rect(0, 0, W, H),
+          terrain: rect(0, 0, W, H).map(() => WATER),
+        },
+      ],
+    ]);
+    expect(doc.mapNations).toEqual([unplaced]);
+    expect(resizeScenarioDocument(doc, 160, 120).mapNations).toEqual([
+      unplaced,
+    ]);
+    editor.undo();
+
+    applySteps(editor, [
+      [{ type: "set_map_nation", id: "MAPNAT01", spawn: tile(40, 80) }],
+    ]);
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+    editor.undo();
+    expect(doc.mapNations).toEqual([unplaced]);
+    editor.redo();
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+  });
+
+  test("moves with its tile when the map is resized, and loses its spawn when its tile goes", () => {
+    const doc = built();
+    doc.mapNations = [
+      mapNation("MAPNAT01", tile(30, 70)),
+      mapNation("MAPNAT02", tile(170, 85)),
+      mapNation("MAPNAT03", tile(40, 125)),
+    ];
     const cropped = resizeScenarioDocument(doc, 160, 120);
-    expect(cropped.nations[0].spawn).toBe(70 * 160 + 30);
-    expect("spawn" in cropped.nations[1]).toBe(false);
+    expect(cropped.mapNations).toEqual([
+      mapNation("MAPNAT01", 70 * 160 + 30),
+      mapNation("MAPNAT02", null),
+      mapNation("MAPNAT03", null),
+    ]);
     expect(copy(cropped)).toEqual(cropped);
     const grown = resizeScenarioDocument(doc, 240, 200);
-    expect(grown.nations[1].spawn).toBe(85 * 240 + 170);
+    expect(grown.mapNations.map((n) => n.spawn)).toEqual([
+      70 * 240 + 30,
+      85 * 240 + 170,
+      125 * 240 + 40,
+    ]);
+    // The scenario's nations all stay.
+    expect(cropped.nations).toEqual(doc.nations);
   });
 });
 

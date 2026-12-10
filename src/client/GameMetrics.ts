@@ -22,6 +22,9 @@ import { reportMeasurement } from "./Telemetry";
  * - ws_rtt: ping → pong round trip over the game WebSocket. The client pings
  *   every 5s, so a window holds ~6 samples. Includes any time the pong waits
  *   behind other work on the client's main thread. Multiplayer only.
+ *
+ * Plus gpu_mem_mb, a single value: the renderer's estimated GPU memory at
+ * flush time (see render/gl/utils/GpuMemory.ts), when gpuMB is set.
  */
 
 const FLUSH_INTERVAL_MS = 30_000;
@@ -53,6 +56,7 @@ export class GameMetrics {
   private roundTrip: number[] = [];
   private lastFrameAt: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  gpuMB: (() => number) | null = null;
 
   constructor(
     private readonly gameID: string,
@@ -111,6 +115,8 @@ export class GameMetrics {
       samples.length = 0;
     }
     if (Object.keys(values).length === 0) return;
+    const gpuMB = this.gpuMB?.();
+    if (gpuMB !== undefined && gpuMB > 0) values.gpu_mem_mb = gpuMB;
     reportMeasurement("game_perf", values, {
       gameID: this.gameID,
       clientID: this.clientID ?? "",

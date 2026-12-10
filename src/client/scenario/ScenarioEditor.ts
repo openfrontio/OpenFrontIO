@@ -8,11 +8,12 @@
  * HUD layers as in game. Resizing the map rebuilds the engine.
  *
  * Two tabs split the tools by what a published map keeps. The Terrain tab
- * has the terrain brush, the spawn tool, the map size and the nations'
- * names, flags and spawns, with a marker at every nation's spawn and the
- * territory and units hidden. The Scenario tab has the territory brush, the
- * units tool, the nations' troops, gold, playable and allies, and the
- * settings panel.
+ * has the terrain brush (with the map size) and the map's nations, with a
+ * marker at each one's spawn and the territory and units hidden; its Play
+ * starts a game on the map. The Scenario tab has the scenario's nations,
+ * whose territory the brush paints, the units tool and the settings panel.
+ * The two nation lists are apart: neither changes the other. One panel, top
+ * right, holds the tab's tools.
  */
 
 import { SetNationCommandSchema } from "@openfront/engine-api/EditorCommands";
@@ -44,6 +45,7 @@ import "../hud/layers/PlayerInfoOverlay";
 import type { PlayerInfoOverlay } from "../hud/layers/PlayerInfoOverlay";
 import { showInGameAlert } from "../InGameModal";
 import { MouseMoveEvent } from "../InputHandler";
+import type { JoinLobbyEvent } from "../Main";
 import { fallbackPlayerName } from "../PlayerName";
 import {
   applyGraphicsOverrides,
@@ -88,12 +90,14 @@ import {
   isOwnable,
   isScenarioSize,
   land,
-  mapNationTiles,
+  type MapNation,
+  MapNationSchema,
   MAX_NATIONS,
   MAX_SIDE,
   MAX_WARSHIPS,
   MAX_ELEVATION,
   MIN_SIDE,
+  newMapNation,
   newNation,
   newScenarioDocument,
   resizeScenarioDocument,
@@ -109,6 +113,7 @@ import { scenarioEditorHash } from "./ScenarioEditorRoute";
 import {
   exportScenario,
   isMapName,
+  mapNationsMatch,
   renderScenarioThumbnail,
 } from "./ScenarioExport";
 import {
@@ -121,7 +126,11 @@ import {
   type ScenarioApiError,
   ScenarioSaver,
 } from "./ScenariosApi";
-import { scenarioGameStart } from "./ScenarioStart";
+import {
+  mapGameStart,
+  type ScenarioPlayer,
+  scenarioGameStart,
+} from "./ScenarioStart";
 import {
   type BrushStroke,
   TerrainStroke,
@@ -135,10 +144,12 @@ const MAX_BRUSH_RADIUS = 50;
 /** How far, in CSS px, a finger moves before its touch is a stroke. */
 const TOUCH_SLOP = 8;
 
-// The spawn tool places the spawn of the nation picked in the nations panel.
-type Tool = "pan" | "terrain" | "territory" | "units" | "spawn";
+// Each tab's Nations tool: the spawn tool adds the map's nations and places
+// their spawns, and the territory brush paints the scenario's.
+type Tool = "terrain" | "territory" | "units" | "spawn";
 type TerrainKind = "water" | "land" | "impassable";
 type NationFields = Omit<Extract<Edit, { type: "set_nation" }>, "type" | "id">;
+type MapNationFields = Partial<Pick<MapNation, "name" | "flag">>;
 
 /**
  * The Terrain tab edits what a published map keeps; the Scenario tab what
@@ -148,39 +159,36 @@ export type EditorTab = "terrain" | "scenario";
 
 /** Each tab's tools, in the order the tools panel lists them. */
 export const TAB_TOOLS: Record<EditorTab, readonly Tool[]> = {
-  terrain: ["pan", "terrain", "spawn"],
-  scenario: ["pan", "territory", "units"],
+  terrain: ["terrain", "spawn"],
+  scenario: ["territory", "units"],
 };
 
-/** The tool to keep on `tab`: the current one if the tab has it, else pan. */
+/**
+ * The tool to keep on `tab`: the current one if the tab has it, Nations if
+ * Nations was picked, else the tab's first.
+ */
 export function toolOnTab(tool: Tool, tab: EditorTab): Tool {
-  return TAB_TOOLS[tab].includes(tool) ? tool : "pan";
+  if (TAB_TOOLS[tab].includes(tool)) return tool;
+  if (tool === "spawn") return "territory";
+  if (tool === "territory") return "spawn";
+  return TAB_TOOLS[tab][0];
 }
 
-/** A nation's marker on the Terrain tab, where it starts on the map. */
+/** A map nation's marker on the Terrain tab, at its spawn. */
 export interface SpawnMarker {
   id: string;
   name: string;
-  tile: number;
-  /** Its spawn; else where a map starts it without one. */
-  placed: boolean;
+  /** Null until Set spawn places it: then it shows only while placing. */
+  tile: number | null;
 }
 
-/** The markers of the nations that start somewhere on the published map. */
+/** The markers of the map's nations. */
 export function spawnMarkers(doc: ScenarioDocument): SpawnMarker[] {
-  const tiles = mapNationTiles(doc);
-  return doc.nations.flatMap((n, i) =>
-    tiles[i] === -1
-      ? []
-      : [
-          {
-            id: n.id,
-            name: n.name,
-            tile: tiles[i],
-            placed: n.spawn !== undefined,
-          },
-        ],
-  );
+  return doc.mapNations.map(({ id, name, spawn }) => ({
+    id,
+    name,
+    tile: spawn,
+  }));
 }
 
 /**
@@ -202,11 +210,10 @@ const UNIT_REACH = 10;
 const MAX_STRUCTURE_LEVEL = 100;
 
 const TOOL_NAMES: Record<Tool, string> = {
-  pan: "scenario_editor.tool_pan",
   terrain: "scenario_editor.tool_terrain",
-  territory: "scenario_editor.tool_territory",
+  territory: "scenario_editor.tool_nations",
   units: "scenario_editor.tool_units",
-  spawn: "scenario_editor.tool_spawn",
+  spawn: "scenario_editor.tool_nations",
 };
 
 const UNIT_NAMES: Record<UnitPick, string> = {
@@ -324,7 +331,7 @@ export class ScenarioEditor extends LitElement {
   @state() private stockSize: { width: number; height: number } | null = null;
   @state() private doc: ScenarioDocument | null = null;
   @state() private tab: EditorTab = "terrain";
-  @state() private tool: Tool = "pan";
+  @state() private tool: Tool = "terrain";
   @state() private terrainKind: TerrainKind = "land";
   @state() private elevation = 0;
   /** In tiles; 0 paints one tile. */
@@ -333,12 +340,18 @@ export class ScenarioEditor extends LitElement {
   @state() private structureLevel = 1;
   /** Why the units tool's last click placed nothing. */
   @state() private unitProblem: UnitProblem | null = null;
-  /** The spawn tool's last click was not on land. */
+  /** Set spawn's last click was not on land. */
   @state() private spawnProblem = false;
+  /** The map nation picked on the Terrain tab. */
+  @state() private mapNationId: string | null = null;
   /**
-   * The nation picked in the nations panel, which the territory brush
-   * paints (null, or a nation since removed, erases) and the units tool
-   * places warships for.
+   * After Set spawn: the picked map nation's marker follows the pointer, and
+   * a click on land puts its spawn there.
+   */
+  @state() private placingSpawn = false;
+  /**
+   * The scenario nation picked, which the territory brush paints (null, or
+   * a nation since removed, erases) and the units tool places warships for.
    */
   @state() private nationId: string | null = null;
   /** The Play button's menu: the nations to play as, or why there are none. */
@@ -392,8 +405,11 @@ export class ScenarioEditor extends LitElement {
    * The units tool's press, which places or removes on release unless
    * it moved (a drag pans) or a second finger came (a pinch).
    */
-  private pendingClick: { pointerId: number; x: number; y: number } | null =
-    null;
+  private pendingClick: {
+    pointerId: number;
+    x: number;
+    y: number;
+  } | null = null;
   /** Where the pointer is over the map, in CSS px; null when off it. */
   private hover: { x: number; y: number } | null = null;
   /** The spawn markers, and the editor and revision they were listed at. */
@@ -762,6 +778,38 @@ export class ScenarioEditor extends LitElement {
     this.requestUpdate();
   }
 
+  /** The map nation picked on the Terrain tab, unless removed since. */
+  private selectedMapNation(): MapNation | null {
+    return this.doc?.mapNations.find((n) => n.id === this.mapNationId) ?? null;
+  }
+
+  /** The map nation Set spawn is placing: the picked one, unless removed. */
+  private placingNation(): MapNation | null {
+    return this.placingSpawn ? this.selectedMapNation() : null;
+  }
+
+  private pickMapNation(id: string | null): void {
+    if (id !== this.mapNationId) this.placingSpawn = false;
+    this.mapNationId = id;
+    this.spawnProblem = false;
+  }
+
+  /**
+   * Changes the map nation's name or flag as one undo step. Values that
+   * change nothing or that the schema rejects put the inputs back.
+   */
+  private setMapNation(nation: MapNation, fields: MapNationFields): void {
+    const keys = Object.keys(fields) as (keyof MapNationFields)[];
+    if (
+      keys.every((k) => fields[k] === nation[k]) ||
+      !MapNationSchema.safeParse({ ...nation, ...fields }).success
+    ) {
+      this.requestUpdate();
+      return;
+    }
+    this.applyEdit({ type: "set_map_nation", id: nation.id, ...fields });
+  }
+
   private addNation(): void {
     const doc = this.doc;
     if (doc === null || doc.nations.length >= MAX_NATIONS) return;
@@ -794,6 +842,11 @@ export class ScenarioEditor extends LitElement {
       this.publishDialog = false;
       return;
     }
+    if (this.placingSpawn && e.key === "Escape") {
+      this.placingSpawn = false;
+      this.spawnProblem = false;
+      return;
+    }
     const t = e.target;
     // A text field keeps its keys, undo included. Other controls (a select,
     // a checkbox, a slider) keep only the brackets, so undo still works
@@ -823,8 +876,13 @@ export class ScenarioEditor extends LitElement {
   // ---- Test play ----
 
   private onPlay(): void {
+    // The Terrain tab plays the map, with no nation to pick.
+    if (this.tab === "terrain") {
+      this.playMap();
+      return;
+    }
     const playable = this.doc?.nations.filter((n) => n.playable) ?? [];
-    if (playable.length === 1) void this.testPlay(playable[0].id);
+    if (playable.length === 1) this.playScenario(playable[0].id);
     else this.playMenu = !this.playMenu;
     // The two open in the same place.
     if (this.playMenu) this.settingsOpen = false;
@@ -841,8 +899,12 @@ export class ScenarioEditor extends LitElement {
     this.tool = toolOnTab(this.tool, tab);
     this.unitProblem = null;
     this.spawnProblem = false;
-    // The settings apply only to a scenario.
-    if (tab === "terrain") this.settingsOpen = false;
+    this.placingSpawn = false;
+    // The settings and the play menu's nations are a scenario's.
+    if (tab === "terrain") {
+      this.settingsOpen = false;
+      this.playMenu = false;
+    }
     this.showScenarioPasses();
   }
 
@@ -916,13 +978,49 @@ export class ScenarioEditor extends LitElement {
     };
   }
 
+  /** Plays the document as a scenario, as `nationID`. */
+  private playScenario(nationID: string): void {
+    void this.testPlay(["scenario"], (bundle, _id, player) =>
+      scenarioGameStart(bundle, nationID, player),
+    );
+  }
+
   /**
-   * Plays the document as a singleplayer game, as `nationID`, from a bundle
-   * exported in memory (docs/ScenarioEditor.md, "Test play from the
-   * editor"). Leaving the game loads the page again on this draft, so the
-   * draft is saved first; the undo history doesn't survive it.
+   * Plays the document as a map: a singleplayer game on its terrain with
+   * its map nations, as the Solo modal starts one on a published map.
    */
-  private async testPlay(nationID: string): Promise<void> {
+  private playMap(): void {
+    const doc = this.doc;
+    if (doc === null || this.status !== "ready" || this.starting) return;
+    if (!isMapName(doc.meta.name)) {
+      void showInGameAlert(
+        translateText("scenario_editor.play_map_name_invalid"),
+      );
+      return;
+    }
+    // A stroke still open may take away the last land.
+    this.endStroke();
+    if (!doc.terrain.some(isOwnable)) {
+      void showInGameAlert(translateText("scenario_editor.play_map_no_land"));
+      return;
+    }
+    void this.testPlay(["map"], mapGameStart);
+  }
+
+  /**
+   * Plays the document as a singleplayer game, from a bundle of `kinds`
+   * exported in memory, which `start` starts (docs/ScenarioEditor.md, "Test
+   * play from the editor"). Leaving the game loads the page again on this
+   * draft, so the draft is saved first; the undo history doesn't survive it.
+   */
+  private async testPlay(
+    kinds: BundleKind[],
+    start: (
+      bundle: Uint8Array,
+      id: string,
+      player: ScenarioPlayer,
+    ) => Promise<JoinLobbyEvent>,
+  ): Promise<void> {
     const editor = this.editor;
     const worker = this.session?.worker ?? null;
     const id = this.draftId;
@@ -944,7 +1042,11 @@ export class ScenarioEditor extends LitElement {
         editor.doc,
         (c) => worker.editorCommand(c),
         // Unpublished: the draft's id, and no version yet.
-        { scenario: { id, version: 0 }, gitCommit: ClientEnv.gitCommit() },
+        {
+          scenario: { id, version: 0 },
+          gitCommit: ClientEnv.gitCommit(),
+          kinds,
+        },
       );
       const usernameInput = document.querySelector(
         "username-input",
@@ -953,7 +1055,7 @@ export class ScenarioEditor extends LitElement {
       const clanTag = new UserSettings().anonymizeToggle()
         ? null
         : (usernameInput?.getClanTag() ?? null);
-      const detail = await scenarioGameStart(bundle, nationID, {
+      const detail = await start(bundle, id, {
         username: name.name,
         clanTag,
       });
@@ -998,6 +1100,21 @@ export class ScenarioEditor extends LitElement {
     if (kinds.length === 0) return;
     if (this.publishMap && !isMapName(editor.doc.meta.name)) {
       void showInGameAlert(translateText("scenario_editor.map_name_invalid"));
+      return;
+    }
+    const unplaced = editor.doc.mapNations.find((n) => n.spawn === null);
+    if (this.publishMap && unplaced !== undefined) {
+      void showInGameAlert(
+        translateText("scenario_editor.map_nation_no_spawn", {
+          name: unplaced.name,
+        }),
+      );
+      return;
+    }
+    if (kinds.length > 1 && !mapNationsMatch(editor.doc)) {
+      void showInGameAlert(
+        translateText("scenario_editor.map_nations_mismatch"),
+      );
       return;
     }
     this.publishDialog = false;
@@ -1316,9 +1433,10 @@ export class ScenarioEditor extends LitElement {
   // ---- Pointer ----
 
   // With a brush tool, the primary button or a single finger paints.
-  // The other buttons and two fingers move the camera, as in pan mode.
-  // With the units and spawn tools, a click places or removes and a drag
-  // pans.
+  // The other buttons and two fingers move the camera. With the units
+  // tool, a click places or removes and a drag pans. With the spawn tool, a
+  // click picks the map nation whose marker it's on, or after Set spawn puts
+  // the picked one's spawn there, and a drag pans.
 
   private onPointerDown(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement;
@@ -1340,7 +1458,6 @@ export class ScenarioEditor extends LitElement {
           ? { pointerId: e.pointerId, x, y }
           : null;
     } else if (
-      this.tool !== "pan" &&
       e.button === 0 &&
       this.gestures?.active === false &&
       this.startStroke(e.pointerId, e.pointerType !== "touch", x, y, rect)
@@ -1465,8 +1582,17 @@ export class ScenarioEditor extends LitElement {
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      if (this.tool === "spawn") this.clickSpawn(click.x, click.y, rect);
-      else this.clickUnit(click.x, click.y, rect);
+      // A move under the slop still pans, which keeps the pressed point
+      // under the pointer: the release point is the one clicked.
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (this.tool === "units") this.clickUnit(x, y, rect);
+      else if (this.placingNation() !== null) {
+        this.placeSpawn(x, y, rect);
+      } else {
+        const marker = this.markerAt(x, y, rect);
+        if (marker !== null) this.pickMapNation(marker);
+      }
     }
     this.gestures?.up(e.pointerId);
     // A finger lifted leaves nothing to preview the brush under.
@@ -1498,20 +1624,76 @@ export class ScenarioEditor extends LitElement {
     this.applyEdit(result);
   }
 
-  /** The spawn tool's click at (x, y): the selected nation's spawn. */
-  private clickSpawn(x: number, y: number, rect: DOMRect): void {
+  /** The tile under (x, y), or null off the map. */
+  private tileAt(x: number, y: number, rect: DOMRect): number | null {
     const doc = this.doc;
     const camera = this.camera;
-    const nation = this.selectedNation();
-    if (doc === null || camera === null || nation === null) return;
+    if (doc === null || camera === null) return null;
     const world = camera.worldAt(x, y, rect.width, rect.height);
     const tx = Math.floor(world.x);
     const ty = Math.floor(world.y);
-    if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
-    const tile = ty * doc.width + tx;
+    if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return null;
+    return ty * doc.width + tx;
+  }
+
+  /** The map nation whose marker is nearest (x, y), if one is in reach. */
+  private markerAt(x: number, y: number, rect: DOMRect): string | null {
+    const doc = this.doc;
+    const camera = this.camera;
+    if (doc === null || camera === null) return null;
+    // A marker is at least 12px across, as placeSpawnMarkers draws it.
+    const reach = Math.max(UNIT_REACH, Math.max(12, camera.zoom) / 2);
+    let best: string | null = null;
+    let bestDistance = reach;
+    for (const n of doc.mapNations) {
+      if (n.spawn === null) continue;
+      const mx =
+        ((n.spawn % doc.width) + 0.5 - camera.x) * camera.zoom + rect.width / 2;
+      const my =
+        (Math.floor(n.spawn / doc.width) + 0.5 - camera.y) * camera.zoom +
+        rect.height / 2;
+      const distance = Math.hypot(x - mx, y - my);
+      // On a tie the later marker wins, as it's drawn on top, but the
+      // picked one is drawn above them all.
+      if (
+        distance < bestDistance ||
+        (distance === bestDistance &&
+          (best === null || best !== this.mapNationId))
+      ) {
+        bestDistance = distance;
+        best = n.id;
+      }
+    }
+    return best;
+  }
+
+  /** Adds a map nation with no spawn yet, and picks it. */
+  private addMapNation(): void {
+    const doc = this.doc;
+    if (doc === null || doc.mapNations.length >= MAX_NATIONS) return;
+    const nation = newMapNation(doc, (n) =>
+      translateText("scenario_editor.new_nation_name", { n }),
+    );
+    this.applyEdit({ type: "add_map_nation", nation });
+    this.pickMapNation(nation.id);
+  }
+
+  /**
+   * Set spawn's click at (x, y): on land, puts the picked map nation's spawn
+   * there, which ends the Set spawn. Off the map or on water, it keeps
+   * waiting.
+   */
+  private placeSpawn(x: number, y: number, rect: DOMRect): void {
+    const doc = this.doc;
+    const nation = this.placingNation();
+    const tile = this.tileAt(x, y, rect);
+    if (doc === null || nation === null || tile === null) return;
     this.spawnProblem = !isOwnable(doc.terrain[tile]);
-    if (this.spawnProblem || nation.spawn === tile) return;
-    this.applyEdit({ type: "set_spawn", id: nation.id, tile });
+    if (this.spawnProblem) return;
+    this.placingSpawn = false;
+    if (nation.spawn !== tile) {
+      this.applyEdit({ type: "set_map_nation", id: nation.id, spawn: tile });
+    }
   }
 
   private setBrushRadius(radius: number): void {
@@ -1524,7 +1706,7 @@ export class ScenarioEditor extends LitElement {
     const camera = this.camera;
     const hover = this.hover;
     if (el === null) return;
-    if (this.tool === "pan" || hover === null || camera === null) {
+    if (hover === null || camera === null) {
       el.style.display = "none";
       return;
     }
@@ -1560,18 +1742,32 @@ export class ScenarioEditor extends LitElement {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const revision = this.editor?.revision;
-    const at = `${revision} ${camera.x} ${camera.y} ${camera.zoom} ${w} ${h}`;
+    // After Set spawn, the picked one's marker follows the pointer while
+    // it's over the map.
+    const placing = this.placingNation();
+    const follow =
+      placing !== null && this.hover !== null
+        ? { id: placing.id, ...this.hover }
+        : null;
+    const followAt =
+      follow === null ? "" : `${follow.id} ${follow.x} ${follow.y}`;
+    const at = `${revision} ${camera.x} ${camera.y} ${camera.zoom} ${w} ${h} ${followAt}`;
     if (at === this.spawnsPlacedAt) return;
     this.spawnsPlacedAt = at;
-    // A stroke can paint a spawn off land before the markers render again.
-    const spawns = new Map(doc.nations.map((n) => [n.id, n.spawn]));
+    // A stroke can take a map nation's land before the markers render again.
+    const spawns = new Map(doc.mapNations.map((n) => [n.id, n.spawn]));
     // At least a few pixels across, however far out the camera is.
     layer.style.setProperty("--spawn-size", `${Math.max(12, camera.zoom)}px`);
     for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
-      const tile = Number(el.dataset.tile);
-      el.hidden =
-        el.dataset.placed === "true" &&
-        spawns.get(el.dataset.spawnMarker!) !== tile;
+      const id = el.dataset.spawnMarker!;
+      if (follow?.id === id) {
+        el.hidden = !spawns.has(id);
+        el.style.transform = `translate(${follow.x}px, ${follow.y}px)`;
+        continue;
+      }
+      const tile = el.dataset.tile === "" ? null : Number(el.dataset.tile);
+      el.hidden = tile === null || spawns.get(id) !== tile;
+      if (tile === null) continue;
       const x = (tile % doc.width) + 0.5;
       const y = Math.floor(tile / doc.width) + 0.5;
       el.style.transform = `translate(${(x - camera.x) * camera.zoom + w / 2}px, ${(y - camera.y) * camera.zoom + h / 2}px)`;
@@ -1590,13 +1786,6 @@ export class ScenarioEditor extends LitElement {
     );
   }
 
-  private onDoubleClick(e: MouseEvent): void {
-    // With a brush tool, a double click is two dabs of paint.
-    if (this.tool !== "pan") return;
-    const el = e.currentTarget as HTMLElement;
-    this.camera?.fit(el.clientWidth, el.clientHeight);
-  }
-
   // ---- Render ----
 
   render() {
@@ -1605,21 +1794,16 @@ export class ScenarioEditor extends LitElement {
       <div class="fixed inset-0 z-[9000] bg-black text-white">
         <div id="scenario-editor-canvas" class="absolute inset-0"></div>
         <div
-          class="absolute inset-0 touch-none ${
-            this.tool === "pan"
-              ? "cursor-grab active:cursor-grabbing"
-              : "cursor-crosshair"
-          }"
+          class="absolute inset-0 touch-none cursor-crosshair"
           @pointerdown=${this.onPointerDown}
           @pointermove=${this.onPointerMove}
           @pointerup=${this.onPointerUp}
           @pointercancel=${this.onPointerCancel}
           @pointerleave=${() => (this.hover = null)}
           @wheel=${this.onWheel}
-          @dblclick=${this.onDoubleClick}
           @contextmenu=${(e: Event) => {
-            // The right button pans while a brush tool is out.
-            if (this.tool !== "pan") e.preventDefault();
+            // The right button pans, or moves the picked map nation.
+            e.preventDefault();
           }}
         ></div>
         ${
@@ -1642,7 +1826,6 @@ export class ScenarioEditor extends LitElement {
         ></player-info-overlay>
         ${this.status === "ready" ? this.renderBar() : nothing}
         ${this.status === "ready" ? this.renderTools() : nothing}
-        ${this.status === "ready" ? this.renderNations() : nothing}
         ${
           this.status === "ready" && this.publishDialog
             ? this.renderPublishDialog()
@@ -1671,12 +1854,11 @@ export class ScenarioEditor extends LitElement {
   }
 
   /**
-   * A marker at each nation's spawn, named, the picked one highlighted: a
-   * filled one for a spawn placed, a dashed ring where a map starts a nation
-   * without one. The frame loop places them (placeSpawnMarkers).
+   * A marker at each map nation's spawn, named, the picked one highlighted.
+   * The frame loop places them (placeSpawnMarkers).
    */
   private renderSpawnMarkers() {
-    const selected = this.selectedNation()?.id;
+    const selected = this.selectedMapNation()?.id;
     return html`
       <div
         id="scenario-editor-spawns"
@@ -1689,11 +1871,10 @@ export class ScenarioEditor extends LitElement {
           return html`<div
             class="absolute top-0 left-0 ${picked ? "z-10" : ""}"
             data-spawn-marker=${m.id}
-            data-tile=${m.tile}
-            data-placed=${m.placed}
+            data-tile=${m.tile ?? ""}
           >
             <div
-              class="absolute size-[var(--spawn-size)] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${ring} ${m.placed ? fill : "border-dashed"}"
+              class="absolute size-[var(--spawn-size)] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${ring} ${fill}"
             ></div>
             <span
               class="absolute top-[calc(var(--spawn-size)/2_+_2px)] -translate-x-1/2 whitespace-nowrap text-xs [text-shadow:0_0_3px_black] ${picked ? "font-semibold text-yellow-300" : "text-white"}"
@@ -2183,7 +2364,7 @@ export class ScenarioEditor extends LitElement {
                       html`<li>
                         <button
                           class="${button} w-full truncate text-left"
-                          @click=${() => void this.testPlay(n.id)}
+                          @click=${() => this.playScenario(n.id)}
                         >
                           ${n.name}
                         </button>
@@ -2225,8 +2406,8 @@ export class ScenarioEditor extends LitElement {
     const doomsday = config.doomsdayClock?.enabled === true;
     const overtime = config.overtime?.enabled === true;
     return html`
-      <!-- Inert while a test play starts, as the nations panel is. Above
-           the nations panel, which it overlaps on a narrow screen. -->
+      <!-- Inert while a test play starts, as the tools panel is. Above
+           the tools panel, which it overlaps on a narrow screen. -->
       <div
         class="absolute top-14 left-1/2 z-10 flex max-h-[calc(100%-4.5rem)] w-72 -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
@@ -2421,6 +2602,10 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
+  /**
+   * The one panel, top right: the tab's tools as tabs, undo and redo, and
+   * the picked tool's options. Each tab's Nations tool lists its nations.
+   */
   private renderTools() {
     const editor = this.editor!;
     const button =
@@ -2433,17 +2618,28 @@ export class ScenarioEditor extends LitElement {
       >
         ${translateText(label)}
       </button>`;
-    const tool = (t: Tool, label: string) =>
-      choice(t, this.tool, label, () => (this.tool = t));
+    const tool = (t: Tool) =>
+      html`<button
+        class="flex-1 border-b-2 border-transparent px-2 py-1 font-semibold text-zinc-400 hover:text-zinc-100 aria-pressed:border-blue-500 aria-pressed:text-white"
+        aria-pressed=${t === this.tool}
+        @click=${() => {
+          this.tool = t;
+          this.placingSpawn = false;
+        }}
+      >
+        ${translateText(TOOL_NAMES[t])}
+      </button>`;
     const kind = (k: TerrainKind, label: string) =>
       choice(k, this.terrainKind, label, () => (this.terrainKind = k));
     return html`
+      <!-- Inert while a test play starts, whose export reads the document:
+           applyEdit ignores edits then, and an input mustn't show one. -->
       <div
-        class="absolute bottom-2 left-2 flex w-64 flex-col gap-2 rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
+        class="absolute top-14 right-2 flex max-h-[calc(100%-4.5rem)] w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
       >
-        <div class="flex gap-1">
-          ${TAB_TOOLS[this.tab].map((t) => tool(t, TOOL_NAMES[t]))}
+        <div class="flex border-b border-zinc-700">
+          ${TAB_TOOLS[this.tab].map(tool)}
         </div>
         <div class="flex gap-1">
           <button
@@ -2488,37 +2684,39 @@ export class ScenarioEditor extends LitElement {
                       </label>`
                     : nothing
                 }
+                ${this.renderBrushSize()} ${this.renderMapSize()}
               `
+            : nothing
+        }
+        ${this.tool === "spawn" ? this.renderMapNations() : nothing}
+        ${
+          this.tool === "territory"
+            ? html`${this.renderBrushSize()} ${this.renderNations()}`
             : nothing
         }
         ${this.tool === "units" ? this.renderUnitTool() : nothing}
-        ${this.tool === "spawn" ? this.renderSpawnTool() : nothing}
-        ${
-          this.tool === "terrain" || this.tool === "territory"
-            ? html`
-                <label
-                  class="flex flex-col gap-1"
-                  title=${translateText("scenario_editor.brush_size_keys")}
-                >
-                  ${translateText("scenario_editor.brush_size", {
-                    value: this.brushRadius,
-                  })}
-                  <input
-                    type="range"
-                    min="0"
-                    max=${MAX_BRUSH_RADIUS}
-                    .value=${String(this.brushRadius)}
-                    @input=${(e: Event) =>
-                      this.setBrushRadius(
-                        Number((e.target as HTMLInputElement).value),
-                      )}
-                  />
-                </label>
-              `
-            : nothing
-        }
-        ${this.tab === "terrain" ? this.renderMapSize() : nothing}
       </div>
+    `;
+  }
+
+  private renderBrushSize() {
+    return html`
+      <label
+        class="flex flex-col gap-1"
+        title=${translateText("scenario_editor.brush_size_keys")}
+      >
+        ${translateText("scenario_editor.brush_size", {
+          value: this.brushRadius,
+        })}
+        <input
+          type="range"
+          min="0"
+          max=${MAX_BRUSH_RADIUS}
+          .value=${String(this.brushRadius)}
+          @input=${(e: Event) =>
+            this.setBrushRadius(Number((e.target as HTMLInputElement).value))}
+        />
+      </label>
     `;
   }
 
@@ -2541,29 +2739,6 @@ export class ScenarioEditor extends LitElement {
           ${translateText("scenario_editor.resize")}
         </button>
       </div>
-    `;
-  }
-
-  /** Whose spawn the spawn tool places, and why a click placed none. */
-  private renderSpawnTool() {
-    const nation = this.selectedNation();
-    return html`
-      <p class=${nation === null ? "text-amber-300" : "text-zinc-400"}>
-        ${
-          nation === null
-            ? translateText("scenario_editor.spawn_no_nation")
-            : translateText("scenario_editor.spawn_tool_hint", {
-                nation: nation.name,
-              })
-        }
-      </p>
-      ${
-        this.spawnProblem
-          ? html`<p class="text-red-400">
-              ${translateText("scenario_editor.spawn_land")}
-            </p>`
-          : nothing
-      }
     `;
   }
 
@@ -2613,13 +2788,26 @@ export class ScenarioEditor extends LitElement {
       </label>
       ${
         warship
-          ? nation === null
-            ? nothing
-            : html`<p>
-                ${translateText("scenario_editor.warship_for", {
-                  nation: nation.name,
-                })}
-              </p>`
+          ? html`<label class="flex flex-col gap-1">
+              ${translateText("scenario_editor.warship_nation")}
+              <select
+                class="rounded bg-zinc-800 px-2 py-1 text-white"
+                @change=${(e: Event) => {
+                  this.nationId = (e.target as HTMLSelectElement).value || null;
+                  this.unitProblem = null;
+                }}
+              >
+                <option value="" .selected=${nation === null}>
+                  ${translateText("scenario_editor.no_nation")}
+                </option>
+                ${doc.nations.map(
+                  (n) =>
+                    html`<option value=${n.id} .selected=${n.id === nation?.id}>
+                      ${n.name}
+                    </option>`,
+                )}
+              </select>
+            </label>`
           : html`<label
               class="flex flex-col gap-1 ${levels ? "" : "opacity-50"}"
             >
@@ -2665,10 +2853,10 @@ export class ScenarioEditor extends LitElement {
   }
 
   /**
-   * The nations: picking one makes it what the territory brush paints, or
-   * nobody to erase, whose warships the units tool places and whose spawn
-   * the spawn tool places, and the picked one's fields are edited below the
-   * list.
+   * The scenario's nations, the Scenario tab's Nations tool. Picking one
+   * makes it what the territory brush paints, or nobody to erase, and whose
+   * warships the units tool places. The picked one's fields are edited
+   * below the list.
    */
   private renderNations() {
     const doc = this.doc!;
@@ -2689,85 +2877,189 @@ export class ScenarioEditor extends LitElement {
         </button>
       </li>`;
     return html`
-      <!-- Inert while a test play starts, whose export reads the document:
-           applyEdit ignores edits then, and an input mustn't show one. -->
       <div
-        class="absolute top-14 right-2 flex max-h-[calc(100%-4.5rem)] w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
-        ?inert=${this.starting}
+        class="flex items-center justify-between gap-2 border-t border-zinc-700 pt-2"
       >
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="font-semibold">
-            ${translateText("scenario_editor.nations", {
-              count: doc.nations.length,
-              max: MAX_NATIONS,
-            })}
-          </h2>
-          <button
-            class=${button}
-            ?disabled=${doc.nations.length >= MAX_NATIONS}
-            @click=${() => this.addNation()}
-          >
-            ${translateText("scenario_editor.add_nation")}
-          </button>
-        </div>
-        <ul class="flex max-h-60 shrink-0 flex-col gap-1 overflow-y-auto">
-          ${
-            // Nobody is the territory brush's eraser.
-            this.tab === "scenario"
-              ? pick(null, translateText("scenario_editor.nobody"))
-              : nothing
-          }
-          ${doc.nations.map((n) => pick(n.id, n.name))}
-        </ul>
-        ${selected === null ? nothing : this.renderNation(selected)}
+        <h2 class="font-semibold">
+          ${translateText("scenario_editor.nations", {
+            count: doc.nations.length,
+            max: MAX_NATIONS,
+          })}
+        </h2>
+        <button
+          class=${button}
+          ?disabled=${doc.nations.length >= MAX_NATIONS}
+          @click=${() => this.addNation()}
+        >
+          ${translateText("scenario_editor.add_nation")}
+        </button>
+      </div>
+      <ul class="flex max-h-60 shrink-0 flex-col gap-1 overflow-y-auto">
+        ${
+          // Nobody is the territory brush's eraser.
+          pick(null, translateText("scenario_editor.nobody"))
+        }
+        ${doc.nations.map((n) => pick(n.id, n.name))}
+      </ul>
+      ${selected === null ? nothing : this.renderNation(selected)}
+    `;
+  }
+
+  /**
+   * The map's nations, the Terrain tab's Nations tool, which adds them and
+   * places their spawns. Picking one, in the list or by its marker, edits it
+   * below the list.
+   */
+  private renderMapNations() {
+    const doc = this.doc!;
+    const selected = this.selectedMapNation();
+    const button =
+      "rounded px-2 py-1 disabled:opacity-50 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500";
+    return html`
+      <p class="text-zinc-400">
+        ${translateText("scenario_editor.spawn_add_hint")}
+      </p>
+      ${
+        this.spawnProblem
+          ? html`<p class="text-red-400">
+              ${translateText("scenario_editor.spawn_land")}
+            </p>`
+          : nothing
+      }
+      <div
+        class="flex items-center justify-between gap-2 border-t border-zinc-700 pt-2"
+      >
+        <h2 class="font-semibold">
+          ${translateText("scenario_editor.nations", {
+            count: doc.mapNations.length,
+            max: MAX_NATIONS,
+          })}
+        </h2>
+        <button
+          class=${button}
+          ?disabled=${doc.mapNations.length >= MAX_NATIONS}
+          @click=${() => this.addMapNation()}
+        >
+          ${translateText("scenario_editor.add_nation")}
+        </button>
+      </div>
+      ${
+        doc.mapNations.length === 0
+          ? html`<p class="text-zinc-400">
+              ${translateText("scenario_editor.map_nations_empty")}
+            </p>`
+          : html`<ul
+              class="flex max-h-60 shrink-0 flex-col gap-1 overflow-y-auto"
+            >
+              ${doc.mapNations.map(
+                (n) =>
+                  html`<li>
+                    <button
+                      class="${button} w-full truncate text-left"
+                      aria-pressed=${selected?.id === n.id}
+                      @click=${() => this.pickMapNation(n.id)}
+                    >
+                      ${n.name}
+                    </button>
+                  </li>`,
+              )}
+            </ul>`
+      }
+      ${selected === null ? nothing : this.renderMapNation(selected)}
+    `;
+  }
+
+  private renderMapNation(n: MapNation) {
+    const doc = this.doc!;
+    return html`
+      <div class="flex flex-col gap-2 border-t border-zinc-700 pt-2">
+        ${this.renderNameAndFlag(n, (fields) => this.setMapNation(n, fields))}
+        ${
+          n.spawn === null
+            ? html`<p class="text-amber-300">
+                ${translateText("scenario_editor.spawn_none")}
+              </p>`
+            : html`<p>
+                ${translateText("scenario_editor.spawn_at", {
+                  x: n.spawn % doc.width,
+                  y: Math.floor(n.spawn / doc.width),
+                })}
+              </p>`
+        }
+        <button
+          class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 aria-pressed:bg-blue-600 aria-pressed:hover:bg-blue-500"
+          aria-pressed=${this.placingSpawn}
+          @click=${() => {
+            this.placingSpawn = !this.placingSpawn;
+            this.spawnProblem = false;
+          }}
+        >
+          ${translateText("scenario_editor.spawn_set")}
+        </button>
+        ${
+          this.placingSpawn
+            ? html`<p class="text-zinc-400">
+                ${translateText("scenario_editor.spawn_set_hint")}
+              </p>`
+            : nothing
+        }
+        <button
+          class="rounded bg-red-700 px-2 py-1 hover:bg-red-600"
+          @click=${() => this.applyEdit({ type: "remove_map_nation", id: n.id })}
+        >
+          ${translateText("scenario_editor.remove_nation")}
+        </button>
       </div>
     `;
   }
 
-  private renderNation(n: ScenarioNation) {
+  /** A nation's name and flag inputs, which `set` changes. */
+  private renderNameAndFlag(
+    n: { name: string; flag: string | null },
+    set: (fields: MapNationFields) => void,
+  ) {
     const input = "rounded bg-zinc-800 px-2 py-1 text-white";
-    const target = (e: Event) => e.target as HTMLInputElement;
     const flags =
       n.flag === null || FLAGS.some((c) => c.code === n.flag)
         ? FLAGS
         : [{ code: n.flag, name: n.flag }, ...FLAGS];
     return html`
+      <label class="flex flex-col gap-1">
+        ${translateText("scenario_editor.name")}
+        <input
+          class=${input}
+          maxlength="64"
+          .value=${live(n.name)}
+          @change=${(e: Event) =>
+            set({ name: (e.target as HTMLInputElement).value.trim() })}
+        />
+      </label>
+      <label class="flex flex-col gap-1">
+        ${translateText("scenario_editor.flag")}
+        <select
+          class=${input}
+          @change=${(e: Event) =>
+            set({ flag: (e.target as HTMLSelectElement).value || null })}
+        >
+          <option value="" .selected=${n.flag === null}>
+            ${translateText("scenario_editor.no_flag")}
+          </option>
+          ${flags.map(
+            (c) =>
+              html`<option value=${c.code} .selected=${c.code === n.flag}>
+                ${c.name}
+              </option>`,
+          )}
+        </select>
+      </label>
+    `;
+  }
+
+  private renderNation(n: ScenarioNation) {
+    return html`
       <div class="flex flex-col gap-2 border-t border-zinc-700 pt-2">
-        <label class="flex flex-col gap-1">
-          ${translateText("scenario_editor.name")}
-          <input
-            class=${input}
-            maxlength="64"
-            .value=${live(n.name)}
-            @change=${(e: Event) =>
-              this.setNation(n, { name: target(e).value.trim() })}
-          />
-        </label>
-        <label class="flex flex-col gap-1">
-          ${translateText("scenario_editor.flag")}
-          <select
-            class=${input}
-            @change=${(e: Event) =>
-              this.setNation(n, {
-                flag: (e.target as HTMLSelectElement).value || null,
-              })}
-          >
-            <option value="" .selected=${n.flag === null}>
-              ${translateText("scenario_editor.no_flag")}
-            </option>
-            ${flags.map(
-              (c) =>
-                html`<option value=${c.code} .selected=${c.code === n.flag}>
-                  ${c.name}
-                </option>`,
-            )}
-          </select>
-        </label>
-        ${
-          this.tab === "terrain"
-            ? this.renderSpawn(n)
-            : html`${this.renderScenarioFields(n)} ${this.renderAllies(n)}`
-        }
+        ${this.renderNameAndFlag(n, (fields) => this.setNation(n, fields))}
+        ${this.renderScenarioFields(n)} ${this.renderAllies(n)}
         <button
           class="rounded bg-red-700 px-2 py-1 hover:bg-red-600"
           @click=${() => this.applyEdit({ type: "remove_nation", id: n.id })}
@@ -2819,34 +3111,6 @@ export class ScenarioEditor extends LitElement {
         />
         ${translateText("scenario_editor.playable")}
       </label>
-    `;
-  }
-
-  /**
-   * The nation's spawn point, where it starts when the scenario is published
-   * as a map: the spawn tool places it, and Clear takes it away.
-   */
-  private renderSpawn(n: ScenarioNation) {
-    return html`
-      <div
-        class="flex flex-col gap-1"
-        title=${translateText("scenario_editor.spawn_hint")}
-      >
-        ${translateText("scenario_editor.spawn")}
-        ${
-          n.spawn === undefined
-            ? html`<p class="text-zinc-400">
-                ${translateText("scenario_editor.spawn_none")}
-              </p>`
-            : html`<button
-                class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600"
-                @click=${() =>
-                  this.applyEdit({ type: "set_spawn", id: n.id, tile: null })}
-              >
-                ${translateText("scenario_editor.spawn_clear")}
-              </button>`
-        }
-      </div>
     `;
   }
 

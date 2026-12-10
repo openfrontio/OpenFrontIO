@@ -174,6 +174,7 @@ export interface GameOpts {
   publicGameType?: PublicGameType;
   matchmakingTeams?: string[][];
   matchmakingClanTags?: string[];
+  matchmade?: boolean;
   // Overrides for what the game reaches outside itself for. By default the
   // archive upload and the tribe fetch are inert spies: pass your own
   // `archive` to read the record a game produced.
@@ -203,6 +204,7 @@ export function makeGame(opts: GameOpts = {}): GameServer {
       publicGameType: opts.publicGameType,
       matchmakingTeams: opts.matchmakingTeams,
       matchmakingClanTags: opts.matchmakingClanTags,
+      matchmade: opts.matchmade,
     },
     deps,
   );

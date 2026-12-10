@@ -87,7 +87,9 @@ export class CustomMapList extends LitElement {
   private async loadShared(): Promise<void> {
     const generation = this.generation;
     this.sharedState = "loading";
-    const list = await listPublishedScenarios(this.nextPage, PAGE_SIZE, "map");
+    const list = await listPublishedScenarios(this.nextPage, PAGE_SIZE, {
+      kind: "map",
+    });
     if (generation !== this.generation) return;
     if (typeof list === "string") {
       this.sharedState = list;
