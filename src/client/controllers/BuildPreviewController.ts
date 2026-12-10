@@ -1284,10 +1284,7 @@ export class BuildPreviewController implements Controller {
     }
 
     if (blocked) {
-      this.view.triggerBlockedFlash(
-        this.game.x(tile) + 0.5,
-        this.game.y(tile) + 0.5,
-      );
+      this.view.triggerBlockedFlash(this.game.x(tile), this.game.y(tile));
     }
     return blocked;
   }
