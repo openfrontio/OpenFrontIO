@@ -800,6 +800,50 @@ describe("store swap", () => {
     ).toEqual(["pattern:echo"]);
   });
 
+  it("the tiled New this week hands focus to its heading at the swap", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    serve(
+      catalog({
+        catalog: swap({ arrived: [{ key: "pattern:echo", why: "back" }] }),
+        nextChangeAt: NEXT_SWAP,
+      }),
+      [skin("plain"), skin("echo")],
+    );
+    vi.mocked(fetchCosmetics).mockReturnValue(new Promise(() => {}));
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const modal = await mountStore();
+    // The open's own fetch is the cached catalog; later ones never land.
+    vi.mocked(fetchCosmetics).mockResolvedValueOnce(
+      vi.mocked(getCachedCosmetics)()!,
+    );
+    await openOn(modal);
+    (modal as unknown as { featuredLayoutArm: unknown }).featuredLayoutArm = {
+      variant: "tiles",
+    };
+    modal.requestUpdate();
+    await modal.updateComplete;
+    const body = modal.querySelector(
+      '[data-featured-layout="tiles"] [data-featured-section="arrived"] [data-store-swap-body]',
+    )!;
+    expect(body).toBeTruthy();
+    expect(cardKeys(body)).toEqual(["pattern:echo"]);
+    body.querySelector<HTMLElement>("cosmetic-card [data-cosmetic-main]")!.focus();
+    expect(body.contains(document.activeElement)).toBe(true);
+    await vi.advanceTimersByTimeAsync(MINUTE - 1000);
+
+    await vi.advanceTimersByTimeAsync(1500);
+    await modal.updateComplete;
+    await modal.updateComplete;
+    expect(
+      modal.querySelector(
+        '[data-featured-section="arrived"] [data-store-surface-placeholder]',
+      ),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      modal.querySelector("[data-featured-section='arrived'] h3"),
+    );
+  });
+
   it("opening after the swap refetches at once for that weekKey", async () => {
     vi.setSystemTime(Date.parse(NEXT_SWAP) + MINUTE);
     serve(

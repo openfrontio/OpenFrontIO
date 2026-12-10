@@ -2400,17 +2400,25 @@ export class StoreModal extends BaseModal {
                   null,
                   "new",
                 )}
-                <div class=${row("lg:grid-cols-3")}>
-                  ${tiles(onDesktop)}
-                  ${fresh
-                    .slice(onDesktop.length)
-                    .map(
-                      (group) =>
-                        html`<div class="contents lg:hidden">
-                          ${tiles([group])}
-                        </div>`,
-                    )}
-                </div>
+                ${(() => {
+                  const grid = html`<div class=${row("lg:grid-cols-3")}>
+                    ${tiles(onDesktop)}
+                    ${fresh
+                      .slice(onDesktop.length)
+                      .map(
+                        (group) =>
+                          html`<div class="contents lg:hidden">
+                            ${tiles([group])}
+                          </div>`,
+                      )}
+                  </div>`;
+                  // New this week is a swap surface, as on the control
+                  // layout: its body is what the placeholder measures and
+                  // takes focus from.
+                  return this.swap() !== null
+                    ? html`<div data-store-swap-body>${grid}</div>`
+                    : grid;
+                })()}
               </div>`
             : nothing
         }
@@ -2873,6 +2881,8 @@ export class StoreModal extends BaseModal {
     if (body === null) return;
     this.swapPlaceholderHeight = body.getBoundingClientRect().height || null;
     if (!body.contains(document.activeElement)) return;
+    // After the render that draws the placeholder, not one already done.
+    this.requestUpdate();
     void this.updateComplete.then(() =>
       this.querySelector<HTMLElement>(
         "[data-store-surface-strip], [data-featured-section='arrived'] h3",
@@ -2891,6 +2901,8 @@ export class StoreModal extends BaseModal {
     if (body === null) return;
     this.seasonPlaceholderHeight = body.getBoundingClientRect().height || null;
     if (!body.contains(document.activeElement)) return;
+    // After the render that draws the placeholder, not one already done.
+    this.requestUpdate();
     void this.updateComplete.then(() =>
       this.querySelector<HTMLElement>("[data-store-surface-strip]")?.focus(),
     );
