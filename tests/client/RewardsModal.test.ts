@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/client/Utils", () => ({
-  translateText: (key: string) => key,
+  translateText: vi.fn((key: string) => key),
   showToast: vi.fn(),
 }));
 
@@ -23,7 +23,7 @@ vi.mock("../../src/client/CrazyGamesSDK", () => ({
 import type { Reward } from "@openfront/shared/ApiSchemas";
 import type { RewardsChangedDetail } from "../../src/client/components/RewardsPanel";
 import { RewardsModal } from "../../src/client/RewardsModal";
-import { showToast } from "../../src/client/Utils";
+import { showToast, translateText } from "../../src/client/Utils";
 
 if (!customElements.get("rewards-modal")) {
   customElements.define("rewards-modal", RewardsModal);
@@ -124,6 +124,23 @@ describe("<rewards-modal> dismissal", () => {
     expect(modal.isOpen()).toBe(false);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith("rewards_modal.claimed", "green");
+    expect(translateText).toHaveBeenCalledWith("rewards_modal.claimed", {
+      count: 1,
+    });
+  });
+
+  it("counts every reward a Claim all closed it on", async () => {
+    const modal = await mount([reward("1"), reward("2"), reward("3")]);
+    await panelChanged(modal, {
+      currency: { soft: 0, hard: 150 },
+      rewards: [],
+      claimed: 3,
+    });
+    expect(modal.isOpen()).toBe(false);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(translateText).toHaveBeenCalledWith("rewards_modal.claimed", {
+      count: 3,
+    });
   });
 
   it("confirms nothing while it stays open: the list shows the claim", async () => {
