@@ -1,4 +1,5 @@
 import {
+  Difficulty,
   Duos,
   GameMapSize,
   GameMapType,
@@ -47,20 +48,22 @@ describe("KOTH public rotation", () => {
       "isCrowded",
       "isNukesDisabled",
       "isWaterNukes",
-      "isHardNations",
       "startingGold25M",
       "isDoomsdayClock",
     ];
     const tries = 30_000;
     let randomSpawn = 0;
     let goldMultiplier = 0;
+    let hardNations = 0;
     for (let i = 0; i < tries; i++) {
       const modifiers = p.getRandomSpecialGameModifiers(incompatible, 1);
       if (modifiers.isRandomSpawn) randomSpawn++;
       if (modifiers.goldMultiplier) goldMultiplier++;
+      if (modifiers.isHardNations) hardNations++;
     }
-    expect(Math.abs(randomSpawn / tries - 4 / 23)).toBeLessThan(0.01);
-    expect(Math.abs(goldMultiplier / tries - 6 / 23)).toBeLessThan(0.01);
+    expect(Math.abs(randomSpawn / tries - 4 / 24)).toBeLessThan(0.01);
+    expect(Math.abs(goldMultiplier / tries - 6 / 24)).toBeLessThan(0.01);
+    expect(Math.abs(hardNations / tries - 1 / 24)).toBeLessThan(0.005);
   });
 
   it("uses the ordinary modifier picker with KOTH-specific exclusions", async () => {
@@ -77,6 +80,17 @@ describe("KOTH public rotation", () => {
       expect(c.kingOfTheHill).toBe(true);
       expect(c.nations).toBe(
         c.gameMode === GameMode.Team ? "disabled" : "default",
+      );
+      expect(picker.mock.lastCall?.[0]?.includes("isHardNations")).toBe(
+        c.gameMode === GameMode.Team,
+      );
+      if (c.gameMode === GameMode.Team) {
+        expect(c.publicGameModifiers?.isHardNations).toBeUndefined();
+      }
+      expect(c.difficulty).toBe(
+        c.publicGameModifiers?.isHardNations
+          ? Difficulty.Hard
+          : Difficulty.Medium,
       );
       expect(c.playerTeams).not.toBe(HumansVsNations);
       expect(c.waterNukes).not.toBe(true);
@@ -113,6 +127,7 @@ describe("KOTH public rotation", () => {
         "goldMultiplier",
         "isAlliancesDisabled",
         "isCompact",
+        "isHardNations",
         "isPeaceTime",
         "isRandomSpawn",
         "isSAMsDisabled",
@@ -126,7 +141,6 @@ describe("KOTH public rotation", () => {
           "isCrowded",
           "isNukesDisabled",
           "isWaterNukes",
-          "isHardNations",
           "startingGold25M",
           "isDoomsdayClock",
         ]),

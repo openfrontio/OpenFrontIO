@@ -267,7 +267,6 @@ export class MapPlaylist {
           "isKingOfTheHill",
           "isNukesDisabled",
           "isWaterNukes",
-          "isHardNations",
           "startingGold25M",
           "isDoomsdayClock",
         ]
