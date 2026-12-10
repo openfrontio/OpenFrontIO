@@ -29,11 +29,21 @@ describe("pickLaunchSilo", () => {
     expect(pickLaunchSilo(line, [far, near], TARGET, 10, 4)).toBe(near);
   });
 
-  test("breaks ties by candidate order", () => {
+  test("breaks ties by the lower tile, whatever the candidate order", () => {
     const a = { tile: 900, lastDeparture: 0 };
     const b = { tile: 1100, lastDeparture: 0 };
     expect(pickLaunchSilo(line, [a, b], TARGET, 10, 4)).toBe(a);
-    expect(pickLaunchSilo(line, [b, a], TARGET, 10, 4)).toBe(b);
+    expect(pickLaunchSilo(line, [b, a], TARGET, 10, 4)).toBe(a);
+    // Equal scores from different waits: 3 ticks + 100 tiles against
+    // 1 tick + 108 tiles.
+    const queued = { tile: 1100, lastDeparture: 13 };
+    const farther = { tile: 892, lastDeparture: 11 };
+    expect(pickLaunchSilo(line, [queued, farther], TARGET, 10, 4)).toBe(
+      farther,
+    );
+    expect(pickLaunchSilo(line, [farther, queued], TARGET, 10, 4)).toBe(
+      farther,
+    );
   });
 
   test("charges a queued silo nukeSpeed tiles per tick of waiting", () => {
@@ -60,7 +70,8 @@ describe("pickLaunchSilo", () => {
 describe("planLaunches", () => {
   test("alternates once the nearer silo's queue outweighs the extra flight", () => {
     const near = { tile: 900, lastDeparture: 0, tubes: 10 };
-    const next = { tile: 892, lastDeparture: 0, tubes: 10 }; // 2 ticks farther
+    // 2 ticks farther; on a higher tile, so ties go to near.
+    const next = { tile: 1108, lastDeparture: 0, tubes: 10 };
     const plan = planLaunches(line, [near, next], TARGET, 10, 4);
     expect(plan.slice(0, 10)).toEqual([
       near,

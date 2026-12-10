@@ -36,7 +36,10 @@ export interface LaunchCandidate {
  * The silo whose nuke would land on `target` soonest: the ticks it must wait
  * behind the silo's earlier launches, plus its flight. Flight time is
  * estimated from Manhattan distance, so when no silo has launches waiting this
- * is the nearest silo. Ties go to the earlier candidate.
+ * is the nearest silo. Ties go to the silo on the lower tile ref, not the
+ * earlier candidate: the engine and the client list a player's silos in
+ * different orders (a captured silo moves to the end of its new owner's list
+ * only in the engine), and they must pick the same one.
  *
  * Scores are compared in tiles (a tick of waiting costs `nukeSpeed` tiles) to
  * stay in integers.
@@ -53,7 +56,10 @@ export function pickLaunchSilo<T extends LaunchCandidate>(
   for (const candidate of candidates) {
     const wait = Math.max(0, candidate.lastDeparture - now);
     const score = wait * nukeSpeed + map.manhattanDist(candidate.tile, target);
-    if (score < bestScore) {
+    if (
+      score < bestScore ||
+      (score === bestScore && best !== null && candidate.tile < best.tile)
+    ) {
       best = candidate;
       bestScore = score;
     }
