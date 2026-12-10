@@ -302,6 +302,24 @@ describe("store season", () => {
     expect(tabKeys(modal)).not.toContain("last_chance");
   });
 
+  it("a cold Season link whose first fetch fails lands once a later fetch succeeds", async () => {
+    const live = season(3 * DAY + HOUR);
+    vi.mocked(getCachedCosmetics).mockReturnValue(null);
+    resolvedCatalog = [seasonItem("snow", live.endsAt)];
+    vi.mocked(fetchCosmetics).mockResolvedValueOnce(null as never);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "season" });
+    expect(tabKeys(modal)).not.toContain("season");
+    expect(internals(modal).activeTab).toBe("featured");
+
+    // Signing in fetches again, and this one lands.
+    vi.mocked(fetchCosmetics).mockResolvedValue(catalog({ season: live }));
+    await modal.onUserMe(false);
+    await modal.updateComplete;
+    expect(tabKeys(modal)).toContain("season");
+    expect(internals(modal).activeTab).toBe("season");
+  });
+
   it("season end schedules one jittered refetch, no zero-delay loop", async () => {
     const ending = season(60_000);
     const stale = catalog({ season: ending });

@@ -745,6 +745,32 @@ describe("store swap", () => {
     }
   });
 
+  it("a swap refetch that still brings the old week tells no one", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    const oldWeek = catalog({
+      catalog: swap({ leaving: [{ key: "pattern:echo", why: "rotating" }] }),
+      nextChangeAt: NEXT_SWAP,
+    });
+    serve(oldWeek, [skin("plain"), leaver("echo")]);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "packs" });
+    const announced: unknown[] = [];
+    const listen = (event: Event) =>
+      announced.push((event as CustomEvent).detail);
+    document.addEventListener("cosmeticsChanged", listen);
+    try {
+      // The API's cache still serves last week: a new copy, the same week.
+      const stillOld = structuredClone(oldWeek);
+      serve(stillOld, [skin("plain"), leaver("echo")]);
+      await vi.advanceTimersByTimeAsync(MINUTE + 100);
+      expect(vi.mocked(fetchCosmetics)).toHaveBeenCalled();
+      expect(announced).toEqual([]);
+    } finally {
+      document.removeEventListener("cosmeticsChanged", listen);
+    }
+  });
+
   it("a bundle whose window closes leaves Bundles, and its open dialog closes once the catalog drops it", async () => {
     const bundle: ResolvedCosmetic = {
       type: "cosmeticPack",

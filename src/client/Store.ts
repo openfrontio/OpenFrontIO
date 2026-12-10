@@ -386,6 +386,10 @@ export class StoreModal extends BaseModal {
   private seasonDecided = false;
   /** A cold open's Season or Last chance link, held until that decision. */
   private wantedSeasonTab: "season" | "last_chance" | null = null;
+  /** The tab that open landed on; the link moves it only from there. */
+  private wantedSeasonFrom: string | null = null;
+  /** onOpen calls still waiting for their catalog before deciding. */
+  private openSettling = 0;
   /** The season in hand as this open began, to tell it ended while open. */
   private seasonAtOpen: SeasonBlock | null = null;
   /** Fires at the next season, window or catalog change; see scheduleCatalogEnd. */
@@ -417,11 +421,17 @@ export class StoreModal extends BaseModal {
   private readonly catalogRefetch = new CatalogEndRefetch({
     load: async () => {
       invalidateCosmetics();
+      const before = swapSignature(this.cosmetics);
       const fresh = await this.loadCatalog();
       // The lobby row and the banner show the shared catalog too: move them
       // (and an open bundle dialog) onto the new one. Not for a fetch that
-      // failed or that a newer one overtook.
-      if (fresh !== null && fresh === getCachedCosmetics()) {
+      // failed or that a newer one overtook, nor for one that still brings
+      // the old catalog (the API's cache): nothing changed for them.
+      if (
+        fresh !== null &&
+        fresh === getCachedCosmetics() &&
+        (this.catalogUpToDate() || swapSignature(fresh) !== before)
+      ) {
         announceCatalog(fresh);
       }
       return fresh;
@@ -3061,6 +3071,13 @@ export class StoreModal extends BaseModal {
     if (request === this.catalogRequest) {
       this.cosmetics = fresh ?? this.cosmetics;
       this.playPrices = playPrices;
+      // A cold open whose own fetch failed decides its Season and Last
+      // chance tabs on the first one that succeeds (a sign-in's, say).
+      // While onOpen is still settling, it decides itself.
+      if (fresh !== null && !this.seasonDecided && this.openSettling === 0) {
+        this.decideColdSeasonTabs();
+        this.requestUpdate();
+      }
       // The next deal is here: the hero (or the owned strip) comes back.
       if (
         this.dealRollover !== null &&
@@ -3470,20 +3487,17 @@ export class StoreModal extends BaseModal {
       this.wantedSeasonTab = args.tab;
     }
     this.chooseOpeningTab(args, affiliate);
-    // Prices change when a sale starts or ends, so a catalog fetched more than
-    // a minute ago is refetched rather than shown with stale prices. In the
-    // Android app, Play is asked again if it could not price the packs.
-    if (
-      refreshStaleCosmetics() ||
-      this.cosmetics === null ||
-      (sellsOnlyThroughPlay() && this.playPrices === null)
-    ) {
-      await this.loadCatalog();
-    }
-    // Only waits when another fetch overtook this one (or this open
-    // didn't fetch while one was on its way).
-    if (this.settledCatalogRequest !== this.catalogRequest) {
-      await this.catalogSettled();
+    if (this.wantedSeasonTab !== null) this.wantedSeasonFrom = this.activeTab;
+    // Not awaited when there's nothing to wait for: the open stays
+    // synchronous then.
+    const settling = this.settleOpeningCatalog();
+    if (settling !== null) {
+      this.openSettling++;
+      try {
+        await settling;
+      } finally {
+        this.openSettling--;
+      }
     }
     // A cold open decides its Season and Last chance tabs now, and a
     // `tab=season` or `tab=last_chance` link lands on the one it shows.
@@ -3501,6 +3515,32 @@ export class StoreModal extends BaseModal {
   }
 
   /**
+   * The open's catalog. Prices change when a sale starts or ends, so a
+   * catalog fetched more than a minute ago is refetched rather than shown
+   * with stale prices. In the Android app, Play is asked again if it could
+   * not price the packs. Then waits for any newer fetch that overtook this
+   * one (or was on its way while this open didn't fetch). Null when there
+   * is nothing to wait for.
+   */
+  private settleOpeningCatalog(): Promise<void> | null {
+    const load =
+      refreshStaleCosmetics() ||
+      this.cosmetics === null ||
+      (sellsOnlyThroughPlay() && this.playPrices === null)
+        ? this.loadCatalog()
+        : null;
+    if (load === null && this.settledCatalogRequest === this.catalogRequest) {
+      return null;
+    }
+    return (async () => {
+      if (load !== null) await load;
+      if (this.settledCatalogRequest !== this.catalogRequest) {
+        await this.catalogSettled();
+      }
+    })();
+  }
+
+  /**
    * A cold open (no catalog in hand as it began) decides its Season and Last
    * chance tabs from its first settled catalog, once, as decideLeavingTab
    * does Leaving soon. A Season or Last chance link the open couldn't land on
@@ -3514,7 +3554,14 @@ export class StoreModal extends BaseModal {
     this.decideSeasonTabs();
     const wanted = this.wantedSeasonTab;
     this.wantedSeasonTab = null;
-    if (this.affiliateCode !== null || wanted === null) return;
+    // Not if the player has moved on from where the open landed.
+    if (
+      this.affiliateCode !== null ||
+      wanted === null ||
+      this.activeTab !== this.wantedSeasonFrom
+    ) {
+      return;
+    }
     if (wanted === "season" && this.seasonVisible) {
       this.setActiveTab("season");
     } else if (this.lastChanceVisible) {
