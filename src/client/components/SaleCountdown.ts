@@ -69,48 +69,66 @@ export function clockUntil(endsAt: string, now: number = serverNow()): string {
     : `${minutes}:${seconds}`;
 }
 
-/** Whole days, hours or minutes left (at least a minute), largest unit only. */
-function shortParts(
+/**
+ * Whole minutes left (at least one), split into the swap clock's two units:
+ * days and hours, hours and minutes, or minutes alone. A deadline never reads
+ * shorter than it is: 47h is "1d 23h", not "1d".
+ */
+function twoUnits(
   endsAt: string,
   now: number,
-): { unit: "days" | "hours" | "minutes"; value: number } {
+):
+  | { unit: "days"; days: number; hours: number }
+  | { unit: "hours"; hours: number; minutes: number }
+  | { unit: "minutes"; minutes: number } {
   const totalMinutes = Math.max(
     Math.ceil((new Date(endsAt).getTime() - now) / 60_000),
     1,
   );
   const hours = Math.floor(totalMinutes / 60);
-  if (hours >= 24) return { unit: "days", value: Math.floor(hours / 24) };
-  if (hours > 0) return { unit: "hours", value: hours };
-  return { unit: "minutes", value: totalMinutes };
+  if (hours >= 24) {
+    return { unit: "days", days: Math.floor(hours / 24), hours: hours % 24 };
+  }
+  if (hours > 0) return { unit: "hours", hours, minutes: totalMinutes % 60 };
+  return { unit: "minutes", minutes: totalMinutes };
 }
 
-/** The "Leaving" foot's value: "2d", "9h" or "45m". */
+/** The "Leaving" foot's value, in the swap clock's style: "2d 4h", "9h 12m" or "45m". */
 export function leavingShort(
   endsAt: string,
   now: number = serverNow(),
 ): string {
-  const { unit, value } = shortParts(endsAt, now);
-  if (unit === "days")
-    return translateText("store.leaving_days", { days: value });
-  if (unit === "hours") {
-    return translateText("store.leaving_hours", { hours: value });
-  }
-  return translateText("store.leaving_minutes", { minutes: value });
+  return durationUntil(endsAt, now);
 }
 
-/** The same for screen readers: "Leaving the store in 2 days". */
+/**
+ * The same for screen readers: "Leaving the store in 2 days and 4 hours",
+ * or "in 2 days" on the hour.
+ */
 export function leavingSpoken(
   endsAt: string,
   now: number = serverNow(),
 ): string {
-  const { unit, value } = shortParts(endsAt, now);
-  if (unit === "days") {
-    return translateText("store.leaving_in_days_sr", { days: value });
+  const left = twoUnits(endsAt, now);
+  if (left.unit === "days") {
+    return left.hours === 0
+      ? translateText("store.leaving_in_days_sr", { days: left.days })
+      : translateText("store.leaving_in_days_hours_sr", {
+          days: left.days,
+          hours: left.hours,
+        });
   }
-  if (unit === "hours") {
-    return translateText("store.leaving_in_hours_sr", { hours: value });
+  if (left.unit === "hours") {
+    return left.minutes === 0
+      ? translateText("store.leaving_in_hours_sr", { hours: left.hours })
+      : translateText("store.leaving_in_hours_minutes_sr", {
+          hours: left.hours,
+          minutes: left.minutes,
+        });
   }
-  return translateText("store.leaving_in_minutes_sr", { minutes: value });
+  return translateText("store.leaving_in_minutes_sr", {
+    minutes: left.minutes,
+  });
 }
 
 /**
@@ -118,7 +136,7 @@ export function leavingSpoken(
  * re-render: "Ends in 2d 5h" every half minute, or a "1:23:45" clock every
  * second for a flash sale's short slots. `duration` is the swap clock's
  * "2d 4h". `short` is the "Leaving" foot's
- * "2d" (shown, aria-hidden) beside its spoken phrase (sr-only). Judged on the
+ * "2d 4h" too (shown, aria-hidden) beside its spoken phrase (sr-only). Judged on the
  * server's clock.
  */
 @customElement("sale-countdown")

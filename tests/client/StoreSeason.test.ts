@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../resources/lang/en.json";
 import type { CosmeticCard } from "../../src/client/components/CosmeticCard";
 import {
+  leavingShort,
+  leavingSpoken,
+} from "../../src/client/components/SaleCountdown";
+import {
   cosmeticsCacheIsStale,
   fetchCosmetics,
   getCachedCosmetics,
@@ -505,11 +509,12 @@ describe("store season", () => {
     expect(foot).toBeTruthy();
     expect(foot.textContent).toContain(en.store.leaving_in);
     const countdown = foot.querySelector("sale-countdown")!;
+    // Two units, like the swap clock: never shorter than what is left.
     expect(countdown.querySelector('[aria-hidden="true"]')!.textContent).toBe(
-      "2d",
+      "2d 23h",
     );
     expect(countdown.querySelector(".sr-only")!.textContent).toBe(
-      "Leaving the store in 2 days",
+      "Leaving the store in 2 days and 23 hours",
     );
     expect(card().querySelector("[data-cosmetic-new]")).toBeNull();
     // The plain skin has no foot.
@@ -530,6 +535,37 @@ describe("store season", () => {
     await modal.updateComplete;
     expect(cardKeys(modal)).toEqual([]);
     expect(modal.textContent).toContain(en.store.last_chance_empty);
+  });
+
+  it("the Leaving countdown never rounds a deadline down", async () => {
+    await mountStore();
+    const MINUTE = 60_000;
+    const left = (ms: number) => [
+      leavingShort(at(ms), NOW),
+      leavingSpoken(at(ms), NOW),
+    ];
+    // The second minute of a 3-day window.
+    expect(left(3 * DAY - MINUTE - 30_000)).toEqual([
+      "2d 23h",
+      "Leaving the store in 2 days and 23 hours",
+    ]);
+    expect(left(47 * HOUR)).toEqual([
+      "1d 23h",
+      "Leaving the store in 1 day and 23 hours",
+    ]);
+    expect(left(23 * HOUR + 59 * MINUTE)).toEqual([
+      "23h 59m",
+      "Leaving the store in 23 hours and 59 minutes",
+    ]);
+    // On the hour, the spoken phrase drops the zero.
+    expect(left(2 * DAY)).toEqual(["2d 0h", "Leaving the store in 2 days"]);
+    expect(left(HOUR)).toEqual(["1h 0m", "Leaving the store in 1 hour"]);
+    expect(left(45 * MINUTE)).toEqual([
+      "45m",
+      "Leaving the store in 45 minutes",
+    ]);
+    // A part-minute left reads as a minute, never zero.
+    expect(left(10_000)).toEqual(["1m", "Leaving the store in 1 minute"]);
   });
 
   it("the Season tab lists owned items last, with no feet, and a limited item's last chance on top", async () => {
