@@ -444,6 +444,7 @@ it.each([GameMapSize.Normal, GameMapSize.Compact])(
     expect(buttons[9].querySelector("of-icon[name='mirv']")).not.toBeNull();
     const item = buttons[10];
     const icon = item.querySelector("of-icon[name='throne']")!;
+    expect(icon.classList.contains("scale-[1.35]")).toBe(true);
     expect(icon.getAttribute("size")).toBe(
       buttons[0].querySelector("of-icon")?.getAttribute("size"),
     );

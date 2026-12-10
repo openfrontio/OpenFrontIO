@@ -548,12 +548,17 @@ describe("HostLobbyModal disableClanTags", () => {
 describe("HostLobbyModal stock and custom map picks", () => {
   type Access = {
     lobbyId: string;
+    selectedMap: GameMapType;
+    compactMap: boolean;
+    nations: number;
+    mapLoader: unknown;
     customMap: unknown;
     pendingCustomMap: unknown;
     customMapPicks: number;
     loadNationCount(): Promise<void>;
     handleMapSelection(map: GameMapType): Promise<void>;
     handleConfigOptionToggleChanged(event: Event): void;
+    handleNationsChange(event: Event): void;
   };
   const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
 
@@ -561,6 +566,11 @@ describe("HostLobbyModal stock and custom map picks", () => {
     const el = new HostLobbyModal();
     const modal = el as unknown as Access;
     modal.lobbyId = "ABCD1234";
+    modal.mapLoader = {
+      getMapData: () => ({
+        manifest: async () => ({ nations: new Array(16).fill({}) }),
+      }),
+    };
     const sent: GameConfigPatch[] = [];
     el.addEventListener("update-game-config", (e: Event) => {
       sent.push((e as CustomEvent<{ config: GameConfigPatch }>).detail.config);
@@ -602,7 +612,6 @@ describe("HostLobbyModal stock and custom map picks", () => {
   it("switches a custom map lobby to a supported map when enabling Throne Mode", async () => {
     const { modal, sent } = hostModal();
     modal.customMap = MAP;
-    vi.spyOn(modal, "loadNationCount").mockResolvedValue(undefined);
 
     modal.handleConfigOptionToggleChanged(
       new CustomEvent("option-toggle-changed", {
@@ -614,9 +623,42 @@ describe("HostLobbyModal stock and custom map picks", () => {
     expect(sent[0]).toMatchObject({
       gameMap: KING_OF_THE_HILL_MAPS[0],
       kingOfTheHill: true,
-      nations: "disabled",
+      nations: "default",
     });
   });
+
+  it.each([
+    { compactMap: false, sliderValue: 16, nations: "default" },
+    { compactMap: true, sliderValue: 4, nations: 4 },
+  ] as const)(
+    "uses the map's Nation count and accepts overrides in Throne Mode (compact: $compactMap)",
+    async ({ compactMap, sliderValue, nations }) => {
+      const { modal, sent } = hostModal();
+      modal.selectedMap = GameMapType.IrishSea;
+      modal.compactMap = compactMap;
+      modal.nations = 0;
+
+      modal.handleConfigOptionToggleChanged(
+        new CustomEvent("option-toggle-changed", {
+          detail: { labelKey: "king_of_the_hill.name", checked: true },
+        }),
+      );
+
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      expect(modal.nations).toBe(sliderValue);
+      expect(sent[0]).toMatchObject({
+        gameMap: GameMapType.IrishSea,
+        kingOfTheHill: true,
+        nations,
+      });
+
+      modal.handleNationsChange(
+        new CustomEvent("nations-changed", { detail: { value: 2 } }),
+      );
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].nations).toBe(2);
+    },
+  );
 
   // A scenario still downloading would otherwise replace the map on landing.
   it("drops a scenario picked in the panel when a custom map is picked", async () => {

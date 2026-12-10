@@ -728,7 +728,7 @@ export class GameImpl implements Game {
       if (holder.isPlayer() && throne.owner() !== holder) {
         holder.captureUnit(throne);
       }
-      if (holder.isPlayer() && holder.type() === PlayerType.Bot) {
+      if (holder.isPlayer() && holder.type() !== PlayerType.Human) {
         // One tick passes and one tick of progress is lost.
         const decayedDeadline = endsAt + 2;
         const remaining = decayedDeadline - (this._ticks + 1);

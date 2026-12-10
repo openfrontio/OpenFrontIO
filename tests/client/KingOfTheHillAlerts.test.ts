@@ -36,7 +36,12 @@ describe("KOTH core alerts", () => {
   });
   const player = (id: number) => ({
     smallID: () => id,
-    type: () => (id === 5 ? PlayerType.Bot : PlayerType.Human),
+    type: () =>
+      id === 5
+        ? PlayerType.Bot
+        : id === 6
+          ? PlayerType.Nation
+          : PlayerType.Human,
     isOnSameTeam: (p: any) => p.smallID() === 2,
     isAlliedWith: (p: any) => p.smallID() === 4,
     isFriendly: (p: any) => [2, 4].includes(p.smallID()),
@@ -122,6 +127,7 @@ describe("KOTH core alerts", () => {
       hud.tick();
       await hud.updateComplete;
       const banner = hud.querySelector(`[data-throne-alert="${key}"]`)!;
+      expect(banner.classList.contains("hud-panel")).toBe(true);
       expect(banner.textContent?.replace(/\s+/g, " ").trim()).toBe(
         `${label} ${timer}`,
       );
@@ -171,11 +177,12 @@ describe("KOTH core alerts", () => {
     expect(hud.querySelector("[data-throne-alert]")).toBeNull();
   });
   it("counts only the thrones that can finish and win", async () => {
-    thrones = [throne(10, 5, 0), throne(11, 3, 30)];
+    thrones = [throne(10, 5, 0), throne(11, 3, 30), throne(12, 6, 10)];
     hud.tick();
     await hud.updateComplete;
     expect(hud.querySelector("[data-throne-id='10']")).toBeNull();
     expect(hud.querySelector("[data-throne-id='11']")).not.toBeNull();
+    expect(hud.querySelector("[data-throne-id='12']")).toBeNull();
   });
   it.each([
     [false, "choose_spawn"],
@@ -309,7 +316,7 @@ describe("KOTH core alerts", () => {
     await hud.updateComplete;
     expect(notice()).toBeUndefined();
   });
-  it("uses solid grey KOTH warnings with no blur", async () => {
+  it("uses the same HUD panel theme for Throne Mode warnings", async () => {
     window.dispatchEvent(
       new CustomEvent("show-message", {
         detail: {
@@ -322,9 +329,9 @@ describe("KOTH core alerts", () => {
     const warning = hud.querySelector<HTMLElement>(
       "[data-game-toast-content]",
     )!;
-    expect(warning.style.backgroundColor).toBe("rgb(30, 41, 59)");
-    expect(warning.getAttribute("style")).toContain("backdrop-filter: none");
-    expect(warning.style.borderColor).toBe("rgba(239, 68, 68, 0.5)");
+    expect(warning.classList.contains("hud-panel")).toBe(true);
+    expect(warning.classList.contains("border-red-500/50")).toBe(true);
+    expect(warning.style.backgroundColor).toBe("");
   });
   it("shows the closest friendly and enemy thrones and sorts simultaneous arrivals by completion time", async () => {
     thrones = [

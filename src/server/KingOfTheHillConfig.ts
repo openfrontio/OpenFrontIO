@@ -22,7 +22,6 @@ export function constrainKingOfTheHillConfig(config: GameConfig): void {
   }
   if (!isKingOfTheHillMap(config.gameMap))
     config.gameMap = KING_OF_THE_HILL_MAPS[0];
-  config.nations = "disabled";
   config.waterNukes = undefined;
   if (
     config.gameMode === GameMode.Team &&

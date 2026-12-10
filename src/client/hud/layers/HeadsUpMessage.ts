@@ -319,7 +319,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
       if (!throne.isActive() || !throne.isUnderConstruction() || start === null)
         continue;
       const owner = throne.owner();
-      if (owner.type() === PlayerType.Bot) continue;
+      if (owner.type() !== PlayerType.Human) continue;
       const key =
         player === null
           ? "spectator"
@@ -351,9 +351,6 @@ export class HeadsUpMessage extends LitElement implements Controller {
     });
     const spectator = key === "spectator";
     const enemy = key === "enemy";
-    const background = spectator
-      ? "var(--color-gray-800)"
-      : `color-mix(in srgb, var(--color-gray-800), var(${enemy ? "--color-red-500" : "--color-green-500"}) 25%)`;
     const timerKey = spectator
       ? "king_of_the_hill.spectator_throne_countdown"
       : enemy
@@ -362,14 +359,13 @@ export class HeadsUpMessage extends LitElement implements Controller {
     return html`<div
       data-throne-alert=${key}
       data-throne-id=${id}
-      class="w-fit min-w-0 max-w-full rounded-md border px-3 py-2 text-center font-sans text-sm wrap-anywhere leading-snug text-white lg:rounded-lg lg:text-base ${
+      class="hud-panel w-fit min-w-0 max-w-full rounded-md border px-3 py-2 text-center font-sans text-sm wrap-anywhere leading-snug text-white lg:rounded-lg lg:text-base ${
         spectator
           ? "border-white/20"
           : enemy
             ? "border-red-500/30"
             : "border-green-500/30"
       }"
-      style="background: ${background};"
     >
       <strong>${translateText(`king_of_the_hill.${key}_throne`)}</strong>
       <span class="font-normal tabular-nums">
@@ -419,8 +415,8 @@ export class HeadsUpMessage extends LitElement implements Controller {
       <div
         data-game-toast-content
         ?data-koth-spawn-warning=${atThroneSpawn}
-        class="rounded-md border px-3 py-2 text-center font-sans text-sm font-medium tabular-nums wrap-anywhere leading-snug text-white lg:text-base ${atThroneSpawn ? "hud-panel" : ""}"
-        style="${atThroneSpawn ? "" : "background: #1e293b; backdrop-filter: none;"} border-color: ${this.toastColor === "red" ? "rgba(239,68,68,0.5)" : "rgba(34,197,94,0.5)"};
+        class="hud-panel rounded-md border px-3 py-2 text-center font-sans text-sm font-medium tabular-nums wrap-anywhere leading-snug text-white lg:text-base ${this.toastColor === "red" ? "border-red-500/50" : "border-green-500/50"}"
+        style="
           transform: translate3d(${this.toastDragOffset.x}px, ${Math.max(0, this.toastDragOffset.y)}px, 0);
           transition: ${this.toastPointerId === null ? "transform 180ms ease-out" : "none"};"
       >

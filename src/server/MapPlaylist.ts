@@ -457,11 +457,10 @@ export class MapPlaylist {
       this.adjustForTeams(unadjustedMaxPlayers, playerTeams),
     );
 
-    const nations: GameConfig["nations"] = kingOfTheHill
-      ? "disabled"
-      : (mode === GameMode.Team && playerTeams !== HumansVsNations) ||
-          // Nations don't have PVP immunity, so 25M starting gold wouldn't work well with them
-          (startingGold !== undefined && startingGold >= 25_000_000)
+    const nations: GameConfig["nations"] =
+      (mode === GameMode.Team && playerTeams !== HumansVsNations) ||
+      // Nations don't have PVP immunity, so 25M starting gold wouldn't work well with them
+      (startingGold !== undefined && startingGold >= 25_000_000)
         ? "disabled"
         : "default";
 

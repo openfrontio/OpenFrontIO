@@ -1092,6 +1092,10 @@ export class UnitDisplay extends LitElement implements Controller {
               name=${icon}
               size="20"
               class="${ICON} ${ICON_STATE[state]} ${
+                unitType === UnitType.Throne
+                  ? "scale-[1.35] side-bar:scale-110"
+                  : ""
+              } ${
                 hotkey
                   ? `${ICON_KEYED} ${state === "locked" ? ICON_CROWDED : ""}`
                   : KEYLESS[state === "locked" ? "locked" : "open"]

@@ -67,17 +67,11 @@ describe("KOTH host settings", () => {
       expect(m.waterNukes).toBe(false);
       m.handleTeamCountSelection(HumansVsNations);
       expect(m.teamCount).toBe(3);
-      m.nations = 0;
-      m.handleNationsChange(
-        new CustomEvent("nations-changed", { detail: { value: 70 } }),
-      );
-      expect(m.nations).toBe(0);
       expect(warnings).toEqual([
         "king_of_the_hill.water_nukes_blocked",
         "king_of_the_hill.humans_vs_nations_blocked",
         "king_of_the_hill.water_nukes_blocked",
         "king_of_the_hill.humans_vs_nations_blocked",
-        "king_of_the_hill.nations_blocked",
       ]);
     } finally {
       window.removeEventListener("show-message", listener);

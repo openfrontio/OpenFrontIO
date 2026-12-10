@@ -219,7 +219,6 @@ export interface GameConfigSettingsData {
     nations?: {
       value: number;
       defaultValue?: number;
-      disabledReason?: string;
       labelKey: string;
       disabledKey: string;
       hidden?: boolean;
@@ -688,17 +687,7 @@ export class GameConfigSettings extends LitElement {
                   ${
                     settings.options.nations && !settings.options.nations.hidden
                       ? html`<div
-                          aria-disabled=${!!settings.options.nations.disabledReason}
-                          @click=${() => {
-                            const reason =
-                              settings.options.nations?.disabledReason;
-                            if (reason) showToast(reason, "red");
-                          }}
-                          class="${
-                            settings.options.nations.disabledReason
-                              ? "opacity-30 cursor-not-allowed"
-                              : ""
-                          } col-span-2 rounded-xl p-4 flex flex-col justify-center border transition-all duration-200 ${
+                          class="col-span-2 rounded-xl p-4 flex flex-col justify-center border transition-all duration-200 ${
                             settings.options.nations.value > 0
                               ? ACTIVE_CARD
                               : INACTIVE_CARD
@@ -708,12 +697,6 @@ export class GameConfigSettings extends LitElement {
                             min="0"
                             max="400"
                             step="1"
-                            class=${
-                              settings.options.nations.disabledReason
-                                ? "pointer-events-none"
-                                : ""
-                            }
-                            ?inert=${!!settings.options.nations.disabledReason}
                             .value=${settings.options.nations.value}
                             .defaultValue=${settings.options.nations.defaultValue}
                             defaultLabelKey="common.map_default"

@@ -370,7 +370,7 @@ export class BuildPreviewController implements Controller {
       this.eventBus.on(DismissHoveredThroneEvent, this.dismissHoveredThrone);
       const label = document.createElement("div");
       label.className =
-        "fixed z-[798] pointer-events-none -translate-x-1/2 -translate-y-full rounded border border-white/10 bg-gray-800 px-2 py-1 font-sans text-xs font-medium normal-case tracking-normal text-white whitespace-nowrap";
+        "hud-panel fixed z-[798] pointer-events-none -translate-x-1/2 -translate-y-full rounded px-2 py-1 font-sans text-xs font-medium normal-case tracking-normal text-white whitespace-nowrap";
       label.setAttribute("role", "tooltip");
       label.textContent = translateText("king_of_the_hill.place_throne");
       label.hidden = true;

@@ -75,7 +75,9 @@ describe("KOTH public rotation", () => {
       const c = await p.getSpecialConfig(i % 2 === 0, true);
       modes.add(c.gameMode);
       expect(c.kingOfTheHill).toBe(true);
-      expect(c.nations).toBe("disabled");
+      expect(c.nations).toBe(
+        c.gameMode === GameMode.Team ? "disabled" : "default",
+      );
       expect(c.playerTeams).not.toBe(HumansVsNations);
       expect(c.waterNukes).not.toBe(true);
       expect(c.doomsdayClock).toBeUndefined();

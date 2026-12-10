@@ -45,7 +45,7 @@ const throne = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Throne graphics integration", () => {
-  it("uses the normal white outline for automatic throne hover and clears it on dismissal", async () => {
+  it("draws the throne outline only when the shared structure highlight is active", async () => {
     vi.stubGlobal(
       "Image",
       class {
@@ -72,12 +72,15 @@ describe("Throne graphics integration", () => {
       canUpgrade: false,
     } as any);
     pass.draw(new Float32Array(9), 3);
-    expect(gl.uniform1i).toHaveBeenCalledWith("uHighlightMask", 64);
+    expect(gl.uniform1i).toHaveBeenLastCalledWith("uHighlightMask", 0);
+    pass.setHighlightTypes([UnitType.Throne]);
+    pass.draw(new Float32Array(9), 3);
+    expect(gl.uniform1i).toHaveBeenLastCalledWith("uHighlightMask", 64);
     expect(gl.uniform1f).toHaveBeenCalledWith(
       "uHighlightOutlineW",
       settings.structure.highlightOutlineWidth,
     );
-    pass.updateGhostPreview(null);
+    pass.setHighlightTypes(null);
     pass.draw(new Float32Array(9), 3);
     expect(gl.uniform1i).toHaveBeenLastCalledWith("uHighlightMask", 0);
     pass.setHighlightTypes([UnitType.City]);

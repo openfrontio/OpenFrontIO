@@ -2077,7 +2077,6 @@
     "instructions": "Place a throne on the highlighted area to win.",
     "maps": "Throne Mode maps",
     "name": "Throne Mode",
-    "nations_blocked": "Nations can't be used with Throne Mode.",
     "own_land_required": "Claim land in the throne placement area.",
     "own_throne": "YOU PLACED A THRONE.",
     "place_throne": "Place Throne",

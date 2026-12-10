@@ -402,12 +402,7 @@ export class StructurePass {
       this.uAltView,
       this.altView && this.settings.altView.recolorStructures ? 1 : 0,
     );
-    // Automatic throne placement does not select a build-bar button. Give it
-    // the same outline and dimming as an explicitly selected structure.
-    const highlightMask =
-      this.highlightMask ||
-      (this.ghost?.ghostType === UT_THRONE ? 1 << (ATLAS_COLS - 1) : 0);
-    gl.uniform1i(this.uHighlightMask, highlightMask);
+    gl.uniform1i(this.uHighlightMask, this.highlightMask);
     gl.uniform1f(this.uHighlightOutlineW, ss.highlightOutlineWidth);
     gl.uniform1f(this.uHighlightDimAlpha, ss.highlightDimAlpha);
     gl.uniform1f(this.uFillDarken, ss.fillDarken);

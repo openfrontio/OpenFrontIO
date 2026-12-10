@@ -334,33 +334,37 @@ describe("KOTH core", () => {
     expect(game.getWinner()).toBe(player.team());
   });
 
-  it("rejects throne placement by a bot", async () => {
-    const game = await makeGame(1);
-    game.endSpawnPhase();
-    const bot = game.addPlayer(
-      new PlayerInfo("Bot", PlayerType.Bot, null, "bot"),
-    );
-    const tile = game.ref(751, 746);
-    bot.conquer(tile);
-    bot.addGold(THRONE_COST);
-    expect(bot.canBuild(UnitType.Throne, tile)).toBe(false);
-    const gold = bot.gold();
-    game.addExecution(new ConstructionExecution(bot, UnitType.Throne, tile));
-    game.executeNextTick();
-    game.executeNextTick();
-    expect(bot.units(UnitType.Throne)).toHaveLength(0);
-    expect(bot.gold()).toBe(gold);
-  });
+  it.each([PlayerType.Bot, PlayerType.Nation])(
+    "rejects throne placement by a %s",
+    async (type) => {
+      const game = await makeGame(1);
+      game.endSpawnPhase();
+      const ai = game.addPlayer(new PlayerInfo("AI", type, null, "ai"));
+      const tile = game.ref(751, 746);
+      ai.conquer(tile);
+      ai.addGold(THRONE_COST);
+      expect(ai.canBuild(UnitType.Throne, tile)).toBe(false);
+      const gold = ai.gold();
+      game.addExecution(new ConstructionExecution(ai, UnitType.Throne, tile));
+      game.executeNextTick();
+      game.executeNextTick();
+      expect(ai.units(UnitType.Throne)).toHaveLength(0);
+      expect(ai.gold()).toBe(gold);
+    },
+  );
 
-  it.each([GameMode.FFA, GameMode.Team])(
-    "reverses the captured throne to zero progress in %s",
-    async (gameMode) => {
+  it.each([
+    [GameMode.FFA, PlayerType.Bot],
+    [GameMode.Team, PlayerType.Bot],
+    [GameMode.FFA, PlayerType.Nation],
+    [GameMode.Team, PlayerType.Nation],
+  ])(
+    "reverses the captured throne to zero progress in %s when held by a %s",
+    async (gameMode, type) => {
       const game = await makeGame(2, { gameMode, playerTeams: 2 });
       game.endSpawnPhase();
       const [player] = game.players();
-      const bot = game.addPlayer(
-        new PlayerInfo("Bot", PlayerType.Bot, null, "bot"),
-      );
+      const ai = game.addPlayer(new PlayerInfo("AI", type, null, "ai"));
       const tile = game.ref(751, 746);
       player.conquer(tile);
       player.addGold(THRONE_COST);
@@ -372,10 +376,10 @@ describe("KOTH core", () => {
       const [throne] = player.units(UnitType.Throne);
       const deadline = throne.constructionEndsAt()!;
       while (game.ticks() < deadline - 150) game.executeNextTick();
-      bot.conquer(tile);
+      ai.conquer(tile);
 
       for (let i = 0; i < 149; i++) game.executeNextTick();
-      expect(throne.owner()).toBe(bot);
+      expect(throne.owner()).toBe(ai);
       expect(throne.isUnderConstruction()).toBe(true);
       expect(throne.constructionEndsAt()! - game.ticks()).toBe(299);
       expect(game.getWinner()).toBeNull();
@@ -482,7 +486,7 @@ describe("KOTH core", () => {
   );
 
   it("keeps ordinary cap, team and compact choices while enforcing only KOTH compatibility", () => {
-    const lobby = config();
+    const lobby = config({ gameType: GameType.Private });
     applyGameConfigPatch(lobby, {
       gameMode: GameMode.Team,
       playerTeams: 4,
@@ -499,7 +503,7 @@ describe("KOTH core", () => {
       playerTeams: 4,
       gameMapSize: GameMapSize.Compact,
       maxPlayers: 200,
-      nations: "disabled",
+      nations: "default",
       bots: 12,
       goldMultiplier: 2,
       disabledUnits: [UnitType.AtomBomb],
@@ -507,6 +511,8 @@ describe("KOTH core", () => {
     expect(lobby.waterNukes).toBeUndefined();
     applyGameConfigPatch(lobby, { playerTeams: HumansVsNations });
     expect(lobby.playerTeams).not.toBe(HumansVsNations);
+    applyGameConfigPatch(lobby, { nations: "disabled" });
+    expect(lobby.nations).toBe("disabled");
   });
 });
 

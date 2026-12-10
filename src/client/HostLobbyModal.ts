@@ -971,7 +971,7 @@ export class HostLobbyModal extends BaseModal {
               },
               difficulty: {
                 selected: this.selectedDifficulty,
-                disabled: this.kingOfTheHill || this.nations === 0,
+                disabled: this.nations === 0,
               },
               gameMode: {
                 selected: this.gameMode,
@@ -989,10 +989,7 @@ export class HostLobbyModal extends BaseModal {
                   disabledKey: "common.disabled",
                 },
                 nations: {
-                  value: this.kingOfTheHill ? 0 : this.nations,
-                  disabledReason: this.kingOfTheHill
-                    ? translateText("king_of_the_hill.nations_blocked")
-                    : undefined,
+                  value: this.nations,
                   defaultValue: this.defaultNationCount,
                   labelKey: "game_settings.nations",
                   disabledKey: "common.disabled",
@@ -1797,8 +1794,7 @@ export class HostLobbyModal extends BaseModal {
           void this.handleMapSelection(KING_OF_THE_HILL_MAPS[0]);
           return;
         }
-        this.useRandomMap = false;
-        void this.putGameConfig();
+        void this.handleMapSelection(this.selectedMap);
         break;
       case "host_modal.disable_clan_tags":
         this.disableClanTags = checked;
@@ -2228,10 +2224,6 @@ export class HostLobbyModal extends BaseModal {
   };
 
   private handleNationsChange = (e: Event) => {
-    if (this.kingOfTheHill) {
-      showToast(translateText("king_of_the_hill.nations_blocked"), "red");
-      return;
-    }
     const customEvent = e as CustomEvent<{ value: number }>;
     const value = customEvent.detail.value;
     if (isNaN(value) || value < 0 || value > 400) {
@@ -2592,9 +2584,10 @@ export class HostLobbyModal extends BaseModal {
               ? spawnImmunityTicks
               : null,
             playerTeams: this.teamCount,
-            nations: this.kingOfTheHill
-              ? "disabled"
-              : sliderToNationsConfig(this.nations, this.defaultNationCount),
+            nations: sliderToNationsConfig(
+              this.nations,
+              this.defaultNationCount,
+            ),
             maxTimerValue: this.maxTimer === true ? this.maxTimerValue : null,
             winThresholdTenths:
               this.winThreshold === true && this.winThresholdValue !== undefined
