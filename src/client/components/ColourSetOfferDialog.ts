@@ -10,6 +10,7 @@ import {
 } from "../ColourSetOffer";
 import {
   cancelledPurchaseKey,
+  notAvailableMessage,
   reloadCosmetics,
   translateCosmetic,
 } from "../Cosmetics";
@@ -156,6 +157,21 @@ export class ColourSetOfferDialog extends LitElement {
         const reprice = this.repriceFromCatalog();
         await showInGameAlert(translateText("store.price_changed"));
         await reprice;
+        return;
+      }
+      case "not_available": {
+        // The pattern can't be bought right now (rotated out, retired, or
+        // past its window): nothing charged. The reload shows the store
+        // without it.
+        const reload = reloadCosmetics();
+        await showInGameAlert(
+          notAvailableMessage(
+            result.refusal,
+            translateCosmetic("territory_patterns.pattern", this.pattern.name),
+          ),
+        );
+        await reload;
+        this.finish("closed");
         return;
       }
       case "offer_unavailable":

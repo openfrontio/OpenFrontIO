@@ -1161,6 +1161,31 @@ export const PurchasePackResponseSchema = z.object({
 });
 export type PurchasePackResponse = z.infer<typeof PurchasePackResponseSchema>;
 
+// Why a shop purchase was refused as not available (409 not_available).
+// Loose: a code this client doesn't know still parses, and is told as "has
+// left the store".
+export const NotAvailableCodeSchema = z
+  .enum([
+    "rotated_out",
+    "retired",
+    "season_over",
+    "not_yet_available",
+    "window_closed",
+  ])
+  .or(z.string());
+export type NotAvailableCode = z.infer<typeof NotAvailableCodeSchema>;
+
+// The 409 body of POST /shop/purchase, /shop/purchase/pack and
+// /shop/purchase/colour-set for an item that can't be bought right now (out
+// of the weekly swap, retired, past its season or limited window, or before
+// it): `{ error: "Conflict", reason: "not_available", code, availability }`.
+// Nothing was charged.
+export const NotAvailableRefusalSchema = z.object({
+  reason: z.literal("not_available"),
+  code: NotAvailableCodeSchema.optional(),
+  availability: z.string().optional(),
+});
+
 // GET /shop/colour-set-offers: the player's open colour-set offers. After a
 // player buys their first colour of a pattern, its other colours are 40% off
 // each, or 60% off all together, for 24 hours, in the currency they paid.

@@ -121,7 +121,62 @@ export const UnlockSourceSchema = z.object({
 });
 export type UnlockSource = z.infer<typeof UnlockSourceSchema>;
 
-const CosmeticSchema = z.object({
+// An item's place in the store catalog (cosmetics.json v8). Every field is
+// optional: absent on an older API, and on a permanent item. Mirrors the
+// API's ItemAvailabilityJsonSchema (lib/storeCatalog/CatalogJson.ts).
+export const ItemAvailabilitySchema = z.object({
+  // Absent means permanent. Loose like RaritySchema: a kind this client
+  // doesn't know still parses (and is treated as permanent).
+  availability: z
+    .enum(["rotation", "season", "limited"])
+    .or(z.string())
+    .optional(),
+  // A swap item's: only while it's an announced leaver, then the next swap.
+  // A season or limited item's: the end of its window. Judged against
+  // serverNow(): at or past it the item can't be bought.
+  availableUntil: z.string().optional(),
+  // A retired swap item, live (announced leaving) or not.
+  retired: z.literal(true).optional(),
+  // An old item that joined the swap: shown as "Classic".
+  classic: z.literal(true).optional(),
+  // Limited items only; season items read them on the `season` block.
+  leavingSoonFrom: z.string().optional(),
+  lastChanceFrom: z.string().optional(),
+});
+export type ItemAvailability = z.infer<typeof ItemAvailabilitySchema>;
+
+// The weekly swap (cosmetics.json v8 `catalog`). Keys are store analytics
+// keys ("flag:<name>", "effect:<responseKey>:<name>", "cosmeticPack:<name>").
+export const CatalogBlockSchema = z.object({
+  // The live week's swap day, YYYY-MM-DD.
+  weekKey: z.string(),
+  startsAt: z.string(),
+  nextSwapAt: z.string(),
+  leavingAnnouncedAt: z.string(),
+  // Empty until leavingAnnouncedAt.
+  leaving: z.array(
+    z.object({ key: z.string(), why: z.enum(["rotating", "retired"]) }),
+  ),
+  arrived: z.array(
+    z.object({ key: z.string(), why: z.enum(["new", "back", "classic"]) }),
+  ),
+});
+export type CatalogBlock = z.infer<typeof CatalogBlockSchema>;
+
+// The store season running now (cosmetics.json v8 `season`).
+export const SeasonBlockSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  leavingSoonFrom: z.string(),
+  lastChanceFrom: z.string(),
+  // The season's items on sale: all of them leave when it ends.
+  leavingSoon: z.array(z.string()),
+});
+export type SeasonBlock = z.infer<typeof SeasonBlockSchema>;
+
+const CosmeticSchema = ItemAvailabilitySchema.extend({
   name: CosmeticNameSchema,
   affiliateCode: z.string().nullable().optional(),
   product: ProductSchema.nullable(),
@@ -640,6 +695,12 @@ export const CosmeticPackSchema = z.object({
   // As on a cosmetic: present only while the pack is new.
   newUntil: z.string().optional(),
   rarity: RaritySchema,
+  // As on a cosmetic; a pack is never `retired` or `classic` (packs stay
+  // out of the swap).
+  availability: ItemAvailabilitySchema.shape.availability,
+  availableUntil: ItemAvailabilitySchema.shape.availableUntil,
+  leavingSoonFrom: ItemAvailabilitySchema.shape.leavingSoonFrom,
+  lastChanceFrom: ItemAvailabilitySchema.shape.lastChanceFrom,
   items: CosmeticPackItemSchema.array(),
 });
 
@@ -720,6 +781,15 @@ export const CosmeticsSchema = z.object({
   // Every sale running when the catalog was served, for the store banner.
   // Optional: an older cosmetics.json has none.
   promotions: PromotionSchema.array().optional(),
+  // The weekly swap: absent before the seed, while rotations are off, and on
+  // an older API. A block this client can't read is dropped alone (as if
+  // absent), never the whole catalog.
+  catalog: CatalogBlockSchema.optional().catch(undefined),
+  // The store season running now, if any. Dropped alone like `catalog`.
+  season: SeasonBlockSchema.optional().catch(undefined),
+  // When this catalog next changes by itself (the next store day at the
+  // latest). Absent on an older API.
+  nextChangeAt: z.string().optional(),
 });
 
 /**

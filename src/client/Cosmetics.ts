@@ -2,6 +2,7 @@ import {
   giftSubscriptionOf,
   isGrantedSubscription,
   paidSubscriptionOf,
+  type NotAvailableCode,
   type StorePlacement,
   subscriptionsOf,
   UserMeResponse,
@@ -54,6 +55,7 @@ import {
   isCardItemType,
   isOfferedCardItem,
 } from "./components/card/CardItems";
+import { cosmeticDisplayName } from "./components/CosmeticPresentation";
 import {
   clearPendingPurchase,
   hasPendingPurchase,
@@ -78,6 +80,7 @@ import {
   startPurchase,
 } from "./Payments";
 import { currentPrice } from "./SalePrice";
+import { noteServerDate } from "./ServerClock";
 import { storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
 import {
@@ -941,6 +944,12 @@ export async function purchaseCosmeticInPlace(
     await priceChanged();
     return { kind: "handled" };
   }
+  // Left the store (or not in it yet): nothing charged. Said without the
+  // Store's "see what's new" line, as this isn't the Store.
+  if (!result.ok && result.code === "not_available") {
+    await notAvailable(result.refusal, cosmeticDisplayName(resolved));
+    return { kind: "handled" };
+  }
   if (!result.ok && result.code === "insufficient_balance") {
     const fresh = await broadcastFreshUserMe();
     if (fresh === false) return { kind: "failed" };
@@ -1272,6 +1281,13 @@ export async function purchaseCosmetic(
       case "price_changed":
         await priceChanged();
         return;
+      case "not_available":
+        await notAvailable(
+          result.refusal,
+          cosmeticDisplayName(resolved),
+          placement,
+        );
+        return;
       case "insufficient_balance": {
         // The balance moved since the pre-check: re-read it for the shortfall,
         // the same way the pack path does. Broadcast as well as re-read —
@@ -1416,6 +1432,49 @@ async function priceChanged(): Promise<void> {
 }
 
 /**
+ * The message for a purchase refused as not available (409 not_available),
+ * naming the item. Nothing was charged. In the Store (a tab, Today or the
+ * flash sale) a rotated-out item adds a pointer to what's new this week.
+ * An unknown code is told as "has left the store".
+ */
+export function notAvailableMessage(
+  code: NotAvailableCode,
+  name: string,
+  placement?: StorePlacement,
+): string {
+  if (code === "not_yet_available") {
+    return translateText("store.not_yet_available", { name });
+  }
+  if (code !== "rotated_out") {
+    return translateText("store.left_store", { name });
+  }
+  const message = translateText("store.rotated_out", { name });
+  const inStore =
+    placement?.kind === "tab" ||
+    placement?.kind === "featured" ||
+    placement?.kind === "flash";
+  return inStore
+    ? `${message} ${translateText("store.rotated_out_see_new")}`
+    : message;
+}
+
+/**
+ * The server refused an item that can't be bought right now (409
+ * not_available): nothing was charged. As for price_changed, the catalog is
+ * refetched (it starts before the alert, and COSMETICS_CHANGED redraws the
+ * Store and the banner without the item), and the player is told why.
+ */
+async function notAvailable(
+  code: NotAvailableCode,
+  name: string,
+  placement?: StorePlacement,
+): Promise<void> {
+  const reload = reloadCosmetics();
+  await showInGameAlert(notAvailableMessage(code, name, placement));
+  await reload;
+}
+
+/**
  * The success alert. The server prices off its own clock, so a sale that
  * started or ended since the store loaded (or a client clock that is off)
  * can charge something other than the price shown: say what was taken, and
@@ -1512,6 +1571,9 @@ async function purchasePack(
   switch (result.code) {
     case "price_changed":
       await priceChanged();
+      return;
+    case "not_available":
+      await notAvailable(result.refusal, pack.displayName, placement);
       return;
     case "insufficient_balance": {
       // The balance moved since the pre-check: re-read it for the shortfall,
@@ -1732,6 +1794,8 @@ export async function fetchCosmetics(): Promise<Cosmetics | null> {
         console.warn(`HTTP error! status: ${response.status}`);
         return null;
       }
+      // The store's availability turns on the server's clock (serverNow).
+      noteServerDate(response);
       const result = CosmeticsSchema.safeParse(await response.json());
       if (!result.success) {
         console.error(`Invalid cosmetics: ${result.error.message}`);
