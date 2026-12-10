@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  createScenario: vi.fn(async (_meta: { name: string }) => "error" as const),
+  createScenario: vi.fn(
+    async (_meta: { name: string }): Promise<object | string> =>
+      "request_failed",
+  ),
 }));
 
 vi.mock(
@@ -17,12 +20,6 @@ vi.mock("../../../src/client/scenario/ScenarioDrafts", () => ({
   scenarioDrafts: { list: vi.fn(async () => []) },
 }));
 
-// The loading and error screens link home, which reads the page's config.
-vi.mock("../../../src/client/Utils", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  homeHref: () => "/",
-}));
-
 vi.mock("../../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(async () => {}),
 }));
@@ -31,23 +28,23 @@ import {
   newScenarioDocument,
   serializeScenarioDocument,
 } from "../../../src/client/scenario/ScenarioDocument";
-import "../../../src/client/scenario/ScenarioEditor";
+// A value import, so the module loads and the custom element registers.
+import { ScenarioEditorModal } from "../../../src/client/scenario/ScenarioEditorModal";
+import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
 
-async function mount(): Promise<
-  HTMLElement & { updateComplete: Promise<unknown> }
-> {
-  const el = document.createElement("scenario-editor") as HTMLElement & {
-    updateComplete: Promise<unknown>;
-  };
+async function mount(): Promise<ScenarioEditorModal> {
+  const el = document.createElement(
+    "scenario-editor-modal",
+  ) as ScenarioEditorModal;
+  expect(el).toBeInstanceOf(ScenarioEditorModal);
   document.body.appendChild(el);
+  await el.updateComplete;
+  el.open();
   await el.updateComplete;
   return el;
 }
 
-async function typeName(
-  el: HTMLElement & { updateComplete: Promise<unknown> },
-  name: string,
-) {
+async function typeName(el: ScenarioEditorModal, name: string) {
   const input = el.querySelector<HTMLInputElement>('input[maxlength="29"]')!;
   input.value = name;
   input.dispatchEvent(new Event("input"));
@@ -65,7 +62,7 @@ function fileInputs(el: HTMLElement): HTMLInputElement[] {
 }
 
 async function importFile(
-  el: HTMLElement & { updateComplete: Promise<unknown> },
+  el: ScenarioEditorModal,
   contents: ReturnType<typeof newScenarioDocument>,
   // Typed into the name field while the file is being read.
   typedMeanwhile?: string,
@@ -85,13 +82,14 @@ async function importFile(
   await vi.waitFor(() => expect(api.createScenario).toHaveBeenCalled());
 }
 
-describe("the scenario editor's new-draft name", () => {
+describe("the scenario editor modal's new-draft name", () => {
   beforeEach(() => {
     api.createScenario.mockClear();
   });
 
   afterEach(() => {
     document.body.innerHTML = "";
+    history.replaceState(null, "", "/");
   });
 
   it("takes a name a map can have", async () => {
@@ -118,13 +116,6 @@ describe("the scenario editor's new-draft name", () => {
     createBlankButton(el).click();
     await new Promise((r) => setTimeout(r, 10));
     expect(api.createScenario).not.toHaveBeenCalled();
-  });
-
-  it("offers a close button on the start screen that goes home", async () => {
-    const el = await mount();
-    const close = el.querySelector<HTMLAnchorElement>("[data-close-editor]");
-    expect(close).not.toBeNull();
-    expect(close!.getAttribute("href")).toBe("/");
   });
 
   it("caps the name at a map name's length", async () => {
@@ -166,5 +157,47 @@ describe("the scenario editor's new-draft name", () => {
     await typeName(el, "Typed");
     await importFile(el, newScenarioDocument("From the file", 100, 100));
     expect(api.createScenario.mock.calls[0][0].name).toBe("From the file");
+  });
+});
+
+describe("the scenario editor modal's create", () => {
+  afterEach(() => {
+    api.createScenario.mockReset();
+    api.createScenario.mockResolvedValue("request_failed");
+    document.body.innerHTML = "";
+    history.replaceState(null, "", "/");
+  });
+
+  it("opens the new draft and hands the editor its document", async () => {
+    api.createScenario.mockResolvedValue({
+      id: "AbCd1234",
+      name: "New one",
+      description: "",
+      createdAt: "",
+    });
+    const el = await mount();
+    await typeName(el, "New one");
+    createBlankButton(el).click();
+    await vi.waitFor(() =>
+      expect(window.location.hash).toBe("#scenario-editor=AbCd1234"),
+    );
+    const handed = takeNewDraft("AbCd1234");
+    expect(handed?.doc.meta.name).toBe("New one");
+    // Taken once: a reload loads the draft from the API instead.
+    expect(takeNewDraft("AbCd1234")).toBeNull();
+  });
+
+  it("says why the API refused, and stays open", async () => {
+    api.createScenario.mockResolvedValue("limit");
+    const el = await mount();
+    createBlankButton(el).click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-create-error]")).not.toBeNull(),
+    );
+    expect(el.querySelector("[data-create-error]")!.textContent).toContain(
+      "scenario_editor.error_limit",
+    );
+    expect(window.location.hash).not.toContain("scenario-editor=");
+    expect(createBlankButton(el).disabled).toBe(false);
   });
 });

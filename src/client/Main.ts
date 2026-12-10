@@ -559,6 +559,10 @@ class Client {
       tag: "scenario-browser-modal",
       pageId: "page-scenarios",
     });
+    modalRouter.register("scenario-editor", {
+      tag: "scenario-editor-modal",
+      pageId: "page-scenario-editor",
+    });
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
       tag: "account-modal",
@@ -1321,6 +1325,7 @@ class Client {
           return;
         }
         if (replayViewerID !== null) void this.openReplayViewer(replayViewerID);
+        else if (scenarioEditor!.draft === null) this.openScenarioEditorModal();
         else void this.openScenarioEditor(scenarioEditor!.draft);
         return;
       }
@@ -1565,10 +1570,25 @@ class Client {
   }
 
   /**
-   * Replace the menu with the scenario editor. Leaving it reloads the page,
-   * like leaving the replay viewer.
+   * `#scenario-editor`, the editor's start screen before the modal took it
+   * over (an older link, a bookmark), opens the modal.
    */
-  private async openScenarioEditor(draft: string | null): Promise<void> {
+  private openScenarioEditorModal(): void {
+    history.replaceState(
+      history.state,
+      "",
+      window.location.pathname +
+        window.location.search +
+        "#modal=scenario-editor",
+    );
+    modalRouter.routeFromHash();
+  }
+
+  /**
+   * Replace the menu with the scenario editor on a draft. Leaving it reloads
+   * the page, like leaving the replay viewer.
+   */
+  private async openScenarioEditor(draft: string): Promise<void> {
     // Both popstate and hashchange can get here; only the first opens it.
     if (this.scenarioEditor !== null) return;
     const request = { draftId: draft };
@@ -1609,14 +1629,15 @@ class Client {
 
   /**
    * The URL changed under the editor. As for the replay viewer: another
-   * draft reloads the page, anything else goes home.
+   * draft, or a modal (Back to the editor's), reloads the page, anything
+   * else goes home.
    */
   private leaveScenarioEditor(): void {
     const route = parseScenarioEditorHash(window.location.hash);
     // The second of the two events that opened it, or the hash the editor
     // set for the draft it opened.
     if (route !== null && route.draft === this.scenarioEditor?.draftId) return;
-    if (route !== null) {
+    if (route !== null || modalRouter.isHashRouted()) {
       window.location.reload();
     } else {
       window.location.href = homeHref();
@@ -1692,7 +1713,8 @@ class Client {
     // So does the scenario editor.
     const scenarioEditor = parseScenarioEditorHash(hash);
     if (scenarioEditor !== null) {
-      await this.openScenarioEditor(scenarioEditor.draft);
+      if (scenarioEditor.draft === null) this.openScenarioEditorModal();
+      else await this.openScenarioEditor(scenarioEditor.draft);
       return;
     }
 
