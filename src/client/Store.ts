@@ -401,6 +401,8 @@ export class StoreModal extends BaseModal {
    * 00:00:00. Cleared on close.
    */
   private swapSeenAhead: string | null = null;
+  /** The same for the season's end. */
+  private seasonSeenAhead: string | null = null;
   /** The refetch once part of the catalog has ended (UX§5.1). */
   private readonly catalogRefetch = new CatalogEndRefetch({
     load: () => {
@@ -2848,11 +2850,18 @@ export class StoreModal extends BaseModal {
   private startOverdueRefetch(): void {
     if (!this.isModalOpen || this.affiliateCode !== null) return;
     const season = this.cosmetics?.season;
-    if (season && seasonEnded(season, serverNow())) {
+    if (season) {
       const period = seasonPeriodKey(season);
-      if (this.catalogRefetch.state(period) === "none") {
+      const now = serverNow();
+      if (!seasonEnded(season, now)) {
+        this.seasonSeenAhead = period;
+      } else if (this.catalogRefetch.state(period) === "none") {
         this.prepareSeasonPlaceholder();
-        this.catalogRefetch.start([period], false);
+        // As for the swap below: seen coming and only just ended, jitter.
+        const onTime =
+          this.seasonSeenAhead === period &&
+          now - Date.parse(season.endsAt) < CATALOG_END_JITTER_MS;
+        this.catalogRefetch.start([period], onTime);
       }
     }
     // Likewise the swap, keyed by its weekKey: a loop that finished for
@@ -3470,6 +3479,7 @@ export class StoreModal extends BaseModal {
     this.seasonPlaceholderHeight = null;
     this.swapPlaceholderHeight = null;
     this.swapSeenAhead = null;
+    this.seasonSeenAhead = null;
     // The store hides via CSS (inline modal), so the tiles never disconnect
     // and an open card-payment modal — portaled to <body> — would float over
     // the play page after Escape closes the store. Close it explicitly.

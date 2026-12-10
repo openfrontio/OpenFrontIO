@@ -325,6 +325,28 @@ describe("store season", () => {
     expect(vi.mocked(fetchCosmetics).mock.calls.length).toBe(fetchesAtOpen + 2);
   });
 
+  it("a store open across the season end keeps the jitter when a render sees it first", async () => {
+    const ending = season(60_000);
+    serve(catalog({ season: ending }), [seasonItem("snow", ending.endsAt)]);
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "last_chance" });
+    const before = vi.mocked(fetchCosmetics).mock.calls.length;
+
+    // A render lands just after the end, before any timer runs: the
+    // placeholder, but no fetch until the jitter (here 15 s).
+    vi.setSystemTime(NOW + 62_000);
+    modal.requestUpdate();
+    await modal.updateComplete;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(
+      modal.querySelector("[data-store-surface-placeholder]"),
+    ).toBeTruthy();
+    expect(vi.mocked(fetchCosmetics).mock.calls.length).toBe(before);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(vi.mocked(fetchCosmetics).mock.calls.length).toBe(before + 1);
+  });
+
   it("a season seen ended before its timer ran refetches at once, then shows the section error once retries run out", async () => {
     const ending = season(30_000);
     const stale = catalog({ season: ending });
