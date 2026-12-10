@@ -87,6 +87,41 @@ describe("OvertimePanel", () => {
     expect(panel.querySelector(".bg-red-400")).toBeNull();
   });
 
+  it("renders a compact bar below lg and the full panel from lg up", async () => {
+    const panel = createPanel({
+      players: [player("Alice", 425), player("Bob", 300)],
+    });
+    await panel.updateComplete;
+
+    const [compact, full] = Array.from(panel.children) as HTMLElement[];
+    expect(compact.classList.contains("lg:hidden")).toBe(true);
+    expect(full.classList.contains("max-lg:hidden")).toBe(true);
+    for (const layout of [compact, full]) {
+      expect(layout.textContent).toContain("overtime.to_win|70");
+      expect(layout.querySelector(".bg-green-400")).not.toBeNull();
+    }
+    // The compact bar leaves first place's name to the full panel.
+    expect(compact.textContent).not.toContain("overtime.first_place");
+    expect(full.textContent).toContain("overtime.first_place|Alice,42");
+  });
+
+  it("hides the compact bar while the leaderboard is open", async () => {
+    const panel = createPanel({
+      players: [player("Alice", 425), player("Bob", 300)],
+    });
+    await panel.updateComplete;
+    const compact = () => panel.children[0] as HTMLElement;
+    expect(compact().classList.contains("hidden")).toBe(false);
+
+    panel.leaderboardOpen = true;
+    await panel.updateComplete;
+    expect(compact().classList.contains("hidden")).toBe(true);
+    // The full panel (lg and up) stays.
+    expect(
+      (panel.children[1] as HTMLElement).classList.contains("hidden"),
+    ).toBe(false);
+  });
+
   it("colors the bar green when you lead and red when an opponent does", async () => {
     const alice = player("Alice", 425);
     const bob = player("Bob", 300);

@@ -79,6 +79,7 @@ import {
   toTarget,
   type RenderTarget,
 } from "./utils/GlUtils";
+import { type GpuMemory, trackGpuMemory } from "./utils/GpuMemory";
 import {
   createGPUResources,
   disposeGPUResources,
@@ -104,6 +105,14 @@ const SAM_RADIUS_HIGHLIGHT_TYPES = new Set([
 
 const GRID_VIEW_KEY = "renderer:grid_view_enabled";
 
+/** The GPU behind a renderer, for telemetry. */
+export interface GpuInfo {
+  /** Unmasked renderer string, "unknown" when the browser hides it. */
+  readonly renderer: string;
+  readonly maxTextureSize: number;
+  readonly memory: GpuMemory;
+}
+
 export class GPURenderer {
   private gl: WebGL2RenderingContext;
   private camera: Camera;
@@ -115,6 +124,8 @@ export class GPURenderer {
    * runs, but the map may render with black areas — the owner should warn.
    */
   readonly glLimited: { renderer: string; maxTextureSize: number } | null;
+
+  readonly gpu: GpuInfo;
 
   // Passes
   private terrainPass: TerrainPass;
@@ -242,7 +253,7 @@ export class GPURenderer {
       powerPreference: "high-performance",
     });
     if (res.gl === null) {
-      throw new GLUnavailableError(res.status, res.renderer);
+      throw new GLUnavailableError(res.status, res.renderer, res.statusMessage);
     }
     this.glLimited =
       res.status === "limited"
@@ -250,6 +261,11 @@ export class GPURenderer {
         : null;
     const gl = res.gl;
     this.gl = gl;
+    this.gpu = {
+      renderer: res.renderer,
+      maxTextureSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)),
+      memory: trackGpuMemory(gl),
+    };
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
     const floatExt = gl.getExtension("EXT_color_buffer_float");

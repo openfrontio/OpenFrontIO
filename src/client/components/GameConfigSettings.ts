@@ -1,6 +1,7 @@
 import {
   Difficulty,
   Duos,
+  type GameMapId,
   GameMapType,
   GameMode,
   HumansVsNations,
@@ -27,6 +28,7 @@ import "./Difficulties";
 import "./DifficultyInfo";
 import "./FluentSlider";
 import "./map/MapPicker";
+import type { MapPicker } from "./map/MapPicker";
 
 const ACTIVE_CARD =
   "bg-malibu-blue/20 border-malibu-blue/50 shadow-[var(--shadow-malibu-blue)]";
@@ -186,11 +188,13 @@ export interface ToggleOptionConfig {
 
 export interface GameConfigSettingsData {
   map: {
-    selected: GameMapType;
+    selected: GameMapId;
     useRandom: boolean;
     randomMapDivider?: boolean;
     showMedals?: boolean;
     mapWins?: Map<GameMapType, Set<Difficulty>>;
+    // The map picker's Custom tab; no tab without it.
+    customTab?: TemplateResult;
   };
   difficulty: {
     selected: Difficulty;
@@ -291,6 +295,15 @@ export class GameConfigSettings extends LitElement {
   private clearMapSearch = () => {
     this.mapSearchQuery = "";
   };
+
+  /**
+   * Shows the map picker's Custom tab, for a custom map picked elsewhere (the
+   * scenario browser): search results would hide it.
+   */
+  showCustomMap(): void {
+    this.mapSearchQuery = "";
+    this.querySelector<MapPicker>("map-picker")?.showCustomTab();
+  }
 
   private handleSelectMap = (map: GameMapType) => {
     this.emit("map-selected", { map });
@@ -479,6 +492,7 @@ export class GameConfigSettings extends LitElement {
               .mapWins=${settings.map.mapWins ?? new Map()}
               .onSelectMap=${this.handleSelectMap}
               .onSelectRandom=${this.handleSelectRandom}
+              .customTab=${settings.map.customTab}
               .searchQuery=${this.mapSearchQuery}
             ></map-picker>`,
             undefined,

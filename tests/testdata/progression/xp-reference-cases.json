@@ -1,6 +1,6 @@
 {
   "formula": 1,
-  "configVersion": 3,
+  "configVersion": 4,
   "rules": {
     "minAliveTicks": 1200,
     "gameXp": 50,
@@ -1607,6 +1607,43 @@
       }
     },
     {
+      "name": "custom_settings: privateFfa with crowdControl",
+      "ctx": {
+        "config": {
+          "gameMap": "World",
+          "difficulty": "Medium",
+          "gameType": "Private",
+          "gameMode": "Free For All",
+          "gameMapSize": "Normal",
+          "bots": 0,
+          "infiniteGold": false,
+          "infiniteTroops": false,
+          "instantBuild": false,
+          "crowdControl": true
+        },
+        "stats": {
+          "attacks": ["1", "0", "0"],
+          "finalTiles": "100"
+        },
+        "leftAtTick": null,
+        "isWinner": false,
+        "ticks": 12000,
+        "spawnedHumans": 20,
+        "opponentsOutlasted": 0,
+        "featCount": 0,
+        "daily": {
+          "privateGames": 0,
+          "singleplayerGames": 0,
+          "firstGameClaimed": false
+        },
+        "subscriberPermille": 1000
+      },
+      "expected": {
+        "eligible": false,
+        "reason": "custom_settings"
+      }
+    },
+    {
       "name": "custom_settings: spFfa with infiniteGold",
       "ctx": {
         "config": {
@@ -1997,6 +2034,43 @@
           "hostCheats": {
             "goldMultiplier": 1
           }
+        },
+        "stats": {
+          "attacks": ["1", "0", "0"],
+          "finalTiles": "100"
+        },
+        "leftAtTick": null,
+        "isWinner": false,
+        "ticks": 12000,
+        "spawnedHumans": 1,
+        "opponentsOutlasted": 0,
+        "featCount": 0,
+        "daily": {
+          "privateGames": 0,
+          "singleplayerGames": 0,
+          "firstGameClaimed": false
+        },
+        "subscriberPermille": 1000
+      },
+      "expected": {
+        "eligible": false,
+        "reason": "custom_settings"
+      }
+    },
+    {
+      "name": "custom_settings: spFfa with crowdControl",
+      "ctx": {
+        "config": {
+          "gameMap": "World",
+          "difficulty": "Medium",
+          "gameType": "Singleplayer",
+          "gameMode": "Free For All",
+          "gameMapSize": "Normal",
+          "bots": 0,
+          "infiniteGold": false,
+          "infiniteTroops": false,
+          "instantBuild": false,
+          "crowdControl": true
         },
         "stats": {
           "attacks": ["1", "0", "0"],

@@ -149,9 +149,7 @@ describe("ColumnPicker", () => {
     await picker.updateComplete;
 
     expect(menu()?.getAttribute("role")).toBe("dialog");
-    expect(menu()?.getAttribute("aria-label")).toBe(
-      "leaderboard.configure_columns",
-    );
+    expect(menu()?.getAttribute("aria-label")).toBe("leaderboard.settings");
     const sections = () => [
       ...(menu()?.querySelectorAll("[data-column-section]") ?? []),
     ];
@@ -305,7 +303,7 @@ describe("ColumnPicker", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("moves focus to its first box when the keyboard opens it", async () => {
+  it("moves focus to its first control, the row count, when the keyboard opens it", async () => {
     const picker = await mount();
     const button = document.createElement("button");
     holder.appendChild(button);
@@ -317,7 +315,9 @@ describe("ColumnPicker", () => {
     picker.openFrom(button);
     await picker.updateComplete;
 
-    expect(document.activeElement).toBe(boxes("player")[0]);
+    expect(document.activeElement).toBe(
+      menu()?.querySelector('[role="spinbutton"]'),
+    );
   });
 
   it("focuses the menu itself, not a box, when the mouse opens it", async () => {

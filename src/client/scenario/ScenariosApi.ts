@@ -28,6 +28,13 @@ export type ScenarioApiError =
   | "conflict"
   // The API refused the request as sent: a name, a document or a bundle.
   | "rejected"
+  // The text screen refused one of the texts other players see.
+  | "name_not_allowed"
+  | "description_not_allowed"
+  | "nation_not_allowed"
+  | "map_name_not_allowed"
+  // A moderator took the scenario down; it can't be published again.
+  | "unpublished"
   | "not_found"
   | "request_failed";
 
@@ -58,10 +65,16 @@ export const ScenarioVersionSchema = z.object({
   engineCommit: z.string(),
   sizeBytes: z.number(),
   createdAt: z.string(),
+  /** What the version plays as ("scenario", "map"); absent from older APIs. */
+  kinds: z.array(z.string()).optional(),
 });
 export type ScenarioVersion = z.infer<typeof ScenarioVersionSchema>;
 
-/** A published scenario, as anyone sees it in the list. */
+/**
+ * A published scenario, as anyone sees it in the list. The fields after
+ * publishedAt are absent from older APIs; the map's size and nations are
+ * null on a version published before the API recorded them.
+ */
 const PublishedScenarioSchema = z.object({
   id: ID,
   name: z.string(),
@@ -69,6 +82,16 @@ const PublishedScenarioSchema = z.object({
   createdAt: z.string(),
   latestVersion: z.int().positive(),
   publishedAt: z.string().nullable(),
+  /** The author's display username; null for one who never set one. */
+  author: z.string().nullable().optional(),
+  /** What the latest version plays as ("scenario", "map"). */
+  kinds: z.array(z.string()).optional(),
+  mapWidth: z.int().nullable().optional(),
+  mapHeight: z.int().nullable().optional(),
+  nations: z.int().nullable().optional(),
+  playableNations: z.int().nullable().optional(),
+  /** Signed-in players who have played it. */
+  players: z.int().optional(),
 });
 export type PublishedScenario = z.infer<typeof PublishedScenarioSchema>;
 
@@ -109,13 +132,30 @@ async function errorFor(
 ): Promise<ScenarioApiError> {
   const body = (await res.json().catch(() => null)) as {
     reason?: unknown;
+    code?: unknown;
+    field?: unknown;
   } | null;
   console.warn(`scenarios API: ${res.status}`, body?.reason);
   if (res.status === 401) return "unauthorized";
   if (res.status === 403 && body?.reason === "scenario_editor_required") {
     return "entitlement";
   }
+  if (res.status === 403 && body?.reason === "scenario_unpublished") {
+    return "unpublished";
+  }
   if (res.status === 409) return conflict;
+  if (res.status === 400 && body?.code === "SCENARIO_TEXT_NOT_ALLOWED") {
+    switch (body.field) {
+      case "name":
+        return "name_not_allowed";
+      case "description":
+        return "description_not_allowed";
+      case "nation":
+        return "nation_not_allowed";
+      case "map_name":
+        return "map_name_not_allowed";
+    }
+  }
   if (res.status === 400) return "rejected";
   if (res.status === 404) return "not_found";
   return "request_failed";
@@ -151,19 +191,51 @@ export async function listMyScenarios(): Promise<
   }
 }
 
+/** What GET /scenarios narrows and orders the list by. */
+export interface ScenarioListQuery {
+  /** "map": the ones that play as a map. Default: as a scenario. */
+  kind?: "map";
+  /** Part of the name, case-insensitive; 1-64 characters once trimmed. */
+  search?: string;
+  /** "played": the most played first. Default: the newest first. */
+  sort?: "played";
+  /** The latest version's nations. */
+  minNations?: number;
+  maxNations?: number;
+  /** The latest version's map area, in tiles. */
+  minTiles?: number;
+  maxTiles?: number;
+}
+
 /**
  * Published scenarios, anyone's, the most recently published first. `page`
  * counts from 1, and the API takes a `limit` of at most 50; a page shorter
- * than `limit` is the last.
+ * than `limit` is the last. `query` narrows and orders the list; a version
+ * published before the API recorded its map size and nations matches no
+ * size or nation filter.
  */
 export async function listPublishedScenarios(
   page: number,
   limit: number,
+  query: ScenarioListQuery = {},
 ): Promise<PublishedScenario[] | ScenarioApiError> {
   const params = new URLSearchParams({
     page: String(page),
     limit: String(limit),
   });
+  const search = query.search?.trim().slice(0, 64);
+  if (search) params.set("search", search);
+  for (const key of [
+    "kind",
+    "sort",
+    "minNations",
+    "maxNations",
+    "minTiles",
+    "maxTiles",
+  ] as const) {
+    const value = query[key];
+    if (value !== undefined) params.set(key, String(value));
+  }
   try {
     const res = await fetch(`${getApiBase()}/scenarios?${params}`);
     const list = await parse(res, PublishedScenariosResponseSchema);
@@ -349,6 +421,46 @@ export async function publishScenarioVersion(
     return await parse(res, ScenarioVersionSchema);
   } catch (err) {
     console.warn("publishScenarioVersion: request failed", err);
+    return "request_failed";
+  }
+}
+
+/** Why a player reports a scenario: the reasons the API takes. */
+export const SCENARIO_REPORT_REASONS = [
+  "inappropriate_name",
+  "inappropriate_content",
+  "spam",
+  "copyright",
+] as const;
+export type ScenarioReportReason = (typeof SCENARIO_REPORT_REASONS)[number];
+
+/**
+ * Reports a published scenario to the moderators. A repeat of an open report
+ * is accepted and changes nothing. One's own can't be reported
+ * ("own_scenario").
+ */
+export async function reportScenario(
+  id: string,
+  reason: ScenarioReportReason,
+  version?: number,
+): Promise<true | "own_scenario" | ScenarioApiError> {
+  try {
+    const res = await authedFetch(`${path(id)}/report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason, version }),
+    });
+    if (res.ok) return true;
+    if (res.status === 403) {
+      const body = (await res.json().catch(() => null)) as {
+        reason?: unknown;
+      } | null;
+      if (body?.reason === "own_scenario") return "own_scenario";
+      return "request_failed";
+    }
+    return await errorFor(res);
+  } catch (err) {
+    console.warn("reportScenario: request failed", err);
     return "request_failed";
   }
 }
