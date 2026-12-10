@@ -83,7 +83,9 @@ type ReportState =
  */
 @customElement("scenario-browser-modal")
 export class ScenarioBrowserModal extends BaseModal {
-  protected routerName = "scenarios";
+  protected routerName?: string = "scenarios";
+  // The Solo and Host modals' picker: Select instead of Play solo and Host.
+  protected picker = false;
 
   @state() private search = "";
   @state() private size: Size = "";
@@ -281,6 +283,17 @@ export class ScenarioBrowserModal extends BaseModal {
     this.detailLoad++;
     this.detail = null;
     this.report = "closed";
+  }
+
+  private choose(pick: BrowserPick) {
+    this.dispatchEvent(
+      new CustomEvent<BrowserPick>("browser-pick", {
+        detail: pick,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    this.close();
   }
 
   private play(mode: PlayScenarioRequest["mode"], pick: BrowserPick) {
@@ -665,6 +678,16 @@ export class ScenarioBrowserModal extends BaseModal {
     };
     const button =
       "px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors";
+    if (this.picker) {
+      return html`<button
+        type="button"
+        class="${button} self-start bg-blue-600 hover:bg-blue-500 text-white"
+        data-select
+        @click=${() => this.choose(pick)}
+      >
+        ${translateText("scenario_browser.select")}
+      </button>`;
+    }
     return html`<div class="flex flex-wrap gap-2">
       <button
         type="button"
@@ -732,5 +755,23 @@ export class ScenarioBrowserModal extends BaseModal {
     >
       ${translateText(`scenario_browser.report_${report}`)}
     </div>`;
+  }
+}
+
+/**
+ * The browser as the Solo and Host modals' picker: opened over them (as a
+ * page it would close them), with one Select button that fires
+ * `browser-pick` and closes. Its own tag, so the modal router's
+ * #modal=scenarios still finds the page.
+ */
+@customElement("scenario-browser-picker")
+export class ScenarioBrowserPicker extends ScenarioBrowserModal {
+  protected routerName = undefined;
+  protected picker = true;
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "scenario-browser-picker": ScenarioBrowserPicker;
   }
 }

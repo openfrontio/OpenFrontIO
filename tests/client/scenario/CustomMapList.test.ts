@@ -1,26 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const api = vi.hoisted(() => ({ listPublishedScenarios: vi.fn() }));
-vi.mock(
-  "../../../src/client/scenario/ScenariosApi",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    listPublishedScenarios: api.listPublishedScenarios,
-  }),
-);
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../src/client/Api", () => ({
   getApiBase: vi.fn(() => "https://api.test"),
 }));
-
-const picker = vi.hoisted(() => ({ myPublishedMaps: vi.fn() }));
-vi.mock(
-  "../../../src/client/scenario/ScenarioPicker",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    myPublishedMaps: picker.myPublishedMaps,
-  }),
-);
 
 // Side-effect import so the custom element registers.
 import "../../../src/client/scenario/CustomMapList";
@@ -29,128 +11,77 @@ import type {
   CustomMapPick,
 } from "../../../src/client/scenario/CustomMapList";
 
-function published(n: number) {
-  return {
-    id: `map${String(n).padStart(19, "0")}`,
-    name: `Map ${n}`,
-    description: `About ${n}`,
-    createdAt: "",
-    latestVersion: 1,
-    publishedAt: "",
-  };
-}
+const entry = {
+  id: "map0000000000000000001",
+  name: "Islands",
+  description: "Many islands",
+  version: 2,
+};
 
-function entry(n: number) {
-  const { id, name, description, latestVersion } = published(n);
-  return { id, name, description, version: latestVersion };
-}
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
-async function list(signedIn: boolean): Promise<CustomMapList> {
+async function list(selected: CustomMapPick | null = null) {
   const el = document.createElement("custom-map-list");
-  el.signedIn = signedIn;
+  el.selected = selected;
   document.body.replaceChildren(el);
-  await flush();
   await el.updateComplete;
   return el;
 }
 
-function ids(el: Element, selector: string): string[] {
-  return [...el.querySelectorAll(`${selector} [data-custom-map-id]`)].map((b) =>
-    b.getAttribute("data-custom-map-id")!,
-  );
+function events(el: CustomMapList, type: string): unknown[] {
+  const seen: unknown[] = [];
+  el.addEventListener(type, (e) => seen.push((e as CustomEvent).detail));
+  return seen;
 }
 
 describe("<custom-map-list>", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    api.listPublishedScenarios.mockResolvedValue([published(1), published(2)]);
-    picker.myPublishedMaps.mockResolvedValue([entry(2)]);
+  it("asks the modal to open the browser on its maps", async () => {
+    const el = await list();
+    const opened = events(el, "open-scenario-browser");
+    expect(el.querySelector("[data-custom-map-id]")).toBeNull();
+
+    el.querySelector<HTMLElement>("[data-browse-maps]")!.click();
+    expect(opened).toEqual(["maps"]);
   });
 
-  it("lists the player's own maps first, then everyone else's maps", async () => {
-    const el = await list(true);
-
-    expect(api.listPublishedScenarios).toHaveBeenCalledWith(1, 20, {
-      kind: "map",
-    });
-    expect(picker.myPublishedMaps).toHaveBeenCalledTimes(1);
-    expect(ids(el, "[data-my-maps]")).toEqual([entry(2).id]);
-    // The player's own map isn't listed again among the shared ones.
-    expect(ids(el, "[data-shared-maps]")).toEqual([entry(1).id]);
-    const all = ids(el, "");
-    expect(all).toEqual([entry(2).id, entry(1).id]);
-  });
-
-  it("lists only shared maps, signed out", async () => {
-    const el = await list(false);
-
-    expect(picker.myPublishedMaps).not.toHaveBeenCalled();
-    expect(el.querySelector("[data-my-maps]")).toBeNull();
-    expect(ids(el, "[data-shared-maps]")).toEqual([entry(1).id, entry(2).id]);
-  });
-
-  it("lists the player's own maps once they sign in with the list open", async () => {
-    const el = await list(false);
-    expect(picker.myPublishedMaps).not.toHaveBeenCalled();
-
-    el.signedIn = true;
-    await flush();
+  it("can't browse while a game is starting", async () => {
+    const el = await list();
+    el.busy = true;
     await el.updateComplete;
-
-    expect(picker.myPublishedMaps).toHaveBeenCalledTimes(1);
-    expect(ids(el, "[data-my-maps]")).toEqual([entry(2).id]);
+    expect(
+      el.querySelector<HTMLButtonElement>("[data-browse-maps]")?.disabled,
+    ).toBe(true);
   });
 
-  it("asks the modal to play the map picked", async () => {
-    const el = await list(false);
-    const picks: unknown[] = [];
-    el.addEventListener("custom-map-pick", (e) =>
-      picks.push((e as CustomEvent).detail),
+  it("shows the map picked while it downloads", async () => {
+    const el = await list({ entry, download: "loading" });
+    const card = el.querySelector(`[data-custom-map-id="${entry.id}"]`);
+    expect(card?.textContent).toContain("Islands");
+    expect(card?.textContent).toContain("Many islands");
+    expect(card?.textContent).toContain("custom_maps.downloading");
+    expect(card?.querySelector("img")?.getAttribute("src")).toContain(
+      `/scenarios/${entry.id}/versions/2/thumbnail`,
     );
-
-    el.querySelector<HTMLElement>(
-      `[data-custom-map-id="${entry(1).id}"]`,
-    )!.click();
-
-    expect(picks).toEqual([entry(1)]);
+    // Another map can still be browsed for.
+    expect(el.querySelector("[data-browse-maps]")).not.toBeNull();
   });
 
-  it("shows how the picked map's download went, with a retry when it failed", async () => {
-    const el = await list(false);
-    const picks: unknown[] = [];
-    el.addEventListener("custom-map-pick", (e) =>
-      picks.push((e as CustomEvent).detail),
-    );
-    const failed: CustomMapPick = { entry: entry(1), download: "hash" };
-    el.selected = failed;
-    await el.updateComplete;
-
-    const button = el.querySelector(`[data-custom-map-id="${entry(1).id}"]`)!;
-    expect(button.getAttribute("aria-pressed")).toBe("true");
+  it("says why the picked map failed, and retries it", async () => {
+    const el = await list({ entry, download: "hash" });
+    const picks = events(el, "custom-map-pick");
     expect(el.querySelector("[data-custom-map-error]")?.textContent).toContain(
       "scenario_picker.error.hash",
     );
-    const retry = [...el.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("scenario_picker.retry"),
-    )!;
-    retry.click();
-    expect(picks).toEqual([entry(1)]);
+
+    el.querySelector<HTMLElement>("[data-retry-custom-map]")!.click();
+    expect(picks).toEqual([entry]);
   });
 
-  it("offers a retry when the shared list fails", async () => {
-    api.listPublishedScenarios.mockResolvedValueOnce("request_failed");
-    const el = await list(false);
-    expect(el.querySelector("[data-custom-map-error]")).not.toBeNull();
-
-    const retry = [...el.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("scenario_picker.retry"),
-    )!;
-    retry.click();
-    await flush();
-    await el.updateComplete;
-
-    expect(ids(el, "[data-shared-maps]")).toHaveLength(2);
+  it("shows no status once the map has downloaded", async () => {
+    const el = await list({
+      entry,
+      download: {} as CustomMapPick["download"],
+    });
+    expect(el.querySelector("[data-custom-map-id]")).not.toBeNull();
+    expect(el.querySelector("[data-custom-map-error]")).toBeNull();
+    expect(el.textContent).not.toContain("custom_maps.downloading");
   });
 });

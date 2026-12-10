@@ -37,6 +37,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/ConfirmDialog";
 import { CopyButton } from "./components/CopyButton";
 import "./components/GameConfigSettings";
+import type { GameConfigSettings } from "./components/GameConfigSettings";
 import "./components/InputCard";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
@@ -52,6 +53,7 @@ import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
+import { whenModalLoaded } from "./LazyModals";
 import {
   SendSetLobbyMapEvent,
   SendSetLobbyScenarioEvent,
@@ -399,8 +401,8 @@ export class HostLobbyModal extends BaseModal {
   private async applyBrowserPick(pick: BrowserPick): Promise<void> {
     if (pick.kind === "map") {
       await this.pickCustomMap(pick.entry);
-      // The custom map list shows a failure beside the map, but a map found
-      // in the browser may not be on the list's first page.
+      // The custom map list shows a failure beside the map, but it is on the
+      // map picker's Custom tab, which may not be the one in view.
       const download = this.customMapPick?.download;
       if (
         this.customMapPick?.entry === pick.entry &&
@@ -668,6 +670,14 @@ export class HostLobbyModal extends BaseModal {
     void this.handlePublicListingToggle(isPublic);
   }
 
+  render() {
+    // Outside the inline o-modal, so its overlay covers the whole screen.
+    return html`${super.render()}
+      <scenario-browser-picker
+        @browser-pick=${this.handleBrowserPick}
+      ></scenario-browser-picker>`;
+  }
+
   protected renderBody() {
     const secondsRemaining =
       this.lobbyStartAt !== null
@@ -922,9 +932,9 @@ export class HostLobbyModal extends BaseModal {
                 customTab:
                   this.scenarioAllowed && !this.publiclyListed
                     ? html`<custom-map-list
-                        signedIn
                         .selected=${this.customMapPick}
                         @custom-map-pick=${this.handleCustomMapPick}
+                        @open-scenario-browser=${this.openBrowser}
                       ></custom-map-list>`
                     : undefined,
               },
@@ -1310,6 +1320,7 @@ export class HostLobbyModal extends BaseModal {
 
   protected onClose(): void {
     console.log("Closing host lobby modal");
+    this.closeCount++;
     this.browserPick = null;
     this.stopLobbyUpdates();
     if (this.leaveLobbyOnClose) {
@@ -1404,6 +1415,9 @@ export class HostLobbyModal extends BaseModal {
     this.clearCustomMap();
     this.lobbyGameMode = undefined;
     this.querySelector("scenario-picker-panel")?.reset();
+    // Not upgraded until the browser's chunk loads, and then never opened.
+    const picker = this.querySelector("scenario-browser-picker");
+    if (picker?.isOpen?.()) picker.close();
   }
 
   private shownScenario(): LobbyScenarioRef | null {
@@ -1449,6 +1463,46 @@ export class HostLobbyModal extends BaseModal {
     this.setPendingCustomMap(null);
   }
 
+  // Bumped on close, so a Browse click still loading the browser's chunk
+  // doesn't open it over a closed modal.
+  private closeCount = 0;
+
+  private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
+    const tab = e.detail;
+    const request = this.closeCount;
+    // The browser is its own chunk; the picker upgrades once it arrives,
+    // unless the modal was closed meanwhile.
+    whenModalLoaded("scenario-browser-modal", () => {
+      if (request !== this.closeCount) return;
+      this.querySelector("scenario-browser-picker")?.open({ tab });
+    });
+  };
+
+  /**
+   * A pick from the browser opened over the modal: a map downloads into the
+   * custom map list, a scenario into the panel, each showing how it goes.
+   */
+  private handleBrowserPick = (e: CustomEvent<BrowserPick>) => {
+    // The lobby got listed while the browser was open: its map and
+    // scenario are frozen.
+    if (!this.scenarioAllowed || this.publiclyListed) return;
+    const pick = e.detail;
+    if (pick.kind === "map") {
+      // The custom map list shows the download and any failure, but only on
+      // the map picker's Custom tab.
+      this.querySelector<GameConfigSettings>(
+        "game-config-settings",
+      )?.showCustomMap();
+      void this.pickCustomMap(pick.entry);
+    } else {
+      const panel = this.querySelector("scenario-picker-panel");
+      // The panel gives way to the scenario's card once one is set, maybe
+      // while the browser was open.
+      if (panel !== null) panel.preselect(pick.entry);
+      else void this.applyBrowserPick(pick);
+    }
+  };
+
   /**
    * Downloads and checks the picked map's latest version, then puts it on
    * the lobby: the server takes it from the host only (set_lobby_map).
@@ -1458,6 +1512,10 @@ export class HostLobbyModal extends BaseModal {
 
   private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
     const pick = ++this.customMapPicks;
+    // A map or a scenario, not both: the map drops a scenario picked in the
+    // panel, so one still downloading doesn't replace it when it lands. (The
+    // server drops a set one when the map is set.)
+    this.querySelector("scenario-picker-panel")?.reset();
     this.customMapPick = { entry, download: "loading" };
     const download = await downloadPlayableMap(entry.id);
     if (pick !== this.customMapPicks) return;
@@ -1521,8 +1579,8 @@ export class HostLobbyModal extends BaseModal {
     return html`<scenario-picker-panel
       class="block mb-10"
       lobby
-      signedIn
       @choose-scenario=${this.chooseScenario}
+      @open-scenario-browser=${this.openBrowser}
     ></scenario-picker-panel>`;
   }
 

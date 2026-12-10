@@ -170,6 +170,41 @@ describe("SinglePlayerModal custom maps", () => {
     expect(modal.customMapReady()).toBe(false);
   });
 
+  it("drops the picked scenario when a map is picked", async () => {
+    const { modal } = createModal();
+    const panel = document.createElement("scenario-picker-panel");
+    const reset = vi.spyOn(panel, "reset");
+    modal.appendChild(panel);
+
+    await pick(modal);
+
+    expect(reset).toHaveBeenCalled();
+    expect(modal.customMap).not.toBeNull();
+  });
+
+  it("drops the picked map when a scenario is picked", async () => {
+    const { modal } = createModal();
+    await pick(modal);
+    // A download still in flight doesn't bring the map back either.
+    let finish!: (d: unknown) => void;
+    picker.downloadPlayableMap.mockReturnValueOnce(
+      new Promise((resolve) => (finish = resolve)),
+    );
+    const picking = pick(modal);
+
+    modal.handleScenarioSelection({
+      currentTarget: { isConnected: true },
+      detail: "pending",
+    });
+    finish(downloaded());
+    await picking;
+
+    expect(modal.customMap).toBeNull();
+    expect(modal.scenarioSelection).toBe("pending");
+    // The slider goes back to the stock map's nations.
+    await vi.waitFor(() => expect(modal.nations).toBe(3));
+  });
+
   it("drops the picked map when the account loses the Custom tab", async () => {
     const { modal } = createModal();
     modal.handleUserMeResponse(

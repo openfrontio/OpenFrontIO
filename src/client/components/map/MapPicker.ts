@@ -72,6 +72,14 @@ export class MapPicker extends LitElement {
     }
   }
 
+  /**
+   * Brings the Custom tab into view, for a custom map picked elsewhere while
+   * the map was already custom (which the check above doesn't catch).
+   */
+  showCustomTab(): void {
+    if (this.customTab !== undefined) this.activeTab = "custom";
+  }
+
   private handleToggleFavorite(mapValue: GameMapType) {
     this.favorites = toggleFavoriteMap(mapValue);
   }

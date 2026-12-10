@@ -447,3 +447,52 @@ describe("<scenario-browser-modal>", () => {
     });
   });
 });
+
+describe("<scenario-browser-picker>", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    userMe.last = entitled;
+    api.listPublishedScenarios.mockResolvedValue([published(1)]);
+    api.listMyScenarios.mockResolvedValue([]);
+    history.replaceState(null, "", "/");
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("hands the pick back with Select, closes, and leaves the URL alone", async () => {
+    const el = document.createElement("scenario-browser-picker");
+    document.body.replaceChildren(el);
+    await el.updateComplete;
+    const picks: unknown[] = [];
+    el.addEventListener("browser-pick", (e) =>
+      picks.push((e as CustomEvent).detail),
+    );
+    el.open({ tab: "maps" });
+    await settle(el);
+
+    expect(api.listPublishedScenarios).toHaveBeenCalledWith(1, 24, {
+      kind: "map",
+    });
+    expect(location.hash).toBe("");
+    await click(el, "[data-scenario-id]");
+    expect(el.querySelector("[data-play-solo]")).toBeNull();
+    expect(el.querySelector("[data-host]")).toBeNull();
+    await click(el, "[data-select]");
+
+    expect(picks).toEqual([
+      {
+        kind: "map",
+        entry: {
+          id: published(1).id,
+          name: "Scenario 1",
+          description: "About 1",
+          version: 2,
+        },
+      },
+    ]);
+    expect(el.isOpen()).toBe(false);
+    expect(location.hash).toBe("");
+  });
+});
