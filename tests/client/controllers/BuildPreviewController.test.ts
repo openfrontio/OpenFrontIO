@@ -2725,3 +2725,113 @@ describe("BuildPreviewController touch preview", () => {
     );
   });
 });
+
+describe("BuildPreviewController recent ally nuke safety", () => {
+  test("passes integer tile coordinates to triggerBlockedFlash for MIRV", () => {
+    const triggerBlockedFlash = vi.fn();
+    const emitted: unknown[] = [];
+    const eventBus = new EventBus();
+    eventBus.on(BuildUnitIntentEvent, (e) => emitted.push(e));
+
+    const targetTile = 302; // x = 3, y = 2
+    const allySmallId = 7;
+    const controller = new BuildPreviewController(
+      {
+        myPlayer: () => ({
+          isAlive: () => true,
+          units: () => [],
+          alliances: () => [{ id: 1, other: "ally-1", createdAt: 98 }],
+        }),
+        player: () => ({ smallID: () => allySmallId }),
+        ticks: () => 100,
+        ownerID: () => allySmallId,
+        x: (ref: number) => Math.floor(ref / 100),
+        y: (ref: number) => ref % 100,
+      } as any,
+      eventBus,
+      {
+        ghostStructure: UnitType.MIRV,
+        upgradeMultiplier: 1,
+        rocketDirectionUp: true,
+      } as any,
+      {} as any,
+      {
+        updateGhostPreview: vi.fn(),
+        updateNukeTrajectory: vi.fn(),
+        triggerBlockedFlash,
+      } as any,
+      { nukeAllianceSafetyDuration: () => 5 } as any,
+    );
+
+    (controller as any).createStructure(targetTile, false, {
+      type: UnitType.MIRV,
+      canBuild: targetTile,
+      canUpgrade: false,
+      cost: 100n,
+    });
+
+    expect(emitted).toHaveLength(0);
+    expect(triggerBlockedFlash).toHaveBeenCalledTimes(1);
+    expect(triggerBlockedFlash).toHaveBeenCalledWith(3, 2);
+  });
+
+  test("passes integer tile coordinates to triggerBlockedFlash for AtomBomb", () => {
+    const triggerBlockedFlash = vi.fn();
+    const emitted: unknown[] = [];
+    const eventBus = new EventBus();
+    eventBus.on(BuildUnitIntentEvent, (e) => emitted.push(e));
+
+    const targetTile = 302; // x = 3, y = 2
+    const allySmallId = 7;
+    const controller = new BuildPreviewController(
+      {
+        myPlayer: () => ({
+          isAlive: () => true,
+          units: () => [],
+          alliances: () => [{ id: 1, other: "ally-1", createdAt: 98 }],
+        }),
+        player: () => ({ smallID: () => allySmallId }),
+        ticks: () => 100,
+        ownerID: () => allySmallId,
+        x: (ref: number) => Math.floor(ref / 100),
+        y: (ref: number) => ref % 100,
+        config: () => ({
+          nukeMagnitudes: () => ({ inner: 12, outer: 30 }),
+          nukeAllianceBreakThreshold: () => 0,
+        }),
+        circleSearch: (
+          tile: number,
+          _r: number,
+          cb: (t: number, d2: number) => boolean,
+        ) => {
+          cb(tile, 0);
+        },
+        nearbyUnits: () => [],
+      } as any,
+      eventBus,
+      {
+        ghostStructure: UnitType.AtomBomb,
+        upgradeMultiplier: 1,
+        rocketDirectionUp: true,
+      } as any,
+      {} as any,
+      {
+        updateGhostPreview: vi.fn(),
+        updateNukeTrajectory: vi.fn(),
+        triggerBlockedFlash,
+      } as any,
+      { nukeAllianceSafetyDuration: () => 5 } as any,
+    );
+
+    (controller as any).createStructure(targetTile, false, {
+      type: UnitType.AtomBomb,
+      canBuild: targetTile,
+      canUpgrade: false,
+      cost: 100n,
+    });
+
+    expect(emitted).toHaveLength(0);
+    expect(triggerBlockedFlash).toHaveBeenCalledTimes(1);
+    expect(triggerBlockedFlash).toHaveBeenCalledWith(3, 2);
+  });
+});
