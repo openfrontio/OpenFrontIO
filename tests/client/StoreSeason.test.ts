@@ -476,9 +476,31 @@ describe("store season", () => {
     await openOn(modal, { tab: "last_chance" });
     expect(cardKeys(modal).sort()).toEqual(["pattern:comet", "pattern:snow"]);
 
+    // The season ends: its item gives way to the placeholder, and comet,
+    // still on sale, stays, while the refetch runs...
+    vi.mocked(fetchCosmetics).mockResolvedValue(null as never);
+    await vi.advanceTimersByTimeAsync(60_500);
+    await modal.updateComplete;
+    expect(cardKeys(modal)).toEqual(["pattern:comet"]);
+    expect(
+      modal.querySelector("[data-store-surface-placeholder]"),
+    ).toBeTruthy();
+    // ...and when it gives up: the section error, comet still there.
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    await vi.waitFor(() =>
+      expect(modal.querySelector("[data-store-surface-error]")).toBeTruthy(),
+    );
+    expect(cardKeys(modal)).toEqual(["pattern:comet"]);
+
+    // The next catalog lands (its Retry): comet alone, no season over.
     serve(catalog(), [comet]);
-    await vi.advanceTimersByTimeAsync(61_000);
+    modal
+      .querySelector<HTMLButtonElement>("[data-store-surface-retry]")!
+      .click();
     await vi.waitFor(() => expect(cardKeys(modal)).toEqual(["pattern:comet"]));
+    await vi.waitFor(() =>
+      expect(modal.querySelector("[data-store-surface-error]")).toBeNull(),
+    );
     expect(modal.textContent).not.toContain(en.store.season_over);
   });
 

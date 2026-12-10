@@ -3195,7 +3195,17 @@ export class StoreModal extends BaseModal {
               translateText("store.season_updating"),
               this.seasonPlaceholderHeight,
             );
-      return html`${this.renderSeasonStrip(tab, null)}${body}`;
+      // Only the season's own content gives way: a limited item still in
+      // its last chance stays on sale above the placeholder (or the error),
+      // each card with its own deadline.
+      const limited = this.lastChanceGroups("limited");
+      return html`${this.renderSeasonStrip(tab, null)}${
+        limited.length > 0
+          ? html`<div data-store-last-chance-limited>
+              ${this.renderSeasonGrid(limited, true)}
+            </div>`
+          : nothing
+      }${body}`;
     }
     const opened = this.seasonAtOpen;
     const over =
