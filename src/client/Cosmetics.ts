@@ -1787,7 +1787,10 @@ export async function fetchCosmetics(): Promise<Cosmetics | null> {
       const cohort = experiments?.catalogCohort ?? null;
       tag.generation = experiments?.generation ?? null;
       tag.cohort = cohort;
+      // `no-cache`: revalidate rather than take the browser's stored copy,
+      // whose Date header is when it was first served, not now (serverNow).
       const response = await fetch(cosmeticsJsonUrl(cohort), {
+        cache: "no-cache",
         signal: AbortSignal.timeout(COSMETICS_FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {

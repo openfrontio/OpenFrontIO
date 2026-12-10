@@ -11,6 +11,7 @@ import {
   serverNow,
 } from "../../src/client/ServerClock";
 import { shownPrice } from "../../src/client/ShownPrice";
+import { swapOf } from "../../src/client/StoreSwap";
 
 // The store catalog's v8 fields (catalog, season, nextChangeAt and the
 // per-item availability fields), the server clock read from the API's Date
@@ -229,16 +230,26 @@ describe("cosmetics.json v8", () => {
     });
   });
 
-  it("drops an unknown arrival reason rather than the whole catalog block", () => {
-    // The enums mirror the API's; a value this client doesn't know fails the
-    // catalog block only if it's malformed, never the item sections.
+  it("keeps the catalog block when an arrival or leaving reason is unknown, and the store ignores that entry", () => {
+    // A later API may add a reason: the block survives, and the entry
+    // this client can't read is skipped.
     const parsed = CosmeticsSchema.safeParse({
       ...v8Payload,
-      catalog: { ...v8Payload.catalog, arrived: [{ key: "x", why: "odd" }] },
+      catalog: {
+        ...v8Payload.catalog,
+        arrived: [
+          { key: "x", why: "odd" },
+          { key: "flag:pirate", why: "back" },
+        ],
+        leaving: [{ key: "y", why: "odd" }],
+      },
     });
     expect(parsed.success).toBe(true);
-    expect(parsed.data?.catalog).toBeUndefined();
+    expect(parsed.data?.catalog?.weekKey).toBe(v8Payload.catalog.weekKey);
     expect(parsed.data?.flags.pirate).toBeDefined();
+    const swap = swapOf(parsed.data ?? null)!;
+    expect(swap.arrived).toEqual([{ key: "flag:pirate", why: "back" }]);
+    expect(swap.leaving).toEqual([]);
   });
 
   it("a retired or classic flag this client can't read drops the field, not the catalog", () => {

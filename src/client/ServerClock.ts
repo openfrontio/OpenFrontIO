@@ -6,8 +6,8 @@
 // Server time minus device time, from the latest API response read.
 let offsetMs = 0;
 
-// A larger offset is taken for a stale Date header (a cache that sent no
-// Age), not a device clock that far out: it's ignored.
+// A larger offset is taken for a stale Date header (a cached copy), not a
+// device clock that far out: it's ignored.
 const MAX_OFFSET_MS = 24 * 60 * 60 * 1000;
 
 /** Now on the server's clock: Date.now() corrected by the API's Date header. */
@@ -17,9 +17,12 @@ export function serverNow(): number {
 
 /**
  * Takes the server's clock from an API response's `Date` header (exposed
- * through CORS). A missing or unreadable header changes nothing, and so does
- * a cached copy (one with an `Age` header), whose Date is when it was first
- * served rather than now. An offset of more than a day is ignored too.
+ * through CORS). A missing or unreadable header changes nothing. The caller
+ * fetches with `cache: "no-cache"`, so the browser revalidates and the Date
+ * is fresh: a copy from the browser's own cache carries no `Age`, and `Age`
+ * isn't exposed through CORS anyway. An `Age` that is readable (same-origin,
+ * or a shell's bridge) still marks a cached copy, which is skipped. An offset
+ * of more than a day is ignored too.
  */
 export function noteServerDate(response: Response): void {
   // Optional: a response-like object (a test double, a shell's bridge) may

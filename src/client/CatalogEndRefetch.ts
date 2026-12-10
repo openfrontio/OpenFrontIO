@@ -115,6 +115,11 @@ export class CatalogEndRefetch {
   }
 
   private async attempt(generation: number, attempt: number): Promise<void> {
+    // Already up to date (another load landed during the jitter): no fetch.
+    if (this.host.done()) {
+      this.finish();
+      return;
+    }
     const before = this.host.signature?.() ?? null;
     try {
       await this.host.load();
@@ -132,9 +137,15 @@ export class CatalogEndRefetch {
       }, retryDelay(unchanged));
       return;
     }
-    // Done, or out of tries: every period this loop ran for is finished. A
-    // period gone from the catalog shows its new content; one still there
-    // shows the section error.
+    this.finish();
+  }
+
+  /**
+   * Done, or out of tries: every period this loop ran for is finished. A
+   * period gone from the catalog shows its new content; one still there
+   * shows the section error.
+   */
+  private finish(): void {
     this.running = false;
     for (const [period, state] of this.periods) {
       if (state === "running") this.periods.set(period, "finished");

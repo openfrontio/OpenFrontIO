@@ -2037,17 +2037,16 @@ export class StoreModal extends BaseModal {
       }
     >
       ${
-        plain
-          ? html`<h3 id=${headingId} class=${titleClass}>${title}</h3>`
-          : // New this week's title takes focus when its row turns into
-            // the swap placeholder (UX§12b).
-            html`<h2
-              id=${headingId}
-              tabindex=${section === "arrived" ? "-1" : nothing}
-              class="${titleClass} outline-none"
-            >
-              ${title}
-            </h2>`
+        // Every Today section title is an h3, as New and On sale always were.
+        // New this week's takes focus when its row turns into the swap
+        // placeholder (UX§12b).
+        html`<h3
+          id=${headingId}
+          tabindex=${section === "arrived" ? "-1" : nothing}
+          class="${titleClass} outline-none"
+        >
+          ${title}
+        </h3>`
       }
       ${
         seeAll !== null
@@ -2492,6 +2491,8 @@ export class StoreModal extends BaseModal {
       .affiliateCode=${this.affiliateCode}
       .focusedKey=${this.inspected?.key ?? null}
       .onPurchaseFocus=${(item: ResolvedCosmetic) => this.activate(item)}
+      .swapBandFor=${(item: ResolvedCosmetic) =>
+        this.swapSurfacesEnded() ? null : swapBand(this.swap(), [item])}
       .renderPurchaseAction=${(item: ResolvedCosmetic) =>
         this.renderPurchaseAction(item, false)}
       .onVisiblePurchaseItemsChange=${(items: readonly ResolvedCosmetic[]) => {
@@ -2821,7 +2822,7 @@ export class StoreModal extends BaseModal {
     if (!body.contains(document.activeElement)) return;
     void this.updateComplete.then(() =>
       this.querySelector<HTMLElement>(
-        "[data-store-surface-strip], [data-featured-section='arrived'] h2",
+        "[data-store-surface-strip], [data-featured-section='arrived'] h3",
       )?.focus(),
     );
   }
@@ -3092,7 +3093,13 @@ export class StoreModal extends BaseModal {
       opened !== null &&
       season?.slug !== opened.slug &&
       Date.parse(opened.endsAt) <= now;
-    if (over || (!lastChance && season === null)) {
+    // Season over: on the Season tab, while no next season has started (a
+    // refetch that brings the next one shows it); on Last chance, only once
+    // nothing is left in it (limited items may still be).
+    const seasonOver = lastChance
+      ? over && this.lastChanceGroups("all").length === 0
+      : season === null || (over && Date.parse(season.startsAt) > now);
+    if (seasonOver) {
       return html`${this.renderSeasonStrip(tab, null)}${this.renderSurfaceLine(
         translateText("store.season_over"),
       )}`;
@@ -3273,6 +3280,7 @@ export class StoreModal extends BaseModal {
   private renderSurfaceError(retry: () => void): TemplateResult {
     return html`<div
       data-store-surface-error
+      role="alert"
       class="flex flex-col items-center gap-4 p-8 text-center text-red-300"
     >
       <p>${translateText("store.load_failed")}</p>

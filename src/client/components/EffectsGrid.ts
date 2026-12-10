@@ -59,6 +59,10 @@ export class EffectsGrid extends LitElement {
   @property({ type: Boolean }) tabbed = false;
   @property({ attribute: false })
   onActiveSlotChange?: (selection: EffectSlotSelection) => void;
+  /** The Store's Back or Classic band for an effect this week (UX§3). */
+  @property({ attribute: false })
+  swapBandFor?: (item: ResolvedCosmetic) => "back" | "classic" | null;
+
   @property({ attribute: false })
   onPurchaseFocus?: (resolved: ResolvedCosmetic) => void;
   @property({ attribute: false })
@@ -276,6 +280,7 @@ export class EffectsGrid extends LitElement {
         showNewBadge
         showLeavingFoot
         .season=${this.cosmetics?.season ?? null}
+        .swapBand=${this.swapBandFor?.(r) ?? null}
         .resolved=${r}
         state=${r.key === this.focusedKey ? "focused" : "idle"}
         .onActivate=${() => this.onPurchaseFocus?.(r)}

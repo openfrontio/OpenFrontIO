@@ -17,9 +17,27 @@ import { storeItemKey } from "./StoreTracking";
 
 export type SwapBand = "back" | "classic";
 
-/** The swap block of a catalog, or null before the seed or with it off. */
+const LEAVING_WHY: ReadonlySet<string> = new Set(["rotating", "retired"]);
+const ARRIVED_WHY: ReadonlySet<string> = new Set(["new", "back", "classic"]);
+const known = new WeakMap<CatalogBlock, CatalogBlock>();
+
+/**
+ * The swap block of a catalog, or null before the seed or with it off.
+ * Entries with a `why` this client doesn't know are left out.
+ */
 export function swapOf(cosmetics: Cosmetics | null): CatalogBlock | null {
-  return cosmetics?.catalog ?? null;
+  const swap = cosmetics?.catalog;
+  if (!swap) return null;
+  let kept = known.get(swap);
+  if (kept === undefined) {
+    kept = {
+      ...swap,
+      leaving: swap.leaving.filter((entry) => LEAVING_WHY.has(entry.why)),
+      arrived: swap.arrived.filter((entry) => ARRIVED_WHY.has(entry.why)),
+    };
+    known.set(swap, kept);
+  }
+  return kept;
 }
 
 /** The key of the swap's period, for its refetch state (UX§5.1). */

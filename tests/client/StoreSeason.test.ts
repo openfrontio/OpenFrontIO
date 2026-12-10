@@ -397,6 +397,55 @@ describe("store season", () => {
     );
   });
 
+  it("a season that ends while open shows the next season once it lands, not season_over", async () => {
+    // No last chance window, so the Season tab shows to the end.
+    const ending = season(60_000, { lastChanceFrom: at(60_000) });
+    serve(catalog({ season: ending }), [seasonItem("snow", ending.endsAt)]);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "season" });
+    expect(internals(modal).activeTab).toBe("season");
+
+    // Season 2 starts as Season 1 ends; the refetch brings it.
+    const next = {
+      ...season(60 * DAY),
+      slug: "s2",
+      name: "Season 2",
+      startsAt: at(60_000),
+    };
+    serve(catalog({ season: next }), [seasonItem("frost", next.endsAt)]);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await vi.waitFor(() => expect(cardKeys(modal)).toEqual(["pattern:frost"]));
+    expect(modal.textContent).not.toContain(en.store.season_over);
+    expect(
+      modal.querySelector('[data-store-season-header="season"] h2')!
+        .textContent,
+    ).toContain("Season 2");
+  });
+
+  it("Last chance keeps a limited item still in its window after the season ends", async () => {
+    const ending = season(60_000);
+    const comet = skin("comet", {
+      availability: "limited",
+      availableUntil: at(DAY),
+      leavingSoonFrom: at(-DAY),
+      lastChanceFrom: at(-HOUR),
+    });
+    serve(catalog({ season: ending }), [
+      seasonItem("snow", ending.endsAt),
+      comet,
+    ]);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "last_chance" });
+    expect(cardKeys(modal).sort()).toEqual(["pattern:comet", "pattern:snow"]);
+
+    serve(catalog(), [comet]);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await vi.waitFor(() => expect(cardKeys(modal)).toEqual(["pattern:comet"]));
+    expect(modal.textContent).not.toContain(en.store.season_over);
+  });
+
   it("Leaving foot on a limited item from leavingSoonFrom", async () => {
     const comet = skin("comet", {
       availability: "limited",

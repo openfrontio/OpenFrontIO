@@ -284,7 +284,7 @@ describe("store swap", () => {
     await modal.updateComplete;
     const section = modal.querySelector('[data-featured-section="leaving"]')!;
     expect(section).toBeTruthy();
-    expect(section.querySelector("h2")!.textContent).toContain(
+    expect(section.querySelector("h3")!.textContent).toContain(
       store.leaving_soon,
     );
     expect(section.querySelector("[data-store-swap-clock]")).toBeTruthy();
@@ -635,7 +635,7 @@ describe("store swap", () => {
     expect(internals(modal).activeTab).toBe("featured");
 
     const fresh = modal.querySelector('[data-featured-section="arrived"]')!;
-    expect(fresh.querySelector("h2")!.textContent).toContain(
+    expect(fresh.querySelector("h3")!.textContent).toContain(
       store.new_this_week,
     );
     expect(cardKeys(fresh)).toEqual(["pattern:echo"]);
@@ -652,7 +652,7 @@ describe("store swap", () => {
     expect(leaving.querySelector("[data-cosmetic-leaving]")).toBeNull();
 
     const last = modal.querySelector('[data-featured-section="last_chance"]')!;
-    expect(last.querySelector("h2")!.textContent).toContain(store.last_chance);
+    expect(last.querySelector("h3")!.textContent).toContain(store.last_chance);
     expect(cardKeys(last)).toEqual(["pattern:snow"]);
     expect(last.querySelector("[data-cosmetic-leaving]")).toBeTruthy();
     expect(
@@ -673,6 +673,42 @@ describe("store swap", () => {
       .click();
     await modal.updateComplete;
     expect(internals(modal).activeTab).toBe("last_chance");
+  });
+
+  it("an effect back this week shows the Back band on Effects", async () => {
+    const wake: ResolvedCosmetic = {
+      type: "effect",
+      cosmetic: {
+        name: "wake",
+        effectType: "transportShipTrail",
+        attributes: { colors: ["#ffffff"] },
+        product: null,
+        priceHard: 120,
+        rarity: "rare",
+        affiliateCode: null,
+        availability: "rotation",
+      } as never,
+      colorPalette: null,
+      relationship: "purchasable",
+      key: "effect:transportShipTrail:wake",
+      effectType: "transportShipTrail",
+    };
+    serve(
+      catalog({
+        catalog: swap({
+          arrived: [{ key: "effect:transportShipTrail:wake", why: "back" }],
+        }),
+      }),
+      [skin("plain"), wake],
+    );
+    const modal = await mountStore();
+    await openOn(modal, { tab: "effects" });
+    const grid = modal.querySelector("effects-grid")!;
+    await (grid as unknown as { updateComplete: Promise<unknown> })
+      .updateComplete;
+    const card = cardFor(grid, "effect:transportShipTrail:wake");
+    await card.updateComplete;
+    expect(card.querySelector('[data-cosmetic-band="back"]')).toBeTruthy();
   });
 
   it("with no catalog block the store renders New as before", async () => {

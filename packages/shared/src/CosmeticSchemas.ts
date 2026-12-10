@@ -155,12 +155,19 @@ export const CatalogBlockSchema = z.object({
   startsAt: z.string(),
   nextSwapAt: z.string(),
   leavingAnnouncedAt: z.string(),
-  // Empty until leavingAnnouncedAt.
+  // Empty until leavingAnnouncedAt. A `why` this client doesn't know (a
+  // later API's) parses, so the block survives; the store skips the entry.
   leaving: z.array(
-    z.object({ key: z.string(), why: z.enum(["rotating", "retired"]) }),
+    z.object({
+      key: z.string(),
+      why: z.enum(["rotating", "retired"]).or(z.string()),
+    }),
   ),
   arrived: z.array(
-    z.object({ key: z.string(), why: z.enum(["new", "back", "classic"]) }),
+    z.object({
+      key: z.string(),
+      why: z.enum(["new", "back", "classic"]).or(z.string()),
+    }),
   ),
 });
 export type CatalogBlock = z.infer<typeof CatalogBlockSchema>;
