@@ -294,9 +294,14 @@ export class ScenarioEditorModal extends BaseModal {
 
   private renderDrafts() {
     if (this.drafts.length === 0) return nothing;
-    return html`<section class="flex flex-col gap-2">
-      <h2 class="font-semibold">${translateText("scenario_editor.drafts")}</h2>
-      <ul class="flex flex-col gap-1">
+    return html`<details class="group" data-drafts>
+      <summary
+        class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
+      >
+        <span class="transition-transform group-open:rotate-90">▸</span>
+        ${translateText("scenario_editor.drafts")}
+      </summary>
+      <ul class="mt-2 flex flex-col gap-1">
         ${this.drafts.map(
           (d) => html`
             <li>
@@ -319,7 +324,7 @@ export class ScenarioEditorModal extends BaseModal {
           `,
         )}
       </ul>
-    </section>`;
+    </details>`;
   }
 
   private renderLocalDrafts() {

@@ -5,13 +5,14 @@ const api = vi.hoisted(() => ({
     async (_meta: { name: string }): Promise<object | string> =>
       "request_failed",
   ),
+  listMyScenarios: vi.fn(async (): Promise<object[]> => []),
 }));
 
 vi.mock(
   "../../../src/client/scenario/ScenariosApi",
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
-    listMyScenarios: vi.fn(async () => []),
+    listMyScenarios: api.listMyScenarios,
     createScenario: api.createScenario,
   }),
 );
@@ -199,5 +200,27 @@ describe("the scenario editor modal's create", () => {
     );
     expect(window.location.hash).not.toContain("scenario-editor=");
     expect(createBlankButton(el).disabled).toBe(false);
+  });
+});
+
+describe("the scenario editor modal's drafts", () => {
+  afterEach(() => {
+    api.listMyScenarios.mockResolvedValue([]);
+    document.body.innerHTML = "";
+  });
+
+  it("lists them collapsed, and opens the list on a click", async () => {
+    api.listMyScenarios.mockResolvedValue([
+      { id: "AbCd1234", name: "Mine", latestVersion: null },
+    ]);
+    const el = await mount();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-drafts]")).not.toBeNull(),
+    );
+    const drafts = el.querySelector<HTMLDetailsElement>("[data-drafts]")!;
+    expect(drafts.open).toBe(false);
+    expect(drafts.textContent).toContain("Mine");
+    drafts.querySelector("summary")!.click();
+    expect(drafts.open).toBe(true);
   });
 });
