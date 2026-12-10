@@ -467,6 +467,22 @@ describe("JoinLobbyModal boost button", () => {
     expect(container.children).toHaveLength(0);
   });
 
+  it("lets the queue position, boost and bell wrap under the title", () => {
+    // jsdom has no layout, so check the classes that let the row wrap.
+    // Without them the cluster stayed on the title's line and pushed the
+    // bell off the right edge of a phone screen.
+    const m = boostableModal();
+    const container = document.createElement("div");
+    render(m.renderHeaderSlot() as never, container);
+    const bell = container.querySelector("button[aria-pressed]")!;
+    const cluster = bell.parentElement!;
+    expect(cluster.classList).toContain("shrink-0");
+    const row = cluster.parentElement!;
+    expect(row.classList).toContain("flex-wrap");
+    expect(row.classList).toContain("min-w-0");
+    expect(row.querySelector("span")?.parentElement).toBe(row);
+  });
+
   it("offers the boost with its price in a waiting public lobby", () => {
     const button = renderBoost(boostableModal()).querySelector("button");
     expect(button?.textContent).toContain("3");
