@@ -122,6 +122,19 @@ describe("GameServer - short-handed matchmade game cancellation", () => {
     expect(game.cancelShortHandedMatch()).toBe(false);
   });
 
+  it("cancels a casual (unrated) matchmade game missing a player", () => {
+    const game = makeGame({
+      config: { gameType: GameType.Public, maxPlayers: 2 },
+      startsAt: Date.now() + 15000,
+      matchmakingTeams: [["pub-p1"], ["pub-p2"]],
+      matchmade: true,
+    });
+    expect(game.joinClient(makeClient("c1", "p1"))).toBe("joined");
+
+    expect(game.cancelShortHandedMatch()).toBe(true);
+    expect(game.phase()).toBe(GamePhase.Finished);
+  });
+
   it("does not cancel non-ranked games, even short-handed", () => {
     const game = makeGame({
       config: { gameType: GameType.Public, maxPlayers: 4 },

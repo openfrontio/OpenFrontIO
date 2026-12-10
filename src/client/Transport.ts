@@ -54,6 +54,7 @@ import { isDesktopShell } from "./DesktopShell";
 import { showInGameConfirm } from "./InGameModal";
 import {
   SendKickPlayerIntentEvent,
+  SendSetLobbyMapEvent,
   SendSetLobbyScenarioEvent,
   SendSpectateEvent,
   SendToggleGameStartTimer,
@@ -406,6 +407,9 @@ export class Transport {
     );
     this.subscribe(SendSetLobbyScenarioEvent, (e) =>
       this.sendIntent({ type: "set_lobby_scenario", scenario: e.scenario }),
+    );
+    this.subscribe(SendSetLobbyMapEvent, (e) =>
+      this.sendIntent({ type: "set_lobby_map", customMap: e.customMap }),
     );
     this.subscribe(SendSpectateEvent, (e) => {
       this.lobbyConfig.spectator = e.spectator;

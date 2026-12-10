@@ -53,10 +53,11 @@ import "./components/CreatorCodePanel";
 import type { RewardsChangedDetail } from "./components/RewardsPanel";
 import "./components/CurrencyDisplay";
 import "./components/Difficulties";
-import { appleButton, appleGlyph } from "./components/ui/AppleButton";
+import { renderSeasonResults } from "./components/SeasonResults";
 import "./components/FriendsList";
-import { googleLinkButton } from "./components/ui/GoogleLinkButton";
+import { appleButton, appleGlyph } from "./components/ui/AppleButton";
 import "./components/ProfileCard";
+import { googleLinkButton } from "./components/ui/GoogleLinkButton";
 import "./components/ProfileProgression";
 import "./components/RewardsPanel";
 import { modalHeader } from "./components/ui/ModalHeader";
@@ -825,14 +826,20 @@ export class AccountModal extends BaseModal {
       meRating?.kind === "rated"
         ? { ...meRating, globalPosition: this.ffaGlobalPosition }
         : meRating;
-    // No level to show (progression off): the full tab still shows the rating.
+    // No level to show (progression off): the full tab still shows the rating
+    // and past seasons.
+    // Past seasons too, which the card would otherwise carry.
     if (player?.publicId && !player.progress) {
-      return variant === "full" && ffaRating !== null
-        ? html`<ffa-rating-summary
-            class="mb-4 block"
-            .rating=${ffaRating}
-          ></ffa-rating-summary>`
-        : nothing;
+      if (variant !== "full") return nothing;
+      return html`${
+        ffaRating === null
+          ? nothing
+          : html`<ffa-rating-summary
+              class="mb-4 block"
+              .rating=${ffaRating}
+            ></ffa-rating-summary>`
+      }
+      ${renderSeasonResults(player.seasonResults ?? [], "mb-4")}`;
     }
     if (!player?.publicId || !player.progress) return nothing;
     // With any XP still waiting to be scored, provisionally: it never offers
@@ -846,6 +853,7 @@ export class AccountModal extends BaseModal {
       .progress=${view.progress}
       .provisional=${view.provisional}
       .ffaRating=${ffaRating}
+      .seasonResults=${player?.seasonResults ?? []}
       .openKey=${`account-${this.openCount}`}
       prestigeable
       @prestige-request=${this.handlePrestigeRequest}

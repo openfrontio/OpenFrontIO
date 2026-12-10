@@ -79,6 +79,7 @@ export class GameManager {
     publicGameType?: PublicGameType,
     matchmakingTeams?: string[][],
     matchmakingClanTags?: string[],
+    matchmade = false,
   ): GameServer | null {
     if (this.games.has(id)) {
       this.log.warn("cannot create game, id already exists", { gameID: id });
@@ -113,6 +114,7 @@ export class GameManager {
         publicGameType,
         matchmakingTeams,
         matchmakingClanTags,
+        matchmade,
       },
       {
         gatekeeper: this.gatekeeper,

@@ -85,8 +85,8 @@ export const MapNationSchema = z.object({
   id: ID,
   name: AddNationCommandSchema.shape.name,
   flag: AddNationCommandSchema.shape.flag,
-  /** A land tile, where it starts. */
-  spawn: z.int().nonnegative(),
+  /** A land tile, where it starts; null until Set spawn places it. */
+  spawn: z.int().nonnegative().nullable(),
 });
 export type MapNation = z.infer<typeof MapNationSchema>;
 
@@ -110,13 +110,12 @@ export function newNation(
   };
 }
 
-/** A map nation to add at `spawn`, named as newNation names one. */
+/** A map nation to add, with no spawn yet, named as newNation names one. */
 export function newMapNation(
   doc: ScenarioDocument,
   name: (n: number) => string,
-  spawn: number,
 ): MapNation {
-  return { ...newIdAndName(doc.mapNations, name), flag: null, spawn };
+  return { ...newIdAndName(doc.mapNations, name), flag: null, spawn: null };
 }
 
 function newIdAndName(
@@ -306,7 +305,9 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
   ) {
     throw new Error("two map nations have the same id");
   }
-  for (const n of stored.mapNations) checkSpawn(terrain, n.spawn);
+  for (const n of stored.mapNations) {
+    if (n.spawn !== null) checkSpawn(terrain, n.spawn);
+  }
   const doc: ScenarioDocument = {
     meta: { ...stored.meta },
     width,
@@ -487,9 +488,9 @@ export function newScenarioDocument(
 
 /**
  * The document on a map of another size, which keeps its top-left corner:
- * cropped tiles go with their owners, structures, warships and map nations,
- * new ones are water, and a port left without a shore goes. Nations,
- * alliances and settings stay.
+ * cropped tiles go with their owners, structures and warships, a map nation
+ * on one loses its spawn, new ones are water, and a port left without a
+ * shore goes. Nations, alliances and settings stay.
  */
 export function resizeScenarioDocument(
   doc: ScenarioDocument,
@@ -515,10 +516,12 @@ export function resizeScenarioDocument(
     terrain,
     nations: doc.nations.map((n) => ({ ...n })),
     // A tile kept keeps its terrain, so a spawn on one is still on land.
-    mapNations: doc.mapNations.flatMap((n) => {
+    mapNations: doc.mapNations.map((n) => {
+      if (n.spawn === null) return { ...n };
       const x = n.spawn % doc.width;
       const y = Math.floor(n.spawn / doc.width);
-      return x < width && y < height ? [{ ...n, spawn: y * width + x }] : [];
+      const kept = x < width && y < height;
+      return { ...n, spawn: kept ? y * width + x : null };
     }),
     owners,
     structures: [],

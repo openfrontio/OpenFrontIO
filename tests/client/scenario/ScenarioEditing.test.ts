@@ -590,7 +590,7 @@ test("an edit that can't apply changes nothing", () => {
   expect(editor.canUndo()).toBe(false);
 });
 
-function mapNation(id: string, spawn: number): MapNation {
+function mapNation(id: string, spawn: number | null): MapNation {
   return { id, name: id.slice(0, 4), flag: null, spawn };
 }
 
@@ -655,7 +655,7 @@ describe("map nations", () => {
     expect(live.sent.length).toBe(sent);
   });
 
-  test("goes with its land, and undo brings both back in their places", async () => {
+  test("loses its spawn with its land, and undo brings both back", async () => {
     const doc = built();
     const live = await replayed(doc);
     const editor = new DocumentEditor(doc, live.send);
@@ -676,7 +676,7 @@ describe("map nations", () => {
       [{ type: "add_map_nation", nation: mapNation("MAPNAT04", tile(90, 90)) }],
     ]);
     const before = copy(doc);
-    // Elevation only keeps a map nation; water and mountain take one away.
+    // Elevation keeps a map nation's spawn; water and mountain clear it.
     applySteps(editor, [
       [
         {
@@ -686,7 +686,9 @@ describe("map nations", () => {
         },
       ],
     ]);
-    expect(doc.mapNations).toHaveLength(4);
+    expect(doc.mapNations.map((n) => n.spawn)).toEqual(
+      before.mapNations.map((n) => n.spawn),
+    );
     applySteps(editor, [
       [
         {
@@ -701,7 +703,13 @@ describe("map nations", () => {
         },
       ],
     ]);
-    expect(doc.mapNations.map((n) => n.id)).toEqual(["MAPNAT02", "MAPNAT04"]);
+    // The nations all stay, in their places.
+    expect(doc.mapNations).toEqual([
+      mapNation("MAPNAT01", null),
+      mapNation("MAPNAT02", tile(160, 85)),
+      mapNation("MAPNAT03", null),
+      mapNation("MAPNAT04", tile(90, 90)),
+    ]);
     expectEngineHolds(live.runner, doc);
 
     editor.undo();
@@ -784,7 +792,39 @@ describe("map nations", () => {
     ).toThrow(/at most/);
   });
 
-  test("moves with its tile when the map is resized, and goes when its tile does", () => {
+  test("one with no spawn yet stays through terrain and resizing, and undo takes its spawn away again", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    const unplaced: MapNation = { ...mapNation("MAPNAT01", 0), spawn: null };
+    applySteps(editor, [
+      [{ type: "add_map_nation", nation: unplaced }],
+      // All of it water: nothing to take away.
+      [
+        {
+          type: "set_terrain",
+          tiles: rect(0, 0, W, H),
+          terrain: rect(0, 0, W, H).map(() => WATER),
+        },
+      ],
+    ]);
+    expect(doc.mapNations).toEqual([unplaced]);
+    expect(resizeScenarioDocument(doc, 160, 120).mapNations).toEqual([
+      unplaced,
+    ]);
+    editor.undo();
+
+    applySteps(editor, [
+      [{ type: "set_map_nation", id: "MAPNAT01", spawn: tile(40, 80) }],
+    ]);
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+    editor.undo();
+    expect(doc.mapNations).toEqual([unplaced]);
+    editor.redo();
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+  });
+
+  test("moves with its tile when the map is resized, and loses its spawn when its tile goes", () => {
     const doc = built();
     doc.mapNations = [
       mapNation("MAPNAT01", tile(30, 70)),
@@ -792,7 +832,11 @@ describe("map nations", () => {
       mapNation("MAPNAT03", tile(40, 125)),
     ];
     const cropped = resizeScenarioDocument(doc, 160, 120);
-    expect(cropped.mapNations).toEqual([mapNation("MAPNAT01", 70 * 160 + 30)]);
+    expect(cropped.mapNations).toEqual([
+      mapNation("MAPNAT01", 70 * 160 + 30),
+      mapNation("MAPNAT02", null),
+      mapNation("MAPNAT03", null),
+    ]);
     expect(copy(cropped)).toEqual(cropped);
     const grown = resizeScenarioDocument(doc, 240, 200);
     expect(grown.mapNations.map((n) => n.spawn)).toEqual([
