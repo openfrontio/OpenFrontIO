@@ -700,6 +700,15 @@ export function buildTree(s: RenderSettings, d: RenderSettings): DebugNode[] {
         0.25,
         "Flash Rate (Hz)",
       ),
+      slider(
+        s.rangeCircle,
+        "traitorPulseFloor",
+        d.rangeCircle,
+        0,
+        1,
+        0.05,
+        "Traitor Pulse Floor",
+      ),
     ]),
 
     folder("SAM Radius", [
