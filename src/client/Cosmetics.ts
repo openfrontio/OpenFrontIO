@@ -1861,7 +1861,11 @@ export async function reloadCosmetics(): Promise<Cosmetics | null> {
   return fresh;
 }
 
-function announceCatalog(cosmetics: Cosmetics): void {
+/**
+ * Tells the open Store, the lobby row and the homepage banner about a new
+ * catalog (COSMETICS_CHANGED). The caller checks it is the one in use.
+ */
+export function announceCatalog(cosmetics: Cosmetics): void {
   document.dispatchEvent(
     new CustomEvent<Cosmetics>(COSMETICS_CHANGED, { detail: cosmetics }),
   );

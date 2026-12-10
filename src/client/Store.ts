@@ -57,6 +57,7 @@ import "./components/TribesPanel";
 import { modalHeader } from "./components/ui/ModalHeader";
 import {
   activeSale,
+  announceCatalog,
   newUntilMs,
   fetchCosmetics,
   cosmeticsCacheIsStale,
@@ -414,9 +415,16 @@ export class StoreModal extends BaseModal {
   private seasonSeenAhead: string | null = null;
   /** The refetch once part of the catalog has ended (UX§5.1). */
   private readonly catalogRefetch = new CatalogEndRefetch({
-    load: () => {
+    load: async () => {
       invalidateCosmetics();
-      return this.loadCatalog();
+      const fresh = await this.loadCatalog();
+      // The lobby row and the banner show the shared catalog too: move them
+      // (and an open bundle dialog) onto the new one. Not for a fetch that
+      // failed or that a newer one overtook.
+      if (fresh !== null && fresh === getCachedCosmetics()) {
+        announceCatalog(fresh);
+      }
+      return fresh;
     },
     done: () => this.catalogUpToDate(),
     redraw: () => this.redrawForCatalogChange(),
@@ -669,12 +677,18 @@ export class StoreModal extends BaseModal {
    * keeps the object it rendered, so this is what moves it on. Analytics are
    * untouched: no new page view, so no impression is counted twice.
    */
-  private onCosmeticsChanged = () => {
-    void this.loadCatalog().then(() => {
+  private onCosmeticsChanged = (event: Event) => {
+    const apply = () => {
       this.selectVisible(this.groupsForTab(this.activeTab));
       this.refreshOpenedPack();
       this.requestUpdate();
-    });
+    };
+    // The store's own refetch announced the catalog it already shows.
+    if ((event as CustomEvent<Cosmetics>).detail === this.cosmetics) {
+      apply();
+      return;
+    }
+    void this.loadCatalog().then(apply);
   };
 
   /**
@@ -1004,6 +1018,8 @@ export class StoreModal extends BaseModal {
     if (tab === "bundles") {
       // Owned and partially owned bundles stay listed (as a status, not a
       // buy button) so the player can see why one isn't for sale to them.
+      // One on sale leaves once its window closes, like every other offer.
+      const now = serverNow();
       return resolveCosmetics(
         this.cosmetics,
         this.userMeResponse,
@@ -1012,8 +1028,10 @@ export class StoreModal extends BaseModal {
         .filter(
           (resolved) =>
             resolved.type === "cosmeticPack" &&
-            (resolved.relationship !== "blocked" ||
-              this.ownedPackItemNames(resolved).length > 0),
+            (resolved.relationship === "purchasable"
+              ? availableAt(resolved.cosmetic, now)
+              : resolved.relationship !== "blocked" ||
+                this.ownedPackItemNames(resolved).length > 0),
         )
         .map((resolved) => [resolved]);
     }
@@ -1027,7 +1045,8 @@ export class StoreModal extends BaseModal {
           (resolved) =>
             resolved.type === "subscription" &&
             ((resolved.relationship === "purchasable" &&
-              this.sellable(resolved)) ||
+              this.sellable(resolved) &&
+              availableAt(resolved.cosmetic, serverNow())) ||
               resolved.relationship === "owned"),
         )
         .map((resolved) => [resolved]);

@@ -709,6 +709,76 @@ describe("store swap", () => {
     expect(cardKeys(modal)).toEqual(["pattern:plain"]);
   });
 
+  it("the swap refetch tells the lobby row and banner once the new week lands; a failed one says nothing", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    const oldWeek = catalog({
+      catalog: swap({ leaving: [{ key: "pattern:echo", why: "rotating" }] }),
+      nextChangeAt: NEXT_SWAP,
+    });
+    serve(oldWeek, [skin("plain"), leaver("echo")]);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "packs" });
+    const announced: unknown[] = [];
+    const listen = (event: Event) =>
+      announced.push((event as CustomEvent).detail);
+    document.addEventListener("cosmeticsChanged", listen);
+    try {
+      // The first try fails: nothing is announced.
+      vi.mocked(fetchCosmetics).mockResolvedValueOnce(null);
+      await vi.advanceTimersByTimeAsync(MINUTE + 100);
+      expect(announced).toEqual([]);
+      // The next brings the new week.
+      const newWeek = catalog({
+        catalog: swap({
+          weekKey: "2026-12-14",
+          startsAt: NEXT_SWAP,
+          nextSwapAt: at(10 * DAY + 12 * HOUR),
+        }),
+        nextChangeAt: at(4 * DAY + 12 * HOUR),
+      });
+      serve(newWeek, [skin("plain")]);
+      // (After the same-period pause: the failed try left the old week.)
+      await vi.advanceTimersByTimeAsync(75_000);
+      expect(announced).toEqual([newWeek]);
+    } finally {
+      document.removeEventListener("cosmeticsChanged", listen);
+    }
+  });
+
+  it("a bundle whose window closes leaves Bundles, and its open dialog closes once the catalog drops it", async () => {
+    const bundle: ResolvedCosmetic = {
+      type: "cosmeticPack",
+      cosmetic: {
+        name: "winter",
+        displayName: "Winter Pack",
+        description: "",
+        priceHard: 250,
+        rarity: "epic",
+        items: [{ type: "pattern", name: "plain" }],
+        availability: "limited",
+        availableUntil: at(MINUTE),
+      } as never,
+      colorPalette: null,
+      relationship: "purchasable",
+      key: "cosmeticPack:winter",
+      packItems: [skin("plain")],
+    };
+    serve(catalog({ nextChangeAt: at(DAY) }), [skin("plain"), bundle]);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "bundles" });
+    expect(cardKeys(modal)).toEqual(["cosmeticPack:winter"]);
+    const state = modal as unknown as { openedPack: ResolvedCosmetic | null };
+    state.openedPack = bundle;
+    // The next catalog no longer has it.
+    serve(catalog({ nextChangeAt: at(DAY) }), [skin("plain")]);
+    await vi.advanceTimersByTimeAsync(MINUTE + 500);
+    await modal.updateComplete;
+    expect(cardKeys(modal)).toEqual([]);
+    await vi.waitFor(() => expect(state.openedPack).toBeNull());
+  });
+
   it("the tiled Today never leads Just added with a Back arrival", async () => {
     serve(
       catalog({
