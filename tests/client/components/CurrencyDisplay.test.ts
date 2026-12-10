@@ -22,7 +22,7 @@ async function renderDisplay(props: Partial<CurrencyDisplay>) {
 
 describe("formatCurrencyAmount", () => {
   it("formats a player wallet number", () => {
-    expect(formatCurrencyAmount(1000)).toBe((1000).toLocaleString());
+    expect(formatCurrencyAmount(1000)).toBe((1000).toLocaleString("en"));
   });
 
   it("formats a zero rather than dropping it", () => {
@@ -31,14 +31,14 @@ describe("formatCurrencyAmount", () => {
   });
 
   it("groups thousands for a bigint string", () => {
-    expect(formatCurrencyAmount("1000")).toBe((1000).toLocaleString());
+    expect(formatCurrencyAmount("1000")).toBe((1000).toLocaleString("en"));
   });
 
   it("formats a value past Number.MAX_SAFE_INTEGER without losing precision", () => {
     // 9007199254740993 is not representable as a double; via Number() this
     // would come back as ...992.
     expect(formatCurrencyAmount("9007199254740993")).toBe(
-      BigInt("9007199254740993").toLocaleString(),
+      BigInt("9007199254740993").toLocaleString("en"),
     );
     expect(formatCurrencyAmount("9007199254740993")).not.toBe(
       formatCurrencyAmount("9007199254740992"),
@@ -60,6 +60,13 @@ describe("formatCurrencyAmount", () => {
     expect(formatCurrencyAmount("abc")).toBeNull();
     expect(formatCurrencyAmount(NaN)).toBeNull();
   });
+
+  it("formats with an explicit locale and falls back to en", () => {
+    expect(formatCurrencyAmount(12345, "fa")).toBe(
+      (12345).toLocaleString("fa"),
+    );
+    expect(formatCurrencyAmount(1000, "invalid!")).toBe("1,000");
+  });
 });
 
 describe("currency-display", () => {
@@ -67,13 +74,13 @@ describe("currency-display", () => {
     const el = await renderDisplay({ hard: 5, soft: 1000 });
     expect(el.querySelector("plutonium-icon")).toBeTruthy();
     expect(el.querySelector("cap-icon")).toBeTruthy();
-    expect(el.textContent).toContain((1000).toLocaleString());
+    expect(el.textContent).toContain((1000).toLocaleString("en"));
   });
 
   it("renders bigint-string clan balances exactly", async () => {
     const el = await renderDisplay({ hard: "0", soft: "9007199254740993" });
     expect(el.textContent).toContain(
-      BigInt("9007199254740993").toLocaleString(),
+      BigInt("9007199254740993").toLocaleString("en"),
     );
   });
 
