@@ -329,7 +329,7 @@ export class ScenarioEditorModal extends BaseModal {
             <li>
               <button
                 class="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50"
-                ?disabled=${this.leaving}
+                ?disabled=${this.creating || this.leaving}
                 @click=${() => this.openDraft(d.id)}
               >
                 ${d.name}
