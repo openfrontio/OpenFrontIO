@@ -2758,26 +2758,26 @@ export class StoreModal extends BaseModal {
    * thresholds, an item's window, nextChangeAt), redraw, and refetch unless
    * the change only moves what is shown (leavingSoonFrom, lastChanceFrom).
    * Only future instants are timed, so nothing fires at zero delay.
-   * Rescheduled on every render; cleared on close.
+   * Rescheduled on every render; cleared on close. The affiliate page has
+   * no season or swap surfaces: it only redraws as its items' windows end.
    */
   private scheduleCatalogEnd(): void {
-    if (
-      !this.isModalOpen ||
-      this.affiliateCode !== null ||
-      this.cosmetics === null
-    ) {
+    if (!this.isModalOpen || this.cosmetics === null) {
       this.clearCatalogEnd();
       return;
     }
-    this.startOverdueRefetch();
+    const affiliate = this.affiliateCode !== null;
+    if (!affiliate) this.startOverdueRefetch();
     const now = serverNow();
     const { redraw, refetch } = catalogInstants(
-      this.cosmetics.season,
+      affiliate ? null : this.cosmetics.season,
       this.listedPurchasables().map((resolved) => resolved.cosmetic),
-      this.cosmetics.nextChangeAt,
+      affiliate ? undefined : this.cosmetics.nextChangeAt,
     );
     // The swap: its surfaces end, and the catalog moves to the next week.
-    const nextSwap = Date.parse(this.swap()?.nextSwapAt ?? "");
+    const nextSwap = affiliate
+      ? NaN
+      : Date.parse(this.swap()?.nextSwapAt ?? "");
     if (Number.isFinite(nextSwap)) refetch.push(nextSwap);
     const next = Math.min(...[...redraw, ...refetch].filter((at) => at > now));
     if (!Number.isFinite(next)) {
@@ -2804,6 +2804,13 @@ export class StoreModal extends BaseModal {
   /** The catalog-change timer fired: see scheduleCatalogEnd. */
   private onCatalogEnd(): void {
     if (!this.isModalOpen) return;
+    if (this.affiliateCode !== null) {
+      this.redrawForCatalogChange();
+      return;
+    }
+    // A timer that ran well after its instant (a throttled tab, a sleeping
+    // device) is overdue: fetch at once, as a render noticing first would.
+    const onTime = serverNow() - this.catalogEndAt < CATALOG_END_JITTER_MS;
     const season = this.cosmetics?.season;
     const ended = season && seasonEnded(season, serverNow()) ? season : null;
     if (ended !== null) this.prepareSeasonPlaceholder();
@@ -2817,7 +2824,7 @@ export class StoreModal extends BaseModal {
           ...(ended !== null ? [seasonPeriodKey(ended)] : []),
           ...(swapDone !== null ? [swapPeriodKey(swapDone)] : []),
         ],
-        true,
+        onTime,
       );
     }
   }
@@ -2875,6 +2882,7 @@ export class StoreModal extends BaseModal {
           this.seasonSeenAhead === period &&
           now - Date.parse(season.endsAt) < CATALOG_END_JITTER_MS;
         this.catalogRefetch.start([period], onTime);
+        this.redrawAfterRender();
       }
     }
     // Likewise the swap, keyed by its weekKey: a loop that finished for
@@ -2896,7 +2904,20 @@ export class StoreModal extends BaseModal {
       const onTime =
         this.swapSeenAhead === period && now - swapAt < CATALOG_END_JITTER_MS;
       this.catalogRefetch.start([period], onTime);
+      this.redrawAfterRender();
     }
+  }
+
+  /**
+   * A render noticed an end before its timer did: the lists it drew still
+   * hold what ended (a leaver's Buy button on Skins), so rebuild them as the
+   * timer would, once this render has committed. The refetch keeps its
+   * jitter; removing what ended doesn't wait for it.
+   */
+  private redrawAfterRender(): void {
+    void this.updateComplete.then(() => {
+      if (this.isModalOpen) this.redrawForCatalogChange();
+    });
   }
 
   /**
@@ -3068,10 +3089,10 @@ export class StoreModal extends BaseModal {
   }
 
   protected renderBody(key: string): TemplateResult {
+    this.scheduleCatalogEnd();
     if (this.affiliateCode) {
       return this.renderAffiliateGrid();
     }
-    this.scheduleCatalogEnd();
     switch (key as StoreTab) {
       case "season":
       case "last_chance":

@@ -589,6 +589,98 @@ describe("store swap", () => {
     expect(fetches()).toBe(atOpen + 1);
   });
 
+  it("a render that sees the swap first drops the leaver from Skins at once; the fetch keeps its jitter", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    serve(
+      catalog({
+        catalog: swap({ leaving: [{ key: "pattern:echo", why: "rotating" }] }),
+        nextChangeAt: NEXT_SWAP,
+      }),
+      [skin("plain"), leaver("echo")],
+    );
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "cosmetics", sub: "patterns" });
+    expect(cardKeys(modal)).toEqual(["pattern:plain", "pattern:echo"]);
+    const atOpen = fetches();
+
+    // A render lands just after the swap, before the end timer runs.
+    vi.setSystemTime(Date.parse(NEXT_SWAP) + 2_000);
+    modal.requestUpdate();
+    await modal.updateComplete;
+    await vi.advanceTimersByTimeAsync(100);
+    await modal.updateComplete;
+    expect(cardKeys(modal)).toEqual(["pattern:plain"]);
+    expect(fetches()).toBe(atOpen);
+  });
+
+  it("an end timer that runs well after its instant fetches at once", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    serve(
+      catalog({
+        catalog: swap({ leaving: [{ key: "pattern:echo", why: "rotating" }] }),
+        nextChangeAt: NEXT_SWAP,
+      }),
+      [skin("plain"), leaver("echo")],
+    );
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "packs" });
+    const atOpen = fetches();
+    // A throttled tab: the timer runs a minute late, before any render.
+    vi.setSystemTime(Date.parse(NEXT_SWAP) + MINUTE);
+    (modal as unknown as { onCatalogEnd(): void }).onCatalogEnd();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches()).toBe(atOpen + 1);
+  });
+
+  it("closing the store during an in-flight swap refetch drops it, and nothing retries", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    const oldWeek = catalog({
+      catalog: swap({ leaving: [{ key: "pattern:echo", why: "rotating" }] }),
+      nextChangeAt: NEXT_SWAP,
+    });
+    serve(oldWeek, [skin("plain"), leaver("echo")]);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "cosmetics", sub: "leaving" });
+    const atOpen = fetches();
+    let answer: (value: Cosmetics) => void = () => {};
+    vi.mocked(fetchCosmetics).mockImplementation(
+      () => new Promise<Cosmetics>((resolve) => (answer = resolve)),
+    );
+    // The swap passes and the (1 ms) jitter runs: the refetch is in flight.
+    await vi.advanceTimersByTimeAsync(MINUTE + 100);
+    expect(fetches()).toBe(atOpen + 1);
+
+    modal.close();
+    // The answer still has the old week: an open store would retry.
+    answer(oldWeek);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(fetches()).toBe(atOpen + 1);
+    expect(modal.querySelector("[data-store-surface-error]")).toBeNull();
+  });
+
+  it("an affiliate page drops an item as its window closes", async () => {
+    serve(catalog(), [
+      skin("plain", { affiliateCode: "creator" }),
+      skin("brief", {
+        affiliateCode: "creator",
+        availability: "limited",
+        availableUntil: at(MINUTE),
+      }),
+    ]);
+    const modal = await mountStore();
+    await openOn(modal, { affiliateCode: "creator" });
+    expect(cardKeys(modal).sort()).toEqual(["pattern:brief", "pattern:plain"]);
+    const atOpen = fetches();
+    await vi.advanceTimersByTimeAsync(MINUTE + 500);
+    await modal.updateComplete;
+    expect(cardKeys(modal)).toEqual(["pattern:plain"]);
+    // A redraw only: the affiliate page refetches nothing for it.
+    expect(fetches()).toBe(atOpen);
+  });
+
   it("the tiled Today never leads Just added with a Back arrival", async () => {
     serve(
       catalog({
