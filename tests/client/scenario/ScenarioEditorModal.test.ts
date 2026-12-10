@@ -188,6 +188,30 @@ describe("the scenario editor modal's create", () => {
     expect(takeNewDraft("AbCd1234")).toBeNull();
   });
 
+  it("stays locked while the editor loads, so no other create takes its place", async () => {
+    api.createScenario.mockResolvedValue({
+      id: "AbCd1234",
+      name: "New one",
+      description: "",
+      createdAt: "",
+    });
+    const el = await mount();
+    createBlankButton(el).click();
+    await vi.waitFor(() =>
+      expect(window.location.hash).toBe("#scenario-editor=AbCd1234"),
+    );
+    await el.updateComplete;
+    expect(createBlankButton(el).disabled).toBe(true);
+    createBlankButton(el).click();
+    expect(api.createScenario).toHaveBeenCalledTimes(1);
+    takeNewDraft("AbCd1234");
+    // Main closes it as the editor opens; open again, it takes a new draft.
+    el.close();
+    el.open();
+    await el.updateComplete;
+    expect(createBlankButton(el).disabled).toBe(false);
+  });
+
   it("says why the API refused, and stays open", async () => {
     api.createScenario.mockResolvedValue("limit");
     const el = await mount();
@@ -200,6 +224,28 @@ describe("the scenario editor modal's create", () => {
     );
     expect(window.location.hash).not.toContain("scenario-editor=");
     expect(createBlankButton(el).disabled).toBe(false);
+  });
+
+  it("drops a file read in an opening the modal has since closed", async () => {
+    const el = await mount();
+    const input = fileInputs(el).find((i) => i.accept.includes("json"))!;
+    let read!: (text: string) => void;
+    const file = new File([], "s.json");
+    file.text = () => new Promise<string>((resolve) => (read = resolve));
+    Object.defineProperty(input, "files", {
+      value: [file],
+      configurable: true,
+    });
+    input.dispatchEvent(new Event("change"));
+    el.close();
+    el.open();
+    read(
+      JSON.stringify(
+        serializeScenarioDocument(newScenarioDocument("Old one", 100, 100)),
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.createScenario).not.toHaveBeenCalled();
   });
 });
 
@@ -222,5 +268,29 @@ describe("the scenario editor modal's drafts", () => {
     expect(drafts.textContent).toContain("Mine");
     drafts.querySelector("summary")!.click();
     expect(drafts.open).toBe(true);
+  });
+
+  it("shows only the latest listing", async () => {
+    let first!: (list: object[]) => void;
+    api.listMyScenarios.mockReturnValueOnce(
+      new Promise((resolve) => (first = resolve)),
+    );
+    api.listMyScenarios.mockResolvedValueOnce([
+      { id: "New12345", name: "Latest", latestVersion: null },
+    ]);
+    const el = await mount();
+    el.close();
+    el.open();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-drafts]")?.textContent).toContain(
+        "Latest",
+      ),
+    );
+    first([{ id: "Old12345", name: "Stale", latestVersion: null }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await el.updateComplete;
+    expect(el.querySelector("[data-drafts]")!.textContent).not.toContain(
+      "Stale",
+    );
   });
 });

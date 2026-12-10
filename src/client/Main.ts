@@ -1483,6 +1483,7 @@ class Client {
       "change-username-modal",
       "subscription-modal",
       "lang-selector",
+      "scenario-editor-modal",
       "homepage-promos",
     ].forEach((tag) => {
       const modal = document.querySelector(tag) as HTMLElement & {
@@ -1601,13 +1602,9 @@ class Client {
       console.error("scenario editor failed to load:", err);
       if (this.scenarioEditor !== request) return;
       this.scenarioEditor = null;
-      // Drop the hash, so opening the editor again retries the load.
+      // Back to the modal, so opening the draft again retries the load.
       if (parseScenarioEditorHash(window.location.hash) !== null) {
-        history.replaceState(
-          null,
-          "",
-          window.location.pathname + window.location.search,
-        );
+        this.openScenarioEditorModal();
       }
       void showInGameAlert(translateText("scenario_editor.load_failed"));
       return;

@@ -75,10 +75,25 @@ export class ScenarioEditorModal extends BaseModal {
   @state() private creating = false;
   /** Why the last draft couldn't be created. */
   @state() private createError = "";
+  /**
+   * A draft is opening: the editor loads while the modal is still up, and
+   * another create would take its place in the handoff.
+   */
+  @state() private leaving = false;
+  /** Counts closes, so a file read before the last one is dropped. */
+  private closes = 0;
+  /** Counts draft listings, so only the latest one shows. */
+  private listing = 0;
 
   protected onOpen(): void {
+    this.leaving = false;
     this.createError = "";
     void this.listDrafts();
+  }
+
+  protected onClose(): void {
+    this.leaving = false;
+    this.closes++;
   }
 
   protected renderHeaderSlot(): TemplateResult {
@@ -90,6 +105,7 @@ export class ScenarioEditorModal extends BaseModal {
   }
 
   private async listDrafts(): Promise<void> {
+    const listing = ++this.listing;
     const [mine, local] = await Promise.all([
       listMyScenarios(),
       scenarioDrafts.list().catch((e: unknown) => {
@@ -97,6 +113,7 @@ export class ScenarioEditorModal extends BaseModal {
         return [];
       }),
     ]);
+    if (listing !== this.listing) return;
     if (typeof mine === "string") {
       this.drafts = [];
       this.listError = apiErrorText(mine);
@@ -124,6 +141,7 @@ export class ScenarioEditorModal extends BaseModal {
   }
 
   private openDraft(id: string): void {
+    this.leaving = true;
     window.location.hash = scenarioEditorHash(id);
   }
 
@@ -152,7 +170,7 @@ export class ScenarioEditorModal extends BaseModal {
   private async create(
     begin: () => Promise<{ doc: ScenarioDocument; files?: MapFiles }>,
   ): Promise<void> {
-    if (this.creating) return;
+    if (this.creating || this.leaving) return;
     this.creating = true;
     this.createError = "";
     try {
@@ -215,6 +233,7 @@ export class ScenarioEditorModal extends BaseModal {
     if (file === undefined || this.creating || !this.draftNameOk()) return;
     // The name checked: the field stays editable while the file is read.
     const name = this.draftName();
+    const closes = this.closes;
     let doc: ScenarioDocument;
     let bitmap: ImageBitmap | null = null;
     try {
@@ -247,8 +266,9 @@ export class ScenarioEditorModal extends BaseModal {
     } finally {
       bitmap?.close();
     }
-    // Closed, or another draft started, meanwhile.
-    if (!this.isModalOpen || this.creating) return;
+    // Closed (or closed and opened again), or another draft started,
+    // meanwhile.
+    if (!this.isModalOpen || this.closes !== closes || this.creating) return;
     await this.create(async () => ({ doc }));
   }
 
@@ -264,6 +284,7 @@ export class ScenarioEditorModal extends BaseModal {
     if (file === undefined || this.creating || !this.draftNameOk()) return;
     // The name checked: the field stays editable while the file is read.
     const name = this.draftName();
+    const closes = this.closes;
     let doc: ScenarioDocument;
     try {
       doc = ScenarioDocumentSchema.parse(JSON.parse(await file.text()));
@@ -272,8 +293,9 @@ export class ScenarioEditorModal extends BaseModal {
       void showInGameAlert(translateText("scenario_editor.import_file_failed"));
       return;
     }
-    // Closed, or another draft started, meanwhile.
-    if (!this.isModalOpen || this.creating) return;
+    // Closed (or closed and opened again), or another draft started,
+    // meanwhile.
+    if (!this.isModalOpen || this.closes !== closes || this.creating) return;
     // A name no map can have (an older file's) gives way to the typed one.
     if (!isMapName(doc.meta.name)) {
       doc = { ...doc, meta: { ...doc.meta, name } };
@@ -306,7 +328,8 @@ export class ScenarioEditorModal extends BaseModal {
           (d) => html`
             <li>
               <button
-                class="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10"
+                class="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50"
+                ?disabled=${this.leaving}
                 @click=${() => this.openDraft(d.id)}
               >
                 ${d.name}
@@ -367,7 +390,7 @@ export class ScenarioEditorModal extends BaseModal {
       stock !== null && isScenarioSize(stock.width, stock.height);
     const nameOk = this.draftNameOk();
     const sizeOk = isScenarioSize(this.width, this.height);
-    const canCreate = nameOk && !this.creating;
+    const canCreate = nameOk && !this.creating && !this.leaving;
     const fileButton = `${BUTTON} ${canCreate ? "cursor-pointer" : "pointer-events-none opacity-50"}`;
     const stockMaps = maps
       .filter((m) => m.hidden !== true)
@@ -513,7 +536,7 @@ export class ScenarioEditorModal extends BaseModal {
         </p>
       </div>
       ${
-        this.creating
+        this.creating || this.leaving
           ? html`<p class="text-sm text-white/70" data-creating>
               ${translateText("scenario_editor.loading")}
             </p>`
