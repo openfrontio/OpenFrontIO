@@ -34,6 +34,7 @@ const clientForksTests = [
   "tests/client/Auth.steamOpenId.test.ts",
   "tests/client/ClientEnvStatic.test.ts",
   "tests/client/ClientGameRunnerMessages.test.ts",
+  "tests/client/ColourSetOfferHook.test.ts",
   "tests/client/CosmeticPackPurchase.test.ts",
   "tests/client/CosmeticPurchaseDebt.test.ts",
   "tests/client/CosmeticPurchaseInPlace.test.ts",

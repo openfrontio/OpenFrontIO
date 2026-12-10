@@ -66,6 +66,15 @@ describe("clanOverflowApplies", () => {
     ).toBe(true);
   });
 
+  it("returns false for a matchmade game, whose teams the matcher pinned", () => {
+    expect(
+      clanOverflowApplies(
+        { gameMode: GameMode.Team, playerTeams: 2, disableClanTags: false },
+        { matchmade: true },
+      ),
+    ).toBe(false);
+  });
+
   it("returns false for FFA, HumansVsNations, disableClanTags: true, undefined playerTeams, or ranked", () => {
     expect(
       clanOverflowApplies({
