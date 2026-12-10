@@ -21,9 +21,14 @@ import type { JoinLobbyModal } from "../JoinLobbyModal";
 import { whenModalLoaded } from "../LazyModals";
 import { PublicLobbySocket } from "../LobbySocket";
 import { JoinLobbyEvent } from "../Main";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "../scenario/ScenarioName";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { UsernameInput } from "../UsernameInput";
 import { UserSettings } from "../UserSettings";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import {
   calculateServerTimeOffset,
   getGameModeLabel,
@@ -79,7 +84,7 @@ const ALL_TAB = "all";
 const SLOT_CLASS = "h-40";
 
 /** How long a card takes to slide into a freed slot. */
-const SLIDE_MS = 220;
+const SLIDE_MS = 160;
 
 type BoundKey =
   | "minJoined"
@@ -291,7 +296,7 @@ export class DetailedGameViewModal extends BaseModal {
   }
 
   protected updated(): void {
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (prefersReducedMotion()) return;
     for (const el of this.slotElements()) {
       const previousTop = this.slotTops.get(el.dataset.lobbySlot ?? "");
       if (previousTop === undefined) continue;
@@ -514,6 +519,26 @@ export class DetailedGameViewModal extends BaseModal {
       ),
       viewerTrusted: this.viewerTrusted,
       onClick: () => this.join(lobby),
+      scenario: lobby.scenario && {
+        name:
+          publishedScenarioName(lobby.scenario.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("scenario_picker.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.scenario.id,
+          lobby.scenario.version,
+        ),
+      },
+      customMap: lobby.gameConfig?.customMap && {
+        name:
+          publishedScenarioName(lobby.gameConfig.customMap.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("custom_maps.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.gameConfig.customMap.id,
+          lobby.gameConfig.customMap.version,
+        ),
+      },
     });
   }
 

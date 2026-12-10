@@ -24,7 +24,9 @@ const COSMETICS = {
   flags: {},
   playerCards: { standard: { ...item, name: "standard", priceHard: 300 } },
   cardTrackers: {
+    // Free on every card: listed, but never sold.
     wins: { ...item, name: "wins", stat: "wins", priceSoft: 400 },
+    best_elo: { ...item, name: "best_elo", stat: "best_elo", priceSoft: 400 },
   },
   cardBackgrounds: {
     bg_frontline: {
@@ -98,16 +100,68 @@ describe("<card-store-grid>", () => {
       ),
     ].map((e) => e.getAttribute("data-card-store-item"));
 
-  it("no title items, even a sold one (held back)", async () => {
+  it("sells priced titles", async () => {
     await render();
+    expect(keys()).toContain("cardTitle:veteran");
+    // Last, after the backgrounds.
+    expect(keys()[keys().length - 1]).toBe("cardTitle:veteran");
+  });
+
+  it("doesn't sell an unpriced or earned title", async () => {
+    grid = document.createElement(
+      "card-store-grid",
+    ) as unknown as CardStoreGrid;
+    grid.cosmetics = {
+      ...COSMETICS,
+      cardTitles: {
+        ...COSMETICS.cardTitles,
+        champion: {
+          ...item,
+          name: "champion",
+          text: "Champion",
+          priceSoft: 500,
+          unlockSource: { kind: "seasonFree", label: "Season 1" },
+        },
+      },
+    } as unknown as Cosmetics;
+    document.body.appendChild(grid as unknown as Node);
+    await grid.updateComplete;
+    expect(keys()).not.toContain("cardTitle:warmonger");
+    expect(keys()).not.toContain("cardTitle:champion");
+    expect(keys()).toContain("cardTitle:veteran");
+  });
+
+  it("a title's thumb is the default card with that title", async () => {
+    await render();
+    const tile = (grid as unknown as Element).querySelector(
+      "[data-card-store-item='cardTitle:veteran']",
+    );
+    expect(tile?.querySelector("player-card")?.getAttribute("size")).toBe(
+      "thumb",
+    );
+    expect(tile?.querySelector("[data-card-title]")?.textContent?.trim()).toBe(
+      "Veteran",
+    );
+  });
+
+  it("no cardTitles in the catalogue: the rest still sell", async () => {
+    grid = document.createElement(
+      "card-store-grid",
+    ) as unknown as CardStoreGrid;
+    grid.cosmetics = {
+      ...COSMETICS,
+      cardTitles: undefined,
+    } as unknown as Cosmetics;
+    document.body.appendChild(grid as unknown as Node);
+    await grid.updateComplete;
     expect(keys().filter((k) => k!.startsWith("cardTitle:"))).toEqual([]);
-    expect(keys()).toContain("cardTracker:wins");
+    expect(keys()).toContain("cardTracker:best_elo");
   });
 
   it("no taunt items, even a sold one (held back)", async () => {
     await render();
     expect(keys().filter((k) => k!.startsWith("taunt:"))).toEqual([]);
-    expect(keys()).toContain("cardTracker:wins");
+    expect(keys()).toContain("cardTracker:best_elo");
   });
 
   it("card sub-tab lists paid card items only", async () => {
@@ -135,7 +189,7 @@ describe("<card-store-grid>", () => {
     } as unknown as Cosmetics;
     document.body.appendChild(grid as unknown as Node);
     await grid.updateComplete;
-    expect(keys()).toContain("cardTracker:wins");
+    expect(keys()).toContain("cardTracker:best_elo");
     expect(keys()).not.toContain("cardTracker:renamed");
   });
 
@@ -143,7 +197,7 @@ describe("<card-store-grid>", () => {
     await render();
     expect(keys().slice(0, 2)).toEqual([
       "playerCard:standard",
-      "cardTracker:wins",
+      "cardTracker:best_elo",
     ]);
   });
 
@@ -164,7 +218,7 @@ describe("<card-store-grid>", () => {
     }
   });
 
-  it("without the card: the card comes first and the rest say they need it", async () => {
+  it("without the card: titles and trackers say they need a background; backgrounds don't", async () => {
     await render([]);
     expect(keys()[0]).toBe("playerCard:standard");
     const note = (key: string) =>
@@ -172,10 +226,26 @@ describe("<card-store-grid>", () => {
         `[data-card-store-item='${key}'] [data-card-store-needs-card]`,
       );
     expect(note("playerCard:standard")).toBeNull();
-    expect(note("cardBackground:bg_frontline")!.textContent).toContain(
-      "store.card_item_needs_card",
+    expect(note("cardBackground:bg_frontline")).toBeNull();
+    expect(note("cardTracker:best_elo")!.textContent).toContain(
+      "store.card_item_needs_background",
     );
-    expect(note("cardTracker:wins")).not.toBeNull();
+    expect(grid.textContent).not.toContain("store.card_item_needs_card");
+  });
+
+  it("free trackers are never sold, even if the catalogue lists them", async () => {
+    await render([]);
+    expect(keys()).not.toContain("cardTracker:wins");
+    expect(keys()).toContain("cardTracker:best_elo");
+  });
+
+  it("a background alone is the card: no note", async () => {
+    await render(["cardBackground:bg_frontline"]);
+    expect(
+      (grid as unknown as Element).querySelector(
+        "[data-card-store-needs-card]",
+      ),
+    ).toBeNull();
   });
 
   it("with the card: no note", async () => {
@@ -188,9 +258,9 @@ describe("<card-store-grid>", () => {
   });
 
   it("owned items show Owned, not a price", async () => {
-    await render(["cardTracker:wins"]);
+    await render(["cardTracker:best_elo"]);
     const wins = (grid as unknown as Element).querySelector(
-      "[data-card-store-item='cardTracker:wins']",
+      "[data-card-store-item='cardTracker:best_elo']",
     )!;
     expect(wins.querySelector("purchase-button")).toBeNull();
     expect(wins.textContent).toContain("my_card.owned");
@@ -408,7 +478,7 @@ describe("<card-store-grid> opened on an item", () => {
       scrolled.push(this);
     });
     grid.cosmetics = null;
-    grid.requestedItem = "cardTracker:wins";
+    grid.requestedItem = "cardTracker:best_elo";
     document.body.appendChild(grid as unknown as Node);
     await grid.updateComplete;
     expect(scrolled).toEqual([]);
@@ -417,7 +487,7 @@ describe("<card-store-grid> opened on an item", () => {
     await new Promise((r) => setTimeout(r, 0));
     await grid.updateComplete;
     expect(
-      tile("cardTracker:wins").hasAttribute("data-card-store-selected"),
+      tile("cardTracker:best_elo").hasAttribute("data-card-store-selected"),
     ).toBe(true);
   });
 
@@ -477,7 +547,7 @@ describe("<card-store-grid> preview and live prices", () => {
 
   it("trackers and the card itself preview too", async () => {
     await render();
-    for (const key of ["cardTracker:wins", "playerCard:standard"]) {
+    for (const key of ["cardTracker:best_elo", "playerCard:standard"]) {
       expect(
         el().querySelector(
           `[data-card-store-item='${key}'] [data-card-store-preview]`,

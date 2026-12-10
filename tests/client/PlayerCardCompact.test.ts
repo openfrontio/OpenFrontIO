@@ -22,7 +22,6 @@ if (!customElements.get("card-background")) {
 const VIEW: PlayerCardView = {
   username: "Volt",
   clanTag: "UN",
-  flag: "/flags/gb.svg",
   badge: { level: 42, prestige: 3, legend: false },
   background: {
     name: "bg_frontline",
@@ -30,6 +29,7 @@ const VIEW: PlayerCardView = {
     rarity: "legendary",
     animation: { layers: [] },
   },
+  title: null,
   trackers: [
     { stat: "wins", value: 1204 },
     { stat: "best_elo", value: 1840 },
@@ -58,7 +58,7 @@ describe("player card: compact panel layout", () => {
     document.body.innerHTML = "";
   });
 
-  it("puts badge, flag, clan, name, level and trackers in one row", async () => {
+  it("puts badge, clan, name, level and trackers in one row, no flag", async () => {
     const el = await mount(VIEW);
     const section = el.querySelector('[data-player-card="panel"]')!;
     expect(section).not.toBeNull();
@@ -70,7 +70,7 @@ describe("player card: compact panel layout", () => {
       size: number;
     };
     expect(badge.size).toBe(28);
-    expect(row.querySelector("[data-card-flag]")).not.toBeNull();
+    expect(row.querySelector("[data-card-flag]")).toBeNull();
     expect(row.querySelector("[data-profile-clan]")?.textContent).toContain(
       "UN",
     );

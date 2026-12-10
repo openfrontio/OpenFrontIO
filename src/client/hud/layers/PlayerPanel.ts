@@ -720,19 +720,13 @@ export class PlayerPanel extends LitElement implements Controller {
     const input = {
       username: other.name(),
       clanTag: other.clanTag(),
-      flag: visible.flag,
       badge: this.levelBadgeFor(other) ?? null,
       card: visible.card,
     };
     // The panel re-renders every tick and asks twice per render: hand back the
     // same view while nothing it is built from changed, so <player-card>,
     // its background and the cosmetics row don't re-render with it.
-    const key = JSON.stringify([
-      input.username,
-      input.clanTag,
-      input.flag,
-      input.badge,
-    ]);
+    const key = JSON.stringify([input.username, input.clanTag, input.badge]);
     const cached = this.cardViews.get(visible.clientID);
     if (
       cached !== undefined &&
@@ -1282,7 +1276,7 @@ export class PlayerPanel extends LitElement implements Controller {
         <div
           role="dialog"
           aria-label=${other.displayName()}
-          class=${`hud-modal relative w-[min(344px,calc(100vw-24px))] text-white motion-reduce:animate-none ${
+          class=${`hud-modal relative w-[min(344px,calc(100vw/var(--hud-zoom,1)-24px))] text-white motion-reduce:animate-none ${
             // The rise stays in the list beside the glow: were it swapped
             // for it, the panel would rise again when the traitor mark ends.
             other.isTraitor()
@@ -1292,7 +1286,7 @@ export class PlayerPanel extends LitElement implements Controller {
           @click=${(e: MouseEvent) => e.stopPropagation()}
         >
           <div
-            class="overflow-auto [-webkit-overflow-scrolling:touch] resize-y max-h-[calc(100dvh-120px-env(safe-area-inset-bottom))] rounded-[inherit]"
+            class="overflow-auto [-webkit-overflow-scrolling:touch] resize-y max-h-[calc(100dvh/var(--hud-zoom,1)-120px-env(safe-area-inset-bottom))] rounded-[inherit]"
           >
             <div class="flex flex-col gap-2 p-3 text-sm">
               <!-- Identity (flag, name, type, traitor, relation) -->

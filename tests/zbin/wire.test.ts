@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Difficulty,
   GameMapSize,
   GameMapType,
@@ -19,6 +20,7 @@ import {
   LogSeverity,
   PublicLobbyMessage,
   PublicLobbyMessageSchema,
+  ServerLobbyInfoMessageSchema,
   ServerMessage,
   ServerMessageSchema,
 } from "@openfront/shared/WireSchemas";
@@ -114,6 +116,28 @@ const SAMPLE_INTENTS: StampedIntent[] = [
     config: { bots: 5, instantBuild: true },
   },
   { type: "toggle_game_start_timer", clientID: P1 },
+  {
+    type: "set_lobby_scenario",
+    clientID: P1,
+    scenario: {
+      id: "SCEN0001",
+      version: 3,
+      hash: "ab".repeat(32),
+      nations: ["NATION01", "NATION02"],
+    },
+  },
+  { type: "set_lobby_scenario", clientID: P1, scenario: null },
+  {
+    type: "set_lobby_map",
+    clientID: P1,
+    customMap: {
+      id: "MAP00001",
+      version: 2,
+      hash: "cd".repeat(32),
+      nationCount: 12,
+    },
+  },
+  { type: "set_lobby_map", clientID: P1, customMap: null },
 ];
 
 const SERVER_MESSAGES: ServerMessage[] = [
@@ -129,6 +153,7 @@ const SERVER_MESSAGES: ServerMessage[] = [
     gameMap: GameMapType.Europe,
     gameMapSize: GameMapSize.Compact,
   },
+  { type: "prestart", gameMap: CustomGameMap, gameMapSize: GameMapSize.Normal },
   {
     type: "start",
     turns: [{ turnNumber: 0, intents: SAMPLE_INTENTS.slice(0, 2) }],
@@ -185,6 +210,25 @@ const SERVER_MESSAGES: ServerMessage[] = [
         },
       ],
       lobbyCreatorClientID: P1,
+      scenario: {
+        id: "SCEN0001",
+        version: 3,
+        hash: "ab".repeat(32),
+      },
+    },
+  },
+  {
+    type: "lobby_info",
+    myClientID: P2,
+    clanOverflowBlocked: true,
+    lobby: {
+      gameID: "gM3xQ1zR",
+      serverTime: 1_700_000_000_000,
+      gameConfig: CONFIG,
+      clients: [
+        { clientID: P1, username: "alpha", clanTag: "XY" },
+        { clientID: P2, username: "bravo", clanTag: "XY", spectator: true },
+      ],
     },
   },
   { type: "new_lobby", gameID: "nEwL0bby" },
@@ -442,6 +486,41 @@ describe("zbin wire: server messages", () => {
     );
     expect(() => decodeServerMessage(bytes, cctx)).toThrow(ZbDecodeError);
   });
+
+  it("round-trips lobby_info myFriends when populated and when omitted", () => {
+    const base = {
+      type: "lobby_info" as const,
+      myClientID: P1,
+      lobby: {
+        gameID: "gM3xQ1zR",
+        serverTime: 1_700_000_000_000,
+        clients: [
+          { clientID: P1, username: "alpha", clanTag: null },
+          { clientID: P2, username: "bravo", clanTag: "XY", verified: true },
+        ],
+      },
+    };
+    const withFriends = ServerLobbyInfoMessageSchema.parse({
+      ...base,
+      myFriends: [P2, P3],
+    });
+    expect(withFriends.myFriends).toEqual([P2, P3]);
+    expect(
+      decodeServerMessage(
+        encodeServerMessage(withFriends, undefined),
+        undefined,
+      ),
+    ).toEqual(withFriends);
+
+    const withoutFriends = ServerLobbyInfoMessageSchema.parse(base);
+    expect(withoutFriends.myFriends).toBeUndefined();
+    const decodedWithout = decodeServerMessage(
+      encodeServerMessage(withoutFriends, undefined),
+      undefined,
+    );
+    expect(decodedWithout).toEqual(withoutFriends);
+    expect("myFriends" in decodedWithout).toBe(false);
+  });
 });
 
 describe("zbin wire: client messages", () => {
@@ -547,6 +626,29 @@ describe("zbin wire: lobby list messages", () => {
       expect(decoded).toEqual(viaJson(PublicLobbyMessageSchema, msg));
     },
   );
+
+  it("carries a listed lobby's scenario", () => {
+    const scenario = { id: "SCEN0001", version: 3, hash: "ab".repeat(32) };
+    const msg: PublicLobbyMessage = {
+      type: "full",
+      serverTime: 1_700_000_000_000,
+      games: {
+        hosted: [
+          {
+            gameID: "hOsT3d02",
+            numClients: 2,
+            publicGameType: "hosted",
+            custom: true,
+            scenario,
+          },
+        ],
+      },
+    };
+    const decoded = decodeLobbyMessage(encodeLobbyMessage(msg));
+    expect(
+      decoded.type === "full" && decoded.games.hosted?.[0].scenario,
+    ).toEqual(scenario);
+  });
 
   // The lobby socket carries no player ids, so it gets no dictionary: the
   // saving here is structural (varints, no keys, no punctuation) only.

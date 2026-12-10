@@ -8,7 +8,11 @@ import { describe, expect, it } from "vitest";
 // The class is used as a type below, so this import is needed for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "../../src/client/components/ListLobbyDialog";
-import { ListLobbyDialog } from "../../src/client/components/ListLobbyDialog";
+import {
+  ListLobbyDialog,
+  ListLobbyOptions,
+} from "../../src/client/components/ListLobbyDialog";
+import { translateText } from "../../src/client/Utils";
 
 function dialog(
   currentPlayers: number,
@@ -82,5 +86,34 @@ describe("ListLobbyDialog suggested cap", () => {
     expect(cap(await suggested(MAX_HOSTED_LOBBY_PLAYERS + 100))).toBe(
       MAX_HOSTED_LOBBY_PLAYERS,
     );
+  });
+});
+
+describe("ListLobbyDialog in a scenario lobby", () => {
+  it("shows the nation count as the cap and confirms without one", async () => {
+    const el = dialog(1);
+    el.scenarioPlayers = 3;
+    const confirmed: ListLobbyOptions[] = [];
+    el.addEventListener("confirm", (e) =>
+      confirmed.push((e as CustomEvent<ListLobbyOptions>).detail),
+    );
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    // Only the start-time slider: the host can't pick the cap.
+    expect(document.body.querySelectorAll("fluent-slider")).toHaveLength(1);
+    expect(document.body.textContent).toContain(
+      translateText("host_modal.list_lobby_scenario_players", { count: 3 }),
+    );
+
+    const confirm = [...document.body.querySelectorAll("button")].find(
+      (b) =>
+        b.textContent?.trim() ===
+        translateText("host_modal.list_lobby_confirm"),
+    );
+    confirm!.click();
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0].maxPlayers).toBeUndefined();
+    el.remove();
   });
 });

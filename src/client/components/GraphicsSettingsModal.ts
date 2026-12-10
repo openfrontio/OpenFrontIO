@@ -8,6 +8,11 @@ import "./GraphicsAdvancedSettings";
 import "./GraphicsPresetSelector";
 import "./GraphicsPresetTools";
 import { hudOpacitySetting } from "./ui/HudOpacitySetting";
+import {
+  hudScaleSetting,
+  notificationScaleSetting,
+} from "./ui/HudScaleSetting";
+import { reduceMotionSetting } from "./ui/ReduceMotionSetting";
 
 /** Reuses the shared controls and storage while leaving the map visible. */
 @customElement("graphics-settings-modal")
@@ -55,7 +60,10 @@ export class GraphicsSettingsModal extends BaseModal {
     if (!this.isOpen()) return html``;
     return html`
       <div class="graphics-settings-panel flex flex-col px-4 pb-4">
+        ${reduceMotionSetting(this.userSettings)}
         ${hudOpacitySetting(this.userSettings)}
+        ${hudScaleSetting(this.userSettings)}
+        ${notificationScaleSetting(this.userSettings)}
         <graphics-advanced-settings
           class="flex flex-col"
           .mapLayers=${this.mapLayers}

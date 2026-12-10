@@ -94,6 +94,7 @@ import {
   Game,
   MutableAlliance,
   Player,
+  PlayerIdentity,
   Unit,
 } from "./Game";
 import { PlayerImpl } from "./PlayerImpl";
@@ -510,6 +511,13 @@ export class GameImpl implements Game {
       request,
     );
 
+    // Lift the embargoes attacks created; manual ones stay. Here rather than in
+    // AllianceRequestExecution so alliances nations and tribes accept lift them too.
+    if (requestor.hasEmbargoAgainst(recipient))
+      requestor.endTemporaryEmbargo(recipient);
+    if (recipient.hasEmbargoAgainst(requestor))
+      recipient.endTemporaryEmbargo(requestor);
+
     this.addUpdate({
       type: GameUpdateType.AllianceRequestReply,
       request: request.toUpdate(),
@@ -855,7 +863,11 @@ export class GameImpl implements Game {
     );
   }
 
-  takeoverPlayer(player: Player | PlayerID, localClientID: ClientID): void {
+  takeoverPlayer(
+    player: Player | PlayerID,
+    localClientID: ClientID,
+    identity?: PlayerIdentity,
+  ): void {
     const target = typeof player === "string" ? this.player(player) : player;
 
     const oldClientID = target.clientID();
@@ -873,16 +885,18 @@ export class GameImpl implements Game {
       }
     }
 
-    // Update chosen player to be the local human
+    // Update chosen player to be the local human. With an identity, others
+    // see the human's name; the player keeps its id, team and flag.
     const chosenInfo = target.info();
+    const who = identity ?? chosenInfo;
     const updatedChosenInfo = new PlayerInfo(
-      chosenInfo.name,
+      who.name,
       PlayerType.Human,
       localClientID,
       chosenInfo.id,
-      chosenInfo.isLobbyCreator,
-      chosenInfo.clanTag,
-      chosenInfo.friends,
+      who.isLobbyCreator,
+      who.clanTag,
+      who.friends,
       chosenInfo.teamIndex,
       chosenInfo.nationFlag,
     );
@@ -963,6 +977,13 @@ export class GameImpl implements Game {
     return this.player(id);
   }
 
+  /**
+   * A scenario bundle's players must all be ones the API screened, so an
+   * execution that adds players is one a restored snapshot can bring a new
+   * name in by: readSnapshotHeader lists their players (executionPlayerIDs)
+   * for the client's checkSnapshotNations. tests/core/snapshot/PlayerAdders
+   * fails when another execution starts calling this.
+   */
   addPlayer(playerInfo: PlayerInfo, team: Team | null = null): Player {
     const player = new PlayerImpl(
       this,
@@ -977,9 +998,12 @@ export class GameImpl implements Game {
     return player;
   }
 
-  /** Scenario editor: a nation with no spawn, which gets land by set_owner. */
-  addNation(info: PlayerInfo): Player {
-    const player = this.addPlayer(info);
+  /**
+   * A nation with no spawn cell, which gets its land some other way: the
+   * scenario editor's set_owner, or Crowd Control's rebels.
+   */
+  addNation(info: PlayerInfo, team: Team | null = null): Player {
+    const player = this.addPlayer(info, team);
     this._nations.push(new Nation(undefined, info));
     return player;
   }
@@ -1505,6 +1529,8 @@ export class GameImpl implements Game {
     }
   }
   updateUnitTile(u: Unit) {
+    // A deleted unit has left the grid; moving it must not put it back.
+    if (!u.isActive()) return;
     this.unitGrid.updateUnitCell(u);
   }
 
@@ -1587,6 +1613,9 @@ export class GameImpl implements Game {
   }
   waterVersion(): number {
     return this._map.waterVersion();
+  }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
   }
   isValidCoord(x: number, y: number): boolean {
     return this._map.isValidCoord(x, y);
@@ -1676,6 +1705,13 @@ export class GameImpl implements Game {
   }
   euclideanDistSquared(c1: TileRef, c2: TileRef): number {
     return this._map.euclideanDistSquared(c1, c2);
+  }
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void {
+    this._map.forEachTileInCircle(tile, radius, fn);
   }
   circleSearch(
     tile: TileRef,
@@ -1847,6 +1883,10 @@ export class GameImpl implements Game {
     let gridUnits = 0;
     this.unitGrid.restoreSnapshot(s.unitGrid, (i) => {
       const u = r.unit(i);
+      // Saves from before the fix can hold deleted units the grid failed to
+      // drop (a moved train car after a nuke). Every grid query skips
+      // inactive units, so dropping them changes nothing.
+      if (!u.isActive() && !this._unitMap.has(u.id())) return null;
       if (this._unitMap.get(u.id()) !== u) {
         throw new SnapshotError(
           `unit grid holds a unit ${u.id()} the game does not`,

@@ -1,6 +1,9 @@
 import { LitElement, PropertyValues, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { prefersReducedMotion } from "../../utilities/ReducedMotion";
+import {
+  onReducedMotionChange,
+  prefersReducedMotion,
+} from "../../utilities/ReducedMotion";
 import { translateText } from "../../Utils";
 import { documentStylesSheet } from "./SharedStyles";
 
@@ -11,6 +14,11 @@ export class OModal extends LitElement {
   static styles = [documentStylesSheet()];
 
   @state() public isModalOpen = false;
+
+  // The page's motion-reduce variants look for reduce-motion on an ancestor,
+  // and <html> isn't one inside this shadow root: the <aside> carries it too.
+  @state() private reduceMotion = prefersReducedMotion();
+  private stopFollowingMotion?: () => void;
 
   @query("[data-modal-scroll]") private scrollContainer?: HTMLElement;
 
@@ -185,7 +193,17 @@ export class OModal extends LitElement {
     });
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    this.reduceMotion = prefersReducedMotion();
+    this.stopFollowingMotion = onReducedMotionChange(() => {
+      this.reduceMotion = prefersReducedMotion();
+    });
+  }
+
   disconnectedCallback() {
+    this.stopFollowingMotion?.();
+    this.stopFollowingMotion = undefined;
     // Ensure global counter is decremented if this modal is removed while open.
     if (this.isModalOpen && !this.inline) {
       OModal.openCount = Math.max(0, OModal.openCount - 1);
@@ -283,7 +301,7 @@ export class OModal extends LitElement {
 
     return html`
       <aside
-        class="${backdropClass}"
+        class="${backdropClass} ${this.reduceMotion ? "reduce-motion" : ""}"
         @mousedown=${this.inline ? null : this.handleBackdropMouseDown}
         @mouseup=${this.inline ? null : this.handleBackdropMouseUp}
         @click=${this.inline ? null : this.handleBackdropClick}

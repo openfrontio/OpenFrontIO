@@ -199,8 +199,23 @@ vi.mock("../../src/client/view", () => ({
   },
   PlayerView: class {},
 }));
+const scenarioMocks = vi.hoisted(() => ({
+  loadLobbyScenario: vi.fn(),
+  useScenarioMap: vi.fn(),
+  workerArgs: [] as unknown[][],
+}));
+vi.mock("../../src/client/scenario/LobbyScenario", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loadLobbyScenario: scenarioMocks.loadLobbyScenario,
+}));
+vi.mock("../../src/client/scenario/ScenarioBundle", () => ({
+  useScenarioMap: scenarioMocks.useScenarioMap,
+}));
 vi.mock("../../src/client/WorkerClient", () => ({
   WorkerClient: class {
+    constructor(...args: unknown[]) {
+      scenarioMocks.workerArgs.push(args);
+    }
     async initialize(): Promise<void> {}
     cleanup(): void {}
     start(_cb?: unknown): void {}
@@ -224,6 +239,7 @@ vi.mock("../../src/client/Transport", async (importOriginal) => {
 
 import {
   ClientGameRunner,
+  isClientGameSpectator,
   joinLobby,
   LobbyConfig,
 } from "../../src/client/ClientGameRunner";
@@ -368,6 +384,122 @@ describe("joinLobby lobby-phase messages", () => {
     expect(errorModalText()).toContain("error_modal.connection_error");
     expect(errorModalText()).toContain("game id: game1234");
     expect(errorModalText()).toContain("Error: missing gameStartInfo");
+  });
+
+  describe("a scenario lobby", () => {
+    const SCENARIO = {
+      id: "abcdefghijklmnopqrstuv",
+      version: 2,
+      hash: "a".repeat(64),
+    };
+    const SNAPSHOT = new Uint8Array([1, 2, 3]);
+
+    function start() {
+      captured.lobbyOnMessage!({
+        type: "start",
+        myClientID: "c0000001",
+        turns: [],
+        gameStartInfo: {
+          gameID: "game1234",
+          config: { gameMap: "Custom", gameType: "Private", bots: 400 },
+          players: [],
+          scenario: { ...SCENARIO, assignments: [] },
+        },
+      });
+    }
+
+    beforeEach(() => {
+      scenarioMocks.workerArgs.length = 0;
+    });
+
+    it("downloads the scenario from lobby info, and loads no Custom map at prestart", () => {
+      scenarioMocks.loadLobbyScenario.mockReturnValue(new Promise(() => {}));
+      joinLobby(new EventBus(), makeLobbyConfig(false));
+
+      captured.lobbyOnMessage!({
+        type: "lobby_info",
+        lobby: { gameID: "game1234", scenario: SCENARIO },
+      });
+      expect(scenarioMocks.loadLobbyScenario).toHaveBeenCalledWith(SCENARIO);
+
+      captured.lobbyOnMessage!({
+        type: "prestart",
+        gameMap: "Custom",
+        gameMapSize: "Normal",
+      });
+      expect(loadCachedTerrainMap).not.toHaveBeenCalled();
+    });
+
+    it("starts the worker from the scenario's snapshot and config", async () => {
+      const bundle = { snapshot: SNAPSHOT };
+      scenarioMocks.loadLobbyScenario.mockResolvedValue({
+        bundle,
+        gameConfig: { gameType: "Singleplayer", bots: 7 },
+      });
+      const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+      // Leave once the worker exists, before a runner is built: a runner that
+      // got as far as start() here would outlive the test.
+      vi.spyOn(WorkerClient.prototype, "initialize").mockImplementation(
+        async () => {
+          result.stop();
+        },
+      );
+      start();
+
+      await vi.waitFor(() => expect(scenarioMocks.workerArgs).toHaveLength(1));
+      expect(scenarioMocks.loadLobbyScenario).toHaveBeenCalledWith(
+        expect.objectContaining(SCENARIO),
+        true,
+      );
+      expect(scenarioMocks.useScenarioMap).toHaveBeenCalledWith(bundle);
+      const [startInfo, , snapshot] = scenarioMocks.workerArgs[0] as [
+        { config: unknown },
+        unknown,
+        unknown,
+      ];
+      expect(startInfo.config).toEqual({ gameType: "Private", bots: 7 });
+      expect(snapshot).toBe(SNAPSHOT);
+      // The map loads only once the bundle has stood in for the Custom map.
+      expect(
+        vi.mocked(loadCachedTerrainMap).mock.invocationCallOrder[0],
+      ).toBeGreaterThan(
+        scenarioMocks.useScenarioMap.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("says why the scenario can't be played instead of starting", async () => {
+      const { LobbyScenarioError } =
+        await import("../../src/client/scenario/LobbyScenario");
+      scenarioMocks.loadLobbyScenario.mockRejectedValue(
+        new LobbyScenarioError("hash", "mismatch"),
+      );
+      joinLobby(new EventBus(), makeLobbyConfig(false));
+      start();
+
+      await vi.waitFor(() =>
+        expect(document.querySelector("#error-modal")).not.toBeNull(),
+      );
+      expect(errorModalText()).toContain("scenario_picker.error.start_failed");
+      expect(errorModalText()).toContain("scenario_picker.error.hash");
+      expect(scenarioMocks.workerArgs).toHaveLength(0);
+    });
+
+    it("leaves the map alone when the lobby is left during the download", async () => {
+      let resolve: (v: unknown) => void = () => {};
+      scenarioMocks.loadLobbyScenario.mockReturnValue(
+        new Promise((r) => (resolve = r)),
+      );
+      scenarioMocks.useScenarioMap.mockClear();
+      const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+      start();
+      result.stop(true);
+      resolve({ bundle: { snapshot: SNAPSHOT }, gameConfig: {} });
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(scenarioMocks.useScenarioMap).not.toHaveBeenCalled();
+      expect(scenarioMocks.workerArgs).toHaveLength(0);
+      expect(document.querySelector("#error-modal")).toBeNull();
+    });
   });
 
   it("cleans up worker and skips DOM/WebGL setup if stopped before worker.initialize() resolves", async () => {
@@ -1272,5 +1404,51 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
 
     vi.advanceTimersByTime(30_000);
     expect(transport.reconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe("isClientGameSpectator", () => {
+  const startInfo = {
+    players: [{ clientID: "player01" }, { clientID: "player02" }],
+  } as unknown as LobbyConfig["gameStartInfo"];
+
+  it("treats server-forced spectators absent from gameStartInfo.players as spectators even when lobbyConfig.spectator is false", () => {
+    expect(
+      isClientGameSpectator(
+        { gameStartInfo: startInfo, spectator: false },
+        "overflow1",
+      ),
+    ).toBe(true);
+    expect(
+      isClientGameSpectator({ gameStartInfo: startInfo }, "overflow1"),
+    ).toBe(true);
+  });
+
+  it("treats seated players in gameStartInfo.players as non-spectators", () => {
+    expect(
+      isClientGameSpectator(
+        { gameStartInfo: startInfo, spectator: false },
+        "player01",
+      ),
+    ).toBe(false);
+  });
+
+  it("falls back to lobbyConfig.spectator for replays or missing clientID", () => {
+    expect(
+      isClientGameSpectator(
+        {
+          gameStartInfo: startInfo,
+          gameRecord: {} as LobbyConfig["gameRecord"],
+          spectator: false,
+        },
+        "overflow1",
+      ),
+    ).toBe(false);
+    expect(
+      isClientGameSpectator(
+        { gameStartInfo: startInfo, spectator: true },
+        undefined,
+      ),
+    ).toBe(true);
   });
 });

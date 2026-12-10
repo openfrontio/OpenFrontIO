@@ -33,6 +33,8 @@ import {
   PublicCreatorSchema,
   PublicPlayerGamesResponse,
   PublicPlayerGamesResponseSchema,
+  ColourSetOffer,
+  ColourSetOffersResponseSchema,
   PurchasePackResponse,
   PurchasePackResponseSchema,
   PutCreatorResponseSchema,
@@ -45,9 +47,13 @@ import {
   FfaRankPositionResponseSchema,
   RankedLeaderboardResponse,
   RankedLeaderboardResponseSchema,
+  SeasonStandingsResponse,
+  SeasonStandingsResponseSchema,
   SteamFinalizeResponseSchema,
   SteamOrderResolution,
   StreamsFeedSchema,
+  JingleJamFeed,
+  JingleJamFeedSchema,
   TribeLeaderboardResponse,
   TribeLeaderboardResponseSchema,
   TribeStatsResponse,
@@ -61,6 +67,7 @@ import {
   ArchivedAnalyticsRecordSchema,
   GameInfo,
 } from "@openfront/shared/WireSchemas";
+import jingleJamFallback from "resources/jinglejam.json";
 import newsItemsFallback from "resources/news.json";
 import streamsFallback from "resources/streams.json";
 import { z } from "zod";
@@ -1508,6 +1515,143 @@ export async function purchaseWithCurrency(
   }
 }
 
+// How long the colour-set offers read and purchase may take. The read is
+// optional (a purchase's reload waits on it), and a purchase past its
+// deadline is reported as unconfirmed, so neither holds the page up.
+export const COLOUR_SET_OFFERS_TIMEOUT_MS = 10_000;
+export const COLOUR_SET_PURCHASE_TIMEOUT_MS = 30_000;
+
+// GET /shop/colour-set-offers: the signed-in player's open colour-set offers
+// (see ColourSetOfferSchema). false when it can't be read (or took too
+// long); callers then show no offer.
+export async function fetchColourSetOffers(): Promise<
+  ColourSetOffer[] | false
+> {
+  try {
+    const response = await fetch(`${getApiBase()}/shop/colour-set-offers`, {
+      headers: { Authorization: await getAuthHeader() },
+      signal: AbortSignal.timeout(COLOUR_SET_OFFERS_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.warn("fetchColourSetOffers: request failed", response.status);
+      return false;
+    }
+    const parsed = ColourSetOffersResponseSchema.safeParse(
+      await response.json(),
+    );
+    if (!parsed.success) {
+      console.warn("fetchColourSetOffers: Zod validation failed");
+      return false;
+    }
+    return parsed.data.offers;
+  } catch (e) {
+    console.warn("fetchColourSetOffers: request failed", e);
+    return false;
+  }
+}
+
+export type PurchaseColourSetResult =
+  // `amount` is what was charged, when the response says so.
+  | { ok: true; amount?: number }
+  // 403 offer_unavailable: no open offer for the pattern in this currency
+  // (expired, or never opened). Nothing charged.
+  | { ok: false; code: "offer_unavailable" }
+  | { ok: false; code: "insufficient_balance" }
+  | { ok: false; code: "debt"; debt: string }
+  // 409: one or more colours are owned already (also a retry after a
+  // timed-out success). Nothing charged.
+  | { ok: false; code: "already_owned"; ownedFlareNames: string[] }
+  | { ok: false; code: "price_changed"; amount?: number }
+  // `stillWanted` said no once the token was read (another account signed
+  // in meanwhile): nothing was sent.
+  | { ok: false; code: "cancelled" }
+  // No answer before the deadline. Giving up on the request doesn't undo it
+  // on the server, so the order may have gone through.
+  | { ok: false; code: "unconfirmed" }
+  | { ok: false; code: "failed" };
+
+// POST /shop/purchase/colour-set: buy some or all of a pattern's remaining
+// colours through the colour-set offer, in one transaction. Any error means
+// no debit and no grants. `stillWanted` is asked once the token is in hand,
+// as purchaseWithCurrency does: reading it can refresh the JWT into another
+// tab's sign-in, which would charge that account.
+export async function purchaseColourSet(
+  patternName: string,
+  colorPaletteNames: string[],
+  currencyType: "hard" | "soft",
+  priceCheck?: PurchasePriceCheck,
+  stillWanted: () => boolean = () => true,
+): Promise<PurchaseColourSetResult> {
+  try {
+    const authorization = await getAuthHeader();
+    if (!stillWanted()) return { ok: false, code: "cancelled" };
+    const response = await fetch(`${getApiBase()}/shop/purchase/colour-set`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: authorization,
+      },
+      body: JSON.stringify({
+        patternName,
+        colorPaletteNames,
+        currencyType,
+        ...priceCheckFields(priceCheck),
+      }),
+      signal: AbortSignal.timeout(COLOUR_SET_PURCHASE_TIMEOUT_MS),
+    });
+    if (response.status === 401) {
+      // A 401 for a token that's no longer the session's says nothing about
+      // the session now, so it mustn't end it.
+      if (!stillWanted()) return { ok: false, code: "cancelled" };
+      await logOut();
+      return { ok: false, code: "failed" };
+    }
+    if (response.status === 403) {
+      return { ok: false, code: "offer_unavailable" };
+    }
+    if (response.status === 400) {
+      const body = await response.json().catch(() => null);
+      const debt = parseDebtRefusal(body, "purchaseColourSet");
+      if (debt !== undefined) return debt;
+      if (body?.code === "insufficient_balance") {
+        return { ok: false, code: "insufficient_balance" };
+      }
+      console.warn("purchaseColourSet: unrecognised 400 response");
+      return { ok: false, code: "failed" };
+    }
+    if (response.status === 409) {
+      const body = await response.json().catch(() => null);
+      const priceChanged = priceChangedRefusal(body);
+      if (priceChanged !== null) return priceChanged;
+      const owned: unknown = body?.ownedFlareNames;
+      return {
+        ok: false,
+        code: "already_owned",
+        ownedFlareNames: Array.isArray(owned)
+          ? owned.filter((f): f is string => typeof f === "string")
+          : [],
+      };
+    }
+    if (!response.ok) {
+      console.error("purchaseColourSet: request failed", response.status);
+      return { ok: false, code: "failed" };
+    }
+    const body = await response.json().catch(() => null);
+    const amount = Number(body?.amount);
+    return {
+      ok: true,
+      amount:
+        typeof body?.amount === "string" && Number.isFinite(amount)
+          ? amount
+          : undefined,
+    };
+  } catch (e) {
+    console.error("purchaseColourSet: request failed", e);
+    if (isAbortError(e)) return { ok: false, code: "unconfirmed" };
+    return { ok: false, code: "failed" };
+  }
+}
+
 export type PurchaseCosmeticPackResult =
   | { ok: true; data: PurchasePackResponse }
   // 400 "Insufficient balance": the balance moved since the client's
@@ -2558,6 +2702,89 @@ export function isPageBoundsMessage(body: unknown): boolean {
   );
 }
 
+// Whether the casual 1v1/2v2 queues are open, and when that next changes
+// (GET /matchmaking/hours). Null when it can't be read.
+export const CasualHoursSchema = z.object({
+  open: z.boolean(),
+  opensAt: z.string().nullable(),
+  closesAt: z.string().nullable(),
+});
+export type CasualHours = z.infer<typeof CasualHoursSchema>;
+
+export async function fetchCasualHours(): Promise<CasualHours | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/matchmaking/hours`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const parsed = z
+      .object({ casual: CasualHoursSchema })
+      .safeParse(await res.json());
+    return parsed.success ? parsed.data.casual : null;
+  } catch (error) {
+    console.warn("fetchCasualHours failed", error);
+    return null;
+  }
+}
+
+// A season's frozen standings for one ladder; empty when it has none (yet),
+// null when the request failed.
+export async function fetchSeasonStandings(
+  season: number,
+  ladder: "ffa" | "1v1" | "2v2",
+): Promise<SeasonStandingsResponse | null> {
+  try {
+    const url = new URL(`${getApiBase()}/leaderboard/ranked/season/${season}`);
+    url.searchParams.set("ladder", ladder);
+    const res = await fetch(url.toString(), {
+      headers: { Accept: "application/json" },
+    });
+    // 404 until the season is frozen: no standings yet, not a failure.
+    if (res.status === 404) return { season, ladder, entries: [] };
+    if (!res.ok) return null;
+    const parsed = SeasonStandingsResponseSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
+  } catch (error) {
+    console.warn("fetchSeasonStandings failed", error);
+    return null;
+  }
+}
+
+// The ranked season running today (every ladder shares one calendar), from
+// GET /public/ffa-rating/seasons. Null between seasons or when unreadable.
+export async function fetchCurrentSeason(): Promise<{
+  number: number;
+  startDate: string;
+  endDate: string | null;
+} | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/public/ffa-rating/seasons`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const parsed = z
+      .object({
+        seasons: z.array(
+          z.object({
+            number: z.number().int(),
+            startDate: z.string(),
+            endDate: z.string().nullable(),
+          }),
+        ),
+      })
+      .safeParse(await res.json());
+    if (!parsed.success) return null;
+    const today = new Date().toISOString().slice(0, 10);
+    const running = parsed.data.seasons.filter(
+      (s) => s.startDate <= today && (s.endDate === null || s.endDate >= today),
+    );
+    return running[running.length - 1] ?? null;
+  } catch (error) {
+    console.warn("fetchCurrentSeason failed", error);
+    return null;
+  }
+}
+
 export async function fetchPlayerLeaderboard(
   page: number,
 ): Promise<RankedLeaderboardResponse | "reached_limit" | false> {
@@ -2810,4 +3037,14 @@ async function getServedConfig<T>(
 // Fails closed: any error, non-200, or legacy payload lands on the bundled empty feed.
 export async function getStreams(): Promise<StreamsFeed> {
   return getServedConfig("streams.json", StreamsFeedSchema, streamsFallback);
+}
+
+// The Jingle Jam banner and lobby tracker feed. Fails closed to the bundled "off", so a
+// broken or old API shows nothing rather than a wrong total.
+export async function getJingleJam(): Promise<JingleJamFeed> {
+  return getServedConfig(
+    "jinglejam.json",
+    JingleJamFeedSchema,
+    jingleJamFallback,
+  );
 }

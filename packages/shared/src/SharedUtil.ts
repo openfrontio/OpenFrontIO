@@ -9,7 +9,9 @@ import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   GameConfig,
   GameID,
+  Intent,
   Player,
+  ScenarioStart,
   Tribe,
   Turn,
   Winner,
@@ -147,6 +149,9 @@ export function createPartialGameRecord(
   publicGameType?: PublicGameType,
   // Game servers only (see GameEndInfoSchema.statsAgreed).
   statsAgreed?: boolean,
+  // A game started from a scenario bundle: which version, and the nation
+  // each player took. Its config's map is Custom.
+  scenario?: ScenarioStart,
 ): PartialGameRecord {
   const duration = Math.floor((end - start) / 1000);
   const num_turns = allTurns.length;
@@ -178,6 +183,7 @@ export function createPartialGameRecord(
       reports,
       publicGameType,
       statsAgreed,
+      scenario,
     },
     version: "v0.0.2",
     turns,
@@ -311,4 +317,10 @@ export function sanitizeLobbyLabel(raw: string): string {
   return Array.from(kept.join("").replace(/\s+/g, " ").trim())
     .slice(0, LOBBY_LABEL_MAX)
     .join("");
+}
+
+// A pause drops gameplay intents, but a Crowd Control effect has been paid
+// for by then, so it waits for the resume instead.
+export function keptWhilePaused(intent: Intent): boolean {
+  return intent.type === "crowd_control";
 }

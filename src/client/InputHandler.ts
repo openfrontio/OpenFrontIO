@@ -1648,15 +1648,6 @@ export class InputHandler {
     if (previousGhostStructure !== null && ghostStructure === null) {
       this.eventBus.emit(new ToggleStructureEvent(null));
     }
-    if (
-      source === "hotkey" &&
-      ghostStructure !== null &&
-      previousGhostStructure !== ghostStructure
-    ) {
-      this.eventBus.emit(
-        new ToggleStructureEvent(highlightTypesForUnit(ghostStructure)),
-      );
-    }
 
     if (
       this.uiState.ghostStructure === ghostStructure &&
@@ -1920,9 +1911,10 @@ export class InputHandler {
     return null;
   }
 
+  // Dead players and spectators keep the build hotkeys: their ghost can't
+  // build, but it shows SAM ranges and the nuke radius.
   private canUseBuildKeybinds(): boolean {
-    const myPlayer = this.gameView.myPlayer?.();
-    return !this.gameView.inSpawnPhase() && myPlayer?.isAlive() === true;
+    return !this.gameView.inSpawnPhase();
   }
 
   private getPinchDistance(): number {

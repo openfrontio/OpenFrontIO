@@ -37,7 +37,6 @@ const PreBadgeClientInfo = zb.object({
   clientID: z.string(),
   username: UsernameSchema,
   clanTag: ClanTagSchema,
-  friends: z.array(z.string()).optional(),
   verified: z.boolean().optional(),
   spectator: z.boolean().optional(),
   teamIndex: zb.uint().optional(),
@@ -48,13 +47,12 @@ const PLAIN: ClientInfo = {
   username: "alpha",
   clanTag: null,
 };
-// Every other optional/nullable/boolean field set, so all seven pre-badge
+// Every other optional/nullable/boolean field set, so all six pre-badge
 // header bits are in play.
 const FULL: ClientInfo = {
   clientID: "Xk9mNp2q",
   username: "bravo",
   clanTag: "XY",
-  friends: ["aB3dEf7h"],
   verified: true,
   spectator: true,
   teamIndex: 3,
@@ -62,8 +60,8 @@ const FULL: ClientInfo = {
 
 describe("ClientInfo.levelBadge on the wire", () => {
   it("is followed only by cardBackground, the last field of ClientInfo", () => {
-    // Its presence bit is the last of the header's first byte; cardBackground's
-    // is the first of the second.
+    // Its presence bit is the seventh bit of the one-byte header;
+    // cardBackground's is the eighth.
     const keys = Object.keys(ClientInfoSchema.shape);
     expect(keys.slice(-2)).toEqual(["levelBadge", "cardBackground"]);
   });
@@ -104,14 +102,21 @@ describe("ClientInfo.levelBadge on the wire", () => {
     }
   });
 
-  it("an entry without a badge is the pre-badge layout plus an empty second header byte", () => {
-    // The badge took the last free bit of the first header byte, so the
-    // first byte and every field after the header are unchanged; the second
-    // header byte (cardBackground absent) is zero.
+  it("encodes an entry without a badge byte-identically to the pre-badge layout", () => {
+    // The badge takes the seventh bit and cardBackground the eighth of the
+    // one-byte header, so an entry with neither keeps the exact 1-byte header.
+    for (const entry of [PLAIN, FULL]) {
+      expect(NewClientInfo.serialize(entry)).toEqual(
+        PreBadgeClientInfo.serialize(entry),
+      );
+    }
+  });
+
+  it("decodes an entry encoded before the badge existed", () => {
     for (const entry of [PLAIN, FULL]) {
       const old = PreBadgeClientInfo.serialize(entry);
-      const now = NewClientInfo.serialize(entry);
-      expect(Array.from(now)).toEqual([old[0], 0, ...Array.from(old.slice(1))]);
+      const back = NewClientInfo.parseBytes(old);
+      expect(back).toEqual(entry);
     }
   });
 

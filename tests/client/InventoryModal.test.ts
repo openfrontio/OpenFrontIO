@@ -490,7 +490,9 @@ describe("InventoryModal", () => {
       )!;
       await (action as LitElement).updateComplete;
       action.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      expect(window.location.hash).toBe("#modal=store&tab=cosmetics");
+      expect(window.location.hash).toBe(
+        "#modal=store&tab=cosmetics&from=inventory",
+      );
     } finally {
       window.location.hash = originalHash;
     }
@@ -947,6 +949,9 @@ describe("InventoryModal", () => {
     });
     vi.mocked(fetchCosmetics).mockResolvedValue(catalog);
     vi.mocked(userAuth).mockResolvedValue(false);
+    // Only what the guest flow reads: the signed-in setup's colour-set
+    // badges read the profile before this test starts.
+    vi.mocked(getUserMe).mockClear();
 
     modal.open();
 

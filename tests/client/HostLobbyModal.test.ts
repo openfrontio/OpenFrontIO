@@ -1,3 +1,16 @@
+import {
+  Difficulty,
+  GameMapSize,
+  GameMapType,
+  GameMode,
+  GameType,
+} from "@openfront/engine-api/game/GameTypes";
+import type {
+  GameConfig,
+  GameConfigPatch,
+} from "@openfront/engine-api/Schemas";
+import { EventBus } from "@openfront/shared/EventBus";
+import { LobbyInfoEvent } from "@openfront/shared/WireSchemas";
 import { render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,7 +32,19 @@ vi.mock("../../src/client/DesktopPresence", () => ({
   },
 }));
 
+import { ClientEnv } from "../../src/client/ClientEnv";
+import type {
+  GameConfigSettings,
+  ToggleOptionConfig,
+} from "../../src/client/components/GameConfigSettings";
 import { HostLobbyModal } from "../../src/client/HostLobbyModal";
+import { SendSpectateEvent } from "../../src/client/LobbyEvents";
+import {
+  type LobbyPresetConfig,
+  LobbyPresetConfigSchema,
+} from "../../src/client/LobbyPresets";
+import { notableLobbySettings } from "../../src/client/utilities/LobbySettingsSummary";
+import { translateText } from "../../src/client/Utils";
 
 // The host holds the lobby code and decides who joins, so they are the player
 // most likely to want this — and they were the one surface the button missed
@@ -90,5 +115,465 @@ describe("HostLobbyModal Steam invite button", () => {
     button?.click();
 
     expect(presenceMocks.openInviteDialog).toHaveBeenCalledOnce();
+  });
+});
+
+describe("HostLobbyModal disableClanTags", () => {
+  type HostLobbyModalTestAccess = {
+    gameMode: GameMode;
+    disableClanTags: boolean;
+    lobbyId: string;
+    renderBody(): unknown;
+    putGameConfig(): Promise<void>;
+    handleConfigOptionToggleChanged(e: Event): void;
+    exportPresetConfig(): LobbyPresetConfig;
+    importPresetConfig(config: LobbyPresetConfig): Promise<void>;
+    loadNationCount(): Promise<void>;
+    handleLobbyInfo(event: LobbyInfoEvent): void;
+    onClose(): void;
+  };
+
+  function access(modal: HostLobbyModal): HostLobbyModalTestAccess {
+    return modal as unknown as HostLobbyModalTestAccess;
+  }
+
+  function renderSettingsToggles(modal: HostLobbyModal): ToggleOptionConfig[] {
+    const container = document.createElement("div");
+    render(access(modal).renderBody() as never, container);
+    const settingsEl = container.querySelector(
+      "game-config-settings",
+    ) as GameConfigSettings | null;
+    expect(settingsEl?.settings).toBeDefined();
+    return settingsEl!.settings!.options.toggles;
+  }
+
+  function makeGameConfig(overrides: Partial<GameConfig> = {}): GameConfig {
+    return {
+      gameMap: GameMapType.World,
+      difficulty: Difficulty.Easy,
+      donateGold: true,
+      donateTroops: true,
+      gameType: GameType.Private,
+      gameMode: GameMode.Team,
+      gameMapSize: GameMapSize.Normal,
+      nations: "default",
+      bots: 400,
+      infiniteGold: false,
+      infiniteTroops: false,
+      instantBuild: false,
+      randomSpawn: false,
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(ClientEnv, "gamePath").mockImplementation((id) => `/w0/${id}`);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("hides host_modal.disable_clan_tags in FFA mode and shows it in Team mode", () => {
+    const modal = new HostLobbyModal();
+
+    access(modal).gameMode = GameMode.FFA;
+    const ffaToggle = renderSettingsToggles(modal).find(
+      (t: ToggleOptionConfig) => t.labelKey === "host_modal.disable_clan_tags",
+    );
+    expect(ffaToggle).toBeDefined();
+    expect(ffaToggle?.hidden).toBe(true);
+
+    access(modal).gameMode = GameMode.Team;
+    const teamToggle = renderSettingsToggles(modal).find(
+      (t: ToggleOptionConfig) => t.labelKey === "host_modal.disable_clan_tags",
+    );
+    expect(teamToggle).toBeDefined();
+    expect(teamToggle?.hidden).toBe(false);
+  });
+
+  it("sends disableClanTags: true in Team mode and false in FFA mode via putGameConfig", async () => {
+    const modal = new HostLobbyModal();
+    access(modal).lobbyId = "ABCD1234";
+
+    const dispatched: GameConfigPatch[] = [];
+    modal.addEventListener("update-game-config", (e: Event) => {
+      const detail = (e as CustomEvent<{ config: GameConfigPatch }>).detail;
+      dispatched.push(detail.config);
+    });
+
+    access(modal).gameMode = GameMode.Team;
+    access(modal).handleConfigOptionToggleChanged(
+      new CustomEvent("option-toggle-changed", {
+        detail: {
+          labelKey: "host_modal.disable_clan_tags",
+          checked: true,
+        },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(dispatched).toHaveLength(1);
+    });
+    expect(dispatched[0]?.disableClanTags).toBe(true);
+
+    access(modal).gameMode = GameMode.FFA;
+    await access(modal).putGameConfig();
+
+    expect(dispatched).toHaveLength(2);
+    expect(dispatched[1]?.disableClanTags).toBe(false);
+  });
+
+  it("preserves disableClanTags across preset export/import and resets on close", async () => {
+    const source = new HostLobbyModal();
+    access(source).gameMode = GameMode.Team;
+    access(source).disableClanTags = true;
+
+    const exported = access(source).exportPresetConfig();
+    expect(exported.disableClanTags).toBe(true);
+    expect(LobbyPresetConfigSchema.parse(exported).disableClanTags).toBe(true);
+
+    const target = new HostLobbyModal();
+    access(target).lobbyId = "WXYZ5678";
+    vi.spyOn(access(target), "loadNationCount").mockResolvedValue();
+
+    const dispatched: GameConfigPatch[] = [];
+    target.addEventListener("update-game-config", (e: Event) => {
+      const detail = (e as CustomEvent<{ config: GameConfigPatch }>).detail;
+      dispatched.push(detail.config);
+    });
+
+    await access(target).importPresetConfig(exported);
+
+    expect(access(target).disableClanTags).toBe(true);
+    expect(dispatched[dispatched.length - 1]?.disableClanTags).toBe(true);
+
+    access(target).onClose();
+    expect(access(target).disableClanTags).toBe(false);
+  });
+
+  it("surfaces disable_clan_tags in notableLobbySettings only when Team mode and enabled", () => {
+    const label = translateText("host_modal.disable_clan_tags");
+    const enabled = translateText("common.enabled");
+
+    const teamEnabled = notableLobbySettings(
+      makeGameConfig({ gameMode: GameMode.Team, disableClanTags: true }),
+      null,
+    );
+    expect(teamEnabled).toContainEqual({ label, value: enabled });
+
+    const teamDisabled = notableLobbySettings(
+      makeGameConfig({ gameMode: GameMode.Team, disableClanTags: false }),
+      null,
+    );
+    expect(teamDisabled.some((item) => item.label === label)).toBe(false);
+
+    const ffaEnabled = notableLobbySettings(
+      makeGameConfig({
+        gameMode: GameMode.FFA,
+        donateGold: false,
+        donateTroops: false,
+        disableClanTags: true,
+      }),
+      null,
+    );
+    expect(ffaEnabled.some((item) => item.label === label)).toBe(false);
+  });
+
+  it("shows a one-shot red toast when host receives clanOverflowBlocked and resets on close", () => {
+    const modal = new HostLobbyModal();
+    access(modal).lobbyId = "HOST1234";
+
+    const messages: { message: string; color: string }[] = [];
+    const onShowMessage = (e: Event) => {
+      const detail = (e as CustomEvent<{ message: string; color: string }>)
+        .detail;
+      messages.push({ message: detail.message, color: detail.color });
+    };
+    window.addEventListener("show-message", onShowMessage);
+    try {
+      const deliver = (clanOverflowBlocked: boolean) => {
+        access(modal).handleLobbyInfo(
+          new LobbyInfoEvent(
+            {
+              gameID: "HOST1234",
+              serverTime: 1_000,
+              clients: [
+                {
+                  clientID: "host0000",
+                  username: "Host",
+                  clanTag: "CLAN",
+                  spectator: clanOverflowBlocked || undefined,
+                },
+              ],
+            },
+            "host0000",
+            [],
+            clanOverflowBlocked,
+          ),
+        );
+      };
+
+      deliver(false);
+      expect(messages).toHaveLength(0);
+
+      deliver(true);
+      expect(messages).toEqual([
+        {
+          message: translateText("private_lobby.clan_team_full"),
+          color: "red",
+        },
+      ]);
+
+      // Subsequent 1s lobby_info ticks while still blocked must not re-fire.
+      deliver(true);
+      expect(messages).toHaveLength(1);
+
+      // Promotion out of overflow fires a green toast once.
+      deliver(false);
+      expect(messages).toHaveLength(2);
+      expect(messages[1]).toEqual({
+        message: translateText("private_lobby.clan_team_promoted"),
+        color: "green",
+      });
+      deliver(false);
+      expect(messages).toHaveLength(2);
+
+      // Reset on close allows firing again in a later lobby.
+      access(modal).onClose();
+      access(modal).lobbyId = "HOST1234";
+      deliver(true);
+      expect(messages).toHaveLength(3);
+    } finally {
+      window.removeEventListener("show-message", onShowMessage);
+    }
+  });
+
+  it("renders Play/Spectate toggle for the host, emits SendSpectateEvent, and respects clanOverflowBlocked", () => {
+    const eventBus = new EventBus();
+    const emitted: SendSpectateEvent[] = [];
+    eventBus.on(SendSpectateEvent, (e) => emitted.push(e));
+
+    const modal = new HostLobbyModal();
+    modal.eventBus = eventBus;
+    access(modal).lobbyId = "HOST1234";
+
+    const deliverHost = (spectator: boolean, clanOverflowBlocked: boolean) => {
+      (
+        modal as unknown as {
+          handleLobbyInfo: (e: LobbyInfoEvent) => void;
+        }
+      ).handleLobbyInfo(
+        new LobbyInfoEvent(
+          {
+            gameID: "HOST1234",
+            serverTime: 1_000,
+            lobbyCreatorClientID: "host0000",
+            clients: [
+              {
+                clientID: "host0000",
+                username: "Host",
+                clanTag: "CLAN",
+                spectator: spectator || undefined,
+              },
+            ],
+          },
+          "host0000",
+          [],
+          clanOverflowBlocked,
+        ),
+      );
+    };
+
+    const renderToggle = () => {
+      const box = document.createElement("div");
+      render(
+        (
+          modal as unknown as { renderSpectateToggle(): unknown }
+        ).renderSpectateToggle() as never,
+        box,
+      );
+      return Array.from(box.querySelectorAll("button"));
+    };
+
+    // Seated host: Play is active/disabled, Spectate is enabled and emits SendSpectateEvent(true).
+    deliverHost(false, false);
+    let [playBtn, spectateBtn] = renderToggle();
+    expect(playBtn.disabled).toBe(true);
+    expect(spectateBtn.disabled).toBe(false);
+    spectateBtn.click();
+    expect(emitted.map((e) => e.spectator)).toEqual([true]);
+
+    // Voluntary spectating host: Play is enabled and emits SendSpectateEvent(false).
+    deliverHost(true, false);
+    [playBtn, spectateBtn] = renderToggle();
+    expect(playBtn.disabled).toBe(false);
+    expect(spectateBtn.disabled).toBe(true);
+    playBtn.click();
+    expect(emitted.map((e) => e.spectator)).toEqual([true, false]);
+
+    // Overflow-blocked host: Play is disabled with clan_team_full tooltip, Spectate stays clickable.
+    deliverHost(true, true);
+    [playBtn, spectateBtn] = renderToggle();
+    expect(playBtn.disabled).toBe(true);
+    expect(playBtn.getAttribute("title")).toBe(
+      translateText("private_lobby.clan_team_full"),
+    );
+    expect(spectateBtn.disabled).toBe(false);
+    spectateBtn.click();
+    expect(emitted.map((e) => e.spectator)).toEqual([true, false, true]);
+
+    // Solo spectating host has 0 seated players, so Start button stays disabled with waiting text.
+    const body = document.createElement("div");
+    render(
+      (modal as unknown as { renderBody(): unknown }).renderBody() as never,
+      body,
+    );
+    const startBtn = body.querySelector("o-button") as
+      | (HTMLElement & { title?: string; disable?: boolean })
+      | null;
+    expect(startBtn).not.toBeNull();
+    expect(startBtn?.title).toBe(translateText("host_modal.waiting"));
+    expect(startBtn?.disable).toBe(true);
+  });
+
+  it("preserves Team mode when a returning host toggles disable_clan_tags on an existing Team lobby", async () => {
+    const modal = new HostLobbyModal();
+    access(modal).lobbyId = "TEAM1234";
+
+    const dispatched: { gameMode?: GameMode; disableClanTags?: boolean }[] = [];
+    modal.addEventListener("update-game-config", (e: Event) => {
+      const cfg = (
+        e as CustomEvent<{
+          config: { gameMode?: GameMode; disableClanTags?: boolean };
+        }>
+      ).detail.config;
+      dispatched.push(cfg);
+    });
+
+    // Returning host attaches to an existing Team lobby (initial gameMode defaults to FFA)
+    access(modal).handleLobbyInfo(
+      new LobbyInfoEvent(
+        {
+          gameID: "TEAM1234",
+          serverTime: 1_000,
+          gameConfig: makeGameConfig({
+            gameMode: GameMode.Team,
+            playerTeams: 2,
+          }),
+        },
+        "host0000",
+      ),
+    );
+
+    (
+      modal as unknown as {
+        handleConfigOptionToggleChanged(e: Event): void;
+      }
+    ).handleConfigOptionToggleChanged(
+      new CustomEvent("toggle-changed", {
+        detail: { labelKey: "host_modal.disable_clan_tags", checked: true },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0].gameMode).toBe(GameMode.Team);
+    expect(dispatched[0].disableClanTags).toBe(true);
+  });
+});
+
+// A custom map picked while a stock pick is still loading wins: the stock
+// pick's config must not name its map (the server would drop the custom map).
+describe("HostLobbyModal stock and custom map picks", () => {
+  type Access = {
+    lobbyId: string;
+    customMap: unknown;
+    pendingCustomMap: unknown;
+    customMapPicks: number;
+    loadNationCount(): Promise<void>;
+    handleMapSelection(map: GameMapType): Promise<void>;
+  };
+  const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
+
+  function hostModal(): { modal: Access; sent: GameConfigPatch[] } {
+    const el = new HostLobbyModal();
+    const modal = el as unknown as Access;
+    modal.lobbyId = "ABCD1234";
+    const sent: GameConfigPatch[] = [];
+    el.addEventListener("update-game-config", (e: Event) => {
+      sent.push((e as CustomEvent<{ config: GameConfigPatch }>).detail.config);
+    });
+    return { modal, sent };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(ClientEnv, "gamePath").mockImplementation((id) => `/w0/${id}`);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sends the stock map even while lobby info still has the custom one", async () => {
+    const { modal, sent } = hostModal();
+    vi.spyOn(modal, "loadNationCount").mockImplementation(async () => {
+      // Lobby info from before the server saw the stock pick.
+      modal.customMap = MAP;
+    });
+    await modal.handleMapSelection(GameMapType.Africa);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].gameMap).toBe(GameMapType.Africa);
+  });
+
+  it("leaves the map alone when a custom map is picked during a stock pick", async () => {
+    const { modal, sent } = hostModal();
+    vi.spyOn(modal, "loadNationCount").mockImplementation(async () => {
+      // handleCustomMapPick finishing first.
+      modal.customMapPicks++;
+      modal.pendingCustomMap = MAP;
+    });
+    await modal.handleMapSelection(GameMapType.Africa);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].gameMap).toBeUndefined();
+  });
+});
+
+describe("HostLobbyModal nation counts", () => {
+  type Access = {
+    customMap: unknown;
+    customMapPicks: number;
+    defaultNationCount: number;
+    mapLoader: unknown;
+    loadNationCount(): Promise<void>;
+  };
+  const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
+
+  function withManifest(nations: number, during: (m: Access) => void) {
+    const modal = new HostLobbyModal() as unknown as Access;
+    modal.mapLoader = {
+      getMapData: () => ({
+        manifest: async () => {
+          during(modal);
+          return { nations: Array.from({ length: nations }, () => ({})) };
+        },
+      }),
+    };
+    return modal;
+  }
+
+  it("applies a stock map's count though lobby info still names the custom map", async () => {
+    const modal = withManifest(7, (m) => (m.customMap = MAP));
+    await modal.loadNationCount();
+    expect(modal.defaultNationCount).toBe(7);
+  });
+
+  it("drops a stock map's count once a custom map is picked", async () => {
+    const modal = withManifest(7, (m) => {
+      m.defaultNationCount = 20;
+      m.customMapPicks++;
+    });
+    await modal.loadNationCount();
+    expect(modal.defaultNationCount).toBe(20);
   });
 });

@@ -24,11 +24,12 @@ import {
   provisionalProgress,
 } from "../ProvisionalProgress";
 import {
-  SCENARIO_EDITOR_FLARE,
+  canUseScenarioEditor,
   scenarioEditorHash,
 } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { copyToClipboard, showToast, translateText } from "../Utils";
 import { levelBadgeLabel } from "./LevelBadge";
 import { xpBar, xpProgressText } from "./XpBar";
@@ -60,14 +61,6 @@ export function navCatchUp(
   return next.level === shown.level && next.prestige === shown.prestige
     ? "grow"
     : "level_up";
-}
-
-function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
 }
 
 type MenuItem = {
@@ -438,7 +431,7 @@ export class NavAccountMenu extends LitElement {
     });
 
     // Only for the accounts the API lets create scenarios; it checks again.
-    if ((player?.flares ?? []).includes(SCENARIO_EDITOR_FLARE)) {
+    if (canUseScenarioEditor(this.userMeResponse)) {
       items.push({
         key: "scenario-editor",
         labelKey: "nav_account_menu.scenario_editor",
@@ -448,6 +441,17 @@ export class NavAccountMenu extends LitElement {
         },
       });
     }
+
+    // For everyone signed in: browsing is free, and the browser offers the
+    // DLC where playing one needs it.
+    items.push({
+      key: "scenarios",
+      labelKey: "nav_account_menu.scenarios",
+      icon: iconGrid,
+      onSelect: () => {
+        window.showPage?.("page-scenarios");
+      },
+    });
 
     if (subscribed) {
       items.push({
@@ -692,10 +696,8 @@ export class NavAccountMenu extends LitElement {
                 animation: nav-level-pop ${NAV_LEVEL_POP_MS}ms
                   cubic-bezier(0.2, 0.9, 0.3, 1.3);
               }
-              @media (prefers-reduced-motion: reduce) {
-                .nav-level-pop level-badge {
-                  animation: none;
-                }
+              :where(:root.reduce-motion) .nav-level-pop level-badge {
+                animation: none;
               }
             </style>`
           : nothing
@@ -975,6 +977,23 @@ const iconMap = html`<svg
   <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
   <line x1="9" y1="3" x2="9" y2="18" />
   <line x1="15" y1="6" x2="15" y2="21" />
+</svg>`;
+
+const iconGrid = html`<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  class="w-full h-full"
+  aria-hidden="true"
+>
+  <rect x="3" y="3" width="7" height="7" rx="1" />
+  <rect x="14" y="3" width="7" height="7" rx="1" />
+  <rect x="3" y="14" width="7" height="7" rx="1" />
+  <rect x="14" y="14" width="7" height="7" rx="1" />
 </svg>`;
 
 const iconCard = html`<svg

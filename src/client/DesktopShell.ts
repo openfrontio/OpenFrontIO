@@ -496,6 +496,122 @@ export function desktopGoogleSignIn():
   };
 }
 
+export type AppleSignInResult =
+  | {
+      status: "ok";
+      authorizationCode: string;
+      // Apple's identity token, read for is_private_email only.
+      idToken?: string;
+      // This Apple ID's first authorization of our apps.
+      firstTime: boolean;
+    }
+  | { status: "cancelled" } // the player dismissed the sheet
+  | { status: "error"; code: "failed" };
+
+/**
+ * The iOS app's native Sign in with Apple sheet, or null where there is none:
+ * the web (which uses Apple's popup instead), the Steam and Android shells,
+ * and an iOS app older than the bridge. Its authorization code is for the
+ * app's bundle id, so it goes to the API with `client: "ios"`.
+ *
+ * Never rejects, and checks what the shell hands back like
+ * desktopGoogleSignIn: anything malformed becomes `failed`.
+ */
+export function desktopAppleSignIn():
+  | (() => Promise<AppleSignInResult>)
+  | null {
+  if (typeof window === "undefined") return null;
+  const apple = (
+    window.openfrontDesktop as { apple?: { signIn?: unknown } } | undefined
+  )?.apple;
+  const signIn = apple?.signIn;
+  if (typeof signIn !== "function") return null;
+  return async () => {
+    try {
+      const result = (await signIn.call(apple)) as {
+        status?: unknown;
+        authorizationCode?: unknown;
+        idToken?: unknown;
+        firstTime?: unknown;
+      } | null;
+      if (
+        result?.status === "ok" &&
+        typeof result.authorizationCode === "string" &&
+        result.authorizationCode !== ""
+      ) {
+        return {
+          status: "ok",
+          authorizationCode: result.authorizationCode,
+          ...(typeof result.idToken === "string" && {
+            idToken: result.idToken,
+          }),
+          firstTime: result.firstTime === true,
+        };
+      }
+      if (result?.status === "cancelled") return { status: "cancelled" };
+    } catch {
+      // Treated as a failure below, like a malformed result.
+    }
+    return { status: "error", code: "failed" };
+  };
+}
+
+export type DiscordSignInResult =
+  // An OAuth authorization code and the PKCE verifier it was requested with,
+  // for the API to exchange.
+  | { status: "ok"; code: string; codeVerifier: string }
+  | { status: "cancelled" } // the player backed out
+  | { status: "error"; code: "failed" };
+
+/**
+ * The Android and iOS apps' native Discord sign-in, or null where there is
+ * none: the web and the Steam shell (which use the redirect), and an app older
+ * than the bridge.
+ *
+ * Inside the WebView Discord's web OAuth has no Discord session to use, so the
+ * player gets a bare password page (and on iOS it fails outright). The shell
+ * opens Discord outside the WebView instead and hands back the code.
+ *
+ * Never rejects, and checks what the shell hands back like
+ * desktopGoogleSignIn: anything malformed becomes `failed`.
+ */
+export function desktopDiscordSignIn():
+  | (() => Promise<DiscordSignInResult>)
+  | null {
+  if (typeof window === "undefined") return null;
+  const discord = (
+    window.openfrontDesktop as { discord?: { signIn?: unknown } } | undefined
+  )?.discord;
+  const signIn = discord?.signIn;
+  if (typeof signIn !== "function") return null;
+  return async () => {
+    try {
+      const result = (await signIn.call(discord)) as {
+        status?: unknown;
+        code?: unknown;
+        codeVerifier?: unknown;
+      } | null;
+      if (
+        result?.status === "ok" &&
+        typeof result.code === "string" &&
+        result.code !== "" &&
+        typeof result.codeVerifier === "string" &&
+        result.codeVerifier !== ""
+      ) {
+        return {
+          status: "ok",
+          code: result.code,
+          codeVerifier: result.codeVerifier,
+        };
+      }
+      if (result?.status === "cancelled") return { status: "cancelled" };
+    } catch {
+      // Treated as a failure below, like a malformed result.
+    }
+    return { status: "error", code: "failed" };
+  };
+}
+
 export interface PlayProduct {
   productId: string;
   /** Play's formatted local price, e.g. "€1,99". Shown as is. */
@@ -695,4 +811,61 @@ export function requestDesktopQuit(): void {
   } catch {
     // A bridge that throws synchronously rather than rejecting.
   }
+}
+
+export type WorkshopPublishResult =
+  | {
+      ok: true;
+      itemId: string;
+      /** False when an existing item for the scenario was updated. */
+      created: boolean;
+      /** Steam hides the item until the author accepts the Workshop agreement. */
+      legalAgreementRequired: boolean;
+    }
+  | {
+      ok: false;
+      error:
+        | "unavailable"
+        | "invalid"
+        | "query_failed"
+        | "create_failed"
+        | "submit_failed";
+    };
+
+/**
+ * The shell's Steam Workshop bridge (OPE-905).
+ *
+ * publish() creates the scenario's Workshop item, or finds the one it made
+ * before (by the scenario id in its metadata) and updates it. The shell
+ * validates the request and answers `invalid` rather than trimming: the
+ * scenario id is 8-10 alphanumerics, the title 1-128 UTF-8 bytes and not
+ * blank, the description and change note at most 8000 bytes each, and the
+ * preview a PNG of at most 1,000,000 bytes.
+ *
+ * Null on the web, on the Android shell and on any Steam shell older than the
+ * one that introduced it, for the degrade-don't-break reason desktopQuit()
+ * gives. FEATURE DETECTION ON THE METHOD, as there: a rename on the shell
+ * side then hides the option rather than wiring it to nothing.
+ */
+export interface DesktopWorkshopBridge {
+  publish: (request: {
+    scenarioId: string;
+    title: string;
+    description: string;
+    previewPng: Uint8Array;
+    changeNote: string;
+  }) => Promise<WorkshopPublishResult>;
+  subscribedScenarios: () => Promise<{ itemId: string; scenarioId: string }[]>;
+  /** Opens the item's page, or the Workshop home, in the Steam overlay. */
+  open: (itemId?: string) => Promise<boolean>;
+}
+
+export function desktopWorkshop(): DesktopWorkshopBridge | null {
+  if (typeof window === "undefined") return null;
+  const desktop = window.openfrontDesktop as
+    | { workshop?: { publish?: unknown } }
+    | undefined;
+  return typeof desktop?.workshop?.publish === "function"
+    ? (desktop.workshop as DesktopWorkshopBridge)
+    : null;
 }
