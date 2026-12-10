@@ -347,7 +347,27 @@ describe("serverNow", () => {
     expect(serverNow()).toBe(Date.parse("2026-12-10T12:00:00.000Z"));
   });
 
-  it("ignores an offset of more than a day, keeping the last good one", () => {
+  it("corrects a device clock off by days or years", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+    // The device thinks it's two days ago.
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: "Sat, 12 Dec 2026 12:00:00 GMT" },
+      }),
+    );
+    expect(serverNow()).toBe(Date.parse("2026-12-12T12:00:00.000Z"));
+    // A dead clock battery: back in 1970.
+    vi.setSystemTime(0);
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: "Thu, 10 Dec 2026 12:00:00 GMT" },
+      }),
+    );
+    expect(serverNow()).toBe(Date.parse("2026-12-10T12:00:00.000Z"));
+  });
+
+  it("ignores a Date header that is nonsense, keeping the last good one", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
     noteServerDate(
@@ -355,20 +375,14 @@ describe("serverNow", () => {
         headers: { Date: "Thu, 10 Dec 2026 12:05:00 GMT" },
       }),
     );
-    // A stale cached Date header (no Age) from two days ago.
-    noteServerDate(
-      new Response(null, {
-        headers: { Date: "Tue, 08 Dec 2026 12:00:00 GMT" },
-      }),
-    );
-    expect(serverNow()).toBe(Date.parse("2026-12-10T12:05:00.000Z"));
-    // Nor a day and a minute ahead.
-    noteServerDate(
-      new Response(null, {
-        headers: { Date: "Fri, 11 Dec 2026 12:01:00 GMT" },
-      }),
-    );
-    expect(serverNow()).toBe(Date.parse("2026-12-10T12:05:00.000Z"));
+    for (const date of [
+      "Thu, 01 Jan 1970 00:00:00 GMT",
+      "Wed, 01 Jan 2003 00:00:00 GMT",
+      "Fri, 01 Jan 2100 00:00:00 GMT",
+    ]) {
+      noteServerDate(new Response(null, { headers: { Date: date } }));
+      expect(serverNow()).toBe(Date.parse("2026-12-10T12:05:00.000Z"));
+    }
   });
 });
 

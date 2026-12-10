@@ -11,6 +11,10 @@ import {
   resolveCosmetics,
   type ResolvedCosmetic,
 } from "../../src/client/Cosmetics";
+import {
+  noteServerDate,
+  resetServerClock,
+} from "../../src/client/ServerClock";
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
 
@@ -195,6 +199,7 @@ describe("store swap", () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     localStorage.clear();
+    resetServerClock();
   });
 
   it("New with one Back card and no new items schedules no zero-delay timer", async () => {
@@ -679,6 +684,29 @@ describe("store swap", () => {
     expect(cardKeys(modal)).toEqual(["pattern:plain"]);
     // A redraw only: the affiliate page refetches nothing for it.
     expect(fetches()).toBe(atOpen);
+  });
+
+  it("a new server clock offset retimes the end timer for the same instant", async () => {
+    // The first answer was slow: the server clock reads 5 s behind.
+    noteServerDate(
+      new Response(null, { headers: { Date: new Date(NOW - 5_000).toUTCString() } }),
+    );
+    serve(catalog(), [
+      skin("plain"),
+      skin("brief", { availability: "limited", availableUntil: at(MINUTE) }),
+    ]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "cosmetics", sub: "patterns" });
+    expect(cardKeys(modal)).toEqual(["pattern:plain", "pattern:brief"]);
+    // A fresh answer puts it right; the store redraws with the same cutoff.
+    noteServerDate(
+      new Response(null, { headers: { Date: new Date(NOW).toUTCString() } }),
+    );
+    modal.requestUpdate();
+    await modal.updateComplete;
+    await vi.advanceTimersByTimeAsync(MINUTE + 500);
+    await modal.updateComplete;
+    expect(cardKeys(modal)).toEqual(["pattern:plain"]);
   });
 
   it("the tiled Today never leads Just added with a Back arrival", async () => {

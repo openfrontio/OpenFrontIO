@@ -94,7 +94,7 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
 } from "./Payments";
-import { serverNow } from "./ServerClock";
+import { serverClockOffset, serverNow } from "./ServerClock";
 import { type PricedItem, shownPrice } from "./ShownPrice";
 import {
   availableAt,
@@ -391,6 +391,8 @@ export class StoreModal extends BaseModal {
   private catalogEndTimer: ReturnType<typeof setTimeout> | null = null;
   /** When catalogEndTimer is due (server clock). */
   private catalogEndAt = 0;
+  /** The server clock offset catalogEndTimer was timed with. */
+  private catalogEndOffset = 0;
   /** The season surface's height as it ended, which its placeholder keeps. */
   private seasonPlaceholderHeight: number | null = null;
   /** The swap surface's height as the swap came, which its placeholder keeps. */
@@ -722,6 +724,8 @@ export class StoreModal extends BaseModal {
   private newEndTimer: ReturnType<typeof setTimeout> | null = null;
   /** When newEndTimer is due. */
   private newEndAt = 0;
+  /** The server clock offset newEndTimer was timed with. */
+  private newEndOffset = 0;
   /** Retries that refetch while the API's cached catalog still has the sale. */
   private saleRetryTimer: ReturnType<typeof setTimeout> | null = null;
   /** Bumped on close, so a sale-end refetch still in flight then is dropped. */
@@ -2724,12 +2728,14 @@ export class StoreModal extends BaseModal {
     if (
       !overdue &&
       this.newEndTimer !== null &&
-      this.newEndAt === now + delay
+      this.newEndAt === now + delay &&
+      this.newEndOffset === serverClockOffset()
     ) {
       return;
     }
     this.clearNewEnd();
     this.newEndAt = now + delay;
+    this.newEndOffset = serverClockOffset();
     this.newEndTimer = setTimeout(() => {
       this.newEndTimer = null;
       // Only Cosmetics → New and Featured change which cards they list; other
@@ -2785,9 +2791,18 @@ export class StoreModal extends BaseModal {
       return;
     }
     // Most redraws don't move it: keep the timer already set.
-    if (this.catalogEndTimer !== null && this.catalogEndAt === next) return;
+    // A new server clock offset (a later API response) moves when the same
+    // instant falls on the device's clock: time it again.
+    if (
+      this.catalogEndTimer !== null &&
+      this.catalogEndAt === next &&
+      this.catalogEndOffset === serverClockOffset()
+    ) {
+      return;
+    }
     this.clearCatalogEnd();
     this.catalogEndAt = next;
+    this.catalogEndOffset = serverClockOffset();
     // setTimeout overflows past ~24.8 days; a later render reschedules.
     const delay = Math.min(next - now, 2 ** 31 - 1);
     this.catalogEndTimer = setTimeout(() => {

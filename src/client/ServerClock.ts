@@ -6,13 +6,23 @@
 // Server time minus device time, from the latest API response read.
 let offsetMs = 0;
 
-// A larger offset is taken for a stale Date header (a cached copy), not a
-// device clock that far out: it's ignored.
-const MAX_OFFSET_MS = 24 * 60 * 60 * 1000;
+// A Date header outside these years is nonsense, not the server's clock:
+// it's ignored. Any device clock, however far out (a dead clock battery back
+// in 1970, a year typed wrong), is corrected.
+const MIN_SERVER_DATE = Date.UTC(2025, 0, 1);
+const MAX_SERVER_DATE = Date.UTC(2100, 0, 1);
 
 /** Now on the server's clock: Date.now() corrected by the API's Date header. */
 export function serverNow(): number {
   return Date.now() + offsetMs;
+}
+
+/**
+ * Server time minus device time. A timer set for a server instant is timed
+ * with the offset of its day; one that changes means rescheduling it.
+ */
+export function serverClockOffset(): number {
+  return offsetMs;
 }
 
 /**
@@ -21,8 +31,9 @@ export function serverNow(): number {
  * fetches with `cache: "no-cache"`, so the browser revalidates and the Date
  * is fresh: a copy from the browser's own cache carries no `Age`, and `Age`
  * isn't exposed through CORS anyway. An `Age` that is readable (same-origin,
- * or a shell's bridge) still marks a cached copy, which is skipped. An offset
- * of more than a day is ignored too.
+ * or a shell's bridge) still marks a cached copy, which is skipped. A date
+ * outside 2025–2099 is ignored too; any offset from the device clock is
+ * taken.
  */
 export function noteServerDate(response: Response): void {
   // Optional: a response-like object (a test double, a shell's bridge) may
@@ -34,9 +45,8 @@ export function noteServerDate(response: Response): void {
   if (date === null) return;
   const at = Date.parse(date);
   if (!Number.isFinite(at)) return;
-  const offset = at - Date.now();
-  if (Math.abs(offset) > MAX_OFFSET_MS) return;
-  offsetMs = offset;
+  if (at < MIN_SERVER_DATE || at >= MAX_SERVER_DATE) return;
+  offsetMs = at - Date.now();
 }
 
 /** Tests only: back to the device clock. */
