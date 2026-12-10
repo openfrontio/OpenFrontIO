@@ -305,7 +305,9 @@ describe("cosmetics.json v8", () => {
     expect(data.flags.pirate.availableUntil).toBeUndefined();
     expect(data.flags.comet.leavingSoonFrom).toBeUndefined();
     expect(data.flags.comet.lastChanceFrom).toBeUndefined();
-    expect(data.packs?.starter.priceHard).toBe(v8Payload.packs.starter.priceHard);
+    expect(data.packs?.starter.priceHard).toBe(
+      v8Payload.packs.starter.priceHard,
+    );
     expect(data.packs?.starter.availability).toBeUndefined();
     expect(data.packs?.starter.availableUntil).toBeUndefined();
     expect(data.packs?.starter.leavingSoonFrom).toBeUndefined();

@@ -11,10 +11,7 @@ import {
   resolveCosmetics,
   type ResolvedCosmetic,
 } from "../../src/client/Cosmetics";
-import {
-  noteServerDate,
-  resetServerClock,
-} from "../../src/client/ServerClock";
+import { noteServerDate, resetServerClock } from "../../src/client/ServerClock";
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
 
@@ -689,7 +686,9 @@ describe("store swap", () => {
   it("a new server clock offset retimes the end timer for the same instant", async () => {
     // The first answer was slow: the server clock reads 5 s behind.
     noteServerDate(
-      new Response(null, { headers: { Date: new Date(NOW - 5_000).toUTCString() } }),
+      new Response(null, {
+        headers: { Date: new Date(NOW - 5_000).toUTCString() },
+      }),
     );
     serve(catalog(), [
       skin("plain"),
@@ -827,7 +826,9 @@ describe("store swap", () => {
     )!;
     expect(body).toBeTruthy();
     expect(cardKeys(body)).toEqual(["pattern:echo"]);
-    body.querySelector<HTMLElement>("cosmetic-card [data-cosmetic-main]")!.focus();
+    body
+      .querySelector<HTMLElement>("cosmetic-card [data-cosmetic-main]")!
+      .focus();
     expect(body.contains(document.activeElement)).toBe(true);
     await vi.advanceTimersByTimeAsync(MINUTE - 1000);
 
