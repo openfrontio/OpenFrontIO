@@ -3,8 +3,10 @@ import {
   GameMapId,
   GameMapSize,
   GameMapType,
+  GameType,
 } from "@openfront/engine-api/game/GameTypes";
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
+import type { GameConfig } from "@openfront/engine-api/Schemas";
 
 export const THRONE_COST = 2_000_000n;
 export const THRONE_BUILD_TICKS = 300;
@@ -120,6 +122,16 @@ export function isKingOfTheHillMap(
   type: GameMapId,
 ): type is (typeof KING_OF_THE_HILL_MAPS)[number] {
   return sites[type] !== undefined;
+}
+
+export function isKingOfTheHillGame(
+  config: Pick<GameConfig, "gameMap" | "gameType" | "kingOfTheHill">,
+): boolean {
+  return (
+    config.kingOfTheHill === true &&
+    config.gameType !== GameType.Singleplayer &&
+    isKingOfTheHillMap(config.gameMap)
+  );
 }
 
 function siteBounds(site: Site, scale: number): ThroneSiteBounds {

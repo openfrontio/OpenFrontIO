@@ -1,5 +1,11 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
-import { GameMapSize, GameMapType } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameMapSize,
+  GameMapType,
+  GameMode,
+  GameType,
+} from "@openfront/engine-api/game/GameTypes";
+import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   isThronePlacementTile,
   KING_OF_THE_HILL_MAPS,
@@ -7,7 +13,9 @@ import {
   rollKingOfTheHillMap,
   throneSiteBounds,
 } from "@openfront/engine-lib/game/KingOfTheHill";
+import { nationCountForGame } from "@openfront/engine-lib/game/NationCount";
 import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
+import { isFixedNationSpawnBlocked } from "@openfront/engine/game/NationCreation";
 import { describe, expect, it } from "vitest";
 import { kothFiles, kothMaps } from "../../util/kothMaps";
 
@@ -118,7 +126,44 @@ describe("KOTH map sites", () => {
     it.each(kothMaps)(
       "marks the intended site on %s, " + size,
       async (type, _folder, point) => {
-        const { gameMap: map } = await loadTerrainMap(kothFiles(type, size));
+        const { gameMap: map, nations } = await loadTerrainMap(
+          kothFiles(type, size),
+        );
+        const eligible = nations.filter(
+          ({ coordinates }) =>
+            !isFixedNationSpawnBlocked(
+              map,
+              { gameMap: type, gameMapSize: size },
+              coordinates,
+            ),
+        ).length;
+        const manifestNationCount = maps.find(
+          ({ type: mapType }) => mapType === type,
+        )!.defaultNationCount;
+        expect(manifestNationCount).toBe(nations.length);
+        const hostConfig = {
+          gameMap: type,
+          gameMapSize: GameMapSize.Normal,
+          gameType: GameType.Private,
+          gameMode: GameMode.FFA,
+          kingOfTheHill: true,
+          randomSpawn: false,
+          nations: "default",
+        } as const;
+        // Both terrains must exclude the same number of fixed spawns before
+        // applying the smaller Compact roster.
+        expect(nationCountForGame(hostConfig, manifestNationCount, 2)).toBe(
+          eligible,
+        );
+        if (size === GameMapSize.Compact) {
+          expect(
+            nationCountForGame(
+              { ...hostConfig, gameMapSize: size },
+              manifestNationCount,
+              2,
+            ),
+          ).toBe(Math.floor(eligible * 0.25));
+        }
         const s = size === GameMapSize.Compact ? 2 : 1;
         expect(
           isThronePlacementTile(

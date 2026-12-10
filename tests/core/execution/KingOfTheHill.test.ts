@@ -141,6 +141,42 @@ describe("KOTH core", () => {
     expect(player.numTilesOwned()).toBe(land);
   });
 
+  it.each([
+    { randomSpawn: false, nations: "default", count: 1 },
+    { randomSpawn: true, nations: "default", count: 9 },
+    { randomSpawn: false, nations: 3, count: 3 },
+  ] as const)(
+    "keeps Nations outside the throne zones (Random Spawn $randomSpawn, Nations $nations)",
+    async ({ randomSpawn, nations, count }) => {
+      const map = GameMapType.Sierpinski;
+      const game = await makeGame(2, { gameMap: map, randomSpawn, nations });
+      expect(game.nations()).toHaveLength(count);
+      if (!randomSpawn) {
+        const fixed = game.nations().filter((nation) => nation.spawnCell);
+        expect(fixed.map((nation) => nation.playerInfo.name)).toEqual([
+          "Center",
+        ]);
+      }
+
+      while (game.inSpawnPhase()) game.executeNextTick();
+      const players = game
+        .allPlayers()
+        .filter((p) => p.type() === PlayerType.Nation);
+      expect(players).toHaveLength(count);
+      for (const player of players) {
+        expect(player.spawnTile()).toBeDefined();
+        expect(isThronePlacementTile(game, map, player.spawnTile()!)).toBe(
+          false,
+        );
+        expect(
+          [...player.tiles()].some((tile) =>
+            isThronePlacementTile(game, map, tile),
+          ),
+        ).toBe(false);
+      }
+    },
+  );
+
   describe.each([GameMode.FFA, GameMode.Team])(
     "land wins in %s",
     (gameMode) => {

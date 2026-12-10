@@ -10,6 +10,7 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameID } from "@openfront/engine-api/Schemas";
+import { isThronePlacementTile } from "@openfront/engine-lib/game/KingOfTheHill";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   VersionedSchema,
@@ -21,6 +22,7 @@ import {
 import { assertNever, simpleHash } from "@openfront/engine-lib/Util";
 import { z } from "zod";
 import { Execution, Game, Player } from "../game/Game";
+import { NATION_SPAWN_JITTER } from "../game/NationCreation";
 import {
   NationSchema,
   nationData,
@@ -158,8 +160,13 @@ export class NationExecution implements Execution {
         // First SpawnExecution already queued, wait for it to land.
         return;
       }
-      // Place nations without a spawn cell (Dynamically created for HumansVsNations) randomly by SpawnExecution
-      if (this.nation.spawnCell === undefined) {
+      // Random Spawn in Throne Mode skips the search around the authored
+      // anchor. SpawnExecution finds a valid position outside throne sites.
+      const config = this.mg.config();
+      if (
+        this.nation.spawnCell === undefined ||
+        (config.isKingOfTheHill() && config.isRandomSpawn())
+      ) {
         this.mg.addExecution(
           new SpawnExecution(this.gameID, this.nation.playerInfo),
         );
@@ -327,7 +334,10 @@ export class NationExecution implements Execution {
   private randomSpawnLand(): TileRef | null {
     if (this.nation.spawnCell === undefined) throw new Error("not initialized");
 
-    const delta = 25;
+    const delta = NATION_SPAWN_JITTER;
+    const config = this.mg.config();
+    const isThrone = config.isKingOfTheHill();
+    const { gameMap, gameMapSize } = config.gameConfig();
     let tries = 0;
     while (tries < 50) {
       tries++;
@@ -341,7 +351,9 @@ export class NationExecution implements Execution {
       if (
         this.mg.isLand(tile) &&
         !this.mg.hasOwner(tile) &&
-        !this.mg.isImpassable(tile)
+        !this.mg.isImpassable(tile) &&
+        (!isThrone ||
+          !isThronePlacementTile(this.mg, gameMap, tile, gameMapSize))
       ) {
         if (
           this.mg.terrainType(tile) === TerrainType.Mountain &&

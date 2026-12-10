@@ -10,7 +10,7 @@ import { PlayerLike } from "@openfront/engine-api/game/ReadViews";
 import { GameConfig } from "@openfront/engine-api/Schemas";
 import { pow } from "../DetMath";
 import { DoomsdayClockSpeed } from "../game/DoomsdayClock";
-import { isKingOfTheHillMap, THRONE_BUILD_TICKS } from "../game/KingOfTheHill";
+import { isKingOfTheHillGame, THRONE_BUILD_TICKS } from "../game/KingOfTheHill";
 import { assertNever } from "../Util";
 
 export interface NukeMagnitude {
@@ -202,12 +202,7 @@ export class Config {
     return this._gameConfig.randomSpawn;
   }
   isKingOfTheHill(): boolean {
-    const config = this._gameConfig;
-    return (
-      config.kingOfTheHill === true &&
-      config.gameType !== GameType.Singleplayer &&
-      isKingOfTheHillMap(config.gameMap)
-    );
+    return isKingOfTheHillGame(this._gameConfig);
   }
   infiniteTroops(): boolean {
     return this._gameConfig.infiniteTroops;

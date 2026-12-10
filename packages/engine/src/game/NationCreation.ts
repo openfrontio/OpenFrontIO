@@ -1,3 +1,4 @@
+import type { GameMap, TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   Cell,
   Nation,
@@ -8,9 +9,49 @@ import {
   AdditionalNation,
   Nation as ManifestNation,
 } from "@openfront/engine-api/game/MapFiles";
-import { GameStartInfo } from "@openfront/engine-api/Schemas";
-import { nationPickForGame } from "@openfront/engine-lib/game/NationCount";
+import { GameConfig, GameStartInfo } from "@openfront/engine-api/Schemas";
+import { isThronePlacementTile } from "@openfront/engine-lib/game/KingOfTheHill";
+import {
+  nationPickForGame,
+  usesFixedThroneNationSpawns,
+} from "@openfront/engine-lib/game/NationCount";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+
+export const NATION_SPAWN_JITTER = 25;
+
+export function isFixedNationSpawnBlocked(
+  terrain: GameMap,
+  config: Pick<GameConfig, "gameMap" | "gameMapSize">,
+  coordinates: ManifestNation["coordinates"],
+): boolean {
+  if (coordinates === undefined) return false;
+  const [x, y] = coordinates;
+  const onLand = (tile: TileRef) =>
+    terrain.isLand(tile) && !terrain.isImpassable(tile);
+  const inZone = (tile: TileRef) =>
+    isThronePlacementTile(terrain, config.gameMap, tile, config.gameMapSize);
+  if (terrain.isValidCoord(x, y) && onLand(terrain.ref(x, y))) {
+    return inZone(terrain.ref(x, y));
+  }
+
+  // A small island's anchor can round onto water on a Compact map. In that
+  // case the fixed spawn can only land in the zone if the normal search
+  // around the anchor has passable land solely within the zone.
+  const left = Math.max(0, x - NATION_SPAWN_JITTER);
+  const right = Math.min(terrain.width(), x + NATION_SPAWN_JITTER);
+  const top = Math.max(0, y - NATION_SPAWN_JITTER);
+  const bottom = Math.min(terrain.height(), y + NATION_SPAWN_JITTER);
+  let hasLand = false;
+  for (let j = top; j < bottom; j++) {
+    for (let i = left; i < right; i++) {
+      const tile = terrain.ref(i, j);
+      if (!onLand(tile)) continue;
+      if (!inZone(tile)) return false;
+      hasLand = true;
+    }
+  }
+  return hasLand;
+}
 
 /**
  * Creates the nations array for a game, picked by nationPickForGame
@@ -25,6 +66,7 @@ export function createNationsForGame(
   additionalNations: AdditionalNation[],
   numHumans: number,
   random: PseudoRandom,
+  terrain?: GameMap,
 ): Nation[] {
   const toNation = (n: ManifestNation): Nation =>
     new Nation(
@@ -44,23 +86,30 @@ export function createNationsForGame(
       ),
     );
 
-  // `?.`: a manifest can leave out `nations` (the plains test map does),
-  // which only a game with nations disabled gets away with.
-  const pick = nationPickForGame(
-    gameStart.config,
-    manifestNations?.length ?? 0,
-    numHumans,
-  );
+  const config = gameStart.config;
+  let mapNations = manifestNations ?? [];
+  let extraNations = additionalNations;
+  if (config.nations !== "disabled" && usesFixedThroneNationSpawns(config)) {
+    if (terrain === undefined) {
+      throw new Error("Throne Mode requires terrain to select fixed Nations");
+    }
+    const canSpawn = ({ coordinates }: ManifestNation) =>
+      !isFixedNationSpawnBlocked(terrain, config, coordinates);
+    mapNations = mapNations.filter(canSpawn);
+    extraNations = extraNations.filter(canSpawn);
+  }
+
+  const pick = nationPickForGame(config, mapNations.length, numHumans);
   switch (pick.kind) {
     case "none":
       return [];
     case "manifest":
-      return manifestNations.map(toNation);
+      return mapNations.map(toNation);
     case "random":
       return createRandomNations(
         pick.count,
-        manifestNations,
-        additionalNations,
+        mapNations,
+        extraNations,
         toNation,
         random,
       );

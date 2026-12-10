@@ -192,6 +192,7 @@ async function main(): Promise<void> {
     terrain.additionalNations,
     humans.length,
     random,
+    terrain.gameMap,
   );
   const game = createGame(
     humans,

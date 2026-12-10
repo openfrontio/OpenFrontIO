@@ -4,9 +4,11 @@ import {
   GameMapSize,
   GameMapType,
   GameMode,
+  GameType,
   HumansVsNations,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   ClientID,
   GameConfigPatch,
@@ -20,6 +22,7 @@ import {
   KING_OF_THE_HILL_MAPS,
   rollKingOfTheHillMap,
 } from "@openfront/engine-lib/game/KingOfTheHill";
+import { nationCountForGame } from "@openfront/engine-lib/game/NationCount";
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import { EventBus } from "@openfront/shared/EventBus";
 import {
@@ -322,10 +325,15 @@ export class HostLobbyModal extends BaseModal {
     }
     if (lobby.gameConfig && this.kothLoadedFor !== this.lobbyId) {
       this.kothLoadedFor = this.lobbyId;
-      const { kingOfTheHill, gameMap } = lobby.gameConfig;
+      const { kingOfTheHill, gameMap, gameMapSize, randomSpawn, nations } =
+        lobby.gameConfig;
       if (kingOfTheHill && isKingOfTheHillMap(gameMap)) {
         this.kingOfTheHill = true;
         this.selectedMap = gameMap;
+        this.compactMap = gameMapSize === GameMapSize.Compact;
+        this.randomSpawn = randomSpawn;
+        this.updateThroneNationDefault();
+        this.nations = nationsConfigToSlider(nations, this.defaultNationCount);
       }
     }
     if (lobby.gameConfig && this.gameModeLoadedFor !== this.lobbyId) {
@@ -2113,6 +2121,7 @@ export class HostLobbyModal extends BaseModal {
 
   private handleRandomSpawnChange = (val: boolean) => {
     this.randomSpawn = val;
+    if (this.kingOfTheHill) this.updateThroneNationDefault();
     void this.putGameConfig();
   };
 
@@ -2134,11 +2143,15 @@ export class HostLobbyModal extends BaseModal {
   private handleCompactMapChange = (val: boolean) => {
     this.compactMap = val;
     this.bots = getBotsForCompactMap(this.bots, val);
-    this.nations = getNationsForCompactMap(
-      this.nations,
-      this.defaultNationCount,
-      val,
-    );
+    if (this.kingOfTheHill) {
+      this.updateThroneNationDefault();
+    } else {
+      this.nations = getNationsForCompactMap(
+        this.nations,
+        this.defaultNationCount,
+        val,
+      );
+    }
     void this.putGameConfig();
   };
 
@@ -2401,7 +2414,15 @@ export class HostLobbyModal extends BaseModal {
     this.clearCustomMap();
     const pick = this.customMapPicks;
     this.useRandomMap = config.useRandomMap ?? false;
-    this.selectedMap = this.useRandomMap ? getRandomMapType() : config.gameMap;
+    this.kingOfTheHill = config.kingOfTheHill ?? false;
+    this.selectedMap = config.gameMap;
+    if (this.useRandomMap) {
+      this.selectedMap = this.kingOfTheHill
+        ? rollKingOfTheHillMap(Math.random())
+        : getRandomMapType();
+    } else if (this.kingOfTheHill && !isKingOfTheHillMap(this.selectedMap)) {
+      this.selectedMap = KING_OF_THE_HILL_MAPS[0];
+    }
     this.compactMap = config.compactMap ?? false;
     this.selectedDifficulty = config.difficulty;
     this.gameMode = config.gameMode;
@@ -2424,7 +2445,6 @@ export class HostLobbyModal extends BaseModal {
     this.startingGoldValue = config.startingGoldValue;
     this.customAlliances = config.customAlliances ?? false;
     this.customAllianceMinutes = config.customAllianceMinutes;
-    this.kingOfTheHill = config.kingOfTheHill ?? false;
     this.waterNukes = config.waterNukes ?? false;
     this.doomsdayClock = config.doomsdayClock ?? false;
     this.doomsdayClockSpeed = config.doomsdayClockSpeed ?? "normal";
@@ -2697,7 +2717,31 @@ export class HostLobbyModal extends BaseModal {
     );
   }
 
+  private updateThroneNationDefault() {
+    const wasDefault = this.nations === this.defaultNationCount;
+    const map = maps.find(({ type }) => type === this.selectedMap);
+    this.defaultNationCount = nationCountForGame(
+      {
+        nations: "default",
+        kingOfTheHill: true,
+        gameType: GameType.Private,
+        gameMode: this.gameMode,
+        gameMap: this.selectedMap,
+        gameMapSize: this.compactMap ? GameMapSize.Compact : GameMapSize.Normal,
+        randomSpawn: this.randomSpawn,
+      },
+      map?.defaultNationCount ?? 0,
+      0,
+    );
+    if (wasDefault) this.nations = this.defaultNationCount;
+  }
+
   private async loadNationCount() {
+    if (this.kingOfTheHill) {
+      this.updateThroneNationDefault();
+      this.nations = this.defaultNationCount;
+      return;
+    }
     const currentMap = this.selectedMap;
     const pick = this.customMapPicks;
     try {
@@ -2705,7 +2749,11 @@ export class HostLobbyModal extends BaseModal {
       const manifest = await mapData.manifest();
       // Only update if no other map was chosen meanwhile. A custom map pick
       // leaves selectedMap alone and brings its own counts.
-      if (this.selectedMap === currentMap && pick === this.customMapPicks) {
+      if (
+        !this.kingOfTheHill &&
+        this.selectedMap === currentMap &&
+        pick === this.customMapPicks
+      ) {
         this.defaultNationCount = manifest.nations.length;
         this.nations = this.compactMap
           ? Math.max(0, Math.floor(manifest.nations.length * 0.25))

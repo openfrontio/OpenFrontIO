@@ -94,7 +94,7 @@ export class SpawnExecution implements Execution {
 
     const { gameMap, gameMapSize } = config.gameConfig();
     const outsideSite =
-      player.type() === PlayerType.Human && config.isKingOfTheHill()
+      player.type() !== PlayerType.Bot && config.isKingOfTheHill()
         ? (tile: TileRef) =>
             !isThronePlacementTile(this.mg, gameMap, tile, gameMapSize)
         : undefined;
@@ -163,6 +163,7 @@ export class SpawnExecution implements Execution {
     outsideSite?: (tile: TileRef) => boolean,
   ): Spawn | undefined {
     if (center !== undefined) {
+      if (outsideSite !== undefined && !outsideSite(center)) return;
       const tiles = getSpawnTiles(this.mg, center, false);
 
       if (!tiles.length) {
