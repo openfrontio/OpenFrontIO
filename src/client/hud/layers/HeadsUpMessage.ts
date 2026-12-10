@@ -4,6 +4,7 @@ import {
   RankedType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
+import { matchRules } from "@openfront/engine-api/game/MatchRules";
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { Controller } from "../../Controller";
@@ -298,7 +299,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
           this.game?.inSpawnPhase() &&
           !this.game.config().isReplay() &&
           !this.game.config().isIntentionalSpectator() &&
-          this.game.config().gameConfig().rankedType !== RankedType.OneVOne &&
+          matchRules(this.game.config().gameConfig()) !== RankedType.OneVOne &&
           this.game.config().gameConfig().gameMode === GameMode.FFA &&
           this.game.config().gameConfig().gameType === GameType.Public &&
           !this.hasClosedCollusionWarning

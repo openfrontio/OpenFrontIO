@@ -1529,6 +1529,8 @@ export class GameImpl implements Game {
     }
   }
   updateUnitTile(u: Unit) {
+    // A deleted unit has left the grid; moving it must not put it back.
+    if (!u.isActive()) return;
     this.unitGrid.updateUnitCell(u);
   }
 
@@ -1874,6 +1876,10 @@ export class GameImpl implements Game {
     let gridUnits = 0;
     this.unitGrid.restoreSnapshot(s.unitGrid, (i) => {
       const u = r.unit(i);
+      // Saves from before the fix can hold deleted units the grid failed to
+      // drop (a moved train car after a nuke). Every grid query skips
+      // inactive units, so dropping them changes nothing.
+      if (!u.isActive() && !this._unitMap.has(u.id())) return null;
       if (this._unitMap.get(u.id()) !== u) {
         throw new SnapshotError(
           `unit grid holds a unit ${u.id()} the game does not`,
