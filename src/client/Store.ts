@@ -21,7 +21,7 @@ import type { LevelBadge } from "@openfront/shared/LevelBadgeWire";
 import type { LitElement, PropertyValues, TemplateResult } from "lit";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { CatalogEndRefetch } from "./CatalogEndRefetch";
+import { CATALOG_END_JITTER_MS, CatalogEndRefetch } from "./CatalogEndRefetch";
 import { BaseModal } from "./components/BaseModal";
 import { isCardItemType } from "./components/card/CardItems";
 import {
@@ -113,6 +113,7 @@ import {
 } from "./StoreSellable";
 import {
   inNewView,
+  isFreshNew,
   leaversMayReturn,
   leavingGroups,
   newViewGroups,
@@ -393,6 +394,13 @@ export class StoreModal extends BaseModal {
    */
   private leavingVisible = false;
   private leavingDecided = false;
+  /**
+   * The swap period this open saw while its swap was still ahead. When that
+   * swap passes, the refetch keeps its jitter even if a render (rather than
+   * the end timer) is first to notice, so open stores don't all ask at
+   * 00:00:00. Cleared on close.
+   */
+  private swapSeenAhead: string | null = null;
   /** The refetch once part of the catalog has ended (UX§5.1). */
   private readonly catalogRefetch = new CatalogEndRefetch({
     load: () => {
@@ -1334,7 +1342,9 @@ export class StoreModal extends BaseModal {
     leavingFoot = true,
   ): TemplateResult {
     const season = this.cosmetics?.season ?? null;
-    const swap = this.swap();
+    // Once the swap has passed, this week's Back and Classic bands are
+    // stale: none until the new week lands.
+    const swap = this.swapSurfacesEnded() ? null : this.swap();
     return html`${groups.map((group) => {
       const focused = group.find((item) => item.key === this.inspected?.key);
       const active = focused ?? group[0];
@@ -2027,7 +2037,15 @@ export class StoreModal extends BaseModal {
       ${
         plain
           ? html`<h3 id=${headingId} class=${titleClass}>${title}</h3>`
-          : html`<h2 id=${headingId} class=${titleClass}>${title}</h2>`
+          : // New this week's title takes focus when its row turns into
+            // the swap placeholder (UX§12b).
+            html`<h2
+              id=${headingId}
+              tabindex=${section === "arrived" ? "-1" : nothing}
+              class="${titleClass} outline-none"
+            >
+              ${title}
+            </h2>`
       }
       ${
         seeAll !== null
@@ -2062,24 +2080,31 @@ export class StoreModal extends BaseModal {
     const placed = section === "new" ? this.featuredNewSection() : section;
     // featuredSections keeps only what fits one row at this width.
     const cardClass = "block h-full min-w-0";
+    const grid = html`<div
+      data-featured-grid
+      class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-4"
+    >
+      ${groups.map((group) =>
+        this.renderCosmeticCards(
+          [group],
+          false,
+          cardClass,
+          "card",
+          true,
+          false,
+          section !== "leaving",
+        ),
+      )}
+    </div>`;
+    // New this week is a swap surface: its body is what the placeholder
+    // measures and takes focus from.
     return html`<div data-featured-section=${placed}>
       ${this.renderFeaturedHeading(placed)}
-      <div
-        data-featured-grid
-        class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-4"
-      >
-        ${groups.map((group) =>
-          this.renderCosmeticCards(
-            [group],
-            false,
-            cardClass,
-            "card",
-            true,
-            false,
-            section !== "leaving",
-          ),
-        )}
-      </div>
+      ${
+        placed === "arrived"
+          ? html`<div data-store-swap-body>${grid}</div>`
+          : grid
+      }
     </div>`;
   }
 
@@ -2236,11 +2261,17 @@ export class StoreModal extends BaseModal {
     const rollingOver =
       sections.deal === undefined && this.dealRollover !== null;
     // The banner wants strong art: the deal, else the newest pattern.
+    // "Just added" leads only with a genuinely new item, never a Back or
+    // Classic arrival.
+    const now = serverNow();
+    const justAdded = allNew.filter((group) =>
+      isFreshNew(this.swap(), group, now),
+    );
     const lead = rollingOver
       ? undefined
       : (sections.deal ??
-        allNew.find((group) => group[0].type === "pattern") ??
-        allNew[0]);
+        justAdded.find((group) => group[0].type === "pattern") ??
+        justAdded[0]);
     const fresh = allNew.filter((group) => group !== lead).slice(0, 6);
     this.featuredNewGroups = fresh;
     const hero =
@@ -2827,12 +2858,22 @@ export class StoreModal extends BaseModal {
     // Likewise the swap, keyed by its weekKey: a loop that finished for
     // another period (a sale end, a season) never stands in for it.
     const swap = this.swap();
-    if (swap !== null && this.swapSurfacesEnded()) {
-      const period = swapPeriodKey(swap);
-      if (this.catalogRefetch.state(period) === "none") {
-        this.prepareSwapPlaceholder();
-        this.catalogRefetch.start([period], false);
-      }
+    if (swap === null) return;
+    const period = swapPeriodKey(swap);
+    const now = serverNow();
+    const swapAt = Date.parse(swap.nextSwapAt);
+    if (!swapEnded(swap, now)) {
+      this.swapSeenAhead = period;
+      return;
+    }
+    if (this.catalogRefetch.state(period) === "none") {
+      this.prepareSwapPlaceholder();
+      // Seen coming, and only just passed: the swap's own moment, which
+      // every open store shares, so jitter. Opened after it, or a clock
+      // jump or throttled tab well past it: at once (Overdue).
+      const onTime =
+        this.swapSeenAhead === period && now - swapAt < CATALOG_END_JITTER_MS;
+      this.catalogRefetch.start([period], onTime);
     }
   }
 
@@ -3428,6 +3469,7 @@ export class StoreModal extends BaseModal {
     this.catalogRefetch.reset();
     this.seasonPlaceholderHeight = null;
     this.swapPlaceholderHeight = null;
+    this.swapSeenAhead = null;
     // The store hides via CSS (inline modal), so the tiles never disconnect
     // and an open card-payment modal — portaled to <body> — would float over
     // the play page after Escape closes the store. Close it explicitly.

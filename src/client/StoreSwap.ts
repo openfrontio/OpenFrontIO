@@ -110,6 +110,18 @@ function groupNewAt(group: Group, now: number): boolean {
 }
 
 /**
+ * Whether a card is genuinely new (a running newUntil, not a Classic item):
+ * what "Just added" may lead with, never a Back or Classic arrival.
+ */
+export function isFreshNew(
+  swap: CatalogBlock | null,
+  group: Group,
+  now: number,
+): boolean {
+  return groupNewAt(group, now) && !groupIsClassic(swap, group);
+}
+
+/**
  * Cosmetics → New and Today's New this week: new items first (newest
  * first), then this week's Back and Classic arrivals in `arrived` order.
  * With no swap block, exactly the plain New list.

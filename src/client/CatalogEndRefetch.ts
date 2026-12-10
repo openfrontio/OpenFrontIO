@@ -27,6 +27,18 @@ export const CATALOG_END_SAME_PERIOD_MS = 60_000;
  */
 export const CATALOG_END_RETRIES = 8;
 
+/**
+ * The wait before the next attempt, spread a little so open stores that
+ * started together drift apart: 15 s ±20%, or the same-period pause plus up
+ * to 20% (never under its 60 s).
+ */
+function retryDelay(samePeriod: boolean): number {
+  const spread = Math.random();
+  return samePeriod
+    ? Math.round(CATALOG_END_SAME_PERIOD_MS * (1 + 0.2 * spread))
+    : Math.round(CATALOG_END_RETRY_MS * (0.8 + 0.4 * spread));
+}
+
 export type PeriodRefetch = "none" | "running" | "finished";
 
 export interface CatalogEndRefetchHost {
@@ -114,13 +126,10 @@ export class CatalogEndRefetch {
       this.host.redraw();
       const unchanged =
         before !== null && before === (this.host.signature?.() ?? null);
-      this.timer = setTimeout(
-        () => {
-          this.timer = null;
-          void this.attempt(generation, attempt + 1);
-        },
-        unchanged ? CATALOG_END_SAME_PERIOD_MS : CATALOG_END_RETRY_MS,
-      );
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        void this.attempt(generation, attempt + 1);
+      }, retryDelay(unchanged));
       return;
     }
     // Done, or out of tries: every period this loop ran for is finished. A

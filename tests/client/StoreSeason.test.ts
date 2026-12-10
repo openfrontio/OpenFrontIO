@@ -354,7 +354,8 @@ describe("store season", () => {
 
     // Every retry still has the ended season: the section error, never the
     // stale cards, and the loop stops.
-    await vi.advanceTimersByTimeAsync(9 * 15_000);
+    // Retries are 15 s ±20%.
+    await vi.advanceTimersByTimeAsync(9 * 18_000);
     await vi.waitFor(() =>
       expect(modal.querySelector("[data-store-surface-error]")).toBeTruthy(),
     );

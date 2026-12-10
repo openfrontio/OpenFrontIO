@@ -523,6 +523,65 @@ describe("store swap", () => {
     expect(cardKeys(modal)).toEqual(["pattern:echo2"]);
   });
 
+  it("a store open across the swap keeps the jitter when a render sees it first", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    // newUntil ends at the swap itself, so the New timer (and its render)
+    // fires at the same instant as the catalog-end timer.
+    serve(
+      catalog({
+        catalog: swap({ arrived: [{ key: "pattern:echo", why: "back" }] }),
+        nextChangeAt: NEXT_SWAP,
+      }),
+      [skin("plain"), skin("fresh", { newUntil: NEXT_SWAP }), skin("echo")],
+    );
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "cosmetics", sub: "patterns" });
+    expect(
+      cardFor(modal, "pattern:echo").querySelector(
+        '[data-cosmetic-band="back"]',
+      ),
+    ).toBeTruthy();
+    const atOpen = fetches();
+
+    // A render lands just after the swap, before any timer runs (the New
+    // timer, a sale end): it must not fetch at once.
+    vi.setSystemTime(Date.parse(NEXT_SWAP) + 2_000);
+    modal.requestUpdate();
+    await modal.updateComplete;
+    await vi.advanceTimersByTimeAsync(1_000);
+    // No fetch at the swap: the jitter (here 15 s) holds it.
+    expect(fetches()).toBe(atOpen);
+    // This week's Back band is stale now: none until the new week lands.
+    await cardFor(modal, "pattern:echo").updateComplete;
+    expect(
+      cardFor(modal, "pattern:echo").querySelector("[data-cosmetic-band]"),
+    ).toBeNull();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(fetches()).toBe(atOpen + 1);
+  });
+
+  it("the tiled Today never leads Just added with a Back arrival", async () => {
+    serve(
+      catalog({
+        catalog: swap({ arrived: [{ key: "pattern:echo", why: "back" }] }),
+      }),
+      [skin("plain"), skin("echo")],
+    );
+    const modal = await mountStore();
+    await openOn(modal);
+    (modal as unknown as { featuredLayoutArm: unknown }).featuredLayoutArm = {
+      variant: "tiles",
+    };
+    modal.requestUpdate();
+    await modal.updateComplete;
+    expect(modal.querySelector('[data-featured-layout="tiles"]')).toBeTruthy();
+    expect(modal.querySelector("[data-featured-just-added]")).toBeNull();
+    expect(
+      cardKeys(modal.querySelector('[data-featured-section="arrived"]')!),
+    ).toEqual(["pattern:echo"]);
+  });
+
   it("opening after the swap refetches at once for that weekKey", async () => {
     vi.setSystemTime(Date.parse(NEXT_SWAP) + MINUTE);
     serve(
