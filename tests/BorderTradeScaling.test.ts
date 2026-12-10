@@ -262,10 +262,11 @@ describe("Border trade scaling (#5511)", () => {
 
     const factory = p1.buildUnit(UnitType.Factory, game.ref(8, 8), {});
     const city = p1.buildUnit(UnitType.City, game.ref(28, 8), {});
-    // Increase factory to level 4 => economyLevels = 4, borderMult = 0.75.
-    factory.increaseLevel();
-    factory.increaseLevel();
-    factory.increaseLevel();
+    // Factory level 1 + port level 3 => economyLevels = 4, borderMult = 0.75.
+    // Ignoring ports on the train path would give 1.
+    const port = p1.buildUnit(UnitType.Port, game.ref(18, 8), {});
+    port.increaseLevel();
+    port.increaseLevel();
 
     game.addExecution(new TrainStationExecution(city));
     game.addExecution(new TrainStationExecution(factory, true));
