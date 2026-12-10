@@ -15,10 +15,12 @@ import {
   SettingsModal,
   ShowSettingsModalEvent,
 } from "../../src/client/hud/layers/SettingsModal";
+import { AlternateViewEvent } from "../../src/client/InputHandler";
 import "../../src/client/UserSettingModal";
 import { PauseGameIntentEvent } from "../../src/client/Transport";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
 import { UserSettings } from "../../src/client/UserSettings";
+import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
 
 type TestMenu = SettingsModal & { updateComplete: Promise<unknown> };
 type TestSettings = UserSettingModal & {
@@ -292,6 +294,46 @@ describe("in-game menu opens the shared settings modal", () => {
     expect(pauses).toEqual([true]);
   });
 
+  it("toggles the terrain view with a switch that shows its state", async () => {
+    const views: boolean[] = [];
+    eventBus.on(AlternateViewEvent, (e) => views.push(e.alternateView));
+    await openMenu();
+    const terrain = () =>
+      menu.querySelector<HTMLButtonElement>("[data-toggle-terrain]")!;
+    expect(terrain().getAttribute("role")).toBe("switch");
+    expect(terrain().getAttribute("aria-checked")).toBe("false");
+
+    terrain().click();
+    await settle();
+    expect(views).toEqual([true]);
+    expect(terrain().getAttribute("aria-checked")).toBe("true");
+
+    terrain().click();
+    await settle();
+    expect(views).toEqual([true, false]);
+    expect(terrain().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("is a dialog named by its title", async () => {
+    await openMenu();
+    const dialog = menu.querySelector('[role="dialog"]')!;
+    const title = document.getElementById(
+      dialog.getAttribute("aria-labelledby")!,
+    );
+    expect(title?.textContent?.trim()).toBe("user_setting.game_menu_title");
+  });
+
+  it("closes from the header's close button and releases the pause", async () => {
+    await openMenu();
+    menu
+      .querySelector<HTMLButtonElement>('[aria-label="common.close"]')!
+      .click();
+    await settle();
+
+    expect(menu.open).toBe(false);
+    expect(pauses).toEqual([true, false]);
+  });
+
   const publicFfa = {
     gameMap: GameMapType.World,
     gameType: GameType.Public,
@@ -354,5 +396,59 @@ describe("in-game menu opens the shared settings modal", () => {
     await openMenu();
 
     expect(menu.querySelector("[data-game-modifiers]")).toBeNull();
+  });
+
+  describe("closing the modifiers", () => {
+    const userSettings = new UserSettings();
+
+    afterEach(() => {
+      userSettings.setReduceMotion(null);
+      applyReducedMotion(userSettings);
+      document.documentElement.classList.remove("reduce-motion");
+    });
+
+    async function clickOpenSummary() {
+      // Disabled units put the modifiers in the phone's accordion.
+      menu.gameConfig = { ...publicFfa, disabledUnits: [UnitType.City] };
+      await openMenu();
+      const details = menu.querySelector<HTMLDetailsElement>(
+        "details[data-game-modifiers]",
+      )!;
+      expect(details.open).toBe(true);
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      details.querySelector("summary")!.dispatchEvent(click);
+      return { details, click };
+    }
+
+    it("folds them away, then closes on the transition's end", async () => {
+      const { details, click } = await clickOpenSummary();
+      // A phone, where the accordion stays shut (jsdom has no matchMedia, so
+      // the menu takes itself for a desktop, which keeps them open).
+      Object.defineProperty(menu, "isDesktop", { get: () => false });
+      expect(click.defaultPrevented).toBe(true);
+      expect(details.classList).toContain("is-closing");
+      expect(details.open).toBe(true);
+
+      // jsdom has no TransitionEvent: an Event that carries its propertyName.
+      const end = (propertyName: string) =>
+        Object.assign(new Event("transitionend"), { propertyName });
+      const wrapper = details.querySelector(".details-grid-wrapper")!;
+      wrapper.dispatchEvent(end("opacity"));
+      expect(details.open).toBe(true);
+      wrapper.dispatchEvent(end("grid-template-rows"));
+      expect(details.classList).not.toContain("is-closing");
+      expect(details.open).toBe(false);
+    });
+
+    it("closes at once with Reduce motion on, whatever the system says", async () => {
+      userSettings.setReduceMotion(true);
+      applyReducedMotion(userSettings);
+      const { details, click } = await clickOpenSummary();
+      expect(click.defaultPrevented).toBe(false);
+      expect(details.classList).not.toContain("is-closing");
+    });
   });
 });

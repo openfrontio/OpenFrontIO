@@ -169,6 +169,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
         gold: () => 100n,
         smallID: () => 1,
         isAlive: () => true,
+        units: () => [],
       }),
       x: (t: number) => t % width,
       y: (t: number) => Math.floor(t / width),
@@ -311,7 +312,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       .mockResolvedValue([
         { type: UnitType.City, canBuild: false, canUpgrade: 7 },
       ]);
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     c.requestConfirmStructure(new MouseUpEvent(0, 0));
     expect(c.pendingConfirmations).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -328,7 +333,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
     const buildables = vi.fn(
       () => new Promise((resolve) => pending.push(resolve)),
     );
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     const coordinates = vi.fn().mockReturnValue({ x: 3, y: 4 });
     c.transformHandler.screenToWorldCoordinates = coordinates;
     vi.spyOn(c, "emitGhostPreview").mockImplementation(() => {});
@@ -371,6 +380,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       let reply: (units: unknown[]) => void = () => {};
       c.game.myPlayer = () => ({
         isAlive: () => true,
+        units: () => [],
         buildables: () =>
           new Promise((resolve) => {
             reply = resolve;
@@ -410,7 +420,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
           }),
       )
       .mockResolvedValue([fresh]);
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     vi.spyOn(c, "emitGhostPreview").mockImplementation(() => {});
     c.renderGhost();
     c.uiState.preventStacking = true;
@@ -434,7 +448,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
           reply = resolve;
         }),
     );
-    c.game.myPlayer = () => ({ buildables, isAlive: () => true });
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
     c.ghostResolved = false;
     c.requestConfirmStructure(new MouseUpEvent(0, 0));
     c.uiState.ghostStructure = null; // Escape arrives before the next tick.
@@ -461,6 +479,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       gold: () => 100n,
       smallID: () => 1,
       isAlive: () => true,
+      units: () => [],
       buildables,
     });
     c.game.isImpassable = () => false;
@@ -1297,6 +1316,7 @@ describe("BuildPreviewController Single-Flight Coalescing Guard with Tile-Change
       gold: () => playerGold,
       smallID: () => 1,
       isAlive: () => true,
+      units: () => [],
       allies: () => [],
       buildables: vi.fn((tileRef: number | undefined, types: any) => {
         buildablesCalls.push({ tile: tileRef, types });
@@ -1863,6 +1883,7 @@ describe("BuildPreviewController touch preview", () => {
 
     for (const handleTouch of handlers) {
       const { controller, player } = makeController(UnitType.AtomBomb);
+      (controller as any).syncGhostState();
       (player as any).units = () => [];
 
       handleTouch(controller as any);
@@ -2445,6 +2466,7 @@ describe("BuildPreviewController touch preview", () => {
     eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
     c.touchPlacementMode = true;
     c.touchPreviewTile = 101;
+    controller.tick();
     (player as any).isAlive = () => false;
 
     controller.tick();
@@ -2453,6 +2475,102 @@ describe("BuildPreviewController touch preview", () => {
     expect(c.ghostUnit).toBeNull();
     expect(c.touchPlacementMode).toBe(false);
     expect(highlights).toEqual([new ToggleStructureEvent(null)]);
+  });
+
+  test("a ghost picked after death stays as a range preview", () => {
+    const { controller, uiState, player } = makeController(UnitType.City);
+    const c = controller as any;
+    (player as any).isAlive = () => false;
+    controller.tick();
+    c.removeGhostStructure();
+
+    uiState.ghostStructure = UnitType.SAMLauncher;
+    controller.tick();
+    controller.tick();
+
+    expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.SAMLauncher);
+  });
+
+  test("a dead player's preview is unaffordable whatever its gold", () => {
+    const { controller, player } = makeController(UnitType.City);
+    const c = controller as any;
+    const unit = { type: UnitType.City, cost: 1n, canUpgrade: false };
+    (player as any).gold = () => 1_000_000n;
+    expect(c.resolveGhostAffordability(player, unit).canAfford).toBe(true);
+
+    (player as any).isAlive = () => false;
+
+    expect(c.resolveGhostAffordability(player, unit).canAfford).toBe(false);
+  });
+
+  test("a nuke picked as the last silo falls clears", () => {
+    const { controller, uiState, player } = makeController(UnitType.City);
+    const c = controller as any;
+    const silos: unknown[] = [{}];
+    (player as any).units = (type: UnitType) =>
+      type === UnitType.MissileSilo ? silos : [];
+    controller.tick();
+
+    silos.length = 0;
+    uiState.ghostStructure = UnitType.AtomBomb;
+    controller.tick();
+
+    expect(c.ghostUnit).toBeNull();
+    expect(uiState.ghostStructure).toBeNull();
+  });
+
+  test("a nuke ghost picked without a silo stays to preview its radius", () => {
+    const { controller, uiState, player } = makeController(UnitType.City);
+    const c = controller as any;
+    (player as any).units = () => [];
+
+    uiState.ghostStructure = UnitType.AtomBomb;
+    controller.tick();
+    controller.tick();
+
+    expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.AtomBomb);
+  });
+
+  test.each([true, false])(
+    "a spectator's confirm with endsPlacement=%s clears the preview only when it ends placement",
+    (endsPlacement) => {
+      const { controller, uiState } = makeController(UnitType.City);
+      const c = controller as any;
+      c.removeGhostStructure();
+      c.game.myPlayer = () => null;
+      uiState.ghostStructure = UnitType.City;
+      controller.tick();
+
+      c.requestConfirmStructure(new MouseUpEvent(0, 0), endsPlacement);
+
+      expect(c.pendingConfirmations).toHaveLength(0);
+      expect(uiState.ghostStructure).toBe(endsPlacement ? null : UnitType.City);
+    },
+  );
+
+  test("a spectator's ghost previews its range without a player", () => {
+    const { controller, uiState, view } = makeController(UnitType.City);
+    const c = controller as any;
+    c.removeGhostStructure();
+    c.game.myPlayer = () => null;
+    c.game.config = () => ({
+      nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
+    });
+    c.mousePos.x = 100;
+    c.mousePos.y = 100;
+
+    uiState.ghostStructure = UnitType.AtomBomb;
+    controller.tick();
+
+    expect(c.ghostUnit?.buildableUnit.type).toBe(UnitType.AtomBomb);
+    expect(c.lastGhostData).toMatchObject({
+      ghostType: UnitType.AtomBomb,
+      ownerID: 0,
+      canBuild: false,
+      canAfford: false,
+      rangeRadius: 10,
+    });
+    expect(view.updateNukeTrajectory).toHaveBeenLastCalledWith(null);
   });
 
   test.each([UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRV])(
@@ -2554,7 +2672,7 @@ describe("BuildPreviewController touch preview", () => {
     const eventBus = new EventBus();
     const controller = new BuildPreviewController(
       {
-        myPlayer: () => ({ buildables, isAlive: () => true }),
+        myPlayer: () => ({ buildables, isAlive: () => true, units: () => [] }),
         isValidCoord: () => true,
         ref: (x: number, y: number) => x * 100 + y,
         x: (ref: number) => Math.floor(ref / 100),

@@ -1,10 +1,30 @@
 /**
  * The scenario editor's URL hash: `#scenario-editor` for its start screen,
- * `#scenario-editor=<draftID>` for a draft. Kept out of ScenarioEditor so
- * Main can check it without loading the editor.
+ * `#scenario-editor=<draftID>` for a draft, the API's id for it. Kept out of
+ * ScenarioEditor so Main and the menu can use it without loading the editor.
  */
 
 import { GAME_ID_REGEX } from "@openfront/engine-api/Schemas";
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+
+/**
+ * The admin-granted account flare that, like owning the Deluxe DLC on Steam,
+ * confers the scenario editor entitlement (docs/ScenarioEditor.md,
+ * "Entitlement"). Only read here, for an API that predates
+ * `player.scenarioEditor`.
+ */
+const SCENARIO_EDITOR_FLARE = "scenario_editor";
+
+/**
+ * Whether the API reports the scenario editor entitlement. It checks again
+ * on create and publish; the client uses this for the menu entry and the
+ * Solo modal's scenario picker.
+ */
+export function canUseScenarioEditor(userMe: UserMeResponse | false): boolean {
+  if (userMe === false) return false;
+  const { scenarioEditor, flares } = userMe.player;
+  return scenarioEditor ?? (flares ?? []).includes(SCENARIO_EDITOR_FLARE);
+}
 
 const HASH = "#scenario-editor";
 

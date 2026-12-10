@@ -31,6 +31,14 @@ import { whenModalLoaded } from "./LazyModals";
 import { PublicLobbySocket } from "./LobbySocket";
 import type { JoinLobbyEvent } from "./Main";
 import {
+  PLAY_SCENARIO_EVENT,
+  type PlayScenarioRequest,
+} from "./scenario/BrowserPick";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "./scenario/ScenarioName";
+import {
   backendUnreachableConfirmed,
   isPinnedToAVersion,
   MANUAL_RETRY_COOLDOWN_MS,
@@ -403,6 +411,7 @@ export class GameModeSelector extends LitElement {
       this.onDesktopUpdateState,
     );
     document.addEventListener("userMeResponse", this.onUserMe);
+    document.addEventListener(PLAY_SCENARIO_EVENT, this.onPlayScenario);
     // play-page renders this after Main may already have broadcast.
     const last = lastUserMeResponse();
     if (last !== null) this.applyUserMe(last.response);
@@ -456,6 +465,7 @@ export class GameModeSelector extends LitElement {
       this.onDesktopUpdateState,
     );
     document.removeEventListener("userMeResponse", this.onUserMe);
+    document.removeEventListener(PLAY_SCENARIO_EVENT, this.onPlayScenario);
     document.removeEventListener(
       "desktop-session-state",
       this.onDesktopSessionState,
@@ -882,16 +892,18 @@ export class GameModeSelector extends LitElement {
     window.showPage?.("page-detailed-view");
   };
 
-  private openSinglePlayerModal = () => {
+  private openSinglePlayerModal = () => this.openSinglePlayer();
+
+  private openSinglePlayer(args?: Record<string, unknown>) {
     if (this.inLobby) return;
     if (!this.validateUsername()) return;
     whenModalLoaded("single-player-modal", () => {
       if (this.inLobby) return;
       (
         document.querySelector("single-player-modal") as SinglePlayerModal
-      )?.open();
+      )?.open(args);
     });
-  };
+  }
 
   // Handled in Main, which also serves the help page's tutorial button.
   private startTutorial = () => {
@@ -900,14 +912,35 @@ export class GameModeSelector extends LitElement {
     document.dispatchEvent(new CustomEvent("start-tutorial"));
   };
 
-  private openHostLobby = () => {
+  private openHostLobby = () => this.openHost();
+
+  private openHost(args?: Record<string, unknown>) {
     if (this.inLobby) return;
     if (this.blockedFromApiAction()) return;
     if (!this.validateUsername()) return;
     whenModalLoaded("host-lobby-modal", () => {
       if (this.inLobby) return;
-      (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open();
+      (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open(
+        args,
+      );
     });
+  }
+
+  // The scenario browser's Play solo and Host: the same doors as the
+  // buttons here, with the pick already made.
+  private onPlayScenario = (e: Event) => {
+    const { mode, pick } = (e as CustomEvent<PlayScenarioRequest>).detail;
+    // The browser's buttons aren't disabled for a bad name, and the error
+    // shows under the name on the homepage: go there.
+    if (!this.validateUsername()) {
+      window.showPage?.("page-play");
+      return;
+    }
+    if (mode === "solo") {
+      this.openSinglePlayer({ pick });
+    } else {
+      this.openHost({ pick });
+    }
   };
 
   private openJoinLobby = () => {
@@ -1088,6 +1121,27 @@ export class GameModeSelector extends LitElement {
       ),
       viewerTrusted: this.viewerTrusted,
       onClick: () => this.validateAndJoin(lobby),
+      // A queued scenario lobby, in the Special slot.
+      scenario: lobby.scenario && {
+        name:
+          publishedScenarioName(lobby.scenario.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("scenario_picker.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.scenario.id,
+          lobby.scenario.version,
+        ),
+      },
+      customMap: lobby.gameConfig?.customMap && {
+        name:
+          publishedScenarioName(lobby.gameConfig.customMap.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("custom_maps.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.gameConfig.customMap.id,
+          lobby.gameConfig.customMap.version,
+        ),
+      },
     });
 
     if (!isJoiningThis) return card;

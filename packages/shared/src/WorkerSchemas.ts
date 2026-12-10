@@ -4,9 +4,12 @@ import { z } from "zod";
 
 // `pool` points joiners at other lobbies, so only the authenticated admin-bot
 // route (which parses GameConfigSchema directly) may set one. Stock maps only:
-// a Custom map's files come with a scenario start, which a lobby can't carry
-// yet.
-export const CreateGameInputSchema = GameConfigSchema.omit({ pool: true })
+// a lobby gets a Custom map only from its host's set_lobby_map or
+// set_lobby_scenario, so `customMap` (which names one) is dropped too.
+export const CreateGameInputSchema = GameConfigSchema.omit({
+  pool: true,
+  customMap: true,
+})
   .extend({ gameMap: z.enum(GameMapType) })
   .or(
     z

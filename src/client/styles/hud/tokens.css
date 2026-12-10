@@ -1,0 +1,287 @@
+/* The in-game HUD's tokens. Floating panels fade with the player's HUD
+   opacity (--hud-opacity, set on <html> by HudOpacity.ts); text, icons and
+   controls do not. */
+@theme {
+  /* The brand navy (--color-surface), as a floating panel and as a dialog. */
+  --color-hud-panel: color-mix(
+    in srgb,
+    var(--color-surface)
+      calc(var(--hud-panel-fill, 90%) * var(--hud-opacity, 1)),
+    transparent
+  );
+  /* Dialogs are opaque at any HUD opacity: they are read, not glanced at,
+     and the HUD under them must not show through. */
+  --color-hud-modal: var(--color-surface);
+  /* The 1px edge of a surface; fades with it. */
+  --color-hud-line: rgb(255 255 255 / calc(0.1 * var(--hud-opacity, 1)));
+
+  --shadow-hud-panel:
+    0 4px 16px rgb(0 0 0 / calc(0.4 * var(--hud-opacity, 1))),
+    0 1px 2px rgb(0 0 0 / calc(0.35 * var(--hud-opacity, 1)));
+  --shadow-hud-modal: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.35);
+
+  /* A 1px dark rim and a short drop, for text drawn straight on the map. */
+  --text-shadow-hud-rim:
+    0 1px 0 rgb(0 0 0 / 0.9), 1px 0 0 rgb(0 0 0 / 0.55),
+    -1px 0 0 rgb(0 0 0 / 0.55), 0 -1px 0 rgb(0 0 0 / 0.45),
+    0 2px 3px rgb(0 0 0 / 0.55);
+
+  /* The blur stays at any HUD opacity: at 0% a panel is clear glass, so its
+     text stays readable over the map. 4px looks the same as the 8px of
+     backdrop-blur-sm, which the panels used, and costs the browser less on
+     every frame the map moves behind them. */
+  --backdrop-blur-hud: 4px;
+  /* A leaderboard row held at the list's edge, over the rows scrolling under
+     it: a panel of its own. */
+  --color-hud-held: var(--color-hud-panel);
+
+  --radius-hud-modal: 1.25rem;
+
+  --animate-hud-rise: hud-rise 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  @keyframes hud-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* A new important row with a tone: its tint lands at full strength and
+     settles to its resting level. */
+  --animate-event-arrive: event-arrive 600ms ease-out;
+  @keyframes event-arrive {
+    from {
+      opacity: 1;
+    }
+  }
+
+  /* An attack on me: a thin red outline. A new one brightens it and glows
+     twice, 400 ms each, under the three a second that is the limit for
+     flashing content. Its ends spell out the outline with an empty glow, so
+     the two shadows can blend. */
+  --shadow-hud-threat: inset 0 0 0 1px rgb(251 44 54 / 0.5);
+  --animate-hud-threat-arrive: hud-threat-arrive 400ms ease-in-out 2;
+  @keyframes hud-threat-arrive {
+    from,
+    to {
+      box-shadow:
+        inset 0 0 0 1px rgb(251 44 54 / 0.5),
+        0 0 0 0 transparent;
+    }
+    50% {
+      box-shadow:
+        inset 0 0 0 1px rgb(255 100 103 / 0.75),
+        0 0 8px 1px rgb(251 44 54 / 0.3);
+    }
+  }
+
+  /* A new alliance card opens its space first, so the feed above glides up
+     instead of jumping, and the card rises into it once there is room. The
+     space is clipped while it opens, and only then, so the card's shadow
+     shows at rest. A browser that cannot interpolate fr rows shows the
+     space at once. */
+  --animate-card-open: card-open 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* While the card is taller than its opening space, it is clipped with
+     overflow too, not only painted away: the cards' scroller would count
+     what spills out and show a scrollbar. */
+  @keyframes card-open {
+    from {
+      grid-template-rows: 0fr;
+      overflow: clip;
+      clip-path: inset(0);
+    }
+    to {
+      overflow: clip;
+      clip-path: inset(0);
+    }
+  }
+  --animate-card-rise: hud-rise 140ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+
+  /* A gold gain popping up from the gold chip, for 1.8 s: it springs in by
+     280 ms (a little past full size, in a lighter green that settles), holds
+     with a 1px drift, and fades over the last 400 ms, rising 4px more: it
+     stays close to the chip. The animation is the pop's whole life:
+     ControlPanel removes the pop when it ends. */
+  --animate-gold-pop: gold-pop 1.8s both;
+  @keyframes gold-pop {
+    0% {
+      opacity: 0;
+      transform: translateY(5px) scale(0.6);
+      color: var(--color-green-200);
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    9% {
+      opacity: 1;
+      transform: translateY(-1px) scale(1.1);
+      color: var(--color-green-200);
+      animation-timing-function: cubic-bezier(0.33, 0, 0.2, 1);
+    }
+    16% {
+      transform: none;
+      color: var(--color-green-400);
+      animation-timing-function: linear;
+    }
+    78% {
+      opacity: 1;
+      transform: translateY(-1px);
+      animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-5px);
+    }
+  }
+  /* The same 1.8 s without movement, for reduced motion. */
+  --animate-gold-pop-fade: gold-pop-fade 1.8s both;
+  @keyframes gold-pop-fade {
+    78% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  /* A gain that joins the pop bumps its amount: up and back with a slight
+     bounce, in the lighter green. */
+  --animate-gold-pop-bump: gold-pop-bump 200ms;
+  @keyframes gold-pop-bump {
+    0% {
+      transform: scale(1);
+      animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1);
+    }
+    35% {
+      transform: scale(1.18);
+      color: var(--color-green-200);
+      animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  /* "Copied!" in place of the game ID for 1.4 s: in by 170 ms, held, then
+     out. The button drops its copied mark when the animation ends. */
+  --animate-hud-copied: hud-copied 1.4s ease-out both;
+  @keyframes hud-copied {
+    12%,
+    88% {
+      opacity: 1;
+    }
+  }
+  /* The same 1.4 s without the fades, for reduced motion: the label swaps
+     in and out, and the animation still ends. */
+  --animate-hud-copied-swap: hud-copied 1.4s steps(1, jump-start) both;
+
+  /* Pulses a red glow around a traitor's player panel, over hud-modal's own
+     shadow, which the box-shadow would otherwise replace. */
+  --animate-traitor-glow: traitor-glow 2.4s ease-in-out infinite;
+  @keyframes traitor-glow {
+    50% {
+      box-shadow:
+        inset 0 0 0 1px var(--color-hud-line),
+        0 0 0 4px rgb(239 68 68 / 0.38),
+        0 0 18px 6px rgb(239 68 68 / 0.26),
+        var(--shadow-hud-modal);
+    }
+  }
+
+  /* An event row that goes: its content fades, then its height closes, and
+     it stays closed until EventsDisplay drops it when this ends. The row is
+     a grid of one track for it, with no minimum, so padding cannot hold it
+     open. A browser that cannot interpolate fr rows closes it in one step. */
+  --animate-event-out: event-out 200ms both;
+  @keyframes event-out {
+    from {
+      grid-template-rows: minmax(0, 1fr);
+      animation-timing-function: ease-out;
+    }
+    40% {
+      opacity: 0;
+      grid-template-rows: minmax(0, 1fr);
+      animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    to {
+      opacity: 0;
+      grid-template-rows: minmax(0, 0fr);
+    }
+  }
+
+  /* The MIRV warning's row: the navy with a red cast, opaque, under a red
+     outline and inner glow. As it arrives, the glow swells three times,
+     600 ms each, and its warning signs beat with it; then both rest. Three
+     flashes in 1.8 s, below the three a second that is the limit for
+     flashing content. */
+  --color-hud-alarm: color-mix(
+    in srgb,
+    var(--color-surface) 86%,
+    var(--color-red-800)
+  );
+  --shadow-hud-alarm:
+    inset 0 0 0 2px var(--color-red-500),
+    inset 0 0 14px 2px rgb(239 68 68 / 0.55);
+  --animate-event-alarm: event-alarm 600ms ease-in-out 3;
+  @keyframes event-alarm {
+    50% {
+      box-shadow:
+        inset 0 0 0 2px var(--color-red-200),
+        inset 0 0 26px 8px rgb(248 113 113 / 0.85);
+    }
+  }
+  --animate-event-alarm-sign: event-alarm-sign 600ms ease-in-out 3;
+  @keyframes event-alarm-sign {
+    50% {
+      scale: 1.2;
+      color: var(--color-yellow-100);
+      filter: drop-shadow(0 0 4px var(--color-yellow-400));
+    }
+  }
+
+  /* An answered alliance card shows its answer, then folds its space away
+     over 120 ms: a yes holds for 360 ms, a no or an ignore for 280 ms.
+     ActionableEvents removes the card when the fold ends. The space is
+     clipped only while it folds, so the card's shadow shows while it holds. */
+  --animate-card-accepted: card-fold 120ms cubic-bezier(0.4, 0, 0.2, 1) 360ms
+    forwards;
+  --animate-card-declined: card-fold 120ms cubic-bezier(0.4, 0, 0.2, 1) 280ms
+    forwards;
+  @keyframes card-fold {
+    from {
+      overflow: clip;
+      clip-path: inset(0);
+    }
+    to {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      overflow: clip;
+      clip-path: inset(0);
+    }
+  }
+  /* The same lives without the fold, for reduced motion: the card goes in
+     one step at the end, and the animation still ends. */
+  --animate-card-accepted-still: card-fold 120ms steps(1, jump-end) 360ms
+    forwards;
+  --animate-card-declined-still: card-fold 120ms steps(1, jump-end) 280ms
+    forwards;
+  /* The icon of the button that answered pops once, as the other buttons
+     close up around it. */
+  --animate-card-answer-pop: card-answer-pop 160ms
+    cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+  @keyframes card-answer-pop {
+    from {
+      transform: scale(0.5);
+    }
+    55% {
+      transform: scale(1.22);
+    }
+  }
+}
+
+/* At 100% HUD opacity (`hud-opaque` on <html>, set by HudOpacity.ts) the
+   panels draw no blur: a blurred panel is drawn again on every frame the map
+   moves behind it, the most a HUD panel costs. 96% hides the map as well as
+   the blur did over 90%, and a held leaderboard row is opaque, so the rows
+   under it don't show through. Below 100% the panels are glass and blur. */
+:root.hud-opaque {
+  --hud-panel-fill: 96%;
+  --hud-backdrop: none;
+  --color-hud-held: var(--color-surface);
+}

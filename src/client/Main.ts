@@ -1,3 +1,5 @@
+// First: before any component module fetches the catalog.
+import "./ExpectExperiments";
 import { GAME_ID_REGEX } from "@openfront/engine-api/Schemas";
 import {
   clientAuth,
@@ -9,6 +11,7 @@ import { GameEnv } from "@openfront/shared/configuration/Env";
 import { EventBus } from "@openfront/shared/EventBus";
 import { toWireGameStartInfo } from "@openfront/shared/SharedUtil";
 import {
+  encodeClientAnonymize,
   GameInfo,
   GameRecord,
   GroupTokenEvent,
@@ -48,6 +51,7 @@ import {
   renewalPushedDueThisLaunch,
   renewalPushedOf,
   renewalPushedStringsReady,
+  promotionsPromptDueThisLaunch,
   reportThanksDueThisLaunch,
   reportThanksStringsReady,
   runBootInterrupt,
@@ -66,6 +70,7 @@ import {
   consumeCreatorCodePath,
   resumePendingCreatorCode,
 } from "./CreatorCode";
+import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { desktopPresence, type PresencePayload } from "./DesktopPresence";
 import { subscribeDesktopSessionRecovery } from "./DesktopSessionRecovery";
 import {
@@ -89,11 +94,13 @@ import {
 } from "./GameModeSelector";
 import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
+import { reportStalePages } from "./GraphicsCrashMarker";
 import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
 import "./HomepagePromos";
-import type { HomepagePromos } from "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import { applyHudOpacity } from "./HudOpacity";
+import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
 // The LangSelector class is used as a type; retain this for registration.
@@ -176,14 +183,22 @@ import {
 } from "./TurnstileToken";
 // Before the first userMeResponse, for the modals that load after it.
 import "./UserMeBroadcast";
+import { loadExperiments } from "./Experiments";
 import { classicReplayHref } from "./replay/ReplayEntry";
-import { parseReplayViewerHash } from "./replay/ReplayViewerRoute";
+import {
+  parseReplayViewerFollow,
+  parseReplayViewerHash,
+} from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
 import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
 // The UsernameInput class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./UsernameInput";
+import {
+  promotionsPromptDue,
+  promotionsPromptStringsReady,
+} from "./Promotions";
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import "./components/BannedModal";
@@ -196,6 +211,7 @@ import {
   installSafariPinchZoomBlocker,
 } from "./utilities/DisableSafariPinchZoom";
 import { playerProfileRouteArgs } from "./utilities/PlayerProfileUrl";
+import { applyReducedMotion } from "./utilities/ReducedMotion";
 import {
   apexPathFor,
   currentPagePath,
@@ -445,10 +461,9 @@ class Client {
     // URL, so take the value while it is still the URL we were served at.
     // See PagePin.ts.
     capturePagePin();
-    document.documentElement.style.setProperty(
-      "--hud-opacity",
-      String(this.userSettings.hudOpacity()),
-    );
+    applyHudOpacity(this.userSettings.hudOpacity());
+    applyHudScale(this.userSettings);
+    applyReducedMotion(this.userSettings);
 
     flushReloadToast();
 
@@ -539,6 +554,10 @@ class Client {
     modalRouter.register("leaderboard", {
       tag: "leaderboard-modal",
       pageId: "page-leaderboard",
+    });
+    modalRouter.register("scenarios", {
+      tag: "scenario-browser-modal",
+      pageId: "page-scenarios",
     });
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
@@ -889,6 +908,7 @@ class Client {
       refreshUserMe: broadcastFreshUserMe,
     });
     setPurchaseAccountRefresh(broadcastFreshUserMe);
+    crowdControl().resume();
     // Before the first userMeResponse below, which starts the first drain.
     watchPlayPurchases();
 
@@ -1063,6 +1083,11 @@ class Client {
             publicId,
           ),
           reportThanksStringsReady: reportThanksStringsReady(translateText),
+          promotionsPromptDue: promotionsPromptDueThisLaunch(
+            promotionsPromptDue(this.userSettings, isSteamShell()),
+          ),
+          promotionsPromptStringsReady:
+            promotionsPromptStringsReady(translateText),
         });
         // Only the payer's welcome names a daily amount, so only it waits on
         // the catalog.
@@ -1095,13 +1120,14 @@ class Client {
           },
           {
             translate: translateText,
-            confirm: (body, heading, confirmText) =>
+            confirm: (body, heading, confirmText, cancelText) =>
               showInGameConfirm(body, {
                 heading,
                 // The dialog offers "danger" and "warning" only, and neither
                 // of these is a danger.
                 variant: "warning",
                 confirmText,
+                ...(cancelText !== undefined ? { cancelText } : {}),
               }),
             alert: async (body, heading) => {
               await showInGameAlert(body, { heading });
@@ -1140,6 +1166,10 @@ class Client {
               ),
             markNoticeSeen: (notice) => void markNoticeSeen(notice),
             markMessageSeen: (kind) => void markMessageSeen(kind),
+            markPromotionsPromptSeen: () =>
+              this.userSettings.markPromotionsPromptSeen(),
+            setHidePromotions: (hide) =>
+              this.userSettings.setHideSaleBanners(hide),
             now: () => Date.now(),
           },
         );
@@ -1181,7 +1211,11 @@ class Client {
     });
 
     const initialAuthGeneration = authGeneration;
-    if ((await userAuth()) === false) {
+    const initialAuth = await userAuth();
+    // The player's store experiment groups, in parallel with the profile.
+    // Signed out (or on Steam) this settles at once with no request.
+    void loadExperiments().catch(() => undefined);
+    if (initialAuth === false) {
       // Not logged in: apply the signed-out profile directly.
       applyUserMe(initialAuthGeneration)(false);
     } else {
@@ -1437,6 +1471,7 @@ class Client {
       "token-login",
       "steam-link-modal",
       "steam-handoff-modal",
+      "jj-pack-modal",
       "matchmaking-modal",
       "clan-modal",
       "account-settings-modal",
@@ -1495,6 +1530,7 @@ class Client {
     setInGameSignal(true);
     const viewer = new ReplayViewer();
     viewer.gameID = gameID;
+    viewer.follow = parseReplayViewerFollow(window.location.hash);
     document.body.appendChild(viewer);
   }
 
@@ -1517,11 +1553,6 @@ class Client {
     this.loadedHostModal()?.closeWithoutLeaving();
     this.loadedJoinModal()?.closeWithoutLeaving();
     this.closeMenu();
-    // close() keeps a lobby's bottom rail for the spawn phase, which the
-    // page never reaches.
-    (
-      document.querySelector("homepage-promos") as HomepagePromos | null
-    )?.destroyBottomRail?.();
     // Closing a modal the router opened clears the hash. Put the page's
     // back, so a reload opens it again.
     if (window.location.hash !== hash) {
@@ -2152,9 +2183,11 @@ class Client {
     if (joinAbort.signal.aborted) return;
     // One resolution for the whole join: the name and the verified badge have
     // to describe the same decision, so they are read together rather than
-    // asked for separately.
-    const resolvedName =
-      this.usernameInput?.resolvedName() ?? fallbackPlayerName();
+    // asked for separately. Prebuilt starts (replays, singleplayer, scenarios,
+    // replay-continue) already carry their resolved player/cosmetics in
+    // gameStartInfo or gameRecord, so do not reroll or re-resolve here.
+    const hasPrebuiltStart =
+      lobby.gameRecord !== undefined || lobby.gameStartInfo !== undefined;
     let joinLobby: typeof import("./ClientGameRunner").joinLobby;
     try {
       ({ joinLobby } = await loadGameClient());
@@ -2197,11 +2230,6 @@ class Client {
     }
 
     try {
-      const cosmetics = await getPlayerCosmeticsRefs({
-        verified: resolvedName.verified,
-      });
-      if (joinAbort.signal.aborted) return;
-
       // Dismissing a managed challenge is a cancelled join: close the lobby
       // modals without a second leave and without an error dialog.
       const cancelJoin = () => this.cleanupFailedJoin(event);
@@ -2212,6 +2240,60 @@ class Client {
         cancelJoin,
       );
       if (joinAbort.signal.aborted) return;
+
+      const userSettings = new UserSettings();
+      const aliasStorageKey = `openfront:anonAlias:${lobby.gameID}`;
+      const resolveJoinName = (isAnonymized: boolean) => {
+        if (hasPrebuiltStart) {
+          return this.usernameInput?.resolvedName() ?? fallbackPlayerName();
+        }
+        if (isAnonymized) {
+          try {
+            const cached = sessionStorage.getItem(aliasStorageKey);
+            if (cached !== null) {
+              return { name: cached, verified: false };
+            }
+          } catch {
+            // Ignore private-mode / storage access errors.
+          }
+        }
+        const next =
+          this.usernameInput?.rerollIfAnonymized() ?? fallbackPlayerName();
+        if (isAnonymized) {
+          try {
+            sessionStorage.setItem(aliasStorageKey, next.name);
+          } catch {
+            // Ignore storage quota / private-mode errors.
+          }
+        }
+        return next;
+      };
+      let anonymized = !hasPrebuiltStart && userSettings.anonymizeToggle();
+      let resolvedName = resolveJoinName(anonymized);
+      let cosmetics = hasPrebuiltStart
+        ? {}
+        : await getPlayerCosmeticsRefs({
+            verified: resolvedName.verified,
+            anonymized,
+          });
+      if (joinAbort.signal.aborted) return;
+
+      if (!hasPrebuiltStart && userSettings.anonymizeToggle() !== anonymized) {
+        anonymized = userSettings.anonymizeToggle();
+        resolvedName = resolveJoinName(anonymized);
+        cosmetics = await getPlayerCosmeticsRefs({
+          verified: resolvedName.verified,
+          anonymized,
+        });
+        if (joinAbort.signal.aborted) return;
+      }
+
+      const anonymize = anonymized
+        ? encodeClientAnonymize({
+            hideClanTagInTeams: userSettings.anonymizeHideClanTagInTeams(),
+            hideCard: userSettings.anonymizeCosmeticsMode() !== "unchanged",
+          })
+        : undefined;
 
       if (this.mostRecentJoinEvent !== event.timeStamp) return;
 
@@ -2232,6 +2314,7 @@ class Client {
       const newLobbyHandle = joinLobby(this.eventBus, {
         gameID: lobby.gameID,
         cosmetics,
+        anonymize,
         turnstileToken,
         ...(passPersistentId !== null
           ? {
@@ -2734,6 +2817,7 @@ const bootstrap = () => {
   // First, so the error hooks are in place for everything below. No-op
   // without a collector URL (see Telemetry.ts); never awaited.
   void initTelemetry();
+  void reportStalePages();
 
   // Prevent Safari's page-level pinch-zoom, which ignores `user-scalable=no`
   // on iOS and can softlock the HUD. See issue #2330.
@@ -2757,6 +2841,13 @@ const bootstrap = () => {
   // Hides every .no-game-portal element on CrazyGames and Poki (styles.css).
   if (gamePortal.isOnGamePortal()) {
     document.documentElement.classList.add("game-portal");
+  }
+  // Poki shows its pill (a back button) over the game on touch devices.
+  if (
+    gamePortal.name() === "poki" &&
+    window.matchMedia("(pointer: coarse)").matches
+  ) {
+    document.documentElement.classList.add("poki-pill");
   }
 
   // Populate the portal account buttons once the nav/top-bar have rendered

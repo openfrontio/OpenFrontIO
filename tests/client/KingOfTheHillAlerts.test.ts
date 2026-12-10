@@ -215,12 +215,7 @@ describe("KOTH core alerts", () => {
 
     const messages = hud.querySelector("[data-openfront-messages]")!;
     expect([...messages.classList]).toEqual(
-      expect.arrayContaining([
-        "bg-gray-800/70",
-        "backdrop-blur-xs",
-        "lg:text-xl",
-        "py-1",
-      ]),
+      expect.arrayContaining(["hud-panel", "lg:text-xl", "py-1"]),
     );
     expect(messages.getAttribute("style")).toBe(
       "word-wrap: break-word; hyphens: auto;",

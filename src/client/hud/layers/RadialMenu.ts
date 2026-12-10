@@ -8,6 +8,8 @@ import {
   FORWARDED_TOUCH_CLICK,
 } from "../../InputHandler";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
+import { clickAt, ClickAt, isSecondClick } from "../../utilities/DoubleClick";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 import { getSvgAspectRatio, showToast, translateText } from "../../Utils";
 import {
   CenterButtonElement,
@@ -133,9 +135,10 @@ export class RadialMenu implements Controller {
   > = new Map();
 
   private selectedItemId: string | null = null;
+  // The click that last opened a submenu, to tell a double click from a tap.
+  private submenuOpenedBy: { level: number; at: ClickAt } | null = null;
   private submenuHoverTimeout: number | null = null;
   private backButtonHoverTimeout: number | null = null;
-  private navigationInProgress: boolean = false;
   private originalCenterButtonIcon: string = "";
   private readonly defaultCenterButtonColor = "#0f2744";
   private centerButtonColor: string;
@@ -156,7 +159,7 @@ export class RadialMenu implements Controller {
       iconSize: config.iconSize ?? 32,
       centerIconSize: config.centerIconSize ?? 48,
       disabledColor: config.disabledColor ?? d3.rgb(128, 128, 128).toString(),
-      menuTransitionDuration: config.menuTransitionDuration ?? 300,
+      menuTransitionDuration: config.menuTransitionDuration ?? 120,
       mainMenuInnerRadius: config.mainMenuInnerRadius ?? 40,
       centerButtonIcon: config.centerButtonIcon ?? "",
       maxNestedLevels: config.maxNestedLevels ?? 3,
@@ -557,11 +560,7 @@ export class RadialMenu implements Controller {
       } else if (d.data.tooltipKeys && d.data.tooltipKeys.length > 0) {
         this.showTooltip(d.data.tooltipKeys);
       }
-      if (
-        disabled ||
-        (this.currentLevel > 0 && this.currentLevel !== level) ||
-        this.navigationInProgress
-      ) {
+      if (disabled || (this.currentLevel > 0 && this.currentLevel !== level)) {
         return;
       }
 
@@ -602,7 +601,14 @@ export class RadialMenu implements Controller {
 
     const onClick = (d: d3.PieArcDatum<MenuElement>, event: Event) => {
       event.stopPropagation();
-      if (this.params === null || this.navigationInProgress) return;
+      // Accept clicks only on the currently active ring.
+      if (
+        this.params === null ||
+        level !== this.currentLevel ||
+        this.isSecondClickOfOpening(level, event)
+      ) {
+        return;
+      }
       if (d.data.disabled(this.params)) {
         const reason = d.data.disabledReason?.(this.params);
         if (reason) showToast(reason, "red");
@@ -610,19 +616,15 @@ export class RadialMenu implements Controller {
       }
       this.eventBus.emit(new PlaySoundEffectEvent("click"));
 
-      if (
-        this.currentLevel > 0 &&
-        level === 0 &&
-        d.data.id !== this.selectedItemId
-      )
-        return;
-
       const subMenu = d.data.subMenu?.(this.params);
       if (subMenu && subMenu.length > 0) {
-        this.navigationInProgress = true;
         this.selectedItemId = d.data.id;
         this.navigateToSubMenu(subMenu);
         this.updateCenterButtonState("back");
+        this.submenuOpenedBy = {
+          level: this.currentLevel,
+          at: clickAt(event),
+        };
       } else {
         d.data.action?.(this.params);
         // Force transition state to false to ensure menu hides
@@ -779,12 +781,26 @@ export class RadialMenu implements Controller {
       });
   }
 
+  // A double click on an item with a submenu opens it with the first click.
+  // The second lands on whatever submenu item opened under the pointer: it is
+  // dropped, as it comes too soon and too close to the first to be a choice.
+  private isSecondClickOfOpening(level: number, event: Event): boolean {
+    const opened = this.submenuOpenedBy;
+    return opened?.level === level && isSecondClick(opened.at, event);
+  }
+
+  // How long the menu takes to move between levels: no time at all under
+  // reduced motion, so a level is in place on the next frame.
+  private transitionMs(): number {
+    return prefersReducedMotion() ? 0 : this.config.menuTransitionDuration;
+  }
+
   private setupAnimations(
     menuGroup: d3.Selection<SVGGElement, unknown, null, undefined>,
   ) {
     menuGroup
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("opacity", 1)
       .style("transform", "scale(1)")
       .on("start", () => {
@@ -819,7 +835,7 @@ export class RadialMenu implements Controller {
         menuGroup.style("display", "block");
         menuGroup
           .transition()
-          .duration(this.config.menuTransitionDuration * 0.8)
+          .duration(this.transitionMs() * 0.8)
           .style("transform", "scale(1)")
           .style("opacity", 1);
 
@@ -830,7 +846,7 @@ export class RadialMenu implements Controller {
         menuGroup.style("display", "block");
         menuGroup
           .transition()
-          .duration(this.config.menuTransitionDuration * 0.8)
+          .duration(this.transitionMs() * 0.8)
           .style(
             "transform",
             `scale(${this.currentLevel === 1 ? "0.65" : "0.5"})`,
@@ -848,7 +864,7 @@ export class RadialMenu implements Controller {
         // Hide all other levels
         menuGroup
           .transition()
-          .duration(this.config.menuTransitionDuration * 0.5)
+          .duration(this.transitionMs() * 0.5)
           .style("transform", "scale(0.5)")
           .style("opacity", 0)
           .on("end", function () {
@@ -866,12 +882,9 @@ export class RadialMenu implements Controller {
 
     currentMenu
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", `scale(${this.currentLevel === 1 ? "0.65" : "0.5"})`)
-      .style("opacity", 0.8)
-      .on("end", () => {
-        this.navigationInProgress = false;
-      });
+      .style("opacity", 0.8);
   }
 
   private navigateBack() {
@@ -926,7 +939,7 @@ export class RadialMenu implements Controller {
     // Animate the current submenu (sliding out)
     currentSubmenu
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", "scale(0.5)")
       .style("opacity", 0)
       .on("end", function () {
@@ -947,12 +960,11 @@ export class RadialMenu implements Controller {
       .style("transform", "scale(0.8)")
       .style("opacity", 0.3)
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", "scale(1)")
       .style("opacity", 1)
       .on("end", () => {
         this.isTransitioning = false;
-        this.navigationInProgress = false;
       });
   }
 
@@ -961,12 +973,11 @@ export class RadialMenu implements Controller {
   ) {
     previousMenu
       .transition()
-      .duration(this.config.menuTransitionDuration * 0.8)
+      .duration(this.transitionMs() * 0.8)
       .style("transform", "scale(1)")
       .style("opacity", 1)
       .on("end", () => {
         this.isTransitioning = false;
-        this.navigationInProgress = false;
       });
 
     previousMenu.selectAll("path").style("pointer-events", "auto");
@@ -988,7 +999,9 @@ export class RadialMenu implements Controller {
     this.pressedSinceShown = false;
 
     this.renderMenuItems(this.currentMenuItems, this.currentLevel);
-    this.onCenterButtonHover(true);
+    // The menu opens around the pointer: the centre button starts at its
+    // hovered size instead of growing into it.
+    this.onCenterButtonHover(true, false);
     window.addEventListener("resize", this.handleResize);
     this.eventBus.emit(new OpenRadialMenuEvent());
   }
@@ -1029,7 +1042,6 @@ export class RadialMenu implements Controller {
     }
 
     if (this.centerButtonState === "back") {
-      this.navigationInProgress = true;
       this.navigateBack();
       return;
     }
@@ -1117,22 +1129,22 @@ export class RadialMenu implements Controller {
     return false;
   }
 
-  private onCenterButtonHover(isHovering: boolean) {
+  private onCenterButtonHover(
+    isHovering: boolean,
+    grow = !prefersReducedMotion(),
+  ) {
     if (!this.isCenterButtonEnabled()) return;
 
-    const scale = isHovering ? 1.2 : 1;
-
-    this.menuElement
-      .select(".center-button-hitbox")
-      .transition()
-      .duration(200)
-      .attr("r", this.config.centerButtonSize * scale);
-
-    this.menuElement
-      .select(".center-button-visible")
-      .transition()
-      .duration(200)
-      .attr("r", this.config.centerButtonSize * scale);
+    const r = this.config.centerButtonSize * (isHovering ? 1.2 : 1);
+    const button = this.menuElement.selectAll(
+      ".center-button-hitbox, .center-button-visible",
+    );
+    // Without the grow (reduced motion, opening) it takes its size at once.
+    if (grow) {
+      button.transition().duration(200).attr("r", r);
+    } else {
+      button.interrupt().attr("r", r);
+    }
   }
 
   public isMenuVisible(): boolean {
@@ -1187,10 +1199,9 @@ export class RadialMenu implements Controller {
   private resetMenu() {
     this.currentLevel = 0;
     this.menuStack = [];
+    this.submenuOpenedBy = null;
 
     this.currentMenuItems = this.rootMenu.subMenu!(this.params!);
-
-    this.navigationInProgress = false;
 
     this.menuGroups.clear();
     this.menuPaths.clear();
@@ -1398,6 +1409,21 @@ export class RadialMenu implements Controller {
     const smallSize = iconSize * 0.8;
     const iconUrl = icon ?? "";
 
+    // The side that hasn't agreed yet blinks, or is dimmed under reduced
+    // motion.
+    const waiting = (img: SVGImageElement) => {
+      if (prefersReducedMotion()) {
+        img.setAttribute("opacity", disabled ? "0.25" : "0.5");
+        return;
+      }
+      const anim = document.createElementNS(ns, "animate");
+      anim.setAttribute("attributeName", "opacity");
+      anim.setAttribute("values", disabled ? "0.5;0.1;0.5" : "1;0.2;1");
+      anim.setAttribute("dur", "1.5s");
+      anim.setAttribute("repeatCount", "indefinite");
+      img.appendChild(anim);
+    };
+
     void getSvgAspectRatio(iconUrl).then((ratio) => {
       const width = smallSize * (ratio ?? 1);
       const gap = 2;
@@ -1412,14 +1438,7 @@ export class RadialMenu implements Controller {
       leftImg.setAttribute("y", (cy - smallSize / 2).toString());
       leftImg.setAttribute("opacity", disabled ? "0.5" : "1");
 
-      if (!myAgreed) {
-        const animLeft = document.createElementNS(ns, "animate");
-        animLeft.setAttribute("attributeName", "opacity");
-        animLeft.setAttribute("values", disabled ? "0.5;0.1;0.5" : "1;0.2;1");
-        animLeft.setAttribute("dur", "1.5s");
-        animLeft.setAttribute("repeatCount", "indefinite");
-        leftImg.appendChild(animLeft);
-      }
+      if (!myAgreed) waiting(leftImg);
 
       content.appendChild(leftImg);
 
@@ -1435,14 +1454,7 @@ export class RadialMenu implements Controller {
       rightImg.setAttribute("y", (cy - smallSize / 2).toString());
       rightImg.setAttribute("opacity", disabled ? "0.5" : "1");
 
-      if (!otherAgreed) {
-        const animRight = document.createElementNS(ns, "animate");
-        animRight.setAttribute("attributeName", "opacity");
-        animRight.setAttribute("values", disabled ? "0.5;0.1;0.5" : "1;0.2;1");
-        animRight.setAttribute("dur", "1.5s");
-        animRight.setAttribute("repeatCount", "indefinite");
-        rightImg.appendChild(animRight);
-      }
+      if (!otherAgreed) waiting(rightImg);
 
       content.appendChild(rightImg);
     });

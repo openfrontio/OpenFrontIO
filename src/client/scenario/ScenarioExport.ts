@@ -1,21 +1,29 @@
 /**
  * Exports a scenario as a bundle (docs/ScenarioEditor.md, "Finalising for
- * export"). The editing engine writes its terrain out as map files; a
- * second engine on those files replays the rest of the document, is
- * finalised and snapshotted, and is discarded. The editing engine and the
- * document are left as they were, so editing carries on.
+ * export" and "Publishing as a map"). The editing engine writes its terrain
+ * out as map files; for a scenario, a second engine on those files replays
+ * the rest of the document, is finalised and snapshotted, and is discarded.
+ * A map needs only the files, with the map's nations in its manifest.
+ * The editing engine and the document are left as they were, so editing
+ * carries on.
  */
 
 import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
+import {
+  type MapManifest,
+  MapManifestSchema,
+} from "@openfront/engine-api/game/MapManifest";
 import type { GameStartInfo } from "@openfront/engine-api/Schemas";
+import { thumbnailPixels as mapThumbnailPixels } from "@openfront/engine-lib/mapgen/Thumbnail";
 import { WorkerClient } from "../WorkerClient";
 import { editorStartInfo } from "./EditorEngine";
 import {
+  type BundleKind,
   encodeScenarioBundle,
   type ScenarioBundleHeader,
 } from "./ScenarioBundle";
-import type { ScenarioDocument } from "./ScenarioDocument";
+import type { MapNation, ScenarioDocument } from "./ScenarioDocument";
 import { replayDocument } from "./ScenarioReplay";
 
 /** The engine export finalises: a worker in the page, a GameRunner in tests. */
@@ -26,10 +34,13 @@ export interface ExportEngine {
 }
 
 /**
- * The gzipped bundle of the document as it is now. `editing` sends a
- * command to the editing engine and resolves with what it returned.
- * `gitCommit` is this build's. Edits made while it runs go only into the
- * live document and engine.
+ * The gzipped bundle of the document as it is now, to play as `kinds`.
+ * `editing` sends a command to the editing engine and resolves with what it
+ * returned. `gitCommit` is this build's. Edits made while it runs go only
+ * into the live document and engine. A map takes the document's name, which
+ * must be one isMapName allows. The header names the scenario's nations, or
+ * a map's alone its map nations; a bundle that is both needs the two lists
+ * alike (mapNationsMatch).
  */
 export async function exportScenario(
   doc: ScenarioDocument,
@@ -37,11 +48,13 @@ export async function exportScenario(
   {
     scenario,
     gitCommit,
+    kinds = ["scenario"],
     startEngine = startWorkerEngine,
     renderThumbnail = renderScenarioThumbnail,
   }: {
     scenario: ScenarioBundleHeader["scenario"];
     gitCommit: string;
+    kinds?: BundleKind[];
     startEngine?: (
       start: GameStartInfo,
       files: MapFiles,
@@ -51,38 +64,107 @@ export async function exportScenario(
 ): Promise<Uint8Array> {
   // In one step, so the copy holds exactly the edits the files do.
   const copy = structuredClone(doc);
+  if (kinds.includes("map") && !isMapName(copy.meta.name)) {
+    throw new Error(`"${copy.meta.name}" can't be a map's name`);
+  }
+  if (kinds.length > 1 && !mapNationsMatch(copy)) {
+    throw new Error("the map's nations aren't the scenario's");
+  }
   const files = await editing({ type: "export_terrain" });
   if (files === undefined) throw new Error("export_terrain wrote no files");
 
-  const engine = await startEngine(exportStartInfo(copy), copyFiles(files));
-  let snapshot: Uint8Array;
-  try {
-    const applied: Promise<unknown>[] = [];
-    replayDocument(copy, (c) => applied.push(engine.command(c)), {
-      terrain: false,
-    });
-    applied.push(engine.command({ type: "finalize" }));
-    await Promise.all(applied);
-    snapshot = await engine.snapshot(gitCommit);
-  } finally {
-    engine.close();
+  let snapshot: Uint8Array | null = null;
+  if (kinds.includes("scenario")) {
+    const engine = await startEngine(exportStartInfo(copy), copyFiles(files));
+    try {
+      const applied: Promise<unknown>[] = [];
+      replayDocument(copy, (c) => applied.push(engine.command(c)), {
+        terrain: false,
+      });
+      applied.push(engine.command({ type: "finalize" }));
+      await Promise.all(applied);
+      snapshot = await engine.snapshot(gitCommit);
+    } finally {
+      engine.close();
+    }
   }
 
   return encodeScenarioBundle({
     header: {
       scenario,
       engineCommit: gitCommit,
-      nations: copy.nations.map(({ id, name, flag, playable }) => ({
-        id,
-        name,
-        flag,
-        playable,
-      })),
+      nations: kinds.includes("scenario")
+        ? copy.nations.map(({ id, name, flag, playable }) => ({
+            id,
+            name,
+            flag,
+            playable,
+          }))
+        : placedMapNations(copy).map(({ id, name, flag }) => ({
+            id,
+            name,
+            flag,
+            playable: false,
+          })),
+      kinds,
     },
-    files,
+    files: kinds.includes("map")
+      ? { ...files, manifest: mapManifest(copy, files.manifest) }
+      : files,
     snapshot,
     thumbnail: await renderThumbnail(files),
   });
+}
+
+/** Whether a document's name can be a map's, as its manifest needs. */
+export function isMapName(name: string): boolean {
+  return MapManifestSchema.shape.name.safeParse(name).success;
+}
+
+/**
+ * Whether the map's nations are the scenario's, in order, by name and flag,
+ * as a bundle that is both a scenario and a map needs: its header names the
+ * scenario's, and checkMapNations wants the manifest's to be those.
+ */
+export function mapNationsMatch(doc: ScenarioDocument): boolean {
+  return (
+    doc.mapNations.length === doc.nations.length &&
+    doc.mapNations.every(
+      (n, i) =>
+        n.name === doc.nations[i].name && n.flag === doc.nations[i].flag,
+    )
+  );
+}
+
+/**
+ * The map's nations a map bundle has: those with a spawn. Publishing needs
+ * them all placed; a test play leaves out those that aren't.
+ */
+function placedMapNations(
+  doc: ScenarioDocument,
+): (MapNation & { spawn: number })[] {
+  return doc.mapNations.flatMap((n) =>
+    n.spawn === null ? [] : [{ ...n, spawn: n.spawn }],
+  );
+}
+
+/**
+ * The manifest of the document published as a map: its name, and the map's
+ * nations at their spawns.
+ */
+function mapManifest(
+  doc: ScenarioDocument,
+  manifest: MapManifest,
+): MapManifest {
+  return {
+    ...manifest,
+    name: doc.meta.name,
+    nations: placedMapNations(doc).map((n) => ({
+      name: n.name,
+      coordinates: [n.spawn % doc.width, Math.floor(n.spawn / doc.width)],
+      ...(n.flag !== null ? { flag: n.flag } : {}),
+    })),
+  };
 }
 
 /** The editor's game with the document's settings, which the snapshot keeps. */
@@ -116,36 +198,13 @@ function copyFiles(files: MapFiles): MapFiles {
 
 /**
  * The thumbnail's RGBA pixels, as the map generator draws a stock map's
- * (createMapThumbnail): half the 4x map's size, one pixel per other tile,
+ * (mapgen/Thumbnail): half the 4x map's size, one pixel per other tile,
  * water and impassable transparent.
  */
 export function thumbnailPixels(files: MapFiles): ImageData["data"] {
-  const { width: w4, height: h4 } = files.manifest.map4x;
-  const terrain = files.map4xBin!;
-  const w = Math.max(1, Math.floor(w4 / 2));
-  const h = Math.max(1, Math.floor(h4 / 2));
-  const pixels = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const b = terrain[Math.min(2 * y, h4 - 1) * w4 + Math.min(2 * x, w4 - 1)];
-      pixels.set(thumbnailColor(b), (y * w + x) * 4);
-    }
-  }
-  return pixels;
-}
-
-// The generator's getThumbnailColor, on a terrain byte: the land bit, the
-// shoreline bit, and the magnitude, which is 31 for impassable.
-function thumbnailColor(b: number): readonly number[] {
-  const magnitude = b & 0x1f;
-  if ((b & 0x80) === 0 || magnitude === 31) return [0, 0, 0, 0];
-  if (b & 0x40) return [204, 203, 158, 255];
-  if (magnitude < 10) return [190, 220 - 2 * magnitude, 138, 255];
-  if (magnitude < 20) {
-    return [200 + 2 * magnitude, 183 + 2 * magnitude, 138 + 2 * magnitude, 255];
-  }
-  const grey = Math.floor(230 + magnitude / 2);
-  return [grey, grey, grey, 255];
+  const { width, height } = files.manifest.map4x;
+  const { rgba } = mapThumbnailPixels(files.map4xBin!, width, height);
+  return new Uint8ClampedArray(rgba.buffer);
 }
 
 /** The thumbnail as webp, at the generator's quality. */

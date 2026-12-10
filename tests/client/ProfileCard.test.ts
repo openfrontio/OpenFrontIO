@@ -4,6 +4,11 @@ vi.mock("../../src/client/Utils", () => ({
   translateText: (key: string, params?: Record<string, string | number>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
 }));
+// The card and badge components take translateText from Translate.ts.
+vi.mock("../../src/client/Translate", () => ({
+  translateText: (key: string, params?: Record<string, string | number>) =>
+    params ? `${key}:${JSON.stringify(params)}` : key,
+}));
 
 import {
   PLAYED_OPEN_KEYS_KEPT,
@@ -72,6 +77,38 @@ describe("<profile-card>", () => {
     expect((summary as unknown as { rating: unknown }).rating).toEqual(
       ffaRating,
     );
+  });
+
+  it("lists past season results on the full card", async () => {
+    await render({
+      progress: PRESTIGE_3,
+      seasonResults: [
+        { season: 2, ladder: "ffa", rank: 3, rating: 2300 },
+        { season: 1, ladder: "1v1", rank: 57, rating: 2140 },
+      ],
+    });
+    const rows = card.querySelectorAll("[data-season-result]");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('"ladder":"profile_card.ladder_ffa"');
+    expect(rows[1].textContent).toContain(
+      'profile_card.season_result:{"season":1,"ladder":"profile_card.ladder_1v1","rank":57,"rating":2140}',
+    );
+  });
+
+  it("shows only the rank for a result with no rating (added by staff)", async () => {
+    await render({
+      progress: PRESTIGE_3,
+      seasonResults: [{ season: 1, ladder: "2v2", rank: 40, rating: null }],
+    });
+    const [row] = card.querySelectorAll("[data-season-result]");
+    expect(row.textContent).toContain(
+      'profile_card.season_result_rank:{"season":1,"ladder":"profile_card.ladder_2v2","rank":40}',
+    );
+  });
+
+  it("shows no past seasons when there are none", async () => {
+    await render({ progress: PRESTIGE_3 });
+    expect(card.querySelector("[data-season-results]")).toBeNull();
   });
 
   it("shows no FFA rating without one", async () => {

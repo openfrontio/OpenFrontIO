@@ -5,7 +5,11 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import { OTHER_INDEX_DESTROY } from "@openfront/engine-api/StatsSchemas";
+import {
+  BOMB_INDEX_LAND,
+  BOMB_INDEX_LAUNCH,
+  OTHER_INDEX_DESTROY,
+} from "@openfront/engine-api/StatsSchemas";
 import { ConstructionExecution } from "@openfront/engine/execution/ConstructionExecution";
 import { MissileSiloExecution } from "@openfront/engine/execution/MissileSiloExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
@@ -562,6 +566,21 @@ describe("NukeExecution", () => {
     const tiles = nukes.map((n) => n.tile());
     expect(new Set(tiles).size).toBe(6);
   });
+
+  test("records bombLaunch and bombLand stats when targeting an unowned tile", () => {
+    player.buildUnit(UnitType.MissileSilo, game.ref(1, 1), {});
+    const unownedTarget = game.ref(50, 50);
+    expect(game.hasOwner(unownedTarget)).toBe(false);
+
+    game.addExecution(
+      new NukeExecution(UnitType.HydrogenBomb, player, unownedTarget),
+    );
+    executeTicks(game, 200);
+
+    const hbomb = game.stats().getPlayerStats(player)?.bombs?.hbomb;
+    expect(hbomb?.[BOMB_INDEX_LAUNCH]).toBe(1n);
+    expect(hbomb?.[BOMB_INDEX_LAND]).toBe(1n);
+  });
 });
 
 describe("NukeExecution kill credit", () => {
@@ -665,5 +684,58 @@ describe("NukeExecution kill credit", () => {
     expect(afk.units(UnitType.Warship)).toHaveLength(0);
     expect(enemy.units(UnitType.Warship)).toHaveLength(0);
     expect(warshipsDestroyed(g, launcher)).toBe(1n);
+  });
+});
+
+describe("NukeExecution alliance break threshold", () => {
+  // Uses the real nukeAllianceBreakThreshold. Inner and outer radii are equal,
+  // so every tile in the blast weighs 1.
+  async function allianceWithTiles(
+    nukeType: UnitType.AtomBomb | UnitType.HydrogenBomb,
+    tileCount: number,
+  ) {
+    const g = await setup("big_plains", { infiniteGold: true }, [
+      new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
+      new PlayerInfo("ally", PlayerType.Human, "c2", "ally_id"),
+    ]);
+    (g.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+      inner: 50,
+      outer: 50,
+    }));
+    const launcher = g.player("launcher_id");
+    const ally = g.player("ally_id");
+    launcher.conquer(g.ref(1, 1));
+    launcher.buildUnit(UnitType.MissileSilo, g.ref(1, 1), {});
+    launcher.createAllianceRequest(ally)!.accept();
+
+    // A 20-wide strip around the target, all within the blast radius.
+    for (let i = 0; i < tileCount; i++) {
+      ally.conquer(g.ref(90 + (i % 20), 90 + Math.floor(i / 20)));
+    }
+
+    g.addExecution(
+      new NukeExecution(nukeType, launcher, g.ref(100, 100), null),
+    );
+    g.executeNextTick(); // init
+    g.executeNextTick(); // launch
+    return { launcher, ally };
+  }
+
+  test.each([
+    [UnitType.AtomBomb, 150],
+    [UnitType.HydrogenBomb, 1000],
+  ] as const)("%s keeps the alliance at %i allied tiles", async (type, n) => {
+    const { launcher, ally } = await allianceWithTiles(type, n);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+    expect(launcher.isTraitor()).toBe(false);
+  });
+
+  test.each([
+    [UnitType.AtomBomb, 151],
+    [UnitType.HydrogenBomb, 1001],
+  ] as const)("%s breaks the alliance at %i allied tiles", async (type, n) => {
+    const { launcher, ally } = await allianceWithTiles(type, n);
+    expect(launcher.isAlliedWith(ally)).toBe(false);
+    expect(launcher.isTraitor()).toBe(true);
   });
 });

@@ -42,6 +42,7 @@ import type {
   XpDifference,
   XpReconciliation,
 } from "../ProvisionalXpAtDeath";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
 import "./baseComponents/Button";
 import "./CapIcon";
@@ -152,14 +153,6 @@ const easeOut = (f: number) => 1 - Math.pow(1 - f, 3);
 
 // The caption step the panel rests on once the reveal is over.
 const REST_STEP = -1;
-
-function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
 
 // The caption over the bar: one XP source at a time, then each multiplier,
 // then the payoff. At rest it is the payoff, or just the heading; the number
@@ -841,7 +834,7 @@ export class GameXpPanel extends LitElement {
       data-xp-state=${stateName}
       data-xp-revealing=${revealing ? "true" : nothing}
       style=${style ?? nothing}
-      class="relative mb-4 rounded-lg bg-black/30 p-3 text-left text-white ${
+      class="relative mb-4 rounded-lg bg-white/6 p-3 text-left text-white ${
         revealing ? "cursor-pointer" : ""
       }"
       aria-live="polite"
@@ -1691,31 +1684,29 @@ export class GameXpPanel extends LitElement {
         color: transparent;
         filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.8));
       }
-      @media (prefers-reduced-motion: reduce) {
-        [data-xp-panel] .xp-bar-filling::before,
-        [data-xp-panel] .xp-bar-filling::after {
-          display: none;
-        }
-        .xp-caption-in,
-        .xp-levelup-in,
-        .xp-bar-flash,
-        .xp-badge-pop,
-        .xp-badge-in,
-        .xp-legend-pop,
-        .xp-burst,
-        .xp-burst-late,
-        .xp-levelup-in.xp-bonus-text,
-        .xp-card-wipe::before,
-        .xp-card-in,
-        .xp-card-in.xp-shine::after,
-        .xp-card-in .xp-shine::after,
-        .xp-unlock-sep,
-        .xp-unlock-in,
-        .xp-unlock-pop,
-        .xp-claimed-in,
-        .xp-check-in {
-          animation: none;
-        }
+      :where(:root.reduce-motion) [data-xp-panel] .xp-bar-filling::before,
+      :where(:root.reduce-motion) [data-xp-panel] .xp-bar-filling::after {
+        display: none;
+      }
+      :where(:root.reduce-motion) .xp-caption-in,
+      :where(:root.reduce-motion) .xp-levelup-in,
+      :where(:root.reduce-motion) .xp-bar-flash,
+      :where(:root.reduce-motion) .xp-badge-pop,
+      :where(:root.reduce-motion) .xp-badge-in,
+      :where(:root.reduce-motion) .xp-legend-pop,
+      :where(:root.reduce-motion) .xp-burst,
+      :where(:root.reduce-motion) .xp-burst-late,
+      :where(:root.reduce-motion) .xp-levelup-in.xp-bonus-text,
+      :where(:root.reduce-motion) .xp-card-wipe::before,
+      :where(:root.reduce-motion) .xp-card-in,
+      :where(:root.reduce-motion) .xp-card-in.xp-shine::after,
+      :where(:root.reduce-motion) .xp-card-in .xp-shine::after,
+      :where(:root.reduce-motion) .xp-unlock-sep,
+      :where(:root.reduce-motion) .xp-unlock-in,
+      :where(:root.reduce-motion) .xp-unlock-pop,
+      :where(:root.reduce-motion) .xp-claimed-in,
+      :where(:root.reduce-motion) .xp-check-in {
+        animation: none;
       }
     </style>`;
   }

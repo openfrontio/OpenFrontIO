@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   GameMode,
   GameType,
   HumansVsNations,
@@ -12,7 +13,10 @@ import {
 /** Only KOTH compatibility constraints; ordinary lobby settings keep their behavior. */
 export function constrainKingOfTheHillConfig(config: GameConfig): void {
   if (!config.kingOfTheHill) return;
-  if (config.gameType === GameType.Singleplayer) {
+  if (
+    config.gameType === GameType.Singleplayer ||
+    config.gameMap === CustomGameMap
+  ) {
     config.kingOfTheHill = false;
     return;
   }

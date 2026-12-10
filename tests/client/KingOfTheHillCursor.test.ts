@@ -35,9 +35,16 @@ afterEach(() => {
 });
 
 async function setup(owner = 1, size = GameMapSize.Normal) {
-  const raf = vi.fn((_callback: FrameRequestCallback) => 1);
-  vi.stubGlobal("requestAnimationFrame", raf);
-  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  const frameCallbacks = new Map<number, FrameRequestCallback>();
+  let nextFrameID = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const frameID = nextFrameID++;
+    frameCallbacks.set(frameID, callback);
+    return frameID;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (frameID: number) => {
+    frameCallbacks.delete(frameID);
+  });
   const { gameMap: map } = await loadTerrainMap(
     kothFiles(GameMapType.Luna, size),
   );
@@ -114,7 +121,11 @@ async function setup(owner = 1, size = GameMapSize.Normal) {
     canvas.remove();
   });
   const move = (mx = x, my = y) => bus.emit(new MouseMoveEvent(mx, my));
-  const frame = () => raf.mock.calls[raf.mock.calls.length - 1]![0](0);
+  const frame = () => {
+    for (const [frameID, callback] of [...frameCallbacks]) {
+      if (frameCallbacks.delete(frameID)) callback(0);
+    }
+  };
   const rightClick = () =>
     canvas.dispatchEvent(
       new MouseEvent("contextmenu", {
@@ -430,25 +441,28 @@ it.each([GameMapSize.Normal, GameMapSize.Compact])(
 
     const buttons = display.querySelector(".unit-display-grid")!.children;
     expect(buttons).toHaveLength(11);
-    expect(buttons[9].querySelector("img")?.src).toContain("MIRVIcon.svg");
+    expect(buttons[9].querySelector("of-icon[name='mirv']")).not.toBeNull();
     const item = buttons[10];
-    expect(item.querySelector("img")?.src).toContain("ThroneIconWhite.svg");
+    const icon = item.querySelector("of-icon[name='throne']")!;
+    expect(icon.getAttribute("size")).toBe(
+      buttons[0].querySelector("of-icon")?.getAttribute("size"),
+    );
     expect(item.querySelector(".unit-display-hotkey")).toBeNull();
     const button = item.firstElementChild as HTMLElement;
-    expect(button.classList.contains("opacity-40")).toBe(true);
+    expect(button.dataset.buildState).toBe("locked");
 
     owned.add(site);
     recentlyUpdatedTiles.mockReturnValueOnce([site]);
     display.tick();
     await display.updateComplete;
-    expect(button.classList.contains("opacity-40")).toBe(true);
+    expect(button.dataset.buildState).toBe("poor");
     button.click();
     expect(c.uiState.ghostStructure).toBeNull();
 
     gold = 2_000_000n;
     display.tick();
     await display.updateComplete;
-    expect(button.classList.contains("opacity-40")).toBe(false);
+    expect(button.dataset.buildState).toBe("ready");
     button.click();
     expect(c.uiState.ghostStructure).toBe(UnitType.Throne);
     c.move();
@@ -477,6 +491,6 @@ it.each([GameMapSize.Normal, GameMapSize.Compact])(
     recentlyUpdatedTiles.mockReturnValueOnce([site]);
     display.tick();
     await display.updateComplete;
-    expect(button.classList.contains("opacity-40")).toBe(true);
+    expect(button.dataset.buildState).toBe("locked");
   },
 );

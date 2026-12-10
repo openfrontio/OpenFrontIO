@@ -205,6 +205,7 @@ describe("left click", () => {
         "king_of_the_hill.spawn_blocked",
         "red",
         3500,
+        "throne-spawn",
       );
       expect(spawn).not.toHaveBeenCalled();
     },

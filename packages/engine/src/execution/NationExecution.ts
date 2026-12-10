@@ -13,6 +13,7 @@ import { GameID } from "@openfront/engine-api/Schemas";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   VersionedSchema,
+  zFinite,
   zNum,
   zPlayerRef,
   zRandom,
@@ -235,6 +236,7 @@ export class NationExecution implements Execution {
     }
 
     this.attackBehavior.followUpLandings();
+    this.attackBehavior.strikeIdleSpawn();
     this.nukeBehavior.followUpStrikes();
 
     if (ticks % this.attackRate !== this.attackTick) {
@@ -276,6 +278,11 @@ export class NationExecution implements Execution {
       this.mg,
       this.player,
     );
+    this.structureBehavior = new NationStructureBehavior(
+      this.random,
+      this.mg,
+      this.player,
+    );
     this.mirvBehavior = new NationMIRVBehavior(
       this.random,
       this.mg,
@@ -293,6 +300,7 @@ export class NationExecution implements Execution {
       this.mg,
       this.player,
       this.emojiBehavior,
+      this.structureBehavior,
     );
     this.attackBehavior = new NationAttackBehavior(
       this.random,
@@ -311,11 +319,7 @@ export class NationExecution implements Execution {
       this.player,
       this.attackBehavior,
       this.emojiBehavior,
-    );
-    this.structureBehavior = new NationStructureBehavior(
-      this.random,
-      this.mg,
-      this.player,
+      this.structureBehavior,
     );
     this.behaviorsInitialized = true;
   }
@@ -503,7 +507,7 @@ export class NationExecution implements Execution {
     emoji.restoreSnapshot(b.emoji, r, random, player);
     mirv.restoreSnapshot(b.mirv, r, random, player, emoji);
     alliance.restoreSnapshot(b.alliance, r, random, player, emoji);
-    warship.restoreSnapshot(b.warship, r, random, player, emoji);
+    warship.restoreSnapshot(b.warship, r, random, player, emoji, structure);
     attack.restoreSnapshot(
       b.attack,
       r,
@@ -513,7 +517,7 @@ export class NationExecution implements Execution {
       emoji,
       warship,
     );
-    nuke.restoreSnapshot(b.nuke, r, random, player, attack, emoji);
+    nuke.restoreSnapshot(b.nuke, r, random, player, attack, emoji, structure);
     structure.restoreSnapshot(b.structure, r, random, player);
     this.emojiBehavior = emoji;
     this.mirvBehavior = mirv;
@@ -537,9 +541,9 @@ const NationStateSchema = z.object({
   player: zPlayerRef().nullable(),
   attackRate: zNum().nullable(),
   attackTick: zNum().nullable(),
-  triggerRatio: zNum(),
-  reserveRatio: zNum(),
-  expandRatio: zNum(),
+  triggerRatio: zFinite(),
+  reserveRatio: zFinite(),
+  expandRatio: zFinite(),
   embargoMalusApplied: z.array(z.string()),
   spawnExecAdded: z.boolean(),
   behaviors: z

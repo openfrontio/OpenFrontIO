@@ -34,6 +34,7 @@ import {
 import { TerrainMapData } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { TerraNulliusImpl } from "@openfront/engine-lib/game/TerraNulliusImpl";
 import { UnitGrid } from "@openfront/engine-lib/game/UnitGrid";
+import type { PlayerCard } from "@openfront/shared/PlayerCardSchemas";
 import { PlayerCosmetics, WirePlayer } from "@openfront/shared/WireSchemas";
 import { computeAllianceClusters } from "../render/frame/derive/AllianceClusters";
 import { extractAttackRings } from "../render/frame/derive/AttackRings";
@@ -148,6 +149,8 @@ export class GameView implements GameLike {
   private toDelete = new Set<number>();
 
   private _cosmetics: Map<string, PlayerCosmetics> = new Map();
+  // Each human's player card as this viewer was sent it (card owners only).
+  private _cards: Map<ClientID, PlayerCard> = new Map();
   private _cosmeticVisibility: CosmeticVisibility = readCosmeticVisibility();
 
   private _map: GameMap;
@@ -162,6 +165,7 @@ export class GameView implements GameLike {
     private _gameID: GameID,
     humans: WirePlayer[],
     private _resumedFromSave = false,
+    private _startedFromScenario = false,
   ) {
     this._map = this._mapData.gameMap;
     this.lastUpdate = null;
@@ -169,6 +173,9 @@ export class GameView implements GameLike {
     this._cosmetics = new Map(
       humans.map((h) => [h.clientID, h.cosmetics ?? {}]),
     );
+    for (const h of humans) {
+      if (h.card !== undefined) this._cards.set(h.clientID, h.card);
+    }
 
     // Nation-type players carry their own flag on the wire (PlayerUpdate.nationFlag,
     // sourced from the manifest via PlayerInfo) rather than being looked up here by
@@ -994,11 +1001,20 @@ export class GameView implements GameLike {
   height(): number {
     return this._map.height();
   }
+  // A human's player card, undefined when they don't own one (or it was
+  // withheld from this viewer).
+  playerCardOf(clientID: ClientID): { card: PlayerCard | undefined } {
+    return { card: this._cards.get(clientID) };
+  }
+
   numLandTiles(): number {
     return this._map.numLandTiles();
   }
   waterVersion(): number {
     return this._map.waterVersion();
+  }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
   }
   /** Map layers defined in the map's info.json, if any. */
   layers(): import("@openfront/engine-api/game/MapFiles").MapLayer[] {
@@ -1147,6 +1163,11 @@ export class GameView implements GameLike {
   // never archived, so it earns no XP or achievements.
   resumedFromSave(): boolean {
     return this._resumedFromSave;
+  }
+
+  // A scenario lobby's game, started from the scenario's snapshot.
+  startedFromScenario(): boolean {
+    return this._startedFromScenario;
   }
 
   private _markedPlayers: ReadonlySet<number> | null = null;

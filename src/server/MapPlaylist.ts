@@ -17,6 +17,7 @@ import {
 import { GameConfig, TeamCountConfig } from "@openfront/engine-api/Schemas";
 import { SAM_CONSTRUCTION_TICKS } from "@openfront/engine-lib/configuration/Config";
 import { rollKingOfTheHillMap } from "@openfront/engine-lib/game/KingOfTheHill";
+import { namedTeamSize } from "@openfront/engine-lib/game/TeamAssignment";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { mapPlayerCounts } from "@openfront/shared/MapPlayerCounts";
 import { ScheduledPublicGameType } from "@openfront/shared/WireSchemas";
@@ -240,9 +241,10 @@ export class MapPlaylist {
       spawnImmunityDuration: this.getSpawnImmunityDuration(playerTeams),
       disabledUnits: [],
       disableClanTags: mode === GameMode.FFA ? true : undefined,
-      // Overtime (the win threshold sinking after 30 minutes) is the default
+      // Overtime (the win threshold sinking after 25 minutes) is the default
       // for every public FFA game, so it carries no lobby modifier badge.
-      overtime: mode === GameMode.FFA ? { enabled: true } : undefined,
+      overtime:
+        mode === GameMode.FFA ? { enabled: true, startMinutes: 25 } : undefined,
     } satisfies GameConfig;
   }
 
@@ -286,11 +288,7 @@ export class MapPlaylist {
     }
 
     // Duos, Trios, and Quads should not get random spawn (as it defeats the purpose)
-    if (
-      playerTeams === Duos ||
-      playerTeams === Trios ||
-      playerTeams === Quads
-    ) {
+    if (playerTeams !== undefined && namedTeamSize(playerTeams) !== undefined) {
       excludedModifiers.push("isRandomSpawn");
     }
 
@@ -555,7 +553,10 @@ export class MapPlaylist {
     } satisfies GameConfig;
   }
 
-  public get1v1Config(): GameConfig {
+  // `ranked: false` is the casual queue's game: the same match, unrated.
+  public get1v1Config({
+    ranked = true,
+  }: { ranked?: boolean } = {}): GameConfig {
     const maps = [
       GameMapType.Australia, // 40%
       GameMapType.Australia,
@@ -572,7 +573,9 @@ export class MapPlaylist {
       gameType: GameType.Public,
       gameMapSize: isCompact ? GameMapSize.Compact : GameMapSize.Normal,
       difficulty: Difficulty.Medium, // Doesn't matter, nations are disabled
-      rankedType: RankedType.OneVOne,
+      rankedType: ranked ? RankedType.OneVOne : undefined,
+      // A casual match plays by the ranked rules without a rating.
+      matchmade: ranked ? undefined : true,
       infiniteGold: false,
       infiniteTroops: false,
       maxTimerValue: isCompact ? 10 : 15,
@@ -586,7 +589,9 @@ export class MapPlaylist {
     } satisfies GameConfig;
   }
 
-  public get2v2Config(): GameConfig {
+  public get2v2Config({
+    ranked = true,
+  }: { ranked?: boolean } = {}): GameConfig {
     const maps = [
       GameMapType.Australia, // 40%
       GameMapType.Australia,
@@ -603,7 +608,8 @@ export class MapPlaylist {
       gameType: GameType.Public,
       gameMapSize: isCompact ? GameMapSize.Compact : GameMapSize.Normal,
       difficulty: Difficulty.Medium, // Doesn't matter, nations are disabled
-      rankedType: RankedType.TwoVTwo,
+      rankedType: ranked ? RankedType.TwoVTwo : undefined,
+      matchmade: ranked ? undefined : true,
       infiniteGold: false,
       infiniteTroops: false,
       maxTimerValue: isCompact ? 10 : 15,
@@ -880,36 +886,34 @@ export class MapPlaylist {
     adjustedPlayerCount: number,
     playerTeams: TeamCountConfig,
   ): number {
-    switch (playerTeams) {
-      case Duos:
-        return Math.min(2, adjustedPlayerCount);
-      case Trios:
-        return Math.min(3, adjustedPlayerCount);
-      case Quads:
-        return Math.min(4, adjustedPlayerCount);
-      case HumansVsNations:
-        return adjustedPlayerCount; // adjustedPlayerCount is the human count
-      default:
-        return Math.floor(adjustedPlayerCount / playerTeams);
+    const fixedSize = namedTeamSize(playerTeams);
+    if (fixedSize !== undefined) {
+      return Math.min(fixedSize, adjustedPlayerCount);
     }
+    if (playerTeams === HumansVsNations) {
+      return adjustedPlayerCount; // adjustedPlayerCount is the human count
+    }
+    if (typeof playerTeams === "number") {
+      return Math.floor(adjustedPlayerCount / playerTeams);
+    }
+    throw new Error(`Unexpected TeamCountConfig: ${String(playerTeams)}`);
   }
 
   private numberOfTeams(
     adjustedPlayerCount: number,
     playerTeams: TeamCountConfig,
   ): number {
-    switch (playerTeams) {
-      case Duos:
-        return Math.floor(adjustedPlayerCount / 2);
-      case Trios:
-        return Math.floor(adjustedPlayerCount / 3);
-      case Quads:
-        return Math.floor(adjustedPlayerCount / 4);
-      case HumansVsNations:
-        return 2; // always 2 teams
-      default:
-        return playerTeams; // numeric value IS the team count
+    const fixedSize = namedTeamSize(playerTeams);
+    if (fixedSize !== undefined) {
+      return Math.floor(adjustedPlayerCount / fixedSize);
     }
+    if (playerTeams === HumansVsNations) {
+      return 2; // always 2 teams
+    }
+    if (typeof playerTeams === "number") {
+      return playerTeams; // numeric value IS the team count
+    }
+    throw new Error(`Unexpected TeamCountConfig: ${String(playerTeams)}`);
   }
 
   /**

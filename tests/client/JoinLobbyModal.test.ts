@@ -37,15 +37,30 @@ vi.mock("howler", () => ({
   },
 }));
 
+const experimentMocks = vi.hoisted(() => ({
+  uiAssignment: vi.fn((key: string): unknown => null),
+  recordExposure: vi.fn(async (key: string, surface: string) => false),
+}));
+
+vi.mock("../../src/client/Experiments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Experiments")>()),
+  uiAssignment: experimentMocks.uiAssignment,
+  recordExposure: experimentMocks.recordExposure,
+}));
+
 import {
   Difficulty,
   GameMapType,
   GameMode,
   GameType,
 } from "@openfront/engine-api/game/GameTypes";
+import { EventBus } from "@openfront/shared/EventBus";
+import { LobbyInfoEvent } from "@openfront/shared/WireSchemas";
 import { ClientEnv } from "../../src/client/ClientEnv";
 import { JoinLobbyModal } from "../../src/client/JoinLobbyModal";
+import { SendSpectateEvent } from "../../src/client/LobbyEvents";
 import { UserSettings } from "../../src/client/UserSettings";
+import { translateText } from "../../src/client/Utils";
 
 function resetUserSettingsState() {
   localStorage.clear();
@@ -702,5 +717,412 @@ describe("JoinLobbyModal pasted lobby links", () => {
       "AbCd1234",
     );
     expect(normalize("AbCd1234")).toBe("AbCd1234");
+  });
+});
+
+describe("JoinLobbyModal lobby_store test", () => {
+  const arm = (variant: string) => ({
+    key: "lobby_store",
+    surface: "ui",
+    variant,
+    counted: true,
+    params: {},
+  });
+
+  // The modal open on a joined lobby, its roster in.
+  function show(m: any, lobbyId = "ABCD1234") {
+    m.isModalOpen = true;
+    m.currentLobbyId = lobbyId;
+    m.isConnecting = false;
+    m.gameConfig = {
+      gameType: GameType.Public,
+      gameMode: GameMode.FFA,
+      gameMap: GameMapType.World,
+    };
+    m.players = [{ clientID: "c1", username: "Alice" }];
+    return m;
+  }
+
+  const shownLobby = () => show(new JoinLobbyModal());
+
+  function storeRow(m: any): Element | null {
+    const container = document.createElement("div");
+    render(m.renderBody() as never, container);
+    return container.querySelector("lobby-store-row");
+  }
+
+  beforeEach(() => {
+    experimentMocks.uiAssignment.mockReset().mockReturnValue(null);
+    experimentMocks.recordExposure.mockReset().mockResolvedValue(true);
+  });
+
+  it("shows the store row in the treatment, and posts the exposure", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("store_row"));
+    const m = shownLobby();
+    m.decideStoreArm();
+    expect(experimentMocks.uiAssignment).toHaveBeenCalledWith("lobby_store");
+    expect(storeRow(m)).not.toBeNull();
+    expect(experimentMocks.recordExposure).toHaveBeenCalledExactlyOnceWith(
+      "lobby_store",
+      "ui",
+    );
+  });
+
+  it("shows no row in control, and still posts the exposure", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("control"));
+    const m = shownLobby();
+    m.decideStoreArm();
+    expect(storeRow(m)).toBeNull();
+    expect(experimentMocks.recordExposure).toHaveBeenCalledExactlyOnceWith(
+      "lobby_store",
+      "ui",
+    );
+  });
+
+  it("shows no row and posts nothing without an arm", () => {
+    const m = shownLobby();
+    m.decideStoreArm();
+    expect(storeRow(m)).toBeNull();
+    expect(experimentMocks.recordExposure).not.toHaveBeenCalled();
+  });
+
+  it("waits for the lobby to be on screen", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("store_row"));
+    const m = shownLobby();
+    m.isConnecting = true;
+    m.decideStoreArm();
+    m.isConnecting = false;
+    m.isModalOpen = false;
+    m.decideStoreArm();
+    expect(experimentMocks.recordExposure).not.toHaveBeenCalled();
+    m.isModalOpen = true;
+    m.decideStoreArm();
+    expect(experimentMocks.recordExposure).toHaveBeenCalledOnce();
+  });
+
+  it("decides once per lobby, and afresh after a close", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("store_row"));
+    const m = shownLobby();
+    m.decideStoreArm();
+    // A group that lands later doesn't change the lobby already shown.
+    experimentMocks.uiAssignment.mockReturnValue(arm("control"));
+    m.decideStoreArm();
+    expect(storeRow(m)).not.toBeNull();
+    expect(experimentMocks.uiAssignment).toHaveBeenCalledOnce();
+
+    m.leaveLobbyOnClose = false;
+    m.onClose();
+    expect(m.showStoreRow).toBe(false);
+    show(m);
+    m.decideStoreArm();
+    expect(storeRow(m)).toBeNull();
+    expect(experimentMocks.uiAssignment).toHaveBeenCalledTimes(2);
+  });
+
+  it("decides again for the account a portal sign-in brings, once its groups load", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("store_row"));
+    const m = shownLobby();
+    m.decideStoreArm();
+    expect(storeRow(m)).not.toBeNull();
+
+    // The old account's row goes, and nothing is decided while the new
+    // account's groups load (uiAssignment says null then).
+    m.onSessionReauth();
+    experimentMocks.uiAssignment.mockReturnValue(null);
+    m.decideStoreArm();
+    expect(storeRow(m)).toBeNull();
+    expect(experimentMocks.uiAssignment).toHaveBeenCalledOnce();
+
+    experimentMocks.uiAssignment.mockReturnValue(arm("control"));
+    m.onExperimentsChanged();
+    m.decideStoreArm();
+    expect(storeRow(m)).toBeNull();
+    expect(experimentMocks.uiAssignment).toHaveBeenCalledTimes(2);
+    // Each account's arm posts its own exposure.
+    expect(experimentMocks.recordExposure).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("JoinLobbyModal clan overflow spectate toggle", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function overflowModal(eventBus?: EventBus): JoinLobbyModal {
+    const modal = new JoinLobbyModal();
+    if (eventBus) {
+      modal.eventBus = eventBus;
+    }
+    (
+      modal as unknown as {
+        startLobbyUpdates: () => void;
+        syncCountdownTimer: () => void;
+      }
+    ).startLobbyUpdates = vi.fn();
+    (
+      modal as unknown as { syncCountdownTimer: () => void }
+    ).syncCountdownTimer = vi.fn();
+    return modal;
+  }
+
+  function renderToggle(modal: JoinLobbyModal): HTMLButtonElement[] {
+    const container = document.createElement("div");
+    render(
+      (
+        modal as unknown as { renderSpectateToggle(): unknown }
+      ).renderSpectateToggle() as never,
+      container,
+    );
+    return Array.from(container.querySelectorAll("button"));
+  }
+
+  function deliverLobbyInfo(
+    modal: JoinLobbyModal,
+    spectator: boolean,
+    clanOverflowBlocked: boolean,
+  ) {
+    (
+      modal as unknown as {
+        handleLobbyInfo: (event: LobbyInfoEvent) => void;
+      }
+    ).handleLobbyInfo(
+      new LobbyInfoEvent(
+        {
+          gameID: "AbCd1234",
+          serverTime: 1_000,
+          clients: [
+            {
+              clientID: "me000000",
+              username: "Me",
+              clanTag: "CLAN",
+              spectator: spectator || undefined,
+            },
+          ],
+        },
+        "me000000",
+        [],
+        clanOverflowBlocked,
+      ),
+    );
+  }
+
+  function showMessageDetails(spy: MockInstance<Window["dispatchEvent"]>) {
+    return spy.mock.calls
+      .filter(([event]) => event.type === "show-message")
+      .map(
+        ([event]) =>
+          (
+            event as CustomEvent<{
+              message: string;
+              duration: number;
+              color: string;
+            }>
+          ).detail,
+      );
+  }
+
+  it("disables Play with tooltip when clanOverflowBlocked is true, keeps Spectate enabled, and re-enables Play on promotion", () => {
+    const modal = overflowModal();
+
+    // Voluntary spectator: Play is enabled with no tooltip.
+    deliverLobbyInfo(modal, true, false);
+    let [playBtn, spectateBtn] = renderToggle(modal);
+    expect(playBtn.disabled).toBe(false);
+    expect(playBtn.hasAttribute("title")).toBe(false);
+    expect(spectateBtn.disabled).toBe(true);
+
+    // Clan-overflow spectator: Play is disabled with the clan-full tooltip,
+    // while Spectate stays enabled so the player can opt out.
+    deliverLobbyInfo(modal, true, true);
+    [playBtn, spectateBtn] = renderToggle(modal);
+    expect(playBtn.disabled).toBe(true);
+    expect(playBtn.getAttribute("title")).toBeTruthy();
+    expect(spectateBtn.disabled).toBe(false);
+
+    // Auto-promoted back to player: Play is active (disabled), Spectate enabled, no tooltip.
+    deliverLobbyInfo(modal, false, false);
+    [playBtn, spectateBtn] = renderToggle(modal);
+    expect(playBtn.disabled).toBe(true);
+    expect(playBtn.hasAttribute("title")).toBe(false);
+    expect(spectateBtn.disabled).toBe(false);
+  });
+
+  it("emits SendSpectateEvent(true) when clicking Spectate while clanOverflowBlocked is true", () => {
+    const eventBus = new EventBus();
+    const emitted: SendSpectateEvent[] = [];
+    eventBus.on(SendSpectateEvent, (e) => emitted.push(e));
+    const modal = overflowModal(eventBus);
+
+    deliverLobbyInfo(modal, true, true);
+    const [, spectateBtn] = renderToggle(modal);
+    expect(spectateBtn.disabled).toBe(false);
+
+    spectateBtn.click();
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].spectator).toBe(true);
+  });
+
+  it("shows the clan full red toast once on initial join into clan_overflow and ignores periodic broadcasts", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const modal = overflowModal();
+    (
+      modal as unknown as { startTrackingLobby: (id: string) => void }
+    ).startTrackingLobby("AbCd1234");
+
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+    ]);
+  });
+
+  it("shows the clan full red toast once when an active player is demoted to clan_overflow", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const modal = overflowModal();
+
+    deliverLobbyInfo(modal, false, false);
+    expect(showMessageDetails(dispatchSpy)).toHaveLength(0);
+
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+    ]);
+  });
+
+  it("shows the clan full red toast once when a voluntary spectator clicks Play and bounces into clan_overflow", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const emitted: SendSpectateEvent[] = [];
+    eventBus.on(SendSpectateEvent, (e) => emitted.push(e));
+    const modal = overflowModal(eventBus);
+
+    deliverLobbyInfo(modal, true, false);
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    expect(emitted.map((e) => e.spectator)).toEqual([false]);
+
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+    ]);
+  });
+
+  it("clears pendingPlayAttempt when a Play attempt stays voluntary spectator without overflow", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const modal = overflowModal(eventBus);
+
+    deliverLobbyInfo(modal, true, false);
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    expect(
+      (modal as unknown as { pendingPlayAttempt: boolean }).pendingPlayAttempt,
+    ).toBe(true);
+
+    // Rejected for another reason (e.g. full lobby / prestart): still clears flag.
+    deliverLobbyInfo(modal, true, false);
+    expect(
+      (modal as unknown as { pendingPlayAttempt: boolean }).pendingPlayAttempt,
+    ).toBe(false);
+    expect(showMessageDetails(dispatchSpy)).toHaveLength(0);
+  });
+
+  it("re-arms the clan full toast after promotion or voluntary opt-out when forced back later", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const modal = overflowModal(eventBus);
+
+    // Forced in initially -> red toast #1
+    deliverLobbyInfo(modal, true, true);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "red"),
+    ).toHaveLength(1);
+
+    // Promoted back to player -> green toast, then forced back into overflow -> red toast #2
+    deliverLobbyInfo(modal, false, false);
+    deliverLobbyInfo(modal, true, true);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "red"),
+    ).toHaveLength(2);
+
+    // Opt out to voluntary spectator, click Play, bounce back -> red toast #3
+    const [, spectateBtn] = renderToggle(modal);
+    spectateBtn.click();
+    deliverLobbyInfo(modal, true, false);
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "red"),
+    ).toHaveLength(3);
+  });
+
+  it("shows a green promotion toast only when autofilled from clan_overflow into Players", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const modal = overflowModal();
+
+    // Wait in clan_overflow -> green toast once promoted to active player.
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, false, false);
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+      {
+        message: translateText("private_lobby.clan_team_promoted"),
+        duration: 3000,
+        color: "green",
+      },
+    ]);
+
+    // Subsequent seated broadcasts do not re-fire the green toast.
+    deliverLobbyInfo(modal, false, false);
+    expect(showMessageDetails(dispatchSpy)).toHaveLength(2);
+  });
+
+  it("does not show the promotion toast on voluntary Spectate click or normal Play switch", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const modal = overflowModal(eventBus);
+
+    // Overflow spectator clicks Spectate -> stays spectator with overflow cleared -> no green toast.
+    deliverLobbyInfo(modal, true, true);
+    const [, spectateBtn] = renderToggle(modal);
+    spectateBtn.click();
+    deliverLobbyInfo(modal, true, false);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "green"),
+    ).toHaveLength(0);
+
+    // Normal voluntary spectator clicks Play -> seated -> no promotion toast.
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    deliverLobbyInfo(modal, false, false);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "green"),
+    ).toHaveLength(0);
   });
 });

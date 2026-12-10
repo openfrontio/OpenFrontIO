@@ -1,5 +1,14 @@
-import { GameMode, GameType, maps } from "@openfront/engine-api/game/GameTypes";
-import { GAME_ID_REGEX, GameConfig } from "@openfront/engine-api/Schemas";
+import {
+  CustomGameMap,
+  GameMode,
+  GameType,
+  maps,
+} from "@openfront/engine-api/game/GameTypes";
+import {
+  ClientID,
+  GAME_ID_REGEX,
+  GameConfig,
+} from "@openfront/engine-api/Schemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
 import { boostWouldMoveLobby } from "@openfront/shared/LobbyBoost";
@@ -13,7 +22,7 @@ import {
   ScheduledPublicGameType,
   ScheduledPublicGameTypeSchema,
 } from "@openfront/shared/WireSchemas";
-import { html, nothing, TemplateResult } from "lit";
+import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import {
@@ -30,20 +39,38 @@ import { boostLobby, getApiBase, getUserMe } from "./Api";
 import { BaseModal } from "./components/BaseModal";
 import "./components/ConfirmDialog";
 import "./components/InsufficientCurrencyDialog";
+import "./components/JingleJamTracker";
 import "./components/PlutoniumIcon";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
 import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
+import {
+  EXPERIMENTS_CHANGED,
+  recordExposure,
+  uiAssignment,
+} from "./Experiments";
 import { gamePortal } from "./GamePortal";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
 import { openReplayViewer } from "./replay/ReplayEntry";
+import {
+  followClientID,
+  followParam,
+  followingUrl,
+} from "./replay/ReplayFollow";
+import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
+import "./scenario/LobbyScenarioCard";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "./scenario/ScenarioName";
 import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
 import "./components/LobbyPlayerView";
+import "./components/LobbyStoreRow";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
 import {
@@ -56,6 +83,9 @@ import {
 import { normaliseMapKey } from "./Utils";
 import { findVersionedShell } from "./VersionedReplay";
 
+/** The ui test that puts store items in the join lobby modal. */
+const LOBBY_STORE_TEST = "lobby_store";
+
 @customElement("join-lobby-modal")
 export class JoinLobbyModal extends BaseModal {
   @query("#lobbyIdInput") private lobbyIdInput!: HTMLInputElement;
@@ -67,7 +97,11 @@ export class JoinLobbyModal extends BaseModal {
   @state() private gameConfig: GameConfig | null = null;
   @state() private currentLobbyId: string = "";
   @state() private currentClientID: string = "";
+  @state() private myFriends: ClientID[] = [];
+  @state() private clanOverflowBlocked: boolean = false;
   @state() private nationCount: number = 0;
+  // The scenario the lobby starts from, if the host picked one.
+  @state() private scenario: LobbyScenarioRef | null = null;
   @state() private lobbyStartAt: number | null = null;
   @state() private serverTimeOffset: number = 0;
   @state() private isConnecting: boolean = true;
@@ -93,6 +127,13 @@ export class JoinLobbyModal extends BaseModal {
   @state() private boostRetryHeld = false;
   @state() private showBoostConfirm = false;
   @state() private insufficientInfo: InsufficientCurrency | null = null;
+  /** The lobby_store ui test's treatment: the store row under the roster. */
+  @state() private showStoreRow = false;
+  // The lobby the store row's arm was decided for, once per lobby shown.
+  private storeArmDecidedFor = "";
+  // A portal sign-in is replacing the account: its arm is unknown until its
+  // groups publish, so the store row's arm waits for them.
+  private storeArmAwaitsAccount = false;
   private hardBalance = 0;
   // Clock offset for the hosted list's countdowns, kept apart from
   // serverTimeOffset (the joined lobby's).
@@ -105,6 +146,7 @@ export class JoinLobbyModal extends BaseModal {
   private leaveLobbyOnClose = true;
   private countdownTimerId: number | null = null;
   private handledJoinTimeout = false;
+  private pendingPlayAttempt: boolean = false;
 
   private readonly hostedLobbySocket = new PublicLobbySocket((lobbies) => {
     this.hostedServerTimeOffset = calculateServerTimeOffset(lobbies.serverTime);
@@ -129,12 +171,16 @@ export class JoinLobbyModal extends BaseModal {
   }
 
   private setSpectating(spectator: boolean) {
+    this.pendingPlayAttempt = !spectator;
     this.eventBus?.emit(new SendSpectateEvent(spectator));
   }
 
   private readonly handleLobbyInfo = (event: LobbyInfoEvent) => {
     const lobby = event.lobby;
+    const wasOverflowBlocked = this.clanOverflowBlocked;
     this.currentClientID = event.myClientID;
+    this.myFriends = event.myFriends ?? [];
+    this.clanOverflowBlocked = event.clanOverflowBlocked;
     // Only stop showing spinner when we have player info
     if (this.isConnecting && lobby.clients) {
       this.isConnecting = false;
@@ -143,6 +189,21 @@ export class JoinLobbyModal extends BaseModal {
       ...lobby,
       startsAt: lobby.startsAt ?? undefined,
     });
+    if (this.isSpectating && this.clanOverflowBlocked) {
+      if (!wasOverflowBlocked || this.pendingPlayAttempt) {
+        this.showMessage(translateText("private_lobby.clan_team_full"), "red");
+      }
+    } else if (
+      wasOverflowBlocked &&
+      !this.clanOverflowBlocked &&
+      !this.isSpectating
+    ) {
+      this.showMessage(
+        translateText("private_lobby.clan_team_promoted"),
+        "green",
+      );
+    }
+    this.pendingPlayAttempt = false;
   };
 
   protected renderHeaderSlot() {
@@ -197,22 +258,30 @@ export class JoinLobbyModal extends BaseModal {
     // start, so no client-side start check is needed here.
     if (this.isConnecting) return html``;
     const spectating = this.isSpectating;
+    const playBlocked = this.clanOverflowBlocked;
     const cls = (on: boolean) =>
       `px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-widest transition ${
-        on ? "bg-white text-black" : "text-white/60 hover:text-white"
+        on
+          ? "bg-white text-black"
+          : "text-white/60 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-white/60"
       }`;
     return html`
       <div class="flex items-center gap-1 rounded-xl bg-white/5 p-1">
         <button
           class=${cls(!spectating)}
-          ?disabled=${!spectating}
+          ?disabled=${!spectating || playBlocked}
+          title=${
+            playBlocked
+              ? translateText("private_lobby.clan_team_full")
+              : nothing
+          }
           @click=${() => this.setSpectating(false)}
         >
           ${translateText("private_lobby.play")}
         </button>
         <button
-          class=${cls(spectating)}
-          ?disabled=${spectating}
+          class=${cls(spectating && !playBlocked)}
+          ?disabled=${spectating && !playBlocked}
           @click=${() => this.setSpectating(true)}
         >
           ${translateText("private_lobby.spectate")}
@@ -309,6 +378,27 @@ export class JoinLobbyModal extends BaseModal {
     );
   }
 
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    this.decideStoreArm();
+  }
+
+  /**
+   * The lobby_store ui test (infra docs/ui-experiments.md), decided once the
+   * lobby is on screen: the treatment shows the store row, control doesn't,
+   * and every arm posts its exposure. No arm (signed out, Steam, not in the
+   * test, groups not loaded yet) is control with no exposure.
+   */
+  private decideStoreArm(): void {
+    if (!this.isModalOpen || !this.currentLobbyId || this.isConnecting) return;
+    if (this.storeArmAwaitsAccount) return;
+    if (this.storeArmDecidedFor === this.currentLobbyId) return;
+    this.storeArmDecidedFor = this.currentLobbyId;
+    const arm = uiAssignment(LOBBY_STORE_TEST);
+    this.showStoreRow = arm !== null && arm.variant !== "control";
+    if (arm !== null) void recordExposure(LOBBY_STORE_TEST, "ui");
+  }
+
   protected renderBody() {
     // Pre-join state: show lobby ID input form
     if (!this.currentLobbyId) {
@@ -342,6 +432,7 @@ export class JoinLobbyModal extends BaseModal {
     return html`
       <div class="flex flex-col h-full">
         <div class="flex-1 custom-scrollbar p-6 space-y-4 mr-1">
+          <jj-tracker></jj-tracker>
           ${
             this.isConnecting
               ? html`
@@ -358,6 +449,7 @@ export class JoinLobbyModal extends BaseModal {
                 `
               : html`
                   ${this.gameConfig ? this.renderGameConfig() : html``}
+                  ${this.showStoreRow ? html`<lobby-store-row></lobby-store-row>` : nothing}
                   ${
                     this.players.length > 0
                       ? html`
@@ -367,6 +459,7 @@ export class JoinLobbyModal extends BaseModal {
                             .clients=${this.players}
                             .lobbyCreatorClientID=${hostClientID}
                             .currentClientID=${this.currentClientID}
+                            .myFriends=${this.myFriends}
                             .anonymizeNames=${
                               this.gameConfig?.anonymizeNames ?? false
                             }
@@ -374,10 +467,14 @@ export class JoinLobbyModal extends BaseModal {
                             .isPublicGame=${
                               this.gameConfig?.gameType === GameType.Public
                             }
-                            .nationCount=${nationsConfigToSlider(
-                              this.gameConfig?.nations ?? "default",
-                              this.nationCount,
-                            )}
+                            .nationCount=${
+                              this.scenario === null
+                                ? nationsConfigToSlider(
+                                    this.gameConfig?.nations ?? "default",
+                                    this.nationCount,
+                                  )
+                                : 0
+                            }
                           ></lobby-player-view>
                         `
                       : ""
@@ -538,16 +635,33 @@ export class JoinLobbyModal extends BaseModal {
 
   private renderHostedLobbyRow(lobby: PublicGameInfo) {
     const c = lobby.gameConfig;
-    const mapName = c ? (getMapName(c.gameMap) ?? c.gameMap) : "";
-    const thumbnailUrl = c
-      ? assetUrl(
-          `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
-        )
-      : "";
+    // A scenario lobby plays on the scenario's map, so it shows the scenario
+    // rather than the Custom map. Its snapshot has its own settings, so the
+    // lobby's don't apply and get no chips. A custom-map lobby shows its map.
+    const scenario = lobby.scenario;
+    const customMap = c?.customMap;
+    const mapName = scenario
+      ? (publishedScenarioName(scenario.id, () => this.requestUpdate()) ??
+        translateText("scenario_picker.lobby_label"))
+      : customMap
+        ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+          translateText("custom_maps.lobby_label"))
+        : c
+          ? (getMapName(c.gameMap) ?? c.gameMap)
+          : "";
+    const thumbnailUrl = scenario
+      ? scenarioThumbnailUrl(scenario.id, scenario.version)
+      : customMap
+        ? scenarioThumbnailUrl(customMap.id, customMap.version)
+        : c
+          ? assetUrl(
+              `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
+            )
+          : "";
     // Nation count for this map isn't loaded pre-join, so the numeric-nations
     // default comparison is skipped in the row chips.
-    const settings = c ? notableLobbySettings(c, null) : [];
-    const disabledUnitCount = c?.disabledUnits?.length ?? 0;
+    const settings = c && !scenario ? notableLobbySettings(c, null) : [];
+    const disabledUnitCount = scenario ? 0 : (c?.disabledUnits?.length ?? 0);
     // A featured lobby names itself; the map drops to the subtitle so nothing
     // is lost. Interpolated by lit as TEXT, never markup — emoji render because
     // they are ordinary codepoints, and the accent comes from a closed set so a
@@ -741,9 +855,13 @@ export class JoinLobbyModal extends BaseModal {
     this.currentLobbyId = lobbyId;
     // clientID will be assigned by server via lobby_info message
     this.currentClientID = "";
+    this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
     this.gameConfig = null;
     this.players = [];
     this.nationCount = 0;
+    this.scenario = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
     this.lobbyCreatorClientID = null;
@@ -765,6 +883,9 @@ export class JoinLobbyModal extends BaseModal {
     this.stopLobbyUpdates();
     this.currentLobbyId = "";
     this.currentClientID = "";
+    this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
     this.isConnecting = false;
   }
 
@@ -803,7 +924,11 @@ export class JoinLobbyModal extends BaseModal {
     this.players = [];
     this.currentLobbyId = "";
     this.currentClientID = "";
+    this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
     this.nationCount = 0;
+    this.scenario = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
     this.lobbyCreatorClientID = null;
@@ -811,6 +936,8 @@ export class JoinLobbyModal extends BaseModal {
     this.publicQueues = {};
     this.gameStartAlert.reset();
     this.isConnecting = true;
+    this.storeArmDecidedFor = "";
+    this.showStoreRow = false;
   }
 
   private resetBoost() {
@@ -822,7 +949,33 @@ export class JoinLobbyModal extends BaseModal {
     this.insufficientInfo = null;
   }
 
+  // The arm is decided once per lobby per account: a portal sign-in (Auth's
+  // reauthAfterPortalChange) drops the old account's row, and the new
+  // account's arm is decided once its groups publish.
+  private onSessionReauth = () => {
+    this.storeArmDecidedFor = "";
+    this.showStoreRow = false;
+    this.storeArmAwaitsAccount = true;
+  };
+
+  private onExperimentsChanged = () => {
+    if (!this.storeArmAwaitsAccount) return;
+    this.storeArmAwaitsAccount = false;
+    this.requestUpdate();
+  };
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("session-reauth", this.onSessionReauth);
+    document.addEventListener(EXPERIMENTS_CHANGED, this.onExperimentsChanged);
+  }
+
   disconnectedCallback() {
+    document.removeEventListener("session-reauth", this.onSessionReauth);
+    document.removeEventListener(
+      EXPERIMENTS_CHANGED,
+      this.onExperimentsChanged,
+    );
     this.hostedLobbySocket.stop();
     this.clearCountdownTimer();
     this.stopLobbyUpdates();
@@ -864,13 +1017,27 @@ export class JoinLobbyModal extends BaseModal {
 
   private renderGameConfig(): TemplateResult {
     if (!this.gameConfig) return html``;
+    // A scenario's snapshot decides the map and the game's settings.
+    if (this.scenario !== null) {
+      return html`<lobby-scenario-card
+        class="block mb-6"
+        .scenario=${this.scenario}
+      ></lobby-scenario-card>`;
+    }
 
     const c = this.gameConfig;
-    const mapName = getMapName(c.gameMap);
-    const normalizedMap = normaliseMapKey(c.gameMap);
-    const thumbnailUrl = assetUrl(
-      `maps/${encodeURIComponent(normalizedMap)}/thumbnail.webp`,
-    );
+    // A custom map is a published one: its name and thumbnail come from the
+    // API.
+    const customMap = c.customMap;
+    const mapName = customMap
+      ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+        translateText("custom_maps.lobby_label"))
+      : getMapName(c.gameMap);
+    const thumbnailUrl = customMap
+      ? scenarioThumbnailUrl(customMap.id, customMap.version)
+      : assetUrl(
+          `maps/${encodeURIComponent(normaliseMapKey(c.gameMap))}/thumbnail.webp`,
+        );
     const modeSubtitle = getGameModeLabel(c);
 
     const tags = notableLobbySettings(c, this.nationCount).map(
@@ -950,8 +1117,11 @@ export class JoinLobbyModal extends BaseModal {
     }
     this.lobbyStartAt = lobby.startsAt ?? null;
     this.syncCountdownTimer();
+    this.scenario = ("scenario" in lobby ? lobby.scenario : undefined) ?? null;
     if (lobby.gameConfig) {
-      const mapChanged = this.gameConfig?.gameMap !== lobby.gameConfig.gameMap;
+      const mapChanged =
+        this.gameConfig?.gameMap !== lobby.gameConfig.gameMap ||
+        this.gameConfig?.customMap?.hash !== lobby.gameConfig.customMap?.hash;
       this.gameConfig = lobby.gameConfig;
       if (mapChanged) {
         void this.loadNationCount();
@@ -1050,7 +1220,24 @@ export class JoinLobbyModal extends BaseModal {
   // --- Nation count ---
 
   private async loadNationCount() {
-    if (!this.gameConfig) {
+    const customMap = this.gameConfig?.customMap;
+    if (customMap !== undefined) {
+      // The bundle the lobby downloads on lobby info (ClientGameRunner).
+      try {
+        const bundle = await loadLobbyMap(customMap);
+        if (this.gameConfig?.customMap?.hash === customMap.hash) {
+          this.nationCount = bundle.files.manifest.nations.length;
+        }
+      } catch {
+        // The start reports why it failed; no nations to count meanwhile.
+        if (this.gameConfig?.customMap?.hash === customMap.hash) {
+          this.nationCount = 0;
+        }
+      }
+      return;
+    }
+    // A scenario's Custom map has no manifest until its bundle loads.
+    if (!this.gameConfig || this.gameConfig.gameMap === CustomGameMap) {
       this.nationCount = 0;
       return;
     }
@@ -1317,7 +1504,13 @@ export class JoinLobbyModal extends BaseModal {
 
     // This build can replay it, so open the replay viewer if the player
     // turned it on (and it hasn't sent this game back to the classic replay).
-    if (openReplayViewer(lobbyId, parsed.data)) {
+    // A link may name a player to follow (`?player=<publicId>`): their
+    // client id is read from the record as served, which names accounts.
+    const follow = followClientID(
+      archiveData,
+      followParam(window.location.search),
+    );
+    if (openReplayViewer(lobbyId, parsed.data, follow)) {
       this.close();
       return "success";
     }
@@ -1350,7 +1543,8 @@ export class JoinLobbyModal extends BaseModal {
     if (url === null) {
       return false;
     }
-    window.location.href = url;
+    // Keep the player to follow: the shell's build opens the viewer.
+    window.location.href = followingUrl(url, window.location.search);
     return true;
   }
 }

@@ -91,6 +91,8 @@ describe("PlayerInfoOverlay", () => {
     cosmetics: {},
     id: () => "bob",
     smallID: () => 2,
+    // No card: a human the server sent none for.
+    clientID: () => null,
   };
 
   const makeGame = (myPlayer: unknown, isReplay = false) => ({
@@ -501,7 +503,7 @@ describe("PlayerInfoOverlay", () => {
 
       busB.emit(new SpawnBarVisibleEvent(true));
       expect(flatten(overlay.render())).toContain(
-        "calc(7px + var(--game-health-offset, 0px))",
+        "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
 
       disposerB();
@@ -521,7 +523,7 @@ describe("PlayerInfoOverlay", () => {
       expect(overlay["spawnBarVisible"]).toBe(true);
       expect(overlay["immunityBarVisible"]).toBe(true);
       expect(flatten(overlay.render())).toContain(
-        "calc(14px + var(--game-health-offset, 0px))",
+        "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
 
       overlay.dispose();
@@ -530,15 +532,15 @@ describe("PlayerInfoOverlay", () => {
 
       overlay.init();
       expect(flatten(overlay.render())).toContain(
-        "calc(0px + var(--game-health-offset, 0px))",
+        "calc(0px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
       bus.emit(new SpawnBarVisibleEvent(true));
       expect(flatten(overlay.render())).toContain(
-        "calc(7px + var(--game-health-offset, 0px))",
+        "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
       bus.emit(new ImmunityBarVisibleEvent(true));
       expect(flatten(overlay.render())).toContain(
-        "calc(14px + var(--game-health-offset, 0px))",
+        "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
     });
   });

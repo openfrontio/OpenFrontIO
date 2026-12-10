@@ -52,12 +52,6 @@ export class AllianceRequestExecution implements Execution {
         this.requestor.updateRelation(recipient, 100);
         recipient.updateRelation(this.requestor, 100);
 
-        // Automatically remove embargoes only if they were automatically created
-        if (this.requestor.hasEmbargoAgainst(recipient))
-          this.requestor.endTemporaryEmbargo(recipient);
-        if (recipient.hasEmbargoAgainst(this.requestor))
-          recipient.endTemporaryEmbargo(this.requestor);
-
         // Cancel incoming nukes between players
         this.cancelNukesBetweenAlliedPlayers(recipient);
       } else {
@@ -130,7 +124,9 @@ export class AllianceRequestExecution implements Execution {
               targetTile,
               magnitude,
               allySmallIds: new Set([other.smallID()]),
-              threshold: this.mg.config().nukeAllianceBreakThreshold(),
+              threshold: this.mg
+                .config()
+                .nukeAllianceBreakThreshold(unit.type()),
             })
           ) {
             continue;

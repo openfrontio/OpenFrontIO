@@ -16,6 +16,7 @@ import {
   LEVEL_BADGE_MAX_LEVEL,
   LEVEL_BADGE_MAX_PRESTIGE,
 } from "./LevelBadgeWire";
+import { UserMeCardSchema } from "./PlayerCardSchemas";
 
 const RequiredClanTagSchema = ClanTagSchema.unwrap();
 
@@ -623,10 +624,42 @@ const UserSubscriptionSchema = z.object({
   renewalPushedBy: z.string().nullable().optional(),
 });
 
+// A player's place in one past season's frozen standings (the API freezes each
+// ladder's top 250 when a season ends, and their titles come from it).
+export const SeasonResultSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  rank: z.number().int(),
+  // Null for a result staff added by hand: it has a rank but no rating.
+  rating: z.number().nullable(),
+});
+export type SeasonResult = z.infer<typeof SeasonResultSchema>;
+
+// GET /leaderboard/ranked/season/:season?ladder= — a past season's frozen top
+// 250 on one ladder.
+export const SeasonStandingsResponseSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  entries: z.array(
+    z.object({
+      rank: z.number().int(),
+      publicId: z.string(),
+      username: z.string(),
+      rating: z.number(),
+      games: z.number().int(),
+    }),
+  ),
+});
+export type SeasonStandingsResponse = z.infer<
+  typeof SeasonStandingsResponseSchema
+>;
+
 export const UserMeResponseSchema = z.object({
   user: z.object({
     discord: DiscordUserSchema.optional(),
     google: GoogleUserSchema.optional(),
+    // Sign in with Apple. The email may be Apple's private relay address.
+    apple: z.object({ email: z.string().optional() }).optional(),
     email: z.string().optional(),
     steam: SteamUserSchema.optional(),
   }),
@@ -695,6 +728,14 @@ export const UserMeResponseSchema = z.object({
     // null both mean a rename is allowed.
     nextUsernameChangeAt: z.iso.datetime().nullable().optional(),
     flares: z.string().array().optional(),
+    // The scenario editor entitlement (docs/ScenarioEditor.md, "Entitlement"),
+    // computed live by the API with the same rule it gates create and publish
+    // on. Absent on an API that predates it; a malformed value reads as
+    // absent, since the game server parses this response at join.
+    scenarioEditor: z.boolean().optional().catch(undefined),
+    // Past seasons' results, newest first. Absent on an API that predates
+    // seasons; a malformed value reads as absent.
+    seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
     achievements: z.object({
       singleplayerMap: z.array(SingleplayerMapAchievementSchema),
       // Optional with a default rather than required: prod and staging deploy
@@ -746,6 +787,13 @@ export const UserMeResponseSchema = z.object({
     // reads as absent: drift in this cosmetic field must never fail the whole
     // /users/@me parse, which would make the player look signed out.
     progress: ProgressSchema.optional().catch(undefined),
+    // The player card loadout. Null without the card; a malformed one reads
+    // as absent (the game server parses this at join, so it must never fail
+    // the whole parse).
+    card: UserMeCardSchema.nullable().optional().catch(undefined),
+    // "Mute taunts": turns off every card taunt for this player. Fails closed:
+    // a malformed value reads as muted. (Taunts are held back; schema only.)
+    tauntsMuted: z.boolean().optional().catch(true),
     // "Hide my level": true when the player opted out of showing their level
     // to others. They still earn XP and see their own level; the game server
     // then leaves the badge off their lobby roster entry. Optional so an older
@@ -1113,6 +1161,22 @@ export const PurchasePackResponseSchema = z.object({
 });
 export type PurchasePackResponse = z.infer<typeof PurchasePackResponseSchema>;
 
+// GET /shop/colour-set-offers: the player's open colour-set offers. After a
+// player buys their first colour of a pattern, its other colours are 40% off
+// each, or 60% off all together, for 24 hours, in the currency they paid.
+export const ColourSetOfferSchema = z.object({
+  patternName: z.string(),
+  currencyType: z.enum(["hard", "soft"]),
+  // ISO time the offer ends.
+  expiresAt: z.string(),
+  // Colours (palette names) still unowned, sorted.
+  remaining: z.array(z.string()),
+});
+export type ColourSetOffer = z.infer<typeof ColourSetOfferSchema>;
+export const ColourSetOffersResponseSchema = z.object({
+  offers: z.array(ColourSetOfferSchema),
+});
+
 // GET /leaderboard/tribes?page=N — public, ranked by rolling 30-day player
 // reach. Pages are 1-based, 50 per page, capped at page 2 (top 100); the
 // response carries no total or hasMore, so a full page is the only signal
@@ -1318,6 +1382,14 @@ export const PlayerProfileSchema = z.object({
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   ffaRating: PublicFfaRatingSchema.nullable().optional().catch(undefined),
+  // The player's saved card, as /users/@me sends it; null when they own no
+  // card. Read as leniently as there: an unknown stat drops only that
+  // tracker, a null value (win rate under 10 games) keeps it with none, and a
+  // malformed card reads as absent. Optional so responses from an API without
+  // the field still parse (→ the header without a card).
+  card: UserMeCardSchema.nullable().optional().catch(undefined),
+  // Past seasons' results, newest first; absent on an older API.
+  seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
 });
 export type PlayerProfile = z.infer<typeof PlayerProfileSchema>;
 
@@ -1576,6 +1648,96 @@ export const StreamsFeedSchema = z.object({
 });
 export type StreamsFeed = z.infer<typeof StreamsFeedSchema>;
 
+// GET /jinglejam.json: the Jingle Jam (GOSH Charity) homepage banner and lobby tracker.
+// The API works out `mode` from its config and start/end times, so nothing on the
+// client decides when the event starts or ends:
+//   off    — render nothing (disabled, or before the start)
+//   static — banner and Donate, but no total (kill switch, or no total it trusts yet)
+//   live   — total, match bar, live charity streams
+//   ended  — the final total and a thank-you; no Donate, no streams
+// Money is whole pence. `totals` is absent whenever the API can't vouch for a number,
+// so the client never has to show £0 or guess.
+const PenceSchema = z.number().int().nonnegative();
+export const JINGLE_JAM_COPY = [
+  "default",
+  "punish_saturday",
+  "punish_today",
+  "next_milestone",
+  "last_weekend",
+  "last_day",
+] as const;
+export const JingleJamFeedSchema = z.object({
+  mode: z.enum(["off", "static", "live", "ended"]),
+  updatedAt: z.iso.datetime(),
+  // The API's own clock when it built this response. Optional, so an older API
+  // still parses; the client then falls back to its own clock for staleness.
+  servedAt: z.iso.datetime().optional(),
+  // An unknown preset (a newer API) falls back to the default line rather than
+  // failing the whole feed.
+  copy: z.enum(JINGLE_JAM_COPY).catch("default").default("default"),
+  donateUrl: HttpsUrlSchema.optional(),
+  totals: z
+    .object({
+      raisedPence: PenceSchema,
+      tiltifyPence: PenceSchema,
+      packPence: PenceSchema,
+      matchPence: PenceSchema,
+      matchCapPence: PenceSchema,
+      approx: z.boolean().default(false),
+    })
+    .optional(),
+  nextMilestone: z
+    .object({ name: z.string().min(1).max(120), amountPence: PenceSchema })
+    .optional(),
+  pinned: LiveStreamSchema.optional(),
+  liveStreams: z.array(LiveStreamSchema).default([]),
+  rewards: z
+    .array(
+      z.object({ name: z.string().min(1).max(120), amountPence: PenceSchema }),
+    )
+    .default([]),
+  // The GOSH Charity packs players get by choosing a Tiltify reward (never sold in
+  // the store). Present only while the API has them turned on and the event is live;
+  // optional, so an older API still parses. Not the same as `rewards` above, which is
+  // Tiltify's own rewards list for display.
+  packRewards: z
+    .object({
+      tiers: z
+        .array(
+          z.object({
+            id: z.enum(["pattern", "title", "bundle"]),
+            amountPence: PenceSchema,
+          }),
+        )
+        .min(1)
+        .max(3),
+    })
+    .optional()
+    // A malformed block (a newer API's tier id, say) drops the button, never the feed.
+    .catch(undefined),
+});
+export type JingleJamFeed = z.infer<typeof JingleJamFeedSchema>;
+export type JingleJamPackTier = NonNullable<
+  JingleJamFeed["packRewards"]
+>["tiers"][number];
+
+// POST /jinglejam/relay { tier }: a Tiltify donate link carrying a relay key the API
+// made for this player and tier, so the donation's webhook can be matched to them.
+export const JingleJamRelayResponseSchema = z.object({ url: HttpsUrlSchema });
+
+// GET /jinglejam/rewards/@me: the tiers already granted to this player, and those whose
+// donation has arrived but isn't granted yet. Tiers are plain strings so a tier this
+// client doesn't know is skipped rather than failing the whole answer.
+const JingleJamTierEventSchema = z.object({
+  tier: z.string().max(40),
+  at: z.string().max(40),
+});
+export const JingleJamMyRewardsSchema = z.object({
+  granted: z.array(JingleJamTierEventSchema).default([]),
+  pending: z.array(JingleJamTierEventSchema).default([]),
+});
+export type JingleJamMyRewards = z.infer<typeof JingleJamMyRewardsSchema>;
+
 // ---------------------------------------------------------------------------
 // POST /payments/checkout — the single, rail-agnostic checkout endpoint that
 // replaced the two legacy Stripe-only ones. It serves both the Stripe (web)
@@ -1731,8 +1893,38 @@ export const StorePlacementSubTabSchema = z.enum([
   "patterns",
   "flags",
   "crowns",
+  // Player card items.
+  "card",
 ]);
 export type StorePlacementSubTab = z.infer<typeof StorePlacementSubTabSchema>;
+// The Inventory's tabs: its In game categories, and its Player card tab.
+export const StorePlacementInventorySubTabSchema = z.enum([
+  "skins",
+  "flags",
+  "crowns",
+  "effects",
+  "card",
+]);
+export type StorePlacementInventorySubTab = z.infer<
+  typeof StorePlacementInventorySubTabSchema
+>;
+// The Featured tab's sections. Featured is a kind of its own, not a tab: the
+// section says which slot an item was seen or bought in. The client never
+// sends `{ kind: "tab", tab: "featured" }`. Mirrors the API's copy.
+export const StorePlacementFeaturedSectionSchema = z.enum([
+  "deal",
+  "starter",
+  "new",
+  "sale",
+  // The tiled layout's Daily picks and Plutonium rows (the
+  // store_featured_layout ui test). The API takes them once infra ships them;
+  // before that the placement is dropped and the purchase goes through.
+  "picks",
+  "packs",
+]);
+export type StorePlacementFeaturedSection = z.infer<
+  typeof StorePlacementFeaturedSectionSchema
+>;
 
 export const StorePlacementSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -1743,21 +1935,110 @@ export const StorePlacementSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("flash") }),
   z.object({ kind: z.literal("affiliate") }),
   z.object({ kind: z.literal("post_game") }),
+  // "Get {name}'s look" on the eliminated-by screen.
+  z.object({ kind: z.literal("card_loadout") }),
+  // The Inventory's buy dialog.
+  z.object({
+    kind: z.literal("inventory"),
+    subTab: StorePlacementInventorySubTabSchema,
+  }),
+  z.object({
+    kind: z.literal("featured"),
+    section: StorePlacementFeaturedSectionSchema,
+  }),
+  // The store row in the join lobby modal (the lobby_store ui experiment).
+  z.object({ kind: z.literal("join_lobby") }),
 ]);
 export type StorePlacement = z.infer<typeof StorePlacementSchema>;
+
+// How the player got into the store. "nav" is the menu's Store button,
+// "link" a store URL with no entry point (a reload, a shared or typed link).
+// Mirrors the API's StoreOpenSourceSchema, which keeps an entry point it
+// doesn't know as "other".
+export const StoreOpenSourceSchema = z.enum([
+  "nav",
+  "news_banner",
+  "insufficient_currency",
+  "purchase_nudge",
+  "resume_purchase",
+  "inventory",
+  "equipped",
+  "subscription",
+  "username",
+  "host_lobby",
+  "matchmaking",
+  "clan",
+  "affiliate_link",
+  "link",
+  "other",
+]);
+export type StoreOpenSource = z.infer<typeof StoreOpenSourceSchema>;
 
 export const StoreEventsBodySchema = z.object({
   platform: z.enum(["web", "steam", "crazygames"]),
   events: z
     .array(
-      z.object({
-        type: z.enum(["impression", "click"]),
-        item: z.string().min(1).max(120),
-        placement: StorePlacementSchema,
-      }),
+      z.union([
+        // One store opening. StoreTracker sends these in requests of their
+        // own, so an API that predates them rejects only those.
+        z.object({ type: z.literal("open"), source: StoreOpenSourceSchema }),
+        z.object({
+          type: z.enum(["impression", "click"]),
+          item: z.string().min(1).max(120),
+          placement: StorePlacementSchema,
+        }),
+      ]),
     )
     .min(1)
     // The API's limit per request; StoreTracker splits its queue to fit.
     .max(50),
 });
 export type StoreEventsBody = z.infer<typeof StoreEventsBodySchema>;
+
+// Store experiments (infra lib/Experiments.ts). GET /users/@me/experiments:
+// the signed-in player's test groups, and the catalog cohort to fetch
+// cosmetics.json with (null: the plain catalog). Lenient on surfaces and
+// params, so a test on a surface this build doesn't know never fails the
+// parse: the client only acts on the surfaces it knows.
+export const ExperimentsResponseSchema = z.object({
+  assignments: z.array(
+    z.object({
+      key: z.string(),
+      surface: z.string(),
+      variant: z.string(),
+      counted: z.boolean(),
+      params: z.record(z.string(), z.unknown()).optional(),
+    }),
+  ),
+  catalogCohort: z.string().nullable(),
+});
+export type ExperimentsResponse = z.infer<typeof ExperimentsResponseSchema>;
+export type ExperimentAssignment = ExperimentsResponse["assignments"][number];
+
+// POST /users/@me/experiments/exposures: the player saw the tested thing, in
+// the variant the client rendered. Steam never sends one. "ui" is a ui test's
+// spot (infra docs/ui-experiments.md), sent in every arm, control included.
+export const ExperimentExposureSurfaceSchema = z.enum([
+  "store_flash",
+  "home_banner",
+  "ui",
+]);
+export type ExperimentExposureSurface = z.infer<
+  typeof ExperimentExposureSurfaceSchema
+>;
+export const ExperimentExposureBodySchema = z.object({
+  platform: z.enum(["web", "crazygames"]),
+  exposures: z
+    .array(
+      z.object({
+        key: z.string(),
+        variant: z.string(),
+        surface: ExperimentExposureSurfaceSchema,
+      }),
+    )
+    .min(1)
+    .max(10),
+});
+export type ExperimentExposureBody = z.infer<
+  typeof ExperimentExposureBodySchema
+>;

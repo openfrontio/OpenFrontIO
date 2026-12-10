@@ -1,11 +1,13 @@
 import { GameType } from "@openfront/engine-api/game/GameTypes";
 import { GameStartInfo } from "@openfront/engine-api/Schemas";
+import { ServerLobbyInfoMessage } from "@openfront/shared/WireSchemas";
 import { Client } from "../../src/server/Client";
 import { GameServer } from "../../src/server/GameServer";
 import { NameVisibility } from "../../src/server/NameVisibility";
 import {
   makeClient as harnessClient,
   mockLogger,
+  mockWsOf,
 } from "../util/GameServerHarness";
 import { testGameConfig } from "../util/Wire";
 
@@ -186,11 +188,14 @@ describe("anonymizeNames: pinned teammates see each other (lobby)", () => {
     ).toBeUndefined();
   });
 
-  it("still gives the viewer their OWN clanTag and friends", () => {
-    // The teammate narrowing must not regress the pre-existing self reveal.
+  it("still gives the viewer their OWN clanTag, and never includes friends on any LobbyClient", () => {
+    // The teammate narrowing must not regress the pre-existing self reveal,
+    // while friends are never placed on LobbyClient entries.
     const info = makeGame(TEAMS).gameInfo("bob");
     expect(byId(info, "bob").clanTag).toBe("BBB");
-    expect(byId(info, "bob").friends).toEqual(["carol"]);
+    for (const c of info.clients ?? []) {
+      expect("friends" in c).toBe(false);
+    }
   });
 
   it("hides everyone when the game is not matchmade", () => {
@@ -222,8 +227,12 @@ describe("anonymizeNames: pinned teammates see each other (lobby)", () => {
 // as in AnonymizeNames.test.ts, and shaped by a NameVisibility over the same
 // roster and pins the game has. clanTag and friends are populated so the
 // "blank for everyone" assertion is meaningful.
-function withStartInfo(matchmakingTeams?: string[][]) {
+function withStartInfo(
+  matchmakingTeams?: string[][],
+  reveals: { nameReveals?: string[]; nameRevealPublicIds?: string[] } = {},
+) {
   const game = makeGame(matchmakingTeams);
+  Object.assign(game.gameConfig, reveals);
   const names = new NameVisibility({
     gameID: "g1",
     config: () => game.gameConfig,
@@ -241,12 +250,14 @@ function withStartInfo(matchmakingTeams?: string[][]) {
       username: "AliceReal",
       clanTag: "AAA",
       friends: ["bob"],
+      card: { background: "bg_a", trackers: [], publicId: "pub-alice" },
     },
     {
       clientID: "bob",
       username: "BobReal",
       clanTag: "BBB",
       friends: ["carol"],
+      card: { background: "bg_b", trackers: [], publicId: "pub-bob" },
     },
     { clientID: "carol", username: "CarolReal", clanTag: "CCC", friends: [] },
     { clientID: "dave", username: "DaveReal", clanTag: "DDD", friends: [] },
@@ -285,14 +296,137 @@ describe("anonymizeNames: pinned teammates in the IN-GAME start payload", () => 
     }
   });
 
-  it("keeps clanTag null and friends undefined for EVERY player", () => {
-    // These feed assignTeams. A per-viewer difference here desyncs the clients,
-    // which is why the in-game payload blanks them for everyone regardless of
-    // who can see whose name.
+  it("keeps friends undefined for everyone and clanTag null for teammates and opponents", () => {
+    // Friends are never sent on the wire. In-game clanTag matches lobbyClients:
+    // the viewer keeps their own tag when safe (FFA / resolved teamIndex),
+    // while teammates (teammate-only reveal) and opponents receive null.
     const info = withStartInfo(TEAMS).startInfoFor("alice");
-    for (const id of ["alice", "bob", "carol", "dave"]) {
+    expect(player(info, "alice").clanTag).toBe("AAA");
+    expect(player(info, "alice").friends).toBeUndefined();
+    for (const id of ["bob", "carol", "dave"]) {
       expect(player(info, id).clanTag).toBeNull();
       expect(player(info, id).friends).toBeUndefined();
     }
+  });
+
+  it("shows a teammate's card WITHOUT their publicId", () => {
+    // The publicId opens the teammate's whole profile (clans, Discord, game
+    // history): more than the identity needed to coordinate.
+    const info = withStartInfo(TEAMS).startInfoFor("alice");
+    const card = player(info, "bob").card;
+    expect(card.background).toBe("bg_b");
+    expect(card).not.toHaveProperty("publicId");
+  });
+
+  it("still gives the viewer their OWN card in full", () => {
+    const info = withStartInfo(TEAMS).startInfoFor("alice");
+    expect(player(info, "alice").card.publicId).toBe("pub-alice");
+  });
+
+  it("gives the opposing team no card at all", () => {
+    const info = withStartInfo(TEAMS).startInfoFor("carol");
+    expect(player(info, "alice").card).toBeUndefined();
+    expect(player(info, "bob").card).toBeUndefined();
+  });
+
+  it("a host-granted reveal keeps the full card, publicId included", () => {
+    // nameReveals / nameRevealPublicIds carry the full identity (the wider
+    // reveal); only a teammate-only reveal drops the publicId.
+    const byClient = withStartInfo(TEAMS, { nameReveals: ["carol"] });
+    expect(player(byClient.startInfoFor("carol"), "bob").card.publicId).toBe(
+      "pub-bob",
+    );
+    const byPublicId = withStartInfo(TEAMS, {
+      nameRevealPublicIds: ["dave-pub"],
+    });
+    expect(player(byPublicId.startInfoFor("dave"), "alice").card.publicId).toBe(
+      "pub-alice",
+    );
+    // A host-granted viewer on the same team still gets it: the wider reveal
+    // wins over the teammate one.
+    const teammate = withStartInfo(TEAMS, { nameReveals: ["alice"] });
+    expect(player(teammate.startInfoFor("alice"), "bob").card.publicId).toBe(
+      "pub-bob",
+    );
+  });
+});
+
+describe("broadcastLobbyInfo: myFriends delivery", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  function makeBroadcastGame(opts: {
+    anonymizeNames: boolean;
+    nameReveals?: string[];
+    nameRevealPublicIds?: string[];
+  }) {
+    const game = new GameServer({
+      id: "g2",
+      log: mockLogger(),
+      createdAt: Date.now(),
+      gameConfig: testGameConfig({
+        gameType: GameType.Private,
+        anonymizeNames: opts.anonymizeNames,
+        nameReveals: opts.nameReveals ?? [],
+        nameRevealPublicIds: opts.nameRevealPublicIds ?? [],
+      }),
+      creatorPersistentID: "alice-pid",
+    });
+    const clients = roster();
+    clients.forEach((c) => game.joinClient(c));
+    vi.advanceTimersByTime(1000);
+    const lastLobbyInfo = (c: Client) => {
+      const msgs = mockWsOf(c)
+        .sent()
+        .filter((m): m is ServerLobbyInfoMessage => m.type === "lobby_info");
+      return msgs[msgs.length - 1];
+    };
+    return { clients, lastLobbyInfo };
+  }
+
+  it("omits myFriends when anonymizeNames is true and viewer is not granted", () => {
+    const { clients, lastLobbyInfo } = makeBroadcastGame({
+      anonymizeNames: true,
+    });
+    for (const c of clients) {
+      expect(lastLobbyInfo(c).myFriends).toBeUndefined();
+    }
+  });
+
+  it("delivers myFriends when anonymizeNames is true and viewer is granted via nameReveals or nameRevealPublicIds", () => {
+    const byIdGame = makeBroadcastGame({
+      anonymizeNames: true,
+      nameReveals: ["bob"],
+    });
+    expect(byIdGame.lastLobbyInfo(byIdGame.clients[1]).myFriends).toEqual([
+      "carol",
+    ]);
+    expect(
+      byIdGame.lastLobbyInfo(byIdGame.clients[0]).myFriends,
+    ).toBeUndefined();
+
+    const byPubGame = makeBroadcastGame({
+      anonymizeNames: true,
+      nameRevealPublicIds: ["bob-pub"],
+    });
+    expect(byPubGame.lastLobbyInfo(byPubGame.clients[1]).myFriends).toEqual([
+      "carol",
+    ]);
+    expect(
+      byPubGame.lastLobbyInfo(byPubGame.clients[0]).myFriends,
+    ).toBeUndefined();
+  });
+
+  it("delivers myFriends to self only when anonymizeNames is false", () => {
+    const { clients, lastLobbyInfo } = makeBroadcastGame({
+      anonymizeNames: false,
+    });
+    expect(lastLobbyInfo(clients[1]).myFriends).toEqual(["carol"]);
+    expect(lastLobbyInfo(clients[0]).myFriends).toBeUndefined();
+    expect(lastLobbyInfo(clients[2]).myFriends).toBeUndefined();
+    expect(lastLobbyInfo(clients[3]).myFriends).toBeUndefined();
   });
 });

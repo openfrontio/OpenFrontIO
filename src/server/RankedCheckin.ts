@@ -24,8 +24,16 @@ import { ServerEnv } from "./ServerEnv";
 // Games already assigned or running are untouched by this: the gate only
 // decides whether to make a NEW offer.
 
-export const RANKED_MODES = ["1v1", "2v2", "clanwars"] as const;
-export type RankedMode = (typeof RANKED_MODES)[number];
+// Every matchmaking queue this worker checks in for: the rated ones and the
+// casual (unrated) 1v1/2v2, which the API opens only at peak hours.
+export const MATCHMAKING_MODES = [
+  "1v1",
+  "2v2",
+  "clanwars",
+  "casual1v1",
+  "casual2v2",
+] as const;
+export type MatchmakingMode = (typeof MATCHMAKING_MODES)[number];
 
 // How long a single check-in may hang before we abort and come round again.
 // The endpoint is a long poll, so a request pending for most of this is the
@@ -155,7 +163,7 @@ function buildSiteField(): { site?: string } {
  * the real loop awkward to drive, not the body.
  */
 export async function rankedCheckinPass(
-  mode: RankedMode,
+  mode: MatchmakingMode,
   gate: RankedCheckinGate,
   deps: RankedCheckinDeps,
 ): Promise<void> {
@@ -225,8 +233,11 @@ export async function rankedCheckinPass(
         createClanWarsGame(gameId, parsed.success ? parsed.data : null, deps);
         return;
       }
+      const ranked = mode === "1v1" || mode === "2v2";
       const baseConfig =
-        mode === "2v2" ? playlist.get2v2Config() : playlist.get1v1Config();
+        mode === "2v2" || mode === "casual2v2"
+          ? playlist.get2v2Config({ ranked })
+          : playlist.get1v1Config({ ranked });
       const game = gm.createGame(
         gameId,
         parsed.success
@@ -236,6 +247,8 @@ export async function rankedCheckinPass(
         Date.now() + MATCH_START_DEADLINE_MS,
         undefined,
         parsed.success ? parsed.data.teams : undefined,
+        undefined,
+        true,
       );
       if (game === null) {
         log.warn(`Failed to create matchmaking game ${gameId}`);
@@ -291,7 +304,7 @@ function createClanWarsGame(
  */
 export function startRankedCheckinLoops(deps: RankedCheckinDeps): void {
   const gate = new RankedCheckinGate(deps.isActive, deps.log);
-  for (const mode of RANKED_MODES) {
+  for (const mode of MATCHMAKING_MODES) {
     startPolling(
       async () => rankedCheckinPass(mode, gate, deps),
       CHECKIN_INTERVAL_MS + Math.random() * CHECKIN_JITTER_MS,

@@ -1,17 +1,18 @@
 import {
   ColoredTeams,
-  Duos,
   GameMode,
   HumansVsNations,
   PlayerInfo,
   PlayerType,
-  Quads,
   Team,
-  Trios,
   formatPlayerDisplayName,
 } from "@openfront/engine-api/game/GameTypes";
 import { ClientID, TeamCountConfig } from "@openfront/engine-api/Schemas";
-import { assignTeamsLobbyPreview } from "@openfront/engine-lib/game/TeamAssignment";
+import {
+  assignTeamsLobbyPreview,
+  namedTeamSize,
+} from "@openfront/engine-lib/game/TeamAssignment";
+import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import {
   type LevelBadge,
   unpackLevelBadge,
@@ -20,7 +21,9 @@ import { createRandomName } from "@openfront/shared/SharedUtil";
 import { ClientInfo } from "@openfront/shared/WireSchemas";
 import { LitElement, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { ifDefined } from "lit/directives/if-defined.js";
 import { repeat } from "lit/directives/repeat.js";
+import { fetchCosmetics, getCachedCosmetics } from "../Cosmetics";
 import {
   ownHiddenLevelBadge,
   refreshOwnHiddenLevelBadge,
@@ -32,6 +35,11 @@ import {
   resolveTeamClanTag,
   translateText,
 } from "../Utils";
+import { CardCatalogueRequest } from "./card/CardCatalogueRequest";
+import {
+  loadedCardBackgroundUrl,
+  stillBackdropStyle,
+} from "./card/StillCardBackdrop";
 import "./LevelBadge";
 
 function sameBadge(
@@ -67,6 +75,7 @@ export class LobbyTeamView extends LitElement {
   @property({ type: Function }) onToggleNameReveal?: (clientID: string) => void;
   @property({ type: Array }) nameReveals: string[] = [];
   @property({ type: Boolean }) anonymizeNames: boolean = false;
+  @property({ type: Array }) myFriends: ClientID[] = [];
   @property({ type: Number }) nationCount: number = 0;
   @property({ type: Boolean }) isPublicGame: boolean = false;
 
@@ -81,6 +90,17 @@ export class LobbyTeamView extends LitElement {
   // off their roster entry, but they still see their own level.
   @state() private _ownHiddenBadge: LevelBadge | undefined =
     ownHiddenLevelBadge();
+  // The catalogue, to resolve a stamped card background's image. Null until
+  // loaded; tags show without a background until then.
+  @state() private _cosmetics: Cosmetics | null = getCachedCosmetics();
+  private _catalogueRequest = new CardCatalogueRequest(
+    () => fetchCosmetics(),
+    (cosmetics) => {
+      this._cosmetics = cosmetics;
+    },
+  );
+  // Re-render once a tag's background image has loaded.
+  private readonly _onArtLoaded = () => this.requestUpdate();
 
   // Spectators are in the lobby roster (flagged) but hold no seat and never
   // reach the simulation — so the count header, the team preview and both
@@ -107,13 +127,15 @@ export class LobbyTeamView extends LitElement {
 
   willUpdate(changedProperties: Map<string, any>) {
     if (
-      changedProperties.has("clients") ||
-      changedProperties.has("currentClientID")
+      changedProperties.has("clients") &&
+      this._cosmetics === null &&
+      this.clients.some((c) => c.cardBackground !== undefined)
     ) {
-      const self = this.currentClientID
-        ? this.clients.find((c) => c.clientID === this.currentClientID)
-        : undefined;
-      this._viewerFriends = new Set(self?.friends ?? []);
+      // A failed fetch is tried again on a later roster update.
+      this._catalogueRequest.request();
+    }
+    if (changedProperties.has("myFriends")) {
+      this._viewerFriends = new Set(this.myFriends ?? []);
     }
     // On joining and on every roster update, so a visibility change made in
     // the account settings shows by the next lobby_info. From the memoised
@@ -138,7 +160,10 @@ export class LobbyTeamView extends LitElement {
       changedProperties.has("clients") ||
       changedProperties.has("teamCount") ||
       changedProperties.has("nationCount") ||
-      changedProperties.has("isPublicGame")
+      changedProperties.has("isPublicGame") ||
+      changedProperties.has("myFriends") ||
+      changedProperties.has("currentClientID") ||
+      changedProperties.has("anonymizeNames")
     ) {
       const teamsList = this.getTeamList();
       this.computeTeamPreview(teamsList);
@@ -216,20 +241,7 @@ export class LobbyTeamView extends LitElement {
           ${repeat(
             spectators,
             (c) => c.clientID ?? c.username,
-            (client) =>
-              html`<span
-                class="player-tag ${
-                  this.isCurrentPlayer(client) ? "current-player" : ""
-                }"
-              >
-                <span class="text-white"
-                  >${this.renderLevelBadge(
-                    client,
-                    false,
-                  )}${this.getClientDisplayName(client)}
-                  ${this.renderVerifiedBadge(client)}</span
-                >
-              </span>`,
+            (client) => this.renderPlayerChip(client),
           )}
         </div>
       </div>
@@ -240,6 +252,118 @@ export class LobbyTeamView extends LitElement {
     return this;
   }
 
+  private renderTeamRowControls(client: ClientInfo, displayName: string) {
+    return html`${this.renderRevealToggle(client.clientID)}${
+      client.clientID === this.lobbyCreatorClientID
+        ? html`<span class="ml-2 text-[11px] text-green-300"
+            >(${translateText("host_modal.host_badge")})</span
+          >`
+        : this.onKickPlayer
+          ? html`<button
+              class="remove-player-btn ml-2"
+              @click=${() => this.onKickPlayer?.(client.clientID)}
+              aria-label=${translateText("host_modal.remove_player", {
+                username: displayName,
+              })}
+            >
+              <svg
+                class="h-2.5 w-2.5 stroke-white"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+              >
+                <line x1="4" y1="4" x2="12" y2="12" />
+                <line x1="12" y1="4" x2="4" y2="12" />
+              </svg>
+            </button>`
+          : html``
+    }`;
+  }
+
+  private renderTeamPlayerRow(
+    client: ClientInfo,
+    badgeSlot: boolean,
+    withControls: boolean,
+  ) {
+    const displayName = this.getClientDisplayName(client);
+    const activeClass = this.isCurrentPlayer(client)
+      ? "bg-malibu-blue/20 border-sky-500/40"
+      : "bg-gray-700/70 border-transparent";
+    if (!withControls) {
+      return html`<div
+        class="px-2 py-1 rounded-sm mb-1 text-xs text-white border break-words ${activeClass}"
+        style=${ifDefined(this.tagBackdrop(client))}
+      >
+        ${this.renderLevelBadge(client, badgeSlot)}${displayName}
+        ${this.renderVerifiedBadge(client)} ${this.renderFriendBadge(client)}
+      </div>`;
+    }
+    return html`<div
+      class="px-2 py-1 rounded-sm mb-1 text-xs text-white border break-words flex items-center justify-between ${activeClass}"
+      style=${ifDefined(this.tagBackdrop(client))}
+    >
+      <span class="flex items-center gap-1 min-w-0">
+        ${this.renderLevelBadge(client, badgeSlot)}<span
+          class="truncate text-white"
+          >${displayName}</span
+        >
+        ${this.renderVerifiedBadge(client)} ${this.renderFriendBadge(client)}
+      </span>
+      ${this.renderTeamRowControls(client, displayName)}
+    </div>`;
+  }
+
+  private renderAssignedTeamsColumn(
+    active: TeamPreviewData[],
+    empty: TeamPreviewData[],
+    teamsHidden: boolean,
+  ) {
+    return html`<div class="flex-1 flex flex-col gap-3 md:gap-4 md:pr-1">
+      <div>
+        <div class="font-semibold text-gray-200 mb-1 text-sm">
+          ${translateText("host_modal.assigned_teams")}
+        </div>
+        ${
+          teamsHidden
+            ? html`<div
+                class="bg-gray-800/80 border border-gray-700 rounded-xl p-4 text-xs italic text-gray-400"
+              >
+                ${translateText("host_modal.teams_hidden_anonymized")}
+              </div>`
+            : html`<div
+                class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2 md:gap-3"
+              >
+                ${repeat(
+                  active,
+                  (p) => p.team,
+                  (preview) => this.renderTeamCard(preview, false),
+                )}
+              </div>`
+        }
+      </div>
+      ${
+        !teamsHidden && empty.length > 0
+          ? html`<div>
+              <div class="font-semibold text-gray-200 mb-1 text-sm">
+                ${translateText("host_modal.empty_teams")}
+              </div>
+              <div
+                class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2 md:gap-3"
+              >
+                ${repeat(
+                  empty,
+                  (p) => p.team,
+                  (preview) => this.renderTeamCard(preview, true),
+                )}
+              </div>
+            </div>`
+          : html``
+      }
+    </div>`;
+  }
+
   private renderTeamMode() {
     const active = this.teamPreview.filter(
       (t) => t.players.length > 0 || t.team === ColoredTeams.Nations,
@@ -247,6 +371,7 @@ export class LobbyTeamView extends LitElement {
     const empty = this.teamPreview.filter(
       (t) => t.players.length === 0 && t.team !== ColoredTeams.Nations,
     );
+    const teamsHidden = this.anonymizeNames && this.teamPreview.length === 0;
     const listSlot = this.anyVisibleLevelBadge(this.activePlayers);
     return html` <div
       class="flex flex-col md:flex-row gap-3 md:gap-4 items-stretch"
@@ -260,53 +385,10 @@ export class LobbyTeamView extends LitElement {
         ${repeat(
           this.activePlayers,
           (c) => c.clientID ?? c.username,
-          (client) => {
-            const displayName = this.getClientDisplayName(client);
-            return html`<div
-              class="px-2 py-1 rounded-sm mb-1 text-xs text-white border break-words
-                ${
-                this.isCurrentPlayer(client)
-                  ? "bg-malibu-blue/20 border-sky-500/40"
-                  : "bg-gray-700/70 border-transparent"
-              }"
-            >
-              ${this.renderLevelBadge(client, listSlot)}${displayName}
-              ${this.renderVerifiedBadge(client)}
-              ${this.renderFriendBadge(client)}
-            </div>`;
-          },
+          (client) => this.renderTeamPlayerRow(client, listSlot, teamsHidden),
         )}
       </div>
-      <div class="flex-1 flex flex-col gap-3 md:gap-4 md:pr-1">
-        <div>
-          <div class="font-semibold text-gray-200 mb-1 text-sm">
-            ${translateText("host_modal.assigned_teams")}
-          </div>
-          <div class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2 md:gap-3">
-            ${repeat(
-              active,
-              (p) => p.team,
-              (preview) => this.renderTeamCard(preview, false),
-            )}
-          </div>
-        </div>
-        <div>
-          ${
-            empty.length > 0
-              ? html`<div class="font-semibold text-gray-200 mb-1 text-sm">
-                  ${translateText("host_modal.empty_teams")}
-                </div>`
-              : ""
-          }
-          <div class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2 md:gap-3">
-            ${repeat(
-              empty,
-              (p) => p.team,
-              (preview) => this.renderTeamCard(preview, true),
-            )}
-          </div>
-        </div>
-      </div>
+      ${this.renderAssignedTeamsColumn(active, empty, teamsHidden)}
     </div>`;
   }
 
@@ -325,52 +407,53 @@ export class LobbyTeamView extends LitElement {
     </button>`;
   }
 
+  private renderPlayerChip(client: ClientInfo) {
+    const displayName = this.getClientDisplayName(client);
+    return html`<span
+      class="player-tag ${this.isCurrentPlayer(client) ? "current-player" : ""}"
+      style=${ifDefined(this.tagBackdrop(client))}
+    >
+      <span class="text-white"
+        >${this.renderLevelBadge(client, false)}${displayName}
+        ${this.renderVerifiedBadge(client)}
+        ${this.renderFriendBadge(client)}</span
+      >
+      ${this.renderRevealToggle(client.clientID)}
+      ${
+        client.clientID === this.lobbyCreatorClientID
+          ? html`<span class="host-badge"
+              >(${translateText("host_modal.host_badge")})</span
+            >`
+          : this.onKickPlayer
+            ? html`<button
+                class="remove-player-btn"
+                @click=${() => this.onKickPlayer?.(client.clientID)}
+                aria-label=${translateText("host_modal.remove_player", {
+                  username: displayName,
+                })}
+              >
+                <svg
+                  class="h-2.5 w-2.5 stroke-white"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                >
+                  <line x1="4" y1="4" x2="12" y2="12" />
+                  <line x1="12" y1="4" x2="4" y2="12" />
+                </svg>
+              </button>`
+            : html``
+      }
+    </span>`;
+  }
+
   private renderFreeForAll() {
     return html`${repeat(
       this.activePlayers,
       (c) => c.clientID ?? c.username,
-      (client) => {
-        const displayName = this.getClientDisplayName(client);
-        return html`<span
-          class="player-tag ${
-            this.isCurrentPlayer(client) ? "current-player" : ""
-          }"
-        >
-          <span class="text-white"
-            >${this.renderLevelBadge(client, false)}${displayName}
-            ${this.renderVerifiedBadge(client)}
-            ${this.renderFriendBadge(client)}</span
-          >
-          ${this.renderRevealToggle(client.clientID)}
-          ${
-            client.clientID === this.lobbyCreatorClientID
-              ? html`<span class="host-badge"
-                  >(${translateText("host_modal.host_badge")})</span
-                >`
-              : this.onKickPlayer
-                ? html`<button
-                    class="remove-player-btn"
-                    @click=${() => this.onKickPlayer?.(client.clientID)}
-                    aria-label=${translateText("host_modal.remove_player", {
-                      username: displayName,
-                    })}
-                  >
-                    <svg
-                      class="h-2.5 w-2.5 stroke-white"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.5"
-                      stroke-linecap="round"
-                    >
-                      <line x1="4" y1="4" x2="12" y2="12" />
-                      <line x1="12" y1="4" x2="4" y2="12" />
-                    </svg>
-                  </button>`
-                : html``
-          }
-        </span>`;
-      },
+      (client) => this.renderPlayerChip(client),
     )} `;
   }
 
@@ -434,6 +517,7 @@ export class LobbyTeamView extends LitElement {
                           ? "bg-malibu-blue/20 border-sky-500/40"
                           : "bg-gray-700/70 border-transparent"
                       }"
+                      style=${ifDefined(this.tagBackdrop(p))}
                     >
                       <span class="flex items-center gap-1 min-w-0">
                         ${this.renderLevelBadge(p, badgeSlot)}
@@ -441,37 +525,7 @@ export class LobbyTeamView extends LitElement {
                         ${this.renderVerifiedBadge(p)}
                         ${this.renderFriendBadge(p)}
                       </span>
-                      ${this.renderRevealToggle(p.clientID)}
-                      ${
-                        p.clientID === this.lobbyCreatorClientID
-                          ? html`<span class="ml-2 text-[11px] text-green-300"
-                              >(${translateText("host_modal.host_badge")})</span
-                            >`
-                          : this.onKickPlayer
-                            ? html`<button
-                                class="remove-player-btn ml-2"
-                                @click=${() => this.onKickPlayer?.(p.clientID)}
-                                aria-label=${translateText(
-                                  "host_modal.remove_player",
-                                  {
-                                    username: displayName,
-                                  },
-                                )}
-                              >
-                                <svg
-                                  class="h-2.5 w-2.5 stroke-white"
-                                  viewBox="0 0 16 16"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  stroke-width="2.5"
-                                  stroke-linecap="round"
-                                >
-                                  <line x1="4" y1="4" x2="12" y2="12" />
-                                  <line x1="12" y1="4" x2="4" y2="12" />
-                                </svg>
-                              </button>`
-                            : html``
-                      }
+                      ${this.renderTeamRowControls(p, displayName)}
                     </div>`;
                   },
                 )
@@ -494,9 +548,13 @@ export class LobbyTeamView extends LitElement {
     if (typeof config === "number") {
       numTeams = Math.max(2, config);
     } else {
-      const divisor =
-        config === Duos ? 2 : config === Trios ? 3 : config === Quads ? 4 : 2;
+      const divisor = namedTeamSize(config) ?? 2;
       numTeams = Math.max(2, Math.ceil(playerCount / divisor));
+    }
+    for (const c of this.activePlayers) {
+      if (c.teamIndex !== undefined && c.teamIndex + 1 > numTeams) {
+        numTeams = c.teamIndex + 1;
+      }
     }
 
     if (numTeams < 8) {
@@ -523,15 +581,19 @@ export class LobbyTeamView extends LitElement {
     }
   }
 
+  private clearTeamPreviewState() {
+    this.teamPreview = [];
+    this.teamMaxSize = 0;
+    this._teamClanTags.clear();
+    if (this._clanUpdateTimeout !== null) {
+      window.clearTimeout(this._clanUpdateTimeout);
+      this._clanUpdateTimeout = null;
+    }
+  }
+
   private computeTeamPreview(teams: Team[] = []) {
     if (this.gameMode !== GameMode.Team) {
-      this.teamPreview = [];
-      this.teamMaxSize = 0;
-      this._teamClanTags.clear();
-      if (this._clanUpdateTimeout !== null) {
-        window.clearTimeout(this._clanUpdateTimeout);
-        this._clanUpdateTimeout = null;
-      }
+      this.clearTeamPreviewState();
       return;
     }
 
@@ -546,43 +608,63 @@ export class LobbyTeamView extends LitElement {
       return;
     }
 
-    const players = this.activePlayers.map(
-      (c) =>
-        new PlayerInfo(
-          c.username,
-          PlayerType.Human,
-          c.clientID,
-          c.clientID,
-          false,
-          c.clanTag,
-          c.friends ?? [],
-          c.teamIndex ?? null,
-        ),
-    );
-    const assignment = assignTeamsLobbyPreview(
-      players,
-      teams,
-      this.teamCount,
-      this.effectiveNationCount,
-    );
     const buckets = new Map<Team, ClientInfo[]>();
     for (const t of teams) buckets.set(t, []);
 
-    for (const [p, team] of assignment.entries()) {
-      if (team === "kicked") continue;
-      const bucket = buckets.get(team);
-      if (!bucket) continue;
-      const client = this.clients.find((c) => c.clientID === p.clientID);
-      if (client) bucket.push(client);
+    const hasServerTeams = this.activePlayers.some(
+      (c) => c.teamIndex !== undefined,
+    );
+    if (this.anonymizeNames && !hasServerTeams) {
+      this.clearTeamPreviewState();
+      return;
+    }
+    if (hasServerTeams && !this.anonymizeNames) {
+      // Server-computed team preview covers every seated player (pinned +
+      // clans + full friend graph); active players with teamIndex === undefined
+      // are clan-overflow kicks and stay out of the team cards.
+      for (const client of this.activePlayers) {
+        if (client.teamIndex === undefined) continue;
+        const team = teams[client.teamIndex];
+        const bucket = team !== undefined ? buckets.get(team) : undefined;
+        if (bucket) bucket.push(client);
+      }
+    } else {
+      const players = this.activePlayers.map(
+        (c) =>
+          new PlayerInfo(
+            c.username,
+            PlayerType.Human,
+            c.clientID,
+            c.clientID,
+            false,
+            c.clanTag,
+            c.clientID === this.currentClientID &&
+              !(this.anonymizeNames || this.userSettings.anonymousNames())
+              ? (this.myFriends ?? [])
+              : [],
+            c.teamIndex ?? null,
+          ),
+      );
+      const assignment = assignTeamsLobbyPreview(
+        players,
+        teams,
+        this.teamCount,
+        this.effectiveNationCount,
+      );
+
+      for (const [p, team] of assignment.entries()) {
+        if (team === "kicked") continue;
+        const bucket = buckets.get(team);
+        if (!bucket) continue;
+        const client = this.clients.find((c) => c.clientID === p.clientID);
+        if (client) bucket.push(client);
+      }
     }
 
     // Compute per-team capacity safely and align with common team sizes
-    if (this.teamCount === Duos) {
-      this.teamMaxSize = 2;
-    } else if (this.teamCount === Trios) {
-      this.teamMaxSize = 3;
-    } else if (this.teamCount === Quads) {
-      this.teamMaxSize = 4;
+    const fixedSize = namedTeamSize(this.teamCount);
+    if (fixedSize !== undefined) {
+      this.teamMaxSize = fixedSize;
     } else {
       // Fallback: divide players across teams; guard against 0 and empty lobbies
       this.teamMaxSize = Math.max(
@@ -645,6 +727,29 @@ export class LobbyTeamView extends LitElement {
     const anonymizedUsername =
       createRandomName(client.username, PlayerType.Human) ?? client.username;
     return formatPlayerDisplayName(anonymizedUsername, client.clanTag);
+  }
+
+  // A card owner's equipped background behind their name tag and team-mode
+  // rows, still, under a dark gradient (inline background, so the tag's size
+  // and contents don't change). The server stamps it only beside a real name; it is withheld
+  // here too while the viewer anonymises other players' names locally, as it
+  // would point out who they are. Undefined (no style at all) otherwise.
+  private tagBackdrop(client: ClientInfo): string | undefined {
+    if (this.userSettings.anonymousNames() && !this.isCurrentPlayer(client)) {
+      return undefined;
+    }
+    // Only once the image has loaded: a CSS background can't report a broken
+    // one, which would leave the shade over nothing instead of today's fill.
+    const url = loadedCardBackgroundUrl(
+      client.cardBackground,
+      this._cosmetics,
+      this._onArtLoaded,
+    );
+    // The current player's tag is marked by its blue fill, which the art
+    // would hide: it goes on top as a tint instead.
+    return url === null
+      ? undefined
+      : stillBackdropStyle(url, this.isCurrentPlayer(client));
   }
 
   // Blue check for players on their server-validated account name. Withheld
@@ -717,12 +822,13 @@ export class LobbyTeamView extends LitElement {
     ></level-badge>`;
   }
 
-  // A mark for players on the viewer's friends list
+  // A mark for players on the viewer's friends list. Server-side anonymizeNames
+  // already withholds myFriends unless the viewer has nameReveals, so only the
+  // local anonymousNames setting needs gating here (matching verified/level).
   private renderFriendBadge(client: ClientInfo) {
     if (!this._viewerFriends.has(client.clientID)) return html``;
     if (this.isCurrentPlayer(client)) return html``;
-    if (this.anonymizeNames || this.userSettings.anonymousNames())
-      return html``;
+    if (this.userSettings.anonymousNames()) return html``;
     return html`<svg
       viewBox="0 0 24 24"
       class="lobby-friend-badge inline-block w-4 h-4 align-[-3px] text-emerald-400 shrink-0"

@@ -6,6 +6,7 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
+import { matchRules } from "@openfront/engine-api/game/MatchRules";
 import { THRONE_BUILD_TICKS } from "@openfront/engine-lib/game/KingOfTheHill";
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -16,7 +17,7 @@ import { GameView } from "../../view";
 
 const COLLUSION_WARNING_CLOSED_KEY = "hasClosedCollusionWarning";
 const OPENFRONT_MESSAGE_CLASSES =
-  "inline-flex items-center justify-center min-h-8 lg:min-h-10 w-fit max-w-[90vw] bg-gray-800/70 rounded-md lg:rounded-lg backdrop-blur-xs text-white text-md lg:text-xl px-3 lg:px-4 py-1 text-center break-words";
+  "inline-flex items-center justify-center min-h-8 lg:min-h-10 w-fit max-w-[90vw] hud-panel rounded-md lg:rounded-lg text-white text-md lg:text-xl px-3 lg:px-4 py-1 text-center break-words";
 
 type ThroneAlert = {
   id: number;
@@ -418,7 +419,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
       <div
         data-game-toast-content
         ?data-koth-spawn-warning=${atThroneSpawn}
-        class="rounded-md border px-3 py-2 text-center font-sans text-sm font-medium tabular-nums wrap-anywhere leading-snug text-white lg:text-base"
+        class="rounded-md border px-3 py-2 text-center font-sans text-sm font-medium tabular-nums wrap-anywhere leading-snug text-white lg:text-base ${atThroneSpawn ? "hud-panel" : ""}"
         style="${atThroneSpawn ? "" : "background: #1e293b; backdrop-filter: none;"} border-color: ${this.toastColor === "red" ? "rgba(239,68,68,0.5)" : "rgba(34,197,94,0.5)"};
           transform: translate3d(${this.toastDragOffset.x}px, ${Math.max(0, this.toastDragOffset.y)}px, 0);
           transition: ${this.toastPointerId === null ? "transform 180ms ease-out" : "none"};"
@@ -485,7 +486,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
       this.game?.inSpawnPhase() &&
       !this.game.config().isReplay() &&
       !this.game.config().isIntentionalSpectator() &&
-      this.game.config().gameConfig().rankedType !== RankedType.OneVOne &&
+      matchRules(this.game.config().gameConfig()) !== RankedType.OneVOne &&
       this.game.config().gameConfig().gameMode === GameMode.FFA &&
       this.game.config().gameConfig().gameType === GameType.Public &&
       !this.hasClosedCollusionWarning;
@@ -528,7 +529,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
                 >
                   <div
                     data-game-toast-content
-                    class="px-6 py-4 rounded-xl animate-fade-in-out"
+                    class="px-6 py-4 rounded-xl"
                     style="min-width: 200px; text-align: center;
                   transform: translate3d(${this.toastDragOffset.x}px, ${
                       this.toastDragOffset.y

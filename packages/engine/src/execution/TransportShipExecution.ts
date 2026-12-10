@@ -8,8 +8,8 @@ import {
 import { renderTroops } from "@openfront/engine-lib/Format";
 import { MotionPlanRecord } from "@openfront/engine-lib/game/MotionPlans";
 import {
+  zFinite,
   zInt,
-  zNum,
   zPlayerRef,
   zRef,
   zTile,
@@ -117,7 +117,11 @@ export class TransportShipExecution implements Execution {
     this.troops ??= this.mg
       .config()
       .boatAttackAmount(this.attacker, this.target);
-    this.troops = Math.min(this.troops, this.attacker.troops());
+    this.troops = Math.floor(Math.min(this.troops, this.attacker.troops()));
+    if (this.troops <= 0) {
+      this.active = false;
+      return;
+    }
 
     this.dst = targetTransportTile(this.mg, this.attacker, this.ref);
 
@@ -412,7 +416,7 @@ const TransportShipExecutionStateSchema = z.object({
   attacker: zPlayerRef(),
   // Unvalidated until init() checks it.
   ref: zInt(),
-  troops: zNum(),
+  troops: zFinite(),
 });
 type TransportShipExecutionState = z.infer<
   typeof TransportShipExecutionStateSchema

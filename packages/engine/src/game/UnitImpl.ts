@@ -17,6 +17,7 @@ import {
 import { maxHealthWithVeterancy } from "@openfront/engine-lib/game/Veterancy";
 import {
   snapshotType,
+  zFinite,
   zInt,
   zNum,
   zPlayerRef,
@@ -960,7 +961,7 @@ const standardUnitSnapshot = {
     targetUnit: zRef().nullable(),
     health: z.bigint(),
     transportShipState: z
-      .object({ isRetreating: z.boolean(), troops: zNum() })
+      .object({ isRetreating: z.boolean(), troops: zFinite() })
       .nullable(),
     warshipState: z
       .object({
@@ -987,7 +988,7 @@ const standardUnitSnapshot = {
     lastSetSafeFromPirates: zInt(),
     underConstruction: z.boolean(),
     lastOwner: zPlayerRef().nullable(),
-    troops: zNum(),
+    troops: zFinite(),
     missileTimerQueue: z.array(zInt()),
     hasTrainStation: z.boolean(),
     level: zInt(),

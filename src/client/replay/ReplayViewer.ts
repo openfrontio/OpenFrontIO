@@ -22,6 +22,10 @@ import { html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { MapLayerController } from "../controllers/MapLayerController";
 import { ViewModeController } from "../controllers/ViewModeController";
+import { keepPressKeysFromGame } from "../hud/HudKeys";
+import { HUD_ICON_BUTTON } from "../hud/HudModal";
+import "../hud/layers/ColumnPicker";
+import type { ColumnPicker } from "../hud/layers/ColumnPicker";
 import "../hud/layers/EventsDisplay";
 import type { EventsDisplay } from "../hud/layers/EventsDisplay";
 import "../hud/layers/PlayerInfoOverlay";
@@ -52,6 +56,7 @@ import {
   type PlayerState,
   type PlayerStatusData,
 } from "../render/types";
+import type { StatsTableKind } from "../StatsConstants";
 import {
   loadCachedTerrainMap,
   terrainMapFileLoader,
@@ -59,6 +64,7 @@ import {
 import type { TransformHandler } from "../TransformHandler";
 import { GoToPlayerEvent } from "../TransformHandler";
 import { PauseGameIntentEvent } from "../Transport";
+import { pickFocus } from "./ReplayFollow";
 // Defines #game-settings before start() wires its map layers.
 import "../UserSettingModal";
 import type { UserSettingModal } from "../UserSettingModal";
@@ -110,6 +116,9 @@ import { replayStore } from "./ReplayStore";
 import { ReplayTerrain } from "./ReplayTerrain";
 
 const WHEEL_ZOOM = 1.0015;
+// The viewer draws the player table only. One array, so that its column
+// menu is not drawn again on every frame.
+const STATS_TABLES: readonly StatsTableKind[] = ["player"];
 
 /** Render settings with the viewer's graphics overrides applied. */
 function renderSettings(userSettings: UserSettings) {
@@ -148,6 +157,8 @@ class UnreadableReplayError extends Error {
 @customElement("replay-viewer")
 export class ReplayViewer extends LitElement {
   @property() gameID = "";
+  /** The client id of the player to follow (ReplayFollow.ts), or null. */
+  @property({ attribute: false }) follow: string | null = null;
 
   @state() private status: "loading" | "processing" | "ready" | "error" =
     "loading";
@@ -468,6 +479,7 @@ export class ReplayViewer extends LitElement {
     this.adapter = adapter;
     const showEmojis = () => userSettings.emojis();
     adapter.showEmojis = showEmojis;
+    adapter.startTick = () => header.spawnPhaseEnd?.startTick ?? null;
     playback.frameBuilder.showEmojis = showEmojis;
 
     await this.updateComplete;
@@ -613,6 +625,8 @@ export class ReplayViewer extends LitElement {
           fd.playerStatus as Map<number, PlayerStatusData>,
         );
       }
+      // The leaderboard can't tell a seek from fast play by its clock alone.
+      if (seeked) this.querySelector<PlayerStats>("player-stats")?.seeked();
       this.tick = fd.tick;
       adapter.update(
         source,
@@ -720,19 +734,31 @@ export class ReplayViewer extends LitElement {
       },
     } as unknown as TransformHandler;
     // The event feed is written from one player's point of view, so we
-    // follow the human player by default, or whoever gets clicked in the
-    // leaderboard.
-    adapter.focus =
-      adapter
-        .playerViews()
-        .find((p) => p.clientID() !== null && p.type() === PlayerType.Human) ??
-      null;
+    // follow the player the link named, else the first human, or whoever
+    // gets clicked in the leaderboard.
+    adapter.focus = pickFocus(
+      adapter.playerViews(),
+      this.follow,
+      (p) => p.type() === PlayerType.Human,
+    );
     this.focusName = adapter.focus?.displayName() ?? "";
+    // A player the link named is looked at once they have land, as a click
+    // in the leaderboard does; a click first leaves the camera alone.
+    let lookAtNamed =
+      this.follow !== null && adapter.focus?.clientID() === this.follow;
+    const lookAtNamedOnce = () => {
+      if (!lookAtNamed) return;
+      const at = adapter.focus?.nameLocation();
+      if (at === undefined) return;
+      lookAtNamed = false;
+      camera.goTo(at.x, at.y);
+    };
     this.hudBus.on(GoToPlayerEvent, (e) => {
       const clicked = adapter.player(
         (e.player as unknown as { id(): string }).id(),
       );
       if (clicked === undefined) return;
+      lookAtNamed = false;
       adapter.focus = clicked;
       this.focusName = clicked.displayName();
       // And look at them, like in game.
@@ -759,7 +785,9 @@ export class ReplayViewer extends LitElement {
 
     // Rebuilding the leaderboard table isn't cheap, so update once a
     // second like the game does.
+    lookAtNamedOnce();
     this.hudTimer = window.setInterval(() => {
+      lookAtNamedOnce();
       this.querySelector<PlayerStats>("player-stats")?.refresh();
       overlay?.tick();
       events?.tick();
@@ -1259,14 +1287,41 @@ export class ReplayViewer extends LitElement {
 
   /** The game's leaderboard, in the same panel as in game (GameLeftSidebar). */
   private renderStats() {
+    const columns = translateText("leaderboard.settings");
+    const picker = () => this.querySelector<ColumnPicker>("column-picker");
     return html`
       <aside
-        class="absolute top-0 left-0 flex flex-col gap-2 max-h-[calc(100vh-80px)] overflow-y-auto p-2 bg-gray-800/92 backdrop-blur-sm shadow-xs rounded-br-lg text-white max-[400px]:w-full max-[400px]:rounded-none"
+        class="absolute top-0 left-0 flex flex-col gap-2 max-h-[calc(100vh-80px)] overflow-y-auto p-2 hud-panel rounded-br-lg text-white max-[400px]:w-full max-[400px]:rounded-none"
+        @columns-menu=${(
+          e: CustomEvent<{ x: number; y: number; header: Element | null }>,
+        ) => picker()?.toggleAt(e.detail.x, e.detail.y, e.detail.header)}
+        @columns-changed=${() =>
+          this.querySelector<PlayerStats>("player-stats")?.refresh()}
       >
+        <div class="flex justify-end">
+          <button
+            type="button"
+            class="${HUD_ICON_BUTTON} aria-expanded:bg-white/15 aria-expanded:text-white"
+            data-column-menu-button
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-label=${columns}
+            title=${columns}
+            @mousedown=${(e: MouseEvent) => e.preventDefault()}
+            @click=${(e: MouseEvent) =>
+              picker()?.openFrom(e.currentTarget as HTMLElement)}
+            @keydown=${keepPressKeysFromGame}
+            @keyup=${keepPressKeysFromGame}
+          >
+            <of-icon name="columns" size="20"></of-icon>
+          </button>
+        </div>
+        <column-picker class="hidden" .tables=${STATS_TABLES}></column-picker>
         <player-stats
           class="block min-w-0"
           .game=${this.adapter?.asGameView() ?? null}
           .visible=${true}
+          .speed=${this.speed}
           .eventBus=${this.hudBus}
         ></player-stats>
         ${
