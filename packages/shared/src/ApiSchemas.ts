@@ -1182,8 +1182,11 @@ export type NotAvailableCode = z.infer<typeof NotAvailableCodeSchema>;
 // Nothing was charged.
 export const NotAvailableRefusalSchema = z.object({
   reason: z.literal("not_available"),
-  code: NotAvailableCodeSchema.optional(),
-  availability: z.string().optional(),
+  // Lenient: a code this client can't read (`null`, a number) is dropped,
+  // so the refusal is still told as not available ("has left the store"),
+  // never as another 409.
+  code: NotAvailableCodeSchema.optional().catch(undefined),
+  availability: z.string().optional().catch(undefined),
 });
 
 // GET /shop/colour-set-offers: the player's open colour-set offers. After a

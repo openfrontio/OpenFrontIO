@@ -267,6 +267,53 @@ describe("cosmetics.json v8", () => {
     expect(parsed.data?.flags.anchor.retired).toBe(true);
     expect(parsed.data?.flags.compass.classic).toBe(true);
   });
+
+  it("a malformed availability field drops that field, not the item or the catalog", () => {
+    const parsed = CosmeticsSchema.safeParse({
+      ...v8Payload,
+      flags: {
+        ...v8Payload.flags,
+        pirate: {
+          ...v8Payload.flags.pirate,
+          availability: null,
+          availableUntil: null,
+        },
+        comet: {
+          ...v8Payload.flags.comet,
+          leavingSoonFrom: 5,
+          lastChanceFrom: null,
+        },
+      },
+      packs: {
+        ...v8Payload.packs,
+        starter: {
+          ...v8Payload.packs.starter,
+          availability: 7,
+          availableUntil: null,
+          leavingSoonFrom: null,
+          lastChanceFrom: false,
+        },
+      },
+      nextChangeAt: null,
+    });
+    expect(parsed.success).toBe(true);
+    const data = parsed.data!;
+    expect(data.nextChangeAt).toBeUndefined();
+    // The item stays, priced as before, without the field it couldn't read.
+    expect(data.flags.pirate.priceHard).toBe(100);
+    expect(data.flags.pirate.availability).toBeUndefined();
+    expect(data.flags.pirate.availableUntil).toBeUndefined();
+    expect(data.flags.comet.leavingSoonFrom).toBeUndefined();
+    expect(data.flags.comet.lastChanceFrom).toBeUndefined();
+    expect(data.packs?.starter.priceHard).toBe(v8Payload.packs.starter.priceHard);
+    expect(data.packs?.starter.availability).toBeUndefined();
+    expect(data.packs?.starter.availableUntil).toBeUndefined();
+    expect(data.packs?.starter.leavingSoonFrom).toBeUndefined();
+    expect(data.packs?.starter.lastChanceFrom).toBeUndefined();
+    // The rest of the catalog is untouched.
+    expect(data.catalog).toEqual(v8Payload.catalog);
+    expect(data.flags.anchor.retired).toBe(true);
+  });
 });
 
 describe("serverNow", () => {
@@ -429,6 +476,31 @@ describe("409 not_available", () => {
     }
     expect(notAvailableMessage("not_yet_available", "Comet")).toBe(
       "Comet isn't in the store yet, so you weren't charged.",
+    );
+  });
+
+  it("a 409 not_available with a code this client can't read is still not_available", async () => {
+    const { purchaseWithCurrency: realPurchase } = await vi.importActual<
+      typeof import("../../src/client/Api")
+    >("../../src/client/Api");
+    for (const body of [
+      { reason: "not_available", code: null },
+      { reason: "not_available", code: 3, availability: null },
+    ]) {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Conflict", ...body }), {
+          status: 409,
+        }),
+      );
+      expect(await realPurchase("flag", "pirate", "hard")).toEqual({
+        ok: false,
+        code: "not_available",
+        refusal: "",
+      });
+    }
+    // An empty refusal is told as "has left the store".
+    expect(notAvailableMessage("", "Comet")).toBe(
+      "Comet has left the store, so you weren't charged.",
     );
   });
 

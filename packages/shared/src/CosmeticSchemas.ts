@@ -123,18 +123,21 @@ export type UnlockSource = z.infer<typeof UnlockSourceSchema>;
 
 // An item's place in the store catalog (cosmetics.json v8). Every field is
 // optional: absent on an older API, and on a permanent item. Mirrors the
-// API's ItemAvailabilityJsonSchema (lib/storeCatalog/CatalogJson.ts).
+// API's ItemAvailabilityJsonSchema (lib/storeCatalog/CatalogJson.ts). Every
+// field is lenient: a value this client can't read (a `null`, a number)
+// drops that field alone, never the item or the whole catalog.
 export const ItemAvailabilitySchema = z.object({
   // Absent means permanent. Loose like RaritySchema: a kind this client
   // doesn't know still parses (and is treated as permanent).
   availability: z
     .enum(["rotation", "season", "limited"])
     .or(z.string())
-    .optional(),
+    .optional()
+    .catch(undefined),
   // A swap item's: only while it's an announced leaver, then the next swap.
   // A season or limited item's: the end of its window. Judged against
   // serverNow(): at or past it the item can't be bought.
-  availableUntil: z.string().optional(),
+  availableUntil: z.string().optional().catch(undefined),
   // A retired swap item, live (announced leaving) or not. Any other value
   // (a later API's `false`, say) reads as absent rather than failing the
   // whole catalog.
@@ -142,8 +145,8 @@ export const ItemAvailabilitySchema = z.object({
   // An old item that joined the swap: shown as "Classic". Read like retired.
   classic: z.literal(true).optional().catch(undefined),
   // Limited items only; season items read them on the `season` block.
-  leavingSoonFrom: z.string().optional(),
-  lastChanceFrom: z.string().optional(),
+  leavingSoonFrom: z.string().optional().catch(undefined),
+  lastChanceFrom: z.string().optional().catch(undefined),
 });
 export type ItemAvailability = z.infer<typeof ItemAvailabilitySchema>;
 
@@ -797,8 +800,9 @@ export const CosmeticsSchema = z.object({
   // The store season running now, if any. Dropped alone like `catalog`.
   season: SeasonBlockSchema.optional().catch(undefined),
   // When this catalog next changes by itself (the next store day at the
-  // latest). Absent on an older API.
-  nextChangeAt: z.string().optional(),
+  // latest). Absent on an older API; a value this client can't read is
+  // dropped alone, like `catalog`.
+  nextChangeAt: z.string().optional().catch(undefined),
 });
 
 /**
