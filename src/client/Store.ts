@@ -14,12 +14,14 @@ import {
   Cosmetics,
   Pattern,
   Product,
+  type SeasonBlock,
   Subscription,
 } from "@openfront/shared/CosmeticSchemas";
 import type { LevelBadge } from "@openfront/shared/LevelBadgeWire";
 import type { PropertyValues, TemplateResult } from "lit";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { CatalogEndRefetch } from "./CatalogEndRefetch";
 import { BaseModal } from "./components/BaseModal";
 import { isCardItemType } from "./components/card/CardItems";
 import {
@@ -91,7 +93,17 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
 } from "./Payments";
+import { serverNow } from "./ServerClock";
 import { type PricedItem, shownPrice } from "./ShownPrice";
+import {
+  availableAt,
+  catalogInstants,
+  isSeasonItem,
+  lastChanceUntil,
+  seasonEnded,
+  seasonPeriodKey,
+  seasonRunning,
+} from "./StoreAvailability";
 import {
   playPrice,
   playProductIds,
@@ -193,6 +205,17 @@ function featuredRowLength(): number {
 /** The local time of a deal's end, as GameHistoryDates formats times. */
 function localTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** A season's or last chance's end, in local time: "Mon, 1 Feb, 01:00". */
+function localDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -322,6 +345,30 @@ export class StoreModal extends BaseModal {
   private featuredLayoutExposing = false;
   /** Redraws at UTC midnight, when Daily picks change. */
   private dailyPicksTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Whether this open shows the Season tab, and the Last chance tab; decided
+   * once as the store opens, like Featured (UX§2.3). Never both: from the
+   * season's lastChanceFrom, Last chance takes Season's place.
+   */
+  private seasonVisible = false;
+  private lastChanceVisible = false;
+  /** The season in hand as this open began, to tell it ended while open. */
+  private seasonAtOpen: SeasonBlock | null = null;
+  /** Fires at the next season, window or catalog change; see scheduleCatalogEnd. */
+  private catalogEndTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When catalogEndTimer is due (server clock). */
+  private catalogEndAt = 0;
+  /** The season surface's height as it ended, which its placeholder keeps. */
+  private seasonPlaceholderHeight: number | null = null;
+  /** The refetch once part of the catalog has ended (UX§5.1). */
+  private readonly catalogRefetch = new CatalogEndRefetch({
+    load: () => {
+      invalidateCosmetics();
+      return this.loadCatalog();
+    },
+    done: () => this.catalogUpToDate(),
+    redraw: () => this.redrawForCatalogChange(),
+  });
 
   protected modalConfig() {
     if (this.affiliateCode) {
@@ -336,6 +383,22 @@ export class StoreModal extends BaseModal {
               {
                 key: "featured" as const,
                 label: translateText("store.featured"),
+              },
+            ]
+          : []),
+        ...(this.seasonVisible
+          ? [
+              {
+                key: "season" as const,
+                label: translateText("store.season_tab"),
+              },
+            ]
+          : []),
+        ...(this.lastChanceVisible
+          ? [
+              {
+                key: "last_chance" as const,
+                label: translateText("store.last_chance"),
               },
             ]
           : []),
@@ -370,8 +433,36 @@ export class StoreModal extends BaseModal {
       this.firstOnOpen = true;
       this.featuredLayoutArm = uiAssignment(FEATURED_LAYOUT_TEST);
       this.featuredLayoutExposed = false;
+      this.decideSeasonTabs();
+    }
+    // A Season link during the season's last chance opens Last chance.
+    if (
+      args?.tab === "season" &&
+      !this.seasonVisible &&
+      this.lastChanceVisible
+    ) {
+      args = { ...args, tab: "last_chance" };
     }
     super.open(args);
+  }
+
+  /**
+   * Season shows while the season runs (from its start to its
+   * lastChanceFrom) and has an item the player can buy or owns. Last chance
+   * shows otherwise, while something purchasable is in its last-chance
+   * window. A cold open (no catalog in hand) shows neither.
+   */
+  private decideSeasonTabs(): void {
+    const season = this.cosmetics?.season ?? null;
+    this.seasonAtOpen = season;
+    this.seasonVisible =
+      this.cosmetics !== null &&
+      seasonRunning(season, serverNow()) &&
+      this.seasonItems().length > 0;
+    this.lastChanceVisible =
+      this.cosmetics !== null &&
+      !this.seasonVisible &&
+      this.lastChanceGroups("all").length > 0;
   }
 
   connectedCallback() {
@@ -434,6 +525,8 @@ export class StoreModal extends BaseModal {
     if (this.saleRetryTimer !== null) clearTimeout(this.saleRetryTimer);
     this.saleRetryTimer = null;
     this.saleRefetchGeneration++;
+    this.clearCatalogEnd();
+    this.catalogRefetch.reset();
     // With the refetch cancelled nothing would clear the deal placeholder, so
     // a store reattached while open would hold it for good.
     this.dealRollover = null;
@@ -617,11 +710,23 @@ export class StoreModal extends BaseModal {
   }
 
   /**
-   * Everything the player can buy here. Cached on its inputs: a render reads
-   * it several times (sub-tabs, grid, New timer), and none of it depends on
-   * the clock (cards judge sales and New against it themselves).
+   * Everything the player can buy here. Cached on its inputs (see
+   * listedPurchasables): a render reads it several times (sub-tabs, grid, New
+   * timer). Only availability depends on the clock; cards judge sales and
+   * New against it themselves.
    */
   private resolvedPurchasables(): ResolvedCosmetic[] {
+    // An item whose window has closed leaves every list at once, whatever
+    // the catalog in hand still says (UX§5.1's item rule).
+    const items = this.listedPurchasables();
+    const now = serverNow();
+    return items.every((resolved) => availableAt(resolved.cosmetic, now))
+      ? items
+      : items.filter((resolved) => availableAt(resolved.cosmetic, now));
+  }
+
+  /** The catalog's purchasables, ended windows included; cached. */
+  private listedPurchasables(): ResolvedCosmetic[] {
     const inputs = [
       this.cosmetics,
       this.userMeResponse,
@@ -770,6 +875,10 @@ export class StoreModal extends BaseModal {
         ...sections.sale,
       ];
     }
+    if (tab === "season") {
+      return [...this.lastChanceGroups("limited"), ...this.seasonTabGroups()];
+    }
+    if (tab === "last_chance") return this.lastChanceGroups("all");
     if (tab === "effects") {
       return this.resolvedPurchasables()
         .filter((resolved) => resolved.type === "effect")
@@ -812,6 +921,61 @@ export class StoreModal extends BaseModal {
         .map((resolved) => [resolved]);
     }
     return [];
+  }
+
+  /**
+   * The running season's items the player can buy, then those they own
+   * (UX§7.1: owned items stay listed, marked Owned).
+   */
+  private seasonItems(): ResolvedCosmetic[] {
+    const season = this.cosmetics?.season;
+    if (!season) return [];
+    const buyable = this.resolvedPurchasables().filter((resolved) =>
+      isSeasonItem(resolved.cosmetic, season),
+    );
+    const owned =
+      this.userMeResponse === false
+        ? []
+        : resolveCosmetics(
+            this.cosmetics,
+            this.userMeResponse,
+            this.affiliateCode,
+          ).filter(
+            (resolved) =>
+              resolved.relationship === "owned" &&
+              isSeasonItem(resolved.cosmetic, season),
+          );
+    return [...buyable, ...owned];
+  }
+
+  /** The Season tab's grid: purchasable groups first, then owned ones. */
+  private seasonTabGroups(): Group[] {
+    const groups = groupCosmeticVariants(this.seasonItems());
+    const buyable = (group: readonly ResolvedCosmetic[]) =>
+      group.some((resolved) => resolved.relationship === "purchasable");
+    return [
+      ...groups.filter((group) => buyable(group)),
+      ...groups.filter((group) => !buyable(group)),
+    ];
+  }
+
+  /**
+   * What the player can buy in its last-chance window: season items from
+   * the season's lastChanceFrom, limited items from their own. `limited`
+   * keeps only the limited ones (the Season tab's Last chance section).
+   */
+  private lastChanceGroups(which: "all" | "limited"): Group[] {
+    const season = this.cosmetics?.season;
+    const now = serverNow();
+    return groupCosmeticVariants(
+      this.resolvedPurchasables().filter(
+        (resolved) =>
+          lastChanceUntil(resolved.cosmetic, season, now) !== null &&
+          (which === "all" ||
+            (resolved.cosmetic as { availability?: string } | null)
+              ?.availability === "limited"),
+      ),
+    );
   }
 
   private inspect(resolved: ResolvedCosmetic): void {
@@ -1031,6 +1195,14 @@ export class StoreModal extends BaseModal {
     if (active.type === "subscription" && active.relationship === "owned") {
       return this.renderStatus(translateText("store.subscribed"));
     }
+    // An owned item the Season tab still lists.
+    if (
+      active.relationship === "owned" &&
+      active.type !== "cosmeticPack" &&
+      active.type !== "subscription"
+    ) {
+      return this.renderStatus(translateText("store.pack_owned"));
+    }
     if (active.type === "cosmeticPack") {
       if (active.relationship === "owned") {
         return this.renderStatus(translateText("store.pack_owned"));
@@ -1068,7 +1240,9 @@ export class StoreModal extends BaseModal {
     previewSize: "card" | "detail" = "card",
     withAction = true,
     tile = false,
+    leavingFoot = true,
   ): TemplateResult {
+    const season = this.cosmetics?.season ?? null;
     return html`${groups.map((group) => {
       const focused = group.find((item) => item.key === this.inspected?.key);
       const active = focused ?? group[0];
@@ -1081,6 +1255,8 @@ export class StoreModal extends BaseModal {
         class=${cardClass}
         previewSize=${previewSize}
         showNewBadge
+        ?showLeavingFoot=${leavingFoot}
+        .season=${season}
         ?tile=${tile}
         .resolved=${group[0]}
         .variants=${
@@ -2210,6 +2386,127 @@ export class StoreModal extends BaseModal {
   }
 
   /**
+   * At the next instant the catalog changes by itself (a season's end or
+   * thresholds, an item's window, nextChangeAt), redraw, and refetch unless
+   * the change only moves what is shown (leavingSoonFrom, lastChanceFrom).
+   * Only future instants are timed, so nothing fires at zero delay.
+   * Rescheduled on every render; cleared on close.
+   */
+  private scheduleCatalogEnd(): void {
+    if (
+      !this.isModalOpen ||
+      this.affiliateCode !== null ||
+      this.cosmetics === null
+    ) {
+      this.clearCatalogEnd();
+      return;
+    }
+    this.startOverdueRefetch();
+    const now = serverNow();
+    const { redraw, refetch } = catalogInstants(
+      this.cosmetics.season,
+      this.listedPurchasables().map((resolved) => resolved.cosmetic),
+      this.cosmetics.nextChangeAt,
+    );
+    const next = Math.min(...[...redraw, ...refetch].filter((at) => at > now));
+    if (!Number.isFinite(next)) {
+      this.clearCatalogEnd();
+      return;
+    }
+    // Most redraws don't move it: keep the timer already set.
+    if (this.catalogEndTimer !== null && this.catalogEndAt === next) return;
+    this.clearCatalogEnd();
+    this.catalogEndAt = next;
+    // setTimeout overflows past ~24.8 days; a later render reschedules.
+    const delay = Math.min(next - now, 2 ** 31 - 1);
+    this.catalogEndTimer = setTimeout(() => {
+      this.catalogEndTimer = null;
+      this.onCatalogEnd();
+    }, delay);
+  }
+
+  private clearCatalogEnd(): void {
+    if (this.catalogEndTimer !== null) clearTimeout(this.catalogEndTimer);
+    this.catalogEndTimer = null;
+  }
+
+  /** The catalog-change timer fired: see scheduleCatalogEnd. */
+  private onCatalogEnd(): void {
+    if (!this.isModalOpen) return;
+    const season = this.cosmetics?.season;
+    const ended = season && seasonEnded(season, serverNow()) ? season : null;
+    const body = this.querySelector("[data-store-season-body]");
+    if (ended !== null && body !== null) {
+      // The placeholder keeps the surface's height, so nothing below jumps.
+      this.seasonPlaceholderHeight =
+        body.getBoundingClientRect().height || null;
+      // Focus in the cards would be lost with them: move it to the strip.
+      if (body.contains(document.activeElement)) {
+        void this.updateComplete.then(() =>
+          this.querySelector<HTMLElement>(
+            "[data-store-surface-strip]",
+          )?.focus(),
+        );
+      }
+    }
+    this.redrawForCatalogChange();
+    if (!this.catalogUpToDate()) {
+      this.catalogRefetch.start(
+        ended !== null ? [seasonPeriodKey(ended)] : [],
+        true,
+      );
+    }
+  }
+
+  /**
+   * An ended season still in hand with no refetch started for its period
+   * (the store opened after it ended, the clock jumped, or a render came
+   * before the end timer): refetch now, with no jitter (UX§5.1, Overdue).
+   */
+  private startOverdueRefetch(): void {
+    if (!this.isModalOpen || this.affiliateCode !== null) return;
+    const season = this.cosmetics?.season;
+    if (!season || !seasonEnded(season, serverNow())) return;
+    const period = seasonPeriodKey(season);
+    if (this.catalogRefetch.state(period) === "none") {
+      this.catalogRefetch.start([period], false);
+    }
+  }
+
+  /**
+   * The refetch's "done" test: no ended season, no purchasable item past its
+   * availableUntil, and no nextChangeAt passed in the catalog in hand.
+   */
+  private catalogUpToDate(): boolean {
+    const cosmetics = this.cosmetics;
+    if (cosmetics === null) return false;
+    const now = serverNow();
+    if (seasonEnded(cosmetics.season, now)) return false;
+    if (
+      this.listedPurchasables().some(
+        (resolved) => !availableAt(resolved.cosmetic, now),
+      )
+    ) {
+      return false;
+    }
+    const next = Date.parse(cosmetics.nextChangeAt ?? "");
+    return !(Number.isFinite(next) && next <= now);
+  }
+
+  /** Shows what a catalog change (or the clock crossing a threshold) changed. */
+  private redrawForCatalogChange(): void {
+    if (this.activeTab !== "effects") {
+      this.selectVisible(this.groupsForTab(this.activeTab));
+    }
+    // The cards' own properties may not have changed: ask them to redraw
+    // (a "Leaving" foot that starts now, say).
+    for (const card of this.querySelectorAll<CosmeticCard>("cosmetic-card")) {
+      card.requestUpdate();
+    }
+    this.requestUpdate();
+  }
+
+  /**
    * Fetches the catalog and shows it, unless a newer fetch started meanwhile
    * (sign-in, reopening, a sale ending): an older answer landing last would
    * otherwise replace a newer catalog. A failed fetch keeps the catalog
@@ -2325,7 +2622,11 @@ export class StoreModal extends BaseModal {
     if (this.affiliateCode) {
       return this.renderAffiliateGrid();
     }
+    this.scheduleCatalogEnd();
     switch (key as StoreTab) {
+      case "season":
+      case "last_chance":
+        return this.renderSeasonSurface(key as "season" | "last_chance");
       case "featured":
         // Never sat on while hidden (onOpen moves it to Packs); a fallback.
         return this.featuredVisible
@@ -2345,6 +2646,224 @@ export class StoreModal extends BaseModal {
       default:
         return this.renderPackGrid();
     }
+  }
+
+  /**
+   * The Season tab or the Last chance tab (UX§7.1): a header strip, then the
+   * cards. Once the season in hand has ended, a placeholder while the
+   * refetch runs, then the section error if it gave up; once the season is
+   * gone, `store.season_over`.
+   */
+  private renderSeasonSurface(tab: "season" | "last_chance"): TemplateResult {
+    const lastChance = tab === "last_chance";
+    const season = this.cosmetics?.season ?? null;
+    const now = serverNow();
+    if (season !== null && seasonEnded(season, now)) {
+      const period = seasonPeriodKey(season);
+      const body =
+        this.catalogRefetch.state(period) === "finished"
+          ? this.renderSurfaceError(() => this.catalogRefetch.retry(period))
+          : this.renderSurfacePlaceholder(
+              translateText("store.season_updating"),
+            );
+      return html`${this.renderSeasonStrip(tab, null)}${body}`;
+    }
+    const opened = this.seasonAtOpen;
+    const over =
+      opened !== null &&
+      season?.slug !== opened.slug &&
+      Date.parse(opened.endsAt) <= now;
+    if (over || (!lastChance && season === null)) {
+      return html`${this.renderSeasonStrip(tab, null)}${this.renderSurfaceLine(
+        translateText("store.season_over"),
+      )}`;
+    }
+    if (lastChance) {
+      const groups = this.lastChanceGroups("all");
+      // One shared deadline goes in the header; mixed ones on each card.
+      const deadlines = new Set(
+        groups.map((group) => lastChanceUntil(group[0].cosmetic, season, now)),
+      );
+      const shared = deadlines.size === 1 ? [...deadlines][0] : null;
+      return html`${this.renderSeasonStrip(tab, shared, deadlines.size > 1)}
+        <div data-store-season-body>
+          ${
+            groups.length === 0
+              ? this.renderSurfaceLine(translateText("store.last_chance_empty"))
+              : this.renderSeasonGrid(groups, shared === null)
+          }
+        </div>
+        ${this.renderPackDialog()}`;
+    }
+    const limited = this.lastChanceGroups("limited");
+    const seasonGroups = this.seasonTabGroups();
+    const allOwned =
+      seasonGroups.length > 0 &&
+      seasonGroups.every((group) =>
+        group.every((resolved) => resolved.relationship === "owned"),
+      );
+    return html`${this.renderSeasonStrip(tab, season!.endsAt)}
+      <div data-store-season-body>
+        ${
+          limited.length > 0
+            ? html`<div data-store-last-chance-section>
+                <div class="mx-3 mt-4 border-b border-white/10 pb-2">
+                  <h2
+                    class="text-sm font-black uppercase tracking-wider text-white/70"
+                  >
+                    ${translateText("store.last_chance")}
+                  </h2>
+                </div>
+                ${this.renderSeasonGrid(limited, true)}
+              </div>`
+            : nothing
+        }
+        ${
+          allOwned
+            ? this.renderSurfaceLine(translateText("store.season_all_owned"))
+            : nothing
+        }
+        ${
+          seasonGroups.length === 0 && limited.length === 0
+            ? this.renderSurfaceLine(translateText("store.last_chance_empty"))
+            : this.renderSeasonGrid(seasonGroups, false)
+        }
+      </div>
+      ${this.renderPackDialog()}`;
+  }
+
+  /**
+   * The Season or Last chance header: its title, intro, and when it ends
+   * (an `ends-in` clock and the local time), or the mixed-deadlines line.
+   * `endsAt` null shows no clock (the placeholder, or no single deadline).
+   */
+  private renderSeasonStrip(
+    tab: "season" | "last_chance",
+    endsAt: string | null,
+    mixed = false,
+  ): TemplateResult {
+    const lastChance = tab === "last_chance";
+    const title = lastChance
+      ? translateText("store.last_chance")
+      : (this.cosmetics?.season?.name ?? this.seasonAtOpen?.name ?? "");
+    return html`<div
+      data-store-surface-strip
+      data-store-season-header=${tab}
+      tabindex="-1"
+      class="mx-3 mt-3 flex flex-col gap-1 rounded-xl border ${
+        lastChance ? "border-white/30" : "border-white/10"
+      } bg-white/5 px-3 py-2 text-sm outline-none sm:flex-row sm:items-center sm:gap-3"
+    >
+      <div class="min-w-0 sm:flex-1">
+        <h2 class="break-words text-base font-black text-white">${title}</h2>
+        <p class="font-semibold text-dawn-blue">
+          ${translateText(
+            lastChance ? "store.last_chance_intro" : "store.season_intro",
+          )}
+        </p>
+      </div>
+      ${
+        mixed
+          ? html`<span
+              data-store-last-chance-mixed
+              class="text-xs font-bold uppercase tracking-wider text-dawn-blue"
+              >${translateText("store.last_chance_mixed")}</span
+            >`
+          : endsAt !== null
+            ? html`<span
+                class="flex flex-wrap items-baseline gap-x-2 text-xs font-bold uppercase tracking-wider text-dawn-blue"
+              >
+                <sale-countdown
+                  class="text-base font-black normal-case tracking-normal tabular-nums text-white"
+                  format="ends-in"
+                  .endsAt=${endsAt}
+                ></sale-countdown>
+                <span class="font-semibold normal-case"
+                  >${translateText("store.season_leaves_at", {
+                    date: localDateTime(endsAt),
+                  })}</span
+                >
+              </span>`
+            : nothing
+      }
+    </div>`;
+  }
+
+  /** A Season or Last chance grid; `foot` keeps each card's "Leaving" foot. */
+  private renderSeasonGrid(
+    groups: readonly Group[],
+    foot: boolean,
+  ): TemplateResult {
+    return html`<div
+      data-store-grid
+      class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+    >
+      ${this.renderCosmeticCards(
+        groups,
+        false,
+        "block h-full min-w-0",
+        "card",
+        true,
+        false,
+        foot,
+      )}
+    </div>`;
+  }
+
+  /** A muted line in place of a surface's cards. */
+  private renderSurfaceLine(text: string): TemplateResult {
+    return html`<div
+      data-store-surface-line
+      class="py-8 text-center text-sm font-bold uppercase tracking-wider text-white/40"
+    >
+      ${text}
+    </div>`;
+  }
+
+  /**
+   * An ended surface while its refetch runs (UX§5.2): the pulse block is
+   * busy, and the line beside it (never inside) is the polite status.
+   */
+  private renderSurfacePlaceholder(line: string): TemplateResult {
+    const height = this.seasonPlaceholderHeight;
+    return html`<div
+      data-store-surface-placeholder
+      style=${height !== null ? `height: ${height}px` : nothing}
+      class="mx-3 mt-3 flex flex-col items-center justify-center gap-3 rounded-xl bg-white/5 p-4 ${
+        height === null ? "min-h-56" : ""
+      }"
+    >
+      <div
+        aria-busy="true"
+        class="h-28 w-full max-w-md animate-pulse rounded-lg bg-white/5"
+      ></div>
+      <p
+        role="status"
+        class="text-sm font-bold uppercase tracking-wider text-white/40"
+      >
+        ${line}
+      </p>
+    </div>`;
+  }
+
+  /** The refetch gave up with the ended period still in the catalog. */
+  private renderSurfaceError(retry: () => void): TemplateResult {
+    return html`<div
+      data-store-surface-error
+      class="flex flex-col items-center gap-4 p-8 text-center text-red-300"
+    >
+      <p>${translateText("store.load_failed")}</p>
+      <button
+        data-store-surface-retry
+        class="rounded-lg bg-blue-600 px-4 py-2 font-bold text-white"
+        @click=${() => {
+          retry();
+          this.requestUpdate();
+        }}
+      >
+        ${translateText("store.retry")}
+      </button>
+    </div>`;
   }
 
   private renderTribeGrid(): TemplateResult {
@@ -2403,6 +2922,8 @@ export class StoreModal extends BaseModal {
     // stale window) would show its prices with no banner: refetch it. Started
     // before the render, so Featured shows loading rather than its empty line.
     if (hasEndedSale(this.cosmetics)) void this.refetchAfterSaleEnd(0);
+    // Likewise a season that ended while the store was closed.
+    this.startOverdueRefetch();
     this.selectVisible(this.groupsForTab(this.activeTab));
     await this.refresh();
   }
@@ -2436,6 +2957,13 @@ export class StoreModal extends BaseModal {
     // Never sit on a Featured tab this open doesn't show.
     if (this.activeTab === "featured" && !this.featuredVisible) {
       this.activeTab = "packs";
+    }
+    // Nor on a Season or Last chance tab it doesn't show.
+    if (
+      (this.activeTab === "season" && !this.seasonVisible) ||
+      (this.activeTab === "last_chance" && !this.lastChanceVisible)
+    ) {
+      this.activeTab = this.featuredVisible ? "featured" : "packs";
     }
   }
 
@@ -2497,6 +3025,9 @@ export class StoreModal extends BaseModal {
     if (this.saleRetryTimer !== null) clearTimeout(this.saleRetryTimer);
     this.saleRetryTimer = null;
     this.saleRefetchGeneration++;
+    this.clearCatalogEnd();
+    this.catalogRefetch.reset();
+    this.seasonPlaceholderHeight = null;
     // The store hides via CSS (inline modal), so the tiles never disconnect
     // and an open card-payment modal — portaled to <body> — would float over
     // the play page after Escape closes the store. Close it explicitly.

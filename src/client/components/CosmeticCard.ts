@@ -1,4 +1,7 @@
-import { Subscription } from "@openfront/shared/CosmeticSchemas";
+import type {
+  SeasonBlock,
+  Subscription,
+} from "@openfront/shared/CosmeticSchemas";
 import { html, LitElement, nothing, TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import {
@@ -9,6 +12,8 @@ import {
 } from "../Cosmetics";
 import { isDesktopShell } from "../DesktopShell";
 import { sellsOnlyThroughPlay } from "../Payments";
+import { serverNow } from "../ServerClock";
+import { leavingFootUntil } from "../StoreAvailability";
 import { translateText } from "../Utils";
 import "./CosmeticInfo";
 import {
@@ -270,6 +275,17 @@ export class CosmeticCard extends LitElement {
   @property({ type: Boolean })
   showNewBadge = false;
 
+  /**
+   * The store's "Leaving" foot, on an item that leaves soon (UX§6); off where
+   * the surface's header already says when (the Season tab, say).
+   */
+  @property({ type: Boolean })
+  showLeavingFoot = false;
+
+  /** The catalog's running season, which says when season items leave. */
+  @property({ attribute: false })
+  season: SeasonBlock | null = null;
+
   @property({ type: String })
   previewSize: "card" | "detail" = "card";
 
@@ -506,8 +522,18 @@ export class CosmeticCard extends LitElement {
     return (
       this.showNewBadge &&
       active.relationship === "purchasable" &&
-      isNew(active.cosmetic)
+      isNew(active.cosmetic) &&
+      // A leaving item says so instead (UX§6, "leaving wins").
+      this.leavingUntil(active) === null
     );
+  }
+
+  /** When this card's "Leaving" foot counts down to, or null for none. */
+  private leavingUntil(active: ResolvedCosmetic): string | null {
+    if (!this.showLeavingFoot || active.relationship !== "purchasable") {
+      return null;
+    }
+    return leavingFootUntil(active.cosmetic, this.season, serverNow());
   }
 
   private renderNewBadge(active: ResolvedCosmetic) {
@@ -570,6 +596,33 @@ export class CosmeticCard extends LitElement {
         class="text-base font-black tabular-nums text-white"
         format="clock"
         .endsAt=${sale.endsAt}
+      ></sale-countdown>
+    </div>`;
+  }
+
+  /**
+   * The artwork's foot: a flash sale's timer, or else "Leaving in 2d" on an
+   * item about to leave the store. One wording for every leaver: a retired
+   * one may still come back, and a swap item is never a "last chance".
+   */
+  private renderFoot(active: ResolvedCosmetic) {
+    if (this.flashSale(active) !== null) return this.renderFlashTimer(active);
+    const until = this.leavingUntil(active);
+    if (until === null) return nothing;
+    return html`<div
+      data-cosmetic-leaving
+      class="pointer-events-none absolute inset-x-0 bottom-0 z-[3] rounded-b-lg bg-gradient-to-t from-deep-navy via-deep-navy/90 via-70% to-transparent pb-1.5 pt-6 text-center leading-none"
+    >
+      <div
+        aria-hidden="true"
+        class="mb-0.5 text-[9px] font-black uppercase tracking-[0.14em] text-white/70 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
+      >
+        ${translateText("store.leaving_in")}
+      </div>
+      <sale-countdown
+        class="text-base font-black tabular-nums text-white"
+        format="short"
+        .endsAt=${until}
       ></sale-countdown>
     </div>`;
   }
@@ -730,7 +783,7 @@ export class CosmeticCard extends LitElement {
                 }
               </div>`
         }
-        ${this.renderFlashTimer(active)}
+        ${this.renderFoot(active)}
         ${
           isEquipped
             ? html`<span
@@ -815,7 +868,7 @@ export class CosmeticCard extends LitElement {
             size=${this.previewSize}
           ></cosmetic-preview>
         </div>
-        ${this.renderSaleRibbon(active)} ${this.renderFlashTimer(active)}
+        ${this.renderSaleRibbon(active)} ${this.renderFoot(active)}
         ${this.renderNewBadge(active)}
         ${
           isEquipped

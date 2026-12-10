@@ -1910,6 +1910,10 @@ export const StorePlacementTabSchema = z.enum([
   "packs",
   "subscriptions",
   "tribes",
+  // The store season's tab, and Last chance in its final days or for a
+  // limited item's (cosmetics.json v8).
+  "season",
+  "last_chance",
 ]);
 export type StorePlacementTab = z.infer<typeof StorePlacementTabSchema>;
 export const StorePlacementSubTabSchema = z.enum([

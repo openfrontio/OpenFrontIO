@@ -135,10 +135,12 @@ export const ItemAvailabilitySchema = z.object({
   // A season or limited item's: the end of its window. Judged against
   // serverNow(): at or past it the item can't be bought.
   availableUntil: z.string().optional(),
-  // A retired swap item, live (announced leaving) or not.
-  retired: z.literal(true).optional(),
-  // An old item that joined the swap: shown as "Classic".
-  classic: z.literal(true).optional(),
+  // A retired swap item, live (announced leaving) or not. Any other value
+  // (a later API's `false`, say) reads as absent rather than failing the
+  // whole catalog.
+  retired: z.literal(true).optional().catch(undefined),
+  // An old item that joined the swap: shown as "Classic". Read like retired.
+  classic: z.literal(true).optional().catch(undefined),
   // Limited items only; season items read them on the `season` block.
   leavingSoonFrom: z.string().optional(),
   lastChanceFrom: z.string().optional(),

@@ -240,6 +240,22 @@ describe("cosmetics.json v8", () => {
     expect(parsed.data?.catalog).toBeUndefined();
     expect(parsed.data?.flags.pirate).toBeDefined();
   });
+
+  it("a retired or classic flag this client can't read drops the field, not the catalog", () => {
+    // A later API might send `false` where today's sends only `true`.
+    const parsed = CosmeticsSchema.safeParse({
+      ...v8Payload,
+      flags: {
+        ...v8Payload.flags,
+        pirate: { ...v8Payload.flags.pirate, retired: false, classic: false },
+      },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.flags.pirate.retired).toBeUndefined();
+    expect(parsed.data?.flags.pirate.classic).toBeUndefined();
+    expect(parsed.data?.flags.anchor.retired).toBe(true);
+    expect(parsed.data?.flags.compass.classic).toBe(true);
+  });
 });
 
 describe("serverNow", () => {
@@ -271,6 +287,30 @@ describe("serverNow", () => {
       }),
     );
     expect(serverNow()).toBe(Date.parse("2026-12-10T12:00:00.000Z"));
+  });
+
+  it("ignores an offset of more than a day, keeping the last good one", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: "Thu, 10 Dec 2026 12:05:00 GMT" },
+      }),
+    );
+    // A stale cached Date header (no Age) from two days ago.
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: "Tue, 08 Dec 2026 12:00:00 GMT" },
+      }),
+    );
+    expect(serverNow()).toBe(Date.parse("2026-12-10T12:05:00.000Z"));
+    // Nor a day and a minute ahead.
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: "Fri, 11 Dec 2026 12:01:00 GMT" },
+      }),
+    );
+    expect(serverNow()).toBe(Date.parse("2026-12-10T12:05:00.000Z"));
   });
 });
 

@@ -268,6 +268,8 @@ export class EffectsGrid extends LitElement {
         data-cosmetic-key=${r.key}
         class="block h-full min-w-0"
         showNewBadge
+        showLeavingFoot
+        .season=${this.cosmetics?.season ?? null}
         .resolved=${r}
         state=${r.key === this.focusedKey ? "focused" : "idle"}
         .onActivate=${() => this.onPurchaseFocus?.(r)}

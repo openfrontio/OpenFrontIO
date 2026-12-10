@@ -1,0 +1,113 @@
+// The store's refetch once part of its catalog ends while it is open (UX§5.1):
+// a season ending, an item's window closing, or the catalog's nextChangeAt.
+// The API serves cosmetics.json from a one-minute cache, so the first answer
+// may still be the old catalog; while it is, the loop tries again, a few
+// times, then stops.
+//
+// Its state is kept per ended period (a season's slug and end), so a surface
+// can tell "still refetching" (the placeholder) from "gave up" (the section
+// error) for its own period, and a loop that finished for another reason
+// never stands in for its own.
+
+/** A random 0–30 s before the first attempt, so open stores don't all ask at once. */
+export const CATALOG_END_JITTER_MS = 30_000;
+/** Between attempts while the API still serves the old catalog. */
+export const CATALOG_END_RETRY_MS = 15_000;
+/** Attempts after the first (8 x 15 s = 2 minutes, past the API's cache). */
+export const CATALOG_END_RETRIES = 8;
+
+export type PeriodRefetch = "none" | "running" | "finished";
+
+export interface CatalogEndRefetchHost {
+  /** Refetches the catalog (the Store's own loader). */
+  load(): Promise<unknown>;
+  /** Whether the catalog in hand has nothing left that has ended. */
+  done(): boolean;
+  /** The refetch changed what the store shows. */
+  redraw(): void;
+}
+
+export class CatalogEndRefetch {
+  private readonly periods = new Map<string, "running" | "finished">();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
+  // Bumped by reset(), so an attempt in flight then is dropped.
+  private generation = 0;
+
+  constructor(private readonly host: CatalogEndRefetchHost) {}
+
+  /** Where the refetch for this ended period stands. */
+  state(period: string): PeriodRefetch {
+    return this.periods.get(period) ?? "none";
+  }
+
+  /** A loop is waiting or fetching. */
+  get busy(): boolean {
+    return this.running;
+  }
+
+  /**
+   * Starts the loop for these ended periods (none for a change that ends no
+   * surface). `jitter` waits 0–30 s first, for an end the store saw coming;
+   * an overdue end (seen only after it passed) fetches at once. A loop
+   * already running takes the periods on instead.
+   */
+  start(periods: readonly string[], jitter: boolean): void {
+    for (const period of periods) this.periods.set(period, "running");
+    if (this.running) return;
+    this.running = true;
+    const generation = this.generation;
+    if (!jitter) {
+      void this.attempt(generation, 0);
+      return;
+    }
+    this.timer = setTimeout(
+      () => {
+        this.timer = null;
+        void this.attempt(generation, 0);
+      },
+      // At least 1 ms: never a zero-delay timer.
+      1 + Math.floor(Math.random() * (CATALOG_END_JITTER_MS - 1)),
+    );
+  }
+
+  /** The section error's Retry: this period's loop runs again, at once. */
+  retry(period: string): void {
+    this.periods.delete(period);
+    this.start([period], false);
+  }
+
+  /** The store closed: stop, and forget every period. */
+  reset(): void {
+    this.generation++;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.running = false;
+    this.periods.clear();
+  }
+
+  private async attempt(generation: number, attempt: number): Promise<void> {
+    try {
+      await this.host.load();
+    } catch {
+      // A failed fetch counts as an attempt; the catalog in hand stays.
+    }
+    if (generation !== this.generation) return;
+    if (!this.host.done() && attempt < CATALOG_END_RETRIES) {
+      this.host.redraw();
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        void this.attempt(generation, attempt + 1);
+      }, CATALOG_END_RETRY_MS);
+      return;
+    }
+    // Done, or out of tries: every period this loop ran for is finished. A
+    // period gone from the catalog shows its new content; one still there
+    // shows the section error.
+    this.running = false;
+    for (const [period, state] of this.periods) {
+      if (state === "running") this.periods.set(period, "finished");
+    }
+    this.host.redraw();
+  }
+}
