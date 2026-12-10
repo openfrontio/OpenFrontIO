@@ -929,6 +929,17 @@ describe("store swap", () => {
     expect(card.querySelector('[data-cosmetic-band="back"]')).toBeTruthy();
   });
 
+  it("with no catalog block, an item flagged classic keeps its plain New place", async () => {
+    // Newest first: the classic-flagged item is new for longest, so leads.
+    serve(catalog(), [
+      skin("soon", { newUntil: at(DAY) }),
+      skin("old", { newUntil: at(10 * DAY), classic: true }),
+    ]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "cosmetics", sub: "new" });
+    expect(cardKeys(modal)).toEqual(["pattern:old", "pattern:soon"]);
+  });
+
   it("with no catalog block the store renders New as before", async () => {
     serve(catalog(), [skin("plain"), skin("fresh", { newUntil: at(5 * DAY) })]);
     const modal = await mountStore();

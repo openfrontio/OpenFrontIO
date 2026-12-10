@@ -152,6 +152,9 @@ export function newViewGroups(
   const shown = storeGroups(items).filter((group) =>
     inNewView(swap, group, now),
   );
+  // No swap (none running, or a block this client couldn't read): the plain
+  // New list, newest first, whatever an item's own classic flag says.
+  if (swap === null) return newestFirst(shown);
   const fresh = newestFirst(
     shown.filter(
       (group) => groupNewAt(group, now) && !groupIsClassic(swap, group),
