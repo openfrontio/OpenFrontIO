@@ -246,6 +246,34 @@ describe("store swap", () => {
     expect(cardKeys(modal)).toEqual(["pattern:echo"]);
   });
 
+  it("a cold sub=leaving link decides Leaving soon from the newest fetch, not an overtaken one", async () => {
+    const leavingCatalog = catalog({
+      catalog: swap({ leaving: [{ key: "pattern:echo", why: "rotating" }] }),
+      nextChangeAt: NEXT_SWAP,
+    });
+    resolvedCatalog = [skin("plain"), leaver("echo")];
+    vi.mocked(getCachedCosmetics).mockReturnValue(null);
+    const answers: ((value: Cosmetics) => void)[] = [];
+    vi.mocked(fetchCosmetics).mockImplementation(
+      () => new Promise<Cosmetics>((resolve) => answers.push(resolve)),
+    );
+    const modal = await mountStore();
+    // As the router does: showPage opens the store, then open(args) follows
+    // on the open store. Both fetch, the catalog being cold.
+    modal.open();
+    modal.open({ tab: "cosmetics", sub: "leaving" });
+    expect(answers).toHaveLength(2);
+    // The first, overtaken fetch lands first: its answer isn't kept, and its
+    // open must not decide from the empty catalog.
+    answers[0](leavingCatalog);
+    await vi.advanceTimersByTimeAsync(0);
+    answers[1](leavingCatalog);
+    await settle(modal);
+    expect(internals(modal).activeTab).toBe("cosmetics");
+    expect(internals(modal).cosmeticsSubTab).toBe("leaving");
+    expect(subTabs(modal)).toContain("leaving");
+  });
+
   it("Leaving soon never appears mid-open; sub=leaving opens it", async () => {
     const fresh = skin("fresh", { newUntil: at(5 * DAY) });
     // Monday to Thursday: nothing announced. A `sub=leaving` link lands on

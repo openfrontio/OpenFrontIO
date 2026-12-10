@@ -245,16 +245,48 @@ describe("store season", () => {
     ).toEqual({ kind: "tab", tab: "last_chance" });
   });
 
-  it("decides the tabs once per open, and a cold open shows neither", async () => {
+  it("decides the tabs once per open; a cold open decides once its catalog lands", async () => {
     const live = season(3 * DAY + HOUR);
     vi.mocked(getCachedCosmetics).mockReturnValue(null);
     resolvedCatalog = [seasonItem("snow", live.endsAt)];
     vi.mocked(fetchCosmetics).mockResolvedValue(catalog({ season: live }));
     const modal = await mountStore();
-    await openOn(modal);
-    // Cold: the catalog arrived after the tabs were decided.
-    expect(tabKeys(modal)).not.toContain("season");
+    // Cold, from a news or Discord link: no catalog in hand as the store
+    // opens, so the tabs are decided from the one its fetch brings, and the
+    // link lands on Season.
+    await openOn(modal, { tab: "season" });
+    expect(tabKeys(modal)).toContain("season");
+    expect(internals(modal).activeTab).toBe("season");
+    expect(cardKeys(modal)).toEqual(["pattern:snow"]);
     modal.close();
+
+    // Cold during the season's last chance, opened as the router does
+    // (showPage opens the store, then open(args) follows on the open store):
+    // a Season link lands on Last chance.
+    const late = season(2 * DAY);
+    resolvedCatalog = [seasonItem("ice", late.endsAt)];
+    vi.mocked(fetchCosmetics).mockResolvedValue(catalog({ season: late }));
+    const routed = await mountStore();
+    routed.open();
+    routed.open({ tab: "season" });
+    await settle(routed);
+    expect(tabKeys(routed)).toContain("last_chance");
+    expect(tabKeys(routed)).not.toContain("season");
+    expect(internals(routed).activeTab).toBe("last_chance");
+    routed.close();
+
+    // Cold with nothing in the season to buy: neither tab, and the link
+    // lands on Featured.
+    resolvedCatalog = [skin("plain")];
+    vi.mocked(fetchCosmetics).mockResolvedValue(catalog({ season: live }));
+    const empty = await mountStore();
+    await openOn(empty, { tab: "season" });
+    expect(tabKeys(empty)).not.toContain("season");
+    expect(tabKeys(empty)).not.toContain("last_chance");
+    expect(internals(empty).activeTab).toBe("featured");
+    empty.close();
+
+    resolvedCatalog = [seasonItem("snow", live.endsAt)];
 
     serve(catalog({ season: live }), [seasonItem("snow", live.endsAt)]);
     await openOn(modal, { tab: "season" });
