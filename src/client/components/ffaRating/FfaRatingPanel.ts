@@ -97,10 +97,8 @@ const FFA_RATING_PANEL_CSS = /* css */ `
   to { opacity: 1; transform: scale(1); }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .ffa-tier-up {
-    animation: ffa-tier-up-in 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) 1 both;
-  }
+:where(:root:not(.reduce-motion)) .ffa-tier-up {
+  animation: ffa-tier-up-in 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) 1 both;
 }
 `;
 

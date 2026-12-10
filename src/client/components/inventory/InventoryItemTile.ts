@@ -88,6 +88,11 @@ export class InventoryItemTile
   @property({ type: String }) note: string | null = null;
   @property({ attribute: false }) artwork: TemplateResult | null = null;
   @property({ attribute: false }) onPreview: (() => void) | null = null;
+  /**
+   * Shown under the tile (a pattern's colour-set offer badge). Unwrapped, so
+   * it brings its own spacing and can hide itself when it has nothing.
+   */
+  @property({ attribute: false }) footerAction: TemplateResult | null = null;
   @property({ attribute: false })
   onActivate?: (resolved: ResolvedCosmetic) => void;
   @property({ attribute: false })
@@ -384,6 +389,7 @@ export class InventoryItemTile
         >
       </button>
       ${this.renderExtras(active)} ${this.renderSwatches()}
+      ${this.footerAction ?? nothing}
     </div>`;
   }
 }

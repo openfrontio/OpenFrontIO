@@ -949,6 +949,9 @@ describe("InventoryModal", () => {
     });
     vi.mocked(fetchCosmetics).mockResolvedValue(catalog);
     vi.mocked(userAuth).mockResolvedValue(false);
+    // Only what the guest flow reads: the signed-in setup's colour-set
+    // badges read the profile before this test starts.
+    vi.mocked(getUserMe).mockClear();
 
     modal.open();
 

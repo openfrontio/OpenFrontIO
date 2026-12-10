@@ -40,6 +40,7 @@ export interface XpGameConfig {
   startingGold?: number | null;
   goldMultiplier?: number | null;
   hostCheats?: unknown;
+  crowdControl?: boolean;
 }
 
 // What a player has already used of their per-UTC-day allowances, before the
@@ -288,6 +289,7 @@ function hasCustomSettings(config: XpGameConfig): boolean {
   if (config.infiniteGold || config.infiniteTroops || config.instantBuild) {
     return true;
   }
+  if (config.crowdControl === true) return true;
   if (hasCustomGold(config)) return true;
   const hostCheats: unknown = config.hostCheats;
   if (typeof hostCheats !== "object" || hostCheats === null) return false;

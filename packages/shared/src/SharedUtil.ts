@@ -9,6 +9,7 @@ import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   GameConfig,
   GameID,
+  Intent,
   Player,
   ScenarioStart,
   Tribe,
@@ -316,4 +317,10 @@ export function sanitizeLobbyLabel(raw: string): string {
   return Array.from(kept.join("").replace(/\s+/g, " ").trim())
     .slice(0, LOBBY_LABEL_MAX)
     .join("");
+}
+
+// A pause drops gameplay intents, but a Crowd Control effect has been paid
+// for by then, so it waits for the resume instead.
+export function keptWhilePaused(intent: Intent): boolean {
+  return intent.type === "crowd_control";
 }
