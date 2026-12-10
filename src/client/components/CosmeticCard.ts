@@ -286,6 +286,14 @@ export class CosmeticCard extends LitElement {
   @property({ attribute: false })
   season: SeasonBlock | null = null;
 
+  /**
+   * How this week's swap brought the item in, from the catalog's `arrived`
+   * (the Store sets it; UX§3): "back" shows the Back band, "classic" the
+   * Classic band. A `classic: true` item shows Classic whatever this says.
+   */
+  @property({ attribute: false })
+  swapBand: "back" | "classic" | null = null;
+
   @property({ type: String })
   previewSize: "card" | "detail" = "card";
 
@@ -481,7 +489,7 @@ export class CosmeticCard extends LitElement {
     if (active.relationship !== "purchasable") return nothing;
     const sale = activeSale(active.cosmetic);
     if (sale === null) return nothing;
-    const withNew = this.showsNew(active);
+    const withNew = this.bandFor(active) !== null;
     const place = this.compact
       ? withNew
         ? "-right-[27px] top-[4px]"
@@ -517,15 +525,27 @@ export class CosmeticCard extends LitElement {
    * the sale's blue, so the two read as different things; its dark edge
    * keeps it apart from a legendary card's gold border.
    */
-  /** Whether this card marks its item New (renderNewBadge). */
-  private showsNew(active: ResolvedCosmetic): boolean {
-    return (
-      this.showNewBadge &&
-      active.relationship === "purchasable" &&
-      isNew(active.cosmetic) &&
-      // A leaving item says so instead (UX§6, "leaving wins").
-      this.leavingUntil(active) === null
-    );
+  /**
+   * The gold band this card shows, if any (renderNewBadge): Classic on a
+   * Classic item (never New or Back), New on a new one, Back on one back
+   * this week. None on an item that is leaving, whether or not this card
+   * shows its foot (UX§3, "leaving wins").
+   */
+  private bandFor(active: ResolvedCosmetic): "new" | "back" | "classic" | null {
+    if (!this.showNewBadge || active.relationship !== "purchasable") {
+      return null;
+    }
+    if (leavingFootUntil(active.cosmetic, this.season, serverNow()) !== null) {
+      return null;
+    }
+    if (
+      this.swapBand === "classic" ||
+      (active.cosmetic as { classic?: true } | null)?.classic === true
+    ) {
+      return "classic";
+    }
+    if (isNew(active.cosmetic)) return "new";
+    return this.swapBand === "back" ? "back" : null;
   }
 
   /** When this card's "Leaving" foot counts down to, or null for none. */
@@ -536,13 +556,32 @@ export class CosmeticCard extends LitElement {
     return leavingFootUntil(active.cosmetic, this.season, serverNow());
   }
 
+  /**
+   * The band's text. "New" and "Classic" read as they are; "Back" alone
+   * doesn't say what is back, so screen readers get a phrase instead.
+   */
+  private renderBandLabel(kind: "new" | "back" | "classic") {
+    if (kind === "back") {
+      return html`<span aria-hidden="true"
+          >${translateText("store.back_badge")}</span
+        ><span class="sr-only">${translateText("store.back_badge_sr")}</span>`;
+    }
+    return translateText(
+      kind === "classic" ? "store.band_classic" : "store.new_badge",
+    );
+  }
+
   private renderNewBadge(active: ResolvedCosmetic) {
-    if (!this.showsNew(active)) return nothing;
+    const kind = this.bandFor(active);
+    if (kind === null) return nothing;
+    // `data-cosmetic-new` stays New's own hook.
+    const isNewBand = kind === "new";
     const band =
       "absolute rotate-45 border-y border-deep-navy/60 bg-cyber-yellow text-center font-black uppercase tracking-wide text-deep-navy shadow-[0_2px_6px_rgba(0,0,0,0.5)]";
     if (activeSale(active.cosmetic) === null) {
       return html`<span
-        data-cosmetic-new="outer"
+        data-cosmetic-band=${kind}
+        data-cosmetic-new=${isNewBand ? "outer" : nothing}
         class="pointer-events-none absolute right-0 top-0 z-[5] overflow-hidden rounded-tr-lg ${this.size(
           "h-12 w-12",
           "h-16 w-16 sm:h-[88px] sm:w-[88px]",
@@ -553,12 +592,13 @@ export class CosmeticCard extends LitElement {
             "-right-[20px] top-[9px] w-20 py-px text-[10px]",
             "-right-[26px] top-3.5 w-24 py-0.5 text-xs sm:-right-[34px] sm:top-5 sm:w-[130px] sm:py-[3px] sm:text-[15px]",
           )}"
-          >${translateText("store.new_badge")}</span
+          >${this.renderBandLabel(kind)}</span
         >
       </span>`;
     }
     return html`<span
-      data-cosmetic-new="inner"
+      data-cosmetic-band=${kind}
+      data-cosmetic-new=${isNewBand ? "inner" : nothing}
       class="pointer-events-none absolute right-0 top-0 z-[4] overflow-hidden rounded-tr-lg ${this.size(
         "h-[66px] w-[66px]",
         "h-[88px] w-[88px] sm:h-[120px] sm:w-[120px]",
@@ -569,7 +609,7 @@ export class CosmeticCard extends LitElement {
           "-right-[21px] top-[16px] w-[92px] py-px text-[9px]",
           "-right-[21px] top-[19px] w-[120px] py-px text-[10px] sm:-right-[24px] sm:top-[30px] sm:w-[150px] sm:py-0.5 sm:text-xs",
         )}"
-        >${translateText("store.new_badge")}</span
+        >${this.renderBandLabel(kind)}</span
       >
     </span>`;
   }

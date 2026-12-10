@@ -4,7 +4,8 @@
 // may still be the old catalog; while it is, the loop tries again, a few
 // times, then stops.
 //
-// Its state is kept per ended period (a season's slug and end), so a surface
+// Its state is kept per ended period (a season's slug and end, or the swap's
+// weekKey), so a surface
 // can tell "still refetching" (the placeholder) from "gave up" (the section
 // error) for its own period, and a loop that finished for another reason
 // never stands in for its own.
@@ -13,7 +14,17 @@
 export const CATALOG_END_JITTER_MS = 30_000;
 /** Between attempts while the API still serves the old catalog. */
 export const CATALOG_END_RETRY_MS = 15_000;
-/** Attempts after the first (8 x 15 s = 2 minutes, past the API's cache). */
+/**
+ * Between attempts when one brings back the same swap week and the same
+ * nextChangeAt as before it: the API's cache still has the old catalog, so
+ * asking again sooner can't help (UX§5.1, the same-period pause).
+ */
+export const CATALOG_END_SAME_PERIOD_MS = 60_000;
+/**
+ * Attempts after the first. A count, not a time: 8 x 15 s = 2 minutes past
+ * the API's one-minute cache, or up to 8 minutes while the same-period pause
+ * applies.
+ */
 export const CATALOG_END_RETRIES = 8;
 
 export type PeriodRefetch = "none" | "running" | "finished";
@@ -25,6 +36,11 @@ export interface CatalogEndRefetchHost {
   done(): boolean;
   /** The refetch changed what the store shows. */
   redraw(): void;
+  /**
+   * The swap week and nextChangeAt of the catalog in hand, or null without a
+   * swap block (the 15 s retry applies then).
+   */
+  signature?(): string | null;
 }
 
 export class CatalogEndRefetch {
@@ -87,6 +103,7 @@ export class CatalogEndRefetch {
   }
 
   private async attempt(generation: number, attempt: number): Promise<void> {
+    const before = this.host.signature?.() ?? null;
     try {
       await this.host.load();
     } catch {
@@ -95,10 +112,15 @@ export class CatalogEndRefetch {
     if (generation !== this.generation) return;
     if (!this.host.done() && attempt < CATALOG_END_RETRIES) {
       this.host.redraw();
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        void this.attempt(generation, attempt + 1);
-      }, CATALOG_END_RETRY_MS);
+      const unchanged =
+        before !== null && before === (this.host.signature?.() ?? null);
+      this.timer = setTimeout(
+        () => {
+          this.timer = null;
+          void this.attempt(generation, attempt + 1);
+        },
+        unchanged ? CATALOG_END_SAME_PERIOD_MS : CATALOG_END_RETRY_MS,
+      );
       return;
     }
     // Done, or out of tries: every period this loop ran for is finished. A

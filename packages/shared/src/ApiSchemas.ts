@@ -1924,6 +1924,8 @@ export const StorePlacementSubTabSchema = z.enum([
   "crowns",
   // Player card items.
   "card",
+  // Swap items announced as leaving at the next swap.
+  "leaving",
 ]);
 export type StorePlacementSubTab = z.infer<typeof StorePlacementSubTabSchema>;
 // The Inventory's tabs: its In game categories, and its Player card tab.
@@ -1950,6 +1952,11 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   // before that the placement is dropped and the purchase goes through.
   "picks",
   "packs",
+  // The weekly swap's arrivals and announced leavers, and the season or
+  // limited items in their last chance.
+  "arrived",
+  "leaving",
+  "last_chance",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema

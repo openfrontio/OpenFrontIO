@@ -80,7 +80,7 @@ import {
   startPurchase,
 } from "./Payments";
 import { currentPrice } from "./SalePrice";
-import { noteServerDate } from "./ServerClock";
+import { noteServerDate, serverNow } from "./ServerClock";
 import { storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
 import {
@@ -1677,7 +1677,7 @@ export function resetCatalogGenerationForTest(): void {
  * it is (added in the last 14 days). Judged against the clock, since the
  * catalog is cached and an item can stop being new while the store is open.
  */
-export function isNew(cosmetic: unknown, now: number = Date.now()): boolean {
+export function isNew(cosmetic: unknown, now: number = serverNow()): boolean {
   const until = newUntilMs(cosmetic);
   return until !== null && until > now;
 }
@@ -1700,7 +1700,7 @@ export function newUntilMs(cosmetic: unknown): number | null {
  */
 export function activeSale(
   cosmetic: unknown,
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): { percentOff: number; endsAt: string; kind?: "flash" } | null {
   const priced = cosmetic as {
     promotion?: { percentOff: number; endsAt: string; kind?: "flash" };

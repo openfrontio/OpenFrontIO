@@ -85,6 +85,7 @@ import {
   groupIsNew,
   newOrSaleGroups,
   saleFirst,
+  type TodayLists,
 } from "./FeaturedPicks";
 import { modalRouter } from "./ModalRouter";
 import {
@@ -110,6 +111,17 @@ import {
   sellable,
   storePurchasables,
 } from "./StoreSellable";
+import {
+  inNewView,
+  leaversMayReturn,
+  leavingGroups,
+  newViewGroups,
+  swapBand,
+  swapEnded,
+  swapOf,
+  swapPeriodKey,
+  swapSignature,
+} from "./StoreSwap";
 import {
   CUSTOM_AMOUNT_ITEM_KEY,
   StoreTracker,
@@ -221,11 +233,22 @@ function localDateTime(iso: string): string {
   });
 }
 
+/** The next swap's local day and time, for the swap clock: "Mon 01:00". */
+function localSwapTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 // "new" and "sale" list every new or discounted skin, flag, crown, effect and
-// bundle; each tab shows only while something is new or on sale.
+// bundle; each tab shows only while something is new or on sale. "leaving"
+// lists the swap's announced leavers, and is decided once per open (UX§2.3).
 const COSMETICS_SUB_TABS = [
   "new",
   "sale",
+  "leaving",
   "patterns",
   "flags",
   "crowns",
@@ -252,6 +275,8 @@ interface StoreBrowserOptions {
   cardClass?: string;
   previewSize?: "card" | "detail";
   emptyClass?: string;
+  /** Off where a header already says when the items leave. */
+  leavingFoot?: boolean;
 }
 
 // After a sale ends, how often and how many times the store refetches while
@@ -261,7 +286,7 @@ const SALE_END_RETRIES = 8;
 
 /** Whether the catalog still lists a sale whose end time has passed. */
 function hasEndedSale(cosmetics: Cosmetics | null): boolean {
-  const now = Date.now();
+  const now = serverNow();
   return (cosmetics?.promotions ?? []).some(
     (sale) => new Date(sale.endsAt).getTime() <= now,
   );
@@ -360,6 +385,14 @@ export class StoreModal extends BaseModal {
   private catalogEndAt = 0;
   /** The season surface's height as it ended, which its placeholder keeps. */
   private seasonPlaceholderHeight: number | null = null;
+  /** The swap surface's height as the swap came, which its placeholder keeps. */
+  private swapPlaceholderHeight: number | null = null;
+  /**
+   * Whether this open shows Cosmetics → Leaving soon (UX§2.3): decided once,
+   * from the open's first settled catalog, and kept for the whole open.
+   */
+  private leavingVisible = false;
+  private leavingDecided = false;
   /** The refetch once part of the catalog has ended (UX§5.1). */
   private readonly catalogRefetch = new CatalogEndRefetch({
     load: () => {
@@ -368,6 +401,7 @@ export class StoreModal extends BaseModal {
     },
     done: () => this.catalogUpToDate(),
     redraw: () => this.redrawForCatalogChange(),
+    signature: () => swapSignature(this.cosmetics),
   });
 
   protected modalConfig() {
@@ -422,6 +456,10 @@ export class StoreModal extends BaseModal {
       // nothing updates while the store is closed.
       this.cosmetics = getCachedCosmetics() ?? this.cosmetics;
       this.featuredRowLength = featuredRowLength();
+      // Today's Last chance section follows the Last chance tab.
+      this.decideSeasonTabs();
+      this.leavingVisible = false;
+      this.leavingDecided = false;
       // Decide only from a catalog onOpen won't replace. With none in hand,
       // or one that is stale or still lists an ended sale (a deal may have
       // rolled over), Featured shows and waits for the refetch.
@@ -433,7 +471,6 @@ export class StoreModal extends BaseModal {
       this.firstOnOpen = true;
       this.featuredLayoutArm = uiAssignment(FEATURED_LAYOUT_TEST);
       this.featuredLayoutExposed = false;
-      this.decideSeasonTabs();
     }
     // A Season link during the season's last chance opens Last chance.
     if (
@@ -768,7 +805,9 @@ export class StoreModal extends BaseModal {
     tab: CosmeticsSubTab,
   ): readonly (readonly ResolvedCosmetic[])[] {
     const items = this.resolvedPurchasables();
-    if (tab === "sale" || tab === "new") return newOrSaleGroups(items, tab);
+    if (tab === "sale") return newOrSaleGroups(items, tab);
+    if (tab === "new") return newViewGroups(items, this.swap(), serverNow());
+    if (tab === "leaving") return leavingGroups(items, this.swap());
     const skins = groupCosmeticVariants(
       items.filter(
         (resolved) => resolved.type === "pattern" || resolved.type === "skin",
@@ -787,12 +826,46 @@ export class StoreModal extends BaseModal {
     );
   }
 
+  /** The weekly swap block in hand, or null (no swap UI at all then). */
+  private swap() {
+    return swapOf(this.cosmetics);
+  }
+
+  /** Whether the swap in hand has passed: its surfaces show the placeholder. */
+  private swapSurfacesEnded(): boolean {
+    return swapEnded(this.swap(), serverNow());
+  }
+
   /** The Featured tab's sections, from the catalog, the player and the clock. */
   private featuredSections(): FeaturedSections {
     return featuredSections(
       this.resolvedPurchasables(),
       this.featuredRowLength,
+      this.todayLists(),
     );
+  }
+
+  /**
+   * Today's swap and Last chance lists (UX§4.1): the merged New view and
+   * the announced leavers while a swap block is in hand (none once it has
+   * passed, while the placeholder shows), and the Last chance items while
+   * that tab shows. Undefined with none of these: Featured as before.
+   */
+  private todayLists(): TodayLists | undefined {
+    const swap = this.swap();
+    if (swap === null && !this.lastChanceVisible) return undefined;
+    const items = this.resolvedPurchasables();
+    const ended = this.swapSurfacesEnded();
+    return {
+      new:
+        swap === null
+          ? newOrSaleGroups(items, "new")
+          : ended
+            ? []
+            : newViewGroups(items, swap, serverNow()),
+      leaving: swap === null || ended ? [] : leavingGroups(items, swap),
+      lastChance: this.lastChanceVisible ? this.lastChanceGroups("all") : [],
+    };
   }
 
   /** Something to buy on Featured. The owned-deal strip doesn't count. */
@@ -801,6 +874,8 @@ export class StoreModal extends BaseModal {
     return (
       sections.deal !== undefined ||
       sections.new.length > 0 ||
+      sections.leaving.length > 0 ||
+      sections.lastChance.length > 0 ||
       sections.sale.length > 0
     );
   }
@@ -850,11 +925,20 @@ export class StoreModal extends BaseModal {
     }
     if (tab === "cosmetics") {
       const groups = this.cosmeticsGroups(this.cosmeticsSubTab);
+      // The swap has passed: New and Leaving soon show the placeholder,
+      // with no cards, until the new week arrives.
+      if (
+        (this.cosmeticsSubTab === "new" ||
+          this.cosmeticsSubTab === "leaving") &&
+        this.swapSurfacesEnded()
+      ) {
+        return [];
+      }
       // The sale ended, the last item stopped being new, or the catalog
       // dropped it, while its tab was open. Not while the latest catalog
       // fetch is pending: a `sub=new` or `sub=sale` link opens the store
       // before it arrives, and a refreshed catalog may have what the cached
-      // one lacked.
+      // one lacked. Leaving soon never falls back: it says it is empty.
       if (
         groups.length === 0 &&
         (this.cosmeticsSubTab === "sale" || this.cosmeticsSubTab === "new") &&
@@ -872,6 +956,8 @@ export class StoreModal extends BaseModal {
       return [
         ...(sections.deal ? [sections.deal] : []),
         ...sections.new,
+        ...sections.leaving,
+        ...sections.lastChance,
         ...sections.sale,
       ];
     }
@@ -1145,14 +1231,19 @@ export class StoreModal extends BaseModal {
     const hasNew = this.cosmeticsGroups("new").length > 0;
     const hasSale = this.cosmeticsGroups("sale").length > 0;
     const hasCard = cardStoreItems(this.cosmetics).length > 0;
-    return COSMETICS_SUB_TABS.filter(
-      (tab) =>
-        // The selected one stays while groupsForTab holds it for a pending
-        // catalog fetch, so the bar still shows where the player is.
-        tab === this.cosmeticsSubTab ||
-        ((tab !== "new" || hasNew) &&
-          (tab !== "sale" || hasSale) &&
-          (tab !== "card" || hasCard)),
+    return COSMETICS_SUB_TABS.filter((tab) =>
+      // Leaving soon shows only as this open decided (or while a
+      // `sub=leaving` is held for the open's catalog to settle).
+      tab === "leaving"
+        ? this.leavingVisible ||
+          (!this.leavingDecided && this.cosmeticsSubTab === "leaving")
+        : // The selected one stays while groupsForTab holds it for a
+          // pending catalog fetch, so the bar still shows where the
+          // player is. New stays through the swap's placeholder too.
+          tab === this.cosmeticsSubTab ||
+          ((tab !== "new" || hasNew || this.swapSurfacesEnded()) &&
+            (tab !== "sale" || hasSale) &&
+            (tab !== "card" || hasCard)),
     );
   }
 
@@ -1243,6 +1334,7 @@ export class StoreModal extends BaseModal {
     leavingFoot = true,
   ): TemplateResult {
     const season = this.cosmetics?.season ?? null;
+    const swap = this.swap();
     return html`${groups.map((group) => {
       const focused = group.find((item) => item.key === this.inspected?.key);
       const active = focused ?? group[0];
@@ -1257,6 +1349,7 @@ export class StoreModal extends BaseModal {
         showNewBadge
         ?showLeavingFoot=${leavingFoot}
         .season=${season}
+        .swapBand=${swapBand(swap, group)}
         ?tile=${tile}
         .resolved=${group[0]}
         .variants=${
@@ -1432,6 +1525,9 @@ export class StoreModal extends BaseModal {
             options.userHasSubscription,
             options.cardClass,
             options.previewSize,
+            true,
+            false,
+            options.leavingFoot ?? true,
           );
     return this.renderBrowserLayout(
       html`${cards}${page.more}${options.trailingContent ?? ""}`,
@@ -1456,7 +1552,9 @@ export class StoreModal extends BaseModal {
             ? "store.no_new_items"
             : this.cosmeticsSubTab === "sale"
               ? "store.no_sale_items"
-              : "store.no_skins";
+              : this.cosmeticsSubTab === "leaving"
+                ? "store.leaving_empty"
+                : "store.no_skins";
     return html`
       <div
         class="flex flex-nowrap items-center gap-6 overflow-x-auto border-b border-white/10 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button:first-of-type]:ms-auto [&>button:last-of-type]:me-auto"
@@ -1484,7 +1582,9 @@ export class StoreModal extends BaseModal {
                 ? "store.on_sale"
                 : tab === "new"
                   ? "store.new_tab"
-                  : `store.${tab}`,
+                  : tab === "leaving"
+                    ? "store.leaving_soon"
+                    : `store.${tab}`,
             )}
           </button>`;
         })}
@@ -1520,12 +1620,121 @@ export class StoreModal extends BaseModal {
                   ? this.renderBrowser(rest, { emptyTranslationKey: emptyKey })
                   : nothing;
               })()}`
-            : this.renderBrowser(this.visibleGroups, {
-                emptyTranslationKey: emptyKey,
-              })
+            : this.swap() !== null &&
+                (this.cosmeticsSubTab === "new" ||
+                  this.cosmeticsSubTab === "leaving")
+              ? this.renderSwapView(this.cosmeticsSubTab, emptyKey)
+              : this.renderBrowser(this.visibleGroups, {
+                  emptyTranslationKey: emptyKey,
+                })
       }
       ${this.renderPackDialog()}
     `;
+  }
+
+  /**
+   * Cosmetics → New or Leaving soon while a swap block is in hand (UX§3,
+   * §7): the header strip with the swap clock, then the cards, or the
+   * placeholder (then the section error) once the swap has passed.
+   * Leaving soon's cards have no foot: the strip says when.
+   */
+  private renderSwapView(
+    view: "new" | "leaving",
+    emptyKey: string,
+  ): TemplateResult {
+    const ended = this.swapSurfacesEnded();
+    return html`${this.renderSwapStrip(view, !ended)}${this.renderSwapBody(() =>
+      this.renderBrowser(this.visibleGroups, {
+        emptyTranslationKey: emptyKey,
+        leavingFoot: view !== "leaving",
+      }),
+    )}`;
+  }
+
+  /**
+   * A swap surface's body: its content, or once the swap in hand has passed,
+   * the placeholder while the refetch for its week runs, then the section
+   * error if that gave up (UX§5.1-5.2). Never the stale cards.
+   */
+  private renderSwapBody(content: () => TemplateResult): TemplateResult {
+    const swap = this.swap();
+    if (swap !== null && this.swapSurfacesEnded()) {
+      const period = swapPeriodKey(swap);
+      return this.catalogRefetch.state(period) === "finished"
+        ? this.renderSurfaceError(() => this.catalogRefetch.retry(period))
+        : this.renderSurfacePlaceholder(
+            translateText("store.swap_loading"),
+            this.swapPlaceholderHeight,
+          );
+    }
+    return html`<div data-store-swap-body>${content()}</div>`;
+  }
+
+  /**
+   * The New or Leaving soon header (UX§3, §7): its title and intro, Leaving
+   * soon's "may come back" line when every leaver listed is rotating, and
+   * the swap clock (none while the placeholder shows).
+   */
+  private renderSwapStrip(
+    view: "new" | "leaving",
+    withClock: boolean,
+  ): TemplateResult {
+    const leaving = view === "leaving";
+    const mayReturn =
+      leaving && leaversMayReturn(this.swap(), this.visibleGroups);
+    return html`<div
+      data-store-surface-strip
+      data-store-swap-strip=${view}
+      tabindex="-1"
+      class="mx-3 mt-3 flex flex-col gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none sm:flex-row sm:items-center sm:gap-3"
+    >
+      <div class="min-w-0 sm:flex-1">
+        <h2 class="break-words text-base font-black text-white">
+          ${translateText(leaving ? "store.leaving_soon" : "store.new_this_week")}
+        </h2>
+        <p class="text-xs font-semibold text-dawn-blue">
+          ${translateText(
+            leaving ? "store.leaving_soon_intro" : "store.new_this_week_intro",
+          )}
+        </p>
+        ${
+          mayReturn
+            ? html`<p
+                data-store-leaving-may-return
+                class="text-xs font-semibold text-dawn-blue"
+              >
+                ${translateText("store.leaving_may_return")}
+              </p>`
+            : nothing
+        }
+      </div>
+      ${withClock ? this.renderSwapClock() : nothing}
+    </div>`;
+  }
+
+  /**
+   * The swap clock (UX§5.4): "Next swap in 2d 4h", then the swap's local day
+   * and time. Nothing without a swap block.
+   */
+  private renderSwapClock(cls = ""): TemplateResult | typeof nothing {
+    const swap = this.swap();
+    if (swap === null) return nothing;
+    return html`<span
+      data-store-swap-clock
+      class="flex flex-wrap items-baseline gap-x-2 text-xs font-bold uppercase tracking-wider text-dawn-blue ${cls}"
+    >
+      ${translateText("store.next_swap_in")}
+      <sale-countdown
+        class="text-base font-black normal-case tracking-normal tabular-nums text-white"
+        format="duration"
+        .endsAt=${swap.nextSwapAt}
+      ></sale-countdown>
+      <span class="font-semibold normal-case"
+        >${translateText("store.next_swap_at", {
+          when: localSwapTime(swap.nextSwapAt),
+        })}</span
+      >
+    </span>`;
   }
 
   /**
@@ -1649,9 +1858,14 @@ export class StoreModal extends BaseModal {
     }
     const sections = this.featuredSections();
     const deal = this.renderFeaturedDeal(sections.deal);
+    // The swap has passed: New this week holds the placeholder meanwhile.
+    const swapEnded = this.swap() !== null && this.swapSurfacesEnded();
     if (
       deal === nothing &&
+      !swapEnded &&
       sections.new.length === 0 &&
+      sections.leaving.length === 0 &&
+      sections.lastChance.length === 0 &&
       sections.sale.length === 0
     ) {
       // A stale catalog with nothing to feature: the refetch (or a sale-end
@@ -1671,10 +1885,28 @@ export class StoreModal extends BaseModal {
     }
     if (this.showsTiledFeatured()) return this.renderTiledFeatured(sections);
     return html`<div data-featured class="pb-3">
-        ${deal} ${this.renderFeaturedRow("new", sections.new)}
+        ${deal} ${this.renderFeaturedNew(sections.new)}
+        ${this.renderFeaturedRow("leaving", sections.leaving)}
+        ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
       </div>
       ${this.renderPackDialog()}`;
+  }
+
+  /**
+   * Today's New row: "New this week" while a swap block is in hand (placed
+   * as `arrived`), holding the placeholder once the swap has passed.
+   */
+  private renderFeaturedNew(
+    groups: readonly Group[],
+  ): TemplateResult | typeof nothing {
+    if (this.swap() !== null && this.swapSurfacesEnded()) {
+      return html`<div data-featured-section="arrived">
+        ${this.renderFeaturedHeading("arrived")}
+        ${this.renderSwapBody(() => html``)}
+      </div>`;
+    }
+    return this.renderFeaturedRow("new", groups);
   }
 
   /** The deal slot: the hero, the owned strip, the rollover placeholder or nothing. */
@@ -1745,40 +1977,107 @@ export class StoreModal extends BaseModal {
     return nothing;
   }
 
-  /** A Featured row: a heading, "See all", and one row of cards. */
+  /**
+   * Where Today's New row is placed: `arrived` while a swap block is in hand
+   * (New this week, UX§13), else `new` as before.
+   */
+  private featuredNewSection(): "new" | "arrived" {
+    return this.swap() !== null ? "arrived" : "new";
+  }
+
+  /**
+   * A Today row's heading (UX§4.2): its title, the swap clock on Leaving
+   * soon (its own line below sm), and "See all" where it leads somewhere
+   * this open shows. The swap's sections and Last chance title in an h2.
+   */
+  private renderFeaturedHeading(
+    section: "new" | "arrived" | "leaving" | "last_chance" | "sale",
+  ): TemplateResult {
+    const headingId = `store-featured-${section}-heading`;
+    const title = translateText(
+      section === "new"
+        ? "store.new_tab"
+        : section === "arrived"
+          ? "store.new_this_week"
+          : section === "leaving"
+            ? "store.leaving_soon"
+            : section === "last_chance"
+              ? "store.last_chance"
+              : "store.on_sale",
+    );
+    const titleClass =
+      "text-sm font-black uppercase tracking-wider text-white/70";
+    const seeAll: (() => void) | null =
+      section === "leaving"
+        ? this.leavingVisible
+          ? () => this.openCosmeticsSubTab("leaving")
+          : null
+        : section === "last_chance"
+          ? () => this.setActiveTab("last_chance")
+          : () => this.openCosmeticsSubTab(section === "sale" ? "sale" : "new");
+    // New and On sale keep the heading row they had before the swap.
+    const plain = section === "new" || section === "sale";
+    return html`<div
+      class=${
+        plain
+          ? "mx-3 mt-4 flex items-center justify-between gap-3 border-b border-white/10 pb-2"
+          : "mx-3 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-white/10 pb-2"
+      }
+    >
+      ${
+        plain
+          ? html`<h3 id=${headingId} class=${titleClass}>${title}</h3>`
+          : html`<h2 id=${headingId} class=${titleClass}>${title}</h2>`
+      }
+      ${
+        seeAll !== null
+          ? html`<button
+              data-featured-see-all=${section}
+              aria-describedby=${headingId}
+              class="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors hover:bg-white/10 sm:order-last"
+              @click=${seeAll}
+            >
+              ${translateText("store.see_all")}
+            </button>`
+          : nothing
+      }
+      ${
+        section === "leaving"
+          ? this.renderSwapClock("w-full sm:w-auto sm:flex-1 sm:justify-end")
+          : nothing
+      }
+    </div>`;
+  }
+
+  /**
+   * A Today row: a heading, "See all", and one row of cards. The New row is
+   * New this week while a swap block is in hand. Leaving soon's cards have
+   * no foot (its heading has the clock); Last chance's keep theirs.
+   */
   private renderFeaturedRow(
-    section: "new" | "sale",
+    section: "new" | "leaving" | "last_chance" | "sale",
     groups: readonly Group[],
   ): TemplateResult | typeof nothing {
     if (groups.length === 0) return nothing;
-    const headingId = `store-featured-${section}-heading`;
+    const placed = section === "new" ? this.featuredNewSection() : section;
     // featuredSections keeps only what fits one row at this width.
     const cardClass = "block h-full min-w-0";
-    return html`<div data-featured-section=${section}>
-      <div
-        class="mx-3 mt-4 flex items-center justify-between gap-3 border-b border-white/10 pb-2"
-      >
-        <h3
-          id=${headingId}
-          class="text-sm font-black uppercase tracking-wider text-white/70"
-        >
-          ${translateText(section === "new" ? "store.new_tab" : "store.on_sale")}
-        </h3>
-        <button
-          data-featured-see-all=${section}
-          aria-describedby=${headingId}
-          class="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors hover:bg-white/10"
-          @click=${() => this.openCosmeticsSubTab(section)}
-        >
-          ${translateText("store.see_all")}
-        </button>
-      </div>
+    return html`<div data-featured-section=${placed}>
+      ${this.renderFeaturedHeading(placed)}
       <div
         data-featured-grid
         class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-4"
       >
         ${groups.map((group) =>
-          this.renderCosmeticCards([group], false, cardClass),
+          this.renderCosmeticCards(
+            [group],
+            false,
+            cardClass,
+            "card",
+            true,
+            false,
+            section !== "leaving",
+          ),
         )}
       </div>
     </div>`;
@@ -1887,7 +2186,7 @@ export class StoreModal extends BaseModal {
       true,
     );
     return html`<section
-      data-featured-section="new"
+      data-featured-section=${this.featuredNewSection()}
       data-featured-just-added
       class="mx-3 mt-3 flex flex-col gap-4 rounded-xl border border-cyber-yellow/40 bg-gradient-to-br from-deep-navy via-deep-navy to-amber-500/25 p-4 sm:flex-row sm:items-center"
     >
@@ -1924,9 +2223,13 @@ export class StoreModal extends BaseModal {
   private renderTiledFeatured(sections: FeaturedSections): TemplateResult {
     // Every new item, not one row's worth: the New row scrolls on phones.
     const dealKeys = keysIn(sections.deal ? [sections.deal] : []);
-    const allNew = newOrSaleGroups(this.resolvedPurchasables(), "new").filter(
-      (group) => !group.some((item) => dealKeys.has(item.key)),
-    );
+    // New this week (the merged view) while a swap block is in hand.
+    const allNew = (
+      this.todayLists()?.new ??
+      newOrSaleGroups(this.resolvedPurchasables(), "new")
+    ).filter((group) => !group.some((item) => dealKeys.has(item.key)));
+    // Leaving soon and Last chance rows, as on the control layout.
+    const swapRows = [...sections.leaving, ...sections.lastChance];
     // While an ended deal's placeholder holds the banner slot (until the
     // refetch brings the next deal), it keeps the slot's height and no new
     // item is taken out of New to fill it.
@@ -1957,8 +2260,12 @@ export class StoreModal extends BaseModal {
     // the control layout's New row out of it, which isn't this New row. Each
     // item appears once at each width, and a new item New shows only on
     // phones stays under On sale from lg up.
-    const shown = keysIn([...(lead ? [lead] : []), ...fresh]);
-    const shownOnDesktop = keysIn([...(lead ? [lead] : []), ...onDesktop]);
+    const shown = keysIn([...(lead ? [lead] : []), ...fresh, ...swapRows]);
+    const shownOnDesktop = keysIn([
+      ...(lead ? [lead] : []),
+      ...onDesktop,
+      ...swapRows,
+    ]);
     const touches = (group: Group, keys: Set<string>) =>
       group.some((item) => keys.has(item.key));
     const allSale = newOrSaleGroups(this.resolvedPurchasables(), "sale").filter(
@@ -2010,10 +2317,19 @@ export class StoreModal extends BaseModal {
             : nothing
         }
         ${
+          this.swap() !== null && this.swapSurfacesEnded()
+            ? this.renderFeaturedNew([])
+            : nothing
+        }
+        ${
           fresh.length > 0
-            ? html`<div data-featured-section="new">
+            ? html`<div data-featured-section=${this.featuredNewSection()}>
                 ${this.renderTiledHeading(
-                  translateText("store.new_tab"),
+                  translateText(
+                    this.swap() !== null
+                      ? "store.new_this_week"
+                      : "store.new_tab",
+                  ),
                   null,
                   "new",
                 )}
@@ -2031,6 +2347,8 @@ export class StoreModal extends BaseModal {
               </div>`
             : nothing
         }
+        ${this.renderFeaturedRow("leaving", sections.leaving)}
+        ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${
           sale.length + saleOnDesktop.length > 0
             ? html`<div
@@ -2252,7 +2570,7 @@ export class StoreModal extends BaseModal {
    * Cosmetics → On sale or New: from the flash sale's banner line, or from a
    * Featured row's "See all".
    */
-  private openCosmeticsSubTab(sub: "sale" | "new"): void {
+  private openCosmeticsSubTab(sub: "sale" | "new" | "leaving"): void {
     this.cosmeticsSubTab = sub;
     if (this.activeTab === "cosmetics") {
       this.setCosmeticsSubTab(sub);
@@ -2267,7 +2585,7 @@ export class StoreModal extends BaseModal {
    * the open store. Rescheduled on every render; cleared on close.
    */
   private scheduleSaleEnd(sales: readonly { endsAt: string }[]): void {
-    const now = Date.now();
+    const now = serverNow();
     // A redraw after the sale ended, before its timer ran (or after the
     // clock jumped), sees no running sale: refetch now rather than lose it.
     const overdue = this.saleEndTimer !== null && this.saleEndAt <= now;
@@ -2295,7 +2613,7 @@ export class StoreModal extends BaseModal {
    */
   private beginDealRollover(): void {
     if (!this.isModalOpen || this.affiliateCode !== null) return;
-    const now = Date.now();
+    const now = serverNow();
     const ended = (this.cosmetics?.promotions ?? []).some(
       (sale) =>
         sale.kind === "flash" &&
@@ -2326,18 +2644,22 @@ export class StoreModal extends BaseModal {
    * when. Rescheduled on every render; cleared on close.
    */
   private scheduleNewEnd(): void {
-    const now = Date.now();
+    const now = serverNow();
     // Something on screen has already stopped being new: the deadline passed
     // before its timer ran (or the clock jumped), or before the first render.
+    // Judged by the merged view's own test (UX§3), so a Back or Classic card,
+    // which isn't new, never counts as overdue: no zero-delay loop.
+    const swap = this.swap();
+    const left = (group: Group) => !inNewView(swap, group, now);
     const overdue =
       (this.newEndTimer !== null && this.newEndAt <= now) ||
       (this.activeTab === "cosmetics" &&
         this.cosmeticsSubTab === "new" &&
         this.affiliateCode === null &&
-        this.visibleGroups.some((group) => !groupIsNew(group))) ||
+        this.visibleGroups.some(left)) ||
       (this.activeTab === "featured" &&
         this.affiliateCode === null &&
-        this.featuredNewGroups.some((group) => !groupIsNew(group)));
+        this.featuredNewGroups.some(left));
     if (!this.isModalOpen) {
       this.clearNewEnd();
       return;
@@ -2408,6 +2730,9 @@ export class StoreModal extends BaseModal {
       this.listedPurchasables().map((resolved) => resolved.cosmetic),
       this.cosmetics.nextChangeAt,
     );
+    // The swap: its surfaces end, and the catalog moves to the next week.
+    const nextSwap = Date.parse(this.swap()?.nextSwapAt ?? "");
+    if (Number.isFinite(nextSwap)) refetch.push(nextSwap);
     const next = Math.min(...[...redraw, ...refetch].filter((at) => at > now));
     if (!Number.isFinite(next)) {
       this.clearCatalogEnd();
@@ -2436,13 +2761,36 @@ export class StoreModal extends BaseModal {
     const season = this.cosmetics?.season;
     const ended = season && seasonEnded(season, serverNow()) ? season : null;
     if (ended !== null) this.prepareSeasonPlaceholder();
+    const swap = this.swap();
+    const swapDone = swap !== null && this.swapSurfacesEnded() ? swap : null;
+    if (swapDone !== null) this.prepareSwapPlaceholder();
     this.redrawForCatalogChange();
     if (!this.catalogUpToDate()) {
       this.catalogRefetch.start(
-        ended !== null ? [seasonPeriodKey(ended)] : [],
+        [
+          ...(ended !== null ? [seasonPeriodKey(ended)] : []),
+          ...(swapDone !== null ? [swapPeriodKey(swapDone)] : []),
+        ],
         true,
       );
     }
+  }
+
+  /**
+   * The swap surface on screen is turning into its placeholder: it keeps
+   * the surface's height, and focus in its cards moves to its strip or
+   * heading (UX§5.2, §12b).
+   */
+  private prepareSwapPlaceholder(): void {
+    const body = this.querySelector("[data-store-swap-body]");
+    if (body === null) return;
+    this.swapPlaceholderHeight = body.getBoundingClientRect().height || null;
+    if (!body.contains(document.activeElement)) return;
+    void this.updateComplete.then(() =>
+      this.querySelector<HTMLElement>(
+        "[data-store-surface-strip], [data-featured-section='arrived'] h2",
+      )?.focus(),
+    );
   }
 
   /**
@@ -2469,11 +2817,22 @@ export class StoreModal extends BaseModal {
   private startOverdueRefetch(): void {
     if (!this.isModalOpen || this.affiliateCode !== null) return;
     const season = this.cosmetics?.season;
-    if (!season || !seasonEnded(season, serverNow())) return;
-    const period = seasonPeriodKey(season);
-    if (this.catalogRefetch.state(period) === "none") {
-      this.prepareSeasonPlaceholder();
-      this.catalogRefetch.start([period], false);
+    if (season && seasonEnded(season, serverNow())) {
+      const period = seasonPeriodKey(season);
+      if (this.catalogRefetch.state(period) === "none") {
+        this.prepareSeasonPlaceholder();
+        this.catalogRefetch.start([period], false);
+      }
+    }
+    // Likewise the swap, keyed by its weekKey: a loop that finished for
+    // another period (a sale end, a season) never stands in for it.
+    const swap = this.swap();
+    if (swap !== null && this.swapSurfacesEnded()) {
+      const period = swapPeriodKey(swap);
+      if (this.catalogRefetch.state(period) === "none") {
+        this.prepareSwapPlaceholder();
+        this.catalogRefetch.start([period], false);
+      }
     }
   }
 
@@ -2486,6 +2845,7 @@ export class StoreModal extends BaseModal {
     if (cosmetics === null) return false;
     const now = serverNow();
     if (seasonEnded(cosmetics.season, now)) return false;
+    if (swapEnded(swapOf(cosmetics), now)) return false;
     if (
       this.listedPurchasables().some(
         (resolved) => !availableAt(resolved.cosmetic, now),
@@ -2673,6 +3033,7 @@ export class StoreModal extends BaseModal {
           ? this.renderSurfaceError(() => this.catalogRefetch.retry(period))
           : this.renderSurfacePlaceholder(
               translateText("store.season_updating"),
+              this.seasonPlaceholderHeight,
             );
       return html`${this.renderSeasonStrip(tab, null)}${body}`;
     }
@@ -2834,8 +3195,10 @@ export class StoreModal extends BaseModal {
    * An ended surface while its refetch runs (UX§5.2): the pulse block is
    * busy, and the line beside it (never inside) is the polite status.
    */
-  private renderSurfacePlaceholder(line: string): TemplateResult {
-    const height = this.seasonPlaceholderHeight;
+  private renderSurfacePlaceholder(
+    line: string,
+    height: number | null,
+  ): TemplateResult {
     return html`<div
       data-store-surface-placeholder
       style=${height !== null ? `height: ${height}px` : nothing}
@@ -2914,6 +3277,10 @@ export class StoreModal extends BaseModal {
     if (args?.sub === "sale" || args?.sub === "new") {
       this.cosmeticsSubTab = args.sub;
     }
+    // `sub=leaving` is held while the open's catalog settles, then kept only
+    // if this open shows Leaving soon (below).
+    const wantsLeaving = args?.sub === "leaving";
+    if (wantsLeaving) this.cosmeticsSubTab = "leaving";
     // `sub=card`: the Inventory's Player card tab ("More … in the Store").
     if (args?.sub === "card") this.cosmeticsSubTab = "card";
     this.chooseOpeningTab(args, affiliate);
@@ -2934,8 +3301,30 @@ export class StoreModal extends BaseModal {
     if (hasEndedSale(this.cosmetics)) void this.refetchAfterSaleEnd(0);
     // Likewise a season that ended while the store was closed.
     this.startOverdueRefetch();
+    this.decideLeavingTab(wantsLeaving);
     this.selectVisible(this.groupsForTab(this.activeTab));
     await this.refresh();
+  }
+
+  /**
+   * Leaving soon joins this open only if the open's first settled catalog
+   * has a buyable announced leaver, and then stays for the whole open
+   * (UX§2.3). A `sub=leaving` it doesn't show lands as untargeted (Today).
+   */
+  private decideLeavingTab(wantsLeaving: boolean): void {
+    if (!this.leavingDecided && this.isModalOpen) {
+      this.leavingDecided = true;
+      this.leavingVisible =
+        this.affiliateCode === null &&
+        !this.swapSurfacesEnded() &&
+        leavingGroups(this.resolvedPurchasables(), this.swap()).length > 0;
+    }
+    if (this.cosmeticsSubTab === "leaving" && !this.leavingVisible) {
+      this.cosmeticsSubTab = "patterns";
+      if (wantsLeaving && this.activeTab === "cosmetics") {
+        this.setActiveTab(this.featuredVisible ? "featured" : "packs");
+      }
+    }
   }
 
   /**
@@ -3038,6 +3427,7 @@ export class StoreModal extends BaseModal {
     this.clearCatalogEnd();
     this.catalogRefetch.reset();
     this.seasonPlaceholderHeight = null;
+    this.swapPlaceholderHeight = null;
     // The store hides via CSS (inline modal), so the tiles never disconnect
     // and an open card-payment modal — portaled to <body> — would float over
     // the play page after Escape closes the store. Close it explicitly.
