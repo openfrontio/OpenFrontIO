@@ -39,20 +39,20 @@ export interface NewDraft {
   files?: MapFiles;
 }
 
-let handedOff: NewDraft | null = null;
+/** By id: a create that finished after the modal closed keeps its own. */
+const handedOff = new Map<string, NewDraft>();
 
-/** Keeps a new draft for the editor that opens it next. */
+/** Keeps a new draft for the editor that opens it. */
 export function handOffNewDraft(draft: NewDraft): void {
-  handedOff = draft;
+  handedOff.set(draft.id, draft);
 }
 
 /**
  * The new draft handed off for this id, once: null when there is none (the
- * page reloaded, or another draft opened), and the editor loads it instead.
+ * page reloaded), and the editor loads it instead.
  */
 export function takeNewDraft(id: string): NewDraft | null {
-  const draft = handedOff;
-  if (draft?.id !== id) return null;
-  handedOff = null;
+  const draft = handedOff.get(id) ?? null;
+  handedOff.delete(id);
   return draft;
 }

@@ -226,6 +226,26 @@ describe("the scenario editor modal's create", () => {
     expect(createBlankButton(el).disabled).toBe(false);
   });
 
+  it("lets a create pending across a close finish without opening it", async () => {
+    let finish!: (created: object) => void;
+    api.createScenario.mockReturnValueOnce(
+      new Promise((resolve) => (finish = resolve)),
+    );
+    const el = await mount();
+    createBlankButton(el).click();
+    await vi.waitFor(() => expect(api.createScenario).toHaveBeenCalled());
+    el.close();
+    el.open();
+    await el.updateComplete;
+    // The reopened modal isn't held by it.
+    expect(createBlankButton(el).disabled).toBe(false);
+    finish({ id: "Late1234", name: "Late", description: "", createdAt: "" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(window.location.hash).not.toContain("scenario-editor=");
+    // Its document is still kept, for the draft opened later.
+    expect(takeNewDraft("Late1234")?.doc.meta.name).toBeDefined();
+  });
+
   it("drops a file read in an opening the modal has since closed", async () => {
     const el = await mount();
     const input = fileInputs(el).find((i) => i.accept.includes("json"))!;

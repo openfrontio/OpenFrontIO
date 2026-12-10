@@ -80,7 +80,10 @@ export class ScenarioEditorModal extends BaseModal {
    * another create would take its place in the handoff.
    */
   @state() private leaving = false;
-  /** Counts closes, so a file read before the last one is dropped. */
+  /**
+   * Counts closes, so a file read or a create begun before the last one
+   * doesn't act on the modal open now.
+   */
   private closes = 0;
   /** Counts draft listings, so only the latest one shows. */
   private listing = 0;
@@ -93,6 +96,8 @@ export class ScenarioEditorModal extends BaseModal {
 
   protected onClose(): void {
     this.leaving = false;
+    // A create still pending can't lock the modal opened next.
+    this.creating = false;
     this.closes++;
   }
 
@@ -173,22 +178,27 @@ export class ScenarioEditorModal extends BaseModal {
     if (this.creating || this.leaving) return;
     this.creating = true;
     this.createError = "";
+    const closes = this.closes;
+    // The modal closed (and maybe opened again) since this began.
+    const stale = () => this.closes !== closes;
     try {
       const { doc, files } = await begin();
       const created = await createScenario(doc.meta);
       if (typeof created === "string") {
-        this.createError = apiErrorText(created);
+        if (!stale()) this.createError = apiErrorText(created);
         return;
       }
       // Kept even if the modal closed meanwhile: the draft is in the list
       // next time, and opens with this document.
       handOffNewDraft({ id: created.id, doc, files });
-      if (this.isModalOpen) this.openDraft(created.id);
+      if (this.isModalOpen && !stale()) this.openDraft(created.id);
     } catch (e) {
       console.error("scenario editor: creating the draft failed:", e);
-      this.createError = translateText("scenario_editor.create_failed");
+      if (!stale()) {
+        this.createError = translateText("scenario_editor.create_failed");
+      }
     } finally {
-      this.creating = false;
+      if (!stale()) this.creating = false;
     }
   }
 
