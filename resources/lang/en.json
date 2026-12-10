@@ -1114,12 +1114,9 @@
     "unavailable": "Crowd Control isn't available yet."
   },
   "custom_maps": {
+    "browse": "Browse maps",
     "downloading": "Downloading the map…",
     "lobby_label": "Custom map",
-    "mine": "My maps",
-    "mine_empty": "You haven't published a map yet.",
-    "shared": "Shared",
-    "shared_empty": "No maps have been shared yet.",
     "start_failed": "Couldn't start the custom map.",
     "tab": "Custom"
   },
@@ -3311,6 +3308,7 @@
     "report_sign_in": "Log in to report a scenario.",
     "report_title": "Why are you reporting this?",
     "search_placeholder": "Search by name",
+    "select": "Select",
     "size_any": "Any size",
     "size_large": "Large maps",
     "size_medium": "Medium maps",
@@ -3449,6 +3447,7 @@
     "workshop_failed": "The scenario was published, but the Steam Workshop upload failed."
   },
   "scenario_picker": {
+    "browse": "Browse scenarios",
     "downloading": "Downloading the scenario…",
     "error": {
       "hash": "The download doesn't match the published scenario. Try again.",
@@ -3467,14 +3466,11 @@
     "lobby_team_mode": "A scenario's nations are its sides. Switch the lobby to free-for-all first.",
     "lobby_too_few_nations": "This scenario has one playable nation. A lobby needs at least two to start.",
     "lobby_too_many_players": "This scenario has {nations} playable nations, and {players} players are in the lobby. Every player needs a nation.",
-    "mine": "My scenarios",
     "mine_empty": "You haven't published a scenario yet.",
     "pick_nation": "Play as",
     "playable_nations": "{count, plural, one {# playable nation} other {# playable nations}}",
     "remove": "Remove",
     "retry": "Retry",
-    "shared": "Shared",
-    "shared_empty": "No scenarios have been shared yet.",
     "title": "Scenarios",
     "workshop": "Workshop",
     "workshop_browse": "Browse Workshop",
