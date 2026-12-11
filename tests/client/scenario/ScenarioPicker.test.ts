@@ -16,17 +16,22 @@ vi.mock(
   }),
 );
 
-const bundles = vi.hoisted(() => ({ loadScenarioBundle: vi.fn() }));
+const bundles = vi.hoisted(() => ({
+  loadScenarioBundle: vi.fn(),
+  loadMapBundle: vi.fn(),
+}));
 vi.mock(
   "../../../src/client/scenario/ScenarioBundle",
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
     loadScenarioBundle: bundles.loadScenarioBundle,
+    loadMapBundle: bundles.loadMapBundle,
   }),
 );
 
 import { ScenarioBundleError } from "../../../src/client/scenario/ScenarioBundle";
 import {
+  downloadPlayableMap,
   downloadPlayableScenario,
   playableNations,
   scenarioPickerAllowed,
@@ -51,6 +56,7 @@ function header(
 ): ScenarioBundleHeader {
   return {
     format: 1,
+    kinds: ["scenario"],
     scenario: { id: ID, version: 2 },
     engineCommit: "abc",
     nations,
@@ -62,8 +68,15 @@ const FRANCE = { id: "fr", name: "France", flag: "fr", playable: true };
 const SPAIN = { id: "es", name: "Spain", flag: null, playable: false };
 const ITALY = { id: "it", name: "Italy", flag: "it", playable: true };
 
-function version(v: number, hash: string, sizeBytes = 1000) {
-  return { version: v, hash, engineCommit: "abc", sizeBytes, createdAt: "" };
+function version(v: number, hash: string, sizeBytes = 1000, kinds?: string[]) {
+  return {
+    version: v,
+    hash,
+    engineCommit: "abc",
+    sizeBytes,
+    createdAt: "",
+    ...(kinds === undefined ? {} : { kinds }),
+  };
 }
 
 describe("scenarioPickerAllowed", () => {
@@ -284,5 +297,67 @@ describe("subscribedWorkshopScenarios", () => {
     };
     expect(await subscribedWorkshopScenarios(workshop)).toEqual([]);
     expect(api.getPublishedScenario).not.toHaveBeenCalled();
+  });
+});
+
+describe("downloadPlayableMap", () => {
+  const bundle = { header: header([]), files: {}, thumbnail: new Uint8Array() };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    api.getPublishedScenario.mockResolvedValue({
+      id: ID,
+      name: "Islands",
+      description: "",
+      createdAt: "",
+      versions: [
+        version(1, "1".repeat(64), 1000, ["map"]),
+        version(4, "4".repeat(64), 1000, ["map"]),
+      ],
+    });
+    api.downloadScenarioBundle.mockResolvedValue(GZIPPED);
+    bundles.loadMapBundle.mockResolvedValue(bundle);
+  });
+
+  it("downloads the latest version, checks its hash and names it for the game config", async () => {
+    expect(await downloadPlayableMap(ID)).toEqual({
+      customMap: { id: ID, version: 4, hash: "4".repeat(64) },
+      bundle,
+    });
+    expect(api.downloadScenarioBundle).toHaveBeenCalledWith(ID, 4);
+    expect(bundles.loadMapBundle).toHaveBeenCalledWith(GZIPPED, "4".repeat(64));
+    expect(bundles.loadScenarioBundle).not.toHaveBeenCalled();
+  });
+
+  it("passes on why the map or its bundle couldn't be fetched", async () => {
+    api.getPublishedScenario.mockResolvedValueOnce("not_found");
+    expect(await downloadPlayableMap(ID)).toBe("not_found");
+    expect(api.downloadScenarioBundle).not.toHaveBeenCalled();
+
+    api.downloadScenarioBundle.mockResolvedValueOnce("too_large");
+    expect(await downloadPlayableMap(ID)).toBe("too_large");
+    expect(bundles.loadMapBundle).not.toHaveBeenCalled();
+  });
+
+  it("doesn't download a version listed as too large", async () => {
+    api.getPublishedScenario.mockResolvedValueOnce({
+      id: ID,
+      name: "Islands",
+      description: "",
+      createdAt: "",
+      versions: [version(1, "1".repeat(64), MAX_BUNDLE_DOWNLOAD_BYTES + 1)],
+    });
+    expect(await downloadPlayableMap(ID)).toBe("too_large");
+    expect(api.downloadScenarioBundle).not.toHaveBeenCalled();
+  });
+
+  it("says why a bundle doesn't load", async () => {
+    bundles.loadMapBundle.mockRejectedValueOnce(
+      new ScenarioBundleError("hash", "no"),
+    );
+    expect(await downloadPlayableMap(ID)).toBe("hash");
+    bundles.loadMapBundle.mockRejectedValueOnce(new Error("?"));
+    expect(await downloadPlayableMap(ID)).toBe("malformed");
   });
 });

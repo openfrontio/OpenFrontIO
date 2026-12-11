@@ -624,6 +624,36 @@ const UserSubscriptionSchema = z.object({
   renewalPushedBy: z.string().nullable().optional(),
 });
 
+// A player's place in one past season's frozen standings (the API freezes each
+// ladder's top 250 when a season ends, and their titles come from it).
+export const SeasonResultSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  rank: z.number().int(),
+  // Null for a result staff added by hand: it has a rank but no rating.
+  rating: z.number().nullable(),
+});
+export type SeasonResult = z.infer<typeof SeasonResultSchema>;
+
+// GET /leaderboard/ranked/season/:season?ladder= — a past season's frozen top
+// 250 on one ladder.
+export const SeasonStandingsResponseSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  entries: z.array(
+    z.object({
+      rank: z.number().int(),
+      publicId: z.string(),
+      username: z.string(),
+      rating: z.number(),
+      games: z.number().int(),
+    }),
+  ),
+});
+export type SeasonStandingsResponse = z.infer<
+  typeof SeasonStandingsResponseSchema
+>;
+
 export const UserMeResponseSchema = z.object({
   user: z.object({
     discord: DiscordUserSchema.optional(),
@@ -703,6 +733,9 @@ export const UserMeResponseSchema = z.object({
     // on. Absent on an API that predates it; a malformed value reads as
     // absent, since the game server parses this response at join.
     scenarioEditor: z.boolean().optional().catch(undefined),
+    // Past seasons' results, newest first. Absent on an API that predates
+    // seasons; a malformed value reads as absent.
+    seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
     achievements: z.object({
       singleplayerMap: z.array(SingleplayerMapAchievementSchema),
       // Optional with a default rather than required: prod and staging deploy
@@ -1128,6 +1161,22 @@ export const PurchasePackResponseSchema = z.object({
 });
 export type PurchasePackResponse = z.infer<typeof PurchasePackResponseSchema>;
 
+// GET /shop/colour-set-offers: the player's open colour-set offers. After a
+// player buys their first colour of a pattern, its other colours are 40% off
+// each, or 60% off all together, for 24 hours, in the currency they paid.
+export const ColourSetOfferSchema = z.object({
+  patternName: z.string(),
+  currencyType: z.enum(["hard", "soft"]),
+  // ISO time the offer ends.
+  expiresAt: z.string(),
+  // Colours (palette names) still unowned, sorted.
+  remaining: z.array(z.string()),
+});
+export type ColourSetOffer = z.infer<typeof ColourSetOfferSchema>;
+export const ColourSetOffersResponseSchema = z.object({
+  offers: z.array(ColourSetOfferSchema),
+});
+
 // GET /leaderboard/tribes?page=N — public, ranked by rolling 30-day player
 // reach. Pages are 1-based, 50 per page, capped at page 2 (top 100); the
 // response carries no total or hasMore, so a full page is the only signal
@@ -1333,6 +1382,14 @@ export const PlayerProfileSchema = z.object({
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   ffaRating: PublicFfaRatingSchema.nullable().optional().catch(undefined),
+  // The player's saved card, as /users/@me sends it; null when they own no
+  // card. Read as leniently as there: an unknown stat drops only that
+  // tracker, a null value (win rate under 10 games) keeps it with none, and a
+  // malformed card reads as absent. Optional so responses from an API without
+  // the field still parse (→ the header without a card).
+  card: UserMeCardSchema.nullable().optional().catch(undefined),
+  // Past seasons' results, newest first; absent on an older API.
+  seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
 });
 export type PlayerProfile = z.infer<typeof PlayerProfileSchema>;
 
@@ -1859,6 +1916,11 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   "starter",
   "new",
   "sale",
+  // The tiled layout's Daily picks and Plutonium rows (the
+  // store_featured_layout ui test). The API takes them once infra ships them;
+  // before that the placement is dropped and the purchase goes through.
+  "picks",
+  "packs",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema

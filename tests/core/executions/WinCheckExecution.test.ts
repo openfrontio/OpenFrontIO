@@ -409,6 +409,38 @@ describe("WinCheckExecution - 1v1 Ranked Mode", () => {
     expect(winCheck.isActive()).toBe(false);
   });
 
+  test("a casual (matchmade, unrated) 1v1 ends when the opponent leaves", async () => {
+    const game = await setup(
+      "big_plains",
+      {
+        infiniteGold: true,
+        gameMode: GameMode.FFA,
+        instantBuild: true,
+        matchmade: true,
+      },
+      [
+        playerInfo("Player1", PlayerType.Human),
+        playerInfo("Player2", PlayerType.Human),
+      ],
+    );
+    const human1 = game.player("Player1");
+    const human2 = game.player("Player2");
+    let n = 0;
+    game.map().forEachTile((tile) => {
+      if (!game.map().isLand(tile) || n >= 20) return;
+      (n < 10 ? human1 : human2).conquer(tile);
+      n++;
+    });
+    human2.markDisconnected(true);
+    const setWinnerSpy = vi.fn();
+    game.setWinner = setWinnerSpy;
+    const winCheck = new WinCheckExecution();
+    winCheck.init(game, 0);
+    winCheck.checkWinnerFFA();
+
+    expect(setWinnerSpy).toHaveBeenCalledWith(human1, expect.anything());
+  });
+
   test("should not set winner when multiple humans are still connected", async () => {
     // Setup game with 1v1 ranked mode and two human players
     const game = await setup(
@@ -742,7 +774,7 @@ describe("WinCheckExecution - Overtime", () => {
 });
 
 describe("WinCheckExecution - 2v2 Ranked Team Elimination", () => {
-  async function setup2v2(rankedType?: RankedType) {
+  async function setup2v2(rankedType?: RankedType, matchmade?: boolean) {
     const game = await setup(
       "big_plains",
       {
@@ -750,6 +782,7 @@ describe("WinCheckExecution - 2v2 Ranked Team Elimination", () => {
         playerTeams: 2,
         maxPlayers: 4,
         rankedType,
+        matchmade,
       },
       [
         playerInfo("P1", PlayerType.Human),
@@ -805,6 +838,21 @@ describe("WinCheckExecution - 2v2 Ranked Team Elimination", () => {
       expect.anything(),
     );
     expect(winCheck.isActive()).toBe(false);
+  });
+
+  test("a casual (matchmade, unrated) 2v2 ends when the other team disconnects", async () => {
+    const { teamA, teamB, setWinnerSpy, winCheck } = await setup2v2(
+      undefined,
+      true,
+    );
+
+    teamA.forEach((p) => p.markDisconnected(true));
+    winCheck.checkWinnerTeam();
+
+    expect(setWinnerSpy).toHaveBeenCalledWith(
+      teamB[0].team(),
+      expect.anything(),
+    );
   });
 
   test("should set winning team when the other team is dead or disconnected", async () => {

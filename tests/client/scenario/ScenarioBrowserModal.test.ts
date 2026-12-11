@@ -1,0 +1,498 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  listMyScenarios: vi.fn(),
+  listPublishedScenarios: vi.fn(),
+  getPublishedScenario: vi.fn(),
+  reportScenario: vi.fn(),
+}));
+vi.mock(
+  "../../../src/client/scenario/ScenariosApi",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    ...api,
+  }),
+);
+
+vi.mock("../../../src/client/Api", () => ({
+  getApiBase: vi.fn(() => "https://api.test"),
+}));
+
+const userMe = vi.hoisted(() => ({
+  last: null as { response: unknown } | null,
+}));
+vi.mock("../../../src/client/UserMeBroadcast", () => ({
+  lastUserMeResponse: () => userMe.last,
+}));
+
+import type { PlayScenarioRequest } from "../../../src/client/scenario/BrowserPick";
+// A value import, so the module loads and the custom element registers.
+import {
+  SCENARIO_DLC_URL,
+  type ScenarioBrowserModal,
+} from "../../../src/client/scenario/ScenarioBrowserModal";
+
+function published(n: number, extra: object = {}) {
+  return {
+    id: `scenario${String(n).padStart(14, "0")}`,
+    name: `Scenario ${n}`,
+    description: `About ${n}`,
+    createdAt: "",
+    latestVersion: 2,
+    publishedAt: "2026-12-01T00:00:00Z",
+    author: `author${n}`,
+    kinds: ["scenario"],
+    mapWidth: 1000,
+    mapHeight: 500,
+    nations: 12,
+    playableNations: 12,
+    players: 3,
+    ...extra,
+  };
+}
+
+const entitled = {
+  response: { player: { publicId: "first", scenarioEditor: true, flares: [] } },
+};
+const notEntitled = {
+  response: { player: { scenarioEditor: false, flares: [] } },
+};
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+async function settle(el: ScenarioBrowserModal) {
+  await flush();
+  await el.updateComplete;
+}
+
+async function browser(): Promise<ScenarioBrowserModal> {
+  const el = document.createElement(
+    "scenario-browser-modal",
+  ) as ScenarioBrowserModal;
+  document.body.replaceChildren(el);
+  await el.updateComplete;
+  el.open();
+  await settle(el);
+  return el;
+}
+
+async function click(el: ScenarioBrowserModal, selector: string) {
+  const target = el.querySelector<HTMLElement>(selector);
+  expect(target, selector).not.toBeNull();
+  target!.click();
+  await settle(el);
+}
+
+async function choose(el: ScenarioBrowserModal, index: number, value: string) {
+  const select = el.querySelectorAll<HTMLSelectElement>(
+    "[data-filters] select",
+  )[index];
+  select.value = value;
+  select.dispatchEvent(new Event("change"));
+  await settle(el);
+}
+
+const ids = (el: ScenarioBrowserModal) =>
+  [...el.querySelectorAll<HTMLElement>("[data-scenario-id]")].map(
+    (b) => b.dataset.scenarioId,
+  );
+
+describe("<scenario-browser-modal>", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    userMe.last = entitled;
+    api.listPublishedScenarios.mockResolvedValue([published(1), published(2)]);
+    api.listMyScenarios.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  });
+
+  it("lists published scenarios with what is known about each", async () => {
+    const el = await browser();
+
+    expect(api.listPublishedScenarios).toHaveBeenCalledWith(1, 24, {});
+    expect(ids(el)).toEqual([published(1).id, published(2).id]);
+    const card = el.querySelector("[data-scenario-id]")!;
+    expect(card.textContent).toContain("Scenario 1");
+    expect(card.textContent).toContain("scenario_browser.by_author");
+    expect(card.textContent).toContain("1000×500");
+    expect(card.querySelector('[data-kind="scenario"]')).not.toBeNull();
+  });
+
+  it("leaves out what a listing doesn't know", async () => {
+    api.listPublishedScenarios.mockResolvedValue([
+      published(1, {
+        author: null,
+        mapWidth: null,
+        mapHeight: null,
+        nations: null,
+      }),
+    ]);
+    const el = await browser();
+
+    const card = el.querySelector("[data-scenario-id]")!;
+    expect(card.textContent).not.toContain("×");
+    expect(card.textContent).toContain("scenario_browser.unknown_author");
+  });
+
+  it("asks the maps tab for maps", async () => {
+    const el = await browser();
+    el.setActiveTab("maps");
+    await settle(el);
+
+    expect(api.listPublishedScenarios).toHaveBeenLastCalledWith(1, 24, {
+      kind: "map",
+    });
+  });
+
+  it("filters and sorts through the API, from the first page", async () => {
+    const el = await browser();
+    await choose(el, 0, "large");
+    await choose(el, 1, "few");
+    await choose(el, 2, "played");
+
+    expect(api.listPublishedScenarios).toHaveBeenLastCalledWith(1, 24, {
+      minTiles: 2_000_001,
+      maxNations: 10,
+      sort: "played",
+    });
+  });
+
+  it("searches once typing pauses", async () => {
+    const el = await browser();
+    vi.useFakeTimers();
+    const input = el.querySelector<HTMLInputElement>("[data-search]")!;
+    for (const value of ["ba", "bal", "balk"]) {
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+    }
+    expect(api.listPublishedScenarios).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(300);
+    expect(api.listPublishedScenarios).toHaveBeenCalledTimes(2);
+    expect(api.listPublishedScenarios).toHaveBeenLastCalledWith(1, 24, {
+      search: "balk",
+    });
+  });
+
+  it("holds Load more while a new search waits to run", async () => {
+    let resolvePage2!: (v: unknown) => void;
+    const page1 = Array.from({ length: 24 }, (_, i) => published(i + 1));
+    api.listPublishedScenarios
+      .mockResolvedValueOnce(page1)
+      .mockReturnValueOnce(new Promise((r) => (resolvePage2 = r)));
+    const el = await browser();
+    el.querySelector<HTMLElement>("[data-load-more]")!.click();
+    const input = el.querySelector<HTMLInputElement>("[data-search]")!;
+    input.value = "balk";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    // The old search's page 2 lands, and is dropped.
+    resolvePage2([published(25)]);
+    await settle(el);
+    expect(ids(el)).toHaveLength(24);
+    expect(
+      el.querySelector<HTMLButtonElement>("[data-load-more]")?.disabled,
+    ).toBe(true);
+  });
+
+  it("loads the next page, skipping what is already listed", async () => {
+    const page1 = Array.from({ length: 24 }, (_, i) => published(i + 1));
+    api.listPublishedScenarios
+      .mockResolvedValueOnce(page1)
+      .mockResolvedValueOnce([published(24), published(25)]);
+    const el = await browser();
+    await click(el, "[data-load-more]");
+
+    expect(api.listPublishedScenarios).toHaveBeenLastCalledWith(2, 24, {});
+    expect(ids(el)).toHaveLength(25);
+    expect(el.querySelector("[data-load-more]")).toBeNull();
+  });
+
+  it("drops a page that lands after the filters changed", async () => {
+    let resolveFirst!: (v: unknown) => void;
+    api.listPublishedScenarios
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce([published(9)]);
+    const el = await browser();
+    await choose(el, 2, "played");
+    resolveFirst([published(1)]);
+    await settle(el);
+
+    expect(ids(el)).toEqual([published(9).id]);
+  });
+
+  it("shows a failed load with a retry", async () => {
+    api.listPublishedScenarios
+      .mockResolvedValueOnce("request_failed")
+      .mockResolvedValueOnce([published(1)]);
+    const el = await browser();
+
+    expect(el.querySelector("[data-scenario-error]")).not.toBeNull();
+    await click(el, "[data-load-more]");
+    expect(ids(el)).toEqual([published(1).id]);
+  });
+
+  it("lists the player's own published ones and searches them by name", async () => {
+    api.listMyScenarios.mockResolvedValue([
+      { ...published(1), latestVersion: 1 },
+      { ...published(2), name: "Balkans", latestVersion: 3 },
+      { ...published(3), latestVersion: null },
+    ]);
+    const el = await browser();
+    el.setActiveTab("mine");
+    await settle(el);
+
+    expect(ids(el)).toEqual([published(1).id, published(2).id]);
+    expect(el.querySelector("[data-filters] select")).toBeNull();
+    const input = el.querySelector<HTMLInputElement>("[data-search]")!;
+    input.value = "balk";
+    input.dispatchEvent(new Event("input"));
+    await settle(el);
+
+    expect(ids(el)).toEqual([published(2).id]);
+    expect(api.listMyScenarios).toHaveBeenCalledTimes(1);
+
+    input.value = "desert";
+    input.dispatchEvent(new Event("input"));
+    await settle(el);
+    expect(el.textContent).toContain("scenario_browser.empty");
+    expect(el.textContent).not.toContain("scenario_picker.mine_empty");
+  });
+
+  it("reloads the player's own when the account changes", async () => {
+    api.listMyScenarios
+      .mockResolvedValueOnce([published(1)])
+      .mockResolvedValueOnce([published(2)]);
+    const el = await browser();
+    el.setActiveTab("mine");
+    await settle(el);
+    const account = (publicId: string) =>
+      new CustomEvent("userMeResponse", {
+        detail: { player: { publicId, scenarioEditor: true, flares: [] } },
+      });
+    // The same account's profile again: same list.
+    document.dispatchEvent(account("first"));
+    await settle(el);
+    expect(api.listMyScenarios).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(account("second"));
+    await settle(el);
+
+    expect(api.listMyScenarios).toHaveBeenCalledTimes(2);
+    expect(ids(el)).toEqual([published(2).id]);
+  });
+
+  describe("detail", () => {
+    it("plays the pick solo or hosts it", async () => {
+      const requests: PlayScenarioRequest[] = [];
+      const listener = (e: Event) =>
+        requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
+      document.addEventListener("play-scenario", listener);
+      const el = await browser();
+      el.setActiveTab("maps");
+      await settle(el);
+      await click(el, "[data-scenario-id]");
+      await click(el, "[data-play-solo]");
+      await click(el, "[data-host]");
+      document.removeEventListener("play-scenario", listener);
+
+      const pick = {
+        kind: "map",
+        entry: {
+          id: published(1).id,
+          name: "Scenario 1",
+          description: "About 1",
+          version: 2,
+        },
+      };
+      expect(requests).toEqual([
+        { mode: "solo", pick },
+        { mode: "host", pick },
+      ]);
+    });
+
+    it("offers the DLC instead without the entitlement", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+
+      expect(el.querySelector("[data-play-solo]")).toBeNull();
+      expect(el.querySelector("[data-host]")).toBeNull();
+      const link = el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
+      expect(link.href).toBe(SCENARIO_DLC_URL);
+      expect(link.target).toBe("_blank");
+    });
+
+    it("unlocks once the account turns out entitled", async () => {
+      userMe.last = null;
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      expect(el.querySelector("[data-play-solo]")).toBeNull();
+
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: entitled.response }),
+      );
+      await settle(el);
+      expect(el.querySelector("[data-play-solo]")).not.toBeNull();
+    });
+
+    it("plays one's own as what its latest version is", async () => {
+      api.listMyScenarios.mockResolvedValue([
+        { ...published(1), latestVersion: 2 },
+      ]);
+      api.getPublishedScenario.mockResolvedValue({
+        id: published(1).id,
+        name: "Scenario 1",
+        description: "About 1",
+        createdAt: "",
+        versions: [
+          { version: 1, kinds: ["scenario"] },
+          { version: 2, kinds: ["map"] },
+        ],
+      });
+      const requests: PlayScenarioRequest[] = [];
+      const listener = (e: Event) =>
+        requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
+      document.addEventListener("play-scenario", listener);
+      const el = await browser();
+      el.setActiveTab("mine");
+      await settle(el);
+      await click(el, "[data-scenario-id]");
+      await click(el, "[data-play-solo]");
+      document.removeEventListener("play-scenario", listener);
+
+      expect(api.getPublishedScenario).toHaveBeenCalledWith(published(1).id);
+      expect(requests[0].pick.kind).toBe("map");
+      // No reporting one's own.
+      expect(el.querySelector("[data-report]")).toBeNull();
+    });
+
+    it("offers a retry when it can't tell what one's own plays as", async () => {
+      api.listMyScenarios.mockResolvedValue([published(1)]);
+      api.getPublishedScenario
+        .mockResolvedValueOnce("request_failed")
+        .mockResolvedValueOnce({
+          id: published(1).id,
+          name: "Scenario 1",
+          description: "About 1",
+          createdAt: "",
+          versions: [{ version: 2, kinds: ["map"] }],
+        });
+      const requests: PlayScenarioRequest[] = [];
+      const listener = (e: Event) =>
+        requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
+      document.addEventListener("play-scenario", listener);
+      const el = await browser();
+      el.setActiveTab("mine");
+      await settle(el);
+      await click(el, "[data-scenario-id]");
+
+      expect(el.querySelector("[data-play-solo]")).toBeNull();
+      expect(el.querySelector("[data-scenario-error]")).not.toBeNull();
+      await click(el, "[data-retry-detail]");
+      await click(el, "[data-play-solo]");
+      document.removeEventListener("play-scenario", listener);
+      expect(requests[0].pick.kind).toBe("map");
+    });
+
+    it("reports the version shown, for the reason picked", async () => {
+      api.reportScenario.mockResolvedValue(true);
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      await click(el, "[data-report]");
+      await click(el, '[data-reason="spam"]');
+
+      expect(api.reportScenario).toHaveBeenCalledWith(
+        published(1).id,
+        "spam",
+        2,
+      );
+      expect(
+        el
+          .querySelector("[data-report-result]")
+          ?.getAttribute("data-report-result"),
+      ).toBe("sent");
+    });
+
+    it.each([
+      ["own_scenario", "own"],
+      ["unauthorized", "sign_in"],
+      ["request_failed", "failed"],
+    ])("says why a report wasn't taken (%s)", async (result, shown) => {
+      api.reportScenario.mockResolvedValue(result);
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      await click(el, "[data-report]");
+      await click(el, '[data-reason="copyright"]');
+
+      expect(
+        el
+          .querySelector("[data-report-result]")
+          ?.getAttribute("data-report-result"),
+      ).toBe(shown);
+    });
+
+    it("goes back to the list", async () => {
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      expect(el.querySelector("[data-scenario-detail]")).not.toBeNull();
+
+      await click(el, 'button[aria-label="common.back"]');
+      expect(el.querySelector("[data-scenario-detail]")).toBeNull();
+      expect(ids(el)).toHaveLength(2);
+    });
+  });
+});
+
+describe("<scenario-browser-picker>", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    userMe.last = entitled;
+    api.listPublishedScenarios.mockResolvedValue([published(1)]);
+    api.listMyScenarios.mockResolvedValue([]);
+    history.replaceState(null, "", "/");
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("hands the pick back with Select, closes, and leaves the URL alone", async () => {
+    const el = document.createElement("scenario-browser-picker");
+    document.body.replaceChildren(el);
+    await el.updateComplete;
+    const picks: unknown[] = [];
+    el.addEventListener("browser-pick", (e) =>
+      picks.push((e as CustomEvent).detail),
+    );
+    el.open({ tab: "maps" });
+    await settle(el);
+
+    expect(api.listPublishedScenarios).toHaveBeenCalledWith(1, 24, {
+      kind: "map",
+    });
+    expect(location.hash).toBe("");
+    await click(el, "[data-scenario-id]");
+    expect(el.querySelector("[data-play-solo]")).toBeNull();
+    expect(el.querySelector("[data-host]")).toBeNull();
+    await click(el, "[data-select]");
+
+    expect(picks).toEqual([
+      {
+        kind: "map",
+        entry: {
+          id: published(1).id,
+          name: "Scenario 1",
+          description: "About 1",
+          version: 2,
+        },
+      },
+    ]);
+    expect(el.isOpen()).toBe(false);
+    expect(location.hash).toBe("");
+  });
+});
