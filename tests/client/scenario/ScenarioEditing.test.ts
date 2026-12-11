@@ -1183,6 +1183,27 @@ describe("teams", () => {
     expectEngineHolds(live.runner, doc);
   }, 30_000);
 
+  test("allies can swap teams, and stay allied", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    const before = copy(doc);
+    applySteps(editor, [
+      [{ ...setTeams(doc, 2), teams: { WESTNAT1: "Blue", EASTNAT1: "Red" } }],
+    ]);
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Blue"],
+      ["EASTNAT1", "Red"],
+      ["NOLAND01", "Red"],
+    ]);
+    expect(doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
+    expectEngineHolds(live.runner, doc);
+    editor.undo();
+    expect(doc).toEqual(before);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
   test("a new nation joins the smallest team", () => {
     const doc = built();
     const editor = new DocumentEditor(doc, () => {});

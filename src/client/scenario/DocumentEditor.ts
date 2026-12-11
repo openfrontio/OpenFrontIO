@@ -396,9 +396,14 @@ export class DocumentEditor {
         }
         const teams = this.setTeams(given);
         const teammates = this.removeTeammateAlliances();
+        // Off their teams first: allies swapping teams would otherwise each
+        // join the other's for a moment.
+        for (const id of Object.keys(teams)) {
+          this.send({ type: "set_nation", id, team: null });
+        }
         for (const id of Object.keys(teams)) {
           const team = doc.nations[nationIndex(doc, id)].team;
-          this.send({ type: "set_nation", id, team });
+          if (team !== null) this.send({ type: "set_nation", id, team });
         }
         // The old settings first: they allow what the rest puts back.
         return [
@@ -513,8 +518,10 @@ export class DocumentEditor {
   ): Record<string, ScenarioTeam | null> {
     const doc = this.doc;
     const valid = scenarioTeams(doc.config);
+    // Own keys only: a nation id such as "toString" isn't in `{}`.
+    const has = (id: string) => Object.prototype.hasOwnProperty.call(given, id);
     const moved = doc.nations.filter((n) =>
-      n.id in given
+      has(n.id)
         ? n.team !== given[n.id]
         : n.team === null
           ? valid.length > 0
@@ -523,8 +530,7 @@ export class DocumentEditor {
     const before = Object.fromEntries(moved.map((n) => [n.id, n.team]));
     // Off every team first, so the smallest counts only nations staying.
     for (const n of moved) n.team = null;
-    for (const n of moved)
-      n.team = n.id in given ? given[n.id] : smallestTeam(doc);
+    for (const n of moved) n.team = has(n.id) ? given[n.id] : smallestTeam(doc);
     return before;
   }
 
