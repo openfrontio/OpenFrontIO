@@ -102,6 +102,7 @@ export const ScenarioBundleHeaderSchema = z
           name: true,
           flag: true,
           playable: true,
+          team: true,
         }),
       )
       .max(MAX_NATIONS),

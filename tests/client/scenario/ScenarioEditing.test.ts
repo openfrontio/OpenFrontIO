@@ -34,6 +34,7 @@ import {
   land,
   type MapNation,
   MAX_NATIONS,
+  newNation,
   newScenarioDocument,
   resizeScenarioDocument,
   type ScenarioConfig,
@@ -160,6 +161,7 @@ function engineState(runner: GameRunner) {
         troops: p.troops(),
         gold: Number(p.gold()),
         playable: p.playable(),
+        team: p.team(),
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     structures: game
@@ -214,7 +216,10 @@ function rect(x: number, y: number, w: number, h: number): number[] {
   return tiles;
 }
 
-function nation(id: string, fields: Partial<ScenarioNation> = {}) {
+function nation(
+  id: string,
+  fields: Partial<ScenarioNation> = {},
+): ScenarioNation {
   return {
     id,
     name: id.slice(0, 4),
@@ -222,6 +227,7 @@ function nation(id: string, fields: Partial<ScenarioNation> = {}) {
     troops: 1000,
     gold: 0,
     playable: false,
+    team: null,
     ...fields,
   };
 }
@@ -1082,6 +1088,195 @@ describe("settings", () => {
     editor.undo();
     expect(doc).toEqual(original);
     expectEngineHolds(live.runner, doc);
+  });
+});
+
+describe("teams", () => {
+  const teamsOf = (doc: ScenarioDocument) =>
+    doc.nations.map((n) => [n.id, n.team]);
+  const setTeams = (
+    doc: ScenarioDocument,
+    n: number | undefined,
+  ): Extract<Edit, { type: "set_config" }> => ({
+    type: "set_config",
+    config: { ...doc.config, playerTeams: n },
+  });
+
+  test("turning teams on puts each nation on the smallest team, ends teammates' alliances, and undo puts it back", async () => {
+    const doc = built();
+    const original = copy(doc);
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Red"],
+      ["EASTNAT1", "Blue"],
+      ["NOLAND01", "Red"],
+    ]);
+    // West and Nowhere were never allies; East's allies are on Red.
+    expect(doc.alliances).toEqual([
+      ["EASTNAT1", "NOLAND01"],
+      ["EASTNAT1", "WESTNAT1"],
+    ]);
+    expectEngineHolds(live.runner, doc);
+    expect(copy(doc)).toEqual(doc);
+
+    applySteps(editor, [[setTeams(doc, undefined)]]);
+    expect(teamsOf(doc).every(([, team]) => team === null)).toBe(true);
+    expectEngineHolds(live.runner, doc);
+
+    editor.undo();
+    editor.undo();
+    expect(doc).toEqual(original);
+    expectEngineHolds(live.runner, doc);
+    editor.redo();
+    expect(teamsOf(doc).map(([, team]) => team)).toEqual([
+      "Red",
+      "Blue",
+      "Red",
+    ]);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("fewer teams moves the nations off the teams that go, and undo puts them back as they were", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [
+      [setTeams(doc, 3)],
+      [{ type: "set_nation", id: "EASTNAT1", team: "Yellow" }],
+    ]);
+    const before = copy(doc);
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Red"],
+      ["EASTNAT1", "Yellow"],
+      ["NOLAND01", "Yellow"],
+    ]);
+    // Teammates already: setting a team ended East and Nowhere's alliance.
+    expect(doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
+
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    // Red has West, Blue nobody: East goes to Blue, then Nowhere to Red.
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Red"],
+      ["EASTNAT1", "Blue"],
+      ["NOLAND01", "Red"],
+    ]);
+    expectEngineHolds(live.runner, doc);
+
+    editor.undo();
+    expect(doc).toEqual(before);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("a nation that joins its ally's team stops being allied, in one undo step", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    const before = copy(doc);
+    applySteps(editor, [[{ type: "set_nation", id: "EASTNAT1", team: "Red" }]]);
+    expect(doc.alliances).toEqual([]);
+    expectEngineHolds(live.runner, doc);
+    editor.undo();
+    expect(doc).toEqual(before);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("allies can swap teams, and stay allied", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    const before = copy(doc);
+    applySteps(editor, [
+      [{ ...setTeams(doc, 2), teams: { WESTNAT1: "Blue", EASTNAT1: "Red" } }],
+    ]);
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Blue"],
+      ["EASTNAT1", "Red"],
+      ["NOLAND01", "Red"],
+    ]);
+    expect(doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
+    expectEngineHolds(live.runner, doc);
+    editor.undo();
+    expect(doc).toEqual(before);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("a new nation joins the smallest team", () => {
+    const doc = built();
+    const editor = new DocumentEditor(doc, () => {});
+    applySteps(editor, [[setTeams(doc, 3)]]);
+    // One nation each: the first team.
+    expect(newNation(doc, (n) => `N${n}`).team).toBe("Red");
+    applySteps(editor, [[setTeams(doc, 4)]]);
+    expect(newNation(doc, (n) => `N${n}`).team).toBe("Green");
+    applySteps(editor, [[setTeams(doc, undefined)]]);
+    expect(newNation(doc, (n) => `N${n}`).team).toBeNull();
+  });
+
+  test("refuses a team the settings lack, no team in a team scenario, and teammates as allies", () => {
+    const doc = built();
+    const editor = new DocumentEditor(doc, () => {});
+    // The stored form: comparing the typed arrays each time is slow.
+    const refuses = (edit: Edit, error: RegExp) => {
+      const before = serializeScenarioDocument(doc);
+      expect(() => editor.apply(edit)).toThrow(error);
+      expect(serializeScenarioDocument(doc)).toEqual(before);
+    };
+    refuses(
+      { type: "set_nation", id: "WESTNAT1", team: "Red" },
+      /free-for-all scenario has no team Red/,
+    );
+    refuses(
+      { type: "add_nation", nation: nation("NEWNAT01", { team: "Red" }) },
+      /free-for-all scenario has no team Red/,
+    );
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    refuses(
+      { type: "set_nation", id: "WESTNAT1", team: "Yellow" },
+      /one of the teams Red, Blue, not Yellow/,
+    );
+    refuses(
+      { type: "set_nation", id: "WESTNAT1", team: null },
+      /one of the teams Red, Blue, not null/,
+    );
+    refuses(
+      { type: "add_nation", nation: nation("NEWNAT01") },
+      /one of the teams Red, Blue, not null/,
+    );
+    refuses(
+      { type: "add_alliance", nations: ["WESTNAT1", "NOLAND01"] },
+      /WESTNAT1 and NOLAND01 are teammates/,
+    );
+    // Checked before the settings change: three teams would move nobody,
+    // but the document must keep two.
+    refuses({ ...setTeams(doc, 3), teams: { WESTNAT1: "Teal" } }, /not Teal/);
+  });
+
+  test("a stored document's teams load as the editor would leave them", () => {
+    const doc = built();
+    applySteps(new DocumentEditor(doc, () => {}), [[setTeams(doc, 2)]]);
+    const stored = serializeScenarioDocument(doc);
+    const loads = (edit: (s: typeof stored) => void) => {
+      const changed = structuredClone(stored);
+      edit(changed);
+      return ScenarioDocumentSchema.safeParse(changed);
+    };
+    expect(loads(() => {}).success).toBe(true);
+    expect(loads((s) => delete s.nations[0].team).success).toBe(false);
+    expect(loads((s) => (s.nations[0].team = "Teal")).success).toBe(false);
+    expect(loads((s) => (s.config.playerTeams = undefined)).success).toBe(
+      false,
+    );
+    expect(
+      loads((s) => s.alliances!.push(["NOLAND01", "WESTNAT1"])).success,
+    ).toBe(false);
+    // A free-for-all document stores no teams.
+    expect(serializeScenarioDocument(built()).nations[0]).not.toHaveProperty(
+      "team",
+    );
   });
 });
 

@@ -55,6 +55,7 @@ test("a saved draft loads back as it was", async () => {
     troops: 10,
     gold: 20,
     playable: true,
+    team: null,
   });
   doc.owners[7] = 1;
   await store.save("draft-1", doc);

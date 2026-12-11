@@ -12,6 +12,8 @@
 import {
   AddNationCommandSchema,
   PlaceStructureCommandSchema,
+  SCENARIO_TEAMS,
+  type ScenarioTeam,
   SetNationCommandSchema,
 } from "@openfront/engine-api/EditorCommands";
 import { Difficulty, UnitType } from "@openfront/engine-api/game/GameTypes";
@@ -73,6 +75,12 @@ export const ScenarioNationSchema = z.object({
   gold: Amount,
   /** A human may be assigned this nation. */
   playable: z.boolean(),
+  /**
+   * Its team in a team scenario, one of scenarioTeams; null in a
+   * free-for-all one. Left out when null, so a document from before teams
+   * still loads.
+   */
+  team: z.enum(SCENARIO_TEAMS).nullable().default(null),
 });
 export type ScenarioNation = z.infer<typeof ScenarioNationSchema>;
 
@@ -107,7 +115,21 @@ export function newNation(
     troops: NEW_NATION_TROOPS,
     gold: 0,
     playable: false,
+    team: smallestTeam(doc),
   };
+}
+
+/**
+ * The team with the fewest nations, the first of those on a tie; null in a
+ * free-for-all scenario.
+ */
+export function smallestTeam(doc: ScenarioDocument): ScenarioTeam | null {
+  const teams = scenarioTeams(doc.config);
+  if (teams.length === 0) return null;
+  const counts = teams.map(
+    (t) => doc.nations.filter((n) => n.team === t).length,
+  );
+  return teams[counts.indexOf(Math.min(...counts))];
 }
 
 /** A map nation to add, with no spawn yet, named as newNation names one. */
@@ -140,10 +162,11 @@ export const ScenarioStructureSchema = z.object({
 export type ScenarioStructure = z.infer<typeof ScenarioStructureSchema>;
 
 /**
- * The game settings an author chooses. A scenario is always free-for-all,
- * at normal size, on its own map, with its own nations and no bots or
- * random spawns, and each nation's gold is its own, so the settings for
- * those are not here.
+ * The game settings an author chooses. A scenario is always at normal size,
+ * on its own map, with its own nations and no bots or random spawns, and
+ * each nation's gold is its own, so the settings for those are not here.
+ * With playerTeams it is a team game of that many teams, the first of
+ * SCENARIO_TEAMS; without, free-for-all.
  */
 export const ScenarioConfigSchema = GameConfigSchema.pick({
   difficulty: true,
@@ -159,8 +182,30 @@ export const ScenarioConfigSchema = GameConfigSchema.pick({
   waterNukes: true,
   doomsdayClock: true,
   overtime: true,
+}).extend({
+  playerTeams: z.int().min(2).max(SCENARIO_TEAMS.length).optional(),
 });
 export type ScenarioConfig = z.infer<typeof ScenarioConfigSchema>;
+
+/** The teams the settings' nations are on; none in a free-for-all scenario. */
+export function scenarioTeams(config: ScenarioConfig): ScenarioTeam[] {
+  return SCENARIO_TEAMS.slice(0, config.playerTeams ?? 0);
+}
+
+/**
+ * Throws unless the nation can be on the team: one of the settings' teams in
+ * a team scenario, none in a free-for-all one.
+ */
+export function checkTeam(config: ScenarioConfig, team: ScenarioTeam | null) {
+  const teams = scenarioTeams(config);
+  if (teams.length === 0 ? team !== null : !teams.includes(team!)) {
+    throw new Error(
+      teams.length === 0
+        ? `a free-for-all scenario has no team ${team}`
+        : `a nation needs one of the teams ${teams.join(", ")}, not ${team}`,
+    );
+  }
+}
 
 export const ScenarioWarshipSchema = z.object({
   /** The id of the nation it belongs to. */
@@ -293,6 +338,8 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
   if (ids.size !== stored.nations.length) {
     throw new Error("two nations have the same id");
   }
+  const nations = stored.nations.map((n) => ScenarioNationSchema.parse(n));
+  for (const n of nations) checkTeam(stored.config, n.team);
   const owners = decodeOwnership(stored.ownership, size, stored.nations.length);
   owners.forEach((owner, tile) => {
     if (owner !== 0 && !isOwnable(terrain[tile])) {
@@ -313,7 +360,7 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
     width,
     height,
     terrain,
-    nations: stored.nations.map((n) => ({ ...n })),
+    nations,
     mapNations: stored.mapNations.map((n) => ({ ...n })),
     owners,
     structures: stored.structures
@@ -332,6 +379,7 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
   // addAlliance's rules, checked in one pass: a dense document has tens of
   // thousands of pairs, too many to insert one at a time.
   const alliances = stored.alliances ?? [];
+  const teams = new Map(nations.map((n) => [n.id, n.team]));
   if (alliances.length > 0 && !alliancesAllowed(doc.config)) {
     throw new Error("alliances are disabled in this scenario");
   }
@@ -341,6 +389,10 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
       if (!ids.has(a)) nationIndex(doc, a);
       if (!ids.has(b)) nationIndex(doc, b);
       if (a === b) throw new Error(`${a} can't ally with itself`);
+      const team = teams.get(a);
+      if (team !== null && team === teams.get(b)) {
+        throw new Error(`${a} and ${b} are teammates`);
+      }
       return a < b ? [a, b] : [b, a];
     })
     .sort(comparePairs);
@@ -443,7 +495,9 @@ export function serializeScenarioDocument(
       height: doc.height,
       tiles: bytesToBase64(doc.terrain),
     },
-    nations: doc.nations.map((n) => ({ ...n })),
+    nations: doc.nations.map(({ team, ...n }) =>
+      team === null ? n : { ...n, team },
+    ),
     mapNations: doc.mapNations.map((n) => ({ ...n })),
     ownership: encodeOwnership(doc.owners),
     structures: doc.structures.map((s) => ({ ...s })),
@@ -717,10 +771,19 @@ export function addAlliance(
   if (allianceIndex(doc, a, b) !== -1) {
     throw new Error(`${a} and ${b} are already allies`);
   }
+  checkNotTeammates(doc, a, b);
   const pair: ScenarioAlliance = a < b ? [a, b] : [b, a];
   const i = doc.alliances.findIndex((p) => comparePairs(p, pair) > 0);
   doc.alliances.splice(i === -1 ? doc.alliances.length : i, 0, pair);
   return pair;
+}
+
+/** Throws if the two nations are on one team: teammates can't be allies. */
+function checkNotTeammates(doc: ScenarioDocument, a: string, b: string): void {
+  const team = doc.nations[nationIndex(doc, a)].team;
+  if (team !== null && team === doc.nations[nationIndex(doc, b)].team) {
+    throw new Error(`${a} and ${b} are teammates`);
+  }
 }
 
 /** Throws unless a map nation's spawn can be on the tile: on the map, and land. */
