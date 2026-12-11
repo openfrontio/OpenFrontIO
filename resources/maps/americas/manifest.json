@@ -4,17 +4,17 @@
   "id": "Americas",
   "map": {
     "height": 3572,
-    "num_land_tiles": 2230484,
+    "num_land_tiles": 2230543,
     "width": 2592
   },
   "map16x": {
     "height": 893,
-    "num_land_tiles": 129623,
+    "num_land_tiles": 129625,
     "width": 648
   },
   "map4x": {
     "height": 1786,
-    "num_land_tiles": 542571,
+    "num_land_tiles": 542588,
     "width": 1296
   },
   "name": "Americas",
