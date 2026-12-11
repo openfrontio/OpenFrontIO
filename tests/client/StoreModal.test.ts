@@ -2528,22 +2528,26 @@ describe("store analytics", () => {
   }
 
   let fetchSpy: ReturnType<typeof vi.fn>;
-  type SentEvent = { type: string; item: string; source?: string };
-  function requests(): { events: SentEvent[] }[] {
+  type SentEvent = {
+    event: string;
+    item: string;
+    source?: string;
+    event_id?: string;
+    client_ts?: number;
+  };
+  // The events sent to POST /events, without their event_id and client_ts.
+  function events(): SentEvent[] {
     return fetchSpy.mock.calls
-      .filter(([url]) => String(url).endsWith("/store/events"))
-      .map(([, init]) => JSON.parse(init.body));
+      .filter(([url]) => String(url).endsWith("/events"))
+      .flatMap(([, init]) => JSON.parse(init.body).events as SentEvent[])
+      .map(({ event_id, client_ts, ...e }) => e);
   }
-  // Impressions and clicks; opens travel in requests of their own.
+  // Impressions and clicks.
   function sent() {
-    return requests()
-      .flatMap((r) => r.events)
-      .filter((e) => e.type !== "open");
+    return events().filter((e) => e.event !== "shop_open");
   }
   function opensSent() {
-    return requests()
-      .flatMap((r) => r.events)
-      .filter((e) => e.type === "open");
+    return events().filter((e) => e.event === "shop_open");
   }
 
   beforeEach(() => {
@@ -2665,7 +2669,7 @@ describe("store analytics", () => {
     (modal as unknown as { tracker: { flush(): void } }).tracker.flush();
     expect(sent()).toEqual([
       {
-        type: "click",
+        event: "item_click",
         item: flag.key,
         placement: { kind: "tab", tab: "cosmetics", subTab: "flags" },
       },
@@ -2692,7 +2696,7 @@ describe("store analytics", () => {
     tracker.flush();
     expect(sent()).toEqual([
       {
-        type: "click",
+        event: "item_click",
         item: flag.key,
         placement: { kind: "tab", tab: "cosmetics", subTab: "flags" },
       },
@@ -2730,7 +2734,9 @@ describe("store analytics", () => {
         expect(window.location.hash).toBe("#modal=store&tab=packs"),
       );
       store.close();
-      expect(opensSent()).toEqual([{ type: "open", source: "news_banner" }]);
+      expect(opensSent()).toEqual([
+        { event: "shop_open", source: "news_banner" },
+      ]);
     } finally {
       window.showPage?.("page-play");
       history.replaceState(null, "", "/");
@@ -2767,7 +2773,7 @@ describe("store analytics", () => {
         expect(window.location.hash).toBe("#modal=store&tab=packs"),
       );
       store.close();
-      expect(opensSent()).toEqual([{ type: "open", source: "link" }]);
+      expect(opensSent()).toEqual([{ event: "shop_open", source: "link" }]);
     } finally {
       window.showPage?.("page-play");
       history.replaceState(null, "", "/");
@@ -2790,13 +2796,8 @@ describe("store analytics", () => {
     await Promise.resolve();
     store.close();
     expect(opensSent()).toEqual([
-      { type: "open", source: "insufficient_currency" },
+      { event: "shop_open", source: "insufficient_currency" },
     ]);
-    // Opens never share a request with impressions or clicks.
-    for (const r of requests()) {
-      const types = new Set(r.events.map((e) => e.type === "open"));
-      expect(types.size).toBe(1);
-    }
 
     // The menu's Store button: open() alone.
     store.open();
@@ -2826,7 +2827,7 @@ describe("store analytics", () => {
     expect(modal.classList.contains("hidden")).toBe(true);
     expect(sent()).toEqual([
       {
-        type: "impression",
+        event: "item_impression",
         item: flag.key,
         placement: { kind: "tab", tab: "cosmetics", subTab: "flags" },
       },
@@ -2840,7 +2841,7 @@ describe("store analytics", () => {
     setVisible(el, true);
     vi.advanceTimersByTime(1000);
     modal.close();
-    expect(sent().filter((e) => e.type === "impression")).toHaveLength(2);
+    expect(sent().filter((e) => e.event === "item_impression")).toHaveLength(2);
   });
 
   it("follows a reused card element to its new item", async () => {
@@ -2860,7 +2861,7 @@ describe("store analytics", () => {
     modal.close();
     expect(
       sent()
-        .filter((e) => e.type === "impression")
+        .filter((e) => e.event === "item_impression")
         .map((e) => e.item),
     ).toEqual(["pattern:stripes", flag.key]);
   });
@@ -2873,9 +2874,9 @@ describe("store analytics", () => {
     await activateVariant(modal, blue.key);
     await focusCard(modal, blue.key);
     modal.close();
-    expect(sent().map((e) => [e.type, e.item])).toEqual([
-      ["impression", "pattern:stripes"],
-      ["click", "pattern:stripes"],
+    expect(sent().map((e) => [e.event, e.item])).toEqual([
+      ["item_impression", "pattern:stripes"],
+      ["item_click", "pattern:stripes"],
     ]);
   });
 
@@ -2985,8 +2986,7 @@ describe("store analytics", () => {
     modal.close();
     expect(
       sent().filter(
-        (e: { type: string; item: string }) =>
-          e.type === "impression" && e.item === "pattern:zap",
+        (e) => e.event === "item_impression" && e.item === "pattern:zap",
       ),
     ).toHaveLength(1);
     resetExperimentsForTest();

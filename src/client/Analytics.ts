@@ -1,0 +1,175 @@
+import type {
+  StoreOpenSource,
+  StorePlacement,
+} from "@openfront/shared/ApiSchemas";
+import { getApiBase } from "./ApiBase";
+import { peekAuthHeader } from "./Auth";
+import { crazyGamesSDK } from "./CrazyGamesSDK";
+import { isDesktopShell, isSteamShell } from "./DesktopShell";
+import { currentGameVersion } from "./GameVersion";
+import { Platform } from "./Platform";
+import { generateCryptoRandomUUID } from "./Utils";
+
+// Player analytics: every client event goes through one tracker, which sends
+// them to the API's POST /events (infra lib/ClientEvents.ts) every 30 s and
+// when the page is hidden or closed. The API adds who the player is, their
+// country and their experiment arms; the client never sends those.
+//
+// Losing a few events is better than slowing the game: a batch that fails is
+// sent once more with the next one, then dropped. Each event carries a random
+// event_id, so a batch the API stored but whose answer was lost is stored once
+// when it is sent again.
+
+const FLUSH_MS = 30_000;
+// The API takes at most 50 events a request. Browsers cap all in-flight
+// keepalive bodies at 64 KiB together, about 10 full requests, so a pagehide
+// flush of several hundred queued events would lose the later batches; the
+// 30 s flush keeps the queue far below that.
+const MAX_BATCH = 50;
+// The API's pattern for client_version.
+const CLIENT_VERSION_RE = /^[A-Za-z0-9._+-]{1,32}$/;
+
+// The events this client sends, with their own fields (the API's
+// ClientEventSchemas).
+export type AnalyticsEvent =
+  | { event: "shop_open"; source: StoreOpenSource }
+  | {
+      event: "item_impression" | "item_click";
+      item: string;
+      placement: StorePlacement;
+    };
+
+type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
+
+export interface EventsBody {
+  platform: "web" | "steam" | "crazygames" | "android";
+  client_version: string;
+  device: "desktop" | "mobile" | "tablet";
+  session_id: string;
+  events: QueuedEvent[];
+}
+
+// "retry": the API was unreachable or busy, so the batch may go once more.
+// "drop": the API refused it; it would refuse it again.
+export type SendResult = "ok" | "retry" | "drop";
+
+export function analyticsPlatform(): EventsBody["platform"] {
+  if (isSteamShell()) return "steam";
+  // The Android app is the only other native shell (DesktopShell.ts).
+  if (isDesktopShell()) return "android";
+  if (crazyGamesSDK.isOnCrazyGames()) return "crazygames";
+  return "web";
+}
+
+export function analyticsDevice(): EventsBody["device"] {
+  if (!Platform.isTouch) return "desktop";
+  return Math.min(screen.width, screen.height) >= 600 ? "tablet" : "mobile";
+}
+
+function clientVersion(): string {
+  try {
+    const version = currentGameVersion();
+    return CLIENT_VERSION_RE.test(version) ? version : "unknown";
+  } catch {
+    // No BOOTSTRAP_CONFIG on this page.
+    return "unknown";
+  }
+}
+
+// Fire and forget, with keepalive so the request outlives the page on
+// pagehide. Not sendBeacon: it can't send the token that says whose events
+// these are. Nothing about the body or player is logged.
+export async function sendEvents(body: EventsBody): Promise<SendResult> {
+  try {
+    // Read the cached token synchronously: analytics never triggers a refresh,
+    // and fetch must be issued in this tick so it survives pagehide.
+    const auth = peekAuthHeader();
+    const response = await fetch(`${getApiBase()}/events`, {
+      method: "POST",
+      keepalive: true,
+      headers: {
+        "Content-Type": "application/json",
+        ...(auth !== "" ? { Authorization: auth } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (response.ok) return "ok";
+    return response.status === 429 || response.status >= 500 ? "retry" : "drop";
+  } catch {
+    // Unreachable. Analytics never surfaces an error.
+    return "retry";
+  }
+}
+
+export interface EventTrackerDeps {
+  send?: (body: EventsBody) => Promise<SendResult>;
+}
+
+export class EventTracker {
+  private readonly send: (body: EventsBody) => Promise<SendResult>;
+  // One per page load.
+  private readonly sessionId = generateCryptoRandomUUID();
+  private queue: QueuedEvent[] = [];
+  // Events whose batch failed once: they go with the next batch, and are
+  // dropped if that fails too.
+  private retrying: QueuedEvent[] = [];
+  private readonly interval: ReturnType<typeof setInterval>;
+
+  constructor(deps: EventTrackerDeps = {}) {
+    this.send = deps.send ?? sendEvents;
+    this.interval = setInterval(() => this.flush(), FLUSH_MS);
+    window.addEventListener("pagehide", this.onPageHide);
+    document.addEventListener("visibilitychange", this.onVisibility);
+  }
+
+  private readonly onPageHide = () => this.flush();
+  private readonly onVisibility = () => {
+    if (document.visibilityState === "hidden") this.flush();
+  };
+
+  track(event: AnalyticsEvent): void {
+    this.queue.push({
+      ...event,
+      event_id: generateCryptoRandomUUID(),
+      client_ts: Date.now(),
+    });
+  }
+
+  flush(): void {
+    const retrying = this.retrying;
+    const fresh = this.queue;
+    this.retrying = [];
+    this.queue = [];
+    const events = [...retrying, ...fresh];
+    if (events.length === 0) return;
+    const firstTry = new Set(fresh);
+    const base = {
+      platform: analyticsPlatform(),
+      client_version: clientVersion(),
+      device: analyticsDevice(),
+      session_id: this.sessionId,
+    };
+    for (let i = 0; i < events.length; i += MAX_BATCH) {
+      const batch = events.slice(i, i + MAX_BATCH);
+      void this.send({ ...base, events: batch }).then((result) => {
+        if (result !== "retry") return;
+        this.retrying.push(...batch.filter((e) => firstTry.has(e)));
+      });
+    }
+  }
+
+  dispose(): void {
+    this.flush();
+    clearInterval(this.interval);
+    window.removeEventListener("pagehide", this.onPageHide);
+    document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+}
+
+let shared: EventTracker | null = null;
+
+// The page's tracker, made on first use.
+export function analytics(): EventTracker {
+  shared ??= new EventTracker();
+  return shared;
+}
