@@ -168,6 +168,11 @@ export interface LobbyCardOptions {
    * the scenario API.
    */
   scenario?: { name: string; thumbnailUrl: string };
+  /**
+   * A custom-map lobby, shown by the published map's name and thumbnail
+   * like a scenario, but with the lobby's settings.
+   */
+  customMap?: { name: string; thumbnailUrl: string };
 }
 
 /**
@@ -218,9 +223,11 @@ export function lobbyCard({
   viewerTrusted = false,
   heightClass = "h-44 sm:h-full",
   scenario,
+  customMap,
 }: LobbyCardOptions): TemplateResult {
   const mapType = lobby.gameConfig!.gameMap as GameMapType;
-  const mapName = scenario?.name ?? getMapName(lobby.gameConfig?.gameMap);
+  const published = scenario ?? customMap;
+  const mapName = published?.name ?? getMapName(lobby.gameConfig?.gameMap);
   // A featured lobby names itself; the map drops to the subtitle line.
   const title = (lobby.featured ? lobby.label : undefined) ?? mapName;
   const subtitleLine =
@@ -262,7 +269,7 @@ export function lobbyCard({
     >
       <img
         src=${
-          scenario?.thumbnailUrl ??
+          published?.thumbnailUrl ??
           terrainMapFileLoader.getMapData(mapType).webpPath
         }
         alt=${mapName ?? mapType}

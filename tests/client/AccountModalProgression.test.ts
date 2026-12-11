@@ -81,7 +81,10 @@ vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(async () => {}),
 }));
 
-vi.mock("../../src/client/utilities/ReducedMotion", () => ({
+vi.mock("../../src/client/utilities/ReducedMotion", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/utilities/ReducedMotion")
+  >()),
   prefersReducedMotion: () => reducedMotion.value,
 }));
 
@@ -313,6 +316,18 @@ describe("AccountModal — Progression tab", () => {
       expect(header?.textContent).not.toMatch(/\bXP\b/);
       expect(header?.querySelector("[data-account-provisional]")).toBeNull();
     });
+  });
+
+  it("shows past season results on Stats without a level card", async () => {
+    me = userMe(undefined);
+    (me.player as { seasonResults?: unknown }).seasonResults = [
+      { season: 1, ladder: "2v2", rank: 3, rating: 1900 },
+    ];
+    modal.open({ tab: "stats" });
+    await settle(() => {
+      expect(modal.querySelectorAll("[data-season-result]")).toHaveLength(1);
+    });
+    expect(modal.querySelector("profile-card")).toBeNull();
   });
 
   it("has no tab for a player without a level (progression off)", async () => {

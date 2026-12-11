@@ -49,6 +49,7 @@ let promos: HomepagePromos;
 
 beforeEach(() => {
   window.adsEnabled = true;
+  localStorage.setItem("gamesPlayed", "2");
   promos = document.createElement("homepage-promos") as HomepagePromos;
   document.body.appendChild(promos);
 });
@@ -57,6 +58,7 @@ afterEach(() => {
   promos.remove();
   restoreMenuChrome();
   delete (window as unknown as { ramp?: unknown }).ramp;
+  localStorage.removeItem("gamesPlayed");
 });
 
 describe("HomepagePromos in a running game", () => {
@@ -113,6 +115,37 @@ describe("HomepagePromos in a running game", () => {
     drain();
 
     expect(ramp.spaAddAds).not.toHaveBeenCalled();
+  });
+});
+
+describe("HomepagePromos flex header ad", () => {
+  it("is left out until the player has played two games", () => {
+    localStorage.setItem("gamesPlayed", "1");
+    const { ramp, drain } = stubRamp();
+
+    userMe();
+    drain();
+
+    expect(addedTypes(ramp)).toEqual(["left_rail", "right_rail"]);
+  });
+
+  it("is left out for a player with no games played", () => {
+    localStorage.removeItem("gamesPlayed");
+    const { ramp, drain } = stubRamp();
+
+    userMe();
+    drain();
+
+    expect(addedTypes(ramp)).toEqual(["left_rail", "right_rail"]);
+  });
+
+  it("loads once the player has played two games", () => {
+    const { ramp, drain } = stubRamp();
+
+    userMe();
+    drain();
+
+    expect(addedTypes(ramp)).toEqual(["left_rail", "right_rail", "flex"]);
   });
 });
 

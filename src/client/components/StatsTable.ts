@@ -4,17 +4,18 @@ import { repeat } from "lit/directives/repeat.js";
 import { TICKS_PER_SECOND } from "../hud/GameTicks";
 import { keepPressKeysFromGame } from "../hud/HudKeys";
 import { COLUMN_MEANING } from "../hud/layers/ColumnTooltip";
-import "./OfIcon";
 import {
   type ColumnAlignment,
   type ColumnDef,
   columnsFor,
 } from "../hud/layers/lib/StatsColumns";
+import "./OfIcon";
 import { type ColumnId, type StatsTableKind } from "../StatsConstants";
 import { UserSettings } from "../UserSettings";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
 import type { GameView } from "../view";
+import { fitNames, type NameFitRule, textWidth } from "./NameFit";
 import type { OfIconName } from "./OfIcon";
 import {
   RankTrends,
@@ -76,6 +77,8 @@ interface HeldBlock {
   from: number;
   to: number;
   edge: "top" | "bottom" | null;
+  /** Ranked below the rows the list shows: a gap of ranks lies before it. */
+  apart: boolean;
 }
 
 // Fallbacks cover the first render before measurement and jsdom (tests),
@@ -83,13 +86,27 @@ interface HeldBlock {
 const FALLBACK_ROW_HEIGHT_PX = 24;
 const FALLBACK_VIEWPORT_HEIGHT_PX = 180;
 const OVERSCAN_ROWS = 4;
+// When you rank below the rows the list shows, the row above yours is held
+// with it on a list of this many rows or more, and the row below yours from
+// NEIGHBOUR_BELOW_ROWS. So a short list keeps two of its top rows in view.
+const NEIGHBOUR_ABOVE_ROWS = 4;
+const NEIGHBOUR_BELOW_ROWS = 7;
+// Rows the player chose may take this much of the window's height.
+// In a window too short for that, they give way to it, down to one row:
+// only Auto keeps its five-row floor.
+// A phone on its side has the panel in a column at the left, clear of most
+// of the map: the rows may fill it to its bottom (its own limit is the
+// window less 80px, its bar and the header less 74px more than stats-rows
+// counts).
+const CHOSEN_ROWS_ROOM =
+  "[--stats-room:50dvh] [--stats-floor:1] max-lg:landscape:[--stats-room:calc(100dvh-(4.625rem+var(--game-health-offset,0px))*var(--hud-zoom,1))]";
 // Rows glide to a new rank. More rows in view than this changing place in
 // one refresh is a reshuffle (early in a game most rows trade places every
 // second): they snap. A row from further away glides the last few rows.
 const GLIDE_MAX_ROWS = 4;
 const GLIDE_MAX_DISTANCE = 3;
 const GLIDE: KeyframeAnimationOptions = {
-  duration: 220,
+  duration: 160,
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
 };
 // A mouse on the list holds the rows in place while it aims, which takes
@@ -121,10 +138,33 @@ const GAUGE_FULL = 0.95;
 
 // The table has no surface of its own: it sits on the panel. Scrollbars keep
 // a fixed colour so they still show over the map at 0% HUD opacity.
-// Names get more room on large windows, where it costs nothing. The narrowest
-// phones drop the colour chips and their room.
+// The narrowest phones drop the colour chips and their room.
+// The name column fits the game's names (--stats-name-fit) from 1536px wide,
+// and never grows past 100px below.
 const TABLE =
-  "relative mt-1 text-xs md:text-[13px] text-white 2xl:[--stats-name:10rem] max-[360px]:[--stats-chip:0px]";
+  "relative mt-1 text-xs md:text-[13px] text-white max-[360px]:[--stats-chip:0px] [--stats-name:min(var(--stats-name-fit,100px),100px)] 2xl:[--stats-name:var(--stats-name-fit,10rem)]";
+// How many names show whole (NameFit.ts). With few columns, room costs
+// nothing: nearly all of them, at most as wide as before. From MANY_COLUMNS
+// chosen columns the table is wide already: nine names in ten, and a lower
+// cap in case they are all long.
+const MANY_COLUMNS = 5;
+const NAME_FIT: Record<"few" | "many", NameFitRule> = {
+  few: { share: 0.99, min: 72, max: 153 },
+  many: { share: 0.9, min: 72, max: 120 },
+};
+// Names are measured as drawn in other players' rows: 14px, medium.
+const NAME_FONT_SIZE = 14;
+const NAME_FONT_WEIGHT = 500;
+// The name cell's room beside its text: its padding (3px a side) and rule.
+const NAME_CELL_ROOM = 7;
+// What follows a name in its cell, counted with it so it doesn't cut a name
+// that fits. Marks come and go (an attack, an alliance), so every player's
+// name gets room for one (ROW_MARK_BOX: 4px apart, 11px wide) and the column
+// stays put. A team's count of players alive is always there: it is measured
+// as at its widest, every player alive.
+const NAME_MARK_ROOM = 15;
+const ALIVE_FONT_SIZE = 11;
+const ALIVE_ROOM = 4;
 const SCROLLBAR =
   "[scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent]";
 const HEADER = "h-5.5 md:h-6 lg:h-6.5 border-b border-white/15 font-bold";
@@ -135,23 +175,24 @@ const HEADER_BOX = "flex h-full w-full items-center gap-0.5";
 const HEADER_PADDING = "px-0.75";
 const SORT_BUTTON =
   "group cursor-pointer pointer-fine:hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aquarius";
-const HEADER_TONE = { sorted: "text-white", other: "text-white/70" } as const;
+const HEADER_TONE = { sorted: "text-white", other: "text-white/85" } as const;
 const HEADER_ICON_SIZE = 15;
 // Always drawn, so a header keeps its width when it becomes the sorted one.
 // Down for descending, which is what a first click gives.
 const CHEVRON =
-  "shrink-0 transition-transform duration-200 motion-reduce:transition-none";
+  "shrink-0 transition-transform duration-120 motion-reduce:transition-none";
 // Where the chevron sits, so the header's icon or text lines up with the
 // values below. Before an end-aligned visual, so both end on the same edge.
 // Out of the flow at the cell's end for a centred one, with its width as
 // padding on both sides, so the visual stays on the column's centre.
+const CHEVRON_SIZE = 9;
 const CHEVRON_PLACE: Record<
   ColumnAlignment,
   { button: string; chevron: string }
 > = {
   start: { button: HEADER_PADDING, chevron: "" },
   center: {
-    button: "relative px-2.5",
+    button: "relative px-2.25",
     chevron: "absolute end-0 top-1/2 -translate-y-1/2",
   },
   end: { button: HEADER_PADDING, chevron: "order-first" },
@@ -171,7 +212,7 @@ const ROW = "h-6 md:h-7 pb-px not-last:border-b not-last:border-white/5";
 // the HUD opacity like the panel: the rows passing under it are hidden, or
 // blurred like the map below full opacity, so no text shows through yours.
 const ROW_STATE: Record<RowState, string> = {
-  me: "bg-hud-panel bg-linear-to-r from-malibu-blue/25 to-malibu-blue/25 backdrop-blur-hud font-bold text-white",
+  me: "bg-hud-held bg-linear-to-r from-malibu-blue/25 to-malibu-blue/25 hud-backdrop font-bold text-white",
   mate: "font-bold text-white",
   other: "",
 };
@@ -204,7 +245,7 @@ const HOLD_BOTTOM = [
 ];
 // Held, your neighbours hide the rows passing under them as yours does. The
 // hover lies over that fill instead of replacing it.
-const NEAR_HELD = "bg-hud-panel backdrop-blur-hud";
+const NEAR_HELD = "bg-hud-held hud-backdrop";
 const NEAR_HELD_HOVER =
   "pointer-fine:hover:bg-linear-to-r pointer-fine:hover:from-white/6 pointer-fine:hover:to-white/6";
 // A dashed line on the held block's open side stands for the ranks between
@@ -222,9 +263,11 @@ const ALIGNMENT_CLASS: Record<ColumnAlignment, string> = {
   center: "justify-center text-center",
   end: "justify-end text-end",
 };
-// Names a step larger and ranks a step smaller than the numbers.
+// Names a step larger, ranks a step smaller than the numbers. Clan tags are
+// 11px everywhere, so the widest fits its narrow column.
 const CELL_SIZE: Partial<Record<ColumnId, string>> = {
   rank: "text-[11px] md:text-xs",
+  clan: "text-[11px]",
   player: "md:text-sm",
   team: "md:text-sm",
 };
@@ -238,15 +281,18 @@ const CHIP =
 // It holds its hidden label in place (relative): placed against the panel
 // instead, the labels of the rows under the list would stretch its scroll.
 const ALIVE = "relative ms-auto shrink-0 ps-1 text-[11px]";
-const ALIVE_TONE = "text-white/55";
+const ALIVE_TONE = "text-white/65";
 const CELL_TONE: Partial<Record<ColumnId, string>> = {
-  rank: "text-white/55",
+  rank: "text-white/65",
   player: NAME_TONE,
   team: NAME_TONE,
 };
-const VALUE_TONE = "text-white/70";
-// Zeros, and the dash of a player without a clan, recede in every row.
-const ZERO_TONE = "text-white/40";
+// A little heavier than the text around them, and near white: numbers are
+// what the table is read for.
+const VALUE_TONE = "font-medium text-white/85";
+// Zeros, and the dash of a player without a clan, recede in every row, still
+// at 4.5:1 on the panel.
+const ZERO_TONE = "text-white/45";
 // The marks after a name. The name gives way to them, so they always show.
 const ROW_MARK: Record<
   RowMark,
@@ -316,9 +362,9 @@ const TREND_SHAPE: Record<Trend, string> = {
 // the text does not make the box taller than the icon, which stays centred
 // like the other headers' icons. The limit sign tucks into the icon's corner
 // as before, so max troops stays as narrow as its values.
-const MARKED_VISUAL = "inline-flex items-baseline gap-0.5";
-const MARK = "w-3.5 text-[11px] font-bold leading-0 text-white/55";
-const MARK_ICON = "-ms-1 text-white/55";
+const MARKED_VISUAL = "inline-flex items-baseline gap-px";
+const MARK = "w-3 text-[10px] font-bold leading-0 text-white/75";
+const MARK_ICON = "-ms-1 text-white/75";
 
 /** A column's header icon (with its mark) or text, `size` px tall. */
 export function renderColumnVisual(column: ColumnDef, size: number) {
@@ -407,6 +453,10 @@ export abstract class StatsTable extends LitElement {
 
   private rowHeightPx = FALLBACK_ROW_HEIGHT_PX;
   private viewportHeightPx = FALLBACK_VIEWPORT_HEIGHT_PX;
+  // What the heights above are read from, and the observer reading them.
+  private sizes: ResizeObserver | null = null;
+  private sizedScroller: HTMLElement | null = null;
+  private sizedRow: HTMLElement | null = null;
 
   // What the table keeps from one refresh to the next: whether the list
   // follows on from the last one, the rows that changed place since, for
@@ -414,6 +464,16 @@ export abstract class StatsTable extends LitElement {
   private readonly clock = new RefreshClock(CLOCK_JUMP_TICKS);
   private readonly moves = new RowMoves();
   private readonly trends = new RankTrends();
+  // How wide each name in the game is drawn with what follows it, by row
+  // key, and those widths in ascending order. A name is measured once, the first time its row shows,
+  // and stays counted after its player is out: the column only moves while
+  // players appear, early in the game, or when names change (Anonymous Names
+  // turned on or off), when each is measured again.
+  private readonly nameWidths = new Map<
+    string,
+    { label: string; width: number }
+  >();
+  private namesAscending: number[] = [];
   // The glides still running. A row keeps its element when the list is put
   // in another order, and would carry its glide there.
   private readonly glides = new Set<Animation>();
@@ -453,11 +513,58 @@ export abstract class StatsTable extends LitElement {
     }
   }
 
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.sizes?.disconnect();
+    this.sizes = null;
+    this.sizedScroller = null;
+    this.sizedRow = null;
+  }
+
   updated() {
     const scroller = this.querySelector(".stats-table-scroll");
     if (!(scroller instanceof HTMLElement)) return;
-    const row = scroller.querySelector(".stats-table-row:not([data-leaving])");
-    const rowHeight = row instanceof HTMLElement ? row.offsetHeight : 0;
+    this.watchSizes(scroller);
+    this.foldLeavingRows(scroller);
+    this.glideMovedRows(scroller);
+  }
+
+  /**
+   * The list's height and a row's, which place the window of drawn rows,
+   * are read by a ResizeObserver: it runs once the browser has laid the
+   * page out. Read here, after every refresh, they would make it lay the
+   * whole page out again at once, every second.
+   */
+  private watchSizes(scroller: HTMLElement) {
+    const row = scroller.querySelector<HTMLElement>(
+      ".stats-table-row:not([data-leaving])",
+    );
+    if (typeof ResizeObserver === "undefined") {
+      this.takeSizes(scroller, row);
+      return;
+    }
+    this.sizes ??= new ResizeObserver(() => {
+      if (this.sizedScroller?.isConnected !== true) return;
+      this.takeSizes(
+        this.sizedScroller,
+        this.sizedRow?.isConnected === true ? this.sizedRow : null,
+      );
+    });
+    if (scroller !== this.sizedScroller) {
+      if (this.sizedScroller !== null) this.sizes.unobserve(this.sizedScroller);
+      this.sizedScroller = scroller;
+      this.sizes.observe(scroller);
+    }
+    // Every row is as tall: one is watched until its element goes.
+    if (row !== null && this.sizedRow?.isConnected !== true) {
+      if (this.sizedRow !== null) this.sizes.unobserve(this.sizedRow);
+      this.sizedRow = row;
+      this.sizes.observe(row);
+    }
+  }
+
+  private takeSizes(scroller: HTMLElement, row: HTMLElement | null) {
+    const rowHeight = row?.offsetHeight ?? 0;
     const viewportHeight = scroller.clientHeight;
     let changed = false;
     if (rowHeight > 0 && rowHeight !== this.rowHeightPx) {
@@ -468,9 +575,7 @@ export abstract class StatsTable extends LitElement {
       this.viewportHeightPx = viewportHeight;
       changed = true;
     }
-    this.foldLeavingRows(scroller);
     if (changed) this.requestUpdate();
-    this.glideMovedRows(scroller);
   }
 
   // Rows that changed place glide from where they were. Your row and its
@@ -703,6 +808,7 @@ export abstract class StatsTable extends LitElement {
           );
     const placed = sorted.map((row, index) => ({ row, position: index + 1 }));
     this.rows = holdOrder ? this.inDrawnOrder(placed) : placed;
+    this.measureNames(rows);
     // Asked once: the glides, the trend marks and the folds compare this list
     // with the last refresh's, unless it does not follow on from it.
     const followsOn = this.clock.next(
@@ -725,18 +831,66 @@ export abstract class StatsTable extends LitElement {
     this.requestUpdate();
   }
 
+  private measureNames(rows: readonly StatsRow[]) {
+    const label = (row: StatsRow) =>
+      row.alive === undefined
+        ? row.name
+        : `${row.name} ${row.alive.total}/${row.alive.total}`;
+    const fresh = rows.filter(
+      (row) => this.nameWidths.get(row.key)?.label !== label(row),
+    );
+    if (fresh.length === 0) return;
+    const family = getComputedStyle(this).fontFamily || "sans-serif";
+    const font = (size: number) => `${NAME_FONT_WEIGHT} ${size}px ${family}`;
+    for (const row of fresh) {
+      const after =
+        row.alive === undefined
+          ? NAME_MARK_ROOM
+          : ALIVE_ROOM +
+            textWidth(
+              `${row.alive.total}/${row.alive.total}`,
+              font(ALIVE_FONT_SIZE),
+              ALIVE_FONT_SIZE,
+            );
+      this.nameWidths.set(row.key, {
+        label: label(row),
+        width:
+          textWidth(row.name, font(NAME_FONT_SIZE), NAME_FONT_SIZE) + after,
+      });
+    }
+    this.namesAscending = [...this.nameWidths.values()]
+      .map(({ width }) => width)
+      .sort((a, b) => a - b);
+  }
+
+  /** The name column's room, in px, from the game's names; null before any. */
+  private nameColumnWidth(columns: readonly ColumnDef[]): number | null {
+    const many =
+      columns.filter((column) => column.isHideable).length >= MANY_COLUMNS;
+    const text = fitNames(this.namesAscending, NAME_FIT[many ? "many" : "few"]);
+    return text === null ? null : Math.ceil(text) + NAME_CELL_ROOM;
+  }
+
+  /** How many rows the list has room for. */
+  private get rowsShown(): number {
+    return Math.round(this.viewportHeightPx / this.rowHeightPx);
+  }
+
   /**
    * Your row, and when you rank below the rows the list shows, the row above
-   * it and, on a list of seven rows or more, the row below. Empty when no
-   * row is yours.
+   * it on a list of four rows or more and the row below on a list of seven
+   * or more, unless the player turned neighbours off. Empty when no row is
+   * yours.
    */
   private heldBlock(myIndex: number): HeldBlock {
-    if (myIndex < 0) return { from: 0, to: 0, edge: null };
-    const shown = Math.round(this.viewportHeightPx / this.rowHeightPx);
+    if (myIndex < 0) return { from: 0, to: 0, edge: null, apart: false };
+    const shown = this.rowsShown;
     const below = myIndex >= shown;
-    const from = below ? myIndex - 1 : myIndex;
+    const neighbours = below && this.userSettings.leaderboardNeighbours();
+    const from =
+      neighbours && shown >= NEIGHBOUR_ABOVE_ROWS ? myIndex - 1 : myIndex;
     const to =
-      below && shown >= 7
+      neighbours && shown >= NEIGHBOUR_BELOW_ROWS
         ? Math.min(myIndex + 2, this.rows.length)
         : myIndex + 1;
     const top = from * this.rowHeightPx;
@@ -746,7 +900,7 @@ export abstract class StatsTable extends LitElement {
     else if (bottom > this.scrollOffsetPx + this.viewportHeightPx) {
       edge = "bottom";
     }
-    return { from, to, edge };
+    return { from, to, edge, apart: below };
   }
 
   // Marks the rows whose rank moved over the last 30 seconds and held. The
@@ -868,7 +1022,7 @@ export abstract class StatsTable extends LitElement {
             borderBottomWidth: "0px",
             opacity: 0,
           },
-          { duration: 220, easing: "ease-in", fill: "forwards" },
+          { duration: 140, easing: "ease-in", fill: "forwards" },
         )
         .finished.then(forget, forget);
     }
@@ -952,7 +1106,7 @@ export abstract class StatsTable extends LitElement {
                     CHEVRON_STATE[sorted ? this.sortOrder : "none"]
                   }"
                   name="chevron-right"
-                  size="10"
+                  size=${CHEVRON_SIZE}
                 ></of-icon>
               </button>`
             : html`<span class="${box} ${HEADER_PADDING}">${visual}</span>`
@@ -1081,11 +1235,10 @@ export abstract class StatsTable extends LitElement {
     const held = !leaving && index >= block.from && index < block.to;
     const near = held && !row.pinned;
     const nearHeld = near && block.edge !== null;
-    // Held with neighbours, the block's open side gets the gap: under it at
-    // the top, over it at the bottom.
+    // Held apart from the rows in view, the block's open side gets the gap:
+    // under it at the top, over it at the bottom.
     const outer = block.edge === "bottom" ? block.from : block.to - 1;
-    const gap =
-      held && block.to - block.from > 1 && index === outer ? block.edge : null;
+    const gap = held && block.apart && index === outer ? block.edge : null;
     // translate="no": a page translator must not rewrite player names.
     // The empty last cell is where the list's scrollbar lands: the browser
     // counts the bar's width as the cell's margin and the end track grows to
@@ -1169,6 +1322,7 @@ export abstract class StatsTable extends LitElement {
     // no scroll anchor: the browser must not answer them by moving the
     // scroll position.
     const block = this.heldBlock(this.rows.findIndex(({ row }) => row.pinned));
+    const chosenRows = this.userSettings.leaderboardRows();
     const items: ListItem[] = [];
     let next = 0; // the first row not yet in items
     const spaceTo = (index: number) => {
@@ -1198,9 +1352,14 @@ export abstract class StatsTable extends LitElement {
       ...columns.map((column) => column.width),
       "minmax(0px, max-content)",
     ].join(" ");
+    const nameFit = this.nameColumnWidth(columns);
 
     return html`
-      <div class="stats-table ${TABLE}">
+      <div
+        class="stats-table ${TABLE}"
+        style=${nameFit === null ? nothing : `--stats-name-fit: ${nameFit}px`}
+        data-name-fit=${nameFit ?? nothing}
+      >
         <!-- The room a host leaves at the table's end for a button over the
              header row (--stats-end-track) is kept outside the sideways
              scroll: it stays at the visible end, over no column. -->
@@ -1245,8 +1404,11 @@ export abstract class StatsTable extends LitElement {
             </div>
 
             <div
-              class="stats-table-scroll stats-rows grid col-span-full overflow-y-scroll overflow-x-hidden [overflow-anchor:none] ${SCROLLBAR} ${this.short ? "[--stats-max-rows:5]" : ""}"
-              style="grid-template-columns: subgrid; grid-column: 1 / -1;"
+              class="stats-table-scroll stats-rows grid col-span-full overflow-y-scroll overflow-x-hidden [overflow-anchor:none] ${SCROLLBAR} ${this.short ? "[--stats-max-rows:5]" : ""} ${chosenRows === null ? "" : CHOSEN_ROWS_ROOM}"
+              style="grid-template-columns: subgrid; grid-column: 1 / -1;${
+                chosenRows === null ? "" : ` --stats-rows: ${chosenRows};`
+              }"
+              data-rows=${chosenRows ?? nothing}
               role="rowgroup"
               @scroll=${this.onScroll}
               @pointerenter=${this.onListPointerMove}

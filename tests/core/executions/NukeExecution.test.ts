@@ -5,16 +5,25 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import {
   BOMB_INDEX_LAND,
   BOMB_INDEX_LAUNCH,
   OTHER_INDEX_DESTROY,
 } from "@openfront/engine-api/StatsSchemas";
 import { ConstructionExecution } from "@openfront/engine/execution/ConstructionExecution";
+import { Executor } from "@openfront/engine/execution/ExecutionManager";
+import { MirvExecution } from "@openfront/engine/execution/MIRVExecution";
 import { MissileSiloExecution } from "@openfront/engine/execution/MissileSiloExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
+import { snapshotGame } from "@openfront/engine/snapshot/GameSnapshot";
+import {
+  decodeSnapshotValue,
+  encodeSnapshotValue,
+} from "@openfront/engine/snapshot/SnapshotCodec";
 import { setup } from "../../util/Setup";
+import { restoreTestGame } from "../../util/Snapshot";
 import { TestConfig } from "../../util/TestConfig";
 import { executeTicks } from "../../util/utils";
 
@@ -737,5 +746,662 @@ describe("NukeExecution alliance break threshold", () => {
     const { launcher, ally } = await allianceWithTiles(type, n);
     expect(launcher.isAlliedWith(ally)).toBe(false);
     expect(launcher.isTraitor()).toBe(true);
+  });
+});
+
+describe("NukeExecution and MirvExecution allowBetrayal guard", () => {
+  async function setupBetrayalGame(infiniteGold = false) {
+    const g = await setup("big_plains", { infiniteGold }, [
+      new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
+      new PlayerInfo("ally", PlayerType.Human, "c2", "ally_id"),
+    ]);
+    (g.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+      inner: 10,
+      outer: 10,
+    }));
+    (g.config() as TestConfig).nukeAllianceBreakThreshold = vi.fn(() => 5);
+
+    const launcher = g.player("launcher_id");
+    const ally = g.player("ally_id");
+
+    launcher.conquer(g.ref(1, 1));
+    const silo = launcher.buildUnit(UnitType.MissileSilo, g.ref(1, 1), {});
+    launcher.addGold(100_000_000n);
+    launcher.createAllianceRequest(ally)!.accept();
+
+    for (let x = 90; x < 99; x++) {
+      for (let y = 90; y < 99; y++) {
+        ally.conquer(g.ref(x, y));
+      }
+    }
+
+    return { g, launcher, ally, silo };
+  }
+
+  test("NukeExecution with allowBetrayal=false blocks launch before spending gold or silo cooldown", async () => {
+    const { g, launcher, ally, silo } = await setupBetrayalGame(false);
+    const goldBefore = launcher.gold();
+    const target = g.ref(94, 94);
+
+    g.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        launcher,
+        target,
+        null,
+        -1,
+        0,
+        true,
+        false,
+        false,
+      ),
+    );
+
+    g.executeNextTick(); // init
+    const updates = g.executeNextTick(); // tick
+
+    expect(updates[GameUpdateType.NukeLaunchBlocked]).toEqual([
+      {
+        type: GameUpdateType.NukeLaunchBlocked,
+        playerID: launcher.smallID(),
+        tile: target,
+      },
+    ]);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(launcher.gold()).toBe(goldBefore);
+    expect(silo.isInCooldown()).toBe(false);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+    expect(launcher.isTraitor()).toBe(false);
+  });
+
+  test.each([true, undefined] as const)(
+    "NukeExecution with allowBetrayal=%s launches and breaks alliance",
+    async (allowBetrayal) => {
+      const { g, launcher, ally, silo } = await setupBetrayalGame(false);
+      const goldBefore = launcher.gold();
+      const target = g.ref(94, 94);
+
+      g.addExecution(
+        new NukeExecution(
+          UnitType.AtomBomb,
+          launcher,
+          target,
+          null,
+          -1,
+          0,
+          true,
+          false,
+          allowBetrayal,
+        ),
+      );
+
+      g.executeNextTick(); // init
+      const updates = g.executeNextTick(); // tick
+
+      expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(0);
+      expect(launcher.units(UnitType.AtomBomb)).toHaveLength(1);
+      expect(launcher.gold()).toBeLessThan(goldBefore);
+      expect(silo.isInCooldown()).toBe(true);
+      expect(launcher.isAlliedWith(ally)).toBe(false);
+      expect(launcher.isTraitor()).toBe(true);
+    },
+  );
+
+  test.each(["traitor", "disconnected"] as const)(
+    "NukeExecution with allowBetrayal=false allows launch when affected ally is %s",
+    async (state) => {
+      const { g, launcher, ally } = await setupBetrayalGame(true);
+      if (state === "traitor") {
+        ally.markTraitor();
+      } else {
+        ally.markDisconnected(true);
+      }
+
+      const target = g.ref(94, 94);
+      g.addExecution(
+        new NukeExecution(
+          UnitType.AtomBomb,
+          launcher,
+          target,
+          null,
+          -1,
+          0,
+          true,
+          false,
+          false,
+        ),
+      );
+
+      g.executeNextTick(); // init
+      const updates = g.executeNextTick(); // tick
+
+      expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(0);
+      expect(launcher.units(UnitType.AtomBomb)).toHaveLength(1);
+      expect(launcher.isAlliedWith(ally)).toBe(false);
+      expect(launcher.isTraitor()).toBe(false);
+    },
+  );
+
+  test("MIRVExecution with allowBetrayal=false blocks launch against non-traitor, connected ally", async () => {
+    const { g, launcher, ally, silo } = await setupBetrayalGame(false);
+    const goldBefore = launcher.gold();
+    const target = g.ref(94, 94);
+
+    g.addExecution(new MirvExecution(launcher, target, false));
+
+    g.executeNextTick(); // init
+    const updates = g.executeNextTick(); // tick
+
+    expect(updates[GameUpdateType.NukeLaunchBlocked]).toEqual([
+      {
+        type: GameUpdateType.NukeLaunchBlocked,
+        playerID: launcher.smallID(),
+        tile: target,
+      },
+    ]);
+    expect(launcher.units(UnitType.MIRV)).toHaveLength(0);
+    expect(launcher.gold()).toBe(goldBefore);
+    expect(silo.isInCooldown()).toBe(false);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+    expect(launcher.isTraitor()).toBe(false);
+  });
+
+  test("MIRVExecution with allowBetrayal=true launches against ally and breaks alliance", async () => {
+    const { g, launcher, ally } = await setupBetrayalGame(false);
+    const goldBefore = launcher.gold();
+    const target = g.ref(94, 94);
+
+    g.addExecution(new MirvExecution(launcher, target, true));
+
+    g.executeNextTick(); // init
+    const updates = g.executeNextTick(); // tick
+
+    expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(0);
+    expect(launcher.units(UnitType.MIRV)).toHaveLength(1);
+    expect(launcher.gold()).toBeLessThan(goldBefore);
+    expect(launcher.isAlliedWith(ally)).toBe(false);
+    expect(launcher.isTraitor()).toBe(true);
+  });
+
+  test.each(["traitor", "disconnected"] as const)(
+    "MIRVExecution with allowBetrayal=false allows launch when target ally is %s",
+    async (state) => {
+      const { g, launcher, ally } = await setupBetrayalGame(true);
+      if (state === "traitor") {
+        ally.markTraitor();
+      } else {
+        ally.markDisconnected(true);
+      }
+
+      const target = g.ref(94, 94);
+      g.addExecution(new MirvExecution(launcher, target, false));
+
+      g.executeNextTick(); // init
+      const updates = g.executeNextTick(); // tick
+
+      expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(0);
+      expect(launcher.units(UnitType.MIRV)).toHaveLength(1);
+      expect(launcher.isAlliedWith(ally)).toBe(false);
+      expect(launcher.isTraitor()).toBe(false);
+    },
+  );
+
+  test("snapshot/restore preserves allowBetrayal=false for ConstructionExecution, NukeExecution, and MIRVExecution", async () => {
+    const { g, launcher } = await setupBetrayalGame(true);
+    const target = g.ref(94, 94);
+
+    g.addExecution(
+      new ConstructionExecution(
+        launcher,
+        UnitType.AtomBomb,
+        target,
+        undefined,
+        1,
+        false,
+      ),
+    );
+    g.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        launcher,
+        target,
+        null,
+        -1,
+        0,
+        true,
+        false,
+        false,
+      ),
+    );
+    g.addExecution(new MirvExecution(launcher, target, false));
+
+    // Snapshot immediately before their first tick runs (all 3 executions queued)
+    const bytes = snapshotGame(g);
+    const restored = await restoreTestGame(bytes, "big_plains");
+    (restored.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+      inner: 10,
+      outer: 10,
+    }));
+    (restored.config() as TestConfig).nukeAllianceBreakThreshold = vi.fn(
+      () => 5,
+    );
+
+    const restoredLauncher = restored.player("launcher_id");
+    const restoredAlly = restored.player("ally_id");
+
+    // Tick 1: init queued executions, Tick 2: run NukeExecution/MirvExecution + ConstructionExecution spawns NukeExecution, Tick 3: spawned NukeExecution ticks
+    let blockedCount = 0;
+    for (let i = 0; i < 3; i++) {
+      const updates = restored.executeNextTick();
+      blockedCount += updates[GameUpdateType.NukeLaunchBlocked].length;
+    }
+
+    expect(blockedCount).toBe(3);
+    expect(restoredLauncher.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(restoredLauncher.units(UnitType.MIRV)).toHaveLength(0);
+    expect(restoredLauncher.isAlliedWith(restoredAlly)).toBe(true);
+    expect(restoredLauncher.isTraitor()).toBe(false);
+  });
+
+  test("snapshot/restore defaults omitted allowBetrayal to true for ConstructionExecution, NukeExecution, and MIRVExecution", async () => {
+    for (const kind of ["Construction", "Nuke", "MIRV"] as const) {
+      const { g, launcher } = await setupBetrayalGame(true);
+      const target = g.ref(94, 94);
+
+      if (kind === "Construction") {
+        g.addExecution(
+          new ConstructionExecution(
+            launcher,
+            UnitType.AtomBomb,
+            target,
+            undefined,
+            1,
+            false,
+          ),
+        );
+      } else if (kind === "Nuke") {
+        g.addExecution(
+          new NukeExecution(
+            UnitType.AtomBomb,
+            launcher,
+            target,
+            null,
+            -1,
+            0,
+            true,
+            false,
+            false,
+          ),
+        );
+      } else {
+        g.addExecution(new MirvExecution(launcher, target, false));
+      }
+
+      const bytes = snapshotGame(g);
+      const root = decodeSnapshotValue(bytes) as {
+        execs: Array<{ t: string; d: Record<string, unknown> }>;
+      };
+      const rec = root.execs.find((e) => e.t === kind);
+      expect(rec).toBeDefined();
+      delete rec!.d.allowBetrayal;
+
+      const restored = await restoreTestGame(
+        encodeSnapshotValue(root),
+        "big_plains",
+      );
+      (restored.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+        inner: 10,
+        outer: 10,
+      }));
+      (restored.config() as TestConfig).nukeAllianceBreakThreshold = vi.fn(
+        () => 5,
+      );
+
+      executeTicks(restored, 3);
+      const restoredLauncher = restored.player("launcher_id");
+      const restoredAlly = restored.player("ally_id");
+      expect(restoredLauncher.isAlliedWith(restoredAlly)).toBe(false);
+      expect(restoredLauncher.isTraitor()).toBe(true);
+    }
+  });
+
+  test("unbuildable NukeExecution and MIRVExecution with allowBetrayal=false skip scan and emit no NukeLaunchBlocked", async () => {
+    const cases = ["noGold", "noSilo", "cooldown", "dead"] as const;
+    for (const reason of cases) {
+      const { g, launcher, silo } = await setupBetrayalGame(false);
+      if (reason === "noGold") {
+        launcher.removeGold(launcher.gold());
+      } else if (reason === "noSilo") {
+        silo.delete(false);
+      } else if (reason === "cooldown") {
+        silo.launch();
+      } else {
+        for (const t of Array.from(launcher.tiles())) {
+          launcher.relinquish(t);
+        }
+      }
+
+      const scanSpy = vi.spyOn(g, "forEachTileInCircle");
+      const target = g.ref(94, 94);
+      g.addExecution(
+        new NukeExecution(
+          UnitType.AtomBomb,
+          launcher,
+          target,
+          null,
+          -1,
+          0,
+          true,
+          false,
+          false,
+        ),
+      );
+      g.addExecution(new MirvExecution(launcher, target, false));
+
+      g.executeNextTick(); // init
+      const updates = g.executeNextTick(); // tick
+
+      expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(0);
+      expect(scanSpy).not.toHaveBeenCalled();
+      expect(launcher.units(UnitType.AtomBomb)).toHaveLength(0);
+      expect(launcher.units(UnitType.MIRV)).toHaveLength(0);
+    }
+  });
+
+  test("bulk ConstructionExecution with allowBetrayal=false deduplicates blocked ally to 1 update", async () => {
+    const { g, launcher, ally } = await setupBetrayalGame(true);
+    const target = g.ref(94, 94);
+
+    g.addExecution(
+      new ConstructionExecution(
+        launcher,
+        UnitType.AtomBomb,
+        target,
+        undefined,
+        5,
+        false,
+      ),
+    );
+
+    let blockedCount = 0;
+    for (let i = 0; i < 3; i++) {
+      const updates = g.executeNextTick();
+      blockedCount += updates[GameUpdateType.NukeLaunchBlocked].length;
+    }
+
+    expect(blockedCount).toBe(1);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+  });
+
+  test("bulk ConstructionExecution with allowBetrayal=false on enemy launches 1 per ready silo without spurious blocks", async () => {
+    const { g, launcher } = await setupBetrayalGame(true);
+    // A second ready silo: the batch must keep launching past the first bomb.
+    launcher.conquer(g.ref(1, 3));
+    launcher.buildUnit(UnitType.MissileSilo, g.ref(1, 3), {});
+    const enemyTarget = g.ref(150, 150);
+
+    g.addExecution(
+      new ConstructionExecution(
+        launcher,
+        UnitType.AtomBomb,
+        enemyTarget,
+        undefined,
+        5,
+        false,
+      ),
+    );
+
+    let blockedCount = 0;
+    for (let i = 0; i < 3; i++) {
+      const updates = g.executeNextTick();
+      blockedCount += updates[GameUpdateType.NukeLaunchBlocked].length;
+    }
+
+    expect(blockedCount).toBe(0);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(2);
+  });
+
+  test("HydrogenBomb respects allowBetrayal=false and allowBetrayal=true", async () => {
+    const { g, launcher, ally } = await setupBetrayalGame(true);
+    const target = g.ref(94, 94);
+
+    g.addExecution(
+      new NukeExecution(
+        UnitType.HydrogenBomb,
+        launcher,
+        target,
+        null,
+        -1,
+        0,
+        true,
+        false,
+        false,
+      ),
+    );
+    g.executeNextTick();
+    const blockedUpdates = g.executeNextTick();
+    expect(blockedUpdates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(1);
+    expect(launcher.units(UnitType.HydrogenBomb)).toHaveLength(0);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+
+    g.addExecution(
+      new NukeExecution(
+        UnitType.HydrogenBomb,
+        launcher,
+        target,
+        null,
+        -1,
+        0,
+        true,
+        false,
+        true,
+      ),
+    );
+    g.executeNextTick();
+    const allowedUpdates = g.executeNextTick();
+    expect(allowedUpdates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(0);
+    expect(launcher.units(UnitType.HydrogenBomb)).toHaveLength(1);
+    expect(launcher.isAlliedWith(ally)).toBe(false);
+    expect(launcher.isTraitor()).toBe(true);
+  });
+
+  test("structure-only betrayal is blocked when allowBetrayal=false", async () => {
+    const g = await setup(
+      "big_plains",
+      { infiniteGold: true, instantBuild: true },
+      [
+        new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
+        new PlayerInfo("ally", PlayerType.Human, "c2", "ally_id"),
+      ],
+    );
+    (g.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+      inner: 10,
+      outer: 10,
+    }));
+    (g.config() as TestConfig).nukeAllianceBreakThreshold = vi.fn(() => 5);
+    const launcher = g.player("launcher_id");
+    const ally = g.player("ally_id");
+    launcher.conquer(g.ref(10, 10));
+    launcher.buildUnit(UnitType.MissileSilo, g.ref(10, 10), {});
+    // Only 1 ally tile (below threshold 5) + 1 allied structure.
+    ally.conquer(g.ref(90, 90));
+    ally.buildUnit(UnitType.Port, g.ref(90, 90), {});
+    launcher.createAllianceRequest(ally)!.accept();
+
+    g.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        launcher,
+        g.ref(90, 90),
+        null,
+        -1,
+        0,
+        true,
+        false,
+        false,
+      ),
+    );
+    g.executeNextTick();
+    const updates = g.executeNextTick();
+    expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(1);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+  });
+
+  test("mixed traitor + loyal allies in blast radius still blocks when allowBetrayal=false", async () => {
+    const g = await setup(
+      "big_plains",
+      { infiniteGold: true, instantBuild: true },
+      [
+        new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
+        new PlayerInfo("loyal", PlayerType.Human, "c2", "loyal_id"),
+        new PlayerInfo("traitor", PlayerType.Human, "c3", "traitor_id"),
+      ],
+    );
+    (g.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+      inner: 10,
+      outer: 10,
+    }));
+    (g.config() as TestConfig).nukeAllianceBreakThreshold = vi.fn(() => 5);
+    const launcher = g.player("launcher_id");
+    const loyal = g.player("loyal_id");
+    const traitor = g.player("traitor_id");
+    launcher.conquer(g.ref(10, 10));
+    launcher.buildUnit(UnitType.MissileSilo, g.ref(10, 10), {});
+    for (let x = 90; x < 94; x++) {
+      for (let y = 90; y < 94; y++) {
+        loyal.conquer(g.ref(x, y));
+        traitor.conquer(g.ref(x + 4, y));
+      }
+    }
+    launcher.createAllianceRequest(loyal)!.accept();
+    launcher.createAllianceRequest(traitor)!.accept();
+    traitor.markTraitor();
+
+    g.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        launcher,
+        g.ref(94, 92),
+        null,
+        -1,
+        0,
+        true,
+        false,
+        false,
+      ),
+    );
+    g.executeNextTick();
+    const updates = g.executeNextTick();
+    expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(1);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(launcher.isAlliedWith(loyal)).toBe(true);
+  });
+
+  test("freeLaunch=true and MIRVWarhead bypass allowBetrayal=false", async () => {
+    const { g, launcher, ally } = await setupBetrayalGame(true);
+    const target = g.ref(94, 94);
+
+    g.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        launcher,
+        target,
+        g.ref(10, 10),
+        -1,
+        0,
+        true,
+        true,
+        false,
+      ),
+    );
+    g.addExecution(
+      new NukeExecution(
+        UnitType.MIRVWarhead,
+        launcher,
+        target,
+        g.ref(10, 10),
+        -1,
+        0,
+        true,
+        false,
+        false,
+      ),
+    );
+
+    g.executeNextTick();
+    const updates = g.executeNextTick();
+    expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(0);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(1);
+    expect(launcher.units(UnitType.MIRVWarhead)).toHaveLength(1);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+  });
+
+  test("Executor end-to-end forwards build_unit allowBetrayal=false and blocks launch", async () => {
+    const { g, launcher, ally } = await setupBetrayalGame(true);
+    const target = g.ref(94, 94);
+    const executor = new Executor(g, "game-1", "c1");
+
+    const execs = executor.createExecs({
+      turnNumber: 1,
+      intents: [
+        {
+          type: "build_unit",
+          clientID: "c1",
+          unit: UnitType.AtomBomb,
+          tile: target,
+          allowBetrayal: false,
+        },
+      ],
+    });
+    g.addExecution(...execs);
+
+    let blocked = 0;
+    for (let i = 0; i < 3; i++) {
+      blocked += g.executeNextTick()[GameUpdateType.NukeLaunchBlocked].length;
+    }
+    expect(blocked).toBe(1);
+    expect(launcher.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+  });
+
+  test("post-init / pre-tick snapshot round-trip preserves allowBetrayal=false", async () => {
+    const { g, launcher } = await setupBetrayalGame(true);
+    const target = g.ref(94, 94);
+
+    g.addExecution(
+      new NukeExecution(
+        UnitType.AtomBomb,
+        launcher,
+        target,
+        null,
+        -1,
+        0,
+        true,
+        false,
+        false,
+      ),
+    );
+    g.addExecution(new MirvExecution(launcher, target, false));
+
+    // Tick 1 runs init() without running tick() on the newly added executions.
+    g.executeNextTick();
+
+    const restored = await restoreTestGame(snapshotGame(g), "big_plains");
+    (restored.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+      inner: 10,
+      outer: 10,
+    }));
+    (restored.config() as TestConfig).nukeAllianceBreakThreshold = vi.fn(
+      () => 5,
+    );
+
+    const updates = restored.executeNextTick();
+    expect(updates[GameUpdateType.NukeLaunchBlocked]).toHaveLength(2);
+    expect(
+      restored.player("launcher_id").units(UnitType.AtomBomb),
+    ).toHaveLength(0);
+    expect(restored.player("launcher_id").units(UnitType.MIRV)).toHaveLength(0);
   });
 });
