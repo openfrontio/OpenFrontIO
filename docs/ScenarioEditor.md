@@ -235,10 +235,14 @@ UI, the document, and the editing engine's worker. It follows the
 itself and borrows HUD layers by setting their properties, calling `init()`
 and calling `tick()` by hand.
 
-Until the menu entry exists it is opened by URL: `#scenario-editor` shows
-its start screen (the local drafts, a new blank scenario, or one started
-from a stock map), and `#scenario-editor=<draftID>` opens a draft. Main
-loads the element with `import()`.
+The account menu's entry opens `<scenario-editor-modal>`
+(`#modal=scenario-editor`), a standard homepage modal: the account's
+drafts, the ones kept in this browser, and a new scenario (blank, from a
+stock map, from a heightmap or from a file). Opening or creating a draft
+moves the URL to `#scenario-editor=<draftID>`, and Main loads the element
+with `import()`. A new draft's first document is handed to the editor in
+memory (`ScenarioEditorStart`), which saves it. The old `#scenario-editor`
+link opens the modal.
 
 ### One engine, never ticking
 
@@ -413,14 +417,14 @@ are relabelled as a `Custom` map with no nations, so the engine
 starts on them as it would on a blank map. Only the terrain is taken. A
 draft started this way reopens like any other, from a blank map.
 
-The start screen lists the stock maps and reads the picked one's manifest
+The modal lists the stock maps and reads the picked one's manifest
 for its size; a map over the limits below is shown as too large and cannot
 be started from.
 
 PNG import is editor code and is small: decode the image, apply the
 generator's pixel rules (blue channel for elevation, black for impassable,
 transparent for water; `imageTerrain` in `engine-lib/mapgen`), and start a
-new draft with that terrain, from the start screen as a stock map is. The
+new draft with that terrain, from the modal as a stock map is. The
 generator's optional removal of tiny islands and lakes is a later tool, not
 part of import. The image is cropped from the top left to the limits below,
 as the generator crops it, and the draft takes the cropped size; an image
