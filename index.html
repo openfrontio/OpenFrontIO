@@ -567,7 +567,7 @@
          The events column takes no more than that height. -->
     <div
       id="game-bottom-hud"
-      class="[body:not(.in-game)_&]:hidden! hud-zoom fixed top-[max(calc(5rem+var(--game-health-offset,0px)),calc(var(--top-hud-bottom,0px)/var(--hud-zoom,1)+0.5rem))] bottom-0 left-0 w-full z-[200] flex flex-col max-sm:justify-end pointer-events-none sm:flex-row sm:max-lg:landscape:flex-row-reverse sm:items-end lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-end min-[1200px]:px-4"
+      class="[body:not(.in-game)_&]:hidden! hud-zoom fixed top-[max(calc(5rem+var(--game-health-offset,0px)),calc(var(--top-hud-bottom,0px)/var(--hud-zoom,1)+0.5rem))] bottom-0 left-0 w-full z-[950] flex flex-col max-sm:justify-end pointer-events-none sm:flex-row sm:max-lg:landscape:flex-row-reverse sm:items-end lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-end min-[1200px]:px-4"
       style="
         padding-bottom: env(safe-area-inset-bottom);
         padding-left: env(safe-area-inset-left);
@@ -613,7 +613,9 @@
       </div>
 
       <!-- events+chat: <sm between attacks and control (order-2), sm+ right side, lg+ col-3.
-           sm and up in portrait below lg they clear the unit bar on the right edge.
+           In portrait below lg they clear the unit bar on the right edge via
+           max-sm:side-bar:pe-8 / sm:side-bar:pr-9 so unit tooltips at z-30 can
+           paint over them without the bar clipping events or buttons.
            On landscape phones they're on the left, run into the safe-area insets
            like the control panel. Above the control panel's stacking context,
            like the tutorial panel, so the portrait unit bar doesn't cover them.
@@ -628,7 +630,7 @@
            carry buttons, so they stay whole, and scroll only when they alone
            are taller than the column. -->
       <div
-        class="flex flex-col justify-end min-w-0 min-h-0 pointer-events-none order-2 sm:order-none z-20 sm:flex-1 sm:self-stretch sm:side-bar:pr-9 sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:-mb-[env(safe-area-inset-bottom)] lg:col-start-3"
+        class="flex flex-col justify-end min-w-0 min-h-0 pointer-events-none order-2 sm:order-none z-20 sm:flex-1 sm:self-stretch max-sm:side-bar:pe-8 sm:side-bar:pr-9 sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:-mb-[env(safe-area-inset-bottom)] lg:col-start-3"
       >
         <div
           class="hud-zoom-feed flex flex-col min-h-0 items-end sm:max-lg:landscape:items-start"
