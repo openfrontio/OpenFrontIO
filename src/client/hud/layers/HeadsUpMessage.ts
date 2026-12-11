@@ -351,6 +351,9 @@ export class HeadsUpMessage extends LitElement implements Controller {
     });
     const spectator = key === "spectator";
     const enemy = key === "enemy";
+    const background = spectator
+      ? "var(--color-gray-800)"
+      : `color-mix(in srgb, var(--color-gray-800), var(${enemy ? "--color-red-500" : "--color-green-500"}) 25%)`;
     const timerKey = spectator
       ? "king_of_the_hill.spectator_throne_countdown"
       : enemy
@@ -366,6 +369,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
             ? "border-red-500/30"
             : "border-green-500/30"
       }"
+      style="background-color: ${background};"
     >
       <strong>${translateText(`king_of_the_hill.${key}_throne`)}</strong>
       <span class="font-normal tabular-nums">

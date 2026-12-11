@@ -140,6 +140,10 @@ describe("KOTH core alerts", () => {
       expect(banner.className).toContain(
         key === "enemy" ? "border-red" : "border-green",
       );
+      const color = key === "enemy" ? "red" : "green";
+      expect(banner.getAttribute("style")).toContain(
+        `background-color: color-mix(in srgb, var(--color-gray-800), var(--color-${color}-500) 25%)`,
+      );
     },
   );
   it.each(["spectator", "replay"])(
@@ -155,6 +159,9 @@ describe("KOTH core alerts", () => {
       expect(alerts).toHaveLength(1);
       expect(alerts[0].getAttribute("data-throne-id")).toBe("12");
       expect(alerts[0].getAttribute("data-throne-alert")).toBe("spectator");
+      expect(alerts[0].getAttribute("style")).toContain(
+        "background-color: var(--color-gray-800)",
+      );
       expect(alerts[0].textContent?.replace(/\s+/g, " ").trim()).toBe(
         "A PLAYER PLACED A THRONE. 20s until completion",
       );
