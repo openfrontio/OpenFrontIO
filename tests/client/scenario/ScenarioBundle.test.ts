@@ -426,10 +426,13 @@ test("a team scenario exports as a team game, with its nations' teams", async ()
   live.editor.commit();
   const gzipped = await exportLive(live);
 
-  expect((await loadScenarioBundle(gzipped)).header.nations).toMatchObject([
+  const { header } = await loadScenarioBundle(gzipped);
+  expect(header.nations).toMatchObject([
     { id: "WESTNAT1", team: "Red" },
     { id: "EASTNAT1", team: "Yellow" },
   ]);
+  // For a lobby to deal its seats by team.
+  expect(header.playerTeams).toBe(3);
   const runner = await restore(gzipped);
   // Different teams, so still allies.
   expect(live.doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
@@ -595,6 +598,16 @@ test("a bundle with a section that fails its check is refused", async () => {
   ).rejects.toThrow("the bundle's header");
   await expect(
     load((c) => (c.header.nations = [{ ...valid.header.nations[0], id: "" }])),
+  ).rejects.toThrow("the bundle's header");
+  // A nation on a team the header's count lacks, or a team without one.
+  await expect(load((c) => (c.header.nations[0].team = "Red"))).rejects.toThrow(
+    "the bundle's header",
+  );
+  await expect(
+    load((c) => {
+      c.header.playerTeams = 2;
+      c.header.nations[0].team = "Yellow";
+    }),
   ).rejects.toThrow("the bundle's header");
   await expect(
     load(
