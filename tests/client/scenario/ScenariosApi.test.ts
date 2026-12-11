@@ -33,6 +33,7 @@ import {
   MAX_BUNDLE_DOWNLOAD_BYTES,
   moveDraftToAccount,
   publishScenarioVersion,
+  reportScenario,
   saveScenarioDocument,
   ScenarioSaver,
 } from "../../../src/client/scenario/ScenariosApi";
@@ -342,7 +343,61 @@ describe("ScenariosApi", () => {
       );
       expect(parsed.searchParams.get("page")).toBe("2");
       expect(parsed.searchParams.get("limit")).toBe("20");
+      expect(parsed.searchParams.has("kind")).toBe(false);
       expect(init?.headers?.Authorization).toBeUndefined();
+    });
+
+    it("lists the published maps with kind=map", async () => {
+      fetchMock.mockResolvedValue(
+        json({ scenarios: [PUBLISHED], page: 1, limit: 20 }),
+      );
+      await expect(
+        listPublishedScenarios(1, 20, { kind: "map" }),
+      ).resolves.toEqual([PUBLISHED]);
+      const parsed = new URL(fetchMock.mock.calls[0][0]);
+      expect(parsed.searchParams.get("kind")).toBe("map");
+    });
+
+    it("sends the search, sort and ranges, and drops a blank search", async () => {
+      fetchMock.mockImplementation(async () =>
+        json({ scenarios: [], page: 1, limit: 20 }),
+      );
+      await listPublishedScenarios(1, 20, {
+        search: `  ${"x".repeat(70)} `,
+        sort: "played",
+        minNations: 0,
+        maxNations: 10,
+        minTiles: 500_001,
+      });
+      const params = new URL(fetchMock.mock.calls[0][0]).searchParams;
+      expect(params.get("search")).toBe("x".repeat(64));
+      expect(params.get("sort")).toBe("played");
+      expect(params.get("minNations")).toBe("0");
+      expect(params.get("maxNations")).toBe("10");
+      expect(params.get("minTiles")).toBe("500001");
+      expect(params.has("maxTiles")).toBe(false);
+
+      await listPublishedScenarios(1, 20, { search: "   " });
+      expect(
+        new URL(fetchMock.mock.calls[1][0]).searchParams.has("search"),
+      ).toBe(false);
+    });
+
+    it("reads the author, kinds, map size, nations and players", async () => {
+      const row = {
+        ...PUBLISHED,
+        author: "Evan",
+        kinds: ["scenario", "map"],
+        mapWidth: 1000,
+        mapHeight: 500,
+        nations: 12,
+        playableNations: 10,
+        players: 7,
+      };
+      fetchMock.mockResolvedValue(
+        json({ scenarios: [row], page: 1, limit: 20 }),
+      );
+      await expect(listPublishedScenarios(1, 20)).resolves.toEqual([row]);
     });
 
     it("gets a scenario's versions", async () => {
@@ -452,6 +507,38 @@ describe("ScenariosApi", () => {
         "request_failed",
       );
       await expect(downloadScenarioBundle(SCENARIO.id, 3)).resolves.toBe(
+        "request_failed",
+      );
+    });
+  });
+
+  describe("reporting a scenario", () => {
+    it("posts the reason and version with the session", async () => {
+      fetchMock.mockResolvedValue(json({ reported: true }));
+      await expect(reportScenario(SCENARIO.id, "spam", 3)).resolves.toBe(true);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/report`);
+      expect(init.method).toBe("POST");
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+      expect(JSON.parse(init.body)).toEqual({ reason: "spam", version: 3 });
+    });
+
+    it.each([
+      [{ reason: "own_scenario" }, 403, "own_scenario"],
+      [{ reason: "something else" }, 403, "request_failed"],
+      [{ reason: "Unauthorized" }, 401, "unauthorized"],
+      [{ reason: "Unknown scenario" }, 404, "not_found"],
+      [{ reason: "down" }, 503, "request_failed"],
+    ])("maps %j (%i) to %s", async (body, status, expected) => {
+      fetchMock.mockResolvedValue(json(body, status));
+      await expect(reportScenario(SCENARIO.id, "copyright")).resolves.toBe(
+        expected,
+      );
+    });
+
+    it("reports no answer as request_failed", async () => {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(reportScenario(SCENARIO.id, "spam")).resolves.toBe(
         "request_failed",
       );
     });

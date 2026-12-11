@@ -2,7 +2,112 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HelpModal } from "../../src/client/HelpModal";
 import { resetKeyboardLayoutForTests } from "../../src/client/KeyboardLayout";
-import { resolveKeybindLabel } from "../../src/client/Utils";
+import { compactKeyLabel, resolveKeybindLabel } from "../../src/client/Utils";
+
+describe("compactKeyLabel", () => {
+  it("keeps digits and upper-cases letters", () => {
+    expect(compactKeyLabel("1")).toBe("1");
+    expect(compactKeyLabel("0")).toBe("0");
+    expect(compactKeyLabel("q")).toBe("Q");
+    expect(compactKeyLabel("É")).toBe("É");
+  });
+
+  it("draws Shift as ⇧", () => {
+    expect(compactKeyLabel("Shift+1")).toBe("⇧1");
+    expect(compactKeyLabel("Shift+a")).toBe("⇧A");
+    expect(compactKeyLabel("Shift+ArrowUp")).toBe("⇧↑");
+  });
+
+  /** Runs with the French strings, where Shift is "Maj+". */
+  function inFrench(run: () => void) {
+    const selector = document.createElement("lang-selector") as HTMLElement & {
+      currentLang: string;
+      translations: Record<string, string>;
+      defaultTranslations: Record<string, string>;
+    };
+    selector.currentLang = "fr";
+    selector.translations = { "user_setting.keybind_shift_prefix": "Maj+" };
+    selector.defaultTranslations = {
+      "user_setting.keybind_shift_prefix": "Shift+",
+    };
+    document.body.appendChild(selector);
+    try {
+      run();
+    } finally {
+      selector.remove();
+    }
+  }
+
+  it("reads Shift in the player's language, and in English", () => {
+    inFrench(() => {
+      expect(compactKeyLabel("Maj+1")).toBe("⇧1");
+      expect(compactKeyLabel("Maj+e")).toBe("⇧E");
+      // A Shift bind's saved key starts with "Shift+" in every language.
+      expect(compactKeyLabel("Shift+1")).toBe("⇧1");
+      expect(compactKeyLabel("Shift+Q")).toBe("⇧Q");
+    });
+  });
+
+  it("finds the symbol whatever the case of the key's name", () => {
+    expect(compactKeyLabel("ARROWUP")).toBe("↑");
+    expect(compactKeyLabel("Shift+ARROWUP")).toBe("⇧↑");
+    expect(compactKeyLabel("Shift+ENTER")).toBe("⇧↵");
+    expect(compactKeyLabel("Shift+BACKSPACE")).toBe("⇧⌫");
+  });
+
+  // The settings save a Shift bind as { value: "Shift+<code>", key:
+  // "Shift+<KEY>" } (SettingKeybind), with the key upper-cased and the
+  // English prefix whatever the language.
+  it("shortens what a saved Shift bind resolves to", () => {
+    const shown = (value: string, key: string, layoutMap = null) =>
+      compactKeyLabel(resolveKeybindLabel({ value, key }, "Digit1", layoutMap));
+
+    expect(shown("Shift+ArrowUp", "Shift+ARROWUP")).toBe("⇧↑");
+    expect(shown("Shift+Enter", "Shift+ENTER")).toBe("⇧↵");
+    expect(shown("Shift+Backspace", "Shift+BACKSPACE")).toBe("⇧⌫");
+    expect(shown("Shift+Digit1", "Shift+!")).toBe("⇧1");
+    expect(shown("Shift+KeyQ", "Shift+Q")).toBe("⇧Q");
+    inFrench(() => {
+      // Without a layout map (Firefox, Safari) the saved key is shown.
+      expect(shown("Shift+KeyQ", "Shift+Q")).toBe("⇧Q");
+      expect(shown("Shift+ArrowUp", "Shift+ARROWUP")).toBe("⇧↑");
+      // The digits are rebuilt with the translated prefix.
+      expect(shown("Shift+Digit1", "Shift+!")).toBe("⇧1");
+      // With a layout map the letter is rebuilt with it too.
+      expect(
+        compactKeyLabel(
+          resolveKeybindLabel(
+            { value: "Shift+KeyQ", key: "Shift+Q" },
+            "Digit1",
+            new Map([["KeyQ", "a"]]),
+          ),
+        ),
+      ).toBe("⇧A");
+    });
+  });
+
+  it("draws the arrows, Space, Enter, Backspace and Tab as symbols", () => {
+    expect(compactKeyLabel("ArrowUp")).toBe("↑");
+    expect(compactKeyLabel("ArrowDown")).toBe("↓");
+    expect(compactKeyLabel("ArrowLeft")).toBe("←");
+    expect(compactKeyLabel("ArrowRight")).toBe("→");
+    expect(compactKeyLabel(" ")).toBe("␣");
+    expect(compactKeyLabel("Space")).toBe("␣");
+    expect(compactKeyLabel("Enter")).toBe("↵");
+    expect(compactKeyLabel("Backspace")).toBe("⌫");
+    expect(compactKeyLabel("Tab")).toBe("⇥");
+  });
+
+  it("upper-cases other long names, which the keycap cuts short", () => {
+    expect(compactKeyLabel("CapsLock")).toBe("CAPSLOCK");
+    expect(compactKeyLabel("Numpad1")).toBe("NUMPAD1");
+  });
+
+  it("leaves a bare Shift and an empty label alone", () => {
+    expect(compactKeyLabel("Shift+")).toBe("SHIFT+");
+    expect(compactKeyLabel("")).toBe("");
+  });
+});
 
 describe("resolveKeybindLabel", () => {
   it("handles legacy array-valued keybinds without throwing", () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   AllianceRequestUpdate,
@@ -176,6 +176,18 @@ describe("actionable-events", () => {
     expect(cards()[1]).toBe(anna);
   });
 
+  it("keeps the cards in one list, hidden while none is open", async () => {
+    const list = () => display.querySelector<HTMLElement>("[data-cards]")!;
+    await tick();
+    expect(list().hidden).toBe(true);
+
+    await tick({
+      [GameUpdateType.AllianceRequest]: [requestFrom(ANNA), requestFrom(BORIS)],
+    });
+    expect(list().hidden).toBe(false);
+    expect(cards().every((card) => list().contains(card))).toBe(true);
+  });
+
   it("keeps an open card's element when the card above it leaves", async () => {
     await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
     await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)] });
@@ -346,6 +358,77 @@ describe("actionable-events", () => {
 
     expect(seconds(anna).getAttribute("aria-hidden")).toBe("true");
     expect(line(anna).getAttribute("aria-hidden")).toBe("true");
+  });
+
+  // The scroller lets clicks through its margin to the map, but not while
+  // its scrollbar is there to drag.
+  describe("the scroller", () => {
+    let resized: () => void;
+    let observed: Element[];
+
+    beforeEach(() => {
+      observed = [];
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe(el: Element) {
+            observed.push(el);
+          }
+          disconnect() {
+            observed = [];
+          }
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    // jsdom lays nothing out: the cards' height and the scroller's own.
+    function layOut(scroller: HTMLElement, content: number, height: number) {
+      Object.defineProperty(scroller, "scrollHeight", {
+        configurable: true,
+        value: content,
+      });
+      Object.defineProperty(scroller, "clientHeight", {
+        configurable: true,
+        value: height,
+      });
+    }
+
+    it("takes the pointer only while the cards overflow", async () => {
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      const scroller = display.querySelector<HTMLElement>("[data-cards]")!;
+      expect(observed).toEqual([scroller, scroller.firstElementChild]);
+
+      layOut(scroller, 120, 120);
+      resized();
+      expect(scroller.hasAttribute("data-overflowing")).toBe(false);
+
+      layOut(scroller, 300, 120);
+      resized();
+      expect(scroller.hasAttribute("data-overflowing")).toBe(true);
+      expect(scroller.className).toContain(
+        "data-overflowing:pointer-events-auto",
+      );
+
+      layOut(scroller, 300, 400);
+      resized();
+      expect(scroller.hasAttribute("data-overflowing")).toBe(false);
+    });
+
+    it("lets go of the scroller when it leaves the page", async () => {
+      await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+      expect(observed).toHaveLength(2);
+
+      display.remove();
+
+      expect(observed).toEqual([]);
+    });
   });
 
   describe("keys", () => {
@@ -543,6 +626,127 @@ describe("actionable-events", () => {
       button(anna, "accept").click();
       await display.updateComplete;
       expect(events).toEqual([]);
+    });
+
+    // The answered card can be gone before a double click's second click:
+    // that click lands on the card below.
+    describe("then another card where it was", () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["performance"] });
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const clickAt = (target: HTMLElement, clientX: number, detail = 1) =>
+        target.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            clientX,
+            clientY: 0,
+            detail,
+          }),
+        );
+
+      async function rejectAnnaThenBoris(ms: number, x: number, detail = 1) {
+        await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+        await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(BORIS)] });
+        clickAt(button(cardOf("Anna")!, "reject"), 100);
+        await display.updateComplete;
+        events = [];
+        vi.advanceTimersByTime(ms);
+        clickAt(button(cardOf("Boris")!, "reject"), x, detail);
+        await display.updateComplete;
+        return cardOf("Boris")!;
+      }
+
+      it("ignores the second click of a double click", async () => {
+        const boris = await rejectAnnaThenBoris(450, 104);
+        expect(intents()).toEqual([]);
+        expect(boris.dataset.answered).toBeUndefined();
+      });
+
+      // The card can be gone before that second click: under it is the map,
+      // where a click attacks.
+      describe("with nothing under it but the map", () => {
+        let map: HTMLElement;
+        let mapHeard: string[];
+
+        beforeEach(() => {
+          map = document.createElement("canvas");
+          document.body.appendChild(map);
+          mapHeard = [];
+          for (const type of ["pointerdown", "click"])
+            map.addEventListener(type, () => mapHeard.push(type));
+        });
+        afterEach(() => {
+          map.remove();
+        });
+
+        const pressMap = (clientX: number) => {
+          map.dispatchEvent(
+            new PointerEvent("pointerdown", { bubbles: true, clientX }),
+          );
+          map.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, clientX, detail: 2 }),
+          );
+        };
+
+        async function rejectAnna(detail = 1) {
+          await tick({ [GameUpdateType.AllianceRequest]: [requestFrom(ANNA)] });
+          clickAt(button(cardOf("Anna")!, "reject"), 100, detail);
+          await display.updateComplete;
+        }
+
+        it("keeps the second click of a double click from it", async () => {
+          await rejectAnna();
+          vi.advanceTimersByTime(450);
+          pressMap(104);
+          expect(mapHeard).toEqual([]);
+        });
+
+        it.each([
+          { what: "after a double click's time", ms: 500, x: 100 },
+          { what: "somewhere else", ms: 100, x: 160 },
+        ])("lets a click $what through", async ({ ms, x }) => {
+          await rejectAnna();
+          vi.advanceTimersByTime(ms);
+          pressMap(x);
+          expect(mapHeard).toEqual(["pointerdown", "click"]);
+        });
+
+        it("lets a click after the second one through", async () => {
+          await rejectAnna();
+          vi.advanceTimersByTime(300);
+          pressMap(104);
+          vi.advanceTimersByTime(100);
+          pressMap(104);
+          expect(mapHeard).toEqual(["pointerdown", "click"]);
+        });
+
+        it("guards nothing after an answer from the keyboard", async () => {
+          await rejectAnna(0);
+          pressMap(0);
+          expect(mapHeard).toEqual(["pointerdown", "click"]);
+        });
+
+        it("stops guarding when the cards leave the page", async () => {
+          await rejectAnna();
+          display.remove();
+          pressMap(100);
+          expect(mapHeard).toEqual(["pointerdown", "click"]);
+        });
+      });
+
+      it.each([
+        { what: "after a double click's time", ms: 500, x: 100, detail: 1 },
+        { what: "somewhere else", ms: 100, x: 160, detail: 1 },
+        { what: "from the keyboard", ms: 100, x: 0, detail: 0 },
+      ])("answers a click $what", async ({ ms, x, detail }) => {
+        const boris = await rejectAnnaThenBoris(ms, x, detail);
+        expect(intents()).toHaveLength(1);
+        expect(boris.dataset.answered).toBe("reject");
+      });
     });
 
     it("stays through the reply and its own expiry, and goes when it has folded", async () => {

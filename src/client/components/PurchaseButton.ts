@@ -11,6 +11,7 @@ import { type PricedItem, saleEndsAt, shownPrice } from "../ShownPrice";
 import { translateText } from "../Utils";
 import "./CapIcon";
 import "./ConfirmDialog";
+import { formatCurrencyAmount } from "./CurrencyDisplay";
 import "./InlineCheckout";
 import type { InlineCheckoutConfig } from "./InlineCheckout";
 import "./InsufficientCurrencyDialog";
@@ -240,7 +241,7 @@ export function renderPrice(
     style="width:${iconSize}px"
   ></span>`;
   if (!isOnSale(price, listPrice)) {
-    return html`${icon}<span>${price.toLocaleString()}</span>${balance}`;
+    return html`${icon}<span>${formatCurrencyAmount(price) ?? price}</span>${balance}`;
   }
   // <s> isn't announced by screen readers, so the prices say "now"/"was".
   return html`${icon}<span
@@ -248,13 +249,13 @@ export function renderPrice(
     >
       <span class="font-black text-white"
         ><span class="sr-only">${translateText("store.sale_now")} </span
-        >${price.toLocaleString()}</span
+        >${formatCurrencyAmount(price) ?? price}</span
       >
       <s
         data-sale-tag
         class="text-xs font-semibold text-white/55 decoration-aquarius decoration-2"
         ><span class="sr-only">${translateText("store.sale_was")} </span
-        >${listPrice!.toLocaleString()}</s
+        >${formatCurrencyAmount(listPrice!) ?? listPrice!}</s
       > </span
     >${balance}`;
 }
