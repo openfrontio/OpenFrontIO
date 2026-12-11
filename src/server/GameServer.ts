@@ -58,7 +58,7 @@ import {
   encodeServerMessage,
 } from "@openfront/shared/ZbinWire";
 import { ZbContext } from "@openfront/zbin";
-import { createHash, randomBytes, randomInt } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import ipAnonymize from "ip-anonymize";
 import { Logger } from "winston";
 import WebSocket from "ws";
@@ -94,6 +94,7 @@ import {
 } from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
+import { dealScenarioNations } from "./ScenarioSeats";
 import { SeatOrderGrace } from "./SeatOrderGrace";
 import { ServerEnv } from "./ServerEnv";
 import { SocketIngress } from "./SocketIngress";
@@ -171,6 +172,10 @@ export interface GameServerOptions {
   matchmakingTeams?: string[][];
   // Clan wars: the clan each matchmade team plays for, in team order.
   matchmakingClanTags?: string[];
+  // Created from a matchmaking queue (ranked or casual), not a lobby. A
+  // casual match has no ranked type, so this is what marks it: it is
+  // cancelled short-handed and never seats clan overflow, like ranked.
+  matchmade?: boolean;
 }
 
 // Everything a GameServer reaches outside itself for. Production takes the
@@ -358,6 +363,7 @@ export class GameServer {
   // team. At start each client is stamped with its team's index.
   private matchmakingTeams?: string[][];
   private matchmakingClanTags?: string[];
+  private readonly matchmade: boolean;
   // Team indices resolved at start() for non-matchmade Team games; kept
   // separate from matchmakingTeams so lobby views never reveal teams early.
   private startTeamIndices?: Map<ClientID, number>;
@@ -375,6 +381,7 @@ export class GameServer {
     this.publicGameType = opts.publicGameType;
     this.matchmakingTeams = opts.matchmakingTeams;
     this.matchmakingClanTags = opts.matchmakingClanTags;
+    this.matchmade = opts.matchmade ?? false;
     this.deps = { ...defaultGameServerDeps(), ...deps };
     this.groupToken = this.deps.mintGroupToken();
     this.gatekeeper = this.deps.gatekeeper.matchOpened({ gameID: opts.id });
@@ -1170,13 +1177,15 @@ export class GameServer {
   // matched players connected.
   public cancelShortHandedMatch(): boolean {
     // Explicitly 1v1/2v2/clan wars only — a future ranked type must opt
-    // in rather than inherit pre-start cancellation.
+    // in rather than inherit pre-start cancellation. A casual (unrated)
+    // match has no ranked type but is matchmade, with its teams pinned.
     const rankedType = this.gameConfig.rankedType;
     let expected: number | undefined;
     if (
       rankedType === RankedType.OneVOne ||
       rankedType === RankedType.TwoVTwo ||
-      rankedType === RankedType.ClanWars
+      rankedType === RankedType.ClanWars ||
+      (rankedType === undefined && this.matchmade)
     ) {
       expected = this.gameConfig.maxPlayers;
     } else {
@@ -1373,7 +1382,9 @@ export class GameServer {
       ? null
       : this.gameInfo(undefined, friendsFor);
     const overflowSnapshot =
-      clanOverflowApplies(this.gameConfig) &&
+      clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      }) &&
       active.some((c) => c.spectator && c.spectatorReason === "clan_overflow")
         ? this.buildOverflowSnapshot()
         : null;
@@ -1432,18 +1443,16 @@ export class GameServer {
 
     let scenario: ScenarioStart | undefined;
     if (this.scenario !== undefined) {
-      const { nations, ...version } = this.scenario.lobby;
+      const { id, version, hash } = this.scenario.lobby;
       // Each player gets a random nation, drawn here so no client picks.
-      const shuffled = [...nations];
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = randomInt(i + 1);
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-      }
+      const dealt = dealScenarioNations(this.scenario.lobby, players.length);
       scenario = {
-        ...version,
+        id,
+        version,
+        hash,
         assignments: players.map((c, i) => ({
           clientID: c.clientID,
-          nationID: shuffled[i],
+          nationID: dealt[i],
         })),
       };
     }
@@ -1456,6 +1465,13 @@ export class GameServer {
     // Keep them out of gameStartInfo: its config goes to every client in the
     // start message and into the publicly downloadable game record.
     const config = sanitizeConfigForWire(this.gameConfig);
+    // A team scenario plays as a team game, which the record says too. The
+    // lobby stays a free-for-all one: its teams are the scenario's.
+    const playerTeams = this.scenario?.lobby.playerTeams;
+    if (playerTeams !== undefined) {
+      config.gameMode = GameMode.Team;
+      config.playerTeams = playerTeams;
+    }
 
     const result = WireGameStartInfoSchema.safeParse({
       gameID: this.id,
@@ -1545,7 +1561,9 @@ export class GameServer {
     maxPlayers: number | undefined = this.gameConfig.maxPlayers,
   ) {
     return {
-      playerTeams: clanOverflowApplies(this.gameConfig)
+      playerTeams: clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      })
         ? this.gameConfig.playerTeams
         : undefined,
       maxPlayers,
@@ -1624,7 +1642,9 @@ export class GameServer {
     if (
       !client.spectator ||
       client.spectatorReason !== "clan_overflow" ||
-      !clanOverflowApplies(this.gameConfig)
+      !clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      })
     ) {
       return false;
     }
@@ -2755,6 +2775,7 @@ export class GameServer {
         this.publicGameType,
         statsAgreed,
         this.gameStartInfo.scenario,
+        this.customMapNations,
       ),
     );
   }

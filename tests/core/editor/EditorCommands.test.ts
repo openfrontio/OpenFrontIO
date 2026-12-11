@@ -7,6 +7,7 @@
 import {
   authoredTerrain,
   type EditorCommand,
+  SCENARIO_TEAMS,
   SetTerrainCommandSchema,
 } from "@openfront/engine-api/EditorCommands";
 import { TileRef } from "@openfront/engine-api/game/GameMap";
@@ -23,6 +24,7 @@ import {
   PlayerUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
 import { GameStartInfo } from "@openfront/engine-api/Schemas";
+import { resolveTeamsList } from "@openfront/engine-lib/game/TeamAssignment";
 import { createGameRunner, GameRunner } from "@openfront/engine/GameRunner";
 import { snapshotGame } from "@openfront/engine/snapshot/GameSnapshot";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
@@ -549,6 +551,43 @@ describe("editor commands", () => {
     expect(france.isAlliedWith(spain)).toBe(true);
   });
 
+  test("set_nation puts a nation on a team and takes it off", async () => {
+    const e = await editor();
+    const game = e.runner.game;
+    e.apply(ADD_FRANCE);
+    e.apply(ADD_SPAIN);
+    const france = game.player("FRANCE01");
+    const spain = game.player("SPAIN001");
+    expect(france.team()).toBeNull();
+
+    e.apply({ type: "set_nation", id: "FRANCE01", team: "Red" });
+    e.apply({ type: "set_nation", id: "SPAIN001", team: "Red" });
+    expect(france.team()).toBe("Red");
+    expect(france.isOnSameTeam(spain)).toBe(true);
+    // Teammates are friendly already, so they can't be allies.
+    expect(() =>
+      e.runner.applyEditorCommand({
+        type: "add_alliance",
+        nations: ["FRANCE01", "SPAIN001"],
+      }),
+    ).toThrow(/are teammates/);
+
+    e.apply({ type: "set_nation", id: "SPAIN001", team: "Blue" });
+    e.apply({ type: "add_alliance", nations: ["FRANCE01", "SPAIN001"] });
+    // Nor can a nation join its ally's team.
+    expect(() =>
+      e.runner.applyEditorCommand({
+        type: "set_nation",
+        id: "SPAIN001",
+        team: "Red",
+      }),
+    ).toThrow(/is allied with FRANCE01, on team Red/);
+    expect(spain.team()).toBe("Blue");
+
+    e.apply({ type: "set_nation", id: "SPAIN001", team: null });
+    expect(spain.team()).toBeNull();
+  });
+
   test("add_alliance refuses when the config disables alliances", async () => {
     const e = await editor({ customAllianceDuration: 0 });
     e.apply(ADD_FRANCE);
@@ -682,7 +721,7 @@ describe("editor commands", () => {
       );
     });
 
-    test("an alliance with nobody, with itself, twice, or none to remove", async () => {
+    test("an alliance with nobody, with itself, twice, with a teammate, or none to remove", async () => {
       const both = [ADD_FRANCE, ADD_SPAIN];
       const ally: EditorCommand = {
         type: "add_alliance",
@@ -699,6 +738,21 @@ describe("editor commands", () => {
         /can't ally with itself/,
       );
       await rejects([...both, ally], ally, /already allies/);
+      const red = (id: string): EditorCommand => ({
+        type: "set_nation",
+        id,
+        team: "Red",
+      });
+      await rejects(
+        [...both, red("FRANCE01"), red("SPAIN001")],
+        ally,
+        /are teammates/,
+      );
+      await rejects(
+        [...both, red("FRANCE01"), ally],
+        red("SPAIN001"),
+        /is allied/,
+      );
       await rejects(
         both,
         { type: "remove_alliance", nations: ["FRANCE01", "SPAIN001"] },
@@ -733,6 +787,12 @@ describe("editor commands", () => {
       );
     });
   });
+});
+
+test("a scenario with n teams has a team game's first n", () => {
+  for (let n = 2; n <= SCENARIO_TEAMS.length; n++) {
+    expect(resolveTeamsList(n, 0)).toEqual(SCENARIO_TEAMS.slice(0, n));
+  }
 });
 
 describe("authoredTerrain", () => {

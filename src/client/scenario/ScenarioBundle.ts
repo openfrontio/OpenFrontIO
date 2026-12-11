@@ -33,7 +33,7 @@ import type {
   SnapshotHeader,
   SnapshotHeaderPlayer,
 } from "@openfront/engine-api/game/SnapshotHeader";
-import { ID } from "@openfront/engine-api/Schemas";
+import { ID, SCENARIO_TEAMS } from "@openfront/engine-api/Schemas";
 import { z } from "zod";
 import {
   gunzipInBrowser,
@@ -45,6 +45,7 @@ import {
   isScenarioSize,
   MAX_NATIONS,
   MAX_SIDE,
+  ScenarioConfigSchema,
   ScenarioNationSchema,
 } from "./ScenarioDocument";
 
@@ -102,15 +103,30 @@ export const ScenarioBundleHeaderSchema = z
           name: true,
           flag: true,
           playable: true,
+          team: true,
         }),
       )
       .max(MAX_NATIONS),
+    /**
+     * A team scenario's team count, for a lobby to deal its seats by team.
+     * Its nations are each on one of the first that many teams.
+     */
+    playerTeams: ScenarioConfigSchema.shape.playerTeams,
     /** SHA-256 of the content, in hex. */
     hash: z.string().regex(/^[0-9a-f]{64}$/),
   })
   .refine((h) => (h.format === 2) === (h.kinds !== undefined), {
     message: "format 2 lists its kinds, and format 1 doesn't",
   })
+  .refine(
+    (h) =>
+      h.nations.every((n) =>
+        n.team === null
+          ? h.playerTeams === undefined
+          : SCENARIO_TEAMS.indexOf(n.team) < (h.playerTeams ?? 0),
+      ),
+    { message: "each nation is on one of the scenario's teams, or none is" },
+  )
   .transform((h) => {
     const kinds: BundleKind[] = h.kinds ?? ["scenario"];
     return { ...h, kinds };
@@ -272,6 +288,7 @@ export async function encodeScenarioBundle(
     scenario: bundle.header.scenario,
     engineCommit: bundle.header.engineCommit,
     nations: bundle.header.nations,
+    playerTeams: bundle.header.playerTeams,
     ...(format === 2 ? { kinds } : {}),
     hash: await sha256(content),
   };

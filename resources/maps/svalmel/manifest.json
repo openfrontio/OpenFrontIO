@@ -44,6 +44,6 @@
       "name": "Nordaustlandet"
     }
   ],
-  "themes": ["europe", "north_america"],
+  "themes": ["europe", "north_america", "jolly"],
   "translation_key": "map.svalmel"
 }
