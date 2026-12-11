@@ -279,6 +279,18 @@ const DEFENSE_POST_SAMPLE_ATTEMPTS = 150;
 // Reusable neighbor buffer for hot loops; the simulation is single-threaded.
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
 
+/**
+ * A SAM's state when it couldn't shoot a bomb down as it was (`unaided`) or
+ * with 1 to `levels` upgrades (0: not known).
+ */
+interface SamMiss {
+  samLevel: number;
+  loading: number;
+  nextReload: number | undefined;
+  unaided: boolean;
+  levels: number;
+}
+
 export class NationStructureBehavior implements NukeFund {
   private placement: NationStructurePlacement;
   private lastStructureTick: number | null = null;
@@ -287,6 +299,8 @@ export class NationStructureBehavior implements NukeFund {
   private _hasHighStartingGold: boolean | null = null;
   private _postSaveUpStartTick: number | null = null;
   private mirvWorthSavingMemo: { tick: number; worth: boolean } | null = null;
+  // Per hydrogen bomb: SAMs that can't shoot it down with that many levels
+  private samMisses = new WeakMap<Unit, Map<Unit, SamMiss>>();
   private _nukeFund: Gold = 0n;
   // Gold earned as of the last fund update
   private nukeFundEarned: Gold | null = null;
@@ -301,7 +315,8 @@ export class NationStructureBehavior implements NukeFund {
 
   /**
    * The placement only caches what doHandleStructures reads in its own tick.
-   * mirvWorthSavingMemo only holds for the tick it was computed in.
+   * mirvWorthSavingMemo only holds for the tick it was computed in. samMisses
+   * only skips checks whose answer can't have changed.
    */
   snapshot(w: SnapshotWriter): Versioned {
     return w.versioned(NationStructureBehaviorSnapshot, {
@@ -328,6 +343,7 @@ export class NationStructureBehavior implements NukeFund {
     this.player = player;
     this.placement = new NationStructurePlacement(random, r.game, player);
     this.mirvWorthSavingMemo = null;
+    this.samMisses = new WeakMap();
     this.lastStructureTick = s.lastStructureTick;
     this.placementsCount = s.placementsCount;
     this.builtCrowdedMapFirstStructure = s.builtCrowdedMapFirstStructure;
@@ -348,6 +364,8 @@ export class NationStructureBehavior implements NukeFund {
     ) {
       return;
     }
+    const affordable = affordableSamUpgrades(this.game, this.player);
+    if (affordable === 0) return;
     const sams = this.player
       .units(UnitType.SAMLauncher)
       .filter((sam) => !sam.isUnderConstruction());
@@ -377,11 +395,15 @@ export class NationStructureBehavior implements NukeFund {
       if (
         near.length === 0 ||
         !this.hydroHits(target) ||
-        near.some((sam) => samInterceptsAfterUpgrade(this.game, sam, bomb, 0))
+        near.some((sam) => this.samIntercepts(sam, bomb, 0))
       ) {
         continue;
       }
-      const upgrade = this.cheapestSamUpgradeToIntercept(near, bomb);
+      const upgrade = this.cheapestSamUpgradeToIntercept(
+        near,
+        bomb,
+        affordable,
+      );
       if (upgrade === null) continue;
       // All or nothing: what we queued last tick may still take its gold first
       this.game.addExecution(
@@ -403,28 +425,29 @@ export class NationStructureBehavior implements NukeFund {
     const outer = this.game
       .config()
       .nukeMagnitudes(UnitType.HydrogenBomb).outer;
-    return this.player
-      .units()
-      .some(
-        (unit) =>
-          Structures.has(unit.type()) &&
-          this.game.euclideanDistSquared(unit.tile(), tile) <= outer * outer,
-      );
+    return this.game.anyUnitNearby(
+      tile,
+      outer,
+      Structures.types,
+      () => true,
+      this.player.id(),
+      true,
+    );
   }
 
-  /** The SAM among sams that shoots bomb down with the fewest levels we can pay for, and how many. */
+  /** The SAM among sams that shoots bomb down with the fewest of `affordable` levels, and how many. */
   private cheapestSamUpgradeToIntercept(
     sams: Unit[],
     bomb: Unit,
+    affordable: number,
   ): { sam: Unit; levels: number } | null {
-    const affordable = affordableSamUpgrades(this.game, this.player);
     let best: { sam: Unit; levels: number } | null = null;
     for (const sam of sams) {
       let most: number = best === null ? affordable : best.levels - 1;
       if (
         most < 1 ||
         !this.player.canUpgradeUnit(sam) ||
-        !samInterceptsAfterUpgrade(this.game, sam, bomb, most)
+        !this.samIntercepts(sam, bomb, most)
       ) {
         continue;
       }
@@ -432,12 +455,55 @@ export class NationStructureBehavior implements NukeFund {
       let fewest = 1;
       while (fewest < most) {
         const mid = Math.floor((fewest + most) / 2);
-        if (samInterceptsAfterUpgrade(this.game, sam, bomb, mid)) most = mid;
+        if (this.samIntercepts(sam, bomb, mid)) most = mid;
         else fewest = mid + 1;
       }
       best = { sam, levels: most };
     }
     return best;
+  }
+
+  /**
+   * samInterceptsAfterUpgrade, remembering misses: a settled SAM that misses
+   * keeps missing with as many levels until its level or missiles change.
+   */
+  private samIntercepts(sam: Unit, bomb: Unit, levels: number): boolean {
+    const queue = sam.missileTimerQueue();
+    let misses = this.samMisses.get(bomb);
+    let known = misses?.get(sam);
+    if (
+      known !== undefined &&
+      (known.samLevel !== sam.level() ||
+        known.loading !== queue.length ||
+        known.nextReload !== queue[0])
+    ) {
+      known = undefined;
+    }
+    // An upgrade delays the first shot a tick, so no upgrade is its own case
+    if (levels === 0 ? known?.unaided : levels <= (known?.levels ?? 0)) {
+      return false;
+    }
+    if (samInterceptsAfterUpgrade(this.game, sam, bomb, levels)) return true;
+    // Mid-upgrade, a later upgrade starts from a bigger range
+    const config = this.game.config();
+    if (
+      config.dynamicSamRange(sam, this.game.ticks()) !==
+      config.samRange(sam.level())
+    ) {
+      return false;
+    }
+    if (misses === undefined) {
+      misses = new Map();
+      this.samMisses.set(bomb, misses);
+    }
+    misses.set(sam, {
+      samLevel: sam.level(),
+      loading: queue.length,
+      nextReload: queue[0],
+      unaided: levels === 0 || (known?.unaided ?? false),
+      levels: Math.max(levels, known?.levels ?? 0),
+    });
+    return false;
   }
 
   handleStructures(): boolean {
