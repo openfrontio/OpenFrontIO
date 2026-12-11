@@ -25,6 +25,7 @@ import {
   cosmeticSelectionLabel,
 } from "./components/CosmeticPresentation";
 import "./components/CosmeticPreviewModal";
+import "./components/inventory/InventoryBoosters";
 import "./components/inventory/InventoryBuyDialog";
 import { cardChangeLine } from "./components/inventory/CardChangeText";
 import { CardEditor } from "./components/inventory/CardDraft";
@@ -1398,6 +1399,13 @@ export class InventoryModal extends BaseModal {
           ></inventory-your-look>
         </div>
         <div class="min-w-0">
+          <inventory-boosters
+            .boosters=${
+              this.userMeResponse === false
+                ? undefined
+                : this.userMeResponse.player.xpBoosters
+            }
+          ></inventory-boosters>
           ${
             category === "effects"
               ? this.renderEffects()

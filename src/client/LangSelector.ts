@@ -281,6 +281,7 @@ export class LangSelector extends LitElement {
       "user-setting",
       "o-modal",
       "o-button",
+      "inventory-boosters",
       "inventory-modal",
       "store-modal",
       "sale-banner",

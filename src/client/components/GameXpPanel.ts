@@ -30,6 +30,7 @@ import {
   levelFraction,
   levelsReachedInGame,
   MAX_LEVEL,
+  type MultiplierKey,
   reachedLegendThisGame,
   subscriberTierOf,
   visibleMultipliers,
@@ -159,7 +160,12 @@ const REST_STEP = -1;
 // lives in the counter under the bar, never in two places.
 type Caption =
   | { kind: "line"; key: XpLineKey; amount: number }
-  | { kind: "multiplier"; key: "game" | "subscriber"; permille: number }
+  | {
+      kind: "multiplier";
+      key: MultiplierKey;
+      permille: number;
+      boosterXp?: number;
+    }
   | { kind: "heading" }
   | { kind: "level_up"; level: number }
   | { kind: "legend" };
@@ -637,6 +643,7 @@ export class GameXpPanel extends LitElement {
         kind: "multiplier",
         key: m.key,
         permille: m.permille,
+        boosterXp: m.boosterXp,
       };
       showCaption(t, caption);
       t += MULTIPLIER_LEAD_MS;
@@ -690,6 +697,7 @@ export class GameXpPanel extends LitElement {
             kind: "multiplier",
             key: multipliers[multipliers.length - 1].key,
             permille: multipliers[multipliers.length - 1].permille,
+            boosterXp: multipliers[multipliers.length - 1].boosterXp,
           }
         : null;
     const settleFrom = counted;
@@ -800,7 +808,7 @@ export class GameXpPanel extends LitElement {
   // The colours of a multiplier's bonus: a subscription tier's own (see
   // SUBSCRIBER_TIERS), or null for the default lime.
   private accentOf(m: {
-    key: "game" | "subscriber";
+    key: MultiplierKey;
     permille: number;
   }): readonly [string, string] | null {
     if (m.key !== "subscriber") return null;
@@ -910,7 +918,11 @@ export class GameXpPanel extends LitElement {
             })}</span
           >`;
       case "multiplier":
-        return html`${xpBonusText(caption.key, caption.permille)}`;
+        return html`${xpBonusText(
+          caption.key,
+          caption.permille,
+          caption.boosterXp,
+        )}`;
       case "heading":
         return html`${translateText("progression.xp_heading")}`;
       case "level_up":
@@ -2362,7 +2374,7 @@ export class GameXpPanel extends LitElement {
             class="inline-block text-sm font-bold uppercase italic tracking-wide ${
               m.permille > 1000 ? "xp-bonus-line" : "text-sky-300"
             } ${this.slideSlotClass(shown)}"
-            >${xpBonusText(m.key, m.permille)}</span
+            >${xpBonusText(m.key, m.permille, m.boosterXp)}</span
           >`;
         })}
       </div>`,
