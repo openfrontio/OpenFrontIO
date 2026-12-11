@@ -106,6 +106,10 @@ export class SettingsModal extends LitElement implements Controller {
       this.requestUpdate();
     });
     this.eventBus.on(ShowSettingsModalEvent, (event) => {
+      const settings = document.getElementById(
+        "game-settings",
+      ) as UserSettingModal | null;
+      if (event.isVisible && settings?.isGraphicsPanelOpen?.()) return;
       this.isVisible = event.isVisible;
       this.shouldPause = event.shouldPause;
       this.wasPausedWhenOpened = event.isPaused;

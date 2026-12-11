@@ -730,6 +730,12 @@ export class InputHandler {
     window.addEventListener("pointercancel", this.onPointerCancel, {
       signal,
     });
+    // The map handles taps through pointer events. Cancel the native touch
+    // action on the map so Safari can't turn rapid taps into page zoom (#6597).
+    this.canvas.addEventListener("touchend", (e) => e.preventDefault(), {
+      passive: false,
+      signal,
+    });
     this.canvas.addEventListener(
       "wheel",
       (e) => {

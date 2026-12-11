@@ -375,6 +375,9 @@ export const GameConfigSchema = z.compile(
     // was played on, so a record names the exact bundle its terrain came from.
     // A lobby gets one only from its host's set_lobby_map.
     customMap: ScenarioVersionSchema.optional(),
+    // Made by a matchmaking queue. Set on casual (unrated) 1v1/2v2 matches,
+    // which have no rankedType but play by the ranked rules (MatchRules.ts).
+    matchmade: z.boolean().optional(),
   }),
 );
 
@@ -522,6 +525,7 @@ export const BuildUnitIntentSchema = z.object({
   tile: zb.uint(),
   rocketDirectionUp: z.boolean().optional(),
   amount: zb.uint({ min: 1, max: MAX_UPGRADE_AMOUNT }).optional(),
+  allowBetrayal: z.boolean().optional(),
 });
 
 export const UpgradeStructureIntentSchema = z.object({
