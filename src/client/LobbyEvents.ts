@@ -1,4 +1,8 @@
-import { GameConfigPatch, LobbyScenario } from "@openfront/engine-api/Schemas";
+import {
+  GameConfigPatch,
+  LobbyScenario,
+  SetLobbyMapIntent,
+} from "@openfront/engine-api/Schemas";
 import { GameEvent } from "@openfront/shared/EventBus";
 
 // Sent from the lobby screens, which load before the game client: here, not
@@ -25,4 +29,9 @@ export class SendSpectateEvent implements GameEvent {
 // Host only: the scenario the lobby starts from, or null to clear it.
 export class SendSetLobbyScenarioEvent implements GameEvent {
   constructor(public readonly scenario: LobbyScenario | null) {}
+}
+
+// Host only: the published map the lobby plays on, or null to clear it.
+export class SendSetLobbyMapEvent implements GameEvent {
+  constructor(public readonly customMap: SetLobbyMapIntent["customMap"]) {}
 }

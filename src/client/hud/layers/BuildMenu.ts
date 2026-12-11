@@ -203,7 +203,10 @@ export class BuildMenu extends LitElement implements Controller {
       color: white;
       border-radius: 12px;
       cursor: pointer;
-      transition: all 0.3s ease;
+      transition:
+        background-color 0.1s,
+        border-color 0.1s,
+        transform 0.1s;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -257,7 +260,9 @@ export class BuildMenu extends LitElement implements Controller {
       color: white;
       padding: 2px 10px;
       border-radius: 10000px;
-      transition: all 0.3s ease;
+      transition:
+        background-color 0.1s,
+        border-color 0.1s;
       font-size: 12px;
       display: flex;
       justify-content: center;

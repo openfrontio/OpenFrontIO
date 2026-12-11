@@ -29,23 +29,18 @@ export class InGamePromo extends LitElement implements Controller {
 
   tick() {
     if (!this.game.inSpawnPhase()) {
-      // Every tick rather than once, so a rail loaded again mid-game cannot
-      // stay. Cheap: it returns at once unless a rail is loaded.
-      this.destroyBottomRail();
+      // Every tick, not behind cornerAdShown: this element outlives a match,
+      // and the next one's spawn phase must end too. Cheap: it returns at
+      // once after the first call of a match.
+      (
+        document.querySelector("homepage-promos") as HomepagePromos | null
+      )?.spawnPhaseEnded?.();
       if (!this.cornerAdShown) {
         this.cornerAdShown = true;
         console.log("[InGamePromo] Spawn phase ended, triggering showAd");
         this.showAd();
       }
     }
-  }
-
-  private destroyBottomRail(): void {
-    // Through <homepage-promos>, which loaded the rail: its queued add checks
-    // the same flag, so a late ramp.js cannot add the rail back in-game.
-    (
-      document.querySelector("homepage-promos") as HomepagePromos | null
-    )?.destroyBottomRail?.();
   }
 
   private showAd(): void {
@@ -123,7 +118,6 @@ export class InGamePromo extends LitElement implements Controller {
       this.adCheckInterval = null;
     }
     this.adsVisible = false;
-    this.destroyBottomRail();
 
     if (!window.ramp) {
       console.warn("Playwire RAMP not available for in-game ad");

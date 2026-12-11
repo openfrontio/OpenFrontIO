@@ -15,6 +15,7 @@ import {
   Intent,
   LobbyScenario,
   ScenarioStart,
+  SetLobbyMapIntent,
   StampedIntent,
   Tribe,
   Turn,
@@ -24,7 +25,10 @@ import { adjustForTeams } from "@openfront/engine-lib/game/TeamAssignment";
 import { isAdminRole } from "@openfront/shared/ApiSchemas";
 import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
 import { GameEnv } from "@openfront/shared/configuration/Env";
-import { createPartialGameRecord } from "@openfront/shared/SharedUtil";
+import {
+  createPartialGameRecord,
+  keptWhilePaused,
+} from "@openfront/shared/SharedUtil";
 import {
   ClientMessage,
   ClientReportMessage,
@@ -167,6 +171,10 @@ export interface GameServerOptions {
   matchmakingTeams?: string[][];
   // Clan wars: the clan each matchmade team plays for, in team order.
   matchmakingClanTags?: string[];
+  // Created from a matchmaking queue (ranked or casual), not a lobby. A
+  // casual match has no ranked type, so this is what marks it: it is
+  // cancelled short-handed and never seats clan overflow, like ranked.
+  matchmade?: boolean;
 }
 
 // Everything a GameServer reaches outside itself for. Production takes the
@@ -298,6 +306,14 @@ export class GameServer {
     previous: Pick<GameConfig, "gameMap" | "gameMapSize" | "maxPlayers">;
   };
 
+  // The stock map this private lobby had before its host set a custom map
+  // (set_lobby_map, which puts the map in gameConfig.customMap); clearing
+  // the custom map restores it.
+  private mapBeforeCustom?: GameConfig["gameMap"];
+  // The custom map's nation count, from its host: it isn't in the stock map
+  // list, and the lobby sizes teams with it.
+  private customMapNations?: number;
+
   // A pool member other than the entry is never listed, so it has no listing
   // deadline of its own and takes the entry's; otherwise nothing starts it.
   private poolAutoStartAt?: number;
@@ -346,6 +362,7 @@ export class GameServer {
   // team. At start each client is stamped with its team's index.
   private matchmakingTeams?: string[][];
   private matchmakingClanTags?: string[];
+  private readonly matchmade: boolean;
   // Team indices resolved at start() for non-matchmade Team games; kept
   // separate from matchmakingTeams so lobby views never reveal teams early.
   private startTeamIndices?: Map<ClientID, number>;
@@ -363,6 +380,7 @@ export class GameServer {
     this.publicGameType = opts.publicGameType;
     this.matchmakingTeams = opts.matchmakingTeams;
     this.matchmakingClanTags = opts.matchmakingClanTags;
+    this.matchmade = opts.matchmade ?? false;
     this.deps = { ...defaultGameServerDeps(), ...deps };
     this.groupToken = this.deps.mintGroupToken();
     this.gatekeeper = this.deps.gatekeeper.matchOpened({ gameID: opts.id });
@@ -397,7 +415,10 @@ export class GameServer {
   }
 
   public updateGameConfig(gameConfig: GameConfigPatch): void {
-    applyGameConfigPatch(this.gameConfig, this.withinScenario(gameConfig));
+    const patch = this.withinScenario(gameConfig);
+    // A patch names only stock maps, so picking one ends the custom map.
+    if (patch.gameMap !== undefined) this.clearCustomMap();
+    applyGameConfigPatch(this.gameConfig, patch);
     if (!this.ended && !this.hasStarted()) {
       this.reconcileClanOverflow();
     }
@@ -440,6 +461,7 @@ export class GameServer {
     if (this.gameConfig.gameMode === GameMode.Team) {
       return { status: 409, error: "a scenario lobby can't be a team game" };
     }
+    this.clearCustomMap();
     this.scenario = {
       lobby: scenario,
       // Switching scenarios keeps what the lobby had before the first.
@@ -464,6 +486,35 @@ export class GameServer {
 
   public hasScenario(): boolean {
     return this.scenario !== undefined;
+  }
+
+  // Only the map changes: a custom map plays at any size, cap and teams.
+  private setCustomMap(
+    client: Client | undefined,
+    customMap: NonNullable<SetLobbyMapIntent["customMap"]>,
+  ): IntentOutcome {
+    if (client?.scenarioEditor !== true) {
+      return {
+        status: 403,
+        error: "hosting a custom map needs the scenario editor",
+      };
+    }
+    this.clearScenario();
+    // Switching custom maps keeps the stock map the lobby had before the first.
+    this.mapBeforeCustom ??= this.gameConfig.gameMap;
+    const { nationCount, ...version } = customMap;
+    this.gameConfig.gameMap = CustomGameMap;
+    this.gameConfig.customMap = version;
+    this.customMapNations = nationCount;
+    return { status: 200 };
+  }
+
+  private clearCustomMap(): void {
+    if (this.mapBeforeCustom === undefined) return;
+    this.gameConfig.gameMap = this.mapBeforeCustom;
+    delete this.gameConfig.customMap;
+    this.mapBeforeCustom = undefined;
+    this.customMapNations = undefined;
   }
 
   // Filling up starts host-less games (public, matchmade, admin bot) and
@@ -512,6 +563,7 @@ export class GameServer {
       isListed: this.isListed(),
       isQueued: this.listing.isQueued(),
       hasStarted: this.hasStarted(),
+      crowdControl: this.gameConfig.crowdControl === true,
     });
     if (denied !== null) {
       return finish(denied);
@@ -586,6 +638,25 @@ export class GameServer {
         return finish(outcome);
       }
 
+      // Lobby state, never a turn, like set_lobby_scenario.
+      case "set_lobby_map": {
+        let outcome: IntentOutcome;
+        if (stamped.customMap === null) {
+          this.clearCustomMap();
+          outcome = { status: 200 };
+        } else {
+          outcome = this.setCustomMap(
+            this.clients.get(actor.clientID),
+            stamped.customMap,
+          );
+        }
+        // The map's nations count toward team sizes.
+        if (outcome.status === 200 && !this.ended && !this.hasStarted()) {
+          this.reconcileClanOverflow();
+        }
+        return finish(outcome);
+      }
+
       case "toggle_pause": {
         const outcome = finish({ status: 200 });
         // Pausing: flush the intent into a turn before isPaused short-circuits
@@ -606,7 +677,7 @@ export class GameServer {
         // Gameplay intents, into the turn queue.
         // While paused the intent is accepted at ingress but not queued into a
         // turn; tag it so the gatekeeper can tell it apart from a queued intent.
-        const paused = this.paused;
+        const paused = this.paused && !keptWhilePaused(stamped);
         const outcome = finish({ status: 200 }, paused ? "paused" : undefined);
         if (!paused) this.addIntent(stamped);
         return outcome;
@@ -1105,13 +1176,15 @@ export class GameServer {
   // matched players connected.
   public cancelShortHandedMatch(): boolean {
     // Explicitly 1v1/2v2/clan wars only — a future ranked type must opt
-    // in rather than inherit pre-start cancellation.
+    // in rather than inherit pre-start cancellation. A casual (unrated)
+    // match has no ranked type but is matchmade, with its teams pinned.
     const rankedType = this.gameConfig.rankedType;
     let expected: number | undefined;
     if (
       rankedType === RankedType.OneVOne ||
       rankedType === RankedType.TwoVTwo ||
-      rankedType === RankedType.ClanWars
+      rankedType === RankedType.ClanWars ||
+      (rankedType === undefined && this.matchmade)
     ) {
       expected = this.gameConfig.maxPlayers;
     } else {
@@ -1308,7 +1381,9 @@ export class GameServer {
       ? null
       : this.gameInfo(undefined, friendsFor);
     const overflowSnapshot =
-      clanOverflowApplies(this.gameConfig) &&
+      clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      }) &&
       active.some((c) => c.spectator && c.spectatorReason === "clan_overflow")
         ? this.buildOverflowSnapshot()
         : null;
@@ -1480,11 +1555,14 @@ export class GameServer {
     maxPlayers: number | undefined = this.gameConfig.maxPlayers,
   ) {
     return {
-      playerTeams: clanOverflowApplies(this.gameConfig)
+      playerTeams: clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      })
         ? this.gameConfig.playerTeams
         : undefined,
       maxPlayers,
-      nationCountFor: (n: number) => nationCountForConfig(this.gameConfig, n),
+      nationCountFor: (n: number) =>
+        nationCountForConfig(this.gameConfig, n, this.customMapNations),
     };
   }
 
@@ -1558,7 +1636,9 @@ export class GameServer {
     if (
       !client.spectator ||
       client.spectatorReason !== "clan_overflow" ||
-      !clanOverflowApplies(this.gameConfig)
+      !clanOverflowApplies(this.gameConfig, {
+        matchmade: this.matchmade,
+      })
     ) {
       return false;
     }
@@ -1666,7 +1746,7 @@ export class GameServer {
       teamClients,
       this.gameConfig,
       (tc) => friendsFor(tc.client),
-      opts,
+      { ...opts, customMapNations: this.customMapNations },
     );
   }
 
@@ -2505,10 +2585,13 @@ export class GameServer {
       this.archiveGame(voted, votedAgreed);
       return;
     }
-    // A scenario game starts from a bundle the server never downloads, so
-    // it can't be replayed here. The vote stands, checked only if two IPs
-    // agreed.
-    if (this.gameStartInfo.scenario !== undefined) {
+    // A scenario or custom-map game starts from a bundle the server never
+    // downloads, so it can't be replayed here. The vote stands, checked only
+    // if two IPs agreed.
+    if (
+      this.gameStartInfo.scenario !== undefined ||
+      this.gameStartInfo.config.customMap !== undefined
+    ) {
       this.log.info("scenario game, archiving the vote without a replay", {
         gameID: this.id,
         voted: voted?.winner,

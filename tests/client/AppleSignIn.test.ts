@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appleLogin,
   appleServicesId,
+  appleSignInAvailable,
   linkApple,
 } from "../../src/client/AppleSignIn";
 import { getAuthHeader } from "../../src/client/Auth";
@@ -277,5 +278,111 @@ describe("linkApple", () => {
 
     expect(init).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// The iOS app: its native sheet replaces the popup, wherever the app is
+// served from, and the code goes to the API as an iOS one.
+describe("in the iOS app", () => {
+  function stubNativeApple(result: unknown) {
+    const signIn = vi.fn(async () => result);
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+      apple: { signIn },
+    };
+    return signIn;
+  }
+
+  beforeEach(() => {
+    setBootstrapConfig("openfront.io");
+    location = stubLocation("capacitor://openfront.io/#modal=account");
+  });
+
+  it("shows the Apple buttons, though there is no Services ID", () => {
+    stubNativeApple({ status: "cancelled" });
+    expect(appleServicesId()).toBeNull();
+    expect(appleSignInAvailable()).toBe(true);
+  });
+
+  it("hides them on a shell without the native sheet", () => {
+    (window as any).openfrontDesktop = {};
+    expect(appleSignInAvailable()).toBe(false);
+  });
+
+  it("signs in with the native code as an iOS client", async () => {
+    const init = stubAppleId(async () => ({}));
+    const signIn = stubNativeApple({
+      status: "ok",
+      authorizationCode: "native-code",
+      idToken: idToken({}),
+      firstTime: false,
+    });
+    fetchMock.mockResolvedValue(jsonResponse(200, { jwt: "j", expiresIn: 1 }));
+
+    await appleLogin();
+
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(init).not.toHaveBeenCalled();
+    const [url, req] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/auth\/apple$/);
+    expect(JSON.parse(String(req?.body))).toEqual({
+      code: "native-code",
+      client: "ios",
+    });
+    expect(showInGameAlert).not.toHaveBeenCalled();
+    expect(location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a first-time hidden-email player they got a new account", async () => {
+    stubNativeApple({
+      status: "ok",
+      authorizationCode: "c",
+      idToken: idToken({ is_private_email: "true" }),
+      firstTime: true,
+    });
+    fetchMock.mockResolvedValue(jsonResponse(200, { jwt: "j", expiresIn: 1 }));
+
+    await appleLogin();
+
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "account_modal.apple_hidden_email_new_account",
+    );
+  });
+
+  it("does nothing when the player dismisses the sheet", async () => {
+    stubNativeApple({ status: "cancelled" });
+
+    await appleLogin();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(showInGameAlert).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed sheet", async () => {
+    stubNativeApple({ status: "error", code: "failed" });
+
+    await appleLogin();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "account_modal.apple_sign_in_failed",
+    );
+  });
+
+  it("links with the native code as an iOS client", async () => {
+    stubNativeApple({
+      status: "ok",
+      authorizationCode: "link-code",
+      firstTime: false,
+    });
+    fetchMock.mockResolvedValue(jsonResponse(200, { linked: true }));
+
+    await expect(linkApple()).resolves.toBe(true);
+
+    const [url, req] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/auth\/apple\/link$/);
+    expect(JSON.parse(String(req?.body))).toEqual({
+      code: "link-code",
+      client: "ios",
+    });
   });
 });
