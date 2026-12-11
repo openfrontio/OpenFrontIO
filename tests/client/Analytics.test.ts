@@ -2,6 +2,7 @@ import { base64url } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uuidToBase64url } from "../../packages/shared/src/Base64";
 import {
+  analyticsPlatform,
   EventTracker,
   sendEvents,
   type AnalyticsEvent,
@@ -15,6 +16,7 @@ import {
   userAuth,
 } from "../../src/client/Auth";
 import { ClientEnv } from "../../src/client/ClientEnv";
+import { Platform } from "../../src/client/Platform";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -290,5 +292,35 @@ describe("sendEvents and peekAuthHeader", () => {
       vi.fn(() => Promise.reject(new Error("offline"))),
     );
     await expect(sendEvents(body)).resolves.toBe("retry");
+  });
+});
+
+describe("analyticsPlatform", () => {
+  const isAndroid = Platform.isAndroid;
+  afterEach(() => {
+    delete window.openfrontDesktop;
+    Platform.isAndroid = isAndroid;
+  });
+
+  it("is web outside any app shell", () => {
+    expect(analyticsPlatform()).toBe("web");
+  });
+
+  it("is steam in the Steam shell", () => {
+    window.openfrontDesktop = { steam: {} };
+    expect(analyticsPlatform()).toBe("steam");
+  });
+
+  it("is android in the Android app", () => {
+    window.openfrontDesktop = {};
+    Platform.isAndroid = true;
+    expect(analyticsPlatform()).toBe("android");
+  });
+
+  // The iOS app defines the same shell global as the Android app.
+  it("is web, not android, in the iOS app", () => {
+    window.openfrontDesktop = {};
+    Platform.isAndroid = false;
+    expect(analyticsPlatform()).toBe("web");
   });
 });

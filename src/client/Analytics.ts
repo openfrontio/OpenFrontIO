@@ -55,8 +55,10 @@ export type SendResult = "ok" | "retry" | "drop";
 
 export function analyticsPlatform(): EventsBody["platform"] {
   if (isSteamShell()) return "steam";
-  // The Android app is the only other native shell (DesktopShell.ts).
-  if (isDesktopShell()) return "android";
+  // The Android and iOS apps both define the shell global (DesktopShell.ts),
+  // so the OS says which. The API has no "ios" yet; the iOS app reports
+  // "web", as it did before this tracker.
+  if (isDesktopShell()) return Platform.isAndroid ? "android" : "web";
   if (crazyGamesSDK.isOnCrazyGames()) return "crazygames";
   return "web";
 }
