@@ -5,7 +5,7 @@
   "display_name": "Galápagos Islands",
   "translation_key": "map.galapagos",
   "location": { "lat": -0.4, "lon": -90.3 },
-  "categories": ["new", "south_america"],
+  "categories": ["south_america"],
   "author": "Tristar",
   "description": "A volcanic archipelago in the eastern Pacific Ocean, roughly 1000 km (600 miles) west of Ecuador, country they are part of. Famous for their unique wildlife, volcanic landscapes, and role in inspiring Charles Darwin's theory of evolution. The nations of this map include the 15 subspecies of the Galápagos Giant Tortoise, 3 of which are extinct.",
   "nations": [
