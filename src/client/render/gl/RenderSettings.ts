@@ -376,6 +376,7 @@ export interface RenderSettings {
     traitorColorG: number;
     traitorColorB: number;
     flashHz: number; // traitor flash frequency
+    traitorPulseFloor: number; // 0–1 — lowest traitor-color strength in the pulse (1 = no fade toward white)
   };
   samRadius: {
     strokeWidth: number; // ring half-width in world units

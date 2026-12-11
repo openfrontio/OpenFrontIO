@@ -6,7 +6,7 @@ import {
 } from "../../../src/client/scenario/ScenarioEditorRoute";
 
 describe("the scenario editor's hash", () => {
-  test("opens the start screen with no draft", () => {
+  test("names no draft for the old start-screen link", () => {
     expect(parseScenarioEditorHash("#scenario-editor")).toEqual({
       draft: null,
     });

@@ -1123,6 +1123,13 @@ export class GameView implements GameLike {
   euclideanDistSquared(c1: TileRef, c2: TileRef): number {
     return this._map.euclideanDistSquared(c1, c2);
   }
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void {
+    this._map.forEachTileInCircle(tile, radius, fn);
+  }
   circleSearch(
     tile: TileRef,
     radius: number,
