@@ -1229,7 +1229,9 @@ describe("teams", () => {
       { type: "add_alliance", nations: ["WESTNAT1", "NOLAND01"] },
       /WESTNAT1 and NOLAND01 are teammates/,
     );
-    refuses({ ...setTeams(doc, 2), teams: { WESTNAT1: "Teal" } }, /not Teal/);
+    // Checked before the settings change: three teams would move nobody,
+    // but the document must keep two.
+    refuses({ ...setTeams(doc, 3), teams: { WESTNAT1: "Teal" } }, /not Teal/);
   });
 
   test("a stored document's teams load as the editor would leave them", () => {

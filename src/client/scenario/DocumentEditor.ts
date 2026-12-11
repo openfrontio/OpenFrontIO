@@ -365,6 +365,11 @@ export class DocumentEditor {
       }
       case "set_config": {
         const config = ScenarioConfigSchema.parse(edit.config);
+        const given = edit.teams ?? {};
+        for (const [id, team] of Object.entries(given)) {
+          nationIndex(doc, id);
+          checkTeam(config, team);
+        }
         const before = doc.config;
         doc.config = config;
         // The engine keeps the editor's own settings, so only what the new
@@ -389,7 +394,7 @@ export class DocumentEditor {
         for (const nations of alliances) {
           this.send({ type: "remove_alliance", nations });
         }
-        const teams = this.setTeams(edit.teams ?? {});
+        const teams = this.setTeams(given);
         const teammates = this.removeTeammateAlliances();
         for (const id of Object.keys(teams)) {
           const team = doc.nations[nationIndex(doc, id)].team;
@@ -499,19 +504,15 @@ export class DocumentEditor {
   }
 
   /**
-   * Puts each nation in `given` on its team, and each other one on a team
-   * the settings lack on the smallest team. Returns the moved nations'
-   * teams before.
+   * Puts each nation in `given` (checked by the caller) on its team, and
+   * each other one on a team the settings lack on the smallest team.
+   * Returns the moved nations' teams before.
    */
   private setTeams(
     given: Record<string, ScenarioTeam | null>,
   ): Record<string, ScenarioTeam | null> {
     const doc = this.doc;
     const valid = scenarioTeams(doc.config);
-    for (const [id, team] of Object.entries(given)) {
-      nationIndex(doc, id);
-      checkTeam(doc.config, team);
-    }
     const moved = doc.nations.filter((n) =>
       n.id in given
         ? n.team !== given[n.id]
