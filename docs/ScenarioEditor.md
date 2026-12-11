@@ -236,9 +236,10 @@ itself and borrows HUD layers by setting their properties, calling `init()`
 and calling `tick()` by hand.
 
 The account menu's entry opens `<scenario-editor-modal>`
-(`#modal=scenario-editor`), a standard homepage modal: the account's
-drafts, the ones kept in this browser, and a new scenario (blank, from a
-stock map, from a heightmap or from a file). Opening or creating a draft
+(`#modal=scenario-editor`), a standard homepage modal: a new scenario
+(blank or from a stock map; from a heightmap or a file under Advanced,
+collapsed), then the account's drafts (collapsed) and the ones kept in
+this browser. Opening or creating a draft
 moves the URL to `#scenario-editor=<draftID>`, and Main loads the element
 with `import()`. A new draft's first document is handed to the editor in
 memory (`ScenarioEditorStart`), which saves it. The old `#scenario-editor`
