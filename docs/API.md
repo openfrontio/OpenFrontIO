@@ -1,5 +1,37 @@
 # API Usage
 
+## Rate Limits and API Keys
+
+The game-data endpoints share one limit of 60 requests a minute per IP:
+
+- [List Game Metadata](#list-game-metadata) and [Get Game Info](#get-game-info)
+- [Get Player Sessions](#get-player-sessions) and [Get Player Games](#get-player-games)
+- [Clan Sessions](#clan-sessions)
+
+The limit covers all of them together, so spreading requests across endpoints doesn't raise it. A request over the limit gets a 429 with a `Retry-After` header.
+
+A tool that needs more can apply for an API key at [api.openfront.io/developers](https://api.openfront.io/developers/). You need to log in with Discord or Google. Applications are reviewed by hand; once yours is approved, you create keys on the same page.
+
+| Access       | Limit                                  |
+| ------------ | -------------------------------------- |
+| No key       | 60 requests a minute per IP            |
+| Standard key | 600 requests a minute                  |
+| Partner key  | 3000 requests a minute, by arrangement |
+
+A key's limit is shared by all of your keys, from any IP. Send the key in the `Authorization` header, and your bot name (the one you applied with) as the `User-Agent`:
+
+```bash
+curl "https://api.openfront.io/public/game/ABSgwin6" \
+  -H "Authorization: Bearer ofdata_..." \
+  -H "User-Agent: my-stats-site"
+```
+
+- A key that is unknown, expired or revoked, or whose access is no longer approved, gets a 401.
+- A request whose `User-Agent` isn't your bot name gets a 403.
+- Keys last at most 90 days, and you can have up to 10 at a time. A revoked key stops working within a minute.
+
+Collecting game data in bulk, compiling it into a dataset, or using it to train or evaluate AI models needs our written permission, with or without a key. See the [Terms of Service](https://openfront.io/terms-of-service.html).
+
 ## Games
 
 ### List Game Metadata
