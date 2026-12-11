@@ -701,6 +701,10 @@ export class PlayerImpl implements Player {
     return ns;
   }
 
+  activeBorderCount(): number {
+    return this.mg.borderTracker().activeBorderCount(this);
+  }
+
   isPlayer(): this is Player {
     return true as const;
   }
@@ -736,7 +740,12 @@ export class PlayerImpl implements Player {
     return this.playerInfo;
   }
   setPlayerInfo(info: PlayerInfo): void {
+    const wasBot = this.playerInfo.playerType === PlayerType.Bot;
     this.playerInfo = info;
+    // A Bot belongs to no faction, so becoming or ceasing to be one moves tiles.
+    if (wasBot !== (info.playerType === PlayerType.Bot)) {
+      this.mg.borderTracker().invalidate();
+    }
   }
 
   isLobbyCreator(): boolean {
@@ -1849,6 +1858,10 @@ export class PlayerImpl implements Player {
     isDisconnected: boolean,
     snapshot?: DisconnectSnapshot,
   ): void {
+    if (this._isDisconnected !== isDisconnected) {
+      // A disconnected player's land borders no one (BorderTracker).
+      this.mg.borderTracker().invalidate();
+    }
     this._isDisconnected = isDisconnected;
     if (isDisconnected) {
       if (this._disconnectSnapshot === null) {

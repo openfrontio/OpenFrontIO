@@ -142,6 +142,7 @@ const DERIVED_FIELDS = new Set<string>([
   "unitsByTypeMemo",
   "borderNbuf",
   "_structureVersion", // keys the rail preview memo; a restore just bumps it
+  "_borderTracker", // rebuilt from the players' tiles on the first query
   // RailNetworkImpl: the rail preview memo and the version that keys it
   "networkVersion",
   "ghostPathsCache",

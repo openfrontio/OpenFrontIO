@@ -53,6 +53,31 @@ describe("GameMap terrain edit log", () => {
     expect(restored.snapshot()).toEqual(snap);
   });
 
+  it("counts the map file's land through nukes, impassable edits and a restore", () => {
+    const fresh = () => {
+      const terrain = new Uint8Array(8 * 8);
+      for (let i = 0; i < 40; i++) terrain[i] = LAND | 3;
+      return new GameMapImpl(8, 8, terrain, 40);
+    };
+    const map = fresh();
+    expect(map.mapFileLandTiles()).toBe(40);
+    map.setWater(0);
+    map.setWater(1);
+    map.setTerrainByte(2, LAND | 31); // impassable
+    map.setMagnitude(3, 9); // still land
+    expect(map.numLandTiles()).toBe(37);
+    expect(map.mapFileLandTiles()).toBe(40);
+    // Doesn't move numLandTiles, so mustn't move the map-file count either.
+    map.setMagnitude(4, 31);
+    expect(map.mapFileLandTiles()).toBe(40);
+    map.setMagnitude(4, 9);
+
+    const restored = fresh();
+    restored.restoreSnapshot(map.snapshot());
+    expect(restored.numLandTiles()).toBe(37);
+    expect(restored.mapFileLandTiles()).toBe(40);
+  });
+
   // A Map or Set holds at most 2^24 entries; the largest maps have more
   // tiles than that, and water nukes can edit most of them.
   it("logs more than 2^24 edited tiles", () => {
