@@ -41,6 +41,16 @@ describe("create_game game type", () => {
     ).toBe(false);
   });
 
+  it("drops a customMap, which only a singleplayer game sets", () => {
+    const body = {
+      ...testGameConfig({ gameType: GameType.Private }),
+      customMap: { id: "MAPTEST1", version: 1, hash: "ab".repeat(32) },
+    };
+    const parsed = CreateGameInputSchema.parse(body);
+    expect(parsed).toBeDefined();
+    expect(parsed).not.toHaveProperty("customMap");
+  });
+
   it("accepts an empty body, which gets the private default", () => {
     const parsed = CreateGameInputSchema.parse({});
     expect(parsed).toBeUndefined();

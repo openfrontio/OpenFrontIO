@@ -1,8 +1,8 @@
-import { RankedType } from "@openfront/engine-api/game/GameTypes";
+import { GameMode, RankedType } from "@openfront/engine-api/game/GameTypes";
 import { describe, expect, it, vi } from "vitest";
 import {
   consumeRequeueUrl,
-  requeueModeForRankedType,
+  requeueModeForGame,
   requeueModeFromParam,
 } from "../../src/client/RequeueUrl";
 
@@ -12,6 +12,8 @@ describe("requeueModeFromParam", () => {
   it.each([
     ["", "1v1"],
     ["2v2", "2v2"],
+    ["casual1v1", "casual1v1"],
+    ["casual2v2", "casual2v2"],
     ["clanwars", "clanwars"],
     ["bogus", "1v1"],
   ] as const)("maps %j to %s", (param, mode) => {
@@ -45,17 +47,32 @@ describe("consumeRequeueUrl", () => {
   });
 });
 
-describe("requeueModeForRankedType", () => {
+describe("requeueModeForGame", () => {
   it.each([
     [RankedType.OneVOne, "1v1"],
     [RankedType.TwoVTwo, "2v2"],
     [RankedType.ClanWars, "clanwars"],
   ] as const)("requeues %s as %s", (rankedType, mode) => {
-    expect(requeueModeForRankedType(rankedType)).toBe(mode);
+    expect(requeueModeForGame({ rankedType, gameMode: GameMode.FFA })).toBe(
+      mode,
+    );
+  });
+
+  it.each([
+    [GameMode.FFA, "casual1v1"],
+    [GameMode.Team, "casual2v2"],
+  ] as const)("requeues a casual %s match as %s", (gameMode, mode) => {
+    expect(requeueModeForGame({ matchmade: true, gameMode })).toBe(mode);
   });
 
   it("offers no requeue for ranked FFA or an unranked game", () => {
-    expect(requeueModeForRankedType(RankedType.FreeForAll)).toBeNull();
-    expect(requeueModeForRankedType(undefined)).toBeNull();
+    expect(
+      requeueModeForGame({
+        rankedType: RankedType.FreeForAll,
+        gameMode: GameMode.FFA,
+      }),
+    ).toBeNull();
+    expect(requeueModeForGame({ gameMode: GameMode.FFA })).toBeNull();
+    expect(requeueModeForGame({ gameMode: GameMode.Team })).toBeNull();
   });
 });

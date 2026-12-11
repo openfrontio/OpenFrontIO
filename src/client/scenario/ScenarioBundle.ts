@@ -1,13 +1,19 @@
 /**
- * The scenario bundle (docs/ScenarioEditor.md, "3. Snapshot"): what players
- * download to play a scenario. It holds a header, the map files and the
- * playable snapshot, plus a thumbnail.
+ * The scenario bundle (docs/ScenarioEditor.md, "3. Snapshot" and "Map
+ * bundles"): what players download to play a scenario or a map. It holds a
+ * header, the map files and, for a scenario, the playable snapshot, plus a
+ * thumbnail.
  *
  * Before gzip, a bundle is frames, each a little-endian u32 length and that
  * many bytes: the header (JSON), then the content, which is the manifest
- * (JSON), map.bin, map4x.bin, map16x.bin, the snapshot and the thumbnail
- * (webp). The header comes first in every format, so any build can read
- * its `format`. Its `hash` is the SHA-256 of the content's frames.
+ * (JSON), map.bin, map4x.bin, map16x.bin, the snapshot (only when the
+ * bundle plays as a scenario) and the thumbnail (webp). The header comes
+ * first in every format, so any build can read its `format`. Its `hash` is
+ * the SHA-256 of the content's frames.
+ *
+ * Format 1 plays only as a scenario. Format 2 adds the header's `kinds`, what
+ * the bundle plays as. A bundle that plays only as a scenario is still
+ * written as format 1, which every build reads.
  *
  * A bundle is another player's upload, so loading one caps its inflated
  * size, checks every section and verifies the hash ("Untrusted bundles").
@@ -19,7 +25,10 @@ import {
   PlayerType,
 } from "@openfront/engine-api/game/GameTypes";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
-import { MapManifestSchema } from "@openfront/engine-api/game/MapManifest";
+import {
+  type MapManifest,
+  MapManifestSchema,
+} from "@openfront/engine-api/game/MapManifest";
 import type {
   SnapshotHeader,
   SnapshotHeaderPlayer,
@@ -39,8 +48,27 @@ import {
   ScenarioNationSchema,
 } from "./ScenarioDocument";
 
-/** The version of the bundle layout. A change to it gets a new one. */
-export const SCENARIO_BUNDLE_FORMAT = 1;
+/**
+ * The newest version of the bundle layout, which this build reads along with
+ * the older ones. A change to it gets a new one.
+ */
+export const SCENARIO_BUNDLE_FORMAT = 2;
+
+/** What a bundle plays as, in the order a header lists them. */
+export const BUNDLE_KINDS = ["scenario", "map"] as const;
+export type BundleKind = (typeof BUNDLE_KINDS)[number];
+
+const BundleKindsSchema = z
+  .array(z.enum(BUNDLE_KINDS))
+  .min(1)
+  .refine(
+    (kinds) => kinds.every((k, i) => i === 0 || order(kinds[i - 1]) < order(k)),
+    { message: "kinds must not repeat, in the order scenario, map" },
+  );
+
+function order(kind: BundleKind): number {
+  return BUNDLE_KINDS.indexOf(kind);
+}
 
 // The three map files take 21/16 bytes a tile. A snapshot's tile lists take
 // a byte a tile owned in one block, two in a checkerboard of two nations,
@@ -50,40 +78,58 @@ export const SCENARIO_BUNDLE_FORMAT = 1;
 const MAX_TILES = MAX_SIDE * MAX_SIDE;
 export const MAX_BUNDLE_BYTES = MAX_TILES * (21 / 16 + 5) + 8 * 1024 * 1024;
 
-export const ScenarioBundleHeaderSchema = z.object({
-  format: z.literal(SCENARIO_BUNDLE_FORMAT),
-  /** Which scenario and which of its published versions this is. */
-  scenario: z.object({ id: ID, version: z.int().nonnegative() }),
-  /** The build that exported it (its snapshot's gitCommit). */
-  engineCommit: z.string().max(64),
-  /**
-   * For a lobby to show before the bundle is played. The snapshot's own
-   * nations are what play and what assignments are checked against;
-   * checkSnapshotNations refuses a bundle whose snapshot has others.
-   */
-  nations: z
-    .array(
-      ScenarioNationSchema.pick({
-        id: true,
-        name: true,
-        flag: true,
-        playable: true,
-      }),
-    )
-    .max(MAX_NATIONS),
-  /** SHA-256 of the content, in hex. */
-  hash: z.string().regex(/^[0-9a-f]{64}$/),
-});
+export const ScenarioBundleHeaderSchema = z
+  .object({
+    format: z.union([z.literal(1), z.literal(2)]),
+    /**
+     * What the bundle plays as: format 2's alone. Format 1 plays only as a
+     * scenario, which the parsed header gives as its kinds.
+     */
+    kinds: BundleKindsSchema.optional(),
+    /** Which scenario and which of its published versions this is. */
+    scenario: z.object({ id: ID, version: z.int().nonnegative() }),
+    /** The build that exported it (its snapshot's gitCommit). */
+    engineCommit: z.string().max(64),
+    /**
+     * For a lobby to show before the bundle is played. The snapshot's own
+     * nations are what play and what assignments are checked against;
+     * checkSnapshotNations refuses a bundle whose snapshot has others.
+     */
+    nations: z
+      .array(
+        ScenarioNationSchema.pick({
+          id: true,
+          name: true,
+          flag: true,
+          playable: true,
+        }),
+      )
+      .max(MAX_NATIONS),
+    /** SHA-256 of the content, in hex. */
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+  })
+  .refine((h) => (h.format === 2) === (h.kinds !== undefined), {
+    message: "format 2 lists its kinds, and format 1 doesn't",
+  })
+  .transform((h) => {
+    const kinds: BundleKind[] = h.kinds ?? ["scenario"];
+    return { ...h, kinds };
+  });
 export type ScenarioBundleHeader = z.infer<typeof ScenarioBundleHeaderSchema>;
 
-export interface ScenarioBundle {
+/** A bundle as a map is played: the map, and nations at their spawns. */
+export interface MapBundle {
   header: ScenarioBundleHeader;
   /** A Custom map at normal size, with all three map files. */
   files: MapFiles;
-  /** Uncompressed, as GameRunner.snapshot() writes it. */
-  snapshot: Uint8Array;
   /** webp. */
   thumbnail: Uint8Array;
+}
+
+/** A bundle as a scenario is played. */
+export interface ScenarioBundle extends MapBundle {
+  /** Uncompressed, as GameRunner.snapshot() writes it. */
+  snapshot: Uint8Array;
 }
 
 /**
@@ -155,27 +201,78 @@ export function checkSnapshotNations(
   }
 }
 
+/**
+ * Throws a "malformed" ScenarioBundleError unless the manifest's nations are
+ * exactly the header's nations, in order, by name and flag, and it adds no
+ * others. The API screens the header's names, not the manifest's, and a map
+ * is played with the manifest's nations, as checkSnapshotNations does for a
+ * scenario's snapshot. A bundle exported as a map passes: both lists are the
+ * document's nations.
+ */
+export function checkMapNations(
+  header: ScenarioBundleHeader,
+  manifest: Pick<
+    MapManifest,
+    "nations" | "additionalNations" | "custom_tribes"
+  >,
+): void {
+  const same =
+    manifest.nations.length === header.nations.length &&
+    manifest.nations.every(
+      (n, i) =>
+        n.name === header.nations[i].name &&
+        (n.flag ?? null) === header.nations[i].flag,
+    );
+  if (!same) throw malformed("the manifest's nations aren't the header's");
+  if (
+    (manifest.additionalNations ?? []).length > 0 ||
+    (manifest.custom_tribes ?? []).length > 0
+  ) {
+    throw malformed("the manifest adds nations the header doesn't name");
+  }
+}
+
 /** Everything a bundle holds but what the header derives from it. */
-export type ScenarioBundleContent = Omit<ScenarioBundle, "header"> & {
-  header: Omit<ScenarioBundleHeader, "format" | "hash">;
+export type ScenarioBundleContent = Omit<
+  ScenarioBundle,
+  "header" | "snapshot"
+> & {
+  header: Omit<ScenarioBundleHeader, "format" | "kinds" | "hash"> & {
+    /** What it plays as; ["scenario"] if not given. */
+    kinds?: BundleKind[];
+  };
+  /** There exactly when the kinds have "scenario". */
+  snapshot: Uint8Array | null;
 };
 
-/** The gzipped bundle. Throws if it is more than a client loads. */
+/**
+ * The gzipped bundle: format 1 if it plays only as a scenario, as every
+ * build reads, and format 2 if it plays as a map. Throws if it is more than
+ * a client loads, or its snapshot doesn't go with its kinds.
+ */
 export async function encodeScenarioBundle(
   bundle: ScenarioBundleContent,
 ): Promise<Uint8Array> {
   const { files } = bundle;
+  const kinds = BundleKindsSchema.parse(bundle.header.kinds ?? ["scenario"]);
+  if ((bundle.snapshot !== null) !== kinds.includes("scenario")) {
+    throw new Error("a bundle has a snapshot exactly when it is a scenario");
+  }
   const content = frames([
     new TextEncoder().encode(JSON.stringify(files.manifest)),
     files.mapBin!,
     files.map4xBin!,
     files.map16xBin!,
-    bundle.snapshot,
+    ...(bundle.snapshot !== null ? [bundle.snapshot] : []),
     bundle.thumbnail,
   ]);
-  const header: ScenarioBundleHeader = {
-    format: SCENARIO_BUNDLE_FORMAT,
-    ...bundle.header,
+  const format = kinds.includes("map") ? 2 : 1;
+  const header: z.input<typeof ScenarioBundleHeaderSchema> = {
+    format,
+    scenario: bundle.header.scenario,
+    engineCommit: bundle.header.engineCommit,
+    nations: bundle.header.nations,
+    ...(format === 2 ? { kinds } : {}),
     hash: await sha256(content),
   };
   const head = frames([new TextEncoder().encode(JSON.stringify(header))]);
@@ -189,15 +286,43 @@ export async function encodeScenarioBundle(
 }
 
 /**
- * Reads a gzipped bundle. Throws a ScenarioBundleError if it inflates past
- * MAX_BUNDLE_BYTES, is not this build's format, has a section that fails its
- * check, doesn't match its hash, or isn't the `expectedHash` a listing names
- * for it. The snapshot is checked when it is restored.
+ * Reads a gzipped bundle to play as a scenario. Throws a ScenarioBundleError
+ * if it inflates past MAX_BUNDLE_BYTES, is a format this build doesn't read,
+ * has a section that fails its check, doesn't match its hash, isn't the
+ * `expectedHash` a listing names for it, or doesn't play as a scenario. The
+ * snapshot is checked when it is restored.
  */
 export async function loadScenarioBundle(
   gzipped: Uint8Array,
   expectedHash?: string,
 ): Promise<ScenarioBundle> {
+  const { snapshot, ...bundle } = await readBundle(gzipped, expectedHash);
+  if (snapshot === null)
+    throw malformed("the bundle doesn't play as a scenario");
+  return { ...bundle, snapshot };
+}
+
+/**
+ * Reads a gzipped bundle to play as a map, as loadScenarioBundle does, and
+ * checks its nations with checkMapNations. Throws a ScenarioBundleError as
+ * that does, or if it doesn't play as a map.
+ */
+export async function loadMapBundle(
+  gzipped: Uint8Array,
+  expectedHash?: string,
+): Promise<MapBundle> {
+  const { header, files, thumbnail } = await readBundle(gzipped, expectedHash);
+  if (!header.kinds.includes("map")) {
+    throw malformed("the bundle doesn't play as a map");
+  }
+  checkMapNations(header, files.manifest);
+  return { header, files, thumbnail };
+}
+
+async function readBundle(
+  gzipped: Uint8Array,
+  expectedHash: string | undefined,
+): Promise<MapBundle & { snapshot: Uint8Array | null }> {
   const raw = await gunzipInBrowser(gzipped, MAX_BUNDLE_BYTES).catch(
     (e: unknown) => {
       throw new ScenarioBundleError(
@@ -218,12 +343,31 @@ export async function loadScenarioBundle(
   if ((await sha256(content)) !== header.hash) {
     throw new ScenarioBundleError("hash", "the bundle doesn't match its hash");
   }
-  const manifestBytes = reader.next();
+  const hasSnapshot = header.kinds.includes("scenario");
+  // The manifest, three map files, the snapshot if any and the thumbnail.
+  const expected = hasSnapshot ? 6 : 5;
+  // Counted as they are read: an empty section costs only 4 bytes, so a
+  // bundle can hold millions of them.
+  const sections: Uint8Array[] = [];
+  while (reader.offset < raw.length) {
+    if (sections.length === expected) {
+      throw malformed(
+        `the bundle has more than ${expected} sections, its kinds (${header.kinds.join(", ")}) need ${expected}`,
+      );
+    }
+    sections.push(reader.next());
+  }
+  if (sections.length !== expected) {
+    throw malformed(
+      `the bundle has ${sections.length} sections, its kinds (${header.kinds.join(", ")}) need ${expected}`,
+    );
+  }
   // Copies, so each file has its own buffer to transfer to a worker.
-  const [mapBin, map4xBin, map16xBin, snapshot, thumbnail] = [0, 1, 2, 3, 4]
-    .map(() => reader.next())
-    .map((frame) => frame.slice());
-  reader.end();
+  const [manifestBytes, mapBin, map4xBin, map16xBin, ...rest] = sections.map(
+    (section) => section.slice(),
+  );
+  const snapshot = hasSnapshot ? rest[0] : null;
+  const thumbnail = rest[rest.length - 1];
 
   let manifestJson: unknown;
   try {
@@ -278,7 +422,7 @@ let thumbnailUrl: string | null = null;
  * Makes the client's map loader answer for the Custom map from this
  * bundle, so a game on it loads as one on a stock map does.
  */
-export function useScenarioMap(bundle: ScenarioBundle): void {
+export function useScenarioMap(bundle: MapBundle): void {
   if (thumbnailUrl !== null) URL.revokeObjectURL(thumbnailUrl);
   thumbnailUrl = URL.createObjectURL(
     new Blob([bundle.thumbnail as BlobPart], { type: "image/webp" }),
@@ -294,10 +438,10 @@ function readHeader(frame: Uint8Array): ScenarioBundleHeader {
     throw malformed("the bundle's header is not JSON");
   }
   const format = (json as { format?: unknown } | null)?.format;
-  if (format !== SCENARIO_BUNDLE_FORMAT) {
+  if (format !== 1 && format !== 2) {
     throw new ScenarioBundleError(
       "format",
-      `bundle format ${String(format)}, this build reads ${SCENARIO_BUNDLE_FORMAT}`,
+      `bundle format ${String(format)}, this build reads 1 to ${SCENARIO_BUNDLE_FORMAT}`,
     );
   }
   const header = ScenarioBundleHeaderSchema.safeParse(json);
@@ -340,12 +484,6 @@ class FrameReader {
     }
     this.offset = start + length;
     return this.bytes.subarray(start, this.offset);
-  }
-
-  end(): void {
-    if (this.offset !== this.bytes.length) {
-      throw malformed("the bundle has bytes after its last section");
-    }
   }
 }
 

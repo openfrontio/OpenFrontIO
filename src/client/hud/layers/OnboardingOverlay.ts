@@ -679,6 +679,10 @@ export class OnboardingOverlay extends LitElement implements Controller {
         .onboarding-shake {
           animation: onboarding-shake 0.25s ease-in-out 2;
         }
+        /* Reduce motion: the yellow ring alone marks the wrong click. */
+        :where(:root.reduce-motion) .onboarding-shake {
+          animation: none;
+        }
       </style>
       <div class="fixed inset-0 pointer-events-none z-[960]">
         ${

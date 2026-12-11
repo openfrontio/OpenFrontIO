@@ -34,6 +34,10 @@ import {
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { andFN, manhattanDistFN } from "@openfront/engine-lib/game/GameMapImpl";
+import {
+  isSpawnImmune,
+  spawnImmunityBlocksAttack,
+} from "@openfront/engine-lib/game/SpawnImmunity";
 import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
@@ -1417,6 +1421,7 @@ export class PlayerImpl implements Player {
     type: T,
     spawnTile: TileRef,
     params: UnitParams<T>,
+    free = false,
   ): Unit {
     if (this.mg.config().isUnitDisabled(type)) {
       throw new Error(
@@ -1424,7 +1429,7 @@ export class PlayerImpl implements Player {
       );
     }
 
-    const cost = this.mg.unitInfo(type).cost(this.mg, this);
+    const cost = free ? 0n : this.mg.unitInfo(type).cost(this.mg, this);
     const b = new UnitImpl(
       type,
       this.mg,
@@ -1602,8 +1607,9 @@ export class PlayerImpl implements Player {
     unitType: UnitType,
     targetTile: TileRef,
     validTiles: TileRef[] | null = null,
+    free = false,
   ): TileRef | false {
-    if (!this.canBuildUnitType(unitType)) {
+    if (!this.canBuildUnitType(unitType, free ? 0n : null)) {
       return false;
     }
 
@@ -1919,24 +1925,17 @@ export class PlayerImpl implements Player {
   }
 
   public isImmune(): boolean {
-    if (this.type() === PlayerType.Human) {
-      return this.mg.isSpawnImmunityActive();
-    }
-    if (this.type() === PlayerType.Nation) {
-      return this.mg.isNationSpawnImmunityActive();
-    }
-    return false;
+    return isSpawnImmune(this, this.mg);
   }
 
   public canAttackPlayer(
     player: Player,
     treatAFKFriendly: boolean = false,
   ): boolean {
-    if (this.type() !== PlayerType.Human) {
-      // Only human attackers respect PVP immunity
-      return !this.isFriendly(player, treatAFKFriendly);
-    }
-    return !player.isImmune() && !this.isFriendly(player, treatAFKFriendly);
+    return (
+      !spawnImmunityBlocksAttack(this, player, this.mg) &&
+      !this.isFriendly(player, treatAFKFriendly)
+    );
   }
 
   public canAttack(tile: TileRef): boolean {

@@ -13,12 +13,16 @@ vi.mock("../../../src/client/Api", () => ({
   getApiBase: vi.fn(() => "https://api.test"),
 }));
 
-const lobby = vi.hoisted(() => ({ loadLobbyScenario: vi.fn() }));
+const lobby = vi.hoisted(() => ({
+  loadLobbyScenario: vi.fn(),
+  loadLobbyMap: vi.fn(),
+}));
 vi.mock(
   "../../../src/client/scenario/LobbyScenario",
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
     loadLobbyScenario: lobby.loadLobbyScenario,
+    loadLobbyMap: lobby.loadLobbyMap,
   }),
 );
 
@@ -40,9 +44,13 @@ const NATIONS = [
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-async function card(onClear?: () => void): Promise<LobbyScenarioCard> {
+async function card(
+  onClear?: () => void,
+  map = false,
+): Promise<LobbyScenarioCard> {
   const el = document.createElement("lobby-scenario-card");
   el.scenario = SCENARIO;
+  el.map = map;
   el.onClear = onClear;
   document.body.replaceChildren(el);
   await flush();
@@ -57,6 +65,7 @@ describe("<lobby-scenario-card>", () => {
     lobby.loadLobbyScenario.mockResolvedValue({
       bundle: { header: { nations: NATIONS } },
     });
+    lobby.loadLobbyMap.mockResolvedValue({});
   });
 
   it("shows the scenario's name and playable nation count", async () => {
@@ -134,5 +143,30 @@ describe("<lobby-scenario-card>", () => {
     await el.updateComplete;
     expect(el.querySelector("[data-scenario-error]")).toBeNull();
     expect(el.querySelector("[data-scenario-nations]")).not.toBeNull();
+  });
+
+  it("shows a custom map's name, and why it can't be played", async () => {
+    lobby.loadLobbyMap.mockRejectedValueOnce(
+      new LobbyScenarioError("not_found", "gone"),
+    );
+    const el = await card(undefined, true);
+    expect(lobby.loadLobbyScenario).not.toHaveBeenCalled();
+    expect(lobby.loadLobbyMap).toHaveBeenCalledWith(SCENARIO, false);
+    expect(el.textContent).toContain("custom_maps.lobby_label");
+    expect(el.querySelector("[data-scenario-name]")?.textContent).toContain(
+      "Europe 1939",
+    );
+    expect(el.querySelector("[data-scenario-error]")?.textContent).toContain(
+      "scenario_picker.error.not_found",
+    );
+
+    el.querySelector<HTMLElement>("[data-scenario-retry]")!.click();
+    await flush();
+    await el.updateComplete;
+    expect(lobby.loadLobbyMap).toHaveBeenLastCalledWith(SCENARIO, true);
+    expect(el.querySelector("[data-scenario-error]")).toBeNull();
+    expect(el.querySelector("[data-scenario-loading]")).toBeNull();
+    // A map has no nations to count.
+    expect(el.querySelector("[data-scenario-nations]")).toBeNull();
   });
 });

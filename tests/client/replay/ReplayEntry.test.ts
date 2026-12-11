@@ -83,6 +83,18 @@ describe("openReplayViewer", () => {
     });
   });
 
+  test("keeps the page's query, so opening the viewer only changes the hash", () => {
+    // A ?player= link: changing the query too would reload the page and lose
+    // the handed-over record.
+    history.replaceState(null, "", "/game/abcd1234?player=PUB123");
+    expect(replayViewerHref("abcd1234", "c1")).toBe(
+      "/game/abcd1234?player=PUB123#replay-viewer=abcd1234&follow=c1",
+    );
+    expect(openReplayViewer("abcd1234", record("test"), "c1")).toBe(true);
+    expect(window.location.search).toBe("?player=PUB123");
+    expect(window.location.hash).toBe("#replay-viewer=abcd1234&follow=c1");
+  });
+
   test("a game the viewer sent back stays on the client-side replay", () => {
     // Marked in the page's URL, not in storage a tab may not have.
     history.replaceState(null, "", classicReplayHref("abcd1234"));

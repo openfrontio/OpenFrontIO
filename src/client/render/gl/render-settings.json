@@ -310,7 +310,8 @@
     "traitorColorR": 1,
     "traitorColorG": 0.2,
     "traitorColorB": 0.2,
-    "flashHz": 2
+    "flashHz": 2,
+    "traitorPulseFloor": 0.55
   },
   "samRadius": {
     "strokeWidth": 1.5,

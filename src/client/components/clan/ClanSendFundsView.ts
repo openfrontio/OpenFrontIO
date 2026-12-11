@@ -17,6 +17,7 @@ import {
   clanLeftToday,
   formatPlutonium,
   leaderSendBlockedReason,
+  parsePositiveAmount,
 } from "./ClanFundShared";
 import {
   formatClanDate,
@@ -278,10 +279,7 @@ export class ClanSendFundsView extends LitElement {
   }
 
   private parsedAmount(): bigint | null {
-    const raw = this.amountInput.trim();
-    if (!/^\d+$/.test(raw)) return null;
-    const amount = BigInt(raw);
-    return amount > 0n ? amount : null;
+    return parsePositiveAmount(this.amountInput);
   }
 
   private amountError(): string | null {
