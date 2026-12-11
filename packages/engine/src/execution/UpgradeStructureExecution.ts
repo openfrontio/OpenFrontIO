@@ -1,4 +1,6 @@
+import { MAX_UPGRADE_AMOUNT } from "@openfront/engine-api/game/GameTypes";
 import {
+  zInt,
   zNum,
   zPlayerRef,
   zRef,
@@ -42,8 +44,8 @@ export class UpgradeStructureExecution implements Execution {
       let total = 0n;
       for (let i = 0; i < this.amount; i++) {
         total += cost(mg, this.player, i);
+        if (total > this.player.gold()) return;
       }
-      if (total > this.player.gold()) return;
     }
 
     for (let i = 0; i < this.amount; i++) {
@@ -96,7 +98,7 @@ const UpgradeStructureStateSchema = z.object({
   structure: zRef().nullable(),
   player: zPlayerRef(),
   unitId: zNum(),
-  amount: zNum(),
+  amount: zInt().min(1).max(MAX_UPGRADE_AMOUNT),
   allOrNothing: z.boolean(),
 });
 type UpgradeStructureState = z.infer<typeof UpgradeStructureStateSchema>;
