@@ -3,7 +3,7 @@ import type {
   JingleJamPackTier,
 } from "@openfront/shared/ApiSchemas";
 import { getJingleJam } from "./Api";
-import { isDesktopShell, isSteamShell } from "./DesktopShell";
+import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { FeedPoller } from "./FeedPoller";
 import { gamePortal } from "./GamePortal";
 
@@ -65,17 +65,6 @@ export const jingleJamFeed = new FeedPoller<ReceivedJingleJamFeed>({
 export function jingleJamAllowedHere(): boolean {
   if (gamePortal.isOnGamePortal()) return false;
   return !isDesktopShell() || isSteamShell();
-}
-
-// The iOS app is a Capacitor WebView served at capacitor://<host>. Whether or not it
-// also defines the desktop-shell global, the scheme (or Capacitor's own global) gives
-// it away.
-function isIosAppShell(): boolean {
-  if (typeof window === "undefined") return false;
-  return (
-    window.location.protocol === "capacitor:" ||
-    (window as { Capacitor?: unknown }).Capacitor !== undefined
-  );
 }
 
 // The GOSH pack rewards are bought on Tiltify, outside the app. They show wherever
