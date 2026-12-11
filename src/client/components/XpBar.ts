@@ -1,5 +1,9 @@
 import { html, nothing, TemplateResult } from "lit";
-import { multiplierPercent, subscriberTierOf } from "../Progression";
+import {
+  type MultiplierKey,
+  multiplierPercent,
+  subscriberTierOf,
+} from "../Progression";
 import { translateText } from "../Utils";
 
 // Shared bits of the level / XP UI: number formatting, multiplier lines and
@@ -15,9 +19,17 @@ export function formatXp(amount: number): string {
  * no known tier, or "−50% XP (GAME TYPE)" for a cut.
  */
 export function xpBonusText(
-  key: "game" | "subscriber",
+  key: MultiplierKey,
   permille: number,
+  // The XP an XP booster added: shown as "+120 XP (2x booster)".
+  boosterXp?: number,
 ): string {
+  if (key === "booster" && boosterXp !== undefined) {
+    return translateText("progression.booster_line", {
+      xp: formatXp(boosterXp),
+      multiplier: permille / 1000,
+    });
+  }
   const percent = multiplierPercent(permille);
   const tier = key === "subscriber" ? subscriberTierOf(permille) : null;
   return translateText(

@@ -2942,6 +2942,7 @@
   "progression": {
     "awaiting_end": "XP is awarded when the game ends.",
     "bonus_line": "+{percent}% XP ({source})",
+    "booster_line": "+{xp} XP ({multiplier}x booster)",
     "calculating": "Calculating XP…",
     "ineligible_custom_settings": "Games with custom settings don't earn XP.",
     "ineligible_daily_cap": "You've reached today's XP limit. Come back tomorrow!",
@@ -2968,6 +2969,7 @@
     "line_win": "Win",
     "max_level": "Max level",
     "milestone_chip": "Milestone",
+    "multiplier_booster": "XP booster",
     "multiplier_game": "Game type",
     "multiplier_sovereign": "Sovereign bonus",
     "multiplier_subscriber": "Subscriber bonus",
@@ -4192,5 +4194,20 @@
     "you_won": "You Won!",
     "your_team": "Your team won!",
     "youtube_tutorial": "Need some help?"
+  },
+  "xp_booster": {
+    "activate": "Activate",
+    "activate_failed": "Couldn't activate the booster. Try again.",
+    "activate_note": "Once activated, a booster can't be turned off.",
+    "activating": "Activating…",
+    "active": "Active: {left, plural, one {# match} other {# matches}} left of {total}",
+    "explainer": "Double the XP you earn in public matches. A match uses a charge only if you finish it or play at least 5 minutes.",
+    "heading": "XP boosters",
+    "lobby_badge": "{multiplier} XP · {left, plural, one {# match} other {# matches}} left",
+    "lobby_tooltip": "Your XP booster is active. This match uses a charge if you finish it or play at least 5 minutes.",
+    "owned": "{count} owned",
+    "queue": "Queue",
+    "queued": "Up next: {list}",
+    "size": "{matches, plural, one {# match} other {# matches}}"
   }
 }

@@ -495,7 +495,15 @@ export function reconcileXp(
   }
 
   const p = provisional.breakdown;
-  const s = server.breakdown;
+  // The provisional figure doesn't model XP boosters: whether a game uses a
+  // charge is decided by the server (public, and finished or five minutes
+  // played) against the booster in force when the game started. So it is
+  // compared with what the server paid WITHOUT the booster, and a boost
+  // shows up as the extra line on the result, never as drift.
+  const s = {
+    ...server.breakdown,
+    total: server.breakdown.total - (server.breakdown.boosterXp ?? 0),
+  };
   if (s.total === p.total) return same;
   const differences: XpDifference[] = [];
   if (s.win > p.win) differences.push("win_added");

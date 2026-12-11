@@ -636,6 +636,20 @@ describe("reconcileXp", () => {
     expect(outcome.drift).toBe(false);
   });
 
+  it("matches a game an XP booster boosted: the boost is not drift", () => {
+    // 163 x (1.2 + 1.0) = 358.6 -> 359; the booster added 359 - 196.
+    const boosted = server({ total: 359 });
+    if (!boosted.eligible) throw new Error("expected eligible");
+    boosted.breakdown.boosterPermille = 2000;
+    boosted.breakdown.boosterXp = 163;
+    expect(reconcileXp(provisional, boosted)).toEqual({
+      matched: true,
+      differences: [],
+      provisionalTotal: 196,
+      drift: false,
+    });
+  });
+
   it("matches when the totals agree", () => {
     expect(reconcileXp(provisional, server({}))).toEqual({
       matched: true,
