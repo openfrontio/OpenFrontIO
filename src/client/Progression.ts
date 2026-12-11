@@ -204,16 +204,33 @@ export function visibleXpLines(
   return lines;
 }
 
-/** The multipliers worth showing: anything other than 1x. */
+export type MultiplierKey = "game" | "subscriber" | "booster";
+
+/**
+ * The multipliers worth showing: anything other than 1x, the XP booster last.
+ * The booster's line carries the XP it added (`boosterXp`), which the API
+ * reports exactly.
+ */
 export function visibleMultipliers(
   breakdown: XpBreakdown,
-): { key: "game" | "subscriber"; permille: number }[] {
-  const out: { key: "game" | "subscriber"; permille: number }[] = [];
+): { key: MultiplierKey; permille: number; boosterXp?: number }[] {
+  const out: { key: MultiplierKey; permille: number; boosterXp?: number }[] =
+    [];
   if (breakdown.gamePermille !== 1000) {
     out.push({ key: "game", permille: breakdown.gamePermille });
   }
   if (breakdown.subscriberPermille !== 1000) {
     out.push({ key: "subscriber", permille: breakdown.subscriberPermille });
+  }
+  if (
+    breakdown.boosterPermille !== undefined &&
+    breakdown.boosterPermille !== 1000
+  ) {
+    out.push({
+      key: "booster",
+      permille: breakdown.boosterPermille,
+      boosterXp: breakdown.boosterXp,
+    });
   }
   return out;
 }
@@ -231,12 +248,22 @@ export function visibleMultipliers(
  */
 export function multiplierAmounts(
   breakdown: XpBreakdown,
-): { key: "game" | "subscriber"; permille: number; amount: number | null }[] {
+): { key: MultiplierKey; permille: number; amount: number | null }[] {
   const multipliers = visibleMultipliers(breakdown);
-  const exact = multipliers.length === 1;
+  // The booster's own XP is reported exactly; what's left is the game and
+  // subscriber multipliers', exact only when one of them is in play.
+  const booster = breakdown.boosterXp ?? 0;
+  const others = multipliers.filter((m) => m.key !== "booster");
+  const exact = others.length === 1;
   return multipliers.map((m) => ({
-    ...m,
-    amount: exact ? breakdown.total - breakdown.subtotal : null,
+    key: m.key,
+    permille: m.permille,
+    amount:
+      m.key === "booster"
+        ? (m.boosterXp ?? null)
+        : exact
+          ? breakdown.total - booster - breakdown.subtotal
+          : null,
   }));
 }
 
