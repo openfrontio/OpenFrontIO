@@ -79,6 +79,7 @@ export enum GameMapType {
   Italia = "Italia", // map-generator/assets/maps/italia/info.json
   Japan = "Japan", // map-generator/assets/maps/japan/info.json
   JuanDeFucaStrait = "Juan De Fuca Strait", // map-generator/assets/maps/juandefucastrait/info.json
+  Jupiter = "Jupiter", // map-generator/assets/maps/jupiter/info.json
   Korea = "Korea", // map-generator/assets/maps/korea/info.json
   Labyrinth = "Labyrinth", // map-generator/assets/maps/labyrinth/info.json
   LasVegasStrip = "Las Vegas Strip", // map-generator/assets/maps/lasvegasstrip/info.json
@@ -1829,6 +1830,20 @@ export const maps: readonly MapInfo[] = [
     location: { lat: 48.3, lon: -124 },
   },
   {
+    id: "Jupiter",
+    type: GameMapType.Jupiter,
+    translationKey: "map.jupiter",
+    categories: ["cosmic"],
+    defaultNationCount: 21,
+    themes: ["space"],
+    layers: [
+      { id: "jupiterland", placement: "land", nukeable: true },
+      { id: "jupiterwater", placement: "water" },
+    ],
+    author: "Patrick Plays Badly",
+    descriptionKey: "map_description.jupiter",
+  },
+  {
     id: "Korea",
     type: GameMapType.Korea,
     translationKey: "map.korea",
@@ -2936,6 +2951,10 @@ export const maps: readonly MapInfo[] = [
     categories: ["world", "fictional"],
     defaultNationCount: 93,
     themes: ["under_ocean"],
+    layers: [
+      { id: "landinverted", placement: "land", nukeable: true },
+      { id: "waterinverted", placement: "water" },
+    ],
     author: "Patrick Plays Badly",
     descriptionKey: "map_description.worldinverted",
   },
