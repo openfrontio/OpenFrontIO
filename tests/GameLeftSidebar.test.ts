@@ -167,9 +167,9 @@ describe("GameLeftSidebar", () => {
 
     const aside = () => sidebar.querySelector("aside")!;
     const offsetMargin =
-      "max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px))]";
+      "max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
     const offsetHeight =
-      "max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px))]";
+      "max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px)-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
     expect(aside().classList).not.toContain(offsetMargin);
     expect(aside().classList).not.toContain(offsetHeight);
     expect(aside().style.marginTop).toBe("");
@@ -674,7 +674,7 @@ describe("GameLeftSidebar", () => {
     await sidebar.updateComplete;
     const columns = button("columns");
     expect(columns?.getAttribute("aria-label")).toBe(
-      translateText("leaderboard.configure_columns"),
+      translateText("leaderboard.settings"),
     );
     expect(columns?.getAttribute("aria-haspopup")).toBe("dialog");
     expect(columns?.getAttribute("aria-expanded")).toBe("false");
@@ -862,7 +862,9 @@ describe("GameLeftSidebar", () => {
     };
     const menu = () => document.body.querySelector("[data-column-menu]");
     const firstBox = () =>
-      menu()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      menu()?.querySelector<HTMLInputElement>(
+        '[data-column-section] input[type="checkbox"]',
+      );
 
     // The keyboard is on the gold header.
     const gold = sort("gold");
@@ -1228,5 +1230,53 @@ describe("GameLeftSidebar", () => {
     );
 
     sidebar.remove();
+  });
+});
+
+describe("GameLeftSidebar table refresh", () => {
+  it("refreshes the tables once the browser is idle, not in the tick", async () => {
+    const idle: { run: () => void; timeout?: number }[] = [];
+    vi.stubGlobal(
+      "requestIdleCallback",
+      (run: () => void, options?: { timeout?: number }) => {
+        idle.push({ run, timeout: options?.timeout });
+        return idle.length;
+      },
+    );
+    const sidebar = new GameLeftSidebar();
+    try {
+      sidebar.game = ffaGame();
+      sidebar.eventBus = new EventBus();
+      document.body.append(sidebar);
+      sidebar.init();
+      await sidebar.updateComplete;
+      const playerStats = sidebar.querySelector("player-stats") as PlayerStats;
+      const teamStats = sidebar.querySelector("team-stats") as TeamStats;
+      const playerRefresh = vi.spyOn(playerStats, "refresh");
+      const teamRefresh = vi.spyOn(teamStats, "refresh");
+
+      sidebar.tick();
+      // A second tick before the browser is idle asks for no second refresh.
+      sidebar.tick();
+      expect(playerRefresh).not.toHaveBeenCalled();
+      expect(idle).toHaveLength(1);
+      // It waits a little, never a whole refresh period.
+      expect(idle[0].timeout).toBeLessThan(1000);
+
+      idle[0].run();
+      expect(playerRefresh).toHaveBeenCalledTimes(1);
+      expect(teamRefresh).toHaveBeenCalledTimes(1);
+
+      sidebar.tick();
+      expect(idle).toHaveLength(2);
+
+      // Off the page by the time the browser is idle: nothing to refresh.
+      sidebar.remove();
+      idle[1].run();
+      expect(playerRefresh).toHaveBeenCalledTimes(1);
+    } finally {
+      sidebar.remove();
+      vi.unstubAllGlobals();
+    }
   });
 });

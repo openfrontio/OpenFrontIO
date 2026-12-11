@@ -70,6 +70,7 @@ import {
   consumeCreatorCodePath,
   resumePendingCreatorCode,
 } from "./CreatorCode";
+import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { desktopPresence, type PresencePayload } from "./DesktopPresence";
 import { subscribeDesktopSessionRecovery } from "./DesktopSessionRecovery";
 import {
@@ -93,11 +94,12 @@ import {
 } from "./GameModeSelector";
 import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
+import { reportStalePages } from "./GraphicsCrashMarker";
 import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
 import "./HomepagePromos";
-import type { HomepagePromos } from "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
@@ -183,7 +185,10 @@ import {
 import "./UserMeBroadcast";
 import { loadExperiments } from "./Experiments";
 import { classicReplayHref } from "./replay/ReplayEntry";
-import { parseReplayViewerHash } from "./replay/ReplayViewerRoute";
+import {
+  parseReplayViewerFollow,
+  parseReplayViewerHash,
+} from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
 import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
@@ -206,6 +211,7 @@ import {
   installSafariPinchZoomBlocker,
 } from "./utilities/DisableSafariPinchZoom";
 import { playerProfileRouteArgs } from "./utilities/PlayerProfileUrl";
+import { applyReducedMotion } from "./utilities/ReducedMotion";
 import {
   apexPathFor,
   currentPagePath,
@@ -455,11 +461,9 @@ class Client {
     // URL, so take the value while it is still the URL we were served at.
     // See PagePin.ts.
     capturePagePin();
-    document.documentElement.style.setProperty(
-      "--hud-opacity",
-      String(this.userSettings.hudOpacity()),
-    );
+    applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
+    applyReducedMotion(this.userSettings);
 
     flushReloadToast();
 
@@ -550,6 +554,14 @@ class Client {
     modalRouter.register("leaderboard", {
       tag: "leaderboard-modal",
       pageId: "page-leaderboard",
+    });
+    modalRouter.register("scenarios", {
+      tag: "scenario-browser-modal",
+      pageId: "page-scenarios",
+    });
+    modalRouter.register("scenario-editor", {
+      tag: "scenario-editor-modal",
+      pageId: "page-scenario-editor",
     });
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
@@ -900,6 +912,7 @@ class Client {
       refreshUserMe: broadcastFreshUserMe,
     });
     setPurchaseAccountRefresh(broadcastFreshUserMe);
+    crowdControl().resume();
     // Before the first userMeResponse below, which starts the first drain.
     watchPlayPurchases();
 
@@ -1312,6 +1325,7 @@ class Client {
           return;
         }
         if (replayViewerID !== null) void this.openReplayViewer(replayViewerID);
+        else if (scenarioEditor!.draft === null) this.openScenarioEditorModal();
         else void this.openScenarioEditor(scenarioEditor!.draft);
         return;
       }
@@ -1469,6 +1483,7 @@ class Client {
       "change-username-modal",
       "subscription-modal",
       "lang-selector",
+      "scenario-editor-modal",
       "homepage-promos",
     ].forEach((tag) => {
       const modal = document.querySelector(tag) as HTMLElement & {
@@ -1521,6 +1536,7 @@ class Client {
     setInGameSignal(true);
     const viewer = new ReplayViewer();
     viewer.gameID = gameID;
+    viewer.follow = parseReplayViewerFollow(window.location.hash);
     document.body.appendChild(viewer);
   }
 
@@ -1543,11 +1559,6 @@ class Client {
     this.loadedHostModal()?.closeWithoutLeaving();
     this.loadedJoinModal()?.closeWithoutLeaving();
     this.closeMenu();
-    // close() keeps a lobby's bottom rail for the spawn phase, which the
-    // page never reaches.
-    (
-      document.querySelector("homepage-promos") as HomepagePromos | null
-    )?.destroyBottomRail?.();
     // Closing a modal the router opened clears the hash. Put the page's
     // back, so a reload opens it again.
     if (window.location.hash !== hash) {
@@ -1560,10 +1571,25 @@ class Client {
   }
 
   /**
-   * Replace the menu with the scenario editor. Leaving it reloads the page,
-   * like leaving the replay viewer.
+   * `#scenario-editor`, the editor's start screen before the modal took it
+   * over (an older link, a bookmark), opens the modal.
    */
-  private async openScenarioEditor(draft: string | null): Promise<void> {
+  private openScenarioEditorModal(): void {
+    history.replaceState(
+      history.state,
+      "",
+      window.location.pathname +
+        window.location.search +
+        "#modal=scenario-editor",
+    );
+    modalRouter.routeFromHash();
+  }
+
+  /**
+   * Replace the menu with the scenario editor on a draft. Leaving it reloads
+   * the page, like leaving the replay viewer.
+   */
+  private async openScenarioEditor(draft: string): Promise<void> {
     // Both popstate and hashchange can get here; only the first opens it.
     if (this.scenarioEditor !== null) return;
     const request = { draftId: draft };
@@ -1576,13 +1602,9 @@ class Client {
       console.error("scenario editor failed to load:", err);
       if (this.scenarioEditor !== request) return;
       this.scenarioEditor = null;
-      // Drop the hash, so opening the editor again retries the load.
+      // Back to the modal, so opening the draft again retries the load.
       if (parseScenarioEditorHash(window.location.hash) !== null) {
-        history.replaceState(
-          null,
-          "",
-          window.location.pathname + window.location.search,
-        );
+        this.openScenarioEditorModal();
       }
       void showInGameAlert(translateText("scenario_editor.load_failed"));
       return;
@@ -1604,14 +1626,15 @@ class Client {
 
   /**
    * The URL changed under the editor. As for the replay viewer: another
-   * draft reloads the page, anything else goes home.
+   * draft, or a modal (Back to the editor's), reloads the page, anything
+   * else goes home.
    */
   private leaveScenarioEditor(): void {
     const route = parseScenarioEditorHash(window.location.hash);
     // The second of the two events that opened it, or the hash the editor
     // set for the draft it opened.
     if (route !== null && route.draft === this.scenarioEditor?.draftId) return;
-    if (route !== null) {
+    if (route !== null || modalRouter.isHashRouted()) {
       window.location.reload();
     } else {
       window.location.href = homeHref();
@@ -1687,7 +1710,8 @@ class Client {
     // So does the scenario editor.
     const scenarioEditor = parseScenarioEditorHash(hash);
     if (scenarioEditor !== null) {
-      await this.openScenarioEditor(scenarioEditor.draft);
+      if (scenarioEditor.draft === null) this.openScenarioEditorModal();
+      else await this.openScenarioEditor(scenarioEditor.draft);
       return;
     }
 
@@ -2812,6 +2836,7 @@ const bootstrap = () => {
   // First, so the error hooks are in place for everything below. No-op
   // without a collector URL (see Telemetry.ts); never awaited.
   void initTelemetry();
+  void reportStalePages();
 
   // Prevent Safari's page-level pinch-zoom, which ignores `user-scalable=no`
   // on iOS and can softlock the HUD. See issue #2330.
@@ -2835,6 +2860,13 @@ const bootstrap = () => {
   // Hides every .no-game-portal element on CrazyGames and Poki (styles.css).
   if (gamePortal.isOnGamePortal()) {
     document.documentElement.classList.add("game-portal");
+  }
+  // Poki shows its pill (a back button) over the game on touch devices.
+  if (
+    gamePortal.name() === "poki" &&
+    window.matchMedia("(pointer: coarse)").matches
+  ) {
+    document.documentElement.classList.add("poki-pill");
   }
 
   // Populate the portal account buttons once the nav/top-bar have rendered

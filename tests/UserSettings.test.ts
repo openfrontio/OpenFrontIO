@@ -138,6 +138,28 @@ describe("UserSettings lobby start alerts", () => {
   });
 });
 
+describe("UserSettings notifications size", () => {
+  beforeEach(resetUserSettingsState);
+
+  it("defaults to automatic and round-trips a chosen size", () => {
+    const settings = new UserSettings();
+    expect(settings.notificationScale()).toBeNull();
+
+    settings.setNotificationScale(2.5);
+    expect(new UserSettings().notificationScale()).toBe(2.5);
+    expect(localStorage.getItem("settings.notificationScale")).toBe("2.5");
+
+    settings.setNotificationScale(null);
+    expect(new UserSettings().notificationScale()).toBeNull();
+    expect(localStorage.getItem("settings.notificationScale")).toBe("auto");
+  });
+
+  it("falls back to automatic for malformed storage", () => {
+    localStorage.setItem("settings.notificationScale", "big");
+    expect(new UserSettings().notificationScale()).toBeNull();
+  });
+});
+
 describe("UserSettings cosmetic loadouts", () => {
   beforeEach(resetUserSettingsState);
 

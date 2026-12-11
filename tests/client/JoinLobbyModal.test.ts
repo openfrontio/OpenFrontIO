@@ -843,6 +843,117 @@ describe("JoinLobbyModal lobby_store test", () => {
   });
 });
 
+describe("JoinLobbyModal opened from a lobby card", () => {
+  const PREVIEW = "[data-test-map-preview]";
+  const SPINNER = ".animate-spin";
+  const LOBBY = "ABCD1234";
+
+  // What a public lobby card hands over: the config and a head count, but no
+  // roster of names.
+  const cardInfo = (numClients: number) => ({
+    gameID: LOBBY,
+    numClients,
+    startsAt: Date.now() + 30_000,
+    gameConfig: {
+      gameMap: GameMapType.Africa,
+      gameType: GameType.Public,
+      gameMode: GameMode.FFA,
+      difficulty: Difficulty.Easy,
+      maxPlayers: 20,
+      disabledUnits: [],
+      infiniteGold: true,
+    },
+  });
+
+  function openedModal(info?: ReturnType<typeof cardInfo>) {
+    const modal = new JoinLobbyModal();
+    const m = modal as any;
+    m.startLobbyUpdates = vi.fn();
+    m.loadNationCount = vi.fn();
+    m.startTrackingLobby(LOBBY, info);
+    return m;
+  }
+
+  function renderBody(m: any): HTMLElement {
+    const container = document.createElement("div");
+    render(m.renderBody() as never, container);
+    return container;
+  }
+
+  it("shows the map and settings straight away, with a spinner for the players", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.querySelector(`${PREVIEW} img`)?.getAttribute("src")).toContain(
+      "maps/africa/thumbnail.webp",
+    );
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("shows the card's player count instead of 0", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.textContent).toContain("7/20");
+  });
+
+  it("keeps the full spinner when there is no card, as in a URL join", () => {
+    const body = renderBody(openedModal());
+
+    expect(body.querySelector(PREVIEW)).toBeNull();
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("counts seats from the roster, not the card, once the roster arrives", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.isConnecting = false;
+    m.updateFromLobby({
+      ...cardInfo(7),
+      clients: [
+        { clientID: "c1", username: "Alice" },
+        { clientID: "c2", username: "Bob" },
+        { clientID: "c3", username: "Watcher", spectator: true },
+      ],
+    });
+    const body = renderBody(m);
+
+    expect(body.textContent).toContain("2/20");
+    expect(body.querySelector(SPINNER)).toBeNull();
+  });
+
+  // A host-set numeric nation count is only "non-default" relative to the map's
+  // nation list. Until that loads, no Nations tag may be shown.
+  it("shows no false Nations tag while the map's nation count is unknown", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    expect(m.nationCount).toBeNull();
+    expect(renderBody(m).textContent).not.toContain(
+      translateText("game_settings.nations"),
+    );
+  });
+
+  it("shows the Nations tag once the count is known and differs", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    m.nationCount = 40;
+
+    expect(renderBody(m).textContent).toContain(
+      translateText("game_settings.nations"),
+    );
+  });
+
+  it("does not carry a card's count into the next lobby", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.startTrackingLobby("EFGH5678");
+
+    expect(m.previewPlayerCount).toBeNull();
+  });
+});
+
 describe("JoinLobbyModal clan overflow spectate toggle", () => {
   afterEach(() => {
     vi.restoreAllMocks();
