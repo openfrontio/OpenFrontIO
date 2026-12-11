@@ -1173,8 +1173,8 @@ describe("ui tests", () => {
 
 describe("store analytics are untouched by a refetch", () => {
   it("never counts the flash card's impression twice in one page view", async () => {
-    const send = vi.fn();
-    const tracker = new StoreTracker({ send });
+    const track = vi.fn();
+    const tracker = new StoreTracker({ events: { track, flush: vi.fn() } });
     tracker.beginPageView();
     const placement = { kind: "flash" } as const;
 
@@ -1212,15 +1212,10 @@ describe("store analytics are untouched by a refetch", () => {
     await vi.advanceTimersByTimeAsync(1000);
     tracker.click("flag:skull_candle", placement);
 
-    tracker.flush();
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toEqual({
-      platform: "web",
-      events: [
-        { type: "impression", item: "flag:skull_candle", placement },
-        { type: "click", item: "flag:skull_candle", placement },
-      ],
-    });
+    expect(track.mock.calls.map((c) => c[0])).toEqual([
+      { event: "item_impression", item: "flag:skull_candle", placement },
+      { event: "item_click", item: "flag:skull_candle", placement },
+    ]);
     // The exposure went once, on its own trigger.
     expect(exposureBodies()).toHaveLength(1);
     tracker.dispose();
