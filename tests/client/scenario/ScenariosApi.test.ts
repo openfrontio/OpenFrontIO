@@ -26,6 +26,7 @@ import {
   createScenario,
   createScenarioDraft,
   downloadScenarioBundle,
+  downloadVersionDocument,
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
@@ -36,6 +37,7 @@ import {
   reportScenario,
   saveScenarioDocument,
   ScenarioSaver,
+  uploadVersionDocument,
 } from "../../../src/client/scenario/ScenariosApi";
 
 const SCENARIO = {
@@ -180,6 +182,45 @@ describe("ScenariosApi", () => {
     expect(init.body).toBeInstanceOf(Uint8Array);
     expect(JSON.parse(gunzipSync(init.body).toString())).toEqual(
       serializeScenarioDocument(doc),
+    );
+  });
+
+  it("creates a remix naming the version it remixes", async () => {
+    fetchMock.mockResolvedValue(json(SCENARIO, 201));
+    await createScenario(
+      { name: "Islands", description: "" },
+      { scenarioId: "Other1234", version: 2 },
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: "Islands",
+      description: "",
+      remixedFrom: { scenarioId: "Other1234", version: 2 },
+    });
+  });
+
+  it("stores a published version's document gzipped", async () => {
+    fetchMock.mockResolvedValue(json({ ...VERSION, hasDocument: true }));
+    const doc = newScenarioDocument("Islands", 100, 100);
+
+    await expect(uploadVersionDocument(SCENARIO.id, 3, doc)).resolves.toEqual({
+      ...VERSION,
+      hasDocument: true,
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(
+      `https://api.test/scenarios/${SCENARIO.id}/versions/3/document`,
+    );
+    expect(init.method).toBe("PUT");
+    expect(init.headers.Authorization).toBe("Bearer test-jwt");
+    expect(init.headers["Content-Type"]).toBe("application/gzip");
+    expect(init.body).toBeInstanceOf(Uint8Array);
+    expect(JSON.parse(gunzipSync(init.body).toString())).toEqual(
+      serializeScenarioDocument(doc),
+    );
+
+    fetchMock.mockResolvedValue(json({ reason: "already stored" }, 409));
+    await expect(uploadVersionDocument(SCENARIO.id, 3, doc)).resolves.toBe(
+      "conflict",
     );
   });
 
@@ -405,6 +446,60 @@ describe("ScenariosApi", () => {
       await expect(getPublishedScenario(SCENARIO.id)).resolves.toEqual(DETAIL);
       expect(fetchMock.mock.calls[0][0]).toBe(
         `https://api.test/scenarios/${SCENARIO.id}`,
+      );
+    });
+
+    it("reads what a version remixes, and which can be remixed", async () => {
+      const detail = {
+        ...DETAIL,
+        versions: [{ ...VERSION, hasDocument: true }],
+        remixedFrom: { id: "Other1234", version: 2, name: "Atlantis" },
+      };
+      fetchMock.mockResolvedValue(json(detail));
+      await expect(getPublishedScenario(SCENARIO.id)).resolves.toEqual(detail);
+    });
+
+    it("downloads a version's document to remix, without a session", async () => {
+      const doc = newScenarioDocument("Islands", 100, 100);
+      doc.terrain[5] = land(4);
+      fetchMock.mockResolvedValue(
+        new Response(gzipSync(JSON.stringify(serializeScenarioDocument(doc)))),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toEqual(
+        doc,
+      );
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        `https://api.test/scenarios/${SCENARIO.id}/versions/3/document`,
+      );
+      expect(init?.headers?.Authorization).toBeUndefined();
+    });
+
+    it("reads a version without a document as null", async () => {
+      fetchMock.mockResolvedValue(
+        json({ reason: "No document for this version" }, 404),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBeNull();
+    });
+
+    it("refuses a version's document that isn't one, or is too large", async () => {
+      for (const body of [
+        new Uint8Array([1, 2, 3]),
+        gzipSync("not json"),
+        gzipSync(JSON.stringify({ format: 2 })),
+      ]) {
+        fetchMock.mockResolvedValue(new Response(body));
+        await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBe(
+          "request_failed",
+        );
+      }
+      fetchMock.mockResolvedValue(
+        new Response(new Uint8Array([1]), {
+          headers: { "Content-Length": String(64 * 1024 * 1024 + 1) },
+        }),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBe(
+        "too_large",
       );
     });
 

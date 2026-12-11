@@ -5,6 +5,8 @@ const api = vi.hoisted(() => ({
   listPublishedScenarios: vi.fn(),
   getPublishedScenario: vi.fn(),
   reportScenario: vi.fn(),
+  downloadVersionDocument: vi.fn(),
+  createScenario: vi.fn(),
 }));
 vi.mock(
   "../../../src/client/scenario/ScenariosApi",
@@ -26,6 +28,8 @@ vi.mock("../../../src/client/UserMeBroadcast", () => ({
 }));
 
 import type { PlayScenarioRequest } from "../../../src/client/scenario/BrowserPick";
+import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocument";
+import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
 // A value import, so the module loads and the custom element registers.
 import {
   SCENARIO_DLC_URL,
@@ -47,6 +51,22 @@ function published(n: number, extra: object = {}) {
     nations: 12,
     playableNations: 12,
     players: 3,
+    ...extra,
+  };
+}
+
+/** What GET /scenarios/:id answers for published(n): its versions 1 and 2. */
+function detailOf(n: number, extra: object = {}, latest: object = {}) {
+  return {
+    id: published(n).id,
+    name: `Scenario ${n}`,
+    description: `About ${n}`,
+    createdAt: "",
+    versions: [
+      { version: 1, kinds: ["scenario"], hasDocument: true },
+      { version: 2, kinds: ["scenario"], hasDocument: true, ...latest },
+    ],
+    remixedFrom: null,
     ...extra,
   };
 }
@@ -103,6 +123,8 @@ describe("<scenario-browser-modal>", () => {
     userMe.last = entitled;
     api.listPublishedScenarios.mockResolvedValue([published(1), published(2)]);
     api.listMyScenarios.mockResolvedValue([]);
+    api.getPublishedScenario.mockResolvedValue("not_found");
+    history.replaceState(null, "", "/");
   });
 
   afterEach(() => {
@@ -436,6 +458,82 @@ describe("<scenario-browser-modal>", () => {
       ).toBe(shown);
     });
 
+    it("credits the version it remixes", async () => {
+      api.getPublishedScenario.mockResolvedValue(
+        detailOf(1, {
+          remixedFrom: { id: "Other1234", version: 3, name: "Atlantis" },
+        }),
+      );
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+
+      expect(el.querySelector("[data-remixed-from]")?.textContent).toContain(
+        "scenario_browser.remixed_from",
+      );
+    });
+
+    it("remixes the version shown into a new draft, and opens it", async () => {
+      const doc = newScenarioDocument("Scenario 1", 100, 100);
+      api.getPublishedScenario.mockResolvedValue(detailOf(1));
+      api.downloadVersionDocument.mockResolvedValue(doc);
+      api.createScenario.mockResolvedValue({ id: "Remix12345" });
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      expect(el.querySelector("[data-remixed-from]")).toBeNull();
+      await click(el, "[data-remix]");
+
+      expect(api.downloadVersionDocument).toHaveBeenCalledWith(
+        published(1).id,
+        2,
+      );
+      expect(api.createScenario).toHaveBeenCalledWith(doc.meta, {
+        scenarioId: published(1).id,
+        version: 2,
+      });
+      expect(takeNewDraft("Remix12345")?.doc).toBe(doc);
+      expect(location.hash).toBe("#scenario-editor=Remix12345");
+    });
+
+    it("says when a remix fails, and stays", async () => {
+      api.getPublishedScenario.mockResolvedValue(detailOf(1));
+      api.downloadVersionDocument.mockResolvedValue("request_failed");
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      await click(el, "[data-remix]");
+
+      expect(el.querySelector("[data-remix-error]")?.textContent).toContain(
+        "scenario_browser.remix_failed",
+      );
+      expect(api.createScenario).not.toHaveBeenCalled();
+
+      api.downloadVersionDocument.mockResolvedValue(
+        newScenarioDocument("Scenario 1", 100, 100),
+      );
+      api.createScenario.mockResolvedValue("limit");
+      await click(el, "[data-remix]");
+      expect(el.querySelector("[data-remix-error]")?.textContent).toContain(
+        "scenario_editor.error_limit",
+      );
+      expect(location.hash).not.toContain("scenario-editor");
+    });
+
+    it("offers no remix of a version without a document, or without the DLC", async () => {
+      api.getPublishedScenario.mockResolvedValue(
+        detailOf(1, {}, { hasDocument: false }),
+      );
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      expect(el.querySelector("[data-play-solo]")).not.toBeNull();
+      expect(el.querySelector("[data-remix]")).toBeNull();
+
+      api.getPublishedScenario.mockResolvedValue(detailOf(1));
+      userMe.last = notEntitled;
+      const locked = await browser();
+      await click(locked, "[data-scenario-id]");
+      expect(locked.querySelector("[data-dlc-offer]")).not.toBeNull();
+      expect(locked.querySelector("[data-remix]")).toBeNull();
+    });
+
     it("goes back to the list", async () => {
       const el = await browser();
       await click(el, "[data-scenario-id]");
@@ -454,6 +552,7 @@ describe("<scenario-browser-picker>", () => {
     userMe.last = entitled;
     api.listPublishedScenarios.mockResolvedValue([published(1)]);
     api.listMyScenarios.mockResolvedValue([]);
+    api.getPublishedScenario.mockResolvedValue(detailOf(1));
     history.replaceState(null, "", "/");
   });
 
@@ -479,6 +578,7 @@ describe("<scenario-browser-picker>", () => {
     await click(el, "[data-scenario-id]");
     expect(el.querySelector("[data-play-solo]")).toBeNull();
     expect(el.querySelector("[data-host]")).toBeNull();
+    expect(el.querySelector("[data-remix]")).toBeNull();
     await click(el, "[data-select]");
 
     expect(picks).toEqual([

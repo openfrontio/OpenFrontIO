@@ -67,6 +67,8 @@ export const ScenarioVersionSchema = z.object({
   createdAt: z.string(),
   /** What the version plays as ("scenario", "map"); absent from older APIs. */
   kinds: z.array(z.string()).optional(),
+  /** Whether its document is stored, so it can be remixed. */
+  hasDocument: z.boolean().optional(),
 });
 export type ScenarioVersion = z.infer<typeof ScenarioVersionSchema>;
 
@@ -106,6 +108,11 @@ const ScenarioDetailSchema = z.object({
   description: z.string(),
   createdAt: z.string(),
   versions: z.array(ScenarioVersionSchema).min(1),
+  /** The version it was remixed from, while that one is public. */
+  remixedFrom: z
+    .object({ id: ID, version: z.int().positive(), name: z.string() })
+    .nullable()
+    .optional(),
 });
 export type ScenarioDetail = z.infer<typeof ScenarioDetailSchema>;
 
@@ -114,6 +121,17 @@ export type ScenarioDetail = z.infer<typeof ScenarioDetailSchema>;
  * publish (SCENARIO_BUNDLE_MAX_BYTES there).
  */
 export const MAX_BUNDLE_DOWNLOAD_BYTES = 90 * 1024 * 1024;
+
+/**
+ * The largest gzipped document a client downloads to remix: what the API
+ * takes (SCENARIO_DOCUMENT_MAX_BYTES there).
+ */
+const MAX_DOCUMENT_DOWNLOAD_BYTES = 64 * 1024 * 1024;
+/**
+ * How far another player's document may inflate. A gzip bomb stops here;
+ * a document the editor writes is far smaller.
+ */
+const MAX_DOCUMENT_BYTES = 256 * 1024 * 1024;
 
 async function authedFetch(path: string, init?: RequestInit) {
   return fetch(`${getApiBase()}${path}`, {
@@ -275,55 +293,115 @@ export async function downloadScenarioBundle(
       `${getApiBase()}${path(id)}/versions/${version}/bundle`,
     );
     if (!res.ok) return await errorFor(res);
-    const length = Number(res.headers.get("Content-Length"));
-    if (length > MAX_BUNDLE_DOWNLOAD_BYTES) {
-      void res.body?.cancel().catch(() => {});
-      return "too_large";
-    }
-    if (res.body === null) return new Uint8Array(0);
-    // Content-Length can be missing or wrong, so the cap holds while it
-    // streams rather than after the whole body is in memory.
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > MAX_BUNDLE_DOWNLOAD_BYTES) {
-        void reader.cancel().catch(() => {});
-        return "too_large";
-      }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.length;
-    }
-    return bytes;
+    return await readCapped(res, MAX_BUNDLE_DOWNLOAD_BYTES);
   } catch (err) {
     console.warn("downloadScenarioBundle: request failed", err);
     return "request_failed";
   }
 }
 
-/** Creates an empty draft named as the document is. */
+/** The response's body, or too_large past `max` bytes. */
+async function readCapped(
+  res: Response,
+  max: number,
+): Promise<Uint8Array | "too_large"> {
+  const length = Number(res.headers.get("Content-Length"));
+  if (length > max) {
+    void res.body?.cancel().catch(() => {});
+    return "too_large";
+  }
+  if (res.body === null) return new Uint8Array(0);
+  // Content-Length can be missing or wrong, so the cap holds while it
+  // streams rather than after the whole body is in memory.
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      void reader.cancel().catch(() => {});
+      return "too_large";
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+/**
+ * The document a published version was exported from, to remix it: null if
+ * it has none (published before documents were stored), too_large past the
+ * caps, and request_failed if it isn't a document this build reads.
+ */
+export async function downloadVersionDocument(
+  id: string,
+  version: number,
+): Promise<ScenarioDocument | ScenarioApiError | "too_large" | null> {
+  let gzipped: Uint8Array | "too_large";
+  try {
+    const res = await fetch(
+      `${getApiBase()}${path(id)}/versions/${version}/document`,
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) return await errorFor(res);
+    gzipped = await readCapped(res, MAX_DOCUMENT_DOWNLOAD_BYTES);
+  } catch (err) {
+    console.warn("downloadVersionDocument: request failed", err);
+    return "request_failed";
+  }
+  if (gzipped === "too_large") return gzipped;
+  try {
+    // Another player's upload, which the API doesn't check: capped, and
+    // parsed as the editor's own documents are.
+    const raw = await gunzipInBrowser(gzipped, MAX_DOCUMENT_BYTES);
+    return ScenarioDocumentSchema.parse(
+      JSON.parse(new TextDecoder().decode(raw)),
+    );
+  } catch (err) {
+    console.warn("downloadVersionDocument: not a document", err);
+    return "request_failed";
+  }
+}
+
+/**
+ * Creates an empty draft named as the document is; one that remixes a
+ * published version names it, and its page credits that version.
+ */
 export async function createScenario(
   meta: ScenarioDocument["meta"],
+  remixedFrom?: { scenarioId: string; version: number },
 ): Promise<OwnScenario | ScenarioApiError> {
   try {
     const res = await authedFetch("/scenarios", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: meta.name, description: meta.description }),
+      body: JSON.stringify({
+        name: meta.name,
+        description: meta.description,
+        remixedFrom,
+      }),
     });
     return await parse(res, OwnScenarioSchema, "limit");
   } catch (err) {
     console.warn("createScenario: request failed", err);
     return "request_failed";
   }
+}
+
+/**
+ * The document gzipped as the API stores it, serialised on the call (not
+ * after an await), so later edits don't go into it.
+ */
+function gzippedDocument(doc: ScenarioDocument): Promise<Uint8Array> {
+  const json = JSON.stringify(serializeScenarioDocument(doc));
+  return gzipInBrowser(new TextEncoder().encode(json));
 }
 
 /**
@@ -334,7 +412,7 @@ export async function saveScenarioDocument(
   id: string,
   doc: ScenarioDocument,
 ): Promise<OwnScenario | ScenarioApiError> {
-  const json = JSON.stringify(serializeScenarioDocument(doc));
+  const body = gzippedDocument(doc);
   const params = new URLSearchParams({
     name: doc.meta.name,
     description: doc.meta.description,
@@ -344,7 +422,7 @@ export async function saveScenarioDocument(
       method: "PUT",
       headers: { "Content-Type": "application/gzip" },
       // A Uint8Array body, so fetch sends the Content-Length the API needs.
-      body: (await gzipInBrowser(new TextEncoder().encode(json))) as BodyInit,
+      body: (await body) as BodyInit,
     });
     return await parse(res, OwnScenarioSchema);
   } catch (err) {
@@ -421,6 +499,29 @@ export async function publishScenarioVersion(
     return await parse(res, ScenarioVersionSchema);
   } catch (err) {
     console.warn("publishScenarioVersion: request failed", err);
+    return "request_failed";
+  }
+}
+
+/**
+ * Stores the document a version was published from, so other players can
+ * remix it: the copy exportScenario made the bundle from. Once per version.
+ */
+export async function uploadVersionDocument(
+  id: string,
+  version: number,
+  doc: ScenarioDocument,
+): Promise<ScenarioVersion | ScenarioApiError> {
+  const body = gzippedDocument(doc);
+  try {
+    const res = await authedFetch(`${path(id)}/versions/${version}/document`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/gzip" },
+      body: (await body) as BodyInit,
+    });
+    return await parse(res, ScenarioVersionSchema);
+  } catch (err) {
+    console.warn("uploadVersionDocument: request failed", err);
     return "request_failed";
   }
 }
