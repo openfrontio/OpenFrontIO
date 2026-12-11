@@ -290,6 +290,30 @@ describe("the scenario editor modal's drafts", () => {
     expect(drafts.open).toBe(true);
   });
 
+  it("lists them below the new scenario", async () => {
+    api.listMyScenarios.mockResolvedValue([
+      { id: "AbCd1234", name: "Mine", latestVersion: null },
+    ]);
+    const el = await mount();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-drafts]")).not.toBeNull(),
+    );
+    const drafts = el.querySelector("[data-drafts]")!;
+    const name = el.querySelector('input[maxlength="29"]')!;
+    expect(
+      name.compareDocumentPosition(drafts) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("keeps the imports under Advanced, collapsed", async () => {
+    const el = await mount();
+    const advanced = el.querySelector<HTMLDetailsElement>("[data-advanced]")!;
+    expect(advanced.open).toBe(false);
+    expect(advanced.querySelectorAll('input[type="file"]')).toHaveLength(2);
+    advanced.querySelector("summary")!.click();
+    expect(advanced.open).toBe(true);
+  });
+
   it("shows only the latest listing", async () => {
     let first!: (list: object[]) => void;
     api.listMyScenarios.mockReturnValueOnce(

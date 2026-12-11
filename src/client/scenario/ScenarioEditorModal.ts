@@ -47,10 +47,19 @@ const BUTTON =
 const INPUT =
   "rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm text-white";
 
+/** A collapsible section's title row; its arrow turns when the section opens. */
+const summary = (title: string) =>
+  html`<summary
+    class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
+  >
+    <span class="transition-transform group-open:rotate-90">▸</span>
+    ${title}
+  </summary>`;
+
 /**
- * The scenario editor's start (docs/ScenarioEditor.md): the account's
- * drafts, the ones kept in this browser, and a new scenario's name, size
- * and source. Opening or creating a draft moves the URL to it, and Main
+ * The scenario editor's start (docs/ScenarioEditor.md): a new scenario's
+ * name, size and source, then the account's drafts and the ones kept in
+ * this browser. Opening or creating a draft moves the URL to it, and Main
  * opens the full-page editor (ScenarioEditor) there.
  */
 @customElement("scenario-editor-modal")
@@ -320,19 +329,14 @@ export class ScenarioEditorModal extends BaseModal {
           ? html`<p class="text-sm text-red-400">${this.listError}</p>`
           : nothing
       }
-      ${this.renderDrafts()} ${this.renderLocalDrafts()} ${this.renderNew()}
+      ${this.renderNew()} ${this.renderDrafts()} ${this.renderLocalDrafts()}
     </div>`;
   }
 
   private renderDrafts() {
     if (this.drafts.length === 0) return nothing;
     return html`<details class="group" data-drafts>
-      <summary
-        class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
-      >
-        <span class="transition-transform group-open:rotate-90">▸</span>
-        ${translateText("scenario_editor.drafts")}
-      </summary>
+      ${summary(translateText("scenario_editor.drafts"))}
       <ul class="mt-2 flex flex-col gap-1">
         ${this.drafts.map(
           (d) => html`
@@ -510,41 +514,46 @@ export class ScenarioEditorModal extends BaseModal {
               </p>`
         }
       </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <label class=${fileButton}>
-          ${translateText("scenario_editor.create_from_heightmap")}
-          <input
-            type="file"
-            accept="image/png"
-            class="hidden"
-            ?disabled=${!canCreate}
-            @change=${(e: Event) =>
-              void this.createFromHeightmap(e.target as HTMLInputElement)}
-          />
-        </label>
-        <p class="w-full text-sm text-white/50">
-          ${translateText("scenario_editor.heightmap_hint", {
-            min: MIN_SIDE,
-            max: MAX_SIDE.toLocaleString(),
-          })}
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <label class=${fileButton}>
-          ${translateText("scenario_editor.import_file")}
-          <input
-            type="file"
-            accept=".json,application/json"
-            class="hidden"
-            ?disabled=${!canCreate}
-            @change=${(e: Event) =>
-              void this.createFromFile(e.target as HTMLInputElement)}
-          />
-        </label>
-        <p class="w-full text-sm text-white/50">
-          ${translateText("scenario_editor.import_file_hint")}
-        </p>
-      </div>
+      <details class="group" data-advanced>
+        ${summary(translateText("scenario_editor.advanced"))}
+        <div class="mt-3 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center gap-3">
+            <label class=${fileButton}>
+              ${translateText("scenario_editor.create_from_heightmap")}
+              <input
+                type="file"
+                accept="image/png"
+                class="hidden"
+                ?disabled=${!canCreate}
+                @change=${(e: Event) =>
+                  void this.createFromHeightmap(e.target as HTMLInputElement)}
+              />
+            </label>
+            <p class="w-full text-sm text-white/50">
+              ${translateText("scenario_editor.heightmap_hint", {
+                min: MIN_SIDE,
+                max: MAX_SIDE.toLocaleString(),
+              })}
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class=${fileButton}>
+              ${translateText("scenario_editor.import_file")}
+              <input
+                type="file"
+                accept=".json,application/json"
+                class="hidden"
+                ?disabled=${!canCreate}
+                @change=${(e: Event) =>
+                  void this.createFromFile(e.target as HTMLInputElement)}
+              />
+            </label>
+            <p class="w-full text-sm text-white/50">
+              ${translateText("scenario_editor.import_file_hint")}
+            </p>
+          </div>
+        </div>
+      </details>
       ${
         this.creating || this.leaving
           ? html`<p class="text-sm text-white/70" data-creating>

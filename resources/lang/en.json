@@ -3299,6 +3299,7 @@
   },
   "scenario_editor": {
     "add_nation": "Add nation",
+    "advanced": "Advanced",
     "allies": "Allies at the start",
     "allies_hint": "Allied when the game starts. The alliance lasts as long as one made in play, and can be renewed or broken.",
     "brush_size": "Brush radius: {value}",
