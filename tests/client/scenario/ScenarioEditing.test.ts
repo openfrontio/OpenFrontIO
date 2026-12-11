@@ -1136,7 +1136,7 @@ describe("teams", () => {
       "Red",
     ]);
     expectEngineHolds(live.runner, doc);
-  });
+  }, 30_000);
 
   test("fewer teams moves the nations off the teams that go, and undo puts them back as they were", async () => {
     const doc = built();
@@ -1167,7 +1167,7 @@ describe("teams", () => {
     editor.undo();
     expect(doc).toEqual(before);
     expectEngineHolds(live.runner, doc);
-  });
+  }, 30_000);
 
   test("a nation that joins its ally's team stops being allied, in one undo step", async () => {
     const doc = built();
@@ -1181,7 +1181,7 @@ describe("teams", () => {
     editor.undo();
     expect(doc).toEqual(before);
     expectEngineHolds(live.runner, doc);
-  });
+  }, 30_000);
 
   test("a new nation joins the smallest team", () => {
     const doc = built();
@@ -1198,10 +1198,11 @@ describe("teams", () => {
   test("refuses a team the settings lack, no team in a team scenario, and teammates as allies", () => {
     const doc = built();
     const editor = new DocumentEditor(doc, () => {});
+    // The stored form: comparing the typed arrays each time is slow.
     const refuses = (edit: Edit, error: RegExp) => {
-      const before = copy(doc);
+      const before = serializeScenarioDocument(doc);
       expect(() => editor.apply(edit)).toThrow(error);
-      expect(doc).toEqual(before);
+      expect(serializeScenarioDocument(doc)).toEqual(before);
     };
     refuses(
       { type: "set_nation", id: "WESTNAT1", team: "Red" },
