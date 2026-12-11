@@ -6,11 +6,16 @@
  * nations play and the structures and warships work.
  */
 
-import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
+import type {
+  EditorCommand,
+  ScenarioTeam,
+} from "@openfront/engine-api/EditorCommands";
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
+  ColoredTeams,
   CustomGameMap,
   GameMapSize,
+  GameMode,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import {
@@ -394,6 +399,71 @@ describe("starting warships", () => {
       expect(u.tile()).not.toBe(tile(x, y));
       expect(game.isWater(u.tile())).toBe(true);
     }
+  });
+});
+
+describe("a team scenario", () => {
+  const team = (id: string, team: ScenarioTeam | null): EditorCommand => ({
+    type: "set_nation",
+    id,
+    team,
+  });
+  const TEAMS = [
+    team("WESTNAT1", "Red"),
+    team("EASTNAT1", "Blue"),
+    team("NOLAND01", "Blue"),
+  ];
+
+  function teamStart(): GameStartInfo {
+    const start = editorStart();
+    start.config = {
+      ...start.config,
+      gameMode: GameMode.Team,
+      playerTeams: 2,
+    };
+    return start;
+  }
+
+  test("restores with its nations on their teams", async () => {
+    const { files, snapshot } = await exportScenario(
+      [...SCENARIO, ...TEAMS],
+      teamStart(),
+    );
+    const runner = await createGameRunnerFromSnapshot(
+      teamStart(),
+      snapshot,
+      undefined,
+      copy(files),
+      throwOnError,
+    );
+    const game = runner.game;
+    expect(game.teams()).toEqual([ColoredTeams.Bot, "Red", "Blue"]);
+    expect(game.player("WESTNAT1").team()).toBe("Red");
+    expect(game.player("EASTNAT1").team()).toBe("Blue");
+    expect(game.player("EASTNAT1").isOnSameTeam(game.player("NOLAND01"))).toBe(
+      true,
+    );
+  });
+
+  test("finalize refuses a nation on no team, or on one the game lacks", async () => {
+    await expect(
+      exportScenario(
+        [...SCENARIO, ...TEAMS.slice(1), team("WESTNAT1", "Green")],
+        teamStart(),
+      ),
+    ).rejects.toThrow(/WESTNAT1 is on team Green/);
+    await expect(
+      exportScenario(
+        [...SCENARIO, ...TEAMS, team("WESTNAT1", null)],
+        teamStart(),
+      ),
+    ).rejects.toThrow(/WESTNAT1 is on team null/);
+  });
+
+  test("finalize refuses a team in a free-for-all scenario", async () => {
+    await expect(exportScenario([...SCENARIO, ...TEAMS])).rejects.toThrow(
+      /WESTNAT1 is on team Red/,
+    );
   });
 });
 

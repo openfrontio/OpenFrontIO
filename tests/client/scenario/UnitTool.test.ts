@@ -54,6 +54,7 @@ function setup(): { doc: ScenarioDocument; editor: DocumentEditor } {
       troops: 1000,
       gold: 0,
       playable: false,
+      team: null,
     },
   });
   editor.apply({ type: "set_owner", tiles: west, owner: "WESTNAT1" });

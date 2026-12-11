@@ -104,6 +104,7 @@ function document3(): { doc: ScenarioDocument; editor: DocumentEditor } {
     troops: 1000,
     gold: 0,
     playable: true,
+    team: null,
   });
   editor.apply({ type: "add_nation", nation: nation("NORTH001", "North") });
   editor.apply({ type: "add_nation", nation: nation("SOUTH001", "South") });
