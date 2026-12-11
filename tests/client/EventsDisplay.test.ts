@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MessageType } from "@openfront/engine-api/game/GameTypes";
 import {
@@ -68,6 +68,7 @@ interface Feed {
   ): void;
   onDonateEvent(update: DonateEventUpdate): void;
   onDisplayMessageEvent(update: DisplayMessageUpdate): void;
+  events: { description: string; captureGroup?: unknown }[];
 }
 
 describe("events-display", () => {
@@ -139,6 +140,10 @@ describe("events-display", () => {
           "Received {gold} gold from {name}",
         "events_display.trade_ship_captured":
           "Your trade ship was captured by {name}",
+        "events_display.trade_ships_captured":
+          en.events_display.trade_ships_captured,
+        "events_display.other_players_count":
+          en.events_display.other_players_count,
         "events_display.unit_destroyed": "Your {unit} was destroyed",
       },
     });
@@ -522,6 +527,174 @@ describe("events-display", () => {
     );
   });
 
+  // An alliance card or the chat takes the room the feed has under the top
+  // HUD: its blocks get shorter with no row of their own coming.
+  describe("a block made shorter", () => {
+    let resized: () => void;
+    let observed: Element[];
+
+    beforeEach(() => {
+      observed = [];
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe(block: Element) {
+            observed.push(block);
+          }
+          disconnect() {
+            observed = [];
+          }
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const importantBlock = () =>
+      rowSaying("asked").closest<HTMLElement>(".important-events-container")!;
+    // jsdom lays nothing out: the block's content and its own height.
+    function layOut(block: HTMLElement, content: number, height: number) {
+      Object.defineProperty(block, "scrollHeight", {
+        configurable: true,
+        value: content,
+      });
+      Object.defineProperty(block, "clientHeight", {
+        configurable: true,
+        value: height,
+      });
+    }
+
+    it("keeps its newest rows in view", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      expect(observed).toContain(block);
+      layOut(block, 300, 100);
+      block.scrollTop = 200;
+      await advanceTo(2);
+
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(300);
+    });
+
+    it("stays where the player scrolled it", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      block.scrollTop = 50;
+      await advanceTo(2);
+
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(50);
+    });
+
+    it("stays where the player scrolled it since the last tick", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      block.scrollTop = 200;
+      await advanceTo(2);
+
+      // Scrolled up while the game is paused, then the window changes.
+      block.scrollTop = 50;
+      block.dispatchEvent(new Event("scroll"));
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(50);
+
+      // Back at the bottom: kept there again.
+      block.scrollTop = 240;
+      block.dispatchEvent(new Event("scroll"));
+      layOut(block, 300, 40);
+      resized();
+      expect(block.scrollTop).toBe(300);
+    });
+
+    it("keeps following when its own scroll is heard after it got shorter", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      // A browser keeps scrollTop between 0 and the content's end.
+      let top = 0;
+      Object.defineProperty(block, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = Math.max(
+            0,
+            Math.min(v, block.scrollHeight - block.clientHeight),
+          );
+        },
+      });
+      block.scrollTop = 200;
+      await advanceTo(2);
+      resized();
+      expect(block.scrollTop).toBe(200);
+
+      // The scroll event of that write arrives once the block is shorter.
+      layOut(block, 300, 60);
+      block.dispatchEvent(new Event("scroll"));
+      resized();
+      expect(block.scrollTop).toBe(240);
+    });
+
+    it("follows again when the player scrolls away and back to the bottom", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      const block = importantBlock();
+      layOut(block, 300, 100);
+      let top = 0;
+      Object.defineProperty(block, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = Math.max(
+            0,
+            Math.min(v, block.scrollHeight - block.clientHeight),
+          );
+        },
+      });
+      block.scrollTop = 200;
+      await advanceTo(2);
+      resized();
+      expect(block.scrollTop).toBe(200);
+
+      block.scrollTop = 50;
+      block.dispatchEvent(new Event("scroll"));
+      block.scrollTop = 200;
+      block.dispatchEvent(new Event("scroll"));
+
+      layOut(block, 300, 60);
+      resized();
+      expect(block.scrollTop).toBe(240);
+    });
+
+    it("follows the blocks as they come and go", async () => {
+      attackRequest("asked", 0);
+      await advanceTo(1);
+      expect(observed).toEqual([importantBlock()]);
+
+      feed().addEvent({
+        description: "expired",
+        type: MessageType.ALLIANCE_EXPIRED,
+        createdAt: 1,
+      });
+      await advanceTo(2);
+      const routineBlock = rowSaying("expired").closest(".events-container");
+      expect(observed).toEqual([routineBlock, importantBlock()]);
+    });
+  });
+
   describe("a row that goes", () => {
     const end = (row: HTMLElement, type = "animationend") =>
       row.dispatchEvent(new Event(type, { bubbles: true }));
@@ -805,6 +978,172 @@ describe("events-display", () => {
         (el) => el.textContent === "سارة",
       );
       expect(name?.getAttribute("dir")).toBe("auto");
+    });
+  });
+
+  // Pirates take trade ships in waves: one line counts them.
+  describe("captured trade ships", () => {
+    const strong = (row: HTMLElement) =>
+      [...row.querySelectorAll("strong")].map((el) => el.textContent);
+
+    function captured(at: number, by: number, ship = 100 + at) {
+      ticks = at;
+      feed().onDisplayMessageEvent({
+        type: GameUpdateType.DisplayEvent,
+        message: "events_display.trade_ship_captured",
+        messageType: MessageType.UNIT_DESTROYED,
+        playerID: ME,
+        // The engine's name is the real one; the line uses this viewer's.
+        params: { name: `Real${by}` },
+        unitID: ship,
+        focusPlayerID: by,
+      });
+    }
+
+    beforeEach(() => {
+      for (const id of [3, 4, 5]) players.set(id, player(id));
+    });
+
+    it("keeps a single capture's sentence", async () => {
+      captured(0, ENEMY);
+      await advanceTo(1);
+
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Your trade ship was captured by Player2",
+      );
+    });
+
+    it("counts captures on one line, naming who took the most first", async () => {
+      captured(0, 3);
+      captured(5, ENEMY);
+      captured(9, ENEMY);
+      await advanceTo(10);
+
+      expect(rows()).toHaveLength(1);
+      const row = rows()[0];
+      expect(row.textContent?.trim()).toBe(
+        "Lost 3 trade ships to Player2 and Player3",
+      );
+      expect(strong(row)).toEqual(["Player2", "Player3"]);
+      expect(row.textContent).not.toContain("Real");
+    });
+
+    it("names three capturers, and counts the rest past that", async () => {
+      captured(0, ENEMY);
+      captured(1, 3);
+      captured(2, 4);
+      await advanceTo(3);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Lost 3 trade ships to Player2, Player3, and Player4",
+      );
+
+      captured(4, 5);
+      captured(5, 5);
+      await advanceTo(6);
+      const row = rows()[0];
+      expect(row.textContent?.trim()).toBe(
+        "Lost 5 trade ships to Player5, Player2, and 2\u00a0others",
+      );
+      expect(strong(row)).toEqual(["Player5", "Player2"]);
+    });
+
+    it("stays while ships keep being taken, then starts over", async () => {
+      captured(0, ENEMY);
+      captured(60, ENEMY);
+      captured(120, 3);
+      await advanceTo(190);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent).toContain("Lost 3 trade ships");
+
+      // A row lives 80 ticks after the last capture.
+      await advanceTo(200);
+      expect(rows()).toHaveLength(0);
+
+      captured(210, 4);
+      await advanceTo(211);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Your trade ship was captured by Player4",
+      );
+    });
+
+    it("goes to whoever took the last ship", async () => {
+      captured(0, ENEMY);
+      captured(3, 3);
+      await advanceTo(4);
+
+      rows()[0].querySelector("button")!.click();
+      expect(goTo.map((e) => e.player.smallID())).toEqual([3]);
+    });
+
+    it("moves to the newest of the routine rows when a ship joins it", async () => {
+      captured(0, ENEMY);
+      for (const at of [1, 2, 3]) {
+        feed().addEvent({
+          description: `routine ${at}`,
+          type: MessageType.UNIT_DESTROYED,
+          createdAt: at,
+        });
+      }
+      captured(4, ENEMY);
+      await advanceTo(5);
+
+      const newest = rows()[rows().length - 1];
+      expect(newest.textContent).toContain("Lost 2 trade ships");
+    });
+
+    it("keeps a line ships keep joining when the feed is full", async () => {
+      captured(0, ENEMY);
+      for (let i = 0; i < 31; i++) {
+        feed().addEvent({
+          description: `routine ${i}`,
+          type: MessageType.UNIT_DESTROYED,
+          createdAt: 10,
+        });
+      }
+      captured(20, 3);
+      await advanceTo(21);
+      captured(22, 3);
+      await advanceTo(23);
+
+      const line = feed().events.find((e) => e.captureGroup !== undefined);
+      expect(line?.description).toBe(
+        "Lost 3 trade ships to Player3 and Player2",
+      );
+    });
+
+    it("joins the names as English while the sentence is still English", async () => {
+      const { translations: english } = langSelector as HTMLElement & {
+        translations: Record<string, string>;
+      };
+      Object.assign(langSelector, {
+        currentLang: "de",
+        translations: {},
+        defaultTranslations: english,
+      });
+      captured(0, ENEMY);
+      captured(1, 3);
+      captured(2, 4);
+      await advanceTo(3);
+
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Lost 3 trade ships to Player2, Player3, and Player4",
+      );
+    });
+
+    it("does not join a line from later in a replay", async () => {
+      replay = true;
+      captured(100, ENEMY);
+      await advanceTo(101);
+
+      // The viewer seeks back; a capture arrives before the feed ticks.
+      captured(50, 3);
+      await advanceTo(50);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent?.trim()).toBe(
+        "Your trade ship was captured by Player3",
+      );
     });
   });
 
@@ -1384,6 +1723,88 @@ describe("events-display", () => {
       expect(said('[aria-live="assertive"]')).toEqual([
         "Player2 - MIRV INBOUND",
       ]);
+    });
+  });
+
+  describe("bomb warnings", () => {
+    const threats = () =>
+      rows().filter((row) => row.dataset.threat !== undefined);
+    const mark = (row: HTMLElement) => row.querySelector("[data-threat-mark]");
+    const tint = (row: HTMLElement) => row.querySelector("[data-tint]");
+
+    function launch(id: number, type: MessageType) {
+      const key =
+        type === MessageType.NUKE_INBOUND
+          ? "events_display.atom_bomb_inbound"
+          : "events_display.hydrogen_bomb_inbound";
+      feed().addInboundMissile(bomb(id), key, `${key}_count`, type);
+    }
+
+    it("marks a bomb on its way and one that landed, and no other row", async () => {
+      launch(1, MessageType.NUKE_INBOUND);
+      launch(2, MessageType.HYDROGEN_BOMB_INBOUND);
+      feed().addInboundMissile(
+        bomb(3),
+        "events_display.mirv_inbound_alarm",
+        "events_display.mirv_inbound_alarm_count",
+        MessageType.MIRV_INBOUND,
+      );
+      feed().addEvent({
+        description: "landed",
+        type: MessageType.NUKE_DETONATED,
+        createdAt: 0,
+      });
+      feed().addEvent({
+        description: "naval",
+        type: MessageType.NAVAL_INVASION_INBOUND,
+        createdAt: 0,
+      });
+      feed().addEvent({
+        description: "broke",
+        type: MessageType.ALLIANCE_BROKEN,
+        createdAt: 0,
+      });
+      await advanceTo(1);
+
+      expect(rows()).toHaveLength(6);
+      expect(threats()).toEqual([
+        rowSaying("atom bomb inbound"),
+        rowSaying("hydrogen_bomb_inbound"),
+        rowSaying("landed"),
+      ]);
+      for (const row of threats()) {
+        expect(mark(row)).not.toBeNull();
+        expect(tint(row)).toBeNull();
+      }
+      // Yellow on its way, red once it landed.
+      expect(threats().map((row) => row.dataset.tone)).toEqual([
+        "warn",
+        "warn",
+        "fail",
+      ]);
+
+      // The MIRV keeps its alarm; the other rows keep their tint.
+      const mirv = rowSaying("MIRV INBOUND");
+      expect(mirv.dataset.threat).toBeUndefined();
+      expect(mirv.dataset.alarm).toBeDefined();
+      for (const text of ["naval", "broke"]) {
+        expect(mark(rowSaying(text))).toBeNull();
+        expect(tint(rowSaying(text))).not.toBeNull();
+      }
+    });
+
+    it("keeps the mark on a missile line, on the same element, as bombs join it", async () => {
+      launch(1, MessageType.HYDROGEN_BOMB_INBOUND);
+      await advanceTo(1);
+      const line = threats()[0];
+      const before = mark(line);
+
+      launch(2, MessageType.HYDROGEN_BOMB_INBOUND);
+      launch(3, MessageType.HYDROGEN_BOMB_INBOUND);
+      await advanceTo(2);
+
+      expect(threats()).toEqual([line]);
+      expect(mark(line)).toBe(before);
     });
   });
 });

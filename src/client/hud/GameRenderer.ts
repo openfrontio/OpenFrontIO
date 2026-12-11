@@ -21,6 +21,7 @@ import "../UserSettingModal";
 import type { UserSettingModal } from "../UserSettingModal";
 import { UserSettings } from "../UserSettings";
 import { GameView } from "../view";
+import { BottomHudTop } from "./BottomHudTop";
 import { FrameProfiler } from "./FrameProfiler";
 import { ActionableEvents } from "./layers/ActionableEvents";
 import { AlertFrame } from "./layers/AlertFrame";
@@ -374,6 +375,7 @@ export function createRenderer(
     gameRightSidebar,
     controlPanel,
     playerInfo,
+    new BottomHudTop(),
     winModal,
     newLobbyPrompt,
     replayPanel,

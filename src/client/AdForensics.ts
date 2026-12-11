@@ -2,9 +2,9 @@ import type { SlotRenderEndedEvent } from "./GoogleTag";
 
 const GAM_IFRAME_PREFIX = "google_ads_iframe_";
 const MAX_RENDERS = 30;
-// Every unit we load: gutter rails, header, bottom rail, the three in-game
-// units and the corner video.
-const UNITS_IN_REPORT = 8;
+// Every unit we load: gutter rails, header, the three in-game units and the
+// corner video.
+const UNITS_IN_REPORT = 7;
 // Measured on screen, so it must catch a 320x50 unit half off the edge
 // (8,000) while skipping the 1px strips bidder and ID-sync scripts leave
 // across the viewport (3,840 on a 4K screen).
@@ -135,7 +135,7 @@ function renderedIn(
       /^\d+$/.test(frame.id.slice(framePrefix.length));
     if (frames.some(isUnitFrame)) return { render, match: "path" };
   }
-  // Playwire reuses a unit's element (#pw-oop-bottom_rail) for every load,
+  // Playwire reuses a unit's element (#pw-oop-<unit>) for every load,
   // so the newest render into it may be an earlier load's.
   for (const render of newest) {
     const slotElement = document.getElementById(render.slotElementId);
@@ -180,7 +180,7 @@ export function creativeAttributes(
 }
 
 // The newest render of each unit, not the newest renders overall: the
-// in-game units render as the bottom rail goes, and would push it out.
+// in-game units render as the game starts, and would push the menu's out.
 function recentCreatives(): string {
   return newestRenders()
     .slice(0, UNITS_IN_REPORT)
@@ -206,8 +206,7 @@ export interface AdOnPage {
 
 /**
  * Visible, ad-sized iframes outside our own UI (Lit custom elements) and
- * outside Playwire's containers (a pw- id or class; the bottom rail has its
- * own guard).
+ * outside Playwire's containers (a pw- id or class).
  * A creative that breaks out of its slot and draws on the page itself shows
  * up here, which the slot-based checks cannot see.
  */
@@ -263,6 +262,21 @@ export function findEscapedAds(): AdOnPage[] {
     });
   }
   return [...found.values()];
+}
+
+/**
+ * Whether these DOM changes could have brought in an ad findEscapedAds would
+ * find: an element added outside our own UI and Playwire's containers. In a
+ * game the HUD changes its own DOM on every tick; scanning the whole page
+ * for each of those would cost more than the ad ever could.
+ */
+export function mayAddEscapedAd(records: readonly MutationRecord[]): boolean {
+  return records.some(
+    ({ target, addedNodes }) =>
+      [...addedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE) &&
+      target instanceof Element &&
+      (target === document.documentElement || unownedRoot(target) !== null),
+  );
 }
 
 function describeAd(

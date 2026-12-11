@@ -10,6 +10,7 @@ describe("GameHealthIndicators", () => {
   let playerInfo: HTMLElement;
   let sidebar: HTMLElement;
   let rightHud: HTMLElement;
+  let bottomHud: HTMLElement;
 
   beforeEach(async () => {
     playerInfo = document.createElement("player-info-overlay");
@@ -21,6 +22,9 @@ describe("GameHealthIndicators", () => {
     rightHud.innerHTML =
       "<game-right-sidebar><doomsday-clock-panel></doomsday-clock-panel><overtime-panel></overtime-panel></game-right-sidebar><replay-panel></replay-panel>";
     document.body.appendChild(rightHud);
+    bottomHud = document.createElement("div");
+    bottomHud.id = "game-bottom-hud";
+    document.body.appendChild(bottomHud);
     element = new GameHealthIndicators();
     document.body.appendChild(element);
     await element.updateComplete;
@@ -31,6 +35,7 @@ describe("GameHealthIndicators", () => {
     playerInfo.remove();
     sidebar.remove();
     rightHud.remove();
+    bottomHud.remove();
     vi.restoreAllMocks();
   });
 
@@ -42,7 +47,7 @@ describe("GameHealthIndicators", () => {
     element.shadowRoot!.querySelector<HTMLElement>('[role="tooltip"]');
 
   function expectOffsets(value: string): void {
-    for (const panel of [playerInfo, sidebar, rightHud]) {
+    for (const panel of [playerInfo, sidebar, rightHud, bottomHud]) {
       expect(panel.style.getPropertyValue("--game-health-offset")).toBe(value);
     }
   }

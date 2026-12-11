@@ -10,6 +10,7 @@ import {
   formatGbp,
   formatPackGbp,
   jingleJamFeed,
+  jingleJamAllowedHere,
   jingleJamPacksAllowedHere,
   matchPercent,
   packTiersOf,
@@ -258,6 +259,7 @@ describe("jj-banner and jj-tracker", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
+    localStorage.removeItem("jingleJam.minimised");
     jingleJamFeed.reset();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
@@ -289,6 +291,71 @@ describe("jj-banner and jj-tracker", () => {
       null,
     );
     expect(el.querySelector('[style*="width:61.0%"]')).not.toBe(null);
+  });
+
+  describe("minimising", () => {
+    const packRewards = {
+      tiers: [{ id: "bundle" as const, amountPence: 1_000 }],
+    };
+    const fold = (el: HTMLElement) =>
+      el.querySelector<HTMLButtonElement>("button.jj-fold")!;
+
+    it("folds to one line with the total, the match and Donate", async () => {
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(fold(el).getAttribute("aria-expanded")).toBe("true");
+      fold(el).click();
+      await (el as Lit).updateComplete;
+      const bar = el.querySelector(".jj-minimised");
+      expect(bar).not.toBe(null);
+      expect(bar?.textContent).toContain("£20,208");
+      expect(bar?.textContent).toContain("jingle_jam.matched_short");
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      // The pack stays with its statement in the full banner.
+      expect(el.querySelector(".jj-pack")).toBe(null);
+      expect(el.querySelector(".jj-pack-statement")).toBe(null);
+      expect(fold(el).getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("stays folded on the next visit, until opened again", async () => {
+      const first = await mount("jj-banner", feed({ totals }));
+      fold(first).click();
+      first.remove();
+      jingleJamFeed.reset();
+      const el = await mount("jj-banner", feed({ totals }));
+      expect(el.querySelector(".jj-minimised")).not.toBe(null);
+      fold(el).click();
+      await (el as Lit).updateComplete;
+      expect(el.querySelector(".jj-minimised")).toBe(null);
+      expect(localStorage.getItem("jingleJam.minimised")).toBe(null);
+    });
+
+    it("says thanks without Donate once the event has ended", async () => {
+      localStorage.setItem("jingleJam.minimised", "1");
+      const el = await mount("jj-banner", feed({ mode: "ended", totals }));
+      expect(el.querySelector(".jj-minimised")?.textContent).toContain(
+        "jingle_jam.thanks_short",
+      );
+      expect(el.querySelector("a.jj-donate")).toBe(null);
+    });
+
+    it("keeps the approx. label on an estimated total", async () => {
+      localStorage.setItem("jingleJam.minimised", "1");
+      const approx = { ...totals, approx: true };
+      const live = await mount("jj-banner", feed({ totals: approx }));
+      const liveText = live.querySelector(".jj-minimised")?.textContent ?? "";
+      expect(liveText).toContain("jingle_jam.approx");
+      expect(liveText).toContain("£20,208");
+      live.remove();
+      jingleJamFeed.reset();
+      const ended = await mount(
+        "jj-banner",
+        feed({ mode: "ended", totals: approx }),
+      );
+      const endedText = ended.querySelector(".jj-minimised")?.textContent ?? "";
+      // An estimate never appears as an exact figure: the plain thank-you instead.
+      expect(endedText).not.toContain("jingle_jam.thanks_short");
+      expect(endedText).toContain("jingle_jam.thanks");
+    });
   });
 
   it("never shows a £ figure without a total", async () => {
@@ -523,10 +590,26 @@ describe("jj-banner and jj-tracker", () => {
       expect(el.querySelector(".jj-pack")).toBe(null);
     });
 
-    it("isn't offered in the Steam or Android shells", async () => {
+    it("isn't offered in the Android app", async () => {
       window.openfrontDesktop = {};
       expect(jingleJamPacksAllowedHere()).toBe(false);
       expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
+
+    it("shows the banner, Donate and the pack on Steam", async () => {
+      window.openfrontDesktop = { steam: {} };
+      expect(jingleJamAllowedHere()).toBe(true);
+      expect(jingleJamPacksAllowedHere()).toBe(true);
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(el.style.display).not.toBe("none");
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).not.toBe(null);
+      expect(el.querySelector(".jj-pack-statement")).not.toBe(null);
+    });
+
+    it("hides the whole event in the Android app", () => {
+      window.openfrontDesktop = {};
+      expect(jingleJamAllowedHere()).toBe(false);
     });
 
     it("isn't offered on a game portal", () => {

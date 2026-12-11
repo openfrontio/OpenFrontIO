@@ -304,6 +304,60 @@ describe("GameServer listing", () => {
         getListingEligibilityError(game, MAX_HOSTED_LOBBY_PLAYERS),
       ).toBeNull();
     });
+
+    it("rejects when waiting clan_overflow spectators would promote under effectiveCap and fill all slots", () => {
+      const game = makeGame("overflow-promote-eligibility", CREATOR, {
+        gameMode: GameMode.Team,
+        playerTeams: 6,
+        nations: "disabled",
+      });
+      const a1 = harnessClient({ clanTag: "AAA" });
+      const b1 = harnessClient({ clanTag: "BBB" });
+      const a2 = harnessClient({ clanTag: "AAA" });
+      const b2 = harnessClient({ clanTag: "BBB" });
+      for (const c of [a1, b1, a2, b2]) game.joinClient(c);
+
+      game.updateGameConfig({ playerTeams: 3, maxPlayers: 2 });
+      expect(game.numPlayers()).toBe(2);
+      expect(a2.spectatorReason).toBe("clan_overflow");
+      expect(b2.spectatorReason).toBe("clan_overflow");
+
+      // Under maxPlayers = 4, a2 and b2 both promote (projected = 4 >= 4),
+      // leaving zero open public slots even though numPlayers() is only 2.
+      expect(getListingEligibilityError(game, 4)).toBe(
+        "listing_max_players_too_low",
+      );
+      expect(game.numPlayers()).toBe(2);
+      expect(a2.spectator).toBe(true);
+      expect(b2.spectator).toBe(true);
+    });
+
+    it("allows listing when waiting clan_overflow spectators cannot promote under effectiveCap", () => {
+      const game = makeGame("overflow-blocked-eligibility", CREATOR, {
+        gameMode: GameMode.Team,
+        playerTeams: Trios,
+        nations: "disabled",
+      });
+      const c1 = harnessClient({ clanTag: "CLAN" });
+      const c2 = harnessClient({ clanTag: "CLAN" });
+      const c3 = harnessClient({ clanTag: "CLAN" });
+      const c4 = harnessClient({ clanTag: "CLAN" });
+      const solos = Array.from({ length: 3 }, () => harnessClient());
+      for (const c of [c1, c2, c3, c4, ...solos]) game.joinClient(c);
+
+      expect(game.numPlayers()).toBe(6);
+      expect(c4.spectator).toBe(true);
+      expect(c4.spectatorReason).toBe("clan_overflow");
+
+      // Clan is already at 3 in Trios, so c4 cannot promote under cap 9;
+      // 3 public slots remain open and setListed must not auto-start.
+      expect(getListingEligibilityError(game, 9)).toBeNull();
+      game.setListed(true, { maxPlayers: 9 });
+      expect(game.isListed()).toBe(true);
+      expect(game.numPlayers()).toBe(6);
+      expect(c4.spectator).toBe(true);
+      expect(game.phase()).toBe(GamePhase.Lobby);
+    });
   });
 
   describe("app.post('/api/game/:id/listing') interleaving", () => {
@@ -466,6 +520,162 @@ describe("GameServer listing", () => {
       expect(setScenario(null)).toBe(409);
       expect(game.gameInfo().scenario?.id).toBe(TWO_NATIONS.id);
       expect(game.gameConfig.maxPlayers).toBe(2);
+    });
+
+    it("rejects POST /api/game/:id/listing when waiting clan_overflow spectators would promote to fill effectiveCap", async () => {
+      let routeHandler!: (req: any, res: any) => Promise<any>;
+      const mockApp = {
+        post(path: string, handler: any) {
+          if (path === "/api/game/:id/listing") {
+            routeHandler = handler;
+          }
+        },
+      };
+
+      const game = makeGame("test-overflow-route-reject", CREATOR, {
+        gameMode: GameMode.Team,
+        playerTeams: 6,
+        nations: "disabled",
+      });
+      const clanA = Array.from({ length: 5 }, () =>
+        harnessClient({ clanTag: "AAA" }),
+      );
+      const clanB = Array.from({ length: 5 }, () =>
+        harnessClient({ clanTag: "BBB" }),
+      );
+      for (const c of [...clanA, ...clanB]) game.joinClient(c);
+      game.updateGameConfig({ playerTeams: 2, maxPlayers: 6 });
+
+      expect(game.numPlayers()).toBe(6);
+      expect(clanA[3].spectatorReason).toBe("clan_overflow");
+      expect(clanB[3].spectatorReason).toBe("clan_overflow");
+
+      const setListedSpy = vi.spyOn(game, "setListed");
+      const mockGm: any = {
+        game: vi.fn((id: string) =>
+          id === "test-overflow-route-reject" ? game : null,
+        ),
+      };
+      const mockLobbyService: any = {
+        creatorHasListedLobby: vi.fn().mockReturnValue(false),
+        hostedLobbyCount: vi.fn().mockReturnValue(0),
+      };
+
+      registerListingRoute({
+        app: mockApp as any,
+        gm: mockGm,
+        lobbyService: mockLobbyService,
+        log: mockLogger as any,
+      });
+
+      vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({
+        type: "success",
+        persistentId: CREATOR,
+        claims: null,
+      });
+      vi.spyOn(ServerEnv, "env").mockReturnValue(GameEnv.Dev);
+
+      const req: any = {
+        headers: { authorization: "Bearer test-token" },
+        params: { id: "test-overflow-route-reject" },
+        body: { listed: true, maxPlayers: 10 },
+      };
+      const res: any = {
+        statusCode: 200,
+        body: undefined,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(data: unknown) {
+          this.body = data;
+          return this;
+        },
+      };
+
+      await routeHandler(req, res);
+
+      expect(res.statusCode).toBe(409);
+      expect(res.body).toEqual({ error: "listing_max_players_too_low" });
+      expect(setListedSpy).not.toHaveBeenCalled();
+      expect(game.isListed()).toBe(false);
+      expect(game.phase()).toBe(GamePhase.Lobby);
+    });
+
+    it("allows POST /api/game/:id/listing when waiting clan_overflow spectators cannot promote under effectiveCap", async () => {
+      let routeHandler!: (req: any, res: any) => Promise<any>;
+      const mockApp = {
+        post(path: string, handler: any) {
+          if (path === "/api/game/:id/listing") {
+            routeHandler = handler;
+          }
+        },
+      };
+
+      const game = makeGame("test-overflow-route-allow", CREATOR, {
+        gameMode: GameMode.Team,
+        playerTeams: Trios,
+        nations: "disabled",
+      });
+      const clan = Array.from({ length: 4 }, () =>
+        harnessClient({ clanTag: "CLAN" }),
+      );
+      const solos = Array.from({ length: 3 }, () => harnessClient());
+      for (const c of [...clan, ...solos]) game.joinClient(c);
+
+      expect(game.numPlayers()).toBe(6);
+      expect(clan[3].spectatorReason).toBe("clan_overflow");
+
+      const mockGm: any = {
+        game: vi.fn((id: string) =>
+          id === "test-overflow-route-allow" ? game : null,
+        ),
+      };
+      const mockLobbyService: any = {
+        creatorHasListedLobby: vi.fn().mockReturnValue(false),
+        hostedLobbyCount: vi.fn().mockReturnValue(0),
+      };
+
+      registerListingRoute({
+        app: mockApp as any,
+        gm: mockGm,
+        lobbyService: mockLobbyService,
+        log: mockLogger as any,
+      });
+
+      vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({
+        type: "success",
+        persistentId: CREATOR,
+        claims: null,
+      });
+      vi.spyOn(ServerEnv, "env").mockReturnValue(GameEnv.Dev);
+
+      const req: any = {
+        headers: { authorization: "Bearer test-token" },
+        params: { id: "test-overflow-route-allow" },
+        body: { listed: true, maxPlayers: 12 },
+      };
+      const res: any = {
+        statusCode: 200,
+        body: undefined,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(data: unknown) {
+          this.body = data;
+          return this;
+        },
+      };
+
+      await routeHandler(req, res);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({ listed: true });
+      expect(game.isListed()).toBe(true);
+      expect(game.numPlayers()).toBe(6);
+      expect(clan[3].spectator).toBe(true);
+      expect(game.phase()).toBe(GamePhase.Lobby);
     });
   });
 });
