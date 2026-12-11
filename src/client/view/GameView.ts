@@ -1013,6 +1013,9 @@ export class GameView implements GameLike {
   waterVersion(): number {
     return this._map.waterVersion();
   }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
+  }
   /** Map layers defined in the map's info.json, if any. */
   layers(): import("@openfront/engine-api/game/MapFiles").MapLayer[] {
     return this._mapData.layers ?? [];
@@ -1119,6 +1122,13 @@ export class GameView implements GameLike {
   }
   euclideanDistSquared(c1: TileRef, c2: TileRef): number {
     return this._map.euclideanDistSquared(c1, c2);
+  }
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void {
+    this._map.forEachTileInCircle(tile, radius, fn);
   }
   circleSearch(
     tile: TileRef,

@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Difficulty,
   GameMapSize,
   GameMapType,
@@ -6,6 +7,7 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import {
+  ClientID,
   GameConfigPatch,
   isValidGameID,
   MAX_BOTS,
@@ -35,6 +37,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/ConfirmDialog";
 import { CopyButton } from "./components/CopyButton";
 import "./components/GameConfigSettings";
+import type { GameConfigSettings } from "./components/GameConfigSettings";
 import "./components/InputCard";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
@@ -50,7 +53,12 @@ import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
-import { SendSetLobbyScenarioEvent } from "./LobbyEvents";
+import { whenModalLoaded } from "./LazyModals";
+import {
+  SendSetLobbyMapEvent,
+  SendSetLobbyScenarioEvent,
+  SendSpectateEvent,
+} from "./LobbyEvents";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -58,14 +66,22 @@ import {
   saveLobbyPreset,
 } from "./LobbyPresets";
 import { JoinLobbyEvent } from "./Main";
+import { type BrowserPick, browserPickFrom } from "./scenario/BrowserPick";
+import "./scenario/CustomMapList";
+import type { CustomMapPick } from "./scenario/CustomMapList";
 import {
   type LobbyScenarioRef,
+  rememberLobbyMap,
   rememberLobbyScenario,
 } from "./scenario/LobbyScenario";
 import "./scenario/LobbyScenarioCard";
 import {
+  type CustomMapEntry,
   type DownloadedScenario,
+  downloadPlayableMap,
+  downloadPlayableScenario,
   scenarioPickerAllowed,
+  scenarioPlayErrorKey,
 } from "./scenario/ScenarioPicker";
 import "./scenario/ScenarioPickerPanel";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
@@ -136,6 +152,7 @@ export class HostLobbyModal extends BaseModal {
   @state() private overtime: boolean = false;
   @state() private overtimeStartMinutes: number | undefined = undefined;
   @state() private anonymizeNames: boolean = false;
+  @state() private disableClanTags: boolean = false;
   @state() private nameReveals: string[] = [];
   @state() private whitelistEnabled: boolean = false;
   @state() private allowedPublicIds: string = "";
@@ -143,9 +160,11 @@ export class HostLobbyModal extends BaseModal {
   @state() private lobbyId = "";
   @state() private lobbyUrlSuffix = "";
   @state() private clients: ClientInfo[] = [];
+  @state() private myFriends: ClientID[] = [];
   @state() private useRandomMap: boolean = false;
   @state() private disabledUnits: UnitType[] = [];
   @state() private hostCheatsEnabled: boolean = false;
+  @state() private crowdControl: boolean = false;
   @state() private hostCheatInfiniteGold: boolean = false;
   @state() private hostCheatInfiniteTroops: boolean = false;
   @state() private hostCheatGoldMultiplier: boolean = false;
@@ -186,9 +205,24 @@ export class HostLobbyModal extends BaseModal {
   // The players the shown scenario seats, one per nation: the cap the
   // server gives the lobby while it's set, listed or not.
   private scenarioSeats: number | undefined = undefined;
+  // The custom map the lobby plays on (gameConfig.customMap), as lobby info
+  // has it, and the one the host just picked, shown until lobby info has it
+  // (as pendingScenario). Only the map changes: the other settings stay the
+  // host's.
+  @state() private customMap: LobbyScenarioRef | null = null;
+  @state() private pendingCustomMap: LobbyScenarioRef | null = null;
+  private pendingCustomMapTimer: number | null = null;
+  // The map picked in the map picker's Custom tab, and how its download is
+  // going. The count is bumped on every map choice, custom or not
+  // (clearCustomMap), so the work of a choice that was replaced is dropped.
+  @state() private customMapPick: CustomMapPick | null = null;
+  private customMapPicks = 0;
+  // A scenario or map picked in the scenario browser, put on the lobby once
+  // the server has made it (its first lobby info).
+  private browserPick: BrowserPick | null = null;
   // The lobby's mode as the server has it: a host returning to a lobby
   // (?host) doesn't load it into the mode setting.
-  private lobbyGameMode: GameMode | undefined = undefined;
+  @state() private lobbyGameMode: GameMode | undefined = undefined;
 
   @property({ attribute: false }) eventBus: EventBus | null = null;
   // Timers for debouncing slider changes
@@ -198,6 +232,54 @@ export class HostLobbyModal extends BaseModal {
   private userSettings = new UserSettings();
 
   private leaveLobbyOnClose = true;
+  @state() private clanOverflowBlocked = false;
+  @state() private currentClientID: string = "";
+  private pendingPlayAttempt = false;
+
+  private get isSpectating(): boolean {
+    const myID = this.currentClientID || this.lobbyCreatorClientID;
+    return this.clients.find((c) => c.clientID === myID)?.spectator === true;
+  }
+
+  private setSpectating(spectator: boolean) {
+    this.pendingPlayAttempt = !spectator;
+    this.eventBus?.emit(new SendSpectateEvent(spectator));
+  }
+
+  private renderSpectateToggle() {
+    if (!this.lobbyId) return html``;
+    const spectating = this.isSpectating;
+    const playBlocked = this.clanOverflowBlocked;
+    const cls = (on: boolean) =>
+      `px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-widest transition ${
+        on
+          ? "bg-white text-black"
+          : "text-white/60 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-white/60"
+      }`;
+    return html`
+      <div class="flex items-center gap-1 rounded-xl bg-white/5 p-1 shrink-0">
+        <button
+          class=${cls(!spectating)}
+          ?disabled=${!spectating || playBlocked}
+          title=${
+            playBlocked
+              ? translateText("private_lobby.clan_team_full")
+              : nothing
+          }
+          @click=${() => this.setSpectating(false)}
+        >
+          ${translateText("private_lobby.play")}
+        </button>
+        <button
+          class=${cls(spectating && !playBlocked)}
+          ?disabled=${spectating && !playBlocked}
+          @click=${() => this.setSpectating(true)}
+        >
+          ${translateText("private_lobby.spectate")}
+        </button>
+      </div>
+    `;
+  }
 
   // Guards against overlapping listing requests: rapid Public/Private clicks
   // could otherwise be applied out of order by the server, leaving the UI
@@ -213,11 +295,22 @@ export class HostLobbyModal extends BaseModal {
   // read from lobby info (or the host edited it), "off" may just mean "not
   // loaded yet", so an unrelated setting change must not clear it.
   private winThresholdLoadedFor: string | null = null;
+  private disableClanTagsLoadedFor: string | null = null;
+  private gameModeLoadedFor: string | null = null;
 
   private readonly handleLobbyInfo = (event: LobbyInfoEvent) => {
     const lobby = event.lobby;
     if (!this.lobbyId || lobby.gameID !== this.lobbyId) {
       return;
+    }
+    if (this.gameModeLoadedFor !== this.lobbyId) {
+      this.gameModeLoadedFor = this.lobbyId;
+      if (lobby.gameConfig?.gameMode !== undefined) {
+        this.gameMode = lobby.gameConfig.gameMode;
+        if (lobby.gameConfig.playerTeams !== undefined) {
+          this.teamCount = lobby.gameConfig.playerTeams;
+        }
+      }
     }
     // A host returning to an existing lobby (?host) starts with default
     // settings; without this, their next change of any setting would send
@@ -240,6 +333,12 @@ export class HostLobbyModal extends BaseModal {
         this.winThresholdValue = tenths / 10;
       }
     }
+    if (this.disableClanTagsLoadedFor !== this.lobbyId) {
+      this.disableClanTagsLoadedFor = this.lobbyId;
+      if (lobby.gameConfig?.disableClanTags === true) {
+        this.disableClanTags = true;
+      }
+    }
     if ("serverTime" in lobby && typeof lobby.serverTime === "number") {
       this.serverTimeOffset = calculateServerTimeOffset(lobby.serverTime);
     }
@@ -257,11 +356,33 @@ export class HostLobbyModal extends BaseModal {
       this.setPendingScenario(null);
       this.scenarioSeats = lobby.gameConfig?.maxPlayers;
     }
+    this.customMap = lobby.gameConfig?.customMap ?? null;
+    if (this.customMap !== null) this.setPendingCustomMap(null);
     this.lobbyGameMode = lobby.gameConfig?.gameMode ?? this.lobbyGameMode;
+    this.currentClientID = event.myClientID;
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
       this.clients = lobby.clients;
     }
+    this.myFriends = event.myFriends ?? [];
+    const wasOverflowBlocked = this.clanOverflowBlocked;
+    this.clanOverflowBlocked = event.clanOverflowBlocked;
+    if (this.isSpectating && this.clanOverflowBlocked) {
+      if (!wasOverflowBlocked || this.pendingPlayAttempt) {
+        showToast(translateText("private_lobby.clan_team_full"), "red", 3000);
+      }
+    } else if (
+      wasOverflowBlocked &&
+      !this.clanOverflowBlocked &&
+      !this.isSpectating
+    ) {
+      showToast(
+        translateText("private_lobby.clan_team_promoted"),
+        "green",
+        3000,
+      );
+    }
+    this.pendingPlayAttempt = false;
     // The server can delist on its own (duplicate creator / cap overflow
     // resolved by the master); follow its state unless our own toggle
     // request is mid-flight.
@@ -270,7 +391,45 @@ export class HostLobbyModal extends BaseModal {
     }
     this.autoStartAt = lobby.autoStartAt ?? null;
     this.queued = lobby.queued ?? false;
+    if (this.browserPick !== null) {
+      const pick = this.browserPick;
+      this.browserPick = null;
+      void this.applyBrowserPick(pick);
+    }
   };
+
+  private async applyBrowserPick(pick: BrowserPick): Promise<void> {
+    if (pick.kind === "map") {
+      await this.pickCustomMap(pick.entry);
+      // The custom map list shows a failure beside the map, but it is on the
+      // map picker's Custom tab, which may not be the one in view.
+      const download = this.customMapPick?.download;
+      if (
+        this.customMapPick?.entry === pick.entry &&
+        typeof download === "string" &&
+        download !== "loading"
+      ) {
+        showToast(translateText(scenarioPlayErrorKey(download)), "red");
+      }
+      return;
+    }
+    const lobbyId = this.lobbyId;
+    // Any map or scenario the host picks meanwhile bumps the count
+    // (clearCustomMap), and wins. Not bumped here: that would also drop the
+    // stock map's nation count still loading.
+    const mapPick = this.customMapPicks;
+    const download = await downloadPlayableScenario(pick.entry.id);
+    if (!this.isModalOpen || lobbyId !== this.lobbyId) return;
+    if (mapPick !== this.customMapPicks) return;
+    // A scenario picked in the panel meanwhile, still downloading, wins too:
+    // applying this one would reset the panel and drop it.
+    if (this.querySelector("scenario-picker-panel")?.hasPick()) return;
+    if (typeof download === "string") {
+      showToast(translateText(scenarioPlayErrorKey(download)), "red");
+      return;
+    }
+    this.applyScenario(download);
+  }
 
   private getRandomString(): string {
     const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -511,6 +670,14 @@ export class HostLobbyModal extends BaseModal {
     void this.handlePublicListingToggle(isPublic);
   }
 
+  render() {
+    // Outside the inline o-modal, so its overlay covers the whole screen.
+    return html`${super.render()}
+      <scenario-browser-picker
+        @browser-pick=${this.handleBrowserPick}
+      ></scenario-browser-picker>`;
+  }
+
   protected renderBody() {
     const secondsRemaining =
       this.lobbyStartAt !== null
@@ -523,7 +690,7 @@ export class HostLobbyModal extends BaseModal {
       secondsRemaining === null
         ? this.queued
           ? translateText("host_modal.queued_waiting")
-          : this.seatedPlayerCount() === 1
+          : this.seatedPlayerCount() < 2
             ? translateText("host_modal.waiting")
             : translateText("game_settings.start")
         : // A queued lobby's countdown belongs to the public queue; the host
@@ -744,7 +911,7 @@ export class HostLobbyModal extends BaseModal {
                 </div>`
               : nothing
           }
-          ${this.renderScenario()}
+          ${this.renderScenario()} ${this.renderCustomMap()}
           <!-- Players joined a listed lobby for its advertised settings, so
                they are frozen (the server rejects changes too). A scenario's
                snapshot has its own, so the lobby's don't apply. -->
@@ -755,9 +922,21 @@ export class HostLobbyModal extends BaseModal {
             .sectionGapClass=${"space-y-10"}
             .settings=${{
               map: {
-                selected: this.selectedMap,
+                selected:
+                  this.shownCustomMap() === null
+                    ? this.selectedMap
+                    : CustomGameMap,
                 useRandom: this.useRandomMap,
                 randomMapDivider: true,
+                // Like the scenario, frozen once the lobby is listed.
+                customTab:
+                  this.scenarioAllowed && !this.publiclyListed
+                    ? html`<custom-map-list
+                        .selected=${this.customMapPick}
+                        @custom-map-pick=${this.handleCustomMapPick}
+                        @open-scenario-browser=${this.openBrowser}
+                      ></custom-map-list>`
+                    : undefined,
               },
               difficulty: {
                 selected: this.selectedDifficulty,
@@ -815,6 +994,12 @@ export class HostLobbyModal extends BaseModal {
                     checked: this.anonymizeNames,
                   },
                   {
+                    labelKey: "host_modal.disable_clan_tags",
+                    checked: this.disableClanTags,
+                    hidden:
+                      (this.lobbyGameMode ?? this.gameMode) !== GameMode.Team,
+                  },
+                  {
                     labelKey: "game_settings.water_nukes",
                     checked: this.waterNukes,
                   },
@@ -832,6 +1017,10 @@ export class HostLobbyModal extends BaseModal {
                         {
                           labelKey: "host_modal.host_cheats",
                           checked: this.hostCheatsEnabled,
+                        },
+                        {
+                          labelKey: "host_modal.crowd_control",
+                          checked: this.crowdControl,
                         },
                       ]),
                 ],
@@ -880,6 +1069,7 @@ export class HostLobbyModal extends BaseModal {
             .clients=${this.clients}
             .lobbyCreatorClientID=${this.lobbyCreatorClientID}
             .currentClientID=${this.lobbyCreatorClientID}
+            .myFriends=${this.myFriends}
             .teamCount=${this.teamCount}
             .nationCount=${this.shownScenario() === null ? this.nations : 0}
             .onKickPlayer=${
@@ -899,9 +1089,11 @@ export class HostLobbyModal extends BaseModal {
 
         <!-- Player List / footer -->
         <div
-          class="p-6 pt-4 compact:py-3 border-t border-white/10 bg-black/20 shrink-0"
+          class="p-6 pt-4 compact:py-3 border-t border-white/10 bg-black/20 shrink-0 flex items-center gap-3"
         >
+          ${this.renderSpectateToggle()}
           <o-button
+            class="flex-1"
             variant=${secondsRemaining !== null ? "warning" : "primary"}
             width="block"
             size="lg"
@@ -988,6 +1180,11 @@ export class HostLobbyModal extends BaseModal {
     // modal's close() navigating via showPage, which force-closes this one —
     // can re-arm it and disconnect the host mid game-start.
     this.leaveLobbyOnClose = true;
+    this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
+    this.currentClientID = "";
+    this.browserPick = browserPickFrom(args);
     this.startLobbyUpdates();
     void getUserMe().then((userMe) => {
       // Dev skips the entitlement gate (matching the server) so the
@@ -1123,6 +1320,8 @@ export class HostLobbyModal extends BaseModal {
 
   protected onClose(): void {
     console.log("Closing host lobby modal");
+    this.closeCount++;
+    this.browserPick = null;
     this.stopLobbyUpdates();
     if (this.leaveLobbyOnClose) {
       this.leaveLobby();
@@ -1171,6 +1370,10 @@ export class HostLobbyModal extends BaseModal {
     this.disabledUnits = [];
     this.lobbyId = "";
     this.clients = [];
+    this.myFriends = [];
+    this.clanOverflowBlocked = false;
+    this.pendingPlayAttempt = false;
+    this.currentClientID = "";
     this.lobbyCreatorClientID = "";
     this.goldMultiplier = false;
     this.goldMultiplierValue = undefined;
@@ -1183,11 +1386,15 @@ export class HostLobbyModal extends BaseModal {
     this.overtime = false;
     this.overtimeStartMinutes = undefined;
     this.anonymizeNames = false;
+    this.disableClanTags = false;
+    this.disableClanTagsLoadedFor = null;
+    this.gameModeLoadedFor = null;
     this.nameReveals = [];
     this.whitelistEnabled = false;
     this.allowedPublicIds = "";
     this.waterNukes = false;
     this.hostCheatsEnabled = false;
+    this.crowdControl = false;
     this.hostCheatInfiniteGold = false;
     this.hostCheatInfiniteTroops = false;
     this.hostCheatGoldMultiplier = false;
@@ -1205,8 +1412,12 @@ export class HostLobbyModal extends BaseModal {
     this.scenarioAllowed = false;
     this.scenario = null;
     this.setPendingScenario(null);
+    this.clearCustomMap();
     this.lobbyGameMode = undefined;
     this.querySelector("scenario-picker-panel")?.reset();
+    // Not upgraded until the browser's chunk loads, and then never opened.
+    const picker = this.querySelector("scenario-browser-picker");
+    if (picker?.isOpen?.()) picker.close();
   }
 
   private shownScenario(): LobbyScenarioRef | null {
@@ -1224,6 +1435,125 @@ export class HostLobbyModal extends BaseModal {
       this.pendingScenarioTimer = null;
       this.pendingScenario = null;
     }, PENDING_SCENARIO_MS);
+  }
+
+  private shownCustomMap(): LobbyScenarioRef | null {
+    return this.customMap ?? this.pendingCustomMap;
+  }
+
+  private setPendingCustomMap(customMap: LobbyScenarioRef | null) {
+    if (this.pendingCustomMapTimer !== null) {
+      clearTimeout(this.pendingCustomMapTimer);
+      this.pendingCustomMapTimer = null;
+    }
+    this.pendingCustomMap = customMap;
+    if (customMap === null) return;
+    this.pendingCustomMapTimer = window.setTimeout(() => {
+      this.pendingCustomMapTimer = null;
+      this.pendingCustomMap = null;
+    }, PENDING_SCENARIO_MS);
+  }
+
+  // Locally only: the server drops the custom map itself when the lobby
+  // gets a stock map or a scenario.
+  private clearCustomMap() {
+    this.customMapPicks++;
+    this.customMapPick = null;
+    this.customMap = null;
+    this.setPendingCustomMap(null);
+  }
+
+  // Bumped on close, so a Browse click still loading the browser's chunk
+  // doesn't open it over a closed modal.
+  private closeCount = 0;
+
+  private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
+    const tab = e.detail;
+    const request = this.closeCount;
+    // The browser is its own chunk; the picker upgrades once it arrives,
+    // unless the modal was closed meanwhile.
+    whenModalLoaded("scenario-browser-modal", () => {
+      if (request !== this.closeCount) return;
+      this.querySelector("scenario-browser-picker")?.open({ tab });
+    });
+  };
+
+  /**
+   * A pick from the browser opened over the modal: a map downloads into the
+   * custom map list, a scenario into the panel, each showing how it goes.
+   */
+  private handleBrowserPick = (e: CustomEvent<BrowserPick>) => {
+    // The lobby got listed while the browser was open: its map and
+    // scenario are frozen.
+    if (!this.scenarioAllowed || this.publiclyListed) return;
+    const pick = e.detail;
+    if (pick.kind === "map") {
+      // The custom map list shows the download and any failure, but only on
+      // the map picker's Custom tab.
+      this.querySelector<GameConfigSettings>(
+        "game-config-settings",
+      )?.showCustomMap();
+      void this.pickCustomMap(pick.entry);
+    } else {
+      const panel = this.querySelector("scenario-picker-panel");
+      // The panel gives way to the scenario's card once one is set, maybe
+      // while the browser was open.
+      if (panel !== null) panel.preselect(pick.entry);
+      else void this.applyBrowserPick(pick);
+    }
+  };
+
+  /**
+   * Downloads and checks the picked map's latest version, then puts it on
+   * the lobby: the server takes it from the host only (set_lobby_map).
+   */
+  private handleCustomMapPick = (e: Event) =>
+    this.pickCustomMap((e as CustomEvent<CustomMapEntry>).detail);
+
+  private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
+    const pick = ++this.customMapPicks;
+    // A map or a scenario, not both: the map drops a scenario picked in the
+    // panel, so one still downloading doesn't replace it when it lands. (The
+    // server drops a set one when the map is set.)
+    this.querySelector("scenario-picker-panel")?.reset();
+    this.customMapPick = { entry, download: "loading" };
+    const download = await downloadPlayableMap(entry.id);
+    if (pick !== this.customMapPicks) return;
+    this.customMapPick = { entry, download };
+    if (typeof download === "string") return;
+    rememberLobbyMap(download.customMap, download.bundle);
+    this.setPendingCustomMap(download.customMap);
+    this.useRandomMap = false;
+    const nations = download.bundle.files.manifest.nations.length;
+    this.eventBus?.emit(
+      new SendSetLobbyMapEvent({ ...download.customMap, nationCount: nations }),
+    );
+    this.defaultNationCount = nations;
+    this.nations = this.compactMap
+      ? Math.max(0, Math.floor(nations * 0.25))
+      : nations;
+    void this.putGameConfig();
+  }
+
+  private renderCustomMap() {
+    const customMap = this.shownCustomMap();
+    if (customMap === null) return nothing;
+    return html`<lobby-scenario-card
+      class="block mb-10"
+      map
+      .scenario=${customMap}
+      .onClear=${
+        // Players joined a listed lobby for its map, so it stays (the server
+        // refuses changes too).
+        this.publiclyListed
+          ? undefined
+          : () => {
+              this.clearCustomMap();
+              this.eventBus?.emit(new SendSetLobbyMapEvent(null));
+              void this.loadNationCount().then(() => this.putGameConfig());
+            }
+      }
+    ></lobby-scenario-card>`;
   }
 
   private renderScenario() {
@@ -1249,15 +1579,18 @@ export class HostLobbyModal extends BaseModal {
     return html`<scenario-picker-panel
       class="block mb-10"
       lobby
-      signedIn
       @choose-scenario=${this.chooseScenario}
+      @open-scenario-browser=${this.openBrowser}
     ></scenario-picker-panel>`;
   }
 
   // The server refuses a scenario without a word back (it only logs the
   // rejected intent), so what it would refuse is checked here first.
-  private chooseScenario = (e: CustomEvent<DownloadedScenario>) => {
-    const { id, version, bundle, nations } = e.detail;
+  private chooseScenario = (e: CustomEvent<DownloadedScenario>) =>
+    this.applyScenario(e.detail);
+
+  private applyScenario(download: DownloadedScenario): void {
+    const { id, version, bundle, nations } = download;
     if (
       this.gameMode === GameMode.Team ||
       this.lobbyGameMode === GameMode.Team
@@ -1282,6 +1615,7 @@ export class HostLobbyModal extends BaseModal {
       return;
     }
     const ref = { id, version, hash: bundle.header.hash };
+    this.clearCustomMap();
     rememberLobbyScenario(ref, bundle);
     this.setPendingScenario(ref);
     this.scenarioSeats = nations.length;
@@ -1292,13 +1626,15 @@ export class HostLobbyModal extends BaseModal {
       }),
     );
     this.querySelector("scenario-picker-panel")?.reset();
-  };
+  }
 
   private async handleSelectRandomMap() {
+    this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.useRandomMap = true;
     this.selectedMap = getRandomMapType();
     await this.loadNationCount();
-    void this.putGameConfig();
+    void this.putGameConfig(pick);
   }
 
   private handleConfigRandomMapSelected = () => {
@@ -1306,10 +1642,12 @@ export class HostLobbyModal extends BaseModal {
   };
 
   private async handleMapSelection(value: GameMapType) {
+    this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.selectedMap = value;
     this.useRandomMap = false;
     await this.loadNationCount();
-    void this.putGameConfig();
+    void this.putGameConfig(pick);
   }
 
   private handleConfigMapSelected = (e: Event) => {
@@ -1376,6 +1714,12 @@ export class HostLobbyModal extends BaseModal {
         this.anonymizeNames = checked;
         void this.putGameConfig();
         break;
+      case "host_modal.disable_clan_tags":
+        this.disableClanTags = checked;
+        this.disableClanTagsLoadedFor = this.lobbyId || null;
+        this.gameModeLoadedFor = this.lobbyId || null;
+        void this.putGameConfig();
+        break;
       case "game_settings.water_nukes":
         this.waterNukes = checked;
         void this.putGameConfig();
@@ -1386,6 +1730,10 @@ export class HostLobbyModal extends BaseModal {
         break;
       case "host_modal.host_cheats":
         this.hostCheatsEnabled = checked;
+        void this.putGameConfig();
+        break;
+      case "host_modal.crowd_control":
+        this.crowdControl = checked;
         void this.putGameConfig();
         break;
       default:
@@ -1805,6 +2153,8 @@ export class HostLobbyModal extends BaseModal {
 
   private async handleGameModeSelection(value: GameMode) {
     this.gameMode = value;
+    this.lobbyGameMode = value;
+    this.gameModeLoadedFor = this.lobbyId || null;
     if (this.gameMode === GameMode.Team) {
       this.donateGold = true;
       this.donateTroops = true;
@@ -1861,6 +2211,8 @@ export class HostLobbyModal extends BaseModal {
       key = "private_lobby.listing_whitelist_enabled";
     } else if (serverError === "listing_host_cheats_enabled") {
       key = "private_lobby.listing_host_cheats_enabled";
+    } else if (serverError === "listing_crowd_control_enabled") {
+      key = "private_lobby.listing_crowd_control_enabled";
     } else if (serverError === "listing_full") {
       key = "private_lobby.listing_full";
     } else if (serverError === "listing_max_players_too_low") {
@@ -1924,6 +2276,7 @@ export class HostLobbyModal extends BaseModal {
       playerLimitValue: this.playerLimitValue,
       startDelayValue: this.startDelayValue,
       anonymizeNames: this.anonymizeNames,
+      disableClanTags: this.disableClanTags,
       whitelistEnabled: this.whitelistEnabled,
       allowedPublicIds: this.allowedPublicIds,
       hostCheatsEnabled: this.hostCheatsEnabled,
@@ -1937,11 +2290,14 @@ export class HostLobbyModal extends BaseModal {
   }
 
   private async importPresetConfig(config: LobbyPresetConfig) {
+    this.clearCustomMap();
+    const pick = this.customMapPicks;
     this.useRandomMap = config.useRandomMap ?? false;
     this.selectedMap = this.useRandomMap ? getRandomMapType() : config.gameMap;
     this.compactMap = config.compactMap ?? false;
     this.selectedDifficulty = config.difficulty;
     this.gameMode = config.gameMode;
+    this.lobbyGameMode = config.gameMode;
     this.teamCount = config.teamCount;
     this.bots = config.bots;
     const isTeam = config.gameMode === GameMode.Team;
@@ -1985,6 +2341,11 @@ export class HostLobbyModal extends BaseModal {
     if (config.anonymizeNames !== undefined) {
       this.anonymizeNames = config.anonymizeNames;
     }
+    if (config.disableClanTags !== undefined) {
+      this.disableClanTags = config.disableClanTags;
+      this.disableClanTagsLoadedFor = this.lobbyId || null;
+      this.gameModeLoadedFor = this.lobbyId || null;
+    }
     if (config.whitelistEnabled !== undefined) {
       this.whitelistEnabled = config.whitelistEnabled;
     }
@@ -2020,7 +2381,9 @@ export class HostLobbyModal extends BaseModal {
         this.defaultNationCount,
       );
     }
-    await this.putGameConfig();
+    // Re-assert preset mode in case a lobby_info frame arrived during loadNationCount().
+    this.lobbyGameMode = config.gameMode;
+    await this.putGameConfig(pick);
   }
 
   private handlePresetSelect = (e: CustomEvent<string>) => {
@@ -2040,6 +2403,11 @@ export class HostLobbyModal extends BaseModal {
   };
 
   private handlePresetSave = (e: CustomEvent<string>) => {
+    // As in the Solo modal: a preset names a stock map.
+    if (this.shownCustomMap() !== null) {
+      showToast(translateText("lobby_config.preset.no_custom_map"), "red");
+      return;
+    }
     const name = e.detail;
     const config = this.exportPresetConfig();
     const updated = saveLobbyPreset(name, config, this.userSettings);
@@ -2069,7 +2437,11 @@ export class HostLobbyModal extends BaseModal {
     showToast(translateText("lobby_config.preset.deleted"), "green");
   };
 
-  private async putGameConfig() {
+  // `stockPick`: the host picked the stock map (or a preset with one) at
+  // that customMapPicks count. It goes even if lobby info still has a custom
+  // map, unless another map was chosen since. Otherwise a custom map on the
+  // lobby keeps it, as a stock map would replace it.
+  private async putGameConfig(stockPick?: number) {
     const spawnImmunityTicks = this.spawnImmunityDurationMinutes
       ? this.spawnImmunityDurationMinutes * 60 * 10
       : 0;
@@ -2079,7 +2451,11 @@ export class HostLobbyModal extends BaseModal {
       new CustomEvent("update-game-config", {
         detail: {
           config: {
-            gameMap: this.selectedMap,
+            gameMap:
+              stockPick === this.customMapPicks ||
+              this.shownCustomMap() === null
+                ? this.selectedMap
+                : undefined,
             gameMapSize: this.compactMap
               ? GameMapSize.Compact
               : GameMapSize.Normal,
@@ -2091,6 +2467,7 @@ export class HostLobbyModal extends BaseModal {
             donateTroops: this.donateTroops,
             instantBuild: this.instantBuild,
             randomSpawn: this.randomSpawn,
+            crowdControl: this.crowdControl,
             gameMode: this.gameMode,
             disabledUnits: this.disabledUnits,
             spawnImmunityDuration: this.spawnImmunity
@@ -2144,6 +2521,10 @@ export class HostLobbyModal extends BaseModal {
                 }
               : { enabled: false },
             anonymizeNames: this.anonymizeNames,
+            disableClanTags:
+              (this.lobbyGameMode ?? this.gameMode) === GameMode.Team
+                ? this.disableClanTags
+                : false,
             nameReveals: this.nameReveals,
             allowedPublicIds: this.whitelistEnabled
               ? (this.parseAllowedPublicIds() ?? [])
@@ -2208,11 +2589,13 @@ export class HostLobbyModal extends BaseModal {
 
   private async loadNationCount() {
     const currentMap = this.selectedMap;
+    const pick = this.customMapPicks;
     try {
       const mapData = this.mapLoader.getMapData(currentMap);
       const manifest = await mapData.manifest();
-      // Only update if the map hasn't changed
-      if (this.selectedMap === currentMap) {
+      // Only update if no other map was chosen meanwhile. A custom map pick
+      // leaves selectedMap alone and brings its own counts.
+      if (this.selectedMap === currentMap && pick === this.customMapPicks) {
         this.defaultNationCount = manifest.nations.length;
         this.nations = this.compactMap
           ? Math.max(0, Math.floor(manifest.nations.length * 0.25))

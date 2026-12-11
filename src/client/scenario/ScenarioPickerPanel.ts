@@ -1,7 +1,14 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import { html, LitElement, type TemplateResult } from "lit";
+import {
+  html,
+  LitElement,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
 import { translateText } from "../Utils";
+import type { BrowserPickEntry } from "./BrowserPick";
 import type { ScenarioBundle } from "./ScenarioBundle";
 import { scenarioThumbnailUrl } from "./ScenarioName";
 import {
@@ -9,8 +16,8 @@ import {
   downloadPlayableScenario,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
+  subscribedWorkshopScenarios,
 } from "./ScenarioPicker";
-import { listMyScenarios, listPublishedScenarios } from "./ScenariosApi";
 
 /** The scenario and nation to start a game on. */
 export interface PlayScenarioDetail {
@@ -18,7 +25,14 @@ export interface PlayScenarioDetail {
   nationID: string;
 }
 
-/** A playable entry in either list: published, so it has a version. */
+/**
+ * What the open scenario lets the modal start: the scenario and nation,
+ * "pending" while one is picked but can't start yet (downloading, failed,
+ * or no nation chosen), or null for none (the modal's own settings).
+ */
+export type ScenarioSelection = PlayScenarioDetail | "pending" | null;
+
+/** A playable entry: published, so it has a version. */
 interface Entry {
   id: string;
   name: string;
@@ -26,42 +40,31 @@ interface Entry {
   version: number;
 }
 
-type Tab = "mine" | "shared";
-
-/** How many shared scenarios a page loads (the API takes up to 50). */
-const PAGE_SIZE = 20;
-
 /**
- * The Solo modal's scenarios, collapsed until opened: the player's own
- * published scenarios and everyone's shared ones. Picking one downloads its
- * latest version and offers its playable nations. Starting the game is the
- * modal's job; this only fires `play-scenario`. In a lobby (`lobby`) the
+ * The Solo modal's scenarios, collapsed until opened: a button that opens
+ * the scenario browser (firing `open-scenario-browser`; the modal opens it
+ * and hands the pick back through preselect) and, in the Steam shell, the
+ * scenarios the player subscribes to on the Workshop. Picking one downloads
+ * its latest version and offers its playable nations. Starting the game is the
+ * modal's job, from its own Start button; this fires `scenario-selection`
+ * with a ScenarioSelection whenever what it would start changes. In a lobby (`lobby`) the
  * players take the nations, so picking one fires `choose-scenario` with the
  * DownloadedScenario as soon as it has downloaded.
  */
 @customElement("scenario-picker-panel")
 export class ScenarioPickerPanel extends LitElement {
-  /** Whether to list the player's own scenarios (a signed-in account). */
-  @property({ type: Boolean }) signedIn = false;
   /** A game is starting: no second one. */
   @property({ type: Boolean }) busy = false;
   /** For a multiplayer lobby: pick the scenario, not a nation. */
   @property({ type: Boolean }) lobby = false;
 
   @state() private expanded = false;
-  @state() private tab: Tab = "shared";
-  @state() private mine: Entry[] | "loading" | ScenarioPlayError | null = null;
-  @state() private shared: Entry[] = [];
-  // The page of shared scenarios "load more" asks for, from 1.
-  private nextPage = 1;
-  // "idle" until the first page is asked for; "more" once a full page has
-  // loaded, so another may follow on "load more".
-  @state() private sharedState:
-    | "idle"
-    | "loading"
-    | "more"
-    | "done"
-    | ScenarioPlayError = "idle";
+  @state() private subscribed: Entry[] | "loading" | "request_failed" | null =
+    null;
+  // The Steam shell's Workshop bridge; null hides the Workshop list.
+  private readonly workshop = desktopWorkshop();
+  // Bumped on every Workshop load, so only the last one lands.
+  private workshopLoad = 0;
   @state() private selected: {
     entry: Entry;
     download: DownloadedScenario | "loading" | ScenarioPlayError;
@@ -72,24 +75,36 @@ export class ScenarioPickerPanel extends LitElement {
   // Bumped on every pick and reset, so a download that finishes after its
   // pick was replaced is dropped.
   private pick = 0;
-  // Bumped on every reset, so a list that loads after one is dropped.
+  // Bumped on every reset, so a Workshop list that loads after one is
+  // dropped.
   private generation = 0;
 
   createRenderRoot() {
     return this;
   }
 
-  /** Back to collapsed, dropping the lists and any downloaded bundle. */
+  /** Back to collapsed, dropping the Workshop list and any downloaded bundle. */
   reset(): void {
     this.pick++;
     this.generation++;
     this.expanded = false;
-    this.mine = null;
-    this.shared = [];
-    this.nextPage = 1;
-    this.sharedState = "idle";
+    this.subscribed = null;
     this.selected = null;
     this.nationID = null;
+  }
+
+  /** Whether a scenario is picked here, downloading or downloaded. */
+  hasPick(): boolean {
+    return this.selected !== null;
+  }
+
+  /**
+   * Opens with `entry` picked, as a click on it would: the scenario browser
+   * hands its pick here. Back shows the Browse button, as after a click.
+   */
+  preselect(entry: BrowserPickEntry): void {
+    if (!this.expanded) this.expand();
+    void this.select(entry);
   }
 
   private toggle() {
@@ -97,52 +112,32 @@ export class ScenarioPickerPanel extends LitElement {
       this.expanded = false;
       return;
     }
+    this.expand();
+  }
+
+  private expand() {
     this.expanded = true;
-    this.showTab(this.signedIn ? "mine" : "shared");
+    // Every time: subscriptions change in the Steam overlay.
+    if (this.workshop !== null) void this.loadWorkshop(this.workshop);
   }
 
-  private showTab(tab: Tab) {
-    this.tab = tab;
-    if (tab === "mine" && this.mine === null) void this.loadMine();
-    if (tab === "shared" && this.sharedState === "idle") void this.loadShared();
+  private browse() {
+    this.dispatchEvent(
+      new CustomEvent<"scenarios">("open-scenario-browser", {
+        detail: "scenarios",
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
-  private async loadMine(): Promise<void> {
+  private async loadWorkshop(workshop: DesktopWorkshopBridge): Promise<void> {
     const generation = this.generation;
-    this.mine = "loading";
-    const list = await listMyScenarios();
-    if (generation !== this.generation) return;
-    this.mine =
-      typeof list === "string"
-        ? list
-        : list.flatMap((s) =>
-            // A draft never published has nothing to play.
-            s.latestVersion === null
-              ? []
-              : [{ ...s, version: s.latestVersion }],
-          );
-  }
-
-  private async loadShared(): Promise<void> {
-    const generation = this.generation;
-    this.sharedState = "loading";
-    const list = await listPublishedScenarios(this.nextPage, PAGE_SIZE);
-    if (generation !== this.generation) return;
-    if (typeof list === "string") {
-      this.sharedState = list;
-      return;
-    }
-    // Something published since the last page shifts this one down; skip
-    // what is already listed.
-    const listed = new Set(this.shared.map((s) => s.id));
-    this.shared = [
-      ...this.shared,
-      ...list
-        .filter((s) => !listed.has(s.id))
-        .map((s) => ({ ...s, version: s.latestVersion })),
-    ];
-    this.nextPage++;
-    this.sharedState = list.length < PAGE_SIZE ? "done" : "more";
+    const load = ++this.workshopLoad;
+    this.subscribed = "loading";
+    const list = await subscribedWorkshopScenarios(workshop);
+    if (generation !== this.generation || load !== this.workshopLoad) return;
+    this.subscribed = list;
   }
 
   private async select(entry: Entry): Promise<void> {
@@ -166,11 +161,28 @@ export class ScenarioPickerPanel extends LitElement {
     this.nationID = null;
   }
 
-  private play(download: DownloadedScenario) {
-    if (this.nationID === null) return;
+  private selection(): ScenarioSelection {
+    // Collapsed, the pick is out of sight: Start plays the modal's settings.
+    if (!this.expanded || this.selected === null) return null;
+    const { download } = this.selected;
+    if (typeof download === "string" || this.nationID === null) {
+      return "pending";
+    }
+    return { bundle: download.bundle, nationID: this.nationID };
+  }
+
+  protected updated(changed: PropertyValues): void {
+    if (this.lobby) return;
+    if (
+      !changed.has("expanded") &&
+      !changed.has("selected") &&
+      !changed.has("nationID")
+    ) {
+      return;
+    }
     this.dispatchEvent(
-      new CustomEvent<PlayScenarioDetail>("play-scenario", {
-        detail: { bundle: download.bundle, nationID: this.nationID },
+      new CustomEvent<ScenarioSelection>("scenario-selection", {
+        detail: this.selection(),
         bubbles: true,
         composed: true,
       }),
@@ -258,68 +270,37 @@ export class ScenarioPickerPanel extends LitElement {
     </ul>`;
   }
 
-  private renderMine(): TemplateResult {
-    const mine = this.mine;
-    if (mine === null || mine === "loading") {
-      return this.message("scenario_picker.loading");
-    }
-    if (typeof mine === "string") {
-      return html`<div class="flex flex-col gap-2">
-        ${this.errorText(mine)}
-        ${
-          // Signing in again is what fixes that one, not a retry.
-          mine === "unauthorized"
-            ? null
-            : html`<button
-                type="button"
-                class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
-                data-retry-mine
-                @click=${() => void this.loadMine()}
-              >
-                ${translateText("scenario_picker.retry")}
-              </button>`
-        }
-      </div>`;
-    }
-    return this.renderList(mine, "scenario_picker.mine_empty");
-  }
-
-  private renderShared(): TemplateResult {
-    const state = this.sharedState;
-    const failed =
-      state !== "idle" &&
-      state !== "loading" &&
-      state !== "more" &&
-      state !== "done";
-    const listed = this.shared.length > 0;
-    let list: TemplateResult | null = null;
-    if (listed || state === "done") {
-      list = this.renderList(this.shared, "scenario_picker.shared_empty");
-    } else if (state === "loading") {
-      list = this.message("scenario_picker.loading");
-    }
-    const more = failed || (listed && state !== "done");
-    return html`<div class="flex flex-col gap-2" data-shared-scenarios>
-      ${list} ${failed ? this.errorText(state) : null}
+  private renderWorkshop(workshop: DesktopWorkshopBridge): TemplateResult {
+    const list = this.subscribed;
+    return html`<div class="flex flex-col gap-2" data-workshop-scenarios>
+      <h4
+        class="text-xs font-bold text-white/40 uppercase tracking-widest pl-2"
+      >
+        ${translateText("scenario_picker.workshop")}
+      </h4>
       ${
-        more
-          ? html`<button
-              type="button"
-              class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10 disabled:opacity-50"
-              data-load-more
-              ?disabled=${state === "loading"}
-              @click=${() => void this.loadShared()}
-            >
-              ${translateText(
-                state === "loading"
-                  ? "scenario_picker.loading"
-                  : failed
-                    ? "scenario_picker.retry"
-                    : "scenario_picker.load_more",
-              )}
-            </button>`
-          : null
+        list === null || list === "loading"
+          ? this.message("scenario_picker.loading")
+          : list === "request_failed"
+            ? html`${this.errorText(list)}
+                <button
+                  type="button"
+                  class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+                  data-retry-workshop
+                  @click=${() => void this.loadWorkshop(workshop)}
+                >
+                  ${translateText("scenario_picker.retry")}
+                </button>`
+            : this.renderList(list, "scenario_picker.workshop_empty")
       }
+      <button
+        type="button"
+        class="self-center px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+        data-workshop-browse
+        @click=${() => void workshop.open()}
+      >
+        ${translateText("scenario_picker.workshop_browse")}
+      </button>
     </div>`;
   }
 
@@ -357,17 +338,6 @@ export class ScenarioPickerPanel extends LitElement {
             </button>`,
         )}
       </div>
-      <button
-        type="button"
-        class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-        data-play-scenario
-        ?disabled=${this.nationID === null || this.busy}
-        @click=${() => this.play(download)}
-      >
-        ${translateText(
-          this.busy ? "scenario_picker.starting" : "scenario_picker.play",
-        )}
-      </button>
     </div>`;
   }
 
@@ -397,6 +367,7 @@ export class ScenarioPickerPanel extends LitElement {
         <button
           type="button"
           class="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+          data-retry-scenario
           @click=${() => void this.select(entry)}
         >
           ${translateText("scenario_picker.retry")}
@@ -433,33 +404,6 @@ export class ScenarioPickerPanel extends LitElement {
     </div>`;
   }
 
-  private renderTabs(): TemplateResult {
-    const tabs: Tab[] = this.signedIn ? ["mine", "shared"] : ["shared"];
-    return html`<div class="flex gap-2" role="tablist">
-      ${tabs.map(
-        (tab) =>
-          html`<button
-            type="button"
-            role="tab"
-            aria-selected=${this.tab === tab}
-            data-scenario-tab=${tab}
-            class="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors border ${
-              this.tab === tab
-                ? "bg-malibu-blue/20 border-malibu-blue/50 text-white"
-                : "bg-white/5 border-white/10 text-white/60 hover:bg-white/10"
-            }"
-            @click=${() => this.showTab(tab)}
-          >
-            ${translateText(
-              tab === "mine"
-                ? "scenario_picker.mine"
-                : "scenario_picker.shared",
-            )}
-          </button>`,
-      )}
-    </div>`;
-  }
-
   render() {
     const expanded = this.expanded;
     return html`<div class="w-full">
@@ -492,8 +436,20 @@ export class ScenarioPickerPanel extends LitElement {
               ${
                 this.selected !== null
                   ? this.renderSelected()
-                  : html`${this.renderTabs()}
-                    ${this.tab === "mine" ? this.renderMine() : this.renderShared()}`
+                  : html`<button
+                        type="button"
+                        class="self-start px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                        data-browse-scenarios
+                        ?disabled=${this.busy}
+                        @click=${this.browse}
+                      >
+                        ${translateText("scenario_picker.browse")}
+                      </button>
+                      ${
+                        this.workshop === null
+                          ? null
+                          : this.renderWorkshop(this.workshop)
+                      }`
               }
             </div>`
           : null

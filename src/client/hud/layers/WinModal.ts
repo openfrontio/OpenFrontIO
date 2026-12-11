@@ -99,7 +99,7 @@ import {
   provisionalXpRules,
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
-import { requeueModeForRankedType } from "../../RequeueUrl";
+import { requeueModeForGame } from "../../RequeueUrl";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
@@ -362,7 +362,7 @@ export class WinModal extends LitElement implements Controller {
         <div
           role="dialog"
           aria-labelledby="win-modal-title"
-          class="hud-modal pointer-events-auto flex max-h-[calc(100dvh-24px)] w-[min(640px,100%)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
+          class="hud-modal pointer-events-auto flex max-h-[calc(100dvh/var(--hud-zoom,1)-24px)] w-[min(640px,100%)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
         >
           <div class="px-3 pt-6 pb-4 text-center">
             <div class="flex items-center gap-4">
@@ -557,7 +557,7 @@ export class WinModal extends LitElement implements Controller {
       data-title-font=${display ? "display" : "ui"}
       class="m-0 min-w-0 text-balance break-words ${
         display
-          ? "hud-caps font-display uppercase leading-none tracking-wide text-[clamp(1.875rem,9vw,3.5rem)]"
+          ? "hud-caps font-display uppercase leading-none tracking-wide text-[clamp(1.875rem,calc(9vw/var(--hud-zoom,1)),3.5rem)]"
           : "text-2xl font-extrabold leading-tight"
       } ${this.isWin ? "text-cyber-yellow" : "text-white/90"}"
     >
@@ -1260,9 +1260,7 @@ export class WinModal extends LitElement implements Controller {
     void gamePortal.gameplayStop();
     // The onboarding tutorial ends on its own card (OnboardingOverlay).
     if (this.game.config().gameConfig().tutorial === true) return;
-    this.requeueMode = requeueModeForRankedType(
-      this.game.config().gameConfig().rankedType,
-    );
+    this.requeueMode = requeueModeForGame(this.game.config().gameConfig());
     this.stats = stats ? this.statsNow() : null;
     this.isVisible = true;
     this.beginOfferPageView();

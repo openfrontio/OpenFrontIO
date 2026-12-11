@@ -122,6 +122,9 @@ export interface ClientOpts {
   levelBadge?: Client["levelBadge"];
   card?: Client["card"];
   scenarioEditor?: boolean;
+  anonymized?: boolean;
+  hideClanTagInTeams?: boolean;
+  hideCard?: boolean;
 }
 
 let nextClient = 1;
@@ -153,6 +156,9 @@ export function makeClient(opts: ClientOpts = {}): Client {
     opts.levelBadge,
     opts.card,
     opts.scenarioEditor ?? false,
+    opts.anonymized ?? false,
+    opts.hideClanTagInTeams ?? false,
+    opts.hideCard ?? false,
   );
 }
 
@@ -168,6 +174,7 @@ export interface GameOpts {
   publicGameType?: PublicGameType;
   matchmakingTeams?: string[][];
   matchmakingClanTags?: string[];
+  matchmade?: boolean;
   // Overrides for what the game reaches outside itself for. By default the
   // archive upload and the tribe fetch are inert spies: pass your own
   // `archive` to read the record a game produced.
@@ -197,6 +204,7 @@ export function makeGame(opts: GameOpts = {}): GameServer {
       publicGameType: opts.publicGameType,
       matchmakingTeams: opts.matchmakingTeams,
       matchmakingClanTags: opts.matchmakingClanTags,
+      matchmade: opts.matchmade,
     },
     deps,
   );

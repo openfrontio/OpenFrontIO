@@ -9,11 +9,16 @@ import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import "../../components/OfIcon";
 import { renderColumnVisual, TABLE_NAME } from "../../components/StatsTable";
+import { matchHudZoom } from "../../HudScale";
 import type { ColumnId, StatsTableKind } from "../../StatsConstants";
-import { UserSettings } from "../../UserSettings";
+import {
+  LEADERBOARD_ROWS_MAX,
+  LEADERBOARD_ROWS_MIN,
+  UserSettings,
+} from "../../UserSettings";
 import { translateText } from "../../Utils";
 import { keepPressKeysFromGame } from "../HudKeys";
-import { HUD_ICON_BUTTON, HUD_LABEL } from "../HudModal";
+import { HUD_ICON_BUTTON, HUD_LABEL, hudSwitch } from "../HudModal";
 import { gameIdButton } from "./GameIdButton";
 import { columnsFor, type ColumnDef } from "./lib/StatsColumns";
 
@@ -26,7 +31,7 @@ import { columnsFor, type ColumnDef } from "./lib/StatsColumns";
 // phone it is a sheet along the bottom edge instead, over a scrim, and keeps
 // clear of the home indicator and of a notch on either side.
 const MENU =
-  "fixed left-(--menu-x) top-(--menu-y) z-9500 hud-modal rounded-xl p-1 flex flex-col w-max max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] text-white whitespace-nowrap animate-hud-rise motion-reduce:animate-none hud-sheet:inset-x-0 hud-sheet:top-auto hud-sheet:bottom-0 hud-sheet:w-auto hud-sheet:max-w-none hud-sheet:max-h-[85dvh] hud-sheet:rounded-b-none hud-sheet:pb-[calc(0.25rem+env(safe-area-inset-bottom))] hud-sheet:pl-[calc(0.25rem+env(safe-area-inset-left))] hud-sheet:pr-[calc(0.25rem+env(safe-area-inset-right))]";
+  "fixed left-(--menu-x) top-(--menu-y) z-9500 hud-modal rounded-xl p-1 flex flex-col w-max max-w-[calc(100vw/var(--hud-zoom,1)-1rem)] max-h-[calc(100dvh/var(--hud-zoom,1)-1rem)] text-white whitespace-nowrap animate-hud-rise motion-reduce:animate-none hud-sheet:inset-x-0 hud-sheet:top-auto hud-sheet:bottom-0 hud-sheet:w-auto hud-sheet:max-w-none hud-sheet:max-h-[calc(85dvh/var(--hud-zoom,1))] hud-sheet:rounded-b-none hud-sheet:pb-[calc(0.25rem+env(safe-area-inset-bottom))] hud-sheet:pl-[calc(0.25rem+env(safe-area-inset-left))] hud-sheet:pr-[calc(0.25rem+env(safe-area-inset-right))]";
 // Under the sheet, over the map: a press there closes the sheet and goes no
 // further.
 const SCRIM = "fixed inset-0 z-9500 hidden bg-black/50 hud-sheet:block";
@@ -66,6 +71,30 @@ const VISUAL_SIZE = 16;
 // has no pointer to hover with, so its names wrap.
 const NAME = "min-w-0 flex-1 truncate hud-sheet:whitespace-normal";
 const CHECK = "ms-2 shrink-0 text-aquarius invisible peer-checked:visible";
+// The rows' settings sit above the columns, a line each like a column's,
+// one under the other across the menu, so their longer names never widen it.
+const ROW_GROUP =
+  "col-span-2 flex min-w-0 flex-col hud-sheet:w-full hud-sheet:landscape:break-inside-avoid";
+// The row count is a stepper: its value takes the keyboard (arrows, Home,
+// End), its buttons the mouse. Its first step is Auto, the list fitting the
+// window. Its slot is as wide as "Auto", so the buttons never move. In the
+// phone sheet the buttons are a finger's size, like the lines around them.
+const STEPPER_LINE =
+  "flex h-7 items-center gap-2 rounded-lg px-2 text-[13px] text-white hud-sheet:h-auto hud-sheet:min-h-9 hud-sheet:py-1 hud-sheet:landscape:min-h-8";
+const STEPPER = "ms-auto flex shrink-0 items-center";
+const STEP_BUTTON =
+  "grid size-6 hud-sheet:size-9 place-items-center rounded-md text-white/70 transition-colors hover:bg-white/10 hover:text-white active:bg-white/15 disabled:pointer-events-none disabled:opacity-35";
+const STEP_VALUE =
+  "min-w-10 rounded-sm px-1 text-center font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-aquarius";
+const SWITCH_BOX = "ms-2 shrink-0";
+// The stepper's steps, in order: Auto (nothing stored), then each count.
+const ROW_STEPS: readonly (number | null)[] = [
+  null,
+  ...Array.from(
+    { length: LEADERBOARD_ROWS_MAX - LEADERBOARD_ROWS_MIN + 1 },
+    (_, i) => LEADERBOARD_ROWS_MIN + i,
+  ),
+];
 // Shown exactly where the host's bar hides its own copy of the game ID, so
 // one is on screen at a time, also when a phone is turned with the menu open.
 const FOOT =
@@ -113,11 +142,13 @@ const GROUPED: ReadonlySet<ColumnId> = new Set(
 type Anchor = HTMLElement | { x: number; y: number };
 
 /**
- * The menu that chooses which stat columns each table shows, one section per
- * table in `tables`. It draws nothing in place: the host opens it from its
- * own button, which it marks `data-column-menu-button`, or from a right-click
- * on a table's header. A tick is stored here, then `columns-changed` tells
- * the host to refresh its tables.
+ * The leaderboard's settings: how many rows its tables show and whether your
+ * neighbours are held with your row, then which stat columns each table
+ * shows, one section per table in `tables`. It draws nothing in place: the
+ * host opens it from its own button, which it marks
+ * `data-column-menu-button`, or from a right-click on a table's header. A
+ * change is stored here, then `columns-changed` tells the host to refresh its
+ * tables.
  */
 @customElement("column-picker")
 export class ColumnPicker extends LitElement {
@@ -242,12 +273,17 @@ export class ColumnPicker extends LitElement {
   protected updated(changed: PropertyValues) {
     this.renderPortal();
     if (changed.has("open") && this.open) {
-      // A keyboard user starts on the first box. After a mouse press the menu
-      // itself takes focus: Escape and Tab work from there, and Space stays
-      // the game's, where a focused box would take it as a tick.
+      // A keyboard user starts on the first control, or asked from a header,
+      // on the first column's box. After a mouse press the menu itself takes
+      // focus: Escape and Tab work from there, and Space stays the game's,
+      // where a focused box would take it as a tick.
       this.portal
         ?.querySelector<HTMLElement>(
-          this.returnFocus !== null ? "input:enabled" : "[data-column-menu]",
+          this.returnFocus === null
+            ? "[data-column-menu]"
+            : this.returnRow !== null
+              ? "[data-column-section] input:enabled"
+              : "[data-rows-value], input:enabled",
         )
         ?.focus();
     }
@@ -330,10 +366,142 @@ export class ColumnPicker extends LitElement {
       .map((c) => c.id)
       .filter((cid) => (cid === id ? !isSelected : selected.includes(cid)));
     this.userSettings.setStatsColumns(kind, next);
+    this.changed();
+  }
+
+  private changed() {
     this.requestUpdate();
     this.dispatchEvent(
       new Event("columns-changed", { bubbles: true, composed: true }),
     );
+  }
+
+  // Where the stored row count is among the stepper's steps.
+  private rowStep(): number {
+    return ROW_STEPS.indexOf(this.userSettings.leaderboardRows());
+  }
+
+  private setRowStep(step: number) {
+    const next = Math.max(0, Math.min(ROW_STEPS.length - 1, step));
+    if (next === this.rowStep()) return;
+    this.userSettings.setLeaderboardRows(ROW_STEPS[next]);
+    this.changed();
+  }
+
+  private onRowsKeyDown = (e: KeyboardEvent) => {
+    const step = this.rowStep();
+    const next: Partial<Record<string, number>> = {
+      ArrowUp: step + 1,
+      ArrowRight: step + 1,
+      ArrowDown: step - 1,
+      ArrowLeft: step - 1,
+      Home: 0,
+      End: ROW_STEPS.length - 1,
+    };
+    const value = next[e.key];
+    if (value === undefined) return;
+    // The arrows also move the map.
+    e.preventDefault();
+    e.stopPropagation();
+    this.setRowStep(value);
+  };
+
+  // A mouse press on a line leaves focus on its box, where Space would tick
+  // it again and never reach the game: the menu takes focus back. A keyboard
+  // user stays on the box.
+  private keepSpaceForGame(e: Event) {
+    if (!(e.target as HTMLElement).matches(":focus-visible")) {
+      this.portal?.querySelector<HTMLElement>("[data-column-menu]")?.focus();
+    }
+  }
+
+  private renderRowSettings() {
+    const title = translateText("leaderboard.group_rows");
+    const label = translateText("leaderboard.rows");
+    const fewer = translateText("leaderboard.fewer_rows");
+    const more = translateText("leaderboard.more_rows");
+    const neighbours = translateText("leaderboard.show_neighbours");
+    const step = this.rowStep();
+    const rows = ROW_STEPS[step];
+    const value =
+      rows === null ? translateText("leaderboard.rows_auto") : `${rows}`;
+    const shown = this.userSettings.leaderboardNeighbours();
+    return html`
+      <div class=${SECTION} role="group" aria-label=${title} data-row-settings>
+        <div class=${GRID}>
+          <div class=${ROW_GROUP}>
+            <div class=${GROUP_TITLE} aria-hidden="true">${title}</div>
+            <div class=${STEPPER_LINE} data-rows-setting>
+              <span class=${VISUAL} aria-hidden="true">
+                <of-icon name="leaderboard" size=${VISUAL_SIZE}></of-icon>
+              </span>
+              <span class=${NAME} id="leaderboard-rows-label">${label}</span>
+              <span class=${STEPPER}>
+                <button
+                  type="button"
+                  class=${STEP_BUTTON}
+                  tabindex="-1"
+                  aria-label=${fewer}
+                  title=${fewer}
+                  ?disabled=${step === 0}
+                  data-rows-step="-1"
+                  @mousedown=${(e: MouseEvent) => e.preventDefault()}
+                  @click=${() => this.setRowStep(step - 1)}
+                >
+                  <of-icon name="minus" size="14"></of-icon>
+                </button>
+                <span
+                  class=${STEP_VALUE}
+                  role="spinbutton"
+                  tabindex="0"
+                  aria-labelledby="leaderboard-rows-label"
+                  aria-valuemin=${LEADERBOARD_ROWS_MIN}
+                  aria-valuemax=${LEADERBOARD_ROWS_MAX}
+                  aria-valuenow=${rows ?? nothing}
+                  aria-valuetext=${value}
+                  data-rows-value=${rows ?? "auto"}
+                  @keydown=${this.onRowsKeyDown}
+                  >${value}</span
+                >
+                <button
+                  type="button"
+                  class=${STEP_BUTTON}
+                  tabindex="-1"
+                  aria-label=${more}
+                  title=${more}
+                  ?disabled=${step === ROW_STEPS.length - 1}
+                  data-rows-step="1"
+                  @mousedown=${(e: MouseEvent) => e.preventDefault()}
+                  @click=${() => this.setRowStep(step + 1)}
+                >
+                  <of-icon name="plus" size="14"></of-icon>
+                </button>
+              </span>
+            </div>
+            <label class=${ITEM} data-neighbours-setting>
+              <input
+                type="checkbox"
+                role="switch"
+                class="peer sr-only"
+                .checked=${shown}
+                @change=${(e: Event) => {
+                  this.userSettings.setLeaderboardNeighbours(!shown);
+                  this.changed();
+                  this.keepSpaceForGame(e);
+                }}
+              />
+              <span class=${VISUAL} aria-hidden="true">
+                <of-icon name="focus" size=${VISUAL_SIZE}></of-icon>
+              </span>
+              <span class=${NAME} title=${neighbours}>${neighbours}</span>
+              <span class=${SWITCH_BOX} aria-hidden="true"
+                >${hudSwitch(shown)}</span
+              >
+            </label>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   private renderSection(kind: StatsTableKind) {
@@ -406,14 +574,7 @@ export class ColumnPicker extends LitElement {
           ?disabled=${checked && selected.length === 1}
           @change=${(e: Event) => {
             this.toggle(kind, column.id);
-            // A mouse press on a line leaves focus on its box, where Space
-            // would tick it again and never reach the game: the menu takes
-            // focus back. A keyboard user stays on the box.
-            if (!(e.target as HTMLElement).matches(":focus-visible")) {
-              this.portal
-                ?.querySelector<HTMLElement>("[data-column-menu]")
-                ?.focus();
-            }
+            this.keepSpaceForGame(e);
           }}
         />
         <span class=${VISUAL} aria-hidden="true">
@@ -445,7 +606,7 @@ export class ColumnPicker extends LitElement {
       document.body.appendChild(this.portal);
     }
 
-    const title = translateText("leaderboard.configure_columns");
+    const title = translateText("leaderboard.settings");
     const close = translateText("common.close");
     litRender(
       html`
@@ -489,6 +650,7 @@ export class ColumnPicker extends LitElement {
             </button>
           </div>
           <div class=${BODY}>
+            ${this.renderRowSettings()}
             <!--
               Keyed: the player table opens above the team table when the
               spawn phase ends, and a focused box must stay its table's.
@@ -516,6 +678,7 @@ export class ColumnPicker extends LitElement {
       this.portal,
     );
     const box = this.portal.lastElementChild as HTMLElement;
+    matchHudZoom(this.portal, this.parentElement);
     this.place(box, anchor);
     this.menuResize?.observe(box);
   }
@@ -542,8 +705,12 @@ export class ColumnPicker extends LitElement {
     const maxX = window.innerWidth - EDGE - width;
     const maxY = window.innerHeight - EDGE - height;
     const y = below > maxY && above >= EDGE ? above : below;
-    box.style.setProperty("--menu-x", `${Math.max(EDGE, Math.min(x, maxX))}px`);
-    box.style.setProperty("--menu-y", `${Math.max(EDGE, Math.min(y, maxY))}px`);
+    // Worked out on screen, placed in the zoomed pixels of the menu's HUD.
+    const zoom = box.currentCSSZoom ?? 1;
+    const left = Math.max(EDGE, Math.min(x, maxX)) / zoom;
+    const top = Math.max(EDGE, Math.min(y, maxY)) / zoom;
+    box.style.setProperty("--menu-x", `${left}px`);
+    box.style.setProperty("--menu-y", `${top}px`);
   }
 
   private removePortal() {

@@ -13,7 +13,7 @@ describe("MapPlaylist overtime", () => {
   it("always enables overtime in FFA lobbies", async () => {
     const config = await new MapPlaylist().gameConfig("ffa");
     expect(config.gameMode).toBe(GameMode.FFA);
-    expect(config.overtime).toEqual({ enabled: true });
+    expect(config.overtime).toEqual({ enabled: true, startMinutes: 25 });
     expect(GameConfigSchema.safeParse(config).success).toBe(true);
   });
 

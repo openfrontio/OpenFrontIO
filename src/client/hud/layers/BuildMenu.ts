@@ -181,8 +181,8 @@ export class BuildMenu extends LitElement implements Controller {
       display: flex;
       flex-direction: column;
       align-items: center;
-      max-width: 95vw;
-      max-height: 95vh;
+      max-width: calc(95vw / var(--hud-zoom, 1));
+      max-height: calc(95vh / var(--hud-zoom, 1));
       overflow-y: auto;
     }
     .build-description {
@@ -203,7 +203,10 @@ export class BuildMenu extends LitElement implements Controller {
       color: white;
       border-radius: 12px;
       cursor: pointer;
-      transition: all 0.3s ease;
+      transition:
+        background-color 0.1s,
+        border-color 0.1s,
+        transform 0.1s;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -257,7 +260,9 @@ export class BuildMenu extends LitElement implements Controller {
       color: white;
       padding: 2px 10px;
       border-radius: 10000px;
-      transition: all 0.3s ease;
+      transition:
+        background-color 0.1s,
+        border-color 0.1s;
       font-size: 12px;
       display: flex;
       justify-content: center;
@@ -284,8 +289,8 @@ export class BuildMenu extends LitElement implements Controller {
     @media (max-width: 768px) {
       .build-menu {
         padding: 10px;
-        max-height: 80vh;
-        width: 80vw;
+        max-height: calc(80vh / var(--hud-zoom, 1));
+        width: calc(80vw / var(--hud-zoom, 1));
       }
       .build-button {
         width: 140px;
@@ -316,7 +321,7 @@ export class BuildMenu extends LitElement implements Controller {
     @media (max-width: 480px) {
       .build-menu {
         padding: 8px;
-        max-height: 70vh;
+        max-height: calc(70vh / var(--hud-zoom, 1));
       }
       .build-button {
         width: calc(50% - 6px);

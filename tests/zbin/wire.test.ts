@@ -20,6 +20,7 @@ import {
   LogSeverity,
   PublicLobbyMessage,
   PublicLobbyMessageSchema,
+  ServerLobbyInfoMessageSchema,
   ServerMessage,
   ServerMessageSchema,
 } from "@openfront/shared/WireSchemas";
@@ -126,6 +127,17 @@ const SAMPLE_INTENTS: StampedIntent[] = [
     },
   },
   { type: "set_lobby_scenario", clientID: P1, scenario: null },
+  {
+    type: "set_lobby_map",
+    clientID: P1,
+    customMap: {
+      id: "MAP00001",
+      version: 2,
+      hash: "cd".repeat(32),
+      nationCount: 12,
+    },
+  },
+  { type: "set_lobby_map", clientID: P1, customMap: null },
 ];
 
 const SERVER_MESSAGES: ServerMessage[] = [
@@ -203,6 +215,20 @@ const SERVER_MESSAGES: ServerMessage[] = [
         version: 3,
         hash: "ab".repeat(32),
       },
+    },
+  },
+  {
+    type: "lobby_info",
+    myClientID: P2,
+    clanOverflowBlocked: true,
+    lobby: {
+      gameID: "gM3xQ1zR",
+      serverTime: 1_700_000_000_000,
+      gameConfig: CONFIG,
+      clients: [
+        { clientID: P1, username: "alpha", clanTag: "XY" },
+        { clientID: P2, username: "bravo", clanTag: "XY", spectator: true },
+      ],
     },
   },
   { type: "new_lobby", gameID: "nEwL0bby" },
@@ -459,6 +485,41 @@ describe("zbin wire: server messages", () => {
       sctx,
     );
     expect(() => decodeServerMessage(bytes, cctx)).toThrow(ZbDecodeError);
+  });
+
+  it("round-trips lobby_info myFriends when populated and when omitted", () => {
+    const base = {
+      type: "lobby_info" as const,
+      myClientID: P1,
+      lobby: {
+        gameID: "gM3xQ1zR",
+        serverTime: 1_700_000_000_000,
+        clients: [
+          { clientID: P1, username: "alpha", clanTag: null },
+          { clientID: P2, username: "bravo", clanTag: "XY", verified: true },
+        ],
+      },
+    };
+    const withFriends = ServerLobbyInfoMessageSchema.parse({
+      ...base,
+      myFriends: [P2, P3],
+    });
+    expect(withFriends.myFriends).toEqual([P2, P3]);
+    expect(
+      decodeServerMessage(
+        encodeServerMessage(withFriends, undefined),
+        undefined,
+      ),
+    ).toEqual(withFriends);
+
+    const withoutFriends = ServerLobbyInfoMessageSchema.parse(base);
+    expect(withoutFriends.myFriends).toBeUndefined();
+    const decodedWithout = decodeServerMessage(
+      encodeServerMessage(withoutFriends, undefined),
+      undefined,
+    );
+    expect(decodedWithout).toEqual(withoutFriends);
+    expect("myFriends" in decodedWithout).toBe(false);
   });
 });
 

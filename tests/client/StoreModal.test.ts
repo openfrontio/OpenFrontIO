@@ -883,6 +883,11 @@ describe("StoreModal cosmetic browser", () => {
     );
     expect(hero.querySelector("cosmetic-card purchase-button")).toBeNull();
     expect(hero.querySelectorAll("purchase-button")).toHaveLength(1);
+    // So does the colour-set badge, which a pattern's card carries elsewhere.
+    expect(hero.querySelector("colour-set-offer-badge")).toBeTruthy();
+    expect(
+      hero.querySelector("cosmetic-card colour-set-offer-badge"),
+    ).toBeNull();
     // The flash item leads in the hero, not again in the grid below it.
     const gridKeys = [
       ...modal.querySelectorAll<CosmeticCard>(

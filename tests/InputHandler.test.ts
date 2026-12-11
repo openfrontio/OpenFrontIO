@@ -80,6 +80,7 @@ function dispatchDomPointer(
   x: number,
   y: number,
   pointerId = 1,
+  pointerType = "mouse",
 ): void {
   const event = new Event(type, { bubbles: true, composed: true });
   Object.assign(event, {
@@ -89,7 +90,7 @@ function dispatchDomPointer(
     x,
     y,
     pointerId,
-    pointerType: "mouse",
+    pointerType,
   });
   target.dispatchEvent(event);
 }
@@ -589,6 +590,30 @@ describe("InputHandler AutoUpgrade", () => {
   });
 
   describe("Pointer Event Handling", () => {
+    test("cancels the browser action for map touches while dispatching both game taps", () => {
+      const taps: TouchEvent[] = [];
+      eventBus.on(TouchEvent, (tap) => taps.push(tap));
+      inputHandler.initialize();
+      document.body.appendChild(mockCanvas);
+
+      for (const x of [640, 650]) {
+        dispatchDomPointer(mockCanvas, "pointerdown", x, 450, 1, "touch");
+        dispatchDomPointer(mockCanvas, "pointerup", x, 450, 1, "touch");
+        const touchEnd = new Event("touchend", {
+          bubbles: true,
+          cancelable: true,
+        });
+        mockCanvas.dispatchEvent(touchEnd);
+        expect(touchEnd.defaultPrevented).toBe(true);
+      }
+
+      expect(taps.map(({ x, y }) => [x, y])).toEqual([
+        [640, 450],
+        [650, 450],
+      ]);
+      mockCanvas.remove();
+    });
+
     test("passes a toast tap through to the game input", () => {
       const mouseDown = vi.fn();
       const mouseUp = vi.fn();
@@ -1120,9 +1145,29 @@ describe("InputHandler AutoUpgrade", () => {
       expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.MIRV);
     });
 
-    test("does not set ghost structure when the player is dead", () => {
+    test("sets the preview ghost when the player is dead", () => {
       mockGameView.myPlayer = () =>
         ({ isAlive: () => false }) as unknown as PlayerView;
+
+      window.dispatchEvent(
+        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
+      );
+
+      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
+    });
+
+    test("sets the preview ghost for a spectator", () => {
+      mockGameView.myPlayer = () => null;
+
+      window.dispatchEvent(
+        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
+      );
+
+      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
+    });
+
+    test("does not set ghost structure during the spawn phase", () => {
+      mockGameView.inSpawnPhase = () => true;
 
       window.dispatchEvent(
         new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
@@ -2025,18 +2070,14 @@ describe("mobile tap-preview placement", () => {
     expect(highlights[0].structureTypes).toBeNull();
   });
 
-  test("hotkey build selection updates structure highlight types", () => {
+  test("hotkey build selection leaves structures undimmed", () => {
     const highlights: ToggleStructureEvent[] = [];
     eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
 
     inputHandler.setGhostStructure(UnitType.SAMLauncher, "hotkey");
-
-    expect(highlights).toHaveLength(1);
-    expect(highlights[0].structureTypes).toEqual([UnitType.SAMLauncher]);
-
     inputHandler.setGhostStructure(UnitType.Warship, "hotkey");
-    expect(highlights).toHaveLength(2);
-    expect(highlights[1].structureTypes).toEqual([UnitType.Port]);
+
+    expect(highlights).toEqual([]);
   });
 
   test("touches return to the normal map action after the ghost is canceled", () => {

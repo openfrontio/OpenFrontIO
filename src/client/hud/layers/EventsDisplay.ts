@@ -43,7 +43,7 @@ import { requestTicksLeft, ticksToSeconds } from "../GameTicks";
 import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
-import { eventText, EventTextPart } from "./EventText";
+import { EventParam, eventText, EventTextPart } from "./EventText";
 
 interface GameEvent {
   /** Keys the event's row, so the row stays its own as others come and go. */
@@ -64,6 +64,8 @@ interface GameEvent {
   icon?: OfIconName;
   /** Set on a missile warning that stands for every bomb of one type from one sender. */
   missileGroup?: InboundMissileGroup;
+  /** Set on the line that stands for every trade ship of mine captured lately. */
+  captureGroup?: CapturedShipsGroup;
   /**
    * Set on the row of my own alliance request once the game has the
    * request: the tick it was made. The row then lives as long as it does.
@@ -90,6 +92,17 @@ interface InboundMissileGroup {
   countKey: string;
   units: UnitView[];
 }
+
+interface CapturedShipsGroup {
+  /** Ships captured since the line opened. */
+  count: number;
+  /** Each capturer's small ID and how many ships they took, in the order they first took one. */
+  capturers: Map<number, number>;
+}
+
+// The capture line names this many capturers. With more, it names the two
+// that took the most and counts the rest.
+const CAPTURERS_NAMED = 3;
 
 // Missile warnings get one line per sender and bomb type, with a count,
 // instead of one line per bomb. Maps each single-bomb key to its count key.
@@ -134,7 +147,7 @@ const shownRoutine = (events: GameEvent[]): GameEvent[] =>
 // marked.
 function sentence(
   key: string,
-  params: Record<string, string | number>,
+  params: Record<string, EventParam>,
   strong: readonly string[],
   emoji?: string,
 ): Pick<GameEvent, "description" | "parts"> {
@@ -183,6 +196,16 @@ const QUIET_TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
 // fixed colour so it still shows over the map at 0% HUD opacity.
 const BLOCK =
   "hud-panel rounded-lg sm:max-lg:landscape:rounded-l-none overflow-x-hidden overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255_/_0.35)_transparent]";
+// Each block has a height of its own, and the feed is kept to the room left
+// under the top HUD (index.html). Short of room the routine block gives way
+// first, down to nothing, and the important block only once it is gone: the
+// first block takes what the second leaves (1fr), the second a row of its
+// own height (auto), as much of it as the feed has.
+const BLOCKS = "grid grid-rows-[minmax(0,1fr)] gap-1 min-h-0";
+const ROUTINE_BLOCK =
+  "max-h-[calc(12vh/var(--hud-zoom,1))] lg:max-h-[calc(22vh/var(--hud-zoom,1))]";
+const IMPORTANT_BLOCK =
+  "max-h-[calc(30vh/var(--hud-zoom,1))] lg:max-h-[calc(40vh/var(--hud-zoom,1))]";
 // The hairline between rows is an inset shadow, not a border, so it takes no
 // height of its own. Clipped, so the content of a new row rising from below
 // does not make the block taller and scroll it while it rises.
@@ -237,6 +260,20 @@ const BETRAYAL_ICON = "text-yellow-400";
 const ROW_SECONDS =
   "col-start-3 row-start-1 min-w-[3ch] text-end font-semibold tabular-nums";
 
+// A bomb on its way to me, then once it lands: in place of the tint, a bar
+// down the row's start and a wash from it in the bomb's colour, yellow while
+// it flies and red once it lands. The wash keeps its full strength while
+// the row stays, and the sentence is in white. The bar is the wash's start
+// border, so the block's rounded corner trims both alike.
+const THREATS: Partial<Record<MessageType, string>> = {
+  [MessageType.NUKE_INBOUND]: "text-yellow-300",
+  [MessageType.HYDROGEN_BOMB_INBOUND]: "text-yellow-300",
+  [MessageType.NUKE_DETONATED]: "text-red-500",
+};
+const THREAT_MARK =
+  "pointer-events-none absolute inset-0 border-s-3 border-current bg-linear-to-r rtl:bg-linear-to-l from-current/30 via-current/10 via-70% to-current/6";
+const THREAT_TEXT = "text-[15px]/5 lg:text-base/6 text-white";
+
 // The MIRV warning, the most dangerous event in the game: in place of the
 // tint, a dark red fill with a red outline and inner glow over the
 // strongest red wash, and two warning signs at each end. On arrival the glow
@@ -287,15 +324,72 @@ export class EventsDisplay extends LitElement implements Controller {
   private _importantEventsContainer?: HTMLDivElement;
   private _shouldScrollImportantToBottom = true;
 
+  // A block also gets shorter with no row of its own coming, when an
+  // alliance card or the chat takes the room under the top HUD: one that
+  // showed its newest rows keeps them in view.
+  private blockResize: ResizeObserver | null = null;
+  private resizedBlocks: HTMLElement[] = [];
+
   updated(changed: Map<string, unknown>) {
     super.updated(changed);
+    this.keepBlocksAtBottom();
+    // The blocks come and go with their rows.
+    const blocks = [
+      this._eventsContainer,
+      this._importantEventsContainer,
+    ].filter((block): block is HTMLDivElement => !!block);
+    if (
+      typeof ResizeObserver !== "undefined" &&
+      (blocks.length !== this.resizedBlocks.length ||
+        blocks.some((block, i) => block !== this.resizedBlocks[i]))
+    ) {
+      this.blockResize ??= new ResizeObserver(() => this.keepBlocksAtBottom());
+      this.blockResize.disconnect();
+      for (const block of blocks) this.blockResize.observe(block);
+      this.resizedBlocks = blocks;
+    }
+  }
+
+  // Between ticks too: a block the player scrolled up stays where they
+  // left it when it gets shorter.
+  // Where keepBlocksAtBottom left each block. Its own scroll event comes
+  // later, maybe after the block got shorter: from there it would read as
+  // the player scrolling up.
+  private pinnedAt = new WeakMap<HTMLElement, number>();
+
+  private onBlockScroll = (e: Event) => {
+    const block = e.currentTarget as HTMLElement;
+    if (this.pinnedAt.get(block) === block.scrollTop) return;
+    // Anywhere else, the player moved it: back on that spot later, it is
+    // their scroll too.
+    this.pinnedAt.delete(block);
+    const atBottom =
+      block.scrollHeight - block.scrollTop - block.clientHeight < 5;
+    if (block === this._eventsContainer) {
+      this._shouldScrollToBottom = atBottom;
+    } else if (block === this._importantEventsContainer) {
+      this._shouldScrollImportantToBottom = atBottom;
+    }
+  };
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.blockResize?.disconnect();
+    this.resizedBlocks = [];
+  }
+
+  private keepBlocksAtBottom() {
     if (this._eventsContainer && this._shouldScrollToBottom) {
-      this._eventsContainer.scrollTop = this._eventsContainer.scrollHeight;
+      this.pinToBottom(this._eventsContainer);
     }
     if (this._importantEventsContainer && this._shouldScrollImportantToBottom) {
-      this._importantEventsContainer.scrollTop =
-        this._importantEventsContainer.scrollHeight;
+      this.pinToBottom(this._importantEventsContainer);
     }
+  }
+
+  private pinToBottom(block: HTMLElement) {
+    block.scrollTop = block.scrollHeight;
+    this.pinnedAt.set(block, block.scrollTop);
   }
 
   private updateMap = [
@@ -481,10 +575,12 @@ export class EventsDisplay extends LitElement implements Controller {
     });
 
     // The newest 30 rows stay, and my pending alliance requests past them:
-    // nothing would bring those back before their answer.
-    const capped = remainingEvents.filter(
-      (event) => event.requestedAt === undefined,
-    );
+    // nothing would bring those back before their answer. Newest by age, not
+    // by place: a missile or capture line that something joined is new again
+    // where it stands.
+    const capped = remainingEvents
+      .filter((event) => event.requestedAt === undefined)
+      .sort(byAge);
     if (capped.length > 30) {
       const cut = new Set(capped.slice(0, -30));
       remainingEvents = remainingEvents.filter((event) => !cut.has(event));
@@ -642,6 +738,74 @@ export class EventsDisplay extends LitElement implements Controller {
     });
   }
 
+  // A captured trade ship of mine joins the capture line while the line is
+  // up, or starts one: a pirate raid is one line that keeps count, not a
+  // line per ship. Each capture restarts the line's timer, so it stays while
+  // ships keep being taken, and goes once none has been for a row's life.
+  private addCapturedShip(capturerID: number, unitView: UnitView | undefined) {
+    const now = this.game.ticks();
+    const existing = this.events.find((event) => {
+      const age = now - event.createdAt;
+      return event.captureGroup !== undefined && age >= 0 && age < 80;
+    });
+    const group = existing?.captureGroup ?? { count: 0, capturers: new Map() };
+    group.count++;
+    group.capturers.set(capturerID, (group.capturers.get(capturerID) ?? 0) + 1);
+    // A click goes to whoever took the last one.
+    const line = {
+      ...this.capturedShipsSentence(group),
+      createdAt: now,
+      focusID: capturerID,
+      unitView,
+    };
+    if (existing) {
+      Object.assign(existing, line);
+      this.events = [...this.events];
+      this.requestUpdate();
+      return;
+    }
+    this.addEvent({
+      ...line,
+      type: MessageType.UNIT_DESTROYED,
+      highlight: true,
+      captureGroup: group,
+    });
+  }
+
+  // One ship keeps the sentence a single capture has always had. More name
+  // the capturers who took the most first, in this viewer's names, so
+  // Anonymous Names hold.
+  private capturedShipsSentence(group: CapturedShipsGroup) {
+    const names = [...group.capturers.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) =>
+        (this.game.playerBySmallID(id) as PlayerView).displayName(),
+      );
+    if (group.count === 1) {
+      return sentence(
+        "events_display.trade_ship_captured",
+        { name: names[0] },
+        ["name"],
+      );
+    }
+    const named =
+      names.length <= CAPTURERS_NAMED
+        ? names
+        : names.slice(0, CAPTURERS_NAMED - 1);
+    // "2 others" stays on one line.
+    const rest =
+      named.length < names.length
+        ? translateText("events_display.other_players_count", {
+            count: names.length - named.length,
+          }).replace(/ /g, "\u00a0")
+        : undefined;
+    return sentence(
+      "events_display.trade_ships_captured",
+      { count: group.count, names: { values: named, rest } },
+      ["names"],
+    );
+  }
+
   // The core simulation runs identically for every client and has no notion
   // of Anonymous Names, so a params.name value it bakes into a DisplayEvent
   // is always the subject's real name. When the message identifies that
@@ -684,6 +848,17 @@ export class EventsDisplay extends LitElement implements Controller {
     // Captured trade-ship gold is surfaced as a transient +gold pip in
     // control-panel rather than as a scroll-list entry.
     if (event.message === "events_display.received_gold_from_captured_ship") {
+      return;
+    }
+
+    if (
+      event.message === "events_display.trade_ship_captured" &&
+      event.focusPlayerID !== undefined
+    ) {
+      this.addCapturedShip(
+        event.focusPlayerID,
+        event.unitID !== undefined ? this.game.unit(event.unitID) : undefined,
+      );
       return;
     }
 
@@ -1151,7 +1326,16 @@ export class EventsDisplay extends LitElement implements Controller {
       (key) => severityColors[key] === toneClass,
     );
     const alarm = isAlarm(event);
-    const tinted = tier === "important" && tone !== "info" && !alarm;
+    const threat = tier === "important" ? THREATS[event.type] : undefined;
+    const tinted = tier === "important" && tone !== "info" && !alarm && !threat;
+    const iconTone = alarm ? ALARM_ICON : (threat ?? toneClass);
+    const text = alarm
+      ? ALARM_TEXT
+      : threat
+        ? THREAT_TEXT
+        : quiet
+          ? QUIET_TEXT
+          : look.text;
     // Keyed on the line's start, which each new MIRV restarts and a landing
     // one leaves alone, so the glow and the signs replay for a new MIRV.
     const alarmSigns = (place: string) =>
@@ -1171,15 +1355,13 @@ export class EventsDisplay extends LitElement implements Controller {
         </span>`,
       );
     const content = html`
-      <span class="${ICON_BOX} ${look.icon} ${alarm ? ALARM_ICON : toneClass}">
+      <span class="${ICON_BOX} ${look.icon} ${iconTone}">
         <of-icon
           name=${event.icon ?? EVENT_ICONS[event.type]}
           size=${look.iconSize}
         ></of-icon>
       </span>
-      <span
-        class="${TEXT} ${alarm ? ALARM_TEXT : quiet ? QUIET_TEXT : look.text}"
-      >
+      <span class="${TEXT} ${text}">
         ${
           alarm
             ? html`${alarmSigns("float-end ms-2 flex")}${alarmSigns(
@@ -1232,6 +1414,7 @@ export class EventsDisplay extends LitElement implements Controller {
         ?data-quiet=${quiet}
         ?data-request-pending=${event.requestedAt !== undefined}
         ?data-alarm=${alarm}
+        ?data-threat=${threat !== undefined}
         ?data-leaving=${leaving}
         ?inert=${leaving}
         class="${ROW} ${leaving ? LEAVING : ""}"
@@ -1239,6 +1422,14 @@ export class EventsDisplay extends LitElement implements Controller {
         @animationcancel=${(e: AnimationEvent) => this.endLeaving(e, event)}
       >
         ${tinted ? html`<span data-tint class="${TINT} ${toneClass}"></span>` : ""}
+        ${
+          threat
+            ? html`<span
+                data-threat-mark
+                class="${THREAT_MARK} ${threat}"
+              ></span>`
+            : ""
+        }
         ${
           alarm
             ? keyed(
@@ -1294,7 +1485,7 @@ export class EventsDisplay extends LitElement implements Controller {
     const spoken = this.events.filter((event) => event.spoken !== undefined);
     return html`
       <div
-        class="flex flex-col gap-1 w-full min-[1200px]:w-96"
+        class="${BLOCKS} w-full min-[1200px]:w-96 max-w-full"
         @keydown=${keepPressKeysFromGame}
         @keyup=${keepPressKeysFromGame}
       >
@@ -1321,7 +1512,8 @@ export class EventsDisplay extends LitElement implements Controller {
           tier2Events.length > 0
             ? html`
                 <div
-                  class="${BLOCK} max-h-[12vh] lg:max-h-[22vh] events-container"
+                  class="${BLOCK} ${ROUTINE_BLOCK} events-container"
+                  @scroll=${this.onBlockScroll}
                 >
                   <ul role="list" class="pointer-events-auto">
                     ${repeat(
@@ -1338,7 +1530,8 @@ export class EventsDisplay extends LitElement implements Controller {
           tier1Events.length > 0 || showBetrayalTimer
             ? html`
                 <div
-                  class="${BLOCK} max-h-[30vh] lg:max-h-[40vh] important-events-container"
+                  class="${BLOCK} ${IMPORTANT_BLOCK} important-events-container"
+                  @scroll=${this.onBlockScroll}
                 >
                   <ul role="list" class="pointer-events-auto">
                     ${repeat(

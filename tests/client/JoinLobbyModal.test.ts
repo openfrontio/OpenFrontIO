@@ -54,9 +54,13 @@ import {
   GameMode,
   GameType,
 } from "@openfront/engine-api/game/GameTypes";
+import { EventBus } from "@openfront/shared/EventBus";
+import { LobbyInfoEvent } from "@openfront/shared/WireSchemas";
 import { ClientEnv } from "../../src/client/ClientEnv";
 import { JoinLobbyModal } from "../../src/client/JoinLobbyModal";
+import { SendSpectateEvent } from "../../src/client/LobbyEvents";
 import { UserSettings } from "../../src/client/UserSettings";
+import { translateText } from "../../src/client/Utils";
 
 function resetUserSettingsState() {
   localStorage.clear();
@@ -836,5 +840,400 @@ describe("JoinLobbyModal lobby_store test", () => {
     expect(experimentMocks.uiAssignment).toHaveBeenCalledTimes(2);
     // Each account's arm posts its own exposure.
     expect(experimentMocks.recordExposure).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("JoinLobbyModal opened from a lobby card", () => {
+  const PREVIEW = "[data-test-map-preview]";
+  const SPINNER = ".animate-spin";
+  const LOBBY = "ABCD1234";
+
+  // What a public lobby card hands over: the config and a head count, but no
+  // roster of names.
+  const cardInfo = (numClients: number) => ({
+    gameID: LOBBY,
+    numClients,
+    startsAt: Date.now() + 30_000,
+    gameConfig: {
+      gameMap: GameMapType.Africa,
+      gameType: GameType.Public,
+      gameMode: GameMode.FFA,
+      difficulty: Difficulty.Easy,
+      maxPlayers: 20,
+      disabledUnits: [],
+      infiniteGold: true,
+    },
+  });
+
+  function openedModal(info?: ReturnType<typeof cardInfo>) {
+    const modal = new JoinLobbyModal();
+    const m = modal as any;
+    m.startLobbyUpdates = vi.fn();
+    m.loadNationCount = vi.fn();
+    m.startTrackingLobby(LOBBY, info);
+    return m;
+  }
+
+  function renderBody(m: any): HTMLElement {
+    const container = document.createElement("div");
+    render(m.renderBody() as never, container);
+    return container;
+  }
+
+  it("shows the map and settings straight away, with a spinner for the players", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.querySelector(`${PREVIEW} img`)?.getAttribute("src")).toContain(
+      "maps/africa/thumbnail.webp",
+    );
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("shows the card's player count instead of 0", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.textContent).toContain("7/20");
+  });
+
+  it("keeps the full spinner when there is no card, as in a URL join", () => {
+    const body = renderBody(openedModal());
+
+    expect(body.querySelector(PREVIEW)).toBeNull();
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("counts seats from the roster, not the card, once the roster arrives", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.isConnecting = false;
+    m.updateFromLobby({
+      ...cardInfo(7),
+      clients: [
+        { clientID: "c1", username: "Alice" },
+        { clientID: "c2", username: "Bob" },
+        { clientID: "c3", username: "Watcher", spectator: true },
+      ],
+    });
+    const body = renderBody(m);
+
+    expect(body.textContent).toContain("2/20");
+    expect(body.querySelector(SPINNER)).toBeNull();
+  });
+
+  // A host-set numeric nation count is only "non-default" relative to the map's
+  // nation list. Until that loads, no Nations tag may be shown.
+  it("shows no false Nations tag while the map's nation count is unknown", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    expect(m.nationCount).toBeNull();
+    expect(renderBody(m).textContent).not.toContain(
+      translateText("game_settings.nations"),
+    );
+  });
+
+  it("shows the Nations tag once the count is known and differs", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    m.nationCount = 40;
+
+    expect(renderBody(m).textContent).toContain(
+      translateText("game_settings.nations"),
+    );
+  });
+
+  it("does not carry a card's count into the next lobby", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.startTrackingLobby("EFGH5678");
+
+    expect(m.previewPlayerCount).toBeNull();
+  });
+});
+
+describe("JoinLobbyModal clan overflow spectate toggle", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function overflowModal(eventBus?: EventBus): JoinLobbyModal {
+    const modal = new JoinLobbyModal();
+    if (eventBus) {
+      modal.eventBus = eventBus;
+    }
+    (
+      modal as unknown as {
+        startLobbyUpdates: () => void;
+        syncCountdownTimer: () => void;
+      }
+    ).startLobbyUpdates = vi.fn();
+    (
+      modal as unknown as { syncCountdownTimer: () => void }
+    ).syncCountdownTimer = vi.fn();
+    return modal;
+  }
+
+  function renderToggle(modal: JoinLobbyModal): HTMLButtonElement[] {
+    const container = document.createElement("div");
+    render(
+      (
+        modal as unknown as { renderSpectateToggle(): unknown }
+      ).renderSpectateToggle() as never,
+      container,
+    );
+    return Array.from(container.querySelectorAll("button"));
+  }
+
+  function deliverLobbyInfo(
+    modal: JoinLobbyModal,
+    spectator: boolean,
+    clanOverflowBlocked: boolean,
+  ) {
+    (
+      modal as unknown as {
+        handleLobbyInfo: (event: LobbyInfoEvent) => void;
+      }
+    ).handleLobbyInfo(
+      new LobbyInfoEvent(
+        {
+          gameID: "AbCd1234",
+          serverTime: 1_000,
+          clients: [
+            {
+              clientID: "me000000",
+              username: "Me",
+              clanTag: "CLAN",
+              spectator: spectator || undefined,
+            },
+          ],
+        },
+        "me000000",
+        [],
+        clanOverflowBlocked,
+      ),
+    );
+  }
+
+  function showMessageDetails(spy: MockInstance<Window["dispatchEvent"]>) {
+    return spy.mock.calls
+      .filter(([event]) => event.type === "show-message")
+      .map(
+        ([event]) =>
+          (
+            event as CustomEvent<{
+              message: string;
+              duration: number;
+              color: string;
+            }>
+          ).detail,
+      );
+  }
+
+  it("disables Play with tooltip when clanOverflowBlocked is true, keeps Spectate enabled, and re-enables Play on promotion", () => {
+    const modal = overflowModal();
+
+    // Voluntary spectator: Play is enabled with no tooltip.
+    deliverLobbyInfo(modal, true, false);
+    let [playBtn, spectateBtn] = renderToggle(modal);
+    expect(playBtn.disabled).toBe(false);
+    expect(playBtn.hasAttribute("title")).toBe(false);
+    expect(spectateBtn.disabled).toBe(true);
+
+    // Clan-overflow spectator: Play is disabled with the clan-full tooltip,
+    // while Spectate stays enabled so the player can opt out.
+    deliverLobbyInfo(modal, true, true);
+    [playBtn, spectateBtn] = renderToggle(modal);
+    expect(playBtn.disabled).toBe(true);
+    expect(playBtn.getAttribute("title")).toBeTruthy();
+    expect(spectateBtn.disabled).toBe(false);
+
+    // Auto-promoted back to player: Play is active (disabled), Spectate enabled, no tooltip.
+    deliverLobbyInfo(modal, false, false);
+    [playBtn, spectateBtn] = renderToggle(modal);
+    expect(playBtn.disabled).toBe(true);
+    expect(playBtn.hasAttribute("title")).toBe(false);
+    expect(spectateBtn.disabled).toBe(false);
+  });
+
+  it("emits SendSpectateEvent(true) when clicking Spectate while clanOverflowBlocked is true", () => {
+    const eventBus = new EventBus();
+    const emitted: SendSpectateEvent[] = [];
+    eventBus.on(SendSpectateEvent, (e) => emitted.push(e));
+    const modal = overflowModal(eventBus);
+
+    deliverLobbyInfo(modal, true, true);
+    const [, spectateBtn] = renderToggle(modal);
+    expect(spectateBtn.disabled).toBe(false);
+
+    spectateBtn.click();
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].spectator).toBe(true);
+  });
+
+  it("shows the clan full red toast once on initial join into clan_overflow and ignores periodic broadcasts", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const modal = overflowModal();
+    (
+      modal as unknown as { startTrackingLobby: (id: string) => void }
+    ).startTrackingLobby("AbCd1234");
+
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+    ]);
+  });
+
+  it("shows the clan full red toast once when an active player is demoted to clan_overflow", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const modal = overflowModal();
+
+    deliverLobbyInfo(modal, false, false);
+    expect(showMessageDetails(dispatchSpy)).toHaveLength(0);
+
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+    ]);
+  });
+
+  it("shows the clan full red toast once when a voluntary spectator clicks Play and bounces into clan_overflow", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const emitted: SendSpectateEvent[] = [];
+    eventBus.on(SendSpectateEvent, (e) => emitted.push(e));
+    const modal = overflowModal(eventBus);
+
+    deliverLobbyInfo(modal, true, false);
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    expect(emitted.map((e) => e.spectator)).toEqual([false]);
+
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+    ]);
+  });
+
+  it("clears pendingPlayAttempt when a Play attempt stays voluntary spectator without overflow", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const modal = overflowModal(eventBus);
+
+    deliverLobbyInfo(modal, true, false);
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    expect(
+      (modal as unknown as { pendingPlayAttempt: boolean }).pendingPlayAttempt,
+    ).toBe(true);
+
+    // Rejected for another reason (e.g. full lobby / prestart): still clears flag.
+    deliverLobbyInfo(modal, true, false);
+    expect(
+      (modal as unknown as { pendingPlayAttempt: boolean }).pendingPlayAttempt,
+    ).toBe(false);
+    expect(showMessageDetails(dispatchSpy)).toHaveLength(0);
+  });
+
+  it("re-arms the clan full toast after promotion or voluntary opt-out when forced back later", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const modal = overflowModal(eventBus);
+
+    // Forced in initially -> red toast #1
+    deliverLobbyInfo(modal, true, true);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "red"),
+    ).toHaveLength(1);
+
+    // Promoted back to player -> green toast, then forced back into overflow -> red toast #2
+    deliverLobbyInfo(modal, false, false);
+    deliverLobbyInfo(modal, true, true);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "red"),
+    ).toHaveLength(2);
+
+    // Opt out to voluntary spectator, click Play, bounce back -> red toast #3
+    const [, spectateBtn] = renderToggle(modal);
+    spectateBtn.click();
+    deliverLobbyInfo(modal, true, false);
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, true, true);
+
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "red"),
+    ).toHaveLength(3);
+  });
+
+  it("shows a green promotion toast only when autofilled from clan_overflow into Players", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const modal = overflowModal();
+
+    // Wait in clan_overflow -> green toast once promoted to active player.
+    deliverLobbyInfo(modal, true, true);
+    deliverLobbyInfo(modal, false, false);
+    expect(showMessageDetails(dispatchSpy)).toEqual([
+      {
+        message: translateText("private_lobby.clan_team_full"),
+        duration: 3000,
+        color: "red",
+      },
+      {
+        message: translateText("private_lobby.clan_team_promoted"),
+        duration: 3000,
+        color: "green",
+      },
+    ]);
+
+    // Subsequent seated broadcasts do not re-fire the green toast.
+    deliverLobbyInfo(modal, false, false);
+    expect(showMessageDetails(dispatchSpy)).toHaveLength(2);
+  });
+
+  it("does not show the promotion toast on voluntary Spectate click or normal Play switch", () => {
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    const eventBus = new EventBus();
+    const modal = overflowModal(eventBus);
+
+    // Overflow spectator clicks Spectate -> stays spectator with overflow cleared -> no green toast.
+    deliverLobbyInfo(modal, true, true);
+    const [, spectateBtn] = renderToggle(modal);
+    spectateBtn.click();
+    deliverLobbyInfo(modal, true, false);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "green"),
+    ).toHaveLength(0);
+
+    // Normal voluntary spectator clicks Play -> seated -> no promotion toast.
+    const [playBtn] = renderToggle(modal);
+    playBtn.click();
+    deliverLobbyInfo(modal, false, false);
+    expect(
+      showMessageDetails(dispatchSpy).filter((m) => m.color === "green"),
+    ).toHaveLength(0);
   });
 });

@@ -209,14 +209,63 @@ const liveDot = html`<span class="relative flex h-2 w-2 shrink-0"
   ><span class="relative inline-flex h-2 w-2 rounded-full bg-red-500"></span
 ></span>`;
 
+const MINIMISED_KEY = "jingleJam.minimised";
+
+function readMinimised(): boolean {
+  try {
+    return localStorage.getItem(MINIMISED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeMinimised(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(MINIMISED_KEY, "1");
+    else localStorage.removeItem(MINIMISED_KEY);
+  } catch {
+    // Private mode or storage full: it just won't be remembered.
+  }
+}
+
+// The chevron that folds the banner to one line (pointing up) or opens it again.
+function foldButton(minimised: boolean, onClick: () => void): TemplateResult {
+  const aria = translateText(
+    minimised ? "jingle_jam.expand_aria" : "jingle_jam.minimise_aria",
+  );
+  return html`<button
+    type="button"
+    class="jj-fold ${minimised ? "" : "ml-auto lg:ml-0"} flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+    aria-label="${aria}"
+    aria-expanded="${minimised ? "false" : "true"}"
+    title="${aria}"
+    @click=${onClick}
+  >
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class="h-4 w-4"
+      aria-hidden="true"
+    >
+      <path d="${minimised ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6"}" />
+    </svg>
+  </button>`;
+}
+
 // Homepage Jingle Jam (GOSH Charity) banner, at the top of the play page. Everything it
 // shows comes from /jinglejam.json; the API decides the mode, so there is nothing to
 // switch on or off here at midnight. Renders nothing while the feed is "off", on the
-// portals and in the Steam shell.
+// portals and in the Android app.
 @customElement("jj-banner")
 export class JingleJamBanner extends LitElement {
   @state() private feed: JingleJamFeed = JINGLE_JAM_OFF;
   @state() private short = false;
+  // Folded down to one line by the player, and kept that way across visits.
+  @state() private minimised = readMinimised();
   private unsubscribe: (() => void) | null = null;
   private shortQuery: MediaQueryList | null = null;
 
@@ -258,9 +307,15 @@ export class JingleJamBanner extends LitElement {
     this.style.display = this.feed.mode === "off" ? "none" : "";
   }
 
+  private setMinimised(on: boolean) {
+    this.minimised = on;
+    writeMinimised(on);
+  }
+
   render() {
     const feed = this.feed;
     if (feed.mode === "off") return nothing;
+    if (this.minimised) return this.renderMinimised(feed);
     const ended = feed.mode === "ended";
     const streams = ended || this.short ? [] : this.streamsOf(feed);
     return html`
@@ -290,6 +345,7 @@ export class JingleJamBanner extends LitElement {
             class="ml-auto hidden lg:block max-w-[260px] text-right text-[11px] leading-snug text-white/50"
             >${translateText("jingle_jam.charity_line")}</span
           >
+          ${foldButton(false, () => this.setMinimised(true))}
         </div>
         <div
           class="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 pt-2 pb-2.5 lg:gap-y-2.5 lg:px-4 lg:pb-3"
@@ -314,6 +370,83 @@ export class JingleJamBanner extends LitElement {
         ${streams.length > 0 ? this.renderStreams(feed, streams) : nothing}
       </div>
     `;
+  }
+
+  // One line: the logo, the total (with the match bar while live) and Donate. An
+  // estimated total keeps its "approx." label, and once the event ends an estimate
+  // gives the plain thank-you rather than a figure stated as exact. The pack
+  // button stays in the full banner, beside the charity statement it must come with.
+  private renderMinimised(feed: JingleJamFeed) {
+    const t = feed.totals;
+    const ended = feed.mode === "ended";
+    let body;
+    if (ended) {
+      body = html`<span class="min-w-0 truncate text-[13px] text-white"
+        >${
+          t && !t.approx
+            ? translateText("jingle_jam.thanks_short", {
+                amount: formatGbp(t.raisedPence),
+              })
+            : translateText("jingle_jam.thanks")
+        }</span
+      >`;
+    } else if (feed.mode === "live" && t) {
+      body = html`<span
+          class="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap"
+        >
+          ${
+            t.approx
+              ? html`<span class="text-[11px] text-white/60"
+                  >${translateText("jingle_jam.approx")}</span
+                >`
+              : nothing
+          }
+          <b
+            class="jj-total text-lg font-black leading-none tabular-nums text-cyber-yellow"
+            >${formatGbp(t.raisedPence)}</b
+          >
+          <span class="${label} text-white/55"
+            >${translateText("jingle_jam.raised")}</span
+          >
+        </span>
+        ${
+          hasMatch(feed)
+            ? html`<span
+                class="hidden min-w-0 flex-1 items-center gap-2 sm:flex"
+              >
+                <span class="min-w-[80px] flex-1"
+                  >${jingleJamBar(
+                    matchPercent(t.matchPence, t.matchCapPence),
+                    true,
+                  )}</span
+                >
+                <span
+                  class="whitespace-nowrap text-[11px] tabular-nums text-white/60"
+                  >${translateText("jingle_jam.matched_short", {
+                    matched: formatGbp(t.matchPence),
+                    cap: formatGbp(t.matchCapPence),
+                  })}</span
+                >
+              </span>`
+            : nothing
+        }`;
+    } else {
+      body = html`<span class="min-w-0 truncate text-[13px] text-white"
+        >${translateText("jingle_jam.tracker_static")}</span
+      >`;
+    }
+    return html`<div
+      class="${PANEL} jj-minimised relative flex min-h-11 items-center gap-3 overflow-hidden border-y border-white/10 px-3 py-1.5 text-white sm:rounded-xl sm:border lg:px-4"
+      data-mode="${feed.mode}"
+    >
+      <div class="absolute inset-x-0 top-0 ${EDGE}"></div>
+      <span class="hidden shrink-0 sm:contents"
+        >${jingleJamEventLogo("sm")}</span
+      >
+      <div class="flex min-w-0 flex-1 items-center gap-3">${body}</div>
+      ${ended ? nothing : donateLink(feed.donateUrl, "sm")}
+      ${foldButton(true, () => this.setMinimised(false))}
+    </div>`;
   }
 
   // Pinned stream first (the gold Featured card), then the rest by viewers.
