@@ -50,9 +50,16 @@ vi.mock("../../src/client/Utils", () => ({
   }),
 }));
 
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameUpdateType,
+  type GameUpdateViewData,
+} from "@openfront/engine-api/game/GameUpdates";
 import type { LobbyConfig } from "../../src/client/ClientGameRunner";
 import { SendKickPlayerIntentEvent } from "../../src/client/LobbyEvents";
+import { FrameNormalizer } from "../../src/client/replay/codec/FrameNormalizer";
 import {
+  BuildUnitIntentEvent,
   CancelAttackIntentEvent,
   counterAttackTroops,
   SendAttackIntentEvent,
@@ -234,6 +241,130 @@ describe("Transport send paths", () => {
         type: "intent",
         intent: { type: "kick_player", targetClientID: "player01" },
       });
+    });
+
+    it("forwards build_unit allowBetrayal when true, false, or omitted", () => {
+      const { eventBus, ws } = connected();
+      eventBus.emit(
+        new BuildUnitIntentEvent(UnitType.AtomBomb, 10, true, 1, true),
+      );
+      eventBus.emit(
+        new BuildUnitIntentEvent(UnitType.AtomBomb, 11, false, 1, false),
+      );
+      eventBus.emit(new BuildUnitIntentEvent(UnitType.City, 12));
+      eventBus.emit(
+        new BuildUnitIntentEvent(
+          UnitType.HydrogenBomb,
+          13,
+          true,
+          undefined,
+          false,
+        ),
+      );
+      eventBus.emit(
+        new BuildUnitIntentEvent(
+          UnitType.MIRV,
+          14,
+          undefined,
+          undefined,
+          false,
+        ),
+      );
+      eventBus.emit(
+        new BuildUnitIntentEvent(UnitType.MIRV, 15, undefined, undefined, true),
+      );
+
+      expect(decodeFrames(ws)).toEqual([
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.AtomBomb,
+            tile: 10,
+            rocketDirectionUp: true,
+            amount: 1,
+            allowBetrayal: true,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.AtomBomb,
+            tile: 11,
+            rocketDirectionUp: false,
+            amount: 1,
+            allowBetrayal: false,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.City,
+            tile: 12,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.HydrogenBomb,
+            tile: 13,
+            rocketDirectionUp: true,
+            allowBetrayal: false,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.MIRV,
+            tile: 14,
+            allowBetrayal: false,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.MIRV,
+            tile: 15,
+            allowBetrayal: true,
+          },
+        },
+      ]);
+    });
+
+    it("FrameNormalizer drops NukeLaunchBlocked updates from replay misc output", () => {
+      const normalizer = new FrameNormalizer();
+      const emptyUpdates = Object.fromEntries(
+        Object.values(GameUpdateType)
+          .filter((v): v is GameUpdateType => typeof v === "number")
+          .map((k) => [k, []]),
+      ) as unknown as GameUpdateViewData["updates"];
+      emptyUpdates[GameUpdateType.NukeLaunchBlocked] = [
+        {
+          type: GameUpdateType.NukeLaunchBlocked,
+          playerID: 1,
+          tile: 42,
+        },
+      ];
+      const frame = normalizer.push({
+        tick: 1,
+        updates: emptyUpdates,
+        packedTileUpdates: new Uint32Array(0),
+        packedMotionPlans: new Uint32Array(0),
+        packedPlayerUpdates: new Float64Array(0),
+        packedAttackUpdates: new Float64Array(0),
+        playerNameViewData: {},
+        packedNukeImpacts: new Uint32Array(0),
+        packedUnitUpdates: new Float64Array(0),
+        packedMissileTimers: new Uint32Array(0),
+        tickExecutionDuration: 0,
+        pendingTurns: 0,
+      });
+      expect(frame.misc).toBeNull();
     });
 
     it("does nothing when an intent arrives before any socket exists", () => {

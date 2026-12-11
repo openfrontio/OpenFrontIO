@@ -32,8 +32,28 @@ import type {
 } from "../types";
 import type { SpawnCenter } from "./passes/SpawnOverlayPass";
 import type { AttackTroopLabel } from "./passes/WorldTextPass";
-import { GPURenderer } from "./Renderer";
+import { type GpuInfo, GPURenderer } from "./Renderer";
 import type { RenderSettings } from "./RenderSettings";
+
+/** A context loss and what came of it, for telemetry. */
+export type GLContextEvent =
+  | {
+      kind: "lost";
+      /** Losses on this canvas so far, this one included. */
+      lossCount: number;
+      /** How long the lost renderer had been running. */
+      rendererAgeMs: number;
+      /** Estimated GPU memory the renderer held when the context went. */
+      gpuBytes: number;
+      gpuPeakBytes: number;
+    }
+  | { kind: "restored"; lossCount: number; restoreMs: number }
+  | {
+      kind: "restore_failed";
+      lossCount: number;
+      restoreMs: number;
+      error: unknown;
+    };
 
 export class MapRenderer {
   private renderer: GPURenderer | null = null;
@@ -52,6 +72,15 @@ export class MapRenderer {
    * geometry are gone).
    */
   onContextRestored: (() => void) | null = null;
+
+  /** Called on every context loss, restore and failed restore. */
+  onContextEvent: ((event: GLContextEvent) => void) | null = null;
+
+  private lossCount = 0;
+  private lostAt = 0;
+  private rendererStartedAt = 0;
+  // Kept past a loss, when there is no renderer to ask.
+  private lastGpu: GpuInfo | null = null;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -88,6 +117,9 @@ export class MapRenderer {
   }
 
   private initRenderer = () => {
+    // The lost context's objects went with it; count the new renderer's from
+    // zero. Same context object, so the same tracker.
+    this.lastGpu?.memory.reset();
     this.renderer = new GPURenderer(
       this.canvas,
       this.header,
@@ -98,6 +130,9 @@ export class MapRenderer {
       this.raf,
       this.caf,
     );
+
+    this.lastGpu = this.renderer.gpu;
+    this.rendererStartedAt = performance.now();
 
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width > 0) this.renderer.resize(rect.width, rect.height);
@@ -111,6 +146,15 @@ export class MapRenderer {
     // of the session under a HUD that carries on updating.
     e.preventDefault();
     console.warn("[Renderer] WebGL context lost — awaiting restore");
+    this.lossCount++;
+    this.lostAt = performance.now();
+    this.emitContextEvent({
+      kind: "lost",
+      lossCount: this.lossCount,
+      rendererAgeMs: Math.round(this.lostAt - this.rendererStartedAt),
+      gpuBytes: this.lastGpu?.memory.bytes ?? 0,
+      gpuPeakBytes: this.lastGpu?.memory.peakBytes ?? 0,
+    });
     if (this.renderer) {
       this.renderer.dispose({ releaseContext: false });
       this.renderer = null;
@@ -128,26 +172,57 @@ export class MapRenderer {
       // without this the throw escapes the event handler unlogged.
       this.renderer = null;
       console.error("[Renderer] context restore failed", err);
+      this.emitContextEvent({
+        kind: "restore_failed",
+        lossCount: this.lossCount,
+        restoreMs: Math.round(performance.now() - this.lostAt),
+        error: err,
+      });
       return;
     }
-    // Re-apply stored layers to the new renderer.
-    if (this.storedLayers.length > 0 && this.storedLayerImages.size > 0) {
-      this.renderer?.setMapLayers(this.storedLayers, this.storedLayerImages);
-      // Re-apply visibility overrides.
-      for (const [id, vis] of this.layerVisibility) {
-        this.renderer?.setLayerVisible(id, vis);
-      }
-      // Re-apply alpha overrides.
-      for (const [id, alpha] of this.layerAlpha) {
-        this.renderer?.setLayerAlpha(id, alpha);
-      }
-      // Re-apply destroyed masks.
-      for (const [id, mask] of this.layerDestroyedMasks) {
-        this.renderer?.setLayerDestroyedMask(id, mask);
-      }
+    // A map layer whose program fails to build must not stop the owner's
+    // re-upload, and either failure makes this restore a failed one.
+    let failure: unknown = null;
+    try {
+      this.restoreMapLayers();
+    } catch (err) {
+      failure = err;
+      console.error("[Renderer] map layer restore failed", err);
     }
-    this.onContextRestored?.();
+    try {
+      this.onContextRestored?.();
+    } catch (err) {
+      failure ??= err;
+      console.error("[Renderer] state re-upload after restore failed", err);
+    }
+    const restoreMs = Math.round(performance.now() - this.lostAt);
+    this.emitContextEvent(
+      failure === null
+        ? { kind: "restored", lossCount: this.lossCount, restoreMs }
+        : {
+            kind: "restore_failed",
+            lossCount: this.lossCount,
+            restoreMs,
+            error: failure,
+          },
+    );
   };
+
+  private restoreMapLayers(): void {
+    if (this.storedLayers.length === 0 || this.storedLayerImages.size === 0) {
+      return;
+    }
+    this.renderer?.setMapLayers(this.storedLayers, this.storedLayerImages);
+    for (const [id, vis] of this.layerVisibility) {
+      this.renderer?.setLayerVisible(id, vis);
+    }
+    for (const [id, alpha] of this.layerAlpha) {
+      this.renderer?.setLayerAlpha(id, alpha);
+    }
+    for (const [id, mask] of this.layerDestroyedMasks) {
+      this.renderer?.setLayerDestroyedMask(id, mask);
+    }
+  }
 
   /**
    * Set when the context is hardware-accelerated but its MAX_TEXTURE_SIZE is
@@ -156,6 +231,24 @@ export class MapRenderer {
    */
   get glLimited(): { renderer: string; maxTextureSize: number } | null {
     return this.renderer?.glLimited ?? null;
+  }
+
+  /** The GPU in use, or the last one when the context is lost. */
+  get gpu(): GpuInfo | null {
+    return this.renderer?.gpu ?? this.lastGpu;
+  }
+
+  get contextLossCount(): number {
+    return this.lossCount;
+  }
+
+  private emitContextEvent(event: GLContextEvent): void {
+    try {
+      this.onContextEvent?.(event);
+    } catch (err) {
+      // A telemetry listener must not stop the restore path.
+      console.error("[Renderer] context event listener failed", err);
+    }
   }
 
   // ---- Camera ----
@@ -424,6 +517,7 @@ export class MapRenderer {
     this.resizeObs?.disconnect();
     this.resizeObs = null;
     this.onContextRestored = null;
+    this.onContextEvent = null;
     this.renderer?.dispose();
     this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     this.canvas.removeEventListener(

@@ -4,11 +4,13 @@ import {
   creativeAttributes,
   findEscapedAds,
   findStrayAdFrames,
+  mayAddEscapedAd,
   trackAdCreatives,
 } from "./AdForensics";
 import { adGatekeeper } from "./AdGatekeeper";
 import { menuChromeIsTornDown } from "./MenuChrome";
 import { reportEvent } from "./Telemetry";
+import { getGamesPlayed } from "./Utils";
 
 const STRAY_FRAME_SCAN_MS = 1000;
 // A docked flex unit is a 90px leaderboard. Taller is a skin/takeover
@@ -20,6 +22,10 @@ const MAX_DOCKED_AD_HEIGHT = 120;
 // A normal unit can measure tall for a moment as it docks, before its frame
 // shrinks to the leaderboard.
 const OVERSIZE_SETTLE_MS = 1000;
+// The flex unit covers much of the homepage, so a new player doesn't see it on
+// their first two menu visits. gamesPlayed counts up as each game is joined,
+// so 2 means the player is back on the menu for the third time.
+const FLEX_AD_MIN_GAMES_PLAYED = 2;
 
 const pageIsOpen = () => document.body.classList.contains("page-open");
 
@@ -91,10 +97,10 @@ export class HomepagePromos extends LitElement {
     // Fires on every DOM change in the page, so it must not measure: it only
     // notices the banner element arriving or leaving, and the observers
     // syncTopAd attaches to the banner itself track its size and position.
-    this.topAdMutation = new MutationObserver(() => {
+    this.topAdMutation = new MutationObserver((records) => {
       if (this.findTopAd() !== this.topAdEl) this.syncTopAd();
       // Here as well as on the scan, so one is gone before it is painted.
-      this.removeEscapedAds();
+      if (mayAddEscapedAd(records)) this.removeEscapedAds();
     });
     // subtree: the banner is nested inside a wrapper (#pw-oop-flex_container),
     // so watching body's direct children alone misses it.
@@ -409,7 +415,9 @@ export class HomepagePromos extends LitElement {
             { type: "right_rail" },
             // Header ad (GumGum flex leaderboard); the page shifts below it
             // via --top-ad-height / --top-ad-pad (see syncTopAd).
-            { type: "flex" },
+            ...(getGamesPlayed() >= FLEX_AD_MIN_GAMES_PLAYED
+              ? [{ type: "flex" }]
+              : []),
           ]);
           this.adLoaded = true;
           console.log("Gutter rails and header ad loaded");

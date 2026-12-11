@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Difficulty,
   type GameMapId,
   GameMapType,
@@ -9,7 +10,12 @@ import {
   maps,
 } from "@openfront/engine-api/game/GameTypes";
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import { html, LitElement, type TemplateResult } from "lit";
+import {
+  html,
+  LitElement,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { translateText } from "../../Utils";
@@ -52,6 +58,26 @@ export class MapPicker extends LitElement {
 
   createRenderRoot() {
     return this;
+  }
+
+  protected willUpdate(changed: PropertyValues<this>): void {
+    // A custom map picked elsewhere (the scenario browser) shows where it
+    // can be seen and changed.
+    if (
+      changed.has("selectedMap") &&
+      this.selectedMap === CustomGameMap &&
+      this.customTab !== undefined
+    ) {
+      this.activeTab = "custom";
+    }
+  }
+
+  /**
+   * Brings the Custom tab into view, for a custom map picked elsewhere while
+   * the map was already custom (which the check above doesn't catch).
+   */
+  showCustomTab(): void {
+    if (this.customTab !== undefined) this.activeTab = "custom";
   }
 
   private handleToggleFavorite(mapValue: GameMapType) {

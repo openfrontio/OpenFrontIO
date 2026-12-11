@@ -26,6 +26,7 @@ import "./components/baseComponents/Button";
 import "./components/baseComponents/Modal";
 import { BaseModal } from "./components/BaseModal";
 import "./components/GameConfigSettings";
+import type { GameConfigSettings } from "./components/GameConfigSettings";
 import "./components/LobbyPresetControls";
 import { MEDAL_ORDER, medalIcon } from "./components/map/Medals";
 import {
@@ -39,6 +40,7 @@ import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
 import { showInGameAlert } from "./InGameModal";
+import { whenModalLoaded } from "./LazyModals";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -48,6 +50,7 @@ import {
 import { JoinLobbyEvent } from "./Main";
 import { fallbackPlayerName, ResolvedPlayerName } from "./PlayerName";
 import { downloadSavedGame } from "./SavedGamesApi";
+import { type BrowserPick, browserPickFrom } from "./scenario/BrowserPick";
 import "./scenario/CustomMapList";
 import type { CustomMapPick } from "./scenario/CustomMapList";
 import {
@@ -503,6 +506,14 @@ export class SinglePlayerModal extends BaseModal {
     </div>`;
   }
 
+  render(): TemplateResult {
+    // Outside the inline o-modal, so its overlay covers the whole screen.
+    return html`${super.render()}
+      <scenario-browser-picker
+        @browser-pick=${this.handleBrowserPick}
+      ></scenario-browser-picker>`;
+  }
+
   protected renderBody() {
     const inputCards = [
       html`<toggle-input-card
@@ -603,9 +614,9 @@ export class SinglePlayerModal extends BaseModal {
             scenarioPickerAllowed(this.userMeResponse)
               ? html`<scenario-picker-panel
                   class="block mb-6"
-                  .signedIn=${responseHasLinkedIdentity(this.userMeResponse)}
                   .busy=${this.starting}
                   @scenario-selection=${this.handleScenarioSelection}
+                  @open-scenario-browser=${this.openBrowser}
                 ></scenario-picker-panel>`
               : null
           }
@@ -621,12 +632,10 @@ export class SinglePlayerModal extends BaseModal {
                 mapWins: this.mapWins,
                 customTab: scenarioPickerAllowed(this.userMeResponse)
                   ? html`<custom-map-list
-                      .signedIn=${responseHasLinkedIdentity(
-                        this.userMeResponse,
-                      )}
                       .busy=${this.starting}
                       .selected=${this.customMap}
                       @custom-map-pick=${this.handleCustomMapPick}
+                      @open-scenario-browser=${this.openBrowser}
                     ></custom-map-list>`
                   : undefined,
               },
@@ -775,6 +784,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.closeCount++;
     // Retires whatever start is still in flight. resetOptions() below hands
     // back a live button, so the player can close, reopen and start again
     // while the previous attempt is still resolving — and that attempt is
@@ -795,6 +805,9 @@ export class SinglePlayerModal extends BaseModal {
     }
     this.sharedSaveId = null;
     this.scenarioSelection = null;
+    // Not upgraded until the browser's chunk loads, and then never opened.
+    const picker = this.querySelector("scenario-browser-picker");
+    if (picker?.isOpen?.()) picker.close();
     // Drops a downloaded scenario bundle, which can be large.
     this.querySelector("scenario-picker-panel")?.reset();
     this.resetOptions();
@@ -916,6 +929,9 @@ export class SinglePlayerModal extends BaseModal {
     // Saves made since the list last loaded (a game played in between).
     void this.querySelector("saved-games-panel")?.refresh();
     void this.loadNationCount();
+    // Opened from the scenario browser with its pick.
+    const pick = browserPickFrom(args);
+    if (pick !== null) this.applyBrowserPick(pick);
     // Spend the cosmetics round trip while the player is picking a map, not
     // after they commit. startGame() still resolves cosmetics properly; this
     // only moves the network time off the click, for the slow-but-reachable
@@ -1074,14 +1090,55 @@ export class SinglePlayerModal extends BaseModal {
     );
   }
 
+  private applyBrowserPick(pick: BrowserPick) {
+    if (pick.kind === "map") {
+      void this.pickCustomMap(pick.entry);
+    } else {
+      // The panel shows once the render after open has run.
+      void this.updateComplete.then(() =>
+        this.querySelector("scenario-picker-panel")?.preselect(pick.entry),
+      );
+    }
+  }
+
+  // Bumped on close, so a Browse click still loading the browser's chunk
+  // doesn't open it over a closed modal.
+  private closeCount = 0;
+
+  private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
+    const tab = e.detail;
+    const request = this.closeCount;
+    // The browser is its own chunk; the picker upgrades once it arrives,
+    // unless the modal was closed meanwhile.
+    whenModalLoaded("scenario-browser-modal", () => {
+      if (request !== this.closeCount) return;
+      this.querySelector("scenario-browser-picker")?.open({ tab });
+    });
+  };
+
+  private handleBrowserPick = (e: CustomEvent<BrowserPick>) => {
+    // The custom map list shows the download and any failure, but only on
+    // the map picker's Custom tab.
+    if (e.detail.kind === "map") {
+      this.querySelector<GameConfigSettings>(
+        "game-config-settings",
+      )?.showCustomMap();
+    }
+    this.applyBrowserPick(e.detail);
+  };
+
   /**
    * Downloads and checks the picked map's latest version now, so its nation
    * count is known for the slider and Start doesn't wait on the download.
    */
-  private handleCustomMapPick = async (e: Event) => {
-    const entry = (e as CustomEvent<CustomMapEntry>).detail;
+  private handleCustomMapPick = (e: Event) =>
+    this.pickCustomMap((e as CustomEvent<CustomMapEntry>).detail);
+
+  private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
     if (this.starting) return;
     const pick = ++this.customMapPick;
+    // A map or a scenario, not both: the map drops the picked scenario.
+    this.querySelector("scenario-picker-panel")?.reset();
     this.useRandomMap = false;
     this.customMap = { entry, download: "loading" };
     const download = await downloadPlayableMap(entry.id);
@@ -1090,7 +1147,7 @@ export class SinglePlayerModal extends BaseModal {
     if (typeof download !== "string") {
       this.setNationCount(download.bundle.files.manifest.nations.length);
     }
-  };
+  }
 
   private handleConfigMapSelected = (e: Event) => {
     const customEvent = e as CustomEvent<{ map: GameMapType }>;
@@ -1629,6 +1686,11 @@ export class SinglePlayerModal extends BaseModal {
     // A panel unmounted mid-download still fires when the download lands.
     if (!(e.currentTarget as Element).isConnected) return;
     this.scenarioSelection = (e as CustomEvent<ScenarioSelection>).detail;
+    // A scenario or a map, not both: the scenario drops the picked map.
+    if (this.scenarioSelection !== null && this.customMap !== null) {
+      this.clearCustomMap();
+      void this.loadNationCount();
+    }
   };
 
   private handleStart = () => {

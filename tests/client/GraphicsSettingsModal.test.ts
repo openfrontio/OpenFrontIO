@@ -52,7 +52,7 @@ describe("graphics preview panel", () => {
     expect(OModal.openCount).toBe(0);
   });
 
-  it("dismisses on the unobscured backdrop and returns once", async () => {
+  it("lets pointer events pass through the backdrop and returns once on close", async () => {
     const { settings, panel } = await mount();
     const onReturn = vi.fn();
     settings.openGraphicsPanel(onReturn);
@@ -60,8 +60,16 @@ describe("graphics preview panel", () => {
     const shell = panel.querySelector<OModal>("o-modal")!;
     await shell.updateComplete;
     const aside = shell.shadowRoot!.querySelector("aside")!;
+    const wrapper = aside.firstElementChild as HTMLElement;
+    expect(aside.classList.contains("pointer-events-none")).toBe(true);
+    expect(wrapper.classList.contains("pointer-events-auto")).toBe(true);
     aside.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     aside.click();
+    await Promise.resolve();
+    expect(panel.isOpen()).toBe(true);
+    expect(onReturn).not.toHaveBeenCalled();
+
+    panel.querySelector<HTMLButtonElement>("button[aria-label]")!.click();
     await Promise.resolve();
     expect(panel.isOpen()).toBe(false);
     expect(onReturn).toHaveBeenCalledOnce();

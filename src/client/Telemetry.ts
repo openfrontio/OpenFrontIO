@@ -164,7 +164,13 @@ const DROPPED_EVENTS = new Set(["securitypolicyviolation"]);
 // Sent from this fraction of prod sessions, whatever their sampling: the ad
 // partner is sent our ad reports. Ad frames turn up in thousands of games a
 // day, so a tenth of sessions is enough to see each format's rate.
-const EVENT_RATES = new Map([["ad_frame_in_game", 0.1]]);
+//
+// gl_context_restored runs at the error rate so it lands in the same sessions
+// as the context-loss errors it answers (both cut the same hash).
+const EVENT_RATES = new Map([
+  ["ad_frame_in_game", 0.1],
+  ["gl_context_restored", 0.1],
+]);
 // These skip isRepeated, so each gets a page-wide cap of its own against an
 // ad script stuck re-adding what we remove.
 const MAX_EVENTS_PER_NAME = 20;
@@ -368,6 +374,22 @@ export function reportGameError(
         message: message ?? "",
       },
     });
+  });
+}
+
+/**
+ * A graphics failure: a lost WebGL context, a failed restore, a page that
+ * died mid-game. Sent as an exception so it takes the error sampling rate;
+ * `message` is fixed per kind so each groups as one error in Grafana, and
+ * the specifics go in `context`.
+ */
+export function reportGraphicsError(
+  message: string,
+  context: Record<string, string>,
+): void {
+  void initTelemetry().then((faro) => {
+    if (faro === null) return;
+    faro.api.pushError(new Error(message), { type: "graphics", context });
   });
 }
 
