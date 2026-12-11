@@ -1993,9 +1993,18 @@ export class ScenarioEditor extends LitElement {
         class="absolute top-14 left-1/2 z-10 flex max-h-[calc(100%-4.5rem)] w-72 -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
       >
-        <h2 class="font-semibold">
-          ${translateText("scenario_editor.settings")}
-        </h2>
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold">
+            ${translateText("scenario_editor.settings")}
+          </h2>
+          <button
+            class="text-lg leading-none text-zinc-400 hover:text-white"
+            aria-label=${translateText("common.close")}
+            @click=${() => this.toggleSettings()}
+          >
+            &times;
+          </button>
+        </div>
         ${
           this.settingsRemoved === null
             ? nothing

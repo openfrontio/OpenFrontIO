@@ -256,6 +256,19 @@ describe("the scenario editor's tabs", () => {
     expect(button(el, "scenario_editor.publish")).toBeDefined();
   });
 
+  it("closes the settings with their close button", async () => {
+    const el = await open();
+    await tab(el, "scenario");
+    await click(el, button(el, "scenario_editor.settings"));
+    const close = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="common.close"]',
+    );
+    expect(close).not.toBeNull();
+    await click(el, close!);
+    expect(el.querySelector('button[aria-label="common.close"]')).toBeNull();
+    expect(text(el)).not.toContain("difficulty.difficulty");
+  });
+
   it("lists the map's nations on Terrain and the scenario's on Scenario", async () => {
     const el = await open();
     // In the one panel, under Nations.
