@@ -186,7 +186,8 @@ different files. So a published scenario is always a **bundle**:
 ```
 ScenarioBundle
   header     format, scenario id and version, engine commit, nations
-             (id, name, flag, playable, team), content hash
+             (id, name, flag, playable, team), team count (a team
+             scenario's), content hash
   manifest   MapManifest
   map.bin, map4x.bin, map16x.bin
   snapshot
@@ -632,8 +633,10 @@ and the game has the Solo modal's default settings.
   scenario lobby does not need it. A guest can't host one.
 - The host picks a scenario in a private lobby with the
   `set_lobby_scenario` intent: `{id, version, hash}` and the playable
-  nation ids, which the host's client reads from the bundle. Setting null
-  clears it, and the lobby gets back its map and player cap.
+  nation ids, which the host's client reads from the bundle. A team
+  scenario's also has `playerTeams` and each nation's team, from the
+  bundle's header. Setting null clears it, and the lobby gets back its map
+  and player cap.
 - In the client, the host modal offers the picker (`<scenario-picker-panel
   lobby>`) to hosts with the entitlement while the lobby isn't listed. The
   server sends no reply to an intent it refuses, so the client checks the
@@ -654,8 +657,12 @@ and the game has the Solo modal's default settings.
   stay AI. If there are more players than nations, it refuses the start.
 - A team scenario plays as a team game in a lobby too: the game's config
   and the nations' teams come from the snapshot, not the lobby, so "can't
-  be a team game" is about the lobby's own teams. Seats are drawn at random
-  for now, not balanced across the teams.
+  be a team game" is about the lobby's own teams. The lobby's settings stay
+  a free-for-all's, so clan seating and the team preview stay out of it.
+  At start the server puts each player on a team with the fewest players
+  so far that has a nation left, at random among those, and gives them one
+  of its nations. The start info's config, and so the game record, says
+  Team mode with the scenario's team count.
 - The server never fetches the bundle and does not simulate. It puts the
   scenario block in the start info and runs the game as usual, so starting
   a scenario game adds no API dependency to the game servers.

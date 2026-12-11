@@ -58,7 +58,7 @@ import {
   encodeServerMessage,
 } from "@openfront/shared/ZbinWire";
 import { ZbContext } from "@openfront/zbin";
-import { createHash, randomBytes, randomInt } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import ipAnonymize from "ip-anonymize";
 import { Logger } from "winston";
 import WebSocket from "ws";
@@ -94,6 +94,7 @@ import {
 } from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
+import { dealScenarioNations } from "./ScenarioSeats";
 import { SeatOrderGrace } from "./SeatOrderGrace";
 import { ServerEnv } from "./ServerEnv";
 import { SocketIngress } from "./SocketIngress";
@@ -1432,18 +1433,16 @@ export class GameServer {
 
     let scenario: ScenarioStart | undefined;
     if (this.scenario !== undefined) {
-      const { nations, ...version } = this.scenario.lobby;
+      const { id, version, hash } = this.scenario.lobby;
       // Each player gets a random nation, drawn here so no client picks.
-      const shuffled = [...nations];
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = randomInt(i + 1);
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-      }
+      const dealt = dealScenarioNations(this.scenario.lobby, players.length);
       scenario = {
-        ...version,
+        id,
+        version,
+        hash,
         assignments: players.map((c, i) => ({
           clientID: c.clientID,
-          nationID: shuffled[i],
+          nationID: dealt[i],
         })),
       };
     }
@@ -1456,6 +1455,13 @@ export class GameServer {
     // Keep them out of gameStartInfo: its config goes to every client in the
     // start message and into the publicly downloadable game record.
     const config = sanitizeConfigForWire(this.gameConfig);
+    // A team scenario plays as a team game, which the record says too. The
+    // lobby stays a free-for-all one: its teams are the scenario's.
+    const playerTeams = this.scenario?.lobby.playerTeams;
+    if (playerTeams !== undefined) {
+      config.gameMode = GameMode.Team;
+      config.playerTeams = playerTeams;
+    }
 
     const result = WireGameStartInfoSchema.safeParse({
       gameID: this.id,
