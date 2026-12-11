@@ -81,7 +81,8 @@ function simulatedPlayers<P extends Player>(
 // start info's players), with the clan tags and friends the clients
 // simulated with, plus the nation count the game creates. Those are all
 // fixed when the game starts, so the result is the in-game team. A custom
-// map isn't in Maps.gen: `customMapNations` is its manifest's nation count.
+// map isn't in Maps.gen: `customMapNations` is its nation count as the host's
+// lobby reported it (unchecked, as for the lobby's teams and clan overflow).
 // Leaves `team` unset for a player the game kicks, and for everyone when the
 // inputs can't be known (no nation count for the map) or the team config is
 // invalid (the game itself fails to start then).
@@ -156,8 +157,8 @@ export function createPartialGameRecord(
   // A game started from a scenario bundle: which version, and the nation
   // each player took. Its config's map is Custom.
   scenario?: ScenarioStart,
-  // A game on a custom map: its manifest's nation count, for the teams
-  // (withRecordedTeams).
+  // A game on a custom map: its nation count as the host's lobby reported
+  // it, for the teams (withRecordedTeams).
   customMapNations?: number,
 ): PartialGameRecord {
   const duration = Math.floor((end - start) / 1000);
