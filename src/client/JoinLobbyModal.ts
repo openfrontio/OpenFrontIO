@@ -240,13 +240,19 @@ export class JoinLobbyModal extends BaseModal {
     const invite = canShare ? inviteFriendsButton() : undefined;
     return modalHeader({
       // titleContent (not title) so boost and the bell can sit at the right edge of the
-      // title row via ml-auto, next to the copy/invite cluster.
-      titleContent: html`<span class="${DEFAULT_TITLE_CLASS}"
+      // title row via ml-auto, next to the copy/invite cluster. On a phone the
+      // title and that cluster don't fit side by side, so the cluster wraps
+      // under the title rather than pushing the bell off the screen.
+      titleContent: html`<div
+        class="flex flex-1 min-w-0 flex-wrap items-center gap-x-4 gap-y-2"
+      >
+        <span class="${DEFAULT_TITLE_CLASS}"
           >${translateText("public_lobby.title")}</span
         >
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex items-center gap-2 shrink-0">
           ${this.renderQueuePosition()}${this.renderBoost()}${this.gameStartAlert.renderBell()}
-        </div>`,
+        </div>
+      </div>`,
       onBack: () => this.closeAndLeave(),
       ariaLabel: translateText("common.close"),
       rightContent: invite
