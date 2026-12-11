@@ -7,7 +7,7 @@ import {
 } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
-import { translateText } from "../Utils";
+import { getTranslatedPlayerTeamLabel, translateText } from "../Utils";
 import type { BrowserPickEntry } from "./BrowserPick";
 import type { ScenarioBundle } from "./ScenarioBundle";
 import { scenarioThumbnailUrl } from "./ScenarioName";
@@ -335,6 +335,13 @@ export class ScenarioPickerPanel extends LitElement {
                     />`
               }
               <span class="truncate">${n.name}</span>
+              ${
+                n.team === null
+                  ? null
+                  : html`<span class="ml-auto shrink-0 text-xs text-white/60">
+                      ${getTranslatedPlayerTeamLabel(n.team)}
+                    </span>`
+              }
             </button>`,
         )}
       </div>

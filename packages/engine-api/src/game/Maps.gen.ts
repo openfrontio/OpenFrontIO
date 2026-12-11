@@ -133,6 +133,7 @@ export enum GameMapType {
   TierraDelFuego = "Tierra Del Fuego", // map-generator/assets/maps/tierradelfuego/info.json
   Titan = "Titan", // map-generator/assets/maps/titan/info.json
   Tongass = "Tongass", // map-generator/assets/maps/tongass/info.json
+  Torngat = "Torngat", // map-generator/assets/maps/torngat/info.json
   Tourney1 = "Tourney 2 Teams", // map-generator/assets/maps/tourney1/info.json
   Tourney2 = "Tourney 3 Teams", // map-generator/assets/maps/tourney2/info.json
   Tourney3 = "Tourney 4 Teams", // map-generator/assets/maps/tourney3/info.json
@@ -586,7 +587,7 @@ export const maps: readonly MapInfo[] = [
     id: "California",
     type: GameMapType.California,
     translationKey: "map.california",
-    categories: ["north_america", "new"],
+    categories: ["north_america"],
     defaultNationCount: 63,
     themes: ["north_america", "western"],
     customTribes: [
@@ -1221,7 +1222,7 @@ export const maps: readonly MapInfo[] = [
     id: "Galapagos",
     type: GameMapType.Galapagos,
     translationKey: "map.galapagos",
-    categories: ["new", "south_america"],
+    categories: ["south_america"],
     defaultNationCount: 21,
     themes: ["south_america"],
     author: "Tristar",
@@ -1789,7 +1790,7 @@ export const maps: readonly MapInfo[] = [
     id: "Indochina",
     type: GameMapType.Indochina,
     translationKey: "map.indochina",
-    categories: ["new", "asia"],
+    categories: ["asia"],
     defaultNationCount: 66,
     themes: ["asia"],
     author: "Tristar",
@@ -2580,8 +2581,9 @@ export const maps: readonly MapInfo[] = [
     translationKey: "map.svalmel",
     categories: ["fictional", "europe", "north_america"],
     defaultNationCount: 5,
-    themes: ["europe", "north_america"],
+    themes: ["europe", "north_america", "jolly"],
     author: "Duwibi",
+    descriptionKey: "map_description.svalmel",
   },
   {
     id: "TaiwanStrait",
@@ -2628,13 +2630,28 @@ export const maps: readonly MapInfo[] = [
     id: "Tongass",
     type: GameMapType.Tongass,
     translationKey: "map.tongass",
-    categories: ["north_america", "new"],
+    categories: ["north_america"],
     defaultNationCount: 27,
     themes: ["north_america"],
     layers: [{ id: "impassable", placement: "land" }],
     author: "Tristar",
     descriptionKey: "map_description.tongass",
     location: { lat: 57, lon: -134 },
+  },
+  {
+    id: "Torngat",
+    type: GameMapType.Torngat,
+    translationKey: "map.torngat",
+    categories: ["north_america", "new"],
+    defaultNationCount: 9,
+    themes: ["north_america", "jolly"],
+    layers: [
+      { id: "background", placement: "water" },
+      { id: "star", placement: "water", nukeable: true },
+    ],
+    author: "Tristar, nikas",
+    descriptionKey: "map_description.torngat",
+    location: { lat: 59.2, lon: -64.3 },
   },
   {
     id: "Tourney1",
@@ -2712,7 +2729,7 @@ export const maps: readonly MapInfo[] = [
     id: "Ukraine",
     type: GameMapType.Ukraine,
     translationKey: "map.ukraine",
-    categories: ["europe", "countries", "new"],
+    categories: ["europe", "countries"],
     defaultNationCount: 33,
     themes: ["ukraine"],
     customTribes: [
@@ -2837,7 +2854,7 @@ export const maps: readonly MapInfo[] = [
     id: "ValdesPeninsula",
     type: GameMapType.ValdesPeninsula,
     translationKey: "map.valdespeninsula",
-    categories: ["south_america", "new"],
+    categories: ["south_america"],
     defaultNationCount: 12,
     themes: ["south_america"],
     author: "Tristar, jaziciz",
@@ -2891,7 +2908,7 @@ export const maps: readonly MapInfo[] = [
     id: "WhiteSea",
     type: GameMapType.WhiteSea,
     translationKey: "map.whitesea",
-    categories: ["europe", "new"],
+    categories: ["europe"],
     defaultNationCount: 34,
     themes: ["europe"],
     author: "Tristar",

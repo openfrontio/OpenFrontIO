@@ -11,6 +11,7 @@
 
 import {
   MAX_TERRAIN_BATCH,
+  type ScenarioTeam,
   SetNationCommandSchema,
 } from "@openfront/engine-api/EditorCommands";
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
@@ -22,6 +23,7 @@ import {
   allianceIndex,
   alliancesAllowed,
   checkSpawn,
+  checkTeam,
   checkTile,
   isAuthoredTerrain,
   isOwnable,
@@ -39,6 +41,8 @@ import {
   ScenarioStructureSchema,
   type ScenarioWarship,
   ScenarioWarshipSchema,
+  scenarioTeams,
+  smallestTeam,
   structureAt,
   warshipAt,
   warshipsAllowed,
@@ -52,7 +56,10 @@ export type Edit =
   | { type: "add_nation"; nation: ScenarioNation; index?: number }
   /** Takes its land, structures, warships and alliances with it. */
   | { type: "remove_nation"; id: string }
-  /** Changes only the fields given. */
+  /**
+   * Changes only the fields given. A nation that joins a team stops being
+   * allied with the nations on it.
+   */
   | {
       type: "set_nation";
       id: string;
@@ -61,6 +68,7 @@ export type Edit =
       troops?: number;
       gold?: number;
       playable?: boolean;
+      team?: ScenarioTeam | null;
     }
   /** At `index` in the map's nation list, or at its end. */
   | { type: "add_map_nation"; nation: MapNation; index?: number }
@@ -84,9 +92,16 @@ export type Edit =
   /**
    * Replaces the settings. Structures of a type it disables go with it, as
    * do all warships if it disables them and all alliances if it turns
-   * alliances off.
+   * alliances off. A nation in `teams` joins the team it names; any other
+   * on a team the new settings lack moves to the one with the fewest
+   * nations (to none in free-for-all). Nations stop being allied with their
+   * new teammates.
    */
-  | { type: "set_config"; config: ScenarioConfig }
+  | {
+      type: "set_config";
+      config: ScenarioConfig;
+      teams?: Record<string, ScenarioTeam | null>;
+    }
   /** `terrain[i]` for `tiles[i]`; the last value given for a tile wins. */
   | {
       type: "set_terrain";
@@ -181,6 +196,7 @@ export class DocumentEditor {
     switch (edit.type) {
       case "add_nation": {
         const nation = ScenarioNationSchema.parse(edit.nation);
+        checkTeam(doc.config, nation.team);
         const index = edit.index ?? doc.nations.length;
         if (doc.nations.some((n) => n.id === nation.id)) {
           throw new Error(`nation ${nation.id} already exists`);
@@ -209,6 +225,7 @@ export class DocumentEditor {
           troops: nation.troops,
           gold: nation.gold,
           playable: nation.playable,
+          team: nation.team,
         });
         return [{ type: "remove_nation", id: nation.id }];
       }
@@ -252,14 +269,17 @@ export class DocumentEditor {
       case "set_nation": {
         const { type, id, ...given } = SetNationCommandSchema.parse(edit);
         const nation = doc.nations[nationIndex(doc, id)];
+        if (given.team !== undefined) checkTeam(doc.config, given.team);
         const keys = (Object.keys(given) as (keyof typeof given)[]).filter(
           (k) => given[k] !== undefined,
         );
         const fields = Object.fromEntries(keys.map((k) => [k, given[k]]));
         const before = Object.fromEntries(keys.map((k) => [k, nation[k]]));
         Object.assign(nation, fields);
+        // The engine refuses a team the nation has an ally on.
+        const alliances = this.removeTeammateAlliances();
         this.send({ type, id, ...fields });
-        return [{ type, id, ...before }];
+        return [{ type, id, ...before }, ...alliances];
       }
       case "add_map_nation": {
         const nation = MapNationSchema.parse(edit.nation);
@@ -345,6 +365,11 @@ export class DocumentEditor {
       }
       case "set_config": {
         const config = ScenarioConfigSchema.parse(edit.config);
+        const given = edit.teams ?? {};
+        for (const [id, team] of Object.entries(given)) {
+          nationIndex(doc, id);
+          checkTeam(config, team);
+        }
         const before = doc.config;
         doc.config = config;
         // The engine keeps the editor's own settings, so only what the new
@@ -369,9 +394,21 @@ export class DocumentEditor {
         for (const nations of alliances) {
           this.send({ type: "remove_alliance", nations });
         }
+        const teams = this.setTeams(given);
+        const teammates = this.removeTeammateAlliances();
+        // Off their teams first: allies swapping teams would otherwise each
+        // join the other's for a moment.
+        for (const id of Object.keys(teams)) {
+          this.send({ type: "set_nation", id, team: null });
+        }
+        for (const id of Object.keys(teams)) {
+          const team = doc.nations[nationIndex(doc, id)].team;
+          if (team !== null) this.send({ type: "set_nation", id, team });
+        }
         // The old settings first: they allow what the rest puts back.
         return [
-          { type: "set_config", config: before },
+          { type: "set_config", config: before, teams },
+          ...teammates,
           ...structures.map((structure): Edit => ({
             type: "place_structure",
             structure,
@@ -469,6 +506,48 @@ export class DocumentEditor {
         return [...undoTerrain, ...this.ownerEdits(before), ...lost];
       }
     }
+  }
+
+  /**
+   * Puts each nation in `given` (checked by the caller) on its team, and
+   * each other one on a team the settings lack on the smallest team.
+   * Returns the moved nations' teams before.
+   */
+  private setTeams(
+    given: Record<string, ScenarioTeam | null>,
+  ): Record<string, ScenarioTeam | null> {
+    const doc = this.doc;
+    const valid = scenarioTeams(doc.config);
+    // Own keys only: a nation id such as "toString" isn't in `{}`.
+    const has = (id: string) => Object.prototype.hasOwnProperty.call(given, id);
+    const moved = doc.nations.filter((n) =>
+      has(n.id)
+        ? n.team !== given[n.id]
+        : n.team === null
+          ? valid.length > 0
+          : !valid.includes(n.team),
+    );
+    const before = Object.fromEntries(moved.map((n) => [n.id, n.team]));
+    // Off every team first, so the smallest counts only nations staying.
+    for (const n of moved) n.team = null;
+    for (const n of moved) n.team = has(n.id) ? given[n.id] : smallestTeam(doc);
+    return before;
+  }
+
+  /** Ends each alliance between teammates; returns the edits restoring them. */
+  private removeTeammateAlliances(): Edit[] {
+    const doc = this.doc;
+    const team = new Map(doc.nations.map((n) => [n.id, n.team]));
+    const removed = doc.alliances.filter(
+      ([a, b]) => team.get(a) !== null && team.get(a) === team.get(b),
+    );
+    if (removed.length === 0) return [];
+    const gone = new Set(removed);
+    doc.alliances = doc.alliances.filter((p) => !gone.has(p));
+    for (const nations of removed) {
+      this.send({ type: "remove_alliance", nations });
+    }
+    return removed.map((nations): Edit => ({ type: "add_alliance", nations }));
   }
 
   /** Removes the matching structures; returns the edits that put them back. */

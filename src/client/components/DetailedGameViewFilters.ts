@@ -2,6 +2,7 @@ import {
   Duos,
   GameMode,
   HumansVsNations,
+  listedMaps,
   Quads,
   Trios,
 } from "@openfront/engine-api/game/GameTypes";
@@ -29,10 +30,14 @@ export const NAMED_TEAM_CONFIGS = [Duos, Trios, Quads] as const;
 export const NUMERIC_TEAM_CONFIGS = ["2", "3", "4", "5", "6", "7", "8"];
 const TEAM_CONFIGS: string[] = [...NAMED_TEAM_CONFIGS, ...NUMERIC_TEAM_CONFIGS];
 
+const MAP_TYPES: string[] = listedMaps.map((map) => map.type);
+
 export interface LobbyFilters {
   /** Empty array means "no restriction" for every multi-select below. */
   modes: LobbyModeFilter[];
   sources: LobbySourceFilter[];
+  /** GameMapType values. */
+  maps: string[];
   teamConfigs: string[];
   hideEmpty: boolean;
   minJoined: number | null;
@@ -46,6 +51,7 @@ export interface LobbyFilters {
 export const DEFAULT_FILTERS: LobbyFilters = {
   modes: [],
   sources: [],
+  maps: [],
   teamConfigs: [],
   hideEmpty: false,
   minJoined: null,
@@ -169,6 +175,12 @@ function matchesFilters(lobby: PublicGameInfo, filters: LobbyFilters): boolean {
   if (filters.sources.length > 0 && !filters.sources.includes(facts.source)) {
     return false;
   }
+  if (
+    filters.maps.length > 0 &&
+    !filters.maps.includes(lobby.gameConfig?.gameMap ?? "")
+  ) {
+    return false;
+  }
   if (filters.teamConfigs.length > 0) {
     if (facts.teamConfig === null) return false;
     if (!filters.teamConfigs.includes(facts.teamConfig)) return false;
@@ -280,6 +292,7 @@ export function normalizeFilters(raw: unknown): LobbyFilters {
   return {
     modes: toStringArray(input.modes, LOBBY_MODES) as LobbyModeFilter[],
     sources: toStringArray(input.sources, LOBBY_SOURCES) as LobbySourceFilter[],
+    maps: toStringArray(input.maps, MAP_TYPES),
     teamConfigs: toStringArray(input.teamConfigs, TEAM_CONFIGS),
     hideEmpty: input.hideEmpty === true,
     minJoined: toBound(input.minJoined),

@@ -16,7 +16,11 @@
  * right, holds the tab's tools.
  */
 
-import { SetNationCommandSchema } from "@openfront/engine-api/EditorCommands";
+import {
+  type ScenarioTeam,
+  SCENARIO_TEAMS,
+  SetNationCommandSchema,
+} from "@openfront/engine-api/EditorCommands";
 import type { GameMap } from "@openfront/engine-api/game/GameMap";
 import {
   Cell,
@@ -59,7 +63,12 @@ import { CameraGestures, ReplayCamera } from "../replay/ReplayCamera";
 import type { TransformHandler } from "../TransformHandler";
 import type { UsernameInput } from "../UsernameInput";
 import { UserSettings } from "../UserSettings";
-import { homeHref, returnFromGameTo, translateText } from "../Utils";
+import {
+  getTranslatedPlayerTeamLabel,
+  homeHref,
+  returnFromGameTo,
+  translateText,
+} from "../Utils";
 import { GameView } from "../view/GameView";
 import { WebGLFrameBuilder } from "../WebGLFrameBuilder";
 import { WorkerClient } from "../WorkerClient";
@@ -87,6 +96,7 @@ import {
   ScenarioConfigSchema,
   type ScenarioDocument,
   type ScenarioNation,
+  scenarioTeams,
   WATER,
 } from "./ScenarioDocument";
 import { scenarioEditorHash } from "./ScenarioEditorRoute";
@@ -2014,6 +2024,34 @@ export class ScenarioEditor extends LitElement {
             )}
           </select>
         </label>
+        <label
+          class="flex flex-col gap-1"
+          title=${translateText("scenario_editor.teams_hint")}
+        >
+          ${translateText("scenario_editor.teams")}
+          <select
+            class=${input}
+            @change=${(e: Event) => {
+              const n = Number((e.target as HTMLSelectElement).value);
+              this.setSetting("playerTeams", n === 0 ? undefined : n);
+            }}
+          >
+            <option value="0" .selected=${config.playerTeams === undefined}>
+              ${translateText("game_mode.ffa")}
+            </option>
+            ${SCENARIO_TEAMS.slice(1).map(
+              (_, i) =>
+                html`<option
+                  value=${i + 2}
+                  .selected=${config.playerTeams === i + 2}
+                >
+                  ${translateText("mode_selector.teams_count", {
+                    teamCount: i + 2,
+                  })}
+                </option>`,
+            )}
+          </select>
+        </label>
         ${check("instantBuild", "game_settings.instant_build")}
         ${check("infiniteGold", "game_settings.infinite_gold")}
         ${check("infiniteTroops", "game_settings.infinite_troops")}
@@ -2641,11 +2679,33 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The nation's troops, gold and whether a player may take it. */
+  /** The nation's team, troops, gold and whether a player may take it. */
   private renderScenarioFields(n: ScenarioNation) {
     const input = "rounded bg-zinc-800 px-2 py-1 text-white";
     const target = (e: Event) => e.target as HTMLInputElement;
+    const teams = scenarioTeams(this.doc!.config);
     return html`
+      ${
+        teams.length === 0
+          ? nothing
+          : html`<label class="flex flex-col gap-1">
+              ${translateText("scenario_editor.team")}
+              <select
+                class=${input}
+                @change=${(e: Event) =>
+                  this.setNation(n, {
+                    team: (e.target as HTMLSelectElement).value as ScenarioTeam,
+                  })}
+              >
+                ${teams.map(
+                  (team) =>
+                    html`<option value=${team} .selected=${team === n.team}>
+                      ${getTranslatedPlayerTeamLabel(team)}
+                    </option>`,
+                )}
+              </select>
+            </label>`
+      }
       <label class="flex flex-col gap-1">
         ${translateText("scenario_editor.troops")}
         <input
@@ -2685,10 +2745,16 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The nations `n` is allied with from the start, as one checkbox each. */
+  /**
+   * The nations `n` is allied with from the start, as one checkbox each.
+   * Its teammates aren't: they fight together without an alliance.
+   */
   private renderAllies(n: ScenarioNation) {
     const doc = this.doc!;
-    const others = doc.nations.filter((other) => other.id !== n.id);
+    const others = doc.nations.filter(
+      (other) =>
+        other.id !== n.id && (n.team === null || other.team !== n.team),
+    );
     if (others.length === 0 || !alliancesAllowed(doc.config)) return nothing;
     return html`
       <div
