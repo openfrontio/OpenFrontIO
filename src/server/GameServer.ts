@@ -2769,6 +2769,7 @@ export class GameServer {
         this.publicGameType,
         statsAgreed,
         this.gameStartInfo.scenario,
+        this.customMapNations,
       ),
     );
   }

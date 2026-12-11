@@ -103,6 +103,7 @@ function nation(id: string, playable: boolean, flag: string | null = null) {
     troops: 5000,
     gold: 0,
     playable,
+    team: null,
   };
 }
 

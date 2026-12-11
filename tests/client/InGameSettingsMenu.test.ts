@@ -202,6 +202,27 @@ describe("in-game menu opens the shared settings modal", () => {
     expect(pauses).toEqual([true, false]);
   });
 
+  it("ignores reopening the menu while the graphics panel is open", async () => {
+    await openMenu();
+    menu.querySelector<HTMLButtonElement>("[data-open-graphics]")!.click();
+    await settle();
+    const panel = settings.querySelector<GraphicsSettingsModal>(
+      "graphics-settings-modal",
+    )!;
+    await panel.updateComplete;
+
+    eventBus.emit(new ShowSettingsModalEvent(true, true, true));
+    await settle();
+    expect(menu.open).toBe(false);
+    expect(panel.isOpen()).toBe(true);
+
+    panel.close();
+    await settle();
+    expect(menu.open).toBe(true);
+    menu.closeModal();
+    expect(pauses).toEqual([true, false]);
+  });
+
   it("keeps layer updates live from the graphics panel", async () => {
     settings.mapLayers = [{ id: "forest", placement: "land", alpha: 0.8 }];
     const visibility = vi.fn();

@@ -1,7 +1,7 @@
 /**
  * <scenario-editor>, the full-page scenario editor (docs/ScenarioEditor.md,
- * "Editor runtime"). Main opens it for `#scenario-editor`, with or without
- * a draft (ScenarioEditorRoute).
+ * "Editor runtime"). Main opens it for `#scenario-editor=<draftID>`
+ * (ScenarioEditorRoute); ScenarioEditorModal lists and creates the drafts.
  *
  * It owns the document and one editor engine in a worker. Each edit goes to
  * both; the worker's updates reach GameView, the renderer and the borrowed
@@ -16,17 +16,19 @@
  * right, holds the tab's tools.
  */
 
-import { SetNationCommandSchema } from "@openfront/engine-api/EditorCommands";
+import {
+  type ScenarioTeam,
+  SCENARIO_TEAMS,
+  SetNationCommandSchema,
+} from "@openfront/engine-api/EditorCommands";
 import type { GameMap } from "@openfront/engine-api/game/GameMap";
 import {
   Cell,
   Difficulty,
-  GameMapSize,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
-import { maps } from "@openfront/engine-api/game/Maps.gen";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import {
   DOOMSDAY_CLOCK_SPEEDS,
@@ -34,7 +36,6 @@ import {
 } from "@openfront/engine-lib/game/DoomsdayClock";
 import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { EventBus } from "@openfront/shared/EventBus";
-import { loadMapFiles } from "@openfront/shared/GameMapLoader";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
@@ -59,29 +60,20 @@ import {
 } from "../render/gl";
 import { ALL_UNIT_TYPES } from "../render/types";
 import { CameraGestures, ReplayCamera } from "../replay/ReplayCamera";
-import {
-  loadCachedManifest,
-  terrainMapFileLoader,
-} from "../TerrainMapFileLoader";
 import type { TransformHandler } from "../TransformHandler";
 import type { UsernameInput } from "../UsernameInput";
 import { UserSettings } from "../UserSettings";
-import { homeHref, returnFromGameTo, translateText } from "../Utils";
+import {
+  getTranslatedPlayerTeamLabel,
+  homeHref,
+  returnFromGameTo,
+  translateText,
+} from "../Utils";
 import { GameView } from "../view/GameView";
 import { WebGLFrameBuilder } from "../WebGLFrameBuilder";
 import { WorkerClient } from "../WorkerClient";
 import { DocumentEditor, type Edit } from "./DocumentEditor";
-import {
-  editorStartInfo,
-  startEditorEngine,
-  stockMapStart,
-} from "./EditorEngine";
-import {
-  heightmapDocument,
-  heightmapPixels,
-  heightmapSize,
-  openHeightmap,
-} from "./HeightmapImport";
+import { editorStartInfo, startEditorEngine } from "./EditorEngine";
 import type { BundleKind } from "./ScenarioBundle";
 import {
   allianceIndex,
@@ -96,7 +88,6 @@ import {
   MAX_SIDE,
   MAX_WARSHIPS,
   MAX_ELEVATION,
-  MIN_SIDE,
   newMapNation,
   newNation,
   newScenarioDocument,
@@ -104,12 +95,16 @@ import {
   type ScenarioConfig,
   ScenarioConfigSchema,
   type ScenarioDocument,
-  ScenarioDocumentSchema,
   type ScenarioNation,
+  scenarioTeams,
   WATER,
 } from "./ScenarioDocument";
-import { type DraftInfo, scenarioDrafts } from "./ScenarioDrafts";
 import { scenarioEditorHash } from "./ScenarioEditorRoute";
+import {
+  apiErrorText,
+  DEFAULT_SIDE,
+  takeNewDraft,
+} from "./ScenarioEditorStart";
 import {
   exportScenario,
   isMapName,
@@ -117,11 +112,8 @@ import {
   renderScenarioThumbnail,
 } from "./ScenarioExport";
 import {
-  createScenario,
   listMyScenarios,
   loadScenarioDocument,
-  moveDraftToAccount,
-  type MyScenario,
   publishScenarioVersion,
   type ScenarioApiError,
   ScenarioSaver,
@@ -263,28 +255,6 @@ type SettingsRemoved = {
 /** The flags a nation can take, as the flag picker lists them. */
 const FLAGS = Countries.filter((c) => c.code !== "xx" && c.restricted !== true);
 
-const API_ERRORS: Record<ScenarioApiError, string> = {
-  unauthorized: "scenario_editor.error_unauthorized",
-  entitlement: "scenario_editor.error_entitlement",
-  limit: "scenario_editor.error_limit",
-  conflict: "scenario_editor.error_conflict",
-  rejected: "scenario_editor.error_rejected",
-  name_not_allowed: "scenario_editor.error_name_not_allowed",
-  description_not_allowed: "scenario_editor.error_description_not_allowed",
-  nation_not_allowed: "scenario_editor.error_nation_not_allowed",
-  map_name_not_allowed: "scenario_editor.error_map_name_not_allowed",
-  unpublished: "scenario_editor.error_unpublished",
-  not_found: "scenario_editor.draft_not_found",
-  request_failed: "scenario_editor.error_request_failed",
-};
-
-function apiErrorText(error: ScenarioApiError): string {
-  return translateText(API_ERRORS[error]);
-}
-
-/** A new scenario's width and height until the author picks others. */
-const DEFAULT_SIDE = 1000;
-
 /** Copies of the files' maps: the client and the worker each take theirs. */
 function copyMapFiles(files: MapFiles): MapFiles {
   return {
@@ -310,25 +280,14 @@ interface Session {
 
 @customElement("scenario-editor")
 export class ScenarioEditor extends LitElement {
-  /** The open draft, which the URL names; null on the start screen. */
+  /** The open draft, which the URL names. */
   @property({ type: String }) draftId: string | null = null;
 
-  @state() private status: "start" | "loading" | "ready" | "error" = "start";
+  @state() private status: "loading" | "ready" | "error" = "loading";
   @state() private error = "";
-  /** The account's scenarios. */
-  @state() private drafts: MyScenario[] = [];
-  /** Why the account's scenarios couldn't be listed. */
-  @state() private listError = "";
-  /** Drafts kept in this browser before they were saved to the API. */
-  @state() private localDrafts: DraftInfo[] = [];
-  /** The local draft being moved to the account. */
-  @state() private moving: string | null = null;
-  @state() private name = "";
+  /** The map size the Terrain tab's size inputs hold. */
   @state() private width = DEFAULT_SIDE;
   @state() private height = DEFAULT_SIDE;
-  @state() private stockMap = "";
-  /** The picked stock map's size, once its manifest is in. */
-  @state() private stockSize: { width: number; height: number } | null = null;
   @state() private doc: ScenarioDocument | null = null;
   @state() private tab: EditorTab = "terrain";
   @state() private tool: Tool = "terrain";
@@ -441,11 +400,7 @@ export class ScenarioEditor extends LitElement {
       },
       { signal: this.abort.signal },
     );
-    if (this.draftId !== null) {
-      void this.openDraft(this.draftId);
-    } else {
-      void this.listDrafts();
-    }
+    if (this.draftId !== null) void this.openDraft(this.draftId);
   }
 
   disconnectedCallback(): void {
@@ -460,43 +415,18 @@ export class ScenarioEditor extends LitElement {
     this.spawnsPlacedAt = null;
   }
 
-  private async listDrafts(): Promise<void> {
-    const [mine, local] = await Promise.all([
-      listMyScenarios(),
-      scenarioDrafts.list().catch((e: unknown) => {
-        console.error("scenario editor: listing local drafts failed:", e);
-        return [];
-      }),
-    ]);
-    if (typeof mine === "string") {
-      this.drafts = [];
-      this.listError = apiErrorText(mine);
-    } else {
-      this.drafts = mine;
-      this.listError = "";
-    }
-    this.localDrafts = local;
-  }
-
-  /** Moves a draft from this browser to the account, then lists both again. */
-  private async moveDraft(id: string): Promise<void> {
-    if (this.moving !== null) return;
-    this.moving = id;
-    try {
-      const moved = await moveDraftToAccount(id);
-      if (typeof moved === "string") void showInGameAlert(apiErrorText(moved));
-    } catch (e) {
-      console.error("scenario editor: moving the draft failed:", e);
-      void showInGameAlert(translateText("scenario_editor.move_failed"));
-    } finally {
-      this.moving = null;
-    }
-    await this.listDrafts();
-  }
-
   private async openDraft(id: string): Promise<void> {
     this.status = "loading";
     try {
+      // Just created by the modal: its first save makes the document.
+      const created = takeNewDraft(id);
+      if (created !== null) {
+        this.setDraft(id);
+        const session = this.startSession(created.doc, created.files);
+        this.saveDraft();
+        await session;
+        return;
+      }
       const loaded = await loadScenarioDocument(id);
       // Removed meanwhile (a lobby join): leave the URL and engine alone.
       if (this.abort.signal.aborted) return;
@@ -532,69 +462,8 @@ export class ScenarioEditor extends LitElement {
     if (typeof mine === "string") return mine;
     const scenario = mine.find((s) => s.id === id);
     if (scenario === undefined) return "not_found";
-    // Not the create form's size, which may be half typed.
     const doc = newScenarioDocument(scenario.name, DEFAULT_SIDE, DEFAULT_SIDE);
     return { ...doc, meta: { ...doc.meta, description: scenario.description } };
-  }
-
-  private async createBlank(): Promise<void> {
-    if (!isScenarioSize(this.width, this.height) || !this.draftNameOk()) return;
-    const doc = newScenarioDocument(this.draftName(), this.width, this.height);
-    await this.create(async () => ({ doc }));
-  }
-
-  private async createFromStock(): Promise<void> {
-    const map = maps.find((m) => m.type === this.stockMap);
-    if (map === undefined || !this.draftNameOk()) return;
-    await this.create(async () =>
-      stockMapStart(
-        this.draftName(),
-        await loadMapFiles(terrainMapFileLoader, map.type, GameMapSize.Normal),
-      ),
-    );
-  }
-
-  /**
-   * Creates a new draft on the API, names it in the URL and opens it. Its
-   * document saves as edits do, so a save that fails can be retried.
-   */
-  private async create(
-    begin: () => Promise<{ doc: ScenarioDocument; files?: MapFiles }>,
-  ): Promise<void> {
-    this.status = "loading";
-    try {
-      const { doc, files } = await begin();
-      const created = await createScenario(doc.meta);
-      if (this.abort.signal.aborted) return;
-      if (typeof created === "string") {
-        this.fail(apiErrorText(created));
-        return;
-      }
-      this.setDraft(created.id);
-      const session = this.startSession(doc, files);
-      this.saveDraft();
-      await session;
-    } catch (e) {
-      console.error("scenario editor: creating the draft failed:", e);
-      this.fail(translateText("scenario_editor.create_failed"));
-    }
-  }
-
-  private draftName(): string {
-    const untitled = translateText("scenario_editor.untitled");
-    // A translated fallback may not be a name a map can have.
-    return (
-      this.name.trim() || (isMapName(untitled) ? untitled : "Untitled scenario")
-    );
-  }
-
-  /**
-   * Whether the name typed for a new draft is one it can publish under as a
-   * map (blank takes the fallback). A draft can't be renamed, so one that
-   * isn't could never be published as a map.
-   */
-  private draftNameOk(): boolean {
-    return this.name.trim() === "" || isMapName(this.name.trim());
   }
 
   private setDraft(id: string): void {
@@ -619,19 +488,6 @@ export class ScenarioEditor extends LitElement {
     this.status = "error";
   }
 
-  private async pickStockMap(type: string): Promise<void> {
-    this.stockMap = type;
-    this.stockSize = null;
-    const map = maps.find((m) => m.type === type);
-    if (map === undefined) return;
-    try {
-      const { width, height } = (await loadCachedManifest(map.type)).map;
-      if (this.stockMap === type) this.stockSize = { width, height };
-    } catch (e) {
-      console.error("scenario editor: loading the map's manifest failed:", e);
-    }
-  }
-
   private async resize(): Promise<void> {
     const doc = this.doc;
     const id = this.draftId;
@@ -653,87 +509,6 @@ export class ScenarioEditor extends LitElement {
       console.error("scenario editor: resizing failed:", e);
       this.fail(translateText("scenario_editor.open_failed"));
     }
-  }
-
-  /**
-   * Creates a draft whose terrain is a PNG, at the image's size cropped as
-   * the generator crops it.
-   */
-  private async createFromHeightmap(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    // Picking the same file again imports it again.
-    input.value = "";
-    if (file === undefined || this.status !== "start" || !this.draftNameOk()) {
-      return;
-    }
-    // The name checked: the field stays editable while the file is read.
-    const name = this.draftName();
-    let doc: ScenarioDocument;
-    let bitmap: ImageBitmap | null = null;
-    try {
-      bitmap = await openHeightmap(file);
-      const size = heightmapSize(bitmap.width, bitmap.height);
-      if (size === null) {
-        void showInGameAlert(
-          translateText("scenario_editor.import_heightmap_too_small", {
-            width: bitmap.width,
-            height: bitmap.height,
-            min: MIN_SIDE,
-          }),
-        );
-        return;
-      }
-      const { width, height } = size;
-      doc = heightmapDocument(
-        name,
-        width,
-        height,
-        heightmapPixels(bitmap, width, height),
-      );
-    } catch (e) {
-      // Not an image, or a canvas over the browser's size limit.
-      console.error("scenario editor: reading the heightmap failed:", e);
-      void showInGameAlert(
-        translateText("scenario_editor.import_heightmap_failed"),
-      );
-      return;
-    } finally {
-      bitmap?.close();
-    }
-    // Left the start screen (a draft opened, the editor closed) meanwhile.
-    if (this.status !== "start" || this.abort.signal.aborted) return;
-    await this.create(async () => ({ doc }));
-  }
-
-  /**
-   * Creates a draft from a scenario file: a document in its stored form, as
-   * the API keeps it. The draft takes the file's name (unless no map could
-   * have it) and description.
-   */
-  private async createFromFile(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    // Picking the same file again imports it again.
-    input.value = "";
-    if (file === undefined || this.status !== "start" || !this.draftNameOk()) {
-      return;
-    }
-    // The name checked: the field stays editable while the file is read.
-    const name = this.draftName();
-    let doc: ScenarioDocument;
-    try {
-      doc = ScenarioDocumentSchema.parse(JSON.parse(await file.text()));
-    } catch (e) {
-      console.error("scenario editor: reading the scenario file failed:", e);
-      void showInGameAlert(translateText("scenario_editor.import_file_failed"));
-      return;
-    }
-    // Left the start screen (a draft opened, the editor closed) meanwhile.
-    if (this.status !== "start" || this.abort.signal.aborted) return;
-    // A name no map can have (an older file's) gives way to the typed one.
-    if (!isMapName(doc.meta.name)) {
-      doc = { ...doc, meta: { ...doc.meta, name } };
-    }
-    await this.create(async () => ({ doc }));
   }
 
   private undoOrRedo(redo: boolean): void {
@@ -1831,7 +1606,6 @@ export class ScenarioEditor extends LitElement {
             ? this.renderPublishDialog()
             : nothing
         }
-        ${this.status === "start" ? this.renderStart() : nothing}
         ${
           this.status === "loading"
             ? this.renderPanel(
@@ -1933,199 +1707,6 @@ export class ScenarioEditor extends LitElement {
             </p>`
       }
     `;
-  }
-
-  private renderStart() {
-    const button =
-      "rounded bg-blue-600 px-3 py-1 hover:bg-blue-500 disabled:opacity-50";
-    const stock = this.stockSize;
-    const stockFits =
-      stock !== null && isScenarioSize(stock.width, stock.height);
-    const nameOk = this.draftNameOk();
-    const fileButton = `${button} ${nameOk ? "cursor-pointer" : "pointer-events-none opacity-50"}`;
-    const stockMaps = maps
-      .filter((m) => m.hidden !== true)
-      .map((m) => ({ type: m.type, name: translateText(m.translationKey) }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    return this.renderPanel(html`
-      <h1 class="mb-4 text-2xl font-bold">
-        ${translateText("scenario_editor.title")}
-      </h1>
-      ${
-        this.listError !== ""
-          ? html`<p class="mb-4 text-sm text-red-400">${this.listError}</p>`
-          : nothing
-      }
-      ${
-        this.drafts.length > 0
-          ? html`
-              <h2 class="mb-2 font-semibold">
-                ${translateText("scenario_editor.drafts")}
-              </h2>
-              <ul class="mb-4 flex flex-col gap-1">
-                ${this.drafts.map(
-                  (d) => html`
-                    <li>
-                      <button
-                        class="w-full rounded bg-zinc-800 px-3 py-2 text-left hover:bg-zinc-700"
-                        @click=${() => void this.openDraft(d.id)}
-                      >
-                        ${d.name}
-                        <span class="text-sm text-zinc-400">
-                          ${
-                            d.latestVersion === null
-                              ? translateText("scenario_editor.unpublished")
-                              : translateText("scenario_editor.version", {
-                                  version: d.latestVersion,
-                                })
-                          }
-                        </span>
-                      </button>
-                    </li>
-                  `,
-                )}
-              </ul>
-            `
-          : nothing
-      }
-      ${
-        this.localDrafts.length > 0
-          ? html`
-              <h2 class="mb-1 font-semibold">
-                ${translateText("scenario_editor.local_drafts")}
-              </h2>
-              <p class="mb-2 text-sm text-zinc-400">
-                ${translateText("scenario_editor.local_drafts_hint")}
-              </p>
-              <ul class="mb-4 flex flex-col gap-1">
-                ${this.localDrafts.map(
-                  (d) => html`
-                    <li
-                      class="flex items-center gap-2 rounded bg-zinc-800 px-3 py-2"
-                    >
-                      <span class="min-w-0 flex-1 truncate">${d.name}</span>
-                      <button
-                        class=${button}
-                        ?disabled=${this.moving !== null}
-                        @click=${() => void this.moveDraft(d.id)}
-                      >
-                        ${translateText(
-                          this.moving === d.id
-                            ? "scenario_editor.moving"
-                            : "scenario_editor.move_to_account",
-                        )}
-                      </button>
-                    </li>
-                  `,
-                )}
-              </ul>
-            `
-          : nothing
-      }
-      <h2 class="mb-2 font-semibold">
-        ${translateText("scenario_editor.new_scenario")}
-      </h2>
-      <label class="mb-3 flex flex-col gap-1">
-        ${translateText("scenario_editor.name")}
-        <input
-          class="rounded bg-zinc-800 px-2 py-1 text-white"
-          maxlength="29"
-          .value=${this.name}
-          @input=${(e: Event) =>
-            (this.name = (e.target as HTMLInputElement).value)}
-        />
-        ${
-          nameOk
-            ? nothing
-            : html`<span class="text-sm text-red-400" data-name-invalid>
-                ${translateText("scenario_editor.name_invalid")}
-              </span>`
-        }
-      </label>
-      <div class="mb-2 flex flex-wrap items-center gap-3">
-        ${this.sizeInputs()}
-        <button
-          class=${button}
-          ?disabled=${!nameOk || !isScenarioSize(this.width, this.height)}
-          @click=${() => void this.createBlank()}
-        >
-          ${translateText("scenario_editor.create_blank")}
-        </button>
-      </div>
-      <div class="mt-4 flex flex-wrap items-center gap-3">
-        <select
-          class="rounded bg-zinc-800 px-2 py-1 text-white"
-          .value=${this.stockMap}
-          @change=${(e: Event) =>
-            void this.pickStockMap((e.target as HTMLSelectElement).value)}
-        >
-          <option value="">
-            ${translateText("scenario_editor.pick_stock_map")}
-          </option>
-          ${stockMaps.map(
-            (m) => html`<option value=${m.type}>${m.name}</option>`,
-          )}
-        </select>
-        <button
-          class=${button}
-          ?disabled=${!nameOk || !stockFits}
-          @click=${() => void this.createFromStock()}
-        >
-          ${translateText("scenario_editor.create_from_stock")}
-        </button>
-        ${
-          stock === null
-            ? nothing
-            : html`<p class="w-full text-sm ${stockFits ? "" : "text-red-400"}">
-                ${translateText(
-                  stockFits
-                    ? "scenario_editor.stock_size"
-                    : "scenario_editor.stock_too_large",
-                  {
-                    width: stock.width,
-                    height: stock.height,
-                    max: MAX_SIDE.toLocaleString(),
-                  },
-                )}
-              </p>`
-        }
-      </div>
-      <div class="mt-4 flex flex-wrap items-center gap-3">
-        <label class=${fileButton}>
-          ${translateText("scenario_editor.create_from_heightmap")}
-          <input
-            type="file"
-            accept="image/png"
-            class="hidden"
-            ?disabled=${!nameOk}
-            @change=${(e: Event) =>
-              void this.createFromHeightmap(e.target as HTMLInputElement)}
-          />
-        </label>
-        <p class="w-full text-sm text-zinc-400">
-          ${translateText("scenario_editor.heightmap_hint", {
-            min: MIN_SIDE,
-            max: MAX_SIDE.toLocaleString(),
-          })}
-        </p>
-      </div>
-      <div class="mt-4 flex flex-wrap items-center gap-3">
-        <label class=${fileButton}>
-          ${translateText("scenario_editor.import_file")}
-          <input
-            type="file"
-            accept=".json,application/json"
-            class="hidden"
-            ?disabled=${!nameOk}
-            @change=${(e: Event) =>
-              void this.createFromFile(e.target as HTMLInputElement)}
-          />
-        </label>
-        <p class="w-full text-sm text-zinc-400">
-          ${translateText("scenario_editor.import_file_hint")}
-        </p>
-      </div>
-    `);
   }
 
   private renderBar() {
@@ -2439,6 +2020,34 @@ export class ScenarioEditor extends LitElement {
               (d) =>
                 html`<option value=${d} .selected=${d === config.difficulty}>
                   ${translateText(`difficulty.${d.toLowerCase()}`)}
+                </option>`,
+            )}
+          </select>
+        </label>
+        <label
+          class="flex flex-col gap-1"
+          title=${translateText("scenario_editor.teams_hint")}
+        >
+          ${translateText("scenario_editor.teams")}
+          <select
+            class=${input}
+            @change=${(e: Event) => {
+              const n = Number((e.target as HTMLSelectElement).value);
+              this.setSetting("playerTeams", n === 0 ? undefined : n);
+            }}
+          >
+            <option value="0" .selected=${config.playerTeams === undefined}>
+              ${translateText("game_mode.ffa")}
+            </option>
+            ${SCENARIO_TEAMS.slice(1).map(
+              (_, i) =>
+                html`<option
+                  value=${i + 2}
+                  .selected=${config.playerTeams === i + 2}
+                >
+                  ${translateText("mode_selector.teams_count", {
+                    teamCount: i + 2,
+                  })}
                 </option>`,
             )}
           </select>
@@ -3070,11 +2679,33 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The nation's troops, gold and whether a player may take it. */
+  /** The nation's team, troops, gold and whether a player may take it. */
   private renderScenarioFields(n: ScenarioNation) {
     const input = "rounded bg-zinc-800 px-2 py-1 text-white";
     const target = (e: Event) => e.target as HTMLInputElement;
+    const teams = scenarioTeams(this.doc!.config);
     return html`
+      ${
+        teams.length === 0
+          ? nothing
+          : html`<label class="flex flex-col gap-1">
+              ${translateText("scenario_editor.team")}
+              <select
+                class=${input}
+                @change=${(e: Event) =>
+                  this.setNation(n, {
+                    team: (e.target as HTMLSelectElement).value as ScenarioTeam,
+                  })}
+              >
+                ${teams.map(
+                  (team) =>
+                    html`<option value=${team} .selected=${team === n.team}>
+                      ${getTranslatedPlayerTeamLabel(team)}
+                    </option>`,
+                )}
+              </select>
+            </label>`
+      }
       <label class="flex flex-col gap-1">
         ${translateText("scenario_editor.troops")}
         <input
@@ -3114,10 +2745,16 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The nations `n` is allied with from the start, as one checkbox each. */
+  /**
+   * The nations `n` is allied with from the start, as one checkbox each.
+   * Its teammates aren't: they fight together without an alliance.
+   */
   private renderAllies(n: ScenarioNation) {
     const doc = this.doc!;
-    const others = doc.nations.filter((other) => other.id !== n.id);
+    const others = doc.nations.filter(
+      (other) =>
+        other.id !== n.id && (n.team === null || other.team !== n.team),
+    );
     if (others.length === 0 || !alliancesAllowed(doc.config)) return nothing;
     return html`
       <div
