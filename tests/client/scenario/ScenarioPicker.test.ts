@@ -64,9 +64,27 @@ function header(
   };
 }
 
-const FRANCE = { id: "fr", name: "France", flag: "fr", playable: true };
-const SPAIN = { id: "es", name: "Spain", flag: null, playable: false };
-const ITALY = { id: "it", name: "Italy", flag: "it", playable: true };
+const FRANCE = {
+  id: "fr",
+  name: "France",
+  flag: "fr",
+  playable: true,
+  team: null,
+};
+const SPAIN = {
+  id: "es",
+  name: "Spain",
+  flag: null,
+  playable: false,
+  team: null,
+};
+const ITALY = {
+  id: "it",
+  name: "Italy",
+  flag: "it",
+  playable: true,
+  team: null,
+};
 
 function version(v: number, hash: string, sizeBytes = 1000, kinds?: string[]) {
   return {
