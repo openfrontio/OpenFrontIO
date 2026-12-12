@@ -10,6 +10,8 @@ The game-data endpoints share one limit of 60 requests a minute per IP:
 
 The limit covers all of them together, so spreading requests across endpoints doesn't raise it. A request over the limit gets a 429 with a `Retry-After` header.
 
+Without a key, [Get Game Info](#get-game-info) also has a daily cap of 500 full game records per IP. Requests with `?turns=false` don't count towards it, and IPv6 addresses are counted per /64. The cap resets at midnight UTC; a request over it gets a 429 with a `Retry-After` header set to the reset.
+
 A tool that needs more can apply for an API key at [api.openfront.io/developers](https://api.openfront.io/developers/). You need to log in with Discord or Google. Applications are reviewed by hand; once yours is approved, you create keys on the same page.
 
 | Access       | Limit                                  |
@@ -111,7 +113,7 @@ GET https://api.openfront.io/public/game/:gameId
 
 **Query Parameters:**
 
-- `turns` (optional): Set to `false` to exclude turn data and reduce response size
+- `turns` (optional): Set to `false` to exclude turn data and reduce response size. Requests without it count towards the [daily cap](#rate-limits-and-api-keys) of 500 full records.
 
 **Examples:**
 
