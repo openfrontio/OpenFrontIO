@@ -1762,6 +1762,7 @@ export class ScenarioEditor extends LitElement {
         maxlength="29"
         aria-label=${translateText("scenario_editor.name")}
         aria-invalid=${!ok}
+        aria-describedby=${ok ? nothing : "scenario-editor-name-invalid"}
         data-rename-input
         .value=${typed}
         @input=${(e: Event) =>
@@ -1775,7 +1776,11 @@ export class ScenarioEditor extends LitElement {
       ${
         ok
           ? nothing
-          : html`<span class="text-sm text-red-400" data-name-invalid>
+          : html`<span
+              id="scenario-editor-name-invalid"
+              class="text-sm text-red-400"
+              data-name-invalid
+            >
               ${translateText("scenario_editor.name_invalid")}
             </span>`
       }

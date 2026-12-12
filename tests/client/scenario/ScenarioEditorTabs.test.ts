@@ -793,7 +793,8 @@ describe("renaming the scenario", () => {
     await click(el, el.querySelector<HTMLElement>("[data-rename]"));
     await type(el, "No/slashes", "Enter");
     expect(nameField(el)).not.toBeNull();
-    expect(el.querySelector("[data-name-invalid]")).not.toBeNull();
+    const error = el.querySelector("[data-name-invalid]")!;
+    expect(nameField(el)!.getAttribute("aria-describedby")).toBe(error.id);
     expect(editor.doc!.meta.name).toBe("Tabs");
 
     // Blank isn't one either.
