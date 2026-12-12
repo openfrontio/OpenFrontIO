@@ -57,6 +57,8 @@ export const CloseReason = {
   NoHeartbeat: "close_reason.no_heartbeat",
   GameEnded: "close_reason.game_ended",
   GameStarted: "close_reason.game_started",
+  HostClosedLobby: "close_reason.host_closed_lobby",
+  HostEndedMatch: "close_reason.host_ended_match",
   RankedLimitReached: "close_reason.ranked_limit_reached",
   InvalidClan: "close_reason.invalid_clan",
   ClanVerificationFailed: "close_reason.clan_verification_failed",

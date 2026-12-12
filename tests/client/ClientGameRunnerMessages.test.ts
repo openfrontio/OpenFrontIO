@@ -1,4 +1,5 @@
 import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
+import { CloseReason } from "@openfront/shared/CloseCodes";
 import { EventBus } from "@openfront/shared/EventBus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { capturePagePin, resetPagePinForTests } from "../../src/client/PagePin";
@@ -244,10 +245,11 @@ import {
   LobbyConfig,
 } from "../../src/client/ClientGameRunner";
 import type { GameHealthIndicators } from "../../src/client/hud/layers/GameHealthIndicators";
+import { showInGameAlert } from "../../src/client/InGameModal";
 import { MouseUpEvent } from "../../src/client/InputHandler";
 import { loadCachedTerrainMap } from "../../src/client/TerrainMapFileLoader";
-import { SendHashEvent } from "../../src/client/Transport";
-import { reloadForUpdate } from "../../src/client/Utils";
+import { SendHashEvent, Transport } from "../../src/client/Transport";
+import { exitGame, reloadForUpdate } from "../../src/client/Utils";
 import { WorkerClient } from "../../src/client/WorkerClient";
 
 function makeLobbyConfig(withStartInfo: boolean): LobbyConfig {
@@ -743,6 +745,125 @@ describe("joinLobby lobby-phase messages", () => {
       expect(onTurnstileTokenAdmitted).not.toHaveBeenCalled();
     },
   );
+
+  it("leaves immediately, alerts, and dispatches leave-lobby on HostClosedLobby", async () => {
+    let resolveAlert!: (value: boolean) => void;
+    vi.mocked(showInGameAlert).mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolveAlert = resolve;
+      }),
+    );
+    const leaveGameSpy = vi.spyOn(Transport.prototype, "leaveGame");
+    const leaveEvents: CustomEvent[] = [];
+    const onLeave = (e: Event) => leaveEvents.push(e as CustomEvent);
+    document.addEventListener("leave-lobby", onLeave);
+
+    try {
+      joinLobby(new EventBus(), makeLobbyConfig(false));
+
+      captured.lobbyOnMessage!({
+        type: "error",
+        error: CloseReason.HostClosedLobby,
+      });
+
+      expect(leaveGameSpy).toHaveBeenCalledTimes(1);
+      expect(showInGameAlert).toHaveBeenCalledWith(CloseReason.HostClosedLobby);
+      expect(document.querySelector("#error-modal")).toBeNull();
+      expect(leaveEvents).toHaveLength(0);
+
+      resolveAlert(true);
+      await Promise.resolve();
+
+      expect(leaveEvents).toHaveLength(1);
+      expect(leaveEvents[0].detail).toEqual({
+        lobby: "game1234",
+        cause: "host-closed",
+      });
+      expect(exitGame).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("leave-lobby", onLeave);
+    }
+  });
+
+  it("leaves immediately, alerts, and dispatches leave-lobby on HostEndedMatch before prestart", async () => {
+    let resolveAlert!: (value: boolean) => void;
+    vi.mocked(showInGameAlert).mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolveAlert = resolve;
+      }),
+    );
+    const leaveGameSpy = vi.spyOn(Transport.prototype, "leaveGame");
+    const leaveEvents: CustomEvent[] = [];
+    const onLeave = (e: Event) => leaveEvents.push(e as CustomEvent);
+    document.addEventListener("leave-lobby", onLeave);
+
+    try {
+      joinLobby(new EventBus(), makeLobbyConfig(false));
+
+      captured.lobbyOnMessage!({
+        type: "error",
+        error: CloseReason.HostEndedMatch,
+      });
+
+      expect(leaveGameSpy).toHaveBeenCalledTimes(1);
+      expect(showInGameAlert).toHaveBeenCalledWith(CloseReason.HostEndedMatch);
+      expect(document.querySelector("#error-modal")).toBeNull();
+      expect(leaveEvents).toHaveLength(0);
+
+      resolveAlert(true);
+      await Promise.resolve();
+
+      expect(leaveEvents).toHaveLength(1);
+      expect(leaveEvents[0].detail).toEqual({
+        lobby: "game1234",
+        cause: "host-ended",
+      });
+      expect(exitGame).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("leave-lobby", onLeave);
+    }
+  });
+
+  it("leaves immediately, alerts, and exits the game on HostEndedMatch after prestart", async () => {
+    let resolveAlert!: (value: boolean) => void;
+    vi.mocked(showInGameAlert).mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolveAlert = resolve;
+      }),
+    );
+    const leaveGameSpy = vi.spyOn(Transport.prototype, "leaveGame");
+    const leaveEvents: CustomEvent[] = [];
+    const onLeave = (e: Event) => leaveEvents.push(e as CustomEvent);
+    document.addEventListener("leave-lobby", onLeave);
+
+    try {
+      const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+      captured.lobbyOnMessage!({
+        type: "prestart",
+        gameMap: "world",
+        gameMapSize: "medium",
+      });
+      await result.prestart;
+
+      captured.lobbyOnMessage!({
+        type: "error",
+        error: CloseReason.HostEndedMatch,
+      });
+
+      expect(leaveGameSpy).toHaveBeenCalledTimes(1);
+      expect(showInGameAlert).toHaveBeenCalledWith(CloseReason.HostEndedMatch);
+      expect(document.querySelector("#error-modal")).toBeNull();
+      expect(exitGame).not.toHaveBeenCalled();
+
+      resolveAlert(true);
+      await Promise.resolve();
+
+      expect(exitGame).toHaveBeenCalledTimes(1);
+      expect(leaveEvents).toHaveLength(0);
+    } finally {
+      document.removeEventListener("leave-lobby", onLeave);
+    }
+  });
 });
 
 describe("ClientGameRunner in-game messages", () => {
@@ -897,6 +1018,34 @@ describe("ClientGameRunner in-game messages", () => {
       "missing gameStartInfo",
     );
   });
+
+  it.each([CloseReason.HostEndedMatch, CloseReason.HostClosedLobby])(
+    "leaves immediately, clears window-close guard, alerts, and exits on in-game %s error",
+    async (reason) => {
+      let resolveAlert!: (value: boolean) => void;
+      vi.mocked(showInGameAlert).mockReturnValueOnce(
+        new Promise<boolean>((resolve) => {
+          resolveAlert = resolve;
+        }),
+      );
+      const { runner, transport, onmessage } = makeStartedRunner(true);
+      (runner as any).myPlayer = { isAlive: () => true };
+      expect(runner.shouldPreventWindowClose()).toBe(true);
+
+      onmessage({ type: "error", error: reason });
+
+      expect(transport.leaveGame).toHaveBeenCalledTimes(1);
+      expect(runner.shouldPreventWindowClose()).toBe(false);
+      expect(showInGameAlert).toHaveBeenCalledWith(reason);
+      expect(document.querySelector("#error-modal")).toBeNull();
+      expect(exitGame).not.toHaveBeenCalled();
+
+      resolveAlert(true);
+      await Promise.resolve();
+
+      expect(exitGame).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("ClientGameRunner health diagnostics", () => {
