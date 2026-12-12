@@ -49,6 +49,13 @@ export function deploymentLastActiveAt(
   return now;
 }
 
+/** Whether the deployment was idle at any point in [from, to]. */
+export function deploymentIdleDuring(from: number, to: number): boolean {
+  return idlePeriods.some(
+    ({ start, end }) => start <= to && (end === null || end > from),
+  );
+}
+
 /** Forget every idle period. For tests. */
 export function resetDeploymentActivity(): void {
   idlePeriods.length = 0;
