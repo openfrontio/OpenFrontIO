@@ -745,6 +745,86 @@ describe("the scenario editor's tabs", () => {
   });
 });
 
+describe("renaming the scenario", () => {
+  afterEach(() => {
+    window.document.body.innerHTML = "";
+  });
+
+  function nameField(el: HTMLElement): HTMLInputElement | null {
+    return el.querySelector<HTMLInputElement>("[data-rename-input]");
+  }
+
+  async function type(el: Editor, value: string, key?: string) {
+    const input = nameField(el)!;
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    if (key !== undefined) {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key }));
+      await el.updateComplete;
+    }
+  }
+
+  it("renames from the pencil as one undo step, and saves", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals;
+    const changed = vi.fn();
+    editor.saver = { changed, flush: async () => null };
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    const input = nameField(el)!;
+    expect(input.value).toBe("Tabs");
+    expect(window.document.activeElement).toBe(input);
+
+    await type(el, "  Aegean (1914)  ", "Enter");
+    expect(nameField(el)).toBeNull();
+    expect(editor.doc!.meta.name).toBe("Aegean (1914)");
+    expect(text(el)).toContain("Aegean (1914)");
+    expect(changed).toHaveBeenCalledOnce();
+
+    editor.editor!.undo();
+    expect(editor.doc!.meta.name).toBe("Tabs");
+    editor.editor!.redo();
+    expect(editor.doc!.meta.name).toBe("Aegean (1914)");
+  });
+
+  it("keeps the field open on a name a map can't have, and Escape keeps the old one", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals;
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    await type(el, "No/slashes", "Enter");
+    expect(nameField(el)).not.toBeNull();
+    const error = el.querySelector("[data-name-invalid]")!;
+    expect(nameField(el)!.getAttribute("aria-describedby")).toBe(error.id);
+    expect(editor.doc!.meta.name).toBe("Tabs");
+
+    // Blank isn't one either.
+    await type(el, "   ", "Enter");
+    expect(nameField(el)).not.toBeNull();
+
+    await type(el, "Renamed", "Escape");
+    expect(nameField(el)).toBeNull();
+    expect(editor.doc!.meta.name).toBe("Tabs");
+    expect(editor.editor!.canUndo()).toBe(true);
+  });
+
+  it("renames on leaving the field, and drops a name a map can't have", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals;
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    await type(el, "Blurred");
+    nameField(el)!.dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+    expect(editor.doc!.meta.name).toBe("Blurred");
+
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    await type(el, "No/slashes");
+    nameField(el)!.dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+    expect(nameField(el)).toBeNull();
+    expect(editor.doc!.meta.name).toBe("Blurred");
+  });
+});
+
 describe("spawnMarkers", () => {
   it("is each map nation's spawn, and none of the scenario's nations", () => {
     const { doc } = document3();

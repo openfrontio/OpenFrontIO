@@ -52,6 +52,8 @@ import {
 import { type SendCommand, sendTerrain } from "./ScenarioReplay";
 
 export type Edit =
+  /** Renames the scenario. */
+  | { type: "set_name"; name: string }
   /** At `index` in the nation list, or at its end. */
   | { type: "add_nation"; nation: ScenarioNation; index?: number }
   /** Takes its land, structures, warships and alliances with it. */
@@ -108,6 +110,9 @@ export type Edit =
       tiles: readonly number[];
       terrain: readonly number[];
     };
+
+// As a stored document's.
+const ScenarioNameSchema = z.string().min(1).max(64);
 
 const SetMapNationSchema = MapNationSchema.partial().extend({
   type: z.literal("set_map_nation"),
@@ -194,6 +199,12 @@ export class DocumentEditor {
   private applyEdit(edit: Edit): Edit[] {
     const doc = this.doc;
     switch (edit.type) {
+      case "set_name": {
+        const name = ScenarioNameSchema.parse(edit.name);
+        const before = doc.meta.name;
+        doc.meta.name = name;
+        return [{ type: "set_name", name: before }];
+      }
       case "add_nation": {
         const nation = ScenarioNationSchema.parse(edit.nation);
         checkTeam(doc.config, nation.team);
