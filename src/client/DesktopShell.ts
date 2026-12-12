@@ -35,6 +35,17 @@ export function isSteamShell(): boolean {
   return desktop?.steam !== undefined;
 }
 
+// The iOS app is a Capacitor WebView served at capacitor://<host>. Whether or not it
+// also defines the desktop-shell global, the scheme (or Capacitor's own global) gives
+// it away.
+export function isIosAppShell(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.location.protocol === "capacitor:" ||
+    (window as { Capacitor?: unknown }).Capacitor !== undefined
+  );
+}
+
 // The shell's own version, distinct from the game version this client was
 // built from. Narrowed locally rather than re-declaring the global -- see
 // SteamSDK.ts for why (TS2717).

@@ -115,6 +115,7 @@ import {
   listMyScenarios,
   loadScenarioDocument,
   publishScenarioVersion,
+  uploadVersionDocument,
   type ScenarioApiError,
   ScenarioSaver,
 } from "./ScenariosApi";
@@ -335,6 +336,8 @@ export class ScenarioEditor extends LitElement {
   @state() private publishDialog = false;
   /** Whether the version this session last published reached the Workshop. */
   @state() private publishedToWorkshop = false;
+  /** The name being typed in the bar, while renaming. */
+  @state() private renaming: string | null = null;
 
   @query("#scenario-editor-brush") private brushPreview!: HTMLElement | null;
   @query("#scenario-editor-spawns") private spawnLayer!: HTMLElement | null;
@@ -918,8 +921,11 @@ export class ScenarioEditor extends LitElement {
       const { meta } = editor.doc;
       // Kept for the Workshop's preview.
       let thumbnail: Uint8Array = new Uint8Array();
+      // The bundle's document, stored with it for remixing: edits made
+      // while it exports go only into the live one.
+      const exported = structuredClone(editor.doc);
       const bundle = await exportScenario(
-        editor.doc,
+        exported,
         (c) => worker.editorCommand(c),
         {
           scenario: { id, version },
@@ -937,6 +943,16 @@ export class ScenarioEditor extends LitElement {
       }
       this.publishedVersion = published.version;
       this.publishedToWorkshop = false;
+      // The version is out either way; without its document it just can't
+      // be remixed.
+      const stored = await uploadVersionDocument(
+        id,
+        published.version,
+        exported,
+      );
+      if (typeof stored === "string") {
+        console.warn("scenario editor: storing the document failed:", stored);
+      }
       if (workshop !== null) {
         await this.publishWorkshop(workshop, {
           id,
@@ -1709,6 +1725,92 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
+  /** The scenario's name, and a pencil that turns it into a text field. */
+  private renderName(name: string) {
+    const typed = this.renaming;
+    if (typed === null) {
+      return html`<span class="flex items-center gap-1">
+        <span class="font-semibold">${name}</span>
+        <button
+          class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
+          title=${translateText("scenario_editor.rename")}
+          aria-label=${translateText("scenario_editor.rename")}
+          data-rename
+          ?disabled=${this.status !== "ready" || this.starting}
+          @click=${() => void this.startRename()}
+        >
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path
+              d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
+            />
+          </svg>
+        </button>
+      </span>`;
+    }
+    const ok = isMapName(typed.trim());
+    return html`<span class="flex flex-col">
+      <input
+        type="text"
+        class="rounded border bg-zinc-800 px-2 py-1 font-semibold text-white ${
+          ok ? "border-zinc-600" : "border-red-500"
+        }"
+        maxlength="29"
+        aria-label=${translateText("scenario_editor.name")}
+        aria-invalid=${!ok}
+        aria-describedby=${ok ? nothing : "scenario-editor-name-invalid"}
+        data-rename-input
+        .value=${typed}
+        @input=${(e: Event) =>
+          (this.renaming = (e.target as HTMLInputElement).value)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key === "Enter") this.finishRename("enter");
+          else if (e.key === "Escape") this.finishRename("cancel");
+        }}
+        @blur=${() => this.finishRename("blur")}
+      />
+      ${
+        ok
+          ? nothing
+          : html`<span
+              id="scenario-editor-name-invalid"
+              class="text-sm text-red-400"
+              data-name-invalid
+            >
+              ${translateText("scenario_editor.name_invalid")}
+            </span>`
+      }
+    </span>`;
+  }
+
+  private async startRename(): Promise<void> {
+    if (this.doc === null) return;
+    this.renaming = this.doc.meta.name;
+    await this.updateComplete;
+    const input = this.querySelector<HTMLInputElement>("[data-rename-input]");
+    input?.focus();
+    input?.select();
+  }
+
+  /**
+   * Renames the scenario to the name typed, as an undo step, if it's one a
+   * map can have, so the draft can still publish as one. Enter on one that
+   * isn't leaves the field open to fix it; leaving the field drops it.
+   */
+  private finishRename(how: "enter" | "blur" | "cancel"): void {
+    const name = this.renaming?.trim();
+    if (name === undefined) return;
+    const ok = isMapName(name);
+    if (how === "enter" && !ok) return;
+    this.renaming = null;
+    if (how === "cancel" || !ok || name === this.doc?.meta.name) return;
+    this.applyEdit({ type: "set_name", name });
+  }
+
   private renderBar() {
     const doc = this.doc!;
     const button =
@@ -1728,7 +1830,7 @@ export class ScenarioEditor extends LitElement {
       <div
         class="absolute top-0 left-0 right-0 flex min-h-12 flex-wrap items-center gap-3 bg-zinc-900/90 px-4"
       >
-        <span class="font-semibold">${doc.meta.name}</span>
+        ${this.renderName(doc.meta.name)}
         <div class="flex max-w-xl flex-1 self-stretch" role="tablist">
           ${tab(
             "terrain",
@@ -1993,9 +2095,18 @@ export class ScenarioEditor extends LitElement {
         class="absolute top-14 left-1/2 z-10 flex max-h-[calc(100%-4.5rem)] w-72 -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
       >
-        <h2 class="font-semibold">
-          ${translateText("scenario_editor.settings")}
-        </h2>
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold">
+            ${translateText("scenario_editor.settings")}
+          </h2>
+          <button
+            class="text-lg leading-none text-zinc-400 hover:text-white"
+            aria-label=${translateText("common.close")}
+            @click=${() => this.toggleSettings()}
+          >
+            &times;
+          </button>
+        </div>
         ${
           this.settingsRemoved === null
             ? nothing

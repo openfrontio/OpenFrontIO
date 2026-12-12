@@ -109,6 +109,9 @@ export async function exportScenario(
             playable: false,
             team: null,
           })),
+      playerTeams: kinds.includes("scenario")
+        ? copy.config.playerTeams
+        : undefined,
       kinds,
     },
     files: kinds.includes("map")

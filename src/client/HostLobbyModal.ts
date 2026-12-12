@@ -1619,10 +1619,15 @@ export class HostLobbyModal extends BaseModal {
     rememberLobbyScenario(ref, bundle);
     this.setPendingScenario(ref);
     this.scenarioSeats = nations.length;
+    const { playerTeams } = bundle.header;
     this.eventBus?.emit(
       new SendSetLobbyScenarioEvent({
         ...ref,
         nations: nations.map((n) => n.id),
+        // The server deals the seats evenly across a team scenario's teams.
+        ...(playerTeams !== undefined
+          ? { playerTeams, teams: nations.map((n) => n.team!) }
+          : {}),
       }),
     );
     this.querySelector("scenario-picker-panel")?.reset();

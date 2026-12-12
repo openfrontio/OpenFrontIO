@@ -597,15 +597,48 @@ export const ToggleGameStartTimerIntentSchema = z.object({
   type: z.literal("toggle_game_start_timer"),
 });
 
+/**
+ * The teams a scenario's nations can be on, in the order a team game of
+ * that many teams has them (resolveTeamsList): a scenario with n teams uses
+ * the first n.
+ */
+export const SCENARIO_TEAMS = [
+  "Red",
+  "Blue",
+  "Yellow",
+  "Green",
+  "Purple",
+  "Orange",
+  "Teal",
+] as const;
+export type ScenarioTeam = (typeof SCENARIO_TEAMS)[number];
+
 // The scenario a private lobby will start from, with its playable nations.
 // The server hands them out at start, so it never reads the bundle.
 export const LobbyScenarioSchema = ScenarioVersionSchema.extend({
   // A scenario holds at most 400 nations (MAX_NATIONS).
   nations: ID.array().min(1).max(400),
-}).refine((s) => new Set(s.nations).size === s.nations.length, {
-  error: "scenario nations must be unique",
-  path: ["nations"],
-});
+  // A team scenario's: how many teams it has, and each nation's team, in
+  // the order of `nations`.
+  playerTeams: zb.uint({ min: 2, max: SCENARIO_TEAMS.length }).optional(),
+  teams: z.enum(SCENARIO_TEAMS).array().max(400).optional(),
+})
+  .refine((s) => new Set(s.nations).size === s.nations.length, {
+    error: "scenario nations must be unique",
+    path: ["nations"],
+  })
+  .refine(
+    (s) =>
+      s.playerTeams === undefined
+        ? s.teams === undefined
+        : s.teams !== undefined &&
+          s.teams.length === s.nations.length &&
+          s.teams.every((t) => SCENARIO_TEAMS.indexOf(t) < s.playerTeams!),
+    {
+      error: "a team scenario needs one of its teams for each nation",
+      path: ["teams"],
+    },
+  );
 export type LobbyScenario = z.infer<typeof LobbyScenarioSchema>;
 
 // Host only, lobby only, never reaches a turn. null clears the scenario.

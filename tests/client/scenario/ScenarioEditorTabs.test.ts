@@ -16,6 +16,7 @@ vi.mock(
     listMyScenarios: vi.fn(async () => []),
     // Publishing goes no further than the request.
     publishScenarioVersion: vi.fn(async () => "request_failed"),
+    uploadVersionDocument: vi.fn(async () => ({ version: 1 })),
   }),
 );
 
@@ -65,7 +66,11 @@ import {
   toolOnTab,
 } from "../../../src/client/scenario/ScenarioEditor";
 import { exportScenario } from "../../../src/client/scenario/ScenarioExport";
-import { listMyScenarios } from "../../../src/client/scenario/ScenariosApi";
+import {
+  listMyScenarios,
+  publishScenarioVersion,
+  uploadVersionDocument,
+} from "../../../src/client/scenario/ScenariosApi";
 import {
   mapGameStart,
   scenarioGameStart,
@@ -254,6 +259,19 @@ describe("the scenario editor's tabs", () => {
     // Play and Publish are on both.
     expect(button(el, "scenario_editor.play")).toBeDefined();
     expect(button(el, "scenario_editor.publish")).toBeDefined();
+  });
+
+  it("closes the settings with their close button", async () => {
+    const el = await open();
+    await tab(el, "scenario");
+    await click(el, button(el, "scenario_editor.settings"));
+    const close = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="common.close"]',
+    );
+    expect(close).not.toBeNull();
+    await click(el, close!);
+    expect(el.querySelector('button[aria-label="common.close"]')).toBeNull();
+    expect(text(el)).not.toContain("difficulty.difficulty");
   });
 
   it("lists the map's nations on Terrain and the scenario's on Scenario", async () => {
@@ -683,6 +701,34 @@ describe("the scenario editor's tabs", () => {
     expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
   });
 
+  it("stores the published version's document, as exported, for remixing", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & { publish(): Promise<void> };
+    editor.session = {
+      abort: new AbortController(),
+      worker: { editorCommand: vi.fn(), cleanup() {} },
+      view: null,
+      canvas: null,
+      rafId: null,
+      passes: null,
+    };
+    editor.draftId = "DRAFT001";
+    editor.saver = { flush: async () => null };
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", latestVersion: 2 },
+    ] as never);
+    vi.mocked(publishScenarioVersion).mockResolvedValueOnce({
+      version: 3,
+    } as never);
+    const before = vi.mocked(exportScenario).mock.calls.length;
+    await editor.publish();
+
+    const exported = vi.mocked(exportScenario).mock.calls[before][0];
+    expect(exported).not.toBe(editor.doc);
+    expect(exported.meta).toEqual(editor.doc!.meta);
+    expect(uploadVersionDocument).toHaveBeenCalledWith("DRAFT001", 3, exported);
+  });
+
   it("ends a stroke and forgets a press when the tab changes", async () => {
     const el = await open();
     const editor = el as unknown as {
@@ -696,6 +742,86 @@ describe("the scenario editor's tabs", () => {
     expect(end).toHaveBeenCalledOnce();
     expect(editor.stroke).toBeNull();
     expect(editor.pendingClick).toBeNull();
+  });
+});
+
+describe("renaming the scenario", () => {
+  afterEach(() => {
+    window.document.body.innerHTML = "";
+  });
+
+  function nameField(el: HTMLElement): HTMLInputElement | null {
+    return el.querySelector<HTMLInputElement>("[data-rename-input]");
+  }
+
+  async function type(el: Editor, value: string, key?: string) {
+    const input = nameField(el)!;
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    if (key !== undefined) {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key }));
+      await el.updateComplete;
+    }
+  }
+
+  it("renames from the pencil as one undo step, and saves", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals;
+    const changed = vi.fn();
+    editor.saver = { changed, flush: async () => null };
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    const input = nameField(el)!;
+    expect(input.value).toBe("Tabs");
+    expect(window.document.activeElement).toBe(input);
+
+    await type(el, "  Aegean (1914)  ", "Enter");
+    expect(nameField(el)).toBeNull();
+    expect(editor.doc!.meta.name).toBe("Aegean (1914)");
+    expect(text(el)).toContain("Aegean (1914)");
+    expect(changed).toHaveBeenCalledOnce();
+
+    editor.editor!.undo();
+    expect(editor.doc!.meta.name).toBe("Tabs");
+    editor.editor!.redo();
+    expect(editor.doc!.meta.name).toBe("Aegean (1914)");
+  });
+
+  it("keeps the field open on a name a map can't have, and Escape keeps the old one", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals;
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    await type(el, "No/slashes", "Enter");
+    expect(nameField(el)).not.toBeNull();
+    const error = el.querySelector("[data-name-invalid]")!;
+    expect(nameField(el)!.getAttribute("aria-describedby")).toBe(error.id);
+    expect(editor.doc!.meta.name).toBe("Tabs");
+
+    // Blank isn't one either.
+    await type(el, "   ", "Enter");
+    expect(nameField(el)).not.toBeNull();
+
+    await type(el, "Renamed", "Escape");
+    expect(nameField(el)).toBeNull();
+    expect(editor.doc!.meta.name).toBe("Tabs");
+    expect(editor.editor!.canUndo()).toBe(true);
+  });
+
+  it("renames on leaving the field, and drops a name a map can't have", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals;
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    await type(el, "Blurred");
+    nameField(el)!.dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+    expect(editor.doc!.meta.name).toBe("Blurred");
+
+    await click(el, el.querySelector<HTMLElement>("[data-rename]"));
+    await type(el, "No/slashes");
+    nameField(el)!.dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+    expect(nameField(el)).toBeNull();
+    expect(editor.doc!.meta.name).toBe("Blurred");
   });
 });
 
