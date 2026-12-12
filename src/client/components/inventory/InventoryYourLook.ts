@@ -62,14 +62,15 @@ export class InventoryYourLook extends LitElement {
         class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-black/40 p-1"
         >${art}</span
       >
-      <span class="flex min-w-0 flex-col">
+      <span class="flex min-w-0 flex-1 flex-col">
         <span
-          class="text-[11px] font-black uppercase tracking-wider text-white/50"
+          class="truncate text-[11px] font-black uppercase tracking-wider text-white/50"
           >${label}</span
         >
         <span
           data-your-look-value=${category}
-          class="text-sm font-bold leading-tight text-white"
+          title=${value}
+          class="truncate text-sm font-bold leading-tight text-white"
           >${value}</span
         >
         ${extra}
