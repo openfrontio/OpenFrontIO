@@ -501,6 +501,13 @@ describe("ScenariosApi", () => {
       await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBe(
         "too_large",
       );
+      // Small to download, but it inflates past the cap.
+      fetchMock.mockResolvedValue(
+        new Response(gzipSync(Buffer.alloc(256 * 1024 * 1024 + 1))),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBe(
+        "too_large",
+      );
     });
 
     it("downloads a version's bundle as it is", async () => {

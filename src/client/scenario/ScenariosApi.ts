@@ -9,7 +9,11 @@ import { ID } from "@openfront/engine-api/Schemas";
 import { z } from "zod";
 import { getApiBase } from "../Api";
 import { getAuthHeader } from "../Auth";
-import { gunzipInBrowser, gzipInBrowser } from "../replay/BrowserGzip";
+import {
+  gunzipInBrowser,
+  gzipInBrowser,
+  InflateLimitError,
+} from "../replay/BrowserGzip";
 import {
   type ScenarioDocument,
   ScenarioDocumentSchema,
@@ -365,6 +369,7 @@ export async function downloadVersionDocument(
       JSON.parse(new TextDecoder().decode(raw)),
     );
   } catch (err) {
+    if (err instanceof InflateLimitError) return "too_large";
     console.warn("downloadVersionDocument: not a document", err);
     return "request_failed";
   }
