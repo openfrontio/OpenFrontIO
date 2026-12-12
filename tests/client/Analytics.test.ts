@@ -31,7 +31,9 @@ describe("EventTracker", () => {
   let tracker: EventTracker;
   const bodies = () => send.mock.calls.map((c) => c[0]);
   const itemsSent = (body: EventsBody) =>
-    body.events.map((e) => ("item" in e ? e.item : e.source));
+    body.events.map((e) =>
+      "item" in e ? e.item : "source" in e ? e.source : e.event,
+    );
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -111,6 +113,15 @@ describe("EventTracker", () => {
         configurable: true,
       });
     }
+  });
+
+  it("runs onHide listeners before the hide flush, so their events go with it", () => {
+    tracker.onHide(() => tracker.track({ event: "session_end", seconds: 7 }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(bodies()[0].events).toEqual([
+      expect.objectContaining({ event: "session_end", seconds: 7 }),
+    ]);
   });
 
   it("no send when empty", () => {
