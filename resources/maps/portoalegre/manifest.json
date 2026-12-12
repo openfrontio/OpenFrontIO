@@ -1,0 +1,424 @@
+{
+  "additionalNations": [
+    {
+      "coordinates": [579, 636],
+      "flag": "br",
+      "name": "Cidade Baixa"
+    },
+    {
+      "coordinates": [615, 608],
+      "flag": "br",
+      "name": "Bom Fim"
+    },
+    {
+      "coordinates": [622, 533],
+      "flag": "br",
+      "name": "Floresta"
+    },
+    {
+      "coordinates": [549, 654],
+      "flag": "br",
+      "name": "Praia de Belas"
+    },
+    {
+      "coordinates": [555, 751],
+      "flag": "br",
+      "name": "Santa Tereza"
+    },
+    {
+      "coordinates": [639, 671],
+      "flag": "br",
+      "name": "Santana"
+    },
+    {
+      "coordinates": [668, 783],
+      "flag": "br",
+      "name": "Glória"
+    },
+    {
+      "coordinates": [454, 880],
+      "flag": "br",
+      "name": "Vila Assunção"
+    },
+    {
+      "coordinates": [562, 898],
+      "flag": "br",
+      "name": "Cavalhada"
+    },
+    {
+      "coordinates": [503, 996],
+      "flag": "br",
+      "name": "Pedra Redonda"
+    },
+    {
+      "coordinates": [575, 1112],
+      "flag": "br",
+      "name": "Guarujá"
+    },
+    {
+      "coordinates": [571, 1130],
+      "flag": "br",
+      "name": "Serraria"
+    },
+    {
+      "coordinates": [737, 1124],
+      "flag": "br",
+      "name": "Hípica"
+    },
+    {
+      "coordinates": [630, 946],
+      "flag": "br",
+      "name": "Vila Nova"
+    },
+    {
+      "coordinates": [665, 1126],
+      "flag": "br",
+      "name": "Aberta dos Morros"
+    },
+    {
+      "coordinates": [764, 1209],
+      "flag": "br",
+      "name": "Chapéu do Sol"
+    },
+    {
+      "coordinates": [812, 531],
+      "flag": "br",
+      "name": "Cristo Redentor"
+    },
+    {
+      "coordinates": [672, 405],
+      "flag": "br",
+      "name": "Farrapos"
+    },
+    {
+      "coordinates": [746, 371],
+      "flag": "br",
+      "name": "Anchieta"
+    },
+    {
+      "coordinates": [886, 554],
+      "flag": "br",
+      "name": "Jardim Itu"
+    },
+    {
+      "coordinates": [747, 572],
+      "flag": "br",
+      "name": "Boa Vista"
+    },
+    {
+      "coordinates": [598, 476],
+      "flag": "br",
+      "name": "Ilha do Pavão"
+    },
+    {
+      "coordinates": [623, 57],
+      "flag": "br",
+      "name": "Mathias Velho"
+    },
+    {
+      "coordinates": [1074, 857],
+      "flag": "br",
+      "name": "Viamópolis"
+    },
+    {
+      "coordinates": [999, 731],
+      "flag": "br",
+      "name": "Passo do Sabão"
+    },
+    {
+      "coordinates": [202, 846],
+      "flag": "br",
+      "name": "Santa Rita"
+    },
+    {
+      "coordinates": [1138, 1335],
+      "flag": "br",
+      "name": "Extrema"
+    },
+    {
+      "coordinates": [74, 945],
+      "flag": "br",
+      "name": "Jardim dos Lagos"
+    }
+  ],
+  "categories": ["south_america"],
+  "custom_tribes": [
+    "Usina do Gasômetro",
+    "Cais Mauá",
+    "Mercado Público",
+    "Parque da Redenção",
+    "Parcão",
+    "Parque Marinha do Brasil",
+    "Orla do Guaíba",
+    "Beira-Rio",
+    "Arena do Grêmio",
+    "Morro Santana",
+    "Morro da Polícia",
+    "Morro do Osso",
+    "Morro Santa Teresa",
+    "Morro São Pedro",
+    "Morro da Tapera",
+    "Jardim Botânico",
+    "Praça da Alfândega",
+    "Praça da Matriz",
+    "Casa de Cultura",
+    "Fundação Iberê Camargo",
+    "Ponte do Guaíba",
+    "Salgado Filho",
+    "Parque Saint-Hilaire",
+    "Reserva do Lami",
+    "Lago Guaíba",
+    "Delta do Jacuí",
+    "Ilha do Presídio",
+    "Santuário Mãe de Deus",
+    "Brique da Redenção",
+    "Viaduto da Borges",
+    "Rua da Praia",
+    "Ponta do Arado",
+    "Praia da Alegria",
+    "Avenida Ipiranga",
+    "Avenida Protásio Alves"
+  ],
+  "id": "PortoAlegre",
+  "map": {
+    "height": 1680,
+    "num_land_tiles": 1923072,
+    "width": 1456
+  },
+  "map16x": {
+    "height": 420,
+    "num_land_tiles": 118257,
+    "width": 364
+  },
+  "map4x": {
+    "height": 840,
+    "num_land_tiles": 478052,
+    "width": 728
+  },
+  "name": "Porto Alegre",
+  "nations": [
+    {
+      "coordinates": [549, 604],
+      "flag": "br",
+      "name": "Centro Histórico"
+    },
+    {
+      "coordinates": [637, 570],
+      "flag": "br",
+      "name": "Moinhos de Vento"
+    },
+    {
+      "coordinates": [572, 699],
+      "flag": "br",
+      "name": "Menino Deus"
+    },
+    {
+      "coordinates": [717, 632],
+      "flag": "br",
+      "name": "Petrópolis"
+    },
+    {
+      "coordinates": [685, 705],
+      "flag": "br",
+      "name": "Partenon"
+    },
+    {
+      "coordinates": [625, 810],
+      "flag": "br",
+      "name": "Teresópolis"
+    },
+    {
+      "coordinates": [703, 387],
+      "flag": "br",
+      "name": "Humaitá"
+    },
+    {
+      "coordinates": [654, 445],
+      "flag": "br",
+      "name": "Navegantes"
+    },
+    {
+      "coordinates": [773, 532],
+      "flag": "br",
+      "name": "Passo da Areia"
+    },
+    {
+      "coordinates": [923, 465],
+      "flag": "br",
+      "name": "Sarandi"
+    },
+    {
+      "coordinates": [1024, 526],
+      "flag": "br",
+      "name": "Rubem Berta"
+    },
+    {
+      "coordinates": [961, 617],
+      "flag": "br",
+      "name": "Mário Quintana"
+    },
+    {
+      "coordinates": [837, 755],
+      "flag": "br",
+      "name": "Agronomia"
+    },
+    {
+      "coordinates": [997, 957],
+      "flag": "br",
+      "name": "Lomba do Pinheiro"
+    },
+    {
+      "coordinates": [516, 837],
+      "flag": "br",
+      "name": "Cristal"
+    },
+    {
+      "coordinates": [455, 923],
+      "flag": "br",
+      "name": "Tristeza"
+    },
+    {
+      "coordinates": [570, 1041],
+      "flag": "br",
+      "name": "Ipanema"
+    },
+    {
+      "coordinates": [730, 944],
+      "flag": "br",
+      "name": "Belém Velho"
+    },
+    {
+      "coordinates": [858, 1094],
+      "flag": "br",
+      "name": "Restinga"
+    },
+    {
+      "coordinates": [585, 1235],
+      "flag": "br",
+      "name": "Ponta Grossa"
+    },
+    {
+      "coordinates": [729, 1335],
+      "flag": "br",
+      "name": "Belém Novo"
+    },
+    {
+      "coordinates": [1068, 1449],
+      "flag": "br",
+      "name": "Lami"
+    },
+    {
+      "coordinates": [437, 592],
+      "flag": "br",
+      "name": "Ilha da Pintada"
+    },
+    {
+      "coordinates": [434, 400],
+      "flag": "br",
+      "name": "Ilha das Flores"
+    },
+    {
+      "coordinates": [536, 316],
+      "flag": "br",
+      "name": "Ilha Grande dos Marinheiros"
+    },
+    {
+      "coordinates": [728, 150],
+      "flag": "br",
+      "name": "Canoas"
+    },
+    {
+      "coordinates": [874, 43],
+      "flag": "br",
+      "name": "Guajuviras"
+    },
+    {
+      "coordinates": [1047, 263],
+      "flag": "br",
+      "name": "Cachoeirinha"
+    },
+    {
+      "coordinates": [1370, 242],
+      "flag": "br",
+      "name": "Gravataí"
+    },
+    {
+      "coordinates": [349, 163],
+      "flag": "br",
+      "name": "Morretes"
+    },
+    {
+      "coordinates": [140, 150],
+      "flag": "br",
+      "name": "Triunfo"
+    },
+    {
+      "coordinates": [1092, 463],
+      "flag": "br",
+      "name": "Alvorada"
+    },
+    {
+      "coordinates": [1261, 475],
+      "flag": "br",
+      "name": "Estância Grande"
+    },
+    {
+      "coordinates": [1273, 806],
+      "flag": "br",
+      "name": "Viamão"
+    },
+    {
+      "coordinates": [1220, 1118],
+      "flag": "br",
+      "name": "Espigão"
+    },
+    {
+      "coordinates": [1293, 1615],
+      "flag": "br",
+      "name": "Itapuã"
+    },
+    {
+      "coordinates": [279, 461],
+      "flag": "br",
+      "name": "Eldorado do Sul"
+    },
+    {
+      "coordinates": [273, 650],
+      "flag": "br",
+      "name": "Sans Souci"
+    },
+    {
+      "coordinates": [197, 934],
+      "flag": "br",
+      "name": "Guaíba"
+    },
+    {
+      "coordinates": [192, 1140],
+      "flag": "br",
+      "name": "Florida"
+    },
+    {
+      "coordinates": [270, 1615],
+      "flag": "br",
+      "name": "Barra do Ribeiro"
+    }
+  ],
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "height": 732,
+        "width": 1456,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "height": 948,
+        "width": 1456,
+        "x": 0,
+        "y": 732
+      }
+    ]
+  },
+  "themes": ["south_america"],
+  "translation_key": "map.portoalegre"
+}
