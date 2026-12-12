@@ -115,6 +115,7 @@ import {
   listMyScenarios,
   loadScenarioDocument,
   publishScenarioVersion,
+  uploadVersionDocument,
   type ScenarioApiError,
   ScenarioSaver,
 } from "./ScenariosApi";
@@ -918,8 +919,11 @@ export class ScenarioEditor extends LitElement {
       const { meta } = editor.doc;
       // Kept for the Workshop's preview.
       let thumbnail: Uint8Array = new Uint8Array();
+      // The bundle's document, stored with it for remixing: edits made
+      // while it exports go only into the live one.
+      const exported = structuredClone(editor.doc);
       const bundle = await exportScenario(
-        editor.doc,
+        exported,
         (c) => worker.editorCommand(c),
         {
           scenario: { id, version },
@@ -937,6 +941,16 @@ export class ScenarioEditor extends LitElement {
       }
       this.publishedVersion = published.version;
       this.publishedToWorkshop = false;
+      // The version is out either way; without its document it just can't
+      // be remixed.
+      const stored = await uploadVersionDocument(
+        id,
+        published.version,
+        exported,
+      );
+      if (typeof stored === "string") {
+        console.warn("scenario editor: storing the document failed:", stored);
+      }
       if (workshop !== null) {
         await this.publishWorkshop(workshop, {
           id,

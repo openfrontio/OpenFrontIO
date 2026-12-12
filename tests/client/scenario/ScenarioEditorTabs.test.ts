@@ -16,6 +16,7 @@ vi.mock(
     listMyScenarios: vi.fn(async () => []),
     // Publishing goes no further than the request.
     publishScenarioVersion: vi.fn(async () => "request_failed"),
+    uploadVersionDocument: vi.fn(async () => ({ version: 1 })),
   }),
 );
 
@@ -65,7 +66,11 @@ import {
   toolOnTab,
 } from "../../../src/client/scenario/ScenarioEditor";
 import { exportScenario } from "../../../src/client/scenario/ScenarioExport";
-import { listMyScenarios } from "../../../src/client/scenario/ScenariosApi";
+import {
+  listMyScenarios,
+  publishScenarioVersion,
+  uploadVersionDocument,
+} from "../../../src/client/scenario/ScenariosApi";
 import {
   mapGameStart,
   scenarioGameStart,
@@ -694,6 +699,34 @@ describe("the scenario editor's tabs", () => {
     });
     await editor.publish();
     expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
+  });
+
+  it("stores the published version's document, as exported, for remixing", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & { publish(): Promise<void> };
+    editor.session = {
+      abort: new AbortController(),
+      worker: { editorCommand: vi.fn(), cleanup() {} },
+      view: null,
+      canvas: null,
+      rafId: null,
+      passes: null,
+    };
+    editor.draftId = "DRAFT001";
+    editor.saver = { flush: async () => null };
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", latestVersion: 2 },
+    ] as never);
+    vi.mocked(publishScenarioVersion).mockResolvedValueOnce({
+      version: 3,
+    } as never);
+    const before = vi.mocked(exportScenario).mock.calls.length;
+    await editor.publish();
+
+    const exported = vi.mocked(exportScenario).mock.calls[before][0];
+    expect(exported).not.toBe(editor.doc);
+    expect(exported.meta).toEqual(editor.doc!.meta);
+    expect(uploadVersionDocument).toHaveBeenCalledWith("DRAFT001", 3, exported);
   });
 
   it("ends a stroke and forgets a press when the tab changes", async () => {
