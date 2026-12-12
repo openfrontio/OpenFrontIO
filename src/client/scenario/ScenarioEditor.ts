@@ -1756,7 +1756,7 @@ export class ScenarioEditor extends LitElement {
     return html`<span class="flex flex-col">
       <input
         type="text"
-        class="rounded border bg-zinc-800 px-2 py-1 font-semibold ${
+        class="rounded border bg-zinc-800 px-2 py-1 font-semibold text-white ${
           ok ? "border-zinc-600" : "border-red-500"
         }"
         maxlength="29"
