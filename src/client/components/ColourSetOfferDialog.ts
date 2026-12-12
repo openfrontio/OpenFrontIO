@@ -64,7 +64,7 @@ export class ColourSetOfferDialog extends LitElement {
   // Redraws the dialog when its price stops holding: the pattern's window
   // closes (it shows unavailable and Buy disables) or its sale ends.
   private priceEndTimer: ReturnType<typeof setTimeout> | null = null;
-  // The server clock offset that timer was set under.
+  // The server clock offset the deadline was last judged under.
   private priceEndOffset = 0;
   private stopClockWatch: (() => void) | null = null;
 
@@ -73,12 +73,10 @@ export class ColourSetOfferDialog extends LitElement {
     this.selected = new Set(this.offer.remaining);
     // A later API response that really moves the server clock (beyond the
     // Date header's one-second resolution) moves when the deadline falls on
-    // the device's clock: redraw (it may have passed) and time it again.
+    // the device's clock: redraw (it may have passed, or, on a device clock
+    // that ran fast, not yet) and time it again, armed or not.
     this.stopClockWatch = onServerClockChange(() => {
-      if (
-        this.priceEndTimer !== null &&
-        serverClockMovedFrom(this.priceEndOffset)
-      ) {
+      if (serverClockMovedFrom(this.priceEndOffset)) {
         this.requestUpdate();
         this.schedulePriceEnd();
       }
@@ -101,13 +99,16 @@ export class ColourSetOfferDialog extends LitElement {
     this.clearPriceEnd();
     if (!this.isConnected) return;
     const now = serverNow();
+    // The offset this was judged under, even when nothing is left to time:
+    // a dialog shown unavailable by a fast device clock comes back if a
+    // correction says its window hasn't ended yet.
+    this.priceEndOffset = serverClockOffset();
     const next = Math.min(
       ...[this.pattern.availableUntil, this.pattern.promotion?.endsAt]
         .map((at) => (at === undefined ? NaN : Date.parse(at)))
         .filter((at) => at > now),
     );
     if (!Number.isFinite(next)) return;
-    this.priceEndOffset = serverClockOffset();
     // setTimeout overflows past ~24.8 days; it re-arms when it fires.
     this.priceEndTimer = setTimeout(
       () => {

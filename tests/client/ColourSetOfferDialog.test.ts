@@ -280,6 +280,49 @@ describe("colour-set-offer-dialog", () => {
     }
   });
 
+  it("a correction after a fast device clock ended the window early brings the price back until the real end", async () => {
+    // The device clock runs 40 s fast and no Date header has corrected it:
+    // the window, 60 s off in fact, ends 20 s from now on this device.
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 20_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      expect(buy().disabled).toBe(false);
+      // Its timer runs early: the dialog shows unavailable, nothing armed.
+      await vi.advanceTimersByTimeAsync(20_500);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+      expect(
+        (dialog() as unknown as { priceEndTimer: unknown }).priceEndTimer,
+      ).toBeNull();
+      // Then a response says the server is 40 s behind this device: the
+      // window is still open, for about 40 s more.
+      noteServerDate(
+        new Response(null, {
+          headers: { Date: new Date(Date.now() - 40_000).toUTCString() },
+        }),
+      );
+      await settle();
+      expect(q("[data-offer-unavailable]")).toBeNull();
+      expect(price()).toContain("80");
+      expect(buy().disabled).toBe(false);
+      // At the real end it is unavailable again.
+      await vi.advanceTimersByTimeAsync(41_000);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      resetServerClock();
+    }
+  });
+
   it("closing the dialog clears its window timer", async () => {
     const leaving = {
       ...(pattern as object),
