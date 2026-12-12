@@ -30,6 +30,7 @@ import {
   findJuiciestTarget,
   findLandLeader,
   findRunawayLeader,
+  racesLeader,
 } from "./NationUtils";
 
 export class NationAllianceBehavior {
@@ -88,7 +89,7 @@ export class NationAllianceBehavior {
       if (!alliance.onlyOneAgreedToExtend()) continue;
 
       const human = alliance.other(this.player);
-      if (!this.getAllianceDecision(human, true)) continue;
+      if (!this.getAllianceDecision(human, true, true)) continue;
 
       this.game.addExecution(
         new AllianceExtensionExecution(this.player, human.id()),
@@ -122,6 +123,7 @@ export class NationAllianceBehavior {
   private getAllianceDecision(
     otherPlayer: Player,
     isResponse: boolean,
+    isExtension = false,
   ): boolean {
     // Easy (dumb) nations sometimes get confused and accept/reject randomly (Just like dumb humans do)
     if (this.isConfused()) {
@@ -139,12 +141,13 @@ export class NationAllianceBehavior {
     if (this.hasTooManyAlliances(otherPlayer)) {
       return false;
     }
-    // Don't help a runaway leader grow even further (Medium and up)
-    if (this.isRunawayLeader(otherPlayer)) {
+    // Don't help a runaway leader we border or race grow even further (Medium and up)
+    if (this.isRunawayLeaderWeRace(otherPlayer)) {
       return false;
     }
-    // Hard & Impossible ally with the land leader only out of friendship, not out of fear or as equals
-    if (this.isGuardedLandLeader(otherPlayer)) {
+    // Hard & Impossible ally with the land leader only out of friendship, not out of fear or as equals.
+    // An ally with no stake in its race renews like with anyone else.
+    if (this.isGuardedLandLeader(otherPlayer, isExtension)) {
       return this.isAlliancePartnerFriendly(otherPlayer);
     }
     // Before caring about the relation, first check if the otherPlayer is a threat
@@ -213,16 +216,23 @@ export class NationAllianceBehavior {
     }
   }
 
-  private isRunawayLeader(otherPlayer: Player): boolean {
-    return findRunawayLeader(this.game) === otherPlayer;
+  private isRunawayLeaderWeRace(otherPlayer: Player): boolean {
+    return (
+      findRunawayLeader(this.game) === otherPlayer &&
+      racesLeader(this.game, this.player, otherPlayer)
+    );
   }
 
-  private isGuardedLandLeader(otherPlayer: Player): boolean {
+  private isGuardedLandLeader(
+    otherPlayer: Player,
+    isExtension: boolean,
+  ): boolean {
     const { difficulty } = this.game.config().gameConfig();
     return (
       (difficulty === Difficulty.Hard ||
         difficulty === Difficulty.Impossible) &&
-      findLandLeader(this.game) === otherPlayer
+      findLandLeader(this.game) === otherPlayer &&
+      (!isExtension || racesLeader(this.game, this.player, otherPlayer))
     );
   }
 

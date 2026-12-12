@@ -27,6 +27,10 @@ import type {
 import { ConstructionExecution } from "../ConstructionExecution";
 import { UpgradeStructureExecution } from "../UpgradeStructureExecution";
 import { isMirvWorthSavingFor } from "./NationMIRVBehavior";
+import {
+  affordableSamUpgrades,
+  samInterceptsAfterUpgrade,
+} from "./NationNukePlanning";
 import { NationStructurePlacement } from "./NationStructurePlacement";
 import {
   hasHighStartingGold,
@@ -275,6 +279,18 @@ const DEFENSE_POST_SAMPLE_ATTEMPTS = 150;
 // Reusable neighbor buffer for hot loops; the simulation is single-threaded.
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
 
+/**
+ * A SAM's state when it couldn't shoot a bomb down as it was (`unaided`) or
+ * with 1 to `levels` upgrades (0: not known).
+ */
+interface SamMiss {
+  samLevel: number;
+  loading: number;
+  nextReload: number | undefined;
+  unaided: boolean;
+  levels: number;
+}
+
 export class NationStructureBehavior implements NukeFund {
   private placement: NationStructurePlacement;
   private lastStructureTick: number | null = null;
@@ -283,6 +299,8 @@ export class NationStructureBehavior implements NukeFund {
   private _hasHighStartingGold: boolean | null = null;
   private _postSaveUpStartTick: number | null = null;
   private mirvWorthSavingMemo: { tick: number; worth: boolean } | null = null;
+  // Per hydrogen bomb: SAMs that can't shoot it down with that many levels
+  private samMisses = new WeakMap<Unit, Map<Unit, SamMiss>>();
   private _nukeFund: Gold = 0n;
   // Gold earned as of the last fund update
   private nukeFundEarned: Gold | null = null;
@@ -297,7 +315,8 @@ export class NationStructureBehavior implements NukeFund {
 
   /**
    * The placement only caches what doHandleStructures reads in its own tick.
-   * mirvWorthSavingMemo only holds for the tick it was computed in.
+   * mirvWorthSavingMemo only holds for the tick it was computed in. samMisses
+   * only skips checks whose answer can't have changed.
    */
   snapshot(w: SnapshotWriter): Versioned {
     return w.versioned(NationStructureBehaviorSnapshot, {
@@ -324,6 +343,7 @@ export class NationStructureBehavior implements NukeFund {
     this.player = player;
     this.placement = new NationStructurePlacement(random, r.game, player);
     this.mirvWorthSavingMemo = null;
+    this.samMisses = new WeakMap();
     this.lastStructureTick = s.lastStructureTick;
     this.placementsCount = s.placementsCount;
     this.builtCrowdedMapFirstStructure = s.builtCrowdedMapFirstStructure;
@@ -331,6 +351,159 @@ export class NationStructureBehavior implements NukeFund {
     this._postSaveUpStartTick = s.postSaveUpStartTick;
     this._nukeFund = s.nukeFund;
     this.nukeFundEarned = s.nukeFundEarned;
+  }
+
+  /**
+   * Impossible: as a hydrogen bomb flies at us, upgrades the SAM needing the
+   * fewest levels to shoot it down, if the bigger range comes in time.
+   */
+  upgradeSamsAgainstHydros(): void {
+    if (
+      this.game.config().gameConfig().difficulty !== Difficulty.Impossible ||
+      this.game.unitCount(UnitType.HydrogenBomb) === 0
+    ) {
+      return;
+    }
+    const affordable = affordableSamUpgrades(this.game, this.player);
+    if (affordable === 0) return;
+    const sams = this.player
+      .units(UnitType.SAMLauncher)
+      .filter((sam) => !sam.isUnderConstruction());
+    if (sams.length === 0) return;
+    // A SAM shoots a bomb only near where it was launched or where it lands
+    const reachSquared =
+      (this.game.config().maxSamRange() +
+        this.game.config().defaultNukeTargetableRange()) **
+      2;
+    for (const bomb of this.game.units(UnitType.HydrogenBomb)) {
+      const target = bomb.targetTile();
+      const launch = bomb.trajectory()[0];
+      if (
+        target === undefined ||
+        launch === undefined ||
+        bomb.targetedBySAM() ||
+        bomb.owner() === this.player ||
+        this.player.isFriendly(bomb.owner())
+      ) {
+        continue;
+      }
+      const near = sams.filter(
+        (sam) =>
+          this.game.euclideanDistSquared(sam.tile(), target) <= reachSquared ||
+          this.game.euclideanDistSquared(sam.tile(), launch) <= reachSquared,
+      );
+      if (
+        near.length === 0 ||
+        !this.hydroHits(target) ||
+        near.some((sam) => this.samIntercepts(sam, bomb, 0))
+      ) {
+        continue;
+      }
+      const upgrade = this.cheapestSamUpgradeToIntercept(
+        near,
+        bomb,
+        affordable,
+      );
+      if (upgrade === null) continue;
+      // All or nothing: what we queued last tick may still take its gold first
+      this.game.addExecution(
+        new UpgradeStructureExecution(
+          this.player,
+          upgrade.sam.id(),
+          upgrade.levels,
+          true,
+        ),
+      );
+      // One upgrade a tick, so the next look sees the gold it cost
+      return;
+    }
+  }
+
+  /** Whether a hydrogen bomb landing on tile hits our land or structures. */
+  private hydroHits(tile: TileRef): boolean {
+    if (this.game.owner(tile) === this.player) return true;
+    const outer = this.game
+      .config()
+      .nukeMagnitudes(UnitType.HydrogenBomb).outer;
+    return this.game.anyUnitNearby(
+      tile,
+      outer,
+      Structures.types,
+      () => true,
+      this.player.id(),
+      true,
+    );
+  }
+
+  /** The SAM among sams that shoots bomb down with the fewest of `affordable` levels, and how many. */
+  private cheapestSamUpgradeToIntercept(
+    sams: Unit[],
+    bomb: Unit,
+    affordable: number,
+  ): { sam: Unit; levels: number } | null {
+    let best: { sam: Unit; levels: number } | null = null;
+    for (const sam of sams) {
+      let most: number = best === null ? affordable : best.levels - 1;
+      if (
+        most < 1 ||
+        !this.player.canUpgradeUnit(sam) ||
+        !this.samIntercepts(sam, bomb, most)
+      ) {
+        continue;
+      }
+      // More levels never shrink the range, so search for the fewest
+      let fewest = 1;
+      while (fewest < most) {
+        const mid = Math.floor((fewest + most) / 2);
+        if (this.samIntercepts(sam, bomb, mid)) most = mid;
+        else fewest = mid + 1;
+      }
+      best = { sam, levels: most };
+    }
+    return best;
+  }
+
+  /**
+   * samInterceptsAfterUpgrade, remembering misses: a settled SAM that misses
+   * keeps missing with as many levels until its level or missiles change.
+   */
+  private samIntercepts(sam: Unit, bomb: Unit, levels: number): boolean {
+    const queue = sam.missileTimerQueue();
+    let misses = this.samMisses.get(bomb);
+    let known = misses?.get(sam);
+    if (
+      known !== undefined &&
+      (known.samLevel !== sam.level() ||
+        known.loading !== queue.length ||
+        known.nextReload !== queue[0])
+    ) {
+      known = undefined;
+    }
+    // An upgrade delays the first shot a tick, so no upgrade is its own case
+    if (levels === 0 ? known?.unaided : levels <= (known?.levels ?? 0)) {
+      return false;
+    }
+    if (samInterceptsAfterUpgrade(this.game, sam, bomb, levels)) return true;
+    // Mid-upgrade, a later upgrade starts from a bigger range
+    const config = this.game.config();
+    if (
+      config.dynamicSamRange(sam, this.game.ticks()) !==
+      config.samRange(sam.level())
+    ) {
+      return false;
+    }
+    if (misses === undefined) {
+      misses = new Map();
+      this.samMisses.set(bomb, misses);
+    }
+    misses.set(sam, {
+      samLevel: sam.level(),
+      loading: queue.length,
+      nextReload: queue[0],
+      unaided: levels === 0 || (known?.unaided ?? false),
+      levels: Math.max(levels, known?.levels ?? 0),
+    });
+    return false;
   }
 
   handleStructures(): boolean {

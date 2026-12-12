@@ -11,6 +11,7 @@ import {
   NukeMagnitude,
 } from "@openfront/engine-lib/configuration/Config";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
 import { AllianceRequestExecution } from "@openfront/engine/execution/alliance/AllianceRequestExecution";
 import { AttackExecution } from "@openfront/engine/execution/AttackExecution";
 import { MirvExecution } from "@openfront/engine/execution/MIRVExecution";
@@ -18,7 +19,11 @@ import { NationAllianceBehavior } from "@openfront/engine/execution/nation/Natio
 import { NationAttackBehavior } from "@openfront/engine/execution/nation/NationAttackBehavior";
 import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEmojiBehavior";
 import { NationNukeBehavior } from "@openfront/engine/execution/nation/NationNukeBehavior";
-import { incomingNukes } from "@openfront/engine/execution/nation/NationNukePlanning";
+import {
+  incomingNukes,
+  isTrajectoryInterceptableBySam,
+  NukeType,
+} from "@openfront/engine/execution/nation/NationNukePlanning";
 import { NationWarshipBehavior } from "@openfront/engine/execution/nation/NationWarshipBehavior";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
 import { setup } from "./util/Setup";
@@ -688,6 +693,122 @@ describe("Nuke tile scores around SAMs", () => {
       );
       for (let l = 1; l < level; l++) sam.increaseLevel();
       const value = score(game.ref(130, 150), UnitType.HydrogenBomb);
+      if (valued) {
+        expect(value).toBeGreaterThan(0);
+      } else {
+        expect(value).toBeLessThanOrEqual(0);
+      }
+    },
+  );
+});
+
+describe("SAMs that are stronger by the time a bomb arrives", () => {
+  class RealSamsAndNukesConfig extends RealNukeRadiusConfig {
+    samRange(level: number): number {
+      return Config.prototype.samRange.call(this, level);
+    }
+    nukeSpeed(unitType: UnitType): number {
+      return EngineConfig.prototype.nukeSpeed.call(this, unitType);
+    }
+    defaultNukeTargetableRange(): number {
+      return EngineConfig.prototype.defaultNukeTargetableRange.call(this);
+    }
+  }
+
+  /**
+   * The nation's silo sits in the top-left corner, the defender holds the
+   * bottom-right half. The target is 85 tiles short of the defender's level-1
+   * SAM (range 70) on the far side.
+   */
+  async function setupSam(
+    millions: number,
+    {
+      underConstruction = false,
+      defenderType = PlayerType.Human,
+      difficulty = Difficulty.Impossible,
+    } = {},
+  ) {
+    const game = await setup(
+      "big_plains",
+      { difficulty },
+      [
+        new PlayerInfo("nation", PlayerType.Nation, null, "nation_id"),
+        new PlayerInfo("defender", defenderType, null, "defender_id"),
+      ],
+      undefined,
+      RealSamsAndNukesConfig,
+    );
+    const nation = game.player("nation_id");
+    const defender = game.player("defender_id");
+    conquerRect(game, nation, 0, 0, 15, 15);
+    const silo = nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
+    conquerRect(game, defender, 100, 100, 200, 200);
+    defender.addGold(BigInt(millions) * 1_000_000n);
+    defender
+      .buildUnit(UnitType.SAMLauncher, game.ref(180, 180), {})
+      .setUnderConstruction(underConstruction);
+    return { game, nation, defender, silo, target: game.ref(120, 120) };
+  }
+
+  // One SAM level costs 3M. The bomb flies about 20 ticks and a new level's
+  // range grows in over 45: 10M's three levels (range 97) reach only about 81
+  // by then, 50M's sixteen (range 128) about 95.
+  it.each<[NukeType, PlayerType, number, Difficulty, boolean]>([
+    [UnitType.HydrogenBomb, PlayerType.Human, 0, Difficulty.Impossible, false],
+    [UnitType.HydrogenBomb, PlayerType.Human, 10, Difficulty.Impossible, false],
+    [UnitType.HydrogenBomb, PlayerType.Human, 50, Difficulty.Impossible, true],
+    [UnitType.HydrogenBomb, PlayerType.Nation, 50, Difficulty.Impossible, true],
+    [UnitType.HydrogenBomb, PlayerType.Human, 50, Difficulty.Hard, false],
+    [UnitType.AtomBomb, PlayerType.Human, 50, Difficulty.Impossible, false],
+  ])(
+    "%s at a %s SAM owner with %iM gold, %s: interceptable %s",
+    async (nukeType, defenderType, millions, difficulty, interceptable) => {
+      const { game, nation, silo, target } = await setupSam(millions, {
+        defenderType,
+        difficulty,
+      });
+      expect(
+        isTrajectoryInterceptableBySam(
+          game,
+          nation,
+          silo.tile(),
+          target,
+          nukeType,
+        ),
+      ).toBe(interceptable);
+    },
+  );
+
+  it("counts a SAM under construction, which finishes before the bomb lands", async () => {
+    const { game, nation, silo } = await setupSam(0, {
+      underConstruction: true,
+    });
+    // 57 tiles from the SAM
+    const target = game.ref(140, 140);
+    expect(
+      isTrajectoryInterceptableBySam(
+        game,
+        nation,
+        silo.tile(),
+        target,
+        UnitType.AtomBomb,
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [0, true],
+    [10, false],
+  ])(
+    "Impossible values outranging a SAM whose owner has %iM gold: %s",
+    async (millions, valued) => {
+      const { game, nation, defender, target } = await setupSam(millions);
+      const value = nukeBehavior(game, nation)["nukeTileScore"](
+        target,
+        nation.units(UnitType.MissileSilo),
+        defender.units(),
+        UnitType.HydrogenBomb,
+      );
       if (valued) {
         expect(value).toBeGreaterThan(0);
       } else {

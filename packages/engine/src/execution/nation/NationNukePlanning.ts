@@ -1,6 +1,8 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
+  Difficulty,
   Gold,
+  MAX_UPGRADE_AMOUNT,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -169,6 +171,129 @@ export function blastHitsFriendly(
   return false;
 }
 
+/**
+ * SAMs near tile, including those under construction: a SAM finishes within
+ * about a nuke's flight time.
+ */
+export function samsNear(
+  game: Game,
+  tile: TileRef,
+  range: number,
+): Array<{ unit: Unit; distSquared: number }> {
+  return game.nearbyUnits(tile, range, UnitType.SAMLauncher, undefined, true);
+}
+
+/** How many SAM levels player's gold buys in one upgrade order. */
+export function affordableSamUpgrades(game: Game, player: Player): number {
+  const cost = game.unitInfo(UnitType.SAMLauncher).cost;
+  let gold = player.gold();
+  let levels = 0;
+  while (levels < MAX_UPGRADE_AMOUNT) {
+    const price = cost(game, player, levels);
+    if (price > gold) break;
+    gold -= price;
+    levels++;
+  }
+  return levels;
+}
+
+/** A SAM's range `ticks` from now if `levels` upgrades start now; its range grows as in dynamicSamRange. */
+function samRangeAfterUpgrade(
+  game: Game,
+  sam: Unit,
+  levels: number,
+  ticks: number,
+): number {
+  const config = game.config();
+  const now = game.ticks();
+  if (levels === 0) return config.dynamicSamRange(sam, now + ticks);
+  const start = config.dynamicSamRange(sam, now);
+  const target = config.samRange(sam.level() + levels);
+  const duration = config.samUpgradeDuration();
+  return ticks >= duration
+    ? target
+    : start + ((target - start) * ticks) / duration;
+}
+
+/**
+ * The range a SAM has `ticks` after nukeType launches. On Impossible, every
+ * owner watches hydrogen bombs fly and upgrades the SAM in their way as far as
+ * their gold allows (`affordable` levels, when already known).
+ */
+export function samReach(
+  game: Game,
+  sam: Unit,
+  nukeType: NukeType,
+  ticks = Infinity,
+  affordable?: number,
+): number {
+  const config = game.config();
+  if (
+    nukeType !== UnitType.HydrogenBomb ||
+    config.gameConfig().difficulty !== Difficulty.Impossible
+  ) {
+    return config.samRange(sam.level());
+  }
+  const levels = affordable ?? affordableSamUpgrades(game, sam.owner());
+  return samRangeAfterUpgrade(game, sam, levels, ticks);
+}
+
+/**
+ * Whether sam, given `levels` upgrades now, shoots nuke down before it lands.
+ * Mirrors SAMLauncherExecution's targeting.
+ */
+export function samInterceptsAfterUpgrade(
+  game: Game,
+  sam: Unit,
+  nuke: Unit,
+  levels: number,
+): boolean {
+  const config = game.config();
+  const trajectory = nuke.trajectory();
+  const src = trajectory[0];
+  const dst = trajectory[trajectory.length - 1];
+  if (src === undefined || dst === undefined) return false;
+  const current = nuke.trajectoryIndex();
+  const waitTicks = nuke.nukeState().waitTicks ?? 0;
+  const last = trajectory.length - 2;
+  const samTile = sam.tile();
+  const missileSpeed = config.defaultSamMissileSpeed();
+  const targetableSquared = config.defaultNukeTargetableRange() ** 2;
+  const inRange = (tile: TileRef, ticks: number) =>
+    game.euclideanDistSquared(samTile, tile) <=
+    samRangeAfterUpgrade(game, sam, levels, ticks) ** 2;
+  // The SAM sees an upgrade from the next tick on, and fires only once a
+  // missile is loaded; levels added now come with missiles still reloading
+  const queue = sam.missileTimerQueue();
+  const reloaded = sam.isInCooldown()
+    ? queue[0] + config.SAMCooldown() - game.ticks()
+    : 0;
+  const firstShot = Math.max(levels > 0 ? 1 : 0, reloaded);
+  const missileArrives = (tile: TileRef, ticks: number) =>
+    ticks - firstShot >=
+    Math.ceil(game.manhattanDist(samTile, tile) / missileSpeed);
+
+  for (let i = current; i <= last; i++) {
+    const tile = trajectory[i];
+    const ticks = i - current + waitTicks;
+    if (
+      inRange(tile, ticks) &&
+      missileArrives(tile, ticks) &&
+      (game.euclideanDistSquared(tile, dst) < targetableSquared ||
+        game.euclideanDistSquared(tile, src) < targetableSquared)
+    ) {
+      return true;
+    }
+  }
+  // Shot down over its target, just before it detonates
+  const flightTile = trajectory[last];
+  return (
+    flightTile !== undefined &&
+    inRange(dst, last + 1 - current + waitTicks) &&
+    missileArrives(flightTile, last - current + waitTicks)
+  );
+}
+
 // Whether a SAM hostile to player can shoot down a bomb flying from spawnTile
 // to targetTile; mirroring NukeTrajectoryPreviewLayer.ts logic a bit
 export function isTrajectoryInterceptableBySam(
@@ -176,6 +301,7 @@ export function isTrajectoryInterceptableBySam(
   player: Player,
   spawnTile: TileRef,
   targetTile: TileRef,
+  nukeType: NukeType,
   excludedSamIds?: Set<number>,
 ): boolean {
   const speed = game.config().nukeSpeed(UnitType.AtomBomb);
@@ -191,6 +317,16 @@ export function isTrajectoryInterceptableBySam(
   }
 
   const targetRangeSquared = game.config().defaultNukeTargetableRange() ** 2;
+  const affordableByOwner = new Map<Player, number>();
+  const affordableFor = (owner: Player): number | undefined => {
+    if (nukeType !== UnitType.HydrogenBomb) return undefined;
+    let levels = affordableByOwner.get(owner);
+    if (levels === undefined) {
+      levels = affordableSamUpgrades(game, owner);
+      affordableByOwner.set(owner, levels);
+    }
+    return levels;
+  };
 
   let untargetableStart = -1;
   let untargetableEnd = -1;
@@ -225,11 +361,7 @@ export function isTrajectoryInterceptableBySam(
     }
 
     const tile = trajectory[i];
-    const nearbySams = game.nearbyUnits(
-      tile,
-      game.config().maxSamRange(),
-      UnitType.SAMLauncher,
-    );
+    const nearbySams = samsNear(game, tile, game.config().maxSamRange());
 
     for (const sam of nearbySams) {
       const owner = sam.unit.owner();
@@ -240,7 +372,9 @@ export function isTrajectoryInterceptableBySam(
       if (excludedSamIds?.has(sam.unit.id())) {
         continue;
       }
-      const rangeSquared = game.config().samRange(sam.unit.level()) ** 2;
+      // One trajectory step a tick
+      const rangeSquared =
+        samReach(game, sam.unit, nukeType, i, affordableFor(owner)) ** 2;
       if (sam.distSquared <= rangeSquared) {
         return true;
       }
@@ -338,6 +472,7 @@ export function planSamSalvo(
         player,
         silo.tile(),
         targetTile,
+        UnitType.AtomBomb,
         coveringSamIds,
       );
       // Compute actual parabolic flight time in ticks
@@ -489,11 +624,7 @@ export function findEnemySamsCoveringTile(
   player: Player,
   tile: TileRef,
 ): Unit[] {
-  const nearbySams = game.nearbyUnits(
-    tile,
-    game.config().maxSamRange(),
-    UnitType.SAMLauncher,
-  );
+  const nearbySams = samsNear(game, tile, game.config().maxSamRange());
 
   const result: Unit[] = [];
   for (const sam of nearbySams) {
@@ -534,6 +665,7 @@ export function siloToUpgradeForSalvo(
         player,
         silo.tile(),
         failed.targetTile,
+        UnitType.AtomBomb,
         failed.coveringSamIds,
       )
     ) {

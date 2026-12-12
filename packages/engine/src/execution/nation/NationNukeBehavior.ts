@@ -47,6 +47,8 @@ import {
   isTrajectoryInterceptableBySam,
   NukeType,
   planSamSalvo,
+  samReach,
+  samsNear,
   sparesLandOf,
   siloToUpgradeForSalvo,
 } from "./NationNukePlanning";
@@ -201,6 +203,8 @@ export class NationNukeBehavior {
     const config = this.game.config();
     if (
       silos.length === 0 ||
+      // No bomb can launch yet
+      this.game.isSpawnImmunityActive() ||
       config.isUnitDisabled(UnitType.MissileSilo) ||
       (config.isUnitDisabled(UnitType.AtomBomb) &&
         config.isUnitDisabled(UnitType.HydrogenBomb))
@@ -392,7 +396,13 @@ export class NationNukeBehavior {
       if (
         (difficulty === Difficulty.Hard ||
           difficulty === Difficulty.Impossible) &&
-        isTrajectoryInterceptableBySam(this.game, this.player, spawnTile, tile)
+        isTrajectoryInterceptableBySam(
+          this.game,
+          this.player,
+          spawnTile,
+          tile,
+          nukeType,
+        )
       ) {
         continue;
       }
@@ -1113,22 +1123,16 @@ export class NationNukeBehavior {
       const hydroMagnitude = this.game
         .config()
         .nukeMagnitudes(UnitType.HydrogenBomb);
-      const nearbySams = this.game.nearbyUnits(
-        tile,
-        hydroMagnitude.outer,
-        UnitType.SAMLauncher,
-      );
+      const nearbySams = samsNear(this.game, tile, hydroMagnitude.outer);
 
       for (const sam of nearbySams) {
         const samLevel = sam.unit.level();
         if (samLevel >= 5) continue; // Can't outrange level 5+ SAMs
 
-        const samRange = this.game.config().samRange(samLevel);
-        const distToSam = Math.sqrt(
-          this.game.euclideanDistSquared(tile, sam.unit.tile()),
-        );
+        const samRange = samReach(this.game, sam.unit, nukeType);
+        const distToSam = Math.sqrt(sam.distSquared);
 
-        // Check if we can outrange this SAM
+        // Check if we can outrange this SAM, even once its owner upgrades it
         if (distToSam > samRange) {
           // Add significant value for destroying a SAM that we can outrange
           tileValue += 100_000 * samLevel;
