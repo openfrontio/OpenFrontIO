@@ -191,6 +191,73 @@ describe("colour-set-offer-dialog", () => {
     }
   });
 
+  it("an idle dialog shows the pattern unavailable once its window ends, with Buy disabled", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      expect(buy().disabled).toBe(false);
+      expect(price()).toContain("80");
+      // Nobody touches it: the window's end redraws it by itself.
+      await vi.advanceTimersByTimeAsync(60_500);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-price]")).toBeNull();
+      expect(q("[data-offer-unavailable]").textContent).toContain(
+        "store.colour_set.unavailable",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Buy on a lapsed window that hasn't redrawn yet shows it unavailable", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      // The clock jumps past the window before its timer runs.
+      vi.setSystemTime(Date.now() + 120_000);
+      expect(buy().disabled).toBe(false);
+      buy().click();
+      await (dialog() as unknown as { updateComplete: Promise<unknown> })
+        .updateComplete;
+      expect(purchaseColourSet).not.toHaveBeenCalled();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closing the dialog clears its window timer", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
+    const done = showColourSetOffer(offer, leaving, palettes, "p1");
+    await settle();
+    const timer = (dialog() as unknown as { priceEndTimer: unknown })
+      .priceEndTimer;
+    expect(timer).not.toBeNull();
+    q("[data-offer-dismiss]").click();
+    expect(await done).toBe("closed");
+    expect(cleared).toHaveBeenCalledWith(timer);
+    cleared.mockRestore();
+  });
+
   it("price_changed re-prices instead of charging", async () => {
     vi.mocked(purchaseColourSet).mockResolvedValueOnce({
       ok: false,

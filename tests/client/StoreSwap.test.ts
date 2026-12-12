@@ -265,10 +265,13 @@ describe("store swap", () => {
     modal.open();
     modal.open({ tab: "cosmetics", sub: "leaving" });
     expect(answers).toHaveLength(2);
-    // The first, overtaken fetch lands first: its answer isn't kept, and its
-    // open must not decide from the empty catalog.
-    answers[0](leavingCatalog);
+    // The first, overtaken fetch lands first, with no leavers: its answer
+    // isn't kept, and its open must not decide from it.
+    const noLeavers = catalog({ catalog: swap(), nextChangeAt: NEXT_SWAP });
+    answers[0](noLeavers);
     await vi.advanceTimersByTimeAsync(0);
+    await modal.updateComplete;
+    expect((modal as unknown as { cosmetics: unknown }).cosmetics).toBeNull();
     answers[1](leavingCatalog);
     await settle(modal);
     expect(internals(modal).activeTab).toBe("cosmetics");
@@ -708,6 +711,74 @@ describe("store swap", () => {
     expect(cardKeys(modal)).toEqual(["pattern:plain"]);
   });
 
+  it("a render that finds the armed cutoff already passed runs its end before re-arming", async () => {
+    // The first answer was slow: the server clock reads 5 s behind, so the
+    // cutoff's timer is set 5 s late on the device's clock.
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: new Date(NOW - 5_000).toUTCString() },
+      }),
+    );
+    serve(catalog(), [
+      skin("plain"),
+      skin("brief", { availability: "limited", availableUntil: at(MINUTE) }),
+      skin("later", { availability: "limited", availableUntil: at(DAY) }),
+    ]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "cosmetics", sub: "patterns" });
+    expect(cardKeys(modal)).toEqual([
+      "pattern:plain",
+      "pattern:brief",
+      "pattern:later",
+    ]);
+    // Two seconds before the timer runs, a fresh answer puts the clock
+    // right: on the server's clock the cutoff passed three seconds ago.
+    await vi.advanceTimersByTimeAsync(MINUTE + 3_000 - (Date.now() - NOW));
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: new Date(NOW + MINUTE + 3_000).toUTCString() },
+      }),
+    );
+    // A render comes first (another card clicked, say).
+    modal.requestUpdate();
+    await modal.updateComplete;
+    await modal.updateComplete;
+    expect(cardKeys(modal)).toEqual(["pattern:plain", "pattern:later"]);
+  });
+
+  it("a Date header within its one-second resolution keeps the end timers", async () => {
+    serve(catalog({ nextChangeAt: at(DAY) }), [
+      skin("plain"),
+      skin("fresh", { newUntil: at(2 * DAY) }),
+      skin("brief", { availability: "limited", availableUntil: at(HOUR) }),
+    ]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "cosmetics", sub: "patterns" });
+    const timeouts = vi.spyOn(globalThis, "setTimeout");
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
+    // The next answer's Date reads the same clock, a part-second off.
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: new Date(Date.now() + 800).toUTCString() },
+      }),
+    );
+    modal.requestUpdate();
+    await modal.updateComplete;
+    const longTimers = () =>
+      timeouts.mock.calls.filter(([, delay]) => (delay ?? 0) > MINUTE);
+    expect(longTimers()).toEqual([]);
+    expect(cleared).not.toHaveBeenCalled();
+    // A real move (a few seconds) re-arms them.
+    noteServerDate(
+      new Response(null, {
+        headers: { Date: new Date(Date.now() + 5_000).toUTCString() },
+      }),
+    );
+    modal.requestUpdate();
+    await modal.updateComplete;
+    expect(longTimers().length).toBeGreaterThanOrEqual(2);
+  });
+
   it("the swap refetch tells the lobby row and banner once the new week lands; a failed one says nothing", async () => {
     vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
     const oldWeek = catalog({
@@ -789,18 +860,34 @@ describe("store swap", () => {
       key: "cosmeticPack:winter",
       packItems: [skin("plain")],
     };
-    serve(catalog({ nextChangeAt: at(DAY) }), [skin("plain"), bundle]);
+    const oldCatalog = catalog({ nextChangeAt: at(DAY) });
+    const newCatalog = catalog({ nextChangeAt: at(DAY) });
+    serve(oldCatalog, [skin("plain"), bundle]);
+    // The catalog in hand keeps resolving to the bundle: only the next one
+    // drops it.
+    vi.mocked(resolveCosmetics).mockImplementation((cosmetics) =>
+      cosmetics === newCatalog ? [skin("plain")] : [skin("plain"), bundle],
+    );
     vi.spyOn(Math, "random").mockReturnValue(0);
     const modal = await mountStore();
     await openOn(modal, { tab: "bundles" });
     expect(cardKeys(modal)).toEqual(["cosmeticPack:winter"]);
     const state = modal as unknown as { openedPack: ResolvedCosmetic | null };
     state.openedPack = bundle;
-    // The next catalog no longer has it.
-    serve(catalog({ nextChangeAt: at(DAY) }), [skin("plain")]);
+    // The refetch at its window's end hangs.
+    let land: (value: Cosmetics) => void = () => {};
+    vi.mocked(fetchCosmetics).mockImplementation(
+      () => new Promise<Cosmetics>((resolve) => (land = resolve)),
+    );
     await vi.advanceTimersByTimeAsync(MINUTE + 500);
     await modal.updateComplete;
+    // Its window has closed: the card goes at once, by availableAt, while
+    // the catalog in hand still has it and its dialog stays open.
     expect(cardKeys(modal)).toEqual([]);
+    expect(state.openedPack).toBe(bundle);
+    // The next catalog no longer has it: the dialog closes.
+    vi.mocked(getCachedCosmetics).mockReturnValue(newCatalog);
+    land(newCatalog);
     await vi.waitFor(() => expect(state.openedPack).toBeNull());
   });
 
@@ -866,6 +953,41 @@ describe("store swap", () => {
         '[data-featured-section="arrived"] [data-store-surface-placeholder]',
       ),
     ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      modal.querySelector("[data-featured-section='arrived'] h3"),
+    );
+  });
+
+  it("the tiled Just added hero holding the only new item hands focus to New's heading at the swap", async () => {
+    vi.setSystemTime(Date.parse(NEXT_SWAP) - MINUTE);
+    serve(catalog({ catalog: swap(), nextChangeAt: NEXT_SWAP }), [
+      skin("plain"),
+      skin("fresh", { newUntil: at(5 * DAY) }),
+    ]);
+    vi.mocked(fetchCosmetics).mockReturnValue(new Promise(() => {}));
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const modal = await mountStore();
+    // The open's own fetch is the cached catalog; later ones never land.
+    vi.mocked(fetchCosmetics).mockResolvedValueOnce(
+      vi.mocked(getCachedCosmetics)()!,
+    );
+    await openOn(modal);
+    (modal as unknown as { featuredLayoutArm: unknown }).featuredLayoutArm = {
+      variant: "tiles",
+    };
+    modal.requestUpdate();
+    await modal.updateComplete;
+    // The hero has it; New's grid is empty, so there is no swap body.
+    const hero = modal.querySelector("[data-featured-just-added]")!;
+    expect(cardKeys(hero)).toEqual(["pattern:fresh"]);
+    expect(modal.querySelector("[data-store-swap-body]")).toBeNull();
+    hero.querySelector<HTMLElement>("button")!.focus();
+    expect(hero.contains(document.activeElement)).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(MINUTE + 500);
+    await modal.updateComplete;
+    await modal.updateComplete;
+    expect(modal.querySelector("[data-featured-just-added]")).toBeNull();
     expect(document.activeElement).toBe(
       modal.querySelector("[data-featured-section='arrived'] h3"),
     );

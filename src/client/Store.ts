@@ -95,7 +95,11 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
 } from "./Payments";
-import { serverClockOffset, serverNow } from "./ServerClock";
+import {
+  serverClockMovedFrom,
+  serverClockOffset,
+  serverNow,
+} from "./ServerClock";
 import { type PricedItem, shownPrice } from "./ShownPrice";
 import {
   availableAt,
@@ -2778,7 +2782,7 @@ export class StoreModal extends BaseModal {
       !overdue &&
       this.newEndTimer !== null &&
       this.newEndAt === now + delay &&
-      this.newEndOffset === serverClockOffset()
+      !serverClockMovedFrom(this.newEndOffset)
     ) {
       return;
     }
@@ -2812,7 +2816,8 @@ export class StoreModal extends BaseModal {
    * At the next instant the catalog changes by itself (a season's end or
    * thresholds, an item's window, nextChangeAt), redraw, and refetch unless
    * the change only moves what is shown (leavingSoonFrom, lastChanceFrom).
-   * Only future instants are timed, so nothing fires at zero delay.
+   * Only future instants are timed, so nothing fires at zero delay; an
+   * armed instant a render finds already passed is handled first.
    * Rescheduled on every render; cleared on close. The affiliate page has
    * no season or swap surfaces: it only redraws as its items' windows end.
    */
@@ -2820,6 +2825,16 @@ export class StoreModal extends BaseModal {
     if (!this.isModalOpen || this.cosmetics === null) {
       this.clearCatalogEnd();
       return;
+    }
+    // The armed instant has already passed (the device slept, or a new
+    // server clock offset moved it behind us) but its timer hasn't run:
+    // handle it now, before re-arming would drop it and leave an ended
+    // item's Buy on screen.
+    if (this.catalogEndTimer !== null && this.catalogEndAt <= serverNow()) {
+      this.clearCatalogEnd();
+      this.onCatalogEnd();
+      // Its own redraw lands mid-render: rebuild once this one commits.
+      this.redrawAfterRender();
     }
     const affiliate = this.affiliateCode !== null;
     if (!affiliate) this.startOverdueRefetch();
@@ -2841,11 +2856,12 @@ export class StoreModal extends BaseModal {
     }
     // Most redraws don't move it: keep the timer already set.
     // A new server clock offset (a later API response) moves when the same
-    // instant falls on the device's clock: time it again.
+    // instant falls on the device's clock: time it again. Within the Date
+    // header's one-second resolution it hasn't really moved.
     if (
       this.catalogEndTimer !== null &&
       this.catalogEndAt === next &&
-      this.catalogEndOffset === serverClockOffset()
+      !serverClockMovedFrom(this.catalogEndOffset)
     ) {
       return;
     }
@@ -2900,9 +2916,17 @@ export class StoreModal extends BaseModal {
    */
   private prepareSwapPlaceholder(): void {
     const body = this.querySelector("[data-store-swap-body]");
-    if (body === null) return;
-    this.swapPlaceholderHeight = body.getBoundingClientRect().height || null;
-    if (!body.contains(document.activeElement)) return;
+    if (body !== null) {
+      this.swapPlaceholderHeight = body.getBoundingClientRect().height || null;
+    }
+    // The tiled Today's Just added hero leads New this week, and the swap
+    // takes it too (a deal hero stays): focus in it moves on as well, even
+    // when it held the only new item and New's grid has no body.
+    const hero = this.querySelector("[data-featured-just-added]");
+    const focused = [body, hero].some(
+      (surface) => surface?.contains(document.activeElement) ?? false,
+    );
+    if (!focused) return;
     // After the render that draws the placeholder, not one already done.
     this.requestUpdate();
     void this.updateComplete.then(() =>

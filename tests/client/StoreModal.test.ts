@@ -1310,10 +1310,13 @@ describe("StoreModal cosmetic browser", () => {
     saleEndsIn(at((2 * 24 + 5) * 3_600_000), now);
     saleEndsIn(at(3 * 3_600_000 + 12 * 60_000), now);
     saleEndsIn(at(7 * 60_000 + 30_000), now);
+    // Never rounded down: 2d 5h 10m reads as 2d 6h.
+    saleEndsIn(at((2 * 24 + 5) * 3_600_000 + 10 * 60_000), now);
     expect(vi.mocked(translateText).mock.calls).toEqual([
       ["store.sale_ends_in_days", { days: 2, hours: 5 }],
       ["store.sale_ends_in_hours", { hours: 3, minutes: 12 }],
       ["store.sale_ends_in_minutes", { minutes: 8 }],
+      ["store.sale_ends_in_days", { days: 2, hours: 6 }],
     ]);
   });
 

@@ -584,18 +584,45 @@ describe("store season", () => {
       leavingShort(at(ms), NOW),
       leavingSpoken(at(ms), NOW),
     ];
-    // The second minute of a 3-day window.
+    // 2d 23h 58m 30s left: the days form rounds up to the whole hour.
     expect(left(3 * DAY - MINUTE - 30_000)).toEqual([
-      "2d 23h",
-      "Leaving the store in 2 days and 23 hours",
+      "3d 0h",
+      "Leaving the store in 3 days",
     ]);
+    expect(left(2 * DAY + 5 * HOUR + 10 * MINUTE)).toEqual([
+      "2d 6h",
+      "Leaving the store in 2 days and 6 hours",
+    ]);
+    // Exactly on an hour it stays; a second past it reads the next hour.
     expect(left(47 * HOUR)).toEqual([
       "1d 23h",
       "Leaving the store in 1 day and 23 hours",
     ]);
+    expect(left(47 * HOUR + 1000)).toEqual([
+      "2d 0h",
+      "Leaving the store in 2 days",
+    ]);
+    expect(left(46 * HOUR + 59 * MINUTE + 59_000)).toEqual([
+      "1d 23h",
+      "Leaving the store in 1 day and 23 hours",
+    ]);
+    // The hours form rounds up to the minute.
     expect(left(23 * HOUR + 59 * MINUTE)).toEqual([
       "23h 59m",
       "Leaving the store in 23 hours and 59 minutes",
+    ]);
+    expect(left(23 * HOUR + 58 * MINUTE + 1000)).toEqual([
+      "23h 59m",
+      "Leaving the store in 23 hours and 59 minutes",
+    ]);
+    expect(left(4 * HOUR + 59 * MINUTE + 59_000)).toEqual([
+      "5h 0m",
+      "Leaving the store in 5 hours",
+    ]);
+    // A second past 23h 59m is a full day.
+    expect(left(23 * HOUR + 59 * MINUTE + 1000)).toEqual([
+      "1d 0h",
+      "Leaving the store in 1 day",
     ]);
     // On the hour, the spoken phrase drops the zero.
     expect(left(2 * DAY)).toEqual(["2d 0h", "Leaving the store in 2 days"]);

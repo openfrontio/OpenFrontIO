@@ -1,5 +1,5 @@
 import type { ColorPalette, Pattern } from "@openfront/shared/CosmeticSchemas";
-import { html, LitElement } from "lit";
+import { html, LitElement, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { fetchColourSetOffers, purchaseColourSet } from "../Api";
 import { currentPublicId } from "../Auth";
@@ -15,6 +15,7 @@ import {
   translateCosmetic,
 } from "../Cosmetics";
 import { showInGameAlert } from "../InGameModal";
+import { serverNow } from "../ServerClock";
 import { shownPrice } from "../ShownPrice";
 import { storePlatform } from "../StoreTracking";
 import { translateText } from "../Utils";
@@ -55,9 +56,50 @@ export class ColourSetOfferDialog extends LitElement {
     return this;
   }
 
+  // Redraws the dialog when its price stops holding: the pattern's window
+  // closes (it shows unavailable and Buy disables) or its sale ends.
+  private priceEndTimer: ReturnType<typeof setTimeout> | null = null;
+
   connectedCallback() {
     super.connectedCallback();
     this.selected = new Set(this.offer.remaining);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.clearPriceEnd();
+  }
+
+  protected updated(changed: PropertyValues) {
+    super.updated(changed);
+    if (changed.has("pattern")) this.schedulePriceEnd();
+  }
+
+  private schedulePriceEnd() {
+    this.clearPriceEnd();
+    if (!this.isConnected) return;
+    const now = serverNow();
+    const next = Math.min(
+      ...[this.pattern.availableUntil, this.pattern.promotion?.endsAt]
+        .map((at) => (at === undefined ? NaN : Date.parse(at)))
+        .filter((at) => at > now),
+    );
+    if (!Number.isFinite(next)) return;
+    // setTimeout overflows past ~24.8 days; it re-arms when it fires.
+    this.priceEndTimer = setTimeout(
+      () => {
+        this.priceEndTimer = null;
+        this.requestUpdate();
+        // A timer that ran early (a new server clock offset) arms again.
+        this.schedulePriceEnd();
+      },
+      Math.min(next - now, 2 ** 31 - 1),
+    );
+  }
+
+  private clearPriceEnd() {
+    if (this.priceEndTimer !== null) clearTimeout(this.priceEndTimer);
+    this.priceEndTimer = null;
   }
 
   private get currency(): "hard" | "soft" {
@@ -110,7 +152,12 @@ export class ColourSetOfferDialog extends LitElement {
   inFlight: Promise<void> | null = null;
 
   private async buy() {
-    if (this.busy || this.selected.size === 0 || this.price() === null) return;
+    if (this.busy || this.selected.size === 0) return;
+    if (this.price() === null) {
+      // Its window closed since the last render: show it unavailable.
+      this.requestUpdate();
+      return;
+    }
     this.busy = true;
     this.inFlight = this.purchase().finally(() => {
       this.busy = false;

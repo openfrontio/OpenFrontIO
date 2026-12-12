@@ -5,26 +5,20 @@ import { translateText } from "../Utils";
 
 /** "Ends in 2d 5h", "Ends in 3h 12m" or "Ends in 8m" until a sale ends. */
 export function saleEndsIn(endsAt: string, now: number = serverNow()): string {
-  const totalMinutes = Math.max(
-    Math.ceil((new Date(endsAt).getTime() - now) / 60_000),
-    1,
-  );
-  const hours = Math.floor(totalMinutes / 60);
-  if (hours >= 24) {
+  const left = twoUnits(endsAt, now);
+  if (left.unit === "days") {
     return translateText("store.sale_ends_in_days", {
-      days: Math.floor(hours / 24),
-      hours: hours % 24,
+      days: left.days,
+      hours: left.hours,
     });
   }
-  if (hours > 0) {
+  if (left.unit === "hours") {
     return translateText("store.sale_ends_in_hours", {
-      hours,
-      minutes: totalMinutes % 60,
+      hours: left.hours,
+      minutes: left.minutes,
     });
   }
-  return translateText("store.sale_ends_in_minutes", {
-    minutes: totalMinutes,
-  });
+  return translateText("store.sale_ends_in_minutes", { minutes: left.minutes });
 }
 
 /**
@@ -35,24 +29,20 @@ export function durationUntil(
   endsAt: string,
   now: number = serverNow(),
 ): string {
-  const totalMinutes = Math.max(
-    Math.ceil((new Date(endsAt).getTime() - now) / 60_000),
-    1,
-  );
-  const hours = Math.floor(totalMinutes / 60);
-  if (hours >= 24) {
+  const left = twoUnits(endsAt, now);
+  if (left.unit === "days") {
     return translateText("store.duration_days_hours", {
-      days: Math.floor(hours / 24),
-      hours: hours % 24,
+      days: left.days,
+      hours: left.hours,
     });
   }
-  if (hours > 0) {
+  if (left.unit === "hours") {
     return translateText("store.duration_hours_minutes", {
-      hours,
-      minutes: totalMinutes % 60,
+      hours: left.hours,
+      minutes: left.minutes,
     });
   }
-  return translateText("store.duration_minutes", { minutes: totalMinutes });
+  return translateText("store.duration_minutes", { minutes: left.minutes });
 }
 
 /** "1:23:45" (or "23:45" under an hour) until `endsAt`; "0:00" once past. */
@@ -70,9 +60,10 @@ export function clockUntil(endsAt: string, now: number = serverNow()): string {
 }
 
 /**
- * Whole minutes left (at least one), split into the swap clock's two units:
- * days and hours, hours and minutes, or minutes alone. A deadline never reads
- * shorter than it is: 47h is "1d 23h", not "1d".
+ * Time left, split into the swap clock's two units: days and hours, hours and
+ * minutes, or minutes alone. A deadline never reads shorter than it is: the
+ * smaller unit rounds up, so 2d 5h 10m is "2d 6h", 2d 23h 58m is "3d 0h", and
+ * 4h 10m 5s is "4h 11m". A part-minute reads as a minute, never zero.
  */
 function twoUnits(
   endsAt: string,
@@ -85,10 +76,12 @@ function twoUnits(
     Math.ceil((new Date(endsAt).getTime() - now) / 60_000),
     1,
   );
-  const hours = Math.floor(totalMinutes / 60);
-  if (hours >= 24) {
+  if (totalMinutes >= 24 * 60) {
+    // Round up to the whole hour: the days form shows no minutes.
+    const hours = Math.ceil(totalMinutes / 60);
     return { unit: "days", days: Math.floor(hours / 24), hours: hours % 24 };
   }
+  const hours = Math.floor(totalMinutes / 60);
   if (hours > 0) return { unit: "hours", hours, minutes: totalMinutes % 60 };
   return { unit: "minutes", minutes: totalMinutes };
 }

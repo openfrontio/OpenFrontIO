@@ -25,6 +25,19 @@ export function serverClockOffset(): number {
   return offsetMs;
 }
 
+// The Date header counts whole seconds, so two readings of the same clock
+// can differ by up to about a second: no real move.
+const OFFSET_TOLERANCE_MS = 1_000;
+
+/**
+ * Whether the offset has really moved since `offset` (a timer's): by more
+ * than the Date header's one-second resolution. A timer set under an offset
+ * within it is kept, rather than re-armed after almost every response.
+ */
+export function serverClockMovedFrom(offset: number): boolean {
+  return Math.abs(offsetMs - offset) > OFFSET_TOLERANCE_MS;
+}
+
 /**
  * Takes the server's clock from an API response's `Date` header (exposed
  * through CORS). A missing or unreadable header changes nothing. The caller
