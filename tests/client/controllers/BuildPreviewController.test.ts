@@ -3823,4 +3823,62 @@ describe("BuildPreviewController synchronous rangeWarning, allowBetrayal, and Nu
     );
     expect(intents.map((i) => i.allowBetrayal)).toEqual([false, true]);
   });
+
+  test("MIRV cursorLoop updates rangeWarning to traitor only over loyal allies", () => {
+    const f = createNukeBetrayalFixture(UnitType.MIRV, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    const traitorAlly = {
+      smallID: () => 3,
+      isPlayer: () => true,
+      isTraitor: () => true,
+      isDisconnected: () => false,
+    };
+    const disconnectedAlly = {
+      smallID: () => 4,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => true,
+    };
+    const enemy = {
+      smallID: () => 5,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly, traitorAlly, disconnectedAlly);
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+
+    f.setTileOwner(loyalAlly);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "traitor" }),
+    );
+
+    f.setTick(11);
+    f.setTileOwner(traitorAlly);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "none" }),
+    );
+
+    f.setTick(12);
+    f.setTileOwner(disconnectedAlly);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "none" }),
+    );
+
+    f.setTick(13);
+    f.setTileOwner(enemy);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "none" }),
+    );
+  });
 });

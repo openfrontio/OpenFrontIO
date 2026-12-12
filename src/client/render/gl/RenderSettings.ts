@@ -378,6 +378,14 @@ export interface RenderSettings {
     flashHz: number; // traitor flash frequency
     traitorPulseFloor: number; // 0–1 — lowest traitor-color strength in the pulse (1 = no fade toward white)
   };
+  betrayalBadge: {
+    halfSizePx: number; // screen px — half the badge's width/height
+    gapXPx: number; // screen px — gap between the cursor and the badge's left edge
+    gapYPx: number; // screen px — gap between the cursor and the badge's bottom edge
+    alpha: number; // 0–1 — badge opacity
+    outlineTexels: number; // status-atlas texels — reach of the dark outline
+    outlineAlpha: number; // 0–1 — strength of the dark outline
+  };
   samRadius: {
     strokeWidth: number; // ring half-width in world units
     dashLen: number; // dash length in world units

@@ -577,7 +577,7 @@ export class GPURenderer {
     this.samRadiusPass.setPaletteData(paletteData);
 
     // --- Crosshair (warship placement) ---
-    this.crosshairPass = new CrosshairPass(gl);
+    this.crosshairPass = new CrosshairPass(gl, this.settings);
 
     // --- Remaining passes (unchanged from v1) ---
     this.structurePass = new StructurePass(
@@ -1413,6 +1413,10 @@ export class GPURenderer {
     const textBounds = this.camera.getWorldBounds(100, this.textBoundsScratch);
     this.worldTextPass.tick(zoom, textBounds);
     this.worldTextPass.draw(cam, zoom);
+
+    // The betrayal badge is a safety warning, so it sits above everything,
+    // including structures, names and world text.
+    this.crosshairPass.drawBetrayalBadge(cam);
 
     gl.disable(gl.BLEND);
   }
