@@ -1285,7 +1285,7 @@
     "unit_voluntarily_deleted": "Unité volontairement supprimée",
     "wants_to_renew_alliance": "{name} souhaite renouveler votre alliance",
     "mirv_inbound": "⚠️⚠️⚠️ {name} - MIRV IMMINENTE ⚠️⚠️⚠️",
-    "mirv_inbound_count": "⚠️⚠️⚠️ {name} - {count, plural, other {# MIRVs}} EN APPROCHE ⚠️⚠️⚠️"
+    "mirv_inbound_alarm_count": "⚠️⚠️⚠️ {name} - {count, plural, other {# MIRVs}} EN APPROCHE ⚠️⚠️⚠️"
   },
   "featured_stream": {
     "expand": "Agrandir",
