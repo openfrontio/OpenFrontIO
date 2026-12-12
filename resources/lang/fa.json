@@ -1285,7 +1285,7 @@
     "unit_voluntarily_deleted": "واحد به‌صورت داوطلبانه حذف شد",
     "wants_to_renew_alliance": "{name} می‌خواهد اتحاد شما را تمدید کند",
     "mirv_inbound": "⚠️⚠️⚠️ {name} - میروو در راه است ⚠️⚠️⚠️",
-    "mirv_inbound_count": "⚠️⚠️⚠️ {name} - {count, plural, other {# موشک MIRV}} در راه است ⚠️⚠️⚠️"
+    "mirv_inbound_alarm_count": "⚠️⚠️⚠️ {name} - {count, plural, other {# موشک MIRV}} در راه است ⚠️⚠️⚠️"
   },
   "featured_stream": {
     "expand": "گسترش دادن",
