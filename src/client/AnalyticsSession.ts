@@ -19,10 +19,15 @@ export type SessionEntry =
   | "reddit"
   | "search"
   | "other_site"
-  | "direct";
+  | "direct"
+  // A load from within the site (a reload, a lobby redirect, the client
+  // sending the player to /game/<id>): the same visit, not a new arrival.
+  | "internal";
 
-// The longest session_start waits for the ad gate's first adblock reading.
-// Without one by then it is sent without `adblock`.
+// How long session_start waits for the ad gate. The bait probe reads "clear"
+// within a frame, but Admiral's reading, which can turn it "blocked", comes
+// later; "blocked" is final and goes out at once, anything else at the end of
+// the wait. With no reading at all it is sent without `adblock`.
 const ADBLOCK_WAIT_MS = 5_000;
 // Set on the first session in this browser.
 const SEEN_KEY = "analytics-seen";
@@ -41,21 +46,26 @@ export function sessionEntry(
   referrer: string,
   ownHost: string,
   portal: GamePortalName | null,
+  reload: boolean,
 ): SessionEntry {
   if (portal !== null) return portal;
+  let host: string | null = null;
+  try {
+    host = new URL(referrer).hostname.toLowerCase();
+  } catch {
+    // No referrer: typed, bookmarked, or opened from an app.
+  }
+  // Before the paths: the client loads /game/<id> itself, and a reload keeps
+  // the address bar's /game/<id> and the original referrer.
+  if (reload || (host !== null && site(host) === site(ownHost.toLowerCase()))) {
+    return "internal";
+  }
   // The same paths Main.ts's handleUrl and CreatorCode.ts open.
   if (/^(?:\/v\/[^/]+)?\/(?:w\d+\/)?game\/[^/]+/.test(pathname)) {
     return "join_link";
   }
   if (/^\/c\/[^/]+$/.test(pathname)) return "creator_link";
-  let host: string;
-  try {
-    host = new URL(referrer).hostname.toLowerCase();
-  } catch {
-    // No referrer: typed, bookmarked, or opened from an app.
-    return "direct";
-  }
-  if (site(host) === site(ownHost.toLowerCase())) return "direct";
+  if (host === null) return "direct";
   if (/(^|\.)(discord\.com|discordapp\.com|discord\.gg)$/.test(host)) {
     return "discord";
   }
@@ -87,16 +97,22 @@ export interface AnalyticsSessionDeps {
   tracker: Pick<EventTracker, "track" | "onHide">;
   entry: SessionEntry;
   firstSession: boolean | undefined;
+  // Epoch ms the session counts from: the page's navigation start in the
+  // browser, so boot time is part of it.
+  startedAt: number;
 }
 
 export class AnalyticsSession {
   private readonly tracker: AnalyticsSessionDeps["tracker"];
   private readonly entry: SessionEntry;
   private readonly firstSession: boolean | undefined;
-  private readonly startedAt = Date.now();
+  private readonly startedAt: number;
+  private readonly offHide: () => void;
   private playerSeen = false;
   private adFree: boolean | undefined;
   private started = false;
+  // The ad gate's latest state while session_start waits.
+  private adblock: AdblockState | undefined;
   // Stops waiting for the adblock reading.
   private stopWaiting = () => {};
   // A session_end was sent and the page hasn't been shown since.
@@ -106,7 +122,8 @@ export class AnalyticsSession {
     this.tracker = deps.tracker;
     this.entry = deps.entry;
     this.firstSession = deps.firstSession;
-    this.tracker.onHide(() => this.hidden());
+    this.startedAt = deps.startedAt;
+    this.offHide = this.tracker.onHide(() => this.hidden());
     document.addEventListener("visibilitychange", this.onVisibility);
   }
 
@@ -124,21 +141,24 @@ export class AnalyticsSession {
     if (this.started) return;
     this.adFree = adFree;
     if (adblock === null) {
-      this.start(undefined);
+      this.start();
       return;
     }
-    const timer = setTimeout(() => this.start(undefined), ADBLOCK_WAIT_MS);
+    const timer = setTimeout(() => this.start(), ADBLOCK_WAIT_MS);
     let unsubscribe: (() => void) | null = null;
     this.stopWaiting = () => {
       clearTimeout(timer);
       unsubscribe?.();
     };
-    unsubscribe = adblock.subscribe((state) => this.start(state === "blocked"));
-    // The reading was already known and start() ran inside subscribe.
+    unsubscribe = adblock.subscribe((state) => {
+      this.adblock = state;
+      if (state === "blocked") this.start();
+    });
+    // The gate was already blocked and start() ran inside subscribe.
     if (this.started) unsubscribe();
   }
 
-  private start(adblock: boolean | undefined): void {
+  private start(): void {
     if (this.started) return;
     this.started = true;
     this.stopWaiting();
@@ -148,7 +168,9 @@ export class AnalyticsSession {
       ...(this.firstSession !== undefined
         ? { first_session: this.firstSession }
         : {}),
-      ...(adblock !== undefined ? { adblock } : {}),
+      ...(this.adblock !== undefined
+        ? { adblock: this.adblock === "blocked" }
+        : {}),
       ...(this.adFree !== undefined ? { ad_free: this.adFree } : {}),
     });
   }
@@ -156,7 +178,7 @@ export class AnalyticsSession {
   // Hidden or closed before the start was sent: send it now, with what is
   // known, so the session isn't lost.
   private hidden(): void {
-    this.start(undefined);
+    this.start();
     if (this.ended) return;
     this.ended = true;
     this.tracker.track({
@@ -167,8 +189,14 @@ export class AnalyticsSession {
 
   dispose(): void {
     this.stopWaiting();
+    this.offHide();
     document.removeEventListener("visibilitychange", this.onVisibility);
   }
+}
+
+function isReload(): boolean {
+  const [nav] = performance.getEntriesByType("navigation");
+  return (nav as PerformanceNavigationTiming | undefined)?.type === "reload";
 }
 
 let shared: AnalyticsSession | null = null;
@@ -183,8 +211,10 @@ export function startAnalyticsSession(): void {
       document.referrer,
       window.location.hostname,
       gamePortal.name(),
+      isReload(),
     ),
     firstSession: firstSession(window.localStorage),
+    startedAt: Math.round(performance.timeOrigin),
   });
 }
 

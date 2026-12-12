@@ -124,6 +124,13 @@ describe("EventTracker", () => {
     ]);
   });
 
+  it("stops running an onHide listener once it is removed", () => {
+    const fn = vi.fn();
+    tracker.onHide(fn)();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(fn).not.toHaveBeenCalled();
+  });
+
   it("no send when empty", () => {
     tracker.flush();
     vi.advanceTimersByTime(60_000);

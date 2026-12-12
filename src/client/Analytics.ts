@@ -140,8 +140,12 @@ export class EventTracker {
 
   // Runs `fn` each time the page is hidden or closed, just before that flush,
   // so what it tracks goes out with it.
-  onHide(fn: () => void): void {
+  onHide(fn: () => void): () => void {
     this.hideListeners.push(fn);
+    return () => {
+      const i = this.hideListeners.indexOf(fn);
+      if (i !== -1) this.hideListeners.splice(i, 1);
+    };
   }
 
   private hidden(): void {

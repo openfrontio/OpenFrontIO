@@ -16,14 +16,14 @@ import {
 const HOST = "openfront.io";
 
 describe("sessionEntry", () => {
-  const entry = (pathname: string, referrer = "", portal = null) =>
-    sessionEntry(pathname, referrer, HOST, portal);
+  const entry = (pathname: string, referrer = "", reload = false) =>
+    sessionEntry(pathname, referrer, HOST, null, reload);
 
   it("names the portal first", () => {
-    expect(sessionEntry("/game/abc", "", HOST, "crazygames")).toBe(
+    expect(sessionEntry("/game/abc", "", HOST, "crazygames", false)).toBe(
       "crazygames",
     );
-    expect(sessionEntry("/", "https://discord.com/", HOST, "poki")).toBe(
+    expect(sessionEntry("/", "https://discord.com/", HOST, "poki", true)).toBe(
       "poki",
     );
   });
@@ -53,11 +53,19 @@ describe("sessionEntry", () => {
     expect(entry("/", "https://example.com/some/page")).toBe("other_site");
   });
 
-  it("is direct with no referrer or one from this site", () => {
+  it("is direct with no referrer", () => {
     expect(entry("/")).toBe("direct");
     expect(entry("/", "not a url")).toBe("direct");
-    expect(entry("/", "https://www.openfront.io/")).toBe("direct");
-    expect(entry("/", "https://openfront.io/leaderboard")).toBe("direct");
+  });
+
+  it("is internal for a load from this site or a reload, whatever the path", () => {
+    expect(entry("/", "https://www.openfront.io/")).toBe("internal");
+    expect(entry("/", "https://openfront.io/leaderboard")).toBe("internal");
+    expect(entry("/w0/game/abc", "https://openfront.io/")).toBe("internal");
+    expect(entry("/w0/game/abc", "https://www.google.com/", true)).toBe(
+      "internal",
+    );
+    expect(entry("/", "", true)).toBe("internal");
   });
 });
 
@@ -121,6 +129,7 @@ describe("AnalyticsSession", () => {
       tracker,
       entry: "discord",
       firstSession: true,
+      startedAt: Date.now(),
     });
   });
   afterEach(() => {
@@ -156,6 +165,7 @@ describe("AnalyticsSession", () => {
       tracker,
       entry: "direct",
       firstSession: undefined,
+      startedAt: Date.now(),
     });
     session.playerKnown(undefined, null);
     tracker.flush();
@@ -185,14 +195,48 @@ describe("AnalyticsSession", () => {
     expect(sent()).toHaveLength(1);
   });
 
-  it("takes a reading the gate already has", () => {
+  it("sends at once when the gate is already blocked", () => {
+    const g = gate("blocked");
+    session.playerKnown(false, g.source);
+    tracker.flush();
+    expect(sent()).toEqual([
+      expect.objectContaining({ event: "session_start", adblock: true }),
+    ]);
+    expect(g.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("keeps waiting on clear, and sends the state at the end of the wait", () => {
     const g = gate("clear");
     session.playerKnown(false, g.source);
+    vi.advanceTimersByTime(4_999);
+    tracker.flush();
+    expect(sent()).toEqual([]);
+    vi.advanceTimersByTime(1);
     tracker.flush();
     expect(sent()).toEqual([
       expect.objectContaining({ event: "session_start", adblock: false }),
     ]);
     expect(g.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("sends blocked when a clear gate turns blocked within the wait", () => {
+    const g = gate("clear");
+    session.playerKnown(false, g.source);
+    vi.advanceTimersByTime(2_000);
+    g.emit("blocked");
+    tracker.flush();
+    expect(sent()).toEqual([
+      expect.objectContaining({ event: "session_start", adblock: true }),
+    ]);
+  });
+
+  it("sends the gate's state so far when hidden during the wait", () => {
+    const g = gate("clear");
+    session.playerKnown(false, g.source);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sent()[0]).toEqual(
+      expect.objectContaining({ event: "session_start", adblock: false }),
+    );
   });
 
   it("starts without adblock after 5s with no reading", () => {
@@ -219,6 +263,25 @@ describe("AnalyticsSession", () => {
       expect.objectContaining({ event: "session_start" }),
       { event: "session_end", seconds: 42 },
     ]);
+  });
+
+  it("counts from the start time it's given, not from when it was built", () => {
+    session.dispose();
+    session = new AnalyticsSession({
+      tracker,
+      entry: "direct",
+      firstSession: false,
+      startedAt: Date.now() - 8_000,
+    });
+    vi.advanceTimersByTime(2_000);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sent()).toContainEqual({ event: "session_end", seconds: 10 });
+  });
+
+  it("stops tracking hides once disposed", () => {
+    session.dispose();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("sends one end per hide, even when pagehide follows visibilitychange", () => {
