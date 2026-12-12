@@ -1,8 +1,8 @@
 /**
  * Golden-value tests for the trade-ship and train economy formulas:
  * `EngineConfig.tradeShipGold`, `EngineConfig.tradeShipSaturation`,
- * `EngineConfig.tradeShipSpawnRate`, `EngineConfig.trainGold`, `EngineConfig.trainSaturation`
- * and `EngineConfig.trainSpawnRate`.
+ * `EngineConfig.tradeShipSpawnRate`, `EngineConfig.trainGold`, `EngineConfig.trainSaturation`,
+ * `EngineConfig.trainSpawnRate` and the long-term alliance fatigue multipliers.
  *
  * These pin the *exact* numeric output of each formula across a grid of
  * inputs, the same way AttackLogicGolden.test.ts pins the attack formula.
@@ -228,5 +228,55 @@ describe("train golden values", () => {
         }
       }
     }
+  });
+});
+
+describe("alliance trade fatigue golden values", () => {
+  const MIN = 60 * 10;
+
+  test("allianceTradeFatigueMultiplier: allied time sweep", () => {
+    // Full for the first alliance cycle (5 min), then linear to 0.65 at 25 min.
+    const table: Record<string, number> = {};
+    for (const minutes of [0, 5, 6, 10, 15, 20, 25, 30, 60]) {
+      table[`allied=${minutes}min`] = sig(
+        config.allianceTradeFatigueMultiplier(minutes * MIN),
+      );
+    }
+    expect(table).toMatchSnapshot();
+  });
+
+  test("unalliedTradeShipMultiplier: allied time × time since it ended", () => {
+    // Starts at max(25/35, the allied rate at the end) and recovers 3x as
+    // fast as it decayed.
+    const table: Record<string, number> = {};
+    for (const allied of [5, 10, 15, 25, 60]) {
+      for (const since of [0, 1, 2, 4, 6, 7]) {
+        table[`allied=${allied}min since=${since}min`] = sig(
+          config.unalliedTradeShipMultiplier(allied * MIN, since * MIN),
+        );
+      }
+    }
+    expect(table).toMatchSnapshot();
+  });
+
+  test("allied payouts at the floor", () => {
+    const floor = config.allianceTradeFatigueMultiplier(25 * MIN);
+    const table: Record<string, bigint> = {};
+    for (const stops of [0, 10, 12]) {
+      table[`trainGold ally stops=${stops}`] = config.trainGold(
+        "ally",
+        stops,
+        player(),
+        floor,
+      );
+    }
+    for (const dist of [100, 500, 2_000]) {
+      table[`tradeShipGold dist=${dist}`] = config.tradeShipGold(
+        dist,
+        player(),
+        floor,
+      );
+    }
+    expect(table).toMatchSnapshot();
   });
 });
