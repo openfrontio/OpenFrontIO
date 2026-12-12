@@ -1077,6 +1077,13 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       ? "opacity-100 visible pointer-events-auto"
       : "opacity-0 invisible pointer-events-none";
 
+    // A unit's card (owner, type, troops; data-card="unit") is only as wide
+    // as its text, up to the player card's width. Below sm it isn't a
+    // full-width bar, so its free corner is rounded.
+    const size = this.showShortcutButtons()
+      ? "sm:w-[598px] data-[card=unit]:sm:max-w-[598px]"
+      : "sm:w-[500px] data-[card=unit]:sm:max-w-[500px]";
+
     // From lg it sits in the top HUD row (index.html), which shifts or narrows
     // it to clear the open leaderboard.
     return html`
@@ -1087,9 +1094,8 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
         @contextmenu=${(e: MouseEvent) => e.preventDefault()}
       >
         <div
-          class="hud-panel min-[1200px]:rounded-lg sm:rounded-b-lg text-white text-lg lg:text-base w-full ${
-            this.showShortcutButtons() ? "sm:w-[598px]" : "sm:w-[500px]"
-          } lg:max-w-full overflow-hidden ${containerClasses}"
+          class="hud-panel min-[1200px]:rounded-lg sm:rounded-b-lg text-white text-lg lg:text-base w-full ${size} data-[card=unit]:w-fit data-[card=unit]:sm:w-fit data-[card=unit]:max-w-full data-[card=unit]:max-sm:rounded-ee-lg lg:max-w-full overflow-hidden ${containerClasses}"
+          data-card=${this.unit ? "unit" : "player"}
           @mouseenter=${this.onPanelEnter}
           @mouseleave=${this.onPanelLeave}
         >

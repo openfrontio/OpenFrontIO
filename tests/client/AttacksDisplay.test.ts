@@ -168,6 +168,18 @@ describe("attacks-display", () => {
     expect(row("out", "boat")).not.toBeNull();
   });
 
+  it("keeps every row past the third in the list, under its scroll", async () => {
+    await setUp({
+      incoming: [attack(ENEMY, ME, "in-1"), attack(RAIDER, ME, "in-2")],
+      outgoing: [attack(ME, ENEMY, "out-1"), attack(ME, RAIDER, "out-2")],
+      myBoats: [boat(7, player(ME))],
+    });
+
+    expect(rows()).toHaveLength(5);
+    // All rows share one scrolling list, so none is dropped past the third.
+    expect(new Set(rows().map((r) => r.parentElement)).size).toBe(1);
+  });
+
   it("leaves out attacks by bots", async () => {
     await setUp({
       incoming: [attack(BOT, ME, "bot-1"), attack(ENEMY, ME, "in-1")],

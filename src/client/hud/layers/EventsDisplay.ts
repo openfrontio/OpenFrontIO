@@ -1,4 +1,8 @@
-import { AllPlayers, MessageType } from "@openfront/engine-api/game/GameTypes";
+import {
+  AllPlayers,
+  MessageType,
+  PlayerType,
+} from "@openfront/engine-api/game/GameTypes";
 import {
   AllianceExpiredUpdate,
   AllianceRequestReplyUpdate,
@@ -22,7 +26,10 @@ import { unsafeHTML, UnsafeHTMLDirective } from "lit/directives/unsafe-html.js";
 import "../../components/OfIcon";
 import type { OfIconName } from "../../components/OfIcon";
 import { Controller } from "../../Controller";
-import { SendAllianceRequestIntentEvent } from "../../Transport";
+import {
+  SendAllianceExtensionIntentEvent,
+  SendAllianceRequestIntentEvent,
+} from "../../Transport";
 import { UserSettings } from "../../UserSettings";
 import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 
@@ -43,6 +50,17 @@ import { requestTicksLeft, ticksToSeconds } from "../GameTicks";
 import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { timeLeftLine } from "../TimeLeftLine";
 import { TINT } from "../Tint";
+import { allianceRenewals } from "./AllianceRenewals";
+import {
+  asBigInt,
+  asNumber,
+  EventGroup,
+  groupKey,
+  joinGroup,
+  openGroup,
+  ROW_LIFE_TICKS,
+  startGroup,
+} from "./EventGroup";
 import { EventParam, eventText, EventTextPart } from "./EventText";
 
 interface GameEvent {
@@ -64,13 +82,21 @@ interface GameEvent {
   icon?: OfIconName;
   /** Set on a missile warning that stands for every bomb of one type from one sender. */
   missileGroup?: InboundMissileGroup;
-  /** Set on the line that stands for every trade ship of mine captured lately. */
-  captureGroup?: CapturedShipsGroup;
+  /**
+   * Set on a row that stands for several events of one kind: it lives a
+   * row's life from the last one.
+   */
+  group?: EventGroup;
   /**
    * Set on the row of my own alliance request once the game has the
    * request: the tick it was made. The row then lives as long as it does.
    */
   requestedAt?: number;
+  /**
+   * Set on the row saying I asked to renew an alliance, until my ally
+   * answers: the alliance's ID.
+   */
+  renewing?: number;
   /**
    * The line read out when the event arrived. Kept apart from the
    * description, so a missile line's new count is not read out again when
@@ -93,12 +119,40 @@ interface InboundMissileGroup {
   units: UnitView[];
 }
 
-interface CapturedShipsGroup {
-  /** Ships captured since the line opened. */
-  count: number;
-  /** Each capturer's small ID and how many ships they took, in the order they first took one. */
-  capturers: Map<number, number>;
+/** Each capturer's small ID and how many ships they took, in the order they first took one. */
+type Capturers = Map<number, number>;
+
+/** My conquests lately: the gold they brought, and whether any brought gold. */
+interface Conquests {
+  gold: bigint;
+  anyGold: boolean;
 }
+
+/** My ships destroyed lately, by kind. */
+interface ShipsLost {
+  warships: number;
+  boats: number;
+}
+
+/** One sender's boats sent at me lately: the troops they set out with. */
+interface NavalInvasions {
+  /** Every boat in the group, landed or not, the newest last. */
+  boats: UnitView[];
+  troops: number;
+}
+
+/** A run of the same emoji in a row, received from one player. */
+interface EmojiRun {
+  emoji: string;
+  count: number;
+}
+
+// A received emoji row shows this many runs; older ones drop out.
+const EMOJI_RUNS_SHOWN = 6;
+
+/** What a group's row shows: its sentence, and where a click on it goes. */
+type GroupLine = Pick<GameEvent, "description"> &
+  Partial<Pick<GameEvent, "parts" | "focusID" | "unitView">>;
 
 // The capture line names this many capturers. With more, it names the two
 // that took the most and counts the rest.
@@ -114,6 +168,24 @@ const INBOUND_MISSILE_COUNT_KEYS: Readonly<Record<string, string>> = {
     "events_display.mirv_inbound_alarm_count",
 };
 
+// SAM interceptions get one row per bomb type, with a count. Maps the
+// intercepted unit the engine names to the row's count key.
+const INTERCEPTED_COUNT_KEYS: Readonly<Record<string, string>> = {
+  "unit_type.atom_bomb": "events_display.missile_intercepted_count_atom",
+  "unit_type.hydrogen_bomb":
+    "events_display.missile_intercepted_count_hydrogen",
+  "unit_type.mirv": "events_display.missile_intercepted_count_mirv",
+};
+
+// Bombs that landed on me get one row per sender and bomb type, with a
+// count. Maps each single-bomb key to its count key.
+const DETONATED_COUNT_KEYS: Readonly<Record<string, string>> = {
+  "events_display.atom_bomb_detonated":
+    "events_display.atom_bomb_detonated_count",
+  "events_display.hydrogen_bomb_detonated":
+    "events_display.hydrogen_bomb_detonated_count",
+};
+
 const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
   MessageType.NUKE_INBOUND,
   MessageType.HYDROGEN_BOMB_INBOUND,
@@ -125,7 +197,6 @@ const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
   MessageType.ALLIANCE_REJECTED,
   MessageType.ALLIANCE_BROKEN,
   MessageType.RENEW_ALLIANCE,
-  MessageType.CONQUERED_PLAYER,
   MessageType.CHAT,
   MessageType.DONATION_RECEIVED,
 ]);
@@ -133,14 +204,23 @@ const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
 const isImportant = (event: GameEvent): boolean =>
   TIER_1_TYPES.has(event.type) && !event.minor;
 
+// A row's place: when it came. A group's row keeps the place of its first
+// event as others join it.
 const byAge = (a: GameEvent, b: GameEvent) => a.createdAt - b.createdAt;
 
-// The routine block shows the newest four; older ones wait in the feed.
+// When a row last had news: a group's row each time an event joins it.
+const lastNews = (event: GameEvent): number =>
+  event.group?.joinedAt ?? event.createdAt;
+const byNews = (a: GameEvent, b: GameEvent) => lastNews(a) - lastNews(b);
+
+// The routine block shows the four with the newest news, in their places;
+// older ones wait in the feed.
 const shownRoutine = (events: GameEvent[]): GameEvent[] =>
   events
     .filter((event) => !isImportant(event))
-    .sort(byAge)
-    .slice(-4);
+    .sort(byNews)
+    .slice(-4)
+    .sort(byAge);
 
 // A translated sentence for an event: plain as its description, and in parts
 // for its row, with the values of the params named in `strong` and `emoji`
@@ -185,8 +265,13 @@ const EVENT_ICONS: Record<MessageType, OfIconName> = {
 // Good news about gold or troops: important, but not a warning, so it reads
 // a size smaller than the rest of the important events.
 const QUIET_TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
-  MessageType.CONQUERED_PLAYER,
   MessageType.DONATION_RECEIVED,
+]);
+
+// Engine messages that go to the small feed though their type is tier 1:
+// a renewed alliance shares its type with "X accepted your request".
+const MINOR_MESSAGES: ReadonlySet<string> = new Set([
+  "events_display.alliance_renewed",
 ]);
 
 // Look. Sizes, colours and spacing of each part live here, so a change of
@@ -262,13 +347,14 @@ const ROW_SECONDS =
 
 // A bomb on its way to me, then once it lands: in place of the tint, a bar
 // down the row's start and a wash from it in the bomb's colour, yellow while
-// it flies and red once it lands. The wash keeps its full strength while
-// the row stays, and the sentence is in white. The bar is the wash's start
-// border, so the block's rounded corner trims both alike.
+// it flies and the threat colour once it lands (red, or orange with the
+// colourblind palette). The wash keeps its full strength while the row
+// stays, and the sentence is in white. The bar is the wash's start border,
+// so the block's rounded corner trims both alike.
 const THREATS: Partial<Record<MessageType, string>> = {
   [MessageType.NUKE_INBOUND]: "text-yellow-300",
   [MessageType.HYDROGEN_BOMB_INBOUND]: "text-yellow-300",
-  [MessageType.NUKE_DETONATED]: "text-red-500",
+  [MessageType.NUKE_DETONATED]: "text-hud-threat",
 };
 const THREAT_MARK =
   "pointer-events-none absolute inset-0 border-s-3 border-current bg-linear-to-r rtl:bg-linear-to-l from-current/30 via-current/10 via-70% to-current/6";
@@ -418,6 +504,7 @@ export class EventsDisplay extends LitElement implements Controller {
   private allianceConfirmationUnsub: (() => void) | null = null;
   private onAllianceRequestSentConfirmationBound =
     this.onAllianceRequestSentConfirmation.bind(this);
+  private onRenewSentBound = this.onRenewSent.bind(this);
 
   private unsubscribeBus(): void {
     this.allianceConfirmationUnsub?.();
@@ -433,11 +520,15 @@ export class EventsDisplay extends LitElement implements Controller {
         SendAllianceRequestIntentEvent,
         this.onAllianceRequestSentConfirmationBound,
       );
-      this.allianceConfirmationUnsub = () =>
+      // The renewal card, the radial menu and the ally key all send this.
+      bus.on(SendAllianceExtensionIntentEvent, this.onRenewSentBound);
+      this.allianceConfirmationUnsub = () => {
         bus.off?.(
           SendAllianceRequestIntentEvent,
           this.onAllianceRequestSentConfirmationBound,
         );
+        bus.off?.(SendAllianceExtensionIntentEvent, this.onRenewSentBound);
+      };
     }
     return () => {
       if (gen === this.initGeneration) {
@@ -484,6 +575,36 @@ export class EventsDisplay extends LitElement implements Controller {
     });
   }
 
+  // I asked to renew an alliance: a small row says so until my ally
+  // answers. None when they already asked: the game renews it at once and
+  // says so itself. One per alliance, from whichever control sent it.
+  private onRenewSent(e: SendAllianceExtensionIntentEvent) {
+    const renewals = allianceRenewals(this.game);
+    const alliance = renewals.allianceWith(e.recipient);
+    if (alliance === undefined || renewals.allyAgreed(alliance)) return;
+    if (this.events.some((event) => event.renewing === alliance.id)) return;
+    this.addEvent({
+      ...sentence(
+        "events_display.renew_waiting",
+        { name: e.recipient.displayName() },
+        ["name"],
+      ),
+      type: MessageType.RENEW_ALLIANCE,
+      icon: "hourglass",
+      minor: true,
+      createdAt: this.game.ticks(),
+      focusID: e.recipient.smallID(),
+      renewing: alliance.id,
+    });
+  }
+
+  // Takes rows out at once, when a new row takes their place.
+  private dropRows(drop: (event: GameEvent) => boolean) {
+    if (!this.events.some(drop)) return;
+    this.events = this.events.filter((event) => !drop(event));
+    this.requestUpdate();
+  }
+
   tick() {
     this.active = true;
 
@@ -521,6 +642,7 @@ export class EventsDisplay extends LitElement implements Controller {
 
     const firstNewID = this.nextEventID;
     const updates = this.game.updatesSinceLastTick();
+    allianceRenewals(this.game).read(updates);
     if (updates) {
       for (const [ut, fn] of this.updateMap) {
         updates[ut]?.forEach(fn as (event: unknown) => void);
@@ -547,16 +669,30 @@ export class EventsDisplay extends LitElement implements Controller {
       event.joined = false;
     }
 
+    // The alliances a renewal row can still be waiting on.
+    const alliances = this.events.some((event) => event.renewing !== undefined)
+      ? new Set(myPlayer.alliances().map((alliance) => alliance.id))
+      : undefined;
     let remainingEvents = this.events.filter((event) => {
-      const age = this.game.ticks() - event.createdAt;
+      const age = this.game.ticks() - lastNews(event);
       // A negative age is an event from later in the game: the replay
-      // viewer seeked back past it.
-      const expired = age >= 80 || age < 0;
+      // viewer seeked back past it. A group's row goes when its last event
+      // is, even if its first one came before.
+      const expired = age >= ROW_LIFE_TICKS || age < 0;
       if (event.missileGroup) {
         return this.keepMissileGroup(event, expired);
       }
+      if (
+        event.group !== undefined &&
+        event.type === MessageType.NAVAL_INVASION_INBOUND
+      ) {
+        return this.keepNavalGroup(event, expired);
+      }
       if (event.requestedAt !== undefined) {
         return age >= 0 && this.isRequestOpen(event);
+      }
+      if (event.renewing !== undefined && !alliances?.has(event.renewing)) {
+        return false;
       }
       const isInboundWarning =
         event.type === MessageType.NUKE_INBOUND ||
@@ -575,12 +711,12 @@ export class EventsDisplay extends LitElement implements Controller {
     });
 
     // The newest 30 rows stay, and my pending alliance requests past them:
-    // nothing would bring those back before their answer. Newest by age, not
-    // by place: a missile or capture line that something joined is new again
-    // where it stands.
+    // nothing would bring those back before their answer. Newest by news,
+    // not by place: a line that something joined is new again where it
+    // stands.
     const capped = remainingEvents
       .filter((event) => event.requestedAt === undefined)
-      .sort(byAge);
+      .sort(byNews);
     if (capped.length > 30) {
       const cut = new Set(capped.slice(0, -30));
       remainingEvents = remainingEvents.filter((event) => !cut.has(event));
@@ -597,7 +733,7 @@ export class EventsDisplay extends LitElement implements Controller {
     // A row still folding is from later in the game when the replay viewer
     // seeked back before it: at this point it never was.
     const now = this.game.ticks();
-    this.leaving = this.leaving.filter((event) => event.createdAt <= now);
+    this.leaving = this.leaving.filter((event) => lastNews(event) <= now);
 
     this.requestUpdate();
   }
@@ -617,7 +753,7 @@ export class EventsDisplay extends LitElement implements Controller {
       ...this.leaving,
       ...gone.filter(
         (event) =>
-          event.createdAt <= now &&
+          lastNews(event) <= now &&
           this.drawn.has(event) &&
           (isImportant(event) || routine.includes(event)),
       ),
@@ -638,6 +774,39 @@ export class EventsDisplay extends LitElement implements Controller {
     this.requestUpdate();
   }
 
+  // An event joins the open row of its group, or starts a row: `key` tells
+  // the groups apart, `start` makes what a new group adds up, `add` adds
+  // this event to it, `line` says the row for the group so far, and `row`
+  // is the rest of a new row. The row keeps its place as events join it,
+  // so it does not move under the pointer, unless it `moves`: then it is the
+  // newest row again, as the capture line always was. A joining event is
+  // not read out: only a new row is.
+  private addToGroup<T>(
+    key: string,
+    start: () => T,
+    add: (data: T) => void,
+    line: (group: EventGroup<T>) => GroupLine,
+    row: Omit<GameEvent, "id" | "createdAt" | "description" | "group">,
+    moves = false,
+  ) {
+    const now = this.game.ticks();
+    // A replay can follow another player: their events are their own rows.
+    const fullKey = groupKey(key, this.game.myPlayer()?.smallID() ?? 0);
+    const existing = openGroup(this.events, fullKey, now);
+    if (existing) {
+      const group = existing.group as EventGroup<T>;
+      joinGroup(group, now);
+      add(group.data);
+      Object.assign(existing, line(group), moves ? { createdAt: now } : {});
+      this.events = [...this.events];
+      this.requestUpdate();
+      return;
+    }
+    const group = startGroup(fullKey, now, start());
+    add(group.data);
+    this.addEvent({ ...row, ...line(group), createdAt: now, group });
+  }
+
   // Drops bombs that landed or were shot down and refreshes the count.
   // The line goes away once none are left, or when it expires.
   private keepMissileGroup(event: GameEvent, expired: boolean): boolean {
@@ -653,6 +822,18 @@ export class EventsDisplay extends LitElement implements Controller {
       event.unitView = group.units[0];
       Object.assign(event, this.missileGroupSentence(group));
     }
+    return true;
+  }
+
+  // A naval invasion row stays while one of its boats is still at sea, a
+  // row's life from the last boat sent at most. A click goes to the newest
+  // boat still at sea. Its count and troops are those sent: a boat landing
+  // does not lower them.
+  private keepNavalGroup(event: GameEvent, expired: boolean): boolean {
+    const { boats } = event.group!.data as NavalInvasions;
+    const atSea = boats.filter((boat) => boat.isActive());
+    if (expired || atSea.length === 0) return false;
+    event.unitView = atSea[atSea.length - 1];
     return true;
   }
 
@@ -743,40 +924,27 @@ export class EventsDisplay extends LitElement implements Controller {
   // line per ship. Each capture restarts the line's timer, so it stays while
   // ships keep being taken, and goes once none has been for a row's life.
   private addCapturedShip(capturerID: number, unitView: UnitView | undefined) {
-    const now = this.game.ticks();
-    const existing = this.events.find((event) => {
-      const age = now - event.createdAt;
-      return event.captureGroup !== undefined && age >= 0 && age < 80;
-    });
-    const group = existing?.captureGroup ?? { count: 0, capturers: new Map() };
-    group.count++;
-    group.capturers.set(capturerID, (group.capturers.get(capturerID) ?? 0) + 1);
-    // A click goes to whoever took the last one.
-    const line = {
-      ...this.capturedShipsSentence(group),
-      createdAt: now,
-      focusID: capturerID,
-      unitView,
-    };
-    if (existing) {
-      Object.assign(existing, line);
-      this.events = [...this.events];
-      this.requestUpdate();
-      return;
-    }
-    this.addEvent({
-      ...line,
-      type: MessageType.UNIT_DESTROYED,
-      highlight: true,
-      captureGroup: group,
-    });
+    this.addToGroup<Capturers>(
+      "events_display.trade_ship_captured",
+      () => new Map(),
+      (capturers) =>
+        capturers.set(capturerID, (capturers.get(capturerID) ?? 0) + 1),
+      // A click goes to whoever took the last one.
+      (group) => ({
+        ...this.capturedShipsSentence(group),
+        focusID: capturerID,
+        unitView,
+      }),
+      { type: MessageType.UNIT_DESTROYED, highlight: true },
+      true,
+    );
   }
 
   // One ship keeps the sentence a single capture has always had. More name
   // the capturers who took the most first, in this viewer's names, so
   // Anonymous Names hold.
-  private capturedShipsSentence(group: CapturedShipsGroup) {
-    const names = [...group.capturers.entries()]
+  private capturedShipsSentence(group: EventGroup<Capturers>) {
+    const names = [...group.data.entries()]
       .sort((a, b) => b[1] - a[1])
       .map(([id]) =>
         (this.game.playerBySmallID(id) as PlayerView).displayName(),
@@ -862,6 +1030,95 @@ export class EventsDisplay extends LitElement implements Controller {
       return;
     }
 
+    if (
+      event.message === "events_display.received_gold_from_conquest" ||
+      event.message === "events_display.conquered_no_gold"
+    ) {
+      this.addConquest(event);
+      return;
+    }
+
+    const lost =
+      event.message === "events_display.unit_destroyed"
+        ? event.params?.unit
+        : undefined;
+    if (lost === "unit_type.warship" || lost === "unit_type.boat") {
+      this.addShipLost(event, lost === "unit_type.warship");
+      return;
+    }
+
+    const detonatedKey = DETONATED_COUNT_KEYS[event.message];
+    if (detonatedKey && event.focusPlayerID !== undefined) {
+      const name = String(this.resolveParams(event).name ?? "");
+      this.addCountedMessage(
+        event,
+        groupKey(event.message, event.focusPlayerID),
+        (count) => sentence(detonatedKey, { name, count }, ["name"]),
+      );
+      return;
+    }
+
+    const intercepted =
+      event.message === "events_display.missile_intercepted"
+        ? event.params?.unit
+        : undefined;
+    const interceptedKey =
+      typeof intercepted === "string"
+        ? INTERCEPTED_COUNT_KEYS[intercepted]
+        : undefined;
+    if (interceptedKey) {
+      this.addCountedMessage(
+        event,
+        groupKey(event.message, intercepted!),
+        (count) => sentence(interceptedKey, { count }, []),
+      );
+      return;
+    }
+
+    if (
+      event.message === "events_display.wants_to_renew_alliance" &&
+      this.renewalCardOpen(event.focusPlayerID)
+    ) {
+      return;
+    }
+
+    // The renewal I asked for: this row takes the place of the one that
+    // waited for it.
+    if (
+      event.message === "events_display.alliance_renewed" &&
+      event.focusPlayerID !== undefined
+    ) {
+      this.dropRows(
+        (row) =>
+          row.renewing !== undefined && row.focusID === event.focusPlayerID,
+      );
+    }
+
+    this.addEvent({
+      ...this.messageLine(event),
+      createdAt: this.game.ticks(),
+      highlight: true,
+      minor: MINOR_MESSAGES.has(event.message),
+      type: event.messageType,
+      unsafeDescription: true,
+    });
+  }
+
+  // Whether the card asking me to renew my alliance with the player is
+  // open: it says that they already asked, so the feed does not say it too.
+  // Once I ignored the card, the feed says it, as there is no card.
+  private renewalCardOpen(playerSmallID: number | undefined): boolean {
+    if (playerSmallID === undefined) return false;
+    const ally = this.game.playerBySmallID(playerSmallID);
+    if (!ally?.isPlayer()) return false;
+    const renewals = allianceRenewals(this.game);
+    const alliance = renewals.allianceWith(ally as PlayerView);
+    return alliance !== undefined && renewals.cardOpen(alliance);
+  }
+
+  // The row an engine message has on its own: its sentence, and the unit and
+  // the player it goes to.
+  private messageLine(event: DisplayMessageUpdate): GroupLine {
     // Every string value is a name, an amount or a unit, so all are marked.
     // They are the resolved ones, so an anonymised name is the one in bold.
     let text: Pick<GameEvent, "description" | "parts"> = {
@@ -874,18 +1131,107 @@ export class EventsDisplay extends LitElement implements Controller {
       );
       text = sentence(event.message, params, strong);
     }
-
-    const unitView =
-      event.unitID !== undefined ? this.game.unit(event.unitID) : undefined;
-    this.addEvent({
+    return {
       ...text,
-      createdAt: this.game.ticks(),
-      highlight: true,
-      type: event.messageType,
-      unsafeDescription: true,
-      unitView: unitView,
+      unitView:
+        event.unitID !== undefined ? this.game.unit(event.unitID) : undefined,
       focusID: event.focusPlayerID,
-    });
+    };
+  }
+
+  // Events of an engine message close together share one row with a count.
+  // `key` tells their rows apart, and `countLine` says a row of two or
+  // more. One event keeps its own sentence. A click goes where the last
+  // event's would.
+  private addCountedMessage(
+    event: DisplayMessageUpdate,
+    key: string,
+    countLine: (count: number) => Pick<GameEvent, "description" | "parts">,
+  ) {
+    const single = this.messageLine(event);
+    this.addToGroup<null>(
+      key,
+      () => null,
+      () => {},
+      (group) =>
+        group.count === 1 ? single : { ...single, ...countLine(group.count) },
+      { type: event.messageType, highlight: true, unsafeDescription: true },
+    );
+  }
+
+  // My warships and boats destroyed share one row that counts each kind.
+  // Trade ships taken from me have their own row: they come as the same
+  // message type, not the same message. One ship keeps its own sentence.
+  private addShipLost(event: DisplayMessageUpdate, warship: boolean) {
+    const single = this.messageLine(event);
+    this.addToGroup<ShipsLost>(
+      event.message,
+      () => ({ warships: 0, boats: 0 }),
+      (lost) => {
+        if (warship) lost.warships++;
+        else lost.boats++;
+      },
+      (group) => {
+        if (group.count === 1) return single;
+        const { warships, boats } = group.data;
+        const line =
+          warships > 0 && boats > 0
+            ? sentence(
+                "events_display.units_lost_warships_boats",
+                { warships, boats },
+                [],
+              )
+            : warships > 0
+              ? sentence(
+                  "events_display.units_lost_warships",
+                  { count: warships },
+                  [],
+                )
+              : sentence(
+                  "events_display.units_lost_boats",
+                  { count: boats },
+                  [],
+                );
+        return { ...single, ...line };
+      },
+      { type: event.messageType, highlight: true, unsafeDescription: true },
+    );
+  }
+
+  // My conquests share one row that counts them and adds up the gold they
+  // brought (the gold the engine says was captured), with or without gold.
+  // One conquest keeps its own sentence. A click goes to the last player
+  // conquered.
+  private addConquest(event: DisplayMessageUpdate) {
+    const single = this.messageLine(event);
+    const withGold =
+      event.message === "events_display.received_gold_from_conquest";
+    this.addToGroup<Conquests>(
+      "events_display.received_gold_from_conquest",
+      () => ({ gold: 0n, anyGold: false }),
+      (conquests) => {
+        if (!withGold) return;
+        // A number in a replay, where it went through JSON.
+        conquests.gold += asBigInt(event.goldAmount);
+        conquests.anyGold = true;
+      },
+      (group) => {
+        if (group.count === 1) return single;
+        const line = group.data.anyGold
+          ? sentence(
+              "events_display.conquered_count",
+              { count: group.count, gold: renderNumber(group.data.gold) },
+              ["gold"],
+            )
+          : sentence(
+              "events_display.conquered_count_no_gold",
+              { count: group.count },
+              [],
+            );
+        return { ...line, focusID: event.focusPlayerID };
+      },
+      { type: event.messageType, highlight: true, unsafeDescription: true },
+    );
   }
 
   onDisplayChatEvent(event: DisplayChatMessageUpdate) {
@@ -983,7 +1329,12 @@ export class EventsDisplay extends LitElement implements Controller {
 
   onAllianceRequestReplyEvent(update: AllianceRequestReplyUpdate) {
     const myPlayer = this.game.myPlayer();
-    if (!myPlayer || update.request.requestorID !== myPlayer.smallID()) {
+    if (!myPlayer) return;
+    if (update.accepted && update.request.recipientID === myPlayer.smallID()) {
+      this.addNowAllied(update.request.requestorID);
+      return;
+    }
+    if (update.request.requestorID !== myPlayer.smallID()) {
       return;
     }
 
@@ -1021,9 +1372,29 @@ export class EventsDisplay extends LitElement implements Controller {
     );
   }
 
+  // I said yes to their request, from its card or by asking them back. With
+  // other cards waiting the card goes at once, with no answer to see: this
+  // small row confirms it. The requestor gets their own "accepted" row.
+  private addNowAllied(requestorID: number) {
+    const requestor = this.game.playerBySmallID(requestorID) as PlayerView;
+    this.addEvent({
+      ...sentence(
+        "events_display.now_allied",
+        { name: requestor.displayName() },
+        ["name"],
+      ),
+      type: MessageType.ALLIANCE_ACCEPTED,
+      minor: true,
+      highlight: true,
+      createdAt: this.game.ticks(),
+      focusID: requestorID,
+    });
+  }
+
   onBrokeAllianceEvent(update: BrokeAllianceUpdate) {
     const myPlayer = this.game.myPlayer();
     if (!myPlayer) return;
+    this.dropRows((row) => row.renewing === update.allianceID);
 
     const betrayed = this.game.playerBySmallID(update.betrayedID) as PlayerView;
     const traitor = this.game.playerBySmallID(update.traitorID) as PlayerView;
@@ -1090,6 +1461,13 @@ export class EventsDisplay extends LitElement implements Controller {
     if (otherID === null) return;
     const other = this.game.playerBySmallID(otherID) as PlayerView;
     if (!other || !myPlayer.isAlive() || !other.isAlive()) return;
+
+    // This row takes the place of the one that waited for a renewal. With
+    // no row to take it, the waiting row folds away once the alliance is
+    // gone, as any row does.
+    this.dropRows(
+      (row) => row.renewing !== undefined && row.focusID === otherID,
+    );
 
     this.addEvent({
       ...sentence(
@@ -1190,20 +1568,7 @@ export class EventsDisplay extends LitElement implements Controller {
       // the events feed either (#4430). Confirmations of emojis you sent
       // still show, since the setting doesn't stop you sending them.
       if (!this.userSettings.emojis()) return;
-      const name = sender.displayName();
-      this.addEvent({
-        description: `${name}: ${update.emoji.message}`,
-        parts: [
-          { text: name, strong: true },
-          { text: ": ", strong: false },
-          { text: update.emoji.message, strong: false, emoji: true },
-        ],
-        type: MessageType.CHAT,
-        icon: "emoji",
-        highlight: true,
-        createdAt: this.game.ticks(),
-        focusID: update.emoji.senderID,
-      });
+      this.addReceivedEmoji(sender, update.emoji.message);
     } else if (sender === myPlayer && recipient !== AllPlayers) {
       this.addEvent({
         ...sentence(
@@ -1237,6 +1602,59 @@ export class EventsDisplay extends LitElement implements Controller {
     }
   }
 
+  // The emojis one player sends me close together share one row: each in
+  // the order it came, a run of the same one counted, the last few runs
+  // shown. One emoji keeps its own row. A player's emojis are important; a
+  // nation's or a bot's go to the small feed.
+  private addReceivedEmoji(sender: PlayerView, emoji: string) {
+    const name = sender.displayName();
+    this.addToGroup<EmojiRun[]>(
+      groupKey("emoji", sender.smallID()),
+      () => [],
+      (runs) => {
+        const last = runs[runs.length - 1];
+        if (last?.emoji === emoji) {
+          last.count++;
+          return;
+        }
+        runs.push({ emoji, count: 1 });
+        if (runs.length > EMOJI_RUNS_SHOWN) runs.shift();
+      },
+      (group) => {
+        const parts: EventTextPart[] = [
+          { text: name, strong: true },
+          { text: ": ", strong: false },
+        ];
+        group.data.forEach((run, i) => {
+          if (i > 0) parts.push({ text: " ", strong: false });
+          if (run.count === 1) {
+            parts.push({ text: run.emoji, strong: false, emoji: true });
+          } else {
+            parts.push(
+              ...eventText(
+                "events_display.emoji_run",
+                { emoji: run.emoji, count: run.count },
+                [],
+                "emoji",
+              ),
+            );
+          }
+        });
+        return {
+          description: parts.map((part) => part.text).join(""),
+          parts,
+        };
+      },
+      {
+        type: MessageType.CHAT,
+        icon: "emoji",
+        highlight: true,
+        minor: sender.type() !== PlayerType.Human,
+        focusID: sender.smallID(),
+      },
+    );
+  }
+
   onUnitIncomingEvent(event: UnitIncomingUpdate) {
     const myPlayer = this.game.myPlayer();
 
@@ -1245,6 +1663,14 @@ export class EventsDisplay extends LitElement implements Controller {
     }
 
     const unitView = this.game.unit(event.unitID);
+    if (
+      unitView &&
+      event.message === "events_display.naval_invasion_inbound" &&
+      event.messageType === MessageType.NAVAL_INVASION_INBOUND
+    ) {
+      this.addNavalInvasion(unitView, event.message);
+      return;
+    }
     const countKey = INBOUND_MISSILE_COUNT_KEYS[event.message];
     if (unitView && countKey) {
       this.addInboundMissile(
@@ -1277,6 +1703,40 @@ export class EventsDisplay extends LitElement implements Controller {
       createdAt: this.game.ticks(),
       unitView: unitView,
     });
+  }
+
+  // The boats one sender sends at me close together share one row that
+  // counts them and adds up their troops, and stays while one of them is at
+  // sea. One boat keeps its own sentence. It stays important.
+  private addNavalInvasion(boat: UnitView, messageKey: string) {
+    const sender = boat.owner();
+    const name = sender.displayName();
+    this.addToGroup<NavalInvasions>(
+      groupKey(messageKey, sender.smallID()),
+      () => ({ boats: [], troops: 0 }),
+      (invasions) => {
+        invasions.boats.push(boat);
+        // A replay's boats read their troops from its own records.
+        invasions.troops += asNumber(boat.troops());
+      },
+      (group) => {
+        const troops = renderTroops(group.data.troops);
+        const line =
+          group.count === 1
+            ? sentence(messageKey, { name, troops }, ["name", "troops"])
+            : sentence(
+                "events_display.naval_invasion_inbound_count",
+                { name, count: group.count, troops },
+                ["name", "troops"],
+              );
+        return { ...line, unitView: boat };
+      },
+      {
+        type: MessageType.NAVAL_INVASION_INBOUND,
+        unsafeDescription: false,
+        highlight: true,
+      },
+    );
   }
 
   private getEventDescription(

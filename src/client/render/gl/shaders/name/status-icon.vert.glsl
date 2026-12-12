@@ -13,6 +13,7 @@ uniform mat3  uCamera;
 uniform float uTime;
 uniform float uLerpSpeed;
 uniform float uCullThreshold;
+uniform float uTargetFloor;   // smallest line height of a targeted plate (>= uCullThreshold)
 uniform float uNameScaleFactor;
 uniform float uNameScaleCap;
 uniform float uFontSize;
@@ -41,7 +42,7 @@ flat out float vAllianceFraction; // 0 = no drain effect, >0 = active drain
 flat out vec2 vFadedUV0;         // top-left UV of faded alliance cell
 flat out vec2 vFadedUV1;         // bottom-right UV of faded alliance cell
 flat out float vFlashAlpha;      // traitor flash opacity (1.0 = fully visible)
-flat out float vOutline;         // 1.0 = alliance icon, draw a dark outline
+flat out float vOutline;         // 1.0 = alliance or target icon, draw a dark outline
 flat out float vDecay;           // 1.0 = doomsday skull is DECAYING -> tint red
 out float vHoverAlpha;
 
@@ -161,10 +162,10 @@ void main() {
   float screenSize  = nameWorldScale * uFontBase * cameraScale;
   // Targeted players' icons (incl. the crosshair) stay visible at any zoom,
   // boosted in lockstep with name.vert.glsl so the layout stays aligned.
-  if (statusFlag[5] > 0.5 && screenSize < uCullThreshold) {
-    float boost = uCullThreshold / screenSize;
+  if (statusFlag[5] > 0.5 && screenSize < uTargetFloor) {
+    float boost = uTargetFloor / screenSize;
     nameWorldScale *= boost;
-    screenSize = uCullThreshold;
+    screenSize = uTargetFloor;
   }
   if (screenSize < uCullThreshold) {
     gl_Position = vec4(0.0);
@@ -227,15 +228,16 @@ void main() {
     atlasIdx = 11; // blue verified check
   }
 
-  // Only the alliance icon (slot 3) gets the dark outline.
-  vOutline = (iconSlot == 3) ? 1.0 : 0.0;
+  // The alliance icon (slot 3) and the target mark (slot 5) get the dark
+  // outline: the red mark otherwise vanishes over red territory.
+  vOutline = (iconSlot == 3 || iconSlot == 5) ? 1.0 : 0.0;
 
   // Fade the status row along with the rest of the name plate when the cursor
   // is over any part of it. Hit test runs on the CPU (NamePass).
   vHoverAlpha = (uFadeOwnerID > 0.0 && pd4.z == uFadeOwnerID)
     ? uHoverFadeAlpha : 1.0;
 
-  // Dark-outline margin: grow the alliance icon's quad outward into the cell's
+  // Dark-outline margin: grow an outlined icon's quad outward into the cell's
   // transparent padding so the outline halo isn't clipped at the quad edge.
   // The icon content keeps its size; only the quad's bounding box grows. Other
   // icons keep marginWorld = 0 and render pixel-identically.

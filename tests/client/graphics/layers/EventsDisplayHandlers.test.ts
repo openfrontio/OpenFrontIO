@@ -509,21 +509,24 @@ describe("EventsDisplay handlers", () => {
       ]);
     });
 
-    it("still shows one line per naval invasion", () => {
-      launch(
-        10,
-        stranger,
-        "events_display.naval_invasion_inbound",
-        MessageType.NAVAL_INVASION_INBOUND,
-      );
-      launch(
-        11,
-        stranger,
-        "events_display.naval_invasion_inbound",
-        MessageType.NAVAL_INVASION_INBOUND,
-      );
+    it("counts naval invasions on one line per sender, apart from bombs", () => {
+      const naval = (unitID: number, owner: unknown) =>
+        launch(
+          unitID,
+          owner,
+          "events_display.naval_invasion_inbound",
+          MessageType.NAVAL_INVASION_INBOUND,
+        );
+      naval(10, stranger);
+      launch(11);
+      naval(12, stranger);
+      naval(13, friend);
 
-      expect(events()).toHaveLength(2);
+      expect(descriptions()).toEqual([
+        'events_display.naval_invasion_inbound_count {"name":"Stranger","count":2,"troops":"10000"}',
+        'events_display.atom_bomb_inbound {"name":"Stranger"}',
+        'events_display.naval_invasion_inbound {"name":"Friend","troops":"5000"}',
+      ]);
     });
   });
 

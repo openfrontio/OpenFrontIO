@@ -7,6 +7,7 @@ import { EventBus } from "@openfront/shared/EventBus";
 import { describe, expect, test, vi } from "vitest";
 import type { UnitDisplay } from "../../src/client/hud/layers/UnitDisplay";
 import "../../src/client/hud/layers/UnitDisplay";
+import { TutorialHighlightEvent } from "../../src/client/hud/Tutorial";
 import {
   ConfirmGhostStructureEvent,
   FORWARDED_TOUCH_CLICK,
@@ -1973,35 +1974,140 @@ describe("what a build tile holds", () => {
     }
   });
 
-  test("a unit I cannot pick dims its icon and count, never its key", async () => {
-    // The city is armed and too dear, the factory is ready, the warship and
-    // the atom bomb are locked (no port, no silo).
-    const { display } = makeDisplay(UnitType.City);
+  test("a unit I cannot pick dims what its tile holds as one, the lock too", async () => {
+    // The factory is ready, the city too dear, the warship and the atom bomb
+    // are locked (no port, no silo).
+    const { display } = makeDisplay();
     try {
       await own(display, 999n);
+      const content = (unit: string) =>
+        part(display, unit, "[data-unit-content]");
+      const tileOf = (unit: string) =>
+        part(display, unit, '[role="button"]') ?? null;
+      expect(tileOf("factory")?.dataset.buildState).toBe("ready");
+      expect(tileOf("city")?.dataset.buildState).toBe("poor");
+      expect(tileOf("warship")?.dataset.buildState).toBe("locked");
 
-      expect(
-        display.querySelector<HTMLElement>(
-          '[data-unit="city"] > [role="button"]',
-        )?.dataset.buildState,
-      ).toBe("poor");
-      expect(classes(icon(display, "city"))).toContain("opacity-50");
-      expect(classes(part(display, "city", "[data-unit-count]"))).toContain(
-        "opacity-50",
-      );
-      expect(classes(icon(display, "warship"))).toContain("opacity-30");
-      expect(classes(icon(display, "atom_bomb"))).toContain("opacity-30");
-      expect(classes(icon(display, "factory")).join(" ")).not.toMatch(
-        /opacity-/,
-      );
-      for (const unit of ["city", "factory", "warship", "atom_bomb"]) {
-        expect(classes(key(display, unit)).join(" ")).not.toMatch(/opacity-/);
-        expect(classes(key(display, unit))).toContain("text-white/60");
+      // Every part sits in the tile's one content group, the lock included.
+      for (const unit of ["city", "factory"]) {
+        for (const sel of [
+          "of-icon:not([data-unit-lock])",
+          ".unit-display-hotkey",
+          "[data-unit-count]",
+        ]) {
+          expect(part(display, unit, sel)?.parentElement).toBe(content(unit));
+        }
       }
-      // Nor the lock, which says why.
+      expect(part(display, "warship", "[data-unit-lock]")?.parentElement).toBe(
+        content("warship"),
+      );
+
+      // The parts look the same whether the unit is ready or not: the dim is
+      // the group's, not each part's.
+      for (const sel of [
+        "of-icon:not([data-unit-lock])",
+        ".unit-display-hotkey",
+        "[data-unit-count]",
+      ]) {
+        expect(classes(part(display, "city", sel))).toEqual(
+          classes(part(display, "factory", sel)),
+        );
+      }
+      // Ready, poor and locked each draw their group differently, and two
+      // tiles in the same state alike.
+      const ready = classes(content("factory")).join(" ");
+      const poor = classes(content("city")).join(" ");
+      const locked = classes(content("warship")).join(" ");
+      expect(new Set([ready, poor, locked]).size).toBe(3);
+      expect(classes(content("atom_bomb")).join(" ")).toBe(locked);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("a ready tile is drawn apart from one I cannot pick, and the armed one apart from both", async () => {
+    const { display } = makeDisplay(UnitType.Port);
+    try {
+      await own(display, 999n);
+      const tileClasses = (unit: string) =>
+        classes(part(display, unit, '[role="button"]')).join(" ");
+      // City too dear, factory ready, port armed.
+      expect(part(display, "port", '[role="button"]')?.ariaPressed).toBe(
+        "true",
+      );
       expect(
-        classes(part(display, "warship", "[data-unit-lock]")).join(" "),
-      ).not.toMatch(/opacity-/);
+        new Set([
+          tileClasses("city"),
+          tileClasses("factory"),
+          tileClasses("port"),
+        ]).size,
+      ).toBe(3);
+      // A locked tile keeps the edge of a poor one: only its content dims more.
+      expect(tileClasses("warship")).toBe(tileClasses("city"));
+
+      // The dim lives on the content alone, never on the tile, which would
+      // fade its edge: an armed tile is framed the same whatever its state,
+      // while its content still dims.
+      const content = (unit: string) =>
+        classes(part(display, unit, "[data-unit-content]")).join(" ");
+      const armedReady = tileClasses("port");
+      const readyContent = content("port");
+      for (const [unit, unitType] of [
+        ["city", UnitType.City],
+        ["warship", UnitType.Warship],
+      ] as const) {
+        display.uiState.ghostStructure = unitType;
+        display.requestUpdate();
+        await display.updateComplete;
+        expect(part(display, unit, '[role="button"]')?.ariaPressed).toBe(
+          "true",
+        );
+        expect(tileClasses(unit)).toBe(armedReady);
+        expect(content(unit)).not.toBe(readyContent);
+      }
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("a 0 count is shown and follows its tile like any count", async () => {
+    const { display } = makeDisplay();
+    try {
+      await own(display, 999n);
+      const count = (unit: string) => part(display, unit, "[data-unit-count]");
+      // No city and no factory yet: both show 0, ready or not.
+      expect(count("factory")?.textContent?.trim()).toBe("0");
+      expect(count("city")?.textContent?.trim()).toBe("0");
+
+      // A 0 is drawn like a 3.
+      const zero = classes(count("factory"));
+      (display as any)._factories = 3;
+      display.requestUpdate();
+      await display.updateComplete;
+      expect(count("factory")?.textContent?.trim()).toBe("3");
+      expect(classes(count("factory"))).toEqual(zero);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("the tutorial highlight lands on the tile it names, whatever its state", async () => {
+    const { display, eventBus } = makeDisplay();
+    try {
+      await own(display, 999n);
+      eventBus.emit(new TutorialHighlightEvent("city"));
+      await display.updateComplete;
+
+      const highlighted = display.querySelectorAll(".tutorial-highlight");
+      expect(highlighted).toHaveLength(1);
+      expect(highlighted[0]).toBe(part(display, "city", '[role="button"]'));
+      expect(highlighted[0].getAttribute("data-build-state")).toBe("poor");
+
+      eventBus.emit(new TutorialHighlightEvent("factory"));
+      await display.updateComplete;
+      const ready = display.querySelectorAll(".tutorial-highlight");
+      expect(ready).toHaveLength(1);
+      expect(ready[0].getAttribute("data-build-state")).toBe("ready");
     } finally {
       display.remove();
     }

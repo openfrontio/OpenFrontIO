@@ -13,6 +13,7 @@ uniform mat3  uCamera;
 uniform float uTime;
 uniform float uLerpSpeed;
 uniform float uCullThreshold;
+uniform float uTargetFloor;   // smallest line height of a targeted plate (>= uCullThreshold)
 uniform float uNameScaleFactor;
 uniform float uNameScaleCap;
 uniform float uFontSize;        // atlas reference font size (same as name shader's uFontSize)
@@ -90,10 +91,10 @@ void main() {
   // Targeted players' flag/emoji stay visible at any zoom, boosted in
   // lockstep with name.vert.glsl so the row stays aligned and centered.
   if (texelFetch(uPlayerData, ivec2(6, playerIdx), 0).y > 0.5 &&
-      screenSize < uCullThreshold) {
-    float boost = uCullThreshold / screenSize;
+      screenSize < uTargetFloor) {
+    float boost = uTargetFloor / screenSize;
     nameWorldScale *= boost;
-    screenSize = uCullThreshold;
+    screenSize = uTargetFloor;
   }
   if (screenSize < uCullThreshold) {
     gl_Position = vec4(0.0);
