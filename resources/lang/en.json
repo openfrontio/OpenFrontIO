@@ -939,6 +939,8 @@
     "game_ended": "This game has ended.",
     "game_not_found": "Game not found.",
     "game_started": "The game already started without you.",
+    "host_closed_lobby": "This lobby was closed by the host.",
+    "host_ended_match": "The match is over. Thanks for playing!",
     "internal_error": "The server hit an internal error.",
     "invalid_clan": "The selected clan is no longer valid.",
     "invalid_message": "The server couldn't read your join request.",

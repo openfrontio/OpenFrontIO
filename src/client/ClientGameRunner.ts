@@ -17,6 +17,7 @@ import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { TerrainMapData } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { findClosestBy } from "@openfront/engine-lib/Util";
+import { CloseReason } from "@openfront/shared/CloseCodes";
 import {
   EventBus,
   type EventConstructor,
@@ -530,6 +531,42 @@ export function joinLobby(
                 composed: true,
               }),
             );
+          },
+        );
+      } else if (message.error === CloseReason.HostClosedLobby) {
+        lobbyStopped = true;
+        if (prestarted) tabAttention.release();
+        transport.leaveGame();
+        void showInGameAlert(translateText(CloseReason.HostClosedLobby)).then(
+          () => {
+            document.dispatchEvent(
+              new CustomEvent("leave-lobby", {
+                detail: { lobby: lobbyConfig.gameID, cause: "host-closed" },
+                bubbles: true,
+                composed: true,
+              }),
+            );
+          },
+        );
+      } else if (message.error === CloseReason.HostEndedMatch) {
+        // Handles HostEndedMatch arriving during the async createClientGame()
+        // loading window after "start", before ClientGameRunner.start() replaces onmessage.
+        lobbyStopped = true;
+        if (prestarted) tabAttention.release();
+        transport.leaveGame();
+        void showInGameAlert(translateText(CloseReason.HostEndedMatch)).then(
+          () => {
+            if (prestarted || currentGameRunner !== null) {
+              exitGame();
+            } else {
+              document.dispatchEvent(
+                new CustomEvent("leave-lobby", {
+                  detail: { lobby: lobbyConfig.gameID, cause: "host-ended" },
+                  bubbles: true,
+                  composed: true,
+                }),
+              );
+            }
           },
         );
       } else if (message.error === "kick_reason.match_cancelled") {
@@ -1182,6 +1219,7 @@ export class ClientGameRunner {
   private isActive = false;
   private hasStarted = false;
   private isStopped = false;
+  private endedByHost = false;
 
   private turnsSeen = 0;
   // True from a (re)join request until the server's start message answers it.
@@ -1254,6 +1292,7 @@ export class ClientGameRunner {
    * (when the player is not alive or doesn't exist)
    */
   public shouldPreventWindowClose(): boolean {
+    if (this.isStopped || this.endedByHost) return false;
     // Show confirmation dialog if player is alive in the game
     return !!this.myPlayer?.isAlive();
   }
@@ -1429,15 +1468,27 @@ export class ClientGameRunner {
         );
       }
       if (message.type === "error") {
-        showErrorModal(
-          message.error,
-          message.message,
-          this.lobby.gameID,
-          this.clientID,
-          true,
-          false,
-          "error_modal.connection_error",
-        );
+        if (
+          message.error === CloseReason.HostEndedMatch ||
+          message.error === CloseReason.HostClosedLobby
+        ) {
+          this.endedByHost = true;
+          this.transport.leaveGame();
+          this.clearHealthAndConnectionMonitors();
+          void showInGameAlert(translateText(message.error)).then(() => {
+            exitGame();
+          });
+        } else {
+          showErrorModal(
+            message.error,
+            message.message,
+            this.lobby.gameID,
+            this.clientID,
+            true,
+            false,
+            "error_modal.connection_error",
+          );
+        }
       }
       if (message.type === "pong") {
         const now = performance.now();
@@ -1528,6 +1579,23 @@ export class ClientGameRunner {
     }
   }
 
+  private clearHealthAndConnectionMonitors(): void {
+    if (this.healthTimer !== null) clearInterval(this.healthTimer);
+    this.healthTimer = null;
+    if (this.connectionCheckTimeout !== null) {
+      clearTimeout(this.connectionCheckTimeout);
+      this.connectionCheckTimeout = null;
+    }
+    if (this.connectionCheckInterval !== null) {
+      clearInterval(this.connectionCheckInterval);
+      this.connectionCheckInterval = null;
+    }
+    document.removeEventListener("visibilitychange", this.updateHealth);
+    this.healthIndicators?.remove();
+    this.healthIndicators = null;
+    this.health.reset(performance.now());
+  }
+
   // releaseTabAttention is false when disposing a runner for a lobby that was
   // already left: its flash (if any) isn't this runner's to clear anymore.
   public stop(releaseTabAttention: boolean = true) {
@@ -1540,20 +1608,11 @@ export class ClientGameRunner {
       clearSavedLooks();
       setGameInProgress(false);
     }
-    if (this.healthTimer !== null) clearInterval(this.healthTimer);
-    this.healthTimer = null;
-    if (this.connectionCheckTimeout !== null) {
-      clearTimeout(this.connectionCheckTimeout);
-      this.connectionCheckTimeout = null;
-    }
+    this.clearHealthAndConnectionMonitors();
     for (const unsub of this.eventUnsubscribers) {
       unsub();
     }
     this.eventUnsubscribers = [];
-    document.removeEventListener("visibilitychange", this.updateHealth);
-    this.healthIndicators?.remove();
-    this.healthIndicators = null;
-    this.health.reset(performance.now());
     this.soundManager.dispose();
     this.graphicsListenerAbort?.abort();
     // Detach the input handler's window/canvas listeners and its EventBus
@@ -1573,10 +1632,6 @@ export class ClientGameRunner {
     this.isActive = false;
     this.metrics?.stop();
     this.transport.leaveGame();
-    if (this.connectionCheckInterval) {
-      clearInterval(this.connectionCheckInterval);
-      this.connectionCheckInterval = null;
-    }
     if (this.goToPlayerTimeout) {
       clearTimeout(this.goToPlayerTimeout);
       this.goToPlayerTimeout = null;
