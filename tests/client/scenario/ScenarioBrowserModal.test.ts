@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   reportScenario: vi.fn(),
   downloadVersionDocument: vi.fn(),
   createScenario: vi.fn(),
+  saveScenarioDocument: vi.fn(),
 }));
 vi.mock(
   "../../../src/client/scenario/ScenariosApi",
@@ -492,6 +493,28 @@ describe("<scenario-browser-modal>", () => {
       });
       expect(takeNewDraft("Remix12345")?.doc).toBe(doc);
       expect(location.hash).toBe("#scenario-editor=Remix12345");
+      // The editor saves it as it opens.
+      expect(api.saveScenarioDocument).not.toHaveBeenCalled();
+    });
+
+    it("saves a remix that finishes after the detail closed", async () => {
+      const doc = newScenarioDocument("Scenario 1", 100, 100);
+      let download!: (d: typeof doc) => void;
+      api.getPublishedScenario.mockResolvedValue(detailOf(1));
+      api.downloadVersionDocument.mockReturnValue(
+        new Promise((r) => (download = r)),
+      );
+      api.createScenario.mockResolvedValue({ id: "Remix12345" });
+      api.saveScenarioDocument.mockResolvedValue({ id: "Remix12345" });
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      await click(el, "[data-remix]");
+      await click(el, 'button[aria-label="common.back"]');
+      download(doc);
+      await flush();
+
+      expect(api.saveScenarioDocument).toHaveBeenCalledWith("Remix12345", doc);
+      expect(location.hash).not.toContain("scenario-editor");
     });
 
     it("says when a remix fails, and stays", async () => {

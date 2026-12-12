@@ -25,6 +25,7 @@ import {
   listPublishedScenarios,
   reportScenario,
   SCENARIO_REPORT_REASONS,
+  saveScenarioDocument,
   type ScenarioDetail,
   type ScenarioListQuery,
   type ScenarioReportReason,
@@ -363,6 +364,12 @@ export class ScenarioBrowserModal extends BaseModal {
       handOffNewDraft({ id: created.id, doc });
       if (current() && this.isModalOpen) {
         window.location.hash = scenarioEditorHash(created.id);
+      } else {
+        // No editor opens it to save it, so a reload would leave it blank.
+        const saved = await saveScenarioDocument(created.id, doc);
+        if (typeof saved === "string") {
+          console.warn("scenario browser: saving the remix failed:", saved);
+        }
       }
     } catch (e) {
       console.error("scenario browser: remixing failed:", e);
