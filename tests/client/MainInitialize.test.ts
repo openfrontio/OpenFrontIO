@@ -105,6 +105,7 @@ vi.mock("../../src/client/AdGatekeeper", () => ({
     stop: vi.fn(),
     canShowAds: false,
     whenClear: () => () => {},
+    subscribe: () => () => {},
   },
 }));
 

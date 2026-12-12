@@ -32,6 +32,14 @@ const CLIENT_VERSION_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 // The events this client sends, with their own fields (the API's
 // ClientEventSchemas).
 export type AnalyticsEvent =
+  | {
+      event: "session_start";
+      entry: string;
+      first_session?: boolean;
+      adblock?: boolean;
+      ad_free?: boolean;
+    }
+  | { event: "session_end"; seconds: number }
   | { event: "shop_open"; source: StoreOpenSource }
   | {
       event: "item_impression" | "item_click";
@@ -116,6 +124,7 @@ export class EventTracker {
   // dropped if that fails too.
   private retrying: QueuedEvent[] = [];
   private readonly interval: ReturnType<typeof setInterval>;
+  private readonly hideListeners: (() => void)[] = [];
 
   constructor(deps: EventTrackerDeps = {}) {
     this.send = deps.send ?? sendEvents;
@@ -124,10 +133,25 @@ export class EventTracker {
     document.addEventListener("visibilitychange", this.onVisibility);
   }
 
-  private readonly onPageHide = () => this.flush();
+  private readonly onPageHide = () => this.hidden();
   private readonly onVisibility = () => {
-    if (document.visibilityState === "hidden") this.flush();
+    if (document.visibilityState === "hidden") this.hidden();
   };
+
+  // Runs `fn` each time the page is hidden or closed, just before that flush,
+  // so what it tracks goes out with it.
+  onHide(fn: () => void): () => void {
+    this.hideListeners.push(fn);
+    return () => {
+      const i = this.hideListeners.indexOf(fn);
+      if (i !== -1) this.hideListeners.splice(i, 1);
+    };
+  }
+
+  private hidden(): void {
+    for (const fn of this.hideListeners) fn();
+    this.flush();
+  }
 
   track(event: AnalyticsEvent): void {
     this.queue.push({
