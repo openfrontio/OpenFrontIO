@@ -550,7 +550,7 @@
     "panel_funds": "{troops} troupes · {caps} caps",
     "panel_funds_failed": "Impossible de charger les troupes.",
     "panel_funds_loading": "Chargement des troupes…",
-    "panel_history_paused": "Mis en pause pendant votre inactivité.",
+    "panel_history_paused": "Mis en pause pendant que vous consultez l'historique.",
     "panel_maintenance": "La capture de territoire, les bateaux et les achats de troupes sont mis en pause lors de la maintenance.",
     "panel_no_clan": "Rejoignez un clan pour commencer à capturer des territoires.",
     "panel_officers_only": "Seuls le Chef de Clan et les Officiers de {tag} peuvent capturer des pixels.",
