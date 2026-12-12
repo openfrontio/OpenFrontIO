@@ -44,12 +44,18 @@ describe("TradeShipExecution", () => {
       units: vi.fn(() => [dstPort]),
       unitCount: vi.fn(() => 1),
       id: vi.fn(() => 1),
+      smallID: vi.fn(() => 1),
       clientID: vi.fn(() => 1),
       canTrade: vi.fn(() => true),
+      isOnSameTeam: vi.fn(() => false),
+      allianceWith: vi.fn(() => null),
     } as any;
 
     dstOwner = {
       id: vi.fn(() => 2),
+      smallID: vi.fn(() => 2),
+      isOnSameTeam: vi.fn(() => false),
+      allianceWith: vi.fn(() => null),
       addGold: vi.fn(),
       addTradeGold: vi.fn(),
       addPiracyGold: vi.fn(),

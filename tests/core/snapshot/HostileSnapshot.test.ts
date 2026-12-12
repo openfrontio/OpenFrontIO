@@ -276,6 +276,39 @@ describe("hostile snapshots: core state", () => {
     );
   });
 
+  test("alliance trade history that recordAllianceEnd can't leave", async () => {
+    const pair = (lo: number, hi: number) => (lo << 12) | hi;
+    const valid = f.root();
+    valid.game.d.allianceTradeHistory = [
+      [pair(1, 2), 99_999, 0],
+      [pair(2, 3), 0, 1],
+    ];
+    await restoreTestGame(encodeSnapshotValue(valid), f.map);
+    for (const history of [
+      [[pair(2, 1), 0, 0]],
+      [[pair(1, 1), 0, 0]],
+      [[pair(0, 1), 0, 0]],
+      [[pair(1, 99), 0, 0]],
+      [
+        [pair(1, 2), 0, 0],
+        [pair(1, 2), 0, 0],
+      ],
+      [
+        [pair(1, 3), 0, 0],
+        [pair(1, 2), 0, 0],
+      ],
+      [[pair(1, 2), -1, 0]],
+      [[pair(1, 2), 0, -1]],
+      [[pair(1, 2), 0, 1_000_000]],
+    ]) {
+      await expectRejected(
+        f,
+        (r) => (r.game.d.allianceTradeHistory = history),
+        /invalid alliance trade history/,
+      );
+    }
+  });
+
   test("alliance requests to oneself, to an ally, or twice", async () => {
     const pending = (r: Root) =>
       r.allianceRequests[r.game.d.allianceRequests[0]].d;

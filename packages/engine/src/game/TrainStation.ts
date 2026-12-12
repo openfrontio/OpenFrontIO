@@ -31,12 +31,16 @@ class TradeStationStopHandler implements TrainStopHandler {
   ): void {
     const stationOwner = station.unit.owner();
     const trainOwner = trainExecution.owner();
+    const relation = rel(trainOwner, stationOwner);
     const gold = mg
       .config()
       .trainGold(
-        rel(trainOwner, stationOwner),
+        relation,
         trainExecution.tradeStopsVisited(),
         trainOwner,
+        relation === "ally"
+          ? mg.allianceTradeMultiplier(trainOwner, stationOwner, "train")
+          : 1,
       );
     // Share revenue with the station owner if it's not the current player
     if (trainOwner !== stationOwner) {
