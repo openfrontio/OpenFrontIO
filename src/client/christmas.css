@@ -1,0 +1,1436 @@
+/* Classic Christmas Homepage Theme for OpenFront */
+
+/*
+  Crucial Constraint: This file ONLY contains decorative styling overrides
+  (colors, shadows, backgrounds, filters, and non-layout pseudo-elements).
+  It MUST NOT alter structural layout, padding, margin, or sizing.
+*/
+
+:root {
+  --xmas-evergreen: #166534;
+  --xmas-evergreen-bright: #15803d;
+  --xmas-evergreen-dark: #14532d;
+  --xmas-red: #991b1b;
+  --xmas-red-bright: #b91c1c;
+  --xmas-red-dark: #7f1d1d;
+  --xmas-gold: #fbbf24;
+  --xmas-gold-deep: #d97706;
+  --xmas-snow: #f8fafc;
+  --xmas-pine-surface: rgba(10, 26, 22, 0.92);
+  --xmas-pine-border: rgba(248, 250, 252, 0.14);
+  --xmas-sleigh-svg: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjAgMzYiIHdpZHRoPSIxNjAiIGhlaWdodD0iMzYiPjxwYXRoIGQ9Ik02LDI5IFEyMiwzMSAzNiwyNyBMNDAsMjQgTTEyLDI2IEwzNCwyNiBMMzgsMTYgTDI4LDE2IEwyNCwyMSBMMTIsMjEgWiIgZmlsbD0iI2UyZThmMCIgc3Ryb2tlPSIjZjhmYWZjIiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIxNSIgcj0iMy4yIiBmaWxsPSIjZjhmYWZjIi8+PHBhdGggZD0iTTE3LDEzIEwyMSw4IEwyNCwxMyBaIiBmaWxsPSIjZWY0NDQ0Ii8+PGNpcmNsZSBjeD0iMjEiIGN5PSI4IiByPSIxLjIiIGZpbGw9IiNmZmZmZmYiLz48cGF0aCBkPSJNMzYsMTggUTcyLDIyIDE0MCwxNyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJyZ2JhKDI0OCwyNTAsMjUyLDAuNTUpIiBzdHJva2Utd2lkdGg9IjAuOSIvPjxwYXRoIGQ9Ik02NiwyNCBMNjksMTggTDc1LDE4IEw3OCwxMyBMODEsMTQgTDc5LDE5IEw4MiwyNCBNNjksMTggTDY2LDI0IE03NSwxOCBMNzQsMjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2UyZThmMCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNOTgsMjIgTDEwMSwxNiBMMTA3LDE2IEwxMTAsMTEgTDExMywxMiBMMTExLDE3IEwxMTQsMjIgTTEwMSwxNiBMOTgsMjIgTTEwNywxNiBMMTA2LDIyIiBmaWxsPSJub25lIiBzdHJva2U9IiNlMmU4ZjAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEzMCwyMCBMMTMzLDE0IEwxMzksMTQgTDE0Miw5IEwxNDUsMTAgTDE0MywxNSBMMTQ2LDIwIE0xMzMsMTQgTDEzMCwyMCBNMTM5LDE0IEwxMzgsMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y4ZmFmYyIgc3Ryb2tlLXdpZHRoPSIyLjEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xNDIsOSBMMTQwLDUgTTE0Miw5IEwxNDQsNSBNMTEwLDExIEwxMDgsNyBNNzgsMTMgTDc2LDkiIHN0cm9rZT0iI2UyZThmMCIgc3Ryb2tlLXdpZHRoPSIxLjEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjE0Ni41IiBjeT0iMTAuNSIgcj0iMS42IiBmaWxsPSIjZWY0NDQ0Ii8+PC9zdmc+");
+  --xmas-gift-svg: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyOCAyOCIgd2lkdGg9IjI4IiBoZWlnaHQ9IjI4Ij48cmVjdCB4PSI0IiB5PSIxMSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0IiByeD0iMi41IiBmaWxsPSIjZGMyNjI2IiBzdHJva2U9IiM3ZjFkMWQiIHN0cm9rZS13aWR0aD0iMS4yIi8+PHJlY3QgeD0iMyIgeT0iOCIgd2lkdGg9IjIyIiBoZWlnaHQ9IjUiIHJ4PSIxLjUiIGZpbGw9IiNlZjQ0NDQiIHN0cm9rZT0iIzdmMWQxZCIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48cmVjdCB4PSIxMi4yIiB5PSI4IiB3aWR0aD0iMy42IiBoZWlnaHQ9IjE3IiBmaWxsPSIjZmJiZjI0Ii8+PHJlY3QgeD0iMy41IiB5PSIxMy41IiB3aWR0aD0iMjEiIGhlaWdodD0iMyIgZmlsbD0iI2ZiYmYyNCIvPjxwYXRoIGQ9Ik0xNCw4IEMxMCwzIDYsNSA5LDggWiIgZmlsbD0iI2ZiYmYyNCIgc3Ryb2tlPSIjYjQ1MzA5IiBzdHJva2Utd2lkdGg9IjAuOSIvPjxwYXRoIGQ9Ik0xNCw4IEMxOCwzIDIyLDUgMTksOCBaIiBmaWxsPSIjZmJiZjI0IiBzdHJva2U9IiNiNDUzMDkiIHN0cm9rZS13aWR0aD0iMC45Ii8+PGNpcmNsZSBjeD0iMTQiIGN5PSI4IiByPSIxLjgiIGZpbGw9IiNmZGUwNDciLz48L3N2Zz4=");
+  --xmas-lights-classic-a: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgNTAiIHdpZHRoPSI2NDAiIGhlaWdodD0iNTAiPjxwYXRoIGQ9Ik0wLDcgUTgwLDIxIDE2MCw3IFQzMjAsNyBUNDgwLDcgVDY0MCw3IiBmaWxsPSJub25lIiBzdHJva2U9IiMxYTJiMjIiIHN0cm9rZS13aWR0aD0iMiIvPjxjaXJjbGUgY3g9IjIwIiBjeT0iMjEuMSIgcj0iMTEiIGZpbGw9InJnYmEoMjM5LDY4LDY4LDAuNDUpIi8+PHJlY3QgeD0iMTcuNSIgeT0iMTAuMSIgd2lkdGg9IjUiIGhlaWdodD0iNCIgcng9IjEiIGZpbGw9IiMxZjI5MzciLz48ZWxsaXBzZSBjeD0iMjAiIGN5PSIyMC4xIiByeD0iNC41IiByeT0iNyIgZmlsbD0iI2VmNDQ0NCIvPjxlbGxpcHNlIGN4PSIxOC43IiBjeT0iMTguMSIgcng9IjEuNCIgcnk9IjMiIGZpbGw9IiNmY2E1YTUiIG9wYWNpdHk9IjAuODgiLz48Y2lyY2xlIGN4PSIxMDAiIGN5PSIyNC42IiByPSIxMSIgZmlsbD0icmdiYSgzNCwxOTcsOTQsMC40NSkiLz48cmVjdCB4PSI5Ny41IiB5PSIxMy42IiB3aWR0aD0iNSIgaGVpZ2h0PSI0IiByeD0iMSIgZmlsbD0iIzFmMjkzNyIvPjxlbGxpcHNlIGN4PSIxMDAiIGN5PSIyMy42IiByeD0iNC41IiByeT0iNyIgZmlsbD0iIzIyYzU1ZSIvPjxlbGxpcHNlIGN4PSI5OC43IiBjeT0iMjEuNiIgcng9IjEuNCIgcnk9IjMiIGZpbGw9IiM4NmVmYWMiIG9wYWNpdHk9IjAuODgiLz48Y2lyY2xlIGN4PSIxODAiIGN5PSIyMS4xIiByPSIxMSIgZmlsbD0icmdiYSgyMzksNjgsNjgsMC40NSkiLz48cmVjdCB4PSIxNzcuNSIgeT0iMTAuMSIgd2lkdGg9IjUiIGhlaWdodD0iNCIgcng9IjEiIGZpbGw9IiMxZjI5MzciLz48ZWxsaXBzZSBjeD0iMTgwIiBjeT0iMjAuMSIgcng9IjQuNSIgcnk9IjciIGZpbGw9IiNlZjQ0NDQiLz48ZWxsaXBzZSBjeD0iMTc4LjciIGN5PSIxOC4xIiByeD0iMS40IiByeT0iMyIgZmlsbD0iI2ZjYTVhNSIgb3BhY2l0eT0iMC44OCIvPjxjaXJjbGUgY3g9IjI2MCIgY3k9IjI0LjYiIHI9IjExIiBmaWxsPSJyZ2JhKDM0LDE5Nyw5NCwwLjQ1KSIvPjxyZWN0IHg9IjI1Ny41IiB5PSIxMy42IiB3aWR0aD0iNSIgaGVpZ2h0PSI0IiByeD0iMSIgZmlsbD0iIzFmMjkzNyIvPjxlbGxpcHNlIGN4PSIyNjAiIGN5PSIyMy42IiByeD0iNC41IiByeT0iNyIgZmlsbD0iIzIyYzU1ZSIvPjxlbGxpcHNlIGN4PSIyNTguNyIgY3k9IjIxLjYiIHJ4PSIxLjQiIHJ5PSIzIiBmaWxsPSIjODZlZmFjIiBvcGFjaXR5PSIwLjg4Ii8+PGNpcmNsZSBjeD0iMzQwIiBjeT0iMjEuMSIgcj0iMTEiIGZpbGw9InJnYmEoMjM5LDY4LDY4LDAuNDUpIi8+PHJlY3QgeD0iMzM3LjUiIHk9IjEwLjEiIHdpZHRoPSI1IiBoZWlnaHQ9IjQiIHJ4PSIxIiBmaWxsPSIjMWYyOTM3Ii8+PGVsbGlwc2UgY3g9IjM0MCIgY3k9IjIwLjEiIHJ4PSI0LjUiIHJ5PSI3IiBmaWxsPSIjZWY0NDQ0Ii8+PGVsbGlwc2UgY3g9IjMzOC43IiBjeT0iMTguMSIgcng9IjEuNCIgcnk9IjMiIGZpbGw9IiNmY2E1YTUiIG9wYWNpdHk9IjAuODgiLz48Y2lyY2xlIGN4PSI0MjAiIGN5PSIyNC42IiByPSIxMSIgZmlsbD0icmdiYSgzNCwxOTcsOTQsMC40NSkiLz48cmVjdCB4PSI0MTcuNSIgeT0iMTMuNiIgd2lkdGg9IjUiIGhlaWdodD0iNCIgcng9IjEiIGZpbGw9IiMxZjI5MzciLz48ZWxsaXBzZSBjeD0iNDIwIiBjeT0iMjMuNiIgcng9IjQuNSIgcnk9IjciIGZpbGw9IiMyMmM1NWUiLz48ZWxsaXBzZSBjeD0iNDE4LjciIGN5PSIyMS42IiByeD0iMS40IiByeT0iMyIgZmlsbD0iIzg2ZWZhYyIgb3BhY2l0eT0iMC44OCIvPjxjaXJjbGUgY3g9IjUwMCIgY3k9IjIxLjEiIHI9IjExIiBmaWxsPSJyZ2JhKDIzOSw2OCw2OCwwLjQ1KSIvPjxyZWN0IHg9IjQ5Ny41IiB5PSIxMC4xIiB3aWR0aD0iNSIgaGVpZ2h0PSI0IiByeD0iMSIgZmlsbD0iIzFmMjkzNyIvPjxlbGxpcHNlIGN4PSI1MDAiIGN5PSIyMC4xIiByeD0iNC41IiByeT0iNyIgZmlsbD0iI2VmNDQ0NCIvPjxlbGxpcHNlIGN4PSI0OTguNyIgY3k9IjE4LjEiIHJ4PSIxLjQiIHJ5PSIzIiBmaWxsPSIjZmNhNWE1IiBvcGFjaXR5PSIwLjg4Ii8+PGNpcmNsZSBjeD0iNTgwIiBjeT0iMjQuNiIgcj0iMTEiIGZpbGw9InJnYmEoMzQsMTk3LDk0LDAuNDUpIi8+PHJlY3QgeD0iNTc3LjUiIHk9IjEzLjYiIHdpZHRoPSI1IiBoZWlnaHQ9IjQiIHJ4PSIxIiBmaWxsPSIjMWYyOTM3Ii8+PGVsbGlwc2UgY3g9IjU4MCIgY3k9IjIzLjYiIHJ4PSI0LjUiIHJ5PSI3IiBmaWxsPSIjMjJjNTVlIi8+PGVsbGlwc2UgY3g9IjU3OC43IiBjeT0iMjEuNiIgcng9IjEuNCIgcnk9IjMiIGZpbGw9IiM4NmVmYWMiIG9wYWNpdHk9IjAuODgiLz48L3N2Zz4=");
+  --xmas-lights-classic-b: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgNTAiIHdpZHRoPSI2NDAiIGhlaWdodD0iNTAiPjxjaXJjbGUgY3g9IjYwIiBjeT0iMjQuNiIgcj0iMTEiIGZpbGw9InJnYmEoMjUxLDE5MSwzNiwwLjQ1KSIvPjxyZWN0IHg9IjU3LjUiIHk9IjEzLjYiIHdpZHRoPSI1IiBoZWlnaHQ9IjQiIHJ4PSIxIiBmaWxsPSIjMWYyOTM3Ii8+PGVsbGlwc2UgY3g9IjYwIiBjeT0iMjMuNiIgcng9IjQuNSIgcnk9IjciIGZpbGw9IiNmYmJmMjQiLz48ZWxsaXBzZSBjeD0iNTguNyIgY3k9IjIxLjYiIHJ4PSIxLjQiIHJ5PSIzIiBmaWxsPSIjZmVmM2M3IiBvcGFjaXR5PSIwLjg4Ii8+PGNpcmNsZSBjeD0iMTQwIiBjeT0iMjEuMSIgcj0iMTEiIGZpbGw9InJnYmEoMTg2LDIzMCwyNTMsMC40NSkiLz48cmVjdCB4PSIxMzcuNSIgeT0iMTAuMSIgd2lkdGg9IjUiIGhlaWdodD0iNCIgcng9IjEiIGZpbGw9IiMxZjI5MzciLz48ZWxsaXBzZSBjeD0iMTQwIiBjeT0iMjAuMSIgcng9IjQuNSIgcnk9IjciIGZpbGw9IiNmOGZhZmMiLz48ZWxsaXBzZSBjeD0iMTM4LjciIGN5PSIxOC4xIiByeD0iMS40IiByeT0iMyIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC44OCIvPjxjaXJjbGUgY3g9IjIyMCIgY3k9IjI0LjYiIHI9IjExIiBmaWxsPSJyZ2JhKDI1MSwxOTEsMzYsMC40NSkiLz48cmVjdCB4PSIyMTcuNSIgeT0iMTMuNiIgd2lkdGg9IjUiIGhlaWdodD0iNCIgcng9IjEiIGZpbGw9IiMxZjI5MzciLz48ZWxsaXBzZSBjeD0iMjIwIiBjeT0iMjMuNiIgcng9IjQuNSIgcnk9IjciIGZpbGw9IiNmYmJmMjQiLz48ZWxsaXBzZSBjeD0iMjE4LjciIGN5PSIyMS42IiByeD0iMS40IiByeT0iMyIgZmlsbD0iI2ZlZjNjNyIgb3BhY2l0eT0iMC44OCIvPjxjaXJjbGUgY3g9IjMwMCIgY3k9IjIxLjEiIHI9IjExIiBmaWxsPSJyZ2JhKDE4NiwyMzAsMjUzLDAuNDUpIi8+PHJlY3QgeD0iMjk3LjUiIHk9IjEwLjEiIHdpZHRoPSI1IiBoZWlnaHQ9IjQiIHJ4PSIxIiBmaWxsPSIjMWYyOTM3Ii8+PGVsbGlwc2UgY3g9IjMwMCIgY3k9IjIwLjEiIHJ4PSI0LjUiIHJ5PSI3IiBmaWxsPSIjZjhmYWZjIi8+PGVsbGlwc2UgY3g9IjI5OC43IiBjeT0iMTguMSIgcng9IjEuNCIgcnk9IjMiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuODgiLz48Y2lyY2xlIGN4PSIzODAiIGN5PSIyNC42IiByPSIxMSIgZmlsbD0icmdiYSgyNTEsMTkxLDM2LDAuNDUpIi8+PHJlY3QgeD0iMzc3LjUiIHk9IjEzLjYiIHdpZHRoPSI1IiBoZWlnaHQ9IjQiIHJ4PSIxIiBmaWxsPSIjMWYyOTM3Ii8+PGVsbGlwc2UgY3g9IjM4MCIgY3k9IjIzLjYiIHJ4PSI0LjUiIHJ5PSI3IiBmaWxsPSIjZmJiZjI0Ii8+PGVsbGlwc2UgY3g9IjM3OC43IiBjeT0iMjEuNiIgcng9IjEuNCIgcnk9IjMiIGZpbGw9IiNmZWYzYzciIG9wYWNpdHk9IjAuODgiLz48Y2lyY2xlIGN4PSI0NjAiIGN5PSIyMS4xIiByPSIxMSIgZmlsbD0icmdiYSgxODYsMjMwLDI1MywwLjQ1KSIvPjxyZWN0IHg9IjQ1Ny41IiB5PSIxMC4xIiB3aWR0aD0iNSIgaGVpZ2h0PSI0IiByeD0iMSIgZmlsbD0iIzFmMjkzNyIvPjxlbGxpcHNlIGN4PSI0NjAiIGN5PSIyMC4xIiByeD0iNC41IiByeT0iNyIgZmlsbD0iI2Y4ZmFmYyIvPjxlbGxpcHNlIGN4PSI0NTguNyIgY3k9IjE4LjEiIHJ4PSIxLjQiIHJ5PSIzIiBmaWxsPSIjZmZmZmZmIiBvcGFjaXR5PSIwLjg4Ii8+PGNpcmNsZSBjeD0iNTQwIiBjeT0iMjQuNiIgcj0iMTEiIGZpbGw9InJnYmEoMjUxLDE5MSwzNiwwLjQ1KSIvPjxyZWN0IHg9IjUzNy41IiB5PSIxMy42IiB3aWR0aD0iNSIgaGVpZ2h0PSI0IiByeD0iMSIgZmlsbD0iIzFmMjkzNyIvPjxlbGxpcHNlIGN4PSI1NDAiIGN5PSIyMy42IiByeD0iNC41IiByeT0iNyIgZmlsbD0iI2ZiYmYyNCIvPjxlbGxpcHNlIGN4PSI1MzguNyIgY3k9IjIxLjYiIHJ4PSIxLjQiIHJ5PSIzIiBmaWxsPSIjZmVmM2M3IiBvcGFjaXR5PSIwLjg4Ii8+PGNpcmNsZSBjeD0iNjIwIiBjeT0iMjEuMSIgcj0iMTEiIGZpbGw9InJnYmEoMTg2LDIzMCwyNTMsMC40NSkiLz48cmVjdCB4PSI2MTcuNSIgeT0iMTAuMSIgd2lkdGg9IjUiIGhlaWdodD0iNCIgcng9IjEiIGZpbGw9IiMxZjI5MzciLz48ZWxsaXBzZSBjeD0iNjIwIiBjeT0iMjAuMSIgcng9IjQuNSIgcnk9IjciIGZpbGw9IiNmOGZhZmMiLz48ZWxsaXBzZSBjeD0iNjE4LjciIGN5PSIxOC4xIiByeD0iMS40IiByeT0iMyIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC44OCIvPjwvc3ZnPg==");
+  --xmas-icicles-only: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NjAgMjYiIHdpZHRoPSI1NjAiIGhlaWdodD0iMjYiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iaWNlIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI2YwZjlmZiIgc3RvcC1vcGFjaXR5PSIwLjg4Ii8+PHN0b3Agb2Zmc2V0PSI1NSUiIHN0b3AtY29sb3I9IiNiYWU2ZmQiIHN0b3Atb3BhY2l0eT0iMC42NSIvPjxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzdkZDNmYyIgc3RvcC1vcGFjaXR5PSIwLjM1Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjU2MCIgaGVpZ2h0PSIzIiBmaWxsPSJyZ2JhKDI0MCwyNDksMjU1LDAuOCkiLz48cG9seWdvbiBwb2ludHM9IjAsMCA4LDAgNC4wLDEwIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjEsMCAzLjQsMCA0LjAsMTAiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjE0LDAgMjYsMCAyMC4wLDIyIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjE1LDAgMTkuMCwwIDIwLjAsMjIiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjMwLDAgMzksMCAzNC41LDE0IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjMxLDAgMzMuOCwwIDM0LjUsMTQiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjQ2LDAgNTksMCA1Mi41LDI1IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjQ3LDAgNTEuNSwwIDUyLjUsMjUiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjY2LDAgNzQsMCA3MC4wLDExIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjY3LDAgNjkuNCwwIDcwLjAsMTEiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjgyLDAgOTMsMCA4Ny41LDE5IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjgzLDAgODYuNiwwIDg3LjUsMTkiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjEwMCwwIDEwOSwwIDEwNC41LDEzIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjEwMSwwIDEwMy44LDAgMTA0LjUsMTMiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjExOCwwIDEzMSwwIDEyNC41LDI0IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjExOSwwIDEyMy41LDAgMTI0LjUsMjQiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjEzOCwwIDE0NiwwIDE0Mi4wLDEwIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjEzOSwwIDE0MS40LDAgMTQyLjAsMTAiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjE1NCwwIDE2NiwwIDE2MC4wLDIwIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjE1NSwwIDE1OS4wLDAgMTYwLjAsMjAiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjE3NCwwIDE4NCwwIDE3OS4wLDE0IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjE3NSwwIDE3OC4yLDAgMTc5LjAsMTQiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjE5MiwwIDIwNCwwIDE5OC4wLDIzIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjE5MywwIDE5Ny4wLDAgMTk4LjAsMjMiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjIxMiwwIDIyMCwwIDIxNi4wLDEyIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjIxMywwIDIxNS40LDAgMjE2LjAsMTIiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjIzMCwwIDI0NCwwIDIzNy4wLDI1IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjIzMSwwIDIzNS45LDAgMjM3LjAsMjUiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjI1MiwwIDI2MSwwIDI1Ni41LDEzIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjI1MywwIDI1NS44LDAgMjU2LjUsMTMiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjI3MCwwIDI4MSwwIDI3NS41LDE5IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjI3MSwwIDI3NC42LDAgMjc1LjUsMTkiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjI4OCwwIDI5NiwwIDI5Mi4wLDExIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjI4OSwwIDI5MS40LDAgMjkyLjAsMTEiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjMwNCwwIDMxNywwIDMxMC41LDI0IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjMwNSwwIDMwOS41LDAgMzEwLjUsMjQiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjMyNCwwIDMzMywwIDMyOC41LDE0IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjMyNSwwIDMyNy44LDAgMzI4LjUsMTQiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjM0MiwwIDM1NCwwIDM0OC4wLDIxIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjM0MywwIDM0Ny4wLDAgMzQ4LjAsMjEiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjM2MiwwIDM3MCwwIDM2Ni4wLDEwIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjM2MywwIDM2NS40LDAgMzY2LjAsMTAiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjM3OCwwIDM5MSwwIDM4NC41LDI1IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjM3OSwwIDM4My41LDAgMzg0LjUsMjUiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjM5OCwwIDQwNywwIDQwMi41LDEzIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjM5OSwwIDQwMS44LDAgNDAyLjUsMTMiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjQxNiwwIDQyNywwIDQyMS41LDE4IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjQxNywwIDQyMC42LDAgNDIxLjUsMTgiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjQzNCwwIDQ0MiwwIDQzOC4wLDEyIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjQzNSwwIDQzNy40LDAgNDM4LjAsMTIiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjQ1MiwwIDQ2NCwwIDQ1OC4wLDIzIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjQ1MywwIDQ1Ny4wLDAgNDU4LjAsMjMiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjQ3MiwwIDQ4MiwwIDQ3Ny4wLDE0IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjQ3MywwIDQ3Ni4yLDAgNDc3LjAsMTQiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjQ5MCwwIDUwMywwIDQ5Ni41LDI1IiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjQ5MSwwIDQ5NS41LDAgNDk2LjUsMjUiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjUxMCwwIDUxOCwwIDUxNC4wLDExIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjUxMSwwIDUxMy40LDAgNTE0LjAsMTEiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjUyNiwwIDUzOCwwIDUzMi4wLDIwIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjUyNywwIDUzMS4wLDAgNTMyLjAsMjAiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjU0NCwwIDU1MywwIDU0OC41LDEzIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjU0NSwwIDU0Ny44LDAgNTQ4LjUsMTMiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48cG9seWdvbiBwb2ludHM9IjU1NCwwIDU2MCwwIDU1Ny4wLDEwIiBmaWxsPSJ1cmwoI2ljZSkiLz48cG9seWdvbiBwb2ludHM9IjU1NSwwIDU1Ni41LDAgNTU3LjAsMTAiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40NSkiLz48L3N2Zz4=");
+  --xmas-footer-snow: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3MjAgNTIiIHdpZHRoPSI3MjAiIGhlaWdodD0iNTIiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0ic25vd2JhbmsiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjZmZmZmZmIi8+PHN0b3Agb2Zmc2V0PSI1NSUiIHN0b3AtY29sb3I9IiNlMGYyZmUiLz48c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiNiYWU2ZmQiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0iZmljZSIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNlMGYyZmUiIHN0b3Atb3BhY2l0eT0iMC44Ii8+PHN0b3Agb2Zmc2V0PSI2MCUiIHN0b3AtY29sb3I9IiM3ZGQzZmMiIHN0b3Atb3BhY2l0eT0iMC41Ii8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMzhiZGY4IiBzdG9wLW9wYWNpdHk9IjAuMiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwb2x5Z29uIHBvaW50cz0iMTgsMjQgMjgsMjQgMjMuMCw0NCIgZmlsbD0idXJsKCNmaWNlKSIvPjxwb2x5Z29uIHBvaW50cz0iMTksMjQgMjIuMCwyNCAyMy4wLDQ0IiBmaWxsPSJyZ2JhKDI1NSwyNTUsMjU1LDAuNCkiLz48cG9seWdvbiBwb2ludHM9IjU0LDI0IDYyLDI0IDU4LjAsMzkiIGZpbGw9InVybCgjZmljZSkiLz48cG9seWdvbiBwb2ludHM9IjU1LDI0IDU3LjIsMjQgNTguMCwzOSIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjQpIi8+PHBvbHlnb24gcG9pbnRzPSI5OCwyNCAxMDksMjQgMTAzLjUsNDgiIGZpbGw9InVybCgjZmljZSkiLz48cG9seWdvbiBwb2ludHM9Ijk5LDI0IDEwMi40LDI0IDEwMy41LDQ4IiBmaWxsPSJyZ2JhKDI1NSwyNTUsMjU1LDAuNCkiLz48cG9seWdvbiBwb2ludHM9IjE0NiwyNCAxNTUsMjQgMTUwLjUsNDEiIGZpbGw9InVybCgjZmljZSkiLz48cG9seWdvbiBwb2ludHM9IjE0NywyNCAxNDkuNiwyNCAxNTAuNSw0MSIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjQpIi8+PHBvbHlnb24gcG9pbnRzPSIxOTYsMjQgMjA2LDI0IDIwMS4wLDQ2IiBmaWxsPSJ1cmwoI2ZpY2UpIi8+PHBvbHlnb24gcG9pbnRzPSIxOTcsMjQgMjAwLjAsMjQgMjAxLjAsNDYiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40KSIvPjxwb2x5Z29uIHBvaW50cz0iMjQ4LDI0IDI1NiwyNCAyNTIuMCwzOCIgZmlsbD0idXJsKCNmaWNlKSIvPjxwb2x5Z29uIHBvaW50cz0iMjQ5LDI0IDI1MS4yLDI0IDI1Mi4wLDM4IiBmaWxsPSJyZ2JhKDI1NSwyNTUsMjU1LDAuNCkiLz48cG9seWdvbiBwb2ludHM9IjI5OCwyNCAzMTAsMjQgMzA0LjAsNDkiIGZpbGw9InVybCgjZmljZSkiLz48cG9seWdvbiBwb2ludHM9IjI5OSwyNCAzMDIuOCwyNCAzMDQuMCw0OSIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjQpIi8+PHBvbHlnb24gcG9pbnRzPSIzNTIsMjQgMzYxLDI0IDM1Ni41LDQyIiBmaWxsPSJ1cmwoI2ZpY2UpIi8+PHBvbHlnb24gcG9pbnRzPSIzNTMsMjQgMzU1LjYsMjQgMzU2LjUsNDIiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40KSIvPjxwb2x5Z29uIHBvaW50cz0iNDA0LDI0IDQxNCwyNCA0MDkuMCw0NSIgZmlsbD0idXJsKCNmaWNlKSIvPjxwb2x5Z29uIHBvaW50cz0iNDA1LDI0IDQwOC4wLDI0IDQwOS4wLDQ1IiBmaWxsPSJyZ2JhKDI1NSwyNTUsMjU1LDAuNCkiLz48cG9seWdvbiBwb2ludHM9IjQ1OCwyNCA0NjYsMjQgNDYyLjAsMzkiIGZpbGw9InVybCgjZmljZSkiLz48cG9seWdvbiBwb2ludHM9IjQ1OSwyNCA0NjEuMiwyNCA0NjIuMCwzOSIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjQpIi8+PHBvbHlnb24gcG9pbnRzPSI1MTAsMjQgNTIxLDI0IDUxNS41LDQ4IiBmaWxsPSJ1cmwoI2ZpY2UpIi8+PHBvbHlnb24gcG9pbnRzPSI1MTEsMjQgNTE0LjQsMjQgNTE1LjUsNDgiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40KSIvPjxwb2x5Z29uIHBvaW50cz0iNTY0LDI0IDU3MywyNCA1NjguNSw0MSIgZmlsbD0idXJsKCNmaWNlKSIvPjxwb2x5Z29uIHBvaW50cz0iNTY1LDI0IDU2Ny42LDI0IDU2OC41LDQxIiBmaWxsPSJyZ2JhKDI1NSwyNTUsMjU1LDAuNCkiLz48cG9seWdvbiBwb2ludHM9IjYxNiwyNCA2MjYsMjQgNjIxLjAsNDYiIGZpbGw9InVybCgjZmljZSkiLz48cG9seWdvbiBwb2ludHM9IjYxNywyNCA2MjAuMCwyNCA2MjEuMCw0NiIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjQpIi8+PHBvbHlnb24gcG9pbnRzPSI2NjgsMjQgNjc2LDI0IDY3Mi4wLDQwIiBmaWxsPSJ1cmwoI2ZpY2UpIi8+PHBvbHlnb24gcG9pbnRzPSI2NjksMjQgNjcxLjIsMjQgNjcyLjAsNDAiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40KSIvPjxwb2x5Z29uIHBvaW50cz0iNzAyLDI0IDcxMSwyNCA3MDYuNSw0NCIgZmlsbD0idXJsKCNmaWNlKSIvPjxwb2x5Z29uIHBvaW50cz0iNzAzLDI0IDcwNS42LDI0IDcwNi41LDQ0IiBmaWxsPSJyZ2JhKDI1NSwyNTUsMjU1LDAuNCkiLz48cGF0aCBkPSJNMCwxNCBDNjAsNCAxMjAsMjAgMTgwLDEyIEMyNDAsNCAzMDAsMTkgMzYwLDExIEM0MjAsMyA0ODAsMTggNTQwLDEyIEM2MDAsNiA2NjAsMjIgNzIwLDE0IEw3MjAsMjYgUTcwMiwzNCA2ODQsMjYgUTY2NiwzNSA2NDgsMjYgUTYzMCwzMyA2MTIsMjYgUTU5NCwzNiA1NzYsMjYgUTU1OCwzMyA1NDAsMjYgUTUyMiwzNSA1MDQsMjYgUTQ4NiwzMyA0NjgsMjYgUTQ1MCwzNiA0MzIsMjYgUTQxNCwzNCAzOTYsMjYgUTM3OCwzNSAzNjAsMjYgUTM0MiwzMyAzMjQsMjYgUTMwNiwzNiAyODgsMjYgUTI3MCwzNCAyNTIsMjYgUTIzNCwzNSAyMTYsMjYgUTE5OCwzMyAxODAsMjYgUTE2MiwzNiAxNDQsMjYgUTEyNiwzNCAxMDgsMjYgUTkwLDM1IDcyLDI2IFE1NCwzMyAzNiwyNiBRMTgsMzUgMCwyNiBaIiBmaWxsPSJ1cmwoI3Nub3diYW5rKSIvPjwvc3ZnPg==");
+}
+
+/* Base theme token overrides for homepage & non-in-game <o-modal> Shadow DOMs */
+body.christmas-theme:not(.in-game),
+body.christmas-theme:not(.in-game)
+  o-modal:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ) {
+  --color-malibu-blue: #15803d;
+  --color-aquarius: #16a34a;
+  --color-bright-blue: #15803d;
+  --shadow-malibu-blue: 0 0 10px rgba(21, 128, 61, 0.25);
+  --shadow-malibu-blue-soft: 0 0 8px rgba(21, 128, 61, 0.2);
+  --shadow-malibu-blue-strong: 0 0 14px rgba(21, 128, 61, 0.35);
+  --shadow-malibu-blue-pill: 0 0 6px rgba(21, 128, 61, 0.28);
+  --shadow-malibu-blue-ring-sm: 0 0 0 4px rgba(21, 128, 61, 0.22);
+  --shadow-malibu-blue-ring-lg: 0 0 0 6px rgba(21, 128, 61, 0.3);
+  --shadow-action-card-hover:
+    0 0 0 1px rgba(251, 191, 36, 0.45), 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+:host-context(body.christmas-theme:not(.in-game)) {
+  --color-malibu-blue: #15803d;
+  --color-aquarius: #16a34a;
+  --color-bright-blue: #15803d;
+  --shadow-malibu-blue: 0 0 10px rgba(21, 128, 61, 0.25);
+  --shadow-malibu-blue-soft: 0 0 8px rgba(21, 128, 61, 0.2);
+  --shadow-malibu-blue-strong: 0 0 14px rgba(21, 128, 61, 0.35);
+  --shadow-malibu-blue-pill: 0 0 6px rgba(21, 128, 61, 0.28);
+  --shadow-malibu-blue-ring-sm: 0 0 0 4px rgba(21, 128, 61, 0.22);
+  --shadow-malibu-blue-ring-lg: 0 0 0 6px rgba(21, 128, 61, 0.3);
+  --shadow-action-card-hover:
+    0 0 0 1px rgba(251, 191, 36, 0.45), 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+/* --- Homepage Background --- */
+body.christmas-theme:not(.in-game) {
+  background-color: #071410 !important;
+}
+
+body.christmas-theme:not(.in-game) #background-layer {
+  filter: hue-rotate(-35deg) saturate(1.25) brightness(0.65) contrast(1.08) !important;
+}
+
+body.christmas-theme:not(.in-game) #hex-grid::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      circle at 15% 15%,
+      rgba(22, 101, 52, 0.26) 0%,
+      transparent 45%
+    ),
+    radial-gradient(
+      circle at 85% 15%,
+      rgba(185, 28, 28, 0.2) 0%,
+      transparent 45%
+    ),
+    radial-gradient(
+      circle at center,
+      transparent 38%,
+      rgba(5, 18, 14, 0.72) 100%
+    );
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* --- Navigation Bars (Desktop & Mobile) & Homepage Footer --- */
+body.christmas-theme:not(.in-game) desktop-nav-bar nav,
+body.christmas-theme:not(.in-game) desktop-nav-bar > div,
+body.christmas-theme:not(.in-game) mobile-nav-bar,
+body.christmas-theme:not(.in-game) #sidebar-menu,
+body.christmas-theme:not(.in-game) play-page > div > div.fixed.bg-surface,
+body.christmas-theme:not(.in-game) page-footer footer {
+  background-color: var(--xmas-pine-surface) !important;
+  border-color: var(--xmas-pine-border) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.65) !important;
+}
+
+/* Left nav links: bright high-contrast festive red, with warm gold hover/active */
+body.christmas-theme:not(.in-game)
+  desktop-nav-bar
+  .nav-menu-item:not(nav-account-menu *),
+body.christmas-theme:not(.in-game)
+  mobile-nav-bar
+  .nav-menu-item:not(nav-account-menu *) {
+  color: #ff8585 !important;
+}
+
+body.christmas-theme:not(.in-game)
+  desktop-nav-bar
+  .nav-menu-item:not(nav-account-menu *):hover,
+body.christmas-theme:not(.in-game)
+  desktop-nav-bar
+  .nav-menu-item:not(nav-account-menu *).active,
+body.christmas-theme:not(.in-game)
+  mobile-nav-bar
+  .nav-menu-item:not(nav-account-menu *):hover,
+body.christmas-theme:not(.in-game)
+  mobile-nav-bar
+  .nav-menu-item:not(nav-account-menu *).active {
+  color: var(--xmas-gold) !important;
+  filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.45)) !important;
+}
+
+/* Nav Bar Logo Image (Diagonal Candy-Cane Red / White / Green Christmas Pattern) */
+body.christmas-theme:not(.in-game) desktop-nav-bar img[src*="OpenFrontLogo"],
+body.christmas-theme:not(.in-game) mobile-nav-bar img[src*="OpenFrontLogo"],
+body.christmas-theme:not(.in-game)
+  play-page
+  div.fixed
+  img[src*="OpenFrontLogo"] {
+  object-fit: none !important;
+  object-position: -9999px -9999px !important;
+  background: repeating-linear-gradient(
+    135deg,
+    #ef4444 0px,
+    #ef4444 10px,
+    #ffffff 10px,
+    #ffffff 18px,
+    #22c55e 18px,
+    #22c55e 26px,
+    #ffffff 26px,
+    #ffffff 34px
+  ) !important;
+  -webkit-mask-image: url("../../proprietary/images/OpenFrontLogo.svg") !important;
+  mask-image: url("../../proprietary/images/OpenFrontLogo.svg") !important;
+  -webkit-mask-size: contain !important;
+  mask-size: contain !important;
+  -webkit-mask-repeat: no-repeat !important;
+  mask-repeat: no-repeat !important;
+  -webkit-mask-position: center !important;
+  mask-position: center !important;
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35)) !important;
+  animation: xmas-candy-shimmer 6s linear infinite;
+}
+
+body.christmas-theme:not(.in-game)
+  desktop-nav-bar
+  img[src*="OpenFrontLogo"]:hover,
+body.christmas-theme:not(.in-game)
+  mobile-nav-bar
+  img[src*="OpenFrontLogo"]:hover,
+body.christmas-theme:not(.in-game)
+  play-page
+  div.fixed
+  img[src*="OpenFrontLogo"]:hover {
+  animation-duration: 2.2s;
+  filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.5)) brightness(1.08) !important;
+}
+
+@keyframes xmas-candy-shimmer {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 48.08px 0;
+  }
+}
+
+:where(:root.reduce-motion) img[src*="OpenFrontLogo"] {
+  animation: none !important;
+}
+
+body.christmas-theme:not(.in-game) .l-header__highlightText {
+  color: var(--xmas-gold) !important;
+  text-shadow: 0 0 6px rgba(251, 191, 36, 0.35);
+}
+
+body.christmas-theme:not(.in-game) #nav-account-avatar,
+body.christmas-theme:not(.in-game) [data-account-avatar] {
+  filter: none !important;
+  animation: none !important;
+}
+
+/* Right-side top bar controls (release notes/notifications through Sign in): snow-white, warm gold on hover */
+body.christmas-theme:not(.in-game) desktop-nav-bar nav-utility-icons button,
+body.christmas-theme:not(.in-game) desktop-nav-bar nav-utility-icons svg,
+body.christmas-theme:not(.in-game) desktop-nav-bar nav-account-menu button,
+body.christmas-theme:not(.in-game)
+  desktop-nav-bar
+  nav-account-menu
+  .nav-menu-item,
+body.christmas-theme:not(.in-game) play-page div.fixed nav-utility-icons button,
+body.christmas-theme:not(.in-game) play-page div.fixed nav-utility-icons svg,
+body.christmas-theme:not(.in-game) play-page div.fixed nav-account-menu button,
+body.christmas-theme:not(.in-game)
+  play-page
+  div.fixed
+  nav-account-menu
+  .nav-menu-item {
+  color: var(--xmas-snow) !important;
+}
+
+body.christmas-theme:not(.in-game) #nav-account-button:hover,
+body.christmas-theme:not(.in-game) #nav-account-button:hover svg,
+body.christmas-theme:not(.in-game) nav-account-menu button:hover,
+body.christmas-theme:not(.in-game) nav-account-menu .nav-menu-item:hover,
+body.christmas-theme:not(.in-game) nav-utility-icons button:hover,
+body.christmas-theme:not(.in-game) nav-utility-icons button:hover svg,
+body.christmas-theme:not(.in-game) #hamburger-btn:hover {
+  color: var(--xmas-gold) !important;
+}
+
+/* Nav Account & Notifications Dropdown Menu */
+body.christmas-theme:not(.in-game) [role="menu"] {
+  background-color: var(--xmas-pine-surface) !important;
+  border-color: var(--xmas-pine-border) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75) !important;
+  backdrop-filter: blur(12px) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  [role="menu"]
+  button[role="menuitem"]:hover:not([class*="text-red"]) {
+  background-color: rgba(21, 128, 61, 0.25) !important;
+  color: var(--xmas-snow) !important;
+}
+
+/* Footer Links & Language Selector */
+body.christmas-theme:not(.in-game) page-footer footer a:hover {
+  color: var(--xmas-gold) !important;
+}
+
+/* --- Classic Christmas Button Palette (Homepage & Non-In-Game Modals) --- */
+/* Primary Action Button - Solo & Primary Modal Buttons (Evergreen / Forest Green) */
+body.christmas-theme:not(.in-game)
+  button.bg-malibu-blue:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  button.bg-aquarius:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  button.bg-bright-blue:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  button.bg-blue-600:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  .btn-primary:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game) #play-btn {
+  background-color: var(--xmas-evergreen) !important;
+  background-image: linear-gradient(
+    180deg,
+    #15803d 0%,
+    #14532d 100%
+  ) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.35),
+    0 0 8px rgba(21, 128, 61, 0.25) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  button.bg-malibu-blue:hover:not(:disabled):not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  button.bg-aquarius:hover:not(:disabled):not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  button.bg-bright-blue:hover:not(:disabled):not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  button.bg-blue-600:hover:not(:disabled):not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  .btn-primary:hover:not(:disabled):not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game) #play-btn:hover:not(:disabled) {
+  background-color: var(--xmas-evergreen-bright) !important;
+  background-image: linear-gradient(
+    180deg,
+    #16a34a 0%,
+    #166534 100%
+  ) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 14px rgba(0, 0, 0, 0.4),
+    0 0 10px rgba(251, 191, 36, 0.25) !important;
+}
+
+/* Keep disabled primary buttons muted gray */
+body.christmas-theme:not(.in-game)
+  button.bg-malibu-blue:disabled:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ) {
+  background-color: #4b5563 !important;
+  background-image: none !important;
+  color: #d1d5db !important;
+  box-shadow: none !important;
+}
+
+/* Secondary Action Buttons - Create Lobby, Ranked, Join (Festive Red & Snow-White)
+   Scoped strictly to .grid-cols-3 so LobbyCard map cards keep their native #0a1628 water color! */
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button.bg-surface {
+  background-color: #dc2626 !important;
+  background-image: linear-gradient(
+    180deg,
+    #ef4444 0%,
+    #dc2626 100%
+  ) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 12px rgba(0, 0, 0, 0.45) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button.bg-surface:hover:not(:disabled) {
+  background-color: #ef4444 !important;
+  background-image: linear-gradient(
+    180deg,
+    #f87171 0%,
+    #ef4444 100%
+  ) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 0 1px rgba(251, 191, 36, 0.55),
+    0 6px 16px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Tutorial & Warning Buttons - Warm Gold/Amber with Crisp White Text */
+body.christmas-theme:not(.in-game) game-mode-selector button.bg-cyber-yellow,
+body.christmas-theme:not(.in-game)
+  button.bg-cyber-yellow:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ) {
+  background-color: #b45309 !important;
+  background-image: linear-gradient(
+    180deg,
+    #d97706 0%,
+    #b45309 100%
+  ) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 4px 12px rgba(180, 83, 9, 0.35) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  button.bg-cyber-yellow:hover:not(:disabled),
+body.christmas-theme:not(.in-game)
+  button.bg-cyber-yellow:hover:not(:disabled):not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ) {
+  background-color: #d97706 !important;
+  background-image: linear-gradient(
+    180deg,
+    #f59e0b 0%,
+    #d97706 100%
+  ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 4px 14px rgba(217, 119, 6, 0.45) !important;
+}
+
+/* Map Card Modifier/Settings & Countdown Pills (Festive Red; map water #0a1628 untouched) */
+body.christmas-theme:not(.in-game) button.group.bg-surface span.bg-malibu-blue {
+  background-color: var(--xmas-red-bright) !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Upcoming / See all Heading Button */
+body.christmas-theme:not(.in-game) game-mode-selector h2 > button {
+  border-color: rgba(248, 250, 252, 0.16) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  h2
+  > button:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.55) !important;
+  background-color: rgba(22, 101, 52, 0.25) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  h2
+  > button
+  span.bg-malibu-blue {
+  background-color: var(--xmas-red-bright) !important;
+  color: #ffffff !important;
+}
+
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  h2
+  > button:hover:not(:disabled)
+  span.bg-malibu-blue {
+  background-color: #dc2626 !important;
+}
+
+/* Homepage <o-button> Secondary & Ghost variants */
+body.christmas-theme:not(.in-game)
+  o-button:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  )
+  button.bg-gray-700 {
+  background-color: #1f3a2e !important;
+  color: #f8fafc !important;
+}
+
+body.christmas-theme:not(.in-game)
+  o-button:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  )
+  button.bg-gray-700:hover:not(:disabled) {
+  background-color: #274a3b !important;
+}
+
+/* --- Mini Santa Hats Worn on Homepage Action Button Corners (~50% smaller, Zero Layout Shift) --- */
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .flex-\[2\]
+  > button.bg-malibu-blue,
+body.christmas-theme:not(.in-game) game-mode-selector button.bg-cyber-yellow,
+body.christmas-theme:not(.in-game) game-mode-selector .grid-cols-3 > button {
+  z-index: 1;
+}
+
+/* Top-right Santa hat: Solo, Tutorial, Create Lobby */
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .flex-\[2\]
+  > button.bg-malibu-blue::after,
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  button.bg-cyber-yellow::after,
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button:first-child::before {
+  content: "";
+  display: block;
+  position: absolute;
+  top: -8px;
+  right: -3px;
+  width: 18px;
+  height: 18px;
+  background-image: url("../../resources/images/christmas-santa-hat.png");
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  transform: rotate(-4deg);
+  pointer-events: none;
+  z-index: 2;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+
+/* Top-left Santa hat (mirrored to avoid right-side badges/locks): Ranked, Join Lobby */
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button:nth-child(2)::after,
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button:nth-child(3)::after {
+  content: "";
+  display: block;
+  position: absolute;
+  top: -8px;
+  left: -3px;
+  width: 18px;
+  height: 18px;
+  background-image: url("../../resources/images/christmas-santa-hat.png");
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  transform: scaleX(-1) rotate(-4deg);
+  pointer-events: none;
+  z-index: 2;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+
+@media (min-width: 640px) {
+  body.christmas-theme:not(.in-game)
+    game-mode-selector
+    .flex-\[2\]
+    > button.bg-malibu-blue::after,
+  body.christmas-theme:not(.in-game)
+    game-mode-selector
+    button.bg-cyber-yellow::after,
+  body.christmas-theme:not(.in-game)
+    game-mode-selector
+    .grid-cols-3
+    > button:first-child::before {
+    top: -9px;
+    right: -4px;
+    width: 22px;
+    height: 22px;
+  }
+
+  body.christmas-theme:not(.in-game)
+    game-mode-selector
+    .grid-cols-3
+    > button:nth-child(2)::after,
+  body.christmas-theme:not(.in-game)
+    game-mode-selector
+    .grid-cols-3
+    > button:nth-child(3)::after {
+    top: -9px;
+    left: -4px;
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* --- Candy Cane on Create Lobby Top-Left Corner (Zero Layout Shift) --- */
+body.christmas-theme:not(.in-game)
+  game-mode-selector
+  .grid-cols-3
+  > button:first-child::after {
+  content: "";
+  display: block;
+  position: absolute;
+  top: -9px;
+  left: -6px;
+  width: 26px;
+  height: 26px;
+  background-image: url("../../resources/images/christmas-candy-cane.png");
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  pointer-events: none;
+  z-index: 2;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+
+@media (min-width: 640px) {
+  body.christmas-theme:not(.in-game)
+    game-mode-selector
+    .grid-cols-3
+    > button:first-child::after {
+    top: -11px;
+    left: -8px;
+    width: 30px;
+    height: 30px;
+  }
+}
+
+/* --- News Banner & Streaming Now (Homepage) --- */
+body.christmas-theme:not(.in-game) news-box > div,
+body.christmas-theme:not(.in-game) streaming-now > div {
+  background-color: var(--xmas-pine-surface) !important;
+  border-color: var(--xmas-pine-border) !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.55) !important;
+  backdrop-filter: blur(8px) !important;
+}
+
+body.christmas-theme:not(.in-game) news-box a:hover,
+body.christmas-theme:not(.in-game) news-box .text-xs a,
+body.christmas-theme:not(.in-game) news-modal a,
+body.christmas-theme:not(.in-game)
+  streaming-now
+  a:hover
+  .group-hover\:text-blue-300 {
+  color: var(--xmas-gold) !important;
+}
+
+/* Loading Spinners in Homepage */
+body.christmas-theme:not(.in-game) .border-t-blue-500 {
+  border-color: rgba(21, 128, 61, 0.28) !important;
+  border-top-color: #22c55e !important;
+}
+
+/* --- Homepage Form Controls & Tabs --- */
+body.christmas-theme:not(.in-game)
+  game-config-settings
+  .bg-malibu-blue\/20.border-malibu-blue\/50,
+body.christmas-theme:not(.in-game)
+  map-picker
+  .bg-malibu-blue\/20.border-malibu-blue\/50,
+body.christmas-theme:not(.in-game)
+  toggle-input-card
+  .bg-malibu-blue\/20.border-malibu-blue\/50,
+body.christmas-theme:not(.in-game)
+  input-card
+  .bg-malibu-blue\/20.border-malibu-blue\/50 {
+  background-color: rgba(21, 128, 61, 0.18) !important;
+  border-color: rgba(22, 163, 74, 0.5) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  map-picker
+  button[role="tab"][aria-selected="true"] {
+  background-color: rgba(21, 128, 61, 0.25) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 8px rgba(21, 128, 61, 0.2) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  toggle-input-card
+  .bg-blue-500.border-blue-500,
+body.christmas-theme:not(.in-game) .bg-blue-500.border-blue-500 {
+  background-color: #15803d !important;
+  border-color: #15803d !important;
+}
+
+/* Homepage Settings Toggles (Evergreen Green when checked; excludes in-game modals) */
+body.christmas-theme:not(.in-game)
+  setting-toggle:not(#game-settings *, settings-modal *)
+  input:checked
+  ~ span,
+body.christmas-theme:not(.in-game)
+  setting-toggle:not(#game-settings *, settings-modal *)
+  input.peer:checked
+  ~ span,
+body.christmas-theme:not(.in-game)
+  input[type="checkbox"].peer:checked:not(#game-settings *, settings-modal *)
+  ~ span,
+body.christmas-theme:not(.in-game)
+  [role="switch"][aria-checked="true"]:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ),
+body.christmas-theme:not(.in-game)
+  button[role="switch"][aria-checked="true"]:not(
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ) {
+  background-color: var(--xmas-evergreen-bright) !important;
+  background-image: linear-gradient(
+    180deg,
+    #16a34a 0%,
+    #15803d 100%
+  ) !important;
+  border-color: #22c55e !important;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    0 0 8px rgba(22, 163, 74, 0.3) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  setting-toggle:not(#game-settings *, settings-modal *)
+  input:checked
+  ~ span::before,
+body.christmas-theme:not(.in-game)
+  setting-toggle:not(#game-settings *, settings-modal *)
+  input.peer:checked
+  ~ span::before {
+  background-color: #ffffff !important;
+}
+
+/* Modal Underline Tabs */
+body.christmas-theme:not(.in-game)
+  button[role="tab"][aria-selected="true"]:not(
+    map-picker *,
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  ) {
+  color: var(--xmas-gold) !important;
+}
+
+:host-context(body.christmas-theme:not(.in-game))
+  button[role="tab"][aria-selected="true"] {
+  color: var(--xmas-gold) !important;
+}
+
+body.christmas-theme:not(.in-game)
+  button[role="tab"][aria-selected="true"]:not(
+    map-picker *,
+    #game-settings *,
+    settings-modal *,
+    win-modal *,
+    new-lobby-prompt *,
+    player-panel *,
+    chat-modal *,
+    multi-tab-modal *,
+    alert-frame *
+  )
+  > div {
+  background-color: var(--xmas-gold) !important;
+}
+
+:host-context(body.christmas-theme:not(.in-game))
+  button[role="tab"][aria-selected="true"]
+  > div {
+  background-color: var(--xmas-gold) !important;
+}
+
+/* --- Falling Snowflakes (Homepage Only, Edge-Framed, Behind Nav/Lights/Main Panel) --- */
+#christmas-snowflakes {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: -10;
+}
+
+body:not(.christmas-theme) #christmas-snowflakes,
+body.in-game #christmas-snowflakes,
+:where(:root.reduce-motion) #christmas-snowflakes {
+  display: none !important;
+}
+
+.christmas-flake {
+  position: absolute;
+  top: -40px;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  pointer-events: none;
+  will-change: transform;
+  animation-name: christmas-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+:where(:root.reduce-motion) .christmas-flake {
+  animation: none !important;
+}
+
+.christmas-flake--1 {
+  background-image: url("../../resources/images/christmas-snowflake-1.png");
+}
+
+.christmas-flake--2 {
+  background-image: url("../../resources/images/christmas-snowflake-2.png");
+}
+
+.christmas-flake--3 {
+  background-image: url("../../resources/images/christmas-snowflake-3.png");
+}
+
+@keyframes christmas-snowfall {
+  0% {
+    transform: translate3d(0, -40px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 14px), 52vh, 0)
+      rotate(calc(var(--snow-rot, 180deg) * 0.5));
+  }
+  100% {
+    transform: translate3d(calc(var(--snow-drift, 14px) * -0.4), 108vh, 0)
+      rotate(var(--snow-rot, 180deg));
+  }
+}
+
+/* Mobile & Tablet (<1024px): narrow left/right edge bands (10 flakes) so text & taps stay clear */
+.christmas-flake--l1 {
+  left: 0.8%;
+  width: 14px;
+  height: 14px;
+  opacity: 0.5;
+  --snow-drift: 6px;
+  --snow-rot: 220deg;
+  animation-duration: 11s;
+  animation-delay: -2s;
+}
+.christmas-flake--l2 {
+  left: 2.8%;
+  width: 18px;
+  height: 18px;
+  opacity: 0.55;
+  --snow-drift: -5px;
+  --snow-rot: -180deg;
+  animation-duration: 14s;
+  animation-delay: -7s;
+}
+.christmas-flake--l3 {
+  left: 1.5%;
+  width: 12px;
+  height: 12px;
+  opacity: 0.42;
+  --snow-drift: 4px;
+  --snow-rot: 160deg;
+  animation-duration: 16s;
+  animation-delay: -11s;
+}
+.christmas-flake--l4 {
+  left: 3.5%;
+  width: 15px;
+  height: 15px;
+  opacity: 0.46;
+  --snow-drift: -4px;
+  --snow-rot: 200deg;
+  animation-duration: 12.5s;
+  animation-delay: -5s;
+}
+.christmas-flake--l5 {
+  left: 0.5%;
+  width: 11px;
+  height: 11px;
+  opacity: 0.4;
+  --snow-drift: 5px;
+  --snow-rot: -170deg;
+  animation-duration: 15s;
+  animation-delay: -13s;
+}
+.christmas-flake--l6,
+.christmas-flake--l7,
+.christmas-flake--l8,
+.christmas-flake--l9 {
+  display: none;
+}
+
+.christmas-flake--r1 {
+  right: 0.8%;
+  width: 14px;
+  height: 14px;
+  opacity: 0.5;
+  --snow-drift: -6px;
+  --snow-rot: -200deg;
+  animation-duration: 12s;
+  animation-delay: -4s;
+}
+.christmas-flake--r2 {
+  right: 2.8%;
+  width: 18px;
+  height: 18px;
+  opacity: 0.55;
+  --snow-drift: 5px;
+  --snow-rot: 180deg;
+  animation-duration: 15s;
+  animation-delay: -9s;
+}
+.christmas-flake--r3 {
+  right: 1.5%;
+  width: 12px;
+  height: 12px;
+  opacity: 0.42;
+  --snow-drift: -4px;
+  --snow-rot: -150deg;
+  animation-duration: 13s;
+  animation-delay: -1s;
+}
+.christmas-flake--r4 {
+  right: 3.5%;
+  width: 15px;
+  height: 15px;
+  opacity: 0.46;
+  --snow-drift: 4px;
+  --snow-rot: -210deg;
+  animation-duration: 13.5s;
+  animation-delay: -6.5s;
+}
+.christmas-flake--r5 {
+  right: 0.5%;
+  width: 11px;
+  height: 11px;
+  opacity: 0.4;
+  --snow-drift: -5px;
+  --snow-rot: 175deg;
+  animation-duration: 16.5s;
+  animation-delay: -12s;
+}
+.christmas-flake--r6,
+.christmas-flake--r7,
+.christmas-flake--r8,
+.christmas-flake--r9 {
+  display: none;
+}
+
+/* Desktop (lg+ >=1024px): frame the side gutters (18 flakes) */
+@media (min-width: 1024px) {
+  .christmas-flake--l1 {
+    left: 2%;
+    width: 24px;
+    height: 24px;
+    opacity: 0.78;
+    --snow-drift: 16px;
+  }
+  .christmas-flake--l2 {
+    left: 6%;
+    width: 30px;
+    height: 30px;
+    opacity: 0.85;
+    --snow-drift: -14px;
+  }
+  .christmas-flake--l3 {
+    left: 10.5%;
+    width: 18px;
+    height: 18px;
+    opacity: 0.65;
+    --snow-drift: 12px;
+  }
+  .christmas-flake--l4 {
+    left: 4%;
+    width: 20px;
+    height: 20px;
+    opacity: 0.72;
+    --snow-drift: 18px;
+    --snow-rot: 240deg;
+    animation-duration: 10s;
+    animation-delay: -5s;
+  }
+  .christmas-flake--l5 {
+    left: 13.5%;
+    width: 22px;
+    height: 22px;
+    opacity: 0.62;
+    --snow-drift: -12px;
+    --snow-rot: -210deg;
+    animation-duration: 13.5s;
+    animation-delay: -8s;
+  }
+  .christmas-flake--l6 {
+    display: block;
+    left: 8%;
+    width: 16px;
+    height: 16px;
+    opacity: 0.58;
+    --snow-drift: 10px;
+    --snow-rot: 190deg;
+    animation-duration: 17s;
+    animation-delay: -13s;
+  }
+  .christmas-flake--l7 {
+    display: block;
+    left: 1.5%;
+    width: 15px;
+    height: 15px;
+    opacity: 0.55;
+    --snow-drift: 14px;
+    --snow-rot: -160deg;
+    animation-duration: 9.5s;
+    animation-delay: -3.5s;
+  }
+  .christmas-flake--l8 {
+    display: block;
+    left: 12%;
+    width: 26px;
+    height: 26px;
+    opacity: 0.7;
+    --snow-drift: -16px;
+    --snow-rot: 225deg;
+    animation-duration: 15.5s;
+    animation-delay: -10.5s;
+  }
+  .christmas-flake--l9 {
+    display: block;
+    left: 5%;
+    width: 17px;
+    height: 17px;
+    opacity: 0.6;
+    --snow-drift: 11px;
+    --snow-rot: -195deg;
+    animation-duration: 18s;
+    animation-delay: -15s;
+  }
+
+  .christmas-flake--r1 {
+    right: 2%;
+    width: 24px;
+    height: 24px;
+    opacity: 0.78;
+    --snow-drift: -16px;
+  }
+  .christmas-flake--r2 {
+    right: 6%;
+    width: 30px;
+    height: 30px;
+    opacity: 0.85;
+    --snow-drift: 14px;
+  }
+  .christmas-flake--r3 {
+    right: 10.5%;
+    width: 18px;
+    height: 18px;
+    opacity: 0.65;
+    --snow-drift: -12px;
+  }
+  .christmas-flake--r4 {
+    right: 4%;
+    width: 20px;
+    height: 20px;
+    opacity: 0.72;
+    --snow-drift: -18px;
+    --snow-rot: -240deg;
+    animation-duration: 10.5s;
+    animation-delay: -3s;
+  }
+  .christmas-flake--r5 {
+    right: 13.5%;
+    width: 22px;
+    height: 22px;
+    opacity: 0.62;
+    --snow-drift: 12px;
+    --snow-rot: 210deg;
+    animation-duration: 14.5s;
+    animation-delay: -10s;
+  }
+  .christmas-flake--r6 {
+    display: block;
+    right: 8%;
+    width: 16px;
+    height: 16px;
+    opacity: 0.58;
+    --snow-drift: -10px;
+    --snow-rot: -190deg;
+    animation-duration: 16.5s;
+    animation-delay: -6s;
+  }
+  .christmas-flake--r7 {
+    display: block;
+    right: 1.5%;
+    width: 15px;
+    height: 15px;
+    opacity: 0.55;
+    --snow-drift: -14px;
+    --snow-rot: 165deg;
+    animation-duration: 9.2s;
+    animation-delay: -4.5s;
+  }
+  .christmas-flake--r8 {
+    display: block;
+    right: 12%;
+    width: 26px;
+    height: 26px;
+    opacity: 0.7;
+    --snow-drift: 16px;
+    --snow-rot: -225deg;
+    animation-duration: 15.8s;
+    animation-delay: -11.5s;
+  }
+  .christmas-flake--r9 {
+    display: block;
+    right: 5%;
+    width: 17px;
+    height: 17px;
+    opacity: 0.6;
+    --snow-drift: -11px;
+    --snow-rot: 195deg;
+    animation-duration: 17.5s;
+    animation-delay: -14s;
+  }
+}
+
+/* --- Christmas Lights Strip (Desktop Nav) & Icicles Strip (Mobile Top Bar) --- */
+.christmas-lights-strip,
+.christmas-icicles-strip {
+  display: none;
+}
+
+body.christmas-theme:not(.in-game) .christmas-lights-strip,
+body.christmas-theme:not(.in-game) .christmas-icicles-strip {
+  display: block;
+}
+
+body.christmas-theme:not(.in-game) .christmas-lights-strip::before,
+body.christmas-theme:not(.in-game) .christmas-lights-strip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 26px;
+  background-repeat: repeat-x;
+  background-size: 332px 26px;
+  pointer-events: none;
+  animation: xmas-lights-twinkle 3.4s ease-in-out infinite;
+}
+
+body.christmas-theme:not(.in-game) .christmas-lights-strip::before {
+  background-image: var(--xmas-lights-classic-a);
+}
+
+body.christmas-theme:not(.in-game) .christmas-lights-strip::after {
+  background-image: var(--xmas-lights-classic-b);
+  animation-delay: -1.7s;
+}
+
+body.christmas-theme:not(.in-game) .christmas-icicles-strip::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 26px;
+  background-image: var(--xmas-icicles-only);
+  background-repeat: repeat-x;
+  background-size: 560px 26px;
+  pointer-events: none;
+}
+
+@keyframes xmas-lights-twinkle {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+:where(:root.reduce-motion) .christmas-lights-strip::before,
+:where(:root.reduce-motion) .christmas-lights-strip::after {
+  animation: none !important;
+  opacity: 0.9;
+}
+
+/* --- Bottom Snow Layer (Snowbank Crest + Scalloped Eaves + Icicles on Footer) --- */
+body.christmas-theme:not(.in-game):not(.page-open) .steam-wishlist-frame {
+  contain: paint;
+}
+
+body.christmas-theme:not(.in-game):not(.page-open) page-footer footer {
+  position: relative;
+  z-index: 55;
+  transform: translateZ(0);
+}
+
+body.christmas-theme:not(.in-game):not(.page-open) page-footer footer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -24px;
+  height: 52px;
+  background-image: var(--xmas-footer-snow);
+  background-repeat: repeat-x;
+  background-size: 720px 52px;
+  pointer-events: none;
+  z-index: 60;
+}
+
+/* --- Easter Egg 2: Distant Santa Sleigh Flyby --- */
+.christmas-sleigh {
+  position: absolute;
+  top: 13%;
+  left: -180px;
+  width: 140px;
+  height: 32px;
+  background-image: var(--xmas-sleigh-svg);
+  background-size: contain;
+  background-repeat: no-repeat;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: xmas-sleigh-flyby 36s linear infinite;
+}
+
+@media (min-width: 1024px) {
+  .christmas-sleigh {
+    top: 11%;
+    width: 160px;
+    height: 36px;
+  }
+}
+
+@keyframes xmas-sleigh-flyby {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+    opacity: 0;
+  }
+  2% {
+    opacity: 0.22;
+  }
+  26% {
+    opacity: 0.22;
+  }
+  28% {
+    transform: translate3d(calc(100vw + 220px), -18px, 0) rotate(-3deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(calc(100vw + 220px), -18px, 0) rotate(-3deg);
+    opacity: 0;
+  }
+}
+
+body:not(.christmas-theme) .christmas-sleigh,
+body.in-game .christmas-sleigh,
+:where(:root.reduce-motion) .christmas-sleigh {
+  display: none !important;
+  animation: none !important;
+}
+
+/* --- Easter Egg 3: Secret Gift Sitting on Footer Snowbank Crest --- */
+#christmas-gift-egg {
+  display: none;
+}
+
+body.christmas-theme:not(.in-game):not(.page-open) #christmas-gift-egg {
+  display: block;
+  position: absolute;
+  left: 10px;
+  top: -35px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  background-image: var(--xmas-gift-svg);
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  cursor: pointer;
+  z-index: 65;
+  filter: drop-shadow(0 3px 3px rgba(5, 18, 14, 0.55));
+  transition: transform 150ms ease;
+}
+
+@media (min-width: 1024px) {
+  body.christmas-theme:not(.in-game):not(.page-open) #christmas-gift-egg {
+    left: max(330px, calc(50% - 260px));
+    top: -38px;
+    width: 28px;
+    height: 28px;
+  }
+}
+
+body.christmas-theme:not(.in-game):not(.page-open) #christmas-gift-egg:hover {
+  transform: scale(1.15) rotate(-6deg);
+}
+
+#christmas-gift-toast {
+  position: fixed;
+  bottom: 84px;
+  left: 50%;
+  transform: translate(-50%, 10px);
+  padding: 8px 18px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #15803d 0%, #14532d 100%);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 10000;
+  transition:
+    opacity 220ms ease,
+    transform 220ms ease;
+}
+
+body.christmas-theme:not(.in-game) #christmas-gift-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+body:not(.christmas-theme) #christmas-gift-toast,
+body.in-game #christmas-gift-toast {
+  display: none !important;
+}
+
+:where(:root.reduce-motion)
+  body.christmas-theme:not(.in-game):not(.page-open)
+  #christmas-gift-egg {
+  transition: none !important;
+}
+
+:where(:root.reduce-motion)
+  body.christmas-theme:not(.in-game):not(.page-open)
+  #christmas-gift-egg:hover {
+  transform: none !important;
+}
+
+:where(:root.reduce-motion) #christmas-gift-toast {
+  transition: none !important;
+  transform: translateX(-50%) !important;
+}

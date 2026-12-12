@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./halloween.css";
+@import "./christmas.css";
 @import "./styles/hud/tokens.css";
 @import "./styles/hud/utilities.css";
 

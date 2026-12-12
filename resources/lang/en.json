@@ -2200,6 +2200,8 @@
   },
   "main": {
     "account": "Account",
+    "christmas_gift_aria": "Holiday surprise",
+    "christmas_gift_toast": "Merry Christmas from the Openfront Team",
     "clans": "Clans",
     "copyright": "© OpenFront™ and Contributors",
     "create": "Create Lobby",
@@ -3974,6 +3976,8 @@
     "camera_movement": "Camera Movement",
     "center_camera": "Center Camera",
     "center_camera_desc": "Center camera on player.",
+    "christmas_theme_desc": "Show the Christmas look on the home page.",
+    "christmas_theme_label": "Christmas Theme",
     "coordinate_grid_desc": "Toggle the alphanumeric grid overlay.",
     "coordinate_grid_label": "Coordinate Grid",
     "cursor_cost_label_desc": "Show a cost pill under the build cursor icon.",

@@ -608,12 +608,24 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private syncSeasonalThemeClasses() {
+    const halloweenActive =
+      isHalloweenSeason() && this.userSettings.halloweenTheme();
+    document.body.classList.toggle("halloween-theme", halloweenActive);
+    document.body.classList.toggle(
+      "christmas-theme",
+      !halloweenActive && this.userSettings.christmasTheme(),
+    );
+  }
+
   private toggleHalloweenTheme() {
     this.userSettings.toggleHalloweenTheme();
-    document.body.classList.toggle(
-      "halloween-theme",
-      isHalloweenSeason() && this.userSettings.halloweenTheme(),
-    );
+    this.syncSeasonalThemeClasses();
+  }
+
+  private toggleChristmasTheme() {
+    this.userSettings.toggleChristmasTheme();
+    this.syncSeasonalThemeClasses();
   }
 
   private togglePerformanceOverlay() {
@@ -2242,6 +2254,14 @@ export class UserSettingModal extends BaseModal {
             ></setting-toggle>`
           : null
       }
+
+      <setting-toggle
+        label="${translateText("user_setting.christmas_theme_label")}"
+        description="${translateText("user_setting.christmas_theme_desc")}"
+        id="christmas-theme-toggle"
+        .checked=${this.userSettings.christmasTheme()}
+        @change=${this.toggleChristmasTheme}
+      ></setting-toggle>
 
       <!-- Help messages (moved here from the in-game menu) -->
       <setting-toggle

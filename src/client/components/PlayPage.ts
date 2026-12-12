@@ -76,6 +76,14 @@ export class PlayPage extends LitElement {
               <nav-account-menu variant="mobile"></nav-account-menu>
             </div>
           </div>
+          <div
+            class="lg:hidden absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none z-20"
+            aria-hidden="true"
+          >
+            <div
+              class="christmas-icicles-strip relative w-full h-0 overflow-visible"
+            ></div>
+          </div>
         </div>
 
         <!-- Top strip: news + identity on the left, Streaming Now on the right. The 2fr/1fr
