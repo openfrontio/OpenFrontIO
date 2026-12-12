@@ -9,6 +9,7 @@ import {
 import {
   AnalyticsSession,
   firstSession,
+  isRevisit,
   sessionEntry,
   type AdblockSource,
 } from "../../src/client/AnalyticsSession";
@@ -16,8 +17,8 @@ import {
 const HOST = "openfront.io";
 
 describe("sessionEntry", () => {
-  const entry = (pathname: string, referrer = "", reload = false) =>
-    sessionEntry(pathname, referrer, HOST, null, reload);
+  const entry = (pathname: string, referrer = "", revisit = false) =>
+    sessionEntry(pathname, referrer, HOST, null, revisit);
 
   it("names the portal first", () => {
     expect(sessionEntry("/game/abc", "", HOST, "crazygames", false)).toBe(
@@ -58,7 +59,7 @@ describe("sessionEntry", () => {
     expect(entry("/", "not a url")).toBe("direct");
   });
 
-  it("is internal for a load from this site or a reload, whatever the path", () => {
+  it("is internal for a load from this site or a revisit, whatever the path", () => {
     expect(entry("/", "https://www.openfront.io/")).toBe("internal");
     expect(entry("/", "https://openfront.io/leaderboard")).toBe("internal");
     expect(entry("/w0/game/abc", "https://openfront.io/")).toBe("internal");
@@ -66,6 +67,28 @@ describe("sessionEntry", () => {
       "internal",
     );
     expect(entry("/", "", true)).toBe("internal");
+  });
+});
+
+describe("isRevisit", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const navigation = (...types: string[]) =>
+    vi.stubGlobal("performance", {
+      getEntriesByType: () => types.map((type) => ({ type })),
+    });
+
+  it("is true for a reload or a Back/Forward load", () => {
+    navigation("reload");
+    expect(isRevisit()).toBe(true);
+    navigation("back_forward");
+    expect(isRevisit()).toBe(true);
+  });
+
+  it("is false for a fresh navigation or no timing entry", () => {
+    navigation("navigate");
+    expect(isRevisit()).toBe(false);
+    navigation();
+    expect(isRevisit()).toBe(false);
   });
 });
 

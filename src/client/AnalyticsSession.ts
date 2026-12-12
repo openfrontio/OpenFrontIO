@@ -20,7 +20,7 @@ export type SessionEntry =
   | "search"
   | "other_site"
   | "direct"
-  // A load from within the site (a reload, a lobby redirect, the client
+  // A load from within the site (a reload, Back/Forward, a lobby redirect, the client
   // sending the player to /game/<id>): the same visit, not a new arrival.
   | "internal";
 
@@ -46,7 +46,7 @@ export function sessionEntry(
   referrer: string,
   ownHost: string,
   portal: GamePortalName | null,
-  reload: boolean,
+  revisit: boolean,
 ): SessionEntry {
   if (portal !== null) return portal;
   let host: string | null = null;
@@ -55,9 +55,12 @@ export function sessionEntry(
   } catch {
     // No referrer: typed, bookmarked, or opened from an app.
   }
-  // Before the paths: the client loads /game/<id> itself, and a reload keeps
-  // the address bar's /game/<id> and the original referrer.
-  if (reload || (host !== null && site(host) === site(ownHost.toLowerCase()))) {
+  // Before the paths: the client loads /game/<id> itself, and a reload or
+  // Back/Forward keeps the address bar's /game/<id> and the original referrer.
+  if (
+    revisit ||
+    (host !== null && site(host) === site(ownHost.toLowerCase()))
+  ) {
     return "internal";
   }
   // The same paths Main.ts's handleUrl and CreatorCode.ts open.
@@ -194,9 +197,11 @@ export class AnalyticsSession {
   }
 }
 
-function isReload(): boolean {
-  const [nav] = performance.getEntriesByType("navigation");
-  return (nav as PerformanceNavigationTiming | undefined)?.type === "reload";
+// A reload or a Back/Forward load: the same page again, not a new arrival.
+export function isRevisit(): boolean {
+  const [nav] = performance.getEntriesByType?.("navigation") ?? [];
+  const type = (nav as PerformanceNavigationTiming | undefined)?.type;
+  return type === "reload" || type === "back_forward";
 }
 
 let shared: AnalyticsSession | null = null;
@@ -211,7 +216,7 @@ export function startAnalyticsSession(): void {
       document.referrer,
       window.location.hostname,
       gamePortal.name(),
-      isReload(),
+      isRevisit(),
     ),
     firstSession: firstSession(window.localStorage),
     startedAt: Math.round(performance.timeOrigin),
