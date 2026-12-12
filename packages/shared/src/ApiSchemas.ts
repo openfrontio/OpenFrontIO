@@ -1161,6 +1161,34 @@ export const PurchasePackResponseSchema = z.object({
 });
 export type PurchasePackResponse = z.infer<typeof PurchasePackResponseSchema>;
 
+// Why a shop purchase was refused as not available (409 not_available).
+// Loose: a code this client doesn't know still parses, and is told as "has
+// left the store".
+export const NotAvailableCodeSchema = z
+  .enum([
+    "rotated_out",
+    "retired",
+    "season_over",
+    "not_yet_available",
+    "window_closed",
+  ])
+  .or(z.string());
+export type NotAvailableCode = z.infer<typeof NotAvailableCodeSchema>;
+
+// The 409 body of POST /shop/purchase, /shop/purchase/pack and
+// /shop/purchase/colour-set for an item that can't be bought right now (out
+// of the weekly swap, retired, past its season or limited window, or before
+// it): `{ error: "Conflict", reason: "not_available", code, availability }`.
+// Nothing was charged.
+export const NotAvailableRefusalSchema = z.object({
+  reason: z.literal("not_available"),
+  // Lenient: a code this client can't read (`null`, a number) is dropped,
+  // so the refusal is still told as not available ("has left the store"),
+  // never as another 409.
+  code: NotAvailableCodeSchema.optional().catch(undefined),
+  availability: z.string().optional().catch(undefined),
+});
+
 // GET /shop/colour-set-offers: the player's open colour-set offers. After a
 // player buys their first colour of a pattern, its other colours are 40% off
 // each, or 60% off all together, for 24 hours, in the currency they paid.
@@ -1885,6 +1913,10 @@ export const StorePlacementTabSchema = z.enum([
   "packs",
   "subscriptions",
   "tribes",
+  // The store season's tab, and Last chance in its final days or for a
+  // limited item's (cosmetics.json v8).
+  "season",
+  "last_chance",
 ]);
 export type StorePlacementTab = z.infer<typeof StorePlacementTabSchema>;
 export const StorePlacementSubTabSchema = z.enum([
@@ -1895,6 +1927,8 @@ export const StorePlacementSubTabSchema = z.enum([
   "crowns",
   // Player card items.
   "card",
+  // Swap items announced as leaving at the next swap.
+  "leaving",
 ]);
 export type StorePlacementSubTab = z.infer<typeof StorePlacementSubTabSchema>;
 // The Inventory's tabs: its In game categories, and its Player card tab.
@@ -1921,6 +1955,11 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   // before that the placement is dropped and the purchase goes through.
   "picks",
   "packs",
+  // The weekly swap's arrivals and announced leavers, and the season or
+  // limited items in their last chance.
+  "arrived",
+  "leaving",
+  "last_chance",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema

@@ -220,6 +220,26 @@ describe("purchaseCosmeticPack", () => {
     });
   });
 
+  it("reports a not_available 409 as not available, not already owned", async () => {
+    respond(409, {
+      error: "Conflict",
+      reason: "not_available",
+      code: "season_over",
+      availability: "season",
+    });
+    expect(await purchaseCosmeticPack("starter")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "season_over",
+    });
+    respond(409, { error: "Conflict", reason: "not_available", code: null });
+    expect(await purchaseCosmeticPack("starter")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "",
+    });
+  });
+
   it("fails closed on server errors, bad payloads, and network errors", async () => {
     respond(500, { reason: "Pack item is missing its flare" });
     expect(await purchaseCosmeticPack("starter")).toEqual({

@@ -17,8 +17,23 @@ export interface FeaturedSections {
   deal: Group | undefined;
   /** New items, newest first, without the deal item. */
   new: Group[];
-  /** The rest on sale, without the deal item and anything in `new`. */
+  /** The swap's announced leavers (the store's Today tab only). */
+  leaving: Group[];
+  /** Items in their last chance (the store's Today tab only). */
+  lastChance: Group[];
+  /** The rest on sale, without anything in an earlier section. */
   sale: Group[];
+}
+
+/**
+ * The store's own lists for Today's sections, in place of the plain New
+ * list: the merged New view (UX§3), the announced leavers and the items in
+ * their last chance, each in its own order.
+ */
+export interface TodayLists {
+  new: Group[];
+  leaving: Group[];
+  lastChance: Group[];
 }
 
 /** The running flash sale's item group, if one is among `groups`. */
@@ -78,6 +93,17 @@ export function newOrSaleGroups(
   items: readonly ResolvedCosmetic[],
   tab: "new" | "sale",
 ): Group[] {
+  const all = storeGroups(items);
+  return tab === "sale"
+    ? saleFirst(all.filter(groupOnSale))
+    : newestFirst(all.filter((group) => groupIsNew(group)));
+}
+
+/**
+ * Every skin, flag, crown, effect and bundle among `items` as the store's
+ * cross-type lists show them: skins grouped with their palettes.
+ */
+export function storeGroups(items: readonly ResolvedCosmetic[]): Group[] {
   const skins = groupCosmeticVariants(
     items.filter(
       (resolved) => resolved.type === "pattern" || resolved.type === "skin",
@@ -99,36 +125,36 @@ export function newOrSaleGroups(
         resolved.type === "effect" || resolved.type === "cosmeticPack",
     )
     .map((r) => [r]);
-  const all = [...skins, ...flags, ...crowns, ...others];
-  return tab === "sale"
-    ? saleFirst(all.filter(groupOnSale))
-    : newestFirst(all.filter(groupIsNew));
+  return [...skins, ...flags, ...crowns, ...others];
 }
 
-/** The Featured sections from the purchasable items, `rowLength` a row. */
+/**
+ * The Featured sections from the purchasable items, `rowLength` a row. The
+ * store's Today tab passes its own lists (`today`); each item shows once, in
+ * the first section it fits: deal, new, leaving, last chance, sale.
+ */
 export function featuredSections(
   items: readonly ResolvedCosmetic[],
   rowLength: number,
+  today?: TodayLists,
 ): FeaturedSections {
   const onSale = newOrSaleGroups(items, "sale");
   const deal = flashGroup(onSale);
-  const keysOf = (groups: readonly Group[]) =>
-    new Set(groups.flatMap((group) => group.map((item) => item.key)));
-  const dealKeys = keysOf(deal ? [deal] : []);
-  const fresh = newOrSaleGroups(items, "new")
-    .filter((group) => !group.some((item) => dealKeys.has(item.key)))
-    .slice(0, rowLength);
-  // Only what the New row shows at this width: a new item on sale that
-  // doesn't fit there still shows under On sale.
-  const newKeys = keysOf(fresh);
-  const sale = onSale.filter(
-    (group) =>
-      group !== deal &&
-      !group.some((item) => dealKeys.has(item.key) || newKeys.has(item.key)),
-  );
-  return {
-    deal,
-    new: fresh,
-    sale: sale.slice(0, rowLength),
+  const taken = new Set(deal ? deal.map((item) => item.key) : []);
+  // One row of a list, without anything an earlier section shows. Only what
+  // the row shows at this width is taken: a new item on sale that doesn't
+  // fit the New row still shows under On sale.
+  const row = (groups: readonly Group[]): Group[] => {
+    const shown = groups
+      .filter(
+        (group) => group !== deal && !group.some((item) => taken.has(item.key)),
+      )
+      .slice(0, rowLength);
+    for (const group of shown) for (const item of group) taken.add(item.key);
+    return shown;
   };
+  const fresh = row(today?.new ?? newOrSaleGroups(items, "new"));
+  const leaving = row(today?.leaving ?? []);
+  const lastChance = row(today?.lastChance ?? []);
+  return { deal, new: fresh, leaving, lastChance, sale: row(onSale) };
 }

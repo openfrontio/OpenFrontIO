@@ -14,7 +14,9 @@ import {
 import { COSMETICS_CHANGED } from "../Experiments";
 import { featuredSections } from "../FeaturedPicks";
 import { showInGameAlert } from "../InGameModal";
+import { serverNow } from "../ServerClock";
 import { type PricedItem, shownPrice } from "../ShownPrice";
+import { availableAt } from "../StoreAvailability";
 import { StoreTracker } from "../StoreTracking";
 import { translateText } from "../Utils";
 import {
@@ -57,8 +59,13 @@ const ROW_TYPES = new Set<ResolvedCosmetic["type"]>([
 export function lobbyStorePicks(
   items: readonly ResolvedCosmetic[],
 ): ResolvedCosmetic[] {
+  // An item whose window has closed is gone, as in the store's lists.
+  const now = serverNow();
   const sellable = items.filter(
-    (r) => r.relationship === "purchasable" && ROW_TYPES.has(r.type),
+    (r) =>
+      r.relationship === "purchasable" &&
+      ROW_TYPES.has(r.type) &&
+      availableAt(r.cosmetic, now),
   );
   const { deal, new: fresh, sale } = featuredSections(sellable, Infinity);
   const featured = [...(deal ? [deal] : []), ...fresh, ...sale];

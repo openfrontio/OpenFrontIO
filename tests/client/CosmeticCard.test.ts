@@ -744,4 +744,34 @@ describe("CosmeticCard", () => {
       );
     });
   });
+
+  it("keeps a tile's Leaving foot below its name and swatches, never over them", async () => {
+    installTranslations();
+    card = document.createElement("cosmetic-card") as CosmeticCard;
+    card.tile = true;
+    card.showLeavingFoot = true;
+    card.resolved = {
+      ...red,
+      relationship: "purchasable",
+      cosmetic: {
+        ...(red.cosmetic as object),
+        priceHard: 100,
+        availability: "limited",
+        availableUntil: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+        leavingSoonFrom: new Date(Date.now() - 60_000).toISOString(),
+      } as never,
+    };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    const bottom = card.querySelector("[data-cosmetic-tile-bottom]")!;
+    expect(bottom).toBeTruthy();
+    const label = bottom.querySelector("[data-cosmetic-tile-label]")!;
+    const foot = bottom.querySelector("[data-cosmetic-leaving]")!;
+    expect(label.querySelector("[data-cosmetic-name]")).toBeTruthy();
+    // One strip: the label, then the foot beneath it, neither laid over
+    // the other.
+    expect([...bottom.children]).toEqual([label, foot]);
+    expect(label.className).not.toContain("absolute");
+    expect(foot.className).not.toContain("absolute");
+  });
 });

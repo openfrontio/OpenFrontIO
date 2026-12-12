@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ClientEnv } from "../../src/client/ClientEnv";
 import {
   purchaseCosmetic,
   type ResolvedCosmetic,
@@ -32,6 +33,9 @@ const translations = {
   "store.purchase_failed": "failed",
   "store.purchase_success": "bought {name}",
   "store.purchase_success_charged": "bought {name} for {amount} {currency}",
+  "store.left_store": "{name} left",
+  "store.rotated_out": "{name} rotated out",
+  "store.rotated_out_see_new": "see new",
 };
 
 const starter: ResolvedCosmetic = {
@@ -300,6 +304,45 @@ describe("purchaseCosmetic for a cosmetic pack", () => {
     expect(invalidateUserMe).toHaveBeenCalled();
     expect(result).toMatchObject({ shortfall: 210, item: "Starter Pack" });
     expect(reloadMock).not.toHaveBeenCalled();
+  });
+
+  it("a not_available refusal names the pack, refetches the catalog, and charges nothing", async () => {
+    vi.mocked(getUserMe).mockResolvedValue(userWithHard(300));
+    vi.mocked(purchaseCosmeticPack).mockResolvedValue({
+      ok: false,
+      code: "not_available",
+      refusal: "window_closed",
+    });
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    (window as any).BOOTSTRAP_CONFIG = {
+      gameEnv: "prod",
+      numWorkers: 1,
+      turnstileSiteKey: "x",
+      jwtAudience: "openfront.io",
+      instanceId: "test",
+      gitCommit: "test",
+      serverHost: "main.openfront.dev",
+    };
+    ClientEnv.reset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await purchaseCosmetic(starter, "hard", { kind: "tab", tab: "bundles" });
+      expect(showInGameAlert).toHaveBeenCalledWith("Starter Pack left");
+      // The catalog is asked again; the page isn't reloaded and the
+      // profile isn't, since nothing changed hands.
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/cosmetics.json"),
+        expect.anything(),
+      );
+      expect(reloadMock).not.toHaveBeenCalled();
+      expect(invalidateUserMe).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      delete (window as any).BOOTSTRAP_CONFIG;
+      ClientEnv.reset();
+      vi.mocked(console.error).mockRestore();
+    }
   });
 
   it("treats 409 as stale ownership: names the items and refetches", async () => {

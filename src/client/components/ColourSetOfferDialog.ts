@@ -10,6 +10,7 @@ import {
 } from "../ColourSetOffer";
 import {
   cancelledPurchaseKey,
+  notAvailableMessage,
   reloadCosmetics,
   translateCosmetic,
 } from "../Cosmetics";
@@ -67,10 +68,15 @@ export class ColourSetOfferDialog extends LitElement {
     return [...this.selected].sort().join(",");
   }
 
+  /**
+   * The price of the selection, or null once the pattern can't be bought
+   * (its window closed while the dialog was open): never shown as free.
+   */
   private price() {
     const shown = shownPrice(this.pattern, this.currency);
-    const saleUnit = shown?.price ?? 0;
-    const listUnit = shown?.listPrice ?? saleUnit;
+    if (shown === null) return null;
+    const saleUnit = shown.price;
+    const listUnit = shown.listPrice ?? saleUnit;
     const all = this.offer.remaining.every((p) => this.selected.has(p));
     const p = colourSetPrice(listUnit, saleUnit, this.selected.size, all);
     if (this.quoted !== null && this.quoted.key === this.selectionKey()) {
@@ -104,7 +110,7 @@ export class ColourSetOfferDialog extends LitElement {
   inFlight: Promise<void> | null = null;
 
   private async buy() {
-    if (this.busy || this.selected.size === 0) return;
+    if (this.busy || this.selected.size === 0 || this.price() === null) return;
     this.busy = true;
     this.inFlight = this.purchase().finally(() => {
       this.busy = false;
@@ -158,6 +164,21 @@ export class ColourSetOfferDialog extends LitElement {
         await reprice;
         return;
       }
+      case "not_available": {
+        // The pattern can't be bought right now (rotated out, retired, or
+        // past its window): nothing charged. The reload shows the store
+        // without it.
+        const reload = reloadCosmetics();
+        await showInGameAlert(
+          notAvailableMessage(
+            result.refusal,
+            translateCosmetic("territory_patterns.pattern", this.pattern.name),
+          ),
+        );
+        await reload;
+        this.finish("closed");
+        return;
+      }
       case "offer_unavailable":
         await showInGameAlert(translateText("store.colour_set.expired"));
         this.finish("closed");
@@ -201,7 +222,12 @@ export class ColourSetOfferDialog extends LitElement {
   }
 
   render() {
-    const { amount, listAmount, percentOff } = this.price();
+    const price = this.price();
+    const { amount, listAmount, percentOff } = price ?? {
+      amount: 0,
+      listAmount: 0,
+      percentOff: 0,
+    };
     this.shownAmount = amount;
     const count = this.selected.size;
     const all = this.offer.remaining.every((p) => this.selected.has(p));
@@ -266,34 +292,46 @@ export class ColourSetOfferDialog extends LitElement {
                 </label>`,
             )}
           </div>
-          <p data-offer-label class="mb-1 text-sm font-bold text-amber-300">
-            ${
-              all
-                ? translateText("store.colour_set.all_off", {
-                    count,
-                    percent: percentOff,
-                  })
-                : translateText("store.colour_set.each_off", {
-                    percent: percentOff,
-                  })
-            }
-          </p>
-          <p
-            data-offer-price
-            class="mb-5 flex items-center gap-2 text-lg font-black text-white"
-          >
-            ${icon}<span>${amount.toLocaleString()}</span>
-            ${
-              count > 0 && listAmount > amount
-                ? html`<s
-                    class="text-sm font-semibold text-white/55 decoration-aquarius decoration-2"
-                    ><span class="sr-only"
-                      >${translateText("store.sale_was")} </span
-                    >${listAmount.toLocaleString()}</s
-                  >`
-                : ""
-            }
-          </p>
+          ${
+            price === null
+              ? html`<p
+                  data-offer-unavailable
+                  class="mb-5 text-sm font-bold text-white/70"
+                >
+                  ${translateText("store.colour_set.unavailable", { name })}
+                </p>`
+              : html`<p
+                    data-offer-label
+                    class="mb-1 text-sm font-bold text-amber-300"
+                  >
+                    ${
+                      all
+                        ? translateText("store.colour_set.all_off", {
+                            count,
+                            percent: percentOff,
+                          })
+                        : translateText("store.colour_set.each_off", {
+                            percent: percentOff,
+                          })
+                    }
+                  </p>
+                  <p
+                    data-offer-price
+                    class="mb-5 flex items-center gap-2 text-lg font-black text-white"
+                  >
+                    ${icon}<span>${amount.toLocaleString()}</span>
+                    ${
+                      count > 0 && listAmount > amount
+                        ? html`<s
+                            class="text-sm font-semibold text-white/55 decoration-aquarius decoration-2"
+                            ><span class="sr-only"
+                              >${translateText("store.sale_was")} </span
+                            >${listAmount.toLocaleString()}</s
+                          >`
+                        : ""
+                    }
+                  </p>`
+          }
           <div class="flex gap-3">
             <button
               data-offer-dismiss
@@ -305,7 +343,7 @@ export class ColourSetOfferDialog extends LitElement {
             </button>
             <button
               data-offer-buy
-              ?disabled=${count === 0 || this.busy}
+              ?disabled=${count === 0 || this.busy || price === null}
               @click=${() => void this.buy()}
               class="flex-1 rounded-xl border-0 bg-amber-600 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition-all hover:bg-amber-700 disabled:pointer-events-none disabled:opacity-50"
             >

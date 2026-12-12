@@ -149,6 +149,48 @@ describe("colour-set-offer-dialog", () => {
     expect(showInGameAlert).toHaveBeenCalledWith("store.colour_set.expired");
   });
 
+  it("not_available says the pattern left, reloads the catalog and closes", async () => {
+    vi.mocked(purchaseColourSet).mockResolvedValue({
+      ok: false,
+      code: "not_available",
+      refusal: "rotated_out",
+    });
+    const done = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    buy().click();
+    expect(await done).toBe("closed");
+    expect(reloadCosmetics).toHaveBeenCalledTimes(1);
+    expect(showInGameAlert).toHaveBeenCalledWith("store.rotated_out");
+  });
+
+  it("a pattern whose window has closed can't be bought from the dialog, nor shown as free", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      expect(buy().disabled).toBe(false);
+      expect(price()).toContain("80");
+      // Still open past the window: the next render has no price for it.
+      vi.setSystemTime(Date.now() + 120_000);
+      tick("Cyan").click();
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-price]")).toBeNull();
+      expect(q("[data-offer-unavailable]").textContent).toContain(
+        "store.colour_set.unavailable",
+      );
+      buy().click();
+      expect(purchaseColourSet).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("price_changed re-prices instead of charging", async () => {
     vi.mocked(purchaseColourSet).mockResolvedValueOnce({
       ok: false,

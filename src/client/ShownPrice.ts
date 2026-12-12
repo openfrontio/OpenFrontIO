@@ -1,3 +1,4 @@
+import { serverNow } from "./ServerClock";
 import { translateText } from "./Utils";
 
 /** The catalogue's price fields on anything sold for Plutonium or caps. */
@@ -12,6 +13,9 @@ export interface PricedItem {
     percentOff?: number;
     kind?: "flash";
   };
+  /** When the item stops being buyable (cosmetics.json v8): an announced
+   * swap leaver's next swap, or a season or limited window's end. */
+  availableUntil?: string;
 }
 
 /** What a price chip or purchase button shows for one currency. */
@@ -37,12 +41,23 @@ export interface ShownPrice {
  * function's price, so there is one rule.
  *
  * A sale shows only while the list price is above the price.
+ *
+ * An item whose `availableUntil` has passed has no price: it can't be bought
+ * any more (the purchase endpoints refuse it as not_available), whatever the
+ * catalogue in hand still says.
+ *
+ * `now` defaults to the server's clock (serverNow), which availability and
+ * sales both turn on.
  */
 export function shownPrice(
   item: PricedItem,
   currency: "hard" | "soft",
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): ShownPrice | null {
+  if (item.availableUntil !== undefined) {
+    const until = new Date(item.availableUntil).getTime();
+    if (Number.isFinite(until) && until <= now) return null;
+  }
   const price = currency === "hard" ? item.priceHard : item.priceSoft;
   const listPrice =
     currency === "hard" ? item.listPriceHard : item.listPriceSoft;
