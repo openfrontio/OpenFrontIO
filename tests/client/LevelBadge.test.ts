@@ -446,6 +446,26 @@ describe("progression helpers", () => {
       { key: "subscriber", permille: 1250, amount: 43 },
       { key: "booster", permille: 2000, amount: 172 },
     ]);
+    // Booster XP with no readable multiplier: no booster line, and nothing
+    // taken off the subscriber's.
+    expect(
+      multiplierAmounts({
+        ...breakdown,
+        boosterXp: 172,
+        total: breakdown.total + 172,
+      }),
+    ).toEqual([{ key: "subscriber", permille: 1250, amount: 43 + 172 }]);
+    // A booster line without its XP: the subscriber's share is unknown.
+    expect(
+      multiplierAmounts({
+        ...breakdown,
+        boosterPermille: 2000,
+        total: breakdown.total + 172,
+      }),
+    ).toEqual([
+      { key: "subscriber", permille: 1250, amount: null },
+      { key: "booster", permille: 2000, amount: null },
+    ]);
   });
 
   it("formats permille multipliers", () => {

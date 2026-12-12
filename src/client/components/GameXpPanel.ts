@@ -333,7 +333,17 @@ export class GameXpPanel extends LitElement {
         ) {
           // The provisional figure had its full reveal at death, levels and
           // milestones included: never a second one.
-          if (reconciled.outcome.matched) {
+          // "Matched" compares the figure without an XP booster
+          // (reconcileXp), so a boosted game can match and still pay more
+          // than was shown: what the booster added goes on to the
+          // celebration below.
+          if (
+            reconciled.outcome.matched &&
+            !(
+              (s.data.breakdown.boosterXp ?? 0) > 0 &&
+              s.data.breakdown.total > shown.breakdown.total
+            )
+          ) {
             // Confirmed as shown. A reveal still playing carries on.
             return;
           }

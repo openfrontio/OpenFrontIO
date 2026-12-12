@@ -251,10 +251,15 @@ export function multiplierAmounts(
 ): { key: MultiplierKey; permille: number; amount: number | null }[] {
   const multipliers = visibleMultipliers(breakdown);
   // The booster's own XP is reported exactly; what's left is the game and
-  // subscriber multipliers', exact only when one of them is in play.
-  const booster = breakdown.boosterXp ?? 0;
+  // subscriber multipliers', exact only when one of them is in play. A
+  // booster line that isn't shown (its multiplier unreadable) takes nothing
+  // off the others, and one shown without its XP leaves their share unknown.
+  const boosterLine = multipliers.find((m) => m.key === "booster");
+  const boosterKnown =
+    boosterLine === undefined || boosterLine.boosterXp !== undefined;
+  const booster = boosterLine?.boosterXp ?? 0;
   const others = multipliers.filter((m) => m.key !== "booster");
-  const exact = others.length === 1;
+  const exact = others.length === 1 && boosterKnown;
   return multipliers.map((m) => ({
     key: m.key,
     permille: m.permille,

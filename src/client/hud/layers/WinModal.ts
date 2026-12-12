@@ -58,6 +58,7 @@ import type { LegendCeremony } from "../../components/LegendCeremony";
 import type { OfIconName } from "../../components/OfIcon";
 import { Controller } from "../../Controller";
 import {
+  broadcastFreshUserMe,
   currentPrice,
   fetchCosmetics,
   getCachedCosmetics,
@@ -1503,6 +1504,12 @@ export class WinModal extends LitElement implements Controller {
       // Locker (and everything else reading /users/@me) refetches.
       if (result.eligible && (result.flares ?? []).length > 0) {
         invalidateUserMe();
+      }
+      // A game an XP booster boosted used one of its charges: refresh the
+      // profile and broadcast it, so the lobby badge and the Inventory show
+      // what's left (or that the next queued booster has started).
+      if (result.eligible && result.breakdown.boosterPermille !== undefined) {
+        void broadcastFreshUserMe();
       }
       if (provisional === null) {
         this.xpView = { kind: "result", data: result };

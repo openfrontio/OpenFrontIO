@@ -97,6 +97,21 @@ describe("<inventory-boosters>", () => {
     expect(el.querySelector("[data-booster-error]")).toBeNull();
   });
 
+  it("shows the activation's answer when the profile refresh fails", async () => {
+    activateXpBooster.mockResolvedValue({
+      status: "ok",
+      data: { outcome: "active", boosters: [booster("7", 2, "active")] },
+    });
+    // broadcastFreshUserMe resolves false: nothing new is broadcast.
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-active]")).not.toBeNull(),
+    );
+    expect(el.querySelector("[data-booster-activate='7']")).toBeNull();
+    expect(el.querySelector("[data-booster-error]")).toBeNull();
+  });
+
   it("says so when activation fails", async () => {
     activateXpBooster.mockResolvedValue({ status: "error" });
     const el = await mount([booster("7", 2, "unused")]);

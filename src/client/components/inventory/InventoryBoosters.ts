@@ -1,5 +1,11 @@
 import type { XpBooster } from "@openfront/shared/ApiSchemas";
-import { html, LitElement, nothing, TemplateResult } from "lit";
+import {
+  html,
+  LitElement,
+  nothing,
+  type PropertyValues,
+  TemplateResult,
+} from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { broadcastFreshUserMe } from "../../Cosmetics";
 import { translateText } from "../../Utils";
@@ -18,9 +24,18 @@ export class InventoryBoosters extends LitElement {
   // The booster being activated, while its request runs.
   @state() private busyId: string | null = null;
   @state() private failed = false;
+  // The list the last activation returned, shown until the next profile
+  // arrives: the activation's own answer, so the section is right even if
+  // the profile refresh after it fails.
+  @state() private activated: readonly XpBooster[] | null = null;
 
   createRenderRoot() {
     return this;
+  }
+
+  protected willUpdate(changed: PropertyValues<this>): void {
+    // A newer profile supersedes the activation's answer.
+    if (changed.has("boosters")) this.activated = null;
   }
 
   private async activate(booster: XpBooster): Promise<void> {
@@ -29,15 +44,17 @@ export class InventoryBoosters extends LitElement {
     this.failed = false;
     const result = await activateXpBooster(booster.id);
     if (result.status === "error") this.failed = true;
-    // Everything that shows boosters (this list, the lobby badge) reads them
-    // from /users/@me, so refresh it for everyone, whatever the answer was:
-    // a conflict or a 404 means what we were showing is stale.
+    // The rest of the page (the lobby badge) reads boosters from /users/@me,
+    // so refresh it for everyone, whatever the answer was: a conflict or a
+    // 404 means what we were showing is stale. If that refresh fails, this
+    // section still shows the activation's own answer.
+    if (result.status === "ok") this.activated = result.data.boosters;
     if (result.status !== "signed_out") await broadcastFreshUserMe();
     this.busyId = null;
   }
 
   render(): TemplateResult | typeof nothing {
-    const boosters = this.boosters ?? [];
+    const boosters = this.activated ?? this.boosters ?? [];
     if (boosters.length === 0) return nothing;
     const active = boosters.find((b) => b.state === "active") ?? null;
     const queued = boosters.filter((b) => b.state === "queued");
