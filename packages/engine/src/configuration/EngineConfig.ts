@@ -221,13 +221,19 @@ export class EngineConfig extends Config {
     return Math.max(damping, plateau);
   }
 
-  trainSpawnRate(numPlayerFactories: number, numTrainUnits: number): number {
+  trainSpawnRate(
+    numPlayerFactories: number,
+    numTrainUnits: number,
+    borderMultiplier = 1,
+  ): number {
     // Hyperbolic decay with the midpoint at 20 levels, scaled so 1 level keeps the old midpoint-10 rate.
     const rate = ((numPlayerFactories + 20) * 165) / 21;
     const boost = this.smallEconomySpawnBoost(numPlayerFactories);
     return Math.max(
       1,
-      Math.floor(rate / (this.trainSaturation(numTrainUnits) * boost)),
+      Math.floor(
+        rate / (this.trainSaturation(numTrainUnits) * boost * borderMultiplier),
+      ),
     );
   }
 
@@ -242,6 +248,30 @@ export class EngineConfig extends Config {
   smallEconomySpawnBoost(levels: number): number {
     if (levels <= 0) return 1;
     return 1 + (0.5 * within((6 - levels) / 5, 0, 1)) / levels;
+  }
+
+  /**
+   * Scales a player's trade ship and train spawn rate by how many legitimate
+   * neighbors they actively border relative to the major factions left (teams
+   * in a team game, players otherwise; see BorderTracker).
+   *
+   * The first 2 combined economy levels (ports + factories) always run at 100%
+   * to shield the opening and comebacks; levels beyond 2 scale linearly from
+   * 0.5x (0 borders) to 1.0x (requiredBorders = clamp(majorFactions - 1, 1, 5)).
+   * Additive in effective levels, so another port never lowers ship spawns
+   * and another factory never lowers train spawns. Both count toward the
+   * shared levels though, so each slightly lowers the other's.
+   */
+  borderSpawnMultiplier(
+    activeBorders: number,
+    majorFactions: number,
+    economyLevels: number,
+  ): number {
+    if (economyLevels <= 2) return 1;
+    const requiredBorders = within(majorFactions - 1, 1, 5);
+    const borderRatio = within(activeBorders / requiredBorders, 0, 1);
+    const rawMult = 0.5 + 0.5 * borderRatio;
+    return (2 + (economyLevels - 2) * rawMult) / economyLevels;
   }
 
   trainGold(
@@ -315,13 +345,15 @@ export class EngineConfig extends Config {
     tradeShipSpawnRejections: number,
     numTradeShips: number,
     playerPortLevels: number,
+    borderMultiplier = 1,
   ): number {
     // Pity timer: increases spawn chance after consecutive rejections
     const rejectionModifier = 1 / (tradeShipSpawnRejections + 1);
-    // The pity timer square-roots odds changes, so squaring the boost makes
-    // it the realized ship multiplier (1 port level: one every ~8s, not ~12s).
-    const boost = this.smallEconomySpawnBoost(playerPortLevels);
-    const base = 100 / (boost * boost);
+    // The pity timer square-roots odds changes, so squaring the multiplier
+    // makes it the realized ship multiplier (1 port level: one every ~8s, not ~12s).
+    const effective =
+      this.smallEconomySpawnBoost(playerPortLevels) * borderMultiplier;
+    const base = 100 / (effective * effective);
 
     return Math.max(
       1,

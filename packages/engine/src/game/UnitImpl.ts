@@ -549,7 +549,10 @@ export class UnitImpl implements Unit {
       // nearbyUnits skips structures under construction, so this flip changes
       // what a rail plan sees.
       this.mg.noteStructureChange(this);
-      this._owner._myUnitsVersion++; // unitsOwned() weighs under-construction units differently
+      // unitCount() skips under-construction units and unitsOwned() weighs them
+      // differently, for the owner and the game-wide count.
+      this._owner._myUnitsVersion++;
+      this.mg.bumpUnitsVersion();
       this.mg.addUpdate(this.toUpdate());
     }
   }

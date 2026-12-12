@@ -85,8 +85,20 @@ export class PortExecution implements Execution {
   }
 
   shouldSpawnTradeShip(): boolean {
+    const owner = this.port!.owner();
     const numTradeShips = this.mg.unitCount(UnitType.TradeShip);
-    const portLevels = this.port!.owner().unitCount(UnitType.Port);
+    const portLevels = owner.unitCount(UnitType.Port);
+    const economyLevels = portLevels + owner.unitCount(UnitType.Factory);
+    const borderMult =
+      economyLevels <= 2
+        ? 1
+        : this.mg
+            .config()
+            .borderSpawnMultiplier(
+              owner.activeBorderCount(),
+              this.mg.majorFactionCount(),
+              economyLevels,
+            );
     for (let i = 0; i < this.port!.level(); i++) {
       const spawnRate = this.mg
         .config()
@@ -94,6 +106,7 @@ export class PortExecution implements Execution {
           this.tradeShipSpawnRejections,
           numTradeShips,
           portLevels,
+          borderMult,
         );
       if (this.random.chance(spawnRate)) {
         this.tradeShipSpawnRejections = 0;

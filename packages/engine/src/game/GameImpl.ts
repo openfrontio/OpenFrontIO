@@ -86,6 +86,7 @@ import type {
 } from "../snapshot/SnapshotContext";
 import { AllianceImpl } from "./AllianceImpl";
 import { AllianceRequestImpl } from "./AllianceRequestImpl";
+import { BorderTracker } from "./BorderTracker";
 import {
   Alliance,
   AllianceRequest,
@@ -180,6 +181,7 @@ export class GameImpl implements Game {
   private _teamGameSpawnAreas: TeamGameSpawnAreas | undefined;
   /** Tiles from nuke blast radii this tick, drained by the renderer. */
   private _nukeImpactQueue: TileRef[] = [];
+  private _borderTracker: BorderTracker;
 
   constructor(
     private _humans: PlayerInfo[],
@@ -206,6 +208,16 @@ export class GameImpl implements Game {
       _config.disableNavMesh(),
     );
     this._sharedWaterCache = new SharedWaterCache(this);
+    const map = this._map;
+    if (!(map instanceof GameMapImpl)) {
+      // mapFileLandTiles() only exists on GameMapImpl.
+      throw new Error("the border tracker needs a GameMapImpl");
+    }
+    this._borderTracker = new BorderTracker(
+      map,
+      () => this._playersBySmallID,
+      map.mapFileLandTiles(),
+    );
 
     if (!restoring) {
       if (_config.gameConfig().gameMode === GameMode.Team) {
@@ -844,6 +856,15 @@ export class GameImpl implements Game {
     return this._playersBySmallID.filter((p) => p.isAlive());
   }
 
+  majorFactionCount(): number {
+    return this._borderTracker.majorFactionCount();
+  }
+
+  /** Not snapshotted: it rebuilds from the players' tiles when stale. */
+  borderTracker(): BorderTracker {
+    return this._borderTracker;
+  }
+
   allPlayers(): Player[] {
     return this._playersBySmallID.slice();
   }
@@ -993,6 +1014,7 @@ export class GameImpl implements Game {
       team ?? this.maybeAssignTeam(playerInfo),
     );
     this._playersBySmallID.push(player);
+    this._borderTracker.registerPlayer(player);
     this.nextPlayerID++;
     this._players.set(playerInfo.id, player);
     return player;
@@ -1133,6 +1155,11 @@ export class GameImpl implements Game {
     }
     this._territoryVersion++;
     this._map.setOwnerID(tile, owner.smallID());
+    this._borderTracker.onOwnerChange(
+      tile,
+      previousOwner.isPlayer() ? previousOwner.smallID() : 0,
+      owner.smallID(),
+    );
     owner._tiles.add(tile);
     owner._lastTileChange = this._ticks;
     owner._tileChangeVersion++;
@@ -1157,6 +1184,7 @@ export class GameImpl implements Game {
 
     this._territoryVersion++;
     this._map.setOwnerID(tile, 0);
+    this._borderTracker.onOwnerChange(tile, previousOwner.smallID(), 0);
     this.updateBorders(tile);
     this.recordTileUpdate(tile);
   }
@@ -1664,6 +1692,9 @@ export class GameImpl implements Game {
   }
   setOwnerID(ref: TileRef, playerId: number): void {
     this._territoryVersion++;
+    // A raw write moves no tile between the players' tile sets, which the
+    // rebuild reads: it is only right if the caller keeps them in step.
+    this._borderTracker.invalidate();
     return this._map.setOwnerID(ref, playerId);
   }
   hasFallout(ref: TileRef): boolean {
@@ -1909,6 +1940,8 @@ export class GameImpl implements Game {
           : r.player(s.winner.player);
     this._unitsVersion = s.unitsVersion;
     this._territoryVersion = s.territoryVersion;
+    // Tile owners are written after this (GameSnapshot), straight to the map.
+    this._borderTracker.invalidate();
     // Not snapshotted: it only keys memos, which must not outlive the restore.
     this._structureVersion++;
     this.shipStaggers = { ...s.shipStaggers };

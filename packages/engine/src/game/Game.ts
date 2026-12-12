@@ -445,6 +445,8 @@ export interface Player extends PlayerLike {
 
   // Relations & Diplomacy
   nearby(): (Player | TerraNullius)[];
+  /** Major rival factions this player's faction actively borders (BorderTracker). */
+  activeBorderCount(): number;
   sharesBorderWith(other: Player | TerraNullius): boolean;
   relation(other: Player): Relation;
   allRelationsSorted(): { player: Player; relation: Relation }[];
@@ -557,6 +559,12 @@ export interface Game extends GameLike {
   // Player Management
   player(id: PlayerID): Player;
   players(): Player[];
+  /**
+   * Factions owning at least 0.1% of the map's land (50 tiles at minimum),
+   * leaving out Bots and disconnected players: teams in a team game, players
+   * otherwise.
+   */
+  majorFactionCount(): number;
   allPlayers(): Player[];
   playerByClientID(id: ClientID): Player | null;
   playerBySmallID(id: number): Player | TerraNullius;

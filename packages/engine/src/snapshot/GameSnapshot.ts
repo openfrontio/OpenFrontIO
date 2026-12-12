@@ -482,5 +482,8 @@ function restoreGameOnMap(bytes: Uint8Array, deps: RestoreDeps): Game {
       }
     }
   }
+  // The owners were written straight to the map: a border count taken
+  // before this saw none of them.
+  game.borderTracker().invalidate();
   return game;
 }
