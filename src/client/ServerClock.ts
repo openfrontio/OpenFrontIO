@@ -38,6 +38,18 @@ export function serverClockMovedFrom(offset: number): boolean {
   return Math.abs(offsetMs - offset) > OFFSET_TOLERANCE_MS;
 }
 
+const clockListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` whenever a response sets the offset, so a timer set for a
+ * server instant outside the store's render loop (an open dialog's) can check
+ * serverClockMovedFrom and time itself again. Returns the unsubscribe.
+ */
+export function onServerClockChange(listener: () => void): () => void {
+  clockListeners.add(listener);
+  return () => clockListeners.delete(listener);
+}
+
 /**
  * Takes the server's clock from an API response's `Date` header (exposed
  * through CORS). A missing or unreadable header changes nothing. The caller
@@ -60,6 +72,7 @@ export function noteServerDate(response: Response): void {
   if (!Number.isFinite(at)) return;
   if (at < MIN_SERVER_DATE || at >= MAX_SERVER_DATE) return;
   offsetMs = at - Date.now();
+  for (const listener of clockListeners) listener();
 }
 
 /** Tests only: back to the device clock. */

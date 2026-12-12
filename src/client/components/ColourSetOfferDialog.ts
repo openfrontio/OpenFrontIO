@@ -15,7 +15,12 @@ import {
   translateCosmetic,
 } from "../Cosmetics";
 import { showInGameAlert } from "../InGameModal";
-import { serverNow } from "../ServerClock";
+import {
+  onServerClockChange,
+  serverClockMovedFrom,
+  serverClockOffset,
+  serverNow,
+} from "../ServerClock";
 import { shownPrice } from "../ShownPrice";
 import { storePlatform } from "../StoreTracking";
 import { translateText } from "../Utils";
@@ -59,14 +64,31 @@ export class ColourSetOfferDialog extends LitElement {
   // Redraws the dialog when its price stops holding: the pattern's window
   // closes (it shows unavailable and Buy disables) or its sale ends.
   private priceEndTimer: ReturnType<typeof setTimeout> | null = null;
+  // The server clock offset that timer was set under.
+  private priceEndOffset = 0;
+  private stopClockWatch: (() => void) | null = null;
 
   connectedCallback() {
     super.connectedCallback();
     this.selected = new Set(this.offer.remaining);
+    // A later API response that really moves the server clock (beyond the
+    // Date header's one-second resolution) moves when the deadline falls on
+    // the device's clock: redraw (it may have passed) and time it again.
+    this.stopClockWatch = onServerClockChange(() => {
+      if (
+        this.priceEndTimer !== null &&
+        serverClockMovedFrom(this.priceEndOffset)
+      ) {
+        this.requestUpdate();
+        this.schedulePriceEnd();
+      }
+    });
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this.stopClockWatch?.();
+    this.stopClockWatch = null;
     this.clearPriceEnd();
   }
 
@@ -85,6 +107,7 @@ export class ColourSetOfferDialog extends LitElement {
         .filter((at) => at > now),
     );
     if (!Number.isFinite(next)) return;
+    this.priceEndOffset = serverClockOffset();
     // setTimeout overflows past ~24.8 days; it re-arms when it fires.
     this.priceEndTimer = setTimeout(
       () => {

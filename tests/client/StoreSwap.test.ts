@@ -754,8 +754,13 @@ describe("store swap", () => {
     ]);
     const modal = await mountStore();
     await openOn(modal, { tab: "cosmetics", sub: "patterns" });
-    const timeouts = vi.spyOn(globalThis, "setTimeout");
-    const cleared = vi.spyOn(globalThis, "clearTimeout");
+    const timers = modal as unknown as {
+      catalogEndTimer: unknown;
+      newEndTimer: unknown;
+    };
+    const armed = () => [timers.catalogEndTimer, timers.newEndTimer];
+    const before = armed();
+    expect(before.every((timer) => timer !== null)).toBe(true);
     // The next answer's Date reads the same clock, a part-second off.
     noteServerDate(
       new Response(null, {
@@ -764,11 +769,9 @@ describe("store swap", () => {
     );
     modal.requestUpdate();
     await modal.updateComplete;
-    const longTimers = () =>
-      timeouts.mock.calls.filter(([, delay]) => (delay ?? 0) > MINUTE);
-    expect(longTimers()).toEqual([]);
-    expect(cleared).not.toHaveBeenCalled();
-    // A real move (a few seconds) re-arms them.
+    // The catalog and New end timers are the same ones: not re-armed.
+    expect(armed()).toEqual(before);
+    // A real move (a few seconds) re-arms them both.
     noteServerDate(
       new Response(null, {
         headers: { Date: new Date(Date.now() + 5_000).toUTCString() },
@@ -776,7 +779,10 @@ describe("store swap", () => {
     );
     modal.requestUpdate();
     await modal.updateComplete;
-    expect(longTimers().length).toBeGreaterThanOrEqual(2);
+    const after = armed();
+    expect(after.every((timer) => timer !== null)).toBe(true);
+    expect(after[0]).not.toBe(before[0]);
+    expect(after[1]).not.toBe(before[1]);
   });
 
   it("the swap refetch tells the lobby row and banner once the new week lands; a failed one says nothing", async () => {

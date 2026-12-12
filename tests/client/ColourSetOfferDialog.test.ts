@@ -30,6 +30,8 @@ const { cancelledPurchaseKey, reloadCosmetics } =
   await import("../../src/client/Cosmetics");
 const { showColourSetOffer, offerColourSetAfterPurchase } =
   await import("../../src/client/components/ColourSetOfferDialog");
+const { noteServerDate, resetServerClock } =
+  await import("../../src/client/ServerClock");
 
 const pattern = {
   name: "stripes",
@@ -237,6 +239,44 @@ describe("colour-set-offer-dialog", () => {
       expect(q("[data-offer-unavailable]")).not.toBeNull();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("a server clock correction past the second's resolution re-times the window's end", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      const state = dialog() as unknown as { priceEndTimer: unknown };
+      const first = state.priceEndTimer;
+      expect(first).not.toBeNull();
+      // A part-second reading keeps the timer.
+      noteServerDate(
+        new Response(null, {
+          headers: { Date: new Date(Date.now() + 800).toUTCString() },
+        }),
+      );
+      expect(state.priceEndTimer).toBe(first);
+      // A later response says the server is 30 s ahead: the window ends
+      // 30 s sooner on this device than the first timer was set for.
+      noteServerDate(
+        new Response(null, {
+          headers: { Date: new Date(Date.now() + 30_000).toUTCString() },
+        }),
+      );
+      expect(state.priceEndTimer).not.toBe(first);
+      await vi.advanceTimersByTimeAsync(31_000);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      resetServerClock();
     }
   });
 
