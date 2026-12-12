@@ -28,6 +28,7 @@ In:
 
 - Custom terrain: paint it, import a heightmap PNG, or start from a stock map.
 - Nations: add, remove, name, flag, starting troops and gold.
+- Team games: the scenario's nations on 2 to 7 of the game's colored teams.
 - Territory painting and structure placement.
 - Starting warships: a nation's warship on a water tile, patrolling there.
 - Game settings (the existing `GameConfig` options).
@@ -41,7 +42,6 @@ Out, for now:
 
 - Mobile units other than warships (trade ships, transports in flight,
   missiles).
-- Team games. Scenarios are free-for-all.
 - Compact map size. Scenarios always run at normal size.
 - Triggers, scripted events, victory conditions other than the normal one.
 - Public matchmaking, ranked, XP and achievements for scenario games.
@@ -77,7 +77,7 @@ ScenarioDocument
     width, height   multiples of 4
     tiles           one byte per tile, authored values only:
                     water, land with elevation 0-30, or impassable
-  nations[]         id (stable), name, flag, troops, gold, playable
+  nations[]         id (stable), name, flag, troops, gold, playable, team
   mapNations[]      id (stable), name, flag, spawn
   ownership         nation index per tile, run-length encoded
   structures[]      type, tile, nation, level
@@ -88,6 +88,12 @@ ScenarioDocument
 
 `playable` marks nations a human may be assigned to. Nations nobody takes
 are run by the nation AI.
+
+A nation's `team` is one of the game's colored teams (Red, Blue, Yellow,
+Green, Purple, Orange, Teal: `SCENARIO_TEAMS`, the order a team game hands
+them out in), or null. With `config.playerTeams` set to n, the scenario is
+a team game of the first n of them and every nation is on one; without it,
+the scenario is free-for-all and no nation is.
 
 The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 
@@ -127,9 +133,15 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
 - `config` is `difficulty`, `donateGold`, `donateTroops`, `infiniteGold`,
   `infiniteTroops`, `instantBuild`, and optionally `disabledUnits`,
   `maxTimerValue`, `goldMultiplier`, `customAllianceDuration`, `waterNukes`,
-  `doomsdayClock` and `overtime`. The rest of `GameConfig` is fixed for a
-  scenario (free-for-all, normal size, its own map and nations, no bots) or
+  `doomsdayClock`, `overtime` and `playerTeams` (2 to 7). The rest of
+  `GameConfig` is fixed for a scenario (free-for-all, or the Team mode
+  `playerTeams` makes it, normal size, its own map and nations, no bots) or
   set per nation.
+- A nation's `team` is left out when it is null, so a free-for-all document
+  is stored as it was before teams. Parsing rejects a team the settings
+  don't have, a nation with no team in a team scenario, and an alliance
+  between teammates: teammates fight together, and the game doesn't let
+  them ally.
 
 Parsing checks all of this and gives the editor its working form, with the
 terrain and owners as typed arrays.
@@ -174,7 +186,8 @@ different files. So a published scenario is always a **bundle**:
 ```
 ScenarioBundle
   header     format, scenario id and version, engine commit, nations
-             (id, name, flag, playable), content hash
+             (id, name, flag, playable, team), team count (a team
+             scenario's), content hash
   manifest   MapManifest
   map.bin, map4x.bin, map16x.bin
   snapshot
@@ -266,6 +279,13 @@ advancing a tick, so the renderer and borrowed HUD layers show it the normal
 way. Terrain edits arrive as ordinary tile updates, which already carry the
 terrain byte; this is how water-nuke craters reach the screen today.
 
+The bar names the draft. Its pencil turns the name into a text field:
+Enter or leaving the field renames it, as one undo step, and Escape keeps
+the old name. The new name must be one a map can have (`isMapName`, as a
+new draft's must), so the draft can still publish as a map; Enter on one
+that isn't says so and leaves the field open, and leaving the field drops
+it. The next save takes the name to the API.
+
 The editor has two tabs over the same view and engine, split by what a
 published map keeps (see "Maps"); switching throws nothing away. One panel,
 top right, holds the tab's tools as tabs of its own, with undo and redo. A
@@ -286,7 +306,8 @@ Nations moves it too.
   `passEnabled` switches, which it reads each frame), so the view looks
   like the published map.
 - **Scenario**: Nations and the units tool. Nations lists the scenario's
-  nations and edits their name, flag, troops, gold, playable and allies; the
+  nations and edits their name, flag, team, troops, gold, playable and
+  allies; the
   brush paints the picked one's territory, or erases with Nobody picked. The
   Settings button is on this tab.
 
@@ -306,10 +327,14 @@ render as in game, from the engine's unit updates.
 
 The Scenario tab's Nations lists, under the picked nation, every other nation with a
 checkbox for an alliance between the two at the start; each change is one
-undo step. The list is hidden when the settings turn alliances off.
+undo step. The list is hidden when the settings turn alliances off, and
+leaves out the nation's teammates. The team select is there in a team
+scenario only; a nation that joins an ally's team stops being its ally in
+the same edit. A new nation joins the team with the fewest nations.
 
 The Settings button in the bar (Scenario tab) opens a panel with the document's game
-settings: difficulty, instant build, infinite gold and troops, donating
+settings: difficulty, teams (free-for-all or 2 to 7), instant build,
+infinite gold and troops, donating
 gold and troops, water nukes, the doomsday clock and its speed, the max
 timer, the gold multiplier, the alliance duration (0 turns alliances off),
 overtime and the disabled units. Each change is one `set_config` edit and
@@ -318,7 +343,10 @@ nothing, so the settings only reach a game through export. A change that
 disables something the scenario uses removes it in the same edit:
 structures of a disabled type, every warship if warships are disabled, and
 every alliance if alliances are turned off. The panel then says how many
-structures, warships and alliances went.
+structures, warships and alliances went. Turning teams on, or to fewer,
+puts each nation without a team the settings have on the team with the
+fewest nations, in list order, and ends the alliances between nations it
+makes teammates. Turning teams off takes every nation off its team.
 
 Changing the map's width or height is the one edit the engine cannot take
 live. It rebuilds the engine from the document.
@@ -353,8 +381,12 @@ command to the engine.
   alone and send the engine nothing. A tile that stops being land clears
   the spawn of a map nation on it (the nation stays), and undoing that puts
   the spawn back after the terrain.
-- Undoing `set_config` restores the old settings first, then puts back the
-  structures, warships and alliances the change removed.
+- Undoing `set_name` puts the old name back. It is the document's alone and
+  sends the engine nothing.
+- Undoing `set_config` restores the old settings first, then each nation's
+  old team (the edit carries them, so the automatic assignment doesn't run
+  again), then puts back the structures, warships and alliances the change
+  removed.
 
 Undo history is not saved with a draft.
 
@@ -472,7 +504,7 @@ Commands:
 | Command                               | Effect                                                             |
 | ------------------------------------- | ------------------------------------------------------------------ |
 | `add_nation`, `remove_nation`         | Create or delete a nation player                                   |
-| `set_nation`                          | Name, flag, troops, gold, playable                                 |
+| `set_nation`                          | Name, flag, troops, gold, playable, team                           |
 | `set_terrain`                         | Write authored terrain for a batch of tiles and repair around them |
 | `end_terrain_edit`                    | Run the full terrain pass (see "Terrain")                          |
 | `set_owner`                           | Give a batch of tiles to a nation, or to nobody                    |
@@ -486,7 +518,9 @@ Commands:
 (`Game.createAlliance`, which `acceptAllianceRequest` also uses), at tick
 0, with the pair's first nation as the requestor. So in play it is an
 ordinary alliance: it lasts the config's alliance duration from the start,
-and can be renewed or broken. `remove_alliance` takes one back with no
+and can be renewed or broken. It refuses teammates, and `set_nation`
+refuses a team the nation has an ally on: the document ends that alliance
+first. `remove_alliance` takes one back with no
 update or stat, as if it had never been made; only the editor needs it.
 `remove_nation` ends the nation's alliances the same way.
 
@@ -542,6 +576,9 @@ in. The terrain test checks this (see "Order of work").
   and every warship its warship execution, patrolling around its tile,
 - adds what `GameRunner.init()` adds for a running game (win check, rail
   clusters, doomsday clock if enabled),
+- checks each nation's team: one of the game's teams in a team game (the
+  export engine runs in Team mode with the document's `playerTeams`), none
+  otherwise,
 - ends the spawn phase.
 
 The result is a game where every nation is AI-run and play is ready to
@@ -605,8 +642,10 @@ and the game has the Solo modal's default settings.
   scenario lobby does not need it. A guest can't host one.
 - The host picks a scenario in a private lobby with the
   `set_lobby_scenario` intent: `{id, version, hash}` and the playable
-  nation ids, which the host's client reads from the bundle. Setting null
-  clears it, and the lobby gets back its map and player cap.
+  nation ids, which the host's client reads from the bundle. A team
+  scenario's also has `playerTeams` and each nation's team, from the
+  bundle's header. Setting null clears it, and the lobby gets back its map
+  and player cap.
 - In the client, the host modal offers the picker (`<scenario-picker-panel
   lobby>`) to hosts with the entitlement while the lobby isn't listed. The
   server sends no reply to an intent it refuses, so the client checks the
@@ -625,6 +664,14 @@ and the game has the Solo modal's default settings.
 - At start, the server gives each player a random playable nation. Every
   player gets exactly one, spectators get none, and nations nobody took
   stay AI. If there are more players than nations, it refuses the start.
+- A team scenario plays as a team game in a lobby too: the game's config
+  and the nations' teams come from the snapshot, not the lobby, so "can't
+  be a team game" is about the lobby's own teams. The lobby's settings stay
+  a free-for-all's, so clan seating and the team preview stay out of it.
+  At start the server puts each player on a team with the fewest players
+  so far that has a nation left, at random among those, and gives them one
+  of its nations. The start info's config, and so the game record, says
+  Team mode with the scenario's team count.
 - The server never fetches the bundle and does not simulate. It puts the
   scenario block in the start info and runs the game as usual, so starting
   a scenario game adds no API dependency to the game servers.
@@ -765,11 +812,18 @@ GET    /scenarios/:id/document             load it               (owner)
 POST   /scenarios/:id/versions             publish a bundle      (owner, entitled)
 GET    /scenarios/:id                      metadata and versions
 GET    /scenarios/:id/versions/:v/bundle   download
+PUT    /scenarios/:id/versions/:v/document store its document   (owner, once)
+GET    /scenarios/:id/versions/:v/document download it to remix
 GET    /scenarios?mine | ?public           list
 DELETE /scenarios/:id                      unpublish             (owner, moderator)
 ```
 
 - Publishing creates a new immutable version. It never overwrites one.
+- A bundle can't be turned back into a document, so after publishing the
+  editor also stores the document it exported, once per version. The
+  version's `hasDocument` says whether it did; one without (published
+  before remixing, or the upload failed) can't be remixed. The API doesn't
+  read the document: the remixing client parses it, with size caps.
 - A version records its bundle's `kinds`. `GET /scenarios?kind=map` lists
   those whose latest version plays as a map, and the default lists
   scenarios, so older clients never see a map-only entry.
@@ -878,4 +932,6 @@ are shareable.
    rules. Authors aren't asked to re-publish.
 3. **Remixing.** A published version's document can be downloaded by other
    players. Opening it makes a new draft on their account, which needs the
-   entitlement, as importing does. Not built yet.
+   entitlement, as importing does. The new draft records the version it
+   came from (`remixedFrom`), and the browser credits it ("Remixed from
+   …") while that version is still published. Authors can't opt out in v1.

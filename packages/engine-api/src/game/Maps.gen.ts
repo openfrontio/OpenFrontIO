@@ -132,6 +132,7 @@ export enum GameMapType {
   TierraDelFuego = "Tierra Del Fuego", // map-generator/assets/maps/tierradelfuego/info.json
   Titan = "Titan", // map-generator/assets/maps/titan/info.json
   Tongass = "Tongass", // map-generator/assets/maps/tongass/info.json
+  Torngat = "Torngat", // map-generator/assets/maps/torngat/info.json
   Tourney1 = "Tourney 2 Teams", // map-generator/assets/maps/tourney1/info.json
   Tourney2 = "Tourney 3 Teams", // map-generator/assets/maps/tourney2/info.json
   Tourney3 = "Tourney 4 Teams", // map-generator/assets/maps/tourney3/info.json
@@ -2568,8 +2569,9 @@ export const maps: readonly MapInfo[] = [
     translationKey: "map.svalmel",
     categories: ["fictional", "europe", "north_america"],
     defaultNationCount: 5,
-    themes: ["europe", "north_america"],
+    themes: ["europe", "north_america", "jolly"],
     author: "Duwibi",
+    descriptionKey: "map_description.svalmel",
   },
   {
     id: "TaiwanStrait",
@@ -2623,6 +2625,21 @@ export const maps: readonly MapInfo[] = [
     author: "Tristar",
     descriptionKey: "map_description.tongass",
     location: { lat: 57, lon: -134 },
+  },
+  {
+    id: "Torngat",
+    type: GameMapType.Torngat,
+    translationKey: "map.torngat",
+    categories: ["north_america", "new"],
+    defaultNationCount: 9,
+    themes: ["north_america", "jolly"],
+    layers: [
+      { id: "background", placement: "water" },
+      { id: "star", placement: "water", nukeable: true },
+    ],
+    author: "Tristar, nikas",
+    descriptionKey: "map_description.torngat",
+    location: { lat: 59.2, lon: -64.3 },
   },
   {
     id: "Tourney1",
