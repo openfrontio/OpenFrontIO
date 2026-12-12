@@ -3351,6 +3351,7 @@
     "publishing": "Publishing…",
     "redo": "Redo",
     "remove_nation": "Remove nation",
+    "rename": "Rename the scenario",
     "resize": "Resize",
     "retry": "Retry",
     "save_failed": "Not saved: {error}",

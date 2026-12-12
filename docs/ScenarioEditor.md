@@ -279,6 +279,13 @@ advancing a tick, so the renderer and borrowed HUD layers show it the normal
 way. Terrain edits arrive as ordinary tile updates, which already carry the
 terrain byte; this is how water-nuke craters reach the screen today.
 
+The bar names the draft. Its pencil turns the name into a text field:
+Enter or leaving the field renames it, as one undo step, and Escape keeps
+the old name. The new name must be one a map can have (`isMapName`, as a
+new draft's must), so the draft can still publish as a map; Enter on one
+that isn't says so and leaves the field open, and leaving the field drops
+it. The next save takes the name to the API.
+
 The editor has two tabs over the same view and engine, split by what a
 published map keeps (see "Maps"); switching throws nothing away. One panel,
 top right, holds the tab's tools as tabs of its own, with undo and redo. A
@@ -374,6 +381,8 @@ command to the engine.
   alone and send the engine nothing. A tile that stops being land clears
   the spawn of a map nation on it (the nation stays), and undoing that puts
   the spawn back after the terrain.
+- Undoing `set_name` puts the old name back. It is the document's alone and
+  sends the engine nothing.
 - Undoing `set_config` restores the old settings first, then each nation's
   old team (the edit carries them, so the automatic assignment doesn't run
   again), then puts back the structures, warships and alliances the change
