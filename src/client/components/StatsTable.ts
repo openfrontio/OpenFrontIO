@@ -489,6 +489,19 @@ export abstract class StatsTable extends LitElement {
     return this;
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("pointermove", this.onDocPointerMove);
+    window.addEventListener("blur", this.onWindowBlur);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("pointermove", this.onDocPointerMove);
+    window.removeEventListener("blur", this.onWindowBlur);
+    this.tip = null;
+    super.disconnectedCallback();
+  }
+
   willUpdate(changed: Map<string, unknown>) {
     // A hidden table takes its headers, and so their tooltip, with it, and
     // the rows that were closing.
@@ -522,6 +535,9 @@ export abstract class StatsTable extends LitElement {
   }
 
   updated() {
+    if (this.tip && !this.tip.anchor.isConnected) {
+      this.tip = null;
+    }
     const scroller = this.querySelector(".stats-table-scroll");
     if (!(scroller instanceof HTMLElement)) return;
     this.watchSizes(scroller);
@@ -693,6 +709,22 @@ export abstract class StatsTable extends LitElement {
   private hideTip(column: ColumnDef) {
     if (this.tip?.column.id === column.id) this.tip = null;
   }
+
+  private readonly onDocPointerMove = (event: PointerEvent) => {
+    if (
+      event.pointerType === "mouse" &&
+      this.tip?.hint &&
+      !this.tip.anchor.contains(event.target as Node | null)
+    ) {
+      this.hideMouseTip(this.tip.column);
+    }
+  };
+
+  private readonly onWindowBlur = () => {
+    if (this.tip?.hint) {
+      this.tip = null;
+    }
+  };
 
   // The mouse is off the header, or opened the menu on it: the tooltip goes
   // back to the header the keyboard is on, if any.
@@ -1069,6 +1101,7 @@ export abstract class StatsTable extends LitElement {
           }
         }}
         @pointerleave=${() => this.hideMouseTip(column)}
+        @pointercancel=${() => this.hideMouseTip(column)}
         @contextmenu=${() => this.hideMouseTip(column)}
       >
         ${
@@ -1379,6 +1412,9 @@ export abstract class StatsTable extends LitElement {
               style="grid-template-columns: subgrid; grid-column: 1 / -1;"
               role="row"
               aria-rowindex="1"
+              @pointerleave=${() => {
+                if (this.tip?.hint) this.hideMouseTip(this.tip.column);
+              }}
             >
               ${repeat(
                 columns,
