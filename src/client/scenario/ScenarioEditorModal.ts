@@ -221,8 +221,8 @@ export class ScenarioEditorModal extends BaseModal {
 
   /**
    * Whether the name typed for a new draft is one it can publish under as a
-   * map (blank takes the fallback). A draft can't be renamed, so one that
-   * isn't could never be published as a map.
+   * map (blank takes the fallback). The editor renames it only to such a
+   * name too.
    */
   private draftNameOk(): boolean {
     return this.name.trim() === "" || isMapName(this.name.trim());

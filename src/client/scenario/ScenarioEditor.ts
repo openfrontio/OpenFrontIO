@@ -336,6 +336,8 @@ export class ScenarioEditor extends LitElement {
   @state() private publishDialog = false;
   /** Whether the version this session last published reached the Workshop. */
   @state() private publishedToWorkshop = false;
+  /** The name being typed in the bar, while renaming. */
+  @state() private renaming: string | null = null;
 
   @query("#scenario-editor-brush") private brushPreview!: HTMLElement | null;
   @query("#scenario-editor-spawns") private spawnLayer!: HTMLElement | null;
@@ -1723,6 +1725,87 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
+  /** The scenario's name, and a pencil that turns it into a text field. */
+  private renderName(name: string) {
+    const typed = this.renaming;
+    if (typed === null) {
+      return html`<span class="flex items-center gap-1">
+        <span class="font-semibold">${name}</span>
+        <button
+          class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
+          title=${translateText("scenario_editor.rename")}
+          aria-label=${translateText("scenario_editor.rename")}
+          data-rename
+          ?disabled=${this.status !== "ready" || this.starting}
+          @click=${() => void this.startRename()}
+        >
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path
+              d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
+            />
+          </svg>
+        </button>
+      </span>`;
+    }
+    const ok = isMapName(typed.trim());
+    return html`<span class="flex flex-col">
+      <input
+        type="text"
+        class="rounded border bg-zinc-800 px-2 py-1 font-semibold ${
+          ok ? "border-zinc-600" : "border-red-500"
+        }"
+        maxlength="29"
+        aria-label=${translateText("scenario_editor.name")}
+        aria-invalid=${!ok}
+        data-rename-input
+        .value=${typed}
+        @input=${(e: Event) =>
+          (this.renaming = (e.target as HTMLInputElement).value)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key === "Enter") this.finishRename("enter");
+          else if (e.key === "Escape") this.finishRename("cancel");
+        }}
+        @blur=${() => this.finishRename("blur")}
+      />
+      ${
+        ok
+          ? nothing
+          : html`<span class="text-sm text-red-400" data-name-invalid>
+              ${translateText("scenario_editor.name_invalid")}
+            </span>`
+      }
+    </span>`;
+  }
+
+  private async startRename(): Promise<void> {
+    if (this.doc === null) return;
+    this.renaming = this.doc.meta.name;
+    await this.updateComplete;
+    const input = this.querySelector<HTMLInputElement>("[data-rename-input]");
+    input?.focus();
+    input?.select();
+  }
+
+  /**
+   * Renames the scenario to the name typed, as an undo step, if it's one a
+   * map can have, so the draft can still publish as one. Enter on one that
+   * isn't leaves the field open to fix it; leaving the field drops it.
+   */
+  private finishRename(how: "enter" | "blur" | "cancel"): void {
+    const name = this.renaming?.trim();
+    if (name === undefined) return;
+    const ok = isMapName(name);
+    if (how === "enter" && !ok) return;
+    this.renaming = null;
+    if (how === "cancel" || !ok || name === this.doc?.meta.name) return;
+    this.applyEdit({ type: "set_name", name });
+  }
+
   private renderBar() {
     const doc = this.doc!;
     const button =
@@ -1742,7 +1825,7 @@ export class ScenarioEditor extends LitElement {
       <div
         class="absolute top-0 left-0 right-0 flex min-h-12 flex-wrap items-center gap-3 bg-zinc-900/90 px-4"
       >
-        <span class="font-semibold">${doc.meta.name}</span>
+        ${this.renderName(doc.meta.name)}
         <div class="flex max-w-xl flex-1 self-stretch" role="tablist">
           ${tab(
             "terrain",
