@@ -393,4 +393,19 @@ describe("<player-card>", () => {
     expect(card.querySelector("level-badge")).toBeNull();
     expect(card.querySelector("[data-profile-level-line]")).toBeNull();
   });
+
+  it("renders faded outline layers on tracker values without darkening the right card background", async () => {
+    await render(VOLT);
+    const bg = card.querySelector("card-background") as CardBackground;
+    await bg.updateComplete;
+    expect(card.querySelector("[data-card-right-scrim]")).toBeNull();
+
+    const trackers = card.querySelector("[data-card-trackers]");
+    expect(trackers).not.toBeNull();
+    const outlines = trackers!.querySelectorAll('[aria-hidden="true"]');
+    expect(outlines.length).toBeGreaterThan(0);
+    for (const outline of outlines) {
+      expect(outline.getAttribute("style")).toContain("-webkit-text-stroke");
+    }
+  });
 });
