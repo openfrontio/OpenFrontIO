@@ -5,7 +5,7 @@ import type {
 import { getApiBase } from "./ApiBase";
 import { peekAuthHeader } from "./Auth";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
-import { isDesktopShell, isSteamShell } from "./DesktopShell";
+import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
 import { Platform } from "./Platform";
 import { generateCryptoRandomUUID } from "./Utils";
@@ -42,7 +42,7 @@ export type AnalyticsEvent =
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 
 export interface EventsBody {
-  platform: "web" | "steam" | "crazygames" | "android";
+  platform: "web" | "steam" | "crazygames" | "android" | "ios";
   client_version: string;
   device: "desktop" | "mobile" | "tablet";
   session_id: string;
@@ -55,10 +55,10 @@ export type SendResult = "ok" | "retry" | "drop";
 
 export function analyticsPlatform(): EventsBody["platform"] {
   if (isSteamShell()) return "steam";
-  // The Android and iOS apps both define the shell global (DesktopShell.ts),
-  // so the OS says which. The API has no "ios" yet; the iOS app reports
-  // "web", as it did before this tracker.
-  if (isDesktopShell()) return Platform.isAndroid ? "android" : "web";
+  // Before the shell check: the iOS app may define the shell global too.
+  if (isIosAppShell()) return "ios";
+  // Then only the Android app is left.
+  if (isDesktopShell()) return "android";
   if (crazyGamesSDK.isOnCrazyGames()) return "crazygames";
   return "web";
 }
