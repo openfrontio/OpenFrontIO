@@ -90,7 +90,9 @@ export class ScopedEventBus extends EventBus {
     const subscription = {
       eventType,
       callback,
-      unsubscribe: this.parent.on(eventType, (event) => callback(event)),
+      unsubscribe: this.parent.on(eventType, (event) => {
+        if (!this.ended) callback(event);
+      }),
     };
     this.subscriptions.add(subscription);
     return () => this.drop(subscription);

@@ -80,6 +80,16 @@ describe("EventBus", () => {
       expect(onParent).toHaveBeenCalledOnce();
     });
 
+    it("skips its subscribers when disposed during an emit", () => {
+      const bus = new EventBus();
+      const scope = bus.scope();
+      const late = vi.fn();
+      bus.on(Ping, () => scope.dispose());
+      scope.on(Ping, late);
+      bus.emit(new Ping());
+      expect(late).not.toHaveBeenCalled();
+    });
+
     it("subscribes nothing once disposed", () => {
       const bus = new EventBus();
       const scope = bus.scope();
