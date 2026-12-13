@@ -10,6 +10,7 @@
  */
 
 import type { WebGLGateStatus } from "../../components/WebGLGate";
+import { on } from "../../Lifecycle";
 import { reportEvent } from "../../Telemetry";
 import { getPaletteSize } from "./utils/ColorUtils";
 import { readRenderer } from "./utils/GlUtils";
@@ -60,11 +61,11 @@ function getContext(
   const onError = (e: Event) => {
     statusMessage = (e as WebGLContextEvent).statusMessage ?? "";
   };
-  canvas.addEventListener("webglcontextcreationerror", onError);
+  const stopListening = on(canvas, "webglcontextcreationerror", onError);
   try {
     return { gl: canvas.getContext("webgl2", attrs), statusMessage };
   } finally {
-    canvas.removeEventListener("webglcontextcreationerror", onError);
+    stopListening();
   }
 }
 

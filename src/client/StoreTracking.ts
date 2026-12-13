@@ -5,6 +5,7 @@ import type {
 import { analytics, type EventTracker } from "./Analytics";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isSteamShell } from "./DesktopShell";
+import { type Cleanup, on } from "./Lifecycle";
 
 // Store analytics. An impression is a card at least half visible for a full
 // second, counted once per item per page view; a click is counted once per
@@ -92,10 +93,11 @@ export class StoreTracker {
   private readonly watched = new Map<Element, Watched>();
   private seenImpressions = new Set<string>();
   private seenClicks = new Set<string>();
+  private readonly stopListening: Cleanup;
 
   constructor(deps: StoreTrackerDeps = {}) {
     this.events = deps.events ?? analytics();
-    document.addEventListener("visibilitychange", this.onVisibility);
+    this.stopListening = on(document, "visibilitychange", this.onVisibility);
   }
 
   // Intersection is geometric and ignores whether the tab is in front, so a
@@ -217,7 +219,7 @@ export class StoreTracker {
 
   dispose(): void {
     this.flush();
-    document.removeEventListener("visibilitychange", this.onVisibility);
+    this.stopListening();
     for (const w of this.watched.values()) {
       if (w.timer !== null) clearTimeout(w.timer);
     }

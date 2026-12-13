@@ -7,6 +7,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/CopyButton";
 import type { PastGameXpView } from "./components/PastGameXpCard";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { on } from "./Lifecycle";
 import { resolveXpAccount } from "./ProgressionAccount";
 import { fetchMyGameXp, pollGameXp } from "./ProgressionApi";
 import { translateText } from "./Utils";
@@ -121,11 +122,11 @@ export class GameStatsModal extends BaseModal {
       if (this.gameEnd?.gameId === gameId) return this.gameEnd.end;
       await new Promise<void>((resolve) => {
         const wake = () => {
-          signal.removeEventListener("abort", wake);
+          stopAbort();
           resolve();
         };
         this.gameEndWaiters.push(wake);
-        signal.addEventListener("abort", wake, { once: true });
+        const stopAbort = on(signal, "abort", wake, { once: true });
       });
     }
     return null;
