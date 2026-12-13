@@ -115,6 +115,11 @@ export class TokenLoginModal extends BaseModal {
     this.isAttemptingLogin = false;
   }
 
+  disconnectedCallback(): void {
+    if (this.isOpen()) this.close();
+    super.disconnectedCallback();
+  }
+
   private async tryLogin() {
     const generation = this.loginGeneration;
     if (this.isAttemptingLogin) {
