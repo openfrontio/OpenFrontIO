@@ -182,11 +182,23 @@ export function trackGLInit(init: {
  * on demand — it's only ever needed in this failure case.
  */
 export function showGLGate(status: WebGLGateStatus): void {
-  if (document.querySelector("webgl-gate")) {
+  const existing = document.querySelector<
+    HTMLElement & { status: WebGLGateStatus }
+  >("webgl-gate");
+  if (existing) {
+    if (existing.status === "limited" && status !== "limited") {
+      existing.status = status;
+    }
     return;
   }
   void import("../../components/WebGLGate").then(({ WebGLGate }) => {
-    if (document.querySelector("webgl-gate")) {
+    const mounted = document.querySelector<
+      HTMLElement & { status: WebGLGateStatus }
+    >("webgl-gate");
+    if (mounted) {
+      if (mounted.status === "limited" && status !== "limited") {
+        mounted.status = status;
+      }
       return;
     }
     const gate = new WebGLGate();
