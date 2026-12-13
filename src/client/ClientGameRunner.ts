@@ -42,6 +42,7 @@ import { isDesktopShell } from "./DesktopShell";
 import { GameHealth } from "./GameHealth";
 import { GameMetrics } from "./GameMetrics";
 import { GraphicsMonitor } from "./GraphicsMonitor";
+import { migrateLegacyGraphicsSettings } from "./GraphicsPresets";
 import { createRenderer, GameRenderer } from "./hud/GameRenderer";
 import {
   HUD_BUTTON_MAIN,
@@ -195,6 +196,7 @@ export function joinLobby(
   // tab flash from that point, so a handle that never got here has nothing to
   // release (e.g. a join that was superseded while it waited for its token).
   let prestarted = false;
+  let gameLoading = false;
   let turnstileTokenAdmittedNotified = false;
   const notifyTurnstileTokenAdmitted = () => {
     if (
@@ -377,6 +379,10 @@ export function joinLobby(
       rememberAdmitted(lobbyConfig.gameID);
       notifyTurnstileTokenAdmitted();
       resolveJoin();
+      // A reconnect can repeat start mid-load, and two loads raced. The runner
+      // rejoins from turn 0, so one load is enough.
+      if (gameLoading) return;
+      gameLoading = true;
       // For multiplayer games, GameStartInfo is not known until game starts.
       lobbyConfig.gameStartInfo = message.gameStartInfo;
       // A scenario lobby's game restores the scenario's snapshot, from the
@@ -432,6 +438,7 @@ export function joinLobby(
               },
             );
       const startClientID = clientID;
+      let runner: ClientGameRunner | null = null;
       scenarioSnapshot
         .then((snapshot) =>
           createClientGame(
@@ -459,14 +466,22 @@ export function joinLobby(
             return;
           }
           if (!r) return;
-          currentGameRunner = r;
+          currentGameRunner = runner = r;
           r.start();
         })
         .catch((e) => {
           if (lobbyStopped) return;
           console.error("error creating client game", e);
 
+          // A runner whose start() threw still holds the worker and renderer.
           currentGameRunner = null;
+          try {
+            runner?.stop();
+          } catch (stopError) {
+            console.error(stopError);
+          }
+          // A failed load (e.g. a terrain blip) retries on the next start.
+          gameLoading = false;
           // The game never started, so stop the "starting" tab flash, unless
           // the lobby was already left and the flash may be a newer lobby's.
           if (!lobbyStopped) tabAttention.release();
@@ -624,16 +639,20 @@ export function joinLobby(
       }
       console.log("leaving game");
       lobbyStopped = true;
-      if (currentGameRunner) {
-        currentGameRunner.stop();
-        currentGameRunner = null;
-      } else {
-        // No runner yet to release the flash. Only release if this lobby got
-        // as far as asking for one; a handle that never prestarted has none.
-        if (prestarted) tabAttention.release();
-        transport.leaveGame();
+      try {
+        if (currentGameRunner) {
+          const runner = currentGameRunner;
+          currentGameRunner = null;
+          runner.stop();
+        } else {
+          // No runner yet to release the flash. Only release if this lobby got
+          // as far as asking for one; a handle that never prestarted has none.
+          if (prestarted) tabAttention.release();
+          transport.leaveGame();
+        }
+      } finally {
+        bus.dispose();
       }
-      bus.dispose();
       return true;
     },
     prestart: prestartPromise,
@@ -767,6 +786,8 @@ function mountWebGLFrameLoop(
   const gameMap = terrainMap.gameMap;
   const mapWidth = gameMap.width();
   const mapHeight = gameMap.height();
+  // Before the loop and observer start: if it throws, nothing is left running.
+  const builder = new WebGLFrameBuilder(view);
 
   // Cache canvas dimensions to avoid forced reflows every frame. Reading
   // clientWidth/clientHeight flushes pending layout — at 60fps that's a
@@ -841,8 +862,6 @@ function mountWebGLFrameLoop(
     }
     resizeObs.disconnect();
   };
-
-  const builder = new WebGLFrameBuilder(view);
 
   // When context is lost and restored, WebGL loses all textures and geometry.
   view.onContextRestored = () => builder.restoreContext(gameView);
@@ -923,41 +942,54 @@ async function createClientGame(
     worker.cleanup();
     return;
   }
-  const gameView = new GameView(
-    worker,
-    config,
-    gameMap,
-    clientID,
-    lobbyConfig.playerName,
-    lobbyConfig.playerClanTag,
-    lobbyConfig.gameStartInfo.gameID,
-    lobbyConfig.gameStartInfo.players,
-    lobbyConfig.snapshot !== undefined,
-    scenarioSnapshot !== undefined,
-  );
-
-  // Transparent fullscreen overlay used purely as the pointer-event /
-  // bounding-rect target for InputHandler + TransformHandler. The actual
-  // map drawing happens on the WebGL canvas created in createWebGLView.
-  const inputOverlay = document.createElement("div");
-  inputOverlay.id = "game-input-overlay";
-  inputOverlay.style.position = "fixed";
-  inputOverlay.style.left = "0";
-  inputOverlay.style.top = "0";
-  inputOverlay.style.width = "100%";
-  inputOverlay.style.height = "100%";
-  inputOverlay.style.touchAction = "none";
-  document.body.appendChild(inputOverlay);
-
-  // Its own scope, so stop() drops the game's subscriptions without the lobby's.
-  const eventBus = lobbyBus.scope();
-  // Main.ts creates the mixer on page load; fall back for entry points that
-  // start a game without it (tests, embedded shells).
-  const soundManager = new SoundManager(
-    eventBus,
-    audioMixer() ?? initAudioMixer(userSettings),
-  );
+  // Games share the page, and browsers allow only a few WebGL contexts.
+  const cleanups: Cleanup[] = [];
+  // The runner's own teardown releases these once it exists.
+  const runnerOwned: Cleanup[] = [() => worker.cleanup()];
   try {
+    const gameView = new GameView(
+      worker,
+      config,
+      gameMap,
+      clientID,
+      lobbyConfig.playerName,
+      lobbyConfig.playerClanTag,
+      lobbyConfig.gameStartInfo.gameID,
+      lobbyConfig.gameStartInfo.players,
+      lobbyConfig.snapshot !== undefined,
+      scenarioSnapshot !== undefined,
+    );
+
+    // Transparent fullscreen overlay used purely as the pointer-event /
+    // bounding-rect target for InputHandler + TransformHandler. The actual
+    // map drawing happens on the WebGL canvas created in createWebGLView.
+    const inputOverlay = document.createElement("div");
+    inputOverlay.id = "game-input-overlay";
+    inputOverlay.style.position = "fixed";
+    inputOverlay.style.left = "0";
+    inputOverlay.style.top = "0";
+    inputOverlay.style.width = "100%";
+    inputOverlay.style.height = "100%";
+    inputOverlay.style.touchAction = "none";
+    document.body.appendChild(inputOverlay);
+    cleanups.unshift(() => inputOverlay.remove());
+
+    // Its own scope, so stop() drops the game's subscriptions without the lobby's.
+    const eventBus = lobbyBus.scope();
+    runnerOwned.unshift(() => eventBus.dispose());
+    // Main.ts creates the mixer on page load; fall back for entry points that
+    // start a game without it (tests, embedded shells).
+    const soundManager = new SoundManager(
+      eventBus,
+      audioMixer() ?? initAudioMixer(userSettings),
+    );
+    runnerOwned.unshift(() => soundManager.dispose());
+
+    // Pre-preset graphics settings become a saved preset at game start, even
+    // if settings are never opened. Before the renderer and the graphics
+    // listener: it can rewrite the overrides they read.
+    migrateLegacyGraphicsSettings(userSettings);
+
     // Resolve render settings (defaults + user overrides) up front so the
     // renderer is built with the final values — no construct-with-defaults,
     // re-apply-overrides dance, and texture-baking passes (terrain) get the
@@ -973,6 +1005,10 @@ async function createClientGame(
       config,
       resolveRenderSettings(),
     );
+    cleanups.unshift(
+      () => view.dispose(),
+      () => glCanvas.remove(),
+    );
     const graphicsMonitor = new GraphicsMonitor(view, {
       gameID: lobbyConfig.gameID,
       map: String(lobbyConfig.gameStartInfo.config.gameMap),
@@ -980,8 +1016,10 @@ async function createClientGame(
       tick: () => gameView.ticks(),
     });
     graphicsMonitor.start();
+    cleanups.unshift(() => graphicsMonitor.stop());
 
     const mapLayerAbort = new AbortController();
+    cleanups.unshift(() => mapLayerAbort.abort());
 
     const mapLayerController = new MapLayerController(
       view,
@@ -995,13 +1033,15 @@ async function createClientGame(
 
     // Re-resolve names drawn on the map when the anonymous-names setting toggles
     // so they switch live, like the leaderboard.
-    const stopNamesListener = on(
-      globalThis,
-      `${USER_SETTINGS_CHANGED_EVENT}:settings.anonymousNames`,
-      () => {
-        webglBuilder.refreshNames(gameView);
-        gameView.invalidateTeamClanTags();
-      },
+    cleanups.unshift(
+      on(
+        globalThis,
+        `${USER_SETTINGS_CHANGED_EVENT}:settings.anonymousNames`,
+        () => {
+          webglBuilder.refreshNames(gameView);
+          gameView.invalidateTeamClanTags();
+        },
+      ),
     );
 
     // Re-resolve settings and copy them onto the renderer's live object in
@@ -1044,22 +1084,31 @@ async function createClientGame(
     // No initial regenerate or terrain rebuild needed — the renderer was
     // constructed with the resolved settings above, so the terrain texture
     // already bakes any saved ocean-color override.
-    const stopGraphicsListener = on(
-      globalThis,
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      onGraphicsChanged,
+    cleanups.unshift(
+      on(
+        globalThis,
+        `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
+        onGraphicsChanged,
+      ),
     );
 
     // Loaded on demand so lil-gui and the debug GUI stay out of the main bundle.
     // Two folders: "Effect Editor" and "Render Settings".
     let debugGui: { open(): void; destroy(): void } | null = null;
     let debugGuiLoading = false;
+    let debugGuiClosed = false;
+    cleanups.unshift(() => {
+      debugGuiClosed = true;
+      debugGui?.destroy();
+    });
     eventBus.on(ToggleRenderDebugGuiEvent, () => {
       if (debugGui === null) {
         if (debugGuiLoading) return;
         debugGuiLoading = true;
         void import("./render/gl/debug/index")
           .then(({ createDebugGui }) => {
+            // The game ended while it loaded.
+            if (debugGuiClosed) return;
             debugGui = createDebugGui(
               view.getSettings(),
               {
@@ -1089,6 +1138,7 @@ async function createClientGame(
       mapLayerController,
       lobbyConfig.gameStartInfo.visibleAt,
     );
+    cleanups.unshift(() => gameRenderer.dispose());
 
     const metrics = new GameMetrics(lobbyConfig.gameID, clientID);
     metrics.gpuMB = () => graphicsMonitor.gpuMB();
@@ -1107,22 +1157,7 @@ async function createClientGame(
         graphicsMonitor.onFrame();
       },
     );
-
-    // Releases all WebGL/DOM resources this game created. Without it, stopping
-    // a game (e.g. joining another without a page reload) leaks the WebGL
-    // context, canvas and input overlay — a few games and mobile browsers hit
-    // their WebGL context limit.
-    const dispose = all(
-      () => mapLayerAbort.abort(),
-      stopNamesListener,
-      stopGraphicsListener,
-      () => graphicsMonitor.stop(),
-      () => gameRenderer.dispose(),
-      stopFrameLoop,
-      () => view.dispose(),
-      () => glCanvas.remove(),
-      () => inputOverlay.remove(),
-    );
+    cleanups.unshift(stopFrameLoop);
 
     console.log(
       `creating private game got difficulty: ${lobbyConfig.gameStartInfo.config.difficulty}`,
@@ -1159,7 +1194,7 @@ async function createClientGame(
       soundManager,
       userSettings,
       webglBuilder,
-      dispose,
+      all(...cleanups),
       metrics,
       health,
       new CrowdControlController(
@@ -1172,8 +1207,12 @@ async function createClientGame(
       ),
     );
   } catch (err) {
-    soundManager.dispose();
-    eventBus.dispose();
+    // The setup error decides what the player sees (e.g. the WebGL gate).
+    try {
+      all(...cleanups, ...runnerOwned)();
+    } catch (cleanupError) {
+      console.error(cleanupError);
+    }
     throw err;
   }
 }
@@ -1197,7 +1236,6 @@ export class ClientGameRunner {
   private currentTickDelay: number | undefined = undefined;
   private healthPaused = false;
   private healthIndicators: GameHealthIndicators | null = null;
-  // Everything the constructor and start() set up; stop() runs it once.
   private teardown: Cleanup;
 
   private updateHealth = (): void => {
@@ -1241,13 +1279,12 @@ export class ClientGameRunner {
     this.teardown = all(
       () => this.eventBus.dispose(),
       () => this.soundManager.dispose(),
-      // The scope above already dropped its bus subscriptions; this detaches
-      // its window/canvas listeners and long-press timer.
+      // The bus scope doesn't cover its DOM listeners.
       () => this.input.destroy(),
       () => this.crowdControl?.stop(),
       dispose ?? undefined,
-      // Terminate the worker even if the runner never started (a lobby left
-      // while it was loading), otherwise nothing else would ever stop it.
+      // Also for a runner never started (lobby left mid-load): nothing else
+      // stops its worker.
       () => this.worker.cleanup(),
     );
   }
@@ -1424,6 +1461,8 @@ export class ClientGameRunner {
             this.eventBus.emit(new GoToPlayerEvent(myPlayer, 10));
           };
 
+          // A reconnect sends start again; one poll is enough.
+          clearTimeout(goToPlayerTimeout);
           goToPlayer();
         }
 
