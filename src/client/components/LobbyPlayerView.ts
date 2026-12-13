@@ -746,7 +746,7 @@ export class LobbyTeamView extends LitElement {
       this._onArtLoaded,
     );
     // The current player's tag is marked by its blue fill, which the art
-    // would hide: it goes on top as a tint instead.
+    // would hide: over art it gets a solid blue border instead.
     return url === null
       ? undefined
       : stillBackdropStyle(url, this.isCurrentPlayer(client));
