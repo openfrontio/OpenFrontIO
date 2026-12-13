@@ -1,5 +1,6 @@
 import { ClientEnv } from "./ClientEnv";
 import { CrashMarker } from "./GraphicsCrashMarker";
+import { GLUnavailableError, showGLGate } from "./render/gl/initGL";
 import type { GLContextEvent, MapRenderer } from "./render/gl/MapRenderer";
 import { reportEvent, reportGraphicsError } from "./Telemetry";
 
@@ -102,6 +103,9 @@ export class GraphicsMonitor {
           restoreMs: String(event.restoreMs),
           error: String(event.error).slice(0, 300),
         });
+        if (event.error instanceof GLUnavailableError) {
+          showGLGate(event.error.glStatus);
+        }
         return;
     }
   };
