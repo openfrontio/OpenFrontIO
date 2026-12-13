@@ -630,7 +630,13 @@ export function joinLobby(
       }
     }
   };
-  transport.connect(onconnect, onmessage);
+  try {
+    transport.connect(onconnect, onmessage);
+  } catch (e) {
+    lobbyStopped = true;
+    bus.dispose();
+    throw e;
+  }
   return {
     stop: (force: boolean = false) => {
       if (!force && currentGameRunner?.shouldPreventWindowClose()) {
