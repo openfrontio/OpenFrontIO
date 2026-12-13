@@ -145,7 +145,7 @@ describe("createRenderer", () => {
     )?.[1];
     expect(resizeListener).toEqual(expect.any(Function));
     renderer.dispose();
-    expect(removeSpy).toHaveBeenCalledWith("resize", resizeListener);
+    expect(removeSpy).toHaveBeenCalledWith("resize", resizeListener, undefined);
     expect(observer.disconnect).toHaveBeenCalled();
   });
 
