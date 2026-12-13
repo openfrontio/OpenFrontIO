@@ -31,7 +31,10 @@ export function whileConnected(
   });
 }
 
-/** `target.addEventListener(type, handler)`, removed again when it is undone. */
+/**
+ * `target.addEventListener(type, handler)`, removed again when it is undone.
+ * A missing target (an optional AbortSignal) listens to nothing.
+ */
 export function on<K extends keyof WindowEventMap>(
   target: Window,
   type: K,
@@ -51,17 +54,18 @@ export function on<K extends keyof HTMLElementEventMap>(
   options?: boolean | AddEventListenerOptions,
 ): Cleanup;
 export function on<E extends Event = Event>(
-  target: EventTarget,
+  target: EventTarget | null | undefined,
   type: string,
   handler: (event: E) => void,
   options?: boolean | AddEventListenerOptions,
 ): Cleanup;
 export function on(
-  target: EventTarget,
+  target: EventTarget | null | undefined,
   type: string,
   handler: (event: Event) => void,
   options?: boolean | AddEventListenerOptions,
 ): Cleanup {
+  if (!target) return () => {};
   target.addEventListener(type, handler, options);
   return () => target.removeEventListener(type, handler, options);
 }
