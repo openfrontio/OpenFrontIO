@@ -275,7 +275,7 @@ export class ScenarioBrowserModal extends BaseModal {
     const mine = this.tab === "mine";
     this.detail = {
       card,
-      // The list of one's own doesn't say what the latest version plays as.
+      // The list of one's own doesn't say what the displayed version plays as.
       kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
       info: null,
     };
@@ -289,7 +289,12 @@ export class ScenarioBrowserModal extends BaseModal {
       }
       let kind = this.detail.kind;
       if (mine) {
-        const kinds = d.versions[d.versions.length - 1].kinds ?? [];
+        const version = d.versions.find((v) => v.version === card.version);
+        if (version === undefined) {
+          this.detail = { card, kind: "not_found", info: null };
+          return;
+        }
+        const kinds = version.kinds ?? [];
         // A scenario's map plays too, but the scenario is what it was made
         // as.
         kind =

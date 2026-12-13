@@ -363,9 +363,9 @@ describe("<scenario-browser-modal>", () => {
       expect(el.querySelector("[data-play-solo]")).not.toBeNull();
     });
 
-    it("plays one's own as what its latest version is", async () => {
+    it("uses the listed version's kind when a newer version exists", async () => {
       api.listMyScenarios.mockResolvedValue([
-        { ...published(1), latestVersion: 2 },
+        { ...published(1), latestVersion: 1 },
       ]);
       api.getPublishedScenario.mockResolvedValue({
         id: published(1).id,
@@ -389,7 +389,10 @@ describe("<scenario-browser-modal>", () => {
       document.removeEventListener("play-scenario", listener);
 
       expect(api.getPublishedScenario).toHaveBeenCalledWith(published(1).id);
-      expect(requests[0].pick.kind).toBe("map");
+      expect(requests[0].pick).toMatchObject({
+        kind: "scenario",
+        entry: { version: 1 },
+      });
       // No reporting one's own.
       expect(el.querySelector("[data-report]")).toBeNull();
     });
@@ -398,6 +401,9 @@ describe("<scenario-browser-modal>", () => {
       api.listMyScenarios.mockResolvedValue([published(1)]);
       api.getPublishedScenario
         .mockResolvedValueOnce("request_failed")
+        .mockResolvedValueOnce(
+          detailOf(1, { versions: [{ version: 3, kinds: ["map"] }] }),
+        )
         .mockResolvedValueOnce({
           id: published(1).id,
           name: "Scenario 1",
@@ -416,6 +422,12 @@ describe("<scenario-browser-modal>", () => {
 
       expect(el.querySelector("[data-play-solo]")).toBeNull();
       expect(el.querySelector("[data-scenario-error]")).not.toBeNull();
+      await click(el, "[data-retry-detail]");
+      expect(el.querySelector("[data-play-solo]")).toBeNull();
+      expect(el.querySelector("[data-scenario-error]")?.textContent).toContain(
+        "scenario_picker.error.not_found",
+      );
+
       await click(el, "[data-retry-detail]");
       await click(el, "[data-play-solo]");
       document.removeEventListener("play-scenario", listener);
