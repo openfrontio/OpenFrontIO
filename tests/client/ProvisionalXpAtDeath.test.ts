@@ -851,6 +851,25 @@ describe("reconcileXp", () => {
     });
   });
 
+  it("confirms a boosted figure from the end that only counted the game shorter, whatever level the booster reached", () => {
+    // 165 * 1.2 = 198 without the booster; a 2x booster added 165 more,
+    // which took the player a level past the one the figure showed.
+    const longer = server({ time: 115, subtotal: 165, total: 363 });
+    if (!longer.eligible) throw new Error("expected eligible");
+    longer.breakdown.boosterPermille = 2000;
+    longer.breakdown.boosterXp = 165;
+    longer.after = { ...longer.after, level: longer.after.level + 1 };
+    const shown = server({});
+    expect(
+      reconcileXp(provisional, longer, { atGameEnd: true, shown }),
+    ).toEqual({
+      matched: true,
+      differences: ["game_length"],
+      provisionalTotal: 196,
+      drift: false,
+    });
+  });
+
   it("explains a win the server's result took away, for a figure from the end", () => {
     // Shown with an FFA win of 60 (223 * 1.2 = 267.6); the server's replay
     // named someone else.

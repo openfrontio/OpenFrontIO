@@ -7,9 +7,28 @@ import {
   TemplateResult,
 } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { currentPublicId, currentSessionSub, isOtherSession } from "../../Auth";
 import { broadcastFreshUserMe } from "../../Cosmetics";
 import { translateText } from "../../Utils";
 import { activateXpBooster, boosterMultiplierText } from "../../XpBoostersApi";
+
+// Bumped on every sign-in and sign-out: an activation answer that arrives
+// after one belongs to a session that is gone.
+let sessionGeneration = 0;
+if (typeof document !== "undefined") {
+  const bump = () => {
+    sessionGeneration++;
+  };
+  document.addEventListener("session-reauth", bump);
+  document.addEventListener("session-cleared", bump);
+}
+
+// What the section says under the boosters after an activation:
+// - failed: the activation itself failed (a 5xx, a timeout, a bad answer);
+// - refresh_failed: the activation was refused as stale (already activated,
+//   or gone) and the profile that would show what's true didn't load;
+// - signed_out: there's no session to activate with.
+type Notice = "failed" | "refresh_failed" | "signed_out";
 
 /**
  * The Inventory's XP boosters: the one in force with its matches left, the
@@ -23,7 +42,9 @@ export class InventoryBoosters extends LitElement {
 
   // The booster being activated, while its request runs.
   @state() private busyId: string | null = null;
-  @state() private failed = false;
+  @state() private notice: Notice | null = null;
+  // The booster a "failed" notice is about.
+  private failedId: string | null = null;
   // The list the last activation returned, shown until the next profile
   // arrives: the activation's own answer, so the section is right even if
   // the profile refresh after it fails.
@@ -34,22 +55,78 @@ export class InventoryBoosters extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues<this>): void {
+    if (!changed.has("boosters")) return;
     // A newer profile supersedes the activation's answer.
-    if (changed.has("boosters")) this.activated = null;
+    this.activated = null;
+    // And what it shows answers the notice: a profile loaded, so the session
+    // is there and the refresh worked. A failed activation's notice stays
+    // only while that booster is still waiting to be activated.
+    const stillUnused =
+      this.notice === "failed" &&
+      (this.boosters ?? []).some(
+        (b) => b.id === this.failedId && b.state === "unused",
+      );
+    if (!stillUnused) this.clearNotice();
+  }
+
+  private clearNotice(): void {
+    this.notice = null;
+    this.failedId = null;
   }
 
   private async activate(booster: XpBooster): Promise<void> {
     if (this.busyId !== null) return;
     this.busyId = booster.id;
-    this.failed = false;
+    this.clearNotice();
+    // The account the request is made for: an answer for another one (a
+    // sign-out, another tab's sign-in) is dropped, not shown.
+    const session = sessionGeneration;
+    const sub = currentSessionSub();
+    const publicId = currentPublicId();
     const result = await activateXpBooster(booster.id);
-    if (result.status === "error") this.failed = true;
+    const signedInAs = currentPublicId();
+    const sameAccount =
+      session === sessionGeneration &&
+      !(sub !== null && isOtherSession(sub)) &&
+      !(publicId !== null && signedInAs !== null && signedInAs !== publicId);
+    if (!sameAccount) {
+      this.busyId = null;
+      return;
+    }
+    if (result.status === "signed_out") {
+      this.notice = "signed_out";
+      this.busyId = null;
+      return;
+    }
+    if (result.status === "error") {
+      this.notice = "failed";
+      this.failedId = booster.id;
+    }
+    // If the refresh below fails, this section still shows the activation's
+    // own answer.
+    if (result.status === "ok") this.activated = result.data.boosters;
     // The rest of the page (the lobby badge) reads boosters from /users/@me,
     // so refresh it for everyone, whatever the answer was: a conflict or a
-    // 404 means what we were showing is stale. If that refresh fails, this
-    // section still shows the activation's own answer.
-    if (result.status === "ok") this.activated = result.data.boosters;
-    if (result.status !== "signed_out") await broadcastFreshUserMe();
+    // 404 means what we were showing is stale.
+    const fresh = await broadcastFreshUserMe();
+    // Refused as stale with nothing newer to show: the Activate button would
+    // come back as it was, so say so and offer the refresh again.
+    if (
+      fresh === false &&
+      (result.status === "conflict" || result.status === "not_found")
+    ) {
+      this.notice = "refresh_failed";
+    }
+    this.busyId = null;
+  }
+
+  private async retryRefresh(): Promise<void> {
+    if (this.busyId !== null) return;
+    this.busyId = "refresh";
+    this.clearNotice();
+    if ((await broadcastFreshUserMe()) === false) {
+      this.notice = "refresh_failed";
+    }
     this.busyId = null;
   }
 
@@ -100,14 +177,38 @@ export class InventoryBoosters extends LitElement {
             </div>`
           : nothing
       }
-      ${
-        this.failed
-          ? html`<p data-booster-error class="text-sm text-red-300">
-              ${translateText("xp_booster.activate_failed")}
-            </p>`
-          : nothing
-      }
+      ${this.renderNotice()}
     </section>`;
+  }
+
+  private renderNotice(): TemplateResult | typeof nothing {
+    switch (this.notice) {
+      case null:
+        return nothing;
+      case "failed":
+        return html`<p data-booster-error class="text-sm text-red-300">
+          ${translateText("xp_booster.activate_failed")}
+        </p>`;
+      case "signed_out":
+        return html`<p data-booster-signed-out class="text-sm text-red-300">
+          ${translateText("xp_booster.activate_signed_out")}
+        </p>`;
+      case "refresh_failed":
+        return html`<div
+          data-booster-refresh-failed
+          class="flex flex-wrap items-center gap-2 text-sm text-red-300"
+        >
+          <span>${translateText("xp_booster.refresh_failed")}</span>
+          <button
+            data-booster-retry
+            class="rounded-md border border-white/20 px-2 py-0.5 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50"
+            ?disabled=${this.busyId !== null}
+            @click=${() => void this.retryRefresh()}
+          >
+            ${translateText("xp_booster.retry")}
+          </button>
+        </div>`;
+    }
   }
 
   private renderActive(b: XpBooster): TemplateResult {

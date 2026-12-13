@@ -538,13 +538,17 @@ export function reconcileXp(
   if (atServer(subtotal) === s.total) {
     // Only a little more time, and no level the figure didn't show: the
     // server almost always counts a player still in it a turn or two longer,
-    // which is no news worth a note or a second reveal.
+    // which is no news worth a note or a second reveal. A boosted game's
+    // `server.after` includes the booster's XP, so its level isn't compared:
+    // the panel celebrates the levels a booster adds on its own.
+    const boosted = (server.breakdown.boosterXp ?? 0) > 0;
     if (
       differences.length === 1 &&
       differences[0] === "game_length" &&
       shown?.eligible === true &&
-      shown.after.prestige === server.after.prestige &&
-      shown.after.level === server.after.level
+      (boosted ||
+        (shown.after.prestige === server.after.prestige &&
+          shown.after.level === server.after.level))
     ) {
       return { ...same, differences };
     }

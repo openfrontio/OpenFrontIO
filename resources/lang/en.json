@@ -4212,6 +4212,7 @@
     "activate": "Activate",
     "activate_failed": "Couldn't activate the booster. Try again.",
     "activate_note": "Once activated, a booster can't be turned off.",
+    "activate_signed_out": "Sign in to activate a booster.",
     "activating": "Activating…",
     "active": "Active: {left, plural, one {# match} other {# matches}} left of {total}",
     "explainer": "Double the XP you earn in public matches. A match uses a charge only if you finish it or play at least 5 minutes.",
@@ -4221,6 +4222,8 @@
     "owned": "{count} owned",
     "queue": "Queue",
     "queued": "Up next: {list}",
+    "refresh_failed": "Couldn't load your boosters. They may already be active.",
+    "retry": "Retry",
     "size": "{matches, plural, one {# match} other {# matches}}"
   }
 }

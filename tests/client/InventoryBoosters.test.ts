@@ -11,9 +11,22 @@ vi.mock("../../src/client/XpBoostersApi", async (importActual) => ({
   activateXpBooster: (id: string) => activateXpBooster(id),
 }));
 
-const broadcastFreshUserMe = vi.fn(async () => false);
+const broadcastFreshUserMe = vi.fn<() => Promise<unknown>>(async () => false);
 vi.mock("../../src/client/Cosmetics", () => ({
   broadcastFreshUserMe: () => broadcastFreshUserMe(),
+}));
+
+// The session the activation is made under, and the one its answer finds.
+const auth = {
+  sub: "sub-a" as string | null,
+  publicId: "pub-a" as string | null,
+  otherSession: false,
+};
+vi.mock("../../src/client/Auth", () => ({
+  getAuthHeader: async () => "Bearer x",
+  currentSessionSub: () => auth.sub,
+  currentPublicId: () => auth.publicId,
+  isOtherSession: () => auth.otherSession,
 }));
 
 import type { XpBooster } from "@openfront/shared/ApiSchemas";
@@ -50,10 +63,28 @@ async function mount(boosters: XpBooster[] | undefined) {
   return el;
 }
 
+// An activation that resolves when the test says, so the session can change
+// while it runs.
+function pendingActivation() {
+  let resolve!: (value: unknown) => void;
+  activateXpBooster.mockReturnValue(
+    new Promise((r) => {
+      resolve = r;
+    }),
+  );
+  return (value: unknown) => resolve(value);
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
 afterEach(() => {
   document.body.innerHTML = "";
   activateXpBooster.mockReset();
-  broadcastFreshUserMe.mockClear();
+  broadcastFreshUserMe.mockReset();
+  broadcastFreshUserMe.mockResolvedValue(false);
+  auth.sub = "sub-a";
+  auth.publicId = "pub-a";
+  auth.otherSession = false;
 });
 
 describe("<inventory-boosters>", () => {
@@ -119,5 +150,111 @@ describe("<inventory-boosters>", () => {
     await vi.waitFor(() =>
       expect(el.querySelector("[data-booster-error]")).not.toBeNull(),
     );
+  });
+
+  it("clears the failure once a profile shows the booster active", async () => {
+    activateXpBooster.mockResolvedValue({ status: "error" });
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-error]")).not.toBeNull(),
+    );
+    // The activation went through after all: the next profile has it on.
+    el.boosters = [booster("7", 2, "active")];
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-error]")).toBeNull();
+  });
+
+  it("keeps the failure while a new profile still has the booster unused", async () => {
+    activateXpBooster.mockResolvedValue({ status: "error" });
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-error]")).not.toBeNull(),
+    );
+    el.boosters = [booster("7", 2, "unused")];
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-error]")).not.toBeNull();
+  });
+
+  it("asks a signed-out player to sign in, without a refresh", async () => {
+    activateXpBooster.mockResolvedValue({ status: "signed_out" });
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-signed-out]")).not.toBeNull(),
+    );
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+    // The next attempt starts clean.
+    activateXpBooster.mockResolvedValue({ status: "conflict" });
+    broadcastFreshUserMe.mockResolvedValue({});
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-signed-out]")).toBeNull();
+  });
+
+  for (const status of ["conflict", "not_found"] as const) {
+    it(`offers a retry when a ${status} can't be reconciled`, async () => {
+      activateXpBooster.mockResolvedValue({ status });
+      const el = await mount([booster("7", 2, "unused")]);
+      el.querySelector<HTMLButtonElement>(
+        "[data-booster-activate='7']",
+      )!.click();
+      await vi.waitFor(() =>
+        expect(
+          el.querySelector("[data-booster-refresh-failed]"),
+        ).not.toBeNull(),
+      );
+      // The retry loads the profile this time.
+      broadcastFreshUserMe.mockResolvedValue({});
+      el.querySelector<HTMLButtonElement>("[data-booster-retry]")!.click();
+      await vi.waitFor(() =>
+        expect(el.querySelector("[data-booster-refresh-failed]")).toBeNull(),
+      );
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(2);
+    });
+  }
+
+  it("says nothing on a conflict the refresh resolves", async () => {
+    activateXpBooster.mockResolvedValue({ status: "conflict" });
+    broadcastFreshUserMe.mockResolvedValue({});
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-refresh-failed]")).toBeNull();
+    expect(el.querySelector("[data-booster-error]")).toBeNull();
+  });
+
+  it("drops an activation answer that arrives for another account", async () => {
+    const resolve = pendingActivation();
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    // Another tab signs in as someone else while the request runs.
+    auth.otherSession = true;
+    auth.publicId = "pub-b";
+    el.boosters = [booster("9", 5, "unused")];
+    resolve({
+      status: "ok",
+      data: { outcome: "active", boosters: [booster("7", 2, "active")] },
+    });
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-active]")).toBeNull();
+    expect(el.querySelector("[data-booster-unused='9']")).not.toBeNull();
+  });
+
+  it("drops an activation answer that arrives after a sign-out", async () => {
+    const resolve = pendingActivation();
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    document.dispatchEvent(new Event("session-cleared"));
+    resolve({ status: "error" });
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-error]")).toBeNull();
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled();
   });
 });
