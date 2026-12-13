@@ -58,14 +58,14 @@
       "excludeFiles": ["src/client/Lifecycle.ts"],
       "rules": {
         "eslint/no-restricted-properties": [
-          "warn",
+          "error",
           {
             "property": "removeEventListener",
             "message": "Listen with on() from src/client/Lifecycle.ts and call the cleanup it returns."
           }
         ],
         "eslint-js/no-restricted-syntax": [
-          "warn",
+          "error",
           {
             "selector": "CallExpression[callee.property.name='addEventListener'] > ObjectExpression > Property[key.name='signal']",
             "message": "Listen with on() from src/client/Lifecycle.ts and call the cleanup it returns."
