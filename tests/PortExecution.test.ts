@@ -3,6 +3,7 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   PortExecution,
   WeightedPort,
@@ -160,4 +161,106 @@ describe("PortExecution", () => {
     expect(execution.shouldSpawnTradeShip()).toBe(false);
     expect(rejections).toEqual([0, 1, 2, 0, 1]);
   });
+
+  test("shouldSpawnTradeShip resets the pity when the throttle drops the ship", () => {
+    player.conquer(game.ref(7, 10));
+    const port = player.buildUnit(UnitType.Port, game.ref(7, 10), {});
+    const execution = new PortExecution(port);
+    execution.init(game, 0);
+
+    const rejections: number[] = [];
+    game.config().tradeShipSpawnRate = (r) => (rejections.push(r), 1);
+    execution.tradeShipKeepChance = () => 0;
+    expect(execution.shouldSpawnTradeShip()).toBe(false);
+    expect(execution.shouldSpawnTradeShip()).toBe(false);
+    expect(rejections).toEqual([0, 0]);
+  });
+});
+
+/** Ships per 1000 checks for a port of `level`, with the throttles stubbed. */
+function shipsPer1000(
+  level: number,
+  borderMult: number,
+  saturation: number,
+): number {
+  const owner = game.player("player_id");
+  owner.conquer(game.ref(7, 10));
+  const port = owner.buildUnit(UnitType.Port, game.ref(7, 10), {});
+  for (let i = 1; i < level; i++) port.increaseLevel();
+  // A fleet of 500 at sea, saturated to `saturation`. The per-level roll
+  // asks for 0 ships and should stay unthrottled.
+  const unitCount = game.unitCount.bind(game);
+  game.unitCount = (type) =>
+    type === UnitType.TradeShip ? 500 : unitCount(type);
+  game.config().tradeShipSaturation = (n) => (n === 0 ? 1 : saturation);
+  const execution = new PortExecution(port);
+  execution.init(game, 0);
+  execution.borderSpawnMultiplier = () => borderMult;
+  let ships = 0;
+  const checks = 20000;
+  for (let i = 0; i < checks; i++) {
+    if (execution.shouldSpawnTradeShip()) ships++;
+  }
+  port.delete();
+  return (ships * 1000) / checks;
+}
+
+/** The roll before the fix: both throttles inside the per-level odds. */
+function oldShipsPer1000(level: number, saturation: number): number {
+  const config = game.config();
+  const random = new PseudoRandom(0);
+  let rejections = 0;
+  let ships = 0;
+  const checks = 20000;
+  for (let i = 0; i < checks; i++) {
+    for (let l = 0; l < level; l++) {
+      const boost = config.smallEconomySpawnBoost(level);
+      const rate = Math.max(
+        1,
+        Math.floor(100 / (boost * boost) / (rejections + 1) / saturation),
+      );
+      if (random.chance(rate)) {
+        rejections = 0;
+        ships++;
+        break;
+      }
+      rejections++;
+    }
+  }
+  return (ships * 1000) / checks;
+}
+
+describe("PortExecution trade ship throttles", () => {
+  beforeEach(async () => {
+    game = await setup("half_land_half_ocean", { instantBuild: true }, [
+      new PlayerInfo("player", PlayerType.Human, null, "player_id"),
+    ]);
+  });
+
+  test.each([1, 20, 100, 200])(
+    "border 0.5 halves ships at port level %i",
+    (level) => {
+      const full = shipsPer1000(level, 1, 1);
+      expect(shipsPer1000(level, 0.5, 1) / full).toBeCloseTo(0.5, 1);
+    },
+  );
+
+  test.each([1, 20, 100, 200])(
+    "a saturated fleet halves ships at port level %i",
+    (level) => {
+      const full = shipsPer1000(level, 1, 1);
+      // sqrt(0.25) = 0.5
+      expect(shipsPer1000(level, 1, 0.25) / full).toBeCloseTo(0.5, 1);
+    },
+  );
+
+  test.each([1, 0.25])(
+    "a level-1 port spawns about as often as before at saturation %d",
+    (saturation) => {
+      const ratio =
+        shipsPer1000(1, 1, saturation) / oldShipsPer1000(1, saturation);
+      expect(ratio).toBeGreaterThan(0.9);
+      expect(ratio).toBeLessThan(1.1);
+    },
+  );
 });

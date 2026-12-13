@@ -213,7 +213,7 @@ describe("Border trade scaling (#5511)", () => {
     expect(west.activeBorderCount()).toBe(0);
   });
 
-  test("PortExecution passes borderSpawnMultiplier to tradeShipSpawnRate", () => {
+  test("PortExecution scales trade ships by borderSpawnMultiplier", () => {
     const game = makeRiverGame([
       new PlayerInfo("p1", PlayerType.Human, null, "p1"),
       new PlayerInfo("p2", PlayerType.Human, null, "p2"),
@@ -229,23 +229,16 @@ describe("Border trade scaling (#5511)", () => {
     const exec = new PortExecution(port);
     exec.init(game, 0);
 
-    const seen: number[] = [];
-    const orig = game.config().tradeShipSpawnRate.bind(game.config());
-    game.config().tradeShipSpawnRate = (rej, ships, levels, mult = 1) => {
-      seen.push(mult);
-      return orig(rej, ships, levels, mult);
-    };
-
     // At 1 port level (<= 2 protected), multiplier must be 1.
-    exec.shouldSpawnTradeShip();
-    expect(seen[seen.length - 1]).toBe(1);
+    expect(exec.borderSpawnMultiplier()).toBe(1);
 
     // At 4 port levels with 0 borders (required = 1), multiplier = (2 + 2 * 0.5) / 4 = 0.75.
     port.increaseLevel();
     port.increaseLevel();
     port.increaseLevel();
-    exec.shouldSpawnTradeShip();
-    expect(seen[seen.length - 1]).toBeCloseTo(0.75, 6);
+    expect(exec.borderSpawnMultiplier()).toBeCloseTo(0.75, 6);
+    const sat = game.config().tradeShipSaturation(0);
+    expect(exec.tradeShipKeepChance(0)).toBeCloseTo(Math.sqrt(sat) * 0.75, 10);
   });
 
   test("TrainStationExecution passes combined port+factory borderSpawnMultiplier", async () => {
@@ -360,19 +353,10 @@ describe("Border trade scaling (#5511)", () => {
     const port = west.buildUnit(UnitType.Port, game.ref(9, 2), {});
     const exec = new PortExecution(port);
     exec.init(game, 0);
-    const seen: number[] = [];
-    const orig = game.config().tradeShipSpawnRate.bind(game.config());
-    game.config().tradeShipSpawnRate = (rej, ships, levels, mult = 1) => {
-      seen.push(mult);
-      return orig(rej, ships, levels, mult);
-    };
-
     const factory = west.buildUnit(UnitType.Factory, game.ref(2, 2), {});
-    exec.shouldSpawnTradeShip();
-    expect(seen[seen.length - 1]).toBe(1); // 1 port + 1 factory
+    expect(exec.borderSpawnMultiplier()).toBe(1); // 1 port + 1 factory
     factory.increaseLevel();
-    exec.shouldSpawnTradeShip();
     // 1 port + 2 factory levels, 0 of 1 borders.
-    expect(seen[seen.length - 1]).toBeCloseTo((2 + 0.5) / 3, 10);
+    expect(exec.borderSpawnMultiplier()).toBeCloseTo((2 + 0.5) / 3, 10);
   });
 });

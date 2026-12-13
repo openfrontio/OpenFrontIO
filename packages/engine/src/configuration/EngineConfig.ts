@@ -345,15 +345,13 @@ export class EngineConfig extends Config {
     tradeShipSpawnRejections: number,
     numTradeShips: number,
     playerPortLevels: number,
-    borderMultiplier = 1,
   ): number {
     // Pity timer: increases spawn chance after consecutive rejections
     const rejectionModifier = 1 / (tradeShipSpawnRejections + 1);
-    // The pity timer square-roots odds changes, so squaring the multiplier
-    // makes it the realized ship multiplier (1 port level: one every ~8s, not ~12s).
-    const effective =
-      this.smallEconomySpawnBoost(playerPortLevels) * borderMultiplier;
-    const base = 100 / (effective * effective);
+    // The pity timer square-roots odds changes, so squaring the boost makes
+    // it the realized ship multiplier (1 port level: one every ~8s, not ~12s).
+    const boost = this.smallEconomySpawnBoost(playerPortLevels);
+    const base = 100 / (boost * boost);
 
     return Math.max(
       1,
