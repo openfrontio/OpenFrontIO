@@ -51,6 +51,9 @@ const HUD_TAGS = [
   "onboarding-overlay",
 ] as const;
 
+const subscribers = (bus: EventBus) =>
+  [...bus["listeners"].values()].flat().length;
+
 describe("createRenderer", () => {
   // Serve detached elements from the spy so createRenderer finds each HUD
   // component without connecting (and rendering) 27 components in jsdom.
@@ -241,7 +244,6 @@ describe("createRenderer", () => {
     const busA = new EventBus();
     const busB = new EventBus();
     const onBSpy = vi.spyOn(busB, "on");
-    const offBSpy = vi.spyOn(busB, "off");
 
     const makeTransform = () =>
       ({
@@ -285,13 +287,13 @@ describe("createRenderer", () => {
     uninitRendererA.dispose();
 
     expect(overlay["_isActive"]).toBe(true);
-    expect(offBSpy).not.toHaveBeenCalled();
+    expect(subscribers(busB)).toBe(onBSpy.mock.calls.length);
     busB.emit(new SpawnBarVisibleEvent(true));
     expect(overlay["spawnBarVisible"]).toBe(true);
 
     rendererB.dispose();
     expect(onBSpy.mock.calls.length).toBeGreaterThan(0);
-    expect(offBSpy).toHaveBeenCalledTimes(onBSpy.mock.calls.length);
+    expect(subscribers(busB)).toBe(0);
     expect(overlay["_isActive"]).toBe(false);
   });
 
@@ -304,8 +306,6 @@ describe("createRenderer", () => {
     ) as AttacksDisplay;
     const busA = new EventBus();
     const busB = new EventBus();
-    const offASpy = vi.spyOn(busA, "off");
-    const offBSpy = vi.spyOn(busB, "off");
     const eventsDisposeSpy = vi.spyOn(eventsDisplay, "dispose");
     const attacksDisposeSpy = vi.spyOn(attacksDisplay, "dispose");
 
@@ -339,18 +339,18 @@ describe("createRenderer", () => {
     // Runner B takes ownership of the reused singleton elements
     eventsDisplay.eventBus = busB;
     rendererB.initialize();
-    expect(offASpy).toHaveBeenCalledTimes(1);
+    expect(subscribers(busA)).toBe(0);
 
     // Stale Runner A disposal must not dispose Runner B's layers
     rendererA.dispose();
     expect(eventsDisposeSpy).not.toHaveBeenCalled();
     expect(attacksDisposeSpy).not.toHaveBeenCalled();
-    expect(offBSpy).not.toHaveBeenCalled();
+    expect(subscribers(busB)).toBe(1);
 
     // Active Runner B disposal must dispose both singletons and unsubscribe busB
     rendererB.dispose();
     expect(eventsDisposeSpy).toHaveBeenCalledTimes(1);
     expect(attacksDisposeSpy).toHaveBeenCalledTimes(1);
-    expect(offBSpy).toHaveBeenCalledTimes(1);
+    expect(subscribers(busB)).toBe(0);
   });
 });

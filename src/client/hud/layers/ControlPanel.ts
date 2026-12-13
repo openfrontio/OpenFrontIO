@@ -4,16 +4,13 @@ import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { renderNumber, renderTroops } from "@openfront/engine-lib/Format";
-import {
-  EventBus,
-  type EventConstructor,
-  type GameEvent,
-} from "@openfront/shared/EventBus";
+import { EventBus } from "@openfront/shared/EventBus";
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import { Controller } from "../../Controller";
 import { AttackRatioEvent, isForwardedClick } from "../../InputHandler";
+import { all, type Cleanup } from "../../Lifecycle";
 import { UIState } from "../../UIState";
 import { USER_SETTINGS_CHANGED_EVENT, UserSettings } from "../../UserSettings";
 import { getGamesPlayed, translateText } from "../../Utils";
@@ -196,25 +193,8 @@ export class ControlPanel extends LitElement implements Controller {
   // three ticks (0.3 s) tell a real turn from a wobble.
   private static readonly RATE_TREND_TICKS = 3;
 
-  private eventUnsubscribers: Array<() => void> = [];
+  private stopListening: Cleanup | null = null;
   private initGeneration = 0;
-
-  private onBus<T extends GameEvent>(
-    eventType: EventConstructor<T>,
-    handler: (event: T) => void,
-  ): void {
-    const bus = this.eventBus;
-    if (!bus) return;
-    bus.on(eventType, handler);
-    this.eventUnsubscribers.push(() => bus.off?.(eventType, handler));
-  }
-
-  private unsubscribeBus(): void {
-    for (const unsub of this.eventUnsubscribers) {
-      unsub();
-    }
-    this.eventUnsubscribers = [];
-  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -232,40 +212,45 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   init(): () => void {
-    this.unsubscribeBus();
+    this.stopListening?.();
     const gen = ++this.initGeneration;
     this.attackRatio = new UserSettings().attackRatio();
     this.uiState.attackRatio = this.attackRatio;
-    this.onBus(TutorialHighlightEvent, (e) => {
-      this._tutorialHighlight = e.target;
-    });
-    this.onBus(OnboardingLowTroopsEvent, (e) => {
-      this._lowTroopsAlert = e.low;
-    });
-    this.onBus(AttackRatioEvent, (event) => {
-      let newAttackRatio = this.attackRatio + event.attackRatio / 100;
-
-      if (newAttackRatio < 0.01) {
-        newAttackRatio = 0.01;
-      }
-
-      if (newAttackRatio > 1) {
-        newAttackRatio = 1;
-      }
-
-      if (newAttackRatio === 0.11 && this.attackRatio === 0.01) {
-        // If we're changing the ratio from 1%, then set it to 10% instead of 11% to keep a consistency
-        newAttackRatio = 0.1;
-      }
-
-      this.attackRatio = newAttackRatio;
-      this.onAttackRatioChange(this.attackRatio);
-    });
+    const bus = this.eventBus;
+    this.stopListening = all(
+      bus?.on(TutorialHighlightEvent, (e) => {
+        this._tutorialHighlight = e.target;
+      }),
+      bus?.on(OnboardingLowTroopsEvent, (e) => {
+        this._lowTroopsAlert = e.low;
+      }),
+      bus?.on(AttackRatioEvent, (event) => this.nudgeAttackRatio(event)),
+    );
     return () => {
       if (gen === this.initGeneration) {
         this.dispose();
       }
     };
+  }
+
+  private nudgeAttackRatio(event: AttackRatioEvent) {
+    let newAttackRatio = this.attackRatio + event.attackRatio / 100;
+
+    if (newAttackRatio < 0.01) {
+      newAttackRatio = 0.01;
+    }
+
+    if (newAttackRatio > 1) {
+      newAttackRatio = 1;
+    }
+
+    if (newAttackRatio === 0.11 && this.attackRatio === 0.01) {
+      // If we're changing the ratio from 1%, then set it to 10% instead of 11% to keep a consistency
+      newAttackRatio = 0.1;
+    }
+
+    this.attackRatio = newAttackRatio;
+    this.onAttackRatioChange(this.attackRatio);
   }
 
   tick() {
@@ -615,7 +600,8 @@ export class ControlPanel extends LitElement implements Controller {
 
   dispose(): void {
     this.initGeneration++;
-    this.unsubscribeBus();
+    this.stopListening?.();
+    this.stopListening = null;
     this.clearGoldGain();
     this._nearbyPlayerIDs.clear();
     this._lastAttackTickByTarget.clear();
