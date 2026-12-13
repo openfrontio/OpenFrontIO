@@ -10,7 +10,7 @@ import { customElement, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import { Controller } from "../../Controller";
 import { AttackRatioEvent, isForwardedClick } from "../../InputHandler";
-import { all, type Cleanup } from "../../Lifecycle";
+import { all, on, type Cleanup, whileConnected } from "../../Lifecycle";
 import { UIState } from "../../UIState";
 import { USER_SETTINGS_CHANGED_EVENT, UserSettings } from "../../UserSettings";
 import { getGamesPlayed, translateText } from "../../Utils";
@@ -196,19 +196,24 @@ export class ControlPanel extends LitElement implements Controller {
   private stopListening: Cleanup | null = null;
   private initGeneration = 0;
 
-  connectedCallback() {
-    super.connectedCallback();
-    // The attack ratio is cached below for the lifetime of the game, but the
-    // settings modal is now reachable mid-match, so follow the stored value
-    // when it changes there. (This panel's own slider is session-only: it
-    // never writes UserSettings, so there is no loop.)
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
-      this.onAttackRatioSettingChanged,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        // The attack ratio is cached for the lifetime of the game, but the
+        // settings modal is now reachable mid-match, so follow the stored
+        // value when it changes there. (This panel's own slider is
+        // session-only: it never writes UserSettings, so there is no loop.)
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
+          this.onAttackRatioSettingChanged,
+        ),
+        on(document, "pointerdown", this.closeRatioPopupOutside, {
+          capture: true,
+        }),
+      ),
     );
-    document.addEventListener("pointerdown", this.closeRatioPopupOutside, {
-      capture: true,
-    });
   }
 
   init(): () => void {
@@ -530,13 +535,6 @@ export class ControlPanel extends LitElement implements Controller {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
-      this.onAttackRatioSettingChanged,
-    );
-    document.removeEventListener("pointerdown", this.closeRatioPopupOutside, {
-      capture: true,
-    });
     this.clearGoldGain();
   }
 

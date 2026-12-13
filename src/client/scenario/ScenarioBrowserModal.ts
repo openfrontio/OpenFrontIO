@@ -3,6 +3,7 @@ import { html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
 import { modalHeader } from "../components/ui/ModalHeader";
+import { on, whileConnected } from "../Lifecycle";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
 import {
@@ -126,15 +127,18 @@ export class ScenarioBrowserModal extends BaseModal {
   private detailLoad = 0;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(document, "userMeResponse", this.onUserMe));
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     this.userMe = lastUserMeResponse()?.response ?? false;
-    document.addEventListener("userMeResponse", this.onUserMe);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMe);
     this.clearSearchTimer();
   }
 

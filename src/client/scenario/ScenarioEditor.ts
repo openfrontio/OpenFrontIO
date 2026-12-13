@@ -46,6 +46,7 @@ import "../hud/layers/PlayerInfoOverlay";
 import type { PlayerInfoOverlay } from "../hud/layers/PlayerInfoOverlay";
 import { showInGameAlert } from "../InGameModal";
 import { MouseMoveEvent } from "../InputHandler";
+import { all, on, whileConnected } from "../Lifecycle";
 import type { JoinLobbyEvent } from "../Main";
 import { fallbackPlayerName } from "../PlayerName";
 import {
@@ -386,23 +387,26 @@ export class ScenarioEditor extends LitElement {
   private hudBus = new EventBus();
   private readonly abort = new AbortController();
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "keydown", (e) => this.onKey(e)),
+        // Saves wait a few seconds after an edit: leaving before one asks
+        // first.
+        on(window, "beforeunload", (e) => {
+          if (this.saver?.pending()) e.preventDefault();
+        }),
+      ),
+    );
+  }
+
   createRenderRoot() {
     return this;
   }
 
   connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener("keydown", (e) => this.onKey(e), {
-      signal: this.abort.signal,
-    });
-    // Saves wait a few seconds after an edit: leaving before one asks first.
-    window.addEventListener(
-      "beforeunload",
-      (e) => {
-        if (this.saver?.pending()) e.preventDefault();
-      },
-      { signal: this.abort.signal },
-    );
     if (this.draftId !== null) void this.openDraft(this.draftId);
   }
 

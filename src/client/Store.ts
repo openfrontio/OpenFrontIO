@@ -84,6 +84,7 @@ import {
   newOrSaleGroups,
   saleFirst,
 } from "./FeaturedPicks";
+import { all, on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import {
   fetchPlayPrices,
@@ -296,7 +297,6 @@ export class StoreModal extends BaseModal {
   private featuredVisible = false;
   /** Cards per Featured row at the current width; see featuredRowLength. */
   private featuredRowLength = 4;
-  private rowQueries: MediaQueryList[] = [];
   /** Set as the store opens; the first onOpen of that open consumes it. */
   private firstOnOpen = false;
   /**
@@ -374,26 +374,31 @@ export class StoreModal extends BaseModal {
     super.open(args);
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.onUserMeEvent),
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(this, "open-cosmetic-preview", this.onOpenCosmeticPreview),
+        ...(typeof window.matchMedia === "function"
+          ? [FEATURED_ROW_SM, FEATURED_ROW_XL].map((query) =>
+              on(window.matchMedia(query), "change", this.onRowLengthChange),
+            )
+          : []),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMeEvent);
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     // The store loads on demand, usually after Main's broadcast went out.
     const last = lastUserMeResponse();
     if (last !== null) void this.onUserMe(last.response);
-    this.addEventListener("open-cosmetic-preview", this.onOpenCosmeticPreview);
     // Rows re-wrap on resize, so which currencies share a row changes with it.
     if (typeof ResizeObserver !== "undefined") {
       this.rowObserver ??= new ResizeObserver(() => alignPurchaseRows(this));
       this.rowObserver.observe(this);
-    }
-    if (typeof window.matchMedia === "function") {
-      this.rowQueries = [FEATURED_ROW_SM, FEATURED_ROW_XL].map((query) =>
-        window.matchMedia(query),
-      );
-      for (const query of this.rowQueries) {
-        query.addEventListener("change", this.onRowLengthChange);
-      }
     }
   }
 
@@ -409,17 +414,7 @@ export class StoreModal extends BaseModal {
   };
 
   disconnectedCallback() {
-    document.removeEventListener("userMeResponse", this.onUserMeEvent);
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    this.removeEventListener(
-      "open-cosmetic-preview",
-      this.onOpenCosmeticPreview,
-    );
     this.rowObserver?.disconnect();
-    for (const query of this.rowQueries) {
-      query.removeEventListener("change", this.onRowLengthChange);
-    }
-    this.rowQueries = [];
     this.tracker?.dispose();
     this.tracker = null;
     if (this.alignFrame !== null) cancelAnimationFrame(this.alignFrame);

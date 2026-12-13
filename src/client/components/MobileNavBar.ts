@@ -1,6 +1,7 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
+import { on, whileConnected } from "../Lifecycle";
 import { NavNotificationsController } from "./NavNotificationsController";
 
 const MOBILE_ITEM =
@@ -20,9 +21,13 @@ export class MobileNavBar extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "showPage", this._onShowPage));
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
 
     const current = window.currentPageId;
     if (current) {
@@ -30,11 +35,6 @@ export class MobileNavBar extends LitElement {
         this._updateActiveState(current);
       });
     }
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener("showPage", this._onShowPage);
   }
 
   private _onShowPage = (e: Event) => {

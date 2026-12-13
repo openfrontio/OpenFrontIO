@@ -12,6 +12,7 @@ import {
   type DesktopSessionState,
   type DesktopUpdateState,
 } from "../DesktopShell";
+import { all, on, whileConnected } from "../Lifecycle";
 import {
   attemptInFlight,
   backendUnreachableConfirmed,
@@ -200,6 +201,23 @@ export class DesktopStatusBar extends LitElement {
   private readonly barRef: Ref<HTMLElement> = createRef();
   private wiggleTimer: number | undefined;
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "desktop-session-state", this.onSessionState),
+        on(document, "join-lobby", this.onJoinLobby),
+        on(document, "leave-lobby", this.onLeaveLobby),
+        ...(isDesktopShell()
+          ? [
+              on(document, "backend-reachability", this.onBackendReachability),
+              on(document, "server-list-attempt", this.onAttempt),
+            ]
+          : []),
+      ),
+    );
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     const bridge = desktopUpdate();
@@ -219,9 +237,6 @@ export class DesktopStatusBar extends LitElement {
     // Seed from the current value: Auth publishes its first transition during
     // startup, quite possibly before this element upgrades.
     if (isSteamShell()) this.sessionState = getDesktopSessionState();
-    document.addEventListener("desktop-session-state", this.onSessionState);
-    document.addEventListener("join-lobby", this.onJoinLobby);
-    document.addEventListener("leave-lobby", this.onLeaveLobby);
 
     // Reachability is subscribed ONLY on desktop, unlike the entry-point
     // components that gate on it. The heartbeat runs on the web too and
@@ -233,11 +248,6 @@ export class DesktopStatusBar extends LitElement {
     if (isDesktopShell()) {
       this.backendOutage = backendUnreachableConfirmed();
       this.attempting = attemptInFlight();
-      document.addEventListener(
-        "backend-reachability",
-        this.onBackendReachability,
-      );
-      document.addEventListener("server-list-attempt", this.onAttempt);
     }
   }
 
@@ -245,14 +255,6 @@ export class DesktopStatusBar extends LitElement {
     super.disconnectedCallback();
     this.unsubscribe?.();
     this.unsubscribe = null;
-    document.removeEventListener("desktop-session-state", this.onSessionState);
-    document.removeEventListener("join-lobby", this.onJoinLobby);
-    document.removeEventListener("leave-lobby", this.onLeaveLobby);
-    document.removeEventListener(
-      "backend-reachability",
-      this.onBackendReachability,
-    );
-    document.removeEventListener("server-list-attempt", this.onAttempt);
     window.clearTimeout(this.wiggleTimer);
     window.clearTimeout(this.cooldownTimer);
   }

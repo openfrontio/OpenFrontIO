@@ -13,6 +13,7 @@ import { hasLinkedIdentity } from "../AccountIdentity";
 import { logOut } from "../Auth";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
+import { all, on, whileConnected } from "../Lifecycle";
 import {
   latestUserMeResponse,
   updateAccountNavButton,
@@ -120,22 +121,28 @@ export class NavAccountMenu extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.handleUserMeResponse),
+        on(
+          document,
+          PROVISIONAL_PROGRESS_CHANGED,
+          this.handleProvisionalChanged,
+        ),
+        on(document, "click", this.handleDocumentClick),
+        on(window, "keydown", this.handleKeyDown),
+        on(window, "showPage", this.closeMenu),
+        // The panel is positioned from the trigger's box, so a resize would
+        // leave it stranded — close instead of tracking.
+        on(window, "resize", this.closeMenu),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
-    document.addEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
-    );
-    document.addEventListener("click", this.handleDocumentClick);
-    window.addEventListener("keydown", this.handleKeyDown);
-    window.addEventListener("showPage", this.closeMenu);
-    // The panel is positioned from the trigger's box, so a resize would leave
-    // it stranded — close instead of tracking.
-    window.addEventListener("resize", this.closeMenu);
 
     // Auth resolves once, early. A menu created after that (a re-rendered play
     // page, a reconnected element) would otherwise sit on its initial
@@ -152,18 +159,6 @@ export class NavAccountMenu extends LitElement {
   }
 
   disconnectedCallback() {
-    document.removeEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
-    document.removeEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
-    );
-    document.removeEventListener("click", this.handleDocumentClick);
-    window.removeEventListener("keydown", this.handleKeyDown);
-    window.removeEventListener("showPage", this.closeMenu);
-    window.removeEventListener("resize", this.closeMenu);
     this.removePanel();
     this.stopCatchUp();
     super.disconnectedCallback();

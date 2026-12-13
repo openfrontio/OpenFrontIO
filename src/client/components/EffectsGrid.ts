@@ -15,6 +15,7 @@ import {
   ResolvedCosmetic,
   translateCosmetic,
 } from "../Cosmetics";
+import { on, whileConnected } from "../Lifecycle";
 import {
   EFFECTS_KEY,
   USER_SETTINGS_CHANGED_EVENT,
@@ -82,19 +83,14 @@ export class EffectsGrid extends LitElement {
     | undefined;
   private _onChange = () => this.requestUpdate();
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${EFFECTS_KEY}`,
-      this._onChange,
-    );
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${EFFECTS_KEY}`,
-      this._onChange,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(
+        window,
+        `${USER_SETTINGS_CHANGED_EVENT}:${EFFECTS_KEY}`,
+        this._onChange,
+      ),
     );
   }
 

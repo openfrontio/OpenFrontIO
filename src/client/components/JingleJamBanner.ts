@@ -12,6 +12,7 @@ import {
 } from "../JingleJamFeed";
 import type { JingleJamPackModal } from "../JingleJamPackModal";
 import { whenModalLoaded } from "../LazyModals";
+import { all, on, whileConnected } from "../Lifecycle";
 import { menuChromeIsTornDown } from "../MenuChrome";
 import { watchUrl } from "../StreamsFeed";
 import { translateText } from "../Utils";
@@ -266,36 +267,30 @@ export class JingleJamBanner extends LitElement {
   @state() private short = false;
   // Folded down to one line by the player, and kept that way across visits.
   @state() private minimised = readMinimised();
-  private unsubscribe: (() => void) | null = null;
-  private shortQuery: MediaQueryList | null = null;
 
-  createRenderRoot() {
-    return this;
-  }
-
-  connectedCallback() {
-    super.connectedCallback();
-    this.syncHost();
-    if (!jingleJamAllowedHere()) return;
-    // Short screens keep the banner but drop the streams strip.
-    this.shortQuery =
-      typeof window.matchMedia === "function"
-        ? window.matchMedia(SHORT_SCREEN_QUERY)
-        : null;
-    this.shortQuery?.addEventListener("change", this.onShort);
-    this.short = this.shortQuery?.matches ?? false;
-    this.unsubscribe = jingleJamFeed.subscribe((feed) => {
-      this.feed = feed;
+  constructor() {
+    super();
+    whileConnected(this, () => {
       this.syncHost();
+      if (!jingleJamAllowedHere()) return;
+      // Short screens keep the banner but drop the streams strip.
+      const shortQuery =
+        typeof window.matchMedia === "function"
+          ? window.matchMedia(SHORT_SCREEN_QUERY)
+          : null;
+      this.short = shortQuery?.matches ?? false;
+      return all(
+        on(shortQuery, "change", this.onShort),
+        jingleJamFeed.subscribe((feed) => {
+          this.feed = feed;
+          this.syncHost();
+        }),
+      );
     });
   }
 
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this.shortQuery?.removeEventListener("change", this.onShort);
-    this.shortQuery = null;
-    this.unsubscribe?.();
-    this.unsubscribe = null;
+  createRenderRoot() {
+    return this;
   }
 
   private onShort = (e: MediaQueryListEvent) => {

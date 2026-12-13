@@ -41,6 +41,7 @@ import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
 import { showInGameAlert } from "./InGameModal";
 import { whenModalLoaded } from "./LazyModals";
+import { on, whileConnected } from "./Lifecycle";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -296,16 +297,19 @@ export class SinglePlayerModal extends BaseModal {
   @state() private lobbyPresets: LobbyPreset[] = [];
   @state() private selectedPresetName: string = "";
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.handleUserMeResponse),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.stopWatchingCrowdControl = crowdControl().onChange(() => {
       this.crowdControlConnected = crowdControl().isConnected();
     });
     this.lobbyPresets = this.userSettings.getLobbyPresets();
-    document.addEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
     // It loads on demand (see LazyModals), usually after Main's broadcast
     // went out.
     const last = lastUserMeResponse();
@@ -319,10 +323,6 @@ export class SinglePlayerModal extends BaseModal {
   disconnectedCallback() {
     this.stopWatchingCrowdControl?.();
     this.stopWatchingCrowdControl = null;
-    document.removeEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
     super.disconnectedCallback();
   }
 

@@ -2,6 +2,7 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
 import "./NavAccountMenu";
+import { on, whileConnected } from "../Lifecycle";
 import { NavNotificationsController } from "./NavNotificationsController";
 import "./NavUtilityIcons";
 
@@ -13,9 +14,13 @@ export class DesktopNavBar extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "showPage", this._onShowPage));
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
 
     const current = window.currentPageId;
     if (current) {
@@ -24,11 +29,6 @@ export class DesktopNavBar extends LitElement {
         this._updateActiveState(current);
       });
     }
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener("showPage", this._onShowPage);
   }
 
   private _onShowPage = (e: Event) => {

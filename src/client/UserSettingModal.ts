@@ -43,6 +43,7 @@ import {
 } from "./DesktopDisplay";
 import { isDesktopShell } from "./DesktopShell";
 import { KeyboardLayoutController } from "./KeyboardLayout";
+import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
 import type { AudioControls } from "./sound/CuePlayer";
@@ -171,6 +172,7 @@ export class UserSettingModal extends BaseModal {
   // The bridge's own unsubscribe. Called on close, on leaving the tab, and
   // before every subscribe — so repeated opens cannot stack listeners.
   private displayUnsubscribe: (() => void) | null = null;
+  private stopEasterEggKey: Cleanup | null = null;
 
   // Bumped on every write and on every leave. A bridge response carrying a
   // stale id is dropped, so a slow first patch cannot overwrite what a later
@@ -184,6 +186,30 @@ export class UserSettingModal extends BaseModal {
     this.requestUpdate();
   };
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
+          this.onGraphicsChanged,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
+          this.onGraphicsChanged,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
+          this.onPerformanceOverlayChanged,
+        ),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     // Only the inline page instance owns the #modal=settings URL state. The
@@ -193,42 +219,11 @@ export class UserSettingModal extends BaseModal {
       this.routerName = undefined;
     }
     this.loadKeybindsFromStorage();
-    window.addEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
-      this.onPerformanceOverlayChanged,
-    );
   }
 
   disconnectedCallback() {
-    window.removeEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
-      this.onPerformanceOverlayChanged,
-    );
-    window.removeEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = null;
     // An element torn down without close() being called (the in-game instance
     // when the match ends) would otherwise leave the bridge holding a
     // callback into a dead component.
@@ -977,7 +972,8 @@ export class UserSettingModal extends BaseModal {
       },
     );
     this.leaveDisplayTab();
-    window.removeEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = null;
     // Fire once: a caller that reopens us on return would otherwise inherit
     // the previous caller's callback.
     const onReturn = this.onReturn;
@@ -2354,7 +2350,8 @@ export class UserSettingModal extends BaseModal {
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
-    window.addEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = on(window, "keydown", this.handleEasterEggKey);
     // Keybinds are editable from either instance and were only read in
     // connectedCallback, so re-read them or the other one renders stale.
     this.loadKeybindsFromStorage();

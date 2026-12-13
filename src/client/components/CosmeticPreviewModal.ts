@@ -7,6 +7,7 @@ import {
   ResolvedCosmetic,
   translateCosmetic,
 } from "../Cosmetics";
+import { on, whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
 import {
   cosmeticAiLabelKey,
@@ -75,6 +76,16 @@ export class CosmeticPreviewModal extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    // Capture phase so this runs before the parent Store/Inventory modal's
+    // own window-level Escape handler (BaseModal), which would otherwise
+    // close the parent along with the preview.
+    whileConnected(this, () =>
+      on(window, "keydown", this.onKeyDown, { capture: true }),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     // The WebGL preview is its own chunk, loaded when a preview first opens
@@ -82,15 +93,6 @@ export class CosmeticPreviewModal extends LitElement {
     import("./cosmetics/CosmeticRenderCanvas").catch((err) =>
       console.warn("Failed to load the cosmetic preview:", err),
     );
-    // Capture phase so this runs before the parent Store/Inventory modal's
-    // own window-level Escape handler (BaseModal), which would otherwise
-    // close the parent along with the preview.
-    window.addEventListener("keydown", this.onKeyDown, { capture: true });
-  }
-
-  disconnectedCallback() {
-    window.removeEventListener("keydown", this.onKeyDown, { capture: true });
-    super.disconnectedCallback();
   }
 
   /** Palette variants authored for this cosmetic (patterns), or the plain default (PNG skins). */

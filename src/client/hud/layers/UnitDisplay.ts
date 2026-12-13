@@ -22,6 +22,7 @@ import {
   isForwardedTouchClick,
 } from "../../InputHandler";
 import { KeyboardLayoutController } from "../../KeyboardLayout";
+import { all, on, whileConnected } from "../../Lifecycle";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "../../Platform";
 import { UIState } from "../../UIState";
 import { UserSettings } from "../../UserSettings";
@@ -225,7 +226,6 @@ export class UnitDisplay extends LitElement implements Controller {
     typeof window.matchMedia === "function"
       ? window.matchMedia("(width < 64rem) and (orientation: portrait)")
       : null;
-  private windowListenersAttached = false;
   /**
    * A touch on a build button that may become a drag onto the map. It
    * becomes active once the finger leaves the bar: the unit is picked and
@@ -279,48 +279,25 @@ export class UnitDisplay extends LitElement implements Controller {
     this.requestUpdate();
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    if (this.windowListenersAttached) return;
-    window.addEventListener("resize", this.onLayoutChange);
-    window.addEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "resize", this.onLayoutChange),
+        on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
+        on(document, "pointerdown", this.handleDocumentPointerDown),
+        on(document, "pointermove", this.handleDocumentPointerMove),
+        on(document, "pointerup", this.handleDocumentPointerUp),
+        on(document, "pointercancel", this.handleDocumentPointerCancel),
+        on(document, "touchstart", this.handlePeekTouchEvent, true),
+        on(document, "touchend", this.handlePeekTouchEvent, true),
+        on(document, "touchcancel", this.handlePeekTouchEvent, true),
+      ),
     );
-    document.addEventListener("pointerdown", this.handleDocumentPointerDown);
-    document.addEventListener("pointermove", this.handleDocumentPointerMove);
-    document.addEventListener("pointerup", this.handleDocumentPointerUp);
-    document.addEventListener(
-      "pointercancel",
-      this.handleDocumentPointerCancel,
-    );
-    document.addEventListener("touchstart", this.handlePeekTouchEvent, true);
-    document.addEventListener("touchend", this.handlePeekTouchEvent, true);
-    document.addEventListener("touchcancel", this.handlePeekTouchEvent, true);
-    this.windowListenersAttached = true;
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    window.removeEventListener("resize", this.onLayoutChange);
-    window.removeEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    document.removeEventListener("pointerdown", this.handleDocumentPointerDown);
-    document.removeEventListener("pointermove", this.handleDocumentPointerMove);
-    document.removeEventListener("pointerup", this.handleDocumentPointerUp);
-    document.removeEventListener(
-      "pointercancel",
-      this.handleDocumentPointerCancel,
-    );
-    document.removeEventListener("touchstart", this.handlePeekTouchEvent, true);
-    document.removeEventListener("touchend", this.handlePeekTouchEvent, true);
-    document.removeEventListener(
-      "touchcancel",
-      this.handlePeekTouchEvent,
-      true,
-    );
     this.dismissPeek();
     this.placeDrag = null;
     this.activeTouchIdentifiers.clear();
@@ -330,7 +307,6 @@ export class UnitDisplay extends LitElement implements Controller {
     this.scrollerResize?.disconnect();
     this.scrollerResize = null;
     this.observedScroller = null;
-    this.windowListenersAttached = false;
   }
 
   /** The bar moved or resized: the tooltip and the edge fades have to follow. */

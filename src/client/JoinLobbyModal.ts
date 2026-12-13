@@ -52,6 +52,7 @@ import {
   uiAssignment,
 } from "./Experiments";
 import { gamePortal } from "./GamePortal";
+import { all, on, whileConnected } from "./Lifecycle";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
@@ -992,18 +993,17 @@ export class JoinLobbyModal extends BaseModal {
     this.requestUpdate();
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("session-reauth", this.onSessionReauth);
-    document.addEventListener(EXPERIMENTS_CHANGED, this.onExperimentsChanged);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "session-reauth", this.onSessionReauth),
+        on(document, EXPERIMENTS_CHANGED, this.onExperimentsChanged),
+      ),
+    );
   }
 
   disconnectedCallback() {
-    document.removeEventListener("session-reauth", this.onSessionReauth);
-    document.removeEventListener(
-      EXPERIMENTS_CHANGED,
-      this.onExperimentsChanged,
-    );
     this.hostedLobbySocket.stop();
     this.clearCountdownTimer();
     this.stopLobbyUpdates();

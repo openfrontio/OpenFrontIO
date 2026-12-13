@@ -2,6 +2,7 @@ import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { migrateLegacyGraphicsSettings } from "../GraphicsPresets";
+import { all, on, whileConnected } from "../Lifecycle";
 import { isLayerVisible, layerAlpha } from "../MapLayerSettings";
 import { type GraphicsOverrides } from "../render/gl";
 import { COSMETICS_SHOW_FROM } from "../render/gl/GraphicsOverrides";
@@ -268,31 +269,29 @@ export class GraphicsAdvancedSettings extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
+          this.onGraphicsChange,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
+          this.onGraphicsChange,
+        ),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     // Snapshot pre-preset custom settings before a preset or an import can
     // overwrite them wholesale. Idempotent, and a no-op once done.
     migrateLegacyGraphicsSettings(this.userSettings);
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChange,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChange,
-    );
-  }
-
-  disconnectedCallback() {
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChange,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChange,
-    );
-    super.disconnectedCallback();
   }
 
   /**
