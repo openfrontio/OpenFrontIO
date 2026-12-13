@@ -990,4 +990,22 @@ describe("ghost rail preview cost controls", () => {
     expect(cityRail).not.toBeNull();
     expectSameRailGeometry(preview[0], cityRail!.tiles);
   });
+
+  test("does not connect a station whose unit was deleted before its first tick", async () => {
+    const game = await setup("plains", {}, [
+      playerInfo("player", PlayerType.Human),
+    ]);
+    const player = game.player("player")!;
+    const factory = player.buildUnit(UnitType.Factory, game.ref(10, 10), {});
+    const city = player.buildUnit(UnitType.City, game.ref(10, 40), {});
+    game.addExecution(new FactoryExecution(factory));
+    game.executeNextTick(); // FactoryExecution queues TrainStationExecution for both units
+    city.delete(false); // City deleted before TrainStationExecution.tick() connects it
+    for (let i = 0; i < 5; i++) game.executeNextTick();
+
+    const manager = game.railNetwork().stationManager();
+    expect(manager.findStation(city)).toBeNull();
+    expect(city.hasTrainStation()).toBe(false);
+    expect(manager.findStation(factory)?.getRailroads().size ?? 0).toBe(0);
+  });
 });
