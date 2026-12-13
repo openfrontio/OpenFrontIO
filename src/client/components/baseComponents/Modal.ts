@@ -30,6 +30,10 @@ export class OModal extends LitElement {
   @property({ type: Boolean })
   public alwaysMaximized = false;
 
+  /** Reserve the scrollbar's gutter, so content doesn't shift sideways. */
+  @property({ type: Boolean })
+  public stableScrollbar = false;
+
   @property({ type: Boolean })
   public hideCloseButton = false;
 
@@ -342,7 +346,7 @@ export class OModal extends LitElement {
               @scrollend=${this.handleScrollEnd}
               class="flex-1 min-h-0 overflow-y-auto outline-none ${
                 this.showScrollToTop ? "pb-16" : ""
-              }"
+              } ${this.stableScrollbar ? "[scrollbar-gutter:stable]" : ""}"
             >
               <slot></slot>
             </div>

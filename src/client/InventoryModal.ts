@@ -38,6 +38,11 @@ import "./components/inventory/InventoryItemTile";
 import type { InventoryItemTile } from "./components/inventory/InventoryItemTile";
 import "./components/inventory/InventoryYourLook";
 import type {
+  MapLookEquipped,
+  MapLookHotspot,
+  MapLookName,
+} from "./components/inventory/InventoryMapLook";
+import type {
   YourLookEffect,
   YourLookSlot,
 } from "./components/inventory/InventoryYourLook";
@@ -110,6 +115,9 @@ const IN_GAME_TABS: readonly InventoryCategory[] = [
   "effects",
 ];
 const CARD_TAB = "card";
+const MAP_VIEW_KEY = "inventory.view";
+/** How many changes Undo can take back. */
+const MAX_UNDO = 30;
 
 /** The In game category an item is listed under, for the purchase's
  * StorePlacement. */
@@ -169,6 +177,14 @@ export class InventoryModal extends BaseModal {
   @state() private previewingCosmetic: ResolvedCosmetic | null = null;
   @state() private filter: OwnershipFilter = "owned";
   @state() private openEffectSlot: string | null = null;
+  /** In game tab: the map view (your look on a live map) or today's list.
+   * List by default; the choice is remembered on this device. */
+  @state() private mapView = localStorage.getItem(MAP_VIEW_KEY) === "map";
+  /** The part lit up on the map and in the slot strip (map view). */
+  @state() private mapHover: string | null = null;
+  private mapLookLoaded = false;
+  /** Looks from before each change made here, newest last, for Undo. */
+  @state() private undoLooks: CosmeticLoadout[] = [];
   /** The unowned item in the preview-and-buy dialog. */
   @state() private buying: ResolvedCosmetic | null = null;
   /** The dialog's item has been bought: it offers Equip now. */
@@ -220,6 +236,8 @@ export class InventoryModal extends BaseModal {
   protected modalConfig() {
     return {
       showScrollToTop: true,
+      // Slots with few items don't scroll: keep the header from shifting.
+      stableScrollbar: true,
       hideTabs: true,
       tabs: [
         { key: "skins", label: translateText("store.patterns") },
@@ -799,7 +817,9 @@ export class InventoryModal extends BaseModal {
   }
 
   private matchesFilter(state: ItemState): boolean {
-    switch (this.filter) {
+    // The map view shows only what you own: the grid's Store tile is the
+    // one way to shopping.
+    switch (this.mapView ? "owned" : this.filter) {
       case "owned":
         return state === "equipped" || state === "owned";
       case "notOwned":
@@ -896,6 +916,7 @@ export class InventoryModal extends BaseModal {
       .activeVariantKey=${entry.resolved.key}
       .state=${entry.state}
       .free=${entry.free}
+      .ownedOnly=${this.mapView}
       .footerAction=${
         entry.resolved.type === "pattern" && entry.resolved.cosmetic !== null
           ? html`<colour-set-offer-badge
@@ -1018,7 +1039,12 @@ export class InventoryModal extends BaseModal {
       )}
       <div
         data-inventory-grid=${slot ?? category}
-        class="grid grid-cols-2 gap-3 pt-3 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]"
+        class="grid grid-cols-2 gap-3 pt-3 ${
+          // Beside the map the column is narrow: two tiles a row, always.
+          this.mapView
+            ? ""
+            : "sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]"
+        }"
       >
         ${page.items.map((entry) => this.renderTile(entry, slot))} ${page.more}
         ${
@@ -1029,7 +1055,9 @@ export class InventoryModal extends BaseModal {
     `;
   }
 
-  private renderFilters(): TemplateResult {
+  private renderFilters(): TemplateResult | typeof nothing {
+    // The map view shows only what you own; the Store tile ends each grid.
+    if (this.mapView) return nothing;
     const filters: Array<[OwnershipFilter, string]> = [
       ["owned", "inventory.filter_owned"],
       ["all", "inventory.filter_all"],
@@ -1094,6 +1122,7 @@ export class InventoryModal extends BaseModal {
         : category === "flags"
           ? this.equippedFlag()
           : this.equippedCrown();
+    if (this.mapView) return this.renderMapCategory(category, equipped);
     return html`<div class="flex flex-col">
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="text-lg font-black uppercase tracking-wider text-white">
@@ -1110,7 +1139,7 @@ export class InventoryModal extends BaseModal {
           equipped
             ? html`<span
                 data-inventory-equipped-chip
-                class="flex min-h-7 items-center gap-1 rounded-md border border-blue-400/50 bg-blue-500/15 px-2 text-xs font-bold text-white"
+                class="flex items-center gap-1 text-xs font-semibold text-sky-300"
                 ><span aria-hidden="true">✓</span>${translateText(
                   "inventory.item_equipped",
                   { name: cosmeticSelectionLabel(equipped) },
@@ -1126,6 +1155,64 @@ export class InventoryModal extends BaseModal {
         )}
       </div>
       ${this.renderGrid(category, category)}
+    </div>`;
+  }
+
+  /**
+   * A slot's items in the map view: one header row (name, count, search,
+   * Use default), then the grid. The map already says what's equipped.
+   */
+  private renderMapCategory(
+    category: GridCategory,
+    equipped: ResolvedCosmetic | null,
+  ): TemplateResult {
+    return html`<div class="flex flex-col">
+      ${this.renderMapHeader(
+        translateText(
+          category === "skins" ? "store.patterns" : `store.${category}`,
+        ),
+        this.ownedCount(category),
+        equipped === null,
+        () => this.useDefault(category),
+      )}
+      ${this.renderGrid(category, category)}
+    </div>`;
+  }
+
+  private renderMapHeader(
+    title: string,
+    count: number,
+    isDefault: boolean,
+    onUseDefault: () => void,
+  ): TemplateResult {
+    return html`<div class="flex flex-col gap-2">
+      <div class="flex items-baseline gap-2">
+        <h2 class="text-base font-black uppercase tracking-wider text-white">
+          ${title}
+        </h2>
+        <span data-inventory-owned-count class="text-xs text-white/50"
+          >${count}</span
+        >
+        <button
+          type="button"
+          data-inventory-use-default
+          ?disabled=${isDefault}
+          class="ml-auto text-xs font-semibold text-white/60 underline-offset-2 hover:text-white hover:underline disabled:cursor-default disabled:text-white/25 disabled:no-underline"
+          @click=${onUseDefault}
+        >
+          ${translateText("inventory.use_default")}
+        </button>
+      </div>
+      <input
+        data-inventory-search
+        type="search"
+        class="min-h-9 w-full min-w-0 rounded-md border border-white/10 bg-black/40 px-3 text-sm text-white placeholder-white/40 focus:border-white/30 focus:outline-none"
+        placeholder=${translateText("inventory.search_owned")}
+        aria-label=${translateText("inventory.search_owned")}
+        .value=${this.search}
+        @input=${this.handleSearch}
+        @change=${this.handleSearch}
+      />
     </div>`;
   }
 
@@ -1371,8 +1458,10 @@ export class InventoryModal extends BaseModal {
       IN_GAME_TABS.includes(tab as InventoryCategory) ? tab : "skins"
     ) as InventoryCategory;
     const loadout = this.renderLoadoutArea();
+    if (this.mapView) return this.renderMapView(category, loadout);
     return html`
       ${this.ownershipState === "guest" ? this.renderSignIn() : nothing}
+      <div class="flex justify-end px-3 pt-3">${this.renderViewToggle()}</div>
       <div class="md:hidden">
         <inventory-loadout-bar
           .entries=${this.loadoutEntries()}
@@ -1406,6 +1495,329 @@ export class InventoryModal extends BaseModal {
         </div>
       </div>
     `;
+  }
+
+  // ---- Map view ------------------------------------------------------------
+
+  private renderViewToggle(): TemplateResult {
+    const option = (map: boolean, label: string) =>
+      html`<button
+        type="button"
+        data-inventory-view=${map ? "map" : "list"}
+        aria-pressed=${this.mapView === map ? "true" : "false"}
+        class="min-h-9 rounded-md px-3 text-xs font-bold ${
+          this.mapView === map
+            ? "bg-blue-700 text-white"
+            : "text-white/70 hover:text-white"
+        }"
+        @click=${() => {
+          this.mapView = map;
+          localStorage.setItem(MAP_VIEW_KEY, map ? "map" : "list");
+        }}
+      >
+        ${label}
+      </button>`;
+    return html`<div
+      class="flex gap-1 rounded-lg border border-white/10 bg-white/5 p-1"
+    >
+      ${option(true, translateText("inventory.view_map"))}
+      ${option(false, translateText("inventory.view_list"))}
+    </div>`;
+  }
+
+  private mapEquipped(): MapLookEquipped {
+    const effects: Record<string, ResolvedCosmetic | null> = {};
+    for (const slot of EFFECT_SLOTS)
+      effects[slot] = this.equippedEffectIn(slot);
+    return { skin: this.equippedSkin(), effects };
+  }
+
+  private mapName(): MapLookName {
+    const input = document.querySelector("username-input") as
+      | (Element & { getUsername?: () => string })
+      | null;
+    const name = input?.getUsername?.() ?? "";
+    return {
+      name: name !== "" ? name : translateText("inventory.map_you"),
+      flag: this.equippedFlag(),
+      crown: this.equippedCrown(),
+    };
+  }
+
+  /** The parts of the map a player can click, and the slot each opens. */
+  private mapHotspots(
+    category: InventoryCategory,
+    anchors: Readonly<Record<string, { x: number; y: number }>>,
+  ): MapLookHotspot[] {
+    const effectOpen = category === "effects" ? this.openEffectSlot : null;
+    const spot = (key: string, label: string, active: boolean) => ({
+      key,
+      label,
+      x: anchors[key].x,
+      y: anchors[key].y,
+      active,
+    });
+    return [
+      spot("skin", translateText("inventory.slot_skin"), category === "skins"),
+      spot("flag", translateText("inventory.slot_flag"), category === "flags"),
+      spot(
+        "crown",
+        translateText("inventory.slot_crown"),
+        category === "crowns",
+      ),
+      ...[
+        "structures",
+        "train",
+        "railroad",
+        "transportShipTrail",
+        "warship",
+        "nukeTrail",
+        "atom",
+      ].map((slot) =>
+        spot(
+          slot,
+          translateText(`inventory.effect_slot.${slot}`),
+          effectOpen === slot,
+        ),
+      ),
+    ];
+  }
+
+  private pickMapPart(key: string): void {
+    if (key === "skin") this.setActiveTab("skins");
+    else if (key === "flag") this.setActiveTab("flags");
+    else if (key === "crown") this.setActiveTab("crowns");
+    else if (key === "card") this.setActiveTab(CARD_TAB);
+    else {
+      this.setActiveTab("effects");
+      this.openEffectSlot = key;
+    }
+    void this.updateComplete.then(() =>
+      this.querySelector("[data-map-items]")?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      }),
+    );
+  }
+
+  private renderMapView(
+    category: InventoryCategory,
+    loadout: TemplateResult,
+  ): TemplateResult {
+    if (!this.mapLookLoaded) {
+      this.mapLookLoaded = true;
+      // The renderer is heavy: load it when the map view is first shown.
+      void import("./components/inventory/InventoryMapLook").then(() =>
+        this.requestUpdate(),
+      );
+    }
+    const anchors = customElements.get("inventory-map-look")
+      ? (
+          customElements.get("inventory-map-look") as unknown as {
+            anchors: Readonly<Record<string, { x: number; y: number }>>;
+          }
+        ).anchors
+      : null;
+    const effectSlot = category === "effects" ? this.openEffectSlot : null;
+    // The camera frames the part being changed; the blast buttons show
+    // their bomb over the neighbour.
+    const focus =
+      category === "skins"
+        ? "skin"
+        : category === "flags"
+          ? "flag"
+          : category === "crowns"
+            ? "crown"
+            : effectSlot === "hydro" || effectSlot === "mirvWarhead"
+              ? "atom"
+              : effectSlot;
+    const nukeSlot =
+      effectSlot === "hydro" || effectSlot === "mirvWarhead"
+        ? effectSlot
+        : "atom";
+    return html`
+      ${this.ownershipState === "guest" ? this.renderSignIn() : nothing}
+      <div class="flex flex-col gap-3 p-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-medium text-white/60"
+            >${translateText("inventory.map_hint")}</span
+          >
+          <span class="ml-auto flex items-center gap-2">
+            ${this.renderUndo()} ${this.renderViewToggle()}
+          </span>
+        </div>
+        <div
+          class="grid gap-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] md:items-start"
+        >
+          <div class="flex min-w-0 flex-col gap-3 md:sticky md:top-0">
+            <div class="h-[22rem] md:h-[24rem]">
+              ${
+                anchors
+                  ? html`<inventory-map-look
+                      .equipped=${this.mapEquipped()}
+                      .nukeSlot=${nukeSlot}
+                      .focusPart=${focus}
+                      .nameLabel=${this.mapName()}
+                      .hotspots=${this.mapHotspots(category, anchors)}
+                      .onPick=${(key: string) => this.pickMapPart(key)}
+                      .hoverPart=${this.mapHover}
+                      .onHover=${(key: string | null) => {
+                        this.mapHover = key;
+                      }}
+                    ></inventory-map-look>`
+                  : html`<div
+                      class="h-full w-full animate-pulse rounded-xl bg-white/5"
+                    ></div>`
+              }
+            </div>
+            ${this.renderSlotStrip(category)}
+            <div>${loadout}</div>
+          </div>
+          <div data-map-items class="min-w-0 scroll-mt-3">
+            ${
+              effectSlot !== null
+                ? this.renderMapEffect(effectSlot)
+                : category === "effects"
+                  ? this.renderEffects()
+                  : this.renderCategory(category)
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * Every part you can change, named, with what's in it now: the map's
+   * dots are found by looking, these by reading. Pointing at one lights its
+   * part on the map, and the other way round.
+   */
+  private renderSlotStrip(category: InventoryCategory): TemplateResult {
+    const effectOpen = category === "effects" ? this.openEffectSlot : null;
+    const name = (item: ResolvedCosmetic | null) =>
+      item
+        ? cosmeticDisplayName(item)
+        : translateText("inventory.slot_default");
+    const chip = (
+      key: string,
+      label: string,
+      value: string,
+      active: boolean,
+      offMap = false,
+    ) =>
+      html`<button
+        type="button"
+        data-map-slot=${key}
+        aria-pressed=${active ? "true" : "false"}
+        title=${offMap ? translateText("inventory.map_not_on_map") : ""}
+        class="flex min-w-0 flex-col rounded-md border px-2 py-1 text-left transition-colors ${offMap ? "border-dashed" : ""} ${
+          active
+            ? "border-sky-400 bg-white/10 ring-1 ring-sky-400"
+            : this.mapHover === key
+              ? "border-white/15 bg-white/10"
+              : "border-white/15 hover:bg-white/10"
+        }"
+        @click=${() => this.pickMapPart(key)}
+        @mouseenter=${() => (this.mapHover = key)}
+        @mouseleave=${() => (this.mapHover = null)}
+        @focus=${() => (this.mapHover = key)}
+        @blur=${() => (this.mapHover = null)}
+      >
+        <span class="truncate text-[11px] leading-4 text-white/60"
+          >${label}</span
+        >
+        <span class="truncate text-xs font-semibold leading-4 text-white"
+          >${value}</span
+        >
+      </button>`;
+    // The hydrogen bomb and MIRV blasts aren't on the map (the neighbour
+    // shows one blast at a time): a dashed edge says so, and picking one
+    // swaps it in over the neighbour.
+    const effect = (slot: string, offMap = false) =>
+      chip(
+        slot,
+        translateText(`inventory.effect_slot.${slot}`),
+        name(this.equippedEffectIn(slot)),
+        effectOpen === slot,
+        offMap,
+      );
+    return html`<div data-map-slots class="flex flex-col gap-2">
+      <div class="grid grid-cols-3 gap-1.5">
+        ${chip(
+          "skin",
+          translateText("inventory.slot_skin"),
+          name(this.equippedSkin()),
+          category === "skins",
+        )}
+        ${chip(
+          "flag",
+          translateText("inventory.slot_flag"),
+          name(this.equippedFlag()),
+          category === "flags",
+        )}
+        ${chip(
+          "crown",
+          translateText("inventory.slot_crown"),
+          name(this.equippedCrown()),
+          category === "crowns",
+        )}
+        ${[
+          "transportShipTrail",
+          "warship",
+          "nukeTrail",
+          "atom",
+          "structures",
+          "train",
+          "railroad",
+        ].map((slot) => effect(slot))}
+        ${effect("hydro", true)} ${effect("mirvWarhead", true)}
+      </div>
+    </div>`;
+  }
+
+  private renderUndo(): TemplateResult {
+    const count = this.undoLooks.length;
+    return html`<button
+      type="button"
+      data-inventory-undo
+      ?disabled=${count === 0}
+      class="flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold ${
+        count === 0
+          ? "cursor-default border-white/5 text-white/30"
+          : "border-white/20 text-white hover:bg-white/10"
+      }"
+      @click=${() => this.undoLastChange()}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        class="h-4 w-4"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <path d="M9 14 4 9l5-5"></path>
+        <path d="M4 9h10a6 6 0 0 1 0 12h-3"></path>
+      </svg>
+      ${
+        count === 0
+          ? translateText("inventory.undo")
+          : translateText("inventory.undo_count", { count })
+      }
+    </button>`;
+  }
+
+  /** Map view: the picker for one effect slot, the part clicked on the map. */
+  private renderMapEffect(slot: string): TemplateResult {
+    return html`<div class="flex flex-col">
+      ${this.renderMapHeader(
+        translateText(`inventory.effect_slot.${slot}`),
+        this.ownedCount({ slot }),
+        this.equippedEffectIn(slot) === null,
+        () => this.useDefaultEffect(slot),
+      )}
+      ${this.renderGrid("effects", { slot })}
+    </div>`;
   }
 
   public open(args?: Record<string, unknown>): void {
@@ -1537,6 +1949,7 @@ export class InventoryModal extends BaseModal {
     this.buying = null;
     this.buyingBought = false;
     this.openEffectSlot = null;
+    this.undoLooks = [];
     this.pages.reset();
   }
 
@@ -1725,7 +2138,25 @@ export class InventoryModal extends BaseModal {
     this.buyingBought = false;
   }
 
+  /** Remember the look before a change, so Undo can put it back. */
+  private rememberLook(): void {
+    this.undoLooks = [
+      ...this.undoLooks.slice(-(MAX_UNDO - 1)),
+      this.userSettings.captureLoadout(""),
+    ];
+  }
+
+  private undoLastChange(): void {
+    const previous = this.undoLooks[this.undoLooks.length - 1];
+    if (previous === undefined) return;
+    this.undoLooks = this.undoLooks.slice(0, -1);
+    this.userSettings.applyLook(previous);
+    this.showMessage(translateText("inventory.undone"));
+    this.updateFromSettings();
+  }
+
   private equip(resolved: ResolvedCosmetic, slot?: string) {
+    this.rememberLook();
     switch (resolved.type) {
       case "pattern": {
         const pattern = resolvedToPlayerPattern(resolved);
@@ -1776,6 +2207,7 @@ export class InventoryModal extends BaseModal {
   }
 
   private useDefault(category: GridCategory) {
+    this.rememberLook();
     if (category === "skins") {
       this.userSettings.setSelectedPatternName(undefined);
     } else if (category === "flags") {
@@ -1787,6 +2219,7 @@ export class InventoryModal extends BaseModal {
   }
 
   private useDefaultEffect(slot: string) {
+    this.rememberLook();
     this.userSettings.setSelectedEffectName(slot, undefined);
     this.updateFromSettings();
   }

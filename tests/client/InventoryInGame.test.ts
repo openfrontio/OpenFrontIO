@@ -864,6 +864,27 @@ describe("Inventory In game tab", () => {
       expect(new UserSettings().getSelectedCrownName()).toBeNull();
     });
 
+    it("the map view shows only what you own, and its Store tile is the way to buy", async () => {
+      localStorage.setItem("inventory.view", "map");
+      try {
+        modal.remove();
+        modal = document.createElement("inventory-modal") as InventoryModal;
+        document.body.appendChild(modal);
+        await open("crowns");
+        // No ownership filter, and nothing for sale among the tiles.
+        expect(modal.querySelector("[data-inventory-filter]")).toBeNull();
+        expect(() => tile(modal, "crown:sale_crown")).toThrow();
+        modal
+          .querySelector<HTMLButtonElement>("[data-inventory-store-tile]")!
+          .click();
+        await settle(modal);
+        expect(modal.querySelector("inventory-buy-dialog")).toBeNull();
+        expect(window.location.hash).toContain("modal=store");
+      } finally {
+        localStorage.removeItem("inventory.view");
+      }
+    });
+
     it("sends the confirmed price, and after a price_changed reload the retry sends the new one", async () => {
       // Confirms the popup's purchase button, as a player would.
       const buyHard = async () => {
