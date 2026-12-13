@@ -16,7 +16,11 @@ import {
 } from "./ScenarioEditorRoute";
 import { apiErrorText, handOffNewDraft } from "./ScenarioEditorStart";
 import { scenarioThumbnailUrl } from "./ScenarioName";
-import { type ScenarioPlayError, scenarioPlayErrorKey } from "./ScenarioPicker";
+import {
+  latestVersion,
+  type ScenarioPlayError,
+  scenarioPlayErrorKey,
+} from "./ScenarioPicker";
 import {
   createScenario,
   downloadVersionDocument,
@@ -275,7 +279,7 @@ export class ScenarioBrowserModal extends BaseModal {
     const mine = this.tab === "mine";
     this.detail = {
       card,
-      // The list of one's own doesn't say what the displayed version plays as.
+      // The list of one's own doesn't say what the latest version plays as.
       kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
       info: null,
     };
@@ -287,14 +291,13 @@ export class ScenarioBrowserModal extends BaseModal {
         if (mine) this.detail = { card, kind: d, info: null };
         return;
       }
+      let shownCard = card;
       let kind = this.detail.kind;
       if (mine) {
-        const version = d.versions.find((v) => v.version === card.version);
-        if (version === undefined) {
-          this.detail = { card, kind: "not_found", info: null };
-          return;
-        }
-        const kinds = version.kinds ?? [];
+        // A newer version may have been published since the list loaded.
+        const latest = latestVersion(d);
+        shownCard = { ...card, version: latest.version };
+        const kinds = latest.kinds ?? [];
         // A scenario's map plays too, but the scenario is what it was made
         // as.
         kind =
@@ -302,7 +305,7 @@ export class ScenarioBrowserModal extends BaseModal {
             ? "map"
             : "scenario";
       }
-      this.detail = { card, kind, info: d };
+      this.detail = { card: shownCard, kind, info: d };
     });
   }
 

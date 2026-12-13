@@ -363,20 +363,13 @@ describe("<scenario-browser-modal>", () => {
       expect(el.querySelector("[data-play-solo]")).not.toBeNull();
     });
 
-    it("uses the listed version's kind when a newer version exists", async () => {
+    it("refreshes a stale Mine card to the latest published version", async () => {
       api.listMyScenarios.mockResolvedValue([
         { ...published(1), latestVersion: 1 },
       ]);
-      api.getPublishedScenario.mockResolvedValue({
-        id: published(1).id,
-        name: "Scenario 1",
-        description: "About 1",
-        createdAt: "",
-        versions: [
-          { version: 1, kinds: ["scenario"] },
-          { version: 2, kinds: ["map"] },
-        ],
-      });
+      api.getPublishedScenario.mockResolvedValue(
+        detailOf(1, {}, { kinds: ["map"], hasDocument: false }),
+      );
       const requests: PlayScenarioRequest[] = [];
       const listener = (e: Event) =>
         requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
@@ -390,9 +383,10 @@ describe("<scenario-browser-modal>", () => {
 
       expect(api.getPublishedScenario).toHaveBeenCalledWith(published(1).id);
       expect(requests[0].pick).toMatchObject({
-        kind: "scenario",
-        entry: { version: 1 },
+        kind: "map",
+        entry: { version: 2 },
       });
+      expect(el.querySelector("[data-remix]")).toBeNull();
       // No reporting one's own.
       expect(el.querySelector("[data-report]")).toBeNull();
     });
@@ -401,9 +395,6 @@ describe("<scenario-browser-modal>", () => {
       api.listMyScenarios.mockResolvedValue([published(1)]);
       api.getPublishedScenario
         .mockResolvedValueOnce("request_failed")
-        .mockResolvedValueOnce(
-          detailOf(1, { versions: [{ version: 3, kinds: ["map"] }] }),
-        )
         .mockResolvedValueOnce({
           id: published(1).id,
           name: "Scenario 1",
@@ -422,12 +413,6 @@ describe("<scenario-browser-modal>", () => {
 
       expect(el.querySelector("[data-play-solo]")).toBeNull();
       expect(el.querySelector("[data-scenario-error]")).not.toBeNull();
-      await click(el, "[data-retry-detail]");
-      expect(el.querySelector("[data-play-solo]")).toBeNull();
-      expect(el.querySelector("[data-scenario-error]")?.textContent).toContain(
-        "scenario_picker.error.not_found",
-      );
-
       await click(el, "[data-retry-detail]");
       await click(el, "[data-play-solo]");
       document.removeEventListener("play-scenario", listener);
