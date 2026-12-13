@@ -314,7 +314,6 @@ function makeStartedRunner(
     userSettings as never,
     null,
     null,
-    null,
     (opts.metrics ?? null) as never,
   );
   runner.start();
@@ -633,7 +632,6 @@ describe("joinLobby lobby-phase messages", () => {
       } as never,
       { playBackgroundMusic: vi.fn(), dispose: vi.fn() } as never,
       { goToPlayer: () => false } as never,
-      null,
       null,
       null,
       null,
@@ -1401,6 +1399,22 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
       renderer.transformHandler.screenToWorldCoordinates,
     ).not.toHaveBeenCalled();
 
+    vi.advanceTimersByTime(30_000);
+    expect(transport.reconnect).not.toHaveBeenCalled();
+  });
+
+  it("finishes stop() when leaveGame() throws", () => {
+    vi.useFakeTimers();
+    const { runner, transport, worker } = makeRunner(false);
+    transport.leaveGame.mockImplementation(() => {
+      throw new Error("leave failed");
+    });
+
+    runner.start();
+    expect(() => runner.stop()).toThrow("leave failed");
+
+    expect(document.querySelectorAll("game-health-indicators")).toHaveLength(0);
+    expect(worker.cleanup).toHaveBeenCalled();
     vi.advanceTimersByTime(30_000);
     expect(transport.reconnect).not.toHaveBeenCalled();
   });

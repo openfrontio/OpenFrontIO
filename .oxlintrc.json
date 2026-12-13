@@ -55,10 +55,7 @@
   "overrides": [
     {
       "files": ["src/client/**/*.ts"],
-      "excludeFiles": [
-        "src/client/Lifecycle.ts",
-        "src/client/ClientGameRunner.ts"
-      ],
+      "excludeFiles": ["src/client/Lifecycle.ts"],
       "rules": {
         "eslint/no-restricted-properties": [
           "error",

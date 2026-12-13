@@ -284,7 +284,7 @@ describe("stop() (OPE-411)", () => {
     runner.stop();
     runner.stop();
 
-    expect(input.destroy).toHaveBeenCalledTimes(2);
+    expect(input.destroy).toHaveBeenCalledTimes(1);
   });
 });
 

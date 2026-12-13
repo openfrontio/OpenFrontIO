@@ -67,6 +67,7 @@ import {
   TickMetricsEvent,
   ToggleRenderDebugGuiEvent,
 } from "./InputHandler";
+import { all, type Cleanup, on } from "./Lifecycle";
 import { rememberLobbyPublicGameType } from "./LobbyPublicGameType";
 import { rememberLobbyRoster } from "./LobbyRosterLevels";
 import { pagePin } from "./PagePin";
@@ -980,7 +981,7 @@ async function createClientGame(
     });
     graphicsMonitor.start();
 
-    const graphicsListenerAbort = new AbortController();
+    const mapLayerAbort = new AbortController();
 
     const mapLayerController = new MapLayerController(
       view,
@@ -989,18 +990,18 @@ async function createClientGame(
       lobbyConfig.gameStartInfo.config.gameMap,
       lobbyConfig.gameStartInfo.config.gameMapSize,
       mapLoader,
-      graphicsListenerAbort.signal,
+      mapLayerAbort.signal,
     );
 
     // Re-resolve names drawn on the map when the anonymous-names setting toggles
     // so they switch live, like the leaderboard.
-    globalThis.addEventListener(
+    const stopNamesListener = on(
+      globalThis,
       `${USER_SETTINGS_CHANGED_EVENT}:settings.anonymousNames`,
       () => {
         webglBuilder.refreshNames(gameView);
         gameView.invalidateTeamClanTags();
       },
-      { signal: graphicsListenerAbort.signal },
     );
 
     // Re-resolve settings and copy them onto the renderer's live object in
@@ -1043,10 +1044,10 @@ async function createClientGame(
     // No initial regenerate or terrain rebuild needed — the renderer was
     // constructed with the resolved settings above, so the terrain texture
     // already bakes any saved ocean-color override.
-    globalThis.addEventListener(
+    const stopGraphicsListener = on(
+      globalThis,
       `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
       onGraphicsChanged,
-      { signal: graphicsListenerAbort.signal },
     );
 
     // Loaded on demand so lil-gui and the debug GUI stay out of the main bundle.
@@ -1110,18 +1111,18 @@ async function createClientGame(
     // Releases all WebGL/DOM resources this game created. Without it, stopping
     // a game (e.g. joining another without a page reload) leaks the WebGL
     // context, canvas and input overlay — a few games and mobile browsers hit
-    // their WebGL context limit. Idempotent: stop() may be called more than once.
-    let rendererDisposed = false;
-    const disposeRenderer = (): void => {
-      if (rendererDisposed) return;
-      rendererDisposed = true;
-      graphicsMonitor.stop();
-      gameRenderer.dispose();
-      stopFrameLoop();
-      view.dispose();
-      glCanvas.remove();
-      inputOverlay.remove();
-    };
+    // their WebGL context limit.
+    const dispose = all(
+      () => mapLayerAbort.abort(),
+      stopNamesListener,
+      stopGraphicsListener,
+      () => graphicsMonitor.stop(),
+      () => gameRenderer.dispose(),
+      stopFrameLoop,
+      () => view.dispose(),
+      () => glCanvas.remove(),
+      () => inputOverlay.remove(),
+    );
 
     console.log(
       `creating private game got difficulty: ${lobbyConfig.gameStartInfo.config.difficulty}`,
@@ -1158,8 +1159,7 @@ async function createClientGame(
       soundManager,
       userSettings,
       webglBuilder,
-      graphicsListenerAbort,
-      disposeRenderer,
+      dispose,
       metrics,
       health,
       new CrowdControlController(
@@ -1192,15 +1192,13 @@ export class ClientGameRunner {
   private lastMousePosition: { x: number; y: number } | null = null;
 
   private lastMessageTime: number = 0;
-  private connectionCheckTimeout: ReturnType<typeof setTimeout> | null = null;
-  private connectionCheckInterval: NodeJS.Timeout | null = null;
-  private goToPlayerTimeout: NodeJS.Timeout | null = null;
 
   private lastTickReceiveTime: number = 0;
   private currentTickDelay: number | undefined = undefined;
-  private healthTimer: ReturnType<typeof setInterval> | null = null;
   private healthPaused = false;
   private healthIndicators: GameHealthIndicators | null = null;
+  // Everything the constructor and start() set up; stop() runs it once.
+  private teardown: Cleanup;
 
   private updateHealth = (): void => {
     const status = this.health.update(performance.now(), {
@@ -1234,13 +1232,24 @@ export class ClientGameRunner {
     private soundManager: SoundManager,
     private userSettings: UserSettings,
     private webglBuilder: WebGLFrameBuilder | null = null,
-    private graphicsListenerAbort: AbortController | null = null,
-    private disposeRenderer: (() => void) | null = null,
+    dispose: Cleanup | null = null,
     private metrics: GameMetrics | null = null,
     private health: GameHealth = new GameHealth(),
     private crowdControl: CrowdControlController | null = null,
   ) {
     this.lastMessageTime = Date.now();
+    this.teardown = all(
+      () => this.eventBus.dispose(),
+      () => this.soundManager.dispose(),
+      // The scope above already dropped its bus subscriptions; this detaches
+      // its window/canvas listeners and long-press timer.
+      () => this.input.destroy(),
+      () => this.crowdControl?.stop(),
+      dispose ?? undefined,
+      // Terminate the worker even if the runner never started (a lobby left
+      // while it was loading), otherwise nothing else would ever stop it.
+      () => this.worker.cleanup(),
+    );
   }
 
   /**
@@ -1274,16 +1283,37 @@ export class ClientGameRunner {
     this.healthPaused = false;
     this.healthIndicators = new GameHealthIndicators();
     document.body.append(this.healthIndicators);
-    this.healthTimer = setInterval(this.updateHealth, 250);
-    document.addEventListener("visibilitychange", this.updateHealth);
-    this.updateHealth();
-    this.connectionCheckTimeout = setTimeout(() => {
-      this.connectionCheckTimeout = null;
-      this.connectionCheckInterval = setInterval(
+    const healthTimer = setInterval(this.updateHealth, 250);
+    const stopVisibilityListener = on(
+      document,
+      "visibilitychange",
+      this.updateHealth,
+    );
+    let connectionCheckInterval: ReturnType<typeof setInterval> | undefined;
+    const connectionCheckTimeout = setTimeout(() => {
+      connectionCheckInterval = setInterval(
         () => this.onConnectionCheck(),
         1000,
       );
     }, 20000);
+    let goToPlayerTimeout: ReturnType<typeof setTimeout> | undefined;
+    this.teardown = all(
+      () => (this.isActive = false),
+      () => clearInterval(healthTimer),
+      () => clearTimeout(connectionCheckTimeout),
+      () => clearInterval(connectionCheckInterval),
+      () => clearTimeout(goToPlayerTimeout),
+      stopVisibilityListener,
+      () => {
+        this.healthIndicators?.remove();
+        this.healthIndicators = null;
+        this.health.reset(performance.now());
+      },
+      () => this.metrics?.stop(),
+      () => this.transport.leaveGame(),
+      this.teardown,
+    );
+    this.updateHealth();
 
     this.eventBus.on(MouseUpEvent, (e) => this.inputEvent(e));
     this.eventBus.on(MouseMoveEvent, (e) => this.onMouseMove(e));
@@ -1370,7 +1400,7 @@ export class ClientGameRunner {
             const myPlayer = this.gameView.myPlayer();
 
             if (this.gameView.inSpawnPhase() && !myPlayer?.hasSpawned()) {
-              this.goToPlayerTimeout = setTimeout(goToPlayer, 1000);
+              goToPlayerTimeout = setTimeout(goToPlayer, 1000);
               return;
             }
 
@@ -1538,40 +1568,7 @@ export class ClientGameRunner {
       clearSavedLooks();
       setGameInProgress(false);
     }
-    if (this.healthTimer !== null) clearInterval(this.healthTimer);
-    this.healthTimer = null;
-    if (this.connectionCheckTimeout !== null) {
-      clearTimeout(this.connectionCheckTimeout);
-      this.connectionCheckTimeout = null;
-    }
-    this.eventBus.dispose();
-    document.removeEventListener("visibilitychange", this.updateHealth);
-    this.healthIndicators?.remove();
-    this.healthIndicators = null;
-    this.health.reset(performance.now());
-    this.soundManager.dispose();
-    this.graphicsListenerAbort?.abort();
-    // The scope above already dropped its bus subscriptions; this detaches its
-    // window/canvas listeners and long-press timer.
-    this.input.destroy();
-    this.crowdControl?.stop();
-    this.disposeRenderer?.();
-    // Terminate the worker even if the runner never started (a lobby left while
-    // it was loading), otherwise nothing else would ever stop it. Idempotent.
-    this.worker.cleanup();
-    if (!this.isActive) return;
-
-    this.isActive = false;
-    this.metrics?.stop();
-    this.transport.leaveGame();
-    if (this.connectionCheckInterval) {
-      clearInterval(this.connectionCheckInterval);
-      this.connectionCheckInterval = null;
-    }
-    if (this.goToPlayerTimeout) {
-      clearTimeout(this.goToPlayerTimeout);
-      this.goToPlayerTimeout = null;
-    }
+    this.teardown();
   }
 
   private inputEvent(event: MouseUpEvent) {
