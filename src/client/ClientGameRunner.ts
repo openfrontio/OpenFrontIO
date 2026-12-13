@@ -17,11 +17,7 @@ import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { TerrainMapData } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { findClosestBy } from "@openfront/engine-lib/Util";
-import {
-  EventBus,
-  type EventConstructor,
-  type GameEvent,
-} from "@openfront/shared/EventBus";
+import { EventBus, type ScopedEventBus } from "@openfront/shared/EventBus";
 import { GameMapLoader } from "@openfront/shared/GameMapLoader";
 import { replacer } from "@openfront/shared/SharedUtil";
 import {
@@ -187,7 +183,8 @@ export function joinLobby(
   themeProvider.reset(); // fresh colour allocators for this game
   goldRateTracker.resetAll(); // drop samples from a previous in-page game
 
-  const transport = new Transport(lobbyConfig, eventBus);
+  const bus = eventBus.scope();
+  const transport = new Transport(lobbyConfig, bus);
 
   let currentGameRunner: ClientGameRunner | null = null;
   // Set once this lobby has been left, so a load that was still pending
@@ -279,14 +276,14 @@ export function joinLobby(
     // messages and the listener does not care which one delivered it.
     const groupToken = groupTokenOf(message);
     if (groupToken !== undefined) {
-      eventBus.emit(new GroupTokenEvent(groupToken));
+      bus.emit(new GroupTokenEvent(groupToken));
     }
     if (message.type === "lobby_info") {
       // Server tells us our assigned clientID
       clientID = message.myClientID;
       rememberAdmitted(message.lobby.gameID);
       notifyTurnstileTokenAdmitted();
-      eventBus.emit(
+      bus.emit(
         new LobbyInfoEvent(
           message.lobby,
           message.myClientID,
@@ -439,7 +436,7 @@ export function joinLobby(
           createClientGame(
             lobbyConfig,
             startClientID,
-            eventBus,
+            bus,
             transport,
             userSettings,
             // A lobby map preloaded before the scenario or custom map was
@@ -635,6 +632,7 @@ export function joinLobby(
         if (prestarted) tabAttention.release();
         transport.leaveGame();
       }
+      bus.dispose();
       return true;
     },
     prestart: prestartPromise,
@@ -870,7 +868,7 @@ export function isClientGameSpectator(
 async function createClientGame(
   lobbyConfig: LobbyConfig,
   clientID: ClientID | undefined,
-  eventBus: EventBus,
+  lobbyBus: EventBus,
   transport: Transport,
   userSettings: UserSettings,
   terrainLoad: Promise<TerrainMapData> | null,
@@ -950,6 +948,8 @@ async function createClientGame(
   inputOverlay.style.touchAction = "none";
   document.body.appendChild(inputOverlay);
 
+  // Its own scope, so stop() drops the game's subscriptions without the lobby's.
+  const eventBus = lobbyBus.scope();
   // Main.ts creates the mixer on page load; fall back for entry points that
   // start a game without it (tests, embedded shells).
   const soundManager = new SoundManager(
@@ -1173,6 +1173,7 @@ async function createClientGame(
     );
   } catch (err) {
     soundManager.dispose();
+    eventBus.dispose();
     throw err;
   }
 }
@@ -1194,7 +1195,6 @@ export class ClientGameRunner {
   private connectionCheckTimeout: ReturnType<typeof setTimeout> | null = null;
   private connectionCheckInterval: NodeJS.Timeout | null = null;
   private goToPlayerTimeout: NodeJS.Timeout | null = null;
-  private eventUnsubscribers: Array<() => void> = [];
 
   private lastTickReceiveTime: number = 0;
   private currentTickDelay: number | undefined = undefined;
@@ -1225,7 +1225,7 @@ export class ClientGameRunner {
   constructor(
     private lobby: LobbyConfig,
     private clientID: ClientID | undefined,
-    private eventBus: EventBus,
+    private eventBus: ScopedEventBus,
     private renderer: GameRenderer,
     private input: InputHandler,
     private transport: Transport,
@@ -1258,14 +1258,6 @@ export class ClientGameRunner {
     return !!this.myPlayer?.isAlive();
   }
 
-  private onBus<T extends GameEvent>(
-    eventType: EventConstructor<T>,
-    handler: (event: T) => void,
-  ): void {
-    this.eventBus.on(eventType, handler);
-    this.eventUnsubscribers.push(() => this.eventBus.off(eventType, handler));
-  }
-
   public start() {
     if (this.hasStarted || this.isActive || this.isStopped) return;
     this.hasStarted = true;
@@ -1293,19 +1285,25 @@ export class ClientGameRunner {
       );
     }, 20000);
 
-    this.onBus(MouseUpEvent, (e) => this.inputEvent(e));
-    this.onBus(MouseMoveEvent, (e) => this.onMouseMove(e));
-    this.onBus(AutoUpgradeEvent, (e) => this.autoUpgradeEvent(e));
-    this.onBus(DoBoatAttackEvent, (e) => this.doBoatAttackUnderCursor(e));
-    this.onBus(DoGroundAttackEvent, () => this.doGroundAttackUnderCursor());
-    this.onBus(DoRetaliateAttackEvent, () =>
+    this.eventBus.on(MouseUpEvent, (e) => this.inputEvent(e));
+    this.eventBus.on(MouseMoveEvent, (e) => this.onMouseMove(e));
+    this.eventBus.on(AutoUpgradeEvent, (e) => this.autoUpgradeEvent(e));
+    this.eventBus.on(DoBoatAttackEvent, (e) => this.doBoatAttackUnderCursor(e));
+    this.eventBus.on(DoGroundAttackEvent, () =>
+      this.doGroundAttackUnderCursor(),
+    );
+    this.eventBus.on(DoRetaliateAttackEvent, () =>
       this.doRetaliateAttackMostRecent(),
     );
-    this.onBus(DoRequestAllianceEvent, (e) =>
+    this.eventBus.on(DoRequestAllianceEvent, (e) =>
       this.doRequestAllianceUnderCursor(e),
     );
-    this.onBus(DoBreakAllianceEvent, (e) => this.doBreakAllianceUnderCursor(e));
-    this.onBus(DoTargetPlayerEvent, (e) => this.doTargetPlayerUnderCursor(e));
+    this.eventBus.on(DoBreakAllianceEvent, (e) =>
+      this.doBreakAllianceUnderCursor(e),
+    );
+    this.eventBus.on(DoTargetPlayerEvent, (e) =>
+      this.doTargetPlayerUnderCursor(e),
+    );
 
     this.renderer.initialize();
     this.input.initialize();
@@ -1546,22 +1544,15 @@ export class ClientGameRunner {
       clearTimeout(this.connectionCheckTimeout);
       this.connectionCheckTimeout = null;
     }
-    for (const unsub of this.eventUnsubscribers) {
-      unsub();
-    }
-    this.eventUnsubscribers = [];
+    this.eventBus.dispose();
     document.removeEventListener("visibilitychange", this.updateHealth);
     this.healthIndicators?.remove();
     this.healthIndicators = null;
     this.health.reset(performance.now());
     this.soundManager.dispose();
     this.graphicsListenerAbort?.abort();
-    // Detach the input handler's window/canvas listeners and its EventBus
-    // subscription. Nothing else ever did, and the bus is created once per
-    // page, so a handler from a finished game kept translating keys into
-    // events that the next game receives, and joining another game without a
-    // page reload stacked a second live handler on top. Idempotent, like the
-    // disposals around it.
+    // The scope above already dropped its bus subscriptions; this detaches its
+    // window/canvas listeners and long-press timer.
     this.input.destroy();
     this.crowdControl?.stop();
     this.disposeRenderer?.();

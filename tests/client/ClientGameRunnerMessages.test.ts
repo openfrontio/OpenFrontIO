@@ -304,7 +304,7 @@ function makeStartedRunner(
   const runner = new ClientGameRunner(
     makeLobbyConfig(withStartInfo),
     "c0000001",
-    eventBus,
+    eventBus.scope(),
     renderer as never,
     { initialize: vi.fn(), destroy: vi.fn() } as never,
     transport as never,
@@ -622,7 +622,7 @@ describe("joinLobby lobby-phase messages", () => {
     const unstartedRunner = new ClientGameRunner(
       makeLobbyConfig(true),
       "c0000001",
-      new EventBus(),
+      new EventBus().scope(),
       { initialize: vi.fn(), tick: vi.fn(), dispose: vi.fn() } as never,
       { initialize: vi.fn(), destroy: vi.fn() } as never,
       { leaveGame: vi.fn(), isLocal: true } as never,
@@ -1337,7 +1337,7 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
     const runner = new ClientGameRunner(
       makeLobbyConfig(true),
       "c0000001",
-      eventBus,
+      eventBus.scope(),
       renderer as never,
       { initialize: vi.fn(), destroy: vi.fn() } as never,
       transport as never,
@@ -1388,14 +1388,13 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
     vi.useFakeTimers();
     const { runner, eventBus, transport, renderer } = makeRunner(false);
     const onSpy = vi.spyOn(eventBus, "on");
-    const offSpy = vi.spyOn(eventBus, "off");
 
     runner.start();
     expect(onSpy.mock.calls.length).toBeGreaterThan(0);
     vi.advanceTimersByTime(10_000);
 
     runner.stop();
-    expect(offSpy).toHaveBeenCalledTimes(onSpy.mock.calls.length);
+    expect([...eventBus["listeners"].values()].flat()).toHaveLength(0);
 
     eventBus.emit(new MouseUpEvent(10, 10));
     expect(
