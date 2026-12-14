@@ -11,6 +11,8 @@
  */
 
 import { SAMPLE_FLOATS, type SpiralParams } from "../frame/SpiralTrails";
+import { calculateExplosionDurationMs } from "../gl/passes/fx-pass";
+import renderSettings from "../gl/render-settings.json";
 import type { PaletteEffectAttributes } from "../gl/utils/EffectPalette";
 import type { NukeExplosionRenderParams, UnitState } from "../types/Renderer";
 import {
@@ -195,6 +197,10 @@ export class LookAnimationTicker {
 
   constructor(look: LookConfig, startTime = performance.now()) {
     const isMirv = look.nukeUnitType === UT_MIRV;
+    // As the single-cosmetic preview: a long blast keeps its full lifetime.
+    const explosionDurationSec = look.explosionParams
+      ? calculateExplosionDurationMs(look.explosionParams, 1500) / 1000
+      : undefined;
     const nukeType =
       look.nukeUnitType === UT_HYDROGEN_BOMB ? UT_HYDROGEN_BOMB : UT_ATOM_BOMB;
     this.parts = [
@@ -239,11 +245,13 @@ export class LookAnimationTicker {
                 mode: "MIRV_CLUSTER",
                 cosmeticUnitType: UT_MIRV,
                 spiralParams: look.spiralParams ?? null,
+                explosionDurationSec,
               }
             : {
                 mode: "NUKE_EXPLOSION",
                 cosmeticUnitType: nukeType,
                 spiralParams: look.spiralParams ?? null,
+                explosionDurationSec,
               },
           startTime,
         ),
@@ -316,9 +324,9 @@ export class LookAnimationTicker {
 // size into world units (name.vert.glsl). The client can't import the
 // engine, so the same steps are written out here.
 
-/** settings.name.nameScaleFactor and nameScaleCap (render-settings.json). */
-export const NAME_SCALE_FACTOR = 0.4;
-export const NAME_SCALE_CAP = 3;
+/** The name pass's scale tuning, read from render-settings.json. */
+export const NAME_SCALE_FACTOR = renderSettings.name.nameScaleFactor;
+export const NAME_SCALE_CAP = renderSettings.name.nameScaleCap;
 /** The name atlas (msdf-atlas.json): glyph size and baseline, in its units. */
 export const NAME_ATLAS_SIZE = 48;
 export const NAME_ATLAS_BASE = 36;

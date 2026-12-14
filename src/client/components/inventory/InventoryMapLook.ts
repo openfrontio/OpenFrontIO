@@ -326,6 +326,8 @@ export class InventoryMapLook extends LitElement {
       if (!this.isConnected) return;
       this.renderer = new CosmeticPreviewRenderer(canvas, map);
       if (this.look) this.renderer.setLook(this.look);
+      // A slot hovered while the map loaded had no renderer to light up.
+      if (this.hovered !== null) this.renderer.highlightLookPart(this.hovered);
       this.placeNames();
       this.startLoop();
     } catch (e) {

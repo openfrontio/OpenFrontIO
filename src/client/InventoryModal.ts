@@ -276,6 +276,9 @@ export class InventoryModal extends BaseModal {
       this.cardGuard = null;
     }
     this.cardEditor.dropAccount();
+    // Undo holds the old account's looks: applying one would write it into
+    // this session's settings.
+    this.undoLooks = [];
   };
 
   private onOpenCosmeticPreview = (event: Event) => {
@@ -742,7 +745,11 @@ export class InventoryModal extends BaseModal {
     // would throw away the unsaved ("edited") look. The native select never
     // re-picks its chosen option; this keeps any later UI from doing so.
     if (this.userSettings.getActiveLoadout() === name) return;
-    if (!this.userSettings.applyLoadout(name)) return;
+    this.rememberLook();
+    if (!this.userSettings.applyLoadout(name)) {
+      this.undoLooks = this.undoLooks.slice(0, -1);
+      return;
+    }
     this.showMessage(translateText("inventory.loadout_applied", { name }));
     this.updateFromSettings();
   }
@@ -774,6 +781,7 @@ export class InventoryModal extends BaseModal {
   }
 
   private unequipAll() {
+    if (this.hasEquippedCosmetic()) this.rememberLook();
     this.userSettings.unequipAll();
     this.showMessage(translateText("inventory.unequipped_all"));
     this.updateFromSettings();
@@ -816,10 +824,14 @@ export class InventoryModal extends BaseModal {
     }
   }
 
+  /** The filter the grids use. The map view shows only what you own (its
+   * Store tile is the one way to shopping), whatever List was left on. */
+  private get activeFilter(): OwnershipFilter {
+    return this.mapView ? "owned" : this.filter;
+  }
+
   private matchesFilter(state: ItemState): boolean {
-    // The map view shows only what you own: the grid's Store tile is the
-    // one way to shopping.
-    switch (this.mapView ? "owned" : this.filter) {
+    switch (this.activeFilter) {
       case "owned":
         return state === "equipped" || state === "owned";
       case "notOwned":
@@ -875,7 +887,7 @@ export class InventoryModal extends BaseModal {
       }),
     );
     entries.sort(compareTiles);
-    if (category === "flags" && this.filter !== "notOwned") {
+    if (category === "flags" && this.activeFilter !== "notOwned") {
       // Country flags are free for everyone, signed in or not; they follow
       // the catalogue's flags.
       for (const flag of this.countryFlagTiles) {
@@ -970,7 +982,7 @@ export class InventoryModal extends BaseModal {
     entries: readonly GridEntry[],
     ownsAny: boolean,
   ): TemplateResult | typeof nothing {
-    if (this.filter === "owned" && !ownsAny && this.search === "") {
+    if (this.activeFilter === "owned" && !ownsAny && this.search === "") {
       if (category === "skins") {
         return html`<div
           data-inventory-empty="nothing"
@@ -990,14 +1002,18 @@ export class InventoryModal extends BaseModal {
           ${translateText(`inventory.empty_owned_${category}`)}
         </p>
         <div class="flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            data-inventory-show-all
-            class="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-500"
-            @click=${() => this.setFilter("all")}
-          >
-            ${translateText(`inventory.show_all_${category}`)}
-          </button>
+          ${
+            this.mapView
+              ? nothing
+              : html`<button
+                  type="button"
+                  data-inventory-show-all
+                  class="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-500"
+                  @click=${() => this.setFilter("all")}
+                >
+                  ${translateText(`inventory.show_all_${category}`)}
+                </button>`
+          }
           ${this.renderBrowseStore()}
         </div>
       </div>`;
@@ -1024,7 +1040,7 @@ export class InventoryModal extends BaseModal {
   ): TemplateResult {
     const entries = this.gridEntries(target);
     const slot = typeof target === "object" ? target.slot : undefined;
-    const pageKey = `${this.search}|${this.filter}`;
+    const pageKey = `${this.search}|${this.activeFilter}`;
     const page = this.pages.page(
       `inventory-${slot ?? category}`,
       pageKey,

@@ -166,6 +166,7 @@ export class CosmeticPreviewRenderer {
   private borderPass: BorderComputePass;
   private borderStampPass: BorderStampPass;
   private noDefenseTex: WebGLTexture;
+  private noAffiliationTex: WebGLTexture;
   /** Frames left to recompute borders after the look scene's tiles change. */
   private borderFramesDirty = 0;
   private currentMode: CosmeticPreviewMode = "SKIN";
@@ -245,6 +246,18 @@ export class CosmeticPreviewRenderer {
       data: new Uint8Array(1),
     });
     this.borderStampPass.setDefenseCoverageTex(this.noDefenseTex);
+    // No affiliation colours either, but the border shader samples unit 3 as
+    // a float texture: without one bound there, the territory pass's integer
+    // pattern texture is left on it and WebGL skips the border draw.
+    this.noAffiliationTex = createTexture2D(this.gl, {
+      width: 1,
+      height: 1,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      data: new Uint8Array(4),
+    });
+    this.borderStampPass.setAffiliationTex(this.noAffiliationTex);
 
     const rendererHeader: RendererConfig = {
       mapWidth: PREVIEW_MAP_W,
@@ -971,6 +984,7 @@ export class CosmeticPreviewRenderer {
     this.borderPass.dispose();
     this.borderStampPass.dispose();
     gl.deleteTexture(this.noDefenseTex);
+    gl.deleteTexture(this.noAffiliationTex);
     this.unitPass.dispose();
     this.structurePass.dispose();
     this.trailPass.dispose();

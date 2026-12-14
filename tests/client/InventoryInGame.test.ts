@@ -288,6 +288,15 @@ describe("Inventory In game tab", () => {
     await settle(modal);
   }
 
+  /** A fresh Inventory that opens on the map view. */
+  async function openMap(tab = "crowns") {
+    localStorage.setItem("inventoryView", "map");
+    modal.remove();
+    modal = document.createElement("inventory-modal") as InventoryModal;
+    document.body.appendChild(modal);
+    await open(tab);
+  }
+
   describe("tabs and routes", () => {
     it("opens In game on the requested category", async () => {
       await open("crowns");
@@ -595,6 +604,34 @@ describe("Inventory In game tab", () => {
       expect(new UserSettings().getSelectedCrownName()).toBeNull();
     });
 
+    it("Undo puts back the look from before Unequip all", async () => {
+      new UserSettings().setSelectedCrownName("gold_crown");
+      await openMap();
+      modal
+        .querySelector<HTMLElement & { onUnequipAll: () => void }>(
+          "inventory-loadout-select",
+        )!
+        .onUnequipAll();
+      await settle(modal);
+      expect(new UserSettings().getSelectedCrownName()).toBeNull();
+      modal.querySelector<HTMLButtonElement>("[data-inventory-undo]")!.click();
+      await settle(modal);
+      expect(new UserSettings().getSelectedCrownName()).toBe("gold_crown");
+    });
+
+    it("Undo forgets the old account's looks when the session changes", async () => {
+      await openMap();
+      await clickTile(modal, "crown:gold_crown");
+      const undo = () =>
+        modal.querySelector<HTMLButtonElement>("[data-inventory-undo]")!;
+      expect(undo().disabled).toBe(false);
+      window.dispatchEvent(new CustomEvent("session-cleared"));
+      await settle(modal);
+      // The new session's profile loads the Inventory again.
+      await open("crowns");
+      expect(undo().disabled).toBe(true);
+    });
+
     it("ends each grid with the Store tile", async () => {
       await open("skins");
       const grid = modal.querySelector("[data-inventory-grid='skins']")!;
@@ -880,6 +917,30 @@ describe("Inventory In game tab", () => {
         await settle(modal);
         expect(modal.querySelector("inventory-buy-dialog")).toBeNull();
         expect(window.location.hash).toContain("modal=store");
+      } finally {
+        localStorage.removeItem("inventoryView");
+      }
+    });
+
+    it("the map view keeps country flags and drops Show all, whatever List's filter was", async () => {
+      await open("flags", makeUser([]));
+      await setFilter(modal, "notOwned");
+      localStorage.setItem("inventoryView", "map");
+      try {
+        modal.remove();
+        modal = document.createElement("inventory-modal") as InventoryModal;
+        document.body.appendChild(modal);
+        await open("flags", makeUser([]));
+        expect(
+          tiles(modal).some((t) => t.resolved.key.startsWith("country:")),
+        ).toBe(true);
+        await open("crowns", makeUser([]));
+        const empty = modal.querySelector("[data-inventory-empty='filter']")!;
+        expect(empty.textContent).toContain("inventory.empty_owned_crowns");
+        expect(empty.querySelector("[data-inventory-show-all]")).toBeNull();
+        expect(
+          empty.querySelector("[data-inventory-browse-store]"),
+        ).not.toBeNull();
       } finally {
         localStorage.removeItem("inventoryView");
       }
