@@ -1323,10 +1323,7 @@ class Client {
       // Checked before the join modal is closed below: closing it resets
       // the URL, which would drop the hash before handleUrl reads it.
       const replayViewerID = parseReplayViewerHash(window.location.hash);
-      // Only the Steam app opens the editor's links.
-      const scenarioEditor = scenarioEditorAvailable()
-        ? parseScenarioEditorHash(window.location.hash)
-        : null;
+      const scenarioEditor = parseScenarioEditorHash(window.location.hash);
       if (replayViewerID !== null || scenarioEditor !== null) {
         // Not over a game that's running, a lobby being waited in, or a join
         // still on its way to one: the viewer (or editor) would open on top
@@ -1341,6 +1338,16 @@ class Client {
             "",
             this.currentUrl ??
               window.location.pathname + window.location.search,
+          );
+          return;
+        }
+        // Only the Steam app opens the editor's links. Elsewhere drop the
+        // hash, leaving a lobby being waited in alone.
+        if (scenarioEditor !== null && !scenarioEditorAvailable()) {
+          history.replaceState(
+            null,
+            "",
+            window.location.pathname + window.location.search,
           );
           return;
         }
@@ -1727,11 +1734,14 @@ class Client {
       await this.openReplayViewer(replayViewerID);
       return;
     }
-    // So does the scenario editor, in the Steam app only.
-    const scenarioEditor = scenarioEditorAvailable()
-      ? parseScenarioEditorHash(hash)
-      : null;
+    // So does the scenario editor, in the Steam app only; elsewhere its
+    // link is dropped.
+    const scenarioEditor = parseScenarioEditorHash(hash);
     if (scenarioEditor !== null) {
+      if (!scenarioEditorAvailable()) {
+        strip();
+        return;
+      }
       if (scenarioEditor.draft === null) this.openScenarioEditorModal();
       else await this.openScenarioEditor(scenarioEditor.draft);
       return;
