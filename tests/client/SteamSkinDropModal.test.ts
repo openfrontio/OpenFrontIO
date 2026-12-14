@@ -63,6 +63,13 @@ describe("SteamSkinDropModal", () => {
     expect(modal.querySelector("[data-steam-skin-drop]")).toBeNull();
   });
 
+  it("a portal account change abandons the open popup", async () => {
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    await flush();
+    expect(settled).toEqual(["abandoned"]);
+    expect(modal.querySelector("[data-steam-skin-drop]")).toBeNull();
+  });
+
   it("a join-lobby Main has not accepted leaves it open", async () => {
     document.dispatchEvent(new CustomEvent("join-lobby"));
     await flush();

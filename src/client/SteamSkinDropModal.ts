@@ -43,11 +43,13 @@ export class SteamSkinDropModal extends LitElement {
     super.connectedCallback();
     this.addEventListener("open-cosmetic-preview", this.onOpenPreview);
     document.addEventListener("session-cleared", this.abandon);
+    document.addEventListener("session-reauth", this.abandon);
   }
 
   disconnectedCallback() {
     this.removeEventListener("open-cosmetic-preview", this.onOpenPreview);
     document.removeEventListener("session-cleared", this.abandon);
+    document.removeEventListener("session-reauth", this.abandon);
     // Nobody can answer a removed popup, and the boot-interrupt runner holds
     // its "a dialog is open" flag until this settles.
     this.settle("abandoned");
@@ -64,9 +66,9 @@ export class SteamSkinDropModal extends LitElement {
     });
   }
 
-  // An accepted join (Main calls this) or a lost session takes the popup away
-  // unanswered: it must not sit over the lobby, hold the boot dialog guard, or
-  // answer for another account.
+  // An accepted join (Main calls this), a lost session or a portal account
+  // change takes the popup away unanswered: it must not sit over the lobby,
+  // hold the boot dialog guard, or answer for another account.
   abandon = () => this.settle("abandoned");
 
   private settle(answer: SteamSkinDropAnswer) {
