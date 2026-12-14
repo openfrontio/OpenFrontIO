@@ -120,6 +120,33 @@ describe("SteamSkinDropModal", () => {
     expect(document.activeElement).toBe(buttonWithText(K.claimEquip));
   });
 
+  // A browser ignores focus() while index.html still hides <body> during the
+  // preload, which lasts longer than a frame. jsdom doesn't, so fake it.
+  it("moves focus in once the page is shown, frames later", async () => {
+    const focus = HTMLElement.prototype.focus;
+    let hidden = true;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (!hidden) focus.call(this);
+    });
+    const frame = () =>
+      new Promise((r) => requestAnimationFrame(() => r(null)));
+
+    void modal.show(resolved);
+    await modal.updateComplete;
+    (document.activeElement as HTMLElement).blur();
+    await frame();
+    await frame();
+    await frame();
+    expect(modal.contains(document.activeElement)).toBe(false);
+
+    hidden = false;
+    await frame();
+    await frame();
+    expect(document.activeElement).toBe(buttonWithText(K.claimEquip));
+  });
+
   it("keeps Tab inside the panel", () => {
     const panel = modal.querySelector<HTMLElement>("[role='dialog']")!;
     const primary = buttonWithText(K.claimEquip);

@@ -87,23 +87,29 @@ export class SteamSkinDropModal extends LitElement {
       this.view === "popup" &&
       (changed.has("resolved") || changed.has("view"))
     ) {
-      this.focusPrimary();
-      // Something outside can still take focus in the frame after the first
-      // paint (the boot path re-renders the homepage), so check once more.
-      requestAnimationFrame(() => {
-        if (
-          this.resolved !== null &&
-          this.view === "popup" &&
-          !this.contains(document.activeElement)
-        ) {
-          this.focusPrimary();
-        }
-      });
+      this.focusUntilItLands();
     }
   }
 
   private focusPrimary() {
     this.querySelector<HTMLElement>("[data-steam-skin-drop-primary]")?.focus();
+  }
+
+  // One try is not enough: the popup can open before the page's `load`, while
+  // index.html still hides <body> (focus() on a hidden element does nothing),
+  // and the boot path can take focus in the frame after the first paint. So
+  // check again each frame until focus is inside, for longer than the 3 s
+  // index.html takes at most to show the page.
+  private focusUntilItLands() {
+    const deadline = performance.now() + 5000;
+    const check = () => {
+      if (this.resolved === null || this.view !== "popup") return;
+      if (this.contains(document.activeElement)) return;
+      this.focusPrimary();
+      if (performance.now() < deadline) requestAnimationFrame(check);
+    };
+    this.focusPrimary();
+    requestAnimationFrame(check);
   }
 
   // Keeps Tab inside the panel while it is the only thing on screen.
