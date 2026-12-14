@@ -66,7 +66,7 @@ async function createSession(req: Request, res: Response, accountId: string): Pr
     "INSERT INTO flockoswars_sessions (account_id, token_hash, expires_at, user_agent) VALUES ($1, $2, $3, $4)",
     [accountId, tokenHash(token), expiresAt, req.get("user-agent")?.slice(0, 300) ?? null],
   );
-  res.setHeader("Set-Cookie", cookieOptions(SESSION_DAYS * 86400) + `; ${SESSION_COOKIE}=${encodeURIComponent(token)}`);
+  res.setHeader("Set-Cookie", sessionCookie(token, SESSION_DAYS * 86400));
 }
 
 async function currentAccount(req: Request) {
@@ -182,7 +182,7 @@ export function registerFlockosWarsAuthRoutes(app: Express): void {
     const token = sessionToken(req);
     if (!db) return unavailable(res);
     if (token) await db.query("UPDATE flockoswars_sessions SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL", [tokenHash(token)]).catch(() => undefined);
-    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; ${cookieOptions(0)}`);
+    res.setHeader("Set-Cookie", sessionCookie("", 0));
     return res.json({ ok: true });
   });
 
