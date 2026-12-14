@@ -70,7 +70,6 @@ import { COSMETICS_CHANGED } from "../../Experiments";
 import { gamePortal } from "../../GamePortal";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
-import "../../components/SteamWishlist";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
@@ -773,7 +772,7 @@ export class WinModal extends LitElement implements Controller {
       // The Steam desktop build has nothing to wishlist, and the Android app
       // must not send the player to another store — fall through to the
       // other promos so the box is never empty.
-      canWishlist: !isDesktopShell(),
+      canWishlist: false,
       rand: this.rand,
       hasLooks: looks.length > 0,
       canSell: !promotionsHidden(this.userSettings),
@@ -786,8 +785,6 @@ export class WinModal extends LitElement implements Controller {
     if (gamePortal.name() === "poki") return nothing;
 
     switch (this.promo()) {
-      case "steam":
-        return this.steamWishlist();
       case "discord":
         return this.discordDisplay();
       case "tutorial":
@@ -977,21 +974,6 @@ export class WinModal extends LitElement implements Controller {
     `;
   }
 
-  steamWishlist(): TemplateResult {
-    return html`
-      <div data-win-promo="steam" class="rounded-lg bg-white/6 p-3">
-        <h3 class="mb-2 text-base font-bold text-white">
-          ${translateText("steam_wishlist.buy_on_steam")}
-        </h3>
-        <div class="overflow-hidden rounded-sm">
-          <steam-wishlist
-            campaign="win_modal"
-            .active=${this.isVisible}
-          ></steam-wishlist>
-        </div>
-      </div>
-    `;
-  }
 
   discordDisplay(): TemplateResult {
     return html`
