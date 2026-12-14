@@ -32,36 +32,36 @@
   /* Every transition class without its own duration, mostly hover colours:
      short enough that a hover answers at once. */
   --default-transition-duration: 100ms;
-  --font-display: "OpenFront", Inter, Arial, sans-serif;
+  --font-display: "Inter", Arial, sans-serif;
 
   /* Openfront.io brand palette — see Openfront_Brand_Guidelines.pdf §4 */
-  --color-malibu-blue: #0084d1;
-  --color-aquarius: #3fa9f5;
-  --color-dawn-blue: #cccccc;
+  --color-malibu-blue: #D6A84B;
+  --color-aquarius: #E8C878;
+  --color-dawn-blue: #B7C4D8;
   --color-bright-white: #ffffff;
-  --color-bright-blue: #1e90ff;
+  --color-bright-blue: #D6A84B;
 
   /* Openfront Masters sub-brand */
-  --color-cyber-yellow: #ffd700;
+  --color-cyber-yellow: #D6A84B;
   --color-limestone: #999999;
 
   /* Background & decorative — not for standalone UI use */
-  --color-deep-navy: #0a1628;
-  --color-hex-cyan: #00c8ff;
+  --color-deep-navy: #101827;
+  --color-hex-cyan: #4C9B87;
   --color-frame-orange: #f97316;
 
   /* App-specific surface colors */
-  --color-surface: #0a1628;
+  --color-surface: #101827;
 
-  --shadow-malibu-blue: 0 0 15px rgba(0, 132, 209, 0.2);
+  --shadow-malibu-blue: 0 0 15px rgba(214, 168, 75, 0.2);
   --shadow-malibu-blue-soft: 0 0 12px rgba(0, 132, 209, 0.2);
-  --shadow-malibu-blue-strong: 0 0 15px rgba(0, 132, 209, 0.3);
-  --shadow-malibu-blue-pill: 0 0 6px rgba(0, 132, 209, 0.35);
+  --shadow-malibu-blue-strong: 0 0 15px rgba(214, 168, 75, 0.3);
+  --shadow-malibu-blue-pill: 0 0 6px rgba(214, 168, 75, 0.35);
   --shadow-malibu-blue-ring-sm: 0 0 0 4px rgba(0, 132, 209, 0.2);
   --shadow-malibu-blue-ring-lg: 0 0 0 6px rgba(0, 132, 209, 0.3);
-  --shadow-lobby-card-hover: 0 0 0 2px #0084d1, 0 0 20px rgba(0, 132, 209, 0.5);
+  --shadow-lobby-card-hover: 0 0 0 2px #D6A84B, 0 0 20px rgba(214, 168, 75, 0.5);
   --shadow-action-card-hover:
-    0 0 0 1px #0084d1, 0 0 12px rgba(0, 132, 209, 0.35);
+    0 0 0 1px #D6A84B, 0 0 12px rgba(0, 132, 209, 0.35);
 }
 
 /* Reduce motion stills Tailwind's loops. Tailwind declares its theme on
@@ -353,14 +353,14 @@ body.page-open {
 #bots-count::-moz-range-progress,
 #private-lobby-bots-count::-moz-range-progress {
   height: 8px;
-  background-color: #0075ff;
+  background-color: #D6A84B;
 }
 
 #bots-count::-moz-range-thumb,
 #private-lobby-bots-count::-moz-range-thumb {
   height: 16px;
   width: 16px;
-  background: #0075ff;
+  background: #D6A84B;
   border: none;
   border-radius: 50%;
 }
@@ -371,7 +371,7 @@ body.page-open {
   height: 8px;
   background: linear-gradient(
     to right,
-    #0075ff var(--progress, 0%),
+    #D6A84B var(--progress, 0%),
     white var(--progress, 0%)
   );
 }
@@ -381,7 +381,7 @@ body.page-open {
   -webkit-appearance: none;
   height: 16px;
   width: 16px;
-  background: #0075ff;
+  background: #D6A84B;
   border: none;
   border-radius: 50%;
   margin-top: -4px;
@@ -393,7 +393,7 @@ body.page-open {
 }
 
 .random-map.selected {
-  border: 2px solid #4a9eff;
+  border: 2px solid #D6A84B;
   background: rgba(74, 158, 255, 0.1);
 }
 
