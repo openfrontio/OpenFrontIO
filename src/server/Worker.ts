@@ -300,7 +300,6 @@ export async function startWorker() {
 
   const app = express();
   app.use(express.json({ limit: "5mb" }));
-  registerFlockosAuthRoutes(app);
   const server = http.createServer(app);
   const wss = new WebSocketServer({
     noServer: true,
@@ -351,6 +350,7 @@ export async function startWorker() {
   app.use(["/api", /^\/w\d+\/api/], gameApiCors);
 
   app.use(stripWorkerPrefix(workerId));
+  registerFlockosAuthRoutes(app);
 
   app.set("trust proxy", 3);
   app.use(compression());
