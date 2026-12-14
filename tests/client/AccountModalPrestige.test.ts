@@ -226,6 +226,48 @@ describe("AccountModal — after a prestige", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  describe("opened from a Prestige link (prestige=1)", () => {
+    const isOpen = () => (flow() as unknown as PrestigeFlow).isOpen;
+
+    beforeEach(async () => {
+      await modal.loadPrestigeFlow();
+      window.location.hash = "#modal=account&prestige=1";
+    });
+
+    afterEach(() => {
+      history.replaceState(null, "", window.location.pathname);
+    });
+
+    it("puts the confirmation up once /users/@me says it can prestige", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(isOpen()).toBe(true));
+      // One-shot: gone from the URL, so a refresh doesn't ask again.
+      expect(window.location.hash).toBe("#modal=account");
+    });
+
+    it("just shows the page for a player who can't prestige", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(
+        userMe({ ...AFTER, canPrestige: false }),
+      );
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(getUserMe).toHaveBeenCalled());
+      await settle();
+      await settle();
+      expect(isOpen()).toBe(false);
+      expect(window.location.hash).toBe("#modal=account");
+    });
+
+    it("doesn't put it up on an ordinary opening", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      modal.open();
+      await vi.waitFor(() => expect(getUserMe).toHaveBeenCalled());
+      await settle();
+      await settle();
+      expect(isOpen()).toBe(false);
+    });
+  });
+
   it("says so when the prestige flow can't be fetched", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     modal.loadPrestigeFlow = () => Promise.reject(new Error("offline"));

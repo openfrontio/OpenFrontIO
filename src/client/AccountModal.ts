@@ -108,6 +108,19 @@ function loadPrestigeFlow(): Promise<unknown> {
   return prestigeFlowModule;
 }
 
+// Drops a one-shot router arg from the URL's hash, keeping the rest.
+function stripHashArg(key: string): void {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  if (!params.has(key)) return;
+  params.delete(key);
+  const rest = params.toString();
+  history.replaceState(
+    null,
+    "",
+    rest ? `#${rest}` : window.location.pathname + window.location.search,
+  );
+}
+
 // Every opening of the account, numbered: keys the once-per-opening
 // flourishes.
 let accountOpenings = 0;
@@ -1451,17 +1464,28 @@ export class AccountModal extends BaseModal {
     // would reject it as too short and the panel would show a spurious
     // "invalid code" error for a player who never actually had one.
     if (!code) return undefined;
-
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    params.delete("creatorCode");
-    const rest = params.toString();
-    history.replaceState(
-      null,
-      "",
-      rest ? `#${rest}` : window.location.pathname + window.location.search,
-    );
-
+    stripHashArg("creatorCode");
     return code;
+  }
+
+  // Reads the one-shot `prestige=1` router arg (PrestigeLinks.ts: the nav
+  // menu's and the end screen's Prestige) and strips it, so a refresh or a
+  // later opening doesn't put the confirmation up again.
+  private consumePrestigeArg(args?: Record<string, unknown>): boolean {
+    if (args?.prestige === undefined) return false;
+    stripHashArg("prestige");
+    return args.prestige === "1";
+  }
+
+  // Asked to open with the prestige confirmation up: it opens once
+  // /users/@me says the player can prestige, from confirmed XP only (as the
+  // card's own Prestige). Otherwise the page shows where they are.
+  private async openRequestedPrestige(userMe: UserMeResponse): Promise<void> {
+    const { publicId, progress } = userMe.player;
+    if (!progress?.canPrestige) return;
+    if (publicId && provisionalProgress(publicId, progress).provisional) return;
+    await this.updateComplete;
+    await this.handlePrestigeRequest();
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
@@ -1479,6 +1503,7 @@ export class AccountModal extends BaseModal {
     consumeLinkResult(args);
     this.loginError = consumeLoginResult(args);
     this.prefillCreatorCode = this.consumeCreatorCodeArg(args);
+    const wantsPrestige = this.consumePrestigeArg(args);
 
     this.refreshPortalUser();
 
@@ -1493,6 +1518,9 @@ export class AccountModal extends BaseModal {
           }
         }
         this.finishLoadingUser(opening);
+        if (userMe && wantsPrestige && opening === this.openCount) {
+          void this.openRequestedPrestige(userMe);
+        }
       })
       .catch((err) => {
         console.warn("Failed to fetch user info in AccountModal.open():", err);
