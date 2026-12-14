@@ -31,7 +31,7 @@ curl "https://api.openfront.io/public/game/ABSgwin6" \
 - A request whose `User-Agent` isn't your bot name gets a 403.
 - Keys last at most 90 days, and you can have up to 10 at a time. A revoked key stops working within a minute.
 
-Collecting game data in bulk, compiling it into a dataset, or using it to train or evaluate AI models needs our written permission, with or without a key. See the [Terms of Service](https://openfront.io/terms-of-service.html).
+With a key, you may store the games you fetch, including in bulk, for use in your own tools. You may not export or share them in bulk with anyone else. Without a key, collecting game data in bulk or compiling it into a dataset needs our written permission. Using game data to train or evaluate AI models needs our written permission, with or without a key. See the [Terms of Service](https://openfront.io/terms-of-service.html).
 
 ## Games
 
