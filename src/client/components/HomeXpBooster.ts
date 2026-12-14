@@ -66,7 +66,14 @@ export class HomeXpBooster extends LitElement {
   @state() private busy = false;
   // What the picker says after a Start: the activation failed, or there's no
   // session to activate with.
-  @state() private failed: "error" | "signed_out" | null = null;
+  // - error: the activation itself failed (a 5xx, a timeout, a bad answer);
+  // - signed_out: there's no session to activate with;
+  // - refresh_failed: it was refused as stale and the profile that would
+  //   show what's true didn't load.
+  @state() private failed: "error" | "signed_out" | "refresh_failed" | null =
+    null;
+  // The booster an "error" is about: it stays only while that one is unused.
+  private failedId: string | null = null;
   @state() private expanded = localStorage.getItem(EXPANDED_KEY) === "true";
   // Null until the player drags it: then it stays where they put it.
   private position: Position | null = readPosition();
@@ -295,8 +302,18 @@ export class HomeXpBooster extends LitElement {
 
   private apply(response: UserMeResponse | false): void {
     this.boosters = response === false ? undefined : response.player.xpBoosters;
+    // A failed activation stays on screen (picker and all) while its
+    // booster is still waiting: the refresh after it brings a profile too.
+    if (this.errorStillTrue(this.boosters ?? [])) return;
     this.picking = false;
     this.failed = null;
+  }
+
+  private errorStillTrue(list: readonly XpBooster[]): boolean {
+    return (
+      this.failed === "error" &&
+      list.some((b) => b.id === this.failedId && b.state === "unused")
+    );
   }
 
   private unused(): XpBooster[] {
@@ -345,21 +362,31 @@ export class HomeXpBooster extends LitElement {
       this.busy = false;
       return;
     }
-    if (result.kind === "signed_out" || result.kind === "error") {
-      this.failed = result.kind;
+    if (result.kind === "signed_out") {
+      this.failed = "signed_out";
       this.busy = false;
       return;
+    }
+    if (result.kind === "error") {
+      // A timeout may still have started it: the refresh below says.
+      this.failed = "error";
+      this.failedId = booster.id;
     }
     if (result.kind === "ok") {
       this.boosters = result.boosters;
       this.picking = false;
     }
-    // Everyone else (Inventory, the lobby pill) reads /users/@me.
+    // Everyone else (Inventory, the lobby pill) reads /users/@me, whatever
+    // the answer was: a refusal means what was shown is stale.
     const shown = this.boosters;
     const fresh = await refreshBoosters();
     if (fresh.kind === "loaded" && this.boosters === shown) {
       this.boosters = fresh.boosters;
+      if (!this.errorStillTrue(fresh.boosters)) this.failed = null;
       if (this.unused().length === 0) this.picking = false;
+    } else if (fresh.kind === "failed" && result.kind === "refused") {
+      // Refused with nothing newer to show: Start would be refused again.
+      this.failed = "refresh_failed";
     }
     this.busy = false;
   }
@@ -380,7 +407,9 @@ export class HomeXpBooster extends LitElement {
       return nothing;
     }
     // Phones always show the card (it's in the page there, not over it).
-    const collapsed = this.variant === "floating" && !this.expanded;
+    // Folded only where it floats: on phones it's always open.
+    const collapsed =
+      this.variant === "floating" && this.floating() && !this.expanded;
     // On the left half everything is drawn the other way round.
     const m = this.side() === "left";
     return html`<div
@@ -619,7 +648,9 @@ export class HomeXpBooster extends LitElement {
                   >${translateText(
                     this.failed === "signed_out"
                       ? "xp_booster.activate_signed_out"
-                      : "xp_booster.activate_failed",
+                      : this.failed === "refresh_failed"
+                        ? "xp_booster.refresh_failed"
+                        : "xp_booster.activate_failed",
                   )}</span
                 >`
               : translateText("xp_booster.home_pick_note")

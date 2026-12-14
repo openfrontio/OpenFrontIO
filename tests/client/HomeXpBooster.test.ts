@@ -444,4 +444,60 @@ describe("<home-xp-booster>", () => {
     await el.updateComplete;
     expect(el.style.visibility).toBe("");
   });
+
+  it("opens the picker on a phone that never opened the card on a wide screen", async () => {
+    wide = false;
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    expect(el.querySelector("[data-home-xp-booster-picker]")).not.toBeNull();
+  });
+
+  it("refreshes after an activation error, keeping the error while that booster is unused", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({ kind: "error" });
+    refreshBoosters.mockResolvedValue({ kind: "loaded", boosters: READY });
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    expect(refreshBoosters).toHaveBeenCalled();
+    // The refresh's own broadcast arrives with the booster still unused.
+    sendProfile(READY);
+    await el.updateComplete;
+    expect(el.textContent).toContain("xp_booster.activate_failed");
+    // A profile with it running clears the error.
+    sendProfile([booster("a", 2, "active"), ...READY.slice(1)]);
+    await el.updateComplete;
+    expect(el.textContent).not.toContain("xp_booster.activate_failed");
+  });
+
+  it("says so when a refusal's refresh fails", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({ kind: "refused" });
+    refreshBoosters.mockResolvedValue({ kind: "failed" });
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    expect(el.textContent).toContain("xp_booster.refresh_failed");
+  });
 });
