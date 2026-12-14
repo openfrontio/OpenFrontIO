@@ -940,6 +940,7 @@ export async function purchaseCosmeticInPlace(
       placement,
       { expectedAmount: shownAmount ?? price, platform: storePlatform() },
       stillSignedInAs,
+      resolved.key,
     );
   } catch (error) {
     console.error("End-screen purchase failed", error);
@@ -1283,6 +1284,7 @@ export async function purchaseCosmetic(
     placement,
     { expectedAmount: shownPrice, platform: storePlatform() },
     () => currentPublicId() === boughtAs,
+    resolved.key,
   );
   if (!result.ok) {
     switch (result.code) {

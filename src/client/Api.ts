@@ -89,6 +89,7 @@ import {
 import { ClientEnv } from "./ClientEnv";
 import type { CardItemType } from "./components/card/CardItems";
 import { ensureServerList } from "./ServerList";
+import { storeItemKey } from "./StoreTracking";
 import { UserSettings } from "./UserSettings";
 
 export async function fetchPlayerById(
@@ -1445,10 +1446,13 @@ export async function purchaseWithCurrency(
   placement?: StorePlacement,
   priceCheck?: PurchasePriceCheck,
   stillWanted: () => boolean = () => true,
+  // The item's catalog key, for analytics. An effect's is
+  // `effect:<type>:<name>`, which its type and name alone don't give.
+  itemKey = `${cosmeticType}:${cosmeticName}`,
 ): Promise<PurchaseWithCurrencyResult> {
   // A palette is tracked under its pattern, as the store's cards are.
   const end = trackCheckout({
-    item: `${cosmeticType}:${cosmeticName}`,
+    item: storeItemKey(itemKey),
     placement,
     price: priceCheck?.expectedAmount,
     currency: currencyOf(currencyType),

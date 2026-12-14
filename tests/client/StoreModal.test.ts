@@ -2727,6 +2727,38 @@ describe("store analytics", () => {
     ]);
   });
 
+  it("tracks New's fallback to Patterns as the sub-tab shown", async () => {
+    const until = new Date(Date.now() + 60_000).toISOString();
+    resolvedCatalog = [
+      red,
+      { ...flag, cosmetic: { ...(flag.cosmetic as object), newUntil: until } },
+    ] as ResolvedCosmetic[];
+    const modal = await openStoreOnCosmetic("patterns");
+    const subTab = (name: string) =>
+      modal.querySelector<HTMLButtonElement>(`[data-store-subtab="${name}"]`)!;
+    subTab("new").click();
+    await modal.updateComplete;
+    vi.useFakeTimers({ now: Date.now() });
+    try {
+      // Drop the real timer; the redraw re-arms it on the fake clock.
+      (modal as unknown as { clearNewEnd(): void }).clearNewEnd();
+      modal.requestUpdate();
+      await modal.updateComplete;
+      vi.advanceTimersByTime(61_000);
+      await modal.updateComplete;
+    } finally {
+      vi.useRealTimers();
+    }
+    // New ended while shown: the store moved to Patterns by itself, and
+    // that is the sub-tab shown now (so a later pick of New is a change).
+    expect(modal.querySelector('[data-store-subtab="new"]')).toBeNull();
+    modal.close();
+    expect(events().filter((e) => e.event === "shop_tab")).toEqual([
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "new" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "patterns" },
+    ]);
+  });
+
   it("takes the entry point out of the URL once the open is counted", async () => {
     initNavigation();
     modalRouter.register("store", {

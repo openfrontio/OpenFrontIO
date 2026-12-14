@@ -400,6 +400,38 @@ describe("purchaseWithCurrency", () => {
 describe("checkout analytics", () => {
   const placement = { kind: "tab", tab: "cosmetics" } as const;
 
+  it("tracks an item under the catalog key it is given, a palette under its pattern", async () => {
+    respond(200, { amount: "300" });
+    await purchaseWithCurrency(
+      "effect",
+      "spectrum",
+      "hard",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "effect:transportShipTrail:spectrum",
+    );
+    respond(200, { amount: "300" });
+    await purchaseWithCurrency(
+      "pattern",
+      "stripes",
+      "hard",
+      "red",
+      undefined,
+      undefined,
+      undefined,
+      "pattern:stripes:red",
+    );
+    expect(
+      tracked.flatMap((e) =>
+        (e as { event: string }).event === "checkout_start"
+          ? [(e as { item: string }).item]
+          : [],
+      ),
+    ).toEqual(["effect:transportShipTrail:spectrum", "pattern:stripes"]);
+  });
+
   it("tracks a currency purchase's start and how it ended", async () => {
     respond(200, { amount: "300" });
     await purchaseWithCurrency("flag", "pirate", "soft", undefined, placement, {

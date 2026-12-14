@@ -757,6 +757,8 @@ export class StoreModal extends BaseModal {
         this.settledCatalogRequest === this.catalogRequest
       ) {
         this.cosmeticsSubTab = "patterns";
+        // Patterns is what's shown now, so a later pick of it isn't a change.
+        this.noteTab();
         return this.cosmeticsGroups("patterns");
       }
       return groups;

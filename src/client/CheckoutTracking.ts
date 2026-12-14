@@ -117,7 +117,8 @@ export function endFromPurchaseOutcome(
 /**
  * Ends a currency purchase from its result. "cancelled" (another account
  * signed in, nothing sent) is the player's; "unconfirmed" may still have gone
- * through.
+ * through, and "already_owned" is also what a retry of a purchase that went
+ * through (its response lost) gets back, so neither has an outcome.
  */
 export function endFromCurrencyResult(
   end: CheckoutEnd,
@@ -125,6 +126,8 @@ export function endFromCurrencyResult(
 ): void {
   if (result.ok) return end("paid");
   if (result.code === "cancelled") return end("cancelled");
-  if (result.code === "unconfirmed") return end();
+  if (result.code === "unconfirmed" || result.code === "already_owned") {
+    return end();
+  }
   end("failed");
 }

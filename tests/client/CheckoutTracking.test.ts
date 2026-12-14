@@ -103,6 +103,7 @@ describe("endFromCurrencyResult", () => {
     [{ ok: true } as const, ["paid"]],
     [{ ok: false, code: "cancelled" } as const, ["cancelled"]],
     [{ ok: false, code: "unconfirmed" } as const, []],
+    [{ ok: false, code: "already_owned" } as const, []],
     [{ ok: false, code: "insufficient_funds" } as const, ["failed"]],
   ])("%j ends the checkout with %j", (result, args) => {
     const end = vi.fn();
