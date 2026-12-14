@@ -26,7 +26,7 @@ The project is an independent fork of OpenFrontIO. Its existing game engine and 
 - Use the country name as the initial player display name through the existing username validation flow.
 - Let the player reopen the selector and change the choice.
 
-The first implementation contains an initial list of 40 countries. Expanding it and aligning it with the countries and flag assets actually supported by the game is a planned improvement.
+The selector is populated from the repository's country catalogue: 253 two-letter country, territory, and regional identifiers with matching flag assets. This avoids a separate hand-maintained list and keeps available identities aligned with the game assets.
 
 ### Identity rules
 
