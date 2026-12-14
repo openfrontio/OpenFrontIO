@@ -1,7 +1,7 @@
+import { assetUrl } from "@openfront/shared/AssetUrls";
+import countryData from "../../resources/countries.json";
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import countryData from "../../resources/countries.json";
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import { UserSettings } from "./UserSettings";
 
 interface Country {
@@ -12,7 +12,10 @@ interface Country {
 
 function flagEmoji(code: string): string {
   return String.fromCodePoint(
-    ...Array.from(code.toUpperCase(), (character) => 127397 + character.charCodeAt(0)),
+    ...Array.from(
+      code.toUpperCase(),
+      (character) => 127397 + character.charCodeAt(0),
+    ),
   );
 }
 
