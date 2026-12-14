@@ -1280,15 +1280,15 @@ export class AccountModal extends BaseModal {
         body: JSON.stringify({ username: this.flockosUsername, password: this.flockosPassword }),
       });
       const result = await response.json().catch(() => ({})) as {
-        account?: { id: string; username: string };
+        user?: { id: string; username: string; createdAt?: string };
         message?: string;
         error?: string;
       };
-      if (!response.ok || !result.account) {
+      if (!response.ok || !result.user) {
         this.flockosAuthError = result.message ?? (result.error === "username_taken" ? "Ce pseudo est déjà utilisé." : "Connexion impossible. Vérifie tes identifiants.");
         return;
       }
-      this.flockosAccount = result.account;
+      this.flockosAccount = { id: result.user.id, username: result.user.username };
       this.flockosPassword = "";
       this.flockosPasswordConfirm = "";
       this.flockosAuthMode = "choice";
@@ -1438,10 +1438,10 @@ export class AccountModal extends BaseModal {
     this.refreshPortalUser();
 
     void fetch("/api/auth/me", { credentials: "include" })
-      .then(async (response) => response.ok ? response.json() as Promise<{ account: { id: string; username: string } }> : null)
+      .then(async (response) => response.ok ? response.json() as Promise<{ user: { id: string; username: string } }> : null)
       .then((result) => {
-        if (result?.account) {
-          this.flockosAccount = result.account;
+        if (result?.user) {
+          this.flockosAccount = { id: result.user.id, username: result.user.username };
           this.requestUpdate();
         }
       })
