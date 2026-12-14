@@ -978,6 +978,27 @@ test("a brush stroke reaches the engine in batches, and undo takes it all back",
   expectEngineHolds(live.runner, doc);
 });
 
+describe("the name", () => {
+  test("is one undo step, sends the engine nothing, and must be a stored document's", () => {
+    const doc = newScenarioDocument("Before", 100, 100);
+    const send = vi.fn();
+    const editor = new DocumentEditor(doc, send);
+    editor.apply({ type: "set_name", name: "After" });
+    editor.commit();
+    expect(doc.meta.name).toBe("After");
+    editor.undo();
+    expect(doc.meta.name).toBe("Before");
+    editor.redo();
+    expect(doc.meta.name).toBe("After");
+    expect(() => editor.apply({ type: "set_name", name: "" })).toThrow();
+    expect(() =>
+      editor.apply({ type: "set_name", name: "x".repeat(65) }),
+    ).toThrow();
+    expect(doc.meta.name).toBe("After");
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe("settings", () => {
   test("a change is one undo step, and reaches the engine only through what it removes", async () => {
     const doc = built();
