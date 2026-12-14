@@ -14,6 +14,54 @@ This roadmap separates completed work, active work, and ideas that still need de
 - [x] Replace upstream-specific page metadata with GrandStrategy descriptions and structured game metadata.
 - [ ] Run typecheck, lint, tests, and a production build on the repository's required Node/npm versions.
 
+## Player-selected feature programme
+
+The selected work order is diplomacy, progression/statistics/history, interface/HUD, economy, technology research, then balancing and tests.
+
+### A. Diplomacy
+
+- [x] Reuse the existing alliance, relation, embargo, and resource-donation systems.
+- [x] Show relation status for human players as well as AI nations in the player panel.
+- [x] Show trade as stopped if either side has an active embargo against the other.
+- [ ] Add a diplomacy overview that lists allies, active requests, trade restrictions, and alliance expiry in one place.
+- [ ] Specify and implement additional treaty types only with authoritative engine state, expiry rules, and snapshot support.
+
+### B. Progression, statistics, and history
+
+- [x] Reuse existing player statistics, leaderboard ladders, and archived game history.
+- [ ] Improve the presentation of a player's recent results and long-term performance.
+- [ ] Connect country identity to historical records only through validated server-side profile data.
+- [ ] Add regression tests for historical records and leaderboard loading.
+
+### C. Interface and HUD
+
+- [x] Keep the existing responsive HUD, player panel, stats tables, and modal framework.
+- [ ] Audit desktop, tablet, and mobile layouts for the main strategic actions.
+- [ ] Improve the visual hierarchy of economy, diplomacy, and match status.
+- [ ] Add keyboard/focus and screen-reader checks to new controls.
+
+### D. Economy
+
+- [x] Reuse the existing gold, troop, worker-income, trade-ship, donation, structure, and upgrade systems.
+- [ ] Add clearer income and expenditure breakdowns.
+- [ ] Document the cost curve for structure upgrades and economy choices.
+- [ ] Run simulations across representative game modes before changing any economic values.
+
+### E. Technology research
+
+- [ ] Specify research points or costs, prerequisites, tiers, and mutually exclusive choices.
+- [ ] Define a small initial set of technologies with measurable effects on existing mechanics.
+- [ ] Add authoritative player research state, snapshots, serialization, and network updates.
+- [ ] Add deterministic engine tests for research purchase, prerequisites, costs, and effects.
+- [ ] Add a responsive research interface that reflects server-authoritative state.
+
+### F. Balance and quality
+
+- [ ] Establish baseline metrics for match duration, economy growth, territory growth, and win rates.
+- [ ] Add deterministic tests for each new engine rule.
+- [ ] Run typecheck, lint, test suite, and production build with Node 24.15.x/npm 12.1.x.
+- [ ] Complete desktop and mobile multiplayer smoke tests before merge.
+
 ## Phase 1 — Finish country identity
 
 - [x] Populate the selector from the repository catalogue (253 two-letter identifiers with matching flag assets).
