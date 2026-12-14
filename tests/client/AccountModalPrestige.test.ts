@@ -282,6 +282,19 @@ describe("AccountModal — after a prestige", () => {
       expect(invalidateUserMe).not.toHaveBeenCalled();
     });
 
+    it("still reads afresh when the cached /users/@me is a failure", async () => {
+      // An earlier failed read stays cached as false; the server is back.
+      (
+        modal as unknown as { userMeResponse: UserMeResponse | null }
+      ).userMeResponse = null;
+      vi.mocked(getUserMe).mockResolvedValueOnce(false);
+      vi.mocked(fetchUserMeUncached).mockResolvedValueOnce(userMe(AT_100));
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(isOpen()).toBe(true));
+      expect(own().player.progress).toEqual(AT_100);
+      expect(invalidateUserMe).not.toHaveBeenCalled();
+    });
+
     it("puts nothing up when the fresh read fails", async () => {
       reads(userMe(AT_100), false);
       modal.open({ prestige: "1" });

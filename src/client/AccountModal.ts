@@ -1494,6 +1494,9 @@ export class AccountModal extends BaseModal {
     const current = () => this.isOpen() && opening === this.openCount;
     const fresh = await fetchUserMeUncached();
     if (fresh === false || !current()) return;
+    // The page's own read can have come back false (a cached failure) while
+    // this one worked: show this account here, leaving the shared copy alone.
+    this.userMeResponse ??= fresh;
     const { publicId, progress } = fresh.player;
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
@@ -1535,9 +1538,9 @@ export class AccountModal extends BaseModal {
           }
         }
         this.finishLoadingUser(opening);
-        if (userMe && wantsPrestige) {
+        // Whatever the page's read said: the link decides on its own read.
+        if (wantsPrestige)
           void this.openRequestedPrestige(opening, portalReady);
-        }
       })
       .catch((err) => {
         console.warn("Failed to fetch user info in AccountModal.open():", err);
