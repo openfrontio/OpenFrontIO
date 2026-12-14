@@ -15,6 +15,7 @@ import {
   sendCheckin,
 } from "./ClusterCheckin";
 import { getDescriptor } from "./DesktopRelease";
+import { registerFlockosWarsAuthRoutes } from "./FlockosWarsAuth";
 import {
   coordinatorUrl,
   LobbyCoordinatorClient,
