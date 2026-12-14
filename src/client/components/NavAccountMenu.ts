@@ -15,6 +15,7 @@ import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
 import {
   latestUserMeResponse,
+  setFlockosAccountUsername,
   updateAccountNavButton,
 } from "../NavAccountButton";
 import { closeMobileSidebar } from "../Navigation";
@@ -92,6 +93,7 @@ export class NavAccountMenu extends LitElement {
   @state() private userMeResponse: UserMeResponse | false = false;
   // Portal identities come from the SDK, not our user object.
   @state() private portalUser: PortalUser | null = null;
+  @state() private flockosAccount: { id: string; username: string } | null = null;
 
   // The progress the trigger shows. It trails a refreshed /users/@me while
   // the bar catches up to it (see navCatchUp).
@@ -126,6 +128,7 @@ export class NavAccountMenu extends LitElement {
       "userMeResponse",
       this.handleUserMeResponse as EventListener,
     );
+    document.addEventListener("flockosAccountChanged", this.handleFlockosAccountChanged);
     document.addEventListener(
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
@@ -141,6 +144,7 @@ export class NavAccountMenu extends LitElement {
     // page, a reconnected element) would otherwise sit on its initial
     // signed-out state forever, so seed from the cached response instead.
     this.refreshPortalUser();
+    void this.refreshFlockosAccount();
 
     const cached = latestUserMeResponse();
     if (cached !== null) {
@@ -156,6 +160,7 @@ export class NavAccountMenu extends LitElement {
       "userMeResponse",
       this.handleUserMeResponse as EventListener,
     );
+    document.removeEventListener("flockosAccountChanged", this.handleFlockosAccountChanged);
     document.removeEventListener(
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
@@ -319,13 +324,36 @@ export class NavAccountMenu extends LitElement {
     });
   }
 
+  private async refreshFlockosAccount(): Promise<void> {
+    try {
+      const response = await fetch("/w0/api/auth/me", { credentials: "include" });
+      if (!response.ok) {
+        this.flockosAccount = null;
+        setFlockosAccountUsername(null);
+        return;
+      }
+      const result = await response.json() as { user?: { id: string; username: string } };
+      this.flockosAccount = result.user ?? null;
+      setFlockosAccountUsername(this.flockosAccount?.username ?? null);
+    } catch (error) {
+      console.warn("FlockosWars navigation session check failed", error);
+    }
+  }
+
+  private handleFlockosAccountChanged = (event: Event): void => {
+    const detail = (event as CustomEvent<{ id: string; username: string } | null>).detail;
+    this.flockosAccount = detail;
+    setFlockosAccountUsername(detail?.username ?? null);
+  };
+
   /**
    * Signed in for menu purposes. An anonymous session still resolves to a
    * UserMeResponse, so a linked identity is what counts — plus, on a portal,
    * an SDK profile whose token exchange produced a session.
    */
   private isSignedIn(): boolean {
-    if (this.userMeResponse === false) return false;
+    if (this.flockosAccount !== null) return true;
+    if (this.userMeResponse === false) return this.portalUser !== null;
     return (
       hasLinkedIdentity(this.userMeResponse.user) || this.portalUser !== null
     );
@@ -359,6 +387,24 @@ export class NavAccountMenu extends LitElement {
   };
 
   private items(): MenuItem[] {
+    if (this.flockosAccount) {
+      return [
+        {
+          key: "account-settings",
+          labelKey: "nav_account_menu.account_settings",
+          icon: iconGear,
+          onSelect: () => { window.showPage?.("page-account"); },
+        },
+        {
+          key: "log-out",
+          labelKey: "nav_account_menu.log_out",
+          icon: iconLogOut,
+          onSelect: () => void this.handleLogOut(),
+          danger: true,
+        },
+      ];
+    }
+
     // Signed out there is only the sign-in route for this platform: settings
     // are reached from the navbar, in every signed-in state and out of it.
     if (!this.isSignedIn()) {
@@ -508,7 +554,14 @@ export class NavAccountMenu extends LitElement {
       },
     );
     if (!confirmed) return;
-    await logOut();
+    if (this.flockosAccount) {
+      await fetch("/w0/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
+      this.flockosAccount = null;
+      setFlockosAccountUsername(null);
+      document.dispatchEvent(new CustomEvent("flockosAccountChanged", { detail: null }));
+    } else {
+      await logOut();
+    }
     // Reload so every consumer of the session starts from a signed-out state.
     window.location.reload();
   }
@@ -546,6 +599,7 @@ export class NavAccountMenu extends LitElement {
         aria-label=${translateText("nav_account_menu.title")}
         class="w-max min-w-60 max-w-[min(20rem,calc(100vw-1rem))] rounded-xl border border-white/10 bg-zinc-900 shadow-xl overflow-hidden"
       >
+        ${this.flockosAccount ? html`<div class="px-4 py-3 border-b border-white/10"><div class="text-[10px] uppercase tracking-widest text-white/40">Connecté en tant que</div><div class="mt-1 text-sm font-bold text-[#E8C878]">${this.flockosAccount.username}</div></div>` : nothing}
         ${this.renderProvisionalNote()}
         ${this.items().map(
           (item) => html`
