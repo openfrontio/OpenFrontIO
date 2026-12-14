@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Mocks as in AccountModal.rendering.test.ts.
 vi.mock("../../src/client/Api", () => ({
   getUserMe: vi.fn(async () => false as const),
+  fetchUserMeUncached: vi.fn(async () => false as const),
   invalidateUserMe: vi.fn(),
   fetchPlayerById: vi.fn(async () => null),
   setMarketingConsent: vi.fn(async () => true),
@@ -61,7 +62,11 @@ vi.stubGlobal("localStorage", {
 });
 
 import { AccountModal } from "../../src/client/AccountModal";
-import { getUserMe, invalidateUserMe } from "../../src/client/Api";
+import {
+  fetchUserMeUncached,
+  getUserMe,
+  invalidateUserMe,
+} from "../../src/client/Api";
 import type { PrestigeFlow } from "../../src/client/components/PrestigeFlow";
 import { gamePortal, type PortalUser } from "../../src/client/GamePortal";
 import { showInGameAlert } from "../../src/client/InGameModal";
@@ -242,32 +247,79 @@ describe("AccountModal — after a prestige", () => {
       vi.restoreAllMocks();
     });
 
-    // A /users/@me answer the test releases when it wants.
-    function deferredUserMe() {
-      let resolve!: (me: UserMeResponse) => void;
-      vi.mocked(getUserMe).mockReturnValueOnce(
-        new Promise<UserMeResponse>((r) => (resolve = r)),
+    // The Prestige link's own /users/@me read, released when the test wants.
+    function deferredFresh() {
+      let resolve!: (me: UserMeResponse | false) => void;
+      vi.mocked(fetchUserMeUncached).mockReturnValueOnce(
+        new Promise<UserMeResponse | false>((r) => (resolve = r)),
       );
-      return (me: UserMeResponse) => resolve(me);
+      return (me: UserMeResponse | false) => resolve(me);
+    }
+
+    // The page's read (cached) and the link's own (fresh).
+    function reads(cached: UserMeResponse, fresh: UserMeResponse | false) {
+      vi.mocked(getUserMe).mockResolvedValueOnce(cached);
+      vi.mocked(fetchUserMeUncached).mockResolvedValueOnce(fresh);
     }
 
     it("decides on a fresh /users/@me, not the cached one", async () => {
-      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      // The cached account is still at level 99; the fresh one is at 100.
+      const at99 = {
+        ...AT_100,
+        level: 99,
+        xpForNext: 2000,
+        canPrestige: false,
+      };
+      reads(userMe(at99), userMe(AT_100));
+      const open = vi.spyOn(
+        customElements.get("prestige-flow")!.prototype as PrestigeFlow,
+        "open",
+      );
       modal.open({ prestige: "1" });
       await vi.waitFor(() => expect(isOpen()).toBe(true));
-      // The cache is dropped before the read the decision is made on.
-      expect(
-        vi.mocked(invalidateUserMe).mock.invocationCallOrder[0],
-      ).toBeLessThan(vi.mocked(getUserMe).mock.invocationCallOrder[0]);
+      expect(open).toHaveBeenCalledWith(AT_100);
+      // The shared cache is left alone: a failed read can't sign the page out.
+      expect(invalidateUserMe).not.toHaveBeenCalled();
+    });
+
+    it("puts nothing up when the fresh read fails", async () => {
+      reads(userMe(AT_100), false);
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(fetchUserMeUncached).toHaveBeenCalled());
+      await settle();
+      await settle();
+      expect(isOpen()).toBe(false);
+      expect(invalidateUserMe).not.toHaveBeenCalled();
     });
 
     it("puts nothing up once Account has closed", async () => {
-      const answer = deferredUserMe();
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      const answer = deferredFresh();
       modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(fetchUserMeUncached).toHaveBeenCalled());
       modal.close();
       answer(userMe(AT_100));
       await settle();
       await settle();
+      expect(isOpen()).toBe(false);
+    });
+
+    it("neither opens nor reports a load that ends after Account closed", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      let fail!: (err: Error) => void;
+      const load = vi.fn(
+        () => new Promise<unknown>((_, reject) => (fail = reject)),
+      );
+      modal.loadPrestigeFlow = load;
+      reads(userMe(AT_100), userMe(AT_100));
+      modal.open({ prestige: "1" });
+      // The opening's prefetch and the request's own load.
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      modal.close();
+      fail(new Error("offline"));
+      await settle();
+      await settle();
+      expect(showInGameAlert).not.toHaveBeenCalled();
       expect(isOpen()).toBe(false);
     });
 
@@ -280,7 +332,7 @@ describe("AccountModal — after a prestige", () => {
       vi.spyOn(gamePortal, "getUserProfile").mockReturnValue(
         new Promise<PortalUser>((r) => (profile = r)),
       );
-      vi.mocked(getUserMe).mockResolvedValueOnce(me);
+      reads(me, me);
       modal.open({ prestige: "1" });
       await settle();
       await settle();
@@ -291,7 +343,7 @@ describe("AccountModal — after a prestige", () => {
     });
 
     it("puts the confirmation up once /users/@me says it can prestige", async () => {
-      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      reads(userMe(AT_100), userMe(AT_100));
       modal.open({ prestige: "1" });
       await vi.waitFor(() => expect(isOpen()).toBe(true));
       // One-shot: gone from the URL, so a refresh doesn't ask again.
@@ -299,11 +351,10 @@ describe("AccountModal — after a prestige", () => {
     });
 
     it("just shows the page for a player who can't prestige", async () => {
-      vi.mocked(getUserMe).mockResolvedValueOnce(
-        userMe({ ...AFTER, canPrestige: false }),
-      );
+      // Already done in another tab: the fresh read says so.
+      reads(userMe(AT_100), userMe({ ...AFTER, canPrestige: false }));
       modal.open({ prestige: "1" });
-      await vi.waitFor(() => expect(getUserMe).toHaveBeenCalled());
+      await vi.waitFor(() => expect(fetchUserMeUncached).toHaveBeenCalled());
       await settle();
       await settle();
       expect(isOpen()).toBe(false);

@@ -1,6 +1,7 @@
 import {
   PlayerStatsTree,
   PrestigeResponse,
+  Progress,
   PublicProgress,
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
@@ -21,6 +22,7 @@ import {
 import {
   fetchFfaRankPosition,
   fetchPlayerById,
+  fetchUserMeUncached,
   getUserMe,
   invalidateUserMe,
 } from "./Api";
@@ -871,21 +873,32 @@ export class AccountModal extends BaseModal {
     );
   }
 
-  private handlePrestigeRequest = async (): Promise<void> => {
-    if (!this.userMeResponse?.player?.progress) return;
+  private handlePrestigeRequest = (): Promise<void> => this.openPrestigeFlow();
+
+  // Puts the confirmation up for `fresh` (a Prestige link's own read) or else
+  // the page's account as it is by then. `stillWanted` is asked again after
+  // the load: a link's request whose Account page closed meanwhile shows
+  // neither the confirmation nor a load error.
+  private async openPrestigeFlow(
+    fresh?: Progress,
+    stillWanted: () => boolean = () => true,
+  ): Promise<void> {
+    if (!fresh && !this.userMeResponse?.player?.progress) return;
     try {
       // Normally loaded already (see prefetchPrestigeFlow).
       await this.loadPrestigeFlow();
     } catch (err) {
       console.warn("AccountModal: prestige flow failed to load", err);
+      if (!stillWanted()) return;
       await showInGameAlert(translateText("prestige.load_failed"));
       return;
     }
+    if (!stillWanted()) return;
     // The account as it is now: it may have been re-read meanwhile.
-    const progress = this.userMeResponse?.player?.progress;
+    const progress = fresh ?? this.userMeResponse?.player?.progress;
     if (!progress) return;
     this.querySelector<PrestigeFlow>("prestige-flow")?.open(progress);
-  };
+  }
 
   // The server has prestiged the player: show the new rank behind the
   // ceremony, list the rewards it granted, and drop the cached /users/@me.
@@ -1468,27 +1481,28 @@ export class AccountModal extends BaseModal {
 
   // Asked to open with the prestige confirmation up: it opens once a fresh
   // /users/@me says the player can prestige, from confirmed XP only (as the
-  // card's own Prestige). Otherwise the page shows where they are. Each wait
-  // can outlast the opening: closed (or opened again) meanwhile, nothing
-  // opens over the page the player went back to.
+  // card's own Prestige). Otherwise the page shows where they are. The link
+  // was offered from progress this page may not have read yet (another tab's
+  // scored game, say), so the decision is made on a read of its own, which
+  // leaves getUserMe's shared copy alone: a failed one can't sign the rest of
+  // the page out. Each wait can outlast the opening: closed (or opened again)
+  // meanwhile, nothing opens over the page the player went back to.
   private async openRequestedPrestige(
-    userMe: UserMeResponse,
     opening: number,
     portalReady: Promise<void>,
   ): Promise<void> {
-    const { publicId, progress } = userMe.player;
+    const current = () => this.isOpen() && opening === this.openCount;
+    const fresh = await fetchUserMeUncached();
+    if (fresh === false || !current()) return;
+    const { publicId, progress } = fresh.player;
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
-    const current = () => this.isOpen() && opening === this.openCount;
     // A portal player is only signed in here once their profile is in: until
     // then the page is the portal sign-in, with no prestige flow in it.
     await portalReady.catch(() => undefined);
     await this.updateComplete;
     if (!current() || !this.isLinkedAccount()) return;
-    // A failed load is reported by the press below.
-    await this.loadPrestigeFlow().catch(() => undefined);
-    if (!current()) return;
-    await this.handlePrestigeRequest();
+    await this.openPrestigeFlow(progress, current);
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
@@ -1510,9 +1524,6 @@ export class AccountModal extends BaseModal {
 
     const portalReady = this.refreshPortalUser();
 
-    // The Prestige link was offered from progress this page may not have
-    // read yet (another tab's scored game, say): decide on a fresh account.
-    if (wantsPrestige) invalidateUserMe();
     void getUserMe()
       .then((userMe) => {
         if (userMe) {
@@ -1525,7 +1536,7 @@ export class AccountModal extends BaseModal {
         }
         this.finishLoadingUser(opening);
         if (userMe && wantsPrestige) {
-          void this.openRequestedPrestige(userMe, opening, portalReady);
+          void this.openRequestedPrestige(opening, portalReady);
         }
       })
       .catch((err) => {
