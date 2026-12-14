@@ -279,6 +279,13 @@ advancing a tick, so the renderer and borrowed HUD layers show it the normal
 way. Terrain edits arrive as ordinary tile updates, which already carry the
 terrain byte; this is how water-nuke craters reach the screen today.
 
+The bar names the draft. Its pencil turns the name into a text field:
+Enter or leaving the field renames it, as one undo step, and Escape keeps
+the old name. The new name must be one a map can have (`isMapName`, as a
+new draft's must), so the draft can still publish as a map; Enter on one
+that isn't says so and leaves the field open, and leaving the field drops
+it. The next save takes the name to the API.
+
 The editor has two tabs over the same view and engine, split by what a
 published map keeps (see "Maps"); switching throws nothing away. One panel,
 top right, holds the tab's tools as tabs of its own, with undo and redo. A
@@ -374,6 +381,8 @@ command to the engine.
   alone and send the engine nothing. A tile that stops being land clears
   the spawn of a map nation on it (the nation stays), and undoing that puts
   the spawn back after the terrain.
+- Undoing `set_name` puts the old name back. It is the document's alone and
+  sends the engine nothing.
 - Undoing `set_config` restores the old settings first, then each nation's
   old team (the edit carries them, so the automatic assignment doesn't run
   again), then puts back the structures, warships and alliances the change
@@ -803,11 +812,18 @@ GET    /scenarios/:id/document             load it               (owner)
 POST   /scenarios/:id/versions             publish a bundle      (owner, entitled)
 GET    /scenarios/:id                      metadata and versions
 GET    /scenarios/:id/versions/:v/bundle   download
+PUT    /scenarios/:id/versions/:v/document store its document   (owner, once)
+GET    /scenarios/:id/versions/:v/document download it to remix
 GET    /scenarios?mine | ?public           list
 DELETE /scenarios/:id                      unpublish             (owner, moderator)
 ```
 
 - Publishing creates a new immutable version. It never overwrites one.
+- A bundle can't be turned back into a document, so after publishing the
+  editor also stores the document it exported, once per version. The
+  version's `hasDocument` says whether it did; one without (published
+  before remixing, or the upload failed) can't be remixed. The API doesn't
+  read the document: the remixing client parses it, with size caps.
 - A version records its bundle's `kinds`. `GET /scenarios?kind=map` lists
   those whose latest version plays as a map, and the default lists
   scenarios, so older clients never see a map-only entry.
@@ -916,4 +932,6 @@ are shareable.
    rules. Authors aren't asked to re-publish.
 3. **Remixing.** A published version's document can be downloaded by other
    players. Opening it makes a new draft on their account, which needs the
-   entitlement, as importing does. Not built yet.
+   entitlement, as importing does. The new draft records the version it
+   came from (`remixedFrom`), and the browser credits it ("Remixed from
+   …") while that version is still published. Authors can't opt out in v1.

@@ -1,7 +1,8 @@
 /**
  * Golden-value tests for the trade-ship and train economy formulas:
  * `EngineConfig.tradeShipGold`, `EngineConfig.tradeShipSaturation`,
- * `EngineConfig.tradeShipSpawnRate`, `EngineConfig.trainGold`, `EngineConfig.trainSaturation`,
+ * `EngineConfig.tradeShipSpawnRate`, `EngineConfig.tradeShipPortCurve`,
+ * `EngineConfig.trainGold`, `EngineConfig.trainSaturation`,
  * `EngineConfig.trainSpawnRate` and the long-term alliance fatigue multipliers.
  *
  * These pin the *exact* numeric output of each formula across a grid of
@@ -15,7 +16,10 @@
  * TradeTrainScenarios.test.ts for end-to-end numbers on real maps.
  */
 import { GameConfig } from "@openfront/engine-api/Schemas";
-import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
+import {
+  EngineConfig,
+  FACTORY_SMALL_ECONOMY_BOOST,
+} from "@openfront/engine/configuration/EngineConfig";
 import { Player } from "@openfront/engine/game/Game";
 
 function makeConfig(gameConfig: Partial<GameConfig> = {}): EngineConfig {
@@ -98,6 +102,15 @@ describe("trade ship golden values", () => {
       }
     expect(table).toMatchSnapshot();
   });
+
+  test("tradeShipPortCurve: port level sweep", () => {
+    // Share of won spawn rolls a player keeps, by its total port levels.
+    const table: Record<string, number> = {};
+    for (const levels of [0, 1, 2, 10, 50, 100, 200, 300, 500, 1_000]) {
+      table[`portLevels=${levels}`] = sig(config.tradeShipPortCurve(levels));
+    }
+    expect(table).toMatchSnapshot();
+  });
 });
 
 describe("train golden values", () => {
@@ -169,6 +182,10 @@ describe("train golden values", () => {
     const table: Record<string, number> = {};
     for (const levels of [0, 1, 2, 3, 4, 5, 6, 10]) {
       table[`levels=${levels} boost`] = config.smallEconomySpawnBoost(levels);
+      table[`levels=${levels} factory boost`] = config.smallEconomySpawnBoost(
+        levels,
+        FACTORY_SMALL_ECONOMY_BOOST,
+      );
       table[`levels=${levels} tradeShipSpawnRate(0 rejections, 0 ships)`] =
         config.tradeShipSpawnRate(0, 0, levels);
       table[`levels=${levels} trainSpawnRate(0 train units)`] =
@@ -190,11 +207,13 @@ describe("train golden values", () => {
   test("smallEconomySpawnBoost: every level built still adds spawns", () => {
     // levels × per-unit multiplier must rise strictly, or building another
     // port/factory would lower a small player's total income.
-    let prev = 0;
-    for (let levels = 1; levels <= 12; levels++) {
-      const total = levels * config.smallEconomySpawnBoost(levels);
-      expect(total).toBeGreaterThan(prev);
-      prev = total;
+    for (const maxExtra of [0.5, FACTORY_SMALL_ECONOMY_BOOST]) {
+      let prev = 0;
+      for (let levels = 1; levels <= 12; levels++) {
+        const total = levels * config.smallEconomySpawnBoost(levels, maxExtra);
+        expect(total).toBeGreaterThan(prev);
+        prev = total;
+      }
     }
   });
 

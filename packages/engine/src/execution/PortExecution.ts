@@ -85,36 +85,55 @@ export class PortExecution implements Execution {
   }
 
   shouldSpawnTradeShip(): boolean {
-    const owner = this.port!.owner();
     const numTradeShips = this.mg.unitCount(UnitType.TradeShip);
-    const portLevels = owner.unitCount(UnitType.Port);
-    const economyLevels = portLevels + owner.unitCount(UnitType.Factory);
-    const borderMult =
-      economyLevels <= 2
-        ? 1
-        : this.mg
-            .config()
-            .borderSpawnMultiplier(
-              owner.activeBorderCount(),
-              this.mg.majorFactionCount(),
-              economyLevels,
-            );
+    const portLevels = this.port!.owner().unitCount(UnitType.Port);
     for (let i = 0; i < this.port!.level(); i++) {
+      // Only the pity timer and the small-economy boost go in the per-level
+      // odds. A big port gets enough rolls to beat any throttle in there.
       const spawnRate = this.mg
         .config()
-        .tradeShipSpawnRate(
-          this.tradeShipSpawnRejections,
-          numTradeShips,
-          portLevels,
-          borderMult,
-        );
+        .tradeShipSpawnRate(this.tradeShipSpawnRejections, 0, portLevels);
       if (this.random.chance(spawnRate)) {
+        // Reset the pity even if the throttle below drops the ship,
+        // otherwise it builds back up and undoes the throttle.
         this.tradeShipSpawnRejections = 0;
-        return true;
+        return (
+          this.random.next() <
+          this.tradeShipKeepChance(numTradeShips, portLevels)
+        );
       }
       this.tradeShipSpawnRejections++;
     }
     return false;
+  }
+
+  /**
+   * Chance a won roll becomes a ship: fleet saturation, the border
+   * multiplier and the owner's port curve, the same for every port level.
+   * The pity timer used to turn saturation into about its square root, so
+   * the sqrt keeps that curve.
+   */
+  tradeShipKeepChance(numTradeShips: number, portLevels: number): number {
+    const config = this.mg.config();
+    return (
+      Math.sqrt(config.tradeShipSaturation(numTradeShips)) *
+      this.borderSpawnMultiplier() *
+      config.tradeShipPortCurve(portLevels)
+    );
+  }
+
+  borderSpawnMultiplier(): number {
+    const owner = this.port!.owner();
+    const economyLevels =
+      owner.unitCount(UnitType.Port) + owner.unitCount(UnitType.Factory);
+    if (economyLevels <= 2) return 1;
+    return this.mg
+      .config()
+      .borderSpawnMultiplier(
+        owner.activeBorderCount(),
+        this.mg.majorFactionCount(),
+        economyLevels,
+      );
   }
 
   createStation(): void {

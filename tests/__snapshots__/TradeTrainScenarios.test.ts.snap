@@ -3,38 +3,38 @@
 exports[`trade ship scenarios > a thousand ports each, giant map 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 117.7,
-    "goldPerMinute": 52340000,
-    "shipsArrived": 1177,
-    "shipsSent": 1259,
-    "tradeGold": 523426243n,
+    "arrivalsPerMinute": 73.4,
+    "goldPerMinute": 35860000,
+    "shipsArrived": 734,
+    "shipsSent": 900,
+    "tradeGold": 358610940n,
   },
   "b": {
-    "arrivalsPerMinute": 117,
-    "goldPerMinute": 52340000,
-    "shipsArrived": 1170,
-    "shipsSent": 1293,
-    "tradeGold": 523426243n,
+    "arrivalsPerMinute": 85.2,
+    "goldPerMinute": 35860000,
+    "shipsArrived": 852,
+    "shipsSent": 972,
+    "tradeGold": 358610940n,
   },
-  "goldPerTrade": 223000,
+  "goldPerTrade": 226100,
 }
 `;
 
 exports[`trade ship scenarios > across the ocean 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 7.4,
-    "goldPerMinute": 1019000,
-    "shipsArrived": 37,
-    "shipsSent": 43,
-    "tradeGold": 5095090n,
+    "arrivalsPerMinute": 6.8,
+    "goldPerMinute": 1034000,
+    "shipsArrived": 34,
+    "shipsSent": 38,
+    "tradeGold": 5167877n,
   },
   "b": {
-    "arrivalsPerMinute": 6.6,
-    "goldPerMinute": 1019000,
-    "shipsArrived": 33,
-    "shipsSent": 39,
-    "tradeGold": 5095090n,
+    "arrivalsPerMinute": 7.4,
+    "goldPerMinute": 1034000,
+    "shipsArrived": 37,
+    "shipsSent": 41,
+    "tradeGold": 5167877n,
   },
   "goldPerTrade": 72790,
 }
@@ -43,18 +43,18 @@ exports[`trade ship scenarios > across the ocean 1`] = `
 exports[`trade ship scenarios > across the ocean, level-3 port 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 12.2,
-    "goldPerMinute": 1368000,
-    "shipsArrived": 61,
-    "shipsSent": 67,
-    "tradeGold": 6841978n,
+    "arrivalsPerMinute": 11.8,
+    "goldPerMinute": 1398000,
+    "shipsArrived": 59,
+    "shipsSent": 65,
+    "tradeGold": 6987552n,
   },
   "b": {
-    "arrivalsPerMinute": 6.6,
-    "goldPerMinute": 1368000,
-    "shipsArrived": 33,
-    "shipsSent": 39,
-    "tradeGold": 6841978n,
+    "arrivalsPerMinute": 7.4,
+    "goldPerMinute": 1398000,
+    "shipsArrived": 37,
+    "shipsSent": 41,
+    "tradeGold": 6987552n,
   },
   "goldPerTrade": 72790,
 }
@@ -63,38 +63,38 @@ exports[`trade ship scenarios > across the ocean, level-3 port 1`] = `
 exports[`trade ship scenarios > fifty ports each, long route 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 51.75,
-    "goldPerMinute": 15200000,
-    "shipsArrived": 345,
-    "shipsSent": 524,
-    "tradeGold": 101306826n,
+    "arrivalsPerMinute": 46.95,
+    "goldPerMinute": 13970000,
+    "shipsArrived": 313,
+    "shipsSent": 494,
+    "tradeGold": 93105814n,
   },
   "b": {
-    "arrivalsPerMinute": 50.1,
-    "goldPerMinute": 15200000,
-    "shipsArrived": 334,
-    "shipsSent": 527,
-    "tradeGold": 101306826n,
+    "arrivalsPerMinute": 46.35,
+    "goldPerMinute": 13970000,
+    "shipsArrived": 309,
+    "shipsSent": 489,
+    "tradeGold": 93105814n,
   },
-  "goldPerTrade": 149200,
+  "goldPerTrade": 149700,
 }
 `;
 
 exports[`trade ship scenarios > long haul 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 5.25,
-    "goldPerMinute": 1436000,
-    "shipsArrived": 35,
-    "shipsSent": 55,
-    "tradeGold": 9574533n,
+    "arrivalsPerMinute": 5.1,
+    "goldPerMinute": 1522000,
+    "shipsArrived": 34,
+    "shipsSent": 56,
+    "tradeGold": 10145529n,
   },
   "b": {
-    "arrivalsPerMinute": 4.8,
-    "goldPerMinute": 1436000,
-    "shipsArrived": 32,
-    "shipsSent": 50,
-    "tradeGold": 9574533n,
+    "arrivalsPerMinute": 5.55,
+    "goldPerMinute": 1522000,
+    "shipsArrived": 37,
+    "shipsSent": 53,
+    "tradeGold": 10145529n,
   },
   "goldPerTrade": 142900,
 }
@@ -103,125 +103,125 @@ exports[`trade ship scenarios > long haul 1`] = `
 exports[`trade ship scenarios > short coastal hop 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 8.4,
-    "goldPerMinute": 80180,
-    "shipsArrived": 42,
-    "shipsSent": 43,
-    "tradeGold": 400898n,
+    "arrivalsPerMinute": 7.2,
+    "goldPerMinute": 76430,
+    "shipsArrived": 36,
+    "shipsSent": 38,
+    "tradeGold": 382144n,
   },
   "b": {
-    "arrivalsPerMinute": 7.6,
-    "goldPerMinute": 80180,
-    "shipsArrived": 38,
-    "shipsSent": 39,
-    "tradeGold": 400898n,
+    "arrivalsPerMinute": 8,
+    "goldPerMinute": 76430,
+    "shipsArrived": 40,
+    "shipsSent": 41,
+    "tradeGold": 382144n,
   },
-  "goldPerTrade": 5011,
+  "goldPerTrade": 5028,
 }
 `;
 
 exports[`trade ship scenarios > ten ports each across the ocean 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 25.4,
-    "goldPerMinute": 4800000,
-    "shipsArrived": 127,
-    "shipsSent": 151,
-    "tradeGold": 23997864n,
+    "arrivalsPerMinute": 22.6,
+    "goldPerMinute": 4535000,
+    "shipsArrived": 113,
+    "shipsSent": 133,
+    "tradeGold": 22676330n,
   },
   "b": {
-    "arrivalsPerMinute": 25.6,
-    "goldPerMinute": 4800000,
-    "shipsArrived": 128,
-    "shipsSent": 151,
-    "tradeGold": 23997864n,
+    "arrivalsPerMinute": 25.4,
+    "goldPerMinute": 4535000,
+    "shipsArrived": 127,
+    "shipsSent": 153,
+    "tradeGold": 22676330n,
   },
-  "goldPerTrade": 94110,
+  "goldPerTrade": 94480,
 }
 `;
 
 exports[`trade ship scenarios > ten ports, ~500-tile route 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 23,
-    "goldPerMinute": 4902000,
-    "shipsArrived": 115,
-    "shipsSent": 151,
-    "tradeGold": 24511666n,
+    "arrivalsPerMinute": 21.8,
+    "goldPerMinute": 4788000,
+    "shipsArrived": 109,
+    "shipsSent": 132,
+    "tradeGold": 23937853n,
   },
   "b": {
     "arrivalsPerMinute": 24,
-    "goldPerMinute": 4902000,
+    "goldPerMinute": 4788000,
     "shipsArrived": 120,
-    "shipsSent": 151,
-    "tradeGold": 24511666n,
+    "shipsSent": 153,
+    "tradeGold": 23937853n,
   },
-  "goldPerTrade": 104300,
+  "goldPerTrade": 104500,
 }
 `;
 
 exports[`trade ship scenarios > ten ports, ~1800-tile route 1`] = `
 {
   "a": {
-    "arrivalsPerMinute": 19.8,
-    "goldPerMinute": 6634000,
-    "shipsArrived": 198,
-    "shipsSent": 277,
-    "tradeGold": 66339450n,
+    "arrivalsPerMinute": 18.5,
+    "goldPerMinute": 6352000,
+    "shipsArrived": 185,
+    "shipsSent": 268,
+    "tradeGold": 63522200n,
   },
   "b": {
-    "arrivalsPerMinute": 19.7,
-    "goldPerMinute": 6634000,
-    "shipsArrived": 197,
-    "shipsSent": 285,
-    "tradeGold": 66339450n,
+    "arrivalsPerMinute": 19.3,
+    "goldPerMinute": 6352000,
+    "shipsArrived": 193,
+    "shipsSent": 293,
+    "tradeGold": 63522200n,
   },
-  "goldPerTrade": 167900,
+  "goldPerTrade": 168000,
 }
 `;
 
 exports[`train scenarios > external city in the cluster 1`] = `
 {
   "aExternalTradeGold": 0n,
-  "aGoldDelta": 380000n,
-  "aGoldPerMinute": 76000,
-  "aSelfTradeGold": 380000n,
-  "bExternalTradeGold": 250000n,
-  "bGoldDelta": 250000n,
-  "trainUnitsSeen": 161,
+  "aGoldDelta": 345000n,
+  "aGoldPerMinute": 69000,
+  "aSelfTradeGold": 345000n,
+  "bExternalTradeGold": 225000n,
+  "bGoldDelta": 225000n,
+  "trainUnitsSeen": 119,
 }
 `;
 
 exports[`train scenarios > factory and four cities 1`] = `
 {
   "aExternalTradeGold": 0n,
-  "aGoldDelta": 210000n,
-  "aGoldPerMinute": 42000,
-  "aSelfTradeGold": 210000n,
+  "aGoldDelta": 255000n,
+  "aGoldPerMinute": 51000,
+  "aSelfTradeGold": 255000n,
   "bExternalTradeGold": 0n,
   "bGoldDelta": 0n,
-  "trainUnitsSeen": 154,
+  "trainUnitsSeen": 119,
 }
 `;
 
 exports[`train scenarios > factory and one city 1`] = `
 {
   "aExternalTradeGold": 0n,
-  "aGoldDelta": 230000n,
-  "aGoldPerMinute": 46000,
-  "aSelfTradeGold": 230000n,
+  "aGoldDelta": 255000n,
+  "aGoldPerMinute": 51000,
+  "aSelfTradeGold": 255000n,
   "bExternalTradeGold": 0n,
   "bGoldDelta": 0n,
-  "trainUnitsSeen": 161,
+  "trainUnitsSeen": 119,
 }
 `;
 
 exports[`train scenarios > two factories and two cities 1`] = `
 {
   "aExternalTradeGold": 0n,
-  "aGoldDelta": 250000n,
-  "aGoldPerMinute": 50000,
-  "aSelfTradeGold": 250000n,
+  "aGoldDelta": 375000n,
+  "aGoldPerMinute": 75000,
+  "aSelfTradeGold": 375000n,
   "bExternalTradeGold": 0n,
   "bGoldDelta": 0n,
   "trainUnitsSeen": 224,

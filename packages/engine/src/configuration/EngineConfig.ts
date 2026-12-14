@@ -58,6 +58,14 @@ export interface AttackLogicResult {
 /** The first MIRV's price; each MIRV launched raises it */
 export const MIRV_BASE_COST = 25_000_000n;
 
+// Trade tunables
+/** Port levels at which a player keeps half of its won trade-ship rolls. */
+export const PORT_CURVE_MIDPOINT = 200;
+/** Factory levels at which the train curve halves the per-level odds. */
+export const FACTORY_CURVE_MIDPOINT = 30;
+/** Factories' smallEconomySpawnBoost strength; ports use the default 0.5. */
+export const FACTORY_SMALL_ECONOMY_BOOST = 0.25;
+
 const LARGE_TERRITORY_MIDPOINT = 300_000;
 const LARGE_TERRITORY_STEEPNESS = 2.5;
 // Floors: a huge attacker's bonus bottoms at 0.3x (losses; speed uses the
@@ -236,9 +244,18 @@ export class EngineConfig extends Config {
     numTrainUnits: number,
     borderMultiplier = 1,
   ): number {
-    // Hyperbolic decay with the midpoint at 20 levels, scaled so 1 level keeps the old midpoint-10 rate.
-    const rate = ((numPlayerFactories + 20) * 165) / 21;
-    const boost = this.smallEconomySpawnBoost(numPlayerFactories);
+    // Hyperbolic decay with the midpoint at 30 levels, scaled so 1 level
+    // keeps the old midpoint-10 rate (165). Was midpoint 20, which made
+    // every factory past the first few lose too much per level.
+    const rate =
+      ((numPlayerFactories + FACTORY_CURVE_MIDPOINT) * 165) /
+      (FACTORY_CURVE_MIDPOINT + 1);
+    // A factory level already out-earns a port level early on, so factories
+    // get half the ports' opening boost.
+    const boost = this.smallEconomySpawnBoost(
+      numPlayerFactories,
+      FACTORY_SMALL_ECONOMY_BOOST,
+    );
     return Math.max(
       1,
       Math.floor(
@@ -250,14 +267,14 @@ export class EngineConfig extends Config {
   /**
    * Per-unit spawn multiplier for a player's first few ports or factories
    * (counted in levels), so a new or knocked-back economy gets going
-   * faster: up to half an extra unit's worth of spawns, 1.5x at 1 level,
-   * fading out by 6 levels. Additive, so total spawns still rise with every level
+   * faster: up to maxExtra of an extra unit's worth of spawns (by default
+   * half: 1.5x at 1 level), fading out by 6 levels. Additive, so total spawns still rise with every level
    * built. Keyed on the player rather than game time or the world fleet, so
    * it works the same in every lobby size and doubles as a comeback boost.
    */
-  smallEconomySpawnBoost(levels: number): number {
+  smallEconomySpawnBoost(levels: number, maxExtra = 0.5): number {
     if (levels <= 0) return 1;
-    return 1 + (0.5 * within((6 - levels) / 5, 0, 1)) / levels;
+    return 1 + (maxExtra * within((6 - levels) / 5, 0, 1)) / levels;
   }
 
   /**
@@ -363,7 +380,7 @@ export class EngineConfig extends Config {
         baseGold = 25_000;
         break;
       case "self":
-        baseGold = 10_000;
+        baseGold = 15_000;
         break;
     }
     const distPenalty = citiesVisited * 5_000;
@@ -422,20 +439,33 @@ export class EngineConfig extends Config {
     return Math.max(damping, plateau);
   }
 
+  /**
+   * Share of a player's won trade-ship rolls that it keeps, by its total port
+   * levels: 1 at 1 level, 0.5 at PORT_CURVE_MIDPOINT. Factories have had a
+   * per-player curve (see trainSpawnRate) but ports had none, so port income
+   * grew almost linearly with levels and the few players with 100+ port
+   * levels earned most of the port gold.
+   */
+  tradeShipPortCurve(portLevels: number): number {
+    if (portLevels <= 1) return 1;
+    return Math.min(
+      1,
+      (PORT_CURVE_MIDPOINT + 1) / (portLevels + PORT_CURVE_MIDPOINT),
+    );
+  }
+
   // Probability of trade ship spawn = 1 / tradeShipSpawnRate
   tradeShipSpawnRate(
     tradeShipSpawnRejections: number,
     numTradeShips: number,
     playerPortLevels: number,
-    borderMultiplier = 1,
   ): number {
     // Pity timer: increases spawn chance after consecutive rejections
     const rejectionModifier = 1 / (tradeShipSpawnRejections + 1);
-    // The pity timer square-roots odds changes, so squaring the multiplier
-    // makes it the realized ship multiplier (1 port level: one every ~8s, not ~12s).
-    const effective =
-      this.smallEconomySpawnBoost(playerPortLevels) * borderMultiplier;
-    const base = 100 / (effective * effective);
+    // The pity timer square-roots odds changes, so squaring the boost makes
+    // it the realized ship multiplier (1 port level: one every ~8s, not ~12s).
+    const boost = this.smallEconomySpawnBoost(playerPortLevels);
+    const base = 100 / (boost * boost);
 
     return Math.max(
       1,
