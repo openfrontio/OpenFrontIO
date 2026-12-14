@@ -747,7 +747,10 @@ export class UsernameInput extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("grandstrategy-country-selected", this.handleCountrySelected as EventListener);
+    document.addEventListener(
+      "grandstrategy-country-selected",
+      this.handleCountrySelected as EventListener,
+    );
     document.addEventListener("pointerdown", this.handleDocumentPointerDown, {
       capture: true,
     });
