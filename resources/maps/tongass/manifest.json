@@ -176,7 +176,8 @@
       "name": "Thane"
     }
   ],
-  "categories": ["north_america", "new"],
+  "categories": ["north_america"],
+  "display_name": "Tongass National Forest",
   "id": "Tongass",
   "layers": [
     {

@@ -23,10 +23,7 @@ import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
 } from "../ProvisionalProgress";
-import {
-  canUseScenarioEditor,
-  scenarioEditorHash,
-} from "../scenario/ScenarioEditorRoute";
+import { canUseScenarioEditor } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
@@ -436,9 +433,7 @@ export class NavAccountMenu extends LitElement {
         key: "scenario-editor",
         labelKey: "nav_account_menu.scenario_editor",
         icon: iconMap,
-        onSelect: () => {
-          window.location.hash = scenarioEditorHash(null);
-        },
+        onSelect: () => this.openModal("scenario-editor"),
       });
     }
 

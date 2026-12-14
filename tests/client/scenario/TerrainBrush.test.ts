@@ -175,6 +175,7 @@ describe("TerritoryStroke", () => {
           troops: 0,
           gold: 0,
           playable: false,
+          team: null,
         },
       });
     }

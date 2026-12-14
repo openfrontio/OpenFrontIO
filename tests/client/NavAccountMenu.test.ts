@@ -174,7 +174,7 @@ describe("nav-account-menu", () => {
     expect(itemKeys()).toContain("scenario-editor");
 
     await click(document.querySelector('[data-menu-item="scenario-editor"]')!);
-    expect(window.location.hash).toBe("#scenario-editor");
+    expect(window.location.hash).toBe("#modal=scenario-editor");
     window.location.hash = "";
   });
 

@@ -13,6 +13,30 @@ export function formatPlutonium(amount: string | bigint): string {
   return formatCurrencyAmount(amount.toString()) ?? "0";
 }
 
+// Any Unicode decimal digit (Persian ۰-۹, Arabic-Indic ٠-٩, Bengali ০-৯, …)
+// as its ASCII digit. Decimal digits come in runs of ten from 0 to 9, so a
+// digit's value is how far it sits into its run.
+function toAsciiDigit(ch: string): string {
+  let cp = ch.codePointAt(0)!;
+  let value = 0;
+  while (/\p{Nd}/u.test(String.fromCodePoint(cp - 1))) {
+    cp--;
+    value++;
+  }
+  return String(value % 10);
+}
+
+// A typed or pasted amount as a positive whole number, or null when it's
+// empty, zero, or anything but digits. Native digits are accepted, so the
+// balances we show in the game language can be typed back; separators are
+// not, since "1,5" or "1.5" may mean a decimal and must not become 15.
+export function parsePositiveAmount(input: string): bigint | null {
+  const raw = input.trim().replace(/\p{Nd}/gu, toAsciiDigit);
+  if (!/^\d+$/.test(raw)) return null;
+  const amount = BigInt(raw);
+  return amount > 0n ? amount : null;
+}
+
 // Plutonium the clan can still send in the rolling 24h.
 export function clanLeftToday(status: ClanFundTransferStatus): bigint {
   const left = BigInt(status.clanDailyCap) - BigInt(status.clanSentToday);

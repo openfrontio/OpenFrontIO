@@ -1,35 +1,20 @@
 import type {
-  StoreEventsBody,
   StoreOpenSource,
   StorePlacement,
 } from "@openfront/shared/ApiSchemas";
-import { getApiBase } from "./ApiBase";
-import { peekAuthHeader } from "./Auth";
+import { analytics, type EventTracker } from "./Analytics";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isSteamShell } from "./DesktopShell";
 
 // Store analytics. An impression is a card at least half visible for a full
 // second, counted once per item per page view; a click is counted once per
-// item per page view. Events are batched and sent every 30 s and when the page
-// is hidden or closed.
+// item per page view. Events go through the page's analytics tracker
+// (Analytics.ts), which sends them every 30 s and when the page is hidden or
+// closed.
 
 const IMPRESSION_MS = 1000;
 // Share of a card that must be in view for its second to count.
 const IMPRESSION_RATIO = 0.5;
-const FLUSH_MS = 30_000;
-// The API takes at most 50 events a request (StoreEventsBodySchema). A full
-// batch is about 5.5 KB with typical keys, 11 KB at the 120-character cap.
-// Browsers cap all in-flight keepalive bodies at 64 KiB together, so a
-// pagehide flush of several hundred queued events would lose the later
-// batches. Per-visit dedupe and the 30 s flush keep the queue far below.
-const MAX_BATCH = 50;
-// The API's limit on an item key (StoreEventsBodySchema): one longer key
-// would 400 its whole batch, so it is dropped here instead.
-const MAX_ITEM_KEY = 120;
-
-type StoreEvent = StoreEventsBody["events"][number];
-type ItemEvent = Exclude<StoreEvent, { type: "open" }>;
-type OpenEvent = Extract<StoreEvent, { type: "open" }>;
 
 // The key a store item is tracked under. The card is the unit shown and
 // scored, so a pattern is always `pattern:<name>`: a palette variant
@@ -83,37 +68,14 @@ export function storeOpenSource(
   return "link";
 }
 
-export function storePlatform(): StoreEventsBody["platform"] {
+export function storePlatform(): "web" | "steam" | "crazygames" {
   if (isSteamShell()) return "steam";
   if (crazyGamesSDK.isOnCrazyGames()) return "crazygames";
   return "web";
 }
 
-// Fire and forget. keepalive lets the request outlive the page on pagehide.
-// Errors are swallowed and nothing about the body or player is logged.
-export function sendStoreEvents(body: StoreEventsBody): void {
-  try {
-    // Read the cached token synchronously: analytics never triggers a refresh,
-    // and fetch must be issued in this tick so it survives pagehide.
-    const auth = peekAuthHeader();
-    fetch(`${getApiBase()}/store/events`, {
-      method: "POST",
-      keepalive: true,
-      headers: {
-        "Content-Type": "application/json",
-        ...(auth !== "" ? { Authorization: auth } : {}),
-      },
-      body: JSON.stringify(body),
-    }).catch(() => {
-      // Analytics never surfaces an error.
-    });
-  } catch {
-    // Analytics never surfaces an error.
-  }
-}
-
 export interface StoreTrackerDeps {
-  send?: (body: StoreEventsBody) => void;
+  events?: Pick<EventTracker, "track" | "flush">;
 }
 
 interface Watched {
@@ -125,30 +87,23 @@ interface Watched {
 }
 
 export class StoreTracker {
-  private readonly send: (body: StoreEventsBody) => void;
-  private readonly interval: ReturnType<typeof setInterval>;
+  private readonly events: Pick<EventTracker, "track" | "flush">;
   private observer: IntersectionObserver | null = null;
   private readonly watched = new Map<Element, Watched>();
-  private queue: ItemEvent[] = [];
-  private opens: OpenEvent[] = [];
   private seenImpressions = new Set<string>();
   private seenClicks = new Set<string>();
 
   constructor(deps: StoreTrackerDeps = {}) {
-    this.send = deps.send ?? sendStoreEvents;
-    this.interval = setInterval(() => this.flush(), FLUSH_MS);
-    window.addEventListener("pagehide", this.onPageHide);
+    this.events = deps.events ?? analytics();
     document.addEventListener("visibilitychange", this.onVisibility);
   }
 
-  private readonly onPageHide = () => this.flush();
   // Intersection is geometric and ignores whether the tab is in front, so a
   // hidden tab stops every pending impression; coming back needs a fresh
   // second of view.
   private readonly onVisibility = () => {
     if (document.visibilityState === "hidden") {
       for (const w of this.watched.values()) this.stopTimer(w);
-      this.flush();
       return;
     }
     for (const w of this.watched.values()) {
@@ -229,8 +184,8 @@ export class StoreTracker {
       w.timer = null;
       if (this.seenImpressions.has(w.item)) return;
       this.seenImpressions.add(w.item);
-      this.enqueue({
-        type: "impression",
+      this.events.track({
+        event: "item_impression",
         item: w.item,
         placement: w.placement,
       });
@@ -247,40 +202,21 @@ export class StoreTracker {
     const item = storeItemKey(key);
     if (this.seenClicks.has(item)) return;
     this.seenClicks.add(item);
-    this.enqueue({ type: "click", item, placement });
+    this.events.track({ event: "item_click", item, placement });
   }
 
   /** One store opening, from the entry point that opened it. */
   open(source: StoreOpenSource): void {
-    this.opens.push({ type: "open", source });
+    this.events.track({ event: "shop_open", source });
   }
 
-  private enqueue(event: ItemEvent): void {
-    if (event.item.length > MAX_ITEM_KEY) return;
-    this.queue.push(event);
-  }
-
+  /** Sends what is queued now, rather than at the next 30 s flush. */
   flush(): void {
-    if (this.queue.length === 0 && this.opens.length === 0) return;
-    const platform = storePlatform();
-    // Opens in a request of their own: an API that predates them rejects
-    // that request, never the impressions and clicks.
-    const opens = this.opens;
-    this.opens = [];
-    for (let i = 0; i < opens.length; i += MAX_BATCH) {
-      this.send({ platform, events: opens.slice(i, i + MAX_BATCH) });
-    }
-    const events = this.queue;
-    this.queue = [];
-    for (let i = 0; i < events.length; i += MAX_BATCH) {
-      this.send({ platform, events: events.slice(i, i + MAX_BATCH) });
-    }
+    this.events.flush();
   }
 
   dispose(): void {
     this.flush();
-    clearInterval(this.interval);
-    window.removeEventListener("pagehide", this.onPageHide);
     document.removeEventListener("visibilitychange", this.onVisibility);
     for (const w of this.watched.values()) {
       if (w.timer !== null) clearTimeout(w.timer);

@@ -29,6 +29,7 @@ const modules: Record<string, () => Promise<unknown>> = {
   "ranked-modal": () => import("./components/RankedModal"),
   "rewards-modal": () => import("./RewardsModal"),
   "scenario-browser-modal": () => import("./scenario/ScenarioBrowserModal"),
+  "scenario-editor-modal": () => import("./scenario/ScenarioEditorModal"),
   "single-player-modal": () => import("./SinglePlayerModal"),
   "steam-handoff-modal": () => import("./SteamHandoffModal"),
   "steam-link-modal": () => import("./SteamLinkModal"),
