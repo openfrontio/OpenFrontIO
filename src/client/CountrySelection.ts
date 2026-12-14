@@ -1,6 +1,7 @@
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import countryData from "../../resources/countries.json";
+import { assetUrl } from "@openfront/shared/AssetUrls";
 import { UserSettings } from "./UserSettings";
 
 interface Country {
@@ -84,7 +85,11 @@ export class CountrySelection extends LitElement {
                 class="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white"
                 aria-label="Pays sélectionné : ${selected.name}"
               >
-                <span class="text-xl" aria-hidden="true">${selected.flag}</span>
+                <img
+                  src=${assetUrl(`flags/${selected.code}.svg`)}
+                  alt=""
+                  class="h-6 w-9 shrink-0 object-contain"
+                />
                 <span class="font-semibold">${selected.name}</span>
               </span>
               <button
@@ -144,7 +149,12 @@ export class CountrySelection extends LitElement {
                           class="flex min-h-16 items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-left text-white transition hover:border-sky-400/60 hover:bg-sky-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
                           @click=${() => this.selectCountry(country)}
                         >
-                          <span class="text-2xl" aria-hidden="true">${country.flag}</span>
+                          <img
+                            src=${assetUrl(`flags/${country.code}.svg`)}
+                            alt=""
+                            class="h-7 w-10 shrink-0 object-contain"
+                            loading="lazy"
+                          />
                           <span class="min-w-0">
                             <span class="block truncate text-sm font-semibold">${country.name}</span>
                             <span class="mt-0.5 block text-[10px] uppercase tracking-widest text-white/35">${country.code}</span>
