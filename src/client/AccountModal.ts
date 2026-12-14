@@ -1300,6 +1300,7 @@ export class AccountModal extends BaseModal {
         return;
       }
       this.flockosAccount = { id: authenticatedUser.id, username: authenticatedUser.username };
+      document.dispatchEvent(new CustomEvent("flockosAccountChanged", { detail: this.flockosAccount }));
       void this.loadFlockosProfile();
       this.flockosPassword = "";
       this.flockosPasswordConfirm = "";
@@ -1351,6 +1352,7 @@ export class AccountModal extends BaseModal {
   private async handleFlockosLogout(): Promise<void> {
     await fetch("/w0/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
     this.flockosAccount = null;
+    document.dispatchEvent(new CustomEvent("flockosAccountChanged", { detail: null }));
     this.flockosProfile = null;
     this.flockosAuthMode = "choice";
     this.requestUpdate();
@@ -1476,6 +1478,7 @@ export class AccountModal extends BaseModal {
       .then((result) => {
         if (result?.user) {
           this.flockosAccount = { id: result.user.id, username: result.user.username };
+          document.dispatchEvent(new CustomEvent("flockosAccountChanged", { detail: this.flockosAccount }));
           void this.loadFlockosProfile();
           this.requestUpdate();
         }
