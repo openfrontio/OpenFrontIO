@@ -1,0 +1,447 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../src/client/Utils", () => ({
+  translateText: (key: string, params?: Record<string, string | number>) =>
+    params ? `${key}:${JSON.stringify(params)}` : key,
+}));
+
+const activateBooster = vi.fn();
+const refreshBoosters = vi.fn();
+vi.mock("../../src/client/XpBoosterActivation", () => ({
+  activateBooster: (id: string) => activateBooster(id),
+  refreshBoosters: () => refreshBoosters(),
+}));
+
+import type { XpBooster } from "@openfront/shared/ApiSchemas";
+import { HomeXpBooster } from "../../src/client/components/HomeXpBooster";
+import { setPlacement } from "../../src/client/components/HomeXpBoosterPlacement";
+
+if (!customElements.get("home-xp-booster")) {
+  customElements.define("home-xp-booster", HomeXpBooster);
+}
+
+function booster(
+  id: string,
+  chargesTotal: number,
+  state: XpBooster["state"],
+  chargesLeft = chargesTotal,
+): XpBooster {
+  return {
+    id,
+    kind: "xp",
+    multiplierPermille: 2000,
+    chargesTotal,
+    chargesLeft,
+    state,
+    source: "steam_dlc",
+    grantedAt: 0,
+    activatedAt: state === "active" ? 1 : null,
+  };
+}
+
+// The profile broadcast the card reads.
+function sendProfile(boosters: XpBooster[] | undefined) {
+  document.dispatchEvent(
+    new CustomEvent("userMeResponse", {
+      detail: { player: { publicId: "pub-a", xpBoosters: boosters } },
+    }),
+  );
+}
+
+const READY = [
+  booster("a", 2, "unused"),
+  booster("a2", 2, "unused"),
+  booster("b", 5, "unused"),
+  booster("c", 10, "unused"),
+];
+
+let wide = true;
+const WIDTH = 1280;
+const HEIGHT = 800;
+const SIZE = 74;
+
+// jsdom lays nothing out: the card's box comes from where its inline
+// position puts it, in a 1280x800 window.
+function boxOf(el: HTMLElement): DOMRect {
+  const left =
+    el.style.left && el.style.left !== "auto"
+      ? parseFloat(el.style.left)
+      : el.style.right && el.style.right !== "auto"
+        ? WIDTH - parseFloat(el.style.right) - SIZE
+        : WIDTH - 16 - SIZE;
+  const bottom = el.style.bottom ? parseFloat(el.style.bottom) : 80;
+  return new DOMRect(left, HEIGHT - bottom - SIZE, SIZE, SIZE);
+}
+
+async function mount(variant: "floating" | "column" = "floating") {
+  const el = new HomeXpBooster();
+  el.variant = variant;
+  el.getBoundingClientRect = () => boxOf(el);
+  document.body.appendChild(el);
+  await el.updateComplete;
+  return el;
+}
+
+async function settle(el: HomeXpBooster) {
+  await new Promise((r) => setTimeout(r, 0));
+  await el.updateComplete;
+}
+
+function pointer(type: string, x: number, y: number, target: EventTarget) {
+  target.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      pointerId: 1,
+      button: 0,
+      clientX: x,
+      clientY: y,
+    }),
+  );
+}
+
+const animate = vi.fn();
+
+beforeEach(() => {
+  wide = true;
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query.includes("min-width: 640px") ? wide : false,
+    })),
+  );
+  vi.stubGlobal("innerWidth", WIDTH);
+  vi.stubGlobal("innerHeight", HEIGHT);
+  Element.prototype.animate = animate as unknown as Element["animate"];
+  refreshBoosters.mockResolvedValue({ kind: "failed" });
+});
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  document.documentElement.className = "";
+  localStorage.clear();
+  setPlacement("corner");
+  activateBooster.mockReset();
+  refreshBoosters.mockReset();
+  animate.mockReset();
+  delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("<home-xp-booster>", () => {
+  it("renders nothing without an unused or running booster", async () => {
+    const el = await mount();
+    for (const list of [undefined, [], [booster("q", 5, "queued")]]) {
+      sendProfile(list);
+      await el.updateComplete;
+      expect(el.childElementCount).toBe(0);
+    }
+  });
+
+  it("starts folded to the ring on wide screens and remembers opening", async () => {
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const ring = el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-expand]",
+    )!;
+    expect(ring).not.toBeNull();
+    expect(el.querySelector("[data-home-xp-booster]")?.className).toContain(
+      "sm:hidden",
+    );
+    ring.click();
+    await el.updateComplete;
+    expect(el.querySelector("[data-home-xp-booster-expand]")).toBeNull();
+    expect(localStorage.getItem("xpBoosterCardExpanded")).toBe("true");
+  });
+
+  it("shows the ready state with the count in the inventory", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const text = el.textContent ?? "";
+    expect(text).toContain("xp_booster.home_status_ready");
+    expect(text).toContain('xp_booster.home_ready:{"count":4}');
+    expect(el.querySelector("[data-home-xp-booster-activate]")).not.toBeNull();
+  });
+
+  it("shows the active state: matches left, the rest waiting, one lit segment per match left", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile([
+      booster("a", 5, "active", 3),
+      booster("b", 10, "queued"),
+      booster("c", 2, "unused"),
+    ]);
+    await el.updateComplete;
+    const text = el.textContent ?? "";
+    expect(text).toContain("xp_booster.home_status_active");
+    expect(text).toContain('xp_booster.home_left:{"left":3}');
+    expect(text).toContain('xp_booster.home_waiting:{"count":2}');
+    expect(el.querySelector("[data-home-xp-booster-activate]")).toBeNull();
+    const card = el.querySelector("[data-home-xp-booster]")!;
+    expect(card.querySelectorAll("circle")).toHaveLength(5);
+    expect(card.querySelectorAll("circle.stroke-aquarius")).toHaveLength(3);
+  });
+
+  it("the picker offers one tile per size, smallest first, and starts that size", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({
+      kind: "ok",
+      boosters: [booster("b", 5, "active")],
+    });
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    const tiles = [
+      ...el.querySelectorAll<HTMLButtonElement>("[data-home-xp-booster-size]"),
+    ];
+    expect(tiles.map((t) => t.dataset.homeXpBoosterSize)).toEqual([
+      "2",
+      "5",
+      "10",
+    ]);
+    tiles[1].click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    expect(activateBooster).toHaveBeenCalledWith("b");
+    // The activation's own answer shows at once, the picker closes.
+    expect(el.querySelector("[data-home-xp-booster-picker]")).toBeNull();
+    expect(el.textContent).toContain("xp_booster.home_status_active");
+  });
+
+  it("says so when the activation fails, and nothing on a refusal", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    activateBooster.mockResolvedValueOnce({ kind: "error" });
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    expect(el.textContent).toContain("xp_booster.activate_failed");
+    activateBooster.mockResolvedValueOnce({ kind: "refused" });
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    expect(el.textContent).not.toContain("xp_booster.activate_failed");
+  });
+
+  it("shows the list its refresh loaded after a refusal", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({ kind: "refused" });
+    refreshBoosters.mockResolvedValue({
+      kind: "loaded",
+      boosters: [booster("a", 2, "active")],
+    });
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    expect(el.textContent).toContain("xp_booster.home_status_active");
+  });
+
+  it("drops an answer for another account", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({ kind: "stale" });
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    expect(refreshBoosters).not.toHaveBeenCalled();
+    expect(el.textContent).toContain("xp_booster.home_status_ready");
+    expect(el.textContent).not.toContain("xp_booster.activate_failed");
+  });
+
+  it("never renders the picker while folded", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-collapse]",
+    )!.click();
+    await el.updateComplete;
+    expect(el.querySelector("[data-home-xp-booster-picker]")).toBeNull();
+  });
+
+  it("a press that moves under 5px is a click", async () => {
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const ring = el.querySelector("[data-home-xp-booster-expand]")!;
+    pointer("pointerdown", 1227, 683, ring);
+    pointer("pointermove", 1230, 684, window);
+    pointer("pointerup", 1230, 684, window);
+    (ring as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect(localStorage.getItem("xpBoosterCardPosition")).toBeNull();
+    expect(localStorage.getItem("xpBoosterCardExpanded")).toBe("true");
+  });
+
+  it("a drag moves it and saves the spot, without opening it", async () => {
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const ring = el.querySelector("[data-home-xp-booster-expand]")!;
+    pointer("pointerdown", 1227, 683, ring);
+    pointer("pointermove", 1100, 600, window);
+    pointer("pointerup", 1100, 600, window);
+    (ring as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect(
+      JSON.parse(localStorage.getItem("xpBoosterCardPosition")!),
+    ).toMatchObject({
+      side: "right",
+    });
+    expect(localStorage.getItem("xpBoosterCardExpanded")).toBeNull();
+  });
+
+  it("a drag ending off the card doesn't eat the next click", async () => {
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const ring = el.querySelector("[data-home-xp-booster-expand]")!;
+    pointer("pointerdown", 1227, 683, ring);
+    pointer("pointermove", 1000, 500, window);
+    pointer("pointerup", 1000, 500, window);
+    // The click from that pointerup lands elsewhere; the next one is real.
+    await new Promise((r) => setTimeout(r, 0));
+    (
+      el.querySelector("[data-home-xp-booster-expand]") as HTMLButtonElement
+    ).click();
+    await el.updateComplete;
+    expect(localStorage.getItem("xpBoosterCardExpanded")).toBe("true");
+  });
+
+  it("draws mirrored on the left half and flips once when crossing", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const card = el.querySelector("[data-home-xp-booster]")!;
+    pointer("pointerdown", 1227, 683, card);
+    for (let x = 1200; x >= 200; x -= 100)
+      pointer("pointermove", x, 683, window);
+    pointer("pointerup", 200, 683, window);
+    await settle(el);
+    expect(el.querySelector(".flex-row-reverse")).not.toBeNull();
+    expect(el.style.right).toBe("auto");
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(localStorage.getItem("xpBoosterCardPosition")!).side,
+    ).toBe("left");
+  });
+
+  it("skips the flip under reduced motion", async () => {
+    document.documentElement.classList.add("reduce-motion");
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const card = el.querySelector("[data-home-xp-booster]")!;
+    pointer("pointerdown", 1227, 683, card);
+    pointer("pointermove", 200, 683, window);
+    pointer("pointerup", 200, 683, window);
+    await settle(el);
+    expect(el.querySelector(".flex-row-reverse")).not.toBeNull();
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("is never mirrored or placed by hand on phones", async () => {
+    wide = false;
+    localStorage.setItem(
+      "xpBoosterCardPosition",
+      JSON.stringify({ side: "left", x: 20, bottom: 100 }),
+    );
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    expect(el.querySelector(".flex-row-reverse")).toBeNull();
+    expect(el.style.left).toBe("");
+    expect(el.style.right).toBe("");
+    // The card itself is rendered; the breakpoint classes (sm:hidden on the
+    // card, hidden sm:block on the ring) keep it open on phones.
+    expect(el.querySelector("[data-home-xp-booster]")).not.toBeNull();
+  });
+
+  it("hides in the corner and shows the column copy while an ad covers it, and comes back", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    const el = await mount();
+    const column = await mount("column");
+    sendProfile(READY);
+    await el.updateComplete;
+    await column.updateComplete;
+    expect(column.childElementCount).toBe(0);
+
+    const ad = document.createElement("div");
+    ad.id = "pw-oop-right_rail";
+    const img = document.createElement("img");
+    img.getBoundingClientRect = () => new DOMRect(1119, 100, 160, 600);
+    ad.appendChild(img);
+    document.body.appendChild(ad);
+    vi.advanceTimersByTime(1000);
+    await el.updateComplete;
+    await column.updateComplete;
+    expect(el.style.visibility).toBe("hidden");
+    expect(column.querySelector("[data-home-xp-booster]")).not.toBeNull();
+    // In the page it's always open, with no fold button.
+    expect(column.querySelector("[data-home-xp-booster-collapse]")).toBeNull();
+
+    ad.remove();
+    vi.advanceTimersByTime(1000);
+    await el.updateComplete;
+    await column.updateComplete;
+    expect(el.style.visibility).toBe("");
+    expect(column.childElementCount).toBe(0);
+  });
+
+  it("ignores ads in a desktop shell", async () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = { steam: {} };
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const ad = document.createElement("div");
+    ad.id = "pw-oop-right_rail";
+    const img = document.createElement("img");
+    img.getBoundingClientRect = () => new DOMRect(1119, 100, 160, 600);
+    ad.appendChild(img);
+    document.body.appendChild(ad);
+    vi.advanceTimersByTime(3000);
+    await el.updateComplete;
+    expect(el.style.visibility).toBe("");
+  });
+});
