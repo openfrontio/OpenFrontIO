@@ -117,6 +117,13 @@ export class AccountModal extends BaseModal {
   protected routerName = "account";
 
   @state() private email: string = "";
+  @state() private flockosAuthMode: "choice" | "login" | "register" = "choice";
+  @state() private flockosUsername = "";
+  @state() private flockosPassword = "";
+  @state() private flockosPasswordConfirm = "";
+  @state() private flockosAuthBusy = false;
+  @state() private flockosAuthError: string | null = null;
+  @state() private flockosAccount: { id: string; username: string } | null = null;
   @state() private isLoadingUser: boolean = false;
   // Counts openings, to key the profile card's and the Progression tab's
   // once-per-open flourish.
@@ -281,6 +288,9 @@ export class AccountModal extends BaseModal {
   }
 
   protected renderBody(tab: string) {
+    if (this.flockosAccount) {
+      return this.renderFlockosAccount();
+    }
     if (this.isLoadingUser) {
       return this.renderLoadingSpinner(
         translateText("account_modal.fetching_account"),
@@ -1212,159 +1222,104 @@ export class AccountModal extends BaseModal {
     `;
   }
 
-  private renderLoginOptions() {
-    // In the Steam shell both provider buttons open the shell's browser
-    // link flow rather than an in-place OAuth redirect (see discordLogin /
-    // googleLogin in Auth.ts), and the captions say so. Keyed on the shell
-    // itself, not on the link-flow bridge: Auth.ts never builds the redirect
-    // on ANY Steam shell (a shell too old to expose showLinkGate gets an
-    // update prompt instead), so the web caption would be wrong on every one
-    // of them. The Android shell keeps the web captions: Google signs in
-    // there in place, through the shell's native sheet.
-    const viaBrowser = isSteamShell();
+  private renderLoginOptions(): TemplateResult {
+    const fieldClass = "w-full px-4 py-3 bg-[#101827] border border-[#B7C4D8]/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-[#D6A84B]/50 focus:border-[#D6A84B] transition-all";
+    const primaryClass = "w-full px-5 py-3 rounded-xl bg-[#D6A84B] text-[#101827] font-extrabold tracking-wide hover:bg-[#E8C878] disabled:opacity-50 disabled:cursor-not-allowed transition-colors";
     return html`
       <div class="flex items-center justify-center p-6 min-h-full">
-        <div
-          class="w-full max-w-md bg-white/5 rounded-2xl border border-white/10 p-8"
-        >
-          <div class="text-center mb-8">
-            <div
-              class="w-16 h-16 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-white/10 shadow-inner"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="w-8 h-8 text-blue-400"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
-                <polyline points="10 17 15 12 10 7"></polyline>
-                <line x1="15" y1="12" x2="3" y2="12"></line>
-              </svg>
-            </div>
-            <p class="text-white/50 text-sm font-medium">
-              ${translateText("account_modal.sign_in_desc")}
-            </p>
-            ${
-              viaBrowser
-                ? html`<p class="text-white/40 text-xs">
-                    ${translateText("account_modal.desktop_sign_in_desc")}
-                  </p>`
-                : nothing
-            }
-            ${this.renderCurrency()}
+        <div class="w-full max-w-md rounded-2xl border border-[#D6A84B]/25 bg-[#101827] p-7 shadow-2xl">
+          <div class="text-center mb-7">
+            <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#D6A84B]/30 bg-[#D6A84B]/10 text-2xl font-black text-[#E8C878]">F</div>
+            <h2 class="text-2xl font-black tracking-wide text-white">FLOCKOS<span class="text-[#D6A84B]">WARS</span></h2>
+            <p class="mt-2 text-sm text-[#B7C4D8]">Connecte-toi pour retrouver ton compte.</p>
           </div>
-
-          ${this.renderLoginError()}
-
-          <div class="space-y-6">
-            <!-- Discord Login Button -->
-            <button
-              @click="${this.handleDiscordLogin}"
-              class="w-full px-6 py-4 text-white bg-[#5865F2] hover:bg-[#4752C4] border border-transparent rounded-xl focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#5865F2] transition-colors duration-200 flex items-center justify-center gap-3 group relative overflow-hidden shadow-lg hover:shadow-[#5865F2]/20"
-            >
-              <img
-                src=${assetUrl("images/DiscordLogo.svg")}
-                alt="Discord"
-                class="w-6 h-6 relative z-10"
-              />
-              <span class="font-bold relative z-10 tracking-wide"
-                >${
-                  viaBrowser
-                    ? translateText("account_modal.desktop_login_discord")
-                    : translateText("main.login_discord") ||
-                      translateText("account_modal.link_discord")
-                }</span
-              >
-            </button>
-
-            <!-- Google Login Button (Google brand guidelines: white surface,
-                 dark text, the multicolor "G" mark) -->
-            <button
-              @click="${this.handleGoogleLogin}"
-              class="w-full px-6 py-4 text-[#1f1f1f] bg-white hover:bg-[#f7f8f8] border border-[#dadce0] rounded-xl focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#4285F4] transition-colors duration-200 flex items-center justify-center gap-3 group relative overflow-hidden shadow-lg"
-            >
-              <img
-                src=${assetUrl("images/GoogleLogo.svg")}
-                alt=${translateText("account_modal.google_alt")}
-                class="w-6 h-6 relative z-10"
-              />
-              <span class="font-bold relative z-10 tracking-wide"
-                >${
-                  viaBrowser
-                    ? translateText("account_modal.desktop_login_google")
-                    : translateText("main.login_google")
-                }</span
-              >
-            </button>
-
-            <!-- Sign in with Apple: on the website and in the iOS app only
-                 (appleSignInAvailable). -->
-            ${
-              !appleSignInAvailable()
-                ? nothing
-                : appleButton(
-                    this.handleAppleLogin,
-                    "main.login_apple",
-                    "large",
-                  )
-            }
-
-            <!-- Sign in through Steam. Hidden inside the desktop shell: the
-                 player is already signed in there through the native Steam
-                 ticket, so the button would be a no-op that looks like an
-                 option. -->
-            ${
-              viaBrowser
-                ? nothing
-                : html`<button
-                    @click="${this.handleSteamLogin}"
-                    class="w-full px-6 py-4 text-white bg-[#1b2838] hover:bg-[#2a475e] border border-[#66c0f4]/30 rounded-xl focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#66c0f4] transition-colors duration-200 flex items-center justify-center gap-3 shadow-lg"
-                  >
-                    ${steamGlyph("w-6 h-6 shrink-0")}
-                    <span class="font-bold tracking-wide"
-                      >${translateText("main.login_steam")}</span
-                    >
-                  </button>`
-            }
-
-            <!-- Divider -->
-            <div class="flex items-center gap-4 py-2">
-              <div class="h-px bg-white/10 flex-1"></div>
-              <span
-                class="text-[10px] uppercase tracking-widest text-white/30 font-bold"
-              >
-                ${translateText("account_modal.or")}
-              </span>
-              <div class="h-px bg-white/10 flex-1"></div>
+          ${this.flockosAuthError ? html`<div role="alert" class="mb-4 rounded-xl border border-red-400/30 bg-red-500/10 p-3 text-sm text-red-200">${this.flockosAuthError}</div>` : nothing}
+          ${this.flockosAuthMode === "choice" ? html`
+            <div class="space-y-3">
+              <button class="${primaryClass}" @click=${() => { this.flockosAuthMode = "login"; this.flockosAuthError = null; }}>Se connecter</button>
+              <button class="w-full rounded-xl border border-[#D6A84B]/50 px-5 py-3 font-bold text-[#E8C878] hover:bg-[#D6A84B]/10 transition-colors" @click=${() => { this.flockosAuthMode = "register"; this.flockosAuthError = null; }}>Créer un compte</button>
             </div>
-
-            <!-- Email Recovery -->
-            <div class="space-y-3">${this.renderEmailField()}</div>
-          </div>
-
-          <!-- Not on Steam: the Steam ticket re-creates the session on reload. -->
-          ${
-            steamSDK.isOnSteam()
-              ? nothing
-              : html`<div
-                  class="mt-8 text-center border-t border-white/10 pt-6"
-                >
-                  <button
-                    @click="${this.handleLogout}"
-                    class="text-[10px] font-bold text-white/20 hover:text-red-400 transition-colors uppercase tracking-widest pb-0.5"
-                  >
-                    ${translateText("account_modal.clear_session")}
-                  </button>
-                </div>`
-          }
+          ` : html`
+            <form class="space-y-4" @submit=${(e: Event) => { e.preventDefault(); void this.submitFlockosAuth(); }}>
+              <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-white">${this.flockosAuthMode === "register" ? "Créer un compte" : "Se connecter"}</h3>
+                <button type="button" class="text-sm text-[#E8C878] hover:underline" @click=${() => { this.flockosAuthMode = "choice"; this.flockosAuthError = null; }}>Retour</button>
+              </div>
+              <label class="block space-y-2 text-sm font-semibold text-[#B7C4D8]">Pseudo
+                <input class="${fieldClass}" type="text" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" required .value=${this.flockosUsername} @input=${(e: Event) => this.flockosUsername = (e.target as HTMLInputElement).value} placeholder="Ton pseudo" />
+              </label>
+              <label class="block space-y-2 text-sm font-semibold text-[#B7C4D8]">Mot de passe
+                <input class="${fieldClass}" type="password" autocomplete=${this.flockosAuthMode === "register" ? "new-password" : "current-password"} minlength="8" maxlength="128" required .value=${this.flockosPassword} @input=${(e: Event) => this.flockosPassword = (e.target as HTMLInputElement).value} placeholder="8 caractères minimum" />
+              </label>
+              ${this.flockosAuthMode === "register" ? html`
+                <label class="block space-y-2 text-sm font-semibold text-[#B7C4D8]">Confirmer le mot de passe
+                  <input class="${fieldClass}" type="password" autocomplete="new-password" minlength="8" maxlength="128" required .value=${this.flockosPasswordConfirm} @input=${(e: Event) => this.flockosPasswordConfirm = (e.target as HTMLInputElement).value} placeholder="Répète ton mot de passe" />
+                </label>` : nothing}
+              <button class="${primaryClass}" type="submit" ?disabled=${this.flockosAuthBusy}>${this.flockosAuthBusy ? "Patiente..." : this.flockosAuthMode === "register" ? "Créer mon compte" : "Connexion"}</button>
+            </form>
+          `}
+          <p class="mt-6 text-center text-xs text-[#B7C4D8]/60">Pseudo de 3 à 24 caractères. Mot de passe de 8 caractères minimum.</p>
         </div>
       </div>
     `;
+  }
+
+  private async submitFlockosAuth(): Promise<void> {
+    if (this.flockosAuthBusy) return;
+    if (this.flockosAuthMode === "register" && this.flockosPassword !== this.flockosPasswordConfirm) {
+      this.flockosAuthError = "Les deux mots de passe ne correspondent pas.";
+      return;
+    }
+    this.flockosAuthBusy = true;
+    this.flockosAuthError = null;
+    try {
+      const response = await fetch(`/api/auth/${this.flockosAuthMode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ username: this.flockosUsername, password: this.flockosPassword }),
+      });
+      const result = await response.json().catch(() => ({})) as {
+        account?: { id: string; username: string };
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok || !result.account) {
+        this.flockosAuthError = result.message ?? (result.error === "username_taken" ? "Ce pseudo est déjà utilisé." : "Connexion impossible. Vérifie tes identifiants.");
+        return;
+      }
+      this.flockosAccount = result.account;
+      this.flockosPassword = "";
+      this.flockosPasswordConfirm = "";
+      this.flockosAuthMode = "choice";
+      this.requestUpdate();
+    } catch (error) {
+      console.error("FlockosWars account request failed", error);
+      this.flockosAuthError = "Le serveur est injoignable. Réessaie dans quelques instants.";
+    } finally {
+      this.flockosAuthBusy = false;
+    }
+  }
+
+  private renderFlockosAccount(): TemplateResult {
+    return html`
+      <div class="flex min-h-full items-center justify-center p-6">
+        <div class="w-full max-w-md rounded-2xl border border-[#D6A84B]/25 bg-[#101827] p-8 text-center">
+          <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#4C9B87]/15 text-2xl text-[#4C9B87]">✓</div>
+          <h2 class="text-xl font-black text-white">Connecté à FlockosWars</h2>
+          <p class="mt-3 text-sm text-[#B7C4D8]">Bienvenue, <strong class="text-[#E8C878]">${this.flockosAccount?.username}</strong>.</p>
+          <p class="mt-4 text-xs text-[#B7C4D8]/70">Ton compte est créé et ta session est active. La liaison avec l'identité de joueur et la progression en partie reste à finaliser.</p>
+          <button class="mt-7 w-full rounded-xl border border-red-400/30 px-5 py-3 font-bold text-red-200 hover:bg-red-500/10" @click=${this.handleFlockosLogout}>Se déconnecter</button>
+        </div>
+      </div>
+    `;
+  }
+
+  private async handleFlockosLogout(): Promise<void> {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
+    this.flockosAccount = null;
+    this.flockosAuthMode = "choice";
+    this.requestUpdate();
   }
 
   private handleEmailInput(e: Event) {
@@ -1482,6 +1437,15 @@ export class AccountModal extends BaseModal {
 
     this.refreshPortalUser();
 
+    void fetch("/api/auth/me", { credentials: "include" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ account: { id: string; username: string } }> : null)
+      .then((result) => {
+        if (result?.account) {
+          this.flockosAccount = result.account;
+          this.requestUpdate();
+        }
+      })
+      .catch(() => {});
     void getUserMe()
       .then((userMe) => {
         if (userMe) {
