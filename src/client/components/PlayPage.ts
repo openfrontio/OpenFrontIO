@@ -2,6 +2,7 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
 import "./CosmeticBackground";
+import "./CountrySelection";
 import "./JingleJamBanner";
 import "./NavAccountMenu";
 import "./NavUtilityIcons";
@@ -112,6 +113,7 @@ export class PlayPage extends LitElement {
                 <username-input
                   class="flex-1 min-w-0 h-10 sm:h-[50px] sm:compact:h-[38px]"
                 ></username-input>
+                <country-selection class="shrink-0"></country-selection>
               </div>
             </div>
           </div>
