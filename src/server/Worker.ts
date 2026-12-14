@@ -63,7 +63,7 @@ import {
 } from "./LobbyQueuePayment";
 import { logger } from "./Logger";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
-import { registerFlockosAuthRoutes } from "./FlockosAuth";
+import { registerFlockosWarsAuthRoutes } from "./FlockosWarsAuth";
 import { resolveVerifiedJoin } from "./Privilege";
 
 import { loadGatekeeper } from "./Gatekeeper";
@@ -350,7 +350,7 @@ export async function startWorker() {
   app.use(["/api", /^\/w\d+\/api/], gameApiCors);
 
   app.use(stripWorkerPrefix(workerId));
-  registerFlockosAuthRoutes(app);
+  registerFlockosWarsAuthRoutes(app);
 
   app.set("trust proxy", 3);
   app.use(compression());
