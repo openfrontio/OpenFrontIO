@@ -74,8 +74,10 @@ export function storePlatform(): "web" | "steam" | "crazygames" {
   return "web";
 }
 
+type Events = Pick<EventTracker, "track" | "flush" | "onHide">;
+
 export interface StoreTrackerDeps {
-  events?: Pick<EventTracker, "track" | "flush">;
+  events?: Events;
 }
 
 interface Watched {
@@ -87,11 +89,22 @@ interface Watched {
 }
 
 export class StoreTracker {
-  private readonly events: Pick<EventTracker, "track" | "flush">;
+  private readonly events: Events;
   private observer: IntersectionObserver | null = null;
   private readonly watched = new Map<Element, Watched>();
   private seenImpressions = new Set<string>();
   private seenClicks = new Set<string>();
+  // The store visit open now, from its shop_open: when it opened and the
+  // items it has shown. Null outside a visit (and for the other surfaces
+  // that track impressions, which have no visits).
+  private visitStart: number | null = null;
+  private readonly visitItems = new Set<string>();
+  // The tab and sub-tab shown, as `tab:subTab`; null outside a visit.
+  private shownTab: string | null = null;
+  // A shop_close was sent when the page was hidden, and the page hasn't been
+  // shown since.
+  private closedOnHide = false;
+  private offHide: (() => void) | null = null;
 
   constructor(deps: StoreTrackerDeps = {}) {
     this.events = deps.events ?? analytics();
@@ -106,6 +119,7 @@ export class StoreTracker {
       for (const w of this.watched.values()) this.stopTimer(w);
       return;
     }
+    this.closedOnHide = false;
     for (const w of this.watched.values()) {
       if (w.visible) this.startTimer(w);
     }
@@ -184,6 +198,7 @@ export class StoreTracker {
       w.timer = null;
       if (this.seenImpressions.has(w.item)) return;
       this.seenImpressions.add(w.item);
+      if (this.visitStart !== null) this.visitItems.add(w.item);
       this.events.track({
         event: "item_impression",
         item: w.item,
@@ -208,6 +223,55 @@ export class StoreTracker {
   /** One store opening, from the entry point that opened it. */
   open(source: StoreOpenSource): void {
     this.events.track({ event: "shop_open", source });
+    this.visitStart = Date.now();
+    this.visitItems.clear();
+    this.closedOnHide = false;
+    this.offHide ??= this.events.onHide(() => this.hidden());
+  }
+
+  /**
+   * The tab the store shows. Counted as a shop_tab when it changes during a
+   * visit; before the visit's open is counted it is the tab the visit opened
+   * on, which isn't a change.
+   */
+  tab(tab: string, subTab?: string): void {
+    const key = `${tab}:${subTab ?? ""}`;
+    if (key === this.shownTab) return;
+    this.shownTab = key;
+    if (this.visitStart === null) return;
+    this.events.track({
+      event: "shop_tab",
+      tab,
+      ...(subTab !== undefined ? { sub_tab: subTab } : {}),
+    });
+  }
+
+  /** The store closed: the visit's shop_close, sent now. */
+  close(): void {
+    this.shownTab = null;
+    if (this.visitStart !== null) this.trackClose();
+    this.visitStart = null;
+    this.visitItems.clear();
+    this.flush();
+  }
+
+  // Hidden or closed with the store open: a shop_close now, as session_end
+  // does, since a page that is never shown again never closes the store. A
+  // visit that is hidden and comes back sends another when it closes (the
+  // last is longest).
+  private hidden(): void {
+    if (this.visitStart === null || this.closedOnHide) return;
+    this.closedOnHide = true;
+    this.trackClose();
+  }
+
+  private trackClose(): void {
+    if (this.visitStart === null) return;
+    this.events.track({
+      event: "shop_close",
+      seconds: Math.max(0, Math.round((Date.now() - this.visitStart) / 1000)),
+      items_seen: this.visitItems.size,
+    });
   }
 
   /** Sends what is queued now, rather than at the next 30 s flush. */
@@ -218,6 +282,8 @@ export class StoreTracker {
   dispose(): void {
     this.flush();
     document.removeEventListener("visibilitychange", this.onVisibility);
+    this.offHide?.();
+    this.offHide = null;
     for (const w of this.watched.values()) {
       if (w.timer !== null) clearTimeout(w.timer);
     }

@@ -23,7 +23,7 @@ import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
 } from "../ProvisionalProgress";
-import { canUseScenarioEditor } from "../scenario/ScenarioEditorRoute";
+import { canOpenScenarioEditor } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
@@ -427,8 +427,9 @@ export class NavAccountMenu extends LitElement {
       onSelect: () => this.openModal("change-username"),
     });
 
-    // Only for the accounts the API lets create scenarios; it checks again.
-    if (canUseScenarioEditor(this.userMeResponse)) {
+    // Only in the Steam app, for the accounts the API lets create
+    // scenarios; it checks again.
+    if (canOpenScenarioEditor(this.userMeResponse)) {
       items.push({
         key: "scenario-editor",
         labelKey: "nav_account_menu.scenario_editor",
