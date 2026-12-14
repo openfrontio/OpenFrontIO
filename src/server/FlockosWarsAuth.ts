@@ -1,6 +1,6 @@
 import { randomBytes, scrypt as scryptCallback, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import express, { type Express, type Request, type Response } from "express";
+import { type Express, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { Pool } from "pg";
 
