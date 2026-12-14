@@ -124,6 +124,7 @@ export class AccountModal extends BaseModal {
   @state() private flockosAuthBusy = false;
   @state() private flockosAuthError: string | null = null;
   @state() private flockosAccount: { id: string; username: string } | null = null;
+  @state() private flockosProfile: { experience: number | string; level: number | string; games_played: number | string; games_won: number | string } | null = null;
   @state() private isLoadingUser: boolean = false;
   // Counts openings, to key the profile card's and the Progression tab's
   // once-per-open flourish.
@@ -1299,6 +1300,7 @@ export class AccountModal extends BaseModal {
         return;
       }
       this.flockosAccount = { id: authenticatedUser.id, username: authenticatedUser.username };
+      void this.loadFlockosProfile();
       this.flockosPassword = "";
       this.flockosPasswordConfirm = "";
       this.flockosAuthMode = "choice";
@@ -1318,16 +1320,38 @@ export class AccountModal extends BaseModal {
           <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#4C9B87]/15 text-2xl text-[#4C9B87]">✓</div>
           <h2 class="text-xl font-black text-white">Connecté à FlockosWars</h2>
           <p class="mt-3 text-sm text-[#B7C4D8]">Bienvenue, <strong class="text-[#E8C878]">${this.flockosAccount?.username}</strong>.</p>
-          <p class="mt-4 text-xs text-[#B7C4D8]/70">Ton compte est créé et ta session est active. La liaison avec l'identité de joueur et la progression en partie reste à finaliser.</p>
+          <p class="mt-4 text-xs text-[#B7C4D8]/70">Ton compte FlockosWars est actif. Tes données de profil et de progression sont enregistrées.</p>
+          ${this.flockosProfile ? html`
+            <div class="mt-6 grid grid-cols-2 gap-3 text-left">
+              <div class="rounded-xl bg-white/5 p-3"><p class="text-xs text-[#B7C4D8]">Niveau</p><p class="mt-1 text-xl font-black text-[#E8C878]">${this.flockosProfile.level}</p></div>
+              <div class="rounded-xl bg-white/5 p-3"><p class="text-xs text-[#B7C4D8]">Expérience</p><p class="mt-1 text-xl font-black text-white">${this.flockosProfile.experience}</p></div>
+              <div class="rounded-xl bg-white/5 p-3"><p class="text-xs text-[#B7C4D8]">Parties jouées</p><p class="mt-1 text-xl font-black text-white">${this.flockosProfile.games_played}</p></div>
+              <div class="rounded-xl bg-white/5 p-3"><p class="text-xs text-[#B7C4D8]">Victoires</p><p class="mt-1 text-xl font-black text-white">${this.flockosProfile.games_won}</p></div>
+            </div>` : html`<p class="mt-4 text-xs text-[#B7C4D8]/60">Chargement du profil…</p>`}
           <button class="mt-7 w-full rounded-xl border border-red-400/30 px-5 py-3 font-bold text-red-200 hover:bg-red-500/10" @click=${this.handleFlockosLogout}>Se déconnecter</button>
         </div>
       </div>
     `;
   }
 
+  private async loadFlockosProfile(): Promise<void> {
+    try {
+      const response = await fetch("/w0/api/profile", { credentials: "include" });
+      if (!response.ok) return;
+      const result = await response.json() as { profile?: { experience: number | string; level: number | string; games_played: number | string; games_won: number | string } };
+      if (result.profile) {
+        this.flockosProfile = result.profile;
+        this.requestUpdate();
+      }
+    } catch (error) {
+      console.warn("FlockosWars profile request failed", error);
+    }
+  }
+
   private async handleFlockosLogout(): Promise<void> {
     await fetch("/w0/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
     this.flockosAccount = null;
+    this.flockosProfile = null;
     this.flockosAuthMode = "choice";
     this.requestUpdate();
   }
@@ -1452,6 +1476,7 @@ export class AccountModal extends BaseModal {
       .then((result) => {
         if (result?.user) {
           this.flockosAccount = { id: result.user.id, username: result.user.username };
+          void this.loadFlockosProfile();
           this.requestUpdate();
         }
       })
