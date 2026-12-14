@@ -63,6 +63,7 @@ import {
 } from "./LobbyQueuePayment";
 import { logger } from "./Logger";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
+import { registerFlockosAuthRoutes } from "./FlockosAuth";
 import { resolveVerifiedJoin } from "./Privilege";
 
 import { loadGatekeeper } from "./Gatekeeper";
@@ -299,6 +300,7 @@ export async function startWorker() {
 
   const app = express();
   app.use(express.json({ limit: "5mb" }));
+  registerFlockosAuthRoutes(app);
   const server = http.createServer(app);
   const wss = new WebSocketServer({
     noServer: true,
