@@ -867,10 +867,13 @@ Joining a friend's scenario lobby does not need it. Bundles and thumbnails
 stay publicly downloadable, since joiners and replays need them, so a
 determined player could play solo with a modified client. That is accepted.
 
-The client shows the editor's menu entry only when `/users/@me` reports it.
-That is a convenience, not a gate: the client is open source, so anyone can
-open the editor in their own build. What they cannot do is create or publish
-on the API.
+The client offers the editor only in the Steam app: its menu entry, its
+links (`#modal=scenario-editor`, `#scenario-editor=<draft>`) and Remix in
+the scenario browser, and only when `/users/@me` reports the entitlement. On
+the web it stays hidden even for an entitled account, who can still browse
+and play scenarios there. That is a convenience, not a gate: the client is
+open source, so anyone can open the editor in their own build. What they
+cannot do is create or publish on the API.
 
 The editor has no way to export a scenario to a file. It can import one: a
 document in its stored form (a `scenario.json` built outside the editor)

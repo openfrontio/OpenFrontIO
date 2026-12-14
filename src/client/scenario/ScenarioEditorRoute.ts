@@ -7,6 +7,7 @@
 
 import { GAME_ID_REGEX } from "@openfront/engine-api/Schemas";
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import { isSteamShell } from "../DesktopShell";
 
 /**
  * The admin-granted account flare that, like owning the Deluxe DLC on Steam,
@@ -25,6 +26,19 @@ export function canUseScenarioEditor(userMe: UserMeResponse | false): boolean {
   if (userMe === false) return false;
   const { scenarioEditor, flares } = userMe.player;
   return scenarioEditor ?? (flares ?? []).includes(SCENARIO_EDITOR_FLARE);
+}
+
+/**
+ * Whether this client offers the editor at all: only the Steam app does.
+ * On the web it stays hidden even for an entitled account.
+ */
+export function scenarioEditorAvailable(): boolean {
+  return isSteamShell();
+}
+
+/** Whether to offer the editor: in the Steam app, to an entitled account. */
+export function canOpenScenarioEditor(userMe: UserMeResponse | false): boolean {
+  return scenarioEditorAvailable() && canUseScenarioEditor(userMe);
 }
 
 const HASH = "#scenario-editor";

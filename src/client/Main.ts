@@ -191,7 +191,10 @@ import {
   parseReplayViewerHash,
 } from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
-import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
+import {
+  parseScenarioEditorHash,
+  scenarioEditorAvailable,
+} from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
 // The UsernameInput class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
@@ -563,10 +566,14 @@ class Client {
       tag: "scenario-browser-modal",
       pageId: "page-scenarios",
     });
-    modalRouter.register("scenario-editor", {
-      tag: "scenario-editor-modal",
-      pageId: "page-scenario-editor",
-    });
+    // Only the Steam app offers the editor; elsewhere its links are
+    // unknown modals, which the router strips.
+    if (scenarioEditorAvailable()) {
+      modalRouter.register("scenario-editor", {
+        tag: "scenario-editor-modal",
+        pageId: "page-scenario-editor",
+      });
+    }
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
       tag: "account-modal",
@@ -1316,7 +1323,10 @@ class Client {
       // Checked before the join modal is closed below: closing it resets
       // the URL, which would drop the hash before handleUrl reads it.
       const replayViewerID = parseReplayViewerHash(window.location.hash);
-      const scenarioEditor = parseScenarioEditorHash(window.location.hash);
+      // Only the Steam app opens the editor's links.
+      const scenarioEditor = scenarioEditorAvailable()
+        ? parseScenarioEditorHash(window.location.hash)
+        : null;
       if (replayViewerID !== null || scenarioEditor !== null) {
         // Not over a game that's running, a lobby being waited in, or a join
         // still on its way to one: the viewer (or editor) would open on top
@@ -1717,8 +1727,10 @@ class Client {
       await this.openReplayViewer(replayViewerID);
       return;
     }
-    // So does the scenario editor.
-    const scenarioEditor = parseScenarioEditorHash(hash);
+    // So does the scenario editor, in the Steam app only.
+    const scenarioEditor = scenarioEditorAvailable()
+      ? parseScenarioEditorHash(hash)
+      : null;
     if (scenarioEditor !== null) {
       if (scenarioEditor.draft === null) this.openScenarioEditorModal();
       else await this.openScenarioEditor(scenarioEditor.draft);
