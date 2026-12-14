@@ -45,6 +45,7 @@ import {
   sessionUncertain,
   userAuth,
 } from "./Auth";
+import { trackCheckout, trackCheckoutEnd } from "./CheckoutTracking";
 import { isFirstColourOf } from "./ColourSetOffer";
 import {
   cardItemName,
@@ -251,6 +252,17 @@ export function handlePurchaseReturn(
   actions: PurchaseReturnActions,
 ): void {
   const status = classifyPurchaseReturn(params.get("status"));
+  // A checkout that left for the rail's page ends here, in this page's
+  // session. The in-page card form's own reload (resume) ended on its page.
+  if (params.get("resume") !== "1") {
+    trackCheckoutEnd(
+      status === "success"
+        ? "paid"
+        : status === "failed"
+          ? "cancelled"
+          : undefined,
+    );
+  }
 
   if (status === "failed") {
     actions.alertAndStrip(translateText("store.purchase_failed"));
@@ -1111,7 +1123,14 @@ export async function purchaseCosmetic(
         return;
       }
 
+      const endCheckout = trackCheckout({
+        item: `subscription:${sub.name}`,
+        placement,
+        currency: "cash",
+        provider: "stripe",
+      });
       const result = await changeSubscriptionTier(sub.name);
+      endCheckout(result === true ? "paid" : "failed");
       if (result === "rate_limited") {
         await showInGameAlert(translateText("store.change_tier_rate_limited"));
         return;
@@ -1146,7 +1165,10 @@ export async function purchaseCosmetic(
       // In the Android app a currency pack is a Play product instead.
       const outcome =
         isPack && paymentsProvider() === "google"
-          ? await startPlayPurchase((c as Pack).googleProductId)
+          ? await startPlayPurchase((c as Pack).googleProductId, {
+              item: `pack:${c.name}`,
+              placement,
+            })
           : await startPurchase(
               isPack
                 ? { kind: "currency_pack", packName: c.name, placement }

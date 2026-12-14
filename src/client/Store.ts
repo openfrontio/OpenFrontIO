@@ -970,7 +970,18 @@ export class StoreModal extends BaseModal {
 
   protected onTabEnter(key: string): void {
     this.selectVisible(this.groupsForTab(key));
+    this.noteTab();
     this.requestUpdate();
+  }
+
+  // The tab shown, for shop_tab (see StoreTracker.tab).
+  private noteTab(): void {
+    const tab = this.activeTab;
+    if (tab === "") return;
+    this.tracker?.tab(
+      tab,
+      tab === "cosmetics" ? this.cosmeticsSubTab : undefined,
+    );
   }
 
   /**
@@ -995,6 +1006,7 @@ export class StoreModal extends BaseModal {
   private setCosmeticsSubTab(tab: CosmeticsSubTab): void {
     this.cosmeticsSubTab = tab;
     this.selectVisible(this.cosmeticsGroups(tab));
+    this.noteTab();
     this.requestUpdate();
   }
 
@@ -2388,6 +2400,7 @@ export class StoreModal extends BaseModal {
     // `sub=card`: the Inventory's Player card tab ("More … in the Store").
     if (args?.sub === "card") this.cosmeticsSubTab = "card";
     this.chooseOpeningTab(args, affiliate);
+    this.noteTab();
     // Prices change when a sale starts or ends, so a catalog fetched more than
     // a minute ago is refetched rather than shown with stale prices. In the
     // Android app, Play is asked again if it could not price the packs.
@@ -2483,7 +2496,7 @@ export class StoreModal extends BaseModal {
   protected onClose(): void {
     this.openSource = null;
     this.openCounted = false;
-    this.tracker?.flush();
+    this.tracker?.close();
     // The store hides rather than disconnects: stop the flash card's exposure
     // clock now, before the observer reports it hidden. Reopening re-observes.
     const flash = this.querySelector(FLASH_EXPOSURE_SELECTOR);

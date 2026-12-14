@@ -2544,7 +2544,9 @@ describe("store analytics", () => {
   }
   // Impressions and clicks.
   function sent() {
-    return events().filter((e) => e.event !== "shop_open");
+    return events().filter(
+      (e) => e.event === "item_impression" || e.event === "item_click",
+    );
   }
   function opensSent() {
     return events().filter((e) => e.event === "shop_open");
@@ -2709,6 +2711,20 @@ describe("store analytics", () => {
     expect(sent()).toEqual([]);
     modal.close();
     expect(sent()).toHaveLength(1);
+  });
+
+  it("tracks the visit's tab changes and its close", async () => {
+    const modal = await openStoreOnCosmetic("flags");
+    modal.setActiveTab("packs");
+    await modal.updateComplete;
+    modal.close();
+    expect(events().filter((e) => e.event !== "item_impression")).toEqual([
+      // Opened with a tab and no entry point, as a store URL is.
+      { event: "shop_open", source: "link" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "flags" },
+      { event: "shop_tab", tab: "packs" },
+      { event: "shop_close", seconds: expect.any(Number), items_seen: 0 },
+    ]);
   });
 
   it("takes the entry point out of the URL once the open is counted", async () => {

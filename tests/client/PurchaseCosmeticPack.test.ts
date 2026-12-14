@@ -6,6 +6,12 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
   logOut: vi.fn(async () => true),
 }));
 
+const tracked = vi.hoisted(() => [] as unknown[]);
+vi.mock("../../src/client/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Analytics")>()),
+  analytics: () => ({ track: (e: unknown) => tracked.push(e) }),
+}));
+
 import {
   purchaseCosmeticPack,
   purchaseWithCurrency,
@@ -49,6 +55,7 @@ beforeEach(() => {
     serverHost: "main.openfront.dev",
   };
   ClientEnv.reset();
+  tracked.length = 0;
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -387,5 +394,35 @@ describe("purchaseWithCurrency", () => {
       ok: false,
       code: "failed",
     });
+  });
+});
+
+describe("checkout analytics", () => {
+  const placement = { kind: "tab", tab: "cosmetics" } as const;
+
+  it("tracks a currency purchase's start and how it ended", async () => {
+    respond(200, { amount: "300" });
+    await purchaseWithCurrency("flag", "pirate", "soft", undefined, placement, {
+      expectedAmount: 300,
+    });
+    respond(500, {});
+    await purchaseCosmeticPack("starter", placement);
+    expect(tracked).toEqual([
+      {
+        event: "checkout_start",
+        item: "flag:pirate",
+        placement,
+        price: 300,
+        currency: "caps",
+      },
+      { event: "checkout_end", outcome: "paid" },
+      {
+        event: "checkout_start",
+        item: "cosmeticPack:starter",
+        placement,
+        currency: "plutonium",
+      },
+      { event: "checkout_end", outcome: "failed" },
+    ]);
   });
 });

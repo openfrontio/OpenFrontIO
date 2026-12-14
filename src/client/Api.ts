@@ -81,6 +81,11 @@ import {
   rememberPublicId,
   userAuth,
 } from "./Auth";
+import {
+  currencyOf,
+  endFromCurrencyResult,
+  trackCheckout,
+} from "./CheckoutTracking";
 import { ClientEnv } from "./ClientEnv";
 import type { CardItemType } from "./components/card/CardItems";
 import { ensureServerList } from "./ServerList";
@@ -1441,6 +1446,35 @@ export async function purchaseWithCurrency(
   priceCheck?: PurchasePriceCheck,
   stillWanted: () => boolean = () => true,
 ): Promise<PurchaseWithCurrencyResult> {
+  // A palette is tracked under its pattern, as the store's cards are.
+  const end = trackCheckout({
+    item: `${cosmeticType}:${cosmeticName}`,
+    placement,
+    price: priceCheck?.expectedAmount,
+    currency: currencyOf(currencyType),
+  });
+  const result = await sendCurrencyPurchase(
+    cosmeticType,
+    cosmeticName,
+    currencyType,
+    colorPaletteName,
+    placement,
+    priceCheck,
+    stillWanted,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendCurrencyPurchase(
+  cosmeticType: "pattern" | "skin" | "flag" | "crown" | "effect" | CardItemType,
+  cosmeticName: string,
+  currencyType: "hard" | "soft",
+  colorPaletteName: string | undefined,
+  placement: StorePlacement | undefined,
+  priceCheck: PurchasePriceCheck | undefined,
+  stillWanted: () => boolean,
+): Promise<PurchaseWithCurrencyResult> {
   try {
     // Asked once the token is in hand, as saveCardLoadout does: reading it
     // can refresh the JWT, and the refresh can pick up another tab's sign-in.
@@ -1582,6 +1616,29 @@ export async function purchaseColourSet(
   priceCheck?: PurchasePriceCheck,
   stillWanted: () => boolean = () => true,
 ): Promise<PurchaseColourSetResult> {
+  const end = trackCheckout({
+    item: `pattern:${patternName}`,
+    price: priceCheck?.expectedAmount,
+    currency: currencyOf(currencyType),
+  });
+  const result = await sendColourSetPurchase(
+    patternName,
+    colorPaletteNames,
+    currencyType,
+    priceCheck,
+    stillWanted,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendColourSetPurchase(
+  patternName: string,
+  colorPaletteNames: string[],
+  currencyType: "hard" | "soft",
+  priceCheck: PurchasePriceCheck | undefined,
+  stillWanted: () => boolean,
+): Promise<PurchaseColourSetResult> {
   try {
     const authorization = await getAuthHeader();
     if (!stillWanted()) return { ok: false, code: "cancelled" };
@@ -1688,6 +1745,26 @@ export async function purchaseCosmeticPack(
   packName: string,
   placement?: StorePlacement,
   priceCheck?: PurchasePriceCheck,
+): Promise<PurchaseCosmeticPackResult> {
+  const end = trackCheckout({
+    item: `cosmeticPack:${packName}`,
+    placement,
+    price: priceCheck?.expectedAmount,
+    currency: "plutonium",
+  });
+  const result = await sendCosmeticPackPurchase(
+    packName,
+    placement,
+    priceCheck,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendCosmeticPackPurchase(
+  packName: string,
+  placement: StorePlacement | undefined,
+  priceCheck: PurchasePriceCheck | undefined,
 ): Promise<PurchaseCosmeticPackResult> {
   try {
     const response = await fetch(`${getApiBase()}/shop/purchase/pack`, {
