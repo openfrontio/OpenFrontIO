@@ -118,7 +118,8 @@ export class HomeXpBooster extends LitElement {
   };
 
   private floating(): boolean {
-    return window.matchMedia(FLOATING_QUERY).matches;
+    // No matchMedia (an old embed, a test DOM): treat it as a phone.
+    return window.matchMedia?.(FLOATING_QUERY).matches ?? false;
   }
 
   /** Puts it where the player dragged it, kept inside the window. */

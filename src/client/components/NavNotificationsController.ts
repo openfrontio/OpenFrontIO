@@ -17,7 +17,22 @@ import { getGamesPlayed } from "../Utils";
 const HELP_SEEN_KEY = "helpSeen";
 const STORE_SEEN_HASH_KEY = "storeSeenHash";
 const NEWS_SEEN_VERSION_KEY = "newsSeenVersion";
+// Ids of the unused XP boosters the player has seen in the Inventory.
+const BOOSTERS_SEEN_KEY = "xpBoostersSeen";
 const FRIEND_REQUEST_POLL_MS = 60_000;
+
+function readSeenBoosters(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(BOOSTERS_SEEN_KEY) ?? "[]",
+    );
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 function normalizedVersion(): string {
   const trimmed = version.trim();
@@ -40,6 +55,8 @@ class NavNotificationsStore {
   private _hasNewCosmetics = false;
   private _hasNewVersion = false;
   private _friendRequests: FriendEntry[] = [];
+  // Unused XP boosters not yet seen in the Inventory.
+  private _unseenBoosterIds: string[] = [];
 
   private friendRequestsEnabled = false;
   private friendRequestPollingPaused = false;
@@ -117,6 +134,7 @@ class NavNotificationsStore {
   };
 
   private applyUserMeResponse(response: UserMeResponse | false): void {
+    this.applyBoosters(response);
     const generation = ++this.authGeneration;
     this.stopFriendRequestPolling();
     this.friendRequestsEnabled = false;
@@ -281,8 +299,16 @@ class NavNotificationsStore {
     return this._hasNewVersion || this._friendRequests.length > 0;
   }
 
+  // An XP booster waiting to be turned on outranks new Store items: it's
+  // something the player already owns.
+  showInventoryDot(): boolean {
+    return this._unseenBoosterIds.length > 0 && !this.showBellDot();
+  }
+
   showStoreDot(): boolean {
-    return this._hasNewCosmetics && !this.showBellDot();
+    return (
+      this._hasNewCosmetics && !this.showBellDot() && !this.showInventoryDot()
+    );
   }
 
   showHelpDot(): boolean {
@@ -290,9 +316,37 @@ class NavNotificationsStore {
       getGamesPlayed() < 10 &&
       !this._helpSeen &&
       !this.showBellDot() &&
+      !this.showInventoryDot() &&
       !this.showStoreDot()
     );
   }
+
+  private applyBoosters(response: UserMeResponse | false): void {
+    const unused =
+      response === false
+        ? []
+        : (response.player.xpBoosters ?? [])
+            .filter((b) => b.state === "unused")
+            .map((b) => b.id);
+    const seen = new Set(readSeenBoosters());
+    this._unseenBoosterIds = unused.filter((id) => !seen.has(id));
+    this._unusedBoosterIds = unused;
+    this.notify();
+  }
+
+  // The unused boosters as of the last profile, for marking them seen.
+  private _unusedBoosterIds: string[] = [];
+
+  onInventoryClick = (): void => {
+    if (this._unseenBoosterIds.length === 0) return;
+    // Only ids still unused are kept, so the list doesn't grow forever.
+    localStorage.setItem(
+      BOOSTERS_SEEN_KEY,
+      JSON.stringify(this._unusedBoosterIds),
+    );
+    this._unseenBoosterIds = [];
+    this.notify();
+  };
 
   markVersionSeen(): void {
     this._hasNewVersion = false;
@@ -342,6 +396,8 @@ class NavNotificationsStore {
     this._hasNewCosmetics = false;
     this._hasNewVersion = false;
     this._friendRequests = [];
+    this._unseenBoosterIds = [];
+    this._unusedBoosterIds = [];
     this.friendRequestsEnabled = false;
     this.friendRequestPollingPaused = false;
     this.friendRequestPollingGeneration++;
@@ -392,6 +448,10 @@ export class NavNotificationsController implements ReactiveController {
     return navNotifications.showStoreDot();
   }
 
+  showInventoryDot(): boolean {
+    return navNotifications.showInventoryDot();
+  }
+
   showHelpDot(): boolean {
     return navNotifications.showHelpDot();
   }
@@ -401,5 +461,6 @@ export class NavNotificationsController implements ReactiveController {
   }
 
   onStoreClick = (): void => navNotifications.onStoreClick();
+  onInventoryClick = (): void => navNotifications.onInventoryClick();
   onHelpClick = (): void => navNotifications.onHelpClick();
 }

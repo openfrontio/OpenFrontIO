@@ -114,13 +114,21 @@ export class MobileNavBar extends LitElement {
               : ""
           }
         </div>
-        <button
-          class="${MOBILE_ITEM} ${
-            currentPage === "page-inventory" ? "active" : ""
-          }"
-          data-page="page-inventory"
-          data-i18n="main.inventory"
-        ></button>
+        <div class="flex items-center w-full">
+          <button
+            class="${MOBILE_ITEM} ${
+              currentPage === "page-inventory" ? "active" : ""
+            }"
+            data-page="page-inventory"
+            data-i18n="main.inventory"
+            @click=${this._notifications.onInventoryClick}
+          ></button>
+          ${
+            this._notifications.showInventoryDot()
+              ? this._renderDot("bg-red-500")
+              : ""
+          }
+        </div>
         <button
           class="${MOBILE_ITEM}"
           data-page="page-leaderboard"
