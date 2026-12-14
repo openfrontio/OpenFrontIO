@@ -1,5 +1,6 @@
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { UserSettings } from "./UserSettings";
 
 interface Country {
   code: string;
@@ -83,7 +84,7 @@ export class CountrySelection extends LitElement {
     this.isOpen = false;
     localStorage.setItem(COUNTRY_KEY, country.code);
     // The existing territory-flag setting understands country:<ISO code>.
-    localStorage.setItem("flag", `country:${country.code}`);
+    new UserSettings().setFlag(`country:${country.code}`);
     document.dispatchEvent(
       new CustomEvent("grandstrategy-country-selected", {
         detail: { name: country.name, code: country.code, flag: country.flag },
