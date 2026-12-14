@@ -16,9 +16,10 @@ import {
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import {
+  classifyNukeAllianceWarning,
   listNukeBreakAlliance,
-  wouldNukeBreakAlliance,
 } from "@openfront/engine-lib/execution/NukeAlliance";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
@@ -65,6 +66,7 @@ function requiresMissileSilo(unitType: UnitType | null | undefined): boolean {
 // visible line unchanged (1.0 would mean "no marker").
 const T_BLOCKED_DST = 0.9999;
 const TOUCH_CONFIRM_DISTANCE_PX = 32;
+const CLICK_JITTER_TOLERANCE_PX = 8;
 
 /**
  * Whether a SAM belongs in the nuke trajectory preview's threat set.
@@ -101,7 +103,8 @@ interface PendingConfirmation {
   ghostType: PlayerBuildableUnitType;
   preventStacking: boolean;
   ghostGeneration: number;
-  cancelOnInvalid: boolean;
+  endsPlacement: boolean;
+  allowBetrayal?: boolean;
 }
 
 const EMPTY_ID_SET: ReadonlySet<number> = new Set();
@@ -278,7 +281,18 @@ export class BuildPreviewController implements Controller {
   private resolvedGhostTile: TileRef | undefined;
   private ghostResolved = false;
   private touchPreviewTile: TileRef | null = null;
+  // Where in touchPreviewTile the finger was, so the ghost floats with the
+  // finger as it does with the mouse rather than jumping tile to tile.
+  private touchPreviewPoint: { x: number; y: number } | null = null;
+  // Whether the preview last moved by a drag rather than a tap. A drag keeps
+  // showing the last answer until the next arrives, as the mouse does; a tap
+  // shows nothing valid until its own tile is checked.
+  private touchPreviewDragged = false;
   private touchPlacementMode = false;
+  // At the last sync: whether the player was alive, and whether it held a
+  // nuke ghost with a silo to fire it. Losing either drops the ghost.
+  private wasAlive = false;
+  private hadSilo = false;
 
   // Buildable validation runs on the snapped tile under the cursor, but the
   // rendered icon follows the cursor at sub-tile precision so motion is
@@ -299,6 +313,18 @@ export class BuildPreviewController implements Controller {
   private lastWorldY: number | null = null;
   private renderedGhostBuffer: GhostPreviewData | null = null;
 
+  // Synchronous range-warning state (rAF memoized by tileRef, tick, unitType).
+  private currentRangeWarning: RangeWarning = "none";
+  private lastWarningTileRef: TileRef | undefined = undefined;
+  private lastWarningTick: number | null = null;
+  private lastWarningUnitType: PlayerBuildableUnitType | null = null;
+
+  // Rendered-frame betrayal warning state (armed only after cursorLoop paints a visible ghost).
+  private renderedWarning: RangeWarning = "none";
+  private renderedWarningTileRef: TileRef | undefined = undefined;
+  private renderedWarningScreenPos: { x: number; y: number } | null = null;
+  private renderedWarningUnitType: PlayerBuildableUnitType | null = null;
+
   constructor(
     private game: GameView,
     private eventBus: EventBus,
@@ -315,7 +341,7 @@ export class BuildPreviewController implements Controller {
       this.handleTouchPlacement(e),
     );
     this.eventBus.on(TouchGhostPlacementMoveEvent, (e) =>
-      this.moveTouchPreview(e.x, e.y),
+      this.moveTouchPreview(e.x, e.y, true),
     );
     this.eventBus.on(TouchGhostPlacementSelectEvent, () => {
       this.touchPlacementMode = true;
@@ -326,16 +352,24 @@ export class BuildPreviewController implements Controller {
       e.handled =
         this.touchPreviewTile === null || this.isNearTouchPreview(e.x, e.y);
     });
-    this.eventBus.on(ConfirmGhostStructureEvent, () => {
+    this.eventBus.on(ConfirmGhostStructureEvent, (e) => {
       this.syncGhostState();
       if (this.touchPlacementMode) {
         const target = this.touchPreviewScreenPosition();
-        if (target === null) return;
-        this.requestConfirmStructure(new MouseUpEvent(target.x, target.y));
+        if (target === null) {
+          if (e.endsPlacement) this.removeGhostStructure();
+          return;
+        }
+        this.requestConfirmStructure(
+          new MouseUpEvent(target.x, target.y),
+          e.endsPlacement,
+          this.touchConfirmTile(),
+        );
         return;
       }
       this.requestConfirmStructure(
         new MouseUpEvent(this.mousePos.x, this.mousePos.y),
+        e.endsPlacement,
       );
     });
 
@@ -346,12 +380,125 @@ export class BuildPreviewController implements Controller {
     requestAnimationFrame(rafLoop);
   }
 
+  private resetRangeWarningCache(): void {
+    this.currentRangeWarning = "none";
+    this.lastWarningTileRef = undefined;
+    this.lastWarningTick = null;
+    this.lastWarningUnitType = null;
+  }
+
+  private resetRenderedWarningState(): void {
+    this.renderedWarning = "none";
+    this.renderedWarningTileRef = undefined;
+    this.renderedWarningScreenPos = null;
+    this.renderedWarningUnitType = null;
+  }
+
   private resetCursorCaches(): void {
     this.lastWorldX = null;
     this.lastWorldY = null;
     this.prevGhostDataRef = null;
     this.prevTrajRef = null;
     this.renderedGhostBuffer = null;
+    this.resetRangeWarningCache();
+    this.resetRenderedWarningState();
+  }
+
+  private isNukeWithRangeWarning(
+    unitType: string | null | undefined,
+  ): unitType is UnitType.AtomBomb | UnitType.HydrogenBomb | UnitType.MIRV {
+    return (
+      unitType === UnitType.AtomBomb ||
+      unitType === UnitType.HydrogenBomb ||
+      unitType === UnitType.MIRV
+    );
+  }
+
+  private isLoyalAllyTile(tileRef: TileRef | undefined): boolean {
+    if (tileRef === undefined) return false;
+    const myPlayer = this.game.myPlayer();
+    const owner = this.game.owner?.(tileRef);
+    return (
+      myPlayer !== null &&
+      owner !== undefined &&
+      owner.isPlayer() &&
+      myPlayer.isAlliedWith(owner) &&
+      !owner.isTraitor() &&
+      !owner.isDisconnected()
+    );
+  }
+
+  private resolveCursorTileRef(w: {
+    x: number;
+    y: number;
+  }): TileRef | undefined {
+    let tileRef: TileRef | undefined;
+    if (this.touchPlacementMode && this.touchPreviewTile !== null) {
+      tileRef = this.touchPreviewTile;
+    } else {
+      const tx = Math.floor(w.x);
+      const ty = Math.floor(w.y);
+      if (this.game.isValidCoord(tx, ty)) {
+        tileRef = this.game.ref(tx, ty);
+      }
+    }
+    if (tileRef !== undefined && this.game.isImpassable?.(tileRef)) {
+      return undefined;
+    }
+    return tileRef;
+  }
+
+  private syncRangeWarning(tileRef: TileRef | undefined): RangeWarning {
+    const unitType = this.ghostUnit?.buildableUnit.type ?? null;
+    if (!this.isNukeWithRangeWarning(unitType)) {
+      this.resetRangeWarningCache();
+      return "none";
+    }
+
+    const tick = this.game.ticks?.() ?? 0;
+    if (
+      tileRef === this.lastWarningTileRef &&
+      tick === this.lastWarningTick &&
+      unitType === this.lastWarningUnitType
+    ) {
+      return this.currentRangeWarning;
+    }
+
+    this.lastWarningTileRef = tileRef;
+    this.lastWarningTick = tick;
+    this.lastWarningUnitType = unitType;
+    const nextWarning = this.checkRangeWarning(tileRef);
+    this.currentRangeWarning = nextWarning;
+
+    if (
+      this.lastGhostData !== null &&
+      this.lastGhostData.rangeWarning !== nextWarning
+    ) {
+      this.lastGhostData = {
+        ...this.lastGhostData,
+        rangeWarning: nextWarning,
+      };
+    }
+
+    return nextWarning;
+  }
+
+  private recordRenderedWarningState(
+    ghost: GhostPreviewData | null,
+    tileRef: TileRef | undefined,
+  ): void {
+    if (ghost === null || !this.isNukeWithRangeWarning(ghost.ghostType)) {
+      this.resetRenderedWarningState();
+      return;
+    }
+    const screenPos =
+      this.touchPlacementMode && this.touchPreviewTile !== null
+        ? this.touchPreviewScreenPosition()
+        : { x: this.mousePos.x, y: this.mousePos.y };
+    this.renderedWarning = ghost.rangeWarning;
+    this.renderedWarningTileRef = tileRef;
+    this.renderedWarningScreenPos = screenPos;
+    this.renderedWarningUnitType = ghost.ghostType;
   }
 
   private cursorLoop(): void {
@@ -364,17 +511,20 @@ export class BuildPreviewController implements Controller {
 
     const w =
       this.touchPlacementMode && this.touchPreviewTile !== null
-        ? {
-            x: this.game.x(this.touchPreviewTile) + 0.5,
-            y: this.game.y(this.touchPreviewTile) + 0.5,
-          }
+        ? this.touchPreviewWorld(this.touchPreviewTile)
         : this.transformHandler.screenToWorldCoordinatesFloat(
             this.mousePos.x,
             this.mousePos.y,
           );
     if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) {
+      this.resetRangeWarningCache();
+      this.resetRenderedWarningState();
       return;
     }
+
+    const cursorTileRef = this.resolveCursorTileRef(w);
+    this.syncRangeWarning(cursorTileRef);
+    const currentGhost = this.lastGhostData;
 
     const posChanged =
       this.lastWorldX === null ||
@@ -382,7 +532,8 @@ export class BuildPreviewController implements Controller {
       w.x !== this.lastWorldX ||
       w.y !== this.lastWorldY;
 
-    this.updateGhostFrame(ghost, w, posChanged);
+    this.updateGhostFrame(currentGhost, w, posChanged);
+    this.recordRenderedWarningState(currentGhost, cursorTileRef);
     this.updateTrajectoryFrame(traj, w, posChanged);
     this.lastWorldX = w.x;
     this.lastWorldY = w.y;
@@ -462,7 +613,25 @@ export class BuildPreviewController implements Controller {
     return this.getTileForCoordinates(e.x, e.y);
   }
 
+  private handleNukeLaunchBlockedUpdates(): void {
+    const blocked =
+      this.game.updatesSinceLastTick?.()?.[GameUpdateType.NukeLaunchBlocked];
+    if (!blocked?.length) return;
+    const myPlayer = this.game.myPlayer();
+    if (!myPlayer) return;
+    const mySmallId = myPlayer.smallID();
+    for (const ev of blocked) {
+      if (ev.playerID === mySmallId) {
+        this.view.triggerBlockedFlash(
+          this.game.x(ev.tile),
+          this.game.y(ev.tile),
+        );
+      }
+    }
+  }
+
   tick() {
+    this.handleNukeLaunchBlockedUpdates();
     // Re-query buildables periodically (world state can change — tiles may
     // become buildable as troops/territory move).
     this.syncGhostState();
@@ -477,21 +646,23 @@ export class BuildPreviewController implements Controller {
    * @returns true when synchronization clears a ghost selection.
    */
   private syncGhostState(): boolean {
-    // A dead player keeps a ghost forever otherwise: on touch every map tap
-    // is routed to it, the build bar is gone, and a nuke never cancels on an
-    // invalid tap, so the radial menu is unreachable for the rest of the game.
+    // Dying, or losing the last silo while aiming a nuke, drops the ghost
+    // held at that moment. It would stay forever otherwise: on touch every
+    // map tap is routed to it and a nuke never cancels on an invalid tap, so
+    // the radial menu is unreachable. A ghost picked afterwards by hotkey (a
+    // dead player, a spectator, or a player planning before building a silo)
+    // stays: it can't build, it just shows SAM ranges and the nuke radius.
     const myPlayer = this.game.myPlayer();
-    if (myPlayer?.isAlive() === false) {
-      this.removeGhostStructure();
-      return true;
-    }
+    const alive = myPlayer?.isAlive() === true;
+    const died = this.wasAlive && !alive;
+    this.wasAlive = alive;
     const target = this.uiState.ghostStructure;
     const ghostType = target ?? this.ghostUnit?.buildableUnit.type;
-    if (
-      myPlayer &&
-      requiresMissileSilo(ghostType) &&
-      myPlayer.units(UnitType.MissileSilo).length === 0
-    ) {
+    const needsSilo = requiresMissileSilo(ghostType);
+    const hasSilo = (myPlayer?.units(UnitType.MissileSilo).length ?? 0) > 0;
+    const lostSilo = needsSilo && this.hadSilo && !hasSilo;
+    this.hadSilo = hasSilo;
+    if (died || lostSilo) {
       this.removeGhostStructure();
       return true;
     }
@@ -520,10 +691,11 @@ export class BuildPreviewController implements Controller {
     if (tileRef === undefined || !this.ghostUnit) return "none";
     const myPlayer = this.game.myPlayer();
     const nukeType = this.ghostUnit.buildableUnit.type;
-    if (
-      !myPlayer ||
-      (nukeType !== UnitType.AtomBomb && nukeType !== UnitType.HydrogenBomb)
-    ) {
+    if (!myPlayer) return "none";
+    if (nukeType === UnitType.MIRV) {
+      return this.isLoyalAllyTile(tileRef) ? "traitor" : "none";
+    }
+    if (nukeType !== UnitType.AtomBomb && nukeType !== UnitType.HydrogenBomb) {
       return "none";
     }
     // Nuking any ally breaks the alliance, but only betraying a connected,
@@ -538,30 +710,15 @@ export class BuildPreviewController implements Controller {
       }
     }
     const magnitude = this.game.config().nukeMagnitudes(nukeType);
-    const threshold = this.game.config().nukeAllianceBreakThreshold();
-    if (
-      wouldNukeBreakAlliance({
-        game: this.game,
-        targetTile: tileRef,
-        magnitude,
-        allySmallIds: this.traitorMarkAllySmallIds,
-        threshold,
-      })
-    ) {
-      return "traitor";
-    }
-    if (
-      wouldNukeBreakAlliance({
-        game: this.game,
-        targetTile: tileRef,
-        magnitude,
-        allySmallIds: this.noMarkAllySmallIds,
-        threshold,
-      })
-    ) {
-      return "breaksAlliance";
-    }
-    return "none";
+    const threshold = this.game.config().nukeAllianceBreakThreshold(nukeType);
+    return classifyNukeAllianceWarning({
+      game: this.game,
+      targetTile: tileRef,
+      magnitude,
+      traitorAllySmallIds: this.traitorMarkAllySmallIds,
+      noMarkAllySmallIds: this.noMarkAllySmallIds,
+      threshold,
+    });
   }
 
   private resolveGhostTarget(
@@ -570,7 +727,6 @@ export class BuildPreviewController implements Controller {
   ): {
     tileRef: TileRef | undefined;
     trajectoryTileRef: TileRef | undefined;
-    rangeWarning: RangeWarning;
   } {
     let tileRef: TileRef | undefined;
     let trajectoryTileRef: TileRef | undefined;
@@ -592,8 +748,7 @@ export class BuildPreviewController implements Controller {
         tileRef = undefined;
       }
     }
-    const rangeWarning = this.checkRangeWarning(tileRef);
-    return { tileRef, trajectoryTileRef, rangeWarning };
+    return { tileRef, trajectoryTileRef };
   }
 
   private handleBuildablesResponse(
@@ -639,18 +794,18 @@ export class BuildPreviewController implements Controller {
   private dispatchBuildablesQuery(
     seq: number,
     tileRef: TileRef | undefined,
-    rangeWarning: RangeWarning,
     trajectoryTileRef: TileRef | undefined,
   ): void {
     const ghost = this.ghostUnit;
     const myPlayer = this.game?.myPlayer();
-    if (!ghost || !myPlayer) {
+    if (!ghost) {
       this.isQueryInFlight = false;
       return;
     }
 
     const preventStacking = !!this.uiState.preventStacking;
-    const promise = myPlayer.buildables
+    // A spectator has nothing to query: its ghost only previews ranges.
+    const promise = myPlayer?.buildables
       ? myPlayer.buildables(
           tileRef,
           [ghost.buildableUnit.type],
@@ -660,6 +815,7 @@ export class BuildPreviewController implements Controller {
 
     if (!promise) {
       this.isQueryInFlight = false;
+      const rangeWarning = myPlayer ? this.syncRangeWarning(tileRef) : "none";
       this.emitGhostPreview(tileRef, rangeWarning, trajectoryTileRef);
       return;
     }
@@ -667,7 +823,12 @@ export class BuildPreviewController implements Controller {
     const queriedTouchPreview = this.touchPreviewTile;
     promise
       .then((b) => {
-        if (queriedTouchPreview !== this.touchPreviewTile) return;
+        if (
+          queriedTouchPreview !== this.touchPreviewTile &&
+          !this.touchPreviewDragged
+        ) {
+          return;
+        }
         if (this.ghostUnit !== ghost || seq !== this.querySeq) {
           return;
         }
@@ -681,8 +842,19 @@ export class BuildPreviewController implements Controller {
           this.renderGhost();
           return;
         }
+        // Discard stale impassable/off-map responses when the cursor has moved
+        // onto a valid tile while buildables was in flight, so we don't hide
+        // the active ghost or wipe its range warning; onQueryFinished re-queries.
+        const { tileRef: currentTile } = this.resolveGhostTarget();
+        if (tileRef === undefined && currentTile !== undefined) {
+          if (this.pendingTileRef === null) {
+            this.pendingTileRef = currentTile;
+          }
+          return;
+        }
         this.ghostResolved = true;
         this.resolvedGhostTile = tileRef;
+        const rangeWarning = this.syncRangeWarning(currentTile);
         this.handleBuildablesResponse(
           b,
           tileRef,
@@ -712,6 +884,7 @@ export class BuildPreviewController implements Controller {
       this.ghostResolved = false;
       this.resolvedGhostTile = undefined;
       this.lastGhostData = null;
+      this.resetRangeWarningCache();
       this.view.updateGhostPreview(null);
       this.clearNukeTrajectory();
       return;
@@ -720,12 +893,11 @@ export class BuildPreviewController implements Controller {
     if (this.isQueryInFlight) return;
 
     this.isQueryInFlight = true;
-    const { tileRef, trajectoryTileRef, rangeWarning } =
-      this.resolveGhostTarget();
+    const { tileRef, trajectoryTileRef } = this.resolveGhostTarget();
     this.lastQueriedTileRef = tileRef;
 
     const seq = ++this.querySeq;
-    this.dispatchBuildablesQuery(seq, tileRef, rangeWarning, trajectoryTileRef);
+    this.dispatchBuildablesQuery(seq, tileRef, trajectoryTileRef);
   }
 
   /**
@@ -744,13 +916,15 @@ export class BuildPreviewController implements Controller {
       this.lastGhostData = null;
       this.prevGhostDataRef = null;
       this.renderedGhostBuffer = null;
+      this.resetRangeWarningCache();
+      this.resetRenderedWarningState();
       this.view.updateGhostPreview(null);
     } else {
       this.lastGhostData = data;
     }
     // The trajectory target is tracked separately from the ghost tile:
     // impassable terrain voids the ghost but still gets a trajectory arc.
-    this.updateNukeTrajectoryPreview(trajectoryTileRef);
+    this.updateNukeTrajectoryPreview(trajectoryTileRef, rangeWarning);
   }
 
   /**
@@ -770,10 +944,15 @@ export class BuildPreviewController implements Controller {
     myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
     bestSilo: NonNullable<ReturnType<typeof findBestSilo>>,
     tileRef: TileRef,
+    rangeWarning: RangeWarning,
   ): NukeTrajectoryStatic {
     this.populateAlliesAndTeammates(myPlayer);
     const type = this.ghostUnit!.buildableUnit.type;
-    const betrayedIds = this.getBetrayedAllianceIds(type, tileRef);
+    const betrayedIds = this.getBetrayedAllianceIds(
+      type,
+      tileRef,
+      rangeWarning,
+    );
     const sams = collectThreateningSams(
       this.game,
       myPlayer,
@@ -790,7 +969,10 @@ export class BuildPreviewController implements Controller {
     };
   }
 
-  private updateNukeTrajectoryPreview(tileRef: TileRef | undefined): void {
+  private updateNukeTrajectoryPreview(
+    tileRef: TileRef | undefined,
+    rangeWarning: RangeWarning,
+  ): void {
     const myPlayer = this.game.myPlayer();
     if (!this.canShowNukeTrajectory(tileRef) || !myPlayer) {
       this.clearNukeTrajectory();
@@ -806,7 +988,12 @@ export class BuildPreviewController implements Controller {
       this.clearNukeTrajectory();
       return;
     }
-    const next = this.buildTrajectoryStatic(myPlayer, bestSilo, tileRef!);
+    const next = this.buildTrajectoryStatic(
+      myPlayer,
+      bestSilo,
+      tileRef!,
+      rangeWarning,
+    );
     if (!isTrajectoryEqual(this.nukeTrajectoryStatic, next)) {
       this.nukeTrajectoryStatic = next;
     }
@@ -826,13 +1013,19 @@ export class BuildPreviewController implements Controller {
   private getBetrayedAllianceIds(
     unitType: UnitType,
     targetTile: TileRef,
+    rangeWarning: RangeWarning,
   ): ReadonlySet<number> {
-    if (this.allyIds.size === 0) return EMPTY_ID_SET;
+    if (
+      this.allyIds.size === 0 ||
+      (targetTile === this.lastWarningTileRef && rangeWarning === "none")
+    ) {
+      return EMPTY_ID_SET;
+    }
     return listNukeBreakAlliance({
       game: this.game,
       targetTile,
       magnitude: this.game.config().nukeMagnitudes(unitType),
-      threshold: this.game.config().nukeAllianceBreakThreshold(),
+      threshold: this.game.config().nukeAllianceBreakThreshold(unitType),
     });
   }
 
@@ -878,7 +1071,7 @@ export class BuildPreviewController implements Controller {
   }
 
   private resolveGhostAffordability(
-    myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
+    myPlayer: ReturnType<GameView["myPlayer"]>,
     u: BuildableUnit,
   ): { cost: number; multiplier: number; canAfford: boolean } {
     const isNuke = u.type === UnitType.AtomBomb;
@@ -887,6 +1080,10 @@ export class BuildPreviewController implements Controller {
         ? (this.uiState.upgradeMultiplier ?? 1)
         : 1;
     const cost = bulkCost(u, multiplier);
+    // Spectators and dead players only preview: nothing is affordable.
+    if (!myPlayer?.isAlive()) {
+      return { cost: Number(cost), multiplier, canAfford: false };
+    }
     let canAfford = myPlayer.gold() >= cost;
     if (isNuke) {
       canAfford &&= myPlayer.readyMissileCount() >= multiplier;
@@ -918,7 +1115,6 @@ export class BuildPreviewController implements Controller {
   ): GhostPreviewData | null {
     if (!this.ghostUnit || tileRef === undefined) return null;
     const myPlayer = this.game.myPlayer();
-    if (!myPlayer) return null;
 
     const u = this.effectiveBuildableUnit();
     if (!u) return null;
@@ -958,7 +1154,8 @@ export class BuildPreviewController implements Controller {
       ghostRailPaths: u.canUpgrade === false ? u.ghostRailPaths : [],
       overlappingRailroads:
         u.canUpgrade === false ? u.overlappingRailroads : [],
-      ownerID: myPlayer.smallID(),
+      // A spectator's ghost takes the same 0 id as the renderer's local player.
+      ownerID: myPlayer?.smallID() ?? 0,
       upgradeTargetTile,
       rangeRadius,
       rangeWarning,
@@ -992,23 +1189,37 @@ export class BuildPreviewController implements Controller {
 
   private requestConfirmStructure(
     e: MouseUpEvent,
-    cancelOnInvalid = false,
+    endsPlacement = false,
+    overrideTile?: TileRef,
   ): void {
     this.syncGhostState();
     if (!this.ghostUnit) return;
     const ghostType = this.ghostUnit.buildableUnit.type;
-    const shouldCancelOnInvalid = cancelOnInvalid && Structures.has(ghostType);
     this.mousePos.x = e.x;
     this.mousePos.y = e.y;
-    const position = this.transformHandler.screenToWorldCoordinates(e.x, e.y);
-    // A release just outside the map has no tile to validate or build on.
-    if (!this.game.isValidCoord(position.x, position.y)) return;
-    const tile = this.game.ref(position.x, position.y);
+    let tile: TileRef;
+    if (overrideTile !== undefined) {
+      tile = overrideTile;
+    } else {
+      const position = this.transformHandler.screenToWorldCoordinates(e.x, e.y);
+      // A release just outside the map has no tile to validate or build on.
+      if (!this.game.isValidCoord(position.x, position.y)) {
+        if (endsPlacement) this.removeGhostStructure();
+        return;
+      }
+      tile = this.game.ref(position.x, position.y);
+    }
     if (this.game.isImpassable && this.game.isImpassable(tile)) {
-      if (shouldCancelOnInvalid) this.removeGhostStructure();
+      if (endsPlacement) this.removeGhostStructure();
       return;
     }
     const preventStacking = !!this.uiState.preventStacking;
+    const allowBetrayal = this.computeClickAllowBetrayal(
+      ghostType,
+      tile,
+      e.x,
+      e.y,
+    );
     if (
       this.pendingConfirmations.length === 0 &&
       this.ghostResolved &&
@@ -1016,8 +1227,14 @@ export class BuildPreviewController implements Controller {
     ) {
       const unit = this.effectiveBuildableUnit(preventStacking);
       if (unit && this.isGhostReadyForConfirm(preventStacking)) {
-        this.createStructure(tile, preventStacking, unit);
-      } else if (shouldCancelOnInvalid) {
+        this.createStructure(
+          tile,
+          preventStacking,
+          unit,
+          endsPlacement,
+          allowBetrayal,
+        );
+      } else if (endsPlacement) {
         this.removeGhostStructure();
       }
       return;
@@ -1027,7 +1244,8 @@ export class BuildPreviewController implements Controller {
       ghostType,
       preventStacking,
       ghostGeneration: this.ghostGeneration,
-      cancelOnInvalid: shouldCancelOnInvalid,
+      endsPlacement,
+      ...(allowBetrayal !== undefined ? { allowBetrayal } : {}),
     });
     this.processPendingConfirmations();
   }
@@ -1045,7 +1263,10 @@ export class BuildPreviewController implements Controller {
 
     const player = this.game.myPlayer();
     if (!player?.buildables) {
+      // A spectator can't build: drop the queue, and the preview with it
+      // when the tap was meant to end placement.
       this.pendingConfirmations.length = 0;
+      if (confirmation.endsPlacement) this.removeGhostStructure();
       return;
     }
 
@@ -1082,7 +1303,7 @@ export class BuildPreviewController implements Controller {
           !this.isBuildableUnitReady(unit, confirmation.preventStacking)
         ) {
           this.pendingConfirmations.splice(0, batchSize);
-          if (confirmation.cancelOnInvalid) {
+          if (confirmation.endsPlacement) {
             this.removeGhostStructure();
           }
           return;
@@ -1100,6 +1321,8 @@ export class BuildPreviewController implements Controller {
             confirmation.tile,
             confirmation.preventStacking,
             unit,
+            confirmation.endsPlacement,
+            confirmation.allowBetrayal,
           );
         }
       })
@@ -1131,7 +1354,8 @@ export class BuildPreviewController implements Controller {
         pending.ghostType !== confirmation.ghostType ||
         pending.preventStacking !== confirmation.preventStacking ||
         pending.ghostGeneration !== confirmation.ghostGeneration ||
-        pending.cancelOnInvalid !== confirmation.cancelOnInvalid
+        pending.endsPlacement !== confirmation.endsPlacement ||
+        pending.allowBetrayal !== confirmation.allowBetrayal
       ) {
         break;
       }
@@ -1156,10 +1380,51 @@ export class BuildPreviewController implements Controller {
     );
   }
 
+  private isWithinClickJitter(
+    clickX: number,
+    clickY: number,
+    renderedPos: { x: number; y: number } | null,
+  ): boolean {
+    return (
+      renderedPos !== null &&
+      Math.hypot(clickX - renderedPos.x, clickY - renderedPos.y) <=
+        CLICK_JITTER_TOLERANCE_PX
+    );
+  }
+
+  private computeClickAllowBetrayal(
+    unitType: UnitType,
+    targetTile: TileRef,
+    clickX: number,
+    clickY: number,
+  ): boolean | undefined {
+    if (this.isNukeWithRangeWarning(unitType)) {
+      if (
+        this.lastGhostData === null ||
+        this.renderedWarning !== "traitor" ||
+        this.renderedWarningUnitType !== unitType
+      ) {
+        return false;
+      }
+      return (
+        targetTile === this.renderedWarningTileRef ||
+        (this.isWithinClickJitter(
+          clickX,
+          clickY,
+          this.renderedWarningScreenPos,
+        ) &&
+          this.checkRangeWarning(targetTile) === "traitor")
+      );
+    }
+    return undefined;
+  }
+
   private createStructure(
     targetTile: TileRef,
     preventStacking = this.uiState.preventStacking,
     validatedUnit?: BuildableUnit,
+    endsPlacement = false,
+    allowBetrayal?: boolean,
   ) {
     const unit = this.effectiveBuildableUnit(preventStacking, validatedUnit);
     if (!unit || (unit.canBuild === false && unit.canUpgrade === false)) return;
@@ -1174,8 +1439,23 @@ export class BuildPreviewController implements Controller {
       this.removeGhostStructure();
     } else if (unit.canBuild !== false) {
       const unitType = unit.type;
+      const resolvedAllowBetrayal =
+        allowBetrayal ??
+        this.computeClickAllowBetrayal(
+          unitType,
+          targetTile,
+          this.mousePos.x,
+          this.mousePos.y,
+        );
 
-      if (this.shouldBlockRecentAllyNuke(targetTile, unitType)) {
+      if (
+        this.shouldBlockRecentAllyNuke(
+          targetTile,
+          unitType,
+          resolvedAllowBetrayal,
+        )
+      ) {
+        if (endsPlacement) this.removeGhostStructure();
         return;
       }
 
@@ -1190,9 +1470,10 @@ export class BuildPreviewController implements Controller {
           targetTile,
           rocketDirectionUp,
           isNuke ? this.uiState.upgradeMultiplier || 1 : undefined,
+          resolvedAllowBetrayal,
         ),
       );
-      if (!shouldPreserveGhostAfterBuild(unitType)) {
+      if (endsPlacement || !shouldPreserveGhostAfterBuild(unitType)) {
         this.removeGhostStructure();
       }
     } else {
@@ -1203,6 +1484,7 @@ export class BuildPreviewController implements Controller {
   private shouldBlockRecentAllyNuke(
     tile: TileRef,
     unitType: UnitType,
+    allowBetrayal?: boolean,
   ): boolean {
     const duration = this.userSettings.nukeAllianceSafetyDuration();
     if (
@@ -1224,7 +1506,10 @@ export class BuildPreviewController implements Controller {
         !this.usedSafetyAllies.has(a.id) &&
         currentTick - a.createdAt <= duration
       ) {
-        freshAllies.set(this.game.player(a.other).smallID(), a.id);
+        const other = this.game.player(a.other);
+        if (!other.isTraitor() && !other.isDisconnected()) {
+          freshAllies.set(other.smallID(), a.id);
+        }
       }
     }
     if (freshAllies.size === 0) return false;
@@ -1236,23 +1521,22 @@ export class BuildPreviewController implements Controller {
             game: this.game,
             targetTile: tile,
             magnitude: this.game.config().nukeMagnitudes(unitType),
-            threshold: this.game.config().nukeAllianceBreakThreshold(),
+            threshold: this.game.config().nukeAllianceBreakThreshold(unitType),
           });
 
     let blocked = false;
     for (const smallId of broken) {
       const allianceId = freshAllies.get(smallId);
       if (allianceId !== undefined) {
-        this.usedSafetyAllies.add(allianceId);
+        if (allowBetrayal !== false) {
+          this.usedSafetyAllies.add(allianceId);
+        }
         blocked = true;
       }
     }
 
     if (blocked) {
-      this.view.triggerBlockedFlash(
-        this.game.x(tile) + 0.5,
-        this.game.y(tile) + 0.5,
-      );
+      this.view.triggerBlockedFlash(this.game.x(tile), this.game.y(tile));
     }
     return blocked;
   }
@@ -1285,9 +1569,12 @@ export class BuildPreviewController implements Controller {
     if (this.touchPreviewTile !== null && this.isNearTouchPreview(e.x, e.y)) {
       const preview = this.touchPreviewScreenPosition();
       if (preview !== null) {
+        // A tap on an invalid structure drops it; nukes and boats stay.
         this.requestConfirmStructure(
           new MouseUpEvent(preview.x, preview.y),
-          true,
+          this.ghostUnit !== null &&
+            Structures.has(this.ghostUnit.buildableUnit.type),
+          this.touchConfirmTile(),
         );
       }
       return;
@@ -1296,23 +1583,36 @@ export class BuildPreviewController implements Controller {
     this.moveTouchPreview(e.x, e.y);
   }
 
-  private moveTouchPreview(x: number, y: number): void {
+  private moveTouchPreview(x: number, y: number, dragged = false): void {
     this.touchPlacementMode = true;
+    this.touchPreviewDragged = dragged;
     if (this.syncGhostState()) return;
     if (!this.ghostUnit) {
       this.touchPlacementMode = false;
       return;
     }
-    const tile = this.transformHandler.screenToWorldCoordinates(x, y);
-    if (!this.game.isValidCoord(tile.x, tile.y)) return;
+    const point = this.transformHandler.screenToWorldCoordinatesFloat(x, y);
+    const tile = { x: Math.floor(point.x), y: Math.floor(point.y) };
+    if (!this.game.isValidCoord(tile.x, tile.y)) {
+      // A drag past the map's edge leaves no tile under the ghost: hide it,
+      // so letting go there drops the unit instead of building on the last
+      // tile it crossed.
+      if (dragged && this.touchPreviewTile !== null) {
+        this.touchPreviewTile = null;
+        this.touchPreviewPoint = null;
+        this.renderGhost();
+      }
+      return;
+    }
     const next = this.game.ref(tile.x, tile.y);
+    this.touchPreviewPoint = point;
     if (next !== this.touchPreviewTile) {
       this.ghostResolved = false;
       this.resolvedGhostTile = undefined;
       if (!this.isQueryInFlight) {
         this.lastQueriedTileRef = undefined;
       }
-      if (this.lastGhostData !== null) {
+      if (this.lastGhostData !== null && !dragged) {
         this.lastGhostData = {
           ...this.lastGhostData,
           canBuild: false,
@@ -1351,24 +1651,48 @@ export class BuildPreviewController implements Controller {
     );
   }
 
+  /**
+   * The tile a touch confirmation builds on: the tile the ghost is shown on.
+   * A snapped preview (buildings only) shows on its placement tile, which the
+   * player may still own after losing the touched tile; anything else,
+   * including every nuke, uses the touched tile.
+   */
+  private touchConfirmTile(): TileRef | undefined {
+    if (this.touchPreviewTile === null) return undefined;
+    const ghost = this.lastGhostData;
+    return ghost?.snapToPlacement === true
+      ? this.game.ref(ghost.tileX, ghost.tileY)
+      : this.touchPreviewTile;
+  }
+
   private touchPreviewScreenPosition(): { x: number; y: number } | null {
     if (this.touchPreviewTile === null) return null;
-    const renderTile =
+    const point =
       this.lastGhostData?.snapToPlacement === true
-        ? new Cell(
-            this.lastGhostData.tileX + 0.5,
-            this.lastGhostData.tileY + 0.5,
-          )
-        : new Cell(
-            this.game.x(this.touchPreviewTile) + 0.5,
-            this.game.y(this.touchPreviewTile) + 0.5,
-          );
-    return this.transformHandler.worldToScreenCoordinates(renderTile);
+        ? {
+            x: this.lastGhostData.tileX + 0.5,
+            y: this.lastGhostData.tileY + 0.5,
+          }
+        : this.touchPreviewWorld(this.touchPreviewTile);
+    return this.transformHandler.worldToScreenCoordinates(
+      new Cell(point.x, point.y),
+    );
+  }
+
+  /** The touch point in the preview tile, or its center if it's elsewhere. */
+  private touchPreviewWorld(tile: TileRef): { x: number; y: number } {
+    const point = this.touchPreviewPoint;
+    if (
+      point !== null &&
+      this.game.ref(Math.floor(point.x), Math.floor(point.y)) === tile
+    ) {
+      return point;
+    }
+    return { x: this.game.x(tile) + 0.5, y: this.game.y(tile) + 0.5 };
   }
 
   private createGhostStructure(type: PlayerBuildableUnitType | null) {
     if (type === null) return;
-    if (this.game.myPlayer() === null) return;
     this.ghostResolved = false;
     this.resolvedGhostTile = undefined;
     this.resetCursorCaches();

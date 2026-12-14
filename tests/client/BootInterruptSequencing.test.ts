@@ -112,6 +112,8 @@ describe("boot sequencing against a real <username-input>", () => {
       markMessageSeen: () => {},
       openSteamSkinDrop: async () => "dismiss",
       equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => Date.now(),
     };
     const player = userMe.player;
@@ -133,6 +135,8 @@ describe("boot sequencing against a real <username-input>", () => {
       reportThanksStringsReady: true,
       steamSkinDropDue: false,
       steamSkinDropStringsReady: true,
+      promotionsPromptDue: false,
+      promotionsPromptStringsReady: true,
       giftEndingDue: false,
       giftEndingStringsReady: true,
       renewalPushedDue: false,
@@ -269,6 +273,8 @@ describe("the Steam skin drop in the boot sequence", () => {
           renewalPushedStringsReady: true,
           steamSkinDropDue: steamSkinDropDueThisLaunch("me", drop.notice),
           steamSkinDropStringsReady: true,
+          promotionsPromptDue: false,
+          promotionsPromptStringsReady: true,
         },
         () =>
           steamSkinDropWhenClean(
@@ -306,6 +312,8 @@ describe("the Steam skin drop in the boot sequence", () => {
           return "dismiss";
         },
         equipCosmetic: () => {},
+        markPromotionsPromptSeen: () => {},
+        setHidePromotions: () => {},
         now: () => Date.now(),
       },
     );

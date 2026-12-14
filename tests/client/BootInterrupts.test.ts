@@ -17,7 +17,9 @@ import {
   renewalPushedOf,
   renewalPushedStringsReady,
   giftEndingStringsReady,
+  promotionsPromptDueThisLaunch,
   reportThanksDueThisLaunch,
+  resetPromotionsPromptForTest,
   reportThanksStringsReady,
   resetRenewalPushedForTest,
   resetReportThanksForTest,
@@ -67,6 +69,8 @@ function boot(
     reportThanksStringsReady: true,
     steamSkinDropDue: false,
     steamSkinDropStringsReady: true,
+    promotionsPromptDue: false,
+    promotionsPromptStringsReady: true,
     giftEndingDue: false,
     giftEndingStringsReady: true,
     renewalPushedDue: false,
@@ -463,6 +467,8 @@ describe("runBootInterrupt", () => {
       markMessageSeen: () => {},
       openSteamSkinDrop: async () => "dismiss",
       equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => now,
       ...overrides,
     };
@@ -817,6 +823,8 @@ describe("an unready claim prompt yields the boot rather than eating it", () => 
     reportThanksStringsReady: false,
     steamSkinDropDue: false,
     steamSkinDropStringsReady: true,
+    promotionsPromptDue: false,
+    promotionsPromptStringsReady: true,
     giftEndingDue: false,
     giftEndingStringsReady: false,
     renewalPushedDue: false,
@@ -860,6 +868,8 @@ describe("an unready claim prompt yields the boot rather than eating it", () => 
         markMessageSeen: () => {},
         openSteamSkinDrop: async () => "dismiss",
         equipCosmetic: () => {},
+        markPromotionsPromptSeen: () => {},
+        setHidePromotions: () => {},
         now: () => 1_757_000_000_000,
       },
     );
@@ -983,6 +993,8 @@ describe("running the Steam grant notices", () => {
       markMessageSeen: () => {},
       openSteamSkinDrop: async () => "dismiss",
       equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => now,
     };
     return { base, calls };
@@ -1180,6 +1192,8 @@ describe("an interrupt the player never answered", () => {
       markMessageSeen: () => {},
       openSteamSkinDrop: async () => "dismiss",
       equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => now,
     };
     return { base, calls, settle: open.settle };
@@ -1204,6 +1218,20 @@ describe("an interrupt the player never answered", () => {
         interrupt,
       ).toBe(1);
     }
+  });
+
+  it("leaves the promotions prompt unseen while its dialog is open", async () => {
+    const { base, calls, settle } = ports();
+    const marked: string[] = [];
+    base.markPromotionsPromptSeen = () => marked.push("seen");
+    base.setHidePromotions = (hide) => marked.push(`hide ${hide}`);
+    const running = runBootInterrupt("promotions-prompt", context, base);
+    await Promise.resolve();
+    expect(calls.opened).toBe(1);
+    expect(marked).toEqual([]);
+    settle();
+    await running;
+    expect(marked).toEqual(["seen", "hide true"]);
   });
 
   // The lapse notice marks the sign-off shown from inside a re-run's dispatch,
@@ -1342,6 +1370,8 @@ describe("running the report thank-you", () => {
         markMessageSeen: () => {},
         openSteamSkinDrop: async () => "dismiss",
         equipCosmetic: () => {},
+        markPromotionsPromptSeen: () => {},
+        setHidePromotions: () => {},
         now: () => 1_757_000_000_000,
       },
     );
@@ -1383,6 +1413,8 @@ describe("running the report thank-you", () => {
         markMessageSeen: (kind) => events.push(`seen ${kind}`),
         openSteamSkinDrop: async () => "dismiss",
         equipCosmetic: () => {},
+        markPromotionsPromptSeen: () => {},
+        setHidePromotions: () => {},
         now: () => 1_757_000_000_000,
       },
     );
@@ -1432,6 +1464,8 @@ describe("steam-skin-drop", () => {
         return answer;
       },
       equipCosmetic: (r) => events.push(`equip ${r.key}`),
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => 0,
     };
     return { base, events };
@@ -1447,6 +1481,14 @@ describe("steam-skin-drop", () => {
     );
     expect(nextBootInterrupt(boot({ ...due, lapseNoticeDue: true }))).toBe(
       "lapse-notice",
+    );
+  });
+
+  it("ranks above the promotions prompt, which keeps for the next launch", () => {
+    const due = { steamSkinDropDue: true, promotionsPromptDue: true };
+    expect(nextBootInterrupt(boot(due))).toBe("steam-skin-drop");
+    expect(nextBootInterrupt(boot({ ...due, steamSkinDropDue: false }))).toBe(
+      "promotions-prompt",
     );
   });
 
@@ -1557,6 +1599,8 @@ function quietPorts(overrides: Partial<BootInterruptPorts> = {}) {
     markMessageSeen: (kind) => calls.seen.push(kind),
     openSteamSkinDrop: async () => "abandoned",
     equipCosmetic: () => {},
+    markPromotionsPromptSeen: () => {},
+    setHidePromotions: () => {},
     now: () => 1_757_000_000_000,
     ...overrides,
   };
@@ -1848,5 +1892,103 @@ describe("the renewal notice", () => {
     expect(calls.alerted[0].body).toBe(
       `t(${BOOT_INTERRUPT_KEYS.renewalPushedGift}) t(${BOOT_INTERRUPT_KEYS.renewalPushedRunsUntil})`,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// "Hide OpenFront promotions?" — the one-time Steam prompt
+// ---------------------------------------------------------------------------
+
+describe("promotions prompt", () => {
+  const steamBoot = (overrides: Partial<BootInterruptInputs> = {}) =>
+    boot({
+      // Nothing else wants this boot.
+      claimPromptDue: false,
+      promotionsPromptDue: true,
+      ...overrides,
+    });
+
+  it("takes a boot nothing else wants", () => {
+    expect(nextBootInterrupt(steamBoot())).toBe("promotions-prompt");
+  });
+
+  it("goes ahead of rewards, which would otherwise starve it", () => {
+    expect(nextBootInterrupt(steamBoot({ rewardCount: 2 }))).toBe(
+      "promotions-prompt",
+    );
+  });
+
+  it("yields to anything with more riding on it", () => {
+    expect(nextBootInterrupt(steamBoot({ lapseNoticeDue: true }))).toBe(
+      "lapse-notice",
+    );
+    expect(
+      nextBootInterrupt(
+        steamBoot({ grantEndedDue: true, grantStringsReady: true }),
+      ),
+    ).toBe("grant-ended");
+  });
+
+  it("never over a deep link, and never without its strings", () => {
+    expect(nextBootInterrupt(steamBoot({ cleanHomepage: false }))).toBeNull();
+    expect(
+      nextBootInterrupt(
+        steamBoot({ promotionsPromptStringsReady: false, rewardCount: 1 }),
+      ),
+    ).toBe("rewards");
+  });
+
+  function promoPorts(answer: boolean) {
+    const events: string[] = [];
+    const { ports } = quietPorts({
+      confirm: async (body, heading, confirmText, cancelText) => {
+        events.push(`confirm ${body}|${heading}|${confirmText}|${cancelText}`);
+        return answer;
+      },
+      markPromotionsPromptSeen: () => events.push("seen"),
+      setHidePromotions: (hide) => events.push(`hide ${hide}`),
+    });
+    return { ports, events };
+  }
+  const context = {
+    claimStore: {},
+    grantStore: {},
+    publicId: "me",
+    steamNotice: null,
+    renewalPushed: null,
+  };
+
+  it("asks, records itself once answered, then hides on yes", async () => {
+    const { ports, events } = promoPorts(true);
+    await runBootInterrupt("promotions-prompt", context, ports);
+    expect(events).toEqual([
+      "confirm t(promotions_prompt.body)|t(promotions_prompt.heading)|" +
+        "t(promotions_prompt.hide)|t(promotions_prompt.keep)",
+      "seen",
+      "hide true",
+    ]);
+  });
+
+  it("waits for the next launch once another interrupt had this one", async () => {
+    resetPromotionsPromptForTest();
+    expect(promotionsPromptDueThisLaunch(true)).toBe(true);
+    // Its own showing doesn't count against it.
+    await runBootInterrupt(
+      "promotions-prompt",
+      context,
+      promoPorts(false).ports,
+    );
+    expect(promotionsPromptDueThisLaunch(true)).toBe(true);
+    // Another dialog does: a later /users/@me re-read must not offer it.
+    await runBootInterrupt("rewards", context, quietPorts().ports);
+    expect(promotionsPromptDueThisLaunch(true)).toBe(false);
+    expect(promotionsPromptDueThisLaunch(false)).toBe(false);
+    resetPromotionsPromptForTest();
+  });
+
+  it("a no is still an answer: recorded, nothing changed", async () => {
+    const { ports, events } = promoPorts(false);
+    await runBootInterrupt("promotions-prompt", context, ports);
+    expect(events).toEqual([expect.stringMatching(/^confirm /), "seen"]);
   });
 });

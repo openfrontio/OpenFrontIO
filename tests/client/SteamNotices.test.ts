@@ -393,6 +393,8 @@ describe("the steam-notice boot interrupt", () => {
       reportThanksStringsReady: true,
       steamSkinDropDue: false,
       steamSkinDropStringsReady: true,
+      promotionsPromptDue: false,
+      promotionsPromptStringsReady: true,
       giftEndingDue: false,
       giftEndingStringsReady: true,
       renewalPushedDue: false,
@@ -458,6 +460,8 @@ describe("the steam-notice boot interrupt", () => {
       markMessageSeen: () => {},
       openSteamSkinDrop: async () => "dismiss",
       equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => NOW,
     };
     return { base, calls };

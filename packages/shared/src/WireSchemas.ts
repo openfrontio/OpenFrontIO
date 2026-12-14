@@ -1,4 +1,4 @@
-import { GameMapSize, GameMapType } from "@openfront/engine-api/game/GameTypes";
+import { GameMapSize } from "@openfront/engine-api/game/GameTypes";
 import {
   ArchivedPlayerStatsSchema,
   PlayerStatsSchema,
@@ -13,7 +13,7 @@ import {
   PatternDataSchema,
 } from "./CosmeticSchemas";
 import type { GameEvent } from "./EventBus";
-import { mapPlayerCounts } from "./MapPlayerCounts";
+import { PlayerCardSchema } from "./PlayerCardSchemas";
 
 import {
   AllPlayersStatsSchema,
@@ -26,6 +26,7 @@ import {
   JoinUsernameSchema,
   MappedID,
   PlayerSchema,
+  ScenarioVersionSchema,
   TurnSchema,
   UsernameSchema,
   WinnerSchema,
@@ -174,17 +175,7 @@ export const MIN_HOSTED_LOBBY_AUTO_START_MS = 60 * 1000;
 
 export const MIN_HOSTED_LOBBY_PLAYERS = 10;
 
-// The most players a host may cap a listed lobby at: the biggest public lobby
-// the map gets (a quarter of that on a compact map, as MapPlaylist does), but
-// never below MIN_HOSTED_LOBBY_PLAYERS so every map can be listed.
-export function hostedLobbyMaxPlayers(
-  landTiles: number,
-  isCompact: boolean,
-): number {
-  const [largest] = mapPlayerCounts(landTiles);
-  const max = isCompact ? Math.floor(largest * 0.25) : largest;
-  return Math.max(MIN_HOSTED_LOBBY_PLAYERS, max);
-}
+export const MAX_HOSTED_LOBBY_PLAYERS = 500;
 
 // A listed lobby this close to its auto-start can no longer be queued, so a
 // host can't pay for a queue spot the lobby starts before it reaches.
@@ -219,7 +210,6 @@ export const ClientInfoSchema = z.object({
   clientID: z.string(),
   username: UsernameSchema,
   clanTag: ClanTagSchema,
-  friends: z.array(z.string()).optional(),
   // Plays under their server-validated account name (blue check in the
   // lobby list). Never set on anonymized entries — the badge vouches for
   // the exact display name.
@@ -227,9 +217,9 @@ export const ClientInfoSchema = z.object({
   // Watching rather than playing. Listed like anyone else — a spectator sees the
   // lobby exactly as a player does — but not in the simulation.
   spectator: z.boolean().optional(),
-  // Server-pinned team slot for matchmade team games, so the lobby's team
-  // preview can honour the pins instead of re-deriving teams that the server
-  // will overrule at start. Absent when the game isn't matchmade.
+  // Server-assigned team slot: matchmade pins in all modes, plus server-computed
+  // preview teams in non-anonymized Team lobbies so every viewer's preview matches
+  // start(). Absent in FFA, HumansVsNations, and non-matchmade anonymized lobbies.
   teamIndex: zb.uint().optional(),
   // Signed-in players' level, for the badge next to their name: level,
   // prestige and legend packed into one varint by packLevelBadge
@@ -239,13 +229,26 @@ export const ClientInfoSchema = z.object({
   // from themselves: their own client draws its own badge from its local
   // /users/@me instead), when the API has progression off or the lookup
   // failed, and on anonymized entries (a badge beside an anonymous name would
-  // point out the veterans). Must stay the LAST field: its one presence
-  // bit is the eighth and last bit of this object's one-byte header, so an
-  // entry without it encodes byte-identically to one from before it existed,
-  // and a pre-badge frame still decodes. Another field here would need a
-  // second header byte. No range check here on purpose: one bad value must
-  // not fail the whole roster's parse, so unpackLevelBadge drops it instead.
+  // point out the veterans). Its presence bit is the seventh bit of the
+  // one-byte header. No range check here on purpose: one bad value must not
+  // fail the whole roster's parse, so unpackLevelBadge drops it instead.
   levelBadge: zb.uint().optional(),
+  // The equipped player card background's cosmetic NAME (a key of the
+  // catalogue's cardBackgrounds); the client resolves the image from its own
+  // catalogue and shows it, still, behind the lobby name tag. Stamped by the
+  // game server from the card it resolved at join (resolveCard, from the same
+  // /users/@me lookup as levelBadge), never taken from the client: only for a
+  // player who owns the card AND that background. Display-only. Absent for
+  // guests, players without the card or a background, when the catalogue was
+  // unavailable at join, and on anonymized entries (the background would
+  // identify the player behind the anonymous name).
+  //
+  // Header layout: levelBadge takes the seventh bit (bit 6) and this field
+  // takes the eighth and last bit (bit 7) of the one-byte presence header.
+  // Every peer runs the same build (no version byte; packages/zbin/README.md),
+  // so old frames need not decode. Any further optional field will spill into
+  // a second header byte; tests/zbin/golden.test.ts pins the layout.
+  cardBackground: z.string().optional(),
 });
 
 export const GameInfoSchema = z.object({
@@ -272,6 +275,12 @@ export const GameInfoSchema = z.object({
   // Listed lobbies only: the host paid to put it in the public Special
   // queue, so the queue's countdown starts it.
   queued: z.boolean().optional(),
+  // Scheduled public lobbies only: the client who paid to boost the lobby to
+  // the front of its queue.
+  boostedBy: z.string().optional(),
+  // Scenario lobbies only: the published version the game starts from. The
+  // nations are assigned at start.
+  scenario: ScenarioVersionSchema.optional(),
 });
 
 // Browser-facing lobby info. Master/worker-internal fields (the creator hash
@@ -296,6 +305,11 @@ export const PublicGameInfoSchema = z.object({
   // than one the server scheduled, so the browser can label it Custom.
   // Featured lobbies are official events and never carry it.
   custom: z.boolean().optional(),
+  // A scheduled lobby a player paid to boost to the front of its queue.
+  boosted: z.boolean().optional(),
+  // A scenario lobby: the published version it starts from, so the browser
+  // can show the scenario's name and thumbnail instead of its Custom map.
+  scenario: ScenarioVersionSchema.optional(),
 });
 
 export const PublicGamesSchema = z.object({
@@ -344,6 +358,8 @@ export class LobbyInfoEvent implements GameEvent {
   constructor(
     public lobby: GameInfo,
     public myClientID: ClientID,
+    public myFriends: ClientID[] = [],
+    public clanOverflowBlocked: boolean = false,
   ) {}
 }
 
@@ -360,7 +376,6 @@ export interface ClientInfo {
   clientID: ClientID;
   username: string;
   clanTag: string | null;
-  friends?: ClientID[];
   // Plays under their server-validated account name (blue check). Never set
   // on anonymized entries.
   verified?: boolean;
@@ -372,6 +387,9 @@ export interface ClientInfo {
   // Server-stamped level for the name badge, packed (packLevelBadge); read it
   // with unpackLevelBadge. Display-only; never set on anonymized entries.
   levelBadge?: number;
+  // Server-stamped equipped card background (cosmetic name). Display-only;
+  // never set on anonymized entries.
+  cardBackground?: string;
 }
 
 export enum LogSeverity {
@@ -388,14 +406,9 @@ const JwtTokenSchema = z.jwt();
 
 const TokenSchema = z
   .string()
-  .refine(
-    (v) =>
-      PersistentIdSchema.safeParse(v).success ||
-      JwtTokenSchema.safeParse(v).success,
-    {
-      message: "Token must be a valid UUID or JWT",
-    },
-  );
+  .refine((v) => PersistentIdSchema.validate(v) || JwtTokenSchema.validate(v), {
+    message: "Token must be a valid UUID or JWT",
+  });
 
 export const FlagName = z
   .string()
@@ -409,6 +422,44 @@ export const FlagName = z
       message: "Invalid flag: must start with country: or flag:",
     },
   );
+
+export const ClientAnonymizeSchema = z.enum([
+  "default",
+  "hide_clan_tag",
+  "hide_card",
+  "hide_clan_tag_and_card",
+]);
+
+export type ClientAnonymize = z.infer<typeof ClientAnonymizeSchema>;
+
+export function encodeClientAnonymize(opts: {
+  hideClanTagInTeams: boolean;
+  hideCard: boolean;
+}): ClientAnonymize {
+  if (opts.hideClanTagInTeams && opts.hideCard) {
+    return "hide_clan_tag_and_card";
+  }
+  if (opts.hideClanTagInTeams) return "hide_clan_tag";
+  if (opts.hideCard) return "hide_card";
+  return "default";
+}
+
+export function parseClientAnonymize(anonymize: ClientAnonymize | undefined): {
+  anonymized: boolean;
+  hideClanTagInTeams: boolean;
+  hideCard: boolean;
+} {
+  if (anonymize === undefined) {
+    return { anonymized: false, hideClanTagInTeams: false, hideCard: false };
+  }
+  return {
+    anonymized: true,
+    hideClanTagInTeams:
+      anonymize === "hide_clan_tag" || anonymize === "hide_clan_tag_and_card",
+    hideCard:
+      anonymize === "hide_card" || anonymize === "hide_clan_tag_and_card",
+  };
+}
 
 // Refs contain cosmetics names, will be replaced by the actual
 // content in the server
@@ -427,6 +478,8 @@ export const PlayerCosmeticRefsSchema = z.object({
   // (resolveVerifiedJoin in src/server/Privilege.ts); the name is never
   // replaced and nothing sent here can mint a badge.
   verified: z.boolean().optional(),
+  // Client-side per-game anonymize flags (privacy toggle & options).
+  anonymize: ClientAnonymizeSchema.optional(),
 });
 
 export const FlagSchema = z.string();
@@ -484,6 +537,10 @@ export const WirePlayerSchema = z.object({
   clanTag,
   cosmetics: PlayerCosmeticsSchema.optional(),
   ...playerRest,
+  // The player's card, for card owners only, as this viewer may see it (left
+  // off where the player's name is hidden from the viewer). Last, so a frame
+  // or record from before it decodes unchanged.
+  card: PlayerCardSchema.optional(),
 });
 
 export const WireGameStartInfoSchema = GameStartInfoSchema.extend({
@@ -505,7 +562,8 @@ export const ServerPingMessageSchema = z.object({
 
 export const ServerPrestartMessageSchema = z.object({
   type: z.literal("prestart"),
-  gameMap: z.enum(GameMapType),
+  // Custom for a scenario lobby: its map comes with the bundle.
+  gameMap: GameConfigSchema.shape.gameMap,
   gameMapSize: z.enum(GameMapSize),
 });
 
@@ -565,6 +623,7 @@ export const ServerLobbyInfoMessageSchema = z.object({
   lobby: GameInfoSchema,
   // The clientID assigned to this connection by the server
   myClientID: ID,
+  myFriends: z.array(ID).optional(),
   // See GroupToken below. Deliberately a sibling of `lobby` rather than a
   // field of GameInfoSchema: gameInfo() is also the body of several HTTP
   // routes (Worker's /api/game/:id, the admin-bot routes, the lobby
@@ -572,6 +631,9 @@ export const ServerLobbyInfoMessageSchema = z.object({
   // the game id. On this message it only ever reaches a connected
   // participant of this game.
   groupToken: GroupToken.optional(),
+  // Per-recipient: true when this client is spectating due to clan overflow
+  // and cannot manually switch back to Play until a slot opens.
+  clanOverflowBlocked: z.boolean().optional(),
 });
 
 // Broadcast by a finished private game's server to every still-connected client
@@ -597,19 +659,21 @@ export const ServerRedirectMessageSchema = z.object({
   gameID: ID,
 });
 
-export const ServerMessageSchema = zb.discriminatedUnion("type", [
-  ServerTurnMessageSchema,
-  ServerPrestartMessageSchema,
-  ServerStartGameMessageSchema,
-  ServerPingMessageSchema,
-  ServerDesyncSchema,
-  ServerErrorSchema,
-  ServerLobbyInfoMessageSchema,
-  ServerNewLobbyMessageSchema,
-  ServerPongMessageSchema,
-  // Appended, never inserted: variant order is the wire tag (zbin/README.md).
-  ServerRedirectMessageSchema,
-]);
+export const ServerMessageSchema = zb.compile(
+  zb.discriminatedUnion("type", [
+    ServerTurnMessageSchema,
+    ServerPrestartMessageSchema,
+    ServerStartGameMessageSchema,
+    ServerPingMessageSchema,
+    ServerDesyncSchema,
+    ServerErrorSchema,
+    ServerLobbyInfoMessageSchema,
+    ServerNewLobbyMessageSchema,
+    ServerPongMessageSchema,
+    // Appended, never inserted: variant order is the wire tag (zbin/README.md).
+    ServerRedirectMessageSchema,
+  ]),
+);
 
 //
 // Client
@@ -697,10 +761,12 @@ export const ClientPingMessageSchema = z.object({
   sentAt: zb.uint(),
 });
 
-export const ClientIntentMessageSchema = z.object({
-  type: z.literal("intent"),
-  intent: IntentSchema,
-});
+export const ClientIntentMessageSchema = z.compile(
+  z.object({
+    type: z.literal("intent"),
+    intent: IntentSchema,
+  }),
+);
 
 // Where the client was distributed, as the client reports it. Unverified, so
 // fit for metric dimensions only; the signed provider="steam" claim is the
@@ -765,18 +831,20 @@ export const ClientSpectateMessageSchema = z.object({
   spectator: z.boolean(),
 });
 
-export const ClientMessageSchema = zb.discriminatedUnion("type", [
-  ClientSendWinnerSchema,
-  ClientSendLiveStatsSchema,
-  ClientPingMessageSchema,
-  ClientIntentMessageSchema,
-  ClientJoinMessageSchema,
-  ClientRejoinMessageSchema,
-  ClientLogMessageSchema,
-  ClientHashSchema,
-  ClientSpectateMessageSchema,
-  ClientReportMessageSchema,
-]);
+export const ClientMessageSchema = zb.compile(
+  zb.discriminatedUnion("type", [
+    ClientSendWinnerSchema,
+    ClientSendLiveStatsSchema,
+    ClientPingMessageSchema,
+    ClientIntentMessageSchema,
+    ClientJoinMessageSchema,
+    ClientRejoinMessageSchema,
+    ClientLogMessageSchema,
+    ClientHashSchema,
+    ClientSpectateMessageSchema,
+    ClientReportMessageSchema,
+  ]),
+);
 
 //
 // Records
@@ -848,6 +916,13 @@ export const AnalyticsRecordSchema = PartialAnalyticsRecordSchema.extend({
   // The site the server registered under (ClusterCheckin.registeredSite),
   // which blue/green share. Absent under local dev and on older records.
   site: z.string().optional(),
+  // When the server's deployment was last the live one as of the lobby's
+  // creation: the archive time if it was live then, else when the idle
+  // period the lobby opened in began (DeploymentActivity.ts). The API counts
+  // the game toward stats only if info.lobbyCreatedAt is no later than a
+  // short leeway after this, so a game opened on the idle blue/green colour
+  // earns nothing. Absent on client-archived singleplayer and older records.
+  lastActiveAt: z.number().optional(),
 });
 
 export type AnalyticsRecord = z.infer<typeof AnalyticsRecordSchema>;

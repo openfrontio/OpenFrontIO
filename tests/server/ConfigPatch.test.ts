@@ -8,7 +8,7 @@ import {
   Trios,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import { GameConfig } from "@openfront/engine-api/Schemas";
+import { GameConfig, GameConfigPatch } from "@openfront/engine-api/Schemas";
 import { describe, expect, it } from "vitest";
 import {
   applyGameConfigPatch,
@@ -40,6 +40,8 @@ const EDITABLE: { [K in keyof GameConfig]?: GameConfig[K] } = {
   anonymizeNames: true,
   nameReveals: ["c1000000"],
   nameRevealPublicIds: ["pub-b"],
+  disableClanTags: true,
+  crowdControl: true,
 };
 
 // `.nullable().optional()` in the schema: null clears, undefined leaves alone.
@@ -161,10 +163,19 @@ describe("applyGameConfigPatch", () => {
     expect(target.pool).toBeUndefined();
   });
 
+  it("round-trips disableClanTags for both true and false", () => {
+    const target = testGameConfig();
+    applyGameConfigPatch(target, { disableClanTags: true });
+    expect(target.disableClanTags).toBe(true);
+
+    applyGameConfigPatch(target, { disableClanTags: false });
+    expect(target.disableClanTags).toBe(false);
+  });
+
   it("ignores keys that are not part of GameConfig at all", () => {
     // e.g. the listing flag, which lives on the GameServer, not the config.
     const target = testGameConfig();
-    applyGameConfigPatch(target, { listed: true } as Partial<GameConfig>);
+    applyGameConfigPatch(target, { listed: true } as GameConfigPatch);
     expect("listed" in target).toBe(false);
   });
 });

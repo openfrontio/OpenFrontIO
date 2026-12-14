@@ -34,6 +34,10 @@ import {
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { andFN, manhattanDistFN } from "@openfront/engine-lib/game/GameMapImpl";
+import {
+  isSpawnImmune,
+  spawnImmunityBlocksAttack,
+} from "@openfront/engine-lib/game/SpawnImmunity";
 import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
@@ -199,6 +203,7 @@ export class PlayerImpl implements Player {
   private _spawnTile: TileRef | undefined;
   private _isDisconnected = false;
   private _disconnectSnapshot: DisconnectSnapshot | null = null;
+  private _playable = false;
 
   /**
    * Last PlayerUpdate emitted for this player on the worker→main channel.
@@ -416,6 +421,7 @@ export class PlayerImpl implements Player {
       betrayals: this._betrayalCount,
       lastDeleteUnitTick: this.lastDeleteUnitTick,
       isLobbyCreator: this.isLobbyCreator(),
+      playable: this._playable,
     };
   }
 
@@ -735,6 +741,14 @@ export class PlayerImpl implements Player {
 
   isLobbyCreator(): boolean {
     return this.playerInfo.isLobbyCreator;
+  }
+
+  playable(): boolean {
+    return this._playable;
+  }
+
+  setPlayable(playable: boolean): void {
+    this._playable = playable;
   }
 
   isAlive(): boolean {
@@ -1290,6 +1304,10 @@ export class PlayerImpl implements Player {
     return this._team;
   }
 
+  setTeam(team: Team | null): void {
+    this._team = team;
+  }
+
   isOnSameTeam(other: Player): boolean {
     if (other === this) {
       return false;
@@ -1343,6 +1361,10 @@ export class PlayerImpl implements Player {
 
   goldEarned(): Gold {
     return this._goldEarned;
+  }
+
+  setGold(gold: Gold): void {
+    this._gold = gold;
   }
 
   addGold(toAdd: Gold, tile?: TileRef): void {
@@ -1403,6 +1425,7 @@ export class PlayerImpl implements Player {
     type: T,
     spawnTile: TileRef,
     params: UnitParams<T>,
+    free = false,
   ): Unit {
     if (this.mg.config().isUnitDisabled(type)) {
       throw new Error(
@@ -1410,7 +1433,7 @@ export class PlayerImpl implements Player {
       );
     }
 
-    const cost = this.mg.unitInfo(type).cost(this.mg, this);
+    const cost = free ? 0n : this.mg.unitInfo(type).cost(this.mg, this);
     const b = new UnitImpl(
       type,
       this.mg,
@@ -1588,8 +1611,9 @@ export class PlayerImpl implements Player {
     unitType: UnitType,
     targetTile: TileRef,
     validTiles: TileRef[] | null = null,
+    free = false,
   ): TileRef | false {
-    if (!this.canBuildUnitType(unitType)) {
+    if (!this.canBuildUnitType(unitType, free ? 0n : null)) {
       return false;
     }
 
@@ -1905,24 +1929,17 @@ export class PlayerImpl implements Player {
   }
 
   public isImmune(): boolean {
-    if (this.type() === PlayerType.Human) {
-      return this.mg.isSpawnImmunityActive();
-    }
-    if (this.type() === PlayerType.Nation) {
-      return this.mg.isNationSpawnImmunityActive();
-    }
-    return false;
+    return isSpawnImmune(this, this.mg);
   }
 
   public canAttackPlayer(
     player: Player,
     treatAFKFriendly: boolean = false,
   ): boolean {
-    if (this.type() !== PlayerType.Human) {
-      // Only human attackers respect PVP immunity
-      return !this.isFriendly(player, treatAFKFriendly);
-    }
-    return !player.isImmune() && !this.isFriendly(player, treatAFKFriendly);
+    return (
+      !spawnImmunityBlocksAttack(this, player, this.mg) &&
+      !this.isFriendly(player, treatAFKFriendly)
+    );
   }
 
   public canAttack(tile: TileRef): boolean {
@@ -2021,6 +2038,7 @@ export class PlayerImpl implements Player {
       disconnectSnapshot: this._disconnectSnapshot
         ? { ...this._disconnectSnapshot }
         : null,
+      playable: this._playable,
       // Never assigned until the first PlayerExecution tick; keep that apart
       // from an explicit null.
       largestClusterBoundingBox: box
@@ -2098,6 +2116,7 @@ export class PlayerImpl implements Player {
     this._disconnectSnapshot = s.disconnectSnapshot
       ? { ...s.disconnectSnapshot }
       : null;
+    this._playable = s.playable;
     this.lastSentUpdate = undefined;
     const box = s.largestClusterBoundingBox;
     this.largestClusterBoundingBox = box
@@ -2113,7 +2132,11 @@ export class PlayerImpl implements Player {
 
 export const PlayerSnapshot = snapshotType({
   name: "Player",
-  version: 1,
+  version: 2,
+  migrations: {
+    // v1 had no scenario nations, so none was playable.
+    1: (d) => ({ ...d, playable: false }),
+  },
   schema: z.object({
     smallID: zInt(),
     info: PlayerInfoSchema,
@@ -2172,6 +2195,7 @@ export const PlayerSnapshot = snapshotType({
         wasAlive: z.boolean(),
       })
       .nullable(),
+    playable: z.boolean(),
     largestClusterBoundingBox: z
       .object({ minX: zInt(), minY: zInt(), maxX: zInt(), maxY: zInt() })
       .nullable()

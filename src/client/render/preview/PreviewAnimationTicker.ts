@@ -13,6 +13,7 @@ import {
   type SpiralParams,
   type SpiralRibbon,
 } from "../frame/SpiralTrails";
+import { MAX_EXPLOSION_DURATION_MS } from "../gl/passes/fx-pass";
 import { TrainType } from "../types";
 import type { UnitState } from "../types/Renderer";
 import {
@@ -84,6 +85,8 @@ const TICK_SEC = 0.1;
 const NUKE_FLIGHT_DURATION_SEC = 3.4;
 const SALVO_COUNT = 5;
 const SALVO_STAGGER_SEC = 0.1;
+/** A blast plays out in full before the cycle restarts, up to the FX limit. */
+const MAX_EXPLOSION_SEC = MAX_EXPLOSION_DURATION_MS / 1000;
 const MIRV_SEP_TIME_SEC = 2.0;
 const MIRV_FLIGHT_DURATION_SEC = 3.8;
 const BOAT_CYCLE_DURATION_SEC = 19.2;
@@ -121,9 +124,17 @@ export class PreviewAnimationTicker {
   private detonatedNukes = new Set<number>();
 
   constructor(
-    private readonly config: PreviewAnimationConfig,
+    private config: PreviewAnimationConfig,
     private readonly startTime = performance.now(),
   ) {}
+
+  /**
+   * Swap the spiral settings without restarting: the clock and the
+   * detonation state carry on, so a trail in flight keeps flying.
+   */
+  setSpiralParams(spiralParams: SpiralParams | null): void {
+    this.config = { ...this.config, spiralParams };
+  }
 
   private getNukeCycleDuration(): number {
     const expDur = this.config.explosionDurationSec ?? 3.5;
@@ -133,7 +144,7 @@ export class PreviewAnimationTicker {
     return (
       NUKE_FLIGHT_DURATION_SEC +
       salvoExtra +
-      Math.min(Math.max(expDur, 2.5), 12.0) +
+      Math.min(Math.max(expDur, 2.5), MAX_EXPLOSION_SEC) +
       0.5
     );
   }
@@ -141,7 +152,9 @@ export class PreviewAnimationTicker {
   private getMIRVCycleDuration(): number {
     const expDur = this.config.explosionDurationSec ?? 3.5;
     return (
-      MIRV_FLIGHT_DURATION_SEC + Math.min(Math.max(expDur, 2.5), 12.0) + 0.5
+      MIRV_FLIGHT_DURATION_SEC +
+      Math.min(Math.max(expDur, 2.5), MAX_EXPLOSION_SEC) +
+      0.5
     );
   }
 

@@ -54,6 +54,40 @@ const eligible = {
   levelsReached: [{ prestige: 0, level: 5 }],
 };
 
+describe("UserMeResponseSchema xpBoosters", () => {
+  const booster = {
+    id: "1",
+    kind: "xp",
+    multiplierPermille: 2000,
+    chargesTotal: 5,
+    chargesLeft: 3,
+    state: "active",
+    source: "steam_dlc",
+    grantedAt: 1,
+    activatedAt: 2,
+  };
+
+  it("is absent on an API without boosters", () => {
+    const parsed = UserMeResponseSchema.parse(userMe());
+    expect(parsed.player.xpBoosters).toBeUndefined();
+  });
+
+  it("parses the list when present", () => {
+    const parsed = UserMeResponseSchema.parse(
+      userMe({ xpBoosters: [booster] }),
+    );
+    expect(parsed.player.xpBoosters).toEqual([booster]);
+  });
+
+  it("drops a malformed list but still parses the profile", () => {
+    const parsed = UserMeResponseSchema.safeParse(
+      userMe({ xpBoosters: [{ ...booster, state: "weird" }] }),
+    );
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.player.xpBoosters).toBeUndefined();
+  });
+});
+
 describe("UserMeResponseSchema progress", () => {
   it("parses a response from an API that predates progression", () => {
     const parsed = UserMeResponseSchema.safeParse(userMe());

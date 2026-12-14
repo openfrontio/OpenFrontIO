@@ -16,14 +16,18 @@ const GAME = "https://openfront.io";
 const page = readFileSync("src/client/poki/PokiWrapper.html", "utf8");
 const script = /<script>([\s\S]*?)<\/script>/i.exec(page)![1];
 
-type Poki = NonNullable<Window["PokiSDK"]>;
+// movePill is only called here, so the game's type for the SDK leaves it out.
+type Poki = NonNullable<Window["PokiSDK"]> & {
+  movePill: Mock<(topPercent: number, topPx: number) => void>;
+};
 type Handler = (event: Partial<MessageEvent>) => void;
 
 describe("Poki wrapper page", () => {
   let poki: Poki;
   let frame: HTMLIFrameElement;
   let replies: Mock<(message: unknown, targetOrigin?: unknown) => void>;
-  let onMessage: Handler;
+  // The page's listeners, by event type.
+  let listeners: Map<string, Handler>;
   let sdkScripts: HTMLScriptElement[];
 
   beforeEach(() => {
@@ -39,6 +43,7 @@ describe("Poki wrapper page", () => {
       login: vi.fn(async () => {}),
       getUser: vi.fn(async () => null),
       getToken: vi.fn(async () => "poki-token"),
+      movePill: vi.fn(),
     };
     window.PokiSDK = poki;
     sdkScripts = [];
@@ -46,12 +51,13 @@ describe("Poki wrapper page", () => {
       sdkScripts.push(node as HTMLScriptElement);
       return node;
     });
+    listeners = new Map();
     frame = document.createElement("iframe");
     document.body.appendChild(frame);
     // oxlint-disable-next-line no-implied-eval -- Running the page's own script is the test.
     new Function("f", "addEventListener", script)(
       frame,
-      (_type: string, handler: Handler) => (onMessage = handler),
+      (type: string, handler: Handler) => listeners.set(type, handler),
     );
     // After the script sets the frame's src, which gives it a new window.
     replies = vi.fn();
@@ -71,7 +77,7 @@ describe("Poki wrapper page", () => {
     args: unknown[] = [],
     options: { origin?: string; source?: Window | null; id?: string } = {},
   ): Promise<void> {
-    onMessage({
+    listeners.get("message")!({
       data: {
         ofPoki: true,
         id: options.id ?? `call-${++nextId}`,
@@ -101,6 +107,26 @@ describe("Poki wrapper page", () => {
       { ofPoki: true, id: "call-1", result: true },
       GAME,
     );
+  });
+
+  it("moves Poki's pill 20px below its default once Poki is up", async () => {
+    await gameLoad();
+    await gameLoad();
+    expect(poki.movePill).toHaveBeenCalledExactlyOnceWith(0, 44);
+  });
+
+  it("moves the pill again when Poki shows the game", async () => {
+    await gameLoad();
+    vi.useFakeTimers();
+    try {
+      listeners.get("resize")!({});
+      expect(poki.movePill).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(500);
+      expect(poki.movePill).toHaveBeenCalledTimes(3);
+      expect(poki.movePill).toHaveBeenLastCalledWith(0, 44);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops the gameplay a reloaded game left running", async () => {

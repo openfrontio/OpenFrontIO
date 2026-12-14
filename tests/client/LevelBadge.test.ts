@@ -5,6 +5,11 @@ vi.mock("../../src/client/Utils", () => ({
   translateText: (key: string, params?: Record<string, string | number>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
 }));
+// The card and badge components take translateText from Translate.ts.
+vi.mock("../../src/client/Translate", () => ({
+  translateText: (key: string, params?: Record<string, string | number>) =>
+    params ? `${key}:${JSON.stringify(params)}` : key,
+}));
 
 import { GameType } from "@openfront/engine-api/game/GameTypes";
 import {
@@ -386,6 +391,16 @@ describe("progression helpers", () => {
     expect(
       visibleMultipliers({ ...breakdown, gamePermille: 250 }).map((m) => m.key),
     ).toEqual(["game", "subscriber"]);
+    expect(
+      visibleMultipliers({
+        ...breakdown,
+        boosterPermille: 2000,
+        boosterXp: 172,
+      }),
+    ).toEqual([
+      { key: "subscriber", permille: 1250 },
+      { key: "booster", permille: 2000, boosterXp: 172 },
+    ]);
   });
 
   it("gives a multiplier its exact amount only when it is the only one", () => {
@@ -418,6 +433,39 @@ describe("progression helpers", () => {
     expect(
       multiplierAmounts({ ...breakdown, subscriberPermille: 1000 }),
     ).toEqual([]);
+    // An XP booster's line carries the XP the API says it added, and the
+    // other multiplier's amount leaves it out.
+    expect(
+      multiplierAmounts({
+        ...breakdown,
+        boosterPermille: 2000,
+        boosterXp: 172,
+        total: breakdown.total + 172,
+      }),
+    ).toEqual([
+      { key: "subscriber", permille: 1250, amount: 43 },
+      { key: "booster", permille: 2000, amount: 172 },
+    ]);
+    // Booster XP with no readable multiplier: no booster line, and nothing
+    // taken off the subscriber's.
+    expect(
+      multiplierAmounts({
+        ...breakdown,
+        boosterXp: 172,
+        total: breakdown.total + 172,
+      }),
+    ).toEqual([{ key: "subscriber", permille: 1250, amount: 43 + 172 }]);
+    // A booster line without its XP: the subscriber's share is unknown.
+    expect(
+      multiplierAmounts({
+        ...breakdown,
+        boosterPermille: 2000,
+        total: breakdown.total + 172,
+      }),
+    ).toEqual([
+      { key: "subscriber", permille: 1250, amount: null },
+      { key: "booster", permille: 2000, amount: null },
+    ]);
   });
 
   it("formats permille multipliers", () => {

@@ -13,11 +13,24 @@ import {
 import { GameConfig } from "@openfront/engine-api/Schemas";
 import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
 import { stripVersionPrefix } from "@openfront/shared/ServerList";
-import IntlMessageFormat from "intl-messageformat";
 import { ClientEnv } from "./ClientEnv";
 import type { KeyboardLayoutMap } from "./KeyboardLayout";
-import type { LangSelector } from "./LangSelector";
 import { pagePin } from "./PagePin";
+import { isRTL, translateText } from "./Translate";
+
+// The translation functions live in Translate.ts, which imports nothing of
+// the game's: code shipped outside it (the cosmetic preview package) imports
+// them from there. Everything else may keep importing them from here.
+export {
+  formatDebugTranslation,
+  getCurrentLanguage,
+  hasOwnTranslation,
+  isRTL,
+  setStandaloneTranslations,
+  textDirection,
+  translateText,
+  translationTemplates,
+} from "./Translate";
 
 export const TUTORIAL_VIDEO_URL = "https://www.youtube.com/embed/7J5zwb_s_Cg";
 
@@ -270,8 +283,7 @@ export function getModifierLabels(
 export function renderDuration(totalSeconds: number): string {
   // Floor once so fractional inputs don't leak through to the seconds
   // component (e.g. `0.5` → `"0.5s"`).
-  const whole = Math.floor(totalSeconds);
-  if (whole <= 0) return `0${translateText("common.duration_second_short")}`;
+  const whole = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
   const seconds = whole % 60;
@@ -285,7 +297,10 @@ export function renderDuration(totalSeconds: number): string {
     parts.push(`${minutes}${translateText("common.duration_minute_short")}`);
   if (seconds > 0 || parts.length === 0)
     parts.push(`${seconds}${translateText("common.duration_second_short")}`);
-  return parts.join(" ");
+  if (!isRTL()) return parts.join(" ");
+  // Isolate the full duration from its surrounding text without splitting
+  // English fallback units into separate RTL runs.
+  return `\u2067${parts.join(" ")}\u2069`;
 }
 
 export async function copyToClipboard(
@@ -341,6 +356,36 @@ function getKeybindShiftPrefix(): string {
   return shiftPrefix === "user_setting.keybind_shift_prefix"
     ? "Shift+"
     : shiftPrefix;
+}
+
+// Symbols for the keys whose names are too long for a build button, by
+// lower-cased name: a Shift bind saves its key upper-cased (Shift+ARROWUP).
+const COMPACT_KEYS: Record<string, string> = {
+  " ": "␣",
+  space: "␣",
+  arrowup: "↑",
+  arrowdown: "↓",
+  arrowleft: "←",
+  arrowright: "→",
+  enter: "↵",
+  backspace: "⌫",
+  tab: "⇥",
+};
+
+/**
+ * A key label short enough for a small button: "Shift+1" becomes "⇧1" and
+ * the arrows, Space, Enter, Backspace and Tab their symbols. Other labels are
+ * only upper-cased. Shift is read in the player's language and in English,
+ * since a Shift bind's saved key always starts with "Shift+".
+ */
+export function compactKeyLabel(label: string): string {
+  const prefix = [getKeybindShiftPrefix(), "Shift+"].find(
+    (p) => label.startsWith(p) && label.length > p.length,
+  );
+  const key = prefix ? label.slice(prefix.length) : label;
+  return (
+    (prefix ? "⇧" : "") + (COMPACT_KEYS[key.toLowerCase()] ?? key.toUpperCase())
+  );
 }
 
 /**
@@ -472,137 +517,6 @@ export function generateCryptoRandomUUID(): string {
     },
   );
 }
-
-export function formatDebugTranslation(
-  key: string,
-  params: Record<string, string | number>,
-): string {
-  const entries = Object.entries(params);
-  if (entries.length === 0) return key;
-  const serializedParams = entries
-    .map(([paramKey, value]) => `${paramKey}=${String(value)}`)
-    .join(",");
-  return `${key}::${serializedParams}`;
-}
-
-const EMPTY_TRANSLATION_PARAMS: Record<string, string | number> = {};
-
-function getCachedLangSelector(): LangSelector | null {
-  const self = translateText as any;
-  const cached = self.langSelector as LangSelector | null | undefined;
-  if (cached && cached.isConnected) return cached;
-
-  // A lit update is scheduled on a microtask, so a component can render once
-  // more after its environment has gone -- which in tests means `document` is
-  // no longer defined by the time this runs. Returning null makes
-  // translateText fall back to the key instead of throwing an unhandled
-  // rejection that fails the whole run.
-  if (typeof document === "undefined") {
-    self.langSelector = null;
-    return null;
-  }
-
-  const found = document.querySelector("lang-selector") as LangSelector | null;
-  self.langSelector = found ?? null;
-  return found;
-}
-
-/** The locale selected in OpenFront's language picker, with a safe UI fallback. */
-export const getCurrentLanguage = (): string => {
-  const lang = getCachedLangSelector()?.currentLang ?? "en";
-  return lang === "debug" ? "en" : lang;
-};
-
-/** Language codes whose script reads right-to-left (resources/lang/metadata.json). */
-const RTL_LANGUAGES = new Set(["ar", "fa", "he"]);
-
-/**
- * True when the given language renders right-to-left. Defaults to the
- * currently selected UI language, so callers can simply write `isRTL()`.
- */
-export const isRTL = (lang?: string): boolean => {
-  const code = (lang ?? getCachedLangSelector()?.currentLang ?? "en").split(
-    "-",
-  )[0];
-  return RTL_LANGUAGES.has(code);
-};
-
-/**
- * Value for the HTML `dir` attribute matching the current UI language.
- * Apply it to containers whose text comes from translateText() so Persian,
- * Arabic and Hebrew render right-to-left with correct mixed-content ordering.
- */
-export const textDirection = (): "rtl" | "ltr" => (isRTL() ? "rtl" : "ltr");
-
-export const translateText = (
-  key: string,
-  params?: Record<string, string | number>,
-): string => {
-  const self = translateText as any;
-  self.formatterCache ??= new Map();
-  self.lastLang ??= null;
-
-  const langSelector = getCachedLangSelector();
-  if (!langSelector) {
-    return key;
-  }
-
-  const resolvedParams = params ?? EMPTY_TRANSLATION_PARAMS;
-
-  if (langSelector.currentLang === "debug") {
-    return formatDebugTranslation(key, resolvedParams);
-  }
-
-  const translations = langSelector.translations;
-  const defaultTranslations = langSelector.defaultTranslations;
-  if (!translations && !defaultTranslations) return key;
-
-  if (self.lastLang !== langSelector.currentLang) {
-    self.formatterCache.clear();
-    self.lastLang = langSelector.currentLang;
-  }
-
-  let message = translations?.[key];
-  const hasPrimaryTranslation = message !== undefined;
-
-  message ??= defaultTranslations?.[key];
-
-  if (message === undefined) return key;
-
-  // Fast path: no params and no ICU placeholders.
-  if (
-    resolvedParams === EMPTY_TRANSLATION_PARAMS &&
-    message.indexOf("{") === -1
-  ) {
-    return message;
-  }
-
-  try {
-    const locale =
-      !hasPrimaryTranslation && langSelector.currentLang !== "en"
-        ? "en"
-        : langSelector.currentLang;
-    const cacheKey = `${key}:${locale}:${message}`;
-    let formatter = self.formatterCache.get(cacheKey);
-
-    if (!formatter) {
-      formatter = new IntlMessageFormat(message, locale);
-      self.formatterCache.set(cacheKey, formatter);
-    }
-
-    return formatter.format(resolvedParams) as string;
-  } catch (e) {
-    console.warn("ICU format error", e);
-    return message;
-  }
-};
-
-/**
- * Whether `key` is translated in the player's own language, rather than only
- * in the English that translateText falls back to.
- */
-export const hasOwnTranslation = (key: string): boolean =>
-  getCachedLangSelector()?.translations?.[key] !== undefined;
 
 export interface HasClanTag {
   clanTag?: string | null | (() => string | null);
@@ -1004,4 +918,27 @@ export function homeHref(): string {
     return `https://${siteHost}/`;
   }
   return "/";
+}
+
+// Where leaving the game goes instead of the menu: the scenario editor's
+// hash while it test-plays a draft.
+let gameReturnHash: string | null = null;
+
+export function returnFromGameTo(hash: string | null): void {
+  gameReturnHash = hash;
+}
+
+/**
+ * Leaves a started game (or a join that took the page with it), to the menu
+ * or to the page that started it. Either way the page loads again: a game
+ * has no in-place teardown (MenuChrome.ts). A href that differs only in its
+ * hash wouldn't reload, so the return sets the URL and reloads.
+ */
+export function exitGame(): void {
+  if (gameReturnHash === null) {
+    window.location.href = homeHref();
+    return;
+  }
+  history.replaceState(null, "", window.location.pathname + gameReturnHash);
+  window.location.reload();
 }

@@ -166,7 +166,8 @@ function sharedWaterChain(game: Game, memoized = false): PathFinder<TileRef> {
 // candidate connection: a factory preview alone may ask 32 times per hovered
 // tile. One engine per game serves them all. It needs no version key: the
 // rail adapter reads the minimap live and caches only its dimensions, and
-// water changes edit the minimap in place. Stamp-based scratch invalidation
+// water changes edit the minimap in place. (Its component labels key on the
+// minimap's terrainVersion() themselves.) Stamp-based scratch invalidation
 // and the single-threaded worker make sharing safe, as for the water chain.
 const _railChainCache = new WeakMap<Game, PathFinder<TileRef>>();
 

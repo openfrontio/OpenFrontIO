@@ -17,6 +17,8 @@ export const CloseCode = {
   ClanVerificationFailed: 4102,
   NotTrusted: 4103,
   ModeRetired: 4104,
+  // A casual queue outside its opening hours. Terminal.
+  QueueClosed: 4105,
 } as const;
 
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
@@ -37,6 +39,7 @@ export const CloseReason = {
   InvalidToken: "close_reason.invalid_token",
   Banned: "close_reason.banned",
   TurnstileFailed: "close_reason.turnstile_failed",
+  TurnstilePassRequired: "close_reason.turnstile_pass_required",
   LoginRequired: "close_reason.login_required",
   AccountLookupFailed: "close_reason.account_lookup_failed",
   Forbidden: "close_reason.forbidden",
@@ -46,6 +49,7 @@ export const CloseReason = {
   NotAllowlisted: "close_reason.not_allowlisted",
   NotTrusted: "close_reason.not_trusted",
   ModeRetired: "close_reason.mode_retired",
+  QueueClosed: "close_reason.queue_closed",
   LobbyFull: "close_reason.lobby_full",
   WrongWorker: "close_reason.wrong_worker",
   InternalError: "close_reason.internal_error",

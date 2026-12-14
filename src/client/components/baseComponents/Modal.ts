@@ -1,6 +1,9 @@
 import { LitElement, PropertyValues, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { prefersReducedMotion } from "../../utilities/ReducedMotion";
+import {
+  onReducedMotionChange,
+  prefersReducedMotion,
+} from "../../utilities/ReducedMotion";
 import { translateText } from "../../Utils";
 import { documentStylesSheet } from "./SharedStyles";
 
@@ -12,6 +15,11 @@ export class OModal extends LitElement {
 
   @state() public isModalOpen = false;
 
+  // The page's motion-reduce variants look for reduce-motion on an ancestor,
+  // and <html> isn't one inside this shadow root: the <aside> carries it too.
+  @state() private reduceMotion = prefersReducedMotion();
+  private stopFollowingMotion?: () => void;
+
   @query("[data-modal-scroll]") private scrollContainer?: HTMLElement;
 
   static openCount = 0;
@@ -21,6 +29,10 @@ export class OModal extends LitElement {
 
   @property({ type: Boolean })
   public alwaysMaximized = false;
+
+  /** Reserve the scrollbar's gutter, so content doesn't shift sideways. */
+  @property({ type: Boolean })
+  public stableScrollbar = false;
 
   @property({ type: Boolean })
   public hideCloseButton = false;
@@ -34,7 +46,7 @@ export class OModal extends LitElement {
   @property({ type: String })
   public maxWidth = "";
 
-  /** A left-aligned panel with an unobscured preview of the game behind it. */
+  /** A left-aligned panel that lets pointer events pass through to the map. */
   @property({ type: Boolean })
   public sidePanel = false;
 
@@ -55,6 +67,8 @@ export class OModal extends LitElement {
   @state() private showScrollTopButton = false;
   private scrollingToTop = false;
   private lastScrollTop = 0;
+  private backdropMouseDown = false;
+  private backdropMouseUp: boolean | null = null;
 
   public onClose?: () => void;
 
@@ -71,8 +85,33 @@ export class OModal extends LitElement {
     this.showScrollTopButton = this.showScrollToTop && scrollTop > 200;
   }
 
+  private handleBackdropMouseDown = (e: MouseEvent): void => {
+    this.backdropMouseDown = e.target === e.currentTarget;
+    this.backdropMouseUp = null;
+  };
+
+  private handleBackdropMouseUp = (e: MouseEvent): void => {
+    this.backdropMouseUp = e.target === e.currentTarget;
+  };
+
+  private handleBackdropClick = (e: MouseEvent): void => {
+    const startedOnBackdrop = this.backdropMouseDown;
+    const endedOnBackdrop = this.backdropMouseUp;
+    this.backdropMouseDown = false;
+    this.backdropMouseUp = null;
+    if (
+      startedOnBackdrop &&
+      endedOnBackdrop !== false &&
+      e.target === e.currentTarget
+    ) {
+      this.close();
+    }
+  };
+
   public open() {
     if (!this.isModalOpen) {
+      this.backdropMouseDown = false;
+      this.backdropMouseUp = null;
       if (!this.inline) {
         OModal.openCount = OModal.openCount + 1;
         if (OModal.openCount === 1) document.body.style.overflow = "hidden";
@@ -158,7 +197,17 @@ export class OModal extends LitElement {
     });
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    this.reduceMotion = prefersReducedMotion();
+    this.stopFollowingMotion = onReducedMotionChange(() => {
+      this.reduceMotion = prefersReducedMotion();
+    });
+  }
+
   disconnectedCallback() {
+    this.stopFollowingMotion?.();
+    this.stopFollowingMotion = undefined;
     // Ensure global counter is decremented if this modal is removed while open.
     if (this.isModalOpen && !this.inline) {
       OModal.openCount = Math.max(0, OModal.openCount - 1);
@@ -222,13 +271,13 @@ export class OModal extends LitElement {
     const backdropClass = this.inline
       ? "relative z-10 w-full h-full flex items-stretch bg-transparent"
       : this.sidePanel
-        ? "fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
+        ? "pointer-events-none fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
         : "fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center overflow-hidden";
 
     const wrapperClass = this.inline
       ? "relative flex flex-col w-full h-full m-0 max-w-full max-h-none shadow-none"
       : this.sidePanel
-        ? "relative flex flex-col w-full h-full max-w-[400px] min-w-0"
+        ? "pointer-events-auto relative flex flex-col w-full h-full max-w-[400px] min-w-0"
         : this.fitContent
           ? "relative flex flex-col w-[calc(100%-2rem)] max-h-[calc(100%-2rem)]"
           : `relative flex flex-col w-full h-full lg:w-[90%] lg:h-auto lg:min-w-[400px] lg:max-w-[900px] lg:m-8 lg:rounded-lg lg:max-h-[calc(100vh-4rem)] ${
@@ -247,12 +296,21 @@ export class OModal extends LitElement {
       ? "graphics-panel-surface relative flex-1 min-h-0 flex flex-col text-white rounded-lg border overflow-hidden"
       : `relative flex-1 min-h-0 flex flex-col text-white bg-black/70 backdrop-blur-xl lg:rounded-2xl lg:border border-white/10 overflow-hidden ${
           this.inline ? "compact:rounded-none! compact:border-0!" : ""
-        } ${this.fitContent ? "rounded-2xl border" : ""}`;
+        } ${this.fitContent ? "rounded-2xl border" : ""} ${
+          // On compact screens body.page-open drops its bottom padding so the
+          // page reaches the bottom of the screen; keep the content above the
+          // home indicator.
+          this.inline ? "compact:pb-[env(safe-area-inset-bottom)]" : ""
+        }`;
+
+    const dismissOnBackdrop = !this.inline && !this.sidePanel;
 
     return html`
       <aside
-        class="${backdropClass}"
-        @click=${this.inline ? null : () => this.close()}
+        class="${backdropClass} ${this.reduceMotion ? "reduce-motion" : ""}"
+        @mousedown=${dismissOnBackdrop ? this.handleBackdropMouseDown : null}
+        @mouseup=${dismissOnBackdrop ? this.handleBackdropMouseUp : null}
+        @click=${dismissOnBackdrop ? this.handleBackdropClick : null}
       >
         <div
           @click=${(e: Event) => e.stopPropagation()}
@@ -288,7 +346,7 @@ export class OModal extends LitElement {
               @scrollend=${this.handleScrollEnd}
               class="flex-1 min-h-0 overflow-y-auto outline-none ${
                 this.showScrollToTop ? "pb-16" : ""
-              }"
+              } ${this.stableScrollbar ? "[scrollbar-gutter:stable]" : ""}"
             >
               <slot></slot>
             </div>
@@ -297,7 +355,11 @@ export class OModal extends LitElement {
                 ? html`<button
                     type="button"
                     aria-label=${translateText("common.scroll_to_top")}
-                    class="absolute bottom-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/80 border border-white/20 text-white shadow-lg backdrop-blur-md transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
+                    class="absolute bottom-4 ${
+                      this.inline
+                        ? "compact:bottom-[calc(1rem+env(safe-area-inset-bottom))]"
+                        : ""
+                    } right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/80 border border-white/20 text-white shadow-lg backdrop-blur-md transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
                     @click=${this.scrollToTop}
                   >
                     <svg

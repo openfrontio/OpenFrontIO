@@ -91,9 +91,12 @@ describe("game-xp-panel reveal polish", () => {
     // The sheen moves by transform, not by background-position.
     const sheen = css.slice(css.indexOf("@keyframes xp-bar-sheen"));
     expect(sheen.slice(0, sheen.indexOf("}") + 1)).toContain("transform");
-    const reduced = css.slice(css.indexOf("prefers-reduced-motion"));
-    expect(reduced).toContain(".xp-bar-filling::before");
-    expect(reduced).toContain(".xp-bar-filling::after");
+    expect(css).toContain(
+      ":where(:root.reduce-motion) [data-xp-panel] .xp-bar-filling::before",
+    );
+    expect(css).toContain(
+      ":where(:root.reduce-motion) [data-xp-panel] .xp-bar-filling::after",
+    );
   });
 
   it("holds the calculating spinner still under reduced motion", async () => {

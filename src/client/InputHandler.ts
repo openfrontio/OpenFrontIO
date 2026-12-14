@@ -147,7 +147,13 @@ export function highlightTypesForUnit(
   }
 }
 
-export class ConfirmGhostStructureEvent implements GameEvent {}
+export class ConfirmGhostStructureEvent implements GameEvent {
+  /**
+   * Drops the ghost afterwards whether it built or not, instead of keeping
+   * it when it can't build there or when it's a nuke kept for another launch.
+   */
+  constructor(public readonly endsPlacement = false) {}
+}
 
 export class TouchGhostPlacementEvent implements GameEvent {
   constructor(
@@ -519,6 +525,39 @@ export class InputHandler {
     this.multiSelectionActive = false;
   }
 
+  /**
+   * In a few edge cases a modifier's keyup event fails to fire, so this ensures
+   * the modifier states are kept in sync.
+   * See https://github.com/openfrontio/OpenFrontIO/issues/6122
+   */
+  private clearReleasedModifiers(e: MouseEvent | KeyboardEvent) {
+    if (!e.metaKey) this.releaseKeys(["MetaLeft", "MetaRight"]);
+    if (!e.ctrlKey) this.releaseKeys(["ControlLeft", "ControlRight"]);
+    if (!e.altKey) this.releaseKeys(["AltLeft"]);
+    if (!e.altKey && !e.getModifierState?.("AltGraph")) {
+      this.releaseKeys(["AltRight"]);
+    }
+    if (!e.shiftKey) {
+      this.releaseKeys(["ShiftLeft", "ShiftRight"]);
+      this.shiftHeld = false;
+      if (this.parseKeybind(this.keybinds.preventStacking).shift) {
+        this.uiState.preventStacking = false;
+      }
+    }
+
+    const crosshairInUse =
+      this.activeKeys.has(this.keybinds.boxSelectWarships) ||
+      this.selectionBoxActive ||
+      this.unitSelectionActive ||
+      this.multiSelectionActive ||
+      this.longPressActive;
+    if (!crosshairInUse) this.canvas.style.cursor = "";
+  }
+
+  private releaseKeys(codes: string[]) {
+    for (const code of codes) this.activeKeys.delete(code);
+  }
+
   /** Re-read the player's keybinds and rebuild the key dispatch table. */
   private buildKeybindTable() {
     this.uiState.preventStacking = false;
@@ -724,6 +763,12 @@ export class InputHandler {
     window.addEventListener("pointercancel", this.onPointerCancel, {
       signal,
     });
+    // The map handles taps through pointer events. Cancel the native touch
+    // action on the map so Safari can't turn rapid taps into page zoom (#6597).
+    this.canvas.addEventListener("touchend", (e) => e.preventDefault(), {
+      passive: false,
+      signal,
+    });
     this.canvas.addEventListener(
       "wheel",
       (e) => {
@@ -859,6 +904,7 @@ export class InputHandler {
     window.addEventListener(
       "keydown",
       (e) => {
+        this.clearReleasedModifiers(e);
         const isTextInput = this.isTextInputTarget(e.target);
         if (isTextInput && e.code !== "Escape") {
           return;
@@ -1134,6 +1180,7 @@ export class InputHandler {
 
   private onPointerDown(event: PointerEvent) {
     this.lastPointerType = event.pointerType;
+    this.clearReleasedModifiers(event);
     if (event.button === 1) {
       event.preventDefault();
       this.eventBus.emit(new AutoUpgradeEvent(event.clientX, event.clientY));
@@ -1359,11 +1406,13 @@ export class InputHandler {
             event.clientY,
           ),
         );
+        this.clearReleasedModifiers(event);
         return;
       } else {
         this.eventBus.emit(new WarshipSelectionBoxCancelEvent());
       }
     }
+    this.clearReleasedModifiers(event);
 
     // macOS treats Ctrl+Left as secondary-click (context menu). Skip the
     // primary-click path so we don't also fire an attack (#4918), and do it
@@ -1504,6 +1553,7 @@ export class InputHandler {
   }
 
   private onPointerMove(event: PointerEvent) {
+    this.clearReleasedModifiers(event);
     if (event.pointerType !== "touch") {
       this.lastMouseX = event.clientX;
       this.lastMouseY = event.clientY;
@@ -1642,15 +1692,6 @@ export class InputHandler {
     if (previousGhostStructure !== null && ghostStructure === null) {
       this.eventBus.emit(new ToggleStructureEvent(null));
     }
-    if (
-      source === "hotkey" &&
-      ghostStructure !== null &&
-      previousGhostStructure !== ghostStructure
-    ) {
-      this.eventBus.emit(
-        new ToggleStructureEvent(highlightTypesForUnit(ghostStructure)),
-      );
-    }
 
     if (
       this.uiState.ghostStructure === ghostStructure &&
@@ -1669,6 +1710,9 @@ export class InputHandler {
       switch (source) {
         case "GUIclick":
         case "hotkey":
+          if (!this.userSettings.buildMultiplierCycle()) {
+            return;
+          }
           // first jump goes 1 -> 5 as before
           this.uiState.upgradeMultiplier =
             currentMultiplier === 1 ? 5 : currentMultiplier + 5;
@@ -1911,9 +1955,10 @@ export class InputHandler {
     return null;
   }
 
+  // Dead players and spectators keep the build hotkeys: their ghost can't
+  // build, but it shows SAM ranges and the nuke radius.
   private canUseBuildKeybinds(): boolean {
-    const myPlayer = this.gameView.myPlayer?.();
-    return !this.gameView.inSpawnPhase() && myPlayer?.isAlive() === true;
+    return !this.gameView.inSpawnPhase();
   }
 
   private getPinchDistance(): number {

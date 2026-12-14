@@ -2,17 +2,19 @@ import { Duos, Quads, Trios } from "@openfront/engine-api/game/GameTypes";
 import { TeamCountConfig } from "@openfront/engine-api/Schemas";
 import {
   HOSTED_LOBBY_AUTO_START_MS,
+  MAX_HOSTED_LOBBY_PLAYERS,
   MIN_HOSTED_LOBBY_AUTO_START_MS,
   MIN_HOSTED_LOBBY_PLAYERS,
 } from "@openfront/shared/WireSchemas";
-import { html, LitElement, render as litRender } from "lit";
+import { html, LitElement, render as litRender, PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { translateText } from "../Utils";
 import "./FluentSlider";
 
 export interface ListLobbyOptions {
   autoStartMs: number;
-  maxPlayers: number;
+  // Unset for a scenario lobby: the server seats exactly its nations.
+  maxPlayers?: number;
 }
 
 const MIN_START_MINUTES = MIN_HOSTED_LOBBY_AUTO_START_MS / 60_000;
@@ -35,15 +37,26 @@ export class ListLobbyDialog extends LitElement {
   // to a full team multiple so the server's team alignment won't drop it back
   // down to or below currentPlayers.
   @property({ attribute: false }) playerTeams: TeamCountConfig | undefined;
-  // The highest cap the map allows (hostedLobbyMaxPlayers).
-  @property({ type: Number }) maxAllowedPlayers = MIN_HOSTED_LOBBY_PLAYERS;
+  // A scenario lobby seats exactly its nations, so the cap is shown, not
+  // picked.
+  @property({ attribute: false }) scenarioPlayers: number | undefined;
 
   @state() private startMinutes = MAX_START_MINUTES;
-  // Undefined until the host moves the slider: the cap then follows
-  // suggestedMaxPlayers, or the map's maximum without one.
-  @state() private maxPlayers: number | undefined;
+  @state() private maxPlayers = MAX_HOSTED_LOBBY_PLAYERS;
 
   private portal: HTMLDivElement | null = null;
+
+  protected willUpdate(changed: PropertyValues<this>) {
+    if (
+      changed.has("suggestedMaxPlayers") &&
+      this.suggestedMaxPlayers !== undefined
+    ) {
+      this.maxPlayers = Math.min(
+        MAX_HOSTED_LOBBY_PLAYERS,
+        this.suggestedMaxPlayers,
+      );
+    }
+  }
 
   createRenderRoot() {
     return this;
@@ -82,21 +95,12 @@ export class ListLobbyDialog extends LitElement {
             : 1;
     const baseMin = Math.max(MIN_HOSTED_LOBBY_PLAYERS, this.currentPlayers + 1);
     const min = size > 1 ? Math.ceil(baseMin / size) * size : baseMin;
-    return Math.min(this.maxAllowedPlayers, min);
-  }
-
-  private selectedMaxPlayers(): number {
-    const picked =
-      this.maxPlayers ?? this.suggestedMaxPlayers ?? this.maxAllowedPlayers;
-    return Math.max(
-      Math.min(picked, this.maxAllowedPlayers),
-      this.minPlayers(),
-    );
+    return Math.min(MAX_HOSTED_LOBBY_PLAYERS, min);
   }
 
   private renderOverlay() {
     const minPlayers = this.minPlayers();
-    const maxPlayers = this.selectedMaxPlayers();
+    const maxPlayers = Math.max(this.maxPlayers, minPlayers);
     return html`
       <div
         class="fixed inset-0 z-[10020] flex items-center justify-center bg-black/80"
@@ -123,15 +127,23 @@ export class ListLobbyDialog extends LitElement {
               @value-changed=${(e: CustomEvent<{ value: number }>) =>
                 (this.startMinutes = e.detail.value)}
             ></fluent-slider>
-            <fluent-slider
-              .min=${minPlayers}
-              .max=${this.maxAllowedPlayers}
-              .step=${1}
-              .value=${maxPlayers}
-              labelKey="host_modal.list_lobby_max_players"
-              @value-changed=${(e: CustomEvent<{ value: number }>) =>
-                (this.maxPlayers = e.detail.value)}
-            ></fluent-slider>
+            ${
+              this.scenarioPlayers !== undefined
+                ? html`<p class="text-sm font-medium text-white/70">
+                    ${translateText("host_modal.list_lobby_scenario_players", {
+                      count: this.scenarioPlayers,
+                    })}
+                  </p>`
+                : html`<fluent-slider
+                    .min=${minPlayers}
+                    .max=${MAX_HOSTED_LOBBY_PLAYERS}
+                    .step=${1}
+                    .value=${maxPlayers}
+                    labelKey="host_modal.list_lobby_max_players"
+                    @value-changed=${(e: CustomEvent<{ value: number }>) =>
+                      (this.maxPlayers = e.detail.value)}
+                  ></fluent-slider>`
+            }
           </div>
           <div class="flex gap-3">
             <button
@@ -141,7 +153,10 @@ export class ListLobbyDialog extends LitElement {
               ${translateText("common.cancel")}
             </button>
             <button
-              @click=${() => this.handleConfirm(maxPlayers)}
+              @click=${() =>
+                this.handleConfirm(
+                  this.scenarioPlayers !== undefined ? undefined : maxPlayers,
+                )}
               class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl bg-malibu-blue text-white hover:brightness-110 transition-all border-0"
             >
               ${translateText("host_modal.list_lobby_confirm")}
@@ -152,7 +167,7 @@ export class ListLobbyDialog extends LitElement {
     `;
   }
 
-  private handleConfirm(maxPlayers: number) {
+  private handleConfirm(maxPlayers: number | undefined) {
     this.dispatchEvent(
       new CustomEvent<ListLobbyOptions>("confirm", {
         detail: {

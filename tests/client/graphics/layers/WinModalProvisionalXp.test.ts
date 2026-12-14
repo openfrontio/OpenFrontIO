@@ -6,7 +6,9 @@ const {
   invalidateUserMe,
   fetchProgressionConfig,
   isLoggedIn,
+  broadcastFreshUserMe,
 } = vi.hoisted(() => ({
+  broadcastFreshUserMe: vi.fn(async () => false as const),
   getUserMe: vi.fn(),
   fetchUserMeUncached: vi.fn(),
   invalidateUserMe: vi.fn(),
@@ -20,6 +22,11 @@ vi.mock("../../../../src/client/Utils", () => ({
   getGamesPlayed: vi.fn(() => 10),
   isInIframe: vi.fn(() => false),
   homeHref: vi.fn(() => "/"),
+  exitGame: vi.fn(() => {
+    window.location.href = "/";
+  }),
+  renderDuration: (s: number) => `${s}s`,
+  formatPercentage: (v: number) => `${v * 100}%`,
   TUTORIAL_VIDEO_URL: "https://example.com/tutorial",
 }));
 
@@ -32,6 +39,11 @@ vi.mock("../../../../src/client/Api", () => ({
 vi.mock("../../../../src/client/Auth", () => ({
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
   isLoggedIn,
+  // The end screen's "Get the look" asks the session itself (userAuth)
+  // when /users/@me fails; it follows the same mocked session.
+  userAuth: vi.fn(async () =>
+    (await isLoggedIn()) ? { jwt: "test-token", claims: {} } : false,
+  ),
 }));
 
 vi.mock("../../../../src/client/ApiBase", () => ({
@@ -53,6 +65,7 @@ vi.mock("../../../../src/client/Cosmetics", async (importOriginal) => ({
   >()),
   fetchCosmetics: vi.fn(async () => null),
   resolveCosmetics: vi.fn(() => []),
+  broadcastFreshUserMe,
 }));
 
 vi.mock("../../../../src/client/CrazyGamesSDK", () => ({
@@ -312,10 +325,15 @@ function makeGame(
     myPlayer: () => ({
       isAlive: () => opts.alive ?? false,
       hasSpawned: () => true,
+      numTilesOwned: () => 100,
       team: () => "Red",
       clientID: () => "me",
     }),
     inSpawnPhase: () => false,
+    elapsedGameSeconds: () => 600,
+    numLandTiles: () => 1000,
+    numTilesWithFallout: () => 0,
+    playerViews: () => [],
     updatesSinceLastTick: () => {
       if (!ended || delivered) return {};
       delivered = true;
@@ -577,6 +595,46 @@ describe("WinModal provisional XP at death", () => {
       "Provisional XP differed from the server's",
       expect.anything(),
     );
+  });
+
+  it("celebrates the levels an XP booster adds to a figure that matched", async () => {
+    const warn = vi.spyOn(console, "warn");
+    broadcastFreshUserMe.mockClear();
+    // The provisional 274, doubled by a booster: 548, and 50 + 548 reaches
+    // level 14, two past the provisional 12.
+    stubXpEndpoint(() =>
+      json(
+        serverXp({
+          breakdown: {
+            ...BREAKDOWN,
+            boosterPermille: 2000,
+            boosterXp: 274,
+            total: 548,
+          },
+          after: { ...serverXp().after, level: 14, xpInLevel: 98 },
+          levelsReached: levels(10, 11, 12, 13, 14),
+        }),
+      ),
+    );
+    const { game, end } = makeGame();
+    await mount(game);
+    expect(await playOut()).toEqual({
+      moments: ["10", "11", "12"],
+      cards: ["10"],
+    });
+
+    await endGame(end);
+    expect(xpState()).toBe("result");
+    // Only the levels the booster added get their moment.
+    expect(await playOut()).toEqual({ moments: ["13", "14"], cards: [] });
+    expect(total()).toContain('"xp":"548"');
+    expect(currentLevel()).toBe(14);
+    expect(warn).not.toHaveBeenCalledWith(
+      "Provisional XP differed from the server's",
+      expect.anything(),
+    );
+    // The charge it used shows everywhere: the profile is refreshed.
+    expect(broadcastFreshUserMe).toHaveBeenCalled();
   });
 
   it("carries a provisional reveal still playing on into the team win's levels", async () => {

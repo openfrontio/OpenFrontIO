@@ -31,7 +31,7 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../../snapshot/SnapshotContext";
-import { AttackExecution } from "../AttackExecution";
+import { AttackExecution, INSTANT_CONQUEST_TILES } from "../AttackExecution";
 import { DonateTroopsExecution } from "../DonateTroopExecution";
 import { TransportShipExecution } from "../TransportShipExecution";
 import { AiAttackBehavior, BoatRoute } from "../utils/AiAttackBehavior";
@@ -44,11 +44,50 @@ import {
   EMOJI_ASSIST_TARGET_ME,
   NationEmojiBehavior,
 } from "./NationEmojiBehavior";
-import { findJuiciestTarget, findRunawayLeader } from "./NationUtils";
+import {
+  findJuiciestTarget,
+  findRunawayLeader,
+  startsInTeamSpawnArea,
+} from "./NationUtils";
 import type { NationWarshipBehavior } from "./NationWarshipBehavior";
 
 // Reusable neighbor buffer for hot loops; the simulation is single-threaded.
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
+
+/** Most troops, as a share of ours at home, a bordering enemy may have for us to attack it below our troop ratios, keyed by difficulty */
+const CRUSH_TARGET_TROOP_SHARE: Partial<Record<Difficulty, number>> = {
+  [Difficulty.Medium]: 0.05,
+  [Difficulty.Hard]: 0.1,
+  [Difficulty.Impossible]: 0.15,
+};
+
+/** Such an attack sends this many times the most troops such an enemy may have */
+const CRUSH_STACK = 2;
+
+/** Seconds after spawn a bordering enemy may sit on its spawn without expanding before we take it, keyed by difficulty */
+const IDLE_SPAWN_GRACE_SECONDS: Partial<Record<Difficulty, number>> = {
+  [Difficulty.Medium]: 6,
+  [Difficulty.Hard]: 4,
+  [Difficulty.Impossible]: 2,
+};
+
+/** Seconds after spawn until which we watch for such enemies */
+const IDLE_SPAWN_WATCH_SECONDS = 30;
+
+/** Players already pressing a target that keep us from joining a crown, victim or rich-target attack on it */
+const MAX_PILE_ON_ATTACKERS = 2;
+
+/** Hydrogen bombs' worth of gold, and at least as much as ours, that makes a much smaller enemy worth conquering for it, keyed by difficulty */
+const RICH_TARGET_HYDROS: Partial<Record<Difficulty, number>> = {
+  [Difficulty.Hard]: 2,
+  [Difficulty.Impossible]: 1,
+};
+
+/** Most troops and land, as a share of ours, a rich enemy may have for us to go after it */
+const RICH_TARGET_SHARE = 0.5;
+
+/** The island search gives up after this many nearest players: a blockaded nation planned a boat to every one */
+const MAX_ISLAND_TARGETS = 20;
 
 type Box = { min: Cell; max: Cell } | null | undefined;
 
@@ -370,14 +409,20 @@ export class NationAttackBehavior extends AiAttackBehavior {
       if (this.attackBots()) return;
     }
 
-    // Save up troops until we reach the reserve ratio
-    if (!this.hasReserveRatioTroops()) return;
+    // Save up troops until we reach the reserve ratio; a neighbor with next to no troops is free land anyway
+    if (!this.hasReserveRatioTroops()) {
+      this.crushWeakNeighbor(borderingEnemies);
+      return;
+    }
 
     // Medium: answer attacks without saving up to the trigger ratio first
     if (difficulty === Difficulty.Medium && this.retaliate()) return;
 
     // Maybe save up troops until we reach the trigger ratio
-    if (!this.hasTriggerRatioTroops() && !this.random.chance(10)) return;
+    if (!this.hasTriggerRatioTroops() && !this.random.chance(10)) {
+      this.crushWeakNeighbor(borderingEnemies);
+      return;
+    }
 
     // Get attack strategies in priority order based on difficulty
     const strategies = this.getAttackStrategies(
@@ -500,6 +545,11 @@ export class NationAttackBehavior extends AiAttackBehavior {
       return target !== null ? this.sendAttack(target) : false;
     };
 
+    const rich = (): boolean => {
+      const target = this.findRichTarget(borderingEnemies);
+      return target !== null ? this.sendAttack(target) : false;
+    };
+
     const hated = (): boolean => {
       for (const relation of this.player.allRelationsSorted()) {
         if (relation.relation !== Relation.Hostile) continue;
@@ -567,10 +617,10 @@ export class NationAttackBehavior extends AiAttackBehavior {
       case Difficulty.Hard:
         // Strong veryWeak and juicy strats after the distracting hated strat, to make the nations weaker than impossible
         // prettier-ignore
-        return [bots, assist, betray, nuked, traitor, afk, hated, veryWeak, juicy, victim, crown, weakest, island, donate];
+        return [bots, assist, betray, nuked, traitor, afk, hated, veryWeak, rich, juicy, victim, crown, weakest, island, donate];
       case Difficulty.Impossible:
         // prettier-ignore
-        return [bots, veryWeak, betray, assist, victim, crown, traitor, juicy, afk, nuked, hated, weakest, island, donate];
+        return [bots, veryWeak, betray, assist, victim, crown, traitor, rich, juicy, afk, nuked, hated, weakest, island, donate];
       default:
         assertNever(difficulty);
     }
@@ -678,13 +728,14 @@ export class NationAttackBehavior extends AiAttackBehavior {
   // A bordering runaway leader. Hard & Impossible always consider it: the
   // too-weak check in calculateAttackTroops decides whether our stack, plus
   // the troops already attacking it, is worth it. Medium only joins attacks
-  // already under way.
+  // already under way. Nobody joins once two others press it.
   private findCrownTarget(borderingEnemies: Player[]): Player | null {
     const leader = findRunawayLeader(this.game);
     if (
       leader === null ||
       !borderingEnemies.includes(leader) ||
-      !this.player.sharesBorderWith(leader)
+      !this.player.sharesBorderWith(leader) ||
+      this.isPiledOn(leader)
     ) {
       return null;
     }
@@ -700,6 +751,19 @@ export class NationAttackBehavior extends AiAttackBehavior {
 
   private incomingTroops(target: Player): number {
     return target.incomingAttacks().reduce((sum, a) => sum + a.troops(), 0);
+  }
+
+  // Whether enough others already press target, counter-attacks included
+  private isPiledOn(target: Player): boolean {
+    const attackers = new Set<Player>();
+    for (const attack of target.incomingAttacks()) {
+      const attacker = attack.attacker();
+      if (attacker === this.player || attacker.type() === PlayerType.Bot) {
+        continue;
+      }
+      attackers.add(attacker);
+    }
+    return attackers.size >= MAX_PILE_ON_ATTACKERS;
   }
 
   // Sort neighboring bots by density (troops / tiles) and attempt to attack many of them (Parallel attacks)
@@ -767,11 +831,7 @@ export class NationAttackBehavior extends AiAttackBehavior {
     ) {
       return [];
     }
-    const boarded = new Set<Player | TerraNullius>();
-    for (const boat of this.player.units(UnitType.TransportShip)) {
-      const dst = boat.targetTile();
-      if (dst !== undefined) boarded.add(this.game.owner(dst));
-    }
+    const boarded = this.boatTargets();
     const range = this.maxBoatRoute();
     const ours = this.player.largestClusterBoundingBox;
     const candidates: { bot: Player; gap: number }[] = [];
@@ -788,6 +848,16 @@ export class NationAttackBehavior extends AiAttackBehavior {
     }
     candidates.sort((a, b) => a.gap - b.gap);
     return candidates.slice(0, 3).map((c) => c.bot);
+  }
+
+  // Whoever owns the tiles our boats sail to
+  private boatTargets(): Set<Player | TerraNullius> {
+    const targets = new Set<Player | TerraNullius>();
+    for (const boat of this.player.units(UnitType.TransportShip)) {
+      const dst = boat.targetTile();
+      if (dst !== undefined) targets.add(this.game.owner(dst));
+    }
+    return targets;
   }
 
   private hasLandFront(): boolean {
@@ -927,7 +997,8 @@ export class NationAttackBehavior extends AiAttackBehavior {
     return false;
   }
 
-  // Find someone who isn't significantly stronger than us and is under big attack from others (50%+ of their troops incoming)
+  // Find someone who isn't significantly stronger than us and is under big attack from others (50%+ of their troops incoming),
+  // in FFA only while fewer than two others press it
   private findVictim(enemies: Player[]): Player | null {
     // enemies is already sorted by troops (ascending), so first match is weakest victim
     return (
@@ -940,7 +1011,10 @@ export class NationAttackBehavior extends AiAttackBehavior {
           .incomingAttacks()
           .reduce((sum, attack) => sum + attack.troops(), 0);
 
-        return totalIncomingTroops > enemy.troops() * 0.5;
+        return (
+          totalIncomingTroops > enemy.troops() * 0.5 &&
+          !(this.isFFA() && this.isPiledOn(enemy))
+        );
       }) ?? null
     );
   }
@@ -966,6 +1040,51 @@ export class NationAttackBehavior extends AiAttackBehavior {
       (enemy) => enemy.troops() <= this.player.troops() * 0.75,
     );
     return findJuiciestTarget(this.game, candidates);
+  }
+
+  // The richest much smaller enemy in reach holding more gold than us and a few hydrogen bombs' worth (Hard & Impossible)
+  private findRichTarget(borderingEnemies: Player[]): Player | null {
+    const { difficulty } = this.game.config().gameConfig();
+    const hydros = RICH_TARGET_HYDROS[difficulty];
+    if (hydros === undefined) return null;
+    const hydroCost = this.game
+      .unitInfo(UnitType.HydrogenBomb)
+      .cost(this.game, this.player);
+    const ourGold = this.player.gold();
+    const minGold = hydroCost * BigInt(hydros);
+    const minTargetGold = ourGold > minGold ? ourGold : minGold;
+    const maxTroops = this.player.troops() * RICH_TARGET_SHARE;
+    const maxTiles = this.player.numTilesOwned() * RICH_TARGET_SHARE;
+    const range = this.maxBoatRoute();
+    const ours = this.player.largestClusterBoundingBox;
+    let boarded: Set<Player | TerraNullius> | null = null;
+    const candidates = this.game.players().filter((p) => {
+      if (
+        p === this.player ||
+        p.type() === PlayerType.Bot ||
+        this.player.isFriendly(p) ||
+        p.gold() < minTargetGold ||
+        p.troops() > maxTroops ||
+        p.numTilesOwned() > maxTiles ||
+        (this.isFFA() && this.isPiledOn(p))
+      ) {
+        return false;
+      }
+      if (this.bordersByLand(p)) return true;
+      if (
+        !borderingEnemies.includes(p) &&
+        boxGap(ours, p.largestClusterBoundingBox) > range
+      ) {
+        return false;
+      }
+      // One boat at a time: it lands as a beachhead or attack of its own
+      boarded ??= this.boatTargets();
+      return !boarded.has(p);
+    });
+    candidates.sort((a, b) =>
+      a.gold() < b.gold() ? 1 : a.gold() > b.gold() ? -1 : 0,
+    );
+    return candidates.find((p) => this.canReach(p)) ?? null;
   }
 
   private findNearestIslandEnemy(): Player | null {
@@ -1016,10 +1135,10 @@ export class NationAttackBehavior extends AiAttackBehavior {
       })
       .sort((a, b) => a.distance - b.distance); // Sort by distance (ascending)
 
-    // Try players in order of distance until we find reachable candidates.
+    // Try the nearest players in order of distance until we find reachable candidates.
     // Beachhead boats sail any distance, even past a warship: nothing nearer is left to attack.
     const reachablePlayers: Player[] = [];
-    for (const entry of sortedPlayers) {
+    for (const entry of sortedPlayers.slice(0, MAX_ISLAND_TARGETS)) {
       const reachable = this.landsBeachheads()
         ? this.bordersByLand(entry.player) ||
           this.boatRoute(entry.player) !== null
@@ -1091,6 +1210,10 @@ export class NationAttackBehavior extends AiAttackBehavior {
   // Bot attacks don't count as threats
   protected override ignoresAttacksFrom(attacker: Player): boolean {
     return attacker.type() === PlayerType.Bot;
+  }
+
+  protected override bordersFallout(): boolean {
+    return this.isBorderingNukedTerritory();
   }
 
   /**
@@ -1294,6 +1417,61 @@ export class NationAttackBehavior extends AiAttackBehavior {
       boatTroops,
     );
     return true;
+  }
+
+  /** Attacks the weakest bordering enemy we vastly outnumber and aren't attacking yet; enemies come sorted by troops. */
+  private crushWeakNeighbor(borderingEnemies: Player[]): boolean {
+    const share =
+      CRUSH_TARGET_TROOP_SHARE[this.game.config().gameConfig().difficulty];
+    if (share === undefined) return false;
+    const maxTargetTroops = this.homeTroops() * share;
+    const attacking = new Set(
+      this.player.outgoingAttacks().map((a) => a.target()),
+    );
+    for (const enemy of borderingEnemies) {
+      if (enemy.troops() > maxTargetTroops) return false;
+      if (
+        enemy.type() === PlayerType.Bot ||
+        attacking.has(enemy) ||
+        !this.bordersByLand(enemy) ||
+        !this.shouldAttack(enemy)
+      ) {
+        continue;
+      }
+      return this.sendLandAttack(enemy, () => maxTargetTroops * CRUSH_STACK);
+    }
+    return false;
+  }
+
+  /** Team games: takes a bordering enemy still idle on its spawn past the grace, which a small stack conquers whole (INSTANT_CONQUEST_TILES). */
+  strikeIdleSpawn(): boolean {
+    const { difficulty, gameMode } = this.game.config().gameConfig();
+    const grace = IDLE_SPAWN_GRACE_SECONDS[difficulty];
+    if (grace === undefined || gameMode !== GameMode.Team) return false;
+    const elapsed = this.game.elapsedGameSeconds();
+    if (elapsed < grace || elapsed > IDLE_SPAWN_WATCH_SECONDS) return false;
+    for (const target of this.game.players()) {
+      if (
+        target === this.player ||
+        target.type() === PlayerType.Bot ||
+        target.numTilesOwned() >= INSTANT_CONQUEST_TILES ||
+        this.player.isFriendly(target) ||
+        // Expanding into free land, or attacking us, which our attack would only cancel out
+        target
+          .outgoingAttacks()
+          .some((a) => !a.target().isPlayer() || a.target() === this.player) ||
+        this.player.outgoingAttacks().some((a) => a.target() === target) ||
+        !target.sharesBorderWith(this.player)
+      ) {
+        continue;
+      }
+      return this.sendLandAttack(
+        target,
+        () => Math.max(1, Math.floor(this.homeTroops() / 100)),
+        target,
+      );
+    }
+    return false;
   }
 
   private bordersByLand(target: Player): boolean {
@@ -1607,8 +1785,11 @@ export class NationAttackBehavior extends AiAttackBehavior {
       return false;
     }
 
-    // Don't donate in public games (To balance HvN)
-    if (this.game.config().gameConfig().gameType === GameType.Public) {
+    // Don't donate in public games (To balance HvN), except where teams start apart in their own spawn areas
+    if (
+      this.game.config().gameConfig().gameType === GameType.Public &&
+      !startsInTeamSpawnArea(this.game, this.player)
+    ) {
       return false;
     }
 

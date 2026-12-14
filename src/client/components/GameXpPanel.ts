@@ -30,6 +30,7 @@ import {
   levelFraction,
   levelsReachedInGame,
   MAX_LEVEL,
+  type MultiplierKey,
   reachedLegendThisGame,
   subscriberTierOf,
   visibleMultipliers,
@@ -42,6 +43,7 @@ import type {
   XpDifference,
   XpReconciliation,
 } from "../ProvisionalXpAtDeath";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
 import "./baseComponents/Button";
 import "./CapIcon";
@@ -153,20 +155,17 @@ const easeOut = (f: number) => 1 - Math.pow(1 - f, 3);
 // The caption step the panel rests on once the reveal is over.
 const REST_STEP = -1;
 
-function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
-
 // The caption over the bar: one XP source at a time, then each multiplier,
 // then the payoff. At rest it is the payoff, or just the heading; the number
 // lives in the counter under the bar, never in two places.
 type Caption =
   | { kind: "line"; key: XpLineKey; amount: number }
-  | { kind: "multiplier"; key: "game" | "subscriber"; permille: number }
+  | {
+      kind: "multiplier";
+      key: MultiplierKey;
+      permille: number;
+      boosterXp?: number;
+    }
   | { kind: "heading" }
   | { kind: "level_up"; level: number }
   | { kind: "legend" };
@@ -334,7 +333,17 @@ export class GameXpPanel extends LitElement {
         ) {
           // The provisional figure had its full reveal at death, levels and
           // milestones included: never a second one.
-          if (reconciled.outcome.matched) {
+          // "Matched" compares the figure without an XP booster
+          // (reconcileXp), so a boosted game can match and still pay more
+          // than was shown: what the booster added goes on to the
+          // celebration below.
+          if (
+            reconciled.outcome.matched &&
+            !(
+              (s.data.breakdown.boosterXp ?? 0) > 0 &&
+              s.data.breakdown.total > shown.breakdown.total
+            )
+          ) {
             // Confirmed as shown. A reveal still playing carries on.
             return;
           }
@@ -644,6 +653,7 @@ export class GameXpPanel extends LitElement {
         kind: "multiplier",
         key: m.key,
         permille: m.permille,
+        boosterXp: m.boosterXp,
       };
       showCaption(t, caption);
       t += MULTIPLIER_LEAD_MS;
@@ -697,6 +707,7 @@ export class GameXpPanel extends LitElement {
             kind: "multiplier",
             key: multipliers[multipliers.length - 1].key,
             permille: multipliers[multipliers.length - 1].permille,
+            boosterXp: multipliers[multipliers.length - 1].boosterXp,
           }
         : null;
     const settleFrom = counted;
@@ -807,7 +818,7 @@ export class GameXpPanel extends LitElement {
   // The colours of a multiplier's bonus: a subscription tier's own (see
   // SUBSCRIBER_TIERS), or null for the default lime.
   private accentOf(m: {
-    key: "game" | "subscriber";
+    key: MultiplierKey;
     permille: number;
   }): readonly [string, string] | null {
     if (m.key !== "subscriber") return null;
@@ -841,7 +852,7 @@ export class GameXpPanel extends LitElement {
       data-xp-state=${stateName}
       data-xp-revealing=${revealing ? "true" : nothing}
       style=${style ?? nothing}
-      class="relative mb-4 rounded-lg bg-black/30 p-3 text-left text-white ${
+      class="relative mb-4 rounded-lg bg-white/6 p-3 text-left text-white ${
         revealing ? "cursor-pointer" : ""
       }"
       aria-live="polite"
@@ -917,7 +928,11 @@ export class GameXpPanel extends LitElement {
             })}</span
           >`;
       case "multiplier":
-        return html`${xpBonusText(caption.key, caption.permille)}`;
+        return html`${xpBonusText(
+          caption.key,
+          caption.permille,
+          caption.boosterXp,
+        )}`;
       case "heading":
         return html`${translateText("progression.xp_heading")}`;
       case "level_up":
@@ -1691,31 +1706,29 @@ export class GameXpPanel extends LitElement {
         color: transparent;
         filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.8));
       }
-      @media (prefers-reduced-motion: reduce) {
-        [data-xp-panel] .xp-bar-filling::before,
-        [data-xp-panel] .xp-bar-filling::after {
-          display: none;
-        }
-        .xp-caption-in,
-        .xp-levelup-in,
-        .xp-bar-flash,
-        .xp-badge-pop,
-        .xp-badge-in,
-        .xp-legend-pop,
-        .xp-burst,
-        .xp-burst-late,
-        .xp-levelup-in.xp-bonus-text,
-        .xp-card-wipe::before,
-        .xp-card-in,
-        .xp-card-in.xp-shine::after,
-        .xp-card-in .xp-shine::after,
-        .xp-unlock-sep,
-        .xp-unlock-in,
-        .xp-unlock-pop,
-        .xp-claimed-in,
-        .xp-check-in {
-          animation: none;
-        }
+      :where(:root.reduce-motion) [data-xp-panel] .xp-bar-filling::before,
+      :where(:root.reduce-motion) [data-xp-panel] .xp-bar-filling::after {
+        display: none;
+      }
+      :where(:root.reduce-motion) .xp-caption-in,
+      :where(:root.reduce-motion) .xp-levelup-in,
+      :where(:root.reduce-motion) .xp-bar-flash,
+      :where(:root.reduce-motion) .xp-badge-pop,
+      :where(:root.reduce-motion) .xp-badge-in,
+      :where(:root.reduce-motion) .xp-legend-pop,
+      :where(:root.reduce-motion) .xp-burst,
+      :where(:root.reduce-motion) .xp-burst-late,
+      :where(:root.reduce-motion) .xp-levelup-in.xp-bonus-text,
+      :where(:root.reduce-motion) .xp-card-wipe::before,
+      :where(:root.reduce-motion) .xp-card-in,
+      :where(:root.reduce-motion) .xp-card-in.xp-shine::after,
+      :where(:root.reduce-motion) .xp-card-in .xp-shine::after,
+      :where(:root.reduce-motion) .xp-unlock-sep,
+      :where(:root.reduce-motion) .xp-unlock-in,
+      :where(:root.reduce-motion) .xp-unlock-pop,
+      :where(:root.reduce-motion) .xp-claimed-in,
+      :where(:root.reduce-motion) .xp-check-in {
+        animation: none;
       }
     </style>`;
   }
@@ -2371,7 +2384,7 @@ export class GameXpPanel extends LitElement {
             class="inline-block text-sm font-bold uppercase italic tracking-wide ${
               m.permille > 1000 ? "xp-bonus-line" : "text-sky-300"
             } ${this.slideSlotClass(shown)}"
-            >${xpBonusText(m.key, m.permille)}</span
+            >${xpBonusText(m.key, m.permille, m.boosterXp)}</span
           >`;
         })}
       </div>`,

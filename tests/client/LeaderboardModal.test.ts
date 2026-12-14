@@ -71,6 +71,7 @@ vi.mock("../../src/client/Api", async () => {
       return res.json();
     }),
     fetchFfaRankLeaderboard: vi.fn(async () => ({ players: [] })),
+    fetchSeasonStandings: vi.fn(async () => null),
     fetchFfaRankPosition: vi.fn(async () => null),
     // Mirrors the real fetchTribeLeaderboard: page 1, plus page 2 only when
     // page 1 came back exactly full.
@@ -416,6 +417,110 @@ describe("LeaderboardModal", () => {
       expect(
         modal.querySelector("leaderboard-player-list table tfoot"),
       ).toBeNull();
+    });
+
+    it("correctly toggles pinned row visibility without boundary oscillation", async () => {
+      const { getUserMe } = await import("../../src/client/Api");
+      (getUserMe as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        player: { publicId: "player-1" },
+      });
+
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+        jsonRes({
+          "1v1": [
+            {
+              rank: 1,
+              elo: 1200,
+              wins: 6,
+              losses: 4,
+              total: 10,
+              public_id: "player-1",
+              accountUsername: "alpha.4821",
+            },
+          ],
+          "2v2": [],
+        }),
+      );
+
+      const playerList = getPlayerList()!;
+      await playerList.loadPlayerLeaderboard(true);
+      await playerList.updateComplete;
+
+      vi.spyOn(playerList as any, "isVisible").mockReturnValue(true);
+
+      const container = modal.querySelector(".scroll-container") as HTMLElement;
+      vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+        top: 100,
+        bottom: 500,
+        height: 400,
+        left: 0,
+        right: 400,
+        width: 400,
+      } as DOMRect);
+      Object.defineProperty(container, "clientHeight", {
+        value: 400,
+        configurable: true,
+      });
+
+      const thead = container.querySelector("thead")!;
+      vi.spyOn(thead, "getBoundingClientRect").mockReturnValue({
+        top: 100,
+        bottom: 148,
+        height: 48,
+        left: 0,
+        right: 400,
+        width: 400,
+      } as DOMRect);
+
+      const row = container.querySelector(
+        '[data-current-user="true"]',
+      ) as HTMLElement;
+
+      const check = async (top: number, bottom: number) => {
+        vi.spyOn(row, "getBoundingClientRect").mockReturnValue({
+          top,
+          bottom,
+          height: bottom - top,
+          left: 0,
+          right: 400,
+          width: 400,
+        } as DOMRect);
+        (playerList as any).updateStickyVisibility();
+        await playerList.updateComplete;
+        const tfoot = container.querySelector("tfoot");
+        if (tfoot) {
+          vi.spyOn(tfoot, "getBoundingClientRect").mockReturnValue({
+            top: 436,
+            bottom: 500,
+            height: 64,
+            left: 0,
+            right: 400,
+            width: 400,
+          } as DOMRect);
+        }
+        return playerList.showStickyUser;
+      };
+
+      // 1. Visible in viewport -> pinned row hidden
+      expect(await check(200, 260)).toBe(false);
+
+      // 2. Under the sticky thead (100-148) -> pinned row shown (old code failed this)
+      expect(await check(110, 140)).toBe(true);
+
+      // 3. Behind the sticky tfoot (436-500) -> stays shown without oscillating (old code failed this)
+      expect(await check(455, 495)).toBe(true);
+      (playerList as any).updateStickyVisibility();
+      await playerList.updateComplete;
+      expect(playerList.showStickyUser).toBe(true);
+
+      // 4. Scrolled into clear space above tfoot -> pinned row hides
+      expect(await check(350, 410)).toBe(false);
+
+      // 5. Subpixel rounding at max scroll -> stays hidden (within 1px tolerance)
+      expect(await check(440.5, 500.5)).toBe(false);
+
+      // 6. Mostly cut off at the bottom edge (2px sliver) -> pinned row shows
+      expect(await check(498, 558)).toBe(true);
     });
   });
 
@@ -852,7 +957,7 @@ describe("LeaderboardModal", () => {
       expect(value.textContent).toContain("± 61");
     });
 
-    it("labels a live FFA board with its season, and only that board", async () => {
+    it("labels every ladder with the season, the 1v1 tab included", async () => {
       fetchMock().mockResolvedValueOnce(
         jsonRes({
           "1v1": [entry(1, "p1", 1200)],
@@ -862,11 +967,150 @@ describe("LeaderboardModal", () => {
         }),
       );
       await getPlayerList()!.loadPlayerLeaderboard(true);
-      expect(modal.querySelector("[data-ffa-season]")).toBeNull(); // 1v1 tab
+      expect(modal.querySelector("[data-ffa-season]")).not.toBeNull(); // 1v1 tab
       await showLadder("playersFfa");
       const label = modal.querySelector("[data-ffa-season]")!;
       expect(label.textContent).toContain("ffa_rating.season");
       expect(label.textContent).toContain("ffa_rating.season_started");
+    });
+
+    it("shows the last season's frozen standings for the tab's ladder", async () => {
+      const { fetchSeasonStandings } = await import("../../src/client/Api");
+      vi.mocked(fetchSeasonStandings).mockResolvedValueOnce({
+        season: 1,
+        ladder: "1v1",
+        entries: [
+          {
+            rank: 1,
+            publicId: "champ",
+            username: "Champ",
+            rating: 2140,
+            games: 40,
+          },
+          {
+            rank: 2,
+            publicId: "second",
+            username: "Second",
+            rating: 2100,
+            games: 35,
+          },
+        ],
+      });
+      fetchMock().mockResolvedValueOnce(
+        jsonRes({
+          "1v1": [entry(1, "p1", 1532)],
+          "2v2": [],
+          ffa: [rated(1, "p4", 2012.6, "Diamond II")],
+          ffaSeason: { number: 2, startDate: "2026-12-14" },
+        }),
+      );
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      const toggle =
+        modal.querySelector<HTMLButtonElement>("[data-past-season]")!;
+      expect(toggle.textContent).toContain("leaderboard_modal.past_season");
+      toggle.click();
+      await vi.waitFor(() =>
+        expect(fetchSeasonStandings).toHaveBeenCalledWith(1, "1v1"),
+      );
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        expect(modal.querySelectorAll("[data-past-season-row]").length).toBe(2);
+      });
+      expect(
+        modal.querySelector("[data-past-season-title]")?.textContent,
+      ).toContain("leaderboard_modal.past_season_title");
+      const rows = modal.querySelectorAll("[data-past-season-row]");
+      expect(rows[0].textContent).toContain("Champ");
+      expect(rows[0].textContent).toContain("2140");
+    });
+
+    const standings = (ladder: "1v1" | "2v2", username: string) => ({
+      season: 1,
+      ladder,
+      entries: [
+        { rank: 1, publicId: username, username, rating: 2000, games: 30 },
+      ],
+    });
+
+    const seasonTwo = () =>
+      fetchMock().mockResolvedValueOnce(
+        jsonRes({
+          "1v1": [entry(1, "p1", 1532)],
+          "2v2": [],
+          ffa: [rated(1, "p4", 2012.6, "Diamond II")],
+          ffaSeason: { number: 2, startDate: "2026-12-14" },
+        }),
+      );
+
+    it("offers a retry when the last season's standings fail to load", async () => {
+      const { fetchSeasonStandings } = await import("../../src/client/Api");
+      vi.mocked(fetchSeasonStandings)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(standings("1v1", "Champ"));
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      let retry: HTMLButtonElement | null = null;
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        retry = modal.querySelector<HTMLButtonElement>(
+          "[data-past-season-retry]",
+        );
+        expect(retry).not.toBeNull();
+      });
+      expect(modal.textContent).not.toContain(
+        "leaderboard_modal.past_season_none",
+      );
+      retry!.click();
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        expect(modal.querySelectorAll("[data-past-season-row]").length).toBe(1);
+      });
+    });
+
+    it("keeps the tab's own past season when another tab's answers late", async () => {
+      const { fetchSeasonStandings } = await import("../../src/client/Api");
+      let late!: (v: unknown) => void;
+      vi.mocked(fetchSeasonStandings)
+        .mockReturnValueOnce(new Promise((r) => (late = r)) as never)
+        .mockResolvedValueOnce(standings("2v2", "Duo"));
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      await vi.waitFor(() =>
+        expect(fetchSeasonStandings).toHaveBeenCalledWith(1, "1v1"),
+      );
+      await showLadder("players2v2");
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      await vi.waitFor(async () => {
+        await getPlayerList()!.updateComplete;
+        expect(modal.querySelectorAll("[data-past-season-row]").length).toBe(1);
+      });
+      late(standings("1v1", "Solo"));
+      await new Promise((r) => setTimeout(r, 0));
+      await getPlayerList()!.updateComplete;
+      const rows = modal.querySelectorAll("[data-past-season-row]");
+      expect(rows.length).toBe(1);
+      expect(rows[0].textContent).toContain("Duo");
+    });
+
+    it("hides the FFA rank tabs while the past season is shown", async () => {
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      const list = await showLadder("playersFfa");
+      (list as unknown as { ffaAllRanks: boolean }).ffaAllRanks = true;
+      await list.updateComplete;
+      expect(modal.querySelector('[role="tablist"]')).not.toBeNull();
+      modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      await list.updateComplete;
+      expect(modal.querySelector('[role="tablist"]')).toBeNull();
+    });
+
+    it("offers the last season on a ladder with nobody on it this season", async () => {
+      seasonTwo();
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      await showLadder("players2v2");
+      expect(modal.querySelector("[data-past-season]")).not.toBeNull();
     });
 
     it("shows a season's dates, days left and progress once it has an end", async () => {

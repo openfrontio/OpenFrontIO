@@ -105,6 +105,8 @@ describe("boot sequencing on CrazyGames", () => {
       markMessageSeen: () => {},
       openSteamSkinDrop: async () => "dismiss",
       equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => Date.now(),
     };
     const player = userMe.player;
@@ -126,6 +128,8 @@ describe("boot sequencing on CrazyGames", () => {
       reportThanksStringsReady: true,
       steamSkinDropDue: false,
       steamSkinDropStringsReady: true,
+      promotionsPromptDue: false,
+      promotionsPromptStringsReady: true,
       giftEndingDue: false,
       giftEndingStringsReady: true,
       renewalPushedDue: false,

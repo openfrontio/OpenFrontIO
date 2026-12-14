@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Difficulty,
   GameMapSize,
   GameMapType,
@@ -8,11 +9,14 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import type { SnapshotHeader } from "@openfront/engine-api/game/SnapshotHeader";
-import { TeamCountConfig } from "@openfront/engine-api/Schemas";
+import { MAX_BOTS, TeamCountConfig } from "@openfront/engine-api/Schemas";
 import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import { generateID } from "@openfront/shared/SharedUtil";
+import {
+  generateID,
+  generateSingleplayerGameID,
+} from "@openfront/shared/SharedUtil";
 import { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import { html, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -22,6 +26,7 @@ import "./components/baseComponents/Button";
 import "./components/baseComponents/Modal";
 import { BaseModal } from "./components/BaseModal";
 import "./components/GameConfigSettings";
+import type { GameConfigSettings } from "./components/GameConfigSettings";
 import "./components/LobbyPresetControls";
 import { MEDAL_ORDER, medalIcon } from "./components/map/Medals";
 import {
@@ -31,9 +36,11 @@ import {
 import "./components/ToggleInputCard";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { getPlayerCosmetics, prewarmCosmetics } from "./Cosmetics";
+import { crowdControl } from "./crowdcontrol/CrowdControlService";
 import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
 import { showInGameAlert } from "./InGameModal";
+import { whenModalLoaded } from "./LazyModals";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -43,6 +50,22 @@ import {
 import { JoinLobbyEvent } from "./Main";
 import { fallbackPlayerName, ResolvedPlayerName } from "./PlayerName";
 import { downloadSavedGame } from "./SavedGamesApi";
+import { type BrowserPick, browserPickFrom } from "./scenario/BrowserPick";
+import "./scenario/CustomMapList";
+import type { CustomMapPick } from "./scenario/CustomMapList";
+import {
+  type ScenarioBundle,
+  ScenarioBundleError,
+  useScenarioMap,
+} from "./scenario/ScenarioBundle";
+import {
+  type CustomMapEntry,
+  downloadPlayableMap,
+  scenarioPickerAllowed,
+  scenarioPlayErrorKey,
+} from "./scenario/ScenarioPicker";
+import "./scenario/ScenarioPickerPanel";
+import type { ScenarioSelection } from "./scenario/ScenarioPickerPanel";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
@@ -136,6 +159,7 @@ const DEFAULT_OPTIONS = {
   maxTimerValue: undefined as number | undefined,
   instantBuild: false,
   randomSpawn: false,
+  crowdControl: false,
   useRandomMap: false,
   gameMode: GameMode.FFA,
   teamCount: 2 as TeamCountConfig,
@@ -213,6 +237,9 @@ export class SinglePlayerModal extends BaseModal {
     DEFAULT_OPTIONS.maxTimerValue;
   @state() private instantBuild: boolean = DEFAULT_OPTIONS.instantBuild;
   @state() private randomSpawn: boolean = DEFAULT_OPTIONS.randomSpawn;
+  @state() private crowdControl: boolean = DEFAULT_OPTIONS.crowdControl;
+  @state() private crowdControlConnected = crowdControl().isConnected();
+  private stopWatchingCrowdControl: (() => void) | null = null;
   @state() private useRandomMap: boolean = DEFAULT_OPTIONS.useRandomMap;
   @state() private gameMode: GameMode = DEFAULT_OPTIONS.gameMode;
   @state() private teamCount: TeamCountConfig = DEFAULT_OPTIONS.teamCount;
@@ -248,6 +275,14 @@ export class SinglePlayerModal extends BaseModal {
   @state() private starting: boolean = false;
   // A shared save opened from a `#modal=single-player&save=<id>` link.
   @state() private sharedSaveId: string | null = null;
+  // The scenario open in the picker: Start plays it instead of the settings.
+  @state() private scenarioSelection: ScenarioSelection = null;
+  // A published map picked on the map picker's Custom tab: the game is played
+  // on it rather than on selectedMap. Offered only where scenarios are.
+  @state() private customMap: CustomMapPick | null = null;
+  // Bumped on every custom map pick and clear, so a download that finishes
+  // after its pick was replaced is dropped.
+  private customMapPick = 0;
   // Identifies the current start attempt. Bumped on every start and on every
   // close, so an attempt that outlives its modal can tell it has been retired.
   private startAttempt: number = 0;
@@ -263,6 +298,9 @@ export class SinglePlayerModal extends BaseModal {
 
   connectedCallback() {
     super.connectedCallback();
+    this.stopWatchingCrowdControl = crowdControl().onChange(() => {
+      this.crowdControlConnected = crowdControl().isConnected();
+    });
     this.lobbyPresets = this.userSettings.getLobbyPresets();
     document.addEventListener(
       "userMeResponse",
@@ -279,6 +317,8 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   disconnectedCallback() {
+    this.stopWatchingCrowdControl?.();
+    this.stopWatchingCrowdControl = null;
     document.removeEventListener(
       "userMeResponse",
       this.handleUserMeResponse as EventListener,
@@ -321,6 +361,14 @@ export class SinglePlayerModal extends BaseModal {
     event: CustomEvent<UserMeResponse | false>,
   ) => {
     this.userMeResponse = event.detail;
+    // The picker unmounts without telling us; drop what it had open.
+    if (!scenarioPickerAllowed(event.detail)) {
+      this.scenarioSelection = null;
+      if (this.customMap !== null) {
+        this.clearCustomMap();
+        void this.loadNationCount();
+      }
+    }
     this.applyAchievements(event.detail);
   };
 
@@ -458,6 +506,14 @@ export class SinglePlayerModal extends BaseModal {
     </div>`;
   }
 
+  render(): TemplateResult {
+    // Outside the inline o-modal, so its overlay covers the whole screen.
+    return html`${super.render()}
+      <scenario-browser-picker
+        @browser-pick=${this.handleBrowserPick}
+      ></scenario-browser-picker>`;
+  }
+
   protected renderBody() {
     const inputCards = [
       html`<toggle-input-card
@@ -554,15 +610,34 @@ export class SinglePlayerModal extends BaseModal {
             @open-shared-save=${(e: CustomEvent<string>) =>
               (this.sharedSaveId = e.detail)}
           ></saved-games-panel>
+          ${
+            scenarioPickerAllowed(this.userMeResponse)
+              ? html`<scenario-picker-panel
+                  class="block mb-6"
+                  .busy=${this.starting}
+                  @scenario-selection=${this.handleScenarioSelection}
+                  @open-scenario-browser=${this.openBrowser}
+                ></scenario-picker-panel>`
+              : null
+          }
           <game-config-settings
             class="block"
             .sectionGapClass=${"space-y-6"}
             .settings=${{
               map: {
-                selected: this.selectedMap,
+                selected:
+                  this.customMap === null ? this.selectedMap : CustomGameMap,
                 useRandom: this.useRandomMap,
                 showMedals: this.showAchievements,
                 mapWins: this.mapWins,
+                customTab: scenarioPickerAllowed(this.userMeResponse)
+                  ? html`<custom-map-list
+                      .busy=${this.starting}
+                      .selected=${this.customMap}
+                      @custom-map-pick=${this.handleCustomMapPick}
+                      @open-scenario-browser=${this.openBrowser}
+                    ></custom-map-list>`
+                  : undefined,
               },
               difficulty: {
                 selected: this.selectedDifficulty,
@@ -575,7 +650,6 @@ export class SinglePlayerModal extends BaseModal {
                 selected: this.teamCount,
               },
               options: {
-                titleKey: "game_settings.options",
                 bots: {
                   value: this.bots,
                   labelKey: "game_settings.bots",
@@ -596,6 +670,14 @@ export class SinglePlayerModal extends BaseModal {
                     labelKey: "game_settings.random_spawn",
                     checked: this.randomSpawn,
                   },
+                  ...(this.crowdControlConnected
+                    ? [
+                        {
+                          labelKey: "game_settings.crowd_control",
+                          checked: this.crowdControl,
+                        },
+                      ]
+                    : []),
                   {
                     labelKey: "game_settings.infinite_gold",
                     checked: this.infiniteGold,
@@ -646,6 +728,7 @@ export class SinglePlayerModal extends BaseModal {
         >
           ${
             responseHasLinkedIdentity(this.userMeResponse) &&
+            this.scenarioSelection === null &&
             this.hasOptionsChanged()
               ? html`<div
                   class="mb-4 px-4 py-3 rounded-xl bg-yellow-500/20 border border-yellow-500/30 text-yellow-400 text-xs font-bold uppercase tracking-wider text-center"
@@ -661,8 +744,12 @@ export class SinglePlayerModal extends BaseModal {
             translationKey=${
               this.starting ? "game_settings.starting" : "game_settings.start"
             }
-            .disable=${this.starting}
-            @click=${this.startGame}
+            .disable=${
+              this.starting ||
+              this.scenarioSelection === "pending" ||
+              (this.scenarioSelection === null && !this.customMapReady())
+            }
+            @click=${this.handleStart}
           ></o-button>
         </div>
       </div>
@@ -680,6 +767,7 @@ export class SinglePlayerModal extends BaseModal {
       this.maxTimer !== DEFAULT_OPTIONS.maxTimer ||
       this.instantBuild !== DEFAULT_OPTIONS.instantBuild ||
       this.randomSpawn !== DEFAULT_OPTIONS.randomSpawn ||
+      this.crowdControl !== DEFAULT_OPTIONS.crowdControl ||
       this.gameMode !== DEFAULT_OPTIONS.gameMode ||
       this.goldMultiplier !== DEFAULT_OPTIONS.goldMultiplier ||
       this.startingGold !== DEFAULT_OPTIONS.startingGold ||
@@ -696,6 +784,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.closeCount++;
     // Retires whatever start is still in flight. resetOptions() below hands
     // back a live button, so the player can close, reopen and start again
     // while the previous attempt is still resolving — and that attempt is
@@ -715,6 +804,12 @@ export class SinglePlayerModal extends BaseModal {
       }
     }
     this.sharedSaveId = null;
+    this.scenarioSelection = null;
+    // Not upgraded until the browser's chunk loads, and then never opened.
+    const picker = this.querySelector("scenario-browser-picker");
+    if (picker?.isOpen?.()) picker.close();
+    // Drops a downloaded scenario bundle, which can be large.
+    this.querySelector("scenario-picker-panel")?.reset();
     this.resetOptions();
   }
 
@@ -728,7 +823,7 @@ export class SinglePlayerModal extends BaseModal {
     void prewarmCosmetics();
     if (this.starting) return;
     await this.launch(async ({ resolvedName, cosmetics }, usernameInput) => {
-      const gameID = generateID();
+      const gameID = generateSingleplayerGameID();
       return {
         gameID,
         gameStartInfo: {
@@ -737,7 +832,7 @@ export class SinglePlayerModal extends BaseModal {
             {
               clientID: generateID(),
               username: resolvedName.name,
-              clanTag: usernameInput?.getClanTag() ?? null,
+              clanTag: this.resolveClanTag(usernameInput, GameMode.FFA),
               cosmetics,
             },
           ],
@@ -795,6 +890,8 @@ export class SinglePlayerModal extends BaseModal {
     this.starting = false;
     this.selectedPresetName = "";
     this.selectedMap = DEFAULT_OPTIONS.selectedMap;
+    // Drops a downloaded map bundle, which can be large.
+    this.clearCustomMap();
     this.selectedDifficulty = DEFAULT_OPTIONS.selectedDifficulty;
     this.gameMode = DEFAULT_OPTIONS.gameMode;
     this.useRandomMap = DEFAULT_OPTIONS.useRandomMap;
@@ -808,6 +905,7 @@ export class SinglePlayerModal extends BaseModal {
     this.maxTimerValue = DEFAULT_OPTIONS.maxTimerValue;
     this.instantBuild = DEFAULT_OPTIONS.instantBuild;
     this.randomSpawn = DEFAULT_OPTIONS.randomSpawn;
+    this.crowdControl = DEFAULT_OPTIONS.crowdControl;
     this.teamCount = DEFAULT_OPTIONS.teamCount;
     this.disabledUnits = [...DEFAULT_OPTIONS.disabledUnits];
     this.goldMultiplier = DEFAULT_OPTIONS.goldMultiplier;
@@ -824,12 +922,16 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
+    this.crowdControlConnected = crowdControl().isConnected();
     this.lobbyPresets = this.userSettings.getLobbyPresets();
     const save = args?.save;
     this.sharedSaveId = typeof save === "string" ? savedGameIdFrom(save) : null;
     // Saves made since the list last loaded (a game played in between).
     void this.querySelector("saved-games-panel")?.refresh();
     void this.loadNationCount();
+    // Opened from the scenario browser with its pick.
+    const pick = browserPickFrom(args);
+    if (pick !== null) this.applyBrowserPick(pick);
     // Spend the cosmetics round trip while the player is picking a map, not
     // after they commit. startGame() still resolves cosmetics properly; this
     // only moves the network time off the click, for the slow-but-reachable
@@ -871,6 +973,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   private async importPresetConfig(config: LobbyPresetConfig) {
+    this.clearCustomMap();
     this.useRandomMap = config.useRandomMap ?? false;
     this.selectedMap = this.useRandomMap ? getRandomMapType() : config.gameMap;
     this.compactMap = config.compactMap ?? false;
@@ -922,6 +1025,12 @@ export class SinglePlayerModal extends BaseModal {
   };
 
   private handlePresetSave = (e: CustomEvent<string>) => {
+    // A preset names a stock map; with a custom map picked it would save
+    // selectedMap, which isn't the map on screen.
+    if (this.customMap !== null) {
+      showToast(translateText("lobby_config.preset.no_custom_map"), "red");
+      return;
+    }
     const name = e.detail;
     const config = this.exportPresetConfig();
     const updated = saveLobbyPreset(name, config, this.userSettings);
@@ -952,6 +1061,7 @@ export class SinglePlayerModal extends BaseModal {
   };
 
   private handleSelectRandomMap() {
+    this.clearCustomMap();
     this.useRandomMap = true;
     this.selectedMap = getRandomMapType();
     void this.loadNationCount();
@@ -962,9 +1072,81 @@ export class SinglePlayerModal extends BaseModal {
   };
 
   private handleMapSelection(value: GameMapType) {
+    this.clearCustomMap();
     this.selectedMap = value;
     this.useRandomMap = false;
     void this.loadNationCount();
+  }
+
+  private clearCustomMap() {
+    this.customMapPick++;
+    this.customMap = null;
+  }
+
+  /** Whether Start can play the custom map, or none is picked. */
+  private customMapReady(): boolean {
+    return (
+      this.customMap === null || typeof this.customMap.download !== "string"
+    );
+  }
+
+  private applyBrowserPick(pick: BrowserPick) {
+    if (pick.kind === "map") {
+      void this.pickCustomMap(pick.entry);
+    } else {
+      // The panel shows once the render after open has run.
+      void this.updateComplete.then(() =>
+        this.querySelector("scenario-picker-panel")?.preselect(pick.entry),
+      );
+    }
+  }
+
+  // Bumped on close, so a Browse click still loading the browser's chunk
+  // doesn't open it over a closed modal.
+  private closeCount = 0;
+
+  private openBrowser = (e: CustomEvent<"scenarios" | "maps">) => {
+    const tab = e.detail;
+    const request = this.closeCount;
+    // The browser is its own chunk; the picker upgrades once it arrives,
+    // unless the modal was closed meanwhile.
+    whenModalLoaded("scenario-browser-modal", () => {
+      if (request !== this.closeCount) return;
+      this.querySelector("scenario-browser-picker")?.open({ tab });
+    });
+  };
+
+  private handleBrowserPick = (e: CustomEvent<BrowserPick>) => {
+    // The custom map list shows the download and any failure, but only on
+    // the map picker's Custom tab.
+    if (e.detail.kind === "map") {
+      this.querySelector<GameConfigSettings>(
+        "game-config-settings",
+      )?.showCustomMap();
+    }
+    this.applyBrowserPick(e.detail);
+  };
+
+  /**
+   * Downloads and checks the picked map's latest version now, so its nation
+   * count is known for the slider and Start doesn't wait on the download.
+   */
+  private handleCustomMapPick = (e: Event) =>
+    this.pickCustomMap((e as CustomEvent<CustomMapEntry>).detail);
+
+  private async pickCustomMap(entry: CustomMapEntry): Promise<void> {
+    if (this.starting) return;
+    const pick = ++this.customMapPick;
+    // A map or a scenario, not both: the map drops the picked scenario.
+    this.querySelector("scenario-picker-panel")?.reset();
+    this.useRandomMap = false;
+    this.customMap = { entry, download: "loading" };
+    const download = await downloadPlayableMap(entry.id);
+    if (pick !== this.customMapPick) return;
+    this.customMap = { entry, download };
+    if (typeof download !== "string") {
+      this.setNationCount(download.bundle.files.manifest.nations.length);
+    }
   }
 
   private handleConfigMapSelected = (e: Event) => {
@@ -1020,6 +1202,9 @@ export class SinglePlayerModal extends BaseModal {
       case "game_settings.random_spawn":
         this.randomSpawn = checked;
         break;
+      case "game_settings.crowd_control":
+        this.crowdControl = checked;
+        break;
       case "game_settings.infinite_gold":
         this.infiniteGold = checked;
         break;
@@ -1053,7 +1238,7 @@ export class SinglePlayerModal extends BaseModal {
   private handleBotsChange = (e: Event) => {
     const customEvent = e as CustomEvent<{ value: number }>;
     const value = customEvent.detail.value;
-    if (isNaN(value) || value < 0 || value > 400) {
+    if (isNaN(value) || value < 0 || value > MAX_BOTS) {
       return;
     }
     this.bots = value;
@@ -1232,13 +1417,16 @@ export class SinglePlayerModal extends BaseModal {
         // rather than the interim generated anon name.
         await usernameInput?.whenSeeded();
         // Name and badge from one resolution, as on the multiplayer join path.
-        const resolvedName = nameNow();
+        const resolvedName =
+          usernameInput?.rerollIfAnonymized() ?? fallbackPlayerName();
+        const anonymized = new UserSettings().anonymizeToggle();
         // onOpen() prewarmed the caches this reads, so it normally resolves
         // without touching the network at all.
         return {
           resolvedName,
           cosmetics: await getPlayerCosmetics({
             verified: resolvedName.verified,
+            anonymized,
           }),
         };
       })(),
@@ -1284,6 +1472,17 @@ export class SinglePlayerModal extends BaseModal {
     );
   }
 
+  private resolveClanTag(
+    usernameInput: UsernameInput | null,
+    gameMode: GameMode,
+  ): string | null {
+    const hide =
+      this.userSettings.anonymizeToggle() &&
+      (gameMode === GameMode.FFA ||
+        this.userSettings.anonymizeHideClanTagInTeams());
+    return hide ? null : (usernameInput?.getClanTag() ?? null);
+  }
+
   private async startGame() {
     // A second click while the first is still resolving would dispatch a
     // second join-lobby for a different gameID.
@@ -1309,12 +1508,21 @@ export class SinglePlayerModal extends BaseModal {
       finalMaxTimerValue = Math.max(1, Math.min(120, this.maxTimerValue));
     }
 
+    // Picked on the Custom tab, downloaded and checked: the game is played
+    // on it, from the bundle's own files.
+    const download = this.customMap?.download;
+    const custom =
+      download === undefined || typeof download === "string" ? null : download;
+    const useCustomMap =
+      custom === null ? undefined : () => useScenarioMap(custom.bundle);
     await this.launch(async ({ resolvedName, cosmetics }, usernameInput) => {
       console.log(
-        `Starting single player game with map: ${GameMapType[this.selectedMap as keyof typeof GameMapType]}${this.useRandomMap ? " (Randomly selected)" : ""}`,
+        custom === null
+          ? `Starting single player game with map: ${GameMapType[this.selectedMap as keyof typeof GameMapType]}${this.useRandomMap ? " (Randomly selected)" : ""}`
+          : `Starting single player game on custom map ${custom.customMap.id} v${custom.customMap.version}`,
       );
       const clientID = generateID();
-      const gameID = generateID();
+      const gameID = generateSingleplayerGameID();
       return {
         gameID: gameID,
         gameStartInfo: {
@@ -1323,12 +1531,14 @@ export class SinglePlayerModal extends BaseModal {
             {
               clientID,
               username: resolvedName.name,
-              clanTag: usernameInput?.getClanTag() ?? null,
+              clanTag: this.resolveClanTag(usernameInput, this.gameMode),
               cosmetics,
             },
           ],
           config: {
-            gameMap: this.selectedMap,
+            ...(custom === null
+              ? { gameMap: this.selectedMap }
+              : { gameMap: CustomGameMap, customMap: custom.customMap }),
             gameMapSize: this.compactMap
               ? GameMapSize.Compact
               : GameMapSize.Normal,
@@ -1344,6 +1554,9 @@ export class SinglePlayerModal extends BaseModal {
             infiniteTroops: this.infiniteTroops,
             instantBuild: this.instantBuild,
             randomSpawn: this.randomSpawn,
+            // The toggle only shows while connected, so a connection that
+            // drops at launch doesn't silently undo the streamer's choice.
+            ...(this.crowdControl ? { crowdControl: true } : {}),
             disabledUnits: this.disabledUnits.filter((unit): unit is UnitType =>
               Object.values(UnitType).includes(unit),
             ),
@@ -1384,7 +1597,7 @@ export class SinglePlayerModal extends BaseModal {
         },
         source: "singleplayer",
       };
-    });
+    }, useCustomMap);
   }
 
   private handleLoadSavedGame = (e: Event) => {
@@ -1430,7 +1643,7 @@ export class SinglePlayerModal extends BaseModal {
           `Resuming saved game ${id} on ${header.gameConfig.gameMap} at tick ${header.tick}`,
         );
         // A fresh id: a shared save is played by many, each its own game.
-        const gameID = generateID();
+        const gameID = generateSingleplayerGameID();
         return {
           gameID,
           gameStartInfo: {
@@ -1441,7 +1654,10 @@ export class SinglePlayerModal extends BaseModal {
                 // the clientID its intents carry.
                 clientID: human.clientID,
                 username: resolvedName.name,
-                clanTag: usernameInput?.getClanTag() ?? null,
+                clanTag: this.resolveClanTag(
+                  usernameInput,
+                  header.gameConfig.gameMode,
+                ),
                 cosmetics,
               },
             ],
@@ -1466,17 +1682,79 @@ export class SinglePlayerModal extends BaseModal {
     }
   }
 
+  private handleScenarioSelection = (e: Event) => {
+    // A panel unmounted mid-download still fires when the download lands.
+    if (!(e.currentTarget as Element).isConnected) return;
+    this.scenarioSelection = (e as CustomEvent<ScenarioSelection>).detail;
+    // A scenario or a map, not both: the scenario drops the picked map.
+    if (this.scenarioSelection !== null && this.customMap !== null) {
+      this.clearCustomMap();
+      void this.loadNationCount();
+    }
+  };
+
+  private handleStart = () => {
+    const selection = this.scenarioSelection;
+    if (selection === "pending") return;
+    if (selection === null) {
+      void this.startGame();
+    } else {
+      void this.startScenario(selection.bundle, selection.nationID);
+    }
+  };
+
+  /**
+   * Plays a published scenario as one of its nations, from the bundle the
+   * picker downloaded and checked. Like a saved game, it starts from a
+   * snapshot, so it is not archived and awards nothing.
+   */
+  private async startScenario(bundle: ScenarioBundle, nationID: string) {
+    if (this.starting) return;
+    // launch() takes the next attempt; one started after it retires this one.
+    const attempt = this.startAttempt + 1;
+    try {
+      await this.launch(
+        async ({ resolvedName, cosmetics }, usernameInput) => {
+          // It reads the snapshot on a worker (this page can't load the
+          // engine).
+          const { scenarioBundleGameStart } =
+            await import("./scenario/ScenarioStart");
+          return scenarioBundleGameStart(bundle, nationID, {
+            username: resolvedName.name,
+            clanTag: this.resolveClanTag(usernameInput, GameMode.FFA),
+            cosmetics,
+          });
+        },
+        () => useScenarioMap(bundle),
+      );
+    } catch (err) {
+      console.error("Failed to start the scenario", err);
+      // A start retired while it downloaded or read the bundle isn't the
+      // player's to hear about.
+      if (attempt !== this.startAttempt) return;
+      await showInGameAlert(
+        translateText(
+          err instanceof ScenarioBundleError
+            ? scenarioPlayErrorKey(err.problem)
+            : "scenario_picker.error.start_failed",
+        ),
+      );
+    }
+  }
+
   /**
    * What every solo start shares: the busy button, the starting overlay, the
    * player's name and cosmetics, the midgame ad and the join-lobby dispatch.
    * `build` makes the event once the name and cosmetics are known, before
    * the ad; throwing from it abandons the start (and reaches the caller).
+   * `beforeDispatch` runs only for the attempt that dispatches.
    */
   private async launch(
     build: (
       prepared: StartPreparation,
       usernameInput: UsernameInput | null,
     ) => Promise<JoinLobbyEvent>,
+    beforeDispatch?: () => void,
   ): Promise<void> {
     // Everything past this point awaits something, some of it network-bound.
     // Hold the button in its busy state until join-lobby is away so the wait
@@ -1532,11 +1810,16 @@ export class SinglePlayerModal extends BaseModal {
       // The ad is long enough that the modal can be closed while it runs.
       if (attempt !== this.startAttempt) return;
 
+      // Global state the start installs (a scenario's map) goes in here,
+      // past the last check, so a retired attempt can't replace the live
+      // one's.
+      beforeDispatch?.();
       this.dispatchEvent(
         new CustomEvent("join-lobby", {
           detail,
           bubbles: true,
           composed: true,
+          cancelable: true,
         }),
       );
       // The overlay is the join pipeline's now — GameRenderer or Main's
@@ -1565,16 +1848,21 @@ export class SinglePlayerModal extends BaseModal {
     try {
       const mapData = this.mapLoader.getMapData(currentMap);
       const manifest = await mapData.manifest();
-      // Only update if the map hasn't changed
-      if (this.selectedMap === currentMap) {
-        this.defaultNationCount = manifest.nations.length;
-        this.nations = this.compactMap
-          ? Math.max(0, Math.floor(manifest.nations.length * 0.25))
-          : manifest.nations.length;
+      // Only update if the map hasn't changed, and no custom map is picked
+      // (it sets its own count).
+      if (this.selectedMap === currentMap && this.customMap === null) {
+        this.setNationCount(manifest.nations.length);
       }
     } catch (error) {
       console.warn("Failed to load nation count", error);
       // Leave existing values unchanged so the UI stays consistent
     }
+  }
+
+  private setNationCount(count: number) {
+    this.defaultNationCount = count;
+    this.nations = this.compactMap
+      ? Math.max(0, Math.floor(count * 0.25))
+      : count;
   }
 }
