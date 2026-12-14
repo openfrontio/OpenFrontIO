@@ -199,6 +199,33 @@ export const ProgressSchema = z.object({
 });
 export type Progress = z.infer<typeof ProgressSchema>;
 
+// An XP booster the player holds (GET /users/@me/boosters, /users/@me
+// `xpBoosters`): it multiplies the XP of its next `chargesLeft` qualifying
+// matches. `active` is in force now; `queued` starts when the active one runs
+// out; `unused` is owned and never activated.
+export const XpBoosterSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  // 2000 = 2x.
+  multiplierPermille: z.number(),
+  chargesTotal: z.number(),
+  chargesLeft: z.number(),
+  state: z.enum(["active", "queued", "unused"]),
+  source: z.string(),
+  grantedAt: z.number(),
+  activatedAt: z.number().nullable(),
+});
+export type XpBooster = z.infer<typeof XpBoosterSchema>;
+
+// POST /users/@me/boosters/:boosterId/activate.
+export const ActivateXpBoosterResponseSchema = z.object({
+  outcome: z.enum(["active", "queued"]),
+  boosters: z.array(XpBoosterSchema),
+});
+export type ActivateXpBoosterResponse = z.infer<
+  typeof ActivateXpBoosterResponseSchema
+>;
+
 // POST /users/@me/prestige — the player's progress after prestiging, and the
 // rewards it granted (unclaimed, like every reward; a Caps bonus at least).
 export const PrestigeResponseSchema = z.object({
@@ -233,6 +260,10 @@ export const XpBreakdownSchema = z.object({
   // Multipliers in permille: 1000 is 1x.
   gamePermille: z.number(),
   subscriberPermille: z.number(),
+  // Set only on a game an XP booster boosted: its multiplier (2000 = 2x) and
+  // the XP it added, which `total` includes. Absent on every other game.
+  boosterPermille: z.number().optional().catch(undefined),
+  boosterXp: z.number().optional().catch(undefined),
   // XP actually awarded.
   total: z.number(),
 });
@@ -787,6 +818,10 @@ export const UserMeResponseSchema = z.object({
     // reads as absent: drift in this cosmetic field must never fail the whole
     // /users/@me parse, which would make the player look signed out.
     progress: ProgressSchema.optional().catch(undefined),
+    // XP boosters still held, active first. Absent while boosters are off
+    // (or on an API that predates them): then every booster UI hides itself.
+    // A malformed list reads as absent, never failing /users/@me.
+    xpBoosters: z.array(XpBoosterSchema).optional().catch(undefined),
     // The player card loadout. Null without the card; a malformed one reads
     // as absent (the game server parses this at join, so it must never fail
     // the whole parse).
