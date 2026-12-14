@@ -1,0 +1,14 @@
+{
+  "name": "@openfront/engine-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@openfront/engine": "0.0.0",
+    "@openfront/engine-api": "0.0.0"
+  }
+}
