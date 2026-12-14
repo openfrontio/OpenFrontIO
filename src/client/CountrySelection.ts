@@ -113,7 +113,7 @@ export class CountrySelection extends LitElement {
               <button
                 type="button"
                 class="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/75 transition hover:bg-white/10 hover:text-white"
-                @click=${this.openSelector}
+                @click=${() => this.openSelector()}
               >
                 Changer
               </button>
