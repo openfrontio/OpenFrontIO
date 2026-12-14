@@ -25,6 +25,7 @@ import { responseHasLinkedIdentity } from "./AccountIdentity";
 import { adGatekeeper } from "./AdGatekeeper";
 import { loadAdmiral, onAdmiralMeasured } from "./Admiral";
 import { wasAdmitted } from "./AdmittedLobbies";
+import { analyticsSession, startAnalyticsSession } from "./AnalyticsSession";
 import {
   getUserMe,
   invalidateUserMe,
@@ -461,6 +462,9 @@ class Client {
     // URL, so take the value while it is still the URL we were served at.
     // See PagePin.ts.
     capturePagePin();
+    // Same reason: the session's entry (join link, creator link) is read from
+    // the URL the page was served at.
+    startAnalyticsSession();
     applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
     applyReducedMotion(this.userSettings);
@@ -945,6 +949,12 @@ class Client {
         });
         adGatekeeper.start();
       }
+      // Once per page load; later broadcasts are no-ops. With ads off there is
+      // no adblock reading to wait for.
+      analyticsSession().playerKnown(
+        userMeResponse === false ? undefined : isAdFree,
+        window.adsEnabled ? adGatekeeper : null,
+      );
       // Before the dispatch: <username-input> reads this store when it picks
       // the lapse notice's wording, and the record has to be current by then.
       const grantStoreBefore = parseSteamGrantStore(

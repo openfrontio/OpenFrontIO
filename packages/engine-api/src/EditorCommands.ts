@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { Structures } from "./game/GameTypes";
-import { ID } from "./Schemas";
+import { ID, SCENARIO_TEAMS } from "./Schemas";
+
+export { SCENARIO_TEAMS, type ScenarioTeam } from "./Schemas";
 
 /**
  * Scenario editor commands (docs/ScenarioEditor.md, "Editor mode in the
@@ -19,21 +21,6 @@ const NationFlag = z
   .nullable();
 const Amount = z.int().nonnegative();
 
-/**
- * The teams a scenario's nations can be on, in the order a team game of
- * that many teams has them (resolveTeamsList): a scenario with n teams uses
- * the first n.
- */
-export const SCENARIO_TEAMS = [
-  "Red",
-  "Blue",
-  "Yellow",
-  "Green",
-  "Purple",
-  "Orange",
-  "Teal",
-] as const;
-export type ScenarioTeam = (typeof SCENARIO_TEAMS)[number];
 const Tile = z.int().nonnegative();
 
 export const AddNationCommandSchema = z.object({

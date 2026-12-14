@@ -186,7 +186,8 @@ different files. So a published scenario is always a **bundle**:
 ```
 ScenarioBundle
   header     format, scenario id and version, engine commit, nations
-             (id, name, flag, playable, team), content hash
+             (id, name, flag, playable, team), team count (a team
+             scenario's), content hash
   manifest   MapManifest
   map.bin, map4x.bin, map16x.bin
   snapshot
@@ -277,6 +278,13 @@ worker applies it and flushes the resulting updates to `GameView` without
 advancing a tick, so the renderer and borrowed HUD layers show it the normal
 way. Terrain edits arrive as ordinary tile updates, which already carry the
 terrain byte; this is how water-nuke craters reach the screen today.
+
+The bar names the draft. Its pencil turns the name into a text field:
+Enter or leaving the field renames it, as one undo step, and Escape keeps
+the old name. The new name must be one a map can have (`isMapName`, as a
+new draft's must), so the draft can still publish as a map; Enter on one
+that isn't says so and leaves the field open, and leaving the field drops
+it. The next save takes the name to the API.
 
 The editor has two tabs over the same view and engine, split by what a
 published map keeps (see "Maps"); switching throws nothing away. One panel,
@@ -373,6 +381,8 @@ command to the engine.
   alone and send the engine nothing. A tile that stops being land clears
   the spawn of a map nation on it (the nation stays), and undoing that puts
   the spawn back after the terrain.
+- Undoing `set_name` puts the old name back. It is the document's alone and
+  sends the engine nothing.
 - Undoing `set_config` restores the old settings first, then each nation's
   old team (the edit carries them, so the automatic assignment doesn't run
   again), then puts back the structures, warships and alliances the change
@@ -632,8 +642,10 @@ and the game has the Solo modal's default settings.
   scenario lobby does not need it. A guest can't host one.
 - The host picks a scenario in a private lobby with the
   `set_lobby_scenario` intent: `{id, version, hash}` and the playable
-  nation ids, which the host's client reads from the bundle. Setting null
-  clears it, and the lobby gets back its map and player cap.
+  nation ids, which the host's client reads from the bundle. A team
+  scenario's also has `playerTeams` and each nation's team, from the
+  bundle's header. Setting null clears it, and the lobby gets back its map
+  and player cap.
 - In the client, the host modal offers the picker (`<scenario-picker-panel
   lobby>`) to hosts with the entitlement while the lobby isn't listed. The
   server sends no reply to an intent it refuses, so the client checks the
@@ -654,8 +666,12 @@ and the game has the Solo modal's default settings.
   stay AI. If there are more players than nations, it refuses the start.
 - A team scenario plays as a team game in a lobby too: the game's config
   and the nations' teams come from the snapshot, not the lobby, so "can't
-  be a team game" is about the lobby's own teams. Seats are drawn at random
-  for now, not balanced across the teams.
+  be a team game" is about the lobby's own teams. The lobby's settings stay
+  a free-for-all's, so clan seating and the team preview stay out of it.
+  At start the server puts each player on a team with the fewest players
+  so far that has a nation left, at random among those, and gives them one
+  of its nations. The start info's config, and so the game record, says
+  Team mode with the scenario's team count.
 - The server never fetches the bundle and does not simulate. It puts the
   scenario block in the start info and runs the game as usual, so starting
   a scenario game adds no API dependency to the game servers.
@@ -796,11 +812,18 @@ GET    /scenarios/:id/document             load it               (owner)
 POST   /scenarios/:id/versions             publish a bundle      (owner, entitled)
 GET    /scenarios/:id                      metadata and versions
 GET    /scenarios/:id/versions/:v/bundle   download
+PUT    /scenarios/:id/versions/:v/document store its document   (owner, once)
+GET    /scenarios/:id/versions/:v/document download it to remix
 GET    /scenarios?mine | ?public           list
 DELETE /scenarios/:id                      unpublish             (owner, moderator)
 ```
 
 - Publishing creates a new immutable version. It never overwrites one.
+- A bundle can't be turned back into a document, so after publishing the
+  editor also stores the document it exported, once per version. The
+  version's `hasDocument` says whether it did; one without (published
+  before remixing, or the upload failed) can't be remixed. The API doesn't
+  read the document: the remixing client parses it, with size caps.
 - A version records its bundle's `kinds`. `GET /scenarios?kind=map` lists
   those whose latest version plays as a map, and the default lists
   scenarios, so older clients never see a map-only entry.
@@ -909,4 +932,6 @@ are shareable.
    rules. Authors aren't asked to re-publish.
 3. **Remixing.** A published version's document can be downloaded by other
    players. Opening it makes a new draft on their account, which needs the
-   entitlement, as importing does. Not built yet.
+   entitlement, as importing does. The new draft records the version it
+   came from (`remixedFrom`), and the browser credits it ("Remixed from
+   …") while that version is still published. Authors can't opt out in v1.
