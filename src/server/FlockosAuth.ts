@@ -8,7 +8,7 @@ const scrypt = promisify(scryptCallback);
 const SESSION_COOKIE = "fw_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5 })
+  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true }, max: 5 })
   : null;
 
 function cookieValue(req: Request, name: string): string | null {
