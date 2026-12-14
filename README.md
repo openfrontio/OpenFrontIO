@@ -1,163 +1,95 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="proprietary/images/OpenFrontLogoDark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="proprietary/images/OpenFrontLogo.svg">
-    <img src="proprietary/images/OpenFrontLogo.svg" alt="OpenFrontIO Logo" width="300">
-  </picture>
-</p>
+# GrandStrategy
 
-[OpenFront.io](https://openfront.io/) is an online real-time strategy game focused on territorial control and alliance building. Players compete to expand their territory, build structures, and form strategic alliances in various maps based on real-world geography.
+**GrandStrategy** is an independent browser-based real-time strategy game project built on an open-source territorial strategy codebase. The goal is to make the game easy to start, readable on desktop and mobile, and focused on choosing a nation and building a recognizable player identity.
 
-This is a fork/rewrite of WarFront.io. Credit to https://github.com/WarFrontIO.
+> This repository is an independent fork of OpenFrontIO. It is not the official OpenFront service and is not endorsed by OpenFront Inc. The upstream project and its contributors retain their required attribution.
 
-![CI](https://github.com/openfrontio/OpenFrontIO/actions/workflows/ci.yml/badge.svg)
-[![Crowdin](https://badges.crowdin.net/openfront-mls/localized.svg)](https://crowdin.com/project/openfront-mls)
-[![CLA assistant](https://cla-assistant.io/readme/badge/openfrontio/OpenFrontIO)](https://cla-assistant.io/openfrontio/OpenFrontIO)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Assets: CC BY-SA 4.0](https://img.shields.io/badge/Assets-CC%20BY--SA%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-sa/4.0/)
+## Project status
 
-## License
+The current branch adds a first-launch nation selector. A player can choose a country, see its flag on the home screen, and use the country name as their initial in-game identity. The selection is stored in the browser and can be changed later.
 
-OpenFront source code is licensed under the **GNU Affero General Public License v3.0**
+The underlying game already provides a real-time territorial strategy foundation, including map-based play, expansion, resource management, buildings, alliances, and multiplayer infrastructure. GrandStrategy-specific changes are being developed incrementally; planned work is not presented as completed functionality.
 
-Current copyright notices appear in:
+## What is planned
 
-- Footer: "© OpenFront and Contributors"
-- Loading screen: "© OpenFront and Contributors"
+- **Player identity:** nation selection, flag display, and consistent identity across the home page and game.
+- **A clearer first session:** accessible menus, concise onboarding, and a smoother route into a match.
+- **Strategy depth:** improve the presentation of diplomacy, territory, economy, and military decisions without breaking deterministic simulation.
+- **Web release:** prepare a stable public deployment, crawlable metadata, and search-engine discovery once the production domain and backend are configured.
 
-Modified versions must preserve these notices in reasonably visible locations.
+See [the game design](docs/GAME_DESIGN.md) and [the roadmap](docs/ROADMAP.md) for scope and milestones.
 
-See the [LICENSE](LICENSE) for complete requirements.
+## Run locally
 
-For asset licensing, see [LICENSE-ASSETS](LICENSE-ASSETS).  
-For license history, see [LICENSING.md](LICENSING.md).
+### Requirements
 
-## 🌟 Features
+- Node.js **24.15.0 or newer in the Node 24 release line**
+- npm **12.1.0 or newer in the npm 12 release line**
+- A modern browser
 
-- **Real-time Strategy Gameplay**: Expand your territory and engage in strategic battles
-- **Alliance System**: Form alliances with other players for mutual defense
-- **Multiple Maps**: Play across various geographical regions including Europe, Asia, Africa, and more
-- **Resource Management**: Balance your expansion with defensive capabilities
-- **Cross-platform**: Play in any modern web browser
-
-## 📋 Prerequisites
-
-- [Node.js](https://nodejs.org/) v24.15.0 or newer in the Node 24 release line
-- [npm](https://www.npmjs.com/) v12.1.0 or newer in the npm 12 release line
-- A modern web browser (Chrome, Firefox, Edge, etc.)
-
-Node.js may bundle an older npm version. Upgrade it before installing project dependencies:
+Upgrade npm if the Node installation bundles an older version:
 
 ```bash
 npm install --global --ignore-scripts npm@12.1.0
 ```
 
-## 🚀 Installation
+### Install
 
-1. **Clone the repository**
+```bash
+git clone https://github.com/benjaminb3012/GrandStrategy.git
+cd GrandStrategy
+npm run inst
+```
 
-   ```bash
-   git clone https://github.com/openfrontio/OpenFrontIO.git
-   cd OpenFrontIO
-   ```
+Use `npm run inst` rather than `npm install`: the repository uses `npm ci --ignore-scripts` to install the exact lockfile dependencies.
 
-2. **Install dependencies**
-
-   ```bash
-   npm run inst
-   ```
-
-   Do NOT use `npm install` nor `npm i` for project dependencies. Use `npm run inst`; it runs the safer `npm ci --ignore-scripts` to install exactly the versions in `package-lock.json` without running lifecycle scripts.
-
-   The repository also rejects dependency releases less than seven days old and dependencies sourced from Git, remote URLs, local tarballs, or directories. Wait until a new release passes the seven-day window before updating it; security exceptions require explicit maintainer review.
-
-## 🎮 Running the Game
-
-### Development Mode
-
-Run both the client and server in development mode with live reloading:
+### Start development
 
 ```bash
 npm run dev
 ```
 
-This will:
-
-- Start the webpack dev server for the client
-- Launch the game server with development settings
-- Open the game in your default browser (to disable this behavior, set `SKIP_BROWSER_OPEN=true` in your environment)
-
-### Client Only
-
-To run just the client with hot reloading:
+Useful checks:
 
 ```bash
-npm run start:client
+npm run typecheck
+npm test
+npm run lint
+npm run build-prod
 ```
 
-### Server Only
+The repository requires the Node/npm versions listed above. Running checks with older versions can fail for reasons unrelated to the code changes.
 
-To run just the server with development settings:
+## Architecture
 
-```bash
-npm run start:server-dev
-```
+- `src/client` — browser interface and rendering
+- `src/server` — game server and coordination
+- `packages/engine` — deterministic game simulation
+- `packages/engine-api` — simulation contracts and schemas
+- `packages/engine-lib` — shared simulation helpers and map rules
+- `packages/shared` — client/server schemas and shared utilities
+- `resources` — maps and open game assets
 
-### Connecting to staging or production backends
+The simulation is deterministic and runs in a worker on each client. Game intents are relayed by the server and applied through the engine. Keep game-rule changes inside the established engine boundaries; do not add network or browser dependencies to the deterministic engine.
 
-Sometimes it's useful to connect to production servers when replaying a game, testing user profiles, purchases, or login flow.
+## Deployment and search indexing
 
-> To replay a production game, make sure you're on the same commit that the game you want to replay was executed on, you can find the `gitCommit` value via `https://api.openfront.io/game/[gameId]`.
-> Unfinished games cannot be replayed on localhost.
+A public GitHub repository is not itself a playable website. A production release needs a configured public domain, the required server/API services, CDN asset hosting, and production environment variables. The inherited deployment workflow and backend integrations must be reviewed before an independent public launch.
 
-To connect to staging api servers:
+The HTML template includes descriptive metadata and structured game information. A canonical URL and sitemap should only be published after the final domain is known. Once deployed, submit the sitemap in Google Search Console and verify that the live pages are crawlable.
 
-```bash
-npm run dev:staging
-```
+## Licensing and attribution
 
-To connect to production api servers:
+This project contains code and assets from OpenFrontIO and must comply with the repository's AGPL-3.0 terms and additional attribution requirements. Preserve the visible notices **“© OpenFront and Contributors”** in the footer and loading screen, and do not imply that this fork is the official OpenFront service.
 
-```bash
-npm run dev:prod
-```
+Asset licensing is separate from source-code licensing:
 
-## 🛠️ Development Tools
+- `/resources` assets are identified as CC BY-SA 4.0 in [LICENSE-ASSETS](LICENSE-ASSETS).
+- `/proprietary` assets are marked All Rights Reserved and are not licensed for independent reuse or modification.
 
-- **Format code**:
+Do not copy proprietary assets into new GrandStrategy branding or redistribute them separately. Review [LICENSING.md](LICENSING.md), [LICENSE](LICENSE), and [LICENSE-ASSETS](LICENSE-ASSETS) before publishing modified builds.
 
-  ```bash
-  npm run format
-  ```
+## Credits
 
-- **Lint code with Oxlint**:
-
-  ```bash
-  npm run lint
-  ```
-
-- **Lint and fix code with Oxlint**:
-
-  ```bash
-  npm run lint:fix
-  ```
-
-- **Testing**
-  ```bash
-  npm test
-  ```
-
-## 🏗️ Project Structure
-
-- `/src/client` - Frontend game client
-- `/src/server` - Backend game server
-- `/packages/engine` - Deterministic game simulation (`@openfront/engine`)
-- `/packages/engine-api` - The engine's contract: types, schemas, game updates and the worker protocol (`@openfront/engine-api`)
-- `/packages/engine-lib` - Engine code also used outside the engine: map grid, rules, helpers (`@openfront/engine-lib`)
-- `/packages/shared` - Code shared by client and server: wire schemas, env, asset URLs (`@openfront/shared`)
-- `/packages/zbin` - Compact binary wire format for zod schemas (self-contained, zod-only)
-- `/resources` - Static assets (images, maps, etc.)
-
-## 🤝 Contributing
-
-Contributions and translations are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, the approved-issue process, project governance, and translation info.
+- OpenFrontIO and its contributors — upstream codebase and game foundation.
+- WarFront.io — credited by the upstream project as an earlier source.

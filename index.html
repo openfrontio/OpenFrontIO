@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <title data-i18n="main.title">OpenFront (ALPHA)</title>
+    <title>GrandStrategy — Online Real-Time Strategy Game</title>
     <link rel="manifest" href="<%- manifestHref %>" />
     <link rel="icon" type="image/svg+xml" href="<%- faviconHref %>" />
     <!-- iOS takes its home-screen icon from here before the manifest. Without it
@@ -139,44 +139,37 @@
     </style>
 
     <!-- SEO -->
-    <link rel="canonical" href="https://openfront.io/" />
     <meta
       name="description"
-      content="Conquer the world in this multiplayer battle royale! Expand your nation, eliminate opponents, and dominate the map in this fast-paced IO game."
+      content="Choose your nation, expand your territory, manage resources, and compete in a real-time browser strategy game. Play GrandStrategy on desktop or mobile."
     />
+    <meta name="theme-color" content="#111827" />
 
     <!-- Open Graph -->
-    <meta property="og:url" content="https://openfront.io/" />
-    <meta property="og:title" content="OpenFront - Battle Royale" />
+    <meta property="og:title" content="GrandStrategy — Online Real-Time Strategy Game" />
     <meta
       property="og:description"
-      content="Conquer the world in this multiplayer battle royale! Expand your nation, eliminate opponents, and dominate the map in this fast-paced IO game."
+      content="Choose your nation, expand your territory, manage resources, and compete in a real-time browser strategy game."
     />
-    <meta property="og:image" content="<%- gameplayScreenshotUrl %>" />
-    <meta property="og:type" content="game" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="GrandStrategy — Online Real-Time Strategy Game" />
+    <meta name="twitter:description" content="Choose your nation, expand your territory, and compete in a real-time browser strategy game." />
 
     <!-- Structured Data -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "VideoGame",
-        "name": "OpenFront",
-        "alternateName": "OpenFront.io",
-        "url": "https://openfront.io/",
-        "image": "<%- gameplayScreenshotUrl %>",
-        "description": "Conquer the world in this multiplayer battle royale! Expand your nation, eliminate opponents, and dominate the map in this fast-paced IO game.",
+        "name": "GrandStrategy",
+        "description": "Choose your nation, expand your territory, manage resources, and compete in a real-time browser strategy game.",
         "applicationCategory": "Game",
         "operatingSystem": "Any",
         "gamePlatform": ["Web Browser", "PC", "Mobile"],
-        "genre": ["Strategy", "Multiplayer", "IO Game"],
+        "genre": ["Real-time strategy", "Multiplayer strategy"],
         "playMode": "MultiPlayer",
         "inLanguage": "en",
-        "isAccessibleForFree": true,
-        "sameAs": [
-          "https://github.com/openfrontio/OpenFrontIO",
-          "https://discord.gg/openfront",
-          "https://www.reddit.com/r/OpenFront/"
-        ]
+        "isAccessibleForFree": true
       }
     </script>
 

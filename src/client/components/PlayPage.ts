@@ -1,7 +1,7 @@
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
 import "./CosmeticBackground";
+import "./CountrySelection";
 import "./JingleJamBanner";
 import "./NavAccountMenu";
 import "./NavUtilityIcons";
@@ -59,11 +59,10 @@ export class PlayPage extends LitElement {
             <div
               class="col-start-2 flex items-center justify-center text-malibu-blue min-w-0"
             >
-              <img
-                src=${assetUrl("images/OpenFrontLogo.svg")}
-                alt="OpenFront"
-                class="h-full w-auto"
-              />
+              <span
+                class="whitespace-nowrap text-sm font-black tracking-[0.08em] text-white sm:text-base"
+                aria-label="GrandStrategy"
+              >GRAND<span class="text-sky-400">STRATEGY</span></span>
             </div>
 
             <!-- Right slot: bell, help, settings and the profile control. The menu is
@@ -112,6 +111,7 @@ export class PlayPage extends LitElement {
                 <username-input
                   class="flex-1 min-w-0 h-10 sm:h-[50px] sm:compact:h-[38px]"
                 ></username-input>
+                <country-selection class="shrink-0"></country-selection>
               </div>
             </div>
           </div>
