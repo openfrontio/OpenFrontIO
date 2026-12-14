@@ -1273,7 +1273,7 @@ export class AccountModal extends BaseModal {
     this.flockosAuthBusy = true;
     this.flockosAuthError = null;
     try {
-      const response = await fetch(`/api/auth/${this.flockosAuthMode}`, {
+      const response = await fetch(`/w0/api/auth/${this.flockosAuthMode}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -1326,7 +1326,7 @@ export class AccountModal extends BaseModal {
   }
 
   private async handleFlockosLogout(): Promise<void> {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
+    await fetch("/w0/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
     this.flockosAccount = null;
     this.flockosAuthMode = "choice";
     this.requestUpdate();
@@ -1447,7 +1447,7 @@ export class AccountModal extends BaseModal {
 
     this.refreshPortalUser();
 
-    void fetch("/api/auth/me", { credentials: "include" })
+    void fetch("/w0/api/auth/me", { credentials: "include" })
       .then(async (response) => response.ok ? response.json() as Promise<{ user: { id: string; username: string } }> : null)
       .then((result) => {
         if (result?.user) {
