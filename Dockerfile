@@ -16,6 +16,7 @@ COPY packages/shared/package.json ./packages/shared/
 COPY packages/zbin/package.json ./packages/zbin/
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --ignore-scripts
+RUN npm install --no-save --ignore-scripts --package-lock=false pg@8.16.3
 
 # Copy only what's needed for build
 COPY tsconfig.json tsconfig.base.json ./
@@ -49,6 +50,7 @@ COPY packages/shared/package.json ./packages/shared/
 COPY packages/zbin/package.json ./packages/zbin/
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --omit=dev --ignore-scripts
+RUN npm install --no-save --ignore-scripts --package-lock=false pg@8.16.3
 
 # Final production image
 FROM base
