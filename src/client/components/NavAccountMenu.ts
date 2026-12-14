@@ -686,6 +686,7 @@ export class NavAccountMenu extends LitElement {
   // The trigger's accessible name. Its aria-label would otherwise hide the
   // level badge inside it from screen readers, so the level is in it too.
   private triggerLabel(): string {
+    if (this.flockosAccount) return this.flockosAccount.username;
     const view = this.progressView();
     if (view === null) return translateText("main.account");
     const { progress } = view;
