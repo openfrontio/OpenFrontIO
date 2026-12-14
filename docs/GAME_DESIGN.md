@@ -86,7 +86,18 @@ The first session should teach the minimum actions needed to participate: spawn,
 
 See [Architecture.md](Architecture.md) for the existing client/server/engine boundaries.
 
-## 7. Not part of the current implementation
+## 8. Selected GrandStrategy feature priorities
+
+The next development scope follows the player's selected priorities:
+
+1. **Diplomacy** — improve the visibility and usability of relations, alliances, trade restrictions, and resource support. The inherited engine already has alliance requests, timed alliances, relation states, embargoes, and gold/troop donations. New treaty types must be server-authoritative and deterministic.
+2. **Progression and match records** — improve access to existing player statistics, leaderboards, and game history. Do not duplicate the inherited ranking or archive services.
+3. **Interface and HUD** — improve information hierarchy, readability, responsive layouts, and accessibility while preserving advanced controls.
+4. **Economy** — clarify gold income, trade, donations, structure costs, and upgrade decisions. Any balance change must be measured and tested against existing game modes.
+5. **Technology research** — design a new research layer only after its costs, prerequisites, effects, and multiplayer synchronization are specified. Research must change actual authoritative game rules; a cosmetic-only technology tree is not considered complete.
+6. **Balance and testing** — add deterministic engine tests for every rule change, client tests for new interactions, and production-build checks.
+
+## 9. Not part of the current implementation
 
 The following are goals or possible future work, not features that this branch claims to have completed:
 
