@@ -218,33 +218,27 @@ body.page-open {
   }
 }
 
-@media (min-width: 1024px) {
-  * {
-    scrollbar-width: auto;
-    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
-  }
-}
-
-/* Add custom scrollbar styles */
+/* One slim scrollbar for every scroller (store, inventory, leaderboard, clan,
+   detailed view, lobbies): a sharp thumb on a transparent track. Firefox has
+   no ::-webkit-scrollbar and its native bar is left alone, so these rules are
+   the only styling: Chromium and Safari get 8px, Gecko keeps the system one. */
 ::-webkit-scrollbar {
-  width: 12px;
+  width: 8px;
+  height: 8px;
 }
 
-@media (min-width: 1024px) {
-  ::-webkit-scrollbar {
-    width: 12px;
-    display: block;
-  }
-}
-
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
-  border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .hide-scrollbar {
