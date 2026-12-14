@@ -384,6 +384,14 @@ export class UsernameInput extends LitElement {
     return name;
   }
 
+  private handleCountrySelected = (event: CustomEvent<{ name: string }>) => {
+    const countryName = event.detail?.name?.trim();
+    if (!countryName || this.anonymizeActive || this.verifiedActive) return;
+    this.baseUsername = countryName;
+    this.usernameIsGenerated = false;
+    this.validateAndStore();
+  };
+
   private handleAnonymizeSettingChange = () => {
     const next = new UserSettings().anonymizeToggle();
     if (next === this.anonymizeActive) return;
@@ -739,6 +747,7 @@ export class UsernameInput extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    document.addEventListener("grandstrategy-country-selected", this.handleCountrySelected as EventListener);
     document.addEventListener("pointerdown", this.handleDocumentPointerDown, {
       capture: true,
     });
@@ -860,6 +869,7 @@ export class UsernameInput extends LitElement {
   }
 
   disconnectedCallback() {
+    document.removeEventListener("grandstrategy-country-selected", this.handleCountrySelected as EventListener);
     document.removeEventListener(
       "pointerdown",
       this.handleDocumentPointerDown,
