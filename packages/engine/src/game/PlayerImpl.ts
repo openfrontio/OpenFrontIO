@@ -1304,6 +1304,10 @@ export class PlayerImpl implements Player {
     return this._team;
   }
 
+  setTeam(team: Team | null): void {
+    this._team = team;
+  }
+
   isOnSameTeam(other: Player): boolean {
     if (other === this) {
       return false;

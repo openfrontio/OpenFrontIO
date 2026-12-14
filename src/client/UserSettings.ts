@@ -994,13 +994,22 @@ export class UserSettings {
   applyLoadout(name: string): boolean {
     const loadout = this.getLoadout(name);
     if (loadout === null) return false;
-    this.setSelectedPatternName(loadout.pattern ?? undefined);
-    if (loadout.flag === null) this.clearFlag(true);
-    else this.setFlag(loadout.flag);
-    this.setSelectedCrownName(loadout.crown ?? undefined);
-    this.setSelectedEffects(loadout.effects);
+    this.applyLook(loadout);
     this.setActiveLoadout(name);
     return true;
+  }
+
+  /**
+   * Equips every slot of a captured look (see captureLoadout), clearing slots
+   * it left empty. Leaves the active loadout alone: Undo uses it to put back
+   * the look from before a change.
+   */
+  applyLook(look: CosmeticLoadout): void {
+    this.setSelectedPatternName(look.pattern ?? undefined);
+    if (look.flag === null) this.clearFlag(true);
+    else this.setFlag(look.flag);
+    this.setSelectedCrownName(look.crown ?? undefined);
+    this.setSelectedEffects(look.effects);
   }
 
   /**
