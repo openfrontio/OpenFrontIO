@@ -67,9 +67,10 @@ import { fetchCosmetics } from "./Cosmetics";
 import { desktopLinkGate, isSteamShell } from "./DesktopShell";
 import { gamePortal, type PortalUser } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
-import "./GameStatsModal";
 import { consumeLinkResult } from "./LinkResult";
+import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
+import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
 import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
@@ -106,19 +107,6 @@ function loadPrestigeFlow(): Promise<unknown> {
     },
   );
   return prestigeFlowModule;
-}
-
-// Drops a one-shot router arg from the URL's hash, keeping the rest.
-function stripHashArg(key: string): void {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  if (!params.has(key)) return;
-  params.delete(key);
-  const rest = params.toString();
-  history.replaceState(
-    null,
-    "",
-    rest ? `#${rest}` : window.location.pathname + window.location.search,
-  );
 }
 
 // Every opening of the account, numbered: keys the once-per-opening
@@ -186,7 +174,7 @@ export class AccountModal extends BaseModal {
     document.addEventListener("userMeResponse", (event: Event) => {
       // A portal sign-in fires userMeResponse (via Main's auth listener);
       // re-fetch the SDK profile so the modal leaves the sign-in screen.
-      this.refreshPortalUser();
+      void this.refreshPortalUser();
       const customEvent = event as CustomEvent;
       if (customEvent.detail) {
         const previousPublicId = this.userMeResponse?.player?.publicId;
@@ -208,9 +196,10 @@ export class AccountModal extends BaseModal {
 
   // Refresh the signed-in portal identity from the SDK. No-op off a
   // portal; drives isLinkedAccount() so the modal shows the profile.
-  private refreshPortalUser() {
-    if (!gamePortal.isOnGamePortal()) return;
-    void gamePortal.getUserProfile().then((user) => {
+  // Resolves once the portal profile is in (at once off a portal).
+  private refreshPortalUser(): Promise<void> {
+    if (!gamePortal.isOnGamePortal()) return Promise.resolve();
+    return gamePortal.getUserProfile().then((user) => {
       this.portalUser = user;
       this.requestUpdate();
     });
@@ -1464,7 +1453,7 @@ export class AccountModal extends BaseModal {
     // would reject it as too short and the panel would show a spurious
     // "invalid code" error for a player who never actually had one.
     if (!code) return undefined;
-    stripHashArg("creatorCode");
+    modalRouter.dropArg("creatorCode");
     return code;
   }
 
@@ -1473,18 +1462,32 @@ export class AccountModal extends BaseModal {
   // later opening doesn't put the confirmation up again.
   private consumePrestigeArg(args?: Record<string, unknown>): boolean {
     if (args?.prestige === undefined) return false;
-    stripHashArg("prestige");
+    modalRouter.dropArg("prestige");
     return args.prestige === "1";
   }
 
-  // Asked to open with the prestige confirmation up: it opens once
+  // Asked to open with the prestige confirmation up: it opens once a fresh
   // /users/@me says the player can prestige, from confirmed XP only (as the
-  // card's own Prestige). Otherwise the page shows where they are.
-  private async openRequestedPrestige(userMe: UserMeResponse): Promise<void> {
+  // card's own Prestige). Otherwise the page shows where they are. Each wait
+  // can outlast the opening: closed (or opened again) meanwhile, nothing
+  // opens over the page the player went back to.
+  private async openRequestedPrestige(
+    userMe: UserMeResponse,
+    opening: number,
+    portalReady: Promise<void>,
+  ): Promise<void> {
     const { publicId, progress } = userMe.player;
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
+    const current = () => this.isOpen() && opening === this.openCount;
+    // A portal player is only signed in here once their profile is in: until
+    // then the page is the portal sign-in, with no prestige flow in it.
+    await portalReady.catch(() => undefined);
     await this.updateComplete;
+    if (!current() || !this.isLinkedAccount()) return;
+    // A failed load is reported by the press below.
+    await this.loadPrestigeFlow().catch(() => undefined);
+    if (!current()) return;
     await this.handlePrestigeRequest();
   }
 
@@ -1505,8 +1508,11 @@ export class AccountModal extends BaseModal {
     this.prefillCreatorCode = this.consumeCreatorCodeArg(args);
     const wantsPrestige = this.consumePrestigeArg(args);
 
-    this.refreshPortalUser();
+    const portalReady = this.refreshPortalUser();
 
+    // The Prestige link was offered from progress this page may not have
+    // read yet (another tab's scored game, say): decide on a fresh account.
+    if (wantsPrestige) invalidateUserMe();
     void getUserMe()
       .then((userMe) => {
         if (userMe) {
@@ -1518,8 +1524,8 @@ export class AccountModal extends BaseModal {
           }
         }
         this.finishLoadingUser(opening);
-        if (userMe && wantsPrestige && opening === this.openCount) {
-          void this.openRequestedPrestige(userMe);
+        if (userMe && wantsPrestige) {
+          void this.openRequestedPrestige(userMe, opening, portalReady);
         }
       })
       .catch((err) => {

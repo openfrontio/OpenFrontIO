@@ -63,6 +63,7 @@ vi.stubGlobal("localStorage", {
 import { AccountModal } from "../../src/client/AccountModal";
 import { getUserMe, invalidateUserMe } from "../../src/client/Api";
 import type { PrestigeFlow } from "../../src/client/components/PrestigeFlow";
+import { gamePortal, type PortalUser } from "../../src/client/GamePortal";
 import { showInGameAlert } from "../../src/client/InGameModal";
 
 const AT_100 = {
@@ -227,7 +228,9 @@ describe("AccountModal — after a prestige", () => {
   });
 
   describe("opened from a Prestige link (prestige=1)", () => {
-    const isOpen = () => (flow() as unknown as PrestigeFlow).isOpen;
+    // No flow on the page (a portal player's sign-in) counts as not open.
+    const isOpen = () =>
+      (flow() as unknown as PrestigeFlow | null)?.isOpen ?? false;
 
     beforeEach(async () => {
       await modal.loadPrestigeFlow();
@@ -236,6 +239,55 @@ describe("AccountModal — after a prestige", () => {
 
     afterEach(() => {
       history.replaceState(null, "", window.location.pathname);
+      vi.restoreAllMocks();
+    });
+
+    // A /users/@me answer the test releases when it wants.
+    function deferredUserMe() {
+      let resolve!: (me: UserMeResponse) => void;
+      vi.mocked(getUserMe).mockReturnValueOnce(
+        new Promise<UserMeResponse>((r) => (resolve = r)),
+      );
+      return (me: UserMeResponse) => resolve(me);
+    }
+
+    it("decides on a fresh /users/@me, not the cached one", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(isOpen()).toBe(true));
+      // The cache is dropped before the read the decision is made on.
+      expect(
+        vi.mocked(invalidateUserMe).mock.invocationCallOrder[0],
+      ).toBeLessThan(vi.mocked(getUserMe).mock.invocationCallOrder[0]);
+    });
+
+    it("puts nothing up once Account has closed", async () => {
+      const answer = deferredUserMe();
+      modal.open({ prestige: "1" });
+      modal.close();
+      answer(userMe(AT_100));
+      await settle();
+      await settle();
+      expect(isOpen()).toBe(false);
+    });
+
+    it("waits for a portal player's profile, then puts it up", async () => {
+      // A portal session: no linked identity, signed in through the portal.
+      const me = userMe(AT_100);
+      (me as unknown as { user: object }).user = {};
+      let profile!: (user: PortalUser) => void;
+      vi.spyOn(gamePortal, "isOnGamePortal").mockReturnValue(true);
+      vi.spyOn(gamePortal, "getUserProfile").mockReturnValue(
+        new Promise<PortalUser>((r) => (profile = r)),
+      );
+      vi.mocked(getUserMe).mockResolvedValueOnce(me);
+      modal.open({ prestige: "1" });
+      await settle();
+      await settle();
+      // Still the portal sign-in: not asked yet, and not lost either.
+      expect(isOpen()).toBe(false);
+      profile({ username: "poki-player", profilePictureUrl: null });
+      await vi.waitFor(() => expect(isOpen()).toBe(true));
     });
 
     it("puts the confirmation up once /users/@me says it can prestige", async () => {
