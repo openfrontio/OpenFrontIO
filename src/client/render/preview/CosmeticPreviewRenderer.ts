@@ -343,11 +343,14 @@ export class CosmeticPreviewRenderer {
     if (this.isDisposed) return;
     const previous = this.look;
     const first = previous === null;
-    // A new bomb or trail shape restarts the scene; colours change in place,
-    // so the ships, train and nuke carry on where they were.
+    // A new bomb, trail shape or blast length restarts the scene (the nuke's
+    // cycle is timed to its blast); colours change in place, so the ships,
+    // train and nuke carry on where they were.
     const restart =
       first ||
       previous.nukeUnitType !== look.nukeUnitType ||
+      calculateExplosionDurationMs(previous.explosionParams, 1500) !==
+        calculateExplosionDurationMs(look.explosionParams, 1500) ||
       JSON.stringify(previous.spiralParams ?? null) !==
         JSON.stringify(look.spiralParams ?? null);
     this.look = look;

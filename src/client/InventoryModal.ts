@@ -183,6 +183,7 @@ export class InventoryModal extends BaseModal {
   /** The part lit up on the map and in the slot strip (map view). */
   @state() private mapHover: string | null = null;
   private mapLookLoaded = false;
+  @state() private mapLookFailed = false;
   /** Looks from before each change made here, newest last, for Undo. */
   @state() private undoLooks: CosmeticLoadout[] = [];
   /** The unowned item in the preview-and-buy dialog. */
@@ -745,11 +746,11 @@ export class InventoryModal extends BaseModal {
     // would throw away the unsaved ("edited") look. The native select never
     // re-picks its chosen option; this keeps any later UI from doing so.
     if (this.userSettings.getActiveLoadout() === name) return;
-    this.rememberLook();
-    if (!this.userSettings.applyLoadout(name)) {
-      this.undoLooks = this.undoLooks.slice(0, -1);
-      return;
-    }
+    let applied = false;
+    this.recordingLook(() => {
+      applied = this.userSettings.applyLoadout(name);
+    });
+    if (!applied) return;
     this.showMessage(translateText("inventory.loadout_applied", { name }));
     this.updateFromSettings();
   }
@@ -781,8 +782,7 @@ export class InventoryModal extends BaseModal {
   }
 
   private unequipAll() {
-    if (this.hasEquippedCosmetic()) this.rememberLook();
-    this.userSettings.unequipAll();
+    this.recordingLook(() => this.userSettings.unequipAll());
     this.showMessage(translateText("inventory.unequipped_all"));
     this.updateFromSettings();
   }
@@ -1620,11 +1620,18 @@ export class InventoryModal extends BaseModal {
     category: InventoryCategory,
     loadout: TemplateResult,
   ): TemplateResult {
-    if (!this.mapLookLoaded) {
+    if (!this.mapLookLoaded && !this.mapLookFailed) {
       this.mapLookLoaded = true;
       // The renderer is heavy: load it when the map view is first shown.
-      void import("./components/inventory/InventoryMapLook").then(() =>
-        this.requestUpdate(),
+      import("./components/inventory/InventoryMapLook").then(
+        () => this.requestUpdate(),
+        (e: unknown) => {
+          // A deploy or a dropped connection: offer Retry, not a skeleton
+          // that never ends.
+          console.warn("Failed to load the inventory map view:", e);
+          this.mapLookLoaded = false;
+          this.mapLookFailed = true;
+        },
       );
     }
     const anchors = customElements.get("inventory-map-look")
@@ -1681,9 +1688,25 @@ export class InventoryModal extends BaseModal {
                         this.mapHover = key;
                       }}
                     ></inventory-map-look>`
-                  : html`<div
-                      class="h-full w-full animate-pulse rounded-xl bg-white/5"
-                    ></div>`
+                  : this.mapLookFailed
+                    ? html`<div
+                        data-inventory-map-failed
+                        class="flex h-full w-full flex-col items-center justify-center gap-3 rounded-xl border border-white/10 bg-zinc-950 p-6 text-center text-sm font-semibold text-white/70"
+                      >
+                        ${translateText("store.preview_error")}
+                        <button
+                          type="button"
+                          class="min-h-9 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10"
+                          @click=${() => {
+                            this.mapLookFailed = false;
+                          }}
+                        >
+                          ${translateText("inventory.retry")}
+                        </button>
+                      </div>`
+                    : html`<div
+                        class="h-full w-full animate-pulse rounded-xl bg-white/5"
+                      ></div>`
               }
             </div>
             ${this.renderSlotStrip(category)}
@@ -2154,12 +2177,22 @@ export class InventoryModal extends BaseModal {
     this.buyingBought = false;
   }
 
-  /** Remember the look before a change, so Undo can put it back. */
-  private rememberLook(): void {
-    this.undoLooks = [
-      ...this.undoLooks.slice(-(MAX_UNDO - 1)),
-      this.userSettings.captureLoadout(""),
-    ];
+  /** The look now, named for the active loadout (`""` for none), so Undo
+   * can put both back. */
+  private lookNow(): CosmeticLoadout {
+    return this.userSettings.captureLoadout(
+      this.userSettings.getActiveLoadout() ?? "",
+    );
+  }
+
+  /** Runs a change and, if it changed the look or the active loadout,
+   * remembers what was there before so Undo can put it back. */
+  private recordingLook(change: () => void): void {
+    const before = this.lookNow();
+    change();
+    const after = this.lookNow();
+    if (before.name === after.name && sameLoadout(before, after)) return;
+    this.undoLooks = [...this.undoLooks.slice(-(MAX_UNDO - 1)), before];
   }
 
   private undoLastChange(): void {
@@ -2167,12 +2200,32 @@ export class InventoryModal extends BaseModal {
     if (previous === undefined) return;
     this.undoLooks = this.undoLooks.slice(0, -1);
     this.userSettings.applyLook(previous);
+    // applyLook leaves the active loadout alone: put back the one that was
+    // active, or a picked loadout stays selected and Update would overwrite
+    // it with this look.
+    this.userSettings.setActiveLoadout(
+      previous.name === "" ? null : previous.name,
+    );
     this.showMessage(translateText("inventory.undone"));
     this.updateFromSettings();
   }
 
   private equip(resolved: ResolvedCosmetic, slot?: string) {
-    this.rememberLook();
+    let equipped = false;
+    this.recordingLook(() => {
+      equipped = this.applyEquip(resolved, slot);
+    });
+    if (!equipped) return;
+    this.showMessage(
+      translateText("inventory.item_equipped", {
+        name: cosmeticSelectionLabel(resolved),
+      }),
+    );
+    this.updateFromSettings();
+  }
+
+  /** Puts the item on; false when it isn't one that can be. */
+  private applyEquip(resolved: ResolvedCosmetic, slot?: string): boolean {
     switch (resolved.type) {
       case "pattern": {
         const pattern = resolvedToPlayerPattern(resolved);
@@ -2204,7 +2257,7 @@ export class InventoryModal extends BaseModal {
         break;
       case "effect": {
         const effectSlot = slot ?? this.effectSlotFor(resolved);
-        if (effectSlot === null || resolved.cosmetic === null) return;
+        if (effectSlot === null || resolved.cosmetic === null) return false;
         this.userSettings.setSelectedEffectName(
           effectSlot,
           resolved.cosmetic.name,
@@ -2212,31 +2265,28 @@ export class InventoryModal extends BaseModal {
         break;
       }
       default:
-        return;
+        return false;
     }
-    this.showMessage(
-      translateText("inventory.item_equipped", {
-        name: cosmeticSelectionLabel(resolved),
-      }),
-    );
-    this.updateFromSettings();
+    return true;
   }
 
   private useDefault(category: GridCategory) {
-    this.rememberLook();
-    if (category === "skins") {
-      this.userSettings.setSelectedPatternName(undefined);
-    } else if (category === "flags") {
-      this.userSettings.clearFlag(true);
-    } else {
-      this.userSettings.setSelectedCrownName(undefined);
-    }
+    this.recordingLook(() => {
+      if (category === "skins") {
+        this.userSettings.setSelectedPatternName(undefined);
+      } else if (category === "flags") {
+        this.userSettings.clearFlag(true);
+      } else {
+        this.userSettings.setSelectedCrownName(undefined);
+      }
+    });
     this.updateFromSettings();
   }
 
   private useDefaultEffect(slot: string) {
-    this.rememberLook();
-    this.userSettings.setSelectedEffectName(slot, undefined);
+    this.recordingLook(() =>
+      this.userSettings.setSelectedEffectName(slot, undefined),
+    );
     this.updateFromSettings();
   }
 

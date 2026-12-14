@@ -16,6 +16,7 @@ import {
   type LookConfig,
 } from "../src/client/render/preview/LookScene";
 import {
+  PREVIEW_MAP_H,
   PREVIEW_MAP_W,
   previewTileRef,
 } from "../src/client/render/preview/PreviewMap";
@@ -64,7 +65,10 @@ describe("LookScene", () => {
     for (const b of [LOOK_BOUNDS, ...Object.values(LOOK_FOCUS)]) {
       expect(b.minX).toBeLessThan(b.maxX);
       expect(b.minY).toBeLessThan(b.maxY);
+      expect(b.minX).toBeGreaterThanOrEqual(0);
+      expect(b.minY).toBeGreaterThanOrEqual(0);
       expect(b.maxX).toBeLessThanOrEqual(PREVIEW_MAP_W);
+      expect(b.maxY).toBeLessThanOrEqual(PREVIEW_MAP_H);
     }
   });
 
