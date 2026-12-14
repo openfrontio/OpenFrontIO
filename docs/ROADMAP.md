@@ -16,7 +16,7 @@ This roadmap separates completed work, active work, and ideas that still need de
 
 ## Phase 1 — Finish country identity
 
-- [ ] Expand the country list using only identifiers that map to supported game flag assets.
+- [x] Populate the selector from the repository catalogue (253 two-letter identifiers with matching flag assets).
 - [ ] Add localized country names and accessible labels.
 - [ ] Add keyboard support: focus management, Escape behavior where appropriate, and predictable tab order.
 - [ ] Verify first-visit, returning-visit, change-country, privacy-name, and verified-name flows.
