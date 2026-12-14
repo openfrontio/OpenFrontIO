@@ -190,7 +190,10 @@ import {
   parseReplayViewerHash,
 } from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
-import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
+import {
+  parseScenarioEditorHash,
+  scenarioEditorAvailable,
+} from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
 // The UsernameInput class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
@@ -562,10 +565,14 @@ class Client {
       tag: "scenario-browser-modal",
       pageId: "page-scenarios",
     });
-    modalRouter.register("scenario-editor", {
-      tag: "scenario-editor-modal",
-      pageId: "page-scenario-editor",
-    });
+    // Only the Steam app offers the editor; elsewhere its links are
+    // unknown modals, which the router strips.
+    if (scenarioEditorAvailable()) {
+      modalRouter.register("scenario-editor", {
+        tag: "scenario-editor-modal",
+        pageId: "page-scenario-editor",
+      });
+    }
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
       tag: "account-modal",
@@ -1333,6 +1340,16 @@ class Client {
           );
           return;
         }
+        // Only the Steam app opens the editor's links. Elsewhere drop the
+        // hash, leaving a lobby being waited in alone.
+        if (scenarioEditor !== null && !scenarioEditorAvailable()) {
+          history.replaceState(
+            null,
+            "",
+            window.location.pathname + window.location.search,
+          );
+          return;
+        }
         if (replayViewerID !== null) void this.openReplayViewer(replayViewerID);
         else if (scenarioEditor!.draft === null) this.openScenarioEditorModal();
         else void this.openScenarioEditor(scenarioEditor!.draft);
@@ -1716,9 +1733,14 @@ class Client {
       await this.openReplayViewer(replayViewerID);
       return;
     }
-    // So does the scenario editor.
+    // So does the scenario editor, in the Steam app only; elsewhere its
+    // link is dropped.
     const scenarioEditor = parseScenarioEditorHash(hash);
     if (scenarioEditor !== null) {
+      if (!scenarioEditorAvailable()) {
+        strip();
+        return;
+      }
       if (scenarioEditor.draft === null) this.openScenarioEditorModal();
       else await this.openScenarioEditor(scenarioEditor.draft);
       return;
