@@ -61,12 +61,7 @@ export class InventoryBoosters extends LitElement {
     // And what it shows answers the notice: a profile loaded, so the session
     // is there and the refresh worked. A failed activation's notice stays
     // only while that booster is still waiting to be activated.
-    const stillUnused =
-      this.notice === "failed" &&
-      (this.boosters ?? []).some(
-        (b) => b.id === this.failedId && b.state === "unused",
-      );
-    if (!stillUnused) this.clearNotice();
+    if (!this.stillUnused(this.boosters ?? [])) this.clearNotice();
   }
 
   private clearNotice(): void {
@@ -107,16 +102,12 @@ export class InventoryBoosters extends LitElement {
     if (result.status === "ok") this.activated = result.data.boosters;
     // The rest of the page (the lobby badge) reads boosters from /users/@me,
     // so refresh it for everyone, whatever the answer was: a conflict or a
-    // 404 means what we were showing is stale.
-    const fresh = await broadcastFreshUserMe();
-    // Refused as stale with nothing newer to show: the Activate button would
-    // come back as it was, so say so and offer the refresh again.
-    if (
-      fresh === false &&
-      (result.status === "conflict" || result.status === "not_found")
-    ) {
-      this.notice = "refresh_failed";
-    }
+    // 404 means what we were showing is stale. Refused as stale with nothing
+    // newer to show, the Activate button would come back as it was, so say
+    // so and offer the refresh again.
+    await this.refresh(
+      result.status === "conflict" || result.status === "not_found",
+    );
     this.busyId = null;
   }
 
@@ -124,10 +115,51 @@ export class InventoryBoosters extends LitElement {
     if (this.busyId !== null) return;
     this.busyId = "refresh";
     this.clearNotice();
-    if ((await broadcastFreshUserMe()) === false) {
-      this.notice = "refresh_failed";
-    }
+    await this.refresh(true);
     this.busyId = null;
+  }
+
+  /**
+   * Refreshes /users/@me for the page and shows what that refresh loaded.
+   * Its profile isn't always broadcast (a newer refresh owns the broadcast,
+   * even one that then fails), so the section shows the profile itself
+   * rather than waiting for `boosters`. `noticeOnFailure` says whether a
+   * failed refresh leaves the section stale enough to say so.
+   */
+  private async refresh(noticeOnFailure: boolean): Promise<void> {
+    const session = sessionGeneration;
+    const sub = currentSessionSub();
+    // What the section showed: if a newer profile arrives while this runs,
+    // it already answers both the list and the notice.
+    const shown = this.boosters;
+    const fresh = await broadcastFreshUserMe();
+    if (this.boosters !== shown) return;
+    if (fresh === false) {
+      if (noticeOnFailure) this.notice = "refresh_failed";
+      return;
+    }
+    // A profile read for another account (a sign-out, another tab's
+    // sign-in) is never shown here.
+    const signedInAs = currentPublicId();
+    if (
+      session !== sessionGeneration ||
+      (sub !== null && isOtherSession(sub)) ||
+      (signedInAs !== null && fresh.player.publicId !== signedInAs)
+    ) {
+      return;
+    }
+    const list = fresh.player.xpBoosters ?? [];
+    this.activated = list;
+    // The notice as a newer profile would leave it: a failure stays only
+    // while its booster is still waiting to be activated.
+    if (!this.stillUnused(list)) this.clearNotice();
+  }
+
+  private stillUnused(list: readonly XpBooster[]): boolean {
+    return (
+      this.notice === "failed" &&
+      list.some((b) => b.id === this.failedId && b.state === "unused")
+    );
   }
 
   render(): TemplateResult | typeof nothing {

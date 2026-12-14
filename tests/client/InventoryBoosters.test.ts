@@ -77,6 +77,23 @@ function pendingActivation() {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
+// A profile broadcastFreshUserMe loaded, for the signed-in account unless
+// told otherwise.
+function profile(boosters: XpBooster[] | undefined, publicId = "pub-a") {
+  return { player: { publicId, xpBoosters: boosters } };
+}
+
+// A profile refresh that resolves when the test says.
+function pendingRefresh() {
+  let resolve!: (value: unknown) => void;
+  broadcastFreshUserMe.mockReturnValueOnce(
+    new Promise((r) => {
+      resolve = r;
+    }),
+  );
+  return (value: unknown) => resolve(value);
+}
+
 afterEach(() => {
   document.body.innerHTML = "";
   activateXpBooster.mockReset();
@@ -187,7 +204,9 @@ describe("<inventory-boosters>", () => {
     expect(broadcastFreshUserMe).not.toHaveBeenCalled();
     // The next attempt starts clean.
     activateXpBooster.mockResolvedValue({ status: "conflict" });
-    broadcastFreshUserMe.mockResolvedValue({});
+    broadcastFreshUserMe.mockResolvedValue(
+      profile([booster("7", 2, "active")]),
+    );
     el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
     await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
     await el.updateComplete;
@@ -207,7 +226,9 @@ describe("<inventory-boosters>", () => {
         ).not.toBeNull(),
       );
       // The retry loads the profile this time.
-      broadcastFreshUserMe.mockResolvedValue({});
+      broadcastFreshUserMe.mockResolvedValue(
+        profile([booster("7", 2, "active")]),
+      );
       el.querySelector<HTMLButtonElement>("[data-booster-retry]")!.click();
       await vi.waitFor(() =>
         expect(el.querySelector("[data-booster-refresh-failed]")).toBeNull(),
@@ -218,7 +239,9 @@ describe("<inventory-boosters>", () => {
 
   it("says nothing on a conflict the refresh resolves", async () => {
     activateXpBooster.mockResolvedValue({ status: "conflict" });
-    broadcastFreshUserMe.mockResolvedValue({});
+    broadcastFreshUserMe.mockResolvedValue(
+      profile([booster("7", 2, "active")]),
+    );
     const el = await mount([booster("7", 2, "unused")]);
     el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
     await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
@@ -256,5 +279,89 @@ describe("<inventory-boosters>", () => {
     await el.updateComplete;
     expect(el.querySelector("[data-booster-error]")).toBeNull();
     expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+  });
+
+  it("shows the profile its refresh loaded even when a newer refresh owns the broadcast", async () => {
+    // Already active from another tab. The refresh loads that profile but
+    // doesn't broadcast it (a newer refresh owns the broadcast), so no new
+    // `boosters` arrive: the section shows what its own refresh returned.
+    activateXpBooster.mockResolvedValue({ status: "conflict" });
+    broadcastFreshUserMe.mockResolvedValue(
+      profile([booster("7", 2, "active")]),
+    );
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-active]")).not.toBeNull(),
+    );
+    expect(el.querySelector("[data-booster-activate='7']")).toBeNull();
+    expect(el.querySelector("[data-booster-refresh-failed]")).toBeNull();
+  });
+
+  it("does the same for a retried refresh", async () => {
+    activateXpBooster.mockResolvedValue({ status: "conflict" });
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-refresh-failed]")).not.toBeNull(),
+    );
+    broadcastFreshUserMe.mockResolvedValue(
+      profile([booster("7", 2, "active")]),
+    );
+    el.querySelector<HTMLButtonElement>("[data-booster-retry]")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-active]")).not.toBeNull(),
+    );
+    expect(el.querySelector("[data-booster-refresh-failed]")).toBeNull();
+  });
+
+  it("doesn't show a profile its refresh loaded for another account", async () => {
+    activateXpBooster.mockResolvedValue({ status: "conflict" });
+    broadcastFreshUserMe.mockResolvedValue(
+      profile([booster("9", 5, "active")], "pub-b"),
+    );
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-active]")).toBeNull();
+    expect(el.querySelector("[data-booster-unused='7']")).not.toBeNull();
+  });
+
+  it("says nothing when its refresh fails after a newer profile loaded", async () => {
+    activateXpBooster.mockResolvedValue({ status: "conflict" });
+    const resolve = pendingRefresh();
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
+    // Another refresh on the page loads the current profile first.
+    el.boosters = [booster("7", 2, "active")];
+    await el.updateComplete;
+    resolve(false);
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-refresh-failed]")).toBeNull();
+    expect(el.querySelector("[data-booster-active]")).not.toBeNull();
+  });
+
+  it("says nothing when a retried refresh fails after a newer profile loaded", async () => {
+    activateXpBooster.mockResolvedValue({ status: "conflict" });
+    const el = await mount([booster("7", 2, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-booster-refresh-failed]")).not.toBeNull(),
+    );
+    const resolve = pendingRefresh();
+    el.querySelector<HTMLButtonElement>("[data-booster-retry]")!.click();
+    await vi.waitFor(() =>
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(2),
+    );
+    el.boosters = [booster("7", 2, "active")];
+    await el.updateComplete;
+    resolve(false);
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-refresh-failed]")).toBeNull();
   });
 });
