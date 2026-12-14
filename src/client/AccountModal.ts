@@ -1285,7 +1285,14 @@ export class AccountModal extends BaseModal {
         error?: string;
       };
       if (!response.ok || !result.user) {
-        this.flockosAuthError = result.message ?? (result.error === "username_taken" ? "Ce pseudo est déjà utilisé." : "Connexion impossible. Vérifie tes identifiants.");
+        this.flockosAuthError = result.message ?? ({
+          username_taken: "Ce pseudo est déjà utilisé.",
+          invalid_username: "Le pseudo doit contenir entre 3 et 24 caractères (lettres, chiffres ou _).",
+          invalid_password: "Le mot de passe doit contenir entre 8 et 128 caractères.",
+          database_unavailable: "La base de données est temporairement indisponible. Réessaie dans un instant.",
+          registration_failed: "La création du compte a échoué côté serveur. Réessaie dans un instant.",
+          too_many_attempts: "Trop de tentatives. Attends 15 minutes avant de réessayer.",
+        }[result.error ?? ""] ?? "La création du compte a échoué. Vérifie les informations saisies.");
         return;
       }
       this.flockosAccount = { id: result.user.id, username: result.user.username };
