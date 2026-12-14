@@ -14,10 +14,10 @@ Without a key, [Get Game Info](#get-game-info) also has a daily cap of 500 full 
 
 A tool that needs more can apply for an API key at [api.openfront.io/developers](https://api.openfront.io/developers/). You need to log in with Discord or Google. Applications are reviewed by hand; once yours is approved, you create keys on the same page.
 
-| Access  | Limit                                                             |
-| ------- | ----------------------------------------------------------------- |
-| No key  | 60 requests a minute per IP, and 500 full game records a day      |
-| API key | 1000 requests a minute, and at most 250 in 10 seconds from one IP |
+| Access  | Limit                                                        |
+| ------- | ------------------------------------------------------------ |
+| No key  | 60 requests a minute per IP, and 500 full game records a day |
+| API key | 250 requests per 10 seconds                                  |
 
 A key's limit is shared by all of your keys, from any IP. Send the key in the `Authorization` header, and your bot name (the one you applied with) as the `User-Agent`:
 
