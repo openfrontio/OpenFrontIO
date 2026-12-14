@@ -191,6 +191,34 @@ describe("<home-xp-booster>", () => {
     expect(card.querySelectorAll("circle.stroke-aquarius")).toHaveLength(3);
   });
 
+  it("handles a pack of five 3-match boosters: one ×5 tile, a 3-segment ring", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    const pack = ["p1", "p2", "p3", "p4", "p5"].map((id) =>
+      booster(id, 3, "unused"),
+    );
+    sendProfile(pack);
+    await el.updateComplete;
+    expect(el.textContent).toContain('xp_booster.home_ready:{"count":5}');
+    const card = el.querySelector("[data-home-xp-booster]")!;
+    expect(card.querySelectorAll("circle")).toHaveLength(3);
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    const tiles = el.querySelectorAll("[data-home-xp-booster-size]");
+    expect(tiles).toHaveLength(1);
+    expect(tiles[0].getAttribute("data-home-xp-booster-size")).toBe("3");
+    expect(tiles[0].textContent).toContain("×5");
+
+    // Started: the ring counts down from 3, the other four wait.
+    sendProfile([booster("p1", 3, "active", 2), ...pack.slice(1)]);
+    await el.updateComplete;
+    expect(el.textContent).toContain('xp_booster.home_left:{"left":2}');
+    expect(el.textContent).toContain('xp_booster.home_waiting:{"count":4}');
+    expect(card.querySelectorAll("circle.stroke-aquarius")).toHaveLength(2);
+  });
+
   it("the picker offers one tile per size, smallest first, and starts that size", async () => {
     localStorage.setItem("xpBoosterCardExpanded", "true");
     activateBooster.mockResolvedValue({
@@ -506,6 +534,35 @@ describe("<home-xp-booster>", () => {
     sendProfile([booster("a", 2, "active"), ...READY.slice(1)]);
     await el.updateComplete;
     expect(el.textContent).not.toContain("xp_booster.activate_failed");
+  });
+
+  it("keeps quiet when a newer profile arrived before a refusal's refresh failed", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({ kind: "refused" });
+    let failRefresh!: () => void;
+    refreshBoosters.mockReturnValue(
+      new Promise((resolve) => {
+        failRefresh = () => resolve({ kind: "failed" });
+      }),
+    );
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    // Another broadcast (Inventory, the lobby pill) brings the right list.
+    sendProfile([booster("a", 2, "active"), ...READY.slice(1)]);
+    failRefresh();
+    await settle(el);
+    // The broadcast closed the picker, so the notice can't be seen either
+    // way; it must not be left set behind the newer list.
+    expect((el as unknown as { failed: unknown }).failed).toBeNull();
   });
 
   it("says so when a refusal's refresh fails", async () => {

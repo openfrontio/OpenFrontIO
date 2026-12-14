@@ -374,12 +374,12 @@ describe("nav notifications", () => {
       grantedAt: 0,
       activatedAt: null,
     });
-    const profile = (boosters: object[] | undefined) =>
+    const profile = (boosters: object[] | undefined, publicId = "me") =>
       document.dispatchEvent(
         new CustomEvent("userMeResponse", {
           detail: {
             user: {},
-            player: { publicId: "me", xpBoosters: boosters },
+            player: { publicId, xpBoosters: boosters },
           },
         }),
       );
@@ -408,6 +408,18 @@ describe("nav notifications", () => {
       nav.controller.onInventoryClick();
       profile([xp("a", "unused"), xp("b", "unused")]);
       expect(nav.controller.showInventoryDot()).toBe(true);
+    });
+
+    it("keeps each account's seen boosters apart", async () => {
+      const nav = host();
+      await flush();
+      profile([xp("a1", "unused")], "pub-a");
+      nav.controller.onInventoryClick();
+      profile([xp("b1", "unused")], "pub-b");
+      nav.controller.onInventoryClick();
+      // Back on A: a1 was seen there, so no dot.
+      profile([xp("a1", "unused")], "pub-a");
+      expect(nav.controller.showInventoryDot()).toBe(false);
     });
 
     it("doesn't show without an unused booster", async () => {

@@ -382,7 +382,11 @@ export class HomeXpBooster extends LitElement {
       this.boosters = fresh.boosters;
       if (!this.errorStillTrue(fresh.boosters)) this.failed = null;
       if (this.unused().length === 0) this.picking = false;
-    } else if (fresh.kind === "failed" && result.kind === "refused") {
+    } else if (
+      fresh.kind === "failed" &&
+      result.kind === "refused" &&
+      this.boosters === shown
+    ) {
       // Refused with nothing newer to show: Start would be refused again.
       this.failed = "refresh_failed";
     }

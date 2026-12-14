@@ -17,15 +17,18 @@ import { getGamesPlayed } from "../Utils";
 const HELP_SEEN_KEY = "helpSeen";
 const STORE_SEEN_HASH_KEY = "storeSeenHash";
 const NEWS_SEEN_VERSION_KEY = "newsSeenVersion";
-// Ids of the unused XP boosters the player has seen in the Inventory.
+// Ids of the unused XP boosters the player has seen in the Inventory, kept
+// per account (boosters belong to one): `xpBoostersSeen:<publicId>`.
 const BOOSTERS_SEEN_KEY = "xpBoostersSeen";
 const FRIEND_REQUEST_POLL_MS = 60_000;
 
-function readSeenBoosters(): string[] {
+function boostersSeenKey(publicId: string): string {
+  return `${BOOSTERS_SEEN_KEY}:${publicId}`;
+}
+
+function readSeenBoosters(key: string): string[] {
   try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(BOOSTERS_SEEN_KEY) ?? "[]",
-    );
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(parsed)
       ? parsed.filter((id): id is string => typeof id === "string")
       : [];
@@ -328,7 +331,13 @@ class NavNotificationsStore {
         : (response.player.xpBoosters ?? [])
             .filter((b) => b.state === "unused")
             .map((b) => b.id);
-    const seen = new Set(readSeenBoosters());
+    this._boostersSeenKey =
+      response === false ? null : boostersSeenKey(response.player.publicId);
+    const seen = new Set(
+      this._boostersSeenKey === null
+        ? []
+        : readSeenBoosters(this._boostersSeenKey),
+    );
     this._unseenBoosterIds = unused.filter((id) => !seen.has(id));
     this._unusedBoosterIds = unused;
     this.notify();
@@ -336,14 +345,22 @@ class NavNotificationsStore {
 
   // The unused boosters as of the last profile, for marking them seen.
   private _unusedBoosterIds: string[] = [];
+  // Where the last profile's account keeps its seen boosters.
+  private _boostersSeenKey: string | null = null;
 
   onInventoryClick = (): void => {
     if (this._unseenBoosterIds.length === 0) return;
     // Only ids still unused are kept, so the list doesn't grow forever.
-    localStorage.setItem(
-      BOOSTERS_SEEN_KEY,
-      JSON.stringify(this._unusedBoosterIds),
-    );
+    if (this._boostersSeenKey !== null) {
+      try {
+        localStorage.setItem(
+          this._boostersSeenKey,
+          JSON.stringify(this._unusedBoosterIds),
+        );
+      } catch {
+        // Storage blocked: the dot clears for this visit only.
+      }
+    }
     this._unseenBoosterIds = [];
     this.notify();
   };
@@ -398,6 +415,7 @@ class NavNotificationsStore {
     this._friendRequests = [];
     this._unseenBoosterIds = [];
     this._unusedBoosterIds = [];
+    this._boostersSeenKey = null;
     this.friendRequestsEnabled = false;
     this.friendRequestPollingPaused = false;
     this.friendRequestPollingGeneration++;
