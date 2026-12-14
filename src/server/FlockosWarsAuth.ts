@@ -1,10 +1,16 @@
 import { randomBytes, scrypt as scryptCallback, createHash, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
 import { type Express, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { Pool } from "pg";
 
-const scrypt = promisify(scryptCallback);
+function scrypt(password: string, salt: Buffer, keyLength: number, options: { N: number; r: number; p: number }): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scryptCallback(password, salt, keyLength, options, (error, derivedKey) => {
+      if (error) reject(error);
+      else resolve(derivedKey as Buffer);
+    });
+  });
+}
 const SESSION_COOKIE = "fw_session";
 const SESSION_DAYS = 30;
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,24}$/;
