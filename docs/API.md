@@ -382,6 +382,60 @@ GET https://api.openfront.io/public/leaderboard/ranked
 curl "https://api.openfront.io/public/leaderboard/ranked?page=2"
 ```
 
+This endpoint only covers the top 100. To get every rated player on the `1v1` or `2v2` ladder, use [Full Ranked Ladder](#full-ranked-ladder).
+
+### Full Ranked Ladder
+
+Every rated player on the `1v1` or `2v2` ladder, highest Elo first. Uses keyset (cursor)
+pagination rather than page numbers, so a full export costs the same per page from top to bottom.
+Not cached, so results are current.
+
+**Endpoint:**
+
+```
+GET https://api.openfront.io/public/leaderboard/ranked/:ladder
+```
+
+**Path Parameters:**
+
+- `ladder`: one of `[1v1, 2v2]`
+
+**Query Parameters:**
+
+- `limit` (optional): Players per page, `1` to `500` (default: 100)
+- `cursor` (optional): Opaque continuation token. Pass the `nextCursor` value from the previous response verbatim to fetch the next page — do not construct or parse it. A cursor only works on the ladder it came from.
+
+**Response:**
+
+```json
+{
+  "players": [
+    {
+      "rank": 1,
+      "publicId": "HabCsQYR",
+      "accountUsername": "alice.1234",
+      "elo": 1834,
+      "peakElo": 1902,
+      "wins": 120,
+      "losses": 41,
+      "total": 161
+    }
+  ],
+  "nextCursor": "opaque-token"
+}
+```
+
+- `nextCursor` is `null` on the last page.
+- `accountUsername` is `null` when the player has not set a username.
+- `peakElo` may be `null`.
+- The ladder is live: a player whose Elo changes while you are paging can be skipped or appear twice.
+
+**Example:**
+
+```bash
+curl "https://api.openfront.io/public/leaderboard/ranked/1v1?limit=500"
+```
+
 ## Clans
 
 ### Clan Leaderboard

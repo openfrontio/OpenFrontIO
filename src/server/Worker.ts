@@ -1230,6 +1230,9 @@ export function getListingEligibilityError(
   if (game.hasHostCheats()) {
     return "listing_host_cheats_enabled";
   }
+  if (game.gameConfig.crowdControl === true) {
+    return "listing_crowd_control_enabled";
+  }
   // A scenario lobby seats exactly its nations, whatever the dialog asks.
   const requested = game.hasScenario() ? undefined : maxPlayers;
   const cap =

@@ -422,15 +422,18 @@ export interface Player extends PlayerLike {
     units?: readonly PlayerBuildableUnitType[],
     includeBuildPreview?: boolean,
   ): BuildableUnit[];
+  // free skips the gold check and charge, for units the game hands out.
   canBuild(
     type: UnitType,
     targetTile: TileRef,
     validTiles?: TileRef[] | null,
+    free?: boolean,
   ): TileRef | false;
   buildUnit<T extends UnitType>(
     type: T,
     spawnTile: TileRef,
     params: UnitParams<T>,
+    free?: boolean,
   ): Unit;
 
   // Returns the existing unit that can be upgraded,
@@ -453,6 +456,8 @@ export interface Player extends PlayerLike {
   // Either allied or on same team.
   isFriendly(other: Player, treatAFKFriendly?: boolean): boolean;
   team(): Team | null;
+  /** Scenario editor: puts the nation on a team, or on none. */
+  setTeam(team: Team | null): void;
   incomingAllianceRequests(): AllianceRequest[];
   outgoingAllianceRequests(): AllianceRequest[];
   alliances(): MutableAlliance[];
@@ -673,8 +678,8 @@ export interface Game extends GameLike {
 
   // Nations
   nations(): Nation[];
+  addNation(info: PlayerInfo, team?: Team | null): Player;
   // Scenario editor (docs/ScenarioEditor.md)
-  addNation(info: PlayerInfo): Player;
   removeNation(nation: Player): void;
   restoreNation(info: PlayerInfo): void;
   removeAlliance(alliance: Alliance): void;

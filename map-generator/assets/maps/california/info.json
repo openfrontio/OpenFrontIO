@@ -3,7 +3,7 @@
   "id": "California",
   "name": "California",
   "translation_key": "map.california",
-  "categories": ["north_america", "new"],
+  "categories": ["north_america"],
   "author": "crunchybbb",
   "location": { "lat": 36.8, "lon": -119.4 },
   "description": "California, known as the Golden State, is the most populous state in the United States (over 39M people) and the third largest by area. It covers a long stretch of the Pacific coast and reaches inland to the Central Valley, Sierra Nevada mountains and the Mojave Desert. Alongside Los Angeles and San Francisco, major cities include Sacramento, San Diego, and San Jose.",

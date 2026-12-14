@@ -318,6 +318,18 @@ describe("AccountModal — Progression tab", () => {
     });
   });
 
+  it("shows past season results on Stats without a level card", async () => {
+    me = userMe(undefined);
+    (me.player as { seasonResults?: unknown }).seasonResults = [
+      { season: 1, ladder: "2v2", rank: 3, rating: 1900 },
+    ];
+    modal.open({ tab: "stats" });
+    await settle(() => {
+      expect(modal.querySelectorAll("[data-season-result]")).toHaveLength(1);
+    });
+    expect(modal.querySelector("profile-card")).toBeNull();
+  });
+
   it("has no tab for a player without a level (progression off)", async () => {
     me = userMe(undefined);
     modal.open({ tab: "progression" });

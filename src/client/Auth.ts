@@ -11,6 +11,7 @@ import type {
   SessionFailureKind,
 } from "./DesktopShell";
 import {
+  desktopDiscordSignIn,
   desktopGoogleSignIn,
   desktopLinkGate,
   isDesktopShell,
@@ -126,10 +127,56 @@ function startDesktopLinkFlow(): boolean {
   return false;
 }
 
-export function discordLogin() {
+export async function discordLogin(): Promise<void> {
   if (startDesktopLinkFlow()) return;
+  // The Android and iOS apps' native sign-in, where the app has it (see
+  // desktopDiscordSignIn); an app without it keeps the redirect below.
+  const signIn = desktopDiscordSignIn();
+  if (signIn !== null) {
+    const result = await signIn();
+    if (result.status === "ok") {
+      await discordCodeLogin(result.code, result.codeVerifier);
+    } else if (result.status === "error") {
+      void showInGameAlert(
+        translateText("account_modal.discord_sign_in_failed"),
+      );
+    }
+    return;
+  }
   const redirectUri = encodeURIComponent(window.location.href);
   window.location.href = `${getApiBase()}/auth/login/discord?redirect_uri=${redirectUri}`;
+}
+
+async function discordCodeLogin(
+  code: string,
+  codeVerifier: string,
+): Promise<void> {
+  try {
+    const response = await fetch(`${getApiBase()}/auth/discord`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, codeVerifier }),
+      credentials: "include",
+    });
+    if (response.ok) {
+      // The response set the refresh cookie, as for Google's native sheet.
+      window.location.reload();
+      return;
+    }
+    console.error("Discord sign-in failed", response.status);
+    const body = await response.json().catch(() => null);
+    void showInGameAlert(
+      translateText(
+        response.status === 409 &&
+          (body as { reason?: unknown } | null)?.reason === "email_exists"
+          ? "account_modal.login_email_exists"
+          : "account_modal.discord_sign_in_failed",
+      ),
+    );
+  } catch (e) {
+    console.warn("Discord sign-in failed", e);
+    void showInGameAlert(translateText("account_modal.discord_sign_in_failed"));
+  }
 }
 
 export async function googleLogin(): Promise<void> {

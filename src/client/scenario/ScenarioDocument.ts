@@ -12,6 +12,8 @@
 import {
   AddNationCommandSchema,
   PlaceStructureCommandSchema,
+  SCENARIO_TEAMS,
+  type ScenarioTeam,
   SetNationCommandSchema,
 } from "@openfront/engine-api/EditorCommands";
 import { Difficulty, UnitType } from "@openfront/engine-api/game/GameTypes";
@@ -20,7 +22,7 @@ import { generateID } from "@openfront/shared/SharedUtil";
 import { z } from "zod";
 
 /** The version of the stored form. A change to it gets a new one. */
-export const SCENARIO_FORMAT = 1;
+export const SCENARIO_FORMAT = 2;
 
 // Each side is at least 100, which leaves room for a few nations and a 16x
 // map at least 25 tiles wide, and at most 5000, so a map is at most 25M
@@ -73,8 +75,28 @@ export const ScenarioNationSchema = z.object({
   gold: Amount,
   /** A human may be assigned this nation. */
   playable: z.boolean(),
+  /**
+   * Its team in a team scenario, one of scenarioTeams; null in a
+   * free-for-all one. Left out when null, so a document from before teams
+   * still loads.
+   */
+  team: z.enum(SCENARIO_TEAMS).nullable().default(null),
 });
 export type ScenarioNation = z.infer<typeof ScenarioNationSchema>;
+
+/**
+ * A nation of the published map: where it starts, its name and its flag.
+ * The map's nations are a list of their own, apart from the scenario's.
+ */
+export const MapNationSchema = z.object({
+  /** Its id in a map bundle's header. */
+  id: ID,
+  name: AddNationCommandSchema.shape.name,
+  flag: AddNationCommandSchema.shape.flag,
+  /** A land tile, where it starts; null until Set spawn places it. */
+  spawn: z.int().nonnegative().nullable(),
+});
+export type MapNation = z.infer<typeof MapNationSchema>;
 
 // What a human starts with in play.
 const NEW_NATION_TROOPS = 25_000;
@@ -87,19 +109,47 @@ export function newNation(
   doc: ScenarioDocument,
   name: (n: number) => string,
 ): ScenarioNation {
-  const names = new Set(doc.nations.map((n) => n.name));
-  let n = 1;
-  while (names.has(name(n))) n++;
-  let id = generateID();
-  while (doc.nations.some((other) => other.id === id)) id = generateID();
   return {
-    id,
-    name: name(n),
+    ...newIdAndName(doc.nations, name),
     flag: null,
     troops: NEW_NATION_TROOPS,
     gold: 0,
     playable: false,
+    team: smallestTeam(doc),
   };
+}
+
+/**
+ * The team with the fewest nations, the first of those on a tie; null in a
+ * free-for-all scenario.
+ */
+export function smallestTeam(doc: ScenarioDocument): ScenarioTeam | null {
+  const teams = scenarioTeams(doc.config);
+  if (teams.length === 0) return null;
+  const counts = teams.map(
+    (t) => doc.nations.filter((n) => n.team === t).length,
+  );
+  return teams[counts.indexOf(Math.min(...counts))];
+}
+
+/** A map nation to add, with no spawn yet, named as newNation names one. */
+export function newMapNation(
+  doc: ScenarioDocument,
+  name: (n: number) => string,
+): MapNation {
+  return { ...newIdAndName(doc.mapNations, name), flag: null, spawn: null };
+}
+
+function newIdAndName(
+  list: { id: string; name: string }[],
+  name: (n: number) => string,
+): { id: string; name: string } {
+  const names = new Set(list.map((n) => n.name));
+  let n = 1;
+  while (names.has(name(n))) n++;
+  let id = generateID();
+  while (list.some((other) => other.id === id)) id = generateID();
+  return { id, name: name(n) };
 }
 
 export const ScenarioStructureSchema = z.object({
@@ -112,10 +162,11 @@ export const ScenarioStructureSchema = z.object({
 export type ScenarioStructure = z.infer<typeof ScenarioStructureSchema>;
 
 /**
- * The game settings an author chooses. A scenario is always free-for-all,
- * at normal size, on its own map, with its own nations and no bots or
- * random spawns, and each nation's gold is its own, so the settings for
- * those are not here.
+ * The game settings an author chooses. A scenario is always at normal size,
+ * on its own map, with its own nations and no bots or random spawns, and
+ * each nation's gold is its own, so the settings for those are not here.
+ * With playerTeams it is a team game of that many teams, the first of
+ * SCENARIO_TEAMS; without, free-for-all.
  */
 export const ScenarioConfigSchema = GameConfigSchema.pick({
   difficulty: true,
@@ -131,8 +182,30 @@ export const ScenarioConfigSchema = GameConfigSchema.pick({
   waterNukes: true,
   doomsdayClock: true,
   overtime: true,
+}).extend({
+  playerTeams: z.int().min(2).max(SCENARIO_TEAMS.length).optional(),
 });
 export type ScenarioConfig = z.infer<typeof ScenarioConfigSchema>;
+
+/** The teams the settings' nations are on; none in a free-for-all scenario. */
+export function scenarioTeams(config: ScenarioConfig): ScenarioTeam[] {
+  return SCENARIO_TEAMS.slice(0, config.playerTeams ?? 0);
+}
+
+/**
+ * Throws unless the nation can be on the team: one of the settings' teams in
+ * a team scenario, none in a free-for-all one.
+ */
+export function checkTeam(config: ScenarioConfig, team: ScenarioTeam | null) {
+  const teams = scenarioTeams(config);
+  if (teams.length === 0 ? team !== null : !teams.includes(team!)) {
+    throw new Error(
+      teams.length === 0
+        ? `a free-for-all scenario has no team ${team}`
+        : `a nation needs one of the teams ${teams.join(", ")}, not ${team}`,
+    );
+  }
+}
 
 export const ScenarioWarshipSchema = z.object({
   /** The id of the nation it belongs to. */
@@ -172,6 +245,8 @@ export interface ScenarioDocument {
   /** One authored byte per tile, row by row. */
   terrain: Uint8Array;
   nations: ScenarioNation[];
+  /** The published map's nations, apart from the scenario's. */
+  mapNations: MapNation[];
   /** Per tile: 0 for nobody, i for nations[i - 1]. */
   owners: Uint16Array;
   /** At most one per tile, in tile order. */
@@ -185,36 +260,58 @@ export interface ScenarioDocument {
 
 const Side = z.int().min(MIN_SIDE).max(MAX_SIDE).multipleOf(4);
 
+// What every format stores alike.
+const StoredFieldsSchema = z.object({
+  meta: z.object({
+    name: z.string().min(1).max(64),
+    description: z.string().max(1000),
+  }),
+  terrain: z.object({
+    width: Side,
+    height: Side,
+    tiles: z.base64(),
+  }),
+  ownership: z.array(z.int().nonnegative()),
+  structures: z.array(ScenarioStructureSchema),
+  // Optional, so a document from before alliances still loads, and left
+  // out when there are none.
+  alliances: z.array(z.tuple([ID, ID])).optional(),
+  // Optional for the same reasons.
+  warships: z.array(ScenarioWarshipSchema).max(MAX_WARSHIPS).optional(),
+  config: ScenarioConfigSchema,
+});
+
 /**
  * The stored form. Terrain is base64. Ownership is run-length encoded as
  * [owner, count, owner, count, ...] over the tiles in row order, with
  * owner 0 for nobody and i for nations[i - 1].
  */
+const StoredDocumentSchema = StoredFieldsSchema.extend({
+  format: z.literal(SCENARIO_FORMAT),
+  nations: z.array(ScenarioNationSchema).max(MAX_NATIONS),
+  mapNations: z.array(MapNationSchema).max(MAX_NATIONS),
+});
+export type StoredScenarioDocument = z.input<typeof StoredDocumentSchema>;
+
+/**
+ * Format 1, from before the map's nations were a list of their own: a
+ * nation had an optional spawn, and the map's nations were the scenario's.
+ */
+const Format1Schema = StoredFieldsSchema.extend({
+  format: z.literal(1),
+  nations: z
+    .array(
+      ScenarioNationSchema.extend({ spawn: z.int().nonnegative().optional() }),
+    )
+    .max(MAX_NATIONS),
+});
+
+/** Reads the stored form, of this format or an older one. */
 export const ScenarioDocumentSchema = z
-  .object({
-    format: z.literal(SCENARIO_FORMAT),
-    meta: z.object({
-      name: z.string().min(1).max(64),
-      description: z.string().max(1000),
-    }),
-    terrain: z.object({
-      width: Side,
-      height: Side,
-      tiles: z.base64(),
-    }),
-    nations: z.array(ScenarioNationSchema).max(MAX_NATIONS),
-    ownership: z.array(z.int().nonnegative()),
-    structures: z.array(ScenarioStructureSchema),
-    // Optional, so a document from before alliances still loads, and left
-    // out when there are none.
-    alliances: z.array(z.tuple([ID, ID])).optional(),
-    // Optional for the same reasons.
-    warships: z.array(ScenarioWarshipSchema).max(MAX_WARSHIPS).optional(),
-    config: ScenarioConfigSchema,
-  })
+  .discriminatedUnion("format", [StoredDocumentSchema, Format1Schema])
   .transform((stored, ctx): ScenarioDocument => {
     try {
-      return decode(stored);
+      return stored.format === 1 ? fromFormat1(stored) : decode(stored);
     } catch (e) {
       ctx.issues.push({
         code: "custom",
@@ -224,7 +321,6 @@ export const ScenarioDocumentSchema = z
       return z.NEVER;
     }
   });
-export type StoredScenarioDocument = z.input<typeof ScenarioDocumentSchema>;
 
 function decode(stored: StoredScenarioDocument): ScenarioDocument {
   const { width, height } = stored.terrain;
@@ -242,18 +338,30 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
   if (ids.size !== stored.nations.length) {
     throw new Error("two nations have the same id");
   }
+  const nations = stored.nations.map((n) => ScenarioNationSchema.parse(n));
+  for (const n of nations) checkTeam(stored.config, n.team);
   const owners = decodeOwnership(stored.ownership, size, stored.nations.length);
   owners.forEach((owner, tile) => {
     if (owner !== 0 && !isOwnable(terrain[tile])) {
       throw new Error(`tile ${tile} is owned but is not land`);
     }
   });
+  if (
+    new Set(stored.mapNations.map((n) => n.id)).size !==
+    stored.mapNations.length
+  ) {
+    throw new Error("two map nations have the same id");
+  }
+  for (const n of stored.mapNations) {
+    if (n.spawn !== null) checkSpawn(terrain, n.spawn);
+  }
   const doc: ScenarioDocument = {
     meta: { ...stored.meta },
     width,
     height,
     terrain,
-    nations: stored.nations.map((n) => ({ ...n })),
+    nations,
+    mapNations: stored.mapNations.map((n) => ({ ...n })),
     owners,
     structures: stored.structures
       .map((s) => ({ ...s }))
@@ -271,6 +379,7 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
   // addAlliance's rules, checked in one pass: a dense document has tens of
   // thousands of pairs, too many to insert one at a time.
   const alliances = stored.alliances ?? [];
+  const teams = new Map(nations.map((n) => [n.id, n.team]));
   if (alliances.length > 0 && !alliancesAllowed(doc.config)) {
     throw new Error("alliances are disabled in this scenario");
   }
@@ -280,6 +389,10 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
       if (!ids.has(a)) nationIndex(doc, a);
       if (!ids.has(b)) nationIndex(doc, b);
       if (a === b) throw new Error(`${a} can't ally with itself`);
+      const team = teams.get(a);
+      if (team !== null && team === teams.get(b)) {
+        throw new Error(`${a} and ${b} are teammates`);
+      }
       return a < b ? [a, b] : [b, a];
     })
     .sort(comparePairs);
@@ -306,6 +419,71 @@ function decode(stored: StoredScenarioDocument): ScenarioDocument {
   return doc;
 }
 
+/**
+ * A format 1 document as this format has it. Its nations lose their spawns,
+ * and the map gets a nation for each one a map started somewhere: at its
+ * spawn, failing that at its land tile nearest the centre of that land,
+ * with its name and flag.
+ */
+function fromFormat1({
+  nations,
+  ...stored
+}: z.output<typeof Format1Schema>): ScenarioDocument {
+  const doc = decode({
+    ...stored,
+    format: SCENARIO_FORMAT,
+    nations: nations.map(({ spawn: _, ...n }) => n),
+    mapNations: [],
+  });
+  const spawns = nations.map((n) => n.spawn);
+  for (const tile of spawns) {
+    if (tile !== undefined) checkSpawn(doc.terrain, tile);
+  }
+  const tiles = format1MapTiles(doc, spawns);
+  doc.mapNations = nations.flatMap(({ id, name, flag }, i) =>
+    tiles[i] === -1 ? [] : [{ id, name, flag, spawn: tiles[i] }],
+  );
+  return doc;
+}
+
+/**
+ * Where a format 1 map started each nation, in the nations' order: its
+ * spawn; failing that, the tile of its land nearest the centre of that land
+ * (the lowest such tile on a tie); failing that, -1.
+ */
+function format1MapTiles(
+  doc: ScenarioDocument,
+  spawns: (number | undefined)[],
+): number[] {
+  // With every spawn placed, there is no land to look through.
+  if (spawns.every((spawn) => spawn !== undefined)) return spawns;
+  const n = doc.nations.length;
+  const sumX = new Float64Array(n + 1);
+  const sumY = new Float64Array(n + 1);
+  const count = new Float64Array(n + 1);
+  for (let tile = 0; tile < doc.owners.length; tile++) {
+    const owner = doc.owners[tile];
+    if (owner === 0) continue;
+    sumX[owner] += tile % doc.width;
+    sumY[owner] += Math.floor(tile / doc.width);
+    count[owner]++;
+  }
+  const best = new Int32Array(n + 1).fill(-1);
+  const bestDistance = new Float64Array(n + 1).fill(Infinity);
+  for (let tile = 0; tile < doc.owners.length; tile++) {
+    const owner = doc.owners[tile];
+    if (owner === 0 || spawns[owner - 1] !== undefined) continue;
+    const dx = (tile % doc.width) - sumX[owner] / count[owner];
+    const dy = Math.floor(tile / doc.width) - sumY[owner] / count[owner];
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance[owner]) {
+      bestDistance[owner] = distance;
+      best[owner] = tile;
+    }
+  }
+  return spawns.map((spawn, i) => spawn ?? best[i + 1]);
+}
+
 export function serializeScenarioDocument(
   doc: ScenarioDocument,
 ): StoredScenarioDocument {
@@ -317,7 +495,10 @@ export function serializeScenarioDocument(
       height: doc.height,
       tiles: bytesToBase64(doc.terrain),
     },
-    nations: doc.nations.map((n) => ({ ...n })),
+    nations: doc.nations.map(({ team, ...n }) =>
+      team === null ? n : { ...n, team },
+    ),
+    mapNations: doc.mapNations.map((n) => ({ ...n })),
     ownership: encodeOwnership(doc.owners),
     structures: doc.structures.map((s) => ({ ...s })),
     ...(doc.alliances.length > 0
@@ -345,6 +526,7 @@ export function newScenarioDocument(
       tiles: bytesToBase64(new Uint8Array(width * height)),
     },
     nations: [],
+    mapNations: [],
     ownership: [0, width * height],
     structures: [],
     config: {
@@ -360,9 +542,9 @@ export function newScenarioDocument(
 
 /**
  * The document on a map of another size, which keeps its top-left corner:
- * cropped tiles go with their owners, structures and warships, new ones
- * are water, and a port left without a shore goes. Nations, alliances and
- * settings stay.
+ * cropped tiles go with their owners, structures and warships, a map nation
+ * on one loses its spawn, new ones are water, and a port left without a
+ * shore goes. Nations, alliances and settings stay.
  */
 export function resizeScenarioDocument(
   doc: ScenarioDocument,
@@ -387,6 +569,14 @@ export function resizeScenarioDocument(
     height,
     terrain,
     nations: doc.nations.map((n) => ({ ...n })),
+    // A tile kept keeps its terrain, so a spawn on one is still on land.
+    mapNations: doc.mapNations.map((n) => {
+      if (n.spawn === null) return { ...n };
+      const x = n.spawn % doc.width;
+      const y = Math.floor(n.spawn / doc.width);
+      const kept = x < width && y < height;
+      return { ...n, spawn: kept ? y * width + x : null };
+    }),
     owners,
     structures: [],
     alliances: doc.alliances.map(([a, b]): ScenarioAlliance => [a, b]),
@@ -581,10 +771,29 @@ export function addAlliance(
   if (allianceIndex(doc, a, b) !== -1) {
     throw new Error(`${a} and ${b} are already allies`);
   }
+  checkNotTeammates(doc, a, b);
   const pair: ScenarioAlliance = a < b ? [a, b] : [b, a];
   const i = doc.alliances.findIndex((p) => comparePairs(p, pair) > 0);
   doc.alliances.splice(i === -1 ? doc.alliances.length : i, 0, pair);
   return pair;
+}
+
+/** Throws if the two nations are on one team: teammates can't be allies. */
+function checkNotTeammates(doc: ScenarioDocument, a: string, b: string): void {
+  const team = doc.nations[nationIndex(doc, a)].team;
+  if (team !== null && team === doc.nations[nationIndex(doc, b)].team) {
+    throw new Error(`${a} and ${b} are teammates`);
+  }
+}
+
+/** Throws unless a map nation's spawn can be on the tile: on the map, and land. */
+export function checkSpawn(terrain: Uint8Array, tile: number): void {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= terrain.length) {
+    throw new Error(`tile ${tile} is not on the map`);
+  }
+  if (!isOwnable(terrain[tile])) {
+    throw new Error(`a spawn needs land, tile ${tile} is not`);
+  }
 }
 
 export function checkTile(doc: ScenarioDocument, tile: number): void {

@@ -131,6 +131,7 @@ describe("nav-account-menu", () => {
       "view-account",
       "account-settings",
       "change-username",
+      "scenarios",
       "log-out",
     ]);
     expect(itemKeys()).not.toContain("game-settings");
@@ -173,8 +174,21 @@ describe("nav-account-menu", () => {
     expect(itemKeys()).toContain("scenario-editor");
 
     await click(document.querySelector('[data-menu-item="scenario-editor"]')!);
-    expect(window.location.hash).toBe("#scenario-editor");
+    expect(window.location.hash).toBe("#modal=scenario-editor");
     window.location.hash = "";
+  });
+
+  it("offers the scenario browser without the entitlement, and opens it", async () => {
+    fireUserMe({
+      user: { email: "player@example.com" },
+      player: { publicId: "p", scenarioEditor: false },
+    } as unknown as UserMeResponse);
+    await el.updateComplete;
+    await click(trigger());
+    const showPage = vi.fn();
+    window.showPage = showPage;
+    await click(document.querySelector('[data-menu-item="scenarios"]')!);
+    expect(showPage).toHaveBeenCalledWith("page-scenarios");
   });
 
   it("copies the profile URL and toasts, and hides without a publicId", async () => {

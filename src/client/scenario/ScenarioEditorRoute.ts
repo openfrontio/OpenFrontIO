@@ -1,6 +1,7 @@
 /**
- * The scenario editor's URL hash: `#scenario-editor` for its start screen,
- * `#scenario-editor=<draftID>` for a draft, the API's id for it. Kept out of
+ * The scenario editor's URL hash: `#scenario-editor=<draftID>` for a draft,
+ * the API's id for it. `#scenario-editor`, its start screen before that was
+ * a modal (`#modal=scenario-editor`), still opens the modal. Kept out of
  * ScenarioEditor so Main and the menu can use it without loading the editor.
  */
 

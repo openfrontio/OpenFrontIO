@@ -119,6 +119,11 @@ export function notableLobbySettings(
       label: translateText("game_settings.random_spawn"),
       value: enabled,
     });
+  if (c.crowdControl)
+    items.push({
+      label: translateText("crowd_control.title"),
+      value: enabled,
+    });
   if (c.maxTimerValue)
     items.push({
       label: translateText("private_lobby.game_length"),

@@ -42,7 +42,7 @@ export class OModal extends LitElement {
   @property({ type: String })
   public maxWidth = "";
 
-  /** A left-aligned panel with an unobscured preview of the game behind it. */
+  /** A left-aligned panel that lets pointer events pass through to the map. */
   @property({ type: Boolean })
   public sidePanel = false;
 
@@ -267,13 +267,13 @@ export class OModal extends LitElement {
     const backdropClass = this.inline
       ? "relative z-10 w-full h-full flex items-stretch bg-transparent"
       : this.sidePanel
-        ? "fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
+        ? "pointer-events-none fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
         : "fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center overflow-hidden";
 
     const wrapperClass = this.inline
       ? "relative flex flex-col w-full h-full m-0 max-w-full max-h-none shadow-none"
       : this.sidePanel
-        ? "relative flex flex-col w-full h-full max-w-[400px] min-w-0"
+        ? "pointer-events-auto relative flex flex-col w-full h-full max-w-[400px] min-w-0"
         : this.fitContent
           ? "relative flex flex-col w-[calc(100%-2rem)] max-h-[calc(100%-2rem)]"
           : `relative flex flex-col w-full h-full lg:w-[90%] lg:h-auto lg:min-w-[400px] lg:max-w-[900px] lg:m-8 lg:rounded-lg lg:max-h-[calc(100vh-4rem)] ${
@@ -299,12 +299,14 @@ export class OModal extends LitElement {
           this.inline ? "compact:pb-[env(safe-area-inset-bottom)]" : ""
         }`;
 
+    const dismissOnBackdrop = !this.inline && !this.sidePanel;
+
     return html`
       <aside
         class="${backdropClass} ${this.reduceMotion ? "reduce-motion" : ""}"
-        @mousedown=${this.inline ? null : this.handleBackdropMouseDown}
-        @mouseup=${this.inline ? null : this.handleBackdropMouseUp}
-        @click=${this.inline ? null : this.handleBackdropClick}
+        @mousedown=${dismissOnBackdrop ? this.handleBackdropMouseDown : null}
+        @mouseup=${dismissOnBackdrop ? this.handleBackdropMouseUp : null}
+        @click=${dismissOnBackdrop ? this.handleBackdropClick : null}
       >
         <div
           @click=${(e: Event) => e.stopPropagation()}

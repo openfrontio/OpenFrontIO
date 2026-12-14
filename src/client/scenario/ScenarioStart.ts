@@ -3,10 +3,17 @@
  * "Starting a game from a bundle"). It takes the bundle's bytes, whether
  * they come from the editor's export or a download, and checks them as any
  * untrusted bundle is checked. The engine checks the nation when it
- * restores the snapshot.
+ * restores the snapshot. Also the editor's test play of a map, which starts
+ * a game on the map as the Solo modal's Custom maps do.
  */
 
-import { GameType } from "@openfront/engine-api/game/GameTypes";
+import {
+  CustomGameMap,
+  Difficulty,
+  GameMapSize,
+  GameMode,
+  GameType,
+} from "@openfront/engine-api/game/GameTypes";
 import {
   generateID,
   generateSingleplayerGameID,
@@ -16,6 +23,7 @@ import type { JoinLobbyEvent } from "../Main";
 import { readSnapshotHeader, UnreadableSnapshotError } from "../WorkerClient";
 import {
   checkSnapshotNations,
+  loadMapBundle,
   loadScenarioBundle,
   type ScenarioBundle,
   ScenarioBundleError,
@@ -95,4 +103,49 @@ export async function scenarioBundleGameStart(
     snapshot,
     source: "singleplayer",
   };
+}
+
+/**
+ * The join-lobby event for a singleplayer game on the map in a bundle
+ * exported as one, with the Solo modal's default settings. `id` is the
+ * draft's: the game's customMap names it at version 0, so the game is
+ * never archived, as a game on a published map isn't. The game's map
+ * loader answers for the bundle's map from here on.
+ */
+export async function mapGameStart(
+  gzipped: Uint8Array,
+  id: string,
+  player: ScenarioPlayer,
+): Promise<JoinLobbyEvent> {
+  const bundle = await loadMapBundle(gzipped);
+  const gameID = generateSingleplayerGameID();
+  const detail: JoinLobbyEvent = {
+    gameID,
+    gameStartInfo: {
+      gameID,
+      lobbyCreatedAt: Date.now(),
+      config: {
+        gameMap: CustomGameMap,
+        customMap: { id, version: 0, hash: bundle.header.hash },
+        gameMapSize: GameMapSize.Normal,
+        gameType: GameType.Singleplayer,
+        gameMode: GameMode.FFA,
+        playerTeams: 2,
+        difficulty: Difficulty.Easy,
+        bots: 400,
+        infiniteGold: false,
+        donateGold: false,
+        donateTroops: false,
+        infiniteTroops: false,
+        instantBuild: false,
+        randomSpawn: false,
+        disabledUnits: [],
+        nations: "default",
+      },
+      players: [{ clientID: generateID(), ...player }],
+    },
+    source: "singleplayer",
+  };
+  useScenarioMap(bundle);
+  return detail;
 }

@@ -9,6 +9,7 @@ import {
 // This type is erased at runtime; retain the import to register the setting.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingKeybind";
+import "./components/CrowdControlSettings";
 import { SettingKeybind } from "./components/baseComponents/setting/SettingKeybind";
 import "./components/baseComponents/setting/SettingNumber";
 // This type is erased at runtime; retain the import to register the setting.
@@ -862,6 +863,10 @@ export class UserSettingModal extends BaseModal {
                 label: translateText("user_setting.tab_keybinds"),
               },
             ]),
+        {
+          key: "crowd_control",
+          label: translateText("user_setting.tab_crowd_control"),
+        },
       ],
     };
   }
@@ -936,6 +941,9 @@ export class UserSettingModal extends BaseModal {
         break;
       case "display":
         body = this.renderDisplaySettings();
+        break;
+      case "crowd_control":
+        body = html`<crowd-control-settings></crowd-control-settings>`;
         break;
       default:
         body = this.renderGameplaySettings();

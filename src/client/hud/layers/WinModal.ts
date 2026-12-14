@@ -99,7 +99,7 @@ import {
   provisionalXpRules,
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
-import { requeueModeForRankedType } from "../../RequeueUrl";
+import { requeueModeForGame } from "../../RequeueUrl";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
@@ -1260,9 +1260,7 @@ export class WinModal extends LitElement implements Controller {
     void gamePortal.gameplayStop();
     // The onboarding tutorial ends on its own card (OnboardingOverlay).
     if (this.game.config().gameConfig().tutorial === true) return;
-    this.requeueMode = requeueModeForRankedType(
-      this.game.config().gameConfig().rankedType,
-    );
+    this.requeueMode = requeueModeForGame(this.game.config().gameConfig());
     this.stats = stats ? this.statsNow() : null;
     this.isVisible = true;
     this.beginOfferPageView();
