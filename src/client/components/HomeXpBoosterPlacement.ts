@@ -44,7 +44,11 @@ export function readPosition(): Position | null {
 }
 
 export function savePosition(position: Position): void {
-  localStorage.setItem(POSITION_KEY, JSON.stringify(position));
+  try {
+    localStorage.setItem(POSITION_KEY, JSON.stringify(position));
+  } catch {
+    // Storage blocked: the card stays where it was dropped for this visit.
+  }
 }
 
 /** The half of the window the card's centre is in. */

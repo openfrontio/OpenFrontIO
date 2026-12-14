@@ -106,7 +106,6 @@ export class DesktopNavBar extends LitElement {
             } text-white/70 hover:text-malibu-blue font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue"
             data-page="page-inventory"
             data-i18n="main.inventory"
-            @click=${this._notifications.onInventoryClick}
           ></button>
           ${
             this._notifications.showInventoryDot()

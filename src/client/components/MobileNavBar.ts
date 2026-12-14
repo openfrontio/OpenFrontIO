@@ -121,7 +121,6 @@ export class MobileNavBar extends LitElement {
             }"
             data-page="page-inventory"
             data-i18n="main.inventory"
-            @click=${this._notifications.onInventoryClick}
           ></button>
           ${
             this._notifications.showInventoryDot()

@@ -122,6 +122,7 @@ class NavNotificationsStore {
     document.addEventListener("menu-restored", this.handleMenuRestored);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
     window.addEventListener("focus", this.handleFocus);
+    window.addEventListener("showPage", this.handleShowPage);
 
     // Auth normally resolves before late-created mobile/desktop nav instances.
     // Seed from its cache so such an instance does not wait for an event that
@@ -129,6 +130,14 @@ class NavNotificationsStore {
     const cached = latestUserMeResponse();
     if (cached !== null) this.applyUserMeResponse(cached);
   }
+
+  // Every way into the Inventory (the nav buttons, the pack modal, the
+  // route) goes through showPage, so opening it marks the boosters seen.
+  private handleShowPage = (event: Event): void => {
+    if ((event as CustomEvent<unknown>).detail === "page-inventory") {
+      this.onInventoryClick();
+    }
+  };
 
   private handleUserMeResponse = (event: Event): void => {
     this.applyUserMeResponse(
@@ -404,6 +413,7 @@ class NavNotificationsStore {
         this.handleVisibilityChange,
       );
       window.removeEventListener("focus", this.handleFocus);
+      window.removeEventListener("showPage", this.handleShowPage);
     }
     this.stopFriendRequestPolling();
     this.authGeneration++;

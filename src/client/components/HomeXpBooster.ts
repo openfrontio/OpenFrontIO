@@ -53,6 +53,15 @@ const PICKER_ROOM_PX = 280;
  * token picker (one tile per size) and starts one; a booster can't be turned
  * off, which the picker says. Renders nothing for a player with no boosters.
  */
+// Whether the player last left the card open (folded until they open it).
+function readExpanded(): boolean {
+  try {
+    return localStorage.getItem(EXPANDED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 @customElement("home-xp-booster")
 export class HomeXpBooster extends LitElement {
   // "floating": the one in the corner (and, on phones, under the name).
@@ -75,7 +84,7 @@ export class HomeXpBooster extends LitElement {
     null;
   // The booster an "error" is about: it stays only while that one is unused.
   private failedId: string | null = null;
-  @state() private expanded = localStorage.getItem(EXPANDED_KEY) === "true";
+  @state() private expanded = readExpanded();
   // Null until the player drags it: then it stays where they put it.
   private position: Position | null = readPosition();
   // The picker opens below the card when there's no room above it.
@@ -334,7 +343,11 @@ export class HomeXpBooster extends LitElement {
   private setExpanded(expanded: boolean): void {
     this.expanded = expanded;
     if (!expanded) this.picking = false;
-    localStorage.setItem(EXPANDED_KEY, String(expanded));
+    try {
+      localStorage.setItem(EXPANDED_KEY, String(expanded));
+    } catch {
+      // Storage blocked: it stays as chosen for this visit only.
+    }
   }
 
   private openPicker(): void {

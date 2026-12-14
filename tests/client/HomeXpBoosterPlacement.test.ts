@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   adCovers,
   clampOffset,
@@ -56,6 +56,21 @@ describe("home XP booster placement", () => {
       JSON.stringify({ side: "middle", x: 1, bottom: 1 }),
     );
     expect(readPosition()).toBeNull();
+  });
+
+  it("doesn't throw when saving with storage blocked", () => {
+    const set = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("blocked", "QuotaExceededError");
+      });
+    try {
+      expect(() =>
+        savePosition({ side: "left", x: 20, bottom: 100 }),
+      ).not.toThrow();
+    } finally {
+      set.mockRestore();
+    }
   });
 
   it("picks the half the card's centre is in", () => {

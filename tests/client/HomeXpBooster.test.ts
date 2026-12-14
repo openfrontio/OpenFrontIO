@@ -144,6 +144,36 @@ describe("<home-xp-booster>", () => {
     }
   });
 
+  it("still builds, opens and folds with storage blocked", async () => {
+    const blocked = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    const get = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(blocked);
+    const set = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(blocked);
+    try {
+      const el = await mount();
+      sendProfile(READY);
+      await el.updateComplete;
+      el.querySelector<HTMLButtonElement>(
+        "[data-home-xp-booster-expand]",
+      )!.click();
+      await el.updateComplete;
+      expect(el.querySelector("[data-home-xp-booster-expand]")).toBeNull();
+      el.querySelector<HTMLButtonElement>(
+        "[data-home-xp-booster-collapse]",
+      )!.click();
+      await el.updateComplete;
+      expect(el.querySelector("[data-home-xp-booster-expand]")).not.toBeNull();
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+
   it("starts folded to the ring on wide screens and remembers opening", async () => {
     const el = await mount();
     sendProfile(READY);
@@ -267,12 +297,17 @@ describe("<home-xp-booster>", () => {
     )!.click();
     await settle(el);
     expect(el.textContent).toContain("xp_booster.activate_failed");
+    // A refusal whose refresh loads: the list is right, so no notice.
     activateBooster.mockResolvedValueOnce({ kind: "refused" });
+    refreshBoosters.mockResolvedValueOnce({ kind: "loaded", boosters: READY });
     el.querySelector<HTMLButtonElement>(
       "[data-home-xp-booster-start]",
     )!.click();
     await settle(el);
+    expect(el.querySelector("[data-home-xp-booster-start]")).not.toBeNull();
     expect(el.textContent).not.toContain("xp_booster.activate_failed");
+    expect(el.textContent).not.toContain("xp_booster.refresh_failed");
+    expect(el.textContent).not.toContain("xp_booster.activate_signed_out");
   });
 
   it("shows the list its refresh loaded after a refusal", async () => {

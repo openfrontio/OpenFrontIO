@@ -410,6 +410,24 @@ describe("nav notifications", () => {
       expect(nav.controller.showInventoryDot()).toBe(true);
     });
 
+    it("clears however the Inventory opens (pack modal, route)", async () => {
+      const nav = host();
+      await flush();
+      profile([xp("a", "unused")]);
+      expect(nav.controller.showInventoryDot()).toBe(true);
+      // Another page doesn't count.
+      window.dispatchEvent(
+        new CustomEvent("showPage", { detail: "page-store" }),
+      );
+      expect(nav.controller.showInventoryDot()).toBe(true);
+      window.dispatchEvent(
+        new CustomEvent("showPage", { detail: "page-inventory" }),
+      );
+      expect(nav.controller.showInventoryDot()).toBe(false);
+      profile([xp("a", "unused")]);
+      expect(nav.controller.showInventoryDot()).toBe(false);
+    });
+
     it("keeps each account's seen boosters apart", async () => {
       const nav = host();
       await flush();
