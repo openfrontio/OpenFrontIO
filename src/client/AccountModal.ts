@@ -1494,9 +1494,10 @@ export class AccountModal extends BaseModal {
     const current = () => this.isOpen() && opening === this.openCount;
     const fresh = await fetchUserMeUncached();
     if (fresh === false || !current()) return;
-    // The page's own read can have come back false (a cached failure) while
-    // this one worked: show this account here, leaving the shared copy alone.
-    this.userMeResponse ??= fresh;
+    // The page's own read may be older (still at level 99) or a cached
+    // failure: this one replaces it here and in the header, as a normal load
+    // would. getUserMe's shared copy is left alone.
+    this.adoptUserMe(fresh, true);
     const { publicId, progress } = fresh.player;
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
@@ -1529,14 +1530,7 @@ export class AccountModal extends BaseModal {
 
     void getUserMe()
       .then((userMe) => {
-        if (userMe) {
-          this.userMeResponse = userMe;
-          this.prefetchPrestigeFlow();
-          if (this.userMeResponse?.player?.publicId) {
-            void this.loadPlayerProfile(this.userMeResponse.player.publicId);
-            void this.loadFfaGlobalPosition(this.userMeResponse);
-          }
-        }
+        if (userMe) this.adoptUserMe(userMe);
         this.finishLoadingUser(opening);
         // Whatever the page's read said: the link decides on its own read.
         if (wantsPrestige)
@@ -1547,6 +1541,30 @@ export class AccountModal extends BaseModal {
         this.finishLoadingUser(opening);
       });
     this.requestUpdate();
+  }
+
+  // Takes a successful /users/@me as the page's account and loads what hangs
+  // off it (stats, clan tag, FFA position, the prestige flow). `broadcast`
+  // tells the rest of the page too (the header's account menu), as
+  // refreshUserMe does; it goes first, since this modal's own listener resets
+  // player data when the account changes.
+  private adoptUserMe(userMe: UserMeResponse, broadcast = false): void {
+    if (broadcast) {
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", {
+          detail: userMe,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+    this.userMeResponse = userMe;
+    this.prefetchPrestigeFlow();
+    const publicId = userMe.player?.publicId;
+    if (publicId) {
+      void this.loadPlayerProfile(publicId);
+      void this.loadFfaGlobalPosition(userMe);
+    }
   }
 
   // Global position only comes from the rank-position endpoint, and only a

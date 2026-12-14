@@ -63,6 +63,7 @@ vi.stubGlobal("localStorage", {
 
 import { AccountModal } from "../../src/client/AccountModal";
 import {
+  fetchPlayerById,
   fetchUserMeUncached,
   getUserMe,
   invalidateUserMe,
@@ -280,6 +281,33 @@ describe("AccountModal — after a prestige", () => {
       expect(open).toHaveBeenCalledWith(AT_100);
       // The shared cache is left alone: a failed read can't sign the page out.
       expect(invalidateUserMe).not.toHaveBeenCalled();
+      // The page and the header take the fresh account in place of the old.
+      expect(own().player.progress).toEqual(AT_100);
+      expect(broadcasts[broadcasts.length - 1]?.player.progress).toEqual(
+        AT_100,
+      );
+    });
+
+    it("after a cancel, the card's own Prestige opens it again", async () => {
+      const at99 = {
+        ...AT_100,
+        level: 99,
+        xpForNext: 2000,
+        canPrestige: false,
+      };
+      reads(userMe(at99), userMe(AT_100));
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(isOpen()).toBe(true));
+      // Escape cancels the confirmation.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      await vi.waitFor(() => expect(isOpen()).toBe(false));
+      modal.querySelector("profile-card")!.dispatchEvent(
+        new CustomEvent("prestige-request", {
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      await vi.waitFor(() => expect(isOpen()).toBe(true));
     });
 
     it("still reads afresh when the cached /users/@me is a failure", async () => {
@@ -293,6 +321,8 @@ describe("AccountModal — after a prestige", () => {
       await vi.waitFor(() => expect(isOpen()).toBe(true));
       expect(own().player.progress).toEqual(AT_100);
       expect(invalidateUserMe).not.toHaveBeenCalled();
+      // What a normal load starts: the stats and clan tag behind the tabs.
+      expect(fetchPlayerById).toHaveBeenCalledWith("me");
     });
 
     it("puts nothing up when the fresh read fails", async () => {
@@ -319,17 +349,18 @@ describe("AccountModal — after a prestige", () => {
 
     it("neither opens nor reports a load that ends after Account closed", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      let fail!: (err: Error) => void;
+      const fails: ((err: Error) => void)[] = [];
       const load = vi.fn(
-        () => new Promise<unknown>((_, reject) => (fail = reject)),
+        () => new Promise<unknown>((_, reject) => fails.push(reject)),
       );
       modal.loadPrestigeFlow = load;
       reads(userMe(AT_100), userMe(AT_100));
       modal.open({ prestige: "1" });
-      // The opening's prefetch and the request's own load.
-      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      // The page read's prefetch, then the fresh account's (this modal's
+      // userMeResponse listener and adoptUserMe), then the request's own load.
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(4));
       modal.close();
-      fail(new Error("offline"));
+      for (const fail of fails) fail(new Error("offline"));
       await settle();
       await settle();
       expect(showInGameAlert).not.toHaveBeenCalled();
