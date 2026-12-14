@@ -238,7 +238,11 @@ describe("Border trade scaling (#5511)", () => {
     port.increaseLevel();
     expect(exec.borderSpawnMultiplier()).toBeCloseTo(0.75, 6);
     const sat = game.config().tradeShipSaturation(0);
-    expect(exec.tradeShipKeepChance(0)).toBeCloseTo(Math.sqrt(sat) * 0.75, 10);
+    const curve = game.config().tradeShipPortCurve(4);
+    expect(exec.tradeShipKeepChance(0, 4)).toBeCloseTo(
+      Math.sqrt(sat) * 0.75 * curve,
+      10,
+    );
   });
 
   test("TrainStationExecution passes combined port+factory borderSpawnMultiplier", async () => {

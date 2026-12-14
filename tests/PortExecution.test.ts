@@ -254,6 +254,37 @@ describe("PortExecution trade ship throttles", () => {
     },
   );
 
+  test("a player with many port levels keeps fewer won rolls", () => {
+    const owner = game.player("player_id");
+    owner.conquer(game.ref(7, 10));
+    const port = owner.buildUnit(UnitType.Port, game.ref(7, 10), {});
+    game.config().tradeShipSaturation = () => 1;
+    // Every first roll wins, so the kept share is the keep chance.
+    game.config().tradeShipSpawnRate = () => 1;
+    const execution = new PortExecution(port);
+    execution.init(game, 0);
+    execution.borderSpawnMultiplier = () => 1;
+    const keptPer1000 = () => {
+      let ships = 0;
+      for (let i = 0; i < 20000; i++) {
+        if (execution.shouldSpawnTradeShip()) ships++;
+      }
+      return ships / 20;
+    };
+
+    const oneLevel = keptPer1000();
+    expect(oneLevel).toBe(1000);
+
+    // Same port, saturation and border multiplier: only the owner's total
+    // port levels change.
+    const unitCount = owner.unitCount.bind(owner);
+    owner.unitCount = (type) =>
+      type === UnitType.Port ? 200 : unitCount(type);
+    const manyLevels = keptPer1000();
+    expect(manyLevels).toBeLessThan(oneLevel);
+    expect(manyLevels / 1000).toBeCloseTo(0.5025, 1);
+  });
+
   test.each([1, 0.25])(
     "a level-1 port spawns about as often as before at saturation %d",
     (saturation) => {

@@ -97,7 +97,10 @@ export class PortExecution implements Execution {
         // Reset the pity even if the throttle below drops the ship,
         // otherwise it builds back up and undoes the throttle.
         this.tradeShipSpawnRejections = 0;
-        return this.random.next() < this.tradeShipKeepChance(numTradeShips);
+        return (
+          this.random.next() <
+          this.tradeShipKeepChance(numTradeShips, portLevels)
+        );
       }
       this.tradeShipSpawnRejections++;
     }
@@ -105,14 +108,17 @@ export class PortExecution implements Execution {
   }
 
   /**
-   * Chance a won roll becomes a ship: fleet saturation and the border
-   * multiplier, the same for every port level. The pity timer used to turn
-   * saturation into about its square root, so the sqrt keeps that curve.
+   * Chance a won roll becomes a ship: fleet saturation, the border
+   * multiplier and the owner's port curve, the same for every port level.
+   * The pity timer used to turn saturation into about its square root, so
+   * the sqrt keeps that curve.
    */
-  tradeShipKeepChance(numTradeShips: number): number {
+  tradeShipKeepChance(numTradeShips: number, portLevels: number): number {
+    const config = this.mg.config();
     return (
-      Math.sqrt(this.mg.config().tradeShipSaturation(numTradeShips)) *
-      this.borderSpawnMultiplier()
+      Math.sqrt(config.tradeShipSaturation(numTradeShips)) *
+      this.borderSpawnMultiplier() *
+      config.tradeShipPortCurve(portLevels)
     );
   }
 
