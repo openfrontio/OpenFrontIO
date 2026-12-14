@@ -112,7 +112,7 @@ GET https://api.openfront.io/public/game/:gameId
 
 **Query Parameters:**
 
-- `turns` (optional): Set to `false` to exclude turn data and reduce response size. Requests without it count towards the [daily cap](#rate-limits-and-api-keys) of 500 full records.
+- `turns` (optional): Set to `false` to exclude turn data and reduce response size. Without a key, requests without it count towards the [daily cap](#rate-limits-and-api-keys) of 500 full records.
 
 **Examples:**
 
