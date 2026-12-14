@@ -1281,21 +1281,24 @@ export class AccountModal extends BaseModal {
       });
       const result = await response.json().catch(() => ({})) as {
         user?: { id: string; username: string; createdAt?: string };
+        account?: { id: string; username: string };
         message?: string;
         error?: string;
       };
-      if (!response.ok || !result.user) {
+      const authenticatedUser = result.user ?? result.account;
+      if (!response.ok || !authenticatedUser) {
         this.flockosAuthError = result.message ?? ({
           username_taken: "Ce pseudo est déjà utilisé.",
           invalid_username: "Le pseudo doit contenir entre 3 et 24 caractères (lettres, chiffres ou _).",
           invalid_password: "Le mot de passe doit contenir entre 8 et 128 caractères.",
           database_unavailable: "La base de données est temporairement indisponible. Réessaie dans un instant.",
           registration_failed: "La création du compte a échoué côté serveur. Réessaie dans un instant.",
+          server_error: "Le serveur a rencontré une erreur pendant la création du compte.",
           too_many_attempts: "Trop de tentatives. Attends 15 minutes avant de réessayer.",
-        }[result.error ?? ""] ?? "La création du compte a échoué. Vérifie les informations saisies.");
+        }[result.error ?? ""] ?? `Erreur serveur (${response.status}). Vérifie les informations et réessaie.`);
         return;
       }
-      this.flockosAccount = { id: result.user.id, username: result.user.username };
+      this.flockosAccount = { id: authenticatedUser.id, username: authenticatedUser.username };
       this.flockosPassword = "";
       this.flockosPasswordConfirm = "";
       this.flockosAuthMode = "choice";
