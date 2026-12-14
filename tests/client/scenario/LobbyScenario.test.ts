@@ -12,12 +12,16 @@ vi.mock(
   }),
 );
 
-const bundles = vi.hoisted(() => ({ loadScenarioBundle: vi.fn() }));
+const bundles = vi.hoisted(() => ({
+  loadScenarioBundle: vi.fn(),
+  loadMapBundle: vi.fn(),
+}));
 vi.mock(
   "../../../src/client/scenario/ScenarioBundle",
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
     loadScenarioBundle: bundles.loadScenarioBundle,
+    loadMapBundle: bundles.loadMapBundle,
   }),
 );
 
@@ -29,8 +33,10 @@ vi.mock("../../../src/client/WorkerClient", () => worker);
 
 import {
   LobbyScenarioError,
+  loadLobbyMap,
   loadLobbyScenario,
   lobbyScenarioErrorKey,
+  rememberLobbyMap,
   rememberLobbyScenario,
   scenarioStartInfo,
 } from "../../../src/client/scenario/LobbyScenario";
@@ -38,6 +44,7 @@ import { ScenarioBundleError } from "../../../src/client/scenario/ScenarioBundle
 
 const GZIPPED = new Uint8Array([1, 2, 3]);
 const SNAPSHOT = new Uint8Array([4, 5, 6]);
+const MAP_BUNDLE = { files: { manifest: { nations: [] } } } as never;
 const CONFIG = { gameType: "Singleplayer", bots: 7 } as unknown as GameConfig;
 const HEADER = { nations: [{ id: "WESTNAT1", name: "West" }] };
 const PLAYERS = [
@@ -69,6 +76,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async () => ({ header: HEADER, snapshot: SNAPSHOT }));
   worker.readSnapshotHeader.mockReset().mockResolvedValue(snapshotHeader());
+  bundles.loadMapBundle.mockReset().mockResolvedValue(MAP_BUNDLE);
 });
 
 async function problem(load: Promise<unknown>) {
@@ -177,6 +185,48 @@ describe("loadLobbyScenario", () => {
     expect(api.downloadScenarioBundle).not.toHaveBeenCalled();
     expect(loaded.bundle).toBe(bundle);
     expect(loaded.gameConfig).toBe(CONFIG);
+  });
+});
+
+describe("loadLobbyMap", () => {
+  it("downloads once and checks against the lobby's hash", async () => {
+    const map = ref("d".repeat(64));
+    const first = loadLobbyMap(map);
+    expect(loadLobbyMap({ ...map })).toBe(first);
+    expect(await first).toBe(MAP_BUNDLE);
+    expect(api.downloadScenarioBundle).toHaveBeenCalledTimes(1);
+    expect(api.downloadScenarioBundle).toHaveBeenCalledWith(map.id, 1);
+    expect(bundles.loadMapBundle).toHaveBeenCalledWith(GZIPPED, "d".repeat(64));
+  });
+
+  it("is kept apart from the lobby's scenario", async () => {
+    const scenario = ref();
+    await loadLobbyScenario(scenario);
+    await loadLobbyMap(ref());
+    // The map didn't take the scenario's place.
+    await loadLobbyScenario(scenario);
+    expect(api.downloadScenarioBundle).toHaveBeenCalledTimes(2);
+  });
+
+  it("names why the map can't be played, and keeps a failure until asked to retry", async () => {
+    bundles.loadMapBundle.mockRejectedValueOnce(
+      new ScenarioBundleError("hash", "hash mismatch"),
+    );
+    const map = ref();
+    expect(await problem(loadLobbyMap(map))).toBe("hash");
+    expect(await problem(loadLobbyMap(map))).toBe("hash");
+    expect(await loadLobbyMap(map, true)).toBe(MAP_BUNDLE);
+    expect(api.downloadScenarioBundle).toHaveBeenCalledTimes(2);
+
+    api.downloadScenarioBundle.mockResolvedValueOnce("not_found");
+    expect(await problem(loadLobbyMap(ref()))).toBe("not_found");
+  });
+
+  it("keeps the bundle the host picked", async () => {
+    const map = ref();
+    rememberLobbyMap(map, MAP_BUNDLE);
+    expect(await loadLobbyMap(map)).toBe(MAP_BUNDLE);
+    expect(api.downloadScenarioBundle).not.toHaveBeenCalled();
   });
 });
 

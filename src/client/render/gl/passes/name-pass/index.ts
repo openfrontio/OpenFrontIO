@@ -843,8 +843,31 @@ export class NamePass {
     const ns = this.settings.name;
     // Match the camera-scale calculation in the name shaders.
     const cameraScale = Math.hypot(cameraMatrix[0], cameraMatrix[3]);
+    // The scale a targeted plate is boosted to (see below).
+    const targetWorldScale = ns.cullThreshold / (this.fontBase * cameraScale);
+    // How far a plate reaches from where it stands, in line heights: up to
+    // its highest row, down past its troops, and sideways past the name to
+    // the flag or the verified badge.
+    const reachUp = Math.max(0.775, ns.emojiRowOffset, ns.statusRowOffset);
+    const reachDown = 1.1 + 0.5 * ns.troopSizeMultiplier;
+    const reachSide = 1.2 * FLAG_ASPECT;
     for (const slot of this.slots.values()) {
       if (!slot.alive) continue;
+      // Plates far from the cursor are passed over at once: wherever its
+      // glide has it this frame, and however large, a plate stays in this
+      // box (one world unit wider, for rounding).
+      let largest = this.nameWorldScale(Math.max(slot.srcScale, slot.tgtScale));
+      if (slot.target) largest = Math.max(largest, targetWorldScale);
+      const largestLineH = this.fontBase * largest;
+      const sideways = slot.nameHalfWidth * largest + largestLineH * reachSide;
+      if (
+        mx < Math.min(slot.srcX, slot.tgtX) - sideways - 1 ||
+        mx > Math.max(slot.srcX, slot.tgtX) + sideways + 1 ||
+        my < Math.min(slot.srcY, slot.tgtY) - largestLineH * reachUp - 1 ||
+        my > Math.max(slot.srcY, slot.tgtY) + largestLineH * reachDown + 1
+      ) {
+        continue;
+      }
       const t = Math.min(
         1 - Math.exp(-ns.lerpSpeed * (now - slot.startTime)),
         1,
@@ -852,10 +875,7 @@ export class NamePass {
       const wx = slot.srcX + (slot.tgtX - slot.srcX) * t;
       const wy = slot.srcY + (slot.tgtY - slot.srcY) * t;
       const ws = slot.srcScale + (slot.tgtScale - slot.srcScale) * t;
-      const baseSize = Math.max(1, Math.floor(ws));
-      const nameSize = Math.max(4, Math.floor(baseSize * ns.nameScaleFactor));
-      const nameScale = Math.min(baseSize * 0.25, ns.nameScaleCap);
-      let nameWorldScale = (nameSize * nameScale) / this.fontSize;
+      let nameWorldScale = this.nameWorldScale(ws);
       let lineH = this.fontBase * nameWorldScale;
       const screenSize = lineH * cameraScale;
       // The shaders enlarge targeted nameplates to the cull threshold so they
@@ -901,6 +921,18 @@ export class NamePass {
       }
     }
     return 0;
+  }
+
+  /**
+   * A plate's name scale in world units when its player's size is `ws`,
+   * before any target boost. Grows with `ws`. Mirrors name.vert.glsl.
+   */
+  private nameWorldScale(ws: number): number {
+    const ns = this.settings.name;
+    const baseSize = Math.max(1, Math.floor(ws));
+    const nameSize = Math.max(4, Math.floor(baseSize * ns.nameScaleFactor));
+    const nameScale = Math.min(baseSize * 0.25, ns.nameScaleCap);
+    return (nameSize * nameScale) / this.fontSize;
   }
 
   draw(cameraMatrix: Float32Array, ambient: number): void {

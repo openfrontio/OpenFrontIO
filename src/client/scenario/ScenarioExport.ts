@@ -9,6 +9,7 @@
  */
 
 import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
+import { GameMode } from "@openfront/engine-api/game/GameTypes";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import {
   type MapManifest,
@@ -94,18 +95,23 @@ export async function exportScenario(
       scenario,
       engineCommit: gitCommit,
       nations: kinds.includes("scenario")
-        ? copy.nations.map(({ id, name, flag, playable }) => ({
+        ? copy.nations.map(({ id, name, flag, playable, team }) => ({
             id,
             name,
             flag,
             playable,
+            team,
           }))
         : placedMapNations(copy).map(({ id, name, flag }) => ({
             id,
             name,
             flag,
             playable: false,
+            team: null,
           })),
+      playerTeams: kinds.includes("scenario")
+        ? copy.config.playerTeams
+        : undefined,
       kinds,
     },
     files: kinds.includes("map")
@@ -167,10 +173,15 @@ function mapManifest(
   };
 }
 
-/** The editor's game with the document's settings, which the snapshot keeps. */
+/**
+ * The editor's game with the document's settings, which the snapshot keeps:
+ * a team game when the scenario has teams.
+ */
 export function exportStartInfo(doc: ScenarioDocument): GameStartInfo {
   const start = editorStartInfo();
-  return { ...start, config: { ...start.config, ...doc.config } };
+  const config = { ...start.config, ...doc.config };
+  if (doc.config.playerTeams !== undefined) config.gameMode = GameMode.Team;
+  return { ...start, config };
 }
 
 async function startWorkerEngine(

@@ -45,6 +45,8 @@ import {
   sessionUncertain,
   userAuth,
 } from "./Auth";
+import { trackCheckout, trackCheckoutEnd } from "./CheckoutTracking";
+import { isFirstColourOf } from "./ColourSetOffer";
 import {
   cardItemName,
   type CardItem,
@@ -250,6 +252,17 @@ export function handlePurchaseReturn(
   actions: PurchaseReturnActions,
 ): void {
   const status = classifyPurchaseReturn(params.get("status"));
+  // A checkout that left for the rail's page ends here, in this page's
+  // session. The in-page card form's own reload (resume) ended on its page.
+  if (params.get("resume") !== "1") {
+    trackCheckoutEnd(
+      status === "success"
+        ? "paid"
+        : status === "failed"
+          ? "cancelled"
+          : undefined,
+    );
+  }
 
   if (status === "failed") {
     actions.alertAndStrip(translateText("store.purchase_failed"));
@@ -927,6 +940,7 @@ export async function purchaseCosmeticInPlace(
       placement,
       { expectedAmount: shownAmount ?? price, platform: storePlatform() },
       stillSignedInAs,
+      resolved.key,
     );
   } catch (error) {
     console.error("End-screen purchase failed", error);
@@ -1110,7 +1124,14 @@ export async function purchaseCosmetic(
         return;
       }
 
+      const endCheckout = trackCheckout({
+        item: `subscription:${sub.name}`,
+        placement,
+        currency: "cash",
+        provider: "stripe",
+      });
       const result = await changeSubscriptionTier(sub.name);
+      endCheckout(result === true ? "paid" : "failed");
       if (result === "rate_limited") {
         await showInGameAlert(translateText("store.change_tier_rate_limited"));
         return;
@@ -1145,7 +1166,10 @@ export async function purchaseCosmetic(
       // In the Android app a currency pack is a Play product instead.
       const outcome =
         isPack && paymentsProvider() === "google"
-          ? await startPlayPurchase((c as Pack).googleProductId)
+          ? await startPlayPurchase((c as Pack).googleProductId, {
+              item: `pack:${c.name}`,
+              placement,
+            })
           : await startPurchase(
               isPack
                 ? { kind: "currency_pack", packName: c.name, placement }
@@ -1260,35 +1284,15 @@ export async function purchaseCosmetic(
     placement,
     { expectedAmount: shownPrice, platform: storePlatform() },
     () => currentPublicId() === boughtAs,
+    resolved.key,
   );
   if (!result.ok) {
     switch (result.code) {
-      case "cancelled": {
-        // Another account (or none known) by the time the token was read:
-        // nothing was sent. A refresh that picked up another tab's sign-in
-        // fires no session event, so the open Store and Inventory may still
-        // show the old account: broadcast the one the session holds now.
-        // The message is picked after it, from what the session turned out
-        // to be. Back on the same account (a refresh that failed for a
-        // moment), or a session exchange that got no answer: only that the
-        // buy failed. No token: log in, checked before the read's answer,
-        // which is false when signed out. (Not currentPublicId(): its cache
-        // can be empty for an account another tab only just signed in to.)
-        // Another account whose profile couldn't be read: the buy failed.
-        // Otherwise another account, which the store now shows.
-        const fresh = await broadcastFreshUserMe();
-        const now = currentPublicId();
-        const key =
-          now === boughtAs || sessionUncertain()
-            ? "store.purchase_failed"
-            : currentSessionSub() === null
-              ? "store.login_required"
-              : fresh === false
-                ? "store.purchase_failed"
-                : "store.account_changed";
-        await showInGameAlert(translateText(key));
+      case "cancelled":
+        await showInGameAlert(
+          translateText(await cancelledPurchaseKey(boughtAs)),
+        );
         return;
-      }
       case "price_changed":
         await priceChanged();
         return;
@@ -1362,8 +1366,66 @@ export async function purchaseCosmetic(
   await showInGameAlert(
     purchaseSuccessMessage(c.name, price, result.amount, method),
   );
+  // The profile no longer matches: dropped now, not after the offer below,
+  // so a purchase made while the offer loads reads the new one.
+  invalidateUserMe();
+  // The player's first colour of a pattern opens the colour-set offer (the
+  // rest of its colours at a discount): show it before the reload. Read from
+  // the profile this purchase was made with, not a fresh one, which already
+  // holds the colour just bought.
+  if (
+    resolved.type === "pattern" &&
+    isFirstColourOf(userMe.player.flares ?? [], c.name)
+  ) {
+    try {
+      const [{ offerColourSetAfterPurchase }, catalog] = await Promise.all([
+        import("./components/ColourSetOfferDialog"),
+        fetchCosmetics(),
+      ]);
+      await offerColourSetAfterPurchase(
+        c as Pattern,
+        method,
+        catalog?.colorPalettes ?? {},
+        [...(userMe.player.flares ?? []), resolved.key],
+        boughtAs,
+      );
+    } catch (e) {
+      // The offer is extra: the purchase is done either way.
+      console.warn("colour-set offer failed", e);
+    }
+  }
   invalidateUserMe();
   reloadAfterPurchase();
+}
+
+/**
+ * What to say when a purchase bought as `boughtAs` was cancelled before it
+ * was sent: another account (or none known) by the time the token was read.
+ * A refresh that picked up another tab's sign-in fires no session event, so
+ * the open Store and Inventory may still show the old account: broadcast the
+ * one the session holds now. The message is picked after it, from what the
+ * session turned out to be. Back on the same account (a refresh that failed
+ * for a moment), or a session exchange that got no answer: only that the buy
+ * failed. No token: log in, checked before the read's answer, which is false
+ * when signed out. (Not currentPublicId(): its cache can be empty for an
+ * account another tab only just signed in to.) Another account whose
+ * profile couldn't be read: the buy failed. Otherwise another account, which
+ * the store now shows.
+ */
+export async function cancelledPurchaseKey(
+  boughtAs: string,
+): Promise<
+  "store.purchase_failed" | "store.login_required" | "store.account_changed"
+> {
+  const fresh = await broadcastFreshUserMe();
+  const now = currentPublicId();
+  return now === boughtAs || sessionUncertain()
+    ? "store.purchase_failed"
+    : currentSessionSub() === null
+      ? "store.login_required"
+      : fresh === false
+        ? "store.purchase_failed"
+        : "store.account_changed";
 }
 
 /**

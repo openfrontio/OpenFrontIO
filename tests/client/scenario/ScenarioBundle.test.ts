@@ -12,6 +12,7 @@ import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
 import {
   CustomGameMap,
   GameMapSize,
+  GameMode,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -107,6 +108,7 @@ function nation(id: string, fields: object = {}) {
     troops: 1000,
     gold: 0,
     playable: false,
+    team: null,
     ...fields,
   };
 }
@@ -279,6 +281,7 @@ function gameState(runner: GameRunner) {
         troops: p.troops(),
         gold: Number(p.gold()),
         playable: p.playable(),
+        team: p.team(),
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     structures: game
@@ -411,6 +414,39 @@ test("exporting leaves the live editor as it was, and edits made meanwhile out",
   live.editor.commit();
   expect(gameState(live.runner)).toEqual(documentState(live.doc));
   expect(live.runner.game.player("EASTNAT1").numTilesOwned()).toBe(1025);
+}, 30_000);
+
+test("a team scenario exports as a team game, with its nations' teams", async () => {
+  const live = await liveEditor();
+  live.editor.apply({
+    type: "set_config",
+    config: { ...live.doc.config, playerTeams: 3 },
+  });
+  live.editor.apply({ type: "set_nation", id: "EASTNAT1", team: "Yellow" });
+  live.editor.commit();
+  const gzipped = await exportLive(live);
+
+  const { header } = await loadScenarioBundle(gzipped);
+  expect(header.nations).toMatchObject([
+    { id: "WESTNAT1", team: "Red" },
+    { id: "EASTNAT1", team: "Yellow" },
+  ]);
+  // For a lobby to deal its seats by team.
+  expect(header.playerTeams).toBe(3);
+  const runner = await restore(gzipped);
+  // Different teams, so still allies.
+  expect(live.doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
+  expect(gameState(runner)).toEqual(documentState(live.doc));
+  const config = runner.game.config().gameConfig();
+  expect(config.gameMode).toBe(GameMode.Team);
+  expect(config.playerTeams).toBe(3);
+
+  for (let turn = 0; turn < 20; turn++) {
+    runner.addTurn({ turnNumber: turn, intents: [] });
+    expect(runner.executeNextTick()).toBe(true);
+  }
+  expect(runner.game.player("WESTNAT1").team()).toBe("Red");
+  expect(runner.game.player("EASTNAT1").team()).toBe("Yellow");
 }, 30_000);
 
 // --- Loading untrusted bytes ---
@@ -563,6 +599,16 @@ test("a bundle with a section that fails its check is refused", async () => {
   await expect(
     load((c) => (c.header.nations = [{ ...valid.header.nations[0], id: "" }])),
   ).rejects.toThrow("the bundle's header");
+  // A nation on a team the header's count lacks, or a team without one.
+  await expect(load((c) => (c.header.nations[0].team = "Red"))).rejects.toThrow(
+    "the bundle's header",
+  );
+  await expect(
+    load((c) => {
+      c.header.playerTeams = 2;
+      c.header.nations[0].team = "Yellow";
+    }),
+  ).rejects.toThrow("the bundle's header");
   await expect(
     load(
       (c) =>
@@ -704,8 +750,8 @@ test("a map-only export writes only the files, with the map's nations at their s
   expect(header.format).toBe(2);
   expect(header.kinds).toEqual(["map"]);
   expect(header.nations).toEqual([
-    { id: "WESTMAP1", name: "WEST", flag: null, playable: false },
-    { id: "NORTHMAP", name: "NORTH", flag: "de", playable: false },
+    { id: "WESTMAP1", name: "WEST", flag: null, playable: false, team: null },
+    { id: "NORTHMAP", name: "NORTH", flag: "de", playable: false, team: null },
   ]);
   // No snapshot.
   expect(frames).toBe(6);

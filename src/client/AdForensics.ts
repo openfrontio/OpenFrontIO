@@ -264,6 +264,21 @@ export function findEscapedAds(): AdOnPage[] {
   return [...found.values()];
 }
 
+/**
+ * Whether these DOM changes could have brought in an ad findEscapedAds would
+ * find: an element added outside our own UI and Playwire's containers. In a
+ * game the HUD changes its own DOM on every tick; scanning the whole page
+ * for each of those would cost more than the ad ever could.
+ */
+export function mayAddEscapedAd(records: readonly MutationRecord[]): boolean {
+  return records.some(
+    ({ target, addedNodes }) =>
+      [...addedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE) &&
+      target instanceof Element &&
+      (target === document.documentElement || unownedRoot(target) !== null),
+  );
+}
+
 function describeAd(
   root: HTMLElement,
   frame: HTMLIFrameElement | null,

@@ -6,6 +6,8 @@ import type { Config } from "@openfront/engine-lib/configuration/Config";
 import type { SpiralParams } from "../frame/SpiralTrails";
 import { Camera } from "../gl/Camera";
 import { initGL } from "../gl/initGL";
+import { BorderComputePass } from "../gl/passes/BorderComputePass";
+import { BorderStampPass } from "../gl/passes/BorderStampPass";
 import { calculateExplosionDurationMs, FxPass } from "../gl/passes/fx-pass";
 import { RailroadPass } from "../gl/passes/RailroadPass";
 import { SpiralRibbonPass } from "../gl/passes/SpiralRibbonPass";
@@ -56,6 +58,16 @@ import {
   UT_WARSHIP,
 } from "../types/UnitType";
 import {
+  buildLookTileState,
+  LOOK_BOUNDS,
+  LOOK_ENEMY_OWNER_ID,
+  LookAnimationTicker,
+  type LookBounds,
+  type LookConfig,
+  type LookNamePlacement,
+  placeLookName,
+} from "./LookScene";
+import {
   PREVIEW_OWNER_ID,
   PreviewTerritoryPass,
 } from "./passes/PreviewTerritoryPass";
@@ -92,6 +104,9 @@ const PREVIEW_TICK_MS = 100;
 
 const DEFAULT_FILL: readonly [number, number, number] = [0.2, 0.6, 0.95];
 const DEFAULT_BORDER: readonly [number, number, number] = [0.1, 0.35, 0.7];
+/** The look scene's neighbour: a muted red, like a rival in a match. */
+const ENEMY_FILL: readonly [number, number, number] = [0.86, 0.42, 0.42];
+const ENEMY_BORDER: readonly [number, number, number] = [0.55, 0.22, 0.22];
 /** In-game local rail color over a non-bright territory (theme focusedBorderColor). */
 const LOCAL_RAIL_COLOR: readonly [number, number, number] = [0.9, 0.9, 0.9];
 
@@ -141,7 +156,19 @@ export class CosmeticPreviewRenderer {
   private spiralPass: SpiralRibbonPass;
   private fxPass: FxPass;
 
-  private ticker: PreviewAnimationTicker;
+  private ticker: PreviewAnimationTicker | LookAnimationTicker;
+  /** Set while the renderer shows the whole-look scene (see setLook). */
+  private look: LookConfig | null = null;
+  /** Buildings and train left out of the look scene here (map tiles). */
+  private hiddenBox: LookBounds | null = null;
+  private lookTiles: Uint16Array | null = null;
+  // Borders, as in a match: only the whole-look scene has more than one owner.
+  private borderPass: BorderComputePass;
+  private borderStampPass: BorderStampPass;
+  private noDefenseTex: WebGLTexture;
+  private noAffiliationTex: WebGLTexture;
+  /** Frames left to recompute borders after the look scene's tiles change. */
+  private borderFramesDirty = 0;
   private currentMode: CosmeticPreviewMode = "SKIN";
   private currentConfig?: CosmeticPreviewConfig;
   private explosionParams?: NukeExplosionRenderParams;
@@ -155,7 +182,7 @@ export class CosmeticPreviewRenderer {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    map: PreviewMapData,
+    private readonly map: PreviewMapData,
   ) {
     const glRes = initGL(canvas, {
       alpha: false,
@@ -191,6 +218,46 @@ export class CosmeticPreviewRenderer {
       PREVIEW_SCENE.land,
     );
     this.railroadPass = this.createRailroadPass(map.terrainBytes);
+
+    this.borderPass = new BorderComputePass(
+      this.gl,
+      map.mapW,
+      map.mapH,
+      this.territoryPass.tileTexture,
+      this.settings,
+    );
+    this.borderStampPass = new BorderStampPass(
+      this.gl,
+      map.mapW,
+      map.mapH,
+      this.territoryPass.tileTexture,
+      this.paletteTex,
+      this.borderPass.getBorderTex(),
+      this.settings,
+    );
+    // No defense posts in the preview: a 1×1 zero texture, so no border tile
+    // gets the defended checkerboard.
+    this.noDefenseTex = createTexture2D(this.gl, {
+      width: 1,
+      height: 1,
+      internalFormat: this.gl.R8,
+      format: this.gl.RED,
+      type: this.gl.UNSIGNED_BYTE,
+      data: new Uint8Array(1),
+    });
+    this.borderStampPass.setDefenseCoverageTex(this.noDefenseTex);
+    // No affiliation colours either, but the border shader samples unit 3 as
+    // a float texture: without one bound there, the territory pass's integer
+    // pattern texture is left on it and WebGL skips the border draw.
+    this.noAffiliationTex = createTexture2D(this.gl, {
+      width: 1,
+      height: 1,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      data: new Uint8Array(4),
+    });
+    this.borderStampPass.setAffiliationTex(this.noAffiliationTex);
 
     const rendererHeader: RendererConfig = {
       mapWidth: PREVIEW_MAP_W,
@@ -267,6 +334,55 @@ export class CosmeticPreviewRenderer {
   }
 
   /**
+   * Show the whole-look scene: the player's territory (with their skin or
+   * pattern), buildings, train and rails, ships and a nuke, all wearing their
+   * equipped cosmetics at once. Calling it again with a changed look restarts
+   * the animation and keeps the camera.
+   */
+  setLook(look: LookConfig): void {
+    if (this.isDisposed) return;
+    const previous = this.look;
+    const first = previous === null;
+    // A new bomb, trail shape or blast length restarts the scene (the nuke's
+    // cycle is timed to its blast); colours change in place, so the ships,
+    // train and nuke carry on where they were.
+    const restart =
+      first ||
+      previous.nukeUnitType !== look.nukeUnitType ||
+      calculateExplosionDurationMs(previous.explosionParams, 1500) !==
+        calculateExplosionDurationMs(look.explosionParams, 1500) ||
+      JSON.stringify(previous.spiralParams ?? null) !==
+        JSON.stringify(look.spiralParams ?? null);
+    this.look = look;
+    this.currentConfig = undefined;
+    this.currentMode = "SKIN";
+    this.explosionParams = look.explosionParams;
+    if (restart) {
+      this.fxPass.clear();
+      this.lastUnitTick = -1;
+    }
+
+    if (first) {
+      this.lookTiles ??= buildLookTileState(this.map.terrainBytes);
+      this.territoryPass.setTileState(this.lookTiles);
+      // The owner texture uploads on the territory pass's next draws;
+      // recompute the borders over the first few frames so they follow it.
+      this.borderFramesDirty = 3;
+    }
+    this.territoryPass.setDecoration(look.skinUrl, look.patternData);
+    const rgb = this.toRgb01(look.territoryColors);
+    this.territoryPass.setTeamMode(
+      look.skinUrl !== undefined && rgb.length > 0,
+    );
+    this.updatePalette(rgb[0], rgb[1]);
+    this.writeEffectBlocks(look.effects);
+    this.structurePass.setHighlightOwner(0);
+
+    if (first) this.applyCameraPreset("SKIN");
+    if (restart) this.ticker = new LookAnimationTicker(look);
+  }
+
+  /**
    * Apply a config to what is already on screen where possible (see
    * previewUpdateKind): colour and timing changes carry on playing and keep
    * the camera. Returns how it was applied. Only hosts that reuse one
@@ -276,7 +392,7 @@ export class CosmeticPreviewRenderer {
   updateCosmetic(config: CosmeticPreviewConfig): PreviewUpdateKind {
     if (this.isDisposed) return "reframe";
     const kind = previewUpdateKind(this.currentConfig ?? null, config);
-    if (kind === "inPlace") {
+    if (kind === "inPlace" && this.ticker instanceof PreviewAnimationTicker) {
       this.currentConfig = config;
       this.applyAppearance(config);
       this.ticker.setSpiralParams(this.spiralParams(config));
@@ -298,6 +414,12 @@ export class CosmeticPreviewRenderer {
     resetCamera: boolean,
   ): void {
     if (this.isDisposed) return;
+    if (this.look !== null) {
+      // Back from the whole-look scene: the whole continent is the player's.
+      this.look = null;
+      this.territoryPass.setTileState(this.map.tileState);
+      resetCamera = true;
+    }
     this.currentConfig = config;
     this.currentMode = config.mode;
     this.explosionParams = config.explosionParams;
@@ -418,6 +540,7 @@ export class CosmeticPreviewRenderer {
       this.canvas.width = displayW;
       this.canvas.height = displayH;
       this.camera.resize(cssW, cssH);
+      if (this.look !== null) this.applyCameraPreset(this.currentMode);
       if (!this.initialized) {
         this.initialized = true;
         this.applyCameraPreset(this.currentMode);
@@ -431,7 +554,7 @@ export class CosmeticPreviewRenderer {
     gl.clearColor(0.08, 0.12, 0.18, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    const snapshot = this.ticker.sample(now);
+    const snapshot = this.withoutHidden(this.ticker.sample(now));
     const camMat = this.camera.getMatrix();
 
     if (snapshot.isNewCycle) {
@@ -461,7 +584,12 @@ export class CosmeticPreviewRenderer {
     if (this.drawsTerritory(this.currentMode)) {
       this.territoryPass.draw(camMat);
     }
-    if (this.currentMode === "TRAIN" || this.currentMode === "RAILROAD") {
+    if (this.look !== null) this.drawBorders(camMat);
+    if (
+      this.look !== null ||
+      this.currentMode === "TRAIN" ||
+      this.currentMode === "RAILROAD"
+    ) {
       this.railroadPass.draw(camMat, this.camera.zoom);
     }
 
@@ -544,6 +672,92 @@ export class CosmeticPreviewRenderer {
     }
   }
 
+  /** Where a name goes on the look scene, as the game would place it. */
+  placeLookName(owner: number, name: string): LookNamePlacement | null {
+    if (this.lookTiles === null) return null;
+    return placeLookName(this.lookTiles, this.map.terrainBytes, owner, name);
+  }
+
+  /** Who owns a tile of the look scene (0 outside it or for no-one). */
+  lookOwnerAt(x: number, y: number): number {
+    if (this.lookTiles === null || x < 0 || y < 0) return 0;
+    if (x >= this.map.mapW || y >= this.map.mapH) return 0;
+    return this.lookTiles[Math.floor(y) * this.map.mapW + Math.floor(x)];
+  }
+
+  /**
+   * Light up what a part of the look scene controls, as hovering does in a
+   * match: the territory (and its border) for the skin, the buildings for
+   * structures, the neighbour for the nuke. Null clears it.
+   */
+  highlightLookPart(part: string | null): void {
+    const territory =
+      part === "skin" || part === "flag" || part === "crown"
+        ? PREVIEW_OWNER_ID
+        : part === "atom" || part === "nukeTrail"
+          ? LOOK_ENEMY_OWNER_ID
+          : 0;
+    this.territoryPass.setHighlightOwner(territory);
+    this.borderPass.setHighlightOwner(territory);
+    this.borderStampPass.setHighlightOwner(territory);
+    this.borderFramesDirty = Math.max(this.borderFramesDirty, 1);
+    this.structurePass.setHighlightOwner(
+      part === "structures" ? PREVIEW_OWNER_ID : 0,
+    );
+  }
+
+  /** The camera centre and zoom that fit the given map tiles on the canvas. */
+  fitBounds(b: LookBounds): { x: number; y: number; zoom: number } {
+    // Zoom is device pixels per tile.
+    const zoom = Math.min(
+      this.canvas.width / (b.maxX - b.minX),
+      this.canvas.height / (b.maxY - b.minY),
+    );
+    return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, zoom };
+  }
+
+  /**
+   * Leave out the look scene's buildings and train inside `b` (map tiles),
+   * or none for null: while the flag or crown is changed, nothing sits on
+   * the name plate.
+   */
+  hideBuildingsIn(b: LookBounds | null): void {
+    this.hiddenBox = b;
+  }
+
+  private withoutHidden(
+    snap: PreviewAnimationSnapshot,
+  ): PreviewAnimationSnapshot {
+    const b = this.hiddenBox;
+    if (b === null || this.look === null) return snap;
+    const inside = (pos: number) => {
+      const x = pos % PREVIEW_MAP_W;
+      const y = Math.floor(pos / PREVIEW_MAP_W);
+      return x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+    };
+    return {
+      ...snap,
+      structures: (snap.structures ?? []).filter((u) => !inside(u.pos)),
+      // Ids below 2000 are the buildings and the train (LookAnimationTicker).
+      units: snap.units.filter((u) => u.id >= 2000 || !inside(u.pos)),
+    };
+  }
+
+  /** Border lines around each territory, after the fill (the look scene only). */
+  private drawBorders(camMat: Float32Array): void {
+    const gl = this.gl;
+    if (this.borderFramesDirty > 0) {
+      this.borderFramesDirty--;
+      this.borderPass.markGlobalDirty();
+    }
+    // Renders into its own framebuffer at map size: put the screen back after.
+    this.borderPass.draw();
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    this.borderStampPass.draw(camMat);
+  }
+
   /** Owned-territory fill is part of the scene for skins and rail previews. */
   private drawsTerritory(mode: CosmeticPreviewMode): boolean {
     return mode === "SKIN" || mode === "TRAIN" || mode === "RAILROAD";
@@ -567,6 +781,11 @@ export class CosmeticPreviewRenderer {
   }
 
   private applyCameraPreset(mode: CosmeticPreviewMode): void {
+    if (this.look !== null) {
+      const c = this.fitBounds(LOOK_BOUNDS);
+      this.camera.setCameraState(c.x, c.y, c.zoom);
+      return;
+    }
     let center: { x: number; y: number };
     let zoom: number;
     switch (mode) {
@@ -601,6 +820,8 @@ export class CosmeticPreviewRenderer {
 
   private createPaletteTexture(): WebGLTexture {
     this.writePaletteEntry(DEFAULT_FILL, DEFAULT_BORDER);
+    // Only the whole-look scene has tiles of this owner; elsewhere it is unused.
+    this.writePaletteEntry(ENEMY_FILL, ENEMY_BORDER, LOOK_ENEMY_OWNER_ID);
     return createTexture2D(this.gl, {
       width: getPaletteSize(),
       height: 2,
@@ -616,14 +837,15 @@ export class CosmeticPreviewRenderer {
   private writePaletteEntry(
     fill: readonly [number, number, number],
     border: readonly [number, number, number],
+    owner = PREVIEW_OWNER_ID,
   ): void {
     const data = this.paletteData;
-    const fillOff = PREVIEW_OWNER_ID * 4;
+    const fillOff = owner * 4;
     data[fillOff] = fill[0];
     data[fillOff + 1] = fill[1];
     data[fillOff + 2] = fill[2];
     data[fillOff + 3] = 150 / 255;
-    const borderOff = getPaletteSize() * 4 + PREVIEW_OWNER_ID * 4;
+    const borderOff = getPaletteSize() * 4 + owner * 4;
     data[borderOff] = border[0];
     data[borderOff + 1] = border[1];
     data[borderOff + 2] = border[2];
@@ -697,15 +919,26 @@ export class CosmeticPreviewRenderer {
   }
 
   private updateEffectTexture(config: CosmeticPreviewConfig): void {
+    const blocks = new Map<number, PaletteEffectAttributes>();
+    const block = this.effectBlock(config);
+    if (block !== null && config.effectAttributes) {
+      blocks.set(block, config.effectAttributes);
+    }
+    this.writeEffectBlocks(blocks);
+  }
+
+  /** Light up each given effect-palette block for the preview player, and only those. */
+  private writeEffectBlocks(
+    blocks: ReadonlyMap<number, PaletteEffectAttributes>,
+  ): void {
     const width = getPaletteSize();
     const height = MAX_TRAIL_COLORS * EFFECT_PALETTE_BLOCKS;
     const data = this.effectBuffer;
     data.fill(0);
 
-    const block = this.effectBlock(config);
-    if (block !== null && config.effectAttributes) {
-      const entry = this.effectEntryScratch;
-      packEffectEntry(config.effectAttributes, entry);
+    const entry = this.effectEntryScratch;
+    for (const [block, attrs] of blocks) {
+      packEffectEntry(attrs, entry);
       const rowBase = block * MAX_TRAIL_COLORS;
       for (let r = 0; r < MAX_TRAIL_COLORS; r++) {
         const off = ((rowBase + r) * width + PREVIEW_OWNER_ID) * 4;
@@ -751,6 +984,10 @@ export class CosmeticPreviewRenderer {
     this.terrainPass.dispose();
     this.territoryPass.dispose();
     this.railroadPass.dispose();
+    this.borderPass.dispose();
+    this.borderStampPass.dispose();
+    gl.deleteTexture(this.noDefenseTex);
+    gl.deleteTexture(this.noAffiliationTex);
     this.unitPass.dispose();
     this.structurePass.dispose();
     this.trailPass.dispose();

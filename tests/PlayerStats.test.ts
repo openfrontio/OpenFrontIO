@@ -1096,6 +1096,62 @@ describe("PlayerStats neighbours", () => {
       drawn.filter((row) => row.hasAttribute("data-gap")).map(rank),
     ).toEqual(["199"]);
   });
+
+  it("reads its heights when they change, not on each refresh", async () => {
+    // A ResizeObserver that reports when the test says so.
+    const observers: { report: () => void; watched: Set<Element> }[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        watched = new Set<Element>();
+        constructor(callback: () => void) {
+          observers.push({ report: callback, watched: this.watched });
+        }
+        observe(el: Element) {
+          this.watched.add(el);
+        }
+        unobserve(el: Element) {
+          this.watched.delete(el);
+        }
+        disconnect() {
+          this.watched.clear();
+        }
+      },
+    );
+    const rowHeight = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockReturnValue(24);
+    const listHeight = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockReturnValue(120);
+    const playerStats = await mount(200);
+    try {
+      const scroller = playerStats.querySelector(".stats-table-scroll")!;
+      expect(observers).toHaveLength(1);
+      expect(observers[0].watched.has(scroller)).toBe(true);
+      expect(rowHeight).not.toHaveBeenCalled();
+      expect(listHeight).not.toHaveBeenCalled();
+
+      // Refreshed, nothing is measured: the page is not laid out again.
+      playerStats.refresh();
+      await playerStats.updateComplete;
+      expect(rowHeight).not.toHaveBeenCalled();
+      expect(listHeight).not.toHaveBeenCalled();
+
+      // The observer reports five 24px rows: the window shrinks to them.
+      observers[0].report();
+      await playerStats.updateComplete;
+      expect(rowHeight).toHaveBeenCalled();
+      const drawn = rows(playerStats);
+      expect(drawn.slice(-2).map(rank)).toEqual(["199", "200"]);
+      expect(drawn.map(rank)).not.toContain("201");
+    } finally {
+      playerStats.remove();
+      vi.unstubAllGlobals();
+    }
+    // Taken off the page, it watches nothing.
+    expect(observers[0].watched.size).toBe(0);
+  });
 });
 
 describe("PlayerStats eliminated rows", () => {

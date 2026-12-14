@@ -5,6 +5,8 @@ const getUserMe = vi.fn<() => Promise<UserMeResponse | false>>();
 
 vi.mock("../../src/client/Api", () => ({
   getUserMe: () => getUserMe(),
+  fetchCasualHours: async () => null,
+  fetchCurrentSeason: async () => null,
 }));
 
 const userAuth = vi.fn(async (): Promise<unknown> => false);
@@ -74,9 +76,9 @@ describe("RankedModal trust lock", () => {
     return [...modal.querySelectorAll<HTMLElement>("[data-trust]")];
   }
 
-  it("shows a green open lock on every ranked card for a trusted account", async () => {
+  it("shows a green open lock on every ranked and casual card for a trusted account", async () => {
     const locks = await openWith(userMe("trusted"));
-    expect(locks).toHaveLength(3);
+    expect(locks).toHaveLength(5);
     for (const lock of locks) {
       expect(lock.dataset.trust).toBe("unlocked");
       expect(lock.classList.contains("text-green-400")).toBe(true);
@@ -92,7 +94,7 @@ describe("RankedModal trust lock", () => {
     "shows a red closed lock when the tier is %s",
     async (tier) => {
       const locks = await openWith(userMe(tier));
-      expect(locks).toHaveLength(3);
+      expect(locks).toHaveLength(5);
       for (const lock of locks) {
         expect(lock.dataset.trust).toBe("locked");
         expect(lock.classList.contains("text-red-400")).toBe(true);
@@ -103,6 +105,8 @@ describe("RankedModal trust lock", () => {
   it("shows a red closed lock when signed out", async () => {
     const locks = await openWith(false);
     expect(locks.map((l) => l.dataset.trust)).toEqual([
+      "locked",
+      "locked",
       "locked",
       "locked",
       "locked",
@@ -118,7 +122,7 @@ describe("RankedModal trust lock", () => {
     resolve(userMe("trusted"));
     await vi.waitFor(async () => {
       await modal.updateComplete;
-      expect(modal.querySelectorAll("[data-trust]")).toHaveLength(3);
+      expect(modal.querySelectorAll("[data-trust]")).toHaveLength(5);
     });
   });
 

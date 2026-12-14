@@ -4,6 +4,7 @@ import {
   creativeAttributes,
   findEscapedAds,
   findStrayAdFrames,
+  mayAddEscapedAd,
   trackAdCreatives,
 } from "./AdForensics";
 import { adGatekeeper } from "./AdGatekeeper";
@@ -96,10 +97,10 @@ export class HomepagePromos extends LitElement {
     // Fires on every DOM change in the page, so it must not measure: it only
     // notices the banner element arriving or leaving, and the observers
     // syncTopAd attaches to the banner itself track its size and position.
-    this.topAdMutation = new MutationObserver(() => {
+    this.topAdMutation = new MutationObserver((records) => {
       if (this.findTopAd() !== this.topAdEl) this.syncTopAd();
       // Here as well as on the scan, so one is gone before it is painted.
-      this.removeEscapedAds();
+      if (mayAddEscapedAd(records)) this.removeEscapedAds();
     });
     // subtree: the banner is nested inside a wrapper (#pw-oop-flex_container),
     // so watching body's direct children alone misses it.

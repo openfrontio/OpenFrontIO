@@ -21,7 +21,6 @@ import { canUseScenarioEditor } from "./ScenarioEditorRoute";
 import {
   downloadScenarioBundle,
   getPublishedScenario,
-  listMyScenarios,
   MAX_BUNDLE_DOWNLOAD_BYTES,
   type ScenarioApiError,
   type ScenarioDetail,
@@ -170,42 +169,6 @@ export interface CustomMapEntry {
   name: string;
   description: string;
   version: number;
-}
-
-/**
- * The player's own published maps: their published scenarios whose latest
- * version plays as a map. The list of one's own doesn't say what a version
- * plays as, so each is looked up; a failed lookup is left out, as in
- * subscribedWorkshopScenarios.
- */
-export async function myPublishedMaps(): Promise<
-  CustomMapEntry[] | ScenarioApiError
-> {
-  const mine = await listMyScenarios();
-  if (typeof mine === "string") return mine;
-  const details = await Promise.all(
-    mine
-      .filter((s) => s.latestVersion !== null)
-      .map((s) => getPublishedScenario(s.id)),
-  );
-  const found = details.flatMap((d) => {
-    if (typeof d === "string") return [];
-    const latest = latestVersion(d);
-    return latest.kinds?.includes("map") === true
-      ? [
-          {
-            id: d.id,
-            name: d.name,
-            description: d.description,
-            version: latest.version,
-          },
-        ]
-      : [];
-  });
-  const failed = details.some(
-    (d) => typeof d === "string" && d !== "not_found",
-  );
-  return found.length === 0 && failed ? "request_failed" : found;
 }
 
 /** A published map, downloaded and checked, and the version it is. */

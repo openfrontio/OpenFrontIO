@@ -78,7 +78,7 @@
 .graphics-panel-surface {
   background-color: var(--color-hud-panel);
   border-color: var(--color-hud-line);
-  backdrop-filter: blur(var(--backdrop-blur-hud));
+  backdrop-filter: var(--hud-backdrop, blur(var(--backdrop-blur-hud)));
   box-shadow: var(--shadow-hud-panel);
 }
 
