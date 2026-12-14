@@ -2,6 +2,7 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import {
   canOpenScenarioEditor,
   canUseScenarioEditor,
+  FORCE_SCENARIO_EDITOR_KEY,
   parseScenarioEditorHash,
   scenarioEditorHash,
 } from "../../../src/client/scenario/ScenarioEditorRoute";
@@ -84,10 +85,21 @@ describe("canOpenScenarioEditor", () => {
       delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
     }
   };
-  afterEach(() => setSteam(false));
+  afterEach(() => {
+    setSteam(false);
+    localStorage.removeItem(FORCE_SCENARIO_EDITOR_KEY);
+  });
 
   test("is false on the web, even entitled", () => {
     setSteam(false);
+    expect(canOpenScenarioEditor(entitled)).toBe(false);
+  });
+
+  test("can be forced on the web for testing, still with the entitlement", () => {
+    localStorage.setItem(FORCE_SCENARIO_EDITOR_KEY, "1");
+    expect(canOpenScenarioEditor(entitled)).toBe(true);
+    expect(canOpenScenarioEditor(false)).toBe(false);
+    localStorage.setItem(FORCE_SCENARIO_EDITOR_KEY, "0");
     expect(canOpenScenarioEditor(entitled)).toBe(false);
   });
 
