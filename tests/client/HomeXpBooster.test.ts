@@ -12,6 +12,11 @@ vi.mock("../../src/client/XpBoosterActivation", () => ({
   refreshBoosters: () => refreshBoosters(),
 }));
 
+let reducedMotion = false;
+vi.mock("../../src/client/utilities/ReducedMotion", () => ({
+  prefersReducedMotion: () => reducedMotion,
+}));
+
 import type { XpBooster } from "@openfront/shared/ApiSchemas";
 import { HomeXpBooster } from "../../src/client/components/HomeXpBooster";
 import { setPlacement } from "../../src/client/components/HomeXpBoosterPlacement";
@@ -103,6 +108,7 @@ const animate = vi.fn();
 
 beforeEach(() => {
   wide = true;
+  reducedMotion = false;
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -366,7 +372,7 @@ describe("<home-xp-booster>", () => {
   });
 
   it("skips the flip under reduced motion", async () => {
-    document.documentElement.classList.add("reduce-motion");
+    reducedMotion = true;
     localStorage.setItem("xpBoosterCardExpanded", "true");
     const el = await mount();
     sendProfile(READY);
@@ -378,6 +384,25 @@ describe("<home-xp-booster>", () => {
     await settle(el);
     expect(el.querySelector(".flex-row-reverse")).not.toBeNull();
     expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("flips for a player who turned motion back on, whatever the system says", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("min-width: 640px") ? wide : true,
+      })),
+    );
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const card = el.querySelector("[data-home-xp-booster]")!;
+    pointer("pointerdown", 1227, 683, card);
+    pointer("pointermove", 200, 683, window);
+    pointer("pointerup", 200, 683, window);
+    await settle(el);
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 
   it("is never mirrored or placed by hand on phones", async () => {

@@ -3,6 +3,7 @@ import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { isDesktopShell } from "../DesktopShell";
 import { lastUserMeResponse } from "../UserMeBroadcast";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
 import { activateBooster, refreshBoosters } from "../XpBoosterActivation";
 import { activeXpBooster, boosterMultiplierText } from "../XpBoostersApi";
@@ -163,11 +164,8 @@ export class HomeXpBooster extends LitElement {
    * mirrored side comes round. Skipped for players who turned motion down.
    */
   private flip(towards: Side): void {
-    const reduced =
-      document.documentElement.classList.contains("reduce-motion") ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const face = this.firstElementChild;
-    if (reduced || !(face instanceof HTMLElement)) return;
+    if (prefersReducedMotion() || !(face instanceof HTMLElement)) return;
     const from = towards === "left" ? 90 : -90;
     face.animate(
       [
