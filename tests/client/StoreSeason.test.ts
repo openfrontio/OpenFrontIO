@@ -320,6 +320,139 @@ describe("store season", () => {
     expect(internals(modal).activeTab).toBe("season");
   });
 
+  /**
+   * A warm open whose cached catalog is stale: `cached` is in hand as the
+   * store opens, and the open's refetch brings `fresh` (or fails, for null).
+   * Each resolves to its own items.
+   */
+  function serveStale(
+    cached: Cosmetics,
+    cachedItems: ResolvedCosmetic[],
+    fresh: Cosmetics | null,
+    freshItems: ResolvedCosmetic[],
+  ) {
+    vi.mocked(getCachedCosmetics).mockReturnValue(cached);
+    vi.mocked(cosmeticsCacheIsStale).mockReturnValue(true);
+    vi.mocked(refreshStaleCosmetics).mockReturnValue(true);
+    vi.mocked(fetchCosmetics).mockResolvedValue(fresh as never);
+    vi.mocked(resolveCosmetics).mockImplementation((cosmetics) =>
+      fresh !== null && cosmetics === fresh ? freshItems : cachedItems,
+    );
+  }
+
+  it("a stale cache with no season decides Season from the open's refetch", async () => {
+    // Cached before the season started; it has started by this open.
+    const live = season(10 * DAY);
+    serveStale(catalog(), [skin("plain")], catalog({ season: live }), [
+      skin("plain"),
+      seasonItem("snow", live.endsAt),
+    ]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "season" });
+    expect(tabKeys(modal)).toContain("season");
+    expect(internals(modal).activeTab).toBe("season");
+    expect(cardKeys(modal)).toEqual(["pattern:snow"]);
+    modal.close();
+
+    // An untargeted open shows the tab too, and stays on Featured.
+    const plain = await mountStore();
+    await openOn(plain);
+    expect(tabKeys(plain)).toContain("season");
+    expect(internals(plain).activeTab).toBe("featured");
+  });
+
+  it("a stale cache decides Last chance from the open's refetch", async () => {
+    // A limited item in its last-chance window that only the refetch has.
+    const ember = skin("ember", {
+      availability: "limited",
+      availableUntil: at(2 * DAY),
+      lastChanceFrom: at(-HOUR),
+    });
+    serveStale(catalog(), [skin("plain")], catalog(), [skin("plain"), ember]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "last_chance" });
+    expect(tabKeys(modal)).toContain("last_chance");
+    expect(internals(modal).activeTab).toBe("last_chance");
+    expect(cardKeys(modal)).toEqual(["pattern:ember"]);
+    modal.close();
+
+    // A Season link lands there as well, the season tab not showing.
+    const routed = await mountStore();
+    await openOn(routed, { tab: "season" });
+    expect(tabKeys(routed)).not.toContain("season");
+    expect(internals(routed).activeTab).toBe("last_chance");
+  });
+
+  it("a stale cache whose refetch fails decides from the cache and holds nothing", async () => {
+    const state = (modal: StoreModal) =>
+      modal as unknown as {
+        wantedSeasonTab: string | null;
+        seasonDecided: boolean;
+      };
+    // The cache has the season; the refetch hangs, then fails.
+    const live = season(10 * DAY);
+    let fail: (value: null) => void = () => {};
+    serveStale(
+      catalog({ season: live }),
+      [skin("plain"), seasonItem("snow", live.endsAt)],
+      null,
+      [],
+    );
+    vi.mocked(fetchCosmetics).mockImplementation(
+      () => new Promise((resolve) => (fail = resolve as typeof fail)),
+    );
+    const modal = await mountStore();
+    modal.open({ tab: "season" });
+    await vi.advanceTimersByTimeAsync(0);
+    // While the refetch is out, the open hasn't decided, and holds the link.
+    expect(state(modal).seasonDecided).toBe(false);
+    expect(state(modal).wantedSeasonTab).toBe("season");
+    expect(internals(modal).activeTab).toBe("season");
+    fail(null);
+    await settle(modal);
+    // It fails: the stale catalog decides, and the link is let go.
+    expect(state(modal).seasonDecided).toBe(true);
+    expect(state(modal).wantedSeasonTab).toBeNull();
+    expect(tabKeys(modal)).toContain("season");
+    expect(internals(modal).activeTab).toBe("season");
+    modal.close();
+
+    // With no season in the cache, the link lands on Featured, held by
+    // nothing: a later fetch with a season (a sign-in) doesn't move it.
+    const bare = catalog();
+    serveStale(bare, [skin("plain")], null, []);
+    const empty = await mountStore();
+    await openOn(empty, { tab: "season" });
+    expect(state(empty).wantedSeasonTab).toBeNull();
+    expect(tabKeys(empty)).not.toContain("season");
+    expect(internals(empty).activeTab).toBe("featured");
+    const fresh = catalog({ season: live });
+    vi.mocked(fetchCosmetics).mockResolvedValue(fresh);
+    vi.mocked(resolveCosmetics).mockImplementation((cosmetics) =>
+      cosmetics === fresh
+        ? [skin("plain"), seasonItem("snow", live.endsAt)]
+        : [skin("plain")],
+    );
+    await empty.onUserMe(false);
+    await empty.updateComplete;
+    expect(internals(empty).activeTab).toBe("featured");
+  });
+
+  it("a stale cache's Season tab that the refetch drops isn't left open", async () => {
+    // Cached while the season ran; the refetch no longer has it.
+    const live = season(10 * DAY);
+    serveStale(
+      catalog({ season: live }),
+      [skin("plain"), seasonItem("snow", live.endsAt)],
+      catalog(),
+      [skin("plain")],
+    );
+    const modal = await mountStore();
+    await openOn(modal, { tab: "season" });
+    expect(tabKeys(modal)).not.toContain("season");
+    expect(internals(modal).activeTab).toBe("featured");
+  });
+
   it("season end schedules one jittered refetch, no zero-delay loop", async () => {
     const ending = season(60_000);
     const stale = catalog({ season: ending });

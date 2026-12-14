@@ -499,8 +499,10 @@ export class StoreModal extends BaseModal {
       this.featuredRowLength = featuredRowLength();
       // Today's Last chance section follows the Last chance tab.
       this.decideSeasonTabs();
-      // With no catalog in hand, onOpen decides again once its fetch lands.
-      this.seasonDecided = this.cosmetics !== null;
+      // With no catalog in hand, or a stale one onOpen will replace (a
+      // season that started since it was cached), onOpen decides again once
+      // its fetch lands, as Featured does below.
+      this.seasonDecided = this.cosmetics !== null && !cosmeticsCacheIsStale();
       this.wantedSeasonTab = null;
       this.leavingVisible = false;
       this.leavingDecided = false;
@@ -3565,8 +3567,8 @@ export class StoreModal extends BaseModal {
   }
 
   /**
-   * A cold open (no catalog in hand as it began) decides its Season and Last
-   * chance tabs from its first settled catalog, once, as decideLeavingTab
+   * A cold open (no catalog in hand as it began, or only a stale one) decides
+   * its Season and Last chance tabs from its first settled catalog, once, as decideLeavingTab
    * does Leaving soon. A Season or Last chance link the open couldn't land on
    * then goes to whichever of the two it shows.
    */
@@ -3578,6 +3580,14 @@ export class StoreModal extends BaseModal {
     this.decideSeasonTabs();
     const wanted = this.wantedSeasonTab;
     this.wantedSeasonTab = null;
+    // A stale catalog's Season or Last chance tab the fresh one no longer
+    // shows: never sit on it.
+    if (
+      (this.activeTab === "season" && !this.seasonVisible) ||
+      (this.activeTab === "last_chance" && !this.lastChanceVisible)
+    ) {
+      this.setActiveTab(this.featuredVisible ? "featured" : "packs");
+    }
     // Not if the player has moved on from where the open landed.
     if (
       this.affiliateCode !== null ||
