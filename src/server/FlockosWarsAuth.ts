@@ -120,7 +120,7 @@ export function registerFlockosWarsAuthRoutes(app: Express): void {
     const username = typeof req.body?.username === "string" ? req.body.username.trim() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!USERNAME_RE.test(username)) return res.status(400).json({ error: "invalid_username" });
-    if (password.length < 10 || password.length > 128) return res.status(400).json({ error: "invalid_password" });
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ error: "invalid_password" });
 
     const client = await db.connect();
     try {
