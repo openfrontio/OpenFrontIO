@@ -1,6 +1,7 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import type { Express, Request, Response } from "express";
+import rateLimit from "express-rate-limit";
 import { Pool } from "pg";
 
 const scrypt = promisify(scryptCallback);
@@ -70,6 +71,7 @@ async function currentAccount(req: Request) {
 }
 
 export function registerFlockosAuthRoutes(app: Express): void {
+  app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false }));
   app.post("/api/auth/register", async (req, res) => {
     const db = getPool(res);
     if (!db) return;
