@@ -1,5 +1,7 @@
 # GrandStrategy
 
+[![CI](https://github.com/benjaminb3012/GrandStrategy/actions/workflows/ci.yml/badge.svg)](https://github.com/benjaminb3012/GrandStrategy/actions/workflows/ci.yml)
+
 **GrandStrategy** is an independent browser-based real-time strategy game project built on an open-source territorial strategy codebase. The goal is to make the game easy to start, readable on desktop and mobile, and focused on choosing a nation and building a recognizable player identity.
 
 > This repository is an independent fork of OpenFrontIO. It is not the official OpenFront service and is not endorsed by OpenFront Inc. The upstream project and its contributors retain their required attribution.
