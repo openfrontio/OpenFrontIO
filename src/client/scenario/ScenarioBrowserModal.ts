@@ -10,15 +10,23 @@ import {
   PLAY_SCENARIO_EVENT,
   type PlayScenarioRequest,
 } from "./BrowserPick";
-import { canUseScenarioEditor } from "./ScenarioEditorRoute";
+import {
+  canUseScenarioEditor,
+  scenarioEditorHash,
+} from "./ScenarioEditorRoute";
+import { apiErrorText, handOffNewDraft } from "./ScenarioEditorStart";
 import { scenarioThumbnailUrl } from "./ScenarioName";
 import { type ScenarioPlayError, scenarioPlayErrorKey } from "./ScenarioPicker";
 import {
+  createScenario,
+  downloadVersionDocument,
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
   reportScenario,
   SCENARIO_REPORT_REASONS,
+  saveScenarioDocument,
+  type ScenarioDetail,
   type ScenarioListQuery,
   type ScenarioReportReason,
 } from "./ScenariosApi";
@@ -79,7 +87,8 @@ type ReportState =
  * needs the scenario editor entitlement (the DLC); without it the detail
  * offers the DLC. Joining a friend's lobby on one stays free. Play solo and
  * Host fire PLAY_SCENARIO_EVENT, and the homepage opens that modal with the
- * pick made.
+ * pick made. Remix opens a new draft of the version's document in the
+ * editor, credited to it.
  */
 @customElement("scenario-browser-modal")
 export class ScenarioBrowserModal extends BaseModal {
@@ -100,8 +109,12 @@ export class ScenarioBrowserModal extends BaseModal {
     card: Card;
     // An error when looking up what one's own entry plays as failed.
     kind: BrowserPick["kind"] | "loading" | ScenarioPlayError;
+    // Its versions and credit; null until looked up, or if that failed.
+    info: ScenarioDetail | null;
   } | null = null;
   @state() private report: ReportState = "closed";
+  @state() private remixing = false;
+  @state() private remixError: string | null = null;
   @state() private userMe: UserMeResponse | false = false;
   // Thumbnails that failed to load.
   @state() private brokenThumbs = new Set<string>();
@@ -257,25 +270,34 @@ export class ScenarioBrowserModal extends BaseModal {
   private openDetail(card: Card) {
     const load = ++this.detailLoad;
     this.report = "closed";
-    if (this.tab !== "mine") {
-      this.detail = { card, kind: this.tab === "maps" ? "map" : "scenario" };
-      return;
-    }
-    // The list of one's own doesn't say what the latest version plays as.
-    this.detail = { card, kind: "loading" };
+    this.remixing = false;
+    this.remixError = null;
+    const mine = this.tab === "mine";
+    this.detail = {
+      card,
+      // The list of one's own doesn't say what the latest version plays as.
+      kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
+      info: null,
+    };
+    // Its versions also say what can be remixed, and what it remixes.
     void getPublishedScenario(card.id).then((d) => {
-      if (load !== this.detailLoad) return;
+      if (load !== this.detailLoad || this.detail === null) return;
       if (typeof d === "string") {
-        this.detail = { card, kind: d };
+        // Only one's own needs them to play.
+        if (mine) this.detail = { card, kind: d, info: null };
         return;
       }
-      const kinds = d.versions[d.versions.length - 1].kinds ?? [];
-      // A scenario's map plays too, but the scenario is what it was made as.
-      const kind =
-        kinds.includes("map") && !kinds.includes("scenario")
-          ? "map"
-          : "scenario";
-      this.detail = { card, kind };
+      let kind = this.detail.kind;
+      if (mine) {
+        const kinds = d.versions[d.versions.length - 1].kinds ?? [];
+        // A scenario's map plays too, but the scenario is what it was made
+        // as.
+        kind =
+          kinds.includes("map") && !kinds.includes("scenario")
+            ? "map"
+            : "scenario";
+      }
+      this.detail = { card, kind, info: d };
     });
   }
 
@@ -302,6 +324,61 @@ export class ScenarioBrowserModal extends BaseModal {
         detail: { mode, pick },
       }),
     );
+  }
+
+  /** The version shown, if its document is stored to remix. */
+  private remixVersion(): number | null {
+    const { card, info } = this.detail!;
+    const shown = info?.versions.find((v) => v.version === card.version);
+    return shown?.hasDocument === true ? shown.version : null;
+  }
+
+  /**
+   * Creates a draft of the version's document, credited to it, and opens
+   * it in the editor as the editor's modal opens a new draft.
+   */
+  private async remix(id: string, version: number) {
+    if (this.remixing) return;
+    const load = this.detailLoad;
+    const current = () => load === this.detailLoad;
+    this.remixing = true;
+    this.remixError = null;
+    try {
+      const doc = await downloadVersionDocument(id, version);
+      if (doc === null || typeof doc === "string") {
+        if (current()) {
+          this.remixError = translateText("scenario_browser.remix_failed");
+        }
+        return;
+      }
+      const created = await createScenario(doc.meta, {
+        scenarioId: id,
+        version,
+      });
+      if (typeof created === "string") {
+        if (current()) this.remixError = apiErrorText(created);
+        return;
+      }
+      // Kept even if the detail closed meanwhile: the draft is in the
+      // editor's list, and opens with this document.
+      handOffNewDraft({ id: created.id, doc });
+      if (current() && this.isModalOpen) {
+        window.location.hash = scenarioEditorHash(created.id);
+      } else {
+        // No editor opens it to save it, so a reload would leave it blank.
+        const saved = await saveScenarioDocument(created.id, doc);
+        if (typeof saved === "string") {
+          console.warn("scenario browser: saving the remix failed:", saved);
+        }
+      }
+    } catch (e) {
+      console.error("scenario browser: remixing failed:", e);
+      if (current()) {
+        this.remixError = translateText("scenario_browser.remix_failed");
+      }
+    } finally {
+      if (current()) this.remixing = false;
+    }
   }
 
   private async sendReport(card: Card, reason: ScenarioReportReason) {
@@ -595,7 +672,7 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private renderDetail(): TemplateResult {
-    const { card, kind } = this.detail!;
+    const { card, kind, info } = this.detail!;
     return html`<div class="flex flex-col gap-4" data-scenario-detail>
       <div class="flex flex-col lg:flex-row gap-4">
         ${this.thumbnail(card, "w-full lg:w-96 aspect-[16/9] shrink-0")}
@@ -607,6 +684,18 @@ export class ScenarioBrowserModal extends BaseModal {
             ${this.badges(card)}
           </div>
           ${this.author(card)}
+          ${
+            info?.remixedFrom
+              ? html`<div
+                  class="text-xs text-white/60 truncate"
+                  data-remixed-from
+                >
+                  ${translateText("scenario_browser.remixed_from", {
+                    name: info.remixedFrom.name,
+                  })}
+                </div>`
+              : null
+          }
           ${
             card.description === ""
               ? null
@@ -705,7 +794,33 @@ export class ScenarioBrowserModal extends BaseModal {
       >
         ${translateText("scenario_browser.host")}
       </button>
+      ${this.renderRemix(card, button)}
     </div>`;
+  }
+
+  private renderRemix(card: Card, button: string): TemplateResult | null {
+    const version = this.remixVersion();
+    if (version === null) return null;
+    return html`<button
+        type="button"
+        class="${button} bg-white/10 hover:bg-white/20 text-white border border-white/10 disabled:opacity-50"
+        data-remix
+        ?disabled=${this.remixing}
+        @click=${() => void this.remix(card.id, version)}
+      >
+        ${translateText(
+          this.remixing
+            ? "scenario_browser.remixing"
+            : "scenario_browser.remix",
+        )}
+      </button>
+      ${
+        this.remixError === null
+          ? null
+          : html`<div class="w-full text-sm text-red-400" data-remix-error>
+              ${this.remixError}
+            </div>`
+      }`;
   }
 
   private renderReport(card: Card): TemplateResult {
