@@ -88,6 +88,7 @@ describe("canOpenScenarioEditor", () => {
   afterEach(() => {
     setSteam(false);
     localStorage.removeItem(FORCE_SCENARIO_EDITOR_KEY);
+    history.replaceState(null, "", "/");
   });
 
   test("is false on the web, even entitled", () => {
@@ -96,10 +97,18 @@ describe("canOpenScenarioEditor", () => {
   });
 
   test("can be forced on the web for testing, still with the entitlement", () => {
-    localStorage.setItem(FORCE_SCENARIO_EDITOR_KEY, "1");
+    history.replaceState(null, "", "/?scenario-editor=1");
     expect(canOpenScenarioEditor(entitled)).toBe(true);
     expect(canOpenScenarioEditor(false)).toBe(false);
-    localStorage.setItem(FORCE_SCENARIO_EDITOR_KEY, "0");
+
+    // Remembered once the param is gone…
+    history.replaceState(null, "", "/");
+    expect(canOpenScenarioEditor(entitled)).toBe(true);
+
+    // …until turned off.
+    history.replaceState(null, "", "/?scenario-editor=0");
+    expect(canOpenScenarioEditor(entitled)).toBe(false);
+    history.replaceState(null, "", "/");
     expect(canOpenScenarioEditor(entitled)).toBe(false);
   });
 

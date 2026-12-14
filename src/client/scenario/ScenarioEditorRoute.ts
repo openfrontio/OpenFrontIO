@@ -29,10 +29,11 @@ export function canUseScenarioEditor(userMe: UserMeResponse | false): boolean {
 }
 
 /**
- * Set to "1" in localStorage to offer the editor outside the Steam app, for
- * testing on the web.
+ * Offers the editor outside the Steam app, for testing on the web:
+ * `?scenario-editor=1` turns it on and `?scenario-editor=0` off, remembered
+ * in localStorage under the same key.
  */
-export const FORCE_SCENARIO_EDITOR_KEY = "dev-scenario-editor";
+export const FORCE_SCENARIO_EDITOR_KEY = "scenario-editor";
 
 /**
  * Whether this client offers the editor at all: only the Steam app does,
@@ -41,11 +42,16 @@ export const FORCE_SCENARIO_EDITOR_KEY = "dev-scenario-editor";
  */
 export function scenarioEditorAvailable(): boolean {
   if (isSteamShell()) return true;
+  const param = new URLSearchParams(window.location.search).get(
+    FORCE_SCENARIO_EDITOR_KEY,
+  );
   try {
+    if (param === "1") localStorage.setItem(FORCE_SCENARIO_EDITOR_KEY, "1");
+    else if (param === "0") localStorage.removeItem(FORCE_SCENARIO_EDITOR_KEY);
     return localStorage.getItem(FORCE_SCENARIO_EDITOR_KEY) === "1";
   } catch {
-    // Storage blocked (a sandboxed portal frame).
-    return false;
+    // Storage blocked (a sandboxed portal frame): the param alone decides.
+    return param === "1";
   }
 }
 

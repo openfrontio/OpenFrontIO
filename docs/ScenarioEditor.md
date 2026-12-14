@@ -871,10 +871,11 @@ The client offers the editor only in the Steam app: its menu entry, its
 links (`#modal=scenario-editor`, `#scenario-editor=<draft>`) and Remix in
 the scenario browser, and only when `/users/@me` reports the entitlement. On
 the web it stays hidden even for an entitled account, who can still browse
-and play scenarios there. To test it on the web, set `dev-scenario-editor`
-to `1` in localStorage and reload. That is a convenience, not a gate: the client is
-open source, so anyone can open the editor in their own build. What they
-cannot do is create or publish on the API.
+and play scenarios there. To test it on the web, open the site with
+`?scenario-editor=1` (remembered; `?scenario-editor=0` turns it off). That
+is a convenience, not a gate: the client is open source, so anyone can open
+the editor in their own build. What they cannot do is create or publish on
+the API.
 
 The editor has no way to export a scenario to a file. It can import one: a
 document in its stored form (a `scenario.json` built outside the editor)
