@@ -32,7 +32,7 @@ function database(): Pool | null {
 }
 
 function sessionCookie(token: string, maxAge: number) {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/api; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
 function sessionToken(req: Request): string | null {
