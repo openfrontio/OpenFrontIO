@@ -104,4 +104,58 @@ describe("game-xp-panel reveal polish", () => {
     const spinner = panel.querySelector(".animate-spin")!;
     expect(spinner.classList.contains("motion-reduce:animate-none")).toBe(true);
   });
+
+  describe("the XP booster's colours", () => {
+    const boosted: GameXpEligible = {
+      ...data,
+      breakdown: {
+        ...data.breakdown,
+        boosterPermille: 2000,
+        boosterXp: 170,
+        total: 340,
+      },
+    };
+
+    async function finish(): Promise<void> {
+      for (
+        let i = 0;
+        i < 200 && panel.querySelector("[data-xp-revealing]");
+        i++
+      ) {
+        await step(100);
+      }
+    }
+
+    it("draws the booster line in Malibu Blue and Aquarius", async () => {
+      await mount({ kind: "result", data: boosted });
+      await finish();
+      expect(
+        panel
+          .querySelector('[data-xp-multiplier="booster"]')
+          ?.getAttribute("style"),
+      ).toBe("--accent-a: #0084d1; --accent-b: #3fa9f5");
+      // With no subscription tier, the panel takes the booster's blues too.
+      expect(
+        panel.querySelector("[data-xp-panel]")?.getAttribute("style"),
+      ).toBe("--accent-a: #0084d1; --accent-b: #3fa9f5");
+    });
+
+    it("keeps a subscriber's tier colours on the panel when both apply", async () => {
+      await mount({
+        kind: "result",
+        data: {
+          ...boosted,
+          breakdown: {
+            ...boosted.breakdown,
+            subscriberPermille: 2000,
+            total: 680,
+          },
+        },
+      });
+      await finish();
+      expect(
+        panel.querySelector("[data-xp-panel]")?.getAttribute("style"),
+      ).toBe("--accent-a: #ffc713; --accent-b: #ffde90");
+    });
+  });
 });

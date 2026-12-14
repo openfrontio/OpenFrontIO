@@ -53,6 +53,10 @@ import "./PlutoniumIcon";
 import type { RewardsChangedDetail } from "./RewardsPanel";
 import { formatXp, xpBonusText, xpProgressText } from "./XpBar";
 
+// The XP booster's line on the end screen: Malibu Blue and Aquarius, the
+// brand blues its homepage card and Inventory section use.
+const BOOSTER_COLORS: readonly [string, string] = ["#0084d1", "#3fa9f5"];
+
 // What the XP section of a finished game is showing. The caller owns the
 // fetching; this element only renders, so every state can be set directly.
 export type GameXpPanelState =
@@ -816,11 +820,13 @@ export class GameXpPanel extends LitElement {
   }
 
   // The colours of a multiplier's bonus: a subscription tier's own (see
-  // SUBSCRIBER_TIERS), or null for the default lime.
+  // SUBSCRIBER_TIERS), the XP booster's brand blues, or null for the default
+  // lime.
   private accentOf(m: {
     key: MultiplierKey;
     permille: number;
   }): readonly [string, string] | null {
+    if (m.key === "booster") return BOOSTER_COLORS;
     if (m.key !== "subscriber") return null;
     return subscriberTierOf(m.permille)?.colors ?? null;
   }
