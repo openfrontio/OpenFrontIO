@@ -129,6 +129,7 @@ function updateInstance(
   };
 
   const showSignIn = () => {
+    signInTextEl?.setAttribute("data-i18n", "main.sign_in");
     avatarEl?.classList.add("hidden");
     personIconEl?.classList.remove("hidden");
     emailBadgeEl?.classList.add("hidden");
@@ -211,6 +212,7 @@ function updateInstance(
     personIconEl?.classList.remove("hidden");
     emailBadgeEl?.classList.add("hidden");
     if (signInTextEl) {
+      signInTextEl.removeAttribute("data-i18n");
       signInTextEl.textContent = flockosUsername;
       signInTextEl.classList.toggle("hidden", !trigger.hasAttribute("data-account-border"));
     }
