@@ -865,7 +865,7 @@ describe("Inventory In game tab", () => {
     });
 
     it("the map view shows only what you own, and its Store tile is the way to buy", async () => {
-      localStorage.setItem("inventory.view", "map");
+      localStorage.setItem("inventoryView", "map");
       try {
         modal.remove();
         modal = document.createElement("inventory-modal") as InventoryModal;
@@ -881,7 +881,7 @@ describe("Inventory In game tab", () => {
         expect(modal.querySelector("inventory-buy-dialog")).toBeNull();
         expect(window.location.hash).toContain("modal=store");
       } finally {
-        localStorage.removeItem("inventory.view");
+        localStorage.removeItem("inventoryView");
       }
     });
 

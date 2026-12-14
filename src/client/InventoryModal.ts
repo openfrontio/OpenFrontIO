@@ -115,7 +115,7 @@ const IN_GAME_TABS: readonly InventoryCategory[] = [
   "effects",
 ];
 const CARD_TAB = "card";
-const MAP_VIEW_KEY = "inventory.view";
+const MAP_VIEW_KEY = "inventoryView";
 /** How many changes Undo can take back. */
 const MAX_UNDO = 30;
 
