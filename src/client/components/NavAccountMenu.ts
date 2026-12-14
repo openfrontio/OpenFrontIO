@@ -328,8 +328,7 @@ export class NavAccountMenu extends LitElement {
     try {
       const response = await fetch("/w0/api/auth/me", { credentials: "include" });
       if (!response.ok) {
-        this.flockosAccount = null;
-        setFlockosAccountUsername(null);
+        if (this.flockosAccount === null) setFlockosAccountUsername(null);
         return;
       }
       const result = await response.json() as { user?: { id: string; username: string } };
