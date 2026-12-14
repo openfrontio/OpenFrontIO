@@ -15,8 +15,8 @@ import {
   cosmeticDisplayName,
   cosmeticRarity,
   cosmeticSelectionLabel,
-  isSteamExclusive,
 } from "./CosmeticPresentation";
+import { steamExclusiveBand } from "./SteamExclusiveBand";
 import "./CosmeticPreview";
 import "./CosmeticPreviewBubble";
 import "./SaleCountdown";
@@ -827,19 +827,7 @@ export class CosmeticCard extends LitElement {
               >`
             : nothing
         }
-        ${
-          isSteamExclusive(active)
-            ? html`<span
-                data-cosmetic-steam-exclusive
-                class="pointer-events-none absolute right-0 top-0 z-[5] h-20 w-20 overflow-hidden rounded-tr-lg @min-[140px]:h-28 @min-[140px]:w-28"
-              >
-                <span
-                  class="absolute -right-[21px] top-[27px] w-[110px] rotate-45 truncate bg-aquarius px-[10px] py-px text-center text-[9px] font-black uppercase leading-[12px] tracking-normal text-deep-navy shadow-[0_2px_6px_rgba(0,0,0,0.5)] @min-[140px]:-right-[26px] @min-[140px]:top-[35px] @min-[140px]:w-[140px] @min-[140px]:px-[18px] @min-[140px]:text-[11px] @min-[140px]:leading-4"
-                  >${translateText("cosmetics.steam_exclusive")}</span
-                >
-              </span>`
-            : nothing
-        }
+        ${steamExclusiveBand(active)}
       </div>
     `;
     const name = html`<span

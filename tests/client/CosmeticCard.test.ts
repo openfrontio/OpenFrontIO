@@ -2,6 +2,8 @@ import { html } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CosmeticCard } from "../../src/client/components/CosmeticCard";
 import "../../src/client/components/CosmeticCard";
+import "../../src/client/components/inventory/InventoryItemTile";
+import type { InventoryItemTile } from "../../src/client/components/inventory/InventoryItemTile";
 import {
   isNew,
   newUntilMs,
@@ -612,6 +614,24 @@ describe("CosmeticCard", () => {
       const corner = card!.querySelector<HTMLElement>(BADGE)!;
       expect(corner.className).toContain("top-0");
       expect(corner.className).not.toContain("bottom-");
+    });
+
+    // The Inventory draws its own tiles, and it is where a granted skin is
+    // found: these are owned, not sold, so the Store never shows them.
+    it("is on the Inventory's tile for that skin", async () => {
+      installTranslations();
+      const tile = document.createElement(
+        "inventory-item-tile",
+      ) as InventoryItemTile;
+      tile.resolved = skin(true);
+      document.body.appendChild(tile);
+      await tile.updateComplete;
+
+      expect(tile.querySelector(`[data-tile-main] ${BADGE}`)).toBeTruthy();
+      tile.resolved = skin();
+      await tile.updateComplete;
+      expect(tile.querySelector(BADGE)).toBeNull();
+      tile.remove();
     });
   });
 
