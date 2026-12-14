@@ -25,7 +25,10 @@ function database(): Pool | null {
   return pool;
 }
 
-function sessionCookie(token: string, maxAge: number) {\n  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/api; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;\n}\n
+function sessionCookie(token: string, maxAge: number) {
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/api; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
 function sessionToken(req: Request): string | null {
   const cookie = req.headers.cookie ?? "";
   const entry = cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${SESSION_COOKIE}=`));
