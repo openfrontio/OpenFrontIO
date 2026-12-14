@@ -1,5 +1,6 @@
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import countryData from "../../resources/countries.json";
 import { UserSettings } from "./UserSettings";
 
 interface Country {
@@ -8,60 +9,36 @@ interface Country {
   flag: string;
 }
 
-const COUNTRIES: Country[] = [
-  { code: "fr", name: "France", flag: "🇫🇷" },
-  { code: "de", name: "Germany", flag: "🇩🇪" },
-  { code: "gb", name: "United Kingdom", flag: "🇬🇧" },
-  { code: "us", name: "United States", flag: "🇺🇸" },
-  { code: "ca", name: "Canada", flag: "🇨🇦" },
-  { code: "br", name: "Brazil", flag: "🇧🇷" },
-  { code: "ar", name: "Argentina", flag: "🇦🇷" },
-  { code: "mx", name: "Mexico", flag: "🇲🇽" },
-  { code: "es", name: "Spain", flag: "🇪🇸" },
-  { code: "pt", name: "Portugal", flag: "🇵🇹" },
-  { code: "it", name: "Italy", flag: "🇮🇹" },
-  { code: "nl", name: "Netherlands", flag: "🇳🇱" },
-  { code: "be", name: "Belgium", flag: "🇧🇪" },
-  { code: "ch", name: "Switzerland", flag: "🇨🇭" },
-  { code: "at", name: "Austria", flag: "🇦🇹" },
-  { code: "pl", name: "Poland", flag: "🇵🇱" },
-  { code: "cz", name: "Czechia", flag: "🇨🇿" },
-  { code: "se", name: "Sweden", flag: "🇸🇪" },
-  { code: "no", name: "Norway", flag: "🇳🇴" },
-  { code: "fi", name: "Finland", flag: "🇫🇮" },
-  { code: "dk", name: "Denmark", flag: "🇩🇰" },
-  { code: "ie", name: "Ireland", flag: "🇮🇪" },
-  { code: "gr", name: "Greece", flag: "🇬🇷" },
-  { code: "tr", name: "Turkey", flag: "🇹🇷" },
-  { code: "ua", name: "Ukraine", flag: "🇺🇦" },
-  { code: "ru", name: "Russia", flag: "🇷🇺" },
-  { code: "jp", name: "Japan", flag: "🇯🇵" },
-  { code: "kr", name: "South Korea", flag: "🇰🇷" },
-  { code: "cn", name: "China", flag: "🇨🇳" },
-  { code: "in", name: "India", flag: "🇮🇳" },
-  { code: "au", name: "Australia", flag: "🇦🇺" },
-  { code: "nz", name: "New Zealand", flag: "🇳🇿" },
-  { code: "eg", name: "Egypt", flag: "🇪🇬" },
-  { code: "za", name: "South Africa", flag: "🇿🇦" },
-  { code: "ma", name: "Morocco", flag: "🇲🇦" },
-  { code: "tn", name: "Tunisia", flag: "🇹🇳" },
-  { code: "dz", name: "Algeria", flag: "🇩🇿" },
-  { code: "sa", name: "Saudi Arabia", flag: "🇸🇦" },
-  { code: "ae", name: "UAE", flag: "🇦🇪" },
-  { code: "id", name: "Indonesia", flag: "🇮🇩" },
-  { code: "th", name: "Thailand", flag: "🇹🇭" },
-];
+function flagEmoji(code: string): string {
+  return String.fromCodePoint(
+    ...Array.from(code.toUpperCase(), (character) => 127397 + character.charCodeAt(0)),
+  );
+}
+
+// Use the repository's country catalogue so every entry has a matching flag
+// asset and we do not maintain a second, incomplete list by hand.
+const COUNTRIES: Country[] = countryData
+  .filter(({ code }) => /^[a-z]{2}$/.test(code) && code !== "xx")
+  .map(({ code, name }) => ({ code, name, flag: flagEmoji(code) }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 const COUNTRY_KEY = "grandstrategy.country";
 
 @customElement("country-selection")
 export class CountrySelection extends LitElement {
-  @state() private selectedCode = localStorage.getItem(COUNTRY_KEY) ?? "";
+  @state() private selectedCode = this.readSelectedCode();
   @state() private isOpen = !this.selectedCode;
   @state() private search = "";
 
   createRenderRoot() {
     return this;
+  }
+
+  private readSelectedCode(): string {
+    const storedCode = localStorage.getItem(COUNTRY_KEY) ?? "";
+    return COUNTRIES.some((country) => country.code === storedCode)
+      ? storedCode
+      : "";
   }
 
   private get selectedCountry(): Country | undefined {
@@ -181,7 +158,7 @@ export class CountrySelection extends LitElement {
                     : nothing}
                 </div>
                 <footer class="border-t border-white/10 px-6 py-3 text-center text-xs text-white/35">
-                  ${COUNTRIES.length} nations disponibles · Sélection enregistrée sur cet appareil
+                  ${COUNTRIES.length} pays et territoires disponibles · Sélection enregistrée sur cet appareil
                 </footer>
               </section>
             </div>
