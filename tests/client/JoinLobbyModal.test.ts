@@ -1255,23 +1255,52 @@ describe("JoinLobbyModal clan overflow spectate toggle", () => {
 });
 
 describe("JoinLobbyModal XP booster pill", () => {
-  it("uses the brand blues, with no lime", () => {
+  const active = (id: string, kind: string, chargesLeft = 3) => ({
+    id,
+    kind,
+    multiplierPermille: 2000,
+    chargesTotal: 3,
+    chargesLeft,
+    state: "active",
+    source: "steam_dlc",
+    grantedAt: 0,
+    activatedAt: 1,
+  });
+
+  function pills(boosters: unknown[]) {
     const modal = new JoinLobbyModal();
-    (modal as any).xpBooster = {
-      id: "a",
-      kind: "xp",
-      multiplierPermille: 2000,
-      chargesTotal: 5,
-      chargesLeft: 3,
-      state: "active",
-      source: "steam_dlc",
-      grantedAt: 0,
-      activatedAt: 1,
-    };
+    (modal as any).applyUserMe({ player: { xpBoosters: boosters } });
     (modal as any).scheduledQueue = [];
     (modal as any).isConnecting = false;
     const host = document.createElement("div");
     render((modal as any).renderXpBooster(), host);
+    return host;
+  }
+
+  it("shows a pill for each kind running, Caps counting wins", () => {
+    const host = pills([active("c", "caps", 2), active("a", "xp")]);
+    const xp = host.querySelector("[data-lobby-xp-booster='xp']")!;
+    const caps = host.querySelector("[data-lobby-xp-booster='caps']")!;
+    expect(xp.textContent).toBe("xp_booster.lobby_badge");
+    expect(caps.textContent).toBe("xp_booster.lobby_badge_caps");
+    expect(caps.getAttribute("title")).toBe(
+      translateText("xp_booster.lobby_tooltip_caps"),
+    );
+    expect(caps.className).toContain("text-amber-300");
+    // XP first, whatever order the list came in.
+    expect(host.querySelector("[data-lobby-xp-booster]")).toBe(xp);
+  });
+
+  it("shows no pill for a queued booster or a kind it doesn't know", () => {
+    const host = pills([
+      { ...active("q", "caps"), state: "queued" },
+      active("g", "gold"),
+    ]);
+    expect(host.querySelector("[data-lobby-xp-booster]")).toBeNull();
+  });
+
+  it("uses the brand blues, with no lime", () => {
+    const host = pills([active("a", "xp")]);
     const pill = host.querySelector("[data-lobby-xp-booster]")!;
     expect(pill.className).toContain("text-aquarius");
     expect(pill.className).toContain("border-malibu-blue/40");

@@ -84,7 +84,11 @@ import {
 } from "./utilities/LobbySettingsSummary";
 import { normaliseMapKey } from "./Utils";
 import { findVersionedShell } from "./VersionedReplay";
-import { activeXpBooster, boosterMultiplierText } from "./XpBoostersApi";
+import {
+  activeBooster,
+  BOOSTER_KINDS,
+  boosterMultiplierText,
+} from "./XpBoostersApi";
 
 /** The ui test that puts store items in the join lobby modal. */
 const LOBBY_STORE_TEST = "lobby_store";
@@ -126,9 +130,10 @@ export class JoinLobbyModal extends BaseModal {
   // lobby has said either way.
   @state() private scheduledQueue: ScheduledPublicGameType | null = null;
   @state() private boosted: boolean | null = null;
-  // The player's XP booster in force, from /users/@me (null with none, or
-  // while boosters are off): the "2x XP · 2 matches left" pill.
-  @state() private xpBooster: XpBooster | null = null;
+  // The player's boosters in force, from /users/@me, XP first (empty with
+  // none, or while boosters are off): a pill each, "2x XP · 2 matches left"
+  // and "2x Caps · 3 wins left".
+  @state() private activeBoosters: XpBooster[] = [];
   // Every public queue, to tell whether a boost would move this lobby up.
   @state() private publicQueues: PublicGames["games"] = {};
   // Boost price from cosmetics.json; the Boost button hides without it.
@@ -333,17 +338,31 @@ export class JoinLobbyModal extends BaseModal {
   // lobby; the server refuses the rest (and re-checks all of this).
   // Public lobbies only: a booster's charge is used only by public games.
   private renderXpBooster() {
-    if (this.xpBooster === null || this.scheduledQueue === null) return nothing;
+    if (this.activeBoosters.length === 0 || this.scheduledQueue === null) {
+      return nothing;
+    }
     if (this.isConnecting) return nothing;
-    return html`<span
-      data-lobby-xp-booster
-      class="px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-full bg-malibu-blue/15 text-aquarius border border-malibu-blue/40 shrink-0"
-      title=${translateText("xp_booster.lobby_tooltip")}
-      >${translateText("xp_booster.lobby_badge", {
-        multiplier: boosterMultiplierText(this.xpBooster.multiplierPermille),
-        left: this.xpBooster.chargesLeft,
-      })}</span
-    >`;
+    return this.activeBoosters.map((b) => {
+      const caps = b.kind === "caps";
+      return html`<span
+        data-lobby-xp-booster=${b.kind}
+        class="px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-full shrink-0 border ${
+          caps
+            ? "bg-amber-400/15 text-amber-300 border-amber-400/40"
+            : "bg-malibu-blue/15 text-aquarius border-malibu-blue/40"
+        }"
+        title=${translateText(
+          caps ? "xp_booster.lobby_tooltip_caps" : "xp_booster.lobby_tooltip",
+        )}
+        >${translateText(
+          caps ? "xp_booster.lobby_badge_caps" : "xp_booster.lobby_badge",
+          {
+            multiplier: boosterMultiplierText(b.multiplierPermille),
+            left: b.chargesLeft,
+          },
+        )}</span
+      >`;
+    });
   }
 
   private onUserMe = (event: Event) => {
@@ -351,8 +370,10 @@ export class JoinLobbyModal extends BaseModal {
   };
 
   private applyUserMe(me: UserMeResponse | false) {
-    this.xpBooster =
-      me === false ? null : activeXpBooster(me.player.xpBoosters);
+    const boosters = me === false ? undefined : me.player.xpBoosters;
+    this.activeBoosters = BOOSTER_KINDS.flatMap(
+      (kind) => activeBooster(boosters, kind) ?? [],
+    );
   }
 
   private renderBoost() {

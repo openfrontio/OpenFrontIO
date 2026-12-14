@@ -41,10 +41,11 @@ function booster(
   chargesTotal: number,
   state: XpBooster["state"],
   chargesLeft = chargesTotal,
+  kind = "xp",
 ): XpBooster {
   return {
     id,
-    kind: "xp",
+    kind,
     multiplierPermille: 2000,
     chargesTotal,
     chargesLeft,
@@ -126,6 +127,61 @@ describe("<inventory-boosters>", () => {
     expect(
       el.querySelector("[data-booster-activate='3']")?.textContent?.trim(),
     ).toBe("xp_booster.queue");
+  });
+
+  it("shows an XP and a Caps booster side by side, each with its own queue", async () => {
+    const el = await mount([
+      booster("1", 3, "active", 2),
+      booster("2", 3, "active", 1, "caps"),
+      booster("3", 3, "queued", 3, "caps"),
+      booster("4", 3, "unused", 3, "caps"),
+      booster("5", 3, "unused"),
+    ]);
+    expect(
+      el.querySelector("[data-booster-active='xp']")?.textContent,
+    ).toContain('xp_booster.active:{"left":2,"total":3}');
+    expect(
+      el.querySelector("[data-booster-active='caps']")?.textContent,
+    ).toContain('xp_booster.caps_active:{"left":1,"total":3}');
+    expect(el.querySelector("[data-booster-queue='xp']")).toBeNull();
+    expect(
+      el.querySelector("[data-booster-queue='caps']")?.textContent,
+    ).toContain("xp_booster.caps_size");
+    expect(
+      el.querySelector("[data-booster-unused='4']")?.textContent,
+    ).toContain("xp_booster.kind_caps");
+    // Both kinds are running, so each unused one queues behind its own.
+    expect(
+      el.querySelector("[data-booster-activate='4']")?.textContent?.trim(),
+    ).toBe("xp_booster.queue");
+    expect(
+      el.querySelector("[data-booster-activate='5']")?.textContent?.trim(),
+    ).toBe("xp_booster.queue");
+  });
+
+  it("activates a Caps booster while an XP one runs, rather than queueing it", async () => {
+    const el = await mount([
+      booster("1", 3, "active", 2),
+      booster("4", 3, "unused", 3, "caps"),
+    ]);
+    expect(
+      el.querySelector("[data-booster-activate='4']")?.textContent?.trim(),
+    ).toBe("xp_booster.activate");
+    expect(el.querySelector("[data-booster-explainer='caps']")).not.toBeNull();
+  });
+
+  it("counts and shows only the kinds it knows", async () => {
+    const el = await mount([
+      booster("1", 3, "unused"),
+      booster("9", 3, "unused", 3, "gold"),
+    ]);
+    expect(el.querySelector("[data-booster-unused='9']")).toBeNull();
+    expect(el.textContent).toContain('xp_booster.owned:{"count":1}');
+    expect(
+      (await mount([booster("9", 3, "unused", 3, "gold")])).querySelector(
+        "section",
+      ),
+    ).toBeNull();
   });
 
   it("uses the brand blues, with no lime", async () => {

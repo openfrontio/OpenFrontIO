@@ -117,6 +117,24 @@ describe("UserMeResponseSchema progress", () => {
 });
 
 describe("GameXpResponseSchema", () => {
+  it("parses what a Caps booster added to the win", () => {
+    const parsed = GameXpResponseSchema.parse({
+      ...eligible,
+      capsBooster: { baseCaps: "250", bonusCaps: "250" },
+    });
+    if (!parsed.eligible) throw new Error("expected eligible");
+    expect(parsed.capsBooster).toEqual({ baseCaps: "250", bonusCaps: "250" });
+  });
+
+  it("reads a malformed capsBooster as absent", () => {
+    const parsed = GameXpResponseSchema.parse({
+      ...eligible,
+      capsBooster: { baseCaps: 250 },
+    });
+    if (!parsed.eligible) throw new Error("expected eligible");
+    expect(parsed.capsBooster).toBeUndefined();
+  });
+
   it("parses an eligible result", () => {
     const parsed = GameXpResponseSchema.parse(eligible);
     expect(parsed.eligible).toBe(true);

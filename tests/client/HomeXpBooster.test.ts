@@ -30,10 +30,11 @@ function booster(
   chargesTotal: number,
   state: XpBooster["state"],
   chargesLeft = chargesTotal,
+  kind = "xp",
 ): XpBooster {
   return {
     id,
-    kind: "xp",
+    kind,
     multiplierPermille: 2000,
     chargesTotal,
     chargesLeft,
@@ -247,6 +248,117 @@ describe("<home-xp-booster>", () => {
     expect(el.textContent).toContain('xp_booster.home_left:{"left":2}');
     expect(el.textContent).toContain('xp_booster.home_waiting:{"count":4}');
     expect(card.querySelectorAll("circle.stroke-aquarius")).toHaveLength(2);
+  });
+
+  it("shows an XP row and a Caps row, each with its own ring and status", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    const caps = ["k1", "k2", "k3", "k4", "k5"].map((id) =>
+      booster(id, 3, "unused", 3, "caps"),
+    );
+    sendProfile([booster("x", 3, "active", 2), ...caps]);
+    await el.updateComplete;
+    const xpRow = el.querySelector("[data-home-xp-booster-row='xp']")!;
+    const capsRow = el.querySelector("[data-home-xp-booster-row='caps']")!;
+    expect(xpRow.textContent).toContain("xp_booster.home_title");
+    expect(xpRow.textContent).toContain('xp_booster.home_left:{"left":2}');
+    expect(xpRow.querySelectorAll("circle.stroke-aquarius")).toHaveLength(2);
+    expect(xpRow.querySelector("[data-home-xp-booster-activate]")).toBeNull();
+    expect(capsRow.textContent).toContain("xp_booster.home_title_caps");
+    expect(capsRow.textContent).toContain('xp_booster.home_ready:{"count":5}');
+    expect(capsRow.textContent).toContain("xp_booster.kind_caps");
+    expect(capsRow.querySelectorAll("circle")).toHaveLength(3);
+    expect(capsRow.querySelectorAll("circle.stroke-amber-300")).toHaveLength(3);
+    expect(
+      capsRow.querySelector("[data-home-xp-booster-activate='caps']"),
+    ).not.toBeNull();
+  });
+
+  it("counts a running Caps booster down in wins", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile([
+      booster("k1", 3, "active", 2, "caps"),
+      booster("k2", 3, "queued", 3, "caps"),
+    ]);
+    await el.updateComplete;
+    expect(el.querySelector("[data-home-xp-booster-row='xp']")).toBeNull();
+    const row = el.querySelector("[data-home-xp-booster-row='caps']")!;
+    expect(row.textContent).toContain('xp_booster.home_left_caps:{"left":2}');
+    expect(row.textContent).toContain('xp_booster.home_waiting:{"count":1}');
+  });
+
+  it("starts a Caps booster from its own picker while an XP one runs", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({
+      kind: "ok",
+      boosters: [
+        booster("x", 3, "active", 2),
+        booster("k1", 3, "active", 3, "caps"),
+      ],
+    });
+    const el = await mount();
+    sendProfile([
+      booster("x", 3, "active", 2),
+      booster("k1", 3, "unused", 3, "caps"),
+    ]);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate='caps']",
+    )!.click();
+    await el.updateComplete;
+    const picker = el.querySelector("[data-home-xp-booster-picker]")!;
+    expect(picker.textContent).toContain("xp_booster.home_pick_title_caps");
+    expect(picker.textContent).toContain("xp_booster.home_pick_note_caps");
+    expect(picker.textContent).toContain('xp_booster.home_wins:{"count":3}');
+    const start = el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!;
+    expect(start.textContent).toContain(
+      'xp_booster.home_start_size_caps:{"count":3}',
+    );
+    start.click();
+    await settle(el);
+    expect(activateBooster).toHaveBeenCalledWith("k1");
+    expect(el.querySelector("[data-home-xp-booster-picker]")).toBeNull();
+    expect(
+      el.querySelector("[data-home-xp-booster-row='caps']")?.textContent,
+    ).toContain('xp_booster.home_left_caps:{"left":3}');
+  });
+
+  it("folds to a ring per kind, with the dot while one is ready to start", async () => {
+    const el = await mount();
+    sendProfile([
+      booster("x", 3, "active", 2),
+      booster("k1", 3, "unused", 3, "caps"),
+    ]);
+    await el.updateComplete;
+    const ring = el.querySelector("[data-home-xp-booster-expand]")!;
+    expect(ring.querySelectorAll("[data-home-xp-booster-emblem]")).toHaveLength(
+      2,
+    );
+    expect(ring.querySelector("[data-home-xp-booster-dot]")).not.toBeNull();
+    sendProfile([
+      booster("x", 3, "active", 2),
+      booster("k1", 3, "active", 3, "caps"),
+    ]);
+    await el.updateComplete;
+    expect(ring.querySelector("[data-home-xp-booster-dot]")).toBeNull();
+  });
+
+  it("leaves out a kind it doesn't know", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    sendProfile([booster("g", 3, "unused", 3, "gold")]);
+    await el.updateComplete;
+    expect(el.querySelector("[data-home-xp-booster]")).toBeNull();
+    sendProfile([
+      booster("g", 3, "active", 3, "gold"),
+      booster("a", 3, "unused"),
+    ]);
+    await el.updateComplete;
+    expect(el.querySelectorAll("[data-home-xp-booster-row]")).toHaveLength(1);
+    expect(el.textContent).toContain("xp_booster.home_status_ready");
   });
 
   it("the picker offers one tile per size, smallest first, and starts that size", async () => {

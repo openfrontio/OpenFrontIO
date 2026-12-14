@@ -637,6 +637,29 @@ describe("WinModal provisional XP at death", () => {
     expect(broadcastFreshUserMe).toHaveBeenCalled();
   });
 
+  it("refreshes the profile after a win a Caps booster doubled", async () => {
+    stubXpEndpoint(() =>
+      json(serverXp({ capsBooster: { baseCaps: "250", bonusCaps: "250" } })),
+    );
+    const { game, end } = makeGame();
+    await mount(game);
+    broadcastFreshUserMe.mockClear();
+    await endGame(end);
+    expect(xpState()).toBe("result");
+    // The win used one of its charges: the lobby pill and card show it.
+    expect(broadcastFreshUserMe).toHaveBeenCalled();
+  });
+
+  it("leaves the profile alone after a game no booster touched", async () => {
+    stubXpEndpoint(() => json(serverXp()));
+    const { game, end } = makeGame();
+    await mount(game);
+    broadcastFreshUserMe.mockClear();
+    await endGame(end);
+    expect(xpState()).toBe("result");
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+  });
+
   it("carries a provisional reveal still playing on into the team win's levels", async () => {
     stubXpEndpoint(() => json(teamWinXp()));
     const { game, end } = makeGame({ gameMode: GameMode.Team });

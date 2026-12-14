@@ -1505,10 +1505,15 @@ export class WinModal extends LitElement implements Controller {
       if (result.eligible && (result.flares ?? []).length > 0) {
         invalidateUserMe();
       }
-      // A game an XP booster boosted used one of its charges: refresh the
-      // profile and broadcast it, so the lobby badge and the Inventory show
-      // what's left (or that the next queued booster has started).
-      if (result.eligible && result.breakdown.boosterPermille !== undefined) {
+      // A game a booster boosted (XP, or a Caps booster on a win) used one of
+      // its charges: refresh the profile and broadcast it, so the lobby
+      // badge, the card and the Inventory show what's left (or that the next
+      // queued booster has started).
+      if (
+        result.eligible &&
+        (result.breakdown.boosterPermille !== undefined ||
+          result.capsBooster !== undefined)
+      ) {
         void broadcastFreshUserMe();
       }
       if (provisional === null) {
