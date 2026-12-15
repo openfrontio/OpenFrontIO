@@ -17,7 +17,11 @@ import {
 } from "./ScenarioEditorRoute";
 import { apiErrorText, handOffNewDraft } from "./ScenarioEditorStart";
 import { scenarioThumbnailUrl } from "./ScenarioName";
-import { type ScenarioPlayError, scenarioPlayErrorKey } from "./ScenarioPicker";
+import {
+  latestVersion,
+  type ScenarioPlayError,
+  scenarioPlayErrorKey,
+} from "./ScenarioPicker";
 import {
   createScenario,
   downloadVersionDocument,
@@ -288,9 +292,13 @@ export class ScenarioBrowserModal extends BaseModal {
         if (mine) this.detail = { card, kind: d, info: null };
         return;
       }
+      let shownCard = card;
       let kind = this.detail.kind;
       if (mine) {
-        const kinds = d.versions[d.versions.length - 1].kinds ?? [];
+        // A newer version may have been published since the list loaded.
+        const latest = latestVersion(d);
+        shownCard = { ...card, version: latest.version };
+        const kinds = latest.kinds ?? [];
         // A scenario's map plays too, but the scenario is what it was made
         // as.
         kind =
@@ -298,7 +306,7 @@ export class ScenarioBrowserModal extends BaseModal {
             ? "map"
             : "scenario";
       }
-      this.detail = { card, kind, info: d };
+      this.detail = { card: shownCard, kind, info: d };
     });
   }
 

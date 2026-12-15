@@ -368,20 +368,13 @@ describe("<scenario-browser-modal>", () => {
       expect(el.querySelector("[data-play-solo]")).not.toBeNull();
     });
 
-    it("plays one's own as what its latest version is", async () => {
+    it("refreshes a stale Mine card to the latest published version", async () => {
       api.listMyScenarios.mockResolvedValue([
-        { ...published(1), latestVersion: 2 },
+        { ...published(1), latestVersion: 1 },
       ]);
-      api.getPublishedScenario.mockResolvedValue({
-        id: published(1).id,
-        name: "Scenario 1",
-        description: "About 1",
-        createdAt: "",
-        versions: [
-          { version: 1, kinds: ["scenario"] },
-          { version: 2, kinds: ["map"] },
-        ],
-      });
+      api.getPublishedScenario.mockResolvedValue(
+        detailOf(1, {}, { kinds: ["map"], hasDocument: false }),
+      );
       const requests: PlayScenarioRequest[] = [];
       const listener = (e: Event) =>
         requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
@@ -394,7 +387,11 @@ describe("<scenario-browser-modal>", () => {
       document.removeEventListener("play-scenario", listener);
 
       expect(api.getPublishedScenario).toHaveBeenCalledWith(published(1).id);
-      expect(requests[0].pick.kind).toBe("map");
+      expect(requests[0].pick).toMatchObject({
+        kind: "map",
+        entry: { version: 2 },
+      });
+      expect(el.querySelector("[data-remix]")).toBeNull();
       // No reporting one's own.
       expect(el.querySelector("[data-report]")).toBeNull();
     });
