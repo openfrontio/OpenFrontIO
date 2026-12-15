@@ -499,6 +499,32 @@ describe("the scenario editor modal's draft rename and delete", () => {
     expect(el.isOpen()).toBe(true);
   });
 
+  it("keeps the field on Escape while the rename saves", async () => {
+    let finish: (renamed: never) => void = () => {};
+    api.renameScenarioDraft.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    const input = await typeNewName(el, "Renamed");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await vi.waitFor(() => expect(api.renameScenarioDraft).toHaveBeenCalled());
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await el.updateComplete;
+    // No Open while the request runs: the editor would open the old name.
+    expect(el.querySelector("[data-rename-draft-input]")).not.toBeNull();
+
+    finish({ id: "Draft123", name: "Renamed" } as never);
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-rename-draft-input]")).toBeNull(),
+    );
+  });
+
   it("renames and deletes a draft kept in this browser", async () => {
     local.load.mockResolvedValue(newScenarioDocument("Local", 100, 100));
     const el = await mountWith([], [{ id: "loc-1", name: "Local" }]);

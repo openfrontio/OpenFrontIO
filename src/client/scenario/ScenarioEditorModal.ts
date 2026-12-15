@@ -511,9 +511,11 @@ export class ScenarioEditorModal extends BaseModal {
           @keydown=${(e: KeyboardEvent) => {
             if (e.key === "Enter") void this.saveRename();
             else if (e.key === "Escape") {
-              // The modal closes on Escape too; this only ends the rename.
+              // The modal closes on Escape too; this only ends the rename,
+              // and not while it saves (as Cancel): the draft's Open would
+              // be back, and the editor could open it under the old name.
               e.stopPropagation();
-              this.renaming = null;
+              if (!this.changing) this.renaming = null;
             }
           }}
         />
