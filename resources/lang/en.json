@@ -1164,6 +1164,8 @@
   },
   "desktop_update": {
     "blocked": "A Steam update is required for the latest version",
+    "blocked_app_store": "An App Store update is required for the latest version",
+    "blocked_play_store": "A Play Store update is required for the latest version",
     "downloading": "Downloading update… {percent}%",
     "failed": "Couldn't download the update",
     "ready": "Update ready",

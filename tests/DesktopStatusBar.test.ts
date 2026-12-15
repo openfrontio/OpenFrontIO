@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientEnv } from "../src/client/ClientEnv";
-import { barSource } from "../src/client/components/DesktopStatusBar";
+import {
+  barSource,
+  blockedUpdateKey,
+} from "../src/client/components/DesktopStatusBar";
 import {
   backendUnreachableConfirmed,
   ensureServerList,
@@ -161,6 +164,31 @@ describe("barSource", () => {
  * and the announcement ("backend-reachability") are the two halves this
  * feature actually depends on, and a mocked accessor would prove neither.
  */
+// OPE-866: a release that needs a newer shell names the store the player
+// updates from.
+describe("blockedUpdateKey", () => {
+  afterEach(() => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = undefined;
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for a Steam update in the Steam shell", () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = { steam: {} };
+    expect(blockedUpdateKey()).toBe("desktop_update.blocked");
+  });
+
+  it("asks for an App Store update in the iOS app", () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {};
+    vi.stubGlobal("Capacitor", {});
+    expect(blockedUpdateKey()).toBe("desktop_update.blocked_app_store");
+  });
+
+  it("asks for a Play Store update in the Android app", () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {};
+    expect(blockedUpdateKey()).toBe("desktop_update.blocked_play_store");
+  });
+});
+
 describe("the rendered offline state", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
