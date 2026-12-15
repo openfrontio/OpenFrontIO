@@ -232,13 +232,14 @@ export class StoreTracker {
   /**
    * The tab the store shows. Counted as a shop_tab when it changes during a
    * visit; before the visit's open is counted it is the tab the visit opened
-   * on, which isn't a change.
+   * on, which isn't a change. Nor is `landing`: a cold open's own move to the
+   * tab it lands on, made once its catalog arrives.
    */
-  tab(tab: string, subTab?: string): void {
+  tab(tab: string, subTab?: string, landing = false): void {
     const key = `${tab}:${subTab ?? ""}`;
     if (key === this.shownTab) return;
     this.shownTab = key;
-    if (this.visitStart === null) return;
+    if (this.visitStart === null || landing) return;
     this.events.track({
       event: "shop_tab",
       tab,
