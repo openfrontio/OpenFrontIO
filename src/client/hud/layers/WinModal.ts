@@ -6,7 +6,9 @@ import type {
   Winner,
 } from "@openfront/engine-api/Schemas";
 import type {
+  CapsBoosterBonus,
   GameXpEligible,
+  GameXpResponse,
   Progress,
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
@@ -85,7 +87,11 @@ import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import { resolveXpAccount } from "../../ProgressionAccount";
-import { fetchProgressionConfig, pollGameXp } from "../../ProgressionApi";
+import {
+  fetchProgressionConfig,
+  pollCapsBooster,
+  pollGameXp,
+} from "../../ProgressionApi";
 import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
@@ -107,6 +113,7 @@ import { SendWinnerEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
 import { GameView } from "../../view";
+import { activeBooster } from "../../XpBoostersApi";
 import { endScreenStats, type EndScreenStats } from "../EndScreenStats";
 import { HUD_BUTTON_MAIN, HUD_BUTTON_QUIET } from "../HudModal";
 import type { EndCardClan, EndCardMode } from "./EndCardSection";
@@ -287,6 +294,9 @@ export class WinModal extends LitElement implements Controller {
   // no progression, a spectator or a replay never see the section at all.
   @state()
   private xpView: GameXpPanelState = { kind: "hidden" };
+  // What a Caps booster added to the win, when it came after the XP.
+  @state()
+  private lateCapsBooster: CapsBoosterBonus | null = null;
   // The FFA rating this game may have changed; null shows no panel.
   @state()
   private ffaRating: FfaRatingGame | null = null;
@@ -390,6 +400,7 @@ export class WinModal extends LitElement implements Controller {
             ></end-card-section>
             <game-xp-panel
               .view=${this.xpView}
+              .lateCapsBooster=${this.lateCapsBooster}
               .onScreen=${this.isVisible}
               @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) =>
                 (this.xpSettled = e.detail)}
@@ -1510,11 +1521,17 @@ export class WinModal extends LitElement implements Controller {
       // badge, the card and the Inventory show what's left (or that the next
       // queued booster has started).
       if (
-        result.eligible &&
-        (result.breakdown.boosterPermille !== undefined ||
-          result.capsBooster !== undefined)
+        result.capsBooster !== undefined ||
+        (result.eligible && result.breakdown.boosterPermille !== undefined)
       ) {
         void broadcastFreshUserMe();
+      }
+      if (
+        result.capsBooster === undefined &&
+        this.wonPublicGame(result) &&
+        activeBooster(account.me.player.xpBoosters, "caps") !== null
+      ) {
+        void this.awaitCapsBooster(result);
       }
       if (provisional === null) {
         this.xpView = { kind: "result", data: result };
@@ -1548,6 +1565,24 @@ export class WinModal extends LitElement implements Controller {
       console.warn("WinModal: XP section failed", err);
       this.xpView = { kind: "hidden" };
     }
+  }
+
+  // A public win, the only kind that pays Caps: by this client's result, or
+  // by the server's where they differ.
+  private wonPublicGame(result: GameXpResponse): boolean {
+    return (
+      this.game.config().gameConfig().gameType === GameType.Public &&
+      (this.isWin || (result.eligible && result.breakdown.win > 0))
+    );
+  }
+
+  // The Caps a booster added are written after the XP: shows them once they
+  // are there, then refreshes the profile, since the charge is only used by
+  // then. Refreshed even if they never show, and carries on if the player
+  // leaves the end screen: the homepage card shows the wins left.
+  private async awaitCapsBooster(result: GameXpResponse): Promise<void> {
+    this.lateCapsBooster = await pollCapsBooster(result);
+    await broadcastFreshUserMe();
   }
 
   // Keeps an eligible provisional figure for the account, so the account

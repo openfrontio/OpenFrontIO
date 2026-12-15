@@ -650,6 +650,133 @@ describe("WinModal provisional XP at death", () => {
     expect(broadcastFreshUserMe).toHaveBeenCalled();
   });
 
+  describe("a win with a Caps booster running", () => {
+    const caps = { baseCaps: "250", bonusCaps: "250" };
+    const withBooster = (state: "active" | "unused") => ({
+      ...signedIn,
+      player: {
+        ...signedIn.player,
+        xpBoosters: [
+          {
+            id: "c",
+            kind: "caps",
+            multiplierPermille: 2000,
+            chargesTotal: 3,
+            chargesLeft: 3,
+            state,
+            source: "steam_dlc",
+            grantedAt: 0,
+            activatedAt: state === "active" ? 1 : null,
+          },
+        ],
+      },
+    });
+    const line = () => panel()!.querySelector("[data-xp-caps-booster]");
+
+    // Answers in order, the last one repeated.
+    function answers(...list: object[]) {
+      let i = 0;
+      return stubXpEndpoint(() =>
+        json(list[Math.min(i++, list.length - 1)] as object),
+      );
+    }
+
+    async function winGame(
+      opts: Parameters<typeof makeGame>[0] = {},
+    ): Promise<void> {
+      const { game, end } = makeGame(opts);
+      await mount(game);
+      await finishReveal();
+      broadcastFreshUserMe.mockClear();
+      await endGame(end);
+      await finishReveal();
+    }
+
+    beforeEach(() => {
+      getUserMe.mockResolvedValue(withBooster("active"));
+    });
+
+    it("asks again until the Caps it paid are there, then shows them and refreshes the profile", async () => {
+      const fetchMock = answers(
+        serverXp(),
+        serverXp(),
+        serverXp({ capsBooster: caps }),
+      );
+      await winGame();
+      expect(xpState()).toBe("result");
+      expect(line()).toBeNull();
+      expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+      await settle(10_000);
+      expect(line()?.textContent).toContain("progression.caps_booster_line");
+      // Nothing replays over it.
+      expect(revealing()).toBe(false);
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+      // And it stops asking.
+      await settle(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("gives up after a while, refreshing the profile all the same", async () => {
+      const fetchMock = answers(serverXp());
+      await winGame();
+      await settle(60_000);
+      const asked = fetchMock.mock.calls.length;
+      expect(asked).toBeLessThanOrEqual(8);
+      expect(line()).toBeNull();
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+      await settle(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(asked);
+    });
+
+    it("refreshes the profile for a player who left the end screen meanwhile", async () => {
+      answers(serverXp(), serverXp({ capsBooster: caps }));
+      await winGame();
+      modal.remove();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the Caps of a win that earned no XP", async () => {
+      const ineligible = { gameId: GAME_ID, eligible: false, reason: "x" };
+      answers(ineligible, { ...ineligible, capsBooster: caps });
+      await winGame();
+      expect(xpState()).toBe("ineligible");
+      expect(line()).toBeNull();
+      await settle(10_000);
+      expect(line()?.textContent).toContain("progression.caps_booster_line");
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows them at once when the first answer has them, XP or not", async () => {
+      const fetchMock = answers({
+        gameId: GAME_ID,
+        eligible: false,
+        reason: "x",
+        capsBooster: caps,
+      });
+      await winGame();
+      expect(line()).not.toBeNull();
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+      await settle(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't ask again after a loss, or with no Caps booster running", async () => {
+      const lost = answers(serverXp());
+      await winGame({ winner: ["player", "other"] });
+      await settle(60_000);
+      expect(lost).toHaveBeenCalledTimes(1);
+      modal.remove();
+
+      getUserMe.mockResolvedValue(withBooster("unused"));
+      const none = answers(serverXp());
+      await winGame();
+      await settle(60_000);
+      expect(none).toHaveBeenCalledTimes(1);
+      expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+    });
+  });
+
   it("leaves the profile alone after a game no booster touched", async () => {
     stubXpEndpoint(() => json(serverXp()));
     const { game, end } = makeGame();

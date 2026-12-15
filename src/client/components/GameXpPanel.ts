@@ -1,5 +1,6 @@
 import { GameMode, type GameType } from "@openfront/engine-api/game/GameTypes";
 import type {
+  CapsBoosterBonus,
   GameXpEligible,
   GameXpResponse,
   GameXpReward,
@@ -258,6 +259,10 @@ export class GameXpPanel extends LitElement {
   // The finished game's type, when known: picks the copy for a game that
   // didn't earn XP (see ineligibleReasonKey).
   @property({ attribute: false }) gameType: GameType | null = null;
+  // What a Caps booster added to the win, when it came after the result. Kept
+  // out of `view`, where a change would replay the reveal.
+  @property({ attribute: false }) lateCapsBooster: CapsBoosterBonus | null =
+    null;
 
   // The reveal in progress, or null once it has finished (or when there is
   // none: reduced motion, a skip). Null renders the final
@@ -902,7 +907,7 @@ export class GameXpPanel extends LitElement {
         <p class="m-0 text-sm text-white/80">
           ${translateText(ineligibleReasonKey(reason, this.gameType))}
         </p>
-        ${this.renderReconcileNotes()}`,
+        ${this.renderCapsBooster()} ${this.renderReconcileNotes()}`,
       stateName,
     );
   }
@@ -1752,7 +1757,7 @@ export class GameXpPanel extends LitElement {
     const r = this.reveal;
     return html`
       ${this.renderLevelUp(data)} ${this.renderRewards(data)}
-      ${this.renderBreakdown(data)} ${this.renderCapsBooster(data)}
+      ${this.renderBreakdown(data)} ${this.renderCapsBooster()}
       ${
         data.breakdown.leftEarly
           ? this.collapsible(
@@ -2023,11 +2028,10 @@ export class GameXpPanel extends LitElement {
   // What a Caps booster added to this game's win, in the amber Caps wear,
   // once the reveal is over. Only for the server's result: a provisional
   // figure knows nothing of the win's Caps.
-  private renderCapsBooster(
-    data: GameXpEligible,
-  ): TemplateResult | typeof nothing {
-    const caps = data.capsBooster;
-    if (caps === undefined || this.view.kind !== "result") return nothing;
+  private renderCapsBooster(): TemplateResult | typeof nothing {
+    if (this.view.kind !== "result") return nothing;
+    const caps = this.view.data.capsBooster ?? this.lateCapsBooster;
+    if (caps === null) return nothing;
     const base = Number(caps.baseCaps);
     const bonus = Number(caps.bonusCaps);
     if (!(base > 0) || !(bonus > 0)) return nothing;

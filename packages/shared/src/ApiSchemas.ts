@@ -301,6 +301,18 @@ export const GameXpFlareSchema = z.object({
 });
 export type GameXpFlare = z.infer<typeof GameXpFlareSchema>;
 
+// Set when a Caps booster doubled a game's win: the Caps the win paid before
+// it and what it added, as decimal strings. The win reward lands after the XP,
+// so an early read can miss it; never set for a loss. A malformed value reads
+// as absent.
+const CapsBoosterBonusSchema = z
+  .object({ baseCaps: z.string(), bonusCaps: z.string() })
+  .optional()
+  .catch(undefined);
+export type CapsBoosterBonus = NonNullable<
+  z.infer<typeof CapsBoosterBonusSchema>
+>;
+
 // GET /users/@me/xp/:gameId — the XP a finished game awarded the caller. 404
 // until the game has been processed. `reason` is open-ended server-side, so it
 // stays a string: an unknown reason shows a generic line, never a parse error.
@@ -315,14 +327,7 @@ export const GameXpEligibleSchema = z.object({
     .array(z.object({ prestige: z.number(), level: z.number() }))
     .optional()
     .default([]),
-  // Set when a Caps booster doubled this game's win: the Caps the win paid
-  // before it and what it added, as decimal strings. The win reward lands
-  // after the XP, so an early read can miss it; never set for a loss. A
-  // malformed value reads as absent.
-  capsBooster: z
-    .object({ baseCaps: z.string(), bonusCaps: z.string() })
-    .optional()
-    .catch(undefined),
+  capsBooster: CapsBoosterBonusSchema,
   // What the levels this game crossed paid: one entry per grant, in level
   // order, Caps before Plutonium. `id` is the reward to claim while
   // `claimed` is false. Optional (an API without it still parses), and a
@@ -336,6 +341,8 @@ export const GameXpIneligibleSchema = z.object({
   gameId: z.string(),
   eligible: z.literal(false),
   reason: z.string(),
+  // A win can pay Caps (and use a booster's charge) without earning XP.
+  capsBooster: CapsBoosterBonusSchema,
 });
 export const GameXpResponseSchema = z.discriminatedUnion("eligible", [
   GameXpEligibleSchema,

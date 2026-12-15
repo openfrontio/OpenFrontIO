@@ -126,6 +126,18 @@ describe("GameXpResponseSchema", () => {
     expect(parsed.capsBooster).toEqual({ baseCaps: "250", bonusCaps: "250" });
   });
 
+  it("keeps a Caps booster's bonus on a win that earned no XP", () => {
+    const caps = { baseCaps: "250", bonusCaps: "250" };
+    const base = { gameId: "g1", eligible: false, reason: "too_short" };
+    expect(
+      GameXpResponseSchema.parse({ ...base, capsBooster: caps }).capsBooster,
+    ).toEqual(caps);
+    // Malformed reads as absent here too.
+    expect(
+      GameXpResponseSchema.parse({ ...base, capsBooster: 1 }).capsBooster,
+    ).toBeUndefined();
+  });
+
   it("reads a malformed capsBooster as absent", () => {
     const parsed = GameXpResponseSchema.parse({
       ...eligible,
