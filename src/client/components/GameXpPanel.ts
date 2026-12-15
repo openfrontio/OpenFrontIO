@@ -51,6 +51,7 @@ import "./CapIcon";
 import "./CosmeticPreview";
 import "./LevelBadge";
 import "./PlutoniumIcon";
+import { PRESTIGE_HREF } from "./PrestigeLinks";
 import type { RewardsChangedDetail } from "./RewardsPanel";
 import { formatXp, xpBonusText, xpProgressText } from "./XpBar";
 
@@ -1172,6 +1173,23 @@ export class GameXpPanel extends LitElement {
                 : nothing
             }
             ${
+              next === null && this.prestigeOffered(data) && r === null
+                ? html`<span
+                    data-xp-next-rank
+                    class="xp-rank-in inline-block"
+                    title=${translateText("progression.prestige", {
+                      prestige: after.prestige + 1,
+                    })}
+                    >${html`<level-badge
+                      .level=${1}
+                      .prestige=${after.prestige + 1}
+                      .legend=${false}
+                      .size=${40}
+                    ></level-badge>`}</span
+                  >`
+                : nothing
+            }
+            ${
               next !== null
                 ? keyed(
                     `${next}-${levelUp !== null}-${legend}`,
@@ -1432,6 +1450,24 @@ export class GameXpPanel extends LitElement {
       }
       .xp-badge-pop {
         animation: xp-badge-pop 650ms ease-out;
+      }
+      /* Prestige offered: the next rank's emblem pops once as the prompt
+         slides open under the bar, and the Prestige press brightens once
+         after it. Then both stay still. */
+      .xp-rank-in {
+        animation: xp-badge-pop 650ms ease-out 260ms both;
+      }
+      @keyframes xp-prestige-glint {
+        0%,
+        100% {
+          color: #fde047;
+        }
+        40% {
+          color: #fefce8;
+        }
+      }
+      .xp-prestige-glint {
+        animation: xp-prestige-glint 900ms ease-out 520ms;
       }
       /* A level badge moving on after a level-up. No end opacity, so the
          next level's badge settles at its own dimmed opacity. */
@@ -1729,6 +1765,8 @@ export class GameXpPanel extends LitElement {
       :where(:root.reduce-motion) .xp-levelup-in,
       :where(:root.reduce-motion) .xp-bar-flash,
       :where(:root.reduce-motion) .xp-badge-pop,
+      :where(:root.reduce-motion) .xp-rank-in,
+      :where(:root.reduce-motion) .xp-prestige-glint,
       :where(:root.reduce-motion) .xp-badge-in,
       :where(:root.reduce-motion) .xp-legend-pop,
       :where(:root.reduce-motion) .xp-burst,
@@ -1756,8 +1794,9 @@ export class GameXpPanel extends LitElement {
   private renderRecap(data: GameXpEligible): TemplateResult {
     const r = this.reveal;
     return html`
-      ${this.renderLevelUp(data)} ${this.renderRewards(data)}
-      ${this.renderBreakdown(data)} ${this.renderCapsBooster()}
+      ${this.renderLevelUp(data)} ${this.renderPrestigePrompt(data)}
+      ${this.renderRewards(data)} ${this.renderBreakdown(data)}
+      ${this.renderCapsBooster()}
       ${
         data.breakdown.leftEarly
           ? this.collapsible(
@@ -1773,6 +1812,67 @@ export class GameXpPanel extends LitElement {
       }
     `;
   }
+
+  // At level 100 with ranks left, on the server's figure (a provisional one
+  // can't prestige). Not for a Legend: there is no rank left.
+  private prestigeOffered(data: GameXpEligible): boolean {
+    return (
+      this.view.kind === "result" &&
+      data.after.canPrestige &&
+      !data.after.legend
+    );
+  }
+
+  // Under the bar at level 100: XP now only adds to the lifetime total, and
+  // Prestige, which the next rank's emblem at the bar's end points to. The
+  // press leaves the game for the Account page with the confirmation up.
+  private renderPrestigePrompt(
+    data: GameXpEligible,
+  ): TemplateResult | typeof nothing {
+    if (!this.prestigeOffered(data)) return nothing;
+    const shown = this.reveal === null;
+    return this.collapsible(
+      shown,
+      html`<div
+        data-xp-prestige
+        class="mt-3 flex items-center justify-between gap-4 ${this.slideSlotClass(
+          shown,
+        )}"
+      >
+        <p class="m-0 min-w-0 text-sm text-white/60">
+          ${translateText("progression.prestige_waiting")}
+        </p>
+        <button
+          type="button"
+          data-xp-prestige-button
+          class="${shown ? "xp-prestige-glint" : ""} flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-yellow-300 transition-colors hover:bg-white/10 hover:text-yellow-200 focus-visible:outline-2 focus-visible:outline-yellow-300"
+          @click=${(e: Event) => {
+            e.stopPropagation();
+            this.openPrestige();
+          }}
+        >
+          ${translateText("prestige.button")}
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      </div>`,
+    );
+  }
+
+  // Replaceable for tests: leaving the page isn't something jsdom can do.
+  openPrestige = (): void => {
+    window.location.href = PRESTIGE_HREF;
+  };
 
   // Classes for a slot that waits for the reveal: hidden until it lands, then
   // animated in.
