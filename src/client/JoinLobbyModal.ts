@@ -42,6 +42,7 @@ import { GameStartAlertController } from "./components/GameStartAlertController"
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
 import "./components/ConfirmDialog";
 import "./components/InsufficientCurrencyDialog";
+import "./components/JingleJamTracker";
 import "./components/PlutoniumIcon";
 import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
@@ -500,6 +501,7 @@ export class JoinLobbyModal extends BaseModal {
     return html`
       <div class="flex flex-col h-full">
         <div class="flex-1 custom-scrollbar p-6 space-y-4 mr-1">
+          <jj-tracker></jj-tracker>
           ${
             // The config (map, modifiers) is known from the lobby card, so it
             // shows right away. Only the player list waits on the server.
