@@ -23,6 +23,7 @@ const API_ERRORS: Record<ScenarioApiError, string> = {
   nation_not_allowed: "scenario_editor.error_nation_not_allowed",
   map_name_not_allowed: "scenario_editor.error_map_name_not_allowed",
   unpublished: "scenario_editor.error_unpublished",
+  published: "scenario_editor.error_published",
   not_found: "scenario_editor.draft_not_found",
   request_failed: "scenario_editor.error_request_failed",
 };

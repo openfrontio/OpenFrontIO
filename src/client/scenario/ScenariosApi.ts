@@ -15,11 +15,13 @@ import {
   InflateLimitError,
 } from "../replay/BrowserGzip";
 import {
+  newScenarioDocument,
   type ScenarioDocument,
   ScenarioDocumentSchema,
   serializeScenarioDocument,
 } from "./ScenarioDocument";
 import { type ScenarioDrafts, scenarioDrafts } from "./ScenarioDrafts";
+import { DEFAULT_SIDE } from "./ScenarioEditorStart";
 
 export type ScenarioApiError =
   // No session, or the API refused it.
@@ -39,6 +41,8 @@ export type ScenarioApiError =
   | "map_name_not_allowed"
   // A moderator took the scenario down; it can't be published again.
   | "unpublished"
+  // A version was published, so the scenario can't be renamed or deleted.
+  | "published"
   | "not_found"
   | "request_failed";
 
@@ -164,6 +168,9 @@ async function errorFor(
   }
   if (res.status === 403 && body?.reason === "scenario_unpublished") {
     return "unpublished";
+  }
+  if (res.status === 403 && body?.reason === "scenario_published") {
+    return "published";
   }
   if (res.status === 409) return conflict;
   if (res.status === 400 && body?.code === "SCENARIO_TEXT_NOT_ALLOWED") {
@@ -485,6 +492,44 @@ export async function createScenarioDraft(
     }
   }
   return saved;
+}
+
+/**
+ * Renames a draft: its document, which the listed name follows. A draft
+ * whose first save never landed gets a blank document under the new name.
+ * A published scenario keeps its name ("published"). A stored document that
+ * fails its schema throws.
+ */
+export async function renameScenarioDraft(
+  scenario: MyScenario,
+  name: string,
+): Promise<OwnScenario | ScenarioApiError> {
+  const loaded = await loadScenarioDocument(scenario.id);
+  if (typeof loaded === "string") return loaded;
+  if (loaded === null) {
+    const blank = newScenarioDocument(name, DEFAULT_SIDE, DEFAULT_SIDE);
+    return saveScenarioDocument(scenario.id, {
+      ...blank,
+      meta: { ...blank.meta, description: scenario.description },
+    });
+  }
+  return saveScenarioDocument(scenario.id, {
+    ...loaded,
+    meta: { ...loaded.meta, name },
+  });
+}
+
+/** Deletes a draft. A published scenario can't be ("published"). */
+export async function deleteScenario(
+  id: string,
+): Promise<true | ScenarioApiError> {
+  try {
+    const res = await authedFetch(path(id), { method: "DELETE" });
+    return res.ok ? true : await errorFor(res);
+  } catch (err) {
+    console.warn("deleteScenario: request failed", err);
+    return "request_failed";
+  }
 }
 
 /**

@@ -6,6 +6,22 @@ const api = vi.hoisted(() => ({
       "request_failed",
   ),
   listMyScenarios: vi.fn(async (): Promise<object[]> => []),
+  deleteScenario: vi.fn(async (_id: string): Promise<true | string> => true),
+  renameScenarioDraft: vi.fn(
+    async (_draft: object, _name: string): Promise<object | string> => ({}),
+  ),
+}));
+
+const local = vi.hoisted(() => ({
+  list: vi.fn(async (): Promise<object[]> => []),
+  load: vi.fn(async (_id: string): Promise<object | undefined> => undefined),
+  save: vi.fn(async (_id: string, _doc: object) => {}),
+  remove: vi.fn(async (_id: string) => {}),
+}));
+
+const dialogs = vi.hoisted(() => ({
+  showInGameAlert: vi.fn(async (_message: string) => {}),
+  showInGameConfirm: vi.fn(async (_message: string, _opts: object) => true),
 }));
 
 vi.mock(
@@ -14,16 +30,16 @@ vi.mock(
     ...(await importOriginal<object>()),
     listMyScenarios: api.listMyScenarios,
     createScenario: api.createScenario,
+    deleteScenario: api.deleteScenario,
+    renameScenarioDraft: api.renameScenarioDraft,
   }),
 );
 
 vi.mock("../../../src/client/scenario/ScenarioDrafts", () => ({
-  scenarioDrafts: { list: vi.fn(async () => []) },
+  scenarioDrafts: local,
 }));
 
-vi.mock("../../../src/client/InGameModal", () => ({
-  showInGameAlert: vi.fn(async () => {}),
-}));
+vi.mock("../../../src/client/InGameModal", () => dialogs);
 
 import {
   newScenarioDocument,
@@ -336,5 +352,172 @@ describe("the scenario editor modal's drafts", () => {
     expect(el.querySelector("[data-drafts]")!.textContent).not.toContain(
       "Stale",
     );
+  });
+});
+
+describe("the scenario editor modal's draft rename and delete", () => {
+  afterEach(() => {
+    api.listMyScenarios.mockResolvedValue([]);
+    local.list.mockResolvedValue([]);
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  async function mountWith(mine: object[], inBrowser: object[] = []) {
+    api.listMyScenarios.mockResolvedValue(mine);
+    local.list.mockResolvedValue(inBrowser);
+    const el = await mount();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-rename-draft]")).not.toBeNull(),
+    );
+    return el;
+  }
+
+  function find(el: HTMLElement, selector: string): HTMLElement {
+    return el.querySelector<HTMLElement>(selector)!;
+  }
+
+  async function typeNewName(el: ScenarioEditorModal, name: string) {
+    const input = find(el, "[data-rename-draft-input]") as HTMLInputElement;
+    input.value = name;
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    return input;
+  }
+
+  it("offers both only on drafts nothing's been published from", async () => {
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+      { id: "Pub12345", name: "Published", latestVersion: 2 },
+    ]);
+    const draft = find(el, '[data-draft="Draft123"]');
+    expect(draft.querySelector("[data-rename-draft]")).not.toBeNull();
+    expect(draft.querySelector("[data-delete-draft]")).not.toBeNull();
+    const published = find(el, '[data-draft="Pub12345"]');
+    expect(published.querySelector("[data-rename-draft]")).toBeNull();
+    expect(published.querySelector("[data-delete-draft]")).toBeNull();
+  });
+
+  it("deletes an account draft once confirmed, and lists again", async () => {
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    api.listMyScenarios.mockClear();
+    find(el, "[data-delete-draft]").click();
+    await vi.waitFor(() =>
+      expect(api.deleteScenario).toHaveBeenCalledWith("Draft123"),
+    );
+    expect(dialogs.showInGameConfirm.mock.calls[0][0]).toContain(
+      "scenario_editor.delete_draft_confirm",
+    );
+    await vi.waitFor(() => expect(api.listMyScenarios).toHaveBeenCalled());
+  });
+
+  it("deletes nothing when the player backs out", async () => {
+    dialogs.showInGameConfirm.mockResolvedValueOnce(false);
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    find(el, "[data-delete-draft]").click();
+    await vi.waitFor(() =>
+      expect(dialogs.showInGameConfirm).toHaveBeenCalled(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.deleteScenario).not.toHaveBeenCalled();
+  });
+
+  it("says why the API refused a delete", async () => {
+    api.deleteScenario.mockResolvedValueOnce("published");
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    find(el, "[data-delete-draft]").click();
+    await vi.waitFor(() =>
+      expect(dialogs.showInGameAlert).toHaveBeenCalledWith(
+        "scenario_editor.error_published",
+      ),
+    );
+  });
+
+  it("renames an account draft to a name a map can have", async () => {
+    const draft = { id: "Draft123", name: "Draft", latestVersion: null };
+    const el = await mountWith([draft]);
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    expect(
+      (find(el, "[data-rename-draft-input]") as HTMLInputElement).value,
+    ).toBe("Draft");
+
+    await typeNewName(el, "Bad!");
+    expect(
+      find(el, "[data-draft]").querySelector("[data-name-invalid]"),
+    ).not.toBeNull();
+    expect((find(el, "[data-save-rename]") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    const input = await typeNewName(el, "Renamed");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await vi.waitFor(() =>
+      expect(api.renameScenarioDraft).toHaveBeenCalledWith(draft, "Renamed"),
+    );
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-rename-draft-input]")).toBeNull(),
+    );
+  });
+
+  it("keeps the field open when the API refuses the rename", async () => {
+    api.renameScenarioDraft.mockResolvedValueOnce("published");
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    find(el, "[data-save-rename]").click();
+    await vi.waitFor(() =>
+      expect(dialogs.showInGameAlert).toHaveBeenCalledWith(
+        "scenario_editor.error_published",
+      ),
+    );
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename-draft-input]")).not.toBeNull();
+  });
+
+  it("ends a rename on Escape without closing the modal", async () => {
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+    });
+    find(el, "[data-rename-draft-input]").dispatchEvent(escape);
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename-draft-input]")).toBeNull();
+    expect(el.isOpen()).toBe(true);
+  });
+
+  it("renames and deletes a draft kept in this browser", async () => {
+    local.load.mockResolvedValue(newScenarioDocument("Local", 100, 100));
+    const el = await mountWith([], [{ id: "loc-1", name: "Local" }]);
+
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    await typeNewName(el, "Renamed");
+    find(el, "[data-save-rename]").click();
+    await vi.waitFor(() => expect(local.save).toHaveBeenCalled());
+    expect(local.save.mock.calls[0][0]).toBe("loc-1");
+    expect(local.save.mock.calls[0][1]).toMatchObject({
+      meta: { name: "Renamed" },
+    });
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-rename-draft-input]")).toBeNull(),
+    );
+
+    find(el, "[data-delete-draft]").click();
+    await vi.waitFor(() => expect(local.remove).toHaveBeenCalledWith("loc-1"));
+    expect(api.deleteScenario).not.toHaveBeenCalled();
   });
 });

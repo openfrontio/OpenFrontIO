@@ -327,6 +327,8 @@ export class ScenarioEditor extends LitElement {
   @state() private publishing = false;
   /** The version this session last published. */
   @state() private publishedVersion: number | null = null;
+  /** A version was ever published, so the API keeps the scenario's name. */
+  @state() private published = false;
   /** Whether publishing also publishes to the Steam Workshop (desktop only). */
   @state() private alsoWorkshop = true;
   /** What the next version published plays as: at least one of them. */
@@ -444,6 +446,7 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.setDraft(id);
+      void this.lookUpPublished(id);
       const session = this.startSession(doc);
       if (loaded === null) this.saveDraft();
       await session;
@@ -467,6 +470,15 @@ export class ScenarioEditor extends LitElement {
     if (scenario === undefined) return "not_found";
     const doc = newScenarioDocument(scenario.name, DEFAULT_SIDE, DEFAULT_SIDE);
     return { ...doc, meta: { ...doc.meta, description: scenario.description } };
+  }
+
+  /** Hides the rename pencil if a version of the draft was ever published. */
+  private async lookUpPublished(id: string): Promise<void> {
+    const mine = await listMyScenarios();
+    if (typeof mine === "string" || this.draftId !== id) return;
+    this.published ||= mine.some(
+      (s) => s.id === id && s.latestVersion !== null,
+    );
   }
 
   private setDraft(id: string): void {
@@ -942,6 +954,7 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.publishedVersion = published.version;
+      this.published = true;
       this.publishedToWorkshop = false;
       // The version is out either way; without its document it just can't
       // be remixed.
@@ -1725,31 +1738,38 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The scenario's name, and a pencil that turns it into a text field. */
+  /**
+   * The scenario's name, and a pencil that turns it into a text field. A
+   * published scenario keeps its name, so it has no pencil.
+   */
   private renderName(name: string) {
     const typed = this.renaming;
     if (typed === null) {
       return html`<span class="flex items-center gap-1">
         <span class="font-semibold">${name}</span>
-        <button
-          class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
-          title=${translateText("scenario_editor.rename")}
-          aria-label=${translateText("scenario_editor.rename")}
-          data-rename
-          ?disabled=${this.status !== "ready" || this.starting}
-          @click=${() => void this.startRename()}
-        >
-          <svg
-            class="h-4 w-4"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path
-              d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
-            />
-          </svg>
-        </button>
+        ${
+          this.published
+            ? nothing
+            : html`<button
+                class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
+                title=${translateText("scenario_editor.rename")}
+                aria-label=${translateText("scenario_editor.rename")}
+                data-rename
+                ?disabled=${this.status !== "ready" || this.starting}
+                @click=${() => void this.startRename()}
+              >
+                <svg
+                  class="h-4 w-4"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
+                  />
+                </svg>
+              </button>`
+        }
       </span>`;
     }
     const ok = isMapName(typed.trim());
@@ -1788,7 +1808,7 @@ export class ScenarioEditor extends LitElement {
   }
 
   private async startRename(): Promise<void> {
-    if (this.doc === null) return;
+    if (this.doc === null || this.published) return;
     this.renaming = this.doc.meta.name;
     await this.updateComplete;
     const input = this.querySelector<HTMLInputElement>("[data-rename-input]");
@@ -1807,7 +1827,8 @@ export class ScenarioEditor extends LitElement {
     const ok = isMapName(name);
     if (how === "enter" && !ok) return;
     this.renaming = null;
-    if (how === "cancel" || !ok || name === this.doc?.meta.name) return;
+    if (how === "cancel" || !ok || this.published) return;
+    if (name === this.doc?.meta.name) return;
     this.applyEdit({ type: "set_name", name });
   }
 
