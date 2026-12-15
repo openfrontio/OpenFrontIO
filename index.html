@@ -378,13 +378,15 @@
       })();
       // Christmas theme (src/client/christmas.css), active by default unless
       // toggled off in Settings (settings.christmasTheme) or Halloween is active.
+      // Storage can be blocked or null (see UserSettings), so a failed read
+      // keeps the default (on).
       (() => {
-        if (
-          !document.body.classList.contains("halloween-theme") &&
-          localStorage.getItem("settings.christmasTheme") !== "false"
-        ) {
-          document.body.classList.add("christmas-theme");
-        }
+        if (document.body.classList.contains("halloween-theme")) return;
+        let stored = null;
+        try {
+          stored = localStorage.getItem("settings.christmasTheme");
+        } catch {}
+        if (stored !== "false") document.body.classList.add("christmas-theme");
       })();
     </script>
     <div id="hex-grid" class="fixed inset-0 -z-50 pointer-events-none">
