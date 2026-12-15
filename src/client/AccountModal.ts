@@ -28,8 +28,11 @@ import {
 } from "./Api";
 import { appleLogin, appleSignInAvailable, linkApple } from "./AppleSignIn";
 import {
+  currentPublicId,
+  currentSessionSub,
   discordLogin,
   googleLogin,
+  isOtherSession,
   linkGoogle,
   linkSteam,
   logOut,
@@ -82,6 +85,7 @@ import {
   scoredGames,
 } from "./ProvisionalProgress";
 import { steamSDK } from "./SteamSDK";
+import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
 import { currentPagePath, translateText } from "./Utils";
 
@@ -121,6 +125,9 @@ export class AccountModal extends BaseModal {
 
   @state() private email: string = "";
   @state() private isLoadingUser: boolean = false;
+  // Counts account loads (adoptUserMe): stats and FFA position that arrive
+  // for an earlier one are dropped.
+  private profileLoad = 0;
   // Counts openings, to key the profile card's and the Progression tab's
   // once-per-open flourish.
   private openCount = 0;
@@ -1193,6 +1200,8 @@ export class AccountModal extends BaseModal {
   }
 
   private resetPlayerData(): void {
+    // Loads still on their way are the previous player's.
+    this.profileLoad++;
     this.statsTree = null;
     this.displayClanTag = null;
     this.dropProgression();
@@ -1491,14 +1500,31 @@ export class AccountModal extends BaseModal {
     opening: number,
     portalReady: Promise<void>,
   ): Promise<void> {
-    const current = () => this.isOpen() && opening === this.openCount;
+    const generation = userMeGeneration();
+    // The session's subject when this read starts: the account it's for.
+    const sub = currentSessionSub();
     const fresh = await fetchUserMeUncached();
-    if (fresh === false || !current()) return;
+    if (fresh === false) return;
+    const { publicId, progress } = fresh.player;
+    // Another account (or none) took over since: this profile is the old
+    // one's. The same checks as broadcastFreshUserMe, plus what was last
+    // broadcast, which also covers a sign-out.
+    const accountChanged = () => {
+      if (sub !== null && isOtherSession(sub)) return true;
+      const signedInAs = currentPublicId();
+      if (signedInAs !== null && signedInAs !== publicId) return true;
+      if (generation === userMeGeneration()) return false;
+      const last = lastUserMeResponse()?.response;
+      return !last || last.player.publicId !== publicId;
+    };
+    const current = () =>
+      this.isOpen() && opening === this.openCount && !accountChanged();
+    if (!current()) return;
     // The page's own read may be older (still at level 99) or a cached
     // failure: this one replaces it here and in the header, as a normal load
-    // would. getUserMe's shared copy is left alone.
-    this.adoptUserMe(fresh, true);
-    const { publicId, progress } = fresh.player;
+    // would. getUserMe's shared copy is left alone. A newer broadcast owns
+    // the rest of the page: then it's adopted here only.
+    this.adoptUserMe(fresh, generation === userMeGeneration());
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
     // A portal player is only signed in here once their profile is in: until
@@ -1560,22 +1586,29 @@ export class AccountModal extends BaseModal {
     }
     this.userMeResponse = userMe;
     this.prefetchPrestigeFlow();
+    const load = ++this.profileLoad;
     const publicId = userMe.player?.publicId;
     if (publicId) {
-      void this.loadPlayerProfile(publicId);
-      void this.loadFfaGlobalPosition(userMe);
+      void this.loadPlayerProfile(publicId, load);
+      void this.loadFfaGlobalPosition(userMe, load);
     }
   }
 
   // Global position only comes from the rank-position endpoint, and only a
   // rated player has one.
-  private async loadFfaGlobalPosition(userMe: UserMeResponse): Promise<void> {
+  private async loadFfaGlobalPosition(
+    userMe: UserMeResponse,
+    load: number,
+  ): Promise<void> {
     this.ffaGlobalPosition = null;
     if (ffaSummaryFromMe(userMe.player.leaderboard?.ffa)?.kind !== "rated") {
       return;
     }
     const result = await fetchFfaRankPosition();
-    if (this.userMeResponse?.player?.publicId !== userMe.player.publicId) {
+    if (
+      load !== this.profileLoad ||
+      this.userMeResponse?.player?.publicId !== userMe.player.publicId
+    ) {
       return;
     }
     this.ffaGlobalPosition = result?.globalPosition ?? null;
@@ -1594,9 +1627,13 @@ export class AccountModal extends BaseModal {
     window.location.reload();
   }
 
-  private async loadPlayerProfile(publicId: string): Promise<void> {
+  private async loadPlayerProfile(
+    publicId: string,
+    load: number,
+  ): Promise<void> {
     try {
       const data = await fetchPlayerById(publicId);
+      if (load !== this.profileLoad) return;
       if (!data) {
         this.requestUpdate();
         return;

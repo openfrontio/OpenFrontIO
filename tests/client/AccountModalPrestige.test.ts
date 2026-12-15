@@ -24,6 +24,9 @@ vi.mock("../../src/client/Auth", () => ({
   reauthAfterPortalChange: vi.fn(async () => false),
   sendMagicLink: vi.fn(async () => true),
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
+  currentSessionSub: vi.fn(() => "sub-a"),
+  isOtherSession: vi.fn(() => false),
+  currentPublicId: vi.fn(() => null),
 }));
 
 vi.mock("../../src/client/Utils", () => ({
@@ -68,6 +71,7 @@ import {
   getUserMe,
   invalidateUserMe,
 } from "../../src/client/Api";
+import { currentPublicId, isOtherSession } from "../../src/client/Auth";
 import type { PrestigeFlow } from "../../src/client/components/PrestigeFlow";
 import { gamePortal, type PortalUser } from "../../src/client/GamePortal";
 import { showInGameAlert } from "../../src/client/InGameModal";
@@ -323,6 +327,86 @@ describe("AccountModal — after a prestige", () => {
       expect(invalidateUserMe).not.toHaveBeenCalled();
       // What a normal load starts: the stats and clan tag behind the tabs.
       expect(fetchPlayerById).toHaveBeenCalledWith("me");
+    });
+
+    it("drops the read when another session took over meanwhile", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      const answer = deferredFresh();
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(fetchUserMeUncached).toHaveBeenCalled());
+      vi.mocked(isOtherSession).mockReturnValue(true);
+      answer(userMe(AT_100));
+      await settle();
+      await settle();
+      vi.mocked(isOtherSession).mockReturnValue(false);
+      expect(broadcasts).toHaveLength(0);
+      expect(isOpen()).toBe(false);
+    });
+
+    it("drops the read when the session's player is another", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      const answer = deferredFresh();
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(fetchUserMeUncached).toHaveBeenCalled());
+      vi.mocked(currentPublicId).mockReturnValue("someone-else");
+      answer(userMe(AT_100));
+      await settle();
+      await settle();
+      vi.mocked(currentPublicId).mockReturnValue(null);
+      expect(broadcasts).toHaveLength(0);
+      expect(isOpen()).toBe(false);
+    });
+
+    it("keeps the new account when one is broadcast mid-read", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      const answer = deferredFresh();
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(fetchUserMeUncached).toHaveBeenCalled());
+      const other = userMe(AT_100);
+      other.player.publicId = "other";
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: other }),
+      );
+      answer(userMe(AT_100));
+      await settle();
+      await settle();
+      expect(broadcasts).toEqual([other]);
+      expect(own().player.publicId).toBe("other");
+      expect(isOpen()).toBe(false);
+    });
+
+    it("doesn't broadcast over a newer read of the same account", async () => {
+      vi.mocked(getUserMe).mockResolvedValueOnce(userMe(AT_100));
+      const answer = deferredFresh();
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(fetchUserMeUncached).toHaveBeenCalled());
+      const newer = userMe(AT_100);
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: newer }),
+      );
+      answer(userMe(AT_100));
+      await vi.waitFor(() => expect(isOpen()).toBe(true));
+      expect(broadcasts).toEqual([newer]);
+    });
+
+    it("keeps the fresh account's stats when the page's land last", async () => {
+      type Profile = Awaited<ReturnType<typeof fetchPlayerById>>;
+      const answers: ((p: Profile) => void)[] = [];
+      vi.mocked(fetchPlayerById)
+        .mockReturnValueOnce(new Promise((r) => answers.push(r)))
+        .mockReturnValueOnce(new Promise((r) => answers.push(r)));
+      reads(userMe(AT_100), userMe(AT_100));
+      modal.open({ prestige: "1" });
+      await vi.waitFor(() => expect(fetchPlayerById).toHaveBeenCalledTimes(2));
+      const profile = (displayClanTag: string) =>
+        ({ stats: {}, displayClanTag }) as unknown as Profile;
+      answers[1](profile("NEW"));
+      await settle();
+      answers[0](profile("OLD"));
+      await settle();
+      expect(
+        (modal as unknown as { displayClanTag: string }).displayClanTag,
+      ).toBe("NEW");
     });
 
     it("puts nothing up when the fresh read fails", async () => {
