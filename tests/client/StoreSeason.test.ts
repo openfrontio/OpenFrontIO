@@ -17,6 +17,7 @@ import {
 } from "../../src/client/Cosmetics";
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
+import { StoreTracker } from "../../src/client/StoreTracking";
 
 // The store season's tabs (Season, then Last chance in its final days, or
 // Last chance alone for a limited item's window), the refetch when a season
@@ -491,6 +492,55 @@ describe("store season", () => {
     await settle(moved);
     expect(tabKeys(moved)).toContain("last_chance");
     expect(internals(moved).activeTab).toBe("packs");
+  });
+
+  /** The shop_tab events this store sends, live. Call before it opens. */
+  function shopTabs(modal: StoreModal): object[] {
+    const sent: { event: string }[] = [];
+    (modal as unknown as { tracker: StoreTracker }).tracker = new StoreTracker({
+      events: {
+        track: (e) => void (e.event === "shop_tab" && sent.push(e)),
+        flush: () => {},
+        onHide: () => () => {},
+      },
+    });
+    return sent;
+  }
+
+  it("a cold link's landing isn't a shop_tab; a tab the player picks is", async () => {
+    const live = season(10 * DAY);
+    const fresh = catalog({ season: live });
+    resolvedCatalog = [skin("plain"), seasonItem("snow", live.endsAt)];
+    vi.mocked(fetchCosmetics).mockResolvedValue(fresh);
+    const modal = await mountStore();
+    const tabs = shopTabs(modal);
+    await openOn(modal, { tab: "season" });
+    expect(internals(modal).activeTab).toBe("season");
+    expect(tabs).toEqual([]);
+    modal.setActiveTab("packs");
+    modal.setActiveTab("season");
+    expect(tabs).toEqual([
+      { event: "shop_tab", tab: "packs" },
+      { event: "shop_tab", tab: "season" },
+    ]);
+    modal.close();
+
+    // Picked while the catalog is still on its way: the player's, so counted.
+    let arrive: (value: Cosmetics) => void = () => {};
+    vi.mocked(fetchCosmetics).mockImplementation(
+      () => new Promise((resolve) => (arrive = resolve as typeof arrive)),
+    );
+    const early = await mountStore();
+    const picked = shopTabs(early);
+    early.open({ tab: "season" });
+    await vi.advanceTimersByTimeAsync(0);
+    early.setActiveTab("cosmetics");
+    arrive(fresh);
+    await settle(early);
+    expect(internals(early).activeTab).toBe("cosmetics");
+    expect(picked).toEqual([
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "patterns" },
+    ]);
   });
 
   it("season end schedules one jittered refetch, no zero-delay loop", async () => {

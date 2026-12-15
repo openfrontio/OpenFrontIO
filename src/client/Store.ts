@@ -1287,6 +1287,9 @@ export class StoreModal extends BaseModal {
     this.requestUpdate();
   }
 
+  // Set while the open itself moves to the tab it lands on (see land).
+  private landing = false;
+
   // The tab shown, for shop_tab (see StoreTracker.tab).
   private noteTab(): void {
     const tab = this.activeTab;
@@ -1294,7 +1297,22 @@ export class StoreModal extends BaseModal {
     this.tracker?.tab(
       tab,
       tab === "cosmetics" ? this.cosmeticsSubTab : undefined,
+      this.landing,
     );
+  }
+
+  /**
+   * Runs `move`, the open's own choice of tab once its catalog has settled,
+   * as part of the open: not counted as the player changing tabs. A tab the
+   * player picks while the catalog is still on its way is counted.
+   */
+  private land(move: () => void): void {
+    this.landing = true;
+    try {
+      move();
+    } finally {
+      this.landing = false;
+    }
   }
 
   /**
@@ -3115,7 +3133,7 @@ export class StoreModal extends BaseModal {
       // chance tabs on the first one that succeeds (a sign-in's, say).
       // While onOpen is still settling, it decides itself.
       if (fresh !== null && !this.seasonDecided && this.openSettling === 0) {
-        this.decideColdSeasonTabs();
+        this.land(() => this.decideColdSeasonTabs());
         this.requestUpdate();
       }
       // The next deal is here: the hero (or the owned strip) comes back.
@@ -3542,7 +3560,7 @@ export class StoreModal extends BaseModal {
     }
     // A cold open decides its Season and Last chance tabs now, and a
     // `tab=season` or `tab=last_chance` link lands on the one it shows.
-    this.decideColdSeasonTabs();
+    this.land(() => this.decideColdSeasonTabs());
     // A catalog still carrying a sale that has ended (the store was closed
     // while the sale-end refetch was retrying, then reopened within the
     // stale window) would show its prices with no banner: refetch it. Started
@@ -3550,7 +3568,7 @@ export class StoreModal extends BaseModal {
     if (hasEndedSale(this.cosmetics)) void this.refetchAfterSaleEnd(0);
     // Likewise a season that ended while the store was closed.
     this.startOverdueRefetch();
-    this.decideLeavingTab(wantsLeaving);
+    this.land(() => this.decideLeavingTab(wantsLeaving));
     this.selectVisible(this.groupsForTab(this.activeTab));
     await this.refresh();
   }

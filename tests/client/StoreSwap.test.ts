@@ -14,6 +14,7 @@ import {
 import { noteServerDate, resetServerClock } from "../../src/client/ServerClock";
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
+import { StoreTracker } from "../../src/client/StoreTracking";
 
 // The weekly swap in the store (UX§3, §4, §5.4, §7): the merged New view with
 // its New, Back and Classic bands, Leaving soon (the Cosmetics sub-tab and
@@ -277,6 +278,35 @@ describe("store swap", () => {
     expect(internals(modal).activeTab).toBe("cosmetics");
     expect(internals(modal).cosmeticsSubTab).toBe("leaving");
     expect(subTabs(modal)).toContain("leaving");
+  });
+
+  /** The shop_tab events this store sends, live. Call before it opens. */
+  function shopTabs(modal: StoreModal): object[] {
+    const sent: { event: string }[] = [];
+    (modal as unknown as { tracker: StoreTracker }).tracker = new StoreTracker({
+      events: {
+        track: (e) => void (e.event === "shop_tab" && sent.push(e)),
+        flush: () => {},
+        onHide: () => () => {},
+      },
+    });
+    return sent;
+  }
+
+  it("a cold sub=leaving link with nothing leaving lands without a shop_tab", async () => {
+    vi.mocked(getCachedCosmetics).mockReturnValue(null);
+    vi.mocked(fetchCosmetics).mockResolvedValue(catalog({ catalog: swap() }));
+    resolvedCatalog = [skin("plain")];
+    const modal = await mountStore();
+    const tabs = shopTabs(modal);
+    await openOn(modal, { tab: "cosmetics", sub: "leaving" });
+    expect(internals(modal).activeTab).not.toBe("cosmetics");
+    expect(tabs).toEqual([]);
+    // Patterns is the player's own pick.
+    internals(modal).setActiveTab("cosmetics");
+    expect(tabs).toEqual([
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "patterns" },
+    ]);
   });
 
   it("Leaving soon never appears mid-open; sub=leaving opens it", async () => {
