@@ -6,6 +6,7 @@ import type {
   Winner,
 } from "@openfront/engine-api/Schemas";
 import type {
+  FeedbackRound,
   GameXpEligible,
   Progress,
   UserMeResponse,
@@ -68,10 +69,11 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { gamePortal } from "../../GamePortal";
+import { openFeedbackPoll } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
+import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
@@ -84,6 +86,7 @@ import {
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
+import "../../components/FeedbackPollCard";
 import { resolveXpAccount } from "../../ProgressionAccount";
 import { fetchProgressionConfig, pollGameXp } from "../../ProgressionApi";
 import { promotionsHidden } from "../../Promotions";
@@ -303,6 +306,13 @@ export class WinModal extends LitElement implements Controller {
   // out (or unknown): no share button.
   @state()
   private sharePublicId = "";
+  // The feedback round to ask about, once this game's XP has been shown, and
+  // the account it was read for. Kept until the player closes it: their own
+  // answer must not take the thanks away.
+  @state()
+  private feedback: { round: FeedbackRound; account: string } | null = null;
+  // Asked at most once per game.
+  private feedbackChecked = false;
   // The provisional figure shown at death (or, for a player still in the
   // game, at its end), if any: the server's figure is compared with it.
   private provisionalXp: ProvisionalXp | null = null;
@@ -391,8 +401,10 @@ export class WinModal extends LitElement implements Controller {
             <game-xp-panel
               .view=${this.xpView}
               .onScreen=${this.isVisible}
-              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) =>
-                (this.xpSettled = e.detail)}
+              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) => {
+                this.xpSettled = e.detail;
+                void this.offerFeedbackPoll();
+              }}
               .gameType=${this.game?.config().gameConfig().gameType ?? null}
               @xp-legend=${this.onXpLegend}
             ></game-xp-panel>
@@ -404,6 +416,15 @@ export class WinModal extends LitElement implements Controller {
                     .gameId=${this.ffaRating.gameId}
                     .lobbyHumans=${this.ffaRating.lobbyHumans}
                   ></ffa-rating-panel>`
+            }
+            ${
+              this.feedback === null
+                ? nothing
+                : html`<feedback-poll-card
+                    .round=${this.feedback.round}
+                    .account=${this.feedback.account}
+                    @feedback-closed=${() => (this.feedback = null)}
+                  ></feedback-poll-card>`
             }
             ${this.innerHtml()}
           </div>
@@ -1223,6 +1244,7 @@ export class WinModal extends LitElement implements Controller {
     if (me === undefined) return;
     const call = ++this.userMeCall;
     if (me !== false) {
+      if (me.player.publicId !== this.feedback?.account) this.feedback = null;
       this.signedIn = true;
       this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
@@ -1232,6 +1254,7 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.feedback = null;
       this.viewerAccount = null;
       this.viewerFlares = [];
       return;
@@ -1251,6 +1274,19 @@ export class WinModal extends LitElement implements Controller {
     this.viewerFlares = [];
   }
   private userMeCall = 0;
+
+  // The server's XP result has been shown in full, so the game is over for
+  // good: ask for feedback, unless the player answered or closed this round.
+  private async offerFeedbackPoll(): Promise<void> {
+    if (this.feedbackChecked) return;
+    this.feedbackChecked = true;
+    const account = await resolveXpAccount();
+    if (account.kind !== "signed_in") return;
+    const { publicId, feedbackPoll } = account.me.player;
+    const round = openFeedbackPoll(account.me);
+    if (!publicId || round === null || feedbackPoll?.dismissed) return;
+    this.feedback = { round, account: publicId };
+  }
 
   // The finished game is left for the Inventory's Player card tab.
   private onEditCard = (): void => {

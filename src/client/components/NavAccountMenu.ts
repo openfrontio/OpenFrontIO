@@ -1,4 +1,8 @@
-import { Progress, UserMeResponse } from "@openfront/shared/ApiSchemas";
+import {
+  type FeedbackRound,
+  Progress,
+  UserMeResponse,
+} from "@openfront/shared/ApiSchemas";
 import {
   html,
   LitElement,
@@ -11,6 +15,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { hasLinkedIdentity } from "../AccountIdentity";
 import { logOut } from "../Auth";
+import { openFeedbackPoll } from "../FeedbackPollApi";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
 import {
@@ -404,6 +409,16 @@ export class NavAccountMenu extends LitElement {
       });
     }
 
+    const round = this.feedbackRound();
+    if (round !== null) {
+      items.push({
+        key: "feedback",
+        labelKey: "nav_account_menu.feedback",
+        icon: iconFeedback,
+        onSelect: () => void this.openFeedback(round, publicId),
+      });
+    }
+
     // Nothing to share without a publicId (older backend, or a session whose
     // player record hasn't resolved). Not on Poki: the link leads players off
     // Poki.
@@ -489,6 +504,24 @@ export class NavAccountMenu extends LitElement {
     }
 
     return items;
+  }
+
+  // The feedback round still to answer, also after "Not now" on the end
+  // screen: the menu is where to come back to it.
+  private feedbackRound(): FeedbackRound | null {
+    return this.isSignedIn() ? openFeedbackPoll(this.userMeResponse) : null;
+  }
+
+  private async openFeedback(
+    round: FeedbackRound,
+    publicId: string,
+  ): Promise<void> {
+    try {
+      const { showFeedbackPollDialog } = await import("./FeedbackPollCard");
+      showFeedbackPollDialog(round, publicId);
+    } catch (error) {
+      console.warn("Feedback poll failed to load", error);
+    }
   }
 
   // Portal players sign in through the SDK prompt; everyone else through
@@ -649,12 +682,17 @@ export class NavAccountMenu extends LitElement {
     return view !== null && !view.provisional && view.progress.canPrestige;
   }
 
-  // A gold dot on the trigger while Prestige waits in the menu.
-  private renderPrestigeDot(): TemplateResult | typeof nothing {
-    if (!this.canPrestige()) return nothing;
+  // One dot on the trigger for whatever waits in the menu: gold for Prestige,
+  // which wins, blue for a feedback poll.
+  private renderDot(): TemplateResult | typeof nothing {
+    const prestige = this.canPrestige();
+    if (!prestige && this.feedbackRound() === null) return nothing;
     return html`<span
-      data-account-prestige-dot
-      class="pointer-events-none absolute -top-0.5 -right-0.5 z-10 h-2 w-2 rounded-full bg-yellow-400 ring-2 ring-zinc-900"
+      ?data-account-prestige-dot=${prestige}
+      ?data-account-feedback-dot=${!prestige}
+      class="pointer-events-none absolute top-0.5 right-0.5 z-10 h-2 w-2 rounded-full ring-2 ring-zinc-900 ${
+        prestige ? "bg-yellow-400" : "bg-malibu-blue"
+      }"
       aria-hidden="true"
     ></span>`;
   }
@@ -669,6 +707,13 @@ export class NavAccountMenu extends LitElement {
   // The trigger's accessible name. Its aria-label would otherwise hide the
   // level badge inside it from screen readers, so the level is in it too.
   private triggerLabel(): string {
+    const label = this.accountLabel();
+    return this.feedbackRound() === null
+      ? label
+      : `${label} · ${translateText("nav_account_menu.feedback_waiting")}`;
+  }
+
+  private accountLabel(): string {
     const view = this.progressView();
     if (view === null) return translateText("main.account");
     const { progress } = view;
@@ -894,7 +939,7 @@ export class NavAccountMenu extends LitElement {
           data-i18n="main.sign_in"
         >
         </span>
-        ${this.renderChevron()} ${this.renderPrestigeDot()}
+        ${this.renderChevron()} ${this.renderDot()}
       </button>
     `;
   }
@@ -924,11 +969,25 @@ export class NavAccountMenu extends LitElement {
              the affordance, so keep the element (the shared updater toggles it)
              but never show text. -->
         <span data-account-signin-text class="hidden"></span>
-        ${this.renderChevron()} ${this.renderPrestigeDot()}
+        ${this.renderChevron()} ${this.renderDot()}
       </button>
     `;
   }
 }
+
+const iconFeedback = html`<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  class="w-full h-full"
+  aria-hidden="true"
+>
+  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+</svg>`;
 
 const iconShare = html`<svg
   xmlns="http://www.w3.org/2000/svg"

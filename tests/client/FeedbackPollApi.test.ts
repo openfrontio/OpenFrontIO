@@ -1,0 +1,90 @@
+import { UserMeResponseSchema } from "@openfront/shared/ApiSchemas";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../src/client/ApiBase", () => ({
+  getApiBase: () => "https://api.test",
+}));
+vi.mock("../../src/client/Auth", () => ({
+  getAuthHeader: async () => "Bearer t",
+}));
+vi.mock("../../src/client/GameVersion", () => ({
+  currentGameVersion: () => "v0.38.0",
+}));
+
+import {
+  openFeedbackPoll,
+  submitFeedbackAnswer,
+} from "../../src/client/FeedbackPollApi";
+
+const round = { id: "7", extraQuestion: null, rewardGames: 10 };
+const me = (feedbackPoll?: unknown) =>
+  UserMeResponseSchema.parse({
+    user: {},
+    player: {
+      publicId: "me",
+      adfree: false,
+      unlimitedRanked: false,
+      canCreatePublicLobbies: false,
+      achievements: { singleplayerMap: [] },
+      friends: [],
+      subscription: null,
+      feedbackPoll,
+    },
+  });
+
+describe("openFeedbackPoll", () => {
+  it("is the open round until it is answered", () => {
+    const poll = { round, answered: false, dismissed: true };
+    expect(openFeedbackPoll(me(poll))).toEqual(round);
+    expect(openFeedbackPoll(me({ ...poll, answered: true }))).toBeNull();
+    expect(openFeedbackPoll(me({ ...poll, round: null }))).toBeNull();
+    expect(openFeedbackPoll(false)).toBeNull();
+  });
+
+  it("a missing or malformed poll never fails the profile", () => {
+    expect(openFeedbackPoll(me())).toBeNull();
+    expect(openFeedbackPoll(me({ round: 3 }))).toBeNull();
+  });
+});
+
+describe("submitFeedbackAnswer", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = { roundId: "7", score: 8, reason: "Fun" };
+  const reply = (status: number, body: object) => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response(JSON.stringify(body), { status }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  it("sends the game version with the answer", async () => {
+    const fetchMock = reply(200, {
+      booster: "queued",
+      games: 10,
+      boosters: [],
+    });
+    expect(await submitFeedbackAnswer(answer)).toEqual({
+      status: "ok",
+      booster: "queued",
+      games: 10,
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://api.test/users/@me/feedback_poll/answer");
+    expect(JSON.parse(String(init.body))).toEqual({
+      ...answer,
+      gameVersion: "v0.38.0",
+    });
+  });
+
+  it.each([
+    [409, "already_answered"],
+    [404, "closed"],
+    [500, "error"],
+    [401, "error"],
+  ])("reads %i as %s", async (status, expected) => {
+    reply(status, {});
+    expect(await submitFeedbackAnswer(answer)).toEqual({ status: expected });
+  });
+});
