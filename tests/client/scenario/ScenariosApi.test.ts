@@ -23,8 +23,13 @@ import {
   ScenarioDrafts,
 } from "../../../src/client/scenario/ScenarioDrafts";
 import {
+  handOffNewDraft,
+  takeNewDraft,
+} from "../../../src/client/scenario/ScenarioEditorStart";
+import {
   createScenario,
   createScenarioDraft,
+  deleteScenario,
   downloadScenarioBundle,
   downloadVersionDocument,
   getMyScenarioVote,
@@ -36,6 +41,7 @@ import {
   moveDraftToAccount,
   publishScenarioVersion,
   ratingPercent,
+  renameScenarioDraft,
   reportScenario,
   saveScenarioDocument,
   ScenarioSaver,
@@ -308,6 +314,85 @@ describe("ScenariosApi", () => {
       createScenarioDraft(newScenarioDocument("Islands", 100, 100)),
     ).resolves.toBe("limit");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes a draft, and says when it's been published", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(deleteScenario(SCENARIO.id)).resolves.toBe(true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}`);
+    expect(init.method).toBe("DELETE");
+
+    fetchMock.mockResolvedValueOnce(
+      json({ error: "Forbidden", reason: "scenario_published" }, 403),
+    );
+    await expect(deleteScenario(SCENARIO.id)).resolves.toBe("published");
+  });
+
+  it("renames a draft by saving its document under the new name", async () => {
+    const doc = newScenarioDocument("Islands", 100, 100);
+    doc.meta.description = "Kept";
+    doc.terrain[5] = land(4);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(gzipSync(JSON.stringify(serializeScenarioDocument(doc)))),
+      )
+      .mockResolvedValueOnce(json({ ...SCENARIO, name: "Atolls" }));
+
+    await expect(
+      renameScenarioDraft({ ...SCENARIO, latestVersion: null }, "Atolls"),
+    ).resolves.toMatchObject({ name: "Atolls" });
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(init.method).toBe("PUT");
+    expect(new URL(url).searchParams.get("name")).toBe("Atolls");
+    expect(JSON.parse(gunzipSync(init.body).toString())).toEqual(
+      serializeScenarioDocument({
+        ...doc,
+        meta: { ...doc.meta, name: "Atolls" },
+      }),
+    );
+  });
+
+  it("renames a draft with no document by saving a blank one", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ reason: "No document saved" }, 404))
+      .mockResolvedValueOnce(json({ ...SCENARIO, name: "Atolls" }));
+
+    await renameScenarioDraft(
+      { ...SCENARIO, description: "Kept", latestVersion: null },
+      "Atolls",
+    );
+    const saved = JSON.parse(
+      gunzipSync(fetchMock.mock.calls[1][1].body).toString(),
+    );
+    expect(saved.meta).toMatchObject({ name: "Atolls", description: "Kept" });
+  });
+
+  it("renames a just-created draft's document, which the editor opens under the new name", async () => {
+    const doc = newScenarioDocument("Islands", 100, 100);
+    doc.terrain[5] = land(4);
+    handOffNewDraft({ id: SCENARIO.id, doc });
+    fetchMock
+      .mockResolvedValueOnce(json({ reason: "No document saved" }, 404))
+      .mockResolvedValueOnce(json({ ...SCENARIO, name: "Atolls" }));
+
+    await renameScenarioDraft({ ...SCENARIO, latestVersion: null }, "Atolls");
+    const renamed = { ...doc, meta: { ...doc.meta, name: "Atolls" } };
+    expect(
+      JSON.parse(gunzipSync(fetchMock.mock.calls[1][1].body).toString()),
+    ).toEqual(serializeScenarioDocument(renamed));
+    expect(takeNewDraft(SCENARIO.id)?.doc).toEqual(renamed);
+  });
+
+  it("says a published scenario can't be renamed", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ reason: "No document saved" }, 404))
+      .mockResolvedValueOnce(
+        json({ error: "Forbidden", reason: "scenario_published" }, 403),
+      );
+    await expect(
+      renameScenarioDraft({ ...SCENARIO, latestVersion: 1 }, "Atolls"),
+    ).resolves.toBe("published");
   });
 
   it("publishes the bundle as sent", async () => {

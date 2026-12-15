@@ -284,7 +284,10 @@ Enter or leaving the field renames it, as one undo step, and Escape keeps
 the old name. The new name must be one a map can have (`isMapName`, as a
 new draft's must), so the draft can still publish as a map; Enter on one
 that isn't says so and leaves the field open, and leaving the field drops
-it. The next save takes the name to the API.
+it. The next save takes the name to the API. Once a version is published
+the scenario keeps its name, so the pencil is gone. The document takes
+back the API's name if a save was refused for a rename, and undo stops
+renaming; other edits stay, and undo still takes them back.
 
 The editor has two tabs over the same view and engine, split by what a
 published map keeps (see "Maps"); switching throws nothing away. One panel,
@@ -815,8 +818,13 @@ GET    /scenarios/:id/versions/:v/bundle   download
 PUT    /scenarios/:id/versions/:v/document store its document   (owner, once)
 GET    /scenarios/:id/versions/:v/document download it to remix
 GET    /scenarios?mine | ?public           list
-DELETE /scenarios/:id                      unpublish             (owner, moderator)
+DELETE /scenarios/:id                      delete                (owner while a draft, moderator)
 ```
+
+- A draft is a scenario with no published version. Its owner can rename
+  it (a document save with a new name) or delete it, from the editor's
+  start modal. Once any version is published, even one a moderator took
+  down, both are a 403 `scenario_published`.
 
 - Publishing creates a new immutable version. It never overwrites one.
 - A bundle can't be turned back into a document, so after publishing the
