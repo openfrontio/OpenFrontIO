@@ -5,6 +5,8 @@ const api = vi.hoisted(() => ({
   listPublishedScenarios: vi.fn(),
   getPublishedScenario: vi.fn(),
   reportScenario: vi.fn(),
+  getMyScenarioVote: vi.fn(),
+  voteOnScenario: vi.fn(),
   downloadVersionDocument: vi.fn(),
   createScenario: vi.fn(),
   saveScenarioDocument: vi.fn(),
@@ -125,6 +127,7 @@ describe("<scenario-browser-modal>", () => {
     api.listPublishedScenarios.mockResolvedValue([published(1), published(2)]);
     api.listMyScenarios.mockResolvedValue([]);
     api.getPublishedScenario.mockResolvedValue("not_found");
+    api.getMyScenarioVote.mockResolvedValue(null);
     history.replaceState(null, "", "/");
     // Remixing opens the editor, which only the Steam app offers.
     (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
@@ -164,6 +167,31 @@ describe("<scenario-browser-modal>", () => {
     const card = el.querySelector("[data-scenario-id]")!;
     expect(card.textContent).not.toContain("×");
     expect(card.textContent).toContain("scenario_browser.unknown_author");
+  });
+
+  it("rates a listing once it has enough votes", async () => {
+    api.listPublishedScenarios.mockResolvedValue([
+      published(1, { upvotes: 9, downvotes: 1 }),
+      published(2, { upvotes: 3, downvotes: 1 }),
+      published(3),
+    ]);
+    const el = await browser();
+
+    const [rated, few, unknown] = el.querySelectorAll("[data-scenario-id]");
+    expect(rated.textContent).toContain("scenario_browser.rating");
+    expect(few.textContent).toContain("scenario_browser.not_rated");
+    // An older API sends no counts: nothing to say.
+    expect(unknown.textContent).not.toContain("scenario_browser.not_rated");
+    expect(unknown.textContent).not.toContain("scenario_browser.rating");
+  });
+
+  it("sorts by rating through the API", async () => {
+    const el = await browser();
+    await choose(el, 2, "rated");
+
+    expect(api.listPublishedScenarios).toHaveBeenLastCalledWith(1, 24, {
+      sort: "rated",
+    });
   });
 
   it("asks the maps tab for maps", async () => {
@@ -462,6 +490,136 @@ describe("<scenario-browser-modal>", () => {
           .querySelector("[data-report-result]")
           ?.getAttribute("data-report-result"),
       ).toBe(shown);
+    });
+
+    describe("voting", () => {
+      const pressed = (el: ScenarioBrowserModal) =>
+        [
+          ...el.querySelectorAll<HTMLElement>("[data-vote][aria-pressed=true]"),
+        ].map((b) => b.dataset.vote);
+      const count = (el: ScenarioBrowserModal, vote: string) =>
+        el.querySelector(`[data-vote="${vote}"]`)?.textContent?.trim();
+
+      beforeEach(() => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 4, downvotes: 1 }),
+        ]);
+      });
+
+      it("shows the player's vote and the counts", async () => {
+        api.getMyScenarioVote.mockResolvedValue("up");
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+
+        expect(api.getMyScenarioVote).toHaveBeenCalledWith(published(1).id);
+        expect(pressed(el)).toEqual(["up"]);
+        expect(count(el, "up")).toBe("4");
+        expect(count(el, "down")).toBe("1");
+      });
+
+      it("votes, changes the vote, and takes it back", async () => {
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+
+        api.voteOnScenario.mockResolvedValueOnce({
+          vote: "up",
+          upvotes: 5,
+          downvotes: 1,
+        });
+        await click(el, '[data-vote="up"]');
+        expect(api.voteOnScenario).toHaveBeenLastCalledWith(
+          published(1).id,
+          "up",
+        );
+        expect(pressed(el)).toEqual(["up"]);
+        expect(count(el, "up")).toBe("5");
+
+        api.voteOnScenario.mockResolvedValueOnce({
+          vote: "down",
+          upvotes: 4,
+          downvotes: 2,
+        });
+        await click(el, '[data-vote="down"]');
+        expect(api.voteOnScenario).toHaveBeenLastCalledWith(
+          published(1).id,
+          "down",
+        );
+        expect(pressed(el)).toEqual(["down"]);
+
+        // The vote already cast takes it back.
+        api.voteOnScenario.mockResolvedValueOnce({
+          vote: null,
+          upvotes: 4,
+          downvotes: 1,
+        });
+        await click(el, '[data-vote="down"]');
+        expect(api.voteOnScenario).toHaveBeenLastCalledWith(
+          published(1).id,
+          null,
+        );
+        expect(pressed(el)).toEqual([]);
+        expect(count(el, "down")).toBe("1");
+      });
+
+      it("keeps the new counts on the card after going back", async () => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 3, downvotes: 1 }),
+        ]);
+        api.voteOnScenario.mockResolvedValue({
+          vote: "up",
+          upvotes: 4,
+          downvotes: 1,
+        });
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+
+        // The fifth vote rates it.
+        expect(el.querySelector("[data-scenario-id]")?.textContent).toContain(
+          "scenario_browser.rating",
+        );
+        await click(el, "[data-scenario-id]");
+        expect(count(el, "up")).toBe("4");
+      });
+
+      it.each([
+        ["own_scenario", "own"],
+        ["unauthorized", "sign_in"],
+        ["request_failed", "failed"],
+      ])("says why a vote wasn't taken (%s)", async (result, shown) => {
+        api.voteOnScenario.mockResolvedValue(result);
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+
+        expect(
+          el
+            .querySelector("[data-vote-result]")
+            ?.getAttribute("data-vote-result"),
+        ).toBe(shown);
+        expect(pressed(el)).toEqual([]);
+      });
+
+      it("looks up no vote for a guest", async () => {
+        userMe.last = null;
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+
+        expect(api.getMyScenarioVote).not.toHaveBeenCalled();
+        expect(el.querySelector("[data-votes]")).not.toBeNull();
+      });
+
+      it("offers no vote on one's own", async () => {
+        api.listMyScenarios.mockResolvedValue([published(1)]);
+        const el = await browser();
+        el.setActiveTab("mine");
+        await settle(el);
+        await click(el, "[data-scenario-id]");
+
+        expect(el.querySelector("[data-votes]")).toBeNull();
+        expect(api.getMyScenarioVote).not.toHaveBeenCalled();
+      });
     });
 
     it("credits the version it remixes", async () => {
