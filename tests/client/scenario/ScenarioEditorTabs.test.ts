@@ -727,6 +727,9 @@ describe("the scenario editor's tabs", () => {
     expect(exported).not.toBe(editor.doc);
     expect(exported.meta).toEqual(editor.doc!.meta);
     expect(uploadVersionDocument).toHaveBeenCalledWith("DRAFT001", 3, exported);
+    // Published, it keeps its name.
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename]")).toBeNull();
   });
 
   it("ends a stroke and forgets a press when the tab changes", async () => {
@@ -822,6 +825,20 @@ describe("renaming the scenario", () => {
     await el.updateComplete;
     expect(nameField(el)).toBeNull();
     expect(editor.doc!.meta.name).toBe("Blurred");
+  });
+
+  it("drops the pencil once a save finds the scenario published", async () => {
+    const el = await open();
+    const editor = el as unknown as {
+      setDraft(id: string): void;
+      saver: { error: string | null; onChange(): void };
+    };
+    editor.setDraft("DRAFT001");
+    expect(el.querySelector("[data-rename]")).not.toBeNull();
+    editor.saver.error = "published";
+    editor.saver.onChange();
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename]")).toBeNull();
   });
 });
 

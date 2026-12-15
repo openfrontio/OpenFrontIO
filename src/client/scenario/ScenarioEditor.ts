@@ -486,7 +486,11 @@ export class ScenarioEditor extends LitElement {
     this.saver = new ScenarioSaver(
       id,
       () => this.editor?.doc ?? this.sessionDoc,
-      () => this.requestUpdate(),
+      () => {
+        // Published since the lookup, or the lookup failed: the API says so.
+        if (this.saver?.error === "published") this.published = true;
+        this.requestUpdate();
+      },
     );
     history.replaceState(
       history.state,
