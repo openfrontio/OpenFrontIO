@@ -1,6 +1,10 @@
+import {
+  ColoredTeams,
+  GameMode,
+  Team,
+} from "@openfront/engine-api/game/GameTypes";
 import { html, LitElement } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { ColoredTeams, GameMode, Team } from "../../core/game/Game";
 import { translateText } from "../Utils";
 import { GameView, PlayerView } from "../view";
 
@@ -8,8 +12,8 @@ import { GameView, PlayerView } from "../view";
  * The Overtime readout: once the mode has kicked in, shows the shrinking
  * tile share required to win against first place's current share (the top
  * player in FFA, the top team otherwise — the same split WinCheckExecution
- * judges). Embedded by game-right-sidebar so it stacks (centered) under the
- * game timer, like the doomsday-clock panel. Hidden before the start minute,
+ * judges). Embedded by game-right-sidebar so it stacks under the game timer,
+ * like the doomsday-clock panel. Hidden before the start minute,
  * when the mode is off, and after a winner. First place is global info, so
  * spectators and eliminated players see the full readout too.
  */
@@ -19,6 +23,8 @@ export class OvertimePanel extends LitElement {
   @property({ attribute: false }) hasWinner = false;
   // Bumped by the parent each tick so the readout advances every second.
   @property({ attribute: false }) refreshKey = 0;
+  // Whether the left sidebar's leaderboard is open; hides the compact bar.
+  @property({ attribute: false }) leaderboardOpen = false;
 
   // Light DOM so Tailwind classes apply and it stacks in the parent's flex.
   createRenderRoot() {
@@ -95,7 +101,7 @@ export class OvertimePanel extends LitElement {
 
     const land = this.game.numLandTiles() - this.game.numTilesWithFallout();
     // The exact bar the sim checks — one shared formula, never re-derived
-    // here. Always a whole percentage (see Config.percentageTilesOwnedToWin).
+    // here (see Config.percentageTilesOwnedToWin).
     const requiredPct = this.game.config().percentageTilesOwnedToWin(elapsed);
     const leader = this.firstPlace();
     const leaderPct =
@@ -112,10 +118,40 @@ export class OvertimePanel extends LitElement {
         : "bg-green-400";
 
     const panel =
-      "w-fit flex flex-col gap-1.5 py-2 px-4 bg-gray-800/92 backdrop-blur-sm shadow-xs rounded-bl-lg text-white text-sm";
+      "w-fit flex flex-col gap-1.5 py-2 px-4 hud-panel rounded-l-lg text-white text-sm";
+
+    // Below lg the readout shrinks to a thin bar hung flush under the timer
+    // box: the whole bar is the map's land, the fill first place's share, the
+    // orange line the share needed to win. The open leaderboard runs under
+    // the timer there, so the bar steps aside while it is open.
+    const compact = html`
+      <div
+        class="relative h-4 w-full overflow-hidden rounded-bl-lg hud-panel lg:hidden ${this.leaderboardOpen ? "hidden" : ""}"
+      >
+        <div
+          class="absolute inset-y-0 left-0 opacity-50 ${barClass}"
+          style="width:${Math.min(100, leaderPct)}%"
+        ></div>
+        <div
+          class="absolute inset-y-0 w-0.5 bg-orange-400"
+          style="left:${Math.min(100, requiredPct)}%"
+        ></div>
+        <div
+          class="absolute inset-0 flex items-center gap-1.5 px-2 text-[10px] leading-none font-bold whitespace-nowrap text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]"
+        >
+          <span class="shrink-0 tracking-wide text-orange-400 uppercase">
+            ${translateText("overtime.title")}
+          </span>
+          <span class="shrink-0 text-orange-200">
+            ${translateText("overtime.to_win", { pct: requiredPct })}
+          </span>
+        </div>
+      </div>
+    `;
 
     return html`
-      <div class="${panel}">
+      ${compact}
+      <div class="${panel} max-lg:hidden">
         <div class="flex items-center justify-between gap-3">
           <span class="font-bold tracking-wide text-orange-400">
             ${translateText("overtime.title")}
@@ -137,14 +173,16 @@ export class OvertimePanel extends LitElement {
             style="left:${Math.min(100, requiredPct)}%"
           ></div>
         </div>
-        ${leader !== null
-          ? html`<div class="text-xs text-gray-300">
-              ${translateText("overtime.first_place", {
-                name: leader.name,
-                pct: leaderPctShown,
-              })}
-            </div>`
-          : ""}
+        ${
+          leader !== null
+            ? html`<div class="text-xs text-gray-300">
+                ${translateText("overtime.first_place", {
+                  name: leader.name,
+                  pct: leaderPctShown,
+                })}
+              </div>`
+            : ""
+        }
       </div>
     `;
   }

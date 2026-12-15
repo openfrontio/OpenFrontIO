@@ -1,13 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { UpgradeStructureExecution } from "../../../src/core/execution/UpgradeStructureExecution";
+import type { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   GameType,
   MAX_UPGRADE_AMOUNT,
   PlayerInfo,
   PlayerType,
   UnitType,
-} from "../../../src/core/game/Game";
-import type { TileRef } from "../../../src/core/game/GameMap";
+} from "@openfront/engine-api/game/GameTypes";
+import { UpgradeStructureExecution } from "@openfront/engine/execution/UpgradeStructureExecution";
+import { describe, expect, it } from "vitest";
 import { setup } from "../../util/Setup";
 
 describe("UpgradeStructureExecution", () => {
@@ -101,6 +101,17 @@ describe("UpgradeStructureExecution", () => {
     game.executeNextTick();
 
     expect(city.level()).toBe(3);
+
+    // All or nothing: 1.5M buys one of 5 more 1M levels, so none
+    player.addGold(1_500_000n);
+    const gold = player.gold();
+    game.addExecution(
+      new UpgradeStructureExecution(player, city.id(), 5, true),
+    );
+    game.executeNextTick();
+
+    expect(city.level()).toBe(3);
+    expect(player.gold()).toBe(gold);
   });
 
   it("advertised bulk upgrade totals match what is actually charged", async () => {

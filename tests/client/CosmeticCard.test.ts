@@ -1,8 +1,14 @@
 import { html } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ResolvedCosmetic } from "../../src/client/Cosmetics";
-import "../../src/client/components/CosmeticCard";
 import type { CosmeticCard } from "../../src/client/components/CosmeticCard";
+import "../../src/client/components/CosmeticCard";
+import "../../src/client/components/inventory/InventoryItemTile";
+import type { InventoryItemTile } from "../../src/client/components/inventory/InventoryItemTile";
+import {
+  isNew,
+  newUntilMs,
+  type ResolvedCosmetic,
+} from "../../src/client/Cosmetics";
 
 const translations = {
   "cosmetics.adfree": "ad-free for life!",
@@ -11,6 +17,7 @@ const translations = {
   "cosmetics.usd_value": "Value: {usd}",
   "cosmetics.verified_name": "Verified username",
   "cosmetics.verified_name_info": "Reserved username",
+  "store.new_badge": "New",
   "territory_patterns.pattern.stripes": "Ocean Stripes",
   "territory_patterns.color_palette.red": "Crimson",
 };
@@ -222,6 +229,9 @@ describe("CosmeticCard", () => {
     // longest line, so on a first-column card it ran past the modal's left
     // edge and was clipped. Its strip spans the card and caps it there.
     expect(info.className).toContain("inset-x-2");
+    // Top-left, leaving the artwork's top-right corner to a sale's band.
+    expect(info.className).toContain("justify-start");
+    expect(bubble.className).toContain("left-0");
     expect(bubble.className).toContain("max-w-full");
     expect(bubble.className).not.toContain("whitespace-nowrap");
     // The strip must not swallow clicks meant for the artwork beneath it.
@@ -278,6 +288,33 @@ describe("CosmeticCard", () => {
     expect(
       card!.querySelector("[data-test-purchase]")?.closest("cosmetic-card"),
     ).toBe(card);
+  });
+
+  // Play prices Plutonium in the player's own currency there, so no dollar
+  // figure may appear.
+  it("shows no dollar value inside the Android app", async () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+      shell: { platform: "android" },
+    };
+    try {
+      installTranslations();
+      await createCard();
+      card!.resolved = {
+        ...red,
+        cosmetic: {
+          ...red.cosmetic!,
+          artist: "Test Artist",
+          priceHard: 100,
+        } as never,
+      };
+      await card!.updateComplete;
+
+      const info = card!.querySelector("[data-cosmetic-info]")?.textContent;
+      expect(info).toContain("Artist: Test Artist");
+      expect(info).not.toContain("Value:");
+    } finally {
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+    }
   });
 
   it("shows the ad-free entitlement for purchasable cosmetics", async () => {
@@ -399,6 +436,15 @@ describe("CosmeticCard", () => {
     expect(card!.querySelectorAll("[data-variant-key]")).toHaveLength(0);
   });
 
+  it("leaves out the name when controlled off", async () => {
+    await createCard();
+    expect(card!.querySelector("[data-cosmetic-name]")).not.toBeNull();
+    card!.showName = false;
+    await card!.updateComplete;
+
+    expect(card!.querySelector("[data-cosmetic-name]")).toBeNull();
+  });
+
   it("gives swatches touch-sized buttons with explicit selection state", async () => {
     await createCard();
     card!.variants = [red, blue];
@@ -490,5 +536,341 @@ describe("CosmeticCard", () => {
     // ...but stay under the legendary sparkles, which sit at the card corners
     // where the badge is and are meant to read as the topmost layer.
     expect(badgeZ).toBeLessThan(ruleZ("data-cosmetic-sparkle"));
+  });
+
+  describe("Steam exclusive badge", () => {
+    const BADGE = "[data-cosmetic-steam-exclusive]";
+    const skin = (steamExclusive?: boolean): ResolvedCosmetic => ({
+      type: "skin",
+      cosmetic: {
+        name: "moon",
+        url: "/skins/moon.png",
+        product: null,
+        rarity: "epic",
+        ...(steamExclusive === undefined ? {} : { steamExclusive }),
+      } as never,
+      colorPalette: null,
+      relationship: "owned",
+      key: "skin:moon",
+    });
+    const pattern = (palette: "red" | "blue"): ResolvedCosmetic => ({
+      ...red,
+      cosmetic: {
+        ...(red.cosmetic as object),
+        colorPalettes: [
+          { name: "red", isArchived: false, steamExclusive: true },
+          { name: "blue", isArchived: false },
+        ],
+      } as never,
+      colorPalette: (palette === "red" ? red : blue).colorPalette,
+      key: `pattern:stripes:${palette}`,
+    });
+
+    async function show(resolved: ResolvedCosmetic) {
+      installTranslations();
+      await createCard();
+      card!.resolved = resolved;
+      await card!.updateComplete;
+    }
+
+    it("shows the badge on a skin marked steamExclusive", async () => {
+      await show(skin(true));
+      expect(card!.querySelector(BADGE)).toBeTruthy();
+    });
+
+    it("hides it on an unmarked skin", async () => {
+      await show(skin());
+      expect(card!.querySelector(BADGE)).toBeNull();
+    });
+
+    it("shows it only on the granted palette of a pattern", async () => {
+      await show(pattern("red"));
+      expect(card!.querySelector(BADGE)).toBeTruthy();
+      card!.resolved = pattern("blue");
+      await card!.updateComplete;
+      expect(card!.querySelector(BADGE)).toBeNull();
+    });
+
+    it("is a band across the artwork's top-right corner, like a sale", async () => {
+      await show(skin(true));
+      const corner = card!.querySelector<HTMLElement>(BADGE)!;
+      expect(corner.className).toContain("right-0");
+      expect(corner.className).toContain("top-0");
+      expect(corner.className).toContain("overflow-hidden");
+      expect(corner.className).toContain("pointer-events-none");
+      const band = corner.querySelector<HTMLElement>("span")!;
+      expect(band.className).toContain("rotate-45");
+      expect(band.className).toContain("truncate");
+      expect(band.textContent).toBe("cosmetics.steam_exclusive");
+    });
+
+    it("stays in the corner when the skin is equipped", async () => {
+      await show(skin(true));
+      card!.state = "equipped";
+      await card!.updateComplete;
+      expect(
+        card!.querySelector("[data-cosmetic-equipped='true']"),
+      ).toBeTruthy();
+      const corner = card!.querySelector<HTMLElement>(BADGE)!;
+      expect(corner.className).toContain("top-0");
+      expect(corner.className).not.toContain("bottom-");
+    });
+
+    // The Inventory draws its own tiles, and it is where a granted skin is
+    // found: these are owned, not sold, so the Store never shows them.
+    it("is on the Inventory's tile for that skin", async () => {
+      installTranslations();
+      const tile = document.createElement(
+        "inventory-item-tile",
+      ) as InventoryItemTile;
+      tile.resolved = skin(true);
+      document.body.appendChild(tile);
+      await tile.updateComplete;
+
+      expect(tile.querySelector(`[data-tile-main] ${BADGE}`)).toBeTruthy();
+      tile.resolved = skin();
+      await tile.updateComplete;
+      expect(tile.querySelector(BADGE)).toBeNull();
+      tile.remove();
+    });
+  });
+
+  describe("subscription perks tooltip", () => {
+    const tier = (requiresSteamLicence: boolean): ResolvedCosmetic => ({
+      type: "subscription",
+      cosmetic: {
+        name: requiresSteamLicence ? "steam_plus" : "gold",
+        description: "",
+        priceMonthly: 499,
+        dailySoftCurrency: 0,
+        dailyHardCurrency: 10,
+        hardCurrencySignupBonus: 250,
+        canCreatePublicLobbies: true,
+        requiresSteamLicence,
+        product: null,
+        rarity: "epic",
+      } as never,
+      colorPalette: null,
+      relationship: "purchasable",
+      key: requiresSteamLicence
+        ? "subscription:steam_plus"
+        : "subscription:gold",
+    });
+
+    async function perksOf(resolved: ResolvedCosmetic) {
+      card = document.createElement("cosmetic-card") as CosmeticCard;
+      card.resolved = resolved;
+      document.body.appendChild(card);
+      await card.updateComplete;
+      const info = card.querySelector("cosmetic-info") as HTMLElement & {
+        perks: { label: string }[];
+      };
+      return info.perks.map((perk) => perk.label);
+    }
+
+    it("lists the verified name and public lobbies for a web tier", async () => {
+      installTranslations();
+      expect(await perksOf(tier(false))).toEqual([
+        "Verified username",
+        "cosmetics.public_lobbies",
+      ]);
+    });
+
+    it("lists neither for a tier the Steam licence already covers", async () => {
+      installTranslations();
+      expect(await perksOf(tier(true))).toEqual([]);
+    });
+  });
+
+  it("hands its preview the size it is given", async () => {
+    await createCard();
+    const preview = () =>
+      card!.querySelector("cosmetic-preview") as HTMLElement & {
+        size: string;
+      };
+    expect(preview().size).toBe("card");
+    card!.previewSize = "detail";
+    await card!.updateComplete;
+    expect(preview().size).toBe("detail");
+  });
+
+  describe("New badge", () => {
+    async function createWith(
+      cosmetic: Record<string, unknown>,
+      relationship: ResolvedCosmetic["relationship"] = "purchasable",
+      // null leaves the property at its default.
+      showNewBadge: boolean | null = true,
+    ) {
+      card = document.createElement("cosmetic-card") as CosmeticCard;
+      if (showNewBadge !== null) card.showNewBadge = showNewBadge;
+      card.resolved = {
+        ...red,
+        relationship,
+        cosmetic: { ...(red.cosmetic as object), ...cosmetic } as never,
+      };
+      document.body.appendChild(card);
+      await card.updateComplete;
+      return card;
+    }
+    const inAWeek = () => new Date(Date.now() + 7 * 86_400_000).toISOString();
+
+    it("marks a new item the player can buy", async () => {
+      installTranslations();
+      const c = await createWith({ priceHard: 100, newUntil: inAWeek() });
+      expect(c.querySelector("[data-cosmetic-new]")?.textContent?.trim()).toBe(
+        "New",
+      );
+    });
+
+    it("shows only where the store asks for it (not the post-game offer)", async () => {
+      const c = await createWith(
+        { priceHard: 100, newUntil: inAWeek() },
+        "purchasable",
+        // Left unset: off is the default.
+        null,
+      );
+      expect(c.querySelector("[data-cosmetic-new]")).toBeNull();
+    });
+
+    it("doesn't mark an owned item or one no longer new", async () => {
+      let c = await createWith({ newUntil: inAWeek() }, "owned");
+      expect(c.querySelector("[data-cosmetic-new]")).toBeNull();
+      c.remove();
+      c = await createWith({
+        priceHard: 100,
+        newUntil: new Date(Date.now() - 1000).toISOString(),
+      });
+      expect(c.querySelector("[data-cosmetic-new]")).toBeNull();
+    });
+
+    it("reads an unparseable newUntil as not new", () => {
+      expect(newUntilMs({ newUntil: "soon" })).toBeNull();
+      expect(isNew({ newUntil: "soon" })).toBe(false);
+    });
+
+    it("is a gold band across the artwork's top-right corner", async () => {
+      installTranslations();
+      const c = await createWith({ priceHard: 100, newUntil: inAWeek() });
+      const corner = c.querySelector<HTMLElement>("[data-cosmetic-new]")!;
+      // Alone, it takes the sale band's place: the outer band.
+      expect(corner.dataset.cosmeticNew).toBe("outer");
+      expect(corner.className).toContain("right-0");
+      expect(corner.className).toContain("top-0");
+      expect(corner.className).toContain("overflow-hidden");
+      const band = corner.firstElementChild as HTMLElement;
+      expect(band.className).toContain("rotate-45");
+      expect(band.className).not.toContain("-rotate-45");
+      expect(band.className).toContain("bg-cyber-yellow");
+      expect(band.textContent?.trim()).toBe("New");
+    });
+
+    it("leaves the top-left corner to the details button", async () => {
+      installTranslations();
+      const c = await createWith({ priceHard: 100, newUntil: inAWeek() });
+      c.interactive = true;
+      await c.updateComplete;
+      expect(c.querySelector("[data-cosmetic-new]")!.className).not.toContain(
+        "left-0",
+      );
+      const info = c.querySelector<HTMLElement>("[data-cosmetic-info]")!;
+      expect(info.className).toContain("top-2");
+      expect(info.className).toContain("justify-start");
+      // The preview button keeps its own corner.
+      const eye = c.querySelector<HTMLElement>(
+        "[data-cosmetic-preview-bubble]",
+      )!;
+      expect(eye.className).toContain("right-2");
+      expect(eye.className).toContain("bottom-2");
+    });
+
+    it("stacks under a sale's band, in the same corner", async () => {
+      installTranslations();
+      const c = await createWith({
+        priceHard: 75,
+        listPriceHard: 100,
+        promotion: {
+          id: "1",
+          name: "Sale",
+          percentOff: 25,
+          endsAt: inAWeek(),
+        },
+        newUntil: inAWeek(),
+      });
+      const sale = c.querySelector<HTMLElement>("[data-cosmetic-sale]")!;
+      const corner = c.querySelector<HTMLElement>("[data-cosmetic-new]")!;
+      expect(sale).toBeTruthy();
+      // The discount keeps the outer band; New sits inside it.
+      expect(corner.dataset.cosmeticNew).toBe("inner");
+      expect(corner.className).toContain("right-0");
+      expect(corner.className).toContain("top-0");
+    });
+
+    it("shrinks its bands and trims padding when compact", async () => {
+      installTranslations();
+      const c = await createWith({
+        priceHard: 75,
+        listPriceHard: 100,
+        promotion: {
+          id: "1",
+          name: "Sale",
+          percentOff: 25,
+          endsAt: inAWeek(),
+        },
+        newUntil: inAWeek(),
+      });
+      const classes = () =>
+        [
+          ...c.querySelectorAll<HTMLElement>(
+            "[data-cosmetic-sale], [data-cosmetic-sale] *, [data-cosmetic-new], [data-cosmetic-new] *",
+          ),
+        ].map((el) => el.className);
+      expect(classes().some((cls) => cls.includes("sm:"))).toBe(true);
+      expect(c.querySelector("[data-cosmetic-name]")!.className).toContain(
+        "text-sm",
+      );
+      c.compact = true;
+      await c.updateComplete;
+      expect(classes()).toHaveLength(4);
+      expect(classes().some((cls) => cls.includes("sm:"))).toBe(false);
+      expect(
+        c.querySelector<HTMLElement>("[data-cosmetic-sale]")!.className,
+      ).toContain("h-12 w-12");
+      expect(c.querySelector("[data-cosmetic-name]")!.className).toContain(
+        "text-xs",
+      );
+      expect(c.querySelector("[data-cosmetic-main]")!.className).toContain(
+        "px-2",
+      );
+    });
+  });
+
+  it("keeps a tile's Leaving foot below its name and swatches, never over them", async () => {
+    installTranslations();
+    card = document.createElement("cosmetic-card") as CosmeticCard;
+    card.tile = true;
+    card.showLeavingFoot = true;
+    card.resolved = {
+      ...red,
+      relationship: "purchasable",
+      cosmetic: {
+        ...(red.cosmetic as object),
+        priceHard: 100,
+        availability: "limited",
+        availableUntil: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+        leavingSoonFrom: new Date(Date.now() - 60_000).toISOString(),
+      } as never,
+    };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    const bottom = card.querySelector("[data-cosmetic-tile-bottom]")!;
+    expect(bottom).toBeTruthy();
+    const label = bottom.querySelector("[data-cosmetic-tile-label]")!;
+    const foot = bottom.querySelector("[data-cosmetic-leaving]")!;
+    expect(label.querySelector("[data-cosmetic-name]")).toBeTruthy();
+    // One strip: the label, then the foot beneath it, neither laid over
+    // the other.
+    expect([...bottom.children]).toEqual([label, foot]);
+    expect(label.className).not.toContain("absolute");
+    expect(foot.className).not.toContain("absolute");
   });
 });

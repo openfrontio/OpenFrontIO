@@ -6,6 +6,12 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
   logOut: vi.fn(async () => true),
 }));
 
+const tracked = vi.hoisted(() => [] as unknown[]);
+vi.mock("../../src/client/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Analytics")>()),
+  analytics: () => ({ track: (e: unknown) => tracked.push(e) }),
+}));
+
 import {
   purchaseCosmeticPack,
   purchaseWithCurrency,
@@ -49,6 +55,7 @@ beforeEach(() => {
     serverHost: "main.openfront.dev",
   };
   ClientEnv.reset();
+  tracked.length = 0;
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -89,6 +96,45 @@ describe("purchaseCosmeticPack", () => {
         flareNames: ["pattern:camo", "flag:pirate"],
       },
     });
+  });
+
+  it("sends the placement when given and omits the key otherwise", async () => {
+    const ok = {
+      packName: "starter",
+      currencyType: "hard",
+      amount: "250",
+      flareNames: [],
+    };
+    respond(200, ok);
+    await purchaseCosmeticPack("starter", { kind: "flash" });
+    expect(
+      JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body)),
+    ).toEqual({ packName: "starter", placement: { kind: "flash" } });
+
+    respond(200, ok);
+    await purchaseCosmeticPack("starter");
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[1][1] as RequestInit).body),
+    );
+    expect("placement" in body).toBe(false);
+  });
+
+  it("purchaseWithCurrency sends the placement when given and omits the key otherwise", async () => {
+    respond(200, { cosmeticType: "pattern" });
+    await purchaseWithCurrency("pattern", "stripes", "hard", undefined, {
+      kind: "post_game",
+    });
+    const first = JSON.parse(
+      String((fetchMock.mock.calls[0][1] as RequestInit).body),
+    );
+    expect(first.placement).toEqual({ kind: "post_game" });
+
+    respond(200, { cosmeticType: "pattern" });
+    await purchaseWithCurrency("pattern", "stripes", "hard");
+    const second = JSON.parse(
+      String((fetchMock.mock.calls[1][1] as RequestInit).body),
+    );
+    expect("placement" in second).toBe(false);
   });
 
   it("maps the player-facing 400 reasons", async () => {
@@ -181,6 +227,26 @@ describe("purchaseCosmeticPack", () => {
     });
   });
 
+  it("reports a not_available 409 as not available, not already owned", async () => {
+    respond(409, {
+      error: "Conflict",
+      reason: "not_available",
+      code: "season_over",
+      availability: "season",
+    });
+    expect(await purchaseCosmeticPack("starter")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "season_over",
+    });
+    respond(409, { error: "Conflict", reason: "not_available", code: null });
+    expect(await purchaseCosmeticPack("starter")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "",
+    });
+  });
+
   it("fails closed on server errors, bad payloads, and network errors", async () => {
     respond(500, { reason: "Pack item is missing its flare" });
     expect(await purchaseCosmeticPack("starter")).toEqual({
@@ -224,7 +290,18 @@ describe("purchaseWithCurrency", () => {
       cosmeticName: "pirate",
       currencyType: "hard",
     });
-    expect(result).toEqual({ ok: true });
+    // What was charged, so the caller can tell a changed price from the
+    // one it showed.
+    expect(result).toEqual({ ok: true, amount: 100 });
+  });
+
+  it("still reports success when the body carries no amount", async () => {
+    respond(200, {});
+
+    expect(await purchaseWithCurrency("flag", "pirate", "hard")).toEqual({
+      ok: true,
+      amount: undefined,
+    });
   });
 
   it("reports the debt and its amount", async () => {
@@ -275,15 +352,12 @@ describe("purchaseWithCurrency", () => {
       ok: false,
       code: "already_owned",
     });
-    // The body is never read: a regression that calls response.json() and
-    // discards the result would leave bodyUsed true and fail here, which no
-    // assertion on the returned value could catch.
-    expect(response.bodyUsed).toBe(false);
-    // Not an error condition: on main this fell into the !response.ok branch
-    // and logged the status. Nothing is read from the body, so nothing from
-    // it can reach a log line.
+    // The body is read only to tell this from a price_changed refusal, and
+    // none of it reaches a log line. Not an error condition: on main this
+    // fell into the !response.ok branch and logged the status.
     expect(console.error).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
+    expectNoConsoleCallContains("CANARY-a1b2");
     // One request: guards against a retry loop creeping back in.
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -340,5 +414,67 @@ describe("purchaseWithCurrency", () => {
       ok: false,
       code: "failed",
     });
+  });
+});
+
+describe("checkout analytics", () => {
+  const placement = { kind: "tab", tab: "cosmetics" } as const;
+
+  it("tracks an item under the catalog key it is given, a palette under its pattern", async () => {
+    respond(200, { amount: "300" });
+    await purchaseWithCurrency(
+      "effect",
+      "spectrum",
+      "hard",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "effect:transportShipTrail:spectrum",
+    );
+    respond(200, { amount: "300" });
+    await purchaseWithCurrency(
+      "pattern",
+      "stripes",
+      "hard",
+      "red",
+      undefined,
+      undefined,
+      undefined,
+      "pattern:stripes:red",
+    );
+    expect(
+      tracked.flatMap((e) =>
+        (e as { event: string }).event === "checkout_start"
+          ? [(e as { item: string }).item]
+          : [],
+      ),
+    ).toEqual(["effect:transportShipTrail:spectrum", "pattern:stripes"]);
+  });
+
+  it("tracks a currency purchase's start and how it ended", async () => {
+    respond(200, { amount: "300" });
+    await purchaseWithCurrency("flag", "pirate", "soft", undefined, placement, {
+      expectedAmount: 300,
+    });
+    respond(500, {});
+    await purchaseCosmeticPack("starter", placement);
+    expect(tracked).toEqual([
+      {
+        event: "checkout_start",
+        item: "flag:pirate",
+        placement,
+        price: 300,
+        currency: "caps",
+      },
+      { event: "checkout_end", outcome: "paid" },
+      {
+        event: "checkout_start",
+        item: "cosmeticPack:starter",
+        placement,
+        currency: "plutonium",
+      },
+      { event: "checkout_end", outcome: "failed" },
+    ]);
   });
 });

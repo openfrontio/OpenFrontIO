@@ -1,6 +1,6 @@
+import { GameType } from "@openfront/engine-api/game/GameTypes";
+import { GameConfigPatch, Intent } from "@openfront/engine-api/Schemas";
 import { describe, expect, it } from "vitest";
-import { GameType } from "../../src/core/game/Game";
-import { GameConfig, Intent } from "../../src/core/Schemas";
 import {
   authorizeIntent,
   IntentActor,
@@ -28,18 +28,25 @@ const bot = actor({ isAdmin: true, isAdminBot: true });
 const lobby = (over: Partial<IntentGameState> = {}): IntentGameState => ({
   isPublic: false,
   isListed: false,
+  isQueued: false,
   hasStarted: false,
+  crowdControl: false,
   ...over,
 });
 
 const kick: Intent = { type: "kick_player", targetClientID: cid("p2") };
-const config = (c: Partial<GameConfig>): Intent => ({
+const config = (c: GameConfigPatch): Intent => ({
   type: "update_game_config",
   config: c,
 });
 const timer: Intent = { type: "toggle_game_start_timer" };
 const pause: Intent = { type: "toggle_pause", paused: true };
 const spawn: Intent = { type: "spawn", tile: 1 };
+const scenario: Intent = { type: "set_lobby_scenario", scenario: null };
+const customMap: Intent = { type: "set_lobby_map", customMap: null };
+const crowd: Intent = { type: "crowd_control", effect: "plague", seed: 1 };
+const ccGame = (over: Partial<IntentGameState> = {}) =>
+  lobby({ crowdControl: true, hasStarted: true, ...over });
 
 describe("authorizeIntent", () => {
   it.each<[string, Intent, IntentActor, IntentGameState, number | null]>([
@@ -126,16 +133,44 @@ describe("authorizeIntent", () => {
       409,
     ],
     [
-      "config without cheats in a listed lobby",
+      "config by the host in a listed lobby",
       config({ bots: 1 }),
       host,
       lobby({ isListed: true }),
+      409,
+    ],
+    [
+      "config by the bot in a listed lobby",
+      config({ bots: 1 }),
+      bot,
+      lobby({ isListed: true }),
       null,
+    ],
+    [
+      "config enabling host cheats in a bot's listed lobby",
+      config({ hostCheats: { infiniteGold: true } }),
+      bot,
+      lobby({ isListed: true }),
+      409,
     ],
 
     ["start timer by a player", timer, player, lobby(), 403],
     ["start timer by the host", timer, host, lobby(), null],
     ["start timer by the bot", timer, bot, lobby(), null],
+    [
+      "start timer by the host in a queued lobby",
+      timer,
+      host,
+      lobby({ isListed: true, isQueued: true }),
+      409,
+    ],
+    [
+      "start timer by the bot in a queued lobby",
+      timer,
+      bot,
+      lobby({ isListed: true, isQueued: true }),
+      null,
+    ],
     [
       "start timer on a public game",
       timer,
@@ -169,6 +204,58 @@ describe("authorizeIntent", () => {
     ],
     ["pause before the start", pause, host, lobby(), 409],
 
+    ["scenario by a player", scenario, player, lobby(), 403],
+    ["scenario by an admin who is not the host", scenario, admin, lobby(), 403],
+    ["scenario by the host", scenario, host, lobby(), null],
+    // A bot lobby has no host to pick a scenario.
+    ["scenario by the bot", scenario, bot, lobby(), 403],
+    [
+      "scenario on a public game",
+      scenario,
+      host,
+      lobby({ isPublic: true }),
+      403,
+    ],
+    [
+      "scenario after the start",
+      scenario,
+      host,
+      lobby({ hasStarted: true }),
+      409,
+    ],
+    [
+      "scenario in a listed lobby",
+      scenario,
+      host,
+      lobby({ isListed: true }),
+      409,
+    ],
+
+    ["custom map by a player", customMap, player, lobby(), 403],
+    ["custom map by the host", customMap, host, lobby(), null],
+    ["custom map by the bot", customMap, bot, lobby(), 403],
+    [
+      "custom map on a public game",
+      customMap,
+      host,
+      lobby({ isPublic: true }),
+      403,
+    ],
+    [
+      "custom map after the start",
+      customMap,
+      host,
+      lobby({ hasStarted: true }),
+      409,
+    ],
+    [
+      "custom map in a listed lobby",
+      customMap,
+      host,
+      lobby({ isListed: true }),
+      409,
+    ],
+
     ["gameplay by a player", spawn, player, lobby(), null],
     [
       "gameplay by a player in a public game",
@@ -179,6 +266,31 @@ describe("authorizeIntent", () => {
     ],
     ["gameplay by an admin", spawn, admin, lobby(), null],
     ["gameplay by the bot", spawn, bot, lobby(), 400],
+
+    ["crowd control in an opted-in lobby", crowd, player, ccGame(), null],
+    ["crowd control without opting in", crowd, player, lobby(), 403],
+    [
+      "crowd control in a public game",
+      crowd,
+      player,
+      ccGame({ isPublic: true }),
+      403,
+    ],
+    [
+      "crowd control in a listed lobby",
+      crowd,
+      player,
+      ccGame({ isListed: true }),
+      403,
+    ],
+    ["crowd control from the bot", crowd, bot, ccGame(), 400],
+    [
+      "enabling crowd control on a listed lobby",
+      config({ crowdControl: true }),
+      bot,
+      lobby({ isListed: true }),
+      409,
+    ],
   ])("%s", (_name, intent, who, game, status) => {
     const outcome = authorizeIntent(intent, who, game);
     if (status === null) {

@@ -43,6 +43,19 @@ describe("LangSelector applyTranslation", () => {
     expect(warn).toHaveBeenCalledWith("Translation key not found: test.bogus");
     expect(document.title).toBe("OpenFront");
   });
+
+  it("re-renders the homepage booster cards", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const card = document.createElement("home-xp-booster");
+    const requestUpdate = vi.fn();
+    Object.assign(card, { requestUpdate });
+    document.body.appendChild(card);
+    const selector = makeSelector({ "main.title": "OpenFront" });
+
+    (selector as unknown as { applyTranslation(): void }).applyTranslation();
+
+    expect(requestUpdate).toHaveBeenCalled();
+  });
 });
 
 describe("LangSelector translateText", () => {
@@ -88,5 +101,81 @@ describe("LangSelector language loading", () => {
     expect(selector.translations).toEqual({ "main.title": "Titre" });
     // The array value is dropped, not flattened.
     expect(warn).toHaveBeenCalledWith("Unknown type", "object", [1, 2]);
+  });
+
+  it("populates defaultTranslations synchronously before async locale fetch resolves", async () => {
+    let resolveFetch!: (value: unknown) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          }),
+      ),
+    );
+    localStorage.setItem("lang", "fr");
+    const selector = new LangSelector();
+    const initPromise = (
+      selector as unknown as { initializeLanguage(): Promise<void> }
+    ).initializeLanguage();
+
+    // Before the network fetch for fr.json resolves, English fallback is already live
+    // and currentLang remains "en" until the target locale finishes loading.
+    expect(selector.currentLang).toBe("en");
+    expect(
+      selector.translateText("store.sale_percent_off", { percent: 25 }),
+    ).toBe("-25%");
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({ store: { sale_percent_off: "-{percent}% FR" } }),
+    });
+    await initPromise;
+    localStorage.removeItem("lang");
+
+    expect(selector.currentLang).toBe("fr");
+    expect(
+      selector.translateText("store.sale_percent_off", { percent: 25 }),
+    ).toBe("-25% FR");
+  });
+
+  it("ignores stale initializeLanguage results if changeLanguage runs first", async () => {
+    let resolveInitFetch!: (value: unknown) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.includes("fr.json")) {
+          return new Promise((resolve) => {
+            resolveInitFetch = resolve;
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ store: { sale_percent_off: "-{percent}% ES" } }),
+        });
+      }),
+    );
+    localStorage.setItem("lang", "fr");
+    const selector = new LangSelector();
+    const initPromise = (
+      selector as unknown as { initializeLanguage(): Promise<void> }
+    ).initializeLanguage();
+
+    await (
+      selector as unknown as { changeLanguage(lang: string): Promise<void> }
+    ).changeLanguage("es");
+
+    resolveInitFetch({
+      ok: true,
+      json: async () => ({ store: { sale_percent_off: "-{percent}% FR" } }),
+    });
+    await initPromise;
+    localStorage.removeItem("lang");
+
+    expect(selector.currentLang).toBe("es");
+    expect(
+      selector.translateText("store.sale_percent_off", { percent: 25 }),
+    ).toBe("-25% ES");
   });
 });

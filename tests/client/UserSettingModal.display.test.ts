@@ -1,5 +1,9 @@
+import IntlMessageFormat from "intl-messageformat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import en from "../../resources/lang/en.json";
+
+import type { OModal } from "../../src/client/components/baseComponents/Modal";
 import {
   DISPLAY_SETTLE_TIMEOUT_MS,
   type DesktopDisplayPrefsPatch,
@@ -135,6 +139,10 @@ function monitorSelect(el: TestModal): HTMLSelectElement | null {
   return el.querySelector("#display-monitor-select select");
 }
 
+function scaleSelect(el: TestModal): HTMLSelectElement | null {
+  return el.querySelector("#display-ui-scale-select select");
+}
+
 function choose(select: HTMLSelectElement, value: string): void {
   select.value = value;
   select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -212,10 +220,11 @@ describe("Keybinds tab on touch devices", () => {
   beforeEach(resetDom);
 
   afterEach(() => {
+    delete (window as any).__hasKeyboard;
     vi.restoreAllMocks();
   });
 
-  it("is present with a fine pointer", async () => {
+  it("is present on a non-touch device", async () => {
     vi.spyOn(Platform, "isTouch", "get").mockReturnValue(false);
     const el = await mount();
     expect(tabKeys(el)).toContain("keybinds");
@@ -225,6 +234,36 @@ describe("Keybinds tab on touch devices", () => {
     vi.spyOn(Platform, "isTouch", "get").mockReturnValue(true);
     const el = await mount();
     expect(tabKeys(el)).not.toContain("keybinds");
+  });
+
+  it("is present on a touch device when a keyboard is detected", async () => {
+    vi.spyOn(Platform, "isTouch", "get").mockReturnValue(true);
+    vi.spyOn(Platform, "hasKeyboard", "get").mockReturnValue(true);
+    const el = await mount();
+    expect(tabKeys(el)).toContain("keybinds");
+  });
+
+  it("shows keybinds tab when a key is pressed while open on touch", async () => {
+    vi.spyOn(Platform, "isTouch", "get").mockReturnValue(true);
+    delete (window as any).__hasKeyboard;
+    const el = await mount();
+    el.open();
+    await flush(el);
+    const oModal = el.querySelector<OModal>("o-modal");
+    await oModal?.updateComplete;
+    expect(
+      oModal?.shadowRoot?.querySelector(
+        'button[role="tab"][data-key="keybinds"]',
+      ),
+    ).toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+    await flush(el);
+    await oModal?.updateComplete;
+    expect(
+      oModal?.shadowRoot?.querySelector(
+        'button[role="tab"][data-key="keybinds"]',
+      ),
+    ).not.toBeNull();
   });
 
   // Removed from the list, not merely hidden -- so a deep link or a bookmark
@@ -240,7 +279,12 @@ describe("Keybinds tab on touch devices", () => {
   it("leaves the order of the remaining tabs alone", async () => {
     vi.spyOn(Platform, "isTouch", "get").mockReturnValue(true);
     const el = await mount();
-    expect(tabKeys(el)).toEqual(["gameplay", "graphics", "audio"]);
+    expect(tabKeys(el)).toEqual([
+      "gameplay",
+      "graphics",
+      "audio",
+      "crowd_control",
+    ]);
   });
 
   // The Display tab is orthogonal: a touch device with a desktop shell is not
@@ -249,7 +293,13 @@ describe("Keybinds tab on touch devices", () => {
     vi.spyOn(Platform, "isTouch", "get").mockReturnValue(true);
     fakeBridge().install();
     const el = await mount();
-    expect(tabKeys(el)).toEqual(["gameplay", "graphics", "display", "audio"]);
+    expect(tabKeys(el)).toEqual([
+      "gameplay",
+      "graphics",
+      "display",
+      "audio",
+      "crowd_control",
+    ]);
   });
 });
 
@@ -666,6 +716,115 @@ describe("Display tab writes", () => {
     vi.advanceTimersByTime(DISPLAY_SETTLE_TIMEOUT_MS);
     await flush(el);
     expect(fake.bridge.getPrefs).toHaveBeenCalledTimes(readsSoFar);
+  });
+});
+
+describe("Display tab UI scale", () => {
+  beforeEach(resetDom);
+
+  afterEach(() => {
+    window.openfrontDesktop = undefined;
+  });
+
+  const scaled = (uiScale: number) =>
+    snapshot({ prefs: { mode: "borderless", displayId: null, uiScale } });
+
+  it("is hidden on a shell whose prefs carry no uiScale", async () => {
+    fakeBridge().install();
+    const el = await mount();
+    el.open({ tab: "display" });
+    await flush(el);
+    expect(modeSelect(el)).not.toBeNull();
+    expect(scaleSelect(el)).toBeNull();
+  });
+
+  it("shows the stored scale", async () => {
+    fakeBridge(scaled(1.25)).install();
+    const el = await mount();
+    el.open({ tab: "display" });
+    await flush(el);
+    expect(scaleSelect(el)?.value).toBe("1.25");
+  });
+
+  it("keeps a stored scale that is not one of the presets selectable", async () => {
+    fakeBridge(scaled(1.05)).install();
+    const el = await mount();
+    el.open({ tab: "display" });
+    await flush(el);
+    const values = [...(scaleSelect(el)?.options ?? [])].map((o) => o.value);
+    expect(values).toContain("1.05");
+    expect(scaleSelect(el)?.value).toBe("1.05");
+  });
+
+  it("sends a uiScale patch and re-renders from what the shell reports", async () => {
+    const fake = fakeBridge(scaled(1));
+    fake.install();
+    const el = await mount();
+    el.open({ tab: "display" });
+    await flush(el);
+
+    choose(scaleSelect(el)!, "1.5");
+    await flush(el);
+    expect(fake.bridge.setPrefs).toHaveBeenCalledWith({ uiScale: 1.5 });
+    expect(scaleSelect(el)?.disabled).toBe(true);
+
+    fake.settle(scaled(1.5));
+    await flush(el);
+    expect(scaleSelect(el)?.value).toBe("1.5");
+    expect(scaleSelect(el)?.disabled).toBe(false);
+  });
+
+  it("snaps back to the shell's value when the change is refused", async () => {
+    const fake = fakeBridge(scaled(1));
+    fake.install();
+    const el = await mount();
+    el.open({ tab: "display" });
+    await flush(el);
+
+    choose(scaleSelect(el)!, "1.25");
+    await flush(el);
+    fake.settle(scaled(1));
+    await flush(el);
+    expect(scaleSelect(el)?.value).toBe("1");
+  });
+
+  it("formats the en.json option label as a percentage", () => {
+    const format = new IntlMessageFormat(
+      en.user_setting.display_ui_scale_option,
+      "en",
+    );
+    expect(format.format({ scale: 1.25 })).toBe("125%");
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    "ignores a snapshot whose uiScale is %s",
+    async (uiScale) => {
+      const fake = fakeBridge(scaled(1.25));
+      fake.install();
+      const el = await mount();
+      el.open({ tab: "display" });
+      await flush(el);
+
+      fake.push(scaled(uiScale));
+      await flush(el);
+      expect(scaleSelect(el)?.value).toBe("1.25");
+    },
+  );
+
+  it("ignores a snapshot whose uiScale is not a number", async () => {
+    const fake = fakeBridge(scaled(1.25));
+    fake.install();
+    const el = await mount();
+    el.open({ tab: "display" });
+    await flush(el);
+
+    fake.push({
+      ...scaled(1),
+      prefs: { mode: "windowed", displayId: null, uiScale: "big" },
+    } as unknown as DesktopDisplaySnapshot);
+    await flush(el);
+    expect(modeSelect(el)?.value).toBe("borderless");
+    expect(scaleSelect(el)?.value).toBe("1.25");
   });
 });
 

@@ -9,6 +9,13 @@ vi.mock("../../src/client/Api", () => ({
   purchaseWithCurrency: vi.fn(),
 }));
 
+vi.mock("../../src/client/CheckoutTracking", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/CheckoutTracking")
+  >()),
+  trackCheckoutEnd: vi.fn(),
+}));
+
 vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(async () => true),
   showInGameConfirm: vi.fn(async () => true),
@@ -20,6 +27,7 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
 }));
 
 import { invalidateUserMe } from "../../src/client/Api";
+import { trackCheckoutEnd } from "../../src/client/CheckoutTracking";
 import { handlePurchaseReturn } from "../../src/client/Cosmetics";
 
 const actions = {
@@ -162,5 +170,21 @@ describe("handlePurchaseReturn: success", () => {
   it("still opens the token-login flow when the return carries one", () => {
     ret("status=true&cosmetic=camo&login-token=abc");
     expect(actions.openTokenLogin).toHaveBeenCalledWith("abc");
+  });
+});
+
+describe("handlePurchaseReturn: checkout_end", () => {
+  it.each([
+    ["status=true&type=currency_pack", "paid"],
+    ["status=false&type=currency_pack", "cancelled"],
+    ["status=pending&type=currency_pack", undefined],
+  ])("%s ends the checkout as %s", (query, outcome) => {
+    ret(query);
+    expect(trackCheckoutEnd).toHaveBeenCalledExactlyOnceWith(outcome);
+  });
+
+  it("not for the in-page card form's reload, which ended on its page", () => {
+    ret("status=true&type=currency_pack&resume=1");
+    expect(trackCheckoutEnd).not.toHaveBeenCalled();
   });
 });

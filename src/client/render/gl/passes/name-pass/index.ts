@@ -16,7 +16,7 @@
  *   - types          — shared interfaces + constants
  */
 
-import type { Config } from "../../../../../core/configuration/Config";
+import type { Config } from "@openfront/engine-lib/configuration/Config";
 import type {
   NameEntry,
   PlayerState,
@@ -28,7 +28,7 @@ import { PlayerTypeEnum } from "../../../types";
 import type { RenderSettings } from "../../RenderSettings";
 import { createFullscreenQuad } from "../../utils/GlUtils";
 
-import { renderTroops } from "../../../../Utils";
+import { renderTroops } from "@openfront/engine-lib/Format";
 import type { GlyphTables } from "./AtlasData";
 import {
   buildEmojiLookup,
@@ -42,6 +42,7 @@ import {
   buildPlayerDataTex,
   buildStringTex,
   PLAYER_DATA_COLS,
+  resizeDataTexture,
 } from "./DataTextures";
 import { DebugProgram } from "./DebugProgram";
 import { FlagAtlasArray } from "./FlagAtlasArray";
@@ -52,11 +53,14 @@ import { TextProgram } from "./TextProgram";
 import type { PlayerSlot } from "./Types";
 import { LINES_PER_PLAYER, MAX_CHARS } from "./Types";
 
+/** Small IDs are 12-bit (GameImpl caps them at 0xfff), so no game has more. */
+const MAX_NAMEPLATE_PLAYERS = 0x1000;
+
 // Flag quad aspect ratio — must match FLAG_CELL_W / FLAG_CELL_H in FlagAtlasArray.ts.
 const FLAG_ASPECT = 128 / 85;
 
 // Crown cosmetics use square cells (must match the crownAtlas cell size below).
-export const CROWN_CELL = 128;
+const CROWN_CELL = 128;
 
 // Initial unique-crown capacity. Crowns are a rare cosmetic, so start small
 // (32 × 128×128 RGBA8 + mips ≈ 2.8 MB vs ~43 MB at the 512 flag default);
@@ -376,6 +380,13 @@ export class NamePass {
       let nextSlotIndex = 0;
       for (const p of this.playerByID.values()) {
         if (!this.slots.has(p.id)) {
+          // More players than the textures hold (e.g. 1000 tribes plus
+          // nations plus humans): grow them. Past what the GPU allows, the
+          // rest go without a nameplate rather than overflow the buffers.
+          if (nextSlotIndex >= this.maxPlayers) {
+            this.growCapacity(nextSlotIndex + 1);
+            if (nextSlotIndex >= this.maxPlayers) break;
+          }
           const slot: PlayerSlot = {
             index: nextSlotIndex++,
             playerID: p.id,
@@ -440,8 +451,10 @@ export class NamePass {
       const slot = this.slots.get(playerID);
       if (!slot) continue;
 
+      const shouldSnap = snap || slot.tgtScale === 0;
+
       if (
-        !snap &&
+        !shouldSnap &&
         slot.nameLen !== 0 &&
         slot.index % NamePass.UPDATE_SLICES !== phase
       ) {
@@ -480,7 +493,11 @@ export class NamePass {
       // Write troop count string (refreshed per slot every 500ms, staggered by
       // slot index so updates spread across the window instead of bursting).
       const troopBucket = Math.floor((now + (slot.index % 5) * 0.1) / 0.5);
-      if (snap || slot.troopLen === 0 || troopBucket !== slot.lastTroopBucket) {
+      if (
+        shouldSnap ||
+        slot.troopLen === 0 ||
+        troopBucket !== slot.lastTroopBucket
+      ) {
         slot.lastTroopBucket = troopBucket;
         const troops = ps?.troops ?? 0;
         const troopStr = renderTroops(troops);
@@ -498,7 +515,7 @@ export class NamePass {
         entry.y !== slot.tgtY ||
         entry.size !== slot.tgtScale
       ) {
-        if (!snap) {
+        if (!shouldSnap) {
           const elapsed = now - slot.startTime;
           const t = Math.min(
             1 - Math.exp(-this.settings.name.lerpSpeed * elapsed),
@@ -515,6 +532,17 @@ export class NamePass {
         slot.tgtX = entry.x;
         slot.tgtY = entry.y;
         slot.tgtScale = entry.size;
+        slot.startTime = now;
+        dirty = true;
+      } else if (
+        snap &&
+        (slot.srcX !== slot.tgtX ||
+          slot.srcY !== slot.tgtY ||
+          slot.srcScale !== slot.tgtScale)
+      ) {
+        slot.srcX = slot.tgtX;
+        slot.srcY = slot.tgtY;
+        slot.srcScale = slot.tgtScale;
         slot.startTime = now;
         dirty = true;
       }
@@ -603,6 +631,75 @@ export class NamePass {
         this.writePlayerDataRow(slot);
       }
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Capacity
+  // -------------------------------------------------------------------------
+
+  /**
+   * Grow the per-player CPU mirrors and data textures to hold at least
+   * `needed` players (doubling, so a stream of late joiners reallocates
+   * rarely). Capped at the 12-bit small-ID range and at what the tallest
+   * texture (LINES_PER_PLAYER rows per player) may be on this GPU. Rows keep
+   * their slot index, so existing contents are copied as a prefix.
+   */
+  private growCapacity(needed: number): void {
+    const gl = this.gl;
+    const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const limit = Math.min(
+      MAX_NAMEPLATE_PLAYERS,
+      Math.floor(maxTex / LINES_PER_PLAYER),
+    );
+    if (this.maxPlayers >= limit) return;
+    const next = Math.min(limit, Math.max(needed, this.maxPlayers * 2));
+    const textRows = next * LINES_PER_PLAYER;
+
+    const playerData = new Float32Array(PLAYER_DATA_COLS * next * 4);
+    playerData.set(this.cpuPlayerData);
+    this.cpuPlayerData = playerData;
+    const stringData = new Uint8Array(MAX_CHARS * textRows);
+    stringData.set(this.cpuStringData);
+    this.cpuStringData = stringData;
+    const cursorData = new Float32Array(MAX_CHARS * textRows);
+    cursorData.set(this.cpuCursorData);
+    this.cpuCursorData = cursorData;
+
+    resizeDataTexture(
+      gl,
+      this.stringTex,
+      MAX_CHARS,
+      textRows,
+      gl.R8UI,
+      gl.RED_INTEGER,
+      gl.UNSIGNED_BYTE,
+      stringData,
+    );
+    resizeDataTexture(
+      gl,
+      this.cursorTex,
+      MAX_CHARS,
+      textRows,
+      gl.R32F,
+      gl.RED,
+      gl.FLOAT,
+      cursorData,
+    );
+    resizeDataTexture(
+      gl,
+      this.playerDataTex,
+      PLAYER_DATA_COLS,
+      next,
+      gl.RGBA32F,
+      gl.RGBA,
+      gl.FLOAT,
+      playerData,
+    );
+
+    this.maxPlayers = next;
+    this.iconProgram.setMaxPlayers(next);
+    this.statusIconProgram.setMaxPlayers(next);
+    this.debugProgram.setMaxPlayers(next);
   }
 
   // -------------------------------------------------------------------------
@@ -735,16 +832,42 @@ export class NamePass {
   }
 
   /**
-   * Find the player whose name plate (name + troops + flag + emoji/status row)
-   * is under the cursor, so the whole plate can fade as a unit. Mirrors the
-   * lerp + sizing math in name.vert.glsl. Returns the smallID, or 0 for none.
+   * Find the player whose name plate (name + troops + flag + emoji/status row
+   * + verified badge) is under the cursor, so the whole plate can fade as a
+   * unit. Mirrors the lerp + sizing math in name.vert.glsl and
+   * status-icon.vert.glsl. Returns the smallID, or 0 for none.
    */
-  private hitTestNamePlate(now: number): number {
+  private hitTestNamePlate(now: number, cameraMatrix: Float32Array): number {
     const mx = this.mouseWorldX;
     const my = this.mouseWorldY;
     const ns = this.settings.name;
+    // Match the camera-scale calculation in the name shaders.
+    const cameraScale = Math.hypot(cameraMatrix[0], cameraMatrix[3]);
+    // The scale a targeted plate is boosted to (see below).
+    const targetWorldScale = ns.cullThreshold / (this.fontBase * cameraScale);
+    // How far a plate reaches from where it stands, in line heights: up to
+    // its highest row, down past its troops, and sideways past the name to
+    // the flag or the verified badge.
+    const reachUp = Math.max(0.775, ns.emojiRowOffset, ns.statusRowOffset);
+    const reachDown = 1.1 + 0.5 * ns.troopSizeMultiplier;
+    const reachSide = 1.2 * FLAG_ASPECT;
     for (const slot of this.slots.values()) {
       if (!slot.alive) continue;
+      // Plates far from the cursor are passed over at once: wherever its
+      // glide has it this frame, and however large, a plate stays in this
+      // box (one world unit wider, for rounding).
+      let largest = this.nameWorldScale(Math.max(slot.srcScale, slot.tgtScale));
+      if (slot.target) largest = Math.max(largest, targetWorldScale);
+      const largestLineH = this.fontBase * largest;
+      const sideways = slot.nameHalfWidth * largest + largestLineH * reachSide;
+      if (
+        mx < Math.min(slot.srcX, slot.tgtX) - sideways - 1 ||
+        mx > Math.max(slot.srcX, slot.tgtX) + sideways + 1 ||
+        my < Math.min(slot.srcY, slot.tgtY) - largestLineH * reachUp - 1 ||
+        my > Math.max(slot.srcY, slot.tgtY) + largestLineH * reachDown + 1
+      ) {
+        continue;
+      }
       const t = Math.min(
         1 - Math.exp(-ns.lerpSpeed * (now - slot.startTime)),
         1,
@@ -752,15 +875,20 @@ export class NamePass {
       const wx = slot.srcX + (slot.tgtX - slot.srcX) * t;
       const wy = slot.srcY + (slot.tgtY - slot.srcY) * t;
       const ws = slot.srcScale + (slot.tgtScale - slot.srcScale) * t;
-      const baseSize = Math.max(1, Math.floor(ws));
-      const nameSize = Math.max(4, Math.floor(baseSize * ns.nameScaleFactor));
-      const nameScale = Math.min(baseSize * 0.25, ns.nameScaleCap);
-      const lineH = this.fontBase * ((nameSize * nameScale) / this.fontSize);
+      let nameWorldScale = this.nameWorldScale(ws);
+      let lineH = this.fontBase * nameWorldScale;
+      const screenSize = lineH * cameraScale;
+      // The shaders enlarge targeted nameplates to the cull threshold so they
+      // stay visible at any zoom. Apply the same boost to the hit-test bounds.
+      if (slot.target && screenSize < ns.cullThreshold) {
+        const boost = ns.cullThreshold / screenSize;
+        nameWorldScale *= boost;
+        lineH = this.fontBase * nameWorldScale;
+      }
 
-      const halfW =
-        slot.nameHalfWidth * ((nameSize * nameScale) / this.fontSize);
+      const halfW = slot.nameHalfWidth * nameWorldScale;
       let left = wx - halfW;
-      const right = wx + halfW;
+      let right = wx + halfW;
       if (slot.flagLayerIdx >= 0) left -= lineH * 1.2 * FLAG_ASPECT;
 
       // Name line (flag is slightly taller); emoji/status rows sit above it.
@@ -774,11 +902,17 @@ export class NamePass {
         slot.target ||
         slot.embargo ||
         slot.nukeActive ||
-        slot.inDoomsdayClock;
+        slot.inDoomsdayClock ||
+        slot.doomsdayClockDraining ||
+        slot.doomsdayClockDecaying;
       if (slot.emojiAtlasIdx >= 0) {
         top = wy - lineH * ns.emojiRowOffset;
       } else if (hasStatus) {
         top = wy - lineH * ns.statusRowOffset;
+      }
+      if (slot.static.verified === true) {
+        right += lineH * 0.51;
+        top = Math.min(top, wy - lineH * 0.775);
       }
       const bottom = wy + lineH * (1.1 + 0.5 * ns.troopSizeMultiplier);
 
@@ -787,6 +921,18 @@ export class NamePass {
       }
     }
     return 0;
+  }
+
+  /**
+   * A plate's name scale in world units when its player's size is `ws`,
+   * before any target boost. Grows with `ws`. Mirrors name.vert.glsl.
+   */
+  private nameWorldScale(ws: number): number {
+    const ns = this.settings.name;
+    const baseSize = Math.max(1, Math.floor(ws));
+    const nameSize = Math.max(4, Math.floor(baseSize * ns.nameScaleFactor));
+    const nameScale = Math.min(baseSize * 0.25, ns.nameScaleCap);
+    return (nameSize * nameScale) / this.fontSize;
   }
 
   draw(cameraMatrix: Float32Array, ambient: number): void {
@@ -840,7 +986,10 @@ export class NamePass {
       this.playerDataDirty = false;
     }
 
-    const fadeOwnerID = this.hitTestNamePlate(performance.now() / 1000);
+    const fadeOwnerID = this.hitTestNamePlate(
+      performance.now() / 1000,
+      cameraMatrix,
+    );
 
     this.textProgram.draw(
       cameraMatrix,

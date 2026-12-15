@@ -8,8 +8,8 @@
  * passes and stays owned by CosmeticPreviewRenderer.
  */
 
+import { decodePatternData } from "@openfront/shared/PatternDecoder";
 import { base64url } from "jose";
-import { decodePatternData } from "../../../../core/PatternDecoder";
 import { SkinAtlasArray } from "../../gl/passes/SkinAtlasArray";
 import { TerritoryPass } from "../../gl/passes/TerritoryPass";
 import type { RenderSettings } from "../../gl/RenderSettings";
@@ -161,6 +161,11 @@ export class PreviewTerritoryPass {
     } else {
       this.clearPattern();
     }
+  }
+
+  /** Boost one owner's fill, like hovering a player in a match (0: none). */
+  setHighlightOwner(ownerID: number): void {
+    this.pass.setHighlightOwner(ownerID);
   }
 
   /** Team games tint the skin with the player color; FFA shows raw skin colors. */

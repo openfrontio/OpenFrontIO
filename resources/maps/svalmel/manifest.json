@@ -16,7 +16,6 @@
     "num_land_tiles": 248032,
     "width": 850
   },
-  "multiplayer_frequency": 8,
   "name": "Svalmel",
   "nations": [
     {
@@ -45,6 +44,6 @@
       "name": "Nordaustlandet"
     }
   ],
-  "themes": ["europe", "north_america"],
+  "themes": ["europe", "north_america", "jolly"],
   "translation_key": "map.svalmel"
 }

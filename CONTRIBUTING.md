@@ -53,9 +53,10 @@ Using AI tools is fine — but you **MUST** understand the code you are submitti
 
 ### Prerequisites
 
-- **Node.js**: A recent version.
-- **npm**: Version 10.9.2 or higher.
+- **Node.js**: Version 24.15.0 or newer in the Node 24 release line.
+- **npm**: Version 12.1.0 or newer in the npm 12 release line. If Node.js bundled an older version, run `npm install --global --ignore-scripts npm@12.1.0` before installing project dependencies.
 - **Git**: For version control.
+- **Editor**: The project type-checks with TypeScript 7, which has no JavaScript API for editor extensions to drive. In VS Code, install the [TypeScript 7 native preview extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) to get language support for the workspace.
 
 ### Installation
 
@@ -66,10 +67,14 @@ Using AI tools is fine — but you **MUST** understand the code you are submitti
    cd OpenFrontIO
    ```
 3. **Install dependencies**:
+
    > **Important**: Use `npm run inst` instead of `npm install`. This runs `npm ci --ignore-scripts` to ensure a consistent and secure environment.
+
    ```bash
    npm run inst
    ```
+
+   Dependency releases must be at least seven days old. Git, remote URL, local tarball, and directory dependencies are rejected; any security exception requires explicit maintainer review.
 
 ### Running the Game
 
@@ -101,7 +106,7 @@ git checkout -b fix/issue-number-bug-name
 
 ### Coding Standards
 
-We enforce code quality using Oxlint, ESLint, and Prettier. ESLint remains during the Oxlint migration as a compatibility backstop. All code must follow existing style patterns, and new features should not break existing functionality.
+We enforce code quality using Oxlint and Oxfmt. All code must follow existing style patterns, and new features should not break existing functionality.
 
 - **Format Code**: `npm run format`
 - **Lint Code**: `npm run lint`
@@ -114,7 +119,7 @@ All new features and bug fixes should include relevant tests. We use **Vitest**.
 - **Run Tests**: `npm test`
 - **Run Coverage**: `npm run test:coverage`
 
-**Note**: All code changes in `src/core` **MUST** be tested to ensure game logic stability.
+**Note**: All code changes in `packages/engine`, `packages/engine-api` and `packages/engine-lib` **MUST** be tested to ensure game logic stability.
 
 ## Submitting a Pull Request
 
@@ -133,6 +138,15 @@ All new features and bug fixes should include relevant tests. We use **Vitest**.
    - Include screenshots for UI changes.
    - Describe what testing you've performed.
    - Be responsive to feedback and requested changes.
+4. **Comment `/ready`** when the PR is ready for review (see below).
+
+### Getting Your PR Reviewed
+
+Maintainers review PRs from the `ready-for-review` queue. A PR without that label is treated as still in progress, so it won't be reviewed until you add it:
+
+1. When your PR is complete and CI passes, comment `/ready` on it. This adds the `ready-for-review` label. Draft PRs can't be marked ready: click **Ready for review** on the PR first, then comment `/ready`.
+2. If a maintainer requests changes, the label is removed automatically. Push your fixes, reply to the review comments, then comment `/ready` again. Pushing new commits does **not** put the PR back in the queue on its own.
+3. Converting the PR back to a draft also removes the label. Comment `/unready` to remove it yourself.
 
 ### PR Checklist
 
@@ -144,6 +158,7 @@ Before submitting, ensure you have:
 - [ ] Added/Updated tests in the `tests/` directory.
 - [ ] Verified that `npm test` passes.
 - [ ] Provided your Discord username in the PR description for communication.
+- [ ] Commented `/ready` once the PR is ready for review.
 
 ## Communication
 

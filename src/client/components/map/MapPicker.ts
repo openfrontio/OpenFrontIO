@@ -1,24 +1,33 @@
-import { html, LitElement } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
-import { repeat } from "lit/directives/repeat.js";
-import { assetUrl } from "../../../core/AssetUrls";
 import {
+  CustomGameMap,
   Difficulty,
+  type GameMapId,
   GameMapType,
   MapCategory,
   mapCategoryOrder,
+  listedMaps,
   MapInfo,
   maps,
-} from "../../../core/game/Game";
+} from "@openfront/engine-api/game/GameTypes";
+import { assetUrl } from "@openfront/shared/AssetUrls";
+import {
+  html,
+  LitElement,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { translateText } from "../../Utils";
+import "./AtlasMap";
 import "./MapDisplay";
 import { getFavoriteMaps, starIcon, toggleFavoriteMap } from "./MapFavorites";
 const randomMap = assetUrl("images/RandomMap.webp");
 
-type MapTab = "featured" | "all" | "favorites";
+type MapTab = "featured" | "all" | "atlas" | "favorites" | "custom";
 
 // Featured grid order: ranked maps first (1 = first), unranked alphabetical.
-const featuredMaps: MapInfo[] = maps
+const featuredMaps: MapInfo[] = listedMaps
   .filter((m) => m.categories.includes("featured"))
   .sort(
     (a, b) =>
@@ -27,12 +36,12 @@ const featuredMaps: MapInfo[] = maps
   );
 
 function mapsInCategory(category: MapCategory): MapInfo[] {
-  return maps.filter((m) => m.categories.includes(category));
+  return listedMaps.filter((m) => m.categories.includes(category));
 }
 
 @customElement("map-picker")
 export class MapPicker extends LitElement {
-  @property({ type: String }) selectedMap: GameMapType = GameMapType.World;
+  @property({ type: String }) selectedMap: GameMapId = GameMapType.World;
   @property({ type: Boolean }) useRandomMap = false;
   @property({ type: Boolean }) showMedals = false;
   @property({ type: Boolean }) randomMapDivider = false;
@@ -41,12 +50,34 @@ export class MapPicker extends LitElement {
     new Map();
   @property({ attribute: false }) onSelectMap?: (map: GameMapType) => void;
   @property({ attribute: false }) onSelectRandom?: () => void;
+  // What the Custom tab shows (published maps); no tab without it.
+  @property({ attribute: false }) customTab?: TemplateResult;
   @state() private activeTab: MapTab = "featured";
   @state() private expandedCategories: Set<string> = new Set();
   @state() private favorites: GameMapType[] = getFavoriteMaps();
 
   createRenderRoot() {
     return this;
+  }
+
+  protected willUpdate(changed: PropertyValues<this>): void {
+    // A custom map picked elsewhere (the scenario browser) shows where it
+    // can be seen and changed.
+    if (
+      changed.has("selectedMap") &&
+      this.selectedMap === CustomGameMap &&
+      this.customTab !== undefined
+    ) {
+      this.activeTab = "custom";
+    }
+  }
+
+  /**
+   * Brings the Custom tab into view, for a custom map picked elsewhere while
+   * the map was already custom (which the check above doesn't catch).
+   */
+  showCustomTab(): void {
+    if (this.customTab !== undefined) this.activeTab = "custom";
   }
 
   private handleToggleFavorite(mapValue: GameMapType) {
@@ -89,7 +120,7 @@ export class MapPicker extends LitElement {
   private get filteredMaps(): MapInfo[] {
     if (!this.searchQuery.trim()) return [];
     const query = this.searchQuery.trim().toLowerCase();
-    return maps.filter((m) => {
+    return listedMaps.filter((m) => {
       const name = translateText(m.translationKey).toLowerCase();
       const id = m.id.toLowerCase();
       return name.includes(query) || id.includes(query);
@@ -149,17 +180,19 @@ export class MapPicker extends LitElement {
         type="button"
         aria-expanded=${expanded}
         @click=${() => this.toggleCategory(categoryKey)}
-        class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border transition-all duration-200 active:scale-[0.99] ${expanded
-          ? "bg-malibu-blue/20 border-malibu-blue/50"
-          : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20"}"
+        class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border transition-all duration-200 active:scale-[0.99] ${
+          expanded
+            ? "bg-malibu-blue/20 border-malibu-blue/50"
+            : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20"
+        }"
       >
         <span
           class="flex items-center gap-3 text-sm font-bold text-white uppercase tracking-wider"
         >
           <svg
-            class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${expanded
-              ? "rotate-90"
-              : ""}"
+            class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+              expanded ? "rotate-90" : ""
+            }"
             viewBox="0 0 12 12"
             fill="currentColor"
             aria-hidden="true"
@@ -170,9 +203,11 @@ export class MapPicker extends LitElement {
         </span>
         <span class="text-xs font-bold text-white/40">${mapList.length}</span>
       </button>
-      ${expanded
-        ? html`<div class="mt-4">${this.renderMapGrid(mapList)}</div>`
-        : null}
+      ${
+        expanded
+          ? html`<div class="mt-4">${this.renderMapGrid(mapList)}</div>`
+          : null
+      }
     </div>`;
   }
 
@@ -208,16 +243,18 @@ export class MapPicker extends LitElement {
       <button
         type="button"
         aria-expanded=${anyExpanded}
-        title=${anyExpanded
-          ? translateText("common.collapse_all")
-          : translateText("common.expand_all")}
+        title=${
+          anyExpanded
+            ? translateText("common.collapse_all")
+            : translateText("common.expand_all")
+        }
         @click=${() => this.toggleExpandAll()}
         class="h-full flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-white/60 hover:text-white transition-all active:scale-95"
       >
         <svg
-          class="w-3 h-3 shrink-0 transition-transform duration-200 ${anyExpanded
-            ? "rotate-180"
-            : ""}"
+          class="w-3 h-3 shrink-0 transition-transform duration-200 ${
+            anyExpanded ? "rotate-180" : ""
+          }"
           viewBox="0 0 12 12"
           fill="currentColor"
           aria-hidden="true"
@@ -225,9 +262,11 @@ export class MapPicker extends LitElement {
           <path d="M2 4l4 5 4-5z" />
         </svg>
         <span class="hidden sm:inline">
-          ${anyExpanded
-            ? translateText("common.collapse_all")
-            : translateText("common.expand_all")}
+          ${
+            anyExpanded
+              ? translateText("common.collapse_all")
+              : translateText("common.expand_all")
+          }
         </span>
       </button>
     </div>`;
@@ -253,12 +292,26 @@ export class MapPicker extends LitElement {
     </div>`;
   }
 
+  private renderAtlasTab() {
+    return html`<atlas-map
+      class="block"
+      .selectedMap=${this.selectedMap}
+      .useRandomMap=${this.useRandomMap}
+      .onSelectMap=${(map: GameMapType) => this.handleMapSelection(map)}
+    ></atlas-map>`;
+  }
+
   private renderActiveTab() {
     switch (this.activeTab) {
       case "all":
         return this.renderAllTab();
+      case "atlas":
+        return this.renderAtlasTab();
       case "favorites":
         return this.renderFavoritesTab();
+      case "custom":
+        if (this.customTab !== undefined) return this.customTab;
+        return this.renderFeaturedTab();
       default:
         return this.renderFeaturedTab();
     }
@@ -300,9 +353,11 @@ export class MapPicker extends LitElement {
       type="button"
       role="tab"
       aria-selected=${isActive}
-      class="px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all active:scale-95 ${isActive
-        ? "bg-malibu-blue/20 text-white shadow-[var(--shadow-malibu-blue-soft)]"
-        : "text-white/60 hover:text-white"}"
+      class="min-w-0 truncate px-1 sm:px-3 py-2 rounded-lg text-xs font-bold uppercase sm:tracking-wider transition-all active:scale-95 ${
+        isActive
+          ? "bg-malibu-blue/20 text-white shadow-[var(--shadow-malibu-blue-soft)]"
+          : "text-white/60 hover:text-white"
+      }"
       @click=${() => (this.activeTab = tab)}
     >
       ${label}
@@ -314,39 +369,55 @@ export class MapPicker extends LitElement {
     return html`
       <div class="space-y-8">
         <div class="w-full flex items-center gap-2">
-          ${isSearching
-            ? null
-            : html`<div
-                  role="tablist"
-                  aria-label="${translateText("map.map")}"
-                  class="flex-1 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-black/20 p-1"
-                >
-                  ${this.renderTabButton(
-                    "featured",
-                    translateText("map.featured"),
-                  )}
-                  ${this.renderTabButton("all", translateText("map.all"))}
-                  ${this.renderTabButton(
-                    "favorites",
-                    translateText("map.favorites"),
-                  )}
-                </div>
-                ${this.activeTab === "all" ? this.renderExpandToggle() : null}`}
+          ${
+            isSearching
+              ? null
+              : html`<div
+                    role="tablist"
+                    aria-label="${translateText("map.map")}"
+                    class="flex-1 grid ${
+                      this.customTab === undefined
+                        ? "grid-cols-4"
+                        : "grid-cols-5"
+                    } gap-1 sm:gap-2 rounded-xl border border-white/10 bg-black/20 p-1"
+                  >
+                    ${this.renderTabButton(
+                      "featured",
+                      translateText("map.featured"),
+                    )}
+                    ${this.renderTabButton("all", translateText("map.all"))}
+                    ${this.renderTabButton("atlas", translateText("map.atlas"))}
+                    ${this.renderTabButton(
+                      "favorites",
+                      translateText("map.favorites"),
+                    )}
+                    ${
+                      this.customTab === undefined
+                        ? null
+                        : this.renderTabButton(
+                            "custom",
+                            translateText("custom_maps.tab"),
+                          )
+                    }
+                  </div>
+                  ${this.activeTab === "all" ? this.renderExpandToggle() : null}`
+          }
         </div>
         ${isSearching ? this.renderSearchResults() : this.renderActiveTab()}
         <div
-          class="w-full ${this.randomMapDivider
-            ? "pt-4 border-t border-white/5"
-            : ""}"
+          class="w-full ${
+            this.randomMapDivider ? "pt-4 border-t border-white/5" : ""
+          }"
         >
           ${this.renderSectionHeading(translateText("map_categories.special"))}
           <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             <button
               type="button"
-              class="w-full h-full p-3 flex flex-col items-center justify-between rounded-xl border cursor-pointer transition-all duration-200 active:scale-95 gap-3 group ${this
-                .useRandomMap
-                ? "bg-malibu-blue/20 border-malibu-blue/50 shadow-[var(--shadow-malibu-blue-strong)]"
-                : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20 hover:-translate-y-1"}"
+              class="w-full h-full p-3 flex flex-col items-center justify-between rounded-xl border cursor-pointer transition-all duration-200 active:scale-95 gap-3 group ${
+                this.useRandomMap
+                  ? "bg-malibu-blue/20 border-malibu-blue/50 shadow-[var(--shadow-malibu-blue-strong)]"
+                  : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20 hover:-translate-y-1"
+              }"
               @click=${this.handleSelectRandomMap}
             >
               <div
@@ -357,9 +428,9 @@ export class MapPicker extends LitElement {
                   alt=${translateText("map.random")}
                   draggable="false"
                   @dragstart=${this.preventImageDrag}
-                  class="w-full h-full object-cover ${this.useRandomMap
-                    ? "opacity-100"
-                    : "opacity-80"} group-hover:opacity-100 transition-opacity duration-200"
+                  class="w-full h-full object-cover ${
+                    this.useRandomMap ? "opacity-100" : "opacity-80"
+                  } group-hover:opacity-100 transition-opacity duration-200"
                 />
               </div>
               <div

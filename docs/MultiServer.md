@@ -498,12 +498,22 @@ blue for a game that lived on a host its list could not name.
   rest of boot, and the list is refreshed every 30s on success. Each fetch
   is bounded (4s), so offline singleplayer waits seconds at worst and never
   hangs.
+- **A hidden tab does not beat, and neither does one in a match.** A beat
+  that comes due while `document.hidden`, or while a match is running
+  (`setServerListInGame`, called from `Main.setInGameSignal`), is skipped
+  and runs when the pause lifts — never sooner than it was due, so switching
+  tabs or leaving a match adds no requests. Nobody can click Join from
+  either state, the desktop status bar hides itself in-game, a running game
+  already knows its server, and `ensureServerList()` serves the cached list
+  whatever its age, so the only cost is a list that is revalidated on return
+  instead of while nobody was looking.
 - **Failed attempts back off.** `retryDelayMs(consecutiveFailures)` is the
   schedule, and it is a pure function so it can be read without a clock: 10s
   after the first unanswered attempt, doubling on each further consecutive
-  one (20s, 40s), capped at 60s. **Any** answer at all — a 404 included —
+  one (20s, 40s), capped at 60s. Any answer below a 500 — a 404 included —
   resets it to the base, so a page that recovers and then misses once is
-  retried in 10s rather than inheriting the old outage's wait. The base is
+  retried in 10s rather than inheriting the old outage's wait; a 5xx counts
+  as unanswered. The base is
   short because the common case is a blip the next request clears; the cap
   exists because a lid-closed laptop should not fire a request every 10s all
   night, and by a minute in the player who is still waiting has the Retry
@@ -522,9 +532,9 @@ blue for a game that lived on a host its list could not name.
   page into fallback. Only a client that never got a list falls back.
 - **Reachability (two signals, OPE-439):** `backendReachable()` is the raw
   per-attempt answer — null until the first attempt settles, true when the
-  API answered at all (a 404 included: reachable, but no list for this
-  site), false on a timeout or network error. It is deliberately twitchy,
-  so nothing player-facing gates on it.
+  API answered with anything below a 500 (a 404 included: reachable, but no
+  list for this site), false on a timeout, a network error or a 5xx. It is
+  deliberately twitchy, so nothing player-facing gates on it.
   `backendUnreachableConfirmed()` is the debounced one the UI uses: true
   only once **two** attempts in a row have gone unanswered, which takes the
   base retry delay (10s) to accumulate — the backoff only stretches once
@@ -551,15 +561,15 @@ blue for a game that lived on a host its list could not name.
   any other attempt.
 
   The floor is the last line of defence rather than the first. Above it sits
-  one policy, `manualRetryAvailable()`, shared by both shells' affordances
-  and reading one clock: no retry while any server-list attempt is in flight
+  one policy, `manualRetryAvailable()`, shared by the two affordances that
+  reach `retryServerList` and reading one clock: no retry while any server-list attempt is in flight
   (`attemptInFlight()` / `server-list-attempt`), whoever started it, and
   none for `MANUAL_RETRY_COOLDOWN_MS` (5s) after the last player-initiated
   one — a stubbed or fast failure settles in milliseconds and would
   otherwise hand the affordance straight back to a player clicking at an
   outage.
 
-  The two affordances:
+  The affordances:
   - **Desktop:** the status bar's offline Retry, disabled under either
     condition above so it comes back whenever the later of them ends. During
     an automatic attempt it reads `desktop_status.retrying` rather than
@@ -570,6 +580,14 @@ blue for a game that lived on a host its list could not name.
     either way — which is what makes that toast's "try again" true. Without
     it a web player's only way out would be the heartbeat's next beat, up to
     `RETRY_MAX_MS` away.
+  - **Both:** the Retry in the homepage's lobby slot, shown when the public
+    lobby feed has given up or an outage is confirmed (never on a gated
+    desktop session, where the status bar owns the remedy). It holds itself
+    for the same cooldown but does not share the clock: it goes through
+    `refreshServerList()`, which has a 1s floor of its own and otherwise
+    joins the attempt already in flight or starts one, so a
+    `PublicLobbySocket.start` with `refreshList` never dials from a list
+    older than the answer it could have had.
 
 - **What reachability may gate, and what it may not.** The rule, stated
   once at the top of `GameModeSelector.ts` and referenced from every call
@@ -966,7 +984,7 @@ turns into the "update available" prompt.
    version as `latest` once its servers have registered. Landed (#5369);
    detailed below.
 5. **API (not bound by the cut):** the registry, check-in, `GET
-/cluster.json`, set-latest, admin rollback, and a static-page Worker on
+   /cluster.json`, set-latest, admin rollback, and a static-page Worker on
    the site hostname reading only the public bucket (`/v/<commit>/…`
    immutable, everything else `latest`'s page, `/desktop/*.json`).
 
@@ -992,14 +1010,17 @@ behind a load balancer, else `<subdomain>.<domain>`; the version is the
 | `sites/<site>/v/<short>/desktop/release.json` | `RenderDesktopDescriptor.ts`                   |
 | `sites/<site>/v/<short>/desktop/version.json` | `RenderDesktopDescriptor.ts --version-pointer` |
 | `sites/<site>/v/<short>/root-files.json`      | the build (`writeRootFilesIndex`)              |
-| `sites/<site>/v/<short>/root/<path>`          | copied from `static/`, one per index entry     |
 
 Everything in `resources/public/` (the policy pages, `robots.txt`, `ads.txt`,
 `press/`, and Apple Pay's `.well-known/` file) is served verbatim at the site
 root. The site Worker has no origin behind it, so it serves these from R2:
-`root-files.json` maps each path to its content type (plus a `"<dir>/"` entry
-for a directory with an `index.html`), and the Worker serves exactly what it
-lists. To publish a new root file, add it to `resources/public/`.
+`root-files.json` maps each path to its content type and a content-addressed
+key, `_assets/root/<dir>/<name>.<hash><ext>` (plus a `"<dir>/"` entry for a
+directory with an `index.html`, carrying that file's key), and the Worker
+serves exactly what it lists. The build writes a copy of each file at its key,
+and `update.sh` checks and uploads those with the other hashed assets, so only
+a root file whose bytes changed is uploaded again. To publish a new root file,
+add it to `resources/public/`.
 
 Both renderers run inside the freshly built image with the live container's
 env file, exactly as the replay shell already does, so what is published is

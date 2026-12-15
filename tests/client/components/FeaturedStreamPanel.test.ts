@@ -1,6 +1,6 @@
+import type { LiveStream, StreamsFeed } from "@openfront/shared/ApiSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { streamsFeed } from "../../../src/client/StreamsFeed";
-import type { LiveStream, StreamsFeed } from "../../../src/core/ApiSchemas";
 
 // Mounting behaviour of the <featured-stream> panel. The point of these tests is the
 // request cost: liveness used to be detected in the browser by constructing a real
@@ -132,6 +132,20 @@ describe("featured-stream panel", () => {
     expect(card()).not.toBeNull();
   });
 
+  it("embeds nothing on a compact screen", async () => {
+    const matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("max-height: 800px"),
+    }));
+    vi.stubGlobal("matchMedia", matchMedia);
+    try {
+      await mount(stream("openfrontmasters"));
+      expect(FakePlayer.constructed).toEqual([]);
+      expect(card()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the panel once the player reports it is playing", async () => {
     const el = await mount(stream("openfrontmasters"));
     expect(card()?.className).toContain("opacity-0"); // hidden while the player boots
@@ -220,25 +234,30 @@ describe("featured-stream panel", () => {
       return el;
     };
 
-    // The point of this change: closing no longer requires minimising first, and is no
-    // longer reserved for people who have paid.
-    it("offers close to an ad-supported user without minimising first", async () => {
+    // Hiding for the day is no longer reserved for people who have paid.
+    it("offers all three controls to an ad-supported user", async () => {
       const el = await open(false);
+      expect(
+        el.querySelector('[aria-label="featured_stream.expand"]'),
+      ).not.toBeNull();
       expect(el.querySelector('[aria-label="common.close"]')).not.toBeNull();
       expect(
         el.querySelector('[aria-label="featured_stream.hide_today"]'),
-      ).toBeNull(); // hide-for-today stays ad-free only
+      ).not.toBeNull();
     });
 
-    it("offers all three controls to an ad-free user", async () => {
-      const el = await open(true);
-      expect(
-        el.querySelector('[aria-label="featured_stream.minimize"]'),
-      ).not.toBeNull();
-      expect(el.querySelector('[aria-label="common.close"]')).not.toBeNull();
-      expect(
-        el.querySelector('[aria-label="featured_stream.hide_today"]'),
-      ).not.toBeNull();
+    // It opens at Twitch's 400x300 floor; expanding is opt-in and only lasts the day.
+    it("opens small and remembers an expand for the day", async () => {
+      const el = await open(false);
+      expect(card()!.className).toContain("w-[400px]");
+      clickByLabel(el, "featured_stream.expand");
+      await el.updateComplete;
+      expect(card()!.className).not.toContain("w-[400px]");
+      expect(localStorage.getItem("featured-stream-expanded")).not.toBeNull();
+      clickByLabel(el, "featured_stream.minimize");
+      await el.updateComplete;
+      expect(card()!.className).toContain("w-[400px]");
+      expect(localStorage.getItem("featured-stream-expanded")).toBeNull();
     });
 
     it("removes the panel and stops polling entirely", async () => {
@@ -281,7 +300,7 @@ describe("featured-stream panel", () => {
     });
 
     it("persists hide-for-today and suppresses the panel on the next visit", async () => {
-      const el = await open(true);
+      const el = await open(false);
       clickByLabel(el, "featured_stream.hide_today");
       await el.updateComplete;
       expect(localStorage.getItem("featured-stream-closed")).not.toBeNull();

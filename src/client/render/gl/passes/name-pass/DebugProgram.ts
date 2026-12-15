@@ -38,7 +38,12 @@ export class DebugProgram {
     this.playerDataTex = playerDataTex;
     this.maxPlayers = maxPlayers;
 
-    this.program = createProgram(gl, debugBoxVertSrc, debugBoxFragSrc);
+    this.program = createProgram(
+      gl,
+      debugBoxVertSrc,
+      debugBoxFragSrc,
+      "DebugProgram",
+    );
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uPlayerData"), 0);
     gl.uniform1f(
@@ -91,6 +96,11 @@ export class DebugProgram {
     gl.bindVertexArray(vao);
     // 3 instances per player: name box, flag box, center dot
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.maxPlayers * 3);
+  }
+
+  /** Follow NamePass when it grows its per-player textures. */
+  setMaxPlayers(maxPlayers: number): void {
+    this.maxPlayers = maxPlayers;
   }
 
   dispose(): void {

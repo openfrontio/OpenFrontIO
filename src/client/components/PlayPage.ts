@@ -1,7 +1,9 @@
+import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
-import { assetUrl } from "../../core/AssetUrls";
 import "./CosmeticBackground";
+import "./HomeXpBooster";
+import "./JingleJamBanner";
 import "./NavAccountMenu";
 import "./NavUtilityIcons";
 import "./NewsBox";
@@ -81,20 +83,25 @@ export class PlayPage extends LitElement {
              split only exists while the panel is live (.streaming-live via has-[]) —
              otherwise the left column takes the full row. -->
         <div
-          class="w-full pb-4 lg:pb-0 flex flex-col gap-4 sm:-mx-4 sm:w-[calc(100%+2rem)] lg:mx-0 lg:w-full lg:grid lg:grid-cols-1 lg:has-[.streaming-live]:grid-cols-[2fr_1fr] lg:gap-4 lg:items-stretch"
+          class="group/strip w-full pb-4 lg:pb-0 sm:compact:pb-0 flex flex-col gap-4 sm:-mx-4 sm:w-[calc(100%+2rem)] lg:mx-0 lg:w-full lg:grid lg:grid-cols-1 lg:has-[.streaming-live]:grid-cols-[2fr_1fr] lg:gap-4 lg:items-stretch"
         >
           <!-- Mobile: spacer for fixed top bar -->
           <div
             class="lg:hidden h-[calc(env(safe-area-inset-top)+56px)] -mb-4"
           ></div>
 
+          <!-- Jingle Jam (GOSH Charity), 1–14 Dec: full width above news and identity.
+               Hidden unless /jinglejam.json says otherwise. -->
+          <jj-banner class="block lg:col-span-full min-w-0"></jj-banner>
+
           <!-- Left column: news banner + identity row, stacked tight. -->
           <div class="flex flex-col gap-2 min-w-0">
-            <news-box></news-box>
+            <!-- Off on compact screens (see styles.css), like Streaming Now. -->
+            <news-box class="compact:hidden"></news-box>
 
             <!-- Identity row: username over the currently selected cosmetic background. -->
             <div
-              class="relative bg-surface border-y border-white/10 overflow-visible flex items-center sm:min-h-[60px] sm:flex-1 sm:z-20 sm:border-y-0 sm:rounded-xl"
+              class="relative bg-surface border-y border-white/10 overflow-visible flex items-center sm:min-h-[60px] sm:compact:min-h-[45px] sm:flex-1 sm:z-20 sm:border-y-0 sm:rounded-xl"
             >
               <!-- Selected skin/pattern fills the bubble like the player's territory in game. -->
               <cosmetic-background
@@ -104,10 +111,16 @@ export class PlayPage extends LitElement {
                 class="relative z-10 flex h-full w-full min-w-0 items-center bg-surface/80 p-1 sm:rounded-xl"
               >
                 <username-input
-                  class="flex-1 min-w-0 h-10 sm:h-[50px]"
+                  class="flex-1 min-w-0 h-10 sm:h-[50px] sm:compact:h-[38px]"
                 ></username-input>
               </div>
             </div>
+            <!-- XP booster: in the window's bottom-right corner on wider
+                 screens (anywhere the player drags it), its own row under the
+                 name on phones. -->
+            <home-xp-booster
+              class="block empty:hidden px-2 sm:px-0 sm:fixed sm:right-4 sm:bottom-20 sm:z-40 sm:cursor-grab sm:touch-none sm:select-none"
+            ></home-xp-booster>
           </div>
 
           <!-- Right column: Streaming Now (desktop only), stretched to the left column's
@@ -118,6 +131,12 @@ export class PlayPage extends LitElement {
         </div>
 
         <game-mode-selector></game-mode-selector>
+        <!-- The XP booster's stand-in, under Join Lobby: shown only while an
+             ad covers the corner the booster sits in. -->
+        <home-xp-booster
+          variant="column"
+          class="hidden sm:flex sm:empty:hidden justify-end"
+        ></home-xp-booster>
 
         <!-- Desktop gets the compact footer button instead. -->
         <steam-wishlist

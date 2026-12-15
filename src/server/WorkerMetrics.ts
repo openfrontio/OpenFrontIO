@@ -7,10 +7,17 @@ import * as dotenv from "dotenv";
 import { GameManager } from "./GameManager";
 import { getOtelResource, getPromLabels } from "./OtelResource";
 import { ServerEnv } from "./ServerEnv";
+import { SingleplayerPresence } from "./SingleplayerPresence";
+import { winnerReplayMetrics } from "./WinnerReplay";
+import { WorkerLobbyService } from "./WorkerLobbyService";
 
 dotenv.config();
 
-export function initWorkerMetrics(gameManager: GameManager): void {
+export function initWorkerMetrics(
+  gameManager: GameManager,
+  lobbyService: WorkerLobbyService,
+  singleplayerPresence: SingleplayerPresence,
+): void {
   // Create resource with worker information
   const resource = getOtelResource();
 
@@ -29,7 +36,9 @@ export function initWorkerMetrics(gameManager: GameManager): void {
   // Configure the metric reader
   const metricReader = new PeriodicExportingMetricReader({
     exporter: metricExporter,
-    exportIntervalMillis: 15000, // Export metrics every 15 seconds
+    // Every 60s: Grafana Cloud bills data points per minute, and the dashboards
+    // and alerts on these gauges are fine at 1-minute resolution.
+    exportIntervalMillis: 60000,
   });
 
   // Create a meter provider
@@ -56,6 +65,22 @@ export function initWorkerMetrics(gameManager: GameManager): void {
     },
   );
 
+  const lobbyClientsGauge = meter.createObservableGauge(
+    "openfront.lobby_clients.gauge",
+    {
+      description:
+        "Number of clients connected to the /lobbies WebSocket on this worker",
+    },
+  );
+
+  const singleplayerGamesGauge = meter.createObservableGauge(
+    "openfront.singleplayer_games.gauge",
+    {
+      description:
+        "Number of in-browser singleplayer games heartbeating to this worker",
+    },
+  );
+
   const desyncsGauge = meter.createObservableGauge("openfront.desyncs.gauge", {
     description: "Number of detected desyncs on active games on this worker",
   });
@@ -67,6 +92,36 @@ export function initWorkerMetrics(gameManager: GameManager): void {
     },
   );
 
+  const winnerReplayPendingGauge = meter.createObservableGauge(
+    "openfront.winner_replay.pending.gauge",
+    {
+      description:
+        "Winner replays waiting or running on this worker (disputed or one-IP votes)",
+    },
+  );
+
+  const winnerReplayOutcomes = meter.createObservableCounter(
+    "openfront.winner_replay.outcomes",
+    {
+      description:
+        "Disputed or one-IP winner votes settled by replay: agreed with the vote, overturned it, or failed (vote stood); or skipped (one-IP vote, replay queue full: vote stood unconfirmed)",
+    },
+  );
+
+  const winnerReplayRuns = meter.createObservableCounter(
+    "openfront.winner_replay.runs",
+    { description: "Winner replay runs finished on this worker" },
+  );
+
+  const winnerReplaySeconds = meter.createObservableCounter(
+    "openfront.winner_replay.seconds",
+    {
+      description:
+        "Total run time of finished winner replays; divide by runs for the mean",
+      unit: "s",
+    },
+  );
+
   activeGamesGauge.addCallback((result) => {
     const count = gameManager.activeGames();
     result.observe(count, getPromLabels());
@@ -74,7 +129,29 @@ export function initWorkerMetrics(gameManager: GameManager): void {
 
   connectedClientsGauge.addCallback((result) => {
     const labels = getPromLabels();
-    for (const [platform, count] of gameManager.activeClientsByPlatform()) {
+    for (const segment of gameManager.activeClientsBySegment()) {
+      result.observe(segment.count, {
+        ...labels,
+        "openfront.platform": segment.platform,
+        "openfront.device": segment.device,
+        "openfront.auth": segment.auth,
+      });
+    }
+  });
+
+  lobbyClientsGauge.addCallback((result) => {
+    const labels = getPromLabels();
+    for (const [platform, count] of lobbyService.connectedClientsByPlatform()) {
+      result.observe(count, { ...labels, "openfront.platform": platform });
+    }
+  });
+
+  singleplayerGamesGauge.addCallback((result) => {
+    const labels = getPromLabels();
+    for (const [
+      platform,
+      count,
+    ] of singleplayerPresence.activeGamesByPlatform()) {
       result.observe(count, { ...labels, "openfront.platform": platform });
     }
   });
@@ -82,6 +159,27 @@ export function initWorkerMetrics(gameManager: GameManager): void {
   desyncsGauge.addCallback((result) => {
     const count = gameManager.desyncCount();
     result.observe(count, getPromLabels());
+  });
+
+  winnerReplayPendingGauge.addCallback((result) => {
+    result.observe(winnerReplayMetrics.pending, getPromLabels());
+  });
+
+  winnerReplayOutcomes.addCallback((result) => {
+    const labels = getPromLabels();
+    for (const [outcome, count] of Object.entries(
+      winnerReplayMetrics.outcomes,
+    )) {
+      result.observe(count, { ...labels, "openfront.outcome": outcome });
+    }
+  });
+
+  winnerReplayRuns.addCallback((result) => {
+    result.observe(winnerReplayMetrics.runs, getPromLabels());
+  });
+
+  winnerReplaySeconds.addCallback((result) => {
+    result.observe(winnerReplayMetrics.seconds, getPromLabels());
   });
 
   memoryUsageGauge.addCallback((result) => {

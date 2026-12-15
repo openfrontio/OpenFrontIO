@@ -1,9 +1,11 @@
 {
+  "$schema": "../../../info.schema.json",
   "id": "Svalmel",
   "name": "Svalmel",
   "translation_key": "map.svalmel",
   "categories": ["fictional", "europe", "north_america"],
-  "multiplayer_frequency": 8,
+  "description": "OpenFront's 2025 Christmas Map. This map is a combination of various Arctic islands such as Svalbard (Norway), Melville and Bathurst (Canada) and smaller surrounding islands.",
+  "author": "Duwibi",
   "nations": [
     {
       "coordinates": [900, 850],
@@ -31,5 +33,5 @@
       "flag": "no"
     }
   ],
-  "themes": ["europe", "north_america"]
+  "themes": ["europe", "north_america", "jolly"]
 }

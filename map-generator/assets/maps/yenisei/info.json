@@ -1,9 +1,11 @@
 {
+  "$schema": "../../../info.schema.json",
   "id": "Yenisei",
   "name": "Yenisei",
   "translation_key": "map.yenisei",
   "categories": ["asia"],
-  "multiplayer_frequency": 6,
+  "location": { "lat": 70.4, "lon": 82.6 },
+  "author": "Duwibi",
   "nations": [
     {
       "coordinates": [1050, 535],

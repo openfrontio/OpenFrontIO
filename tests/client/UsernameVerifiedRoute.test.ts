@@ -19,8 +19,8 @@ vi.mock("../../src/client/SteamSDK", () => ({
   steamSDK: { isOnSteam: () => false, getPersonaName: vi.fn(async () => null) },
 }));
 
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { UsernameInput } from "../../src/client/UsernameInput";
-import type { UserMeResponse } from "../../src/core/ApiSchemas";
 
 // A subscriber whose bare name isn't usable yet: entitled, but never set (or
 // server-renamed to TEMPORARY####).
@@ -63,9 +63,7 @@ describe("username-input verified toggle", () => {
   it("sends an entitled player with no name to the username form", async () => {
     // Used to open the account modal, which no longer hosts the username
     // form — it moved to its own modal.
-    const toggle = el.querySelector<HTMLButtonElement>(
-      'button[aria-pressed="false"]',
-    );
+    const toggle = el.querySelector<HTMLButtonElement>("#verified-name-toggle");
     expect(toggle).toBeTruthy();
     toggle!.click();
     await new Promise((r) => setTimeout(r, 0));

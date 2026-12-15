@@ -1,15 +1,13 @@
-import { DeleteUnitExecution } from "../src/core/execution/DeleteUnitExecution";
-import { SpawnExecution } from "../src/core/execution/SpawnExecution";
+import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
-  Game,
-  Player,
   PlayerInfo,
   PlayerType,
-  Unit,
   UnitType,
-} from "../src/core/game/Game";
-import { TileRef } from "../src/core/game/GameMap";
-import { GameID } from "../src/core/Schemas";
+} from "@openfront/engine-api/game/GameTypes";
+import { GameID } from "@openfront/engine-api/Schemas";
+import { DeleteUnitExecution } from "@openfront/engine/execution/DeleteUnitExecution";
+import { SpawnExecution } from "@openfront/engine/execution/SpawnExecution";
+import { Game, Player, Unit } from "@openfront/engine/game/Game";
 import { setup } from "./util/Setup";
 import { executeTicks } from "./util/utils";
 
@@ -149,6 +147,26 @@ describe("DeleteUnitExecution Security Tests", () => {
       unit.setOwner(enemyPlayer);
       expect(unit.isMarkedForDeletion()).toBe(false);
       expect(unit.isActive()).toBe(true);
+      game.executeNextTick();
+      expect(execution.isActive()).toBe(false);
+    });
+
+    it("should reject non-structures and already-marked units", () => {
+      const bomb = player.buildUnit(UnitType.AtomBomb, unit.tile(), {
+        trajectory: [unit.tile()],
+      });
+      const nonStruct = new DeleteUnitExecution(player, bomb.id());
+      nonStruct.init(game, 0);
+      expect(nonStruct.isActive()).toBe(false);
+      expect(bomb.isMarkedForDeletion()).toBe(false);
+
+      game.config().deleteUnitCooldown = () => 5;
+      game.addExecution(new DeleteUnitExecution(player, unit.id()));
+      executeTicks(game, 6);
+      expect(unit.isMarkedForDeletion()).toBe(true);
+      const dup = new DeleteUnitExecution(player, unit.id());
+      dup.init(game, game.ticks());
+      expect(dup.isActive()).toBe(false);
     });
   });
 });

@@ -5,8 +5,8 @@ import {
   PublicLobbyMessageSchema,
   ServerErrorSchema,
   ServerMessageSchema,
-} from "../src/core/Schemas";
-import { zb } from "../zbin";
+} from "@openfront/shared/WireSchemas";
+import { zb } from "@openfront/zbin";
 
 const COMMIT = "a".repeat(40);
 
@@ -136,5 +136,29 @@ describe("platform on join messages", () => {
     const bytes = zb.object(staleShape).serialize(stale);
     const current = zb.object(ClientJoinMessageSchema.shape);
     expect(current.parseBytes(bytes)).toEqual(stale);
+  });
+
+  test("round-trips cosmetics.anonymize and preserves stale-bundle decoding", () => {
+    const withAnon = {
+      ...join,
+      cosmetics: { flag: "country:us", anonymize: "hide_clan_tag_and_card" },
+    } as const;
+    const bytes = ClientMessageSchema.serialize(withAnon);
+    expect(ClientMessageSchema.parseBytes(bytes)).toEqual(withAnon);
+
+    const stale = {
+      ...join,
+      cosmetics: { flag: "country:us", verified: true },
+    };
+    const staleJoinShape = {
+      ...ClientJoinMessageSchema.shape,
+      cosmetics: ClientJoinMessageSchema.shape.cosmetics
+        .unwrap()
+        .omit({ anonymize: true })
+        .optional(),
+    };
+    const staleBytes = zb.object(staleJoinShape).serialize(stale);
+    const current = zb.object(ClientJoinMessageSchema.shape);
+    expect(current.parseBytes(staleBytes)).toEqual(stale);
   });
 });

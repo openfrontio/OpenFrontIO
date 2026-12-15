@@ -1,26 +1,29 @@
-import { describe, expect, it } from "vitest";
 import {
+  CustomGameMap,
   Difficulty,
   GameMapSize,
   GameMapType,
   GameMode,
   GameType,
   UnitType,
-} from "../../src/core/game/Game";
+} from "@openfront/engine-api/game/GameTypes";
 import {
   ADMIN_BOT_CLIENT_ID,
+  GameConfig,
+  StampedIntent,
+  Turn,
+} from "@openfront/engine-api/Schemas";
+import { replacer } from "@openfront/shared/SharedUtil";
+import {
   ClientMessage,
   ClientMessageSchema,
-  GameConfig,
   LogSeverity,
   PublicLobbyMessage,
   PublicLobbyMessageSchema,
+  ServerLobbyInfoMessageSchema,
   ServerMessage,
   ServerMessageSchema,
-  StampedIntent,
-  Turn,
-} from "../../src/core/Schemas";
-import { replacer } from "../../src/core/Util";
+} from "@openfront/shared/WireSchemas";
 import {
   createGameWireContext,
   decodeClientMessage,
@@ -29,8 +32,9 @@ import {
   encodeClientMessage,
   encodeLobbyMessage,
   encodeServerMessage,
-} from "../../src/core/ZbinWire";
-import { ZbDecodeError } from "../../zbin";
+} from "@openfront/shared/ZbinWire";
+import { ZbDecodeError } from "@openfront/zbin";
+import { describe, expect, it } from "vitest";
 
 const PLAYERS = [
   { clientID: "aB3dEf7h" },
@@ -112,6 +116,28 @@ const SAMPLE_INTENTS: StampedIntent[] = [
     config: { bots: 5, instantBuild: true },
   },
   { type: "toggle_game_start_timer", clientID: P1 },
+  {
+    type: "set_lobby_scenario",
+    clientID: P1,
+    scenario: {
+      id: "SCEN0001",
+      version: 3,
+      hash: "ab".repeat(32),
+      nations: ["NATION01", "NATION02"],
+    },
+  },
+  { type: "set_lobby_scenario", clientID: P1, scenario: null },
+  {
+    type: "set_lobby_map",
+    clientID: P1,
+    customMap: {
+      id: "MAP00001",
+      version: 2,
+      hash: "cd".repeat(32),
+      nationCount: 12,
+    },
+  },
+  { type: "set_lobby_map", clientID: P1, customMap: null },
 ];
 
 const SERVER_MESSAGES: ServerMessage[] = [
@@ -127,6 +153,7 @@ const SERVER_MESSAGES: ServerMessage[] = [
     gameMap: GameMapType.Europe,
     gameMapSize: GameMapSize.Compact,
   },
+  { type: "prestart", gameMap: CustomGameMap, gameMapSize: GameMapSize.Normal },
   {
     type: "start",
     turns: [{ turnNumber: 0, intents: SAMPLE_INTENTS.slice(0, 2) }],
@@ -173,17 +200,45 @@ const SERVER_MESSAGES: ServerMessage[] = [
       clients: [
         { clientID: P1, username: "alpha", clanTag: null, teamIndex: 0 },
         { clientID: P2, username: "bravo", clanTag: "XY", verified: true },
+        // Server-stamped card background, after levelBadge.
+        {
+          clientID: P3,
+          username: "charlie",
+          clanTag: null,
+          levelBadge: 7,
+          cardBackground: "bg_pacific",
+        },
       ],
       lobbyCreatorClientID: P1,
+      scenario: {
+        id: "SCEN0001",
+        version: 3,
+        hash: "ab".repeat(32),
+      },
+    },
+  },
+  {
+    type: "lobby_info",
+    myClientID: P2,
+    clanOverflowBlocked: true,
+    lobby: {
+      gameID: "gM3xQ1zR",
+      serverTime: 1_700_000_000_000,
+      gameConfig: CONFIG,
+      clients: [
+        { clientID: P1, username: "alpha", clanTag: "XY" },
+        { clientID: P2, username: "bravo", clanTag: "XY", spectator: true },
+      ],
     },
   },
   { type: "new_lobby", gameID: "nEwL0bby" },
+  { type: "pong", sentAt: 12345 },
 ];
 
 const TOKEN = "3f1b8c8e-4a2f-4a0e-9d5e-6f2a1b3c4d5e";
 
 const CLIENT_MESSAGES: ClientMessage[] = [
-  { type: "ping" },
+  { type: "ping", sentAt: 12345 },
   { type: "hash", hash: 3735928559.5, turnNumber: 120 },
   {
     type: "intent",
@@ -431,6 +486,41 @@ describe("zbin wire: server messages", () => {
     );
     expect(() => decodeServerMessage(bytes, cctx)).toThrow(ZbDecodeError);
   });
+
+  it("round-trips lobby_info myFriends when populated and when omitted", () => {
+    const base = {
+      type: "lobby_info" as const,
+      myClientID: P1,
+      lobby: {
+        gameID: "gM3xQ1zR",
+        serverTime: 1_700_000_000_000,
+        clients: [
+          { clientID: P1, username: "alpha", clanTag: null },
+          { clientID: P2, username: "bravo", clanTag: "XY", verified: true },
+        ],
+      },
+    };
+    const withFriends = ServerLobbyInfoMessageSchema.parse({
+      ...base,
+      myFriends: [P2, P3],
+    });
+    expect(withFriends.myFriends).toEqual([P2, P3]);
+    expect(
+      decodeServerMessage(
+        encodeServerMessage(withFriends, undefined),
+        undefined,
+      ),
+    ).toEqual(withFriends);
+
+    const withoutFriends = ServerLobbyInfoMessageSchema.parse(base);
+    expect(withoutFriends.myFriends).toBeUndefined();
+    const decodedWithout = decodeServerMessage(
+      encodeServerMessage(withoutFriends, undefined),
+      undefined,
+    );
+    expect(decodedWithout).toEqual(withoutFriends);
+    expect("myFriends" in decodedWithout).toBe(false);
+  });
 });
 
 describe("zbin wire: client messages", () => {
@@ -537,6 +627,29 @@ describe("zbin wire: lobby list messages", () => {
     },
   );
 
+  it("carries a listed lobby's scenario", () => {
+    const scenario = { id: "SCEN0001", version: 3, hash: "ab".repeat(32) };
+    const msg: PublicLobbyMessage = {
+      type: "full",
+      serverTime: 1_700_000_000_000,
+      games: {
+        hosted: [
+          {
+            gameID: "hOsT3d02",
+            numClients: 2,
+            publicGameType: "hosted",
+            custom: true,
+            scenario,
+          },
+        ],
+      },
+    };
+    const decoded = decodeLobbyMessage(encodeLobbyMessage(msg));
+    expect(
+      decoded.type === "full" && decoded.games.hosted?.[0].scenario,
+    ).toEqual(scenario);
+  });
+
   // The lobby socket carries no player ids, so it gets no dictionary: the
   // saving here is structural (varints, no keys, no punctuation) only.
   it("shrinks the counts broadcast below JSON", () => {
@@ -564,5 +677,126 @@ describe("zbin wire: lobby list messages", () => {
     expect(() => decodeLobbyMessage(bytes.subarray(0, 2))).toThrow(
       ZbDecodeError,
     );
+  });
+});
+
+describe("WireSchemas validate and safeParse (compiled with zb.compile)", () => {
+  describe("ClientMessageSchema", () => {
+    const validPing: ClientMessage = { type: "ping", sentAt: 12345 };
+    const validIntent: ClientMessage = {
+      type: "intent",
+      intent: { type: "attack", targetID: P3, troops: 17.25 },
+    };
+    const invalidMessages = [
+      { type: "unknown" },
+      { type: "ping" }, // missing sentAt
+      { type: "intent", intent: { type: "invalid_intent" } },
+      {},
+      null,
+      undefined,
+      "invalid",
+    ];
+
+    it(".validate() returns true for representative client messages", () => {
+      expect(ClientMessageSchema.validate(validPing)).toBe(true);
+      expect(ClientMessageSchema.validate(validIntent)).toBe(true);
+    });
+
+    it(".validate() returns false for malformed objects", () => {
+      for (const invalid of invalidMessages) {
+        expect(ClientMessageSchema.validate(invalid)).toBe(false);
+      }
+    });
+
+    it(".safeParse() produces the exact expected structure for client messages", () => {
+      const pingResult = ClientMessageSchema.safeParse(validPing);
+      expect(pingResult.success).toBe(true);
+      if (pingResult.success) {
+        expect(pingResult.error).toBeUndefined();
+        expect(pingResult.data).toEqual(validPing);
+      }
+
+      const intentResult = ClientMessageSchema.safeParse(validIntent);
+      expect(intentResult.success).toBe(true);
+      if (intentResult.success) {
+        expect(intentResult.error).toBeUndefined();
+        expect(intentResult.data).toEqual(validIntent);
+      }
+    });
+
+    it(".safeParse() fails with success: false for malformed client messages", () => {
+      for (const invalid of invalidMessages) {
+        const result = ClientMessageSchema.safeParse(invalid);
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error).toBeDefined();
+          expect(result.data).toBeUndefined();
+        }
+      }
+    });
+  });
+
+  describe("ServerMessageSchema", () => {
+    const validPing: ServerMessage = { type: "ping" };
+    const validTurn: ServerMessage = {
+      type: "turn",
+      turn: { turnNumber: 42, intents: [] },
+    };
+    const validPong: ServerMessage = { type: "pong", sentAt: 54321 };
+    const invalidMessages = [
+      { type: "unknown" },
+      { type: "pong" }, // missing sentAt
+      { type: "turn" }, // missing turn
+      {},
+      null,
+      undefined,
+      "invalid",
+    ];
+
+    it(".validate() returns true for representative server messages", () => {
+      expect(ServerMessageSchema.validate(validPing)).toBe(true);
+      expect(ServerMessageSchema.validate(validTurn)).toBe(true);
+      expect(ServerMessageSchema.validate(validPong)).toBe(true);
+    });
+
+    it(".validate() returns false for malformed objects", () => {
+      for (const invalid of invalidMessages) {
+        expect(ServerMessageSchema.validate(invalid)).toBe(false);
+      }
+    });
+
+    it(".safeParse() produces the exact expected structure for server messages", () => {
+      const pingResult = ServerMessageSchema.safeParse(validPing);
+      expect(pingResult.success).toBe(true);
+      if (pingResult.success) {
+        expect(pingResult.error).toBeUndefined();
+        expect(pingResult.data).toEqual(validPing);
+      }
+
+      const turnResult = ServerMessageSchema.safeParse(validTurn);
+      expect(turnResult.success).toBe(true);
+      if (turnResult.success) {
+        expect(turnResult.error).toBeUndefined();
+        expect(turnResult.data).toEqual(validTurn);
+      }
+
+      const pongResult = ServerMessageSchema.safeParse(validPong);
+      expect(pongResult.success).toBe(true);
+      if (pongResult.success) {
+        expect(pongResult.error).toBeUndefined();
+        expect(pongResult.data).toEqual(validPong);
+      }
+    });
+
+    it(".safeParse() fails with success: false for malformed server messages", () => {
+      for (const invalid of invalidMessages) {
+        const result = ServerMessageSchema.safeParse(invalid);
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error).toBeDefined();
+          expect(result.data).toBeUndefined();
+        }
+      }
+    });
   });
 });

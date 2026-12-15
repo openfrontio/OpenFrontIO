@@ -1,52 +1,58 @@
+import { GameMapType, GameType } from "@openfront/engine-api/game/GameTypes";
+import { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import { PublicGameInfo, PublicGames } from "@openfront/shared/WireSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
-import { UserMeResponse } from "../core/ApiSchemas";
-import {
-  Duos,
-  GameMapType,
-  GameMode,
-  GameType,
-  HumansVsNations,
-  Quads,
-  Trios,
-} from "../core/game/Game";
-import { PublicGameInfo, PublicGames } from "../core/Schemas";
 import { getDesktopSessionState } from "./Auth";
-import "./components/IOSAddToHomeScreenBanner";
 import {
   canJoinTrustedLobby,
   lobbyCard,
   mapAspectRatios,
+  trustLockIcon,
   trustRequiredDialog,
   viewerIsSignedIn,
   viewerIsTrusted,
 } from "./components/LobbyCard";
-import { crazyGamesSDK } from "./CrazyGamesSDK";
 import {
   getDesktopUpdateState,
   isDesktopShell,
+  isSteamShell,
   multiplayerAllowed,
   multiplayerAllowedForSession,
   type DesktopSessionState,
   type DesktopUpdateState,
 } from "./DesktopShell";
-import { HostLobbyModal } from "./HostLobbyModal";
+import { gamePortal } from "./GamePortal";
+import type { HostLobbyModal } from "./HostLobbyModal";
 import { showInGameAlert } from "./InGameModal";
-import { JoinLobbyModal } from "./JoinLobbyModal";
+import type { JoinLobbyModal } from "./JoinLobbyModal";
+import { whenModalLoaded } from "./LazyModals";
 import { PublicLobbySocket } from "./LobbySocket";
-import { JoinLobbyEvent } from "./Main";
+import type { JoinLobbyEvent } from "./Main";
+import {
+  PLAY_SCENARIO_EVENT,
+  type PlayScenarioRequest,
+} from "./scenario/BrowserPick";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "./scenario/ScenarioName";
 import {
   backendUnreachableConfirmed,
   isPinnedToAVersion,
+  MANUAL_RETRY_COOLDOWN_MS,
   manualRetryAvailable,
+  refreshServerList,
   retryServerList,
   type BackendReachabilityDetail,
 } from "./ServerList";
-import { SinglePlayerModal } from "./SinglePlayerModal";
+import type { SinglePlayerModal } from "./SinglePlayerModal";
+import { lastUserMeResponse } from "./UserMeBroadcast";
 import { UsernameInput } from "./UsernameInput";
 import {
   calculateServerTimeOffset,
+  getGameModeLabel,
   getGamesPlayed,
   getSecondsUntilServerTimestamp,
   reloadForUpdate,
@@ -118,8 +124,8 @@ const TUTORIAL_CARD_MAX_GAMES = 5;
  *     the next request would very likely have worked; taking the game away
  *     for a retry interval over one blip is worse than the blip.
  *
- * It is also false when the API answered at all -- a 404 for a site with no
- * list is a reachable backend.
+ * It is also false when the API answered with anything short of a 5xx -- a
+ * 404 for a site with no list is a reachable backend.
  */
 export function multiplayerAllowedForBackend(backendOutage: boolean): boolean {
   return !backendOutage;
@@ -164,9 +170,7 @@ export function shouldBlockMultiplayerAction(
  * about the game server behind it. The update state is not either -- a
  * pending update is not "offline".
  */
-export function lobbyFeedSuspended(
-  session: DesktopSessionState | null,
-): boolean {
+function lobbyFeedSuspended(session: DesktopSessionState | null): boolean {
   return session !== null && !multiplayerAllowedForSession(session);
 }
 
@@ -239,7 +243,7 @@ export function reportMultiplayerRefusal(backendOutage: boolean): void {
       retryServerList().catch((err: unknown) => {
         // retryServerList never rejects; belt and braces, so a change there
         // cannot surface as an unhandled rejection from a click handler.
-        console.error("server list retry from a refused click failed", err);
+        console.warn("server list retry from a refused click failed", err);
       });
     }
     showToast(translateText("common.backend_unreachable"), "red");
@@ -317,13 +321,20 @@ export class GameModeSelector extends LitElement {
   // loading into) a lobby. This socket is NOT scoped to the homepage — Main.ts
   // only stops it when a game actually starts (prestart/join), so it is still
   // listening during the whole lobby wait.
-  private inLobby = false;
+  @state() inLobby = false;
+  @state() joiningLobbyId: string | null = null;
   // Whether Main wants the feed open at all (false from game start until the
   // player is back at the menu). Kept apart from the socket's own state so a
   // session change can close and reopen the feed without forgetting that.
   private feedWanted = false;
-  // The socket stopped reconnecting; cleared by the next start() or snapshot.
+  // The socket ran out of fast attempts and is only re-dialing slowly;
+  // cleared by the next start() or snapshot.
   @state() private feedGaveUp = false;
+  // Held for the same cooldown as the other Retry affordances, on this
+  // component's own clock: refreshServerList fires a real request per press
+  // (past its 1s floor), so this is what stops a player leaning on it.
+  @state() private retryCoolingDown = false;
+  private retryCooldownTimer: number | undefined;
   // An update/drain signal arrived during a lobby wait; prompt on leave-lobby.
   private updateDeferred = false;
 
@@ -371,7 +382,7 @@ export class GameModeSelector extends LitElement {
       this.updateDeferred = true;
       return;
     }
-    showInGameAlert(translateText("update_available.message")).then(() => {
+    void showInGameAlert(translateText("update_available.message")).then(() => {
       reloadForUpdate();
     });
   }
@@ -400,15 +411,17 @@ export class GameModeSelector extends LitElement {
       this.onDesktopUpdateState,
     );
     document.addEventListener("userMeResponse", this.onUserMe);
-    if (isDesktopShell()) {
-      // Seed BOTH from their current values. This element is rendered by
-      // <play-page> on a Lit microtask, so it cannot exist yet when the status
-      // bar dispatches the update bridge's synchronous replay -- without the
-      // seed the update half of the gate stays null and silently never
-      // applies (OPE-396).
-      this.desktopUpdateState = getDesktopUpdateState();
-      this.desktopSessionState = getDesktopSessionState();
-    }
+    document.addEventListener(PLAY_SCENARIO_EVENT, this.onPlayScenario);
+    // play-page renders this after Main may already have broadcast.
+    const last = lastUserMeResponse();
+    if (last !== null) this.applyUserMe(last.response);
+    // Seed BOTH from their current values. This element is rendered by
+    // <play-page> on a Lit microtask, so it cannot exist yet when the status
+    // bar dispatches the update bridge's synchronous replay -- without the
+    // seed the update half of the gate stays null and silently never applies
+    // (OPE-396). The session is the Steam sign-in, so only Steam seeds it.
+    if (isDesktopShell()) this.desktopUpdateState = getDesktopUpdateState();
+    if (isSteamShell()) this.desktopSessionState = getDesktopSessionState();
     // After the session seed above: a shell that already knows it has no
     // session must not open a feed it will close on the next tick.
     this.start();
@@ -427,6 +440,7 @@ export class GameModeSelector extends LitElement {
     );
     document.addEventListener("join-lobby", this.onJoinLobby);
     document.addEventListener("leave-lobby", this.onLeaveLobby);
+    document.addEventListener("menu-restored", this.onLeaveLobby);
     // Pick up the current value in case username-input validated before us.
     const usernameInput = document.querySelector(
       "username-input",
@@ -438,6 +452,10 @@ export class GameModeSelector extends LitElement {
 
   disconnectedCallback() {
     this.stop();
+    this.inLobby = false;
+    this.joiningLobbyId = null;
+    window.clearTimeout(this.retryCooldownTimer);
+    this.retryCoolingDown = false;
     window.removeEventListener(
       "username-validity-change",
       this.handleValidityChange,
@@ -447,6 +465,7 @@ export class GameModeSelector extends LitElement {
       this.onDesktopUpdateState,
     );
     document.removeEventListener("userMeResponse", this.onUserMe);
+    document.removeEventListener(PLAY_SCENARIO_EVENT, this.onPlayScenario);
     document.removeEventListener(
       "desktop-session-state",
       this.onDesktopSessionState,
@@ -457,15 +476,38 @@ export class GameModeSelector extends LitElement {
     );
     document.removeEventListener("join-lobby", this.onJoinLobby);
     document.removeEventListener("leave-lobby", this.onLeaveLobby);
+    document.removeEventListener("menu-restored", this.onLeaveLobby);
     super.disconnectedCallback();
   }
 
-  private onJoinLobby = () => {
+  public resetJoinState(): void {
+    this.inLobby = false;
+    this.joiningLobbyId = null;
+  }
+
+  public releaseRefusedJoin(gameID?: string): void {
+    if (
+      gameID === undefined ||
+      this.joiningLobbyId === gameID ||
+      this.joiningLobbyId === null
+    ) {
+      this.inLobby = false;
+      this.joiningLobbyId = null;
+    }
+  }
+
+  private onJoinLobby = (e?: Event) => {
+    if (e?.defaultPrevented) return;
     this.inLobby = true;
+    const detail = (e as CustomEvent<JoinLobbyEvent>)?.detail;
+    if (detail?.gameID) {
+      this.joiningLobbyId = detail.gameID;
+    }
   };
 
   private onLeaveLobby = () => {
     this.inLobby = false;
+    this.joiningLobbyId = null;
     if (this.updateDeferred) {
       this.updateDeferred = false;
       this.handleUpdateAvailable();
@@ -481,17 +523,20 @@ export class GameModeSelector extends LitElement {
   };
 
   private onUserMe = (e: Event) => {
-    const me = (e as CustomEvent<UserMeResponse | false>).detail;
+    this.applyUserMe((e as CustomEvent<UserMeResponse | false>).detail);
+  };
+
+  private applyUserMe(me: UserMeResponse | false): void {
     this.viewerSignedIn = viewerIsSignedIn(me);
     this.viewerTrusted = viewerIsTrusted(me);
-    // A CrazyGames sign-in surfaces as a userMeResponse without a linked
+    // A portal sign-in surfaces as a userMeResponse without a linked
     // identity, so re-read the SDK profile alongside it.
-    if (crazyGamesSDK.isOnCrazyGames()) {
-      void crazyGamesSDK.getUserProfile().then((user) => {
+    if (gamePortal.isOnGamePortal()) {
+      void gamePortal.getUserProfile().then((user) => {
         if (user !== null) this.viewerSignedIn = true;
       });
     }
-  };
+  }
 
   private onDesktopSessionState = (e: Event) => {
     const next = (e as CustomEvent<DesktopSessionState>).detail;
@@ -503,7 +548,7 @@ export class GameModeSelector extends LitElement {
       this.closeLobbyFeed();
     } else {
       this.feedGaveUp = false;
-      this.lobbySocket.start();
+      void this.lobbySocket.start();
     }
   };
 
@@ -540,6 +585,12 @@ export class GameModeSelector extends LitElement {
    * snapshot and re-primes the list from the server.
    */
   public start() {
+    this.inLobby = false;
+    this.joiningLobbyId = null;
+    this.openLobbyFeed();
+  }
+
+  private openLobbyFeed(refreshList = false) {
     this.feedWanted = true;
     this.feedGaveUp = false;
     if (lobbyFeedSuspended(this.desktopSessionState)) {
@@ -549,7 +600,7 @@ export class GameModeSelector extends LitElement {
       this.lobbies = null;
       return;
     }
-    this.lobbySocket.start();
+    void this.lobbySocket.start({ refreshList });
   }
 
   /**
@@ -566,6 +617,53 @@ export class GameModeSelector extends LitElement {
       this.feedGaveUp
     );
   }
+
+  private renderLobbiesUnavailable() {
+    // A gated desktop session has its remedy in the status bar, and the feed
+    // stays closed until it is taken, so a Retry here could only do nothing.
+    const canRetry = !lobbyFeedSuspended(this.desktopSessionState);
+    // "Offline" is only ever said of a gated desktop session. An outage is
+    // our servers not answering, which is not the player being offline.
+    const message = !canRetry
+      ? "mode_selector.offline_lobbies"
+      : this.backendOutage
+        ? "mode_selector.servers_unreachable"
+        : "mode_selector.lobbies_unreachable";
+    return html`<div
+      class="flex flex-col items-center justify-center gap-3 h-44 sm:h-full rounded-xl bg-surface/60 px-6 text-center text-sm font-medium text-white/60"
+    >
+      ${translateText(message)}
+      ${
+        canRetry
+          ? html`<button
+              class="px-4 py-2 rounded-md bg-malibu-blue hover:bg-aquarius text-white text-sm font-medium uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-malibu-blue"
+              ?disabled=${this.retryCoolingDown}
+              @click=${this.retryLobbies}
+            >
+              ${translateText("mode_selector.retry_lobbies")}
+            </button>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  private retryLobbies = () => {
+    if (this.retryCoolingDown) return;
+    this.retryCoolingDown = true;
+    this.retryCooldownTimer = window.setTimeout(() => {
+      this.retryCoolingDown = false;
+    }, MANUAL_RETRY_COOLDOWN_MS);
+    // Only a feed that gave up is reopened: one still inside its fast
+    // attempts is already dialing, and restarting it would throw that attempt
+    // away. The socket refreshes the list itself before it dials.
+    if (this.feedGaveUp && this.feedWanted) {
+      this.openLobbyFeed(true);
+      return;
+    }
+    // Shown over a feed that has not given up, this is a confirmed outage,
+    // which only an answer from the list API clears.
+    void refreshServerList();
+  };
 
   private handleLobbiesUpdate(lobbies: PublicGames) {
     this.lobbies = lobbies;
@@ -586,13 +684,15 @@ export class GameModeSelector extends LitElement {
     }
   }
 
+  public setLobbiesForTest(lobbies: PublicGames | null): void {
+    this.lobbies = lobbies;
+    this.requestUpdate();
+  }
+
   render() {
     const ffa = this.lobbies?.games?.["ffa"]?.[0];
     const teams = this.lobbies?.games?.["team"]?.[0];
     const special = this.lobbies?.games?.["special"]?.[0];
-    // The hero slot holds the spinner, then the FFA card; loaded without one
-    // it goes and the upcoming column takes the whole row.
-    const heroSlot = this.lobbies === null || ffa !== undefined;
     // A lone secondary card takes both of the column's card rows.
     const cardRows =
       teams && special
@@ -604,15 +704,15 @@ export class GameModeSelector extends LitElement {
 
     // DOM is in phone order; sm+ places the same elements onto a grid and
     // reading-flow keeps focus order following the rows (Chromium only).
+    // On compact screens (styles.css) Solo/Tutorial sit under the hero card only,
+    // and the lobby column runs down beside them, so its two cards get that height.
     return html`
       <div
-        class="flex flex-col gap-4 w-full px-4 pb-4 mx-auto sm:px-0 sm:pb-0 sm:grid sm:grid-cols-[2fr_1fr] sm:grid-rows-[auto_min(24rem,40vh)_auto_auto] sm:[reading-flow:grid-rows]"
+        class="flex flex-col gap-4 sm:compact:gap-3 w-full px-4 pb-4 mx-auto sm:px-0 sm:pb-0 sm:grid sm:grid-cols-[2fr_1fr] sm:grid-rows-[min(24rem,40vh)_auto_auto] sm:compact:grid-rows-[minmax(min(24rem,40vh),auto)_3.5rem_auto] desktop:sm:grid-rows-[40vh_auto_auto] sm:[reading-flow:grid-rows]"
       >
-        <ios-add-to-home-screen-banner
-          class="no-crazygames [&:empty]:hidden sm:col-span-2 sm:row-start-1"
-        ></ios-add-to-home-screen-banner>
-
-        <div class="flex gap-4 h-14 sm:col-span-2 sm:row-start-3">
+        <div
+          class="flex gap-4 sm:compact:gap-3 h-14 sm:col-span-2 sm:row-start-2 sm:compact:col-span-1!"
+        >
           <div class="flex-[2]">
             ${this.renderSmallActionCard(
               translateText("main.solo"),
@@ -620,17 +720,21 @@ export class GameModeSelector extends LitElement {
               PRIMARY_ACTION,
             )}
           </div>
-          ${getGamesPlayed() < TUTORIAL_CARD_MAX_GAMES
-            ? html`<div class="flex-1">
-                ${this.renderSmallActionCard(
-                  translateText("main.tutorial"),
-                  this.startTutorial,
-                  TUTORIAL_ACTION,
-                )}
-              </div>`
-            : nothing}
+          ${
+            getGamesPlayed() < TUTORIAL_CARD_MAX_GAMES
+              ? html`<div class="flex-1">
+                  ${this.renderSmallActionCard(
+                    translateText("main.tutorial"),
+                    this.startTutorial,
+                    TUTORIAL_ACTION,
+                  )}
+                </div>`
+              : nothing
+          }
         </div>
-        <div class="grid grid-cols-3 gap-4 h-14 sm:col-span-2 sm:row-start-4">
+        <div
+          class="grid grid-cols-3 gap-4 sm:compact:gap-3 h-14 sm:col-span-2 sm:row-start-3"
+        >
           ${this.renderSmallActionCard(
             translateText("main.create"),
             this.openHostLobby,
@@ -644,6 +748,19 @@ export class GameModeSelector extends LitElement {
             SECONDARY_ACTION,
             undefined,
             true,
+            // Ranked admits trusted accounts only. A trusted viewer gets the
+            // green open lock; anyone else meets the red locks and the trust
+            // popup inside the ranked modal. Small, so it clears the label on
+            // narrow (mobile) buttons.
+            this.viewerTrusted
+              ? trustLockIcon(true, {
+                  tooltipTitle: translateText(
+                    "mode_selector.ranked_trust_tooltip_title",
+                  ),
+                  position: "top-1 right-1",
+                  small: true,
+                })
+              : nothing,
           )}
           ${this.renderSmallActionCard(
             translateText("main.join"),
@@ -654,51 +771,63 @@ export class GameModeSelector extends LitElement {
           )}
         </div>
 
-        ${heroSlot
-          ? html`<div class="min-w-0 sm:col-start-1 sm:row-start-2">
-              ${ffa
-                ? this.renderLobbyCard(ffa, this.getLobbyTitle(ffa))
-                : this.offlineForLobbies()
+        <div class="min-w-0 sm:col-start-1 sm:row-start-1">
+          ${
+            ffa?.gameConfig
+              ? this.renderLobbyCard(ffa, getGameModeLabel(ffa.gameConfig))
+              : this.offlineForLobbies()
+                ? this.renderLobbiesUnavailable()
+                : this.lobbies === null
                   ? html`<div
-                      class="flex items-center justify-center h-44 sm:h-full rounded-xl bg-surface/60 px-6 text-center text-sm font-medium text-white/60"
-                    >
-                      ${translateText("mode_selector.offline_lobbies")}
-                    </div>`
-                  : html`<div
                       class="flex items-center justify-center h-44 sm:h-full"
+                      role="status"
+                      aria-label=${translateText("common.loading")}
                     >
                       <span
                         class="size-24 rounded-full border-[6px] border-blue-500/30 border-t-blue-500 animate-spin"
                       ></span>
-                    </div>`}
-            </div>`
-          : nothing}
+                    </div>`
+                  : html`<div
+                      class="h-44 sm:h-full rounded-2xl bg-surface"
+                    ></div>`
+          }
+        </div>
 
         <!-- Always rendered: the heading is the only way into the lobby browser. -->
         <section
-          class="flex flex-col gap-4 min-w-0 sm:grid sm:grid-rows-[auto_1fr_1fr] sm:row-start-2 sm:min-h-0 sm:[reading-flow:grid-rows] ${heroSlot
-            ? "sm:col-start-2"
-            : "sm:col-start-1 sm:col-span-2"}"
+          class="flex flex-col gap-4 sm:compact:gap-3 min-w-0 sm:grid sm:grid-rows-[auto_1fr_1fr] sm:row-start-1 sm:min-h-0 sm:[reading-flow:grid-rows] sm:col-start-2 sm:compact:row-end-3 sm:compact:grid-rows-[auto_minmax(7.5rem,1fr)_minmax(7.5rem,1fr)]"
         >
-          ${teams
-            ? html`<div class="min-w-0 sm:min-h-0 ${cardRows.teams}">
-                ${this.renderLobbyCard(teams, this.getLobbyTitle(teams))}
-              </div>`
-            : nothing}
-          ${special
-            ? html`<div class="min-w-0 sm:min-h-0 ${cardRows.special}">
-                ${this.renderLobbyCard(special, this.getLobbyTitle(special))}
-              </div>`
-            : nothing}
+          ${
+            teams
+              ? html`<div class="min-w-0 sm:min-h-0 ${cardRows.teams}">
+                  ${this.renderLobbyCard(
+                    teams,
+                    getGameModeLabel(teams.gameConfig!),
+                  )}
+                </div>`
+              : nothing
+          }
+          ${
+            special
+              ? html`<div class="min-w-0 sm:min-h-0 ${cardRows.special}">
+                  ${this.renderLobbyCard(
+                    special,
+                    getGameModeLabel(special.gameConfig!),
+                  )}
+                </div>`
+              : nothing
+          }
           ${this.renderUpcomingHeading()}
         </section>
 
-        ${this.showTrustRequired
-          ? trustRequiredDialog(
-              this.viewerSignedIn,
-              () => (this.showTrustRequired = false),
-            )
-          : nothing}
+        ${
+          this.showTrustRequired
+            ? trustRequiredDialog(
+                this.viewerSignedIn,
+                () => (this.showTrustRequired = false),
+              )
+            : nothing
+        }
       </div>
     `;
   }
@@ -751,39 +880,77 @@ export class GameModeSelector extends LitElement {
   }
 
   private openRankedMenu = () => {
+    if (this.inLobby) return;
     if (this.blockedFromApiAction()) return;
     if (!this.validateUsername()) return;
     window.showPage?.("page-ranked");
   };
 
   private openDetailedView = () => {
+    if (this.inLobby) return;
     if (!this.validateUsername()) return;
     window.showPage?.("page-detailed-view");
   };
 
-  private openSinglePlayerModal = () => {
+  private openSinglePlayerModal = () => this.openSinglePlayer();
+
+  private openSinglePlayer(args?: Record<string, unknown>) {
+    if (this.inLobby) return;
     if (!this.validateUsername()) return;
-    (
-      document.querySelector("single-player-modal") as SinglePlayerModal
-    )?.open();
-  };
+    whenModalLoaded("single-player-modal", () => {
+      if (this.inLobby) return;
+      (
+        document.querySelector("single-player-modal") as SinglePlayerModal
+      )?.open(args);
+    });
+  }
 
   // Handled in Main, which also serves the help page's tutorial button.
   private startTutorial = () => {
+    if (this.inLobby) return;
     if (!this.validateUsername()) return;
     document.dispatchEvent(new CustomEvent("start-tutorial"));
   };
 
-  private openHostLobby = () => {
+  private openHostLobby = () => this.openHost();
+
+  private openHost(args?: Record<string, unknown>) {
+    if (this.inLobby) return;
     if (this.blockedFromApiAction()) return;
     if (!this.validateUsername()) return;
-    (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open();
+    whenModalLoaded("host-lobby-modal", () => {
+      if (this.inLobby) return;
+      (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open(
+        args,
+      );
+    });
+  }
+
+  // The scenario browser's Play solo and Host: the same doors as the
+  // buttons here, with the pick already made.
+  private onPlayScenario = (e: Event) => {
+    const { mode, pick } = (e as CustomEvent<PlayScenarioRequest>).detail;
+    // The browser's buttons aren't disabled for a bad name, and the error
+    // shows under the name on the homepage: go there.
+    if (!this.validateUsername()) {
+      window.showPage?.("page-play");
+      return;
+    }
+    if (mode === "solo") {
+      this.openSinglePlayer({ pick });
+    } else {
+      this.openHost({ pick });
+    }
   };
 
   private openJoinLobby = () => {
+    if (this.inLobby) return;
     if (this.blockedFromApiAction()) return;
     if (!this.validateUsername()) return;
-    (document.querySelector("join-lobby-modal") as JoinLobbyModal)?.open();
+    whenModalLoaded("join-lobby-modal", () => {
+      if (this.inLobby) return;
+      (document.querySelector("join-lobby-modal") as JoinLobbyModal)?.open();
+    });
   };
 
   // Number of open hosted lobbies waiting in the browser; shown as a chip
@@ -801,15 +968,15 @@ export class GameModeSelector extends LitElement {
   /** Heading over the upcoming column; also the link to the lobby browser. */
   private renderUpcomingHeading() {
     const count = this.advertisedLobbyCount();
+    const disabled = !this.inputValid || this.inLobby;
     return html`
       <h2 class="min-w-0 sm:row-start-1">
         <button
           @click=${this.openDetailedView}
-          ?disabled=${!this.inputValid}
-          class="group/upcoming flex w-full items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 pl-2.5 pr-1.5 transition-colors hover:border-malibu-blue/50 hover:bg-malibu-blue/15 ${this
-            .inputValid
-            ? ""
-            : DISABLED}"
+          ?disabled=${disabled}
+          class="group/upcoming flex w-full items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 pl-2.5 pr-1.5 transition-colors hover:border-malibu-blue/50 hover:bg-malibu-blue/15 ${
+            disabled ? DISABLED : ""
+          }"
         >
           <span
             class="truncate text-sm font-bold uppercase tracking-widest text-white/70 group-hover/upcoming:text-white"
@@ -818,9 +985,11 @@ export class GameModeSelector extends LitElement {
           <span
             class="flex shrink-0 items-center gap-0.5 rounded bg-malibu-blue py-0.5 pl-2 pr-1 text-xs font-bold uppercase tracking-wider text-white group-hover/upcoming:bg-aquarius"
           >
-            ${count > 0
-              ? translateText("public_lobby.see_all", { count })
-              : nothing}
+            ${
+              count > 0
+                ? translateText("public_lobby.see_all", { count })
+                : nothing
+            }
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 20 20"
@@ -858,6 +1027,7 @@ export class GameModeSelector extends LitElement {
     // the solo card is never gated (see openSinglePlayerModal) and must never
     // show as disabled here.
     gated: boolean = false,
+    adornment: TemplateResult | typeof nothing = nothing,
   ) {
     const blocked =
       gated &&
@@ -866,47 +1036,70 @@ export class GameModeSelector extends LitElement {
         this.desktopSessionState,
         this.backendOutage,
       );
+    const disabled = !this.inputValid || this.inLobby;
     return html`
       <button
         @click=${onClick}
-        ?disabled=${!this.inputValid}
-        aria-disabled=${blocked}
-        class="relative flex items-center justify-center w-full h-full rounded-lg ${bgClass} transition-all duration-200 text-sm lg:text-base font-medium text-white uppercase tracking-wider text-center ${!this
-          .inputValid
-          ? DISABLED
-          : blocked
-            ? "opacity-50 cursor-not-allowed"
-            : ""}"
+        ?disabled=${disabled}
+        aria-disabled=${blocked || this.inLobby}
+        class="relative flex items-center justify-center w-full h-full rounded-lg ${bgClass} transition-all duration-200 text-sm lg:text-base font-medium text-white uppercase tracking-wider text-center ${
+          disabled ? DISABLED : blocked ? "opacity-50 cursor-not-allowed" : ""
+        }"
       >
         ${title}
-        ${badge
-          ? html`<span
-              class="absolute -top-2 -right-2 min-w-[1.375rem] h-[1.375rem] px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold tracking-normal"
-              >${badge}</span
-            >`
-          : nothing}
+        ${
+          badge
+            ? html`<span
+                class="absolute -top-2 -right-2 min-w-[1.375rem] h-[1.375rem] px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold tracking-normal"
+                >${badge}</span
+              >`
+            : nothing
+        }
+        ${adornment}
       </button>
     `;
+  }
+
+  private isJoining(lobby: PublicGameInfo): boolean {
+    if (!this.inLobby) return false;
+    if (this.joiningLobbyId) {
+      return this.joiningLobbyId === lobby.gameID;
+    }
+    const ffa = this.lobbies?.games?.["ffa"]?.[0];
+    return lobby.gameID === ffa?.gameID;
+  }
+
+  private getLobbyTimeDisplay(
+    lobby: PublicGameInfo,
+    isJoining: boolean,
+  ): { text: string; uppercase: boolean } {
+    if (isJoining) {
+      return {
+        text: translateText("public_lobby.connecting"),
+        uppercase: true,
+      };
+    }
+    const timeRemaining = lobby.startsAt
+      ? getSecondsUntilServerTimestamp(lobby.startsAt, this.serverTimeOffset)
+      : undefined;
+    if (timeRemaining === undefined) {
+      return { text: renderDuration(this.defaultLobbyTime), uppercase: false };
+    }
+    if (timeRemaining > 0) {
+      return { text: renderDuration(timeRemaining), uppercase: false };
+    }
+    return {
+      text: translateText("public_lobby.starting_game"),
+      uppercase: true,
+    };
   }
 
   private renderLobbyCard(
     lobby: PublicGameInfo,
     titleContent: string | TemplateResult,
   ) {
-    const timeRemaining = lobby.startsAt
-      ? getSecondsUntilServerTimestamp(lobby.startsAt, this.serverTimeOffset)
-      : undefined;
-
-    let timeDisplay: string;
-    let timeDisplayUppercase = false;
-    if (timeRemaining === undefined) {
-      timeDisplay = renderDuration(this.defaultLobbyTime);
-    } else if (timeRemaining > 0) {
-      timeDisplay = renderDuration(timeRemaining);
-    } else {
-      timeDisplay = translateText("public_lobby.starting_game");
-      timeDisplayUppercase = true;
-    }
+    const isJoiningThis = this.isJoining(lobby);
+    const time = this.getLobbyTimeDisplay(lobby, isJoiningThis);
 
     // Gated, not disabled: `disabled` (which the option below sets, together
     // with pointer-events-none) swallows the click, and the click is what
@@ -916,22 +1109,63 @@ export class GameModeSelector extends LitElement {
     // Socket-sourced, so a list-API outage neither dims this nor refuses it:
     // the same predicate validateAndJoin uses, for the reason in the rule at
     // the top of this file.
-    return lobbyCard({
+    const card = lobbyCard({
       lobby,
       subtitle: titleContent,
-      timeDisplay,
-      timeDisplayUppercase,
-      disabled: !this.inputValid,
+      timeDisplay: time.text,
+      timeDisplayUppercase: time.uppercase,
+      disabled: !this.inputValid || this.inLobby,
       blocked: shouldBlockSocketSourcedAction(
         this.desktopUpdateState,
         this.desktopSessionState,
       ),
       viewerTrusted: this.viewerTrusted,
       onClick: () => this.validateAndJoin(lobby),
+      // A queued scenario lobby, in the Special slot.
+      scenario: lobby.scenario && {
+        name:
+          publishedScenarioName(lobby.scenario.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("scenario_picker.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.scenario.id,
+          lobby.scenario.version,
+        ),
+      },
+      customMap: lobby.gameConfig?.customMap && {
+        name:
+          publishedScenarioName(lobby.gameConfig.customMap.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("custom_maps.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.gameConfig.customMap.id,
+          lobby.gameConfig.customMap.version,
+        ),
+      },
     });
+
+    if (!isJoiningThis) return card;
+    return html`
+      <div class="relative w-full h-44 sm:h-full">
+        ${card}
+        <div
+          class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-2xl bg-black/60 backdrop-blur-[2px] pointer-events-none ring-2 ring-malibu-blue"
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            class="size-8 rounded-full border-[3px] border-white/20 border-t-white animate-spin"
+          ></span>
+          <span class="text-xs font-bold uppercase tracking-widest text-white">
+            ${translateText("public_lobby.connecting")}
+          </span>
+        </div>
+      </div>
+    `;
   }
 
   private validateAndJoin(lobby: PublicGameInfo) {
+    if (this.inLobby) return;
     if (this.blockedFromLobbyJoin()) return;
     if (!this.validateUsername()) return;
     if (!canJoinTrustedLobby(lobby, this.viewerTrusted)) {
@@ -939,84 +1173,29 @@ export class GameModeSelector extends LitElement {
       return;
     }
 
-    this.dispatchEvent(
-      new CustomEvent("join-lobby", {
-        detail: {
-          gameID: lobby.gameID,
-          source: "public",
-          publicLobbyInfo: lobby,
-        } as JoinLobbyEvent,
-        bubbles: true,
-        composed: true,
-      }),
-    );
-  }
+    this.inLobby = true;
+    this.joiningLobbyId = lobby.gameID;
 
-  private getLobbyTitle(lobby: PublicGameInfo): string {
-    const config = lobby.gameConfig!;
-    if (config.gameMode === GameMode.FFA) {
-      return translateText("game_mode.ffa");
-    }
-
-    if (config?.gameMode === GameMode.Team) {
-      const totalPlayers = config.maxPlayers ?? lobby.numClients ?? undefined;
-      const formatTeamsOf = (
-        teamCount: number | undefined,
-        playersPerTeam: number | undefined,
-        label?: string,
-      ) => {
-        if (!teamCount)
-          return label ?? translateText("mode_selector.teams_title");
-        const baseTitle = playersPerTeam
-          ? translateText("mode_selector.teams_of", {
-              teamCount: String(teamCount),
-              playersPerTeam: String(playersPerTeam),
-            })
-          : translateText("mode_selector.teams_count", {
-              teamCount: String(teamCount),
-            });
-        return `${baseTitle}${label ? ` (${label})` : ""}`;
-      };
-
-      switch (config.playerTeams) {
-        case Duos: {
-          const teamCount = totalPlayers
-            ? Math.floor(totalPlayers / 2)
-            : undefined;
-          return formatTeamsOf(teamCount, 2);
-        }
-        case Trios: {
-          const teamCount = totalPlayers
-            ? Math.floor(totalPlayers / 3)
-            : undefined;
-          return formatTeamsOf(teamCount, 3);
-        }
-        case Quads: {
-          const teamCount = totalPlayers
-            ? Math.floor(totalPlayers / 4)
-            : undefined;
-          return formatTeamsOf(teamCount, 4);
-        }
-        case HumansVsNations: {
-          const humanSlots = config.maxPlayers ?? lobby.numClients;
-          return humanSlots
-            ? translateText("public_lobby.teams_hvn_detailed", {
-                num: String(humanSlots),
-              })
-            : translateText("public_lobby.teams_hvn");
-        }
-        default:
-          if (typeof config.playerTeams === "number") {
-            const teamCount = config.playerTeams;
-            const playersPerTeam =
-              totalPlayers && teamCount > 0
-                ? Math.floor(totalPlayers / teamCount)
-                : undefined;
-            return formatTeamsOf(teamCount, playersPerTeam);
-          }
+    try {
+      const dispatched = this.dispatchEvent(
+        new CustomEvent("join-lobby", {
+          detail: {
+            gameID: lobby.gameID,
+            source: "public",
+            publicLobbyInfo: lobby,
+          } as JoinLobbyEvent,
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      if (!dispatched) {
+        this.inLobby = false;
+        this.joiningLobbyId = null;
       }
+    } catch {
+      this.inLobby = false;
+      this.joiningLobbyId = null;
     }
-
-    return "";
   }
 }

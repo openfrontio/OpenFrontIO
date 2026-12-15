@@ -1,9 +1,17 @@
-import { ClientEnv } from "src/client/ClientEnv";
-import { z } from "zod";
-import { EventBus } from "../core/EventBus";
 import {
   AllPlayersStats,
   ClientID,
+  StampedIntent,
+  Turn,
+} from "@openfront/engine-api/Schemas";
+import { EventBus } from "@openfront/shared/EventBus";
+import {
+  createPartialGameRecord,
+  decompressGameRecord,
+  keptWhilePaused,
+  replacer,
+} from "@openfront/shared/SharedUtil";
+import {
   ClientMessage,
   ClientSendWinnerMessage,
   PartialGameRecord,
@@ -11,14 +19,9 @@ import {
   PlayerRecord,
   ServerMessage,
   ServerStartGameMessage,
-  StampedIntent,
-  Turn,
-} from "../core/Schemas";
-import {
-  createPartialGameRecord,
-  decompressGameRecord,
-  replacer,
-} from "../core/Util";
+} from "@openfront/shared/WireSchemas";
+import { ClientEnv } from "src/client/ClientEnv";
+import { z } from "zod";
 import { getApiBase } from "./Api";
 import { getAuthHeader, getPersistentID } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
@@ -27,6 +30,7 @@ import {
   GameSpeedUpIntentEvent,
   ReplaySpeedChangeEvent,
 } from "./InputHandler";
+import { startSingleplayerHeartbeat } from "./SingleplayerHeartbeat";
 import {
   defaultReplaySpeedMultiplier,
   ReplaySpeedMultiplier,
@@ -67,6 +71,7 @@ export class LocalServer {
   private turnStartTime = 0;
 
   private turnCheckInterval: NodeJS.Timeout;
+  private stopHeartbeat: (() => void) | null = null;
   private clientConnect: () => void;
   private clientMessage: (message: ServerMessage) => void;
 
@@ -153,6 +158,20 @@ export class LocalServer {
       // Don't send myClientID for replays — viewer has no player identity.
       myClientID: this.lobbyConfig.gameRecord ? undefined : this.clientID,
     } satisfies ServerStartGameMessage);
+    // A resumed game opens paused, so the player can get their bearings. The
+    // pause turn is also the tick that brings the view up to the save.
+    if (this.lobbyConfig.snapshot !== undefined) {
+      this.onMessage({
+        type: "intent",
+        intent: { type: "toggle_pause", paused: true },
+      });
+    }
+    // Last, so a start() that throws above leaves no interval behind.
+    if (!this.isReplay) {
+      this.stopHeartbeat = startSingleplayerHeartbeat(
+        this.lobbyConfig.gameStartInfo.gameID,
+      );
+    }
   }
 
   onMessage(clientMsg: ClientMessage) {
@@ -188,8 +207,12 @@ export class LocalServer {
         }
         return;
       }
-      // Don't process non-pause intents during replays or while paused
-      if (this.lobbyConfig.gameRecord || this.paused) {
+      // Replays take no intents, and a pause drops all but the ones kept for
+      // the resume.
+      if (
+        this.lobbyConfig.gameRecord ||
+        (this.paused && !keptWhilePaused(stampedIntent))
+      ) {
         return;
       }
 
@@ -277,6 +300,8 @@ export class LocalServer {
   public endGame() {
     console.log("local server ending game");
     clearInterval(this.turnCheckInterval);
+    this.stopHeartbeat?.();
+    this.stopHeartbeat = null;
     if (this.isReplay) {
       return;
     }
@@ -289,19 +314,33 @@ export class LocalServer {
     if (this.archived || this.archiveInFlight) {
       return;
     }
-    const players: PlayerRecord[] = [
-      {
-        persistentID: getPersistentID(),
-        username: this.lobbyConfig.playerName,
-        clanTag: this.lobbyConfig.playerClanTag ?? null,
-        clientID: this.clientID!,
-        stats: this.allPlayersStats[this.clientID!],
-        cosmetics: this.lobbyConfig.gameStartInfo?.players[0].cosmetics,
-      },
-    ];
+    // A game resumed from a save is never archived: its turns start mid-game,
+    // so the record could not replay, and archiving is what awards XP and
+    // achievements, which a shared save one move from victory would farm.
+    if (this.lobbyConfig.snapshot !== undefined) {
+      return;
+    }
     if (this.lobbyConfig.gameStartInfo === undefined) {
       throw new Error("missing gameStartInfo");
     }
+    // Nor is a game on a published custom map: anyone can publish a map
+    // that's won in a minute, so it mustn't award XP or achievements.
+    if (this.lobbyConfig.gameStartInfo.config.customMap !== undefined) {
+      return;
+    }
+    const startPlayer = this.lobbyConfig.gameStartInfo.players[0];
+    const players: PlayerRecord[] = [
+      {
+        persistentID: getPersistentID(),
+        username: startPlayer?.username ?? this.lobbyConfig.playerName,
+        clanTag: startPlayer
+          ? (startPlayer.clanTag ?? null)
+          : (this.lobbyConfig.playerClanTag ?? null),
+        clientID: this.clientID!,
+        stats: this.allPlayersStats[this.clientID!],
+        cosmetics: startPlayer?.cosmetics,
+      },
+    ];
     const record = createPartialGameRecord(
       this.lobbyConfig.gameStartInfo.gameID,
       this.lobbyConfig.gameStartInfo.config,
@@ -319,7 +358,7 @@ export class LocalServer {
       return;
     }
 
-    this.archiveGame(result.data, unloading);
+    void this.archiveGame(result.data, unloading);
   }
 
   private async archiveGame(
@@ -364,7 +403,7 @@ export class LocalServer {
         );
       }
     } catch (error) {
-      console.error("Failed to archive singleplayer game:", error);
+      console.warn("Failed to archive singleplayer game:", error);
     } finally {
       this.archiveInFlight = false;
     }
@@ -377,8 +416,8 @@ async function compress(data: string): Promise<ArrayBuffer> {
   const reader = stream.readable.getReader();
 
   // Write the data to the compression stream
-  writer.write(new TextEncoder().encode(data));
-  writer.close();
+  void writer.write(new TextEncoder().encode(data));
+  void writer.close();
 
   // Read the compressed data
   const chunks: Uint8Array[] = [];

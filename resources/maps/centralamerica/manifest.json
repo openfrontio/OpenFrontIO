@@ -206,7 +206,7 @@
       "name": "Colon"
     }
   ],
-  "categories": ["new", "north_america"],
+  "categories": ["north_america"],
   "id": "CentralAmerica",
   "map": {
     "height": 1956,
@@ -223,7 +223,6 @@
     "num_land_tiles": 285673,
     "width": 1250
   },
-  "multiplayer_frequency": 5,
   "name": "Central America",
   "nations": [
     {

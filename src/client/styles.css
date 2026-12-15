@@ -1,11 +1,37 @@
 @import "tailwindcss";
+@import "./halloween.css";
+@import "./styles/hud/tokens.css";
+@import "./styles/hud/utilities.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant hover (&:hover);
+/* Motion follows the Reduce motion setting, which starts from the system's
+   (ReducedMotion.ts marks <html>). */
+@custom-variant motion-reduce (&:where(.reduce-motion, .reduce-motion *));
+@custom-variant motion-safe (&:where(:not(.reduce-motion, .reduce-motion *)));
+/* The Steam shell has no ad slots, so it can use the width they reserve. */
+@custom-variant desktop (&:where(.desktop-shell, .desktop-shell *));
+/* Short or narrow viewports (small laptops, phones, Poki's embedded frame): an
+   open inline page fills the screen there, without the header and footer. */
+@custom-variant compact {
+  @media (max-height: 800px) {
+    @slot;
+  }
+  @media (max-width: 1023px) {
+    @slot;
+  }
+}
+
+/* Phones and small tablets held upright, where the unit bar is a column on the
+   right edge. UnitDisplay.isSideBar() asks the same query. */
+@custom-variant side-bar (@media (width < 64rem) and (orientation: portrait));
 
 @theme {
   --default-ring-width: 3px;
   --default-ring-color: var(--color-malibu-blue);
+  /* Every transition class without its own duration, mostly hover colours:
+     short enough that a hover answers at once. */
+  --default-transition-duration: 100ms;
   --font-display: "OpenFront", Inter, Arial, sans-serif;
 
   /* Openfront.io brand palette — see Openfront_Brand_Guidelines.pdf §4 */
@@ -36,6 +62,63 @@
   --shadow-lobby-card-hover: 0 0 0 2px #0084d1, 0 0 20px rgba(0, 132, 209, 0.5);
   --shadow-action-card-hover:
     0 0 0 1px #0084d1, 0 0 12px rgba(0, 132, 209, 0.35);
+}
+
+/* Reduce motion stills Tailwind's loops. Tailwind declares its theme on
+   :root and :host, so every shadow host that adopts this sheet (o-modal) is
+   named too, or its own copy of the tokens wins inside it. */
+:where(:root.reduce-motion),
+:where(:root.reduce-motion) o-modal {
+  --animate-pulse: none;
+  --animate-ping: none;
+  --animate-bounce: none;
+}
+
+/* Match the in-game HUD surface; opacity affects the surface, not the controls. */
+.graphics-panel-surface {
+  background-color: var(--color-hud-panel);
+  border-color: var(--color-hud-line);
+  backdrop-filter: var(--hud-backdrop, blur(var(--backdrop-blur-hud)));
+  box-shadow: var(--shadow-hud-panel);
+}
+
+/* Reuse the settings controls with the compact rows of the HUD, not page cards. */
+.graphics-settings-panel
+  :is(setting-slider, setting-color, setting-select)
+  > div,
+.graphics-settings-panel setting-toggle > label,
+.graphics-settings-panel graphics-preset-tools > :is(div, button),
+.graphics-settings-panel #graphics-reset {
+  padding: 0.75rem 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.graphics-settings-panel .text-base {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.graphics-settings-panel [class~="text-white/50"] {
+  color: var(--color-slate-400);
+  font-size: 0.75rem;
+}
+
+.graphics-settings-panel graphics-advanced-settings > .text-xs {
+  color: var(--color-slate-400);
+  padding: 1rem 0 0.25rem;
+}
+
+/* Stack slider labels and tracks even on a wide screen with a narrow panel. */
+.graphics-settings-panel setting-slider > div {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.graphics-settings-panel setting-slider > div > div {
+  width: 100%;
+  margin-right: 0;
 }
 
 @layer base {
@@ -110,6 +193,12 @@ body.page-open {
   overflow: hidden;
   flex-direction: column;
   flex-wrap: nowrap;
+  /* Where the page fills the screen (no footer under it), it runs on to the
+     bottom and pads its own content above the home indicator (o-modal),
+     instead of stopping short of it. */
+  @variant compact {
+    padding-bottom: 0;
+  }
 }
 
 * {
@@ -166,29 +255,17 @@ body.page-open {
   display: none; /* Chrome, Safari */
 }
 
-.start-game-button {
-  width: 100%;
-  max-width: 300px;
-  padding: 15px 20px;
-  font-size: 16px;
-  cursor: pointer;
-  background-color: var(--color-malibu-blue);
-  color: white;
-  border: none;
-  border-radius: 8px;
-  transition: background-color 0.3s;
-  display: inline-block;
-  margin: 0 0 20px 0;
+/* Main adds .game-portal to <html> on CrazyGames and Poki. A rule rather than
+   a one-off sweep, so it also hides elements that render later (lazy modals). */
+.game-portal .no-game-portal {
+  display: none !important;
 }
 
-.start-game-button:not(:disabled):hover {
-  background-color: var(--color-aquarius);
-}
-
-.start-game-button:disabled {
-  background: linear-gradient(to right, #4a4a4a, #3d3d3d);
-  opacity: 0.7;
-  cursor: not-allowed;
+/* Main adds .poki-pill to <html> on Poki touch devices, where Poki's pill
+   (its back button) sits on the left edge, 44px from the top
+   (PokiWrapper.html) and 62px tall. The open leaderboard starts below it. */
+.poki-pill {
+  --poki-pill-offset: 110px;
 }
 
 .options-layout {
@@ -196,98 +273,6 @@ body.page-open {
   grid-template-columns: 1fr;
   gap: 24px;
   margin: 24px 0;
-}
-
-.option-cards {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 16px;
-}
-
-.option-card {
-  width: 100%;
-  min-width: 100px;
-  max-width: 120px;
-  padding: 4px 4px 0 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(30, 30, 30, 0.95);
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  cursor: pointer;
-  transition: all 0.2s ease-in-out;
-}
-
-.option-card:hover:not(.disabled) {
-  transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(40, 40, 40, 0.95);
-}
-
-.option-card.selected {
-  border-color: #4a9eff;
-  background: rgba(74, 158, 255, 0.1);
-}
-
-.option-card.disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-}
-
-.option-card-title {
-  font-size: 14px;
-  color: #aaa;
-  text-align: center;
-  margin: 0 0 4px 0;
-  word-break: break-word;
-  overflow-wrap: break-word;
-}
-
-.option-image {
-  width: 100%;
-  aspect-ratio: 4/2;
-  color: #aaa;
-  transition: transform 0.2s ease-in-out;
-  border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.1);
-  font-size: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.option-card input[type="checkbox"] {
-  display: none;
-}
-
-label.option-card:hover {
-  transform: none;
-}
-
-.checkbox-icon {
-  width: 16px;
-  height: 16px;
-  border: 2px solid #aaa;
-  border-radius: 6px;
-  margin: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease-in-out;
-}
-
-.option-card.selected .checkbox-icon {
-  border-color: #4a9eff;
-  background: #4a9eff;
-}
-
-.option-card.selected .checkbox-icon::after {
-  content: "✓";
-  color: white;
 }
 
 /* HostLobbyModal css */
@@ -321,24 +306,6 @@ label.option-card:hover {
 #lobbyIdInput {
   font-family: monospace;
   font-weight: 600;
-}
-
-.lobby-id-button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(0, 0, 0, 0.6);
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  cursor: pointer;
-  transition: all 0.2s ease-in-out;
-}
-
-.lobby-id-button:hover {
-  background: rgba(0, 0, 0, 0.3);
-  border-color: rgba(255, 255, 255, 0.2);
-  transform: translateY(-1px);
 }
 
 .lobby-id {
@@ -483,91 +450,6 @@ label.option-card:hover {
     max-width: 100vw;
     width: 100%;
   }
-  #error-modal {
-    max-width: 575px;
-  }
-}
-
-@media screen and (max-width: 480px) {
-  #error-modal {
-    max-width: 350px;
-  }
-}
-
-#error-modal {
-  position: fixed;
-  padding: 20px;
-  background: white;
-  border: 1px solid black;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 9999;
-  width: 87%;
-  box-sizing: border-box;
-}
-
-#error-modal pre {
-  overflow-x: auto;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  max-height: 400px;
-}
-
-#error-modal button.copy-btn {
-  padding: 8px 16px;
-  margin-top: 10px;
-  background: #4caf50;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-#error-modal button.close-btn {
-  color: white;
-  top: 0px;
-  right: 0px;
-  cursor: pointer;
-  background: red;
-  margin-right: 0px;
-  position: fixed;
-  width: 40px;
-}
-
-.start-game-button-container {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  margin-top: 20px;
-}
-
-.message-area {
-  margin-top: 10px;
-  padding: 10px;
-  border-radius: 4px;
-  font-size: 14px;
-  transition: opacity 0.3s ease;
-  opacity: 0;
-  height: 0;
-  overflow: hidden;
-}
-
-.message-area.show {
-  opacity: 1;
-  height: auto;
-  margin-bottom: 10px;
-}
-
-.message-area.error {
-  background-color: #ffebee;
-  color: #c62828;
-}
-
-.message-area.success {
-  background-color: #e8f5e9;
-  color: #2e7d32;
 }
 
 .lobby-id-box {
@@ -592,30 +474,6 @@ label.option-card:hover {
   border-radius: 8px;
 }
 
-.lobby-id-paste-button {
-  display: flex;
-  align-items: center;
-  background: rgba(0, 0, 0, 0.2);
-  padding: 10px 16px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  cursor: pointer;
-  transition: all 0.2s ease-in-out;
-}
-
-.lobby-id-paste-button:hover {
-  background: rgba(0, 0, 0, 0.3);
-  border-color: rgba(255, 255, 255, 0.2);
-  transform: translateY(-1px);
-}
-
-.lobby-id-paste-button-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-}
-
 .options-section {
   background: rgba(0, 0, 0, 0.2);
   padding: 12px 24px 24px 24px;
@@ -636,28 +494,20 @@ label.option-card:hover {
   justify-content: center;
 }
 
-/* News button glows blue while there is unread news. */
-news-button .active button {
-  position: relative;
-  border-color: var(--color-malibu-blue) !important;
-  border-width: 2px !important;
-  box-shadow:
-    0 0 0 1px rgba(37, 99, 235, 0.5),
-    0 0 8px rgba(37, 99, 235, 0.4);
+/* Red flash over the troop bar while the onboarding tutorial warns that
+   troops are too low. */
+.troop-bar-alert {
+  animation: troopBarAlert 0.6s ease-in-out infinite;
 }
 
-/* Amber notification dot pinned to the news button's top-right corner. */
-news-button .active button::after {
-  content: "";
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #f59e0b;
-  border: 2px solid #fff;
-  animation: newsPulse 1.5s ease-in-out infinite;
+@keyframes troopBarAlert {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.75;
+  }
 }
 
 /* Pulsing ring the in-game tutorial puts around the HUD element it's describing. */
@@ -687,6 +537,7 @@ unit-display .tutorial-highlight::after {
   font-size: 15px;
   line-height: 1;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  transform: translate(-50%, 0);
   animation: tutorialArrowBob 0.8s ease-in-out infinite;
   pointer-events: none;
 }
@@ -699,6 +550,35 @@ unit-display .tutorial-highlight::after {
 
   50% {
     transform: translate(-50%, -5px);
+  }
+}
+
+/* Below lg in portrait the hotbar is a column on the right edge: the arrow
+   points at the button from its left. */
+@media (width < 64rem) and (orientation: portrait) {
+  unit-display .tutorial-highlight {
+    transform-origin: right center;
+  }
+
+  unit-display .tutorial-highlight::after {
+    content: "▶";
+    bottom: auto;
+    left: auto;
+    top: 50%;
+    right: calc(100% + 3px);
+    transform: translate(0, -50%);
+    animation-name: tutorialArrowBobSide;
+  }
+}
+
+@keyframes tutorialArrowBobSide {
+  0%,
+  100% {
+    transform: translate(0, -50%);
+  }
+
+  50% {
+    transform: translate(-5px, -50%);
   }
 }
 
@@ -717,14 +597,23 @@ unit-display .tutorial-highlight::after {
   }
 }
 
-@keyframes newsPulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.4);
-  }
+/* Reduce motion: the tutorial's ring and the troop-bar alert hold steady and
+   the arrow stays put. */
+:where(:root.reduce-motion) .troop-bar-alert {
+  animation: none;
+  /* About the flash's average, so the troops under it still show. */
+  opacity: 0.4;
+}
+
+:where(:root.reduce-motion) .tutorial-highlight {
+  animation: none;
+  box-shadow:
+    0 0 0 2px #ffd700,
+    0 0 8px rgba(255, 215, 0, 0.5);
+}
+
+:where(:root.reduce-motion) unit-display .tutorial-highlight::after {
+  animation: none;
 }
 
 .host-badge {
@@ -734,11 +623,13 @@ unit-display .tutorial-highlight::after {
 }
 
 .remove-player-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 16px;
   height: 16px;
+  padding: 0;
+  flex-shrink: 0;
   margin-left: 4px;
   border: none;
   border-radius: 50%;
@@ -749,4 +640,75 @@ unit-display .tutorial-highlight::after {
 
 .remove-player-btn:hover {
   background: #ef4444;
+}
+
+.unit-display-scroll {
+  scrollbar-width: none;
+}
+
+.unit-display-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Holding a build button shows what it costs. The browser's own long press
+   menu could take the gesture over, so it is turned off here. */
+.unit-display-root {
+  -webkit-touch-callout: none;
+}
+
+/* A build bar that doesn't fit scrolls. Fade the end that still hides
+   actions, so the player can tell there is more to scroll to. The fade uses
+   the full navy rather than the panel colour, so it still shows at 0% HUD
+   opacity, when the bar is clear and its scrollbar hidden. Below lg in
+   portrait the bar is a column on the right edge (fades top and bottom);
+   everywhere else it is a row (fades left and right). */
+.unit-display-root::before,
+.unit-display-root::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+  z-index: 1;
+}
+
+.unit-display-root::before {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1.25rem;
+  background: linear-gradient(to bottom, var(--color-surface), transparent);
+}
+
+.unit-display-root::after {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.25rem;
+  background: linear-gradient(to top, var(--color-surface), transparent);
+}
+
+@media (width >= 64rem), (orientation: landscape) {
+  .unit-display-root::before,
+  .unit-display-root::after {
+    top: 0;
+    bottom: 0;
+    width: 1.25rem;
+    height: auto;
+  }
+
+  .unit-display-root::before {
+    right: auto;
+    background: linear-gradient(to right, var(--color-surface), transparent);
+  }
+
+  .unit-display-root::after {
+    left: auto;
+    background: linear-gradient(to left, var(--color-surface), transparent);
+  }
+}
+
+.unit-display-more-start::before,
+.unit-display-more-end::after {
+  opacity: 1;
 }

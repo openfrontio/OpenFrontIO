@@ -1,6 +1,7 @@
-import { CosmeticPack, Pack } from "../../core/CosmeticSchemas";
+import { CosmeticPack, Pack } from "@openfront/shared/CosmeticSchemas";
 import { ResolvedCosmetic, translateCosmetic } from "../Cosmetics";
 import { translateText } from "../Utils";
+import { type CardItem, cardItemName, isCardItemType } from "./card/CardItems";
 
 export function cosmeticDisplayName(resolved: ResolvedCosmetic): string {
   const cosmetic = resolved.cosmetic;
@@ -17,7 +18,10 @@ export function cosmeticDisplayName(resolved: ResolvedCosmetic): string {
     return translateCosmetic("territory_patterns.pattern", cosmetic.name);
   }
   if (resolved.type === "pack" || resolved.type === "cosmeticPack") {
-    return (cosmetic as Pack | CosmeticPack).displayName;
+    const name = (cosmetic as Pack | CosmeticPack).displayName ?? "";
+    return name.replace(/(^|[\s-])\p{L}/gu, (match) =>
+      match.toLocaleUpperCase(),
+    );
   }
   if (resolved.type === "subscription") {
     return translateCosmetic("subscriptions", cosmetic.name);
@@ -27,6 +31,9 @@ export function cosmeticDisplayName(resolved: ResolvedCosmetic): string {
   }
   if (resolved.type === "crown") {
     return translateCosmetic("crowns", cosmetic.name);
+  }
+  if (isCardItemType(resolved.type)) {
+    return cardItemName(resolved.type, cosmetic as CardItem);
   }
   return translateCosmetic("flags", cosmetic.name);
 }
@@ -47,6 +54,26 @@ export function cosmeticSelectionLabel(resolved: ResolvedCosmetic): string {
       palette.name,
     ),
   });
+}
+
+/**
+ * Granted to Steam owners rather than sold: the skin carries the flag, or a
+ * pattern carries it on the palette this one is shown in.
+ */
+export function isSteamExclusive(resolved: ResolvedCosmetic): boolean {
+  const cosmetic = resolved.cosmetic as {
+    steamExclusive?: boolean;
+    colorPalettes?: { name: string; steamExclusive?: boolean }[];
+  } | null;
+  if (cosmetic === null) return false;
+  if (cosmetic.steamExclusive === true) return true;
+  const palette = resolved.colorPalette?.name;
+  if (palette === undefined) return false;
+  return (
+    cosmetic.colorPalettes?.some(
+      (entry) => entry.name === palette && entry.steamExclusive === true,
+    ) ?? false
+  );
 }
 
 /**
@@ -85,6 +112,9 @@ export function cosmeticRarityLabel(resolved: ResolvedCosmetic): string {
       return translateText("cosmetics.epic");
     case "legendary":
       return translateText("cosmetics.legendary");
+    // Card items only: the one tier above Legendary.
+    case "oneofone":
+      return translateText("cosmetics.oneofone");
     default:
       return translateText("cosmetics.common");
   }
@@ -96,6 +126,8 @@ const RARITY_BADGE_CLASSES: Record<string, string> = {
   rare: "bg-blue-500/15 text-blue-300 border-blue-400/40",
   epic: "bg-purple-500/15 text-purple-300 border-purple-400/40",
   legendary: "bg-orange-500/15 text-orange-300 border-orange-400/40",
+  // Yellow, like the 1 of 1 card's own border.
+  oneofone: "bg-yellow-400/15 text-yellow-200 border-yellow-300/60",
 };
 
 /** Tailwind classes for a rarity pill, tinted by tier (matches CosmeticInfo's text colors). */
@@ -104,4 +136,20 @@ export function cosmeticRarityBadgeClass(resolved: ResolvedCosmetic): string {
     RARITY_BADGE_CLASSES[cosmeticRarity(resolved)] ??
     RARITY_BADGE_CLASSES.common
   );
+}
+
+/**
+ * The translation key for a cosmetic's generative-AI line, or undefined when it shows none.
+ *
+ * A declaration the artist made always shows, yes or no. A cosmetic nobody was asked about says
+ * so only where it credits an artist: the line describes the artist's work, and "unknown" under a
+ * subscription, a pack or a built-in pattern would be noise.
+ */
+export function cosmeticAiLabelKey(
+  aiDisclosed: boolean | undefined,
+  artist: string | undefined,
+): string | undefined {
+  if (aiDisclosed === true) return "cosmetics.ai_label";
+  if (aiDisclosed === false) return "cosmetics.ai_none_label";
+  return artist ? "cosmetics.ai_unknown_label" : undefined;
 }

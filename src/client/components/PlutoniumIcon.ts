@@ -1,6 +1,6 @@
+import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { assetUrl } from "../../core/AssetUrls";
 
 const STYLE_ID = "plutonium-icon-styles";
 if (!document.getElementById(STYLE_ID)) {
@@ -18,6 +18,12 @@ if (!document.getElementById(STYLE_ID)) {
     @keyframes plutonium-rotate {
       0%   { transform: rotate(0deg); }
       100% { transform: rotate(360deg); }
+    }
+    .plutonium-glow { animation: plutonium-pulse 2s ease-in-out infinite; }
+    .plutonium-spin { animation: plutonium-rotate 7s linear infinite; }
+    /* Reduce motion: the icon holds still. */
+    :where(:root.reduce-motion) :is(.plutonium-glow, .plutonium-spin) {
+      animation: none;
     }
   `;
   document.head.appendChild(style);
@@ -39,13 +45,16 @@ export class PlutoniumIcon extends LitElement {
         style="width:${this.size}px; height:${this.size}px;"
       >
         <div
-          style="position:absolute; inset:-25%; pointer-events:none; background:radial-gradient(circle, rgba(34,197,94,0.5) 0%, rgba(34,197,94,0.22) 40%, transparent 68%); animation: plutonium-pulse 2s ease-in-out infinite; will-change: transform, opacity;"
+          class="plutonium-glow"
+          style="position:absolute; inset:-25%; pointer-events:none; background:radial-gradient(circle, rgba(34,197,94,0.5) 0%, rgba(34,197,94,0.22) 40%, transparent 68%); will-change: transform, opacity;"
         ></div>
         <img
+          class="plutonium-spin"
           src=${assetUrl("images/PlutoniumIcon.svg")}
           alt="Plutonium"
-          style="position:relative; width:${this.size}px; height:${this
-            .size}px; filter: drop-shadow(0 0 4px rgba(34,197,94,0.6)); animation: plutonium-rotate 7s linear infinite; will-change: transform;"
+          style="position:relative; width:${this.size}px; height:${
+            this.size
+          }px; filter: drop-shadow(0 0 4px rgba(34,197,94,0.6)); will-change: transform;"
           draggable="false"
         />
       </div>

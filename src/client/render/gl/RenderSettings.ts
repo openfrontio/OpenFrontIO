@@ -368,6 +368,24 @@ export interface RenderSettings {
     duration: number; // ms — total animation lifetime
     converge: number; // 0–1 — fraction of radius consumed during animation
   };
+  rangeCircle: {
+    allianceColorR: number; // nuke breaks an alliance, no traitor mark
+    allianceColorG: number;
+    allianceColorB: number;
+    traitorColorR: number; // flashes between white and this — nuke marks you a traitor
+    traitorColorG: number;
+    traitorColorB: number;
+    flashHz: number; // traitor flash frequency
+    traitorPulseFloor: number; // 0–1 — lowest traitor-color strength in the pulse (1 = no fade toward white)
+  };
+  betrayalBadge: {
+    halfSizePx: number; // screen px — half the badge's width/height
+    gapXPx: number; // screen px — gap between the cursor and the badge's left edge
+    gapYPx: number; // screen px — gap between the cursor and the badge's bottom edge
+    alpha: number; // 0–1 — badge opacity
+    outlineTexels: number; // status-atlas texels — reach of the dark outline
+    outlineAlpha: number; // 0–1 — strength of the dark outline
+  };
   samRadius: {
     strokeWidth: number; // ring half-width in world units
     dashLen: number; // dash length in world units

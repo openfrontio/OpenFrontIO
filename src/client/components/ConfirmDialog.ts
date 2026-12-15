@@ -26,6 +26,28 @@ import { translateText } from "../Utils";
  * ></confirm-dialog>
  * ```
  */
+/** A keydown handler body that keeps Tab inside `container`. */
+export function trapTab(event: KeyboardEvent, container: HTMLElement) {
+  if (event.key !== "Tab") return;
+  const items = [
+    ...container.querySelectorAll<HTMLElement>("button, [tabindex='0']"),
+  ];
+  if (items.length === 0) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || !container.contains(active))) {
+    event.preventDefault();
+    last.focus();
+  } else if (
+    !event.shiftKey &&
+    (active === last || !container.contains(active))
+  ) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 @customElement("confirm-dialog")
 export class ConfirmDialog extends LitElement {
   @property() heading = "";
@@ -37,6 +59,7 @@ export class ConfirmDialog extends LitElement {
   @property({ type: Boolean }) disabled = false;
   @property({ type: Boolean }) showClose = false;
   @property({ type: Boolean }) wide = false;
+  @property({ type: Boolean }) trapFocus = false;
   @property() buttons: "confirmCancel" | "confirmOnly" | "none" =
     "confirmCancel";
 
@@ -63,6 +86,11 @@ export class ConfirmDialog extends LitElement {
     }
   }
 
+  // The buttons are portaled to <body>, so a host can't reach them itself.
+  focusConfirm() {
+    this.portal?.querySelector<HTMLElement>("[data-confirm-button]")?.focus();
+  }
+
   render() {
     if (this.portal) {
       litRender(this.renderOverlay(), this.portal);
@@ -85,57 +113,76 @@ export class ConfirmDialog extends LitElement {
         @click=${(e: Event) => {
           if (e.target === e.currentTarget) this.handleCancel();
         }}
+        @keydown=${(e: KeyboardEvent) => {
+          if (this.trapFocus) trapTab(e, e.currentTarget as HTMLElement);
+        }}
       >
         <div
-          class="relative mx-4 w-full ${this.wide
-            ? "max-w-md"
-            : "max-w-sm"} p-6 rounded-2xl border ${borderColor} ${cardBg} shadow-2xl"
+          class="relative mx-4 w-full ${
+            this.wide ? "max-w-md" : "max-w-sm"
+          } p-6 rounded-2xl border ${borderColor} ${cardBg} shadow-2xl"
         >
-          ${this.showClose
-            ? html`<button
-                @click=${() => this.handleCancel()}
-                class="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg text-xl leading-none text-white/50 hover:bg-white/10 hover:text-white transition-all"
-              >
-                ×
-              </button>`
-            : ""}
-          ${this.heading
-            ? html`<h2 class="text-lg font-bold text-white mb-2 pr-8">
-                ${this.heading}
-              </h2>`
-            : ""}
-          <p class="text-sm font-medium ${textColor} mb-5">${this.message}</p>
-          ${this.textareaPlaceholder
-            ? html`<textarea
-                .value=${this.text}
-                @input=${(e: Event) =>
-                  (this.text = (e.target as HTMLTextAreaElement).value)}
-                maxlength="200"
-                rows="2"
-                placeholder="${this.textareaPlaceholder}"
-                class="w-full px-3 py-2 mb-4 bg-white/5 border border-white/10 rounded-lg text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-amber-500/50 text-sm resize-none"
-              ></textarea>`
-            : ""}
-          ${this.buttons === "none"
-            ? ""
-            : html`<div class="flex gap-3">
-                ${this.buttons === "confirmCancel"
-                  ? html`<button
-                      @click=${() => this.handleCancel()}
-                      ?disabled=${this.disabled}
-                      class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl bg-white/5 text-white/60 border border-white/10 hover:bg-white/10 hover:text-white/80 transition-all disabled:opacity-50 disabled:pointer-events-none"
-                    >
-                      ${this.cancelText || translateText("common.cancel")}
-                    </button>`
-                  : ""}
-                <button
-                  @click=${() => this.handleConfirm()}
-                  ?disabled=${this.disabled}
-                  class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl ${btnClass} transition-all disabled:opacity-50 disabled:pointer-events-none border-0"
+          ${
+            this.showClose
+              ? html`<button
+                  @click=${() => this.handleCancel()}
+                  class="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg text-xl leading-none text-white/50 hover:bg-white/10 hover:text-white transition-all"
                 >
-                  ${this.confirmText || translateText("common.confirm")}
-                </button>
-              </div>`}
+                  ×
+                </button>`
+              : ""
+          }
+          ${
+            this.heading
+              ? html`<h2 class="text-lg font-bold text-white mb-2 pr-8">
+                  ${this.heading}
+                </h2>`
+              : ""
+          }
+          <!-- A property binding, so the template's own line breaks around
+               it never reach pre-line. -->
+          <p
+            class="text-sm font-medium ${textColor} mb-5 whitespace-pre-line"
+            .textContent=${this.message}
+          ></p>
+          ${
+            this.textareaPlaceholder
+              ? html`<textarea
+                  .value=${this.text}
+                  @input=${(e: Event) =>
+                    (this.text = (e.target as HTMLTextAreaElement).value)}
+                  maxlength="200"
+                  rows="2"
+                  placeholder="${this.textareaPlaceholder}"
+                  class="w-full px-3 py-2 mb-4 bg-white/5 border border-white/10 rounded-lg text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-amber-500/50 text-sm resize-none"
+                ></textarea>`
+              : ""
+          }
+          ${
+            this.buttons === "none"
+              ? ""
+              : html`<div class="flex gap-3">
+                  ${
+                    this.buttons === "confirmCancel"
+                      ? html`<button
+                          @click=${() => this.handleCancel()}
+                          ?disabled=${this.disabled}
+                          class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl bg-white/5 text-white/60 border border-white/10 hover:bg-white/10 hover:text-white/80 transition-all disabled:opacity-50 disabled:pointer-events-none"
+                        >
+                          ${this.cancelText || translateText("common.cancel")}
+                        </button>`
+                      : ""
+                  }
+                  <button
+                    data-confirm-button
+                    @click=${() => this.handleConfirm()}
+                    ?disabled=${this.disabled}
+                    class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl ${btnClass} transition-all disabled:opacity-50 disabled:pointer-events-none border-0"
+                  >
+                    ${this.confirmText || translateText("common.confirm")}
+                  </button>
+                </div>`
+          }
         </div>
       </div>
     `;

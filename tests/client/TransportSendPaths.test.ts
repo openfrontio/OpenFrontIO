@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EventBus } from "../../src/core/EventBus";
-import { ServerMessage } from "../../src/core/Schemas";
+import { EventBus } from "@openfront/shared/EventBus";
+import { ServerMessage } from "@openfront/shared/WireSchemas";
 import {
   createGameWireContext,
   decodeClientMessage,
   encodeServerMessage,
-} from "../../src/core/ZbinWire";
+} from "@openfront/shared/ZbinWire";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testGameConfig } from "../util/Wire";
 
 // Transport's send paths: intent events on the bus leave the socket as
@@ -45,17 +45,30 @@ vi.mock("../../src/client/InGameModal", () => ({
 vi.mock("../../src/client/Utils", () => ({
   translateText: (key: string) => key,
   homeHref: () => "/",
+  exitGame: vi.fn(() => {
+    window.location.href = "/";
+  }),
 }));
 
-import type { LobbyConfig } from "../../src/client/ClientGameRunner";
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import {
+  GameUpdateType,
+  type GameUpdateViewData,
+} from "@openfront/engine-api/game/GameUpdates";
+import type { LobbyConfig } from "../../src/client/ClientGameRunner";
+import { SendKickPlayerIntentEvent } from "../../src/client/LobbyEvents";
+import { FrameNormalizer } from "../../src/client/replay/codec/FrameNormalizer";
+import {
+  BuildUnitIntentEvent,
   CancelAttackIntentEvent,
+  counterAttackTroops,
   SendAttackIntentEvent,
+  SendBoatAttackIntentEvent,
   SendDonateGoldIntentEvent,
   SendHashEvent,
-  SendKickPlayerIntentEvent,
   SendSpawnIntentEvent,
   SendWinnerEvent,
+  SetIntentGateEvent,
   Transport,
 } from "../../src/client/Transport";
 import type { PlayerView } from "../../src/client/view";
@@ -200,6 +213,26 @@ describe("Transport send paths", () => {
       ]);
     });
 
+    // The server kicks a client whose message fails to parse, and the intent
+    // schemas reject a NaN troop count: drop the one intent, not the player.
+    it("drops attack and boat intents whose troops are not a finite count", () => {
+      const { eventBus, ws } = connected();
+      const before = ws.sent.length;
+      eventBus.emit(new SendAttackIntentEvent("player01", NaN));
+      eventBus.emit(new SendAttackIntentEvent(null, Infinity));
+      eventBus.emit(new SendBoatAttackIntentEvent(7, NaN));
+      eventBus.emit(new SendBoatAttackIntentEvent(7, -1));
+
+      expect(ws.sent).toHaveLength(before);
+      expect(console.error).toHaveBeenCalledTimes(4);
+
+      eventBus.emit(new SendBoatAttackIntentEvent(7, 0));
+      expect(decodeFrames(ws)).toContainEqual({
+        type: "intent",
+        intent: { type: "boat", troops: 0, dst: 7 },
+      });
+    });
+
     it("turns a kick-player event into a kick_player intent frame", () => {
       const { eventBus, ws } = connected();
       eventBus.emit(new SendKickPlayerIntentEvent("player01"));
@@ -210,12 +243,179 @@ describe("Transport send paths", () => {
       });
     });
 
+    it("forwards build_unit allowBetrayal when true, false, or omitted", () => {
+      const { eventBus, ws } = connected();
+      eventBus.emit(
+        new BuildUnitIntentEvent(UnitType.AtomBomb, 10, true, 1, true),
+      );
+      eventBus.emit(
+        new BuildUnitIntentEvent(UnitType.AtomBomb, 11, false, 1, false),
+      );
+      eventBus.emit(new BuildUnitIntentEvent(UnitType.City, 12));
+      eventBus.emit(
+        new BuildUnitIntentEvent(
+          UnitType.HydrogenBomb,
+          13,
+          true,
+          undefined,
+          false,
+        ),
+      );
+      eventBus.emit(
+        new BuildUnitIntentEvent(
+          UnitType.MIRV,
+          14,
+          undefined,
+          undefined,
+          false,
+        ),
+      );
+      eventBus.emit(
+        new BuildUnitIntentEvent(UnitType.MIRV, 15, undefined, undefined, true),
+      );
+
+      expect(decodeFrames(ws)).toEqual([
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.AtomBomb,
+            tile: 10,
+            rocketDirectionUp: true,
+            amount: 1,
+            allowBetrayal: true,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.AtomBomb,
+            tile: 11,
+            rocketDirectionUp: false,
+            amount: 1,
+            allowBetrayal: false,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.City,
+            tile: 12,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.HydrogenBomb,
+            tile: 13,
+            rocketDirectionUp: true,
+            allowBetrayal: false,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.MIRV,
+            tile: 14,
+            allowBetrayal: false,
+          },
+        },
+        {
+          type: "intent",
+          intent: {
+            type: "build_unit",
+            unit: UnitType.MIRV,
+            tile: 15,
+            allowBetrayal: true,
+          },
+        },
+      ]);
+    });
+
+    it("FrameNormalizer drops NukeLaunchBlocked updates from replay misc output", () => {
+      const normalizer = new FrameNormalizer();
+      const emptyUpdates = Object.fromEntries(
+        Object.values(GameUpdateType)
+          .filter((v): v is GameUpdateType => typeof v === "number")
+          .map((k) => [k, []]),
+      ) as unknown as GameUpdateViewData["updates"];
+      emptyUpdates[GameUpdateType.NukeLaunchBlocked] = [
+        {
+          type: GameUpdateType.NukeLaunchBlocked,
+          playerID: 1,
+          tile: 42,
+        },
+      ];
+      const frame = normalizer.push({
+        tick: 1,
+        updates: emptyUpdates,
+        packedTileUpdates: new Uint32Array(0),
+        packedMotionPlans: new Uint32Array(0),
+        packedPlayerUpdates: new Float64Array(0),
+        packedAttackUpdates: new Float64Array(0),
+        playerNameViewData: {},
+        packedNukeImpacts: new Uint32Array(0),
+        packedUnitUpdates: new Float64Array(0),
+        packedMissileTimers: new Uint32Array(0),
+        tickExecutionDuration: 0,
+        pendingTurns: 0,
+      });
+      expect(frame.misc).toBeNull();
+    });
+
     it("does nothing when an intent arrives before any socket exists", () => {
       const { transport, eventBus } = makeTransport();
       transports.push(transport);
 
       expect(() => eventBus.emit(new SendSpawnIntentEvent(123))).not.toThrow();
       expect(FakeWebSocket.instances).toHaveLength(0);
+    });
+  });
+
+  describe("counterAttackTroops", () => {
+    it("caps the counter at what the player would send", () => {
+      expect(counterAttackTroops(500, 200)).toBe(200);
+      expect(counterAttackTroops(100, 200)).toBe(100);
+    });
+
+    it("ignores an incoming attack whose count is not finite", () => {
+      expect(counterAttackTroops(NaN, 200)).toBe(200);
+    });
+  });
+
+  describe("join", () => {
+    // The host's first join presents the token the lobby was created under,
+    // so an identity change between create and join (a cookieless guest's
+    // JWT refresh mints a new one) can't cost them the creator seat.
+    it("joins with the creator token once, then with a fresh play token", async () => {
+      const creatorToken = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+      const { transport } = makeTransport({
+        creatorToken,
+        turnstileToken: null,
+        cosmetics: {},
+      });
+      transports.push(transport);
+      transport.connect(
+        () => {},
+        () => {},
+      );
+      const ws = FakeWebSocket.instances[0];
+      ws.serverOpen();
+
+      await transport.joinGame();
+      await transport.joinGame();
+
+      const tokens = decodeFrames(ws).map((m) =>
+        m.type === "join" ? m.token : m.type,
+      );
+      expect(tokens).toEqual([
+        creatorToken,
+        "8f1d2c3e-4b5a-4c6d-8e7f-90a1b2c3d4e5",
+      ]);
     });
   });
 
@@ -259,6 +459,43 @@ describe("Transport send paths", () => {
         winner: ["player", "player01"],
         allPlayersStats: {},
       });
+    });
+  });
+
+  describe("the intent gate", () => {
+    function local() {
+      const made = makeTransport({
+        gameRecord: {} as LobbyConfig["gameRecord"],
+      });
+      transports.push(made.transport);
+      made.transport.connect(
+        () => {},
+        () => {},
+      );
+      return made.eventBus;
+    }
+    const sentIntents = () =>
+      localServer.onMessage.mock.calls.map(([msg]) => msg.intent?.type);
+
+    it("drops the intents it refuses and sends the rest", () => {
+      const eventBus = local();
+      eventBus.emit(
+        new SetIntentGateEvent((intent) => intent.type !== "attack"),
+      );
+      eventBus.emit(new SendAttackIntentEvent(null, 10));
+      eventBus.emit(new SendSpawnIntentEvent(5));
+
+      expect(sentIntents()).toEqual(["spawn"]);
+    });
+
+    it("sends everything again once removed", () => {
+      const eventBus = local();
+      eventBus.emit(new SetIntentGateEvent(() => false));
+      eventBus.emit(new SendAttackIntentEvent(null, 10));
+      eventBus.emit(new SetIntentGateEvent(null));
+      eventBus.emit(new SendAttackIntentEvent(null, 10));
+
+      expect(sentIntents()).toEqual(["attack"]);
     });
   });
 

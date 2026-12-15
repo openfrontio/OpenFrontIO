@@ -1,8 +1,9 @@
+import { LiveStream, StreamsFeed } from "@openfront/shared/ApiSchemas";
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { LiveStream, StreamsFeed } from "../core/ApiSchemas";
-import { crazyGamesSDK } from "./CrazyGamesSDK";
+import { isCompactViewport } from "./CompactViewport";
 import { isDesktopShell } from "./DesktopShell";
+import { gamePortal } from "./GamePortal";
 import { broadcastKey, streamsFeed, watchUrl } from "./StreamsFeed";
 import { translateText } from "./Utils";
 
@@ -54,10 +55,10 @@ declare global {
 
 export type Corner = "tl" | "tr" | "bl" | "br";
 const CORNER_KEY = "featured-stream-corner";
-const MIN_KEY = "featured-stream-minimized";
-const CLOSED_KEY = "featured-stream-closed"; // "hide for today" (ad-free), scoped to the day
+const EXPANDED_KEY = "featured-stream-expanded";
+const CLOSED_KEY = "featured-stream-closed"; // "hide for today", scoped to the day
 
-// Local calendar day, used to scope the "closed" and "minimized" states to the current stream:
+// Local calendar day, used to scope the "closed" and "expanded" states to the current stream:
 // each is stored with the day it was set and ignored once the day changes, so the panel resets
 // for the next day's stream instead of persisting forever.
 function todayKey(): string {
@@ -135,7 +136,7 @@ function loadTwitchSdk(): Promise<TwitchGlobal> {
 export class FeaturedStream extends LitElement {
   @state() private live = false;
   @state() private inGame = false;
-  @state() private minimized = false;
+  @state() private minimized = true; // opens at Twitch's 400x300 floor; ⤢ grows it
   @state() private corner: Corner = "br"; // which screen corner the panel snaps to
   @state() private dragPos: { x: number; y: number } | null = null; // free pos while dragging
   @state() private dismissed = false; // closed for this visit; only ⊘ persists it
@@ -164,11 +165,11 @@ export class FeaturedStream extends LitElement {
     const saved = localStorage.getItem(CORNER_KEY);
     if (saved === "tl" || saved === "tr" || saved === "bl" || saved === "br")
       this.corner = saved;
-    // Minimized state is scoped to the current day: restore it only if it was set today, and
-    // drop a stale value so the next day's stream starts expanded.
-    const minDay = localStorage.getItem(MIN_KEY);
-    this.minimized = minDay === todayKey();
-    if (minDay && !this.minimized) localStorage.removeItem(MIN_KEY);
+    // Expanded state is scoped to the current day: restore it only if it was set today, and
+    // drop a stale value so the next day's stream starts small.
+    const expandedDay = localStorage.getItem(EXPANDED_KEY);
+    this.minimized = expandedDay !== todayKey();
+    if (expandedDay && this.minimized) localStorage.removeItem(EXPANDED_KEY);
     // Stay up through the lobby/queue wait; hide only once the game actually starts.
     document.addEventListener("game-starting", this.onGameStart);
     document.addEventListener("leave-lobby", this.onLeave);
@@ -184,14 +185,14 @@ export class FeaturedStream extends LitElement {
   }
 
   async firstUpdated() {
-    // Never on CrazyGames or the desktop (Steam) shell: a Twitch embed carries Twitch's own
-    // ads and is third-party content, which breaks CrazyGames' "SDK ads only" policy and
+    // Never on a portal or the desktop (Steam) shell: a Twitch embed carries Twitch's own
+    // ads and is third-party content, which breaks the portals' "SDK ads only" policy and
     // Steam's no-in-game-ads rules (and can't satisfy Twitch's parent-domain check in the
     // shell). Matches how the rest of the app suppresses promos off the open web.
-    if (crazyGamesSDK.isOnCrazyGames() || isDesktopShell()) return;
-    // An ad-free user who chose "hide for today" stays hidden for the rest of that day
-    // (only that button writes this key, so an ordinary close never suppresses a later visit).
-    // A value from an earlier day is stale: drop it so the next day's stream shows again.
+    if (gamePortal.isOnGamePortal() || isDesktopShell()) return;
+    // A user who chose "hide for today" stays hidden for the rest of that day (only that
+    // button writes this key, so an ordinary close never suppresses a later visit). A value
+    // from an earlier day is stale: drop it so the next day's stream shows again.
     const closedDay = localStorage.getItem(CLOSED_KEY);
     if (closedDay === todayKey()) {
       this.dismissed = true;
@@ -227,6 +228,13 @@ export class FeaturedStream extends LitElement {
   // Twitch to find out.
   private async onFeed(feed: StreamsFeed) {
     if (this.inGame || this.dismissed) return;
+    // Not on a compact screen. Checked per feed tick, so shrinking the window drops a
+    // playing panel (rather than hiding it, which Twitch's ToS forbids) and growing it
+    // brings the panel back.
+    if (isCompactViewport()) {
+      this.goOffline();
+      return;
+    }
     const next = featuredStream(feed, this.dead);
     if (next === null) {
       this.goOffline();
@@ -266,13 +274,18 @@ export class FeaturedStream extends LitElement {
       Twitch = await loadTwitchSdk();
     } catch (e) {
       // SDK blocked (extension, network): the next feed tick retries rather than never.
-      console.error("featured-stream: Twitch SDK load failed", e);
+      console.warn("featured-stream: Twitch SDK load failed", e);
       if (this.dismissed) return;
       this.goOffline();
       return;
     }
     // A close (or a game start) during the SDK load must not mount.
     if (this.inGame || this.dismissed) return;
+    // Nor a window that turned compact meanwhile (see onFeed).
+    if (isCompactViewport()) {
+      this.goOffline();
+      return;
+    }
     if (this.stream !== stream) return; // superseded while the SDK loaded
     const channel = stream.channel;
     const host = this.querySelector(
@@ -428,10 +441,10 @@ export class FeaturedStream extends LitElement {
     this.dragPos = null;
   };
 
-  // Close the panel. For ad-free users (the x button, or a flick) the close persists for the
-  // current day via CLOSED_KEY, so it stays gone across reloads that day and resets for the next
-  // day's stream; for ad-supported users the mobile flick is session-only. Either way, stop
-  // probing and tear the player down so nothing keeps streaming behind the hidden panel.
+  // Close the panel. With `persist` (the ⊘ button) the close is stored in CLOSED_KEY for the
+  // current day, so it stays gone across reloads that day and resets for the next day's stream;
+  // ✕ and the mobile flick are session-only. Either
+  // way, stop probing and tear the player down so nothing keeps streaming behind the hidden panel.
   private dismiss(persist: boolean) {
     if (persist) localStorage.setItem(CLOSED_KEY, todayKey());
     this.dismissed = true;
@@ -444,23 +457,15 @@ export class FeaturedStream extends LitElement {
 
   private toggleMinimize = () => {
     this.minimized = !this.minimized;
-    // Scope the minimized state to the current day too (matches the close): store the day when
-    // collapsing, clear it when expanding.
-    if (this.minimized) localStorage.setItem(MIN_KEY, todayKey());
-    else localStorage.removeItem(MIN_KEY);
+    // Scope the expanded state to the current day: store the day when expanding, clear it when
+    // collapsing.
+    if (this.minimized) localStorage.removeItem(EXPANDED_KEY);
+    else localStorage.setItem(EXPANDED_KEY, todayKey());
     this.kickPlay(); // resume playback after the resize either way
   };
 
-  // Everyone can minimize and close; ad-free users additionally get "hide for today"
-  // (any shop purchase makes a user adfree for life, which zeroes window.adsEnabled).
-  // Checked with `=== false` so the extra button doesn't flash before /user/me resolves
-  // the entitlement — a click landing before then simply closes for the visit instead.
-  private get adFree(): boolean {
-    return window.adsEnabled === false;
-  }
-
-  // Everyone can close. ✕ is always just for this page visit; only the ad-free ⊘ makes it
-  // stick, so a close never silently outlives the visit the user expected it to.
+  // Everyone can close. ✕ is always just for this page visit; only ⊘ makes it stick (for the
+  // day), so a close never silently outlives the visit the user expected it to.
   private onClose = () => this.dismiss(false);
   private onHideToday = () => this.dismiss(true);
 
@@ -476,18 +481,17 @@ export class FeaturedStream extends LitElement {
     return html`
       <div
         id="featured-stream-card"
-        class="fixed z-[45000] overflow-hidden rounded-lg bg-black/95 shadow-2xl ring-1 ring-white/10 ${this
-          .dragPos
-          ? ""
-          : "transition-all duration-300 " +
-            CORNER_CLASS[this.corner]} ${this.present()
-          ? "opacity-100"
-          : "pointer-events-none opacity-0"} ${min
-          ? "w-[400px]"
-          : "w-[clamp(400px,40vw,720px)]"} max-w-[92vw]"
-        style=${this.dragPos
-          ? `left:${this.dragPos.x}px;top:${this.dragPos.y}px`
-          : ""}
+        class="fixed z-[45000] overflow-hidden rounded-lg bg-black/95 shadow-2xl ring-1 ring-white/10 ${
+          this.dragPos
+            ? ""
+            : "transition-all duration-200 motion-reduce:transition-opacity " +
+              CORNER_CLASS[this.corner]
+        } ${this.present() ? "opacity-100" : "pointer-events-none opacity-0"} ${
+          min ? "w-[400px]" : "w-[clamp(400px,40vw,720px)]"
+        } max-w-[92vw]"
+        style=${
+          this.dragPos ? `left:${this.dragPos.x}px;top:${this.dragPos.y}px` : ""
+        }
         aria-hidden=${this.present() ? "false" : "true"}
       >
         <div
@@ -530,16 +534,14 @@ export class FeaturedStream extends LitElement {
             >
               ✕
             </button>
-            ${this.adFree
-              ? html`<button
-                  class="px-1 text-lg leading-none text-white/70 hover:text-white"
-                  aria-label=${translateText("featured_stream.hide_today")}
-                  title=${translateText("featured_stream.hide_today")}
-                  @click=${this.onHideToday}
-                >
-                  ⊘
-                </button>`
-              : ""}
+            <button
+              class="px-1 text-lg leading-none text-white/70 hover:text-white"
+              aria-label=${translateText("featured_stream.hide_today")}
+              title=${translateText("featured_stream.hide_today")}
+              @click=${this.onHideToday}
+            >
+              ⊘
+            </button>
           </div>
         </div>
         <div

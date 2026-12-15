@@ -1,8 +1,11 @@
+// @vitest-environment jsdom
+import { GameType } from "@openfront/engine-api/game/GameTypes";
+import { EventBus } from "@openfront/shared/EventBus";
 import { GameRightSidebar } from "../src/client/hud/layers/GameRightSidebar";
+import { ImmunityBarVisibleEvent } from "../src/client/hud/layers/ImmunityTimer";
+import { SpawnBarVisibleEvent } from "../src/client/hud/layers/SpawnTimer";
 import { SendWinnerEvent } from "../src/client/Transport";
 import type { GameView } from "../src/client/view";
-import { EventBus } from "../src/core/EventBus";
-import { GameType } from "../src/core/game/Game";
 
 vi.mock("../src/client/Utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/client/Utils")>()),
@@ -55,6 +58,7 @@ function createSidebar(overrides: Partial<TimerState> = {}) {
     elapsedGameSeconds: () => state.elapsedSeconds,
     inSpawnPhase: () => state.inSpawnPhase,
     myPlayer: () => undefined,
+    resumedFromSave: () => false,
     ticks: () => state.ticks,
   } as unknown as GameView;
 
@@ -77,6 +81,27 @@ function createSidebar(overrides: Partial<TimerState> = {}) {
 }
 
 describe("GameRightSidebar end timer warnings", () => {
+  it("preserves warning clearance as spawn and immunity bars change", () => {
+    const { sidebar, eventBus } = createSidebar();
+    const parent = document.createElement("div");
+    parent.style.setProperty("--game-health-offset", "137px");
+    document.body.append(parent);
+    parent.append(sidebar);
+    eventBus.emit(new SpawnBarVisibleEvent(true));
+    expect(parent.style.marginTop).toBe(
+      "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+    );
+    eventBus.emit(new ImmunityBarVisibleEvent(true));
+    expect(parent.style.marginTop).toBe(
+      "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+    );
+    eventBus.emit(new SpawnBarVisibleEvent(false));
+    eventBus.emit(new ImmunityBarVisibleEvent(false));
+    expect(parent.style.marginTop).toBe(
+      "calc(0px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+    );
+    expect(parent.style.getPropertyValue("--game-health-offset")).toBe("137px");
+  });
   beforeEach(() => {
     toasts = [];
     window.addEventListener("show-message", captureToast);
@@ -161,6 +186,28 @@ describe("GameRightSidebar end timer warnings", () => {
     expect(sidebar.querySelector("[data-game-timer]")?.className).toContain(
       "game-end-timer-flash",
     );
+  });
+
+  it("holds the warnings steady with Reduce motion on", async () => {
+    const { sidebar, setRemainingSeconds } = createSidebar();
+    await setRemainingSeconds(10);
+    const timer = sidebar.querySelector("[data-game-timer]")!;
+    const aside = sidebar.querySelector("aside")!;
+    const animation = (el: Element) =>
+      getComputedStyle(el).getPropertyValue("animation");
+    expect(animation(timer)).toContain("game-end-timer-text-flash");
+    expect(animation(aside)).toContain("game-end-timer-sidebar-flash");
+    document.documentElement.classList.add("reduce-motion");
+    try {
+      expect(animation(timer)).toBe("none");
+      expect(getComputedStyle(timer).color).toBe("rgb(255, 255, 255)");
+      expect(animation(aside)).toBe("none");
+      expect(getComputedStyle(aside).backgroundColor).toBe(
+        "rgba(185, 28, 28, 0.96)",
+      );
+    } finally {
+      document.documentElement.classList.remove("reduce-motion");
+    }
   });
 
   it("does not use end-game warnings for the spawn countdown", async () => {

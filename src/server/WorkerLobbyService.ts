@@ -1,13 +1,18 @@
-import http from "http";
-import { WebSocket, WebSocketServer } from "ws";
-import { CloseCode, CloseReason } from "../core/CloseCodes";
+import { GameConfig } from "@openfront/engine-api/Schemas";
+import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
+import { boostWouldMoveLobby } from "@openfront/shared/LobbyBoost";
 import {
-  GameConfig,
+  ClientPlatform,
+  ClientPlatformSchema,
   PublicGameInfo,
   PublicGames,
   PublicLobbyMessage,
-} from "../core/Schemas";
-import { encodeLobbyMessage } from "../core/ZbinWire";
+  ScheduledPublicGameType,
+} from "@openfront/shared/WireSchemas";
+import { encodeLobbyMessage } from "@openfront/shared/ZbinWire";
+import http from "http";
+import { WebSocket, WebSocketServer } from "ws";
+import { noteDeploymentActive } from "./DeploymentActivity";
 import { GameManager } from "./GameManager";
 import {
   InternalGameInfo,
@@ -30,12 +35,16 @@ function publicLobbyGameConfig(gc: GameConfig): GameConfig {
   delete sanitized.nameReveals;
   delete sanitized.nameRevealPublicIds;
   delete sanitized.hostCheats;
+  delete sanitized.pool;
   return sanitized;
 }
 
 export class WorkerLobbyService {
   private readonly lobbiesWss: WebSocketServer;
-  private readonly lobbyClients: Set<WebSocket> = new Set();
+  // Keyed by socket, valued by the platform the client named in the
+  // upgrade URL's ?platform= (see LobbySocket.ts), for the per-platform gauge.
+  private readonly lobbyClients: Map<WebSocket, ClientPlatform | "unknown"> =
+    new Map();
   // Most recent snapshot from master, serialized on demand for new
   // connections so they don't have to wait for the next broadcast.
   private lastPublicGames: InternalPublicGames | null = null;
@@ -76,6 +85,22 @@ export class WorkerLobbyService {
     return this.deploymentActive;
   }
 
+  /** Browsers currently connected to this worker's /lobbies socket. */
+  connectedClients(): number {
+    return this.lobbyClients.size;
+  }
+
+  /** Same, per platform, zeros included. */
+  connectedClientsByPlatform(): Map<ClientPlatform | "unknown", number> {
+    const counts = new Map<ClientPlatform | "unknown", number>(
+      [...ClientPlatformSchema.options, "unknown" as const].map((p) => [p, 0]),
+    );
+    for (const platform of this.lobbyClients.values()) {
+      counts.set(platform, counts.get(platform)! + 1);
+    }
+    return counts;
+  }
+
   private setupIPCListener() {
     process.on("message", (raw: unknown) => this.handleMasterMessage(raw));
   }
@@ -108,6 +133,7 @@ export class WorkerLobbyService {
         if ((msg.active ?? true) !== this.deploymentActive) {
           this.deploymentActive = msg.active ?? true;
           this.lastFullGameIds = null;
+          noteDeploymentActive(this.deploymentActive);
         }
         this.lastPublicGames = msg.publicGames;
         // Forward message to all clients
@@ -166,25 +192,38 @@ export class WorkerLobbyService {
       .map(({ game, info }) => {
         return {
           gameID: info.gameID,
-          numClients: info.clients?.length ?? 0,
+          numClients:
+            game.numPlayers?.() ??
+            info.clients?.filter((c) => !c.spectator).length ??
+            0,
           startsAt: info.startsAt,
           gameConfig: info.gameConfig,
           publicGameType: info.publicGameType!,
           createdAt: game.createdAt,
+          // A player paid to boost the lobby: queuedAt puts it right behind
+          // the counting-down lobby of its type, like a host-paid one.
+          queuedAt: game.boostedAtTime?.(),
+          boosted: game.boostedAtTime?.() !== undefined ? true : undefined,
         } satisfies InternalGameInfo;
       });
     // Subscriber-listed private lobbies. creatorID (a hash of the creator's
     // persistentID) rides along for the one-listed-lobby-per-creator check;
     // sanitizeGames strips it before anything reaches browsers. The config is
-    // reduced to the publicLobbyGameConfig allowlist.
+    // reduced to the publicLobbyGameConfig allowlist. A lobby the host paid
+    // to queue is reported as Special with its queuedAt, which puts it right
+    // behind the counting-down Special lobby.
     const hostedLobbies = this.gm.listedLobbies().map((g) => {
       const gi = g.gameInfo();
       return {
         gameID: gi.gameID,
-        numClients: gi.clients?.length ?? 0,
+        numClients:
+          g.numPlayers?.() ??
+          gi.clients?.filter((c) => !c.spectator).length ??
+          0,
         startsAt: gi.startsAt,
         gameConfig: gi.gameConfig && publicLobbyGameConfig(gi.gameConfig),
-        publicGameType: "hosted",
+        publicGameType: g.isQueued() ? "special" : "hosted",
+        queuedAt: g.queuedAt(),
         creatorID: g.hashedCreatorID(),
         createdAt: g.createdAt,
         // Already sanitised on the way in (GameServer.setFeatured), so nothing
@@ -192,6 +231,9 @@ export class WorkerLobbyService {
         label: g.lobbyLabel(),
         accent: g.lobbyAccent(),
         featured: g.isFeatured() ? true : undefined,
+        autoStartAt: gi.autoStartAt,
+        custom: g.isFeatured() ? undefined : true,
+        scenario: gi.scenario,
       } satisfies InternalGameInfo;
     });
     this.sendToMaster({
@@ -204,12 +246,16 @@ export class WorkerLobbyService {
   // Whether the creator (hashed persistentID) already has a listed lobby
   // other than `excludeGameID`. Checks the cluster-wide view from the last
   // master broadcast plus this worker's own lobbies (fresher than the
-  // broadcast interval).
+  // broadcast interval). A lobby the host paid to queue is broadcast under
+  // special, and still counts as their one listing.
   public creatorHasListedLobby(
     hashedCreatorID: string,
     excludeGameID: string,
   ): boolean {
-    const broadcast = this.lastPublicGames?.games["hosted"] ?? [];
+    const broadcast = [
+      ...(this.lastPublicGames?.games["hosted"] ?? []),
+      ...(this.lastPublicGames?.games["special"] ?? []),
+    ];
     if (
       broadcast.some((l) => {
         if (l.gameID === excludeGameID || l.creatorID !== hashedCreatorID) {
@@ -233,6 +279,19 @@ export class WorkerLobbyService {
       );
   }
 
+  // Whether a boost would move this lobby up its queue, going by the last
+  // master broadcast (see boostWouldMoveLobby).
+  public boostWouldMove(
+    gameID: string,
+    type: ScheduledPublicGameType,
+  ): boolean {
+    return boostWouldMoveLobby(
+      this.lastPublicGames?.games[type] ?? [],
+      gameID,
+      (l) => l.queuedAt !== undefined,
+    );
+  }
+
   // Cluster-wide count of listed hosted lobbies: the master broadcast plus
   // this worker's own listed lobbies that haven't reached it yet. Approximate
   // by up to a broadcast round-trip; the master's cap is the backstop.
@@ -241,14 +300,13 @@ export class WorkerLobbyService {
     const broadcastIds = new Set(broadcast.map((l) => l.gameID));
     const localExtra = this.gm
       .listedLobbies()
-      .filter((g) => !broadcastIds.has(g.id)).length;
+      .filter((g) => !g.isQueued() && !broadcastIds.has(g.id)).length;
     return broadcast.length + localExtra;
   }
 
-  // Strips worker/master-internal fields (creatorID, createdAt) before lobby
-  // info is
-  // sent to browser clients, converting InternalGameInfo to the
-  // browser-facing PublicGameInfo.
+  // Strips worker/master-internal fields (creatorID, createdAt, queuedAt)
+  // before lobby info is sent to browser clients, converting
+  // InternalGameInfo to the browser-facing PublicGameInfo.
   private sanitizeGames(
     games: InternalPublicGames["games"],
   ): PublicGames["games"] {
@@ -261,6 +319,7 @@ export class WorkerLobbyService {
         ({
           creatorID: _creatorID,
           createdAt: _createdAt,
+          queuedAt: _queuedAt,
           ...rest
         }): PublicGameInfo => rest,
       );
@@ -270,7 +329,7 @@ export class WorkerLobbyService {
 
   private setupUpgradeHandler() {
     this.server.on("upgrade", (request, socket, head) => {
-      const pathname = request.url ?? "";
+      const pathname = (request.url ?? "").split("?")[0];
       if (pathname === "/lobbies" || pathname.endsWith("/lobbies")) {
         this.lobbiesWss.handleUpgrade(request, socket, head, (ws) => {
           this.lobbiesWss.emit("connection", ws, request);
@@ -284,44 +343,55 @@ export class WorkerLobbyService {
   }
 
   private setupLobbiesWebSocket() {
-    this.lobbiesWss.on("connection", (ws: WebSocket) => {
-      this.lobbyClients.add(ws);
-      // Prime the new client with the most recent snapshot — otherwise it
-      // would only see counts-only deltas (which it can't apply without a
-      // base) until the next structural change.
-      if (this.lastPublicGames !== null) {
-        ws.send(
-          encodeLobbyMessage({
-            type: "full",
-            serverTime: this.lastPublicGames.serverTime,
-            games: this.sanitizeGames(this.lastPublicGames.games),
-            gitCommit: ServerEnv.gitCommit(),
-            active: this.deploymentActive,
-          } satisfies PublicLobbyMessage),
-        );
-      }
-      ws.on("message", () => {
-        ws.terminate();
-      });
-      ws.on("close", () => {
-        this.lobbyClients.delete(ws);
-      });
-
-      ws.on("error", (error) => {
-        this.log.error(`Lobbies WebSocket error:`, error);
-        this.lobbyClients.delete(ws);
-        try {
-          if (
-            ws.readyState === WebSocket.OPEN ||
-            ws.readyState === WebSocket.CONNECTING
-          ) {
-            ws.close(CloseCode.InternalError, CloseReason.InternalError);
-          }
-        } catch (closeError) {
-          this.log.error("Error closing lobbies WebSocket:", closeError);
+    this.lobbiesWss.on(
+      "connection",
+      (ws: WebSocket, request?: http.IncomingMessage) => {
+        this.lobbyClients.set(ws, lobbyClientPlatform(request?.url));
+        // Prime the new client with the most recent snapshot — otherwise it
+        // would only see counts-only deltas (which it can't apply without a
+        // base) until the next structural change.
+        if (this.lastPublicGames !== null) {
+          ws.send(
+            encodeLobbyMessage({
+              type: "full",
+              serverTime: this.lastPublicGames.serverTime,
+              games: this.sanitizeGames(this.lastPublicGames.games),
+              gitCommit: ServerEnv.gitCommit(),
+              active: this.deploymentActive,
+            } satisfies PublicLobbyMessage),
+          );
         }
-      });
-    });
+        ws.on("message", () => {
+          ws.terminate();
+        });
+        ws.on("close", () => {
+          this.lobbyClients.delete(ws);
+        });
+
+        ws.on("error", (error) => {
+          // ws raises WS_ERR_* for a malformed frame from the peer (e.g. a
+          // reserved close code from a bot or proxy): the peer's fault, not
+          // ours, so it must not drown real server errors.
+          const code = (error as { code?: unknown }).code;
+          if (typeof code === "string" && code.startsWith("WS_ERR_")) {
+            this.log.warn("Lobbies WebSocket peer protocol error", { code });
+          } else {
+            this.log.error(`Lobbies WebSocket error:`, error);
+          }
+          this.lobbyClients.delete(ws);
+          try {
+            if (
+              ws.readyState === WebSocket.OPEN ||
+              ws.readyState === WebSocket.CONNECTING
+            ) {
+              ws.close(CloseCode.InternalError, CloseReason.InternalError);
+            }
+          } catch (closeError) {
+            this.log.error("Error closing lobbies WebSocket:", closeError);
+          }
+        });
+      },
+    );
   }
 
   private broadcastLobbiesToClients(publicGames: InternalPublicGames) {
@@ -368,16 +438,29 @@ export class WorkerLobbyService {
     const frame = encodeLobbyMessage(payload);
 
     const clientsToRemove: WebSocket[] = [];
-    this.lobbyClients.forEach((client) => {
+    for (const client of this.lobbyClients.keys()) {
       if (client.readyState === WebSocket.OPEN) {
         client.send(frame);
       } else {
         clientsToRemove.push(client);
       }
-    });
+    }
 
     clientsToRemove.forEach((client) => {
       this.lobbyClients.delete(client);
     });
   }
+}
+
+// The platform a lobby client announced in its upgrade URL. Anything missing
+// or unrecognised (an older bundle, a hand-rolled client) counts as unknown.
+function lobbyClientPlatform(
+  url: string | undefined,
+): ClientPlatform | "unknown" {
+  const query = url?.split("?")[1];
+  if (query === undefined) return "unknown";
+  const parsed = ClientPlatformSchema.safeParse(
+    new URLSearchParams(query).get("platform"),
+  );
+  return parsed.success ? parsed.data : "unknown";
 }

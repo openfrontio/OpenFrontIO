@@ -1,9 +1,12 @@
 {
+  "$schema": "../../../info.schema.json",
   "id": "AmazonRiver",
   "name": "Amazon River",
   "translation_key": "map.amazonriver",
   "categories": ["south_america"],
-  "multiplayer_frequency": 3,
+  "location": { "lat": -3.4, "lon": -68.6 },
+  "author": "FloPinguin",
+  "description": "A stretch of the upper Amazon in western Brazil, around São Paulo de Olivença and Amaturá, with nations at real riverside towns. The land is so narrow that the river is your main way out. The first OpenFront map with a very unusual size.",
   "nations": [
     {
       "coordinates": [524, 60],

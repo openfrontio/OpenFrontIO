@@ -1,5 +1,5 @@
-import { GameType } from "../core/game/Game";
-import { ClientID, Intent } from "../core/Schemas";
+import { GameType } from "@openfront/engine-api/game/GameTypes";
+import { ClientID, Intent } from "@openfront/engine-api/Schemas";
 import { hostCheatsEnabled } from "./ConfigPatch";
 
 export interface IntentActor {
@@ -21,7 +21,9 @@ export interface IntentOutcome {
 export interface IntentGameState {
   isPublic: boolean;
   isListed: boolean;
+  isQueued: boolean;
   hasStarted: boolean;
+  crowdControl: boolean;
 }
 
 // The actor and game-state guards of GameServer.handleIntent, in the order
@@ -78,6 +80,15 @@ export function authorizeIntent(
       if (intent.config.gameType === GameType.Public) {
         return { status: 400, error: "cannot change a game to public" };
       }
+      // Players joined a listed lobby for the settings it was advertised
+      // with, so the host can't change them afterwards. The admin bot still
+      // manages the lobbies it lists.
+      if (game.isListed && !actor.isAdminBot) {
+        return {
+          status: 409,
+          error: "cannot change the config of a publicly listed lobby",
+        };
+      }
       // Host cheats give the host an asymmetric advantage over players
       // recruited from the lobby browser. Listing is likewise rejected
       // while cheats are on (Worker's listing endpoint), so a listed
@@ -91,6 +102,12 @@ export function authorizeIntent(
       // Likewise a join whitelist: a listed lobby must stay joinable by
       // anyone who finds it, and listing is permanent, so the whitelist is
       // rejected rather than delisting the lobby.
+      if (game.isListed && intent.config.crowdControl === true) {
+        return {
+          status: 409,
+          error: "cannot enable crowd control in a publicly listed lobby",
+        };
+      }
       if (game.isListed && (intent.config.allowedPublicIds?.length ?? 0) > 0) {
         return {
           status: 409,
@@ -109,6 +126,60 @@ export function authorizeIntent(
       if (game.hasStarted) {
         return { status: 409, error: "game already started" };
       }
+      // The public queue's countdown starts a queued lobby.
+      if (game.isQueued && !actor.isAdminBot) {
+        return { status: 409, error: "cannot start a queued lobby" };
+      }
+      return null;
+
+    // Never on a public game. Players joined a listed lobby under its
+    // scenario, so it can't be set, switched or cleared once listed. The
+    // host's entitlement and the player count are checked in handleIntent,
+    // which has the roster.
+    case "set_lobby_scenario":
+      if (!actor.isLobbyCreator) {
+        return {
+          status: 403,
+          error: "only the lobby creator can set a scenario",
+        };
+      }
+      if (game.isPublic) {
+        return { status: 403, error: "cannot set a scenario on a public game" };
+      }
+      if (game.hasStarted) {
+        return { status: 409, error: "game already started" };
+      }
+      if (game.isListed) {
+        return {
+          status: 409,
+          error: "cannot change the scenario of a publicly listed lobby",
+        };
+      }
+      return null;
+
+    // Like set_lobby_scenario: players joined a listed lobby for its map.
+    case "set_lobby_map":
+      if (!actor.isLobbyCreator) {
+        return {
+          status: 403,
+          error: "only the lobby creator can set a custom map",
+        };
+      }
+      if (game.isPublic) {
+        return {
+          status: 403,
+          error: "cannot set a custom map on a public game",
+        };
+      }
+      if (game.hasStarted) {
+        return { status: 409, error: "game already started" };
+      }
+      if (game.isListed) {
+        return {
+          status: 409,
+          error: "cannot change the custom map of a publicly listed lobby",
+        };
+      }
       return null;
 
     case "toggle_pause":
@@ -124,6 +195,17 @@ export function authorizeIntent(
       // Pausing only makes sense once the game is running.
       if (!game.hasStarted) {
         return { status: 409, error: "game not started" };
+      }
+      return null;
+
+    case "crowd_control":
+      if (actor.isAdminBot) {
+        return { status: 400, error: "intent not permitted for admin bot" };
+      }
+      // Paid viewer effects are an edge only the streamer gets, so only in
+      // games every player saw the setting before joining.
+      if (!game.crowdControl || game.isPublic || game.isListed) {
+        return { status: 403, error: "crowd control is not enabled" };
       }
       return null;
 

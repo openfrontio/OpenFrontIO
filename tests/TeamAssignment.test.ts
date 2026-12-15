@@ -6,8 +6,18 @@ import {
   PlayerType,
   Quads,
   Trios,
-} from "../src/core/game/Game";
-import { assignTeams, resolveTeamsList } from "../src/core/game/TeamAssignment";
+} from "@openfront/engine-api/game/GameTypes";
+import { TeamCountConfig } from "@openfront/engine-api/Schemas";
+import {
+  adjustForTeams,
+  assignTeams,
+  humanTeams,
+  isValidTeamPin,
+  namedTeamSize,
+  packPinsAndClans,
+  resolveTeamBounds,
+  resolveTeamsList,
+} from "@openfront/engine-lib/game/TeamAssignment";
 
 const teams = [ColoredTeams.Red, ColoredTeams.Blue];
 
@@ -303,6 +313,80 @@ describe("assignTeams", () => {
     expect(result.get(players[3])).not.toEqual(result.get(players[0]));
   });
 
+  // Public Duos/Trios/Quads pack the fullest open team first. Placing one
+  // friend at a time let the first friend take the last seat beside a
+  // stranger, so the second friend found that team full and was split off.
+  const duoTeams = [ColoredTeams.Red, ColoredTeams.Blue, ColoredTeams.Yellow];
+
+  it("should keep duo friends together when a stranger joined first", () => {
+    const players = [
+      createPlayerWithFriends("s1", []),
+      createPlayerWithFriends("a", ["b"]),
+      createPlayerWithFriends("b", ["a"]),
+      createPlayerWithFriends("s2", []),
+      createPlayerWithFriends("s3", []),
+      createPlayerWithFriends("s4", []),
+    ];
+
+    const result = assignTeams(players, duoTeams, true);
+
+    expect(result.get(players[1])).toEqual(result.get(players[2]));
+    expect(result.get(players[0])).not.toEqual(result.get(players[1]));
+  });
+
+  it("should keep duo friends together when they joined far apart", () => {
+    const players = [
+      createPlayerWithFriends("a", ["b"]),
+      createPlayerWithFriends("s1", []),
+      createPlayerWithFriends("s2", []),
+      createPlayerWithFriends("b", ["a"]),
+      createPlayerWithFriends("s3", []),
+      createPlayerWithFriends("s4", []),
+    ];
+
+    const result = assignTeams(players, duoTeams, true);
+
+    expect(result.get(players[0])).toEqual(result.get(players[3]));
+  });
+
+  it("should seat a friend group on a team with room for all of them", () => {
+    // A lone clan member already holds Red, so the trio of friends must
+    // start on an empty team rather than the fullest one.
+    const players = [
+      createPlayerWithFriends("c1", [], "CLANA"),
+      createPlayerWithFriends("a", ["b", "c"]),
+      createPlayerWithFriends("b", []),
+      createPlayerWithFriends("c", []),
+      createPlayerWithFriends("s1", []),
+      createPlayerWithFriends("s2", []),
+    ];
+
+    const result = assignTeams(players, teams, true, 3);
+
+    expect(result.get(players[1])).toEqual(result.get(players[2]));
+    expect(result.get(players[1])).toEqual(result.get(players[3]));
+    expect(result.get(players[0])).not.toEqual(result.get(players[1]));
+  });
+
+  it("should seat a clan member's friend before an unrelated friend group", () => {
+    // Clan member c already holds Red. If the a/b pair were seated first it
+    // would take Red (the fuller team) and leave no seat for c's friend f,
+    // though everyone fits: Red c, f, s1 / Blue a, b, s2.
+    const players = [
+      createPlayerWithFriends("c", [], "CLANA"),
+      createPlayerWithFriends("f", ["c"]),
+      createPlayerWithFriends("a", ["b"]),
+      createPlayerWithFriends("b", ["a"]),
+      createPlayerWithFriends("s1", []),
+      createPlayerWithFriends("s2", []),
+    ];
+
+    const result = assignTeams(players, teams, true, 3);
+
+    expect(result.get(players[1])).toEqual(result.get(players[0]));
+    expect(result.get(players[3])).toEqual(result.get(players[2]));
+  });
+
   // Matchmade games: the server pins each player to a team slot via
   // PlayerInfo.teamIndex and the matcher's split must be honored verbatim.
   const createPinnedPlayer = (
@@ -509,5 +593,218 @@ describe("resolveTeamsList", () => {
     // Config.playerTeams(); that must stay a loud error.
     expect(() => resolveTeamsList(0, 50)).toThrow("Too few teams: 0");
     expect(() => resolveTeamsList(1, 50)).toThrow("Too few teams: 1");
+  });
+});
+
+describe("humanTeams", () => {
+  const human = (i: number, clan: string | null = null) =>
+    new PlayerInfo(`p${i}`, PlayerType.Human, `c${i}`, `id${i}`, false, clan);
+
+  it("matches assignTeams over humans and nations together", () => {
+    const humans = [
+      human(0, "AAA"),
+      human(1),
+      human(2, "AAA"),
+      human(3),
+      human(4),
+    ];
+    const nations = [0, 1, 2].map(
+      (i) => new PlayerInfo(`n${i}`, PlayerType.Nation, null, `n${i}`),
+    );
+    const teams = resolveTeamsList(3, humans.length + nations.length);
+    const all = assignTeams([...humans, ...nations], teams, false);
+    expect(humanTeams(humans, 3, nations.length)).toEqual(
+      humans.map((h) => all.get(h)),
+    );
+  });
+
+  it("leaves kicked clan overflow players without a team", () => {
+    const humans = [0, 1, 2, 3].map((i) => human(i, "AAA"));
+    // 4 players, 2 teams of 2: half the clan doesn't fit.
+    expect(humanTeams(humans, 2, 0)).toEqual([
+      ColoredTeams.Red,
+      ColoredTeams.Red,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("puts every human on Humans in Humans vs Nations", () => {
+    expect(humanTeams([human(0), human(1, "AAA")], HumansVsNations, 9)).toEqual(
+      [ColoredTeams.Humans, ColoredTeams.Humans],
+    );
+  });
+
+  it("throws, as the game does, for a team config below 2 teams", () => {
+    expect(() => humanTeams([human(0)], 0, 0)).toThrow("Too few teams: 0");
+  });
+});
+
+describe("adjustForTeams", () => {
+  it("does not change configured cap for numeric team counts", () => {
+    expect(adjustForTeams(5, 3)).toBe(5);
+    expect(adjustForTeams(10, 4)).toBe(10);
+  });
+
+  it("does not change cap for undefined or HumansVsNations or count <= 0", () => {
+    expect(adjustForTeams(5, undefined)).toBe(5);
+    expect(adjustForTeams(5, HumansVsNations)).toBe(5);
+    expect(adjustForTeams(0, Trios)).toBe(0);
+    expect(adjustForTeams(-1, Trios)).toBe(-1);
+  });
+
+  it("adjusts to multiples of team size and enforces at least one full team", () => {
+    expect(adjustForTeams(2, Trios)).toBe(3);
+    expect(adjustForTeams(3, Trios)).toBe(3);
+    expect(adjustForTeams(4, Trios)).toBe(3);
+    expect(adjustForTeams(5, Trios)).toBe(3);
+    expect(adjustForTeams(6, Trios)).toBe(6);
+    expect(adjustForTeams(1, Duos)).toBe(2);
+    expect(adjustForTeams(5, Duos)).toBe(4);
+    expect(adjustForTeams(2, Quads)).toBe(4);
+  });
+});
+
+describe("namedTeamSize", () => {
+  it("returns team size for named configs and undefined otherwise", () => {
+    expect(namedTeamSize(Duos)).toBe(2);
+    expect(namedTeamSize(Trios)).toBe(3);
+    expect(namedTeamSize(Quads)).toBe(4);
+    expect(namedTeamSize(HumansVsNations)).toBeUndefined();
+    expect(namedTeamSize(2)).toBeUndefined();
+    expect(namedTeamSize(8)).toBeUndefined();
+  });
+});
+
+describe("isValidTeamPin", () => {
+  it("accepts integer indices in [0, numTeams)", () => {
+    expect(isValidTeamPin(0, 2)).toBe(true);
+    expect(isValidTeamPin(1, 2)).toBe(true);
+    expect(isValidTeamPin(3, 4)).toBe(true);
+  });
+
+  it("rejects negative, out-of-range, null, undefined, NaN, and non-integers", () => {
+    expect(isValidTeamPin(-1, 2)).toBe(false);
+    expect(isValidTeamPin(2, 2)).toBe(false);
+    expect(isValidTeamPin(5, 2)).toBe(false);
+    expect(isValidTeamPin(0, 0)).toBe(false);
+    expect(isValidTeamPin(null, 2)).toBe(false);
+    expect(isValidTeamPin(undefined, 2)).toBe(false);
+    expect(isValidTeamPin(NaN, 2)).toBe(false);
+    expect(isValidTeamPin(Infinity, 2)).toBe(false);
+    expect(isValidTeamPin(1.5, 2)).toBe(false);
+  });
+});
+
+describe("resolveTeamBounds", () => {
+  it("returns null for HumansVsNations, numeric < 2, non-finite/non-integer, and unknown configs", () => {
+    expect(resolveTeamBounds(HumansVsNations, 10)).toBeNull();
+    expect(resolveTeamBounds(0, 10)).toBeNull();
+    expect(resolveTeamBounds(1, 10)).toBeNull();
+    expect(resolveTeamBounds(-2, 10)).toBeNull();
+    expect(resolveTeamBounds(NaN, 10)).toBeNull();
+    expect(resolveTeamBounds(Infinity, 10)).toBeNull();
+    expect(resolveTeamBounds(2.5, 10)).toBeNull();
+    expect(
+      resolveTeamBounds("Unknown" as unknown as TeamCountConfig, 10),
+    ).toBeNull();
+  });
+
+  it("resolves named configs with >= 2 teams and getMaxTeamSize(totalPlayers, numTeams)", () => {
+    expect(resolveTeamBounds(Duos, 0)).toEqual({ numTeams: 2, maxTeamSize: 0 });
+    expect(resolveTeamBounds(Duos, 5)).toEqual({ numTeams: 3, maxTeamSize: 2 });
+    expect(resolveTeamBounds(Trios, 9)).toEqual({
+      numTeams: 3,
+      maxTeamSize: 3,
+    });
+    expect(resolveTeamBounds(Quads, 0)).toEqual({
+      numTeams: 2,
+      maxTeamSize: 0,
+    });
+    expect(resolveTeamBounds(Quads, 9)).toEqual({
+      numTeams: 3,
+      maxTeamSize: 3,
+    });
+    expect(resolveTeamBounds(Quads, 10)).toEqual({
+      numTeams: 3,
+      maxTeamSize: 4,
+    });
+  });
+
+  it("resolves numeric configs >= 2 with ceil(totalPlayers / numTeams)", () => {
+    expect(resolveTeamBounds(2, 0)).toEqual({ numTeams: 2, maxTeamSize: 0 });
+    expect(resolveTeamBounds(3, 7)).toEqual({ numTeams: 3, maxTeamSize: 3 });
+    expect(resolveTeamBounds(4, 8)).toEqual({ numTeams: 4, maxTeamSize: 2 });
+  });
+});
+
+describe("packPinsAndClans", () => {
+  it("returns empty structures when numTeams <= 0", () => {
+    const entries = [{ item: "a", teamIndex: 0, clanTag: "CLAN" }];
+    expect(packPinsAndClans(entries, 0, 2)).toEqual({
+      assigned: new Map(),
+      teamSizes: [],
+      kicked: [],
+    });
+    expect(packPinsAndClans(entries, -1, 2)).toEqual({
+      assigned: new Map(),
+      teamSizes: [],
+      kicked: [],
+    });
+  });
+
+  it("honors valid pins (even past maxTeamSize), skips non-clan entries, and kicks clan overflow in input order", () => {
+    const entries = [
+      { item: "p1", teamIndex: 0, clanTag: "CLANA" },
+      { item: "p2", teamIndex: 0, clanTag: null },
+      { item: "p3", teamIndex: 0, clanTag: null }, // pins past maxTeamSize=2
+      { item: "solo", teamIndex: null, clanTag: null },
+      { item: "emptyClan", teamIndex: undefined, clanTag: "" },
+      { item: "a1", teamIndex: -1, clanTag: "CLANA" }, // invalid pin -> clan
+      { item: "a2", teamIndex: 99, clanTag: "CLANA" }, // invalid pin -> clan
+      { item: "a3", teamIndex: 1.5, clanTag: "CLANA" }, // invalid pin -> clan
+      { item: "b1", teamIndex: null, clanTag: "CLANB" },
+    ];
+
+    const res = packPinsAndClans(entries, 2, 2);
+
+    // Team 0 has 3 pinned; Team 1 has 0 -> CLANA (size 3) picks Team 1, fits 2, kicks a3.
+    // CLANB (size 1) picks Team 1 (size 2 < 3), overflows maxTeamSize=2, so b1 is kicked.
+    expect(res.teamSizes).toEqual([3, 2]);
+    expect(res.kicked).toEqual(["a3", "b1"]);
+    expect(Array.from(res.assigned.entries())).toEqual([
+      ["p1", 0],
+      ["p2", 0],
+      ["p3", 0],
+      ["a1", 1],
+      ["a2", 1],
+      ["a3", "kicked"],
+      ["b1", "kicked"],
+    ]);
+    expect(res.assigned.has("solo")).toBe(false);
+    expect(res.assigned.has("emptyClan")).toBe(false);
+  });
+
+  it("uses stable tie-breaking for equal-sized clans and lowest team index on equal teamSizes", () => {
+    const entries = [
+      { item: "b1", teamIndex: null, clanTag: "B" },
+      { item: "a1", teamIndex: null, clanTag: "A" },
+      { item: "b2", teamIndex: null, clanTag: "B" },
+      { item: "a2", teamIndex: null, clanTag: "A" },
+      { item: "c1", teamIndex: null, clanTag: "C" },
+    ];
+
+    const res = packPinsAndClans(entries, 3, 2);
+
+    // Clans B and A both have size 2; B was seen first so B gets team 0, A gets team 1, C gets team 2.
+    expect(res.teamSizes).toEqual([2, 2, 1]);
+    expect(res.kicked).toEqual([]);
+    expect(Array.from(res.assigned.entries())).toEqual([
+      ["b1", 0],
+      ["b2", 0],
+      ["a1", 1],
+      ["a2", 1],
+      ["c1", 2],
+    ]);
   });
 });

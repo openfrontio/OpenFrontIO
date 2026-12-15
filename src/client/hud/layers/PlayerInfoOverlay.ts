@@ -1,46 +1,73 @@
-import { html, LitElement, TemplateResult } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
-import { assetUrl } from "../../../core/AssetUrls";
-import { EventBus } from "../../../core/EventBus";
+import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   PlayerProfile,
   PlayerType,
   Relation,
-  Unit,
   UnitType,
-} from "../../../core/game/Game";
-import { TileRef } from "../../../core/game/GameMap";
-import { AllianceView } from "../../../core/game/GameUpdates";
+} from "@openfront/engine-api/game/GameTypes";
+import { AllianceView } from "@openfront/engine-api/game/GameUpdates";
+import { UnitLike } from "@openfront/engine-api/game/ReadViews";
+import { renderNumber, renderTroops } from "@openfront/engine-lib/Format";
+import { assetUrl } from "@openfront/shared/AssetUrls";
+import {
+  EventBus,
+  type EventConstructor,
+  type GameEvent,
+} from "@openfront/shared/EventBus";
+import { html, LitElement, TemplateResult } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { ifDefined } from "lit/directives/if-defined.js";
+import { CardCatalogueRequest } from "../../components/card/CardCatalogueRequest";
+import {
+  loadedCardBackgroundUrl,
+  stillBackdropLayers,
+} from "../../components/card/StillCardBackdrop";
 import { Controller } from "../../Controller";
+import { fetchCosmetics, getCachedCosmetics } from "../../Cosmetics";
 import {
   ContextMenuEvent,
+  DoBoatAttackEvent,
+  DoBreakAllianceEvent,
+  DoRequestAllianceEvent,
+  DoTargetPlayerEvent,
   MouseMoveEvent,
   TouchEvent,
 } from "../../InputHandler";
+import { Platform } from "../../Platform";
 import { themeProvider } from "../../theme/ThemeProvider";
 import { TransformHandler } from "../../TransformHandler";
+import { UserSettings } from "../../UserSettings";
 import {
+  formatKeyForDisplay,
   getTranslatedPlayerTeamLabel,
   renderDuration,
-  renderNumber,
-  renderTroops,
   translateText,
 } from "../../Utils";
 import { GameView, PlayerView, UnitView } from "../../view";
+import { BarGlide } from "../BarGlide";
 import {
   EMOJI_ICON_KIND,
   getFirstPlacePlayer,
   getPlayerIcons,
   IMAGE_ICON_KIND,
 } from "../PlayerIcons";
+import { ShowPlayerChatEvent } from "./ChatModal";
+import { ShowPlayerEmojiMenuEvent } from "./EmojiTable";
 import { ImmunityBarVisibleEvent } from "./ImmunityTimer";
-import { CloseRadialMenuEvent } from "./RadialMenu";
 import "./RelationSmiley";
+import { CloseRadialMenuEvent } from "./RadialMenu";
 import { SpawnBarVisibleEvent } from "./SpawnTimer";
+import { visiblePlayerCard } from "./VisiblePlayerCard";
 const soldierIconAquarius = assetUrl("images/SoldierIconAquarius.svg");
 const allianceIcon = assetUrl("images/AllianceIcon.svg");
 const traitorIcon = assetUrl("images/TraitorIcon.svg");
 const warshipIcon = assetUrl("images/BattleshipIconWhite.svg");
+const emojiIcon = assetUrl("images/EmojiIconWhite.svg");
+const chatIcon = assetUrl("images/ChatIconWhite.svg");
+const requestAllianceIcon = assetUrl("images/AllianceIconWhite.svg");
+const breakAllianceIcon = assetUrl("images/TraitorIconWhite.svg");
+const targetIcon = assetUrl("images/TargetIconWhite.svg");
+const boatIcon = assetUrl("images/BoatIconWhite.svg");
 const cityIcon = assetUrl("images/CityIconWhite.svg");
 const factoryIcon = assetUrl("images/FactoryIconWhite.svg");
 const goldCoinIcon = assetUrl("images/GoldCoinIcon.svg");
@@ -62,7 +89,7 @@ function euclideanDistWorld(
 }
 
 function distSortUnitWorld(coord: { x: number; y: number }, game: GameView) {
-  return (a: Unit | UnitView, b: Unit | UnitView) => {
+  return (a: UnitLike, b: UnitLike) => {
     const distA = euclideanDistWorld(coord, a.tile(), game);
     const distB = euclideanDistWorld(coord, b.tile(), game);
     return distA - distB;
@@ -82,6 +109,20 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
 
   @state()
   private player: PlayerView | null = null;
+  /** The tile the panel was shown for; the action buttons act on it. */
+  private tile: TileRef | null = null;
+  /** What I can do to the hovered player, for its action buttons. */
+  @state() private playerActions: {
+    player: PlayerView;
+    requestAlliance: boolean;
+    breakAlliance: boolean;
+    target: boolean;
+    boat: boolean;
+  } | null = null;
+  private playerActionsFor: PlayerView | null = null;
+  private playerActionsFetchedAt = 0;
+  /** Bumped per fetch and per action I take; older answers are dropped. */
+  private playerActionsVersion = 0;
 
   @state()
   private playerProfile: PlayerProfile | null = null;
@@ -98,32 +139,132 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
   private immunityBarVisible = false;
 
   private _isActive = false;
+  private readonly troopGlide = new BarGlide();
+  // The player the troop bar was last drawn for.
+  private troopBarPlayer: PlayerView | null = null;
+
+  private userSettings = new UserSettings();
+
+  // The shortcut buttons (chat and emoji on the left, player actions on the
+  // right, and the panel width they need) only show on wide screens with a
+  // mouse: narrower, the wider panel covers other HUD like the leaderboard,
+  // and touch devices have no keyboard shortcut to show.
+  // Not in a replay: there is nothing to do to a recorded player, and the
+  // replay viewer's myPlayer() is a ReplayPlayerView, which has no actions().
+  private showShortcutButtons(): boolean {
+    return (
+      window.innerWidth >= 1200 &&
+      !Platform.isTouch &&
+      !this.game.config().isReplay()
+    );
+  }
 
   private get barOffset(): number {
     return (this.spawnBarVisible ? 7 : 0) + (this.immunityBarVisible ? 7 : 0);
   }
 
   private lastMouseUpdate = 0;
+  private initGeneration = 0;
+  private eventUnsubscribers: Array<() => void> = [];
 
-  init() {
-    this.eventBus.on(MouseMoveEvent, (e: MouseMoveEvent) =>
-      this.onMouseEvent(e),
-    );
-    this.eventBus.on(ContextMenuEvent, (e: ContextMenuEvent) =>
-      this.maybeShow(e.x, e.y),
-    );
-    this.eventBus.on(TouchEvent, (e: TouchEvent) => this.maybeShow(e.x, e.y));
-    this.eventBus.on(CloseRadialMenuEvent, () => this.hide());
-    this.eventBus.on(SpawnBarVisibleEvent, (e) => {
-      this.spawnBarVisible = e.visible;
-    });
-    this.eventBus.on(ImmunityBarVisibleEvent, (e) => {
-      this.immunityBarVisible = e.visible;
-    });
-    this._isActive = true;
+  private onBus<T extends GameEvent>(
+    eventType: EventConstructor<T>,
+    handler: (event: T) => void,
+  ): void {
+    const bus = this.eventBus;
+    bus?.on(eventType, handler);
+    this.eventUnsubscribers.push(() => bus?.off?.(eventType, handler));
   }
 
+  private unsubscribeBus(): void {
+    for (const unsub of this.eventUnsubscribers) {
+      unsub();
+    }
+    this.eventUnsubscribers = [];
+  }
+
+  init(): () => void {
+    this.unsubscribeBus();
+    const gen = ++this.initGeneration;
+    this.onBus(MouseMoveEvent, (e: MouseMoveEvent) => this.onMouseEvent(e));
+    this.onBus(ContextMenuEvent, (e: ContextMenuEvent) =>
+      this.maybeShow(e.x, e.y),
+    );
+    this.onBus(TouchEvent, (e: TouchEvent) => this.maybeShow(e.x, e.y));
+    this.onBus(CloseRadialMenuEvent, () => this.hide());
+    this.onBus(SpawnBarVisibleEvent, (e) => {
+      this.spawnBarVisible = e.visible;
+    });
+    this.onBus(ImmunityBarVisibleEvent, (e) => {
+      this.immunityBarVisible = e.visible;
+    });
+    this.onBus(DoRequestAllianceEvent, (e) =>
+      this.markActionTaken(e.tile, "requestAlliance"),
+    );
+    this.onBus(DoBreakAllianceEvent, (e) =>
+      this.markActionTaken(e.tile, "breakAlliance"),
+    );
+    this.onBus(DoTargetPlayerEvent, (e) =>
+      this.markActionTaken(e.tile, "target"),
+    );
+    this._isActive = true;
+    return () => {
+      if (gen === this.initGeneration) {
+        this.dispose();
+      }
+    };
+  }
+
+  dispose(): void {
+    this.initGeneration++;
+    this.unsubscribeBus();
+    this.playerActionsVersion++;
+    this.playerActionsFor = null;
+    this.pointerOnPanel = false;
+    this.spawnBarVisible = false;
+    this.immunityBarVisible = false;
+    this.player = null;
+    this.tile = null;
+    this.playerActions = null;
+    this.playerProfile = null;
+    this.unit = null;
+    this._isInfoVisible = false;
+    this._isActive = false;
+    this.requestUpdate();
+  }
+
+  // Once I act on the shown player (button or keybind), drop that button
+  // right away: the game only sees the intent a turn later, so asking now
+  // would still offer it. The next refresh, a second later, shows the real
+  // state. A keybind (no tile) acts under the cursor, which is the shown
+  // player unless the pointer is on the panel.
+  private markActionTaken(
+    tile: TileRef | undefined,
+    action: "requestAlliance" | "breakAlliance" | "target",
+  ) {
+    const actions = this.playerActions;
+    if (!actions || actions.player !== this.player) return;
+    const onShownPlayer =
+      tile === undefined
+        ? this._isInfoVisible && !this.pointerOnPanel
+        : tile === this.tile;
+    if (!onShownPlayer) return;
+    this.playerActionsVersion++;
+    this.playerActionsFetchedAt = Date.now();
+    this.playerActions = { ...actions, [action]: false };
+  }
+
+  // While the pointer is on the panel (moving to its emoji button), keep the
+  // target: mouse moves still arrive from the window, and the tile under the
+  // panel would otherwise retarget or hide it.
+  private pointerOnPanel = false;
+  private onPanelEnter = () => (this.pointerOnPanel = true);
+  private onPanelLeave = () => (this.pointerOnPanel = false);
+
   private onMouseEvent(event: MouseMoveEvent) {
+    if (this.pointerOnPanel) {
+      return;
+    }
     const now = Date.now();
     if (now - this.lastMouseUpdate < 100) {
       return;
@@ -133,6 +274,7 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
   }
 
   public hide() {
+    this.pointerOnPanel = false;
     this.setVisible(false);
     this.unit = null;
     this.player = null;
@@ -152,9 +294,13 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
 
     if (owner && owner.isPlayer()) {
       this.player = owner as PlayerView;
-      this.player.profile().then((p) => {
+      this.tile = tile;
+      const targetPlayer = this.player;
+      void targetPlayer.profile().then((p) => {
+        if (!this._isActive || this.player !== targetPlayer) return;
         this.playerProfile = p;
       });
+      this.refreshPlayerActions(this.player, tile);
       this.setVisible(true);
     } else if (!this.game.isLand(tile)) {
       const units = this.game
@@ -169,7 +315,57 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
     }
   }
 
+  // Asks what I can do to the hovered player when it changes, and at most
+  // once a second while it stays (alliances and boat reach change in play).
+  private refreshPlayerActions(player: PlayerView, tile: TileRef) {
+    const myPlayer = this.game.myPlayer();
+    if (!myPlayer || player === myPlayer || !this.showShortcutButtons()) {
+      return;
+    }
+    // No buttons while players spawn (the game would drop the actions), or
+    // once the shown tile has changed hands (the answer would be about its
+    // new owner).
+    if (this.game.inSpawnPhase() || this.game.owner(tile) !== player) {
+      this.playerActionsVersion++;
+      this.playerActionsFor = null;
+      this.playerActions = null;
+      return;
+    }
+    const now = Date.now();
+    if (
+      this.playerActionsFor === player &&
+      now - this.playerActionsFetchedAt < 1000
+    ) {
+      return;
+    }
+    this.playerActionsFor = player;
+    this.playerActionsFetchedAt = now;
+    const version = ++this.playerActionsVersion;
+    myPlayer
+      .actions(tile, [UnitType.TransportShip])
+      .then((actions) => {
+        if (version !== this.playerActionsVersion) return;
+        const can = actions.interaction;
+        this.playerActions = {
+          player,
+          requestAlliance: can?.canSendAllianceRequest ?? false,
+          breakAlliance: can?.canBreakAlliance ?? false,
+          target: can?.canTarget ?? false,
+          boat: actions.buildableUnits.some(
+            (u) => u.type === UnitType.TransportShip && u.canBuild !== false,
+          ),
+        };
+      })
+      .catch((error) => {
+        console.warn("Failed to check player actions:", error);
+      });
+  }
+
   tick() {
+    // Keep the action buttons current while the mouse rests on a player.
+    if (this._isInfoVisible && this.player && this.tile !== null) {
+      this.refreshPlayerActions(this.player, this.tile);
+    }
     this.requestUpdate();
   }
 
@@ -330,7 +526,9 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       capacity = 41.0;
     } else {
       // >= 1024px: sm:w-[500px], font-size text-lg (18px, 10.8px/char).
-      // space = 336px / 10.8px = 31.1 chars.
+      // space = 336px / 10.8px = 31.1 chars. The shortcut buttons, when
+      // shown, bring their own panel width (34px left, 64px right), so they
+      // don't change this.
       capacity = 31.1;
     }
 
@@ -350,6 +548,36 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
     const fontSize = `clamp(var(--text-${textSize}) * .65, var(--text-${textSize}) * ${scale.toFixed(3)}, var(--text-${textSize}))`;
 
     return { fontSize, isAllianceWrapped };
+  }
+
+  private renderShortcutButton(
+    icon: string,
+    title: string,
+    keybind: string | undefined,
+    onClick: () => void,
+  ) {
+    const key = keybind ? formatKeyForDisplay(keybind) : "";
+    // Icon only, with the key as a corner badge, to keep the panel narrow.
+    return html`<button
+      class="relative flex items-center justify-center size-6.5 border rounded-md border-gray-500 hover:bg-white/10 cursor-pointer"
+      title=${title}
+      @click=${(e: MouseEvent) => {
+        e.stopPropagation();
+        onClick();
+        this.hide();
+      }}
+    >
+      <img src=${icon} alt="" class="size-5 object-contain" />
+      ${
+        key
+          ? html`<span
+              class="pointer-events-none absolute -bottom-1 -right-1 px-0.5 rounded-sm bg-gray-800 text-[9px] leading-tight font-mono text-gray-300"
+              translate="no"
+              >${key}</span
+            >`
+          : ""
+      }
+    </button>`;
   }
 
   private renderPlayerInfo(player: PlayerView) {
@@ -407,9 +635,9 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       if (alliance !== undefined) {
         allianceHtml = isAllianceWrapped
           ? html`<div
-              class="${traitorTicks === 0
-                ? "ml-auto"
-                : ""} flex flex-col items-center gap-0 text-xs font-bold leading-none shrink-0"
+              class="${
+                traitorTicks === 0 ? "ml-auto" : ""
+              } flex flex-col items-center gap-0 text-xs font-bold leading-none shrink-0"
             >
               <img
                 src=${allianceIcon}
@@ -422,9 +650,9 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
               >
             </div>`
           : html`<div
-              class="${traitorTicks === 0
-                ? "ml-auto"
-                : ""} flex items-center mr-0 gap-1 text-xs font-bold leading-tight shrink-0"
+              class="${
+                traitorTicks === 0 ? "ml-auto" : ""
+              } flex items-center mr-0 gap-1 text-xs font-bold leading-tight shrink-0"
             >
               <img
                 src=${allianceIcon}
@@ -449,115 +677,292 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       ></span>`;
     }
 
+    const keybinds = this.userSettings.keybinds(Platform.isMac);
+    const backdrop = this.cardBackdropFor(player);
+
     return html`
-      <div class="flex items-start gap-1 lg:gap-2 p-1 lg:p-1.5">
-        <!-- Left: Gold & Troop bar -->
-        <div class="flex flex-col gap-1 shrink-0 w-28 md:w-36">
-          <div class="flex items-center gap-1">
-            <div
-              class="flex items-center justify-center px-1 py-0.5 border rounded-md border-yellow-400 font-bold text-yellow-400 text-sm lg:gap-1"
-              translate="no"
-            >
-              <img src=${goldCoinIcon} width="13" height="13" />
-              <span class="px-0.5">${renderNumber(player.gold())}</span>
-            </div>
-            <div
-              class="flex flex-1 flex-col items-center justify-center text-xs font-bold ${attackingTroops >
-              0
-                ? "text-aquarius"
-                : "text-white/40"} drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]"
-              translate="no"
-            >
-              <span class="flex items-center gap-px leading-none text-xs"
-                ><img
-                  class="w-2.5 h-2.5 inline-block ${attackingTroops > 0
-                    ? ""
-                    : "brightness-0 invert opacity-40"}"
-                  src=${attackingTroops > 0 ? soldierIconAquarius : soldierIcon}
-                  alt=""
-                  aria-hidden="true"
-                />↑</span
-              >
-              <span class="tabular-nums leading-none text-sm mt-0.5"
-                >${renderTroops(attackingTroops)}</span
-              >
-            </div>
-          </div>
-          <div class="w-28 md:w-36" translate="no">
-            ${this.renderTroopBar(totalTroops, attackingTroops, maxTroops)}
-          </div>
-        </div>
-        <!-- Right: Player identity + Units below -->
+      <div
+        class="flex items-start gap-1 lg:gap-2 lg:flex-wrap p-1 lg:p-1.5${
+          backdrop === undefined
+            ? ""
+            : " sm:[background-image:var(--card-backdrop)] bg-cover bg-center"
+        }"
+        style=${ifDefined(
+          backdrop === undefined ? undefined : `--card-backdrop: ${backdrop}`,
+        )}
+      >
+        ${
+          myPlayer && this.showShortcutButtons()
+            ? html`<div class="flex flex-col gap-1 self-center shrink-0">
+                ${
+                  player !== myPlayer
+                    ? this.renderShortcutButton(
+                        chatIcon,
+                        translateText("player_panel.chat"),
+                        keybinds.quickChat,
+                        () =>
+                          this.eventBus.emit(new ShowPlayerChatEvent(player)),
+                      )
+                    : ""
+                }
+                ${this.renderShortcutButton(
+                  emojiIcon,
+                  translateText("player_panel.emotes"),
+                  keybinds.emojiMenu,
+                  () =>
+                    this.eventBus.emit(new ShowPlayerEmojiMenuEvent(player)),
+                )}
+              </div>`
+            : ""
+        }
+        <!-- From lg the top row can squeeze the card (a big HUD size, a wide
+             leaderboard), so it wraps rather than cut: below 460px here (the
+             troops and the six unit counts side by side) the counts drop to
+             a line of their own, then the name goes below the troops, then
+             the side buttons wrap. -->
         <div
-          class="flex flex-col justify-between self-stretch w-[100%] flex-grow-1"
+          class="flex flex-1 items-start self-stretch gap-1 lg:gap-2 lg:flex-wrap lg:@container lg:min-w-[min(9rem,100%)]"
         >
-          <div
-            class="flex items-center gap-1 lg:gap-2 font-bold text-sm lg:text-lg ${this.getPlayerNameColor(
-              isFriendly ?? false,
-            )}"
-          >
-            ${player.cosmetics.flag
-              ? html`<img
-                  class="h-6 object-contain shrink-0"
-                  src=${assetUrl(player.cosmetics.flag!)}
-                />`
-              : html``}
-            <div class="shrink min-w-0">
-              <span
-                class="font-mono inline-block leading-[1.2] wrap-anywhere"
-                style="font-size: ${fontSize}"
-                >${player.displayName()}</span
+          <!-- Left: Gold & Troop bar -->
+          <div class="flex flex-col gap-1 shrink-0 w-28 md:w-36 max-w-full">
+            <div class="flex items-center gap-1">
+              <div
+                class="flex items-center justify-center px-1 py-0.5 border rounded-md border-yellow-400 font-bold text-yellow-400 text-sm lg:gap-1"
+                translate="no"
               >
-            </div>
-            ${this.getRelationSmiley(player, myPlayer)}
-            ${playerTeam !== "" && player.type() !== PlayerType.Bot
-              ? html`<div
-                  class="flex flex-col items-center leading-tight shrink-0"
+                <img src=${goldCoinIcon} width="13" height="13" />
+                <span class="px-0.5">${renderNumber(player.gold())}</span>
+              </div>
+              <div
+                class="flex flex-1 flex-col items-center justify-center text-xs font-bold ${
+                  attackingTroops > 0 ? "text-aquarius" : "text-white/40"
+                } drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]"
+                translate="no"
+              >
+                <span class="flex items-center gap-px leading-none text-xs"
+                  ><img
+                    class="w-2.5 h-2.5 inline-block ${
+                      attackingTroops > 0
+                        ? ""
+                        : "brightness-0 invert opacity-40"
+                    }"
+                    src=${attackingTroops > 0 ? soldierIconAquarius : soldierIcon}
+                    alt=""
+                    aria-hidden="true"
+                  />↑</span
                 >
-                  <span
-                    class="text-gray-400 text-xs font-mono font-normal whitespace-nowrap"
-                    >${playerType}</span
-                  >
-                  <span
-                    class="text-xs font-mono font-normal text-gray-400 whitespace-nowrap"
-                    >[<span
-                      style="color: ${themeProvider
-                        .current()
-                        .teamColor(player.team()!)
-                        .toHex()}"
-                      >${clanTag ?? playerTeam}</span
-                    >]</span
-                  >
-                </div>`
-              : html`<span
-                  class="text-gray-400 text-xs font-mono font-normal shrink-0 whitespace-nowrap"
-                  >${playerType}</span
-                >`}
-            ${this.renderPlayerNameIcons(playerIcons)} ${betrayalHtml ?? ""}
-            ${allianceHtml ?? ""}
+                <span class="tabular-nums leading-none text-sm mt-0.5"
+                  >${renderTroops(attackingTroops)}</span
+                >
+              </div>
+            </div>
+            <div translate="no">
+              ${this.renderTroopBar(player, totalTroops, attackingTroops, maxTroops)}
+            </div>
           </div>
-          <div class="flex gap-0.5 lg:gap-1 items-center mt-0.5">
-            ${this.displayUnitCount(player, UnitType.City, cityIcon)}
-            ${this.displayUnitCount(player, UnitType.Factory, factoryIcon)}
-            ${this.displayUnitCount(player, UnitType.Port, portIcon)}
-            ${this.displayUnitCount(
-              player,
-              UnitType.MissileSilo,
-              missileSiloIcon,
-            )}
-            ${this.displayUnitCount(
-              player,
-              UnitType.SAMLauncher,
-              samLauncherIcon,
-            )}
-            ${this.displayUnitCount(player, UnitType.Warship, warshipIcon)}
+          <!-- Right: Player identity + Units below -->
+          <div
+            class="flex flex-col flex-1 justify-between self-stretch lg:@max-[460px]:contents"
+          >
+            <div
+              class="flex items-center gap-1 lg:gap-2 lg:@max-[460px]:flex-1 lg:@max-[460px]:flex-wrap lg:@max-[460px]:self-center lg:@max-[460px]:min-w-24 font-bold text-sm lg:text-lg ${this.getPlayerNameColor(
+                isFriendly ?? false,
+              )}"
+            >
+              ${
+                player.cosmetics.flag
+                  ? html`<img
+                      class="h-6 object-contain shrink-0"
+                      src=${assetUrl(player.cosmetics.flag!)}
+                    />`
+                  : html``
+              }
+              <div class="shrink min-w-0">
+                <span
+                  class="font-mono inline-block leading-[1.2] wrap-anywhere"
+                  style="font-size: ${fontSize}"
+                  >${player.displayName()}</span
+                >
+              </div>
+              ${this.getRelationSmiley(player, myPlayer)}
+              ${
+                playerTeam !== "" && player.type() !== PlayerType.Bot
+                  ? html`<div
+                      class="flex flex-col items-center leading-tight shrink-0"
+                    >
+                      <span
+                        class="text-gray-400 text-xs font-mono font-normal whitespace-nowrap"
+                        >${playerType}</span
+                      >
+                      <span
+                        class="text-xs font-mono font-normal text-gray-400 whitespace-nowrap"
+                        >[<span
+                          style="color: ${themeProvider
+                            .current()
+                            .teamColor(player.team()!)
+                            .toHex()}"
+                          >${clanTag ?? playerTeam}</span
+                        >]</span
+                      >
+                    </div>`
+                  : html`<span
+                      class="text-gray-400 text-xs font-mono font-normal shrink-0 whitespace-nowrap"
+                      >${playerType}</span
+                    >`
+              }
+              ${this.renderPlayerNameIcons(playerIcons)} ${betrayalHtml ?? ""}
+              ${allianceHtml ?? ""}
+            </div>
+            <!-- The six counts take 308px in a row; short of that, two rows
+                 of three. -->
+            <div
+              class="flex gap-0.5 lg:gap-1 items-center mt-0.5 lg:@max-[460px]:basis-full lg:@max-[460px]:flex-wrap lg:@max-[308px]:max-w-38"
+            >
+              ${this.displayUnitCount(player, UnitType.City, cityIcon)}
+              ${this.displayUnitCount(player, UnitType.Factory, factoryIcon)}
+              ${this.displayUnitCount(player, UnitType.Port, portIcon)}
+              ${this.displayUnitCount(
+                player,
+                UnitType.MissileSilo,
+                missileSiloIcon,
+              )}
+              ${this.displayUnitCount(
+                player,
+                UnitType.SAMLauncher,
+                samLauncherIcon,
+              )}
+              ${this.displayUnitCount(player, UnitType.Warship, warshipIcon)}
+            </div>
           </div>
         </div>
+        ${
+          myPlayer && this.showShortcutButtons()
+            ? this.renderActionButtons(player, myPlayer, keybinds)
+            : ""
+        }
       </div>
     `;
   }
 
+  // A card owner's background as CSS layers (shade over the art) for the info
+  // row, or undefined. Shown only from 640px (the sm: class above), where the
+  // overlay is a fixed-width panel and the row crops the centre band of the
+  // 2800×400 art; a phone's full-width strip shows today's plain panel. Still
+  // only: no effect layers here, beside a running game.
+  private cardBackdropFor(player: PlayerView): string | undefined {
+    const visible = visiblePlayerCard(
+      this.game,
+      player,
+      this.userSettings.anonymousNames(),
+    );
+    if (visible?.card.background === undefined) return undefined;
+    const cosmetics = getCachedCosmetics();
+    if (cosmetics === null) {
+      // Not loaded yet: shown from the next render once it is.
+      this.requestCosmetics();
+      return undefined;
+    }
+    // Only once the image has loaded; a broken one leaves today's row.
+    const url = loadedCardBackgroundUrl(
+      visible.card.background,
+      cosmetics,
+      this.onArtLoaded,
+    );
+    return url === null ? undefined : stillBackdropLayers(url);
+  }
+
+  private readonly onArtLoaded = () => this.requestUpdate();
+  // A failed fetch is tried again by a later render.
+  private readonly catalogueRequest = new CardCatalogueRequest(
+    () => fetchCosmetics(),
+    () => this.requestUpdate(),
+  );
+  private requestCosmetics(): void {
+    this.catalogueRequest.request();
+  }
+
+  // Right side: what I can do to the player, each with its keybind. Request
+  // and break alliance share a slot, as only one applies at a time. The
+  // column keeps its width when empty, so the panel doesn't shift.
+  private renderActionButtons(
+    player: PlayerView,
+    myPlayer: PlayerView,
+    keybinds: Record<string, string>,
+  ) {
+    const can =
+      player !== myPlayer && this.playerActions?.player === player
+        ? this.playerActions
+        : null;
+    const tile = this.tile ?? undefined;
+    const buttons: TemplateResult[] = [];
+    if (can?.requestAlliance) {
+      buttons.push(
+        this.renderShortcutButton(
+          requestAllianceIcon,
+          translateText("player_panel.send_alliance"),
+          keybinds.requestAlliance,
+          () =>
+            this.eventBus.emit(new DoRequestAllianceEvent(tile, player.id())),
+        ),
+      );
+    } else if (can?.breakAlliance) {
+      buttons.push(
+        this.renderShortcutButton(
+          breakAllianceIcon,
+          translateText("player_panel.break_alliance"),
+          keybinds.breakAlliance,
+          () => this.eventBus.emit(new DoBreakAllianceEvent(tile, player.id())),
+        ),
+      );
+    }
+    if (can?.target) {
+      buttons.push(
+        this.renderShortcutButton(
+          targetIcon,
+          translateText("player_panel.target"),
+          keybinds.targetPlayer,
+          () => this.eventBus.emit(new DoTargetPlayerEvent(tile, player.id())),
+        ),
+      );
+    }
+    if (can?.boat) {
+      buttons.push(
+        this.renderShortcutButton(
+          boatIcon,
+          translateText("user_setting.boat_attack"),
+          keybinds.boatAttack,
+          () => this.eventBus.emit(new DoBoatAttackEvent(tile)),
+        ),
+      );
+    }
+    return html`<div
+      class="grid grid-rows-2 grid-flow-col auto-cols-max justify-end gap-1 self-center shrink-0 w-14 ms-auto"
+    >
+      ${buttons}
+    </div>`;
+  }
+
+  // A troop fill ended its glide: once both have, the bar takes what changed
+  // meanwhile.
+  private onTroopGlideEnd = (event: TransitionEvent) => {
+    if (!(event.target as Element).hasAttribute("data-troop-fill")) return;
+    if (this.troopGlide.check(this.troopFills(), { ended: true })) {
+      this.requestUpdate();
+    }
+  };
+
+  private troopFills() {
+    return this.querySelectorAll("[data-troop-fill]");
+  }
+
+  // The card hid, or shows another player's bar drawn anew: a glide that
+  // can't run any more ends here.
+  updated() {
+    if (this.troopGlide.check(this.troopFills())) this.requestUpdate();
+  }
+
   private renderTroopBar(
+    player: PlayerView,
     totalTroops: number,
     attackingTroops: number,
     maxTroops: number,
@@ -571,20 +976,39 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       0,
       Math.min(100 - greenPercent, orangePercentRaw),
     );
+    // Another player's bar starts at their troops: gliding there from the
+    // last one, it would lag behind the card's numbers.
+    if (player !== this.troopBarPlayer) {
+      this.troopGlide.forget();
+      this.troopBarPlayer = player;
+    }
+    const {
+      lengths: [green, out],
+      glide,
+    } = this.troopGlide.next([greenPercent, orangePercent]);
+    const fill = `absolute inset-y-0 left-0 w-full origin-left ${
+      glide ? "transition-transform duration-200 ease-out" : ""
+    }`;
 
     return html`
       <div
         class="w-full h-5 lg:h-6 border border-gray-600 rounded-md bg-gray-900/60 overflow-hidden relative"
       >
-        <div class="relative h-full">
+        <div
+          class="relative h-full"
+          ?data-gliding=${glide}
+          @transitionend=${this.onTroopGlideEnd}
+          @transitioncancel=${this.onTroopGlideEnd}
+        >
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left bg-sky-700 transition-transform duration-200 ease-out"
-            style="transform: scaleX(${greenPercent / 100});"
+            data-troop-fill
+            class="${fill} bg-sky-700"
+            style="transform: scaleX(${green / 100});"
           ></div>
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left bg-malibu-blue transition-transform duration-200 ease-out"
-            style="transform: translateX(${greenPercent}%) scaleX(${orangePercent /
-            100});"
+            data-troop-fill
+            class="${fill} bg-malibu-blue"
+            style="transform: translateX(${green}%) scaleX(${out / 100});"
           ></div>
         </div>
         <div
@@ -623,39 +1047,51 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
         </div>
         <div class="mt-1">
           <div class="text-sm opacity-80">${unit.type()}</div>
-          ${unit.hasHealth()
-            ? html` <div class="text-sm">Health: ${unit.health()}</div> `
-            : ""}
-          ${unit.type() === UnitType.TransportShip
-            ? html`
-                <div class="text-sm">
-                  Troops: ${renderTroops(unit.troops())}
-                </div>
-              `
-            : ""}
+          ${
+            unit.hasHealth()
+              ? html` <div class="text-sm">Health: ${unit.health()}</div> `
+              : ""
+          }
+          ${
+            unit.type() === UnitType.TransportShip
+              ? html`
+                  <div class="text-sm">
+                    Troops: ${renderTroops(unit.troops())}
+                  </div>
+                `
+              : ""
+          }
         </div>
       </div>
     `;
   }
 
   render() {
-    if (!this._isActive) {
+    // The onboarding tutorial keeps the screen to its own guide.
+    if (!this._isActive || this.game.config().gameConfig().tutorial === true) {
+      this.troopGlide.forget();
       return html``;
     }
 
     const containerClasses = this._isInfoVisible
-      ? "opacity-100 visible"
+      ? "opacity-100 visible pointer-events-auto"
       : "opacity-0 invisible pointer-events-none";
 
+    // From lg it sits in the top HUD row (index.html), which shifts or narrows
+    // it to clear the open leaderboard.
     return html`
       <div
-        class="fixed top-0 left-0 right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-[1001]"
-        style="margin-top: ${this.barOffset}px;"
+        class="max-lg:fixed max-lg:top-0 max-lg:left-0 max-lg:right-0 sm:max-lg:left-1/2 sm:max-lg:right-auto sm:max-lg:-translate-x-1/2 max-lg:z-[1001]"
+        style="margin-top: calc(${this.barOffset}px / var(--hud-zoom, 1) + var(--game-health-offset, 0px));"
         @click=${() => this.hide()}
         @contextmenu=${(e: MouseEvent) => e.preventDefault()}
       >
         <div
-          class="bg-gray-800/92 backdrop-blur-sm shadow-xs min-[1200px]:rounded-lg sm:rounded-b-lg shadow-lg text-white text-lg lg:text-base w-full sm:w-[500px] overflow-hidden ${containerClasses}"
+          class="hud-panel min-[1200px]:rounded-lg sm:rounded-b-lg text-white text-lg lg:text-base w-full ${
+            this.showShortcutButtons() ? "sm:w-[598px]" : "sm:w-[500px]"
+          } lg:max-w-full overflow-hidden ${containerClasses}"
+          @mouseenter=${this.onPanelEnter}
+          @mouseleave=${this.onPanelLeave}
         >
           ${this.player ? this.renderPlayerInfo(this.player) : ""}
           ${this.unit ? this.renderUnitInfo(this.unit) : ""}

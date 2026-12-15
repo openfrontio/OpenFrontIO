@@ -1,5 +1,4 @@
-import { EventBus } from "../../core/EventBus";
-import { UserSettings } from "../../core/game/UserSettings";
+import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
 import { AmbienceController } from "../controllers/AmbienceController";
 import { AttackingTroopsController } from "../controllers/AttackingTroopsController";
@@ -16,8 +15,13 @@ import { migrateLegacyGraphicsSettings } from "../GraphicsPresets";
 import { MapRenderer } from "../render/gl";
 import { TransformHandler } from "../TransformHandler";
 import { UIState } from "../UIState";
+// The homepage loads it on demand, but the in-game instance (#game-settings)
+// is set up below, so it has to be defined by the time a game renders.
+import "../UserSettingModal";
 import type { UserSettingModal } from "../UserSettingModal";
+import { UserSettings } from "../UserSettings";
 import { GameView } from "../view";
+import { BottomHudTop } from "./BottomHudTop";
 import { FrameProfiler } from "./FrameProfiler";
 import { ActionableEvents } from "./layers/ActionableEvents";
 import { AlertFrame } from "./layers/AlertFrame";
@@ -36,6 +40,7 @@ import { InGamePromo } from "./layers/InGamePromo";
 import { MainRadialMenu } from "./layers/MainRadialMenu";
 import { MultiTabModal } from "./layers/MultiTabModal";
 import { NewLobbyPrompt } from "./layers/NewLobbyPrompt";
+import { OnboardingOverlay } from "./layers/OnboardingOverlay";
 import { PerformanceOverlay } from "./layers/PerformanceOverlay";
 import { PlayerInfoOverlay } from "./layers/PlayerInfoOverlay";
 import { PlayerPanel } from "./layers/PlayerPanel";
@@ -54,6 +59,7 @@ export function createRenderer(
   playerRole: string | null,
   view: MapRenderer,
   mapLayerController?: MapLayerController,
+  visibleAt?: number,
 ): GameRenderer {
   const transformHandler = new TransformHandler(game, eventBus, inputEl);
   const userSettings = new UserSettings();
@@ -192,6 +198,10 @@ export function createRenderer(
     console.error("settings modal not found");
   }
   settingsModal.eventBus = eventBus;
+  settingsModal.gameConfig = game.config().gameConfig();
+  settingsModal.mapNationCount = game.mapNationCount();
+  settingsModal.game = game;
+  settingsModal.visibleAt = visibleAt;
 
   // The in-game settings instance needs the bus so the Audio sliders reach
   // SoundManager, which caches its volumes at construction, and UIState so the
@@ -235,6 +245,7 @@ export function createRenderer(
     console.error("player panel not found");
   }
   playerPanel.g = game;
+  playerPanel.transformHandler = transformHandler;
   playerPanel.initEventBus(eventBus);
   playerPanel.emojiTable = emojiTable;
   playerPanel.uiState = uiState;
@@ -246,6 +257,7 @@ export function createRenderer(
     console.error("chat modal not found");
   }
   chatModal.g = game;
+  chatModal.transformHandler = transformHandler;
   chatModal.initEventBus(eventBus);
 
   const multiTabModal = document.querySelector(
@@ -313,6 +325,17 @@ export function createRenderer(
   tutorialPanel.userSettings = userSettings;
   tutorialPanel.uiState = uiState;
 
+  const onboardingOverlay = document.querySelector(
+    "onboarding-overlay",
+  ) as OnboardingOverlay;
+  if (!(onboardingOverlay instanceof OnboardingOverlay)) {
+    console.error("onboarding overlay not found");
+  }
+  onboardingOverlay.game = game;
+  onboardingOverlay.eventBus = eventBus;
+  onboardingOverlay.transformHandler = transformHandler;
+  onboardingOverlay.uiState = uiState;
+
   const layers: Controller[] = [
     new WarshipSelectionController(game, eventBus, transformHandler, view),
     new BuildPreviewController(
@@ -352,6 +375,7 @@ export function createRenderer(
     gameRightSidebar,
     controlPanel,
     playerInfo,
+    new BottomHudTop(),
     winModal,
     newLobbyPrompt,
     replayPanel,
@@ -361,41 +385,104 @@ export function createRenderer(
     multiTabModal,
     inGamePromo,
     tutorialPanel,
+    onboardingOverlay,
     alertFrame,
     performanceOverlay,
   ];
+
+  const singletonLayers = new Set<Controller>([
+    eventsDisplay,
+    actionableEvents,
+    attacksDisplay,
+    chatDisplay,
+    buildMenu,
+    spawnTimer,
+    immunityTimer,
+    gameLeftSidebar,
+    unitDisplay,
+    gameRightSidebar,
+    controlPanel,
+    playerInfo,
+    winModal,
+    newLobbyPrompt,
+    replayPanel,
+    settingsModal,
+    playerPanel,
+    headsUpMessage,
+    multiTabModal,
+    inGamePromo,
+    tutorialPanel,
+    onboardingOverlay,
+    alertFrame,
+    performanceOverlay,
+  ]);
 
   return new GameRenderer(
     transformHandler,
     uiState,
     layers,
     performanceOverlay,
+    singletonLayers,
   );
 }
 
 export class GameRenderer {
   private layerTickState = new Map<Controller, { lastTickAtMs: number }>();
+  private layerDisposers = new Map<Controller, () => void>();
 
   constructor(
     public transformHandler: TransformHandler,
     public uiState: UIState,
     private layers: Controller[],
     private performanceOverlay: PerformanceOverlay,
+    private singletonLayers: ReadonlySet<Controller> = new Set(),
   ) {}
+
+  private canvasSizeObserver: ResizeObserver | null = null;
+
+  private onResize = () => {
+    this.transformHandler.updateCanvasBoundingRect();
+  };
 
   initialize() {
     loadAllSprites().catch((err) =>
-      console.error("Failed to preload sprites:", err),
+      console.warn("Failed to preload sprites:", err),
     );
 
-    this.layers.forEach((l) => l.init?.());
+    this.layerDisposers.clear();
+    for (const l of this.layers) {
+      const disposer = l.init?.();
+      if (typeof disposer === "function") {
+        this.layerDisposers.set(l, disposer);
+      }
+    }
 
-    window.addEventListener("resize", () =>
-      this.transformHandler.updateCanvasBoundingRect(),
-    );
+    window.addEventListener("resize", this.onResize);
+    this.canvasSizeObserver = this.transformHandler.observeCanvasSize();
 
     //show whole map on startup
     this.transformHandler.centerAll(0.9);
+  }
+
+  dispose() {
+    window.removeEventListener("resize", this.onResize);
+    this.canvasSizeObserver?.disconnect();
+    this.canvasSizeObserver = null;
+    for (const layer of this.layers) {
+      try {
+        if (this.layerDisposers.has(layer)) {
+          const disposer = this.layerDisposers.get(layer)!;
+          this.layerDisposers.delete(layer);
+          disposer();
+        } else if (this.singletonLayers.has(layer)) {
+          continue;
+        } else {
+          layer.dispose?.();
+        }
+      } catch (e) {
+        console.error("Failed to dispose HUD layer:", e);
+      }
+    }
   }
 
   tick() {

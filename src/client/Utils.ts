@@ -1,8 +1,7 @@
-import IntlMessageFormat from "intl-messageformat";
-import { DoomsdayClockSpeed } from "../core/game/DoomsdayClock";
 import {
   Duos,
   GameMode,
+  GameType,
   HumansVsNations,
   maps,
   MessageType,
@@ -10,13 +9,28 @@ import {
   Quads,
   Team,
   Trios,
-} from "../core/game/Game";
-import { GameConfig } from "../core/Schemas";
-import { stripVersionPrefix } from "../core/ServerList";
+} from "@openfront/engine-api/game/GameTypes";
+import { GameConfig } from "@openfront/engine-api/Schemas";
+import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
+import { stripVersionPrefix } from "@openfront/shared/ServerList";
 import { ClientEnv } from "./ClientEnv";
-import type { LangSelector } from "./LangSelector";
+import type { KeyboardLayoutMap } from "./KeyboardLayout";
 import { pagePin } from "./PagePin";
-import { Platform } from "./Platform";
+import { isRTL, translateText } from "./Translate";
+
+// The translation functions live in Translate.ts, which imports nothing of
+// the game's: code shipped outside it (the cosmetic preview package) imports
+// them from there. Everything else may keep importing them from here.
+export {
+  formatDebugTranslation,
+  getCurrentLanguage,
+  hasOwnTranslation,
+  isRTL,
+  setStandaloneTranslations,
+  textDirection,
+  translateText,
+  translationTemplates,
+} from "./Translate";
 
 export const TUTORIAL_VIDEO_URL = "https://www.youtube.com/embed/7J5zwb_s_Cg";
 
@@ -60,89 +74,72 @@ export function getMapName(mapName: string | undefined): string | null {
   return translateText(translationKey);
 }
 
+const TEAM_PRESET_SIZES = { [Duos]: 2, [Trios]: 3, [Quads]: 4 } as const;
+const TEAM_PRESET_BY_SIZE: Record<number, string> = {
+  2: Duos,
+  3: Trios,
+  4: Quads,
+};
+
+function presetTeamsLabel(
+  preset: string,
+  teamCount: number,
+  playersPerTeam: number,
+): string {
+  return translateText("mode_selector.teams_preset", {
+    teams: translateText("mode_selector.teams_of", {
+      teamCount,
+      playersPerTeam,
+    }),
+    preset: translateText(`detailed_view.layout_${preset.toLowerCase()}`),
+  });
+}
+
 /**
- * Returns a display label for the game mode (e.g. "FFA", "4 Teams", "Duos").
+ * Display label for a lobby's game mode, e.g. "Free for All",
+ * "Trios (10 teams of 3)" or "5 teams of 20". A team count that splits the
+ * lobby evenly into teams of 2-4 is named like the matching preset; an uneven
+ * split shows only the team count.
  */
 export function getGameModeLabel(gameConfig: GameConfig): string {
-  const { gameMode, playerTeams, maxPlayers } = gameConfig;
+  const { gameMode, gameType, nations, playerTeams, maxPlayers } = gameConfig;
 
   if (gameMode !== GameMode.Team) {
     return translateText("game_mode.ffa");
   }
 
-  // Humans vs Nations
   if (playerTeams === HumansVsNations) {
-    if (maxPlayers) {
-      return translateText("public_lobby.teams_hvn_detailed", {
-        num: maxPlayers,
+    // Only public HvN on default nations matches the nation count to the humans.
+    return maxPlayers && gameType === GameType.Public && nations === "default"
+      ? translateText("public_lobby.teams_hvn_detailed", { num: maxPlayers })
+      : translateText("public_lobby.teams_hvn");
+  }
+
+  if (playerTeams === Duos || playerTeams === Trios || playerTeams === Quads) {
+    const playersPerTeam = TEAM_PRESET_SIZES[playerTeams];
+    const teamCount = Math.floor((maxPlayers ?? 0) / playersPerTeam);
+    return teamCount > 0
+      ? presetTeamsLabel(playerTeams, teamCount, playersPerTeam)
+      : translateText(`host_modal.teams_${playerTeams}`);
+  }
+
+  if (playerTeams === undefined || playerTeams <= 0) {
+    return translateText("mode_selector.teams_title");
+  }
+  const players = maxPlayers ?? 0;
+  if (players <= 0 || players % playerTeams !== 0) {
+    return translateText("mode_selector.teams_count", {
+      teamCount: playerTeams,
+    });
+  }
+  const playersPerTeam = players / playerTeams;
+  const preset = TEAM_PRESET_BY_SIZE[playersPerTeam];
+  return preset !== undefined
+    ? presetTeamsLabel(preset, playerTeams, playersPerTeam)
+    : translateText("mode_selector.teams_of", {
+        teamCount: playerTeams,
+        playersPerTeam,
       });
-    }
-    return translateText("public_lobby.teams_hvn");
-  }
-
-  // Named team types (Duos, Trios, Quads)
-  if (typeof playerTeams === "string") {
-    const teamKey = `public_lobby.teams_${playerTeams}`;
-    const teamCount = getTeamCount(playerTeams, maxPlayers ?? 0);
-    const translated = translateText(teamKey, { team_count: teamCount });
-    if (translated !== teamKey) {
-      return translated;
-    }
-  }
-
-  // Numeric team count (e.g. "5 teams of 20")
-  const teamCount =
-    typeof playerTeams === "number"
-      ? playerTeams
-      : getTeamCount(playerTeams, maxPlayers ?? 0);
-  const teamSize =
-    teamCount > 0 ? Math.floor((maxPlayers ?? 0) / teamCount) : 0;
-
-  // If the computed team size matches a named format, use that label instead
-  const namedTeamType =
-    teamSize === 2
-      ? Duos
-      : teamSize === 3
-        ? Trios
-        : teamSize === 4
-          ? Quads
-          : null;
-  if (namedTeamType) {
-    const teamKey = `public_lobby.teams_${namedTeamType}`;
-    const translated = translateText(teamKey, { team_count: teamCount });
-    if (translated !== teamKey) {
-      return translated;
-    }
-  }
-
-  const teamsLabel = translateText("public_lobby.teams", { num: teamCount });
-  if (teamSize > 0) {
-    return `${teamsLabel} ${translateText("public_lobby.players_per_team", { num: teamSize })}`;
-  }
-  return teamsLabel;
-}
-
-function getTeamCount(
-  playerTeams: string | number | undefined,
-  maxPlayers: number,
-): number {
-  if (typeof playerTeams === "number") return playerTeams;
-  const teamSize = getTeamSize(playerTeams, maxPlayers);
-  return teamSize > 0 ? Math.floor(maxPlayers / teamSize) : 0;
-}
-
-function getTeamSize(
-  playerTeams: string | number | undefined,
-  maxPlayers: number,
-): number {
-  if (playerTeams === Duos) return 2;
-  if (playerTeams === Trios) return 3;
-  if (playerTeams === Quads) return 4;
-  if (playerTeams === HumansVsNations) return maxPlayers;
-  if (typeof playerTeams === "number" && playerTeams > 0) {
-    return Math.floor(maxPlayers / playerTeams);
-  }
-  return 0;
 }
 
 export interface ModifierInfo {
@@ -286,8 +283,7 @@ export function getModifierLabels(
 export function renderDuration(totalSeconds: number): string {
   // Floor once so fractional inputs don't leak through to the seconds
   // component (e.g. `0.5` → `"0.5s"`).
-  const whole = Math.floor(totalSeconds);
-  if (whole <= 0) return `0${translateText("common.duration_second_short")}`;
+  const whole = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
   const seconds = whole % 60;
@@ -301,11 +297,10 @@ export function renderDuration(totalSeconds: number): string {
     parts.push(`${minutes}${translateText("common.duration_minute_short")}`);
   if (seconds > 0 || parts.length === 0)
     parts.push(`${seconds}${translateText("common.duration_second_short")}`);
-  return parts.join(" ");
-}
-
-export function renderTroops(troops: number): string {
-  return renderNumber(troops / 10);
+  if (!isRTL()) return parts.join(" ");
+  // Isolate the full duration from its surrounding text without splitting
+  // English fallback units into separate RTL runs.
+  return `\u2067${parts.join(" ")}\u2069`;
 }
 
 export async function copyToClipboard(
@@ -325,38 +320,6 @@ export async function copyToClipboard(
   } catch (err) {
     console.warn("Failed to copy to clipboard", err);
     throw err;
-  }
-}
-
-export function renderNumber(
-  num: number | bigint,
-  fixedPoints?: number,
-): string {
-  num = Number(num);
-  num = Math.max(num, 0);
-
-  if (num >= 10_000_000_000) {
-    const value = Math.floor(num / 100000000) / 10;
-    return value.toFixed(fixedPoints ?? 1) + "B";
-  } else if (num >= 1_000_000_000) {
-    const value = Math.floor(num / 10000000) / 100;
-    return value.toFixed(fixedPoints ?? 2) + "B";
-  } else if (num >= 10_000_000) {
-    const value = Math.floor(num / 100000) / 10;
-    return value.toFixed(fixedPoints ?? 1) + "M";
-  } else if (num >= 1_000_000) {
-    const value = Math.floor(num / 10000) / 100;
-    return value.toFixed(fixedPoints ?? 2) + "M";
-  } else if (num >= 100000) {
-    return Math.floor(num / 1000) + "K";
-  } else if (num >= 10000) {
-    const value = Math.floor(num / 100) / 10;
-    return value.toFixed(fixedPoints ?? 1) + "K";
-  } else if (num >= 1000) {
-    const value = Math.floor(num / 10) / 100;
-    return value.toFixed(fixedPoints ?? 2) + "K";
-  } else {
-    return Math.floor(num).toString();
   }
 }
 
@@ -381,13 +344,114 @@ export function formatPercentage(value: number): string {
  * formatKeyForDisplay("ArrowUp") // returns "Arrowup"
  * formatKeyForDisplay("") // returns ""
  */
+export type KeybindEntry =
+  | {
+      key?: string;
+      value?: string | string[];
+    }
+  | string;
+
+function getKeybindShiftPrefix(): string {
+  const shiftPrefix = translateText("user_setting.keybind_shift_prefix");
+  return shiftPrefix === "user_setting.keybind_shift_prefix"
+    ? "Shift+"
+    : shiftPrefix;
+}
+
+// Symbols for the keys whose names are too long for a build button, by
+// lower-cased name: a Shift bind saves its key upper-cased (Shift+ARROWUP).
+const COMPACT_KEYS: Record<string, string> = {
+  " ": "␣",
+  space: "␣",
+  arrowup: "↑",
+  arrowdown: "↓",
+  arrowleft: "←",
+  arrowright: "→",
+  enter: "↵",
+  backspace: "⌫",
+  tab: "⇥",
+};
+
+/**
+ * A key label short enough for a small button: "Shift+1" becomes "⇧1" and
+ * the arrows, Space, Enter, Backspace and Tab their symbols. Other labels are
+ * only upper-cased. Shift is read in the player's language and in English,
+ * since a Shift bind's saved key always starts with "Shift+".
+ */
+export function compactKeyLabel(label: string): string {
+  const prefix = [getKeybindShiftPrefix(), "Shift+"].find(
+    (p) => label.startsWith(p) && label.length > p.length,
+  );
+  const key = prefix ? label.slice(prefix.length) : label;
+  return (
+    (prefix ? "⇧" : "") + (COMPACT_KEYS[key.toLowerCase()] ?? key.toUpperCase())
+  );
+}
+
+/**
+ * Resolve a saved physical key code into the character shown for the user's
+ * active keyboard layout. Number-row actions intentionally keep numeric labels:
+ * layout maps contain unshifted symbols for those physical keys on AZERTY.
+ */
+export function resolveKeybindLabel(
+  entry: KeybindEntry | undefined,
+  defaultCode: string,
+  layoutMap: KeyboardLayoutMap | null,
+): string {
+  const savedValue = typeof entry === "string" ? entry : entry?.value;
+  if (savedValue === "Null") return "";
+
+  const hasValidSavedValue =
+    typeof savedValue === "string" ||
+    (Array.isArray(savedValue) && typeof savedValue[0] === "string");
+  const valueCode =
+    typeof savedValue === "string"
+      ? savedValue
+      : Array.isArray(savedValue) && typeof savedValue[0] === "string"
+        ? savedValue[0]
+        : defaultCode;
+  const savedKey =
+    typeof entry === "object" && typeof entry?.key === "string"
+      ? entry.key
+      : "";
+
+  let isShift = false;
+  let codeToResolve = valueCode;
+  if (valueCode.startsWith("Shift+")) {
+    isShift = true;
+    codeToResolve = valueCode.slice(6);
+  }
+
+  if (
+    layoutMap &&
+    layoutMap.has(codeToResolve) &&
+    !codeToResolve.startsWith("Digit") &&
+    !codeToResolve.startsWith("Numpad")
+  ) {
+    const char = layoutMap.get(codeToResolve)!.toUpperCase();
+    return isShift ? `${getKeybindShiftPrefix()}${char}` : char;
+  }
+
+  // Resolve number-row codes before the saved-key fallback: on AZERTY, the
+  // stored character for Digit2 can be "é", but the bound action is Digit2.
+  if (/^Digit\d$/.test(codeToResolve)) {
+    return formatKeyForDisplay(valueCode);
+  }
+
+  if (savedKey && hasValidSavedValue) {
+    return savedKey;
+  }
+
+  return formatKeyForDisplay(valueCode);
+}
+
 export function formatKeyForDisplay(value: string): string {
   // Handle empty string
   if (!value) return "";
 
   // Handle Shift+ prefix: format as "Shift+X"
   if (value.startsWith("Shift+")) {
-    return "Shift+" + formatKeyForDisplay(value.slice(6));
+    return getKeybindShiftPrefix() + formatKeyForDisplay(value.slice(6));
   }
 
   // Handle space character or "Space" key
@@ -453,124 +517,6 @@ export function generateCryptoRandomUUID(): string {
     },
   );
 }
-
-export function formatDebugTranslation(
-  key: string,
-  params: Record<string, string | number>,
-): string {
-  const entries = Object.entries(params);
-  if (entries.length === 0) return key;
-  const serializedParams = entries
-    .map(([paramKey, value]) => `${paramKey}=${String(value)}`)
-    .join(",");
-  return `${key}::${serializedParams}`;
-}
-
-const EMPTY_TRANSLATION_PARAMS: Record<string, string | number> = {};
-
-function getCachedLangSelector(): LangSelector | null {
-  const self = translateText as any;
-  const cached = self.langSelector as LangSelector | null | undefined;
-  if (cached && cached.isConnected) return cached;
-
-  // A lit update is scheduled on a microtask, so a component can render once
-  // more after its environment has gone -- which in tests means `document` is
-  // no longer defined by the time this runs. Returning null makes
-  // translateText fall back to the key instead of throwing an unhandled
-  // rejection that fails the whole run.
-  if (typeof document === "undefined") {
-    self.langSelector = null;
-    return null;
-  }
-
-  const found = document.querySelector("lang-selector") as LangSelector | null;
-  self.langSelector = found ?? null;
-  return found;
-}
-
-/** Language codes whose script reads right-to-left (resources/lang/metadata.json). */
-const RTL_LANGUAGES = new Set(["ar", "fa", "he"]);
-
-/**
- * True when the given language renders right-to-left. Defaults to the
- * currently selected UI language, so callers can simply write `isRTL()`.
- */
-export const isRTL = (lang?: string): boolean => {
-  const code = (lang ?? getCachedLangSelector()?.currentLang ?? "en").split(
-    "-",
-  )[0];
-  return RTL_LANGUAGES.has(code);
-};
-
-/**
- * Value for the HTML `dir` attribute matching the current UI language.
- * Apply it to containers whose text comes from translateText() so Persian,
- * Arabic and Hebrew render right-to-left with correct mixed-content ordering.
- */
-export const textDirection = (): "rtl" | "ltr" => (isRTL() ? "rtl" : "ltr");
-
-export const translateText = (
-  key: string,
-  params?: Record<string, string | number>,
-): string => {
-  const self = translateText as any;
-  self.formatterCache ??= new Map();
-  self.lastLang ??= null;
-
-  const langSelector = getCachedLangSelector();
-  if (!langSelector) {
-    return key;
-  }
-
-  const resolvedParams = params ?? EMPTY_TRANSLATION_PARAMS;
-
-  if (langSelector.currentLang === "debug") {
-    return formatDebugTranslation(key, resolvedParams);
-  }
-
-  const translations = langSelector.translations;
-  const defaultTranslations = langSelector.defaultTranslations;
-  if (!translations && !defaultTranslations) return key;
-
-  if (self.lastLang !== langSelector.currentLang) {
-    self.formatterCache.clear();
-    self.lastLang = langSelector.currentLang;
-  }
-
-  let message = translations?.[key];
-  const hasPrimaryTranslation = message !== undefined;
-
-  message ??= defaultTranslations?.[key];
-
-  if (message === undefined) return key;
-
-  // Fast path: no params and no ICU placeholders.
-  if (
-    resolvedParams === EMPTY_TRANSLATION_PARAMS &&
-    message.indexOf("{") === -1
-  ) {
-    return message;
-  }
-
-  try {
-    const locale =
-      !hasPrimaryTranslation && langSelector.currentLang !== "en"
-        ? "en"
-        : langSelector.currentLang;
-    const cacheKey = `${key}:${locale}:${message}`;
-    let formatter = self.formatterCache.get(cacheKey);
-
-    if (!formatter) {
-      formatter = new IntlMessageFormat(message, locale);
-      self.formatterCache.set(cacheKey, formatter);
-    }
-
-    return formatter.format(resolvedParams) as string;
-  } catch (e) {
-    console.warn("ICU format error", e);
-    return message;
-  }
-};
 
 export interface HasClanTag {
   clanTag?: string | null | (() => string | null);
@@ -699,14 +645,6 @@ export function getMessageTypeClasses(type: MessageType): string {
       console.warn(`Message type ${type} has no explicit color`);
       return severityColors["white"];
   }
-}
-
-export function getModifierKey(): string {
-  return Platform.isMac ? "⌘" : "Ctrl";
-}
-
-export function getAltKey(): string {
-  return Platform.isMac ? "⌥" : "Alt";
 }
 
 export function getGamesPlayed(): number {
@@ -858,6 +796,29 @@ export function showToast(
   );
 }
 
+const RELOAD_TOAST_KEY = "reloadToast";
+
+// Holds the translated text, not the key: on the far side of the reload the
+// language files may not have landed yet and translateText would echo the key.
+export function showToastAfterReload(message: string): void {
+  try {
+    sessionStorage.setItem(RELOAD_TOAST_KEY, message);
+  } catch {
+    // sessionStorage unavailable: the reload still happens, just silently.
+  }
+}
+
+export function flushReloadToast(): void {
+  let message: string | null;
+  try {
+    message = sessionStorage.getItem(RELOAD_TOAST_KEY);
+    sessionStorage.removeItem(RELOAD_TOAST_KEY);
+  } catch {
+    return;
+  }
+  if (message) showToast(message, "green");
+}
+
 export function getSecondsUntilServerTimestamp(
   targetServerTimestampMs: number,
   serverTimeOffsetMs: number,
@@ -957,4 +918,27 @@ export function homeHref(): string {
     return `https://${siteHost}/`;
   }
   return "/";
+}
+
+// Where leaving the game goes instead of the menu: the scenario editor's
+// hash while it test-plays a draft.
+let gameReturnHash: string | null = null;
+
+export function returnFromGameTo(hash: string | null): void {
+  gameReturnHash = hash;
+}
+
+/**
+ * Leaves a started game (or a join that took the page with it), to the menu
+ * or to the page that started it. Either way the page loads again: a game
+ * has no in-place teardown (MenuChrome.ts). A href that differs only in its
+ * hash wouldn't reload, so the return sets the URL and reloads.
+ */
+export function exitGame(): void {
+  if (gameReturnHash === null) {
+    window.location.href = homeHref();
+    return;
+  }
+  history.replaceState(null, "", window.location.pathname + gameReturnHash);
+  window.location.reload();
 }

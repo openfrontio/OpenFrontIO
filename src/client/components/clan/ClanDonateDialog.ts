@@ -1,20 +1,17 @@
 import { html, LitElement, render as litRender } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { getUserMe } from "../../Api";
-import { type ClanCurrencyType, donateToClan } from "../../ClanApi";
+import {
+  type ClanCurrencyType,
+  donateToClan,
+  fetchClanFundTransfers,
+} from "../../ClanApi";
 import { translateText } from "../../Utils";
 import "../CapIcon";
 import { formatCurrencyAmount } from "../CurrencyDisplay";
 import "../PlutoniumIcon";
-
-// UUID when available; crypto.randomUUID is undefined outside secure contexts
-// (e.g. dev over plain http on a LAN address), so fall back to random hex of
-// the same shape. Either way 8–64 chars, as the API requires.
-function newIdempotencyKey(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
+import { parsePositiveAmount } from "./ClanFundShared";
+import { newIdempotencyKey } from "./ClanShared";
 
 // The player's wallet balances arrive as numbers (CurrencyBalancesSchema); the
 // entered amount is compared as BigInt so a very large integer isn't rounded.
@@ -41,6 +38,12 @@ export class ClanDonateDialog extends LitElement {
   @state() private balances: { soft: number; hard: number } | null = null;
   @state() private submitting = false;
   @state() private serverError: string | null = null;
+  // Whether clan fund payouts are on. "on": the Plutonium warning says the
+  // leader can send it on to members. "off" (feature absent): the original
+  // "never comes back to you" wording. "unknown" (still loading, or the check
+  // failed): wording that is true either way, since the donor may submit
+  // before the status arrives.
+  @state() private payouts: "unknown" | "on" | "off" = "unknown";
 
   private idempotencyKey = newIdempotencyKey();
   private portal: HTMLDivElement | null = null;
@@ -54,6 +57,7 @@ export class ClanDonateDialog extends LitElement {
     this.portal = document.createElement("div");
     document.body.appendChild(this.portal);
     void this.loadBalances();
+    void this.loadPayoutsStatus();
   }
 
   disconnectedCallback() {
@@ -72,16 +76,25 @@ export class ClanDonateDialog extends LitElement {
     this.balances = me.player.currency;
   }
 
+  private async loadPayoutsStatus() {
+    if (!this.clanTag) return;
+    const res = await fetchClanFundTransfers(this.clanTag, { limit: 1 });
+    if (!this.isConnected) return;
+    if ("error" in res) {
+      // 404: an API without clan fund transfers. Anything else: unknown.
+      if (res.error === "unavailable") this.payouts = "off";
+      return;
+    }
+    this.payouts = res.status.enabled ? "on" : "off";
+  }
+
   private currencyLabel(type: ClanCurrencyType = this.currencyType): string {
     return translateText(type === "hard" ? "cosmetics.hard" : "cosmetics.soft");
   }
 
   // Null when the input is empty or not a positive integer.
   private parsedAmount(): bigint | null {
-    const raw = this.amountInput.trim();
-    if (!/^\d+$/.test(raw)) return null;
-    const amount = BigInt(raw);
-    return amount > 0n ? amount : null;
+    return parsePositiveAmount(this.amountInput);
   }
 
   private exceedsBalance(amount: bigint): boolean {
@@ -182,48 +195,55 @@ export class ClanDonateDialog extends LitElement {
         data-currency=${type}
         ?disabled=${this.submitting}
         @click=${() => this.selectCurrency(type)}
-        class="relative flex-1 flex flex-col items-center gap-1 px-3 py-2.5 rounded-xl border transition-all ${selected
-          ? selectedClasses
-          : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10 hover:text-white"} disabled:opacity-50 disabled:pointer-events-none"
+        class="relative flex-1 flex flex-col items-center gap-1 px-3 py-2.5 rounded-xl border transition-all ${
+          selected
+            ? selectedClasses
+            : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10 hover:text-white"
+        } disabled:opacity-50 disabled:pointer-events-none"
       >
-        ${selected
-          ? html`<span
-              data-check
-              class="absolute top-1.5 right-1.5 w-4 h-4 rounded-full ${type ===
-              "hard"
-                ? "bg-green-400"
-                : "bg-amber-400"} text-black flex items-center justify-center"
-            >
-              <svg
-                class="w-3 h-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="3"
-                aria-hidden="true"
+        ${
+          selected
+            ? html`<span
+                data-check
+                class="absolute top-1.5 right-1.5 w-4 h-4 rounded-full ${
+                  type === "hard" ? "bg-green-400" : "bg-amber-400"
+                } text-black flex items-center justify-center"
               >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-            </span>`
-          : ""}
+                <svg
+                  class="w-3 h-3"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="3"
+                  aria-hidden="true"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M5 13l4 4L19 7"
+                  />
+                </svg>
+              </span>`
+            : ""
+        }
         <span
           class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
         >
-          ${type === "hard"
-            ? html`<plutonium-icon .size=${14}></plutonium-icon>`
-            : html`<cap-icon .size=${16}></cap-icon>`}
+          ${
+            type === "hard"
+              ? html`<plutonium-icon .size=${14}></plutonium-icon>`
+              : html`<cap-icon .size=${16}></cap-icon>`
+          }
           ${this.currencyLabel(type)}
         </span>
         <span class="text-[11px] text-white/50">
-          ${balance === null
-            ? "…"
-            : translateText("clan_modal.donate_your_balance", {
-                balance,
-              })}
+          ${
+            balance === null
+              ? "…"
+              : translateText("clan_modal.donate_your_balance", {
+                  balance,
+                })
+          }
         </span>
       </button>
     `;
@@ -243,9 +263,9 @@ export class ClanDonateDialog extends LitElement {
         }}
       >
         <div
-          class="relative mx-4 w-full max-w-md p-6 rounded-2xl border ${isHard
-            ? "border-red-500/50"
-            : "border-amber-500/50"} bg-surface shadow-2xl"
+          class="relative mx-4 w-full max-w-md p-6 rounded-2xl border ${
+            isHard ? "border-red-500/50" : "border-amber-500/50"
+          } bg-surface shadow-2xl"
         >
           <h2 class="text-lg font-bold text-white mb-1">
             ${translateText("clan_modal.donate_title", { tag: this.clanTag })}
@@ -278,25 +298,41 @@ export class ClanDonateDialog extends LitElement {
             }}
             class="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/20 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 focus:border-malibu-blue/50 transition-all font-medium hover:bg-white/10 text-sm disabled:opacity-50"
           />
-          ${error
-            ? html`<p class="text-red-400 text-xs mt-2" role="alert">
-                ${error}
-              </p>`
-            : ""}
+          ${
+            error
+              ? html`<p class="text-red-400 text-xs mt-2" role="alert">
+                  ${error}
+                </p>`
+              : ""
+          }
 
           <div
-            class="mt-4 rounded-xl border p-3 text-xs ${isHard
-              ? "border-red-500/40 bg-red-500/10 text-red-300"
-              : "border-amber-500/30 bg-amber-500/10 text-amber-300"}"
+            class="mt-4 rounded-xl border p-3 text-xs ${
+              isHard
+                ? "border-red-500/40 bg-red-500/10 text-red-300"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+            }"
           >
             <p class="font-bold">
-              ${translateText("clan_modal.donate_irreversible")}
+              ${translateText(
+                isHard && this.payouts !== "off"
+                  ? "clan_modal.donate_irreversible_payouts"
+                  : "clan_modal.donate_irreversible",
+              )}
             </p>
-            ${isHard
-              ? html`<p class="mt-1">
-                  ${translateText("clan_modal.donate_irreversible_hard")}
-                </p>`
-              : ""}
+            ${
+              isHard
+                ? html`<p class="mt-1">
+                    ${translateText(
+                      {
+                        on: "clan_modal.donate_irreversible_hard_payouts",
+                        off: "clan_modal.donate_irreversible_hard",
+                        unknown: "clan_modal.donate_irreversible_hard_neutral",
+                      }[this.payouts],
+                    )}
+                  </p>`
+                : ""
+            }
           </div>
 
           <div class="flex gap-3 mt-5">
@@ -313,9 +349,11 @@ export class ClanDonateDialog extends LitElement {
               data-action="donate"
               @click=${() => void this.submit()}
               ?disabled=${!canSubmit}
-              class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl text-white transition-all disabled:opacity-50 disabled:pointer-events-none border-0 ${isHard
-                ? "bg-red-600 hover:bg-red-700"
-                : "bg-amber-600 hover:bg-amber-700"}"
+              class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl text-white transition-all disabled:opacity-50 disabled:pointer-events-none border-0 ${
+                isHard
+                  ? "bg-red-600 hover:bg-red-700"
+                  : "bg-amber-600 hover:bg-amber-700"
+              }"
             >
               ${translateText(
                 this.submitting

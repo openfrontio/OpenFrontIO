@@ -33,6 +33,15 @@ export class SettingSlider extends LitElement {
     );
   }
 
+  /**
+   * This component renders into light DOM, so the inner <input>'s native
+   * `change` (fired on release) would bubble to the parent's `@change`
+   * listener alongside the CustomEvent from `handleInput`, with no `detail`.
+   */
+  private stopNativeChange(e: Event) {
+    e.stopPropagation();
+  }
+
   private updateSliderStyle(slider: HTMLInputElement) {
     const percent = ((this.value - this.min) / (this.max - this.min)) * 100;
     const clamped = Math.max(0, Math.min(100, percent));
@@ -63,7 +72,7 @@ export class SettingSlider extends LitElement {
 
   render() {
     const rainbowClass = this.easter
-      ? "bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)] bg-[length:1400%_1400%] animate-rainbow-bg text-white hover:bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)]"
+      ? "bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)] bg-[length:1400%_1400%] text-white hover:bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)]"
       : "";
 
     return html`
@@ -85,9 +94,11 @@ export class SettingSlider extends LitElement {
           <div class="flex items-center gap-2 w-full">
             <span
               class="text-white font-bold text-sm shrink-0 text-right min-w-[3ch]"
-              >${this.formatValue
-                ? this.formatValue(this.value)
-                : `${this.value}${this.unit}`}</span
+              >${
+                this.formatValue
+                  ? this.formatValue(this.value)
+                  : `${this.value}${this.unit}`
+              }</span
             >
             <input
               type="range"
@@ -102,6 +113,7 @@ export class SettingSlider extends LitElement {
               step=${this.step}
               .value=${String(this.value)}
               @input=${this.handleInput}
+              @change=${this.stopNativeChange}
             />
           </div>
         </div>
