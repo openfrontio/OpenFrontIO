@@ -233,13 +233,11 @@ export function runawayLeaderToNuke(game: Game, player: Player): Player | null {
   }
   const land = game.numLandTiles() - game.numTilesWithFallout();
   if (land <= 0) return null;
-  const borders = player.sharesBorderWith(leader);
-  if (!borders && !isRivalOf(game, player, leader)) return null;
-  const threshold = borders ? lead : lead * 2;
-  return leader.numTilesOwned() / land - player.numTilesOwned() / land >
-    threshold
-    ? leader
-    : null;
+  // Land first: walking the border is the costly part
+  const ahead = leader.numTilesOwned() / land - player.numTilesOwned() / land;
+  if (ahead <= lead) return null;
+  if (ahead > lead * 2 && isRivalOf(game, player, leader)) return leader;
+  return player.sharesBorderWith(leader) ? leader : null;
 }
 
 /** Whether player borders the leader or is one of its rivals, so stopping it is player's business. */

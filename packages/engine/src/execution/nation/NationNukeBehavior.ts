@@ -39,11 +39,12 @@ import {
 } from "./NationMIRVBehavior";
 import {
   blastHitsFriendly,
-  circleTiles,
+  everyCircleTile,
   enemyLandBlastCoverage,
   IncomingNuke,
   incomingNukes,
   isNukeAlreadyLandingNear,
+  isCoveredByEnemySam,
   isTrajectoryInterceptableBySam,
   NukeType,
   planSamSalvo,
@@ -213,7 +214,9 @@ export class NationNukeBehavior {
     }
 
     const saving = this.isSavingForMirv();
-    const incoming = incomingNukes(this.game);
+    // Only looked up once needed: most rounds end before that
+    let found: IncomingNuke[] | null = null;
+    const incoming = () => (found ??= incomingNukes(this.game));
     const targets = this.nukeTargetsToTry(incoming);
     // The runaway leader, and while saving up for a MIRV a player close to winning, come next,
     // for when our first pick is held back or offers no spot
@@ -250,7 +253,7 @@ export class NationNukeBehavior {
       const types = target === leader ? leaderNukeTypes : nukeTypes;
       if (types.length === 0) continue;
       if (!held) salvoTarget ??= target;
-      const launched = this.tryNuke(target, types, silos, incoming);
+      const launched = this.tryNuke(target, types, silos, incoming());
       if (launched !== null) {
         if (target === leader) {
           this.nukeFund?.spendNukeFund(this.cost(launched));
@@ -264,7 +267,7 @@ export class NationNukeBehavior {
     ) {
       this.maybeDestroyEnemySam(
         salvoTarget,
-        incoming,
+        incoming(),
         budget(salvoTarget),
         salvoTarget === leader,
       );
@@ -363,16 +366,34 @@ export class NationNukeBehavior {
     const difficulty = this.game.config().gameConfig().difficulty;
     const range = this.game.config().nukeMagnitudes(nukeType).outer;
     const scored: { tile: TileRef; score: number }[] = [];
+    // On Hard & Impossible, avoid trajectories that can be intercepted by enemy SAMs
+    const avoidsSams =
+      difficulty === Difficulty.Hard || difficulty === Difficulty.Impossible;
+    // Only the owner decides, and neighboring rim tiles mostly share it
+    let validOwner: number | null = null;
+    const isValid = (t: TileRef) => {
+      const owner = this.game.ownerID(t);
+      if (owner === validOwner) return true;
+      if (!this.isValidNukeTile(t, nukeTarget)) return false;
+      validOwner = owner;
+      return true;
+    };
 
-    outer: for (const tile of candidates) {
+    for (const tile of candidates) {
+      // Most spots fail here, long before the costlier checks below
+      if (
+        avoidsSams &&
+        isCoveredByEnemySam(this.game, this.player, tile, nukeType)
+      ) {
+        continue;
+      }
       // Cheap pre-filter on the blast's rim, blastHitsFriendly checks the whole blast of the winner
-      const rim = circleTiles(this.game, tile, range)
+      if (
+        !everyCircleTile(this.game, tile, range, isValid) ||
         // Add radius / 2 in case there is a piece of unwanted territory inside the outer radius that we miss.
-        .concat(circleTiles(this.game, tile, Math.floor(range / 2)));
-      for (const t of rim) {
-        if (!this.isValidNukeTile(t, nukeTarget)) {
-          continue outer;
-        }
+        !everyCircleTile(this.game, tile, Math.floor(range / 2), isValid)
+      ) {
+        continue;
       }
       const spawnTile = this.player.canBuild(nukeType, tile);
       if (spawnTile === false) continue;
@@ -392,10 +413,8 @@ export class NationNukeBehavior {
         if (coverage < MIN_BLAST_COVERAGE[nukeType]) continue;
       }
 
-      // On Hard & Impossible, avoid trajectories that can be intercepted by enemy SAMs
       if (
-        (difficulty === Difficulty.Hard ||
-          difficulty === Difficulty.Impossible) &&
+        avoidsSams &&
         isTrajectoryInterceptableBySam(
           this.game,
           this.player,
@@ -446,12 +465,12 @@ export class NationNukeBehavior {
   }
 
   /** In FFA our top pick; in Teams a few picks, players already bombarded heavily last. */
-  private nukeTargetsToTry(incoming: IncomingNuke[]): Player[] {
+  private nukeTargetsToTry(incoming: () => IncomingNuke[]): Player[] {
     if (this.game.config().gameConfig().gameMode !== GameMode.Team) {
       const target = this.findBestNukeTarget();
       return target === null ? [] : [target];
     }
-    const loads = incomingNukeLoads(this.game, incoming);
+    const loads = incomingNukeLoads(this.game, incoming());
     const fresh: Player[] = [];
     const bombarded: Player[] = [];
     for (const target of this.nukeTargets()) {
@@ -1000,8 +1019,8 @@ export class NationNukeBehavior {
     return (
       this.forgetsNukePrices() &&
       !this.paysRealNukePrice() &&
-      isMirvWorthSavingFor(this.game, this.player) &&
-      isSaveUpWithinReach(this.game, this.player, this.mirvSaveUpTarget())
+      isSaveUpWithinReach(this.game, this.player, this.mirvSaveUpTarget()) &&
+      isMirvWorthSavingFor(this.game, this.player)
     );
   }
 
