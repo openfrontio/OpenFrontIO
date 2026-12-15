@@ -612,7 +612,7 @@ export class NationWarshipBehavior {
     if (
       config.isUnitDisabled(UnitType.AtomBomb) &&
       !config.isUnitDisabled(UnitType.HydrogenBomb) &&
-      this.player.unitCount(UnitType.MissileSilo) > 0
+      this.player.unitsOwned(UnitType.MissileSilo) > 0
     ) {
       const hydro = this.cost(UnitType.HydrogenBomb);
       if (hydro > kept) kept = hydro;

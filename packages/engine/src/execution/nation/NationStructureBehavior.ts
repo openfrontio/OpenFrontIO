@@ -1101,14 +1101,14 @@ export class NationStructureBehavior implements NukeFund {
     this._nukeFund = fund > gold ? gold : fund;
   }
 
-  /** A hydrogen bomb's price once our first cities and a missile silo stand and a runaway leader is far enough ahead to nuke; else 0. */
+  /** A hydrogen bomb's price once our first cities stand, a missile silo is placed and a runaway leader is far enough ahead to nuke; else 0. */
   private nukeFundCap(): Gold {
     const config = this.game.config();
     const { difficulty } = config.gameConfig();
     if (
       RUNAWAY_NUKE_FUND_SHARE[difficulty] === 0 ||
       config.isUnitDisabled(UnitType.HydrogenBomb) ||
-      this.player.unitCount(UnitType.MissileSilo) === 0 ||
+      this.player.unitsOwned(UnitType.MissileSilo) === 0 ||
       this.cityCount() < CITIES_BEFORE_SAVING[difficulty] ||
       runawayLeaderToNuke(this.game, this.player) === null
     ) {
@@ -1176,7 +1176,7 @@ export class NationStructureBehavior implements NukeFund {
         (p) =>
           p.type() !== PlayerType.Bot &&
           !this.player.isFriendly(p) &&
-          p.unitCount(UnitType.MissileSilo) > 0,
+          p.unitsOwned(UnitType.MissileSilo) > 0,
       );
   }
 
