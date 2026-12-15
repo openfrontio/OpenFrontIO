@@ -1310,10 +1310,13 @@ describe("StoreModal cosmetic browser", () => {
     saleEndsIn(at((2 * 24 + 5) * 3_600_000), now);
     saleEndsIn(at(3 * 3_600_000 + 12 * 60_000), now);
     saleEndsIn(at(7 * 60_000 + 30_000), now);
+    // Never rounded down: 2d 5h 10m reads as 2d 6h.
+    saleEndsIn(at((2 * 24 + 5) * 3_600_000 + 10 * 60_000), now);
     expect(vi.mocked(translateText).mock.calls).toEqual([
       ["store.sale_ends_in_days", { days: 2, hours: 5 }],
       ["store.sale_ends_in_hours", { hours: 3, minutes: 12 }],
       ["store.sale_ends_in_minutes", { minutes: 8 }],
+      ["store.sale_ends_in_days", { days: 2, hours: 6 }],
     ]);
   });
 
@@ -1947,6 +1950,25 @@ describe("StoreModal cosmetic browser", () => {
     expect(lone.className).toContain("max-w-xs");
     expect(lone.className).not.toContain("max-w-48");
     expect(lone.previewSize).toBe("detail");
+  });
+
+  it("drops a subscription offer past its availableUntil, keeping an owned tier", async () => {
+    resolvedCatalog = [
+      goldSubscription,
+      {
+        ...platinumSubscription,
+        cosmetic: {
+          ...(platinumSubscription.cosmetic as object),
+          availability: "limited",
+          availableUntil: new Date(Date.now() - 60_000).toISOString(),
+        } as never,
+      },
+    ];
+    const modal = await openStoreOnTab("subscriptions");
+    await modal.onUserMe({ player: { subscription: null } } as never);
+    await modal.updateComplete;
+    expect(card(modal, goldSubscription.key)).toBeTruthy();
+    expect(card(modal, platinumSubscription.key)).toBeFalsy();
   });
 
   it("keeps several subscription cards at tile size", async () => {

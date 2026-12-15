@@ -507,6 +507,15 @@ describe("nav notifications", () => {
       expect(nav.controller.showInventoryDot()).toBe(false);
     });
 
+    it("shows for an unseen Caps booster, and not for a kind it doesn't know", async () => {
+      const nav = host();
+      await flush();
+      profile([{ ...xp("g", "unused"), kind: "gold" }]);
+      expect(nav.controller.showInventoryDot()).toBe(false);
+      profile([{ ...xp("c", "unused"), kind: "caps" }]);
+      expect(nav.controller.showInventoryDot()).toBe(true);
+    });
+
     it("doesn't show without an unused booster", async () => {
       const nav = host();
       await flush();

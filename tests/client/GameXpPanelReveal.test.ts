@@ -105,6 +105,45 @@ describe("game-xp-panel reveal polish", () => {
     expect(spinner.classList.contains("motion-reduce:animate-none")).toBe(true);
   });
 
+  describe("the Caps booster's line", () => {
+    async function finish(): Promise<void> {
+      for (
+        let i = 0;
+        i < 200 && panel.querySelector("[data-xp-revealing]");
+        i++
+      ) {
+        await step(100);
+      }
+    }
+
+    it("says what a Caps booster added to the win, once the reveal is over", async () => {
+      await mount({
+        kind: "result",
+        data: { ...data, capsBooster: { baseCaps: "250", bonusCaps: "250" } },
+      });
+      const slot = () =>
+        panel
+          .querySelector("[data-xp-caps-booster]")
+          ?.closest("[data-xp-collapsible]")
+          ?.getAttribute("data-xp-collapsible");
+      // Its space stays shut until the reveal is over.
+      expect(slot()).toBe("closed");
+      await finish();
+      expect(slot()).toBe("open");
+      const line = panel.querySelector("[data-xp-caps-booster]")!;
+      expect(line.textContent).toContain(
+        'progression.caps_booster_line:{"caps":"250","multiplier":"2"}',
+      );
+      expect(line.className).toContain("text-amber-300");
+    });
+
+    it("shows nothing for a game without one", async () => {
+      await mount({ kind: "result", data });
+      await finish();
+      expect(panel.querySelector("[data-xp-caps-booster]")).toBeNull();
+    });
+  });
+
   describe("the XP booster's colours", () => {
     const boosted: GameXpEligible = {
       ...data,

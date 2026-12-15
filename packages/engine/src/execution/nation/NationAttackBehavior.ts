@@ -47,6 +47,7 @@ import {
 import {
   findJuiciestTarget,
   findRunawayLeader,
+  isRivalOf,
   startsInTeamSpawnArea,
 } from "./NationUtils";
 import type { NationWarshipBehavior } from "./NationWarshipBehavior";
@@ -76,6 +77,9 @@ const IDLE_SPAWN_WATCH_SECONDS = 30;
 
 /** Players already pressing a target that keep us from joining a crown, victim or rich-target attack on it */
 const MAX_PILE_ON_ATTACKERS = 2;
+
+/** Share of a runaway leader's home troops our stack and the attacks already on it must reach for Hard & Impossible to go after it */
+const CROWN_ATTACK_SHARE = 0.5;
 
 /** Hydrogen bombs' worth of gold, and at least as much as ours, that makes a much smaller enemy worth conquering for it, keyed by difficulty */
 const RICH_TARGET_HYDROS: Partial<Record<Difficulty, number>> = {
@@ -599,7 +603,7 @@ export class NationAttackBehavior extends AiAttackBehavior {
       return (
         leader !== null &&
         this.shouldAttack(leader) &&
-        this.sendLandAttack(leader, undefined, leader)
+        this.sendCrownAttack(leader)
       );
     };
 
@@ -725,16 +729,18 @@ export class NationAttackBehavior extends AiAttackBehavior {
     return this.sendLandAttack(target, undefined, target);
   }
 
-  // A bordering runaway leader. Hard & Impossible always consider it: the
-  // too-weak check in calculateAttackTroops decides whether our stack, plus
-  // the troops already attacking it, is worth it. Medium only joins attacks
-  // already under way. Nobody joins once two others press it.
+  // A bordering runaway leader, if we are one of its rivals: smaller
+  // neighbors keep to their own game. Hard & Impossible always consider it,
+  // and sendCrownAttack decides whether our stack, plus the troops already
+  // attacking it, is worth it. Medium only joins attacks already under way.
+  // Nobody joins once two others press it.
   private findCrownTarget(borderingEnemies: Player[]): Player | null {
     const leader = findRunawayLeader(this.game);
     if (
       leader === null ||
       !borderingEnemies.includes(leader) ||
       !this.player.sharesBorderWith(leader) ||
+      !isRivalOf(this.game, this.player, leader) ||
       this.isPiledOn(leader)
     ) {
       return null;
@@ -747,6 +753,30 @@ export class NationAttackBehavior extends AiAttackBehavior {
       return leader;
     }
     return this.incomingTroops(leader) >= leader.troops() * 0.1 ? leader : null;
+  }
+
+  // Hard & Impossible only once our stack and the attacks already on the
+  // leader make half its home army, even while we are under attack ourselves
+  private sendCrownAttack(leader: Player): boolean {
+    const { difficulty } = this.game.config().gameConfig();
+    if (
+      difficulty !== Difficulty.Hard &&
+      difficulty !== Difficulty.Impossible
+    ) {
+      return this.sendLandAttack(leader, undefined, leader);
+    }
+    return this.sendLandAttack(
+      leader,
+      (reserveTroops) => {
+        const stack = Math.min(
+          this.homeTroops() - reserveTroops,
+          this.troopSendCap(leader),
+        );
+        const pressure = stack + this.incomingTroops(leader);
+        return pressure >= leader.troops() * CROWN_ATTACK_SHARE ? stack : 0;
+      },
+      leader,
+    );
   }
 
   private incomingTroops(target: Player): number {

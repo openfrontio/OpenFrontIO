@@ -9,7 +9,13 @@ import {
 import { customElement, property, state } from "lit/decorators.js";
 import { translateText } from "../../Utils";
 import { activateBooster, refreshBoosters } from "../../XpBoosterActivation";
-import { boosterMultiplierText } from "../../XpBoostersApi";
+import {
+  type BoosterKind,
+  boosterKind,
+  boosterKinds,
+  boosterMultiplierText,
+  showsActivated,
+} from "../../XpBoostersApi";
 
 // What the section says under the boosters after an activation:
 // - failed: the activation itself failed (a 5xx, a timeout, a bad answer);
@@ -18,11 +24,54 @@ import { boosterMultiplierText } from "../../XpBoostersApi";
 // - signed_out: there's no session to activate with.
 type Notice = "failed" | "refresh_failed" | "signed_out";
 
+// Each kind's words: an XP booster counts matches, a Caps booster wins.
+const KIND_TEXT: Record<
+  BoosterKind,
+  { name: string; explainer: string; active: string }
+> = {
+  xp: {
+    name: "xp_booster.kind_xp",
+    explainer: "xp_booster.explainer",
+    active: "xp_booster.active",
+  },
+  caps: {
+    name: "xp_booster.kind_caps",
+    explainer: "xp_booster.caps_explainer",
+    active: "xp_booster.caps_active",
+  },
+};
+
+// Each kind's colours: XP in the brand blues, Caps in the amber Caps wear
+// elsewhere.
+const KIND_STYLE: Record<
+  BoosterKind,
+  { activeBox: string; accentText: string; button: string }
+> = {
+  xp: {
+    activeBox: "border-malibu-blue/40 bg-malibu-blue/10",
+    accentText: "text-aquarius",
+    button: "bg-malibu-blue text-bright-white hover:bg-aquarius",
+  },
+  caps: {
+    activeBox: "border-amber-400/40 bg-amber-400/10",
+    accentText: "text-amber-300",
+    button: "bg-amber-400 text-black hover:bg-amber-300",
+  },
+};
+
+/** "3 matches" for an XP booster, "3 wins" for a Caps one. */
+function sizeText(kind: BoosterKind, size: number): string {
+  return kind === "caps"
+    ? translateText("xp_booster.caps_size", { wins: size })
+    : translateText("xp_booster.size", { matches: size });
+}
+
 /**
- * The Inventory's XP boosters: the one in force with its matches left, the
- * queue behind it, and the unused ones (grouped by size) with an Activate
- * button. Renders nothing for a player with no boosters, or while the API
- * has boosters off (`boosters` undefined).
+ * The Inventory's boosters, a block per kind (XP, then Caps): the one in
+ * force with what it has left, the queue behind it, and the unused ones with
+ * an Activate button. One of each kind can run at once. Renders nothing for
+ * a player with no boosters, or while the API has boosters off (`boosters`
+ * undefined).
  */
 @customElement("inventory-boosters")
 export class InventoryBoosters extends LitElement {
@@ -78,8 +127,10 @@ export class InventoryBoosters extends LitElement {
       this.failedId = booster.id;
     }
     // If the refresh below fails, this section still shows the activation's
-    // own answer.
-    if (result.kind === "ok") this.activated = result.boosters;
+    // own answer, unless a newer profile arrived while it ran.
+    if (result.kind === "ok" && !showsActivated(this.boosters, booster.id)) {
+      this.activated = result.boosters;
+    }
     // The rest of the page (the lobby badge) reads boosters from /users/@me,
     // so refresh it for everyone, whatever the answer was: a refusal means
     // what we were showing is stale. Refused with nothing newer to show, the
@@ -126,11 +177,10 @@ export class InventoryBoosters extends LitElement {
   }
 
   render(): TemplateResult | typeof nothing {
-    const boosters = this.activated ?? this.boosters ?? [];
+    const all = this.activated ?? this.boosters ?? [];
+    // Kinds this client doesn't know yet are left out altogether.
+    const boosters = all.filter((b) => boosterKind(b) !== null);
     if (boosters.length === 0) return nothing;
-    const active = boosters.find((b) => b.state === "active") ?? null;
-    const queued = boosters.filter((b) => b.state === "queued");
-    const unused = boosters.filter((b) => b.state === "unused");
 
     return html`<section
       data-inventory-boosters
@@ -141,25 +191,39 @@ export class InventoryBoosters extends LitElement {
           ${translateText("xp_booster.heading")}
         </h2>
         <span class="text-sm text-white/50"
-          >${translateText("xp_booster.owned", {
-            count: unused.length + queued.length + (active ? 1 : 0),
-          })}</span
+          >${translateText("xp_booster.owned", { count: boosters.length })}</span
         >
       </div>
-      <p class="text-sm text-white/60">
-        ${translateText("xp_booster.explainer")}
+      ${boosterKinds(boosters).map((kind) =>
+        this.renderKind(
+          kind,
+          boosters.filter((b) => b.kind === kind),
+        ),
+      )}
+      ${this.renderNotice()}
+    </section>`;
+  }
+
+  /** One kind's boosters: what it does, the active one, its queue, unused. */
+  private renderKind(
+    kind: BoosterKind,
+    boosters: readonly XpBooster[],
+  ): TemplateResult {
+    const text = KIND_TEXT[kind];
+    const active = boosters.find((b) => b.state === "active") ?? null;
+    const queued = boosters.filter((b) => b.state === "queued");
+    const unused = boosters.filter((b) => b.state === "unused");
+    return html`<div data-booster-kind=${kind} class="flex flex-col gap-2">
+      <p data-booster-explainer=${kind} class="text-sm text-white/60">
+        ${translateText(text.explainer)}
       </p>
-      ${active ? this.renderActive(active) : nothing}
+      ${active ? this.renderActive(active, kind) : nothing}
       ${
         queued.length > 0
-          ? html`<div data-booster-queue class="text-sm text-white/70">
+          ? html`<div data-booster-queue=${kind} class="text-sm text-white/70">
               ${translateText("xp_booster.queued", {
                 list: queued
-                  .map((b) =>
-                    translateText("xp_booster.size", {
-                      matches: b.chargesTotal,
-                    }),
-                  )
+                  .map((b) => sizeText(kind, b.chargesTotal))
                   .join(", "),
               })}
             </div>`
@@ -168,12 +232,11 @@ export class InventoryBoosters extends LitElement {
       ${
         unused.length > 0
           ? html`<div class="flex flex-wrap gap-2">
-              ${unused.map((b) => this.renderUnused(b, active !== null))}
+              ${unused.map((b) => this.renderUnused(b, kind, active !== null))}
             </div>`
           : nothing
       }
-      ${this.renderNotice()}
-    </section>`;
+    </div>`;
   }
 
   private renderNotice(): TemplateResult | typeof nothing {
@@ -206,16 +269,17 @@ export class InventoryBoosters extends LitElement {
     }
   }
 
-  private renderActive(b: XpBooster): TemplateResult {
+  private renderActive(b: XpBooster, kind: BoosterKind): TemplateResult {
+    const style = KIND_STYLE[kind];
     return html`<div
-      data-booster-active
-      class="flex items-center gap-3 rounded-lg border border-malibu-blue/40 bg-malibu-blue/10 px-3 py-2"
+      data-booster-active=${kind}
+      class="flex items-center gap-3 rounded-lg border px-3 py-2 ${style.activeBox}"
     >
-      <span class="text-lg font-black italic text-aquarius"
+      <span class="text-lg font-black italic ${style.accentText}"
         >${boosterMultiplierText(b.multiplierPermille)}</span
       >
       <span class="text-sm font-bold text-white"
-        >${translateText("xp_booster.active", {
+        >${translateText(KIND_TEXT[kind].active, {
           left: b.chargesLeft,
           total: b.chargesTotal,
         })}</span
@@ -223,7 +287,11 @@ export class InventoryBoosters extends LitElement {
     </div>`;
   }
 
-  private renderUnused(b: XpBooster, hasActive: boolean): TemplateResult {
+  private renderUnused(
+    b: XpBooster,
+    kind: BoosterKind,
+    hasActive: boolean,
+  ): TemplateResult {
     const busy = this.busyId === b.id;
     return html`<div
       data-booster-unused=${b.id}
@@ -231,12 +299,11 @@ export class InventoryBoosters extends LitElement {
     >
       <div class="flex flex-col">
         <span class="text-sm font-black italic text-white"
-          >${boosterMultiplierText(b.multiplierPermille)} XP</span
+          >${boosterMultiplierText(b.multiplierPermille)}
+          ${translateText(KIND_TEXT[kind].name)}</span
         >
         <span class="text-xs text-white/60"
-          >${translateText("xp_booster.size", {
-            matches: b.chargesTotal,
-          })}</span
+          >${sizeText(kind, b.chargesTotal)}</span
         >
       </div>
       <button
@@ -244,7 +311,7 @@ export class InventoryBoosters extends LitElement {
         data-booster-activate=${b.id}
         ?disabled=${this.busyId !== null}
         title=${translateText("xp_booster.activate_note")}
-        class="rounded-md bg-malibu-blue px-3 py-1 text-xs font-bold uppercase text-bright-white hover:bg-aquarius disabled:cursor-not-allowed disabled:opacity-50"
+        class="rounded-md px-3 py-1 text-xs font-bold uppercase disabled:cursor-not-allowed disabled:opacity-50 ${KIND_STYLE[kind].button}"
         @click=${() => void this.activate(b)}
       >
         ${
