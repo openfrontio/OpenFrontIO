@@ -858,6 +858,34 @@ describe("the scenario editor's tabs", () => {
     expect(editor.stroke).toBeNull();
     expect(editor.pendingClick).toBeNull();
   });
+
+  it("ends a stroke and forgets a press when a key picks another tool", async () => {
+    const el = await open();
+    const editor = el as unknown as {
+      stroke: { brush: { end(): boolean } } | null;
+      pendingClick: { pointerId: number; x: number; y: number } | null;
+    };
+    const end = vi.fn(() => false);
+    editor.stroke = { brush: { end } };
+    editor.pendingClick = { pointerId: 1, x: 10, y: 10 };
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m" }));
+    await el.updateComplete;
+    expect(pressed(el)).toBe("scenario_editor.tool_select");
+    expect(end).toHaveBeenCalledOnce();
+    expect(editor.stroke).toBeNull();
+    expect(editor.pendingClick).toBeNull();
+  });
+
+  it("toggles the options once while a tool's key is held", async () => {
+    const el = await open();
+    const key = async (repeat: boolean) => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", repeat }));
+      await el.updateComplete;
+    };
+    await key(false);
+    await key(true);
+    expect(button(el, "scenario_editor.water")).toBeUndefined();
+  });
 });
 
 describe("renaming the scenario", () => {

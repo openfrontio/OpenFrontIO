@@ -777,7 +777,8 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (control) return;
+      // Holding a key toggles the options once.
+      if (control || e.repeat) return;
       const tool = TAB_TOOLS[this.tab].find(
         (t) => TOOL_KEYS[t] === e.key.toLowerCase(),
       );
@@ -820,6 +821,10 @@ export class ScenarioEditor extends LitElement {
     }
     this.tool = tool;
     this.toolOptionsOpen = true;
+    // A stroke or a press from the old tool ends with it: a key can pick a
+    // tool mid-drag.
+    this.endStroke();
+    this.pendingClick = null;
     this.placingSpawn = false;
     this.clearSelection();
   }
@@ -2730,7 +2735,7 @@ export class ScenarioEditor extends LitElement {
       <!-- Inert while a test play starts, whose export reads the document:
            applyEdit ignores edits then, and an input mustn't show one. -->
       <div
-        class="absolute top-14 left-2 flex max-h-[calc(100%-4.5rem)] items-start gap-2 text-sm ${this.starting ? "opacity-50" : ""}"
+        class="absolute top-14 left-2 flex items-start gap-2 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
       >
         <div class="flex flex-col gap-1 rounded-lg bg-zinc-900/90 p-1">
@@ -2741,7 +2746,7 @@ export class ScenarioEditor extends LitElement {
         ${
           this.toolOptionsOpen
             ? html`<div
-                class="flex max-h-full w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3"
+                class="flex max-h-[calc(100dvh-4.5rem)] w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3"
               >
                 <h2 class="font-semibold">
                   ${translateText(TOOL_NAMES[this.tool])}
