@@ -638,6 +638,48 @@ describe("<scenario-browser-modal>", () => {
         );
       });
 
+      it("counts a vote in a detail reopened before it landed", async () => {
+        let send!: (r: unknown) => void;
+        api.voteOnScenario.mockReturnValue(new Promise((r) => (send = r)));
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, "[data-scenario-id]");
+        api.getMyScenarioVote.mockResolvedValue("up");
+        send({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(count(el, "up")).toBe("5");
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("keeps a later vote's counts over an earlier one's", async () => {
+        const sends: ((r: unknown) => void)[] = [];
+        api.voteOnScenario.mockImplementation(
+          () => new Promise((r) => sends.push(r)),
+        );
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        // Another account votes while the first vote is in flight.
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", {
+            detail: { player: { publicId: "second", flares: [] } },
+          }),
+        );
+        await settle(el);
+        await click(el, '[data-vote="down"]');
+        sends[1]({ vote: "down", upvotes: 5, downvotes: 2 });
+        await settle(el);
+        api.getMyScenarioVote.mockResolvedValue("down");
+        sends[0]({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(pressed(el)).toEqual(["down"]);
+        expect(count(el, "down")).toBe("2");
+      });
+
       it("looks the vote up again once the account loads", async () => {
         userMe.last = null;
         api.getMyScenarioVote.mockResolvedValueOnce("unauthorized");
@@ -661,7 +703,7 @@ describe("<scenario-browser-modal>", () => {
         await click(el, "[data-scenario-id]");
         await click(el, '[data-vote="up"]');
 
-        api.getMyScenarioVote.mockResolvedValueOnce("down");
+        api.getMyScenarioVote.mockResolvedValue("down");
         document.dispatchEvent(
           new CustomEvent("userMeResponse", {
             detail: { player: { publicId: "second", flares: [] } },

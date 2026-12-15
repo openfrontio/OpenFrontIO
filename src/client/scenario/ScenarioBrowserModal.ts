@@ -139,6 +139,9 @@ export class ScenarioBrowserModal extends BaseModal {
   // Bumped on every detail opened, so a late lookup is dropped.
   private detailLoad = 0;
   private voteLoad = 0;
+  private voteSent = 0;
+  /** Per scenario, the latest vote whose counts are shown. */
+  private countsFrom = new Map<string, number>();
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   connectedCallback(): void {
@@ -429,6 +432,7 @@ export class ScenarioBrowserModal extends BaseModal {
     const lookup = this.voteLoad;
     const current = () => load === this.detailLoad && lookup === this.voteLoad;
     const next = this.myVote === vote ? null : vote;
+    const sent = ++this.voteSent;
     this.vote = "sending";
     const result = await voteOnScenario(card.id, next);
     if (typeof result === "string") {
@@ -441,16 +445,27 @@ export class ScenarioBrowserModal extends BaseModal {
             : "failed";
       return;
     }
-    const counted = {
-      ...card,
-      upvotes: result.upvotes,
-      downvotes: result.downvotes,
-    };
-    // The vote is stored even if the player went back meanwhile.
-    this.cards = this.cards.map((c) => (c.id === card.id ? counted : c));
-    if (load !== this.detailLoad) return;
-    this.detail = { ...this.detail!, card: counted };
-    if (!current()) return;
+    // The vote is stored even if the player went back (or reopened it)
+    // meanwhile, unless a later vote's counts are already in.
+    if ((this.countsFrom.get(card.id) ?? 0) < sent) {
+      this.countsFrom.set(card.id, sent);
+      const counts = { upvotes: result.upvotes, downvotes: result.downvotes };
+      this.cards = this.cards.map((c) =>
+        c.id === card.id ? { ...c, ...counts } : c,
+      );
+      if (this.detail?.card.id === card.id) {
+        this.detail = {
+          ...this.detail,
+          card: { ...this.detail.card, ...counts },
+        };
+      }
+    }
+    if (!current()) {
+      // Reopened (or another account) since: a lookup sent before this
+      // vote was stored may have missed it.
+      if (this.detail?.card.id === card.id) this.loadMyVote(card.id);
+      return;
+    }
     this.myVote = result.vote;
     this.vote = "idle";
   }
