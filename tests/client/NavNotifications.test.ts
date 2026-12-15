@@ -44,6 +44,7 @@ import {
   NavNotificationsController,
   navNotifications,
 } from "../../src/client/components/NavNotificationsController";
+import { initNavigation } from "../../src/client/Navigation";
 
 const linkedUser = {
   user: { email: "player@example.com" },
@@ -360,5 +361,180 @@ describe("nav notifications", () => {
     expect(bell.controller.showHelpDot()).toBe(false); // store still pending
     bell.controller.onStoreClick();
     expect(bell.controller.showHelpDot()).toBe(true);
+  });
+
+  describe("the Inventory dot for XP boosters", () => {
+    const xp = (id: string, state: "unused" | "active" | "queued") => ({
+      id,
+      kind: "xp",
+      multiplierPermille: 2000,
+      chargesTotal: 2,
+      chargesLeft: 2,
+      state,
+      source: "steam_dlc",
+      grantedAt: 0,
+      activatedAt: null,
+    });
+    const profile = (boosters: object[] | undefined, publicId = "me") =>
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", {
+          detail: {
+            user: {},
+            player: { publicId, xpBoosters: boosters },
+          },
+        }),
+      );
+
+    beforeEach(() => {
+      // Nothing new on the bell, so the lower dots can show.
+      localStorage.setItem("newsSeenVersion", "v9.9.9");
+    });
+
+    it("shows for an unseen unused booster and clears on opening the Inventory", async () => {
+      const nav = host();
+      await flush();
+      profile([xp("a", "unused")]);
+      expect(nav.controller.showInventoryDot()).toBe(true);
+      nav.controller.onInventoryClick();
+      expect(nav.controller.showInventoryDot()).toBe(false);
+      // Seen stays seen on the next profile.
+      profile([xp("a", "unused")]);
+      expect(nav.controller.showInventoryDot()).toBe(false);
+    });
+
+    it("comes back for a new booster", async () => {
+      const nav = host();
+      await flush();
+      profile([xp("a", "unused")]);
+      nav.controller.onInventoryClick();
+      profile([xp("a", "unused"), xp("b", "unused")]);
+      expect(nav.controller.showInventoryDot()).toBe(true);
+    });
+
+    it("clears however the Inventory opens (pack modal, route)", async () => {
+      const nav = host();
+      await flush();
+      profile([xp("a", "unused")]);
+      expect(nav.controller.showInventoryDot()).toBe(true);
+      // Another page doesn't count.
+      window.dispatchEvent(
+        new CustomEvent("showPage", { detail: "page-store" }),
+      );
+      expect(nav.controller.showInventoryDot()).toBe(true);
+      window.dispatchEvent(
+        new CustomEvent("showPage", { detail: "page-inventory" }),
+      );
+      expect(nav.controller.showInventoryDot()).toBe(false);
+      profile([xp("a", "unused")]);
+      expect(nav.controller.showInventoryDot()).toBe(false);
+    });
+
+    describe("with the Inventory already open", () => {
+      // A page as index.html has it: an inline modal whose close() goes back
+      // to the play page, the way BaseModal's does.
+      function page(id: string) {
+        const el = document.createElement("div") as HTMLDivElement & {
+          isOpen(): boolean;
+          open(): void;
+          close(): void;
+        };
+        let open = false;
+        el.id = id;
+        el.className = "page-content hidden";
+        el.setAttribute("inline", "");
+        el.isOpen = () => open;
+        el.open = () => {
+          open = true;
+        };
+        el.close = () => {
+          open = false;
+          el.classList.add("hidden");
+          window.showPage?.("page-play");
+        };
+        document.body.appendChild(el);
+      }
+
+      beforeEach(() => {
+        page("page-inventory");
+        page("page-item-store");
+        initNavigation();
+      });
+
+      afterEach(() => {
+        document.body.innerHTML = "";
+        document.body.className = "";
+        delete window.currentPageId;
+        delete (window as { showPage?: unknown }).showPage;
+      });
+
+      it("marks the boosters seen when the profile arrives after it opened", async () => {
+        const nav = host();
+        await flush();
+        window.showPage?.("page-inventory");
+        profile([xp("a", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(false);
+        // Saved as seen, not only hidden while it's open.
+        window.showPage?.("page-play");
+        profile([xp("a", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(false);
+        // One that arrives after leaving is new.
+        profile([xp("a", "unused"), xp("b", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(true);
+      });
+
+      it("also when the Inventory replaced another open page", async () => {
+        const nav = host();
+        await flush();
+        window.showPage?.("page-item-store");
+        window.showPage?.("page-inventory");
+        // Closing the store re-entered showPage("page-play"), so
+        // currentPageId doesn't say the Inventory is showing.
+        expect(window.currentPageId).toBe("page-play");
+        profile([xp("a", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(false);
+      });
+    });
+
+    it("keeps each account's seen boosters apart", async () => {
+      const nav = host();
+      await flush();
+      profile([xp("a1", "unused")], "pub-a");
+      nav.controller.onInventoryClick();
+      profile([xp("b1", "unused")], "pub-b");
+      nav.controller.onInventoryClick();
+      // Back on A: a1 was seen there, so no dot.
+      profile([xp("a1", "unused")], "pub-a");
+      expect(nav.controller.showInventoryDot()).toBe(false);
+    });
+
+    it("doesn't show without an unused booster", async () => {
+      const nav = host();
+      await flush();
+      for (const list of [
+        undefined,
+        [],
+        [xp("a", "active"), xp("b", "queued")],
+      ]) {
+        profile(list);
+        expect(nav.controller.showInventoryDot()).toBe(false);
+      }
+    });
+
+    it("ranks the dots bell > Inventory > Store > Help", async () => {
+      localStorage.setItem("newsSeenVersion", "v9.9.8");
+      const nav = host();
+      await flush();
+      profile([xp("a", "unused")]);
+      // A new release: only the bell.
+      expect(nav.controller.showBellDot()).toBe(true);
+      expect(nav.controller.showInventoryDot()).toBe(false);
+      nav.controller.markVersionSeen();
+      // Then the booster, over the new Store items.
+      expect(nav.controller.showInventoryDot()).toBe(true);
+      expect(nav.controller.showStoreDot()).toBe(false);
+      expect(nav.controller.showHelpDot()).toBe(false);
+      nav.controller.onInventoryClick();
+      expect(nav.controller.showStoreDot()).toBe(true);
+    });
   });
 });
