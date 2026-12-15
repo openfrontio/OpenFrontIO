@@ -15,6 +15,7 @@ import { gamePortal } from "../GamePortal";
 import { showInGameAlert } from "../InGameModal";
 import { refreshOwnHiddenLevelBadge } from "../OwnLevelBadge";
 import { steamSDK } from "../SteamSDK";
+import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 import "./baseComponents/Button";
 import "./DeleteAccountDialog";
@@ -95,6 +96,7 @@ export class AccountSettingsPanel extends LitElement {
     return html`
       <div class="flex flex-col gap-6">
         ${this.renderMarketingCard()} ${this.renderPrivacyCard()}
+        ${this.renderStoreCard()}
         <identity-token-card></identity-token-card>
         ${this.renderDeleteAccountCard()}
       </div>
@@ -143,14 +145,14 @@ export class AccountSettingsPanel extends LitElement {
                   aria-label=${translateText("account_modal.marketing_title")}
                   ?disabled=${this.consentBusy || steamNoEmail}
                   @click=${() => this.setConsent(!on)}
-                  class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
+                  class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
                     on
                       ? "bg-malibu-blue shadow-[var(--shadow-malibu-blue-pill)]"
                       : "bg-white/15"
                   }"
                 >
                   <span
-                    class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-200 ${
+                    class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-150 ${
                       on ? "translate-x-6" : "translate-x-1"
                     }"
                   ></span>
@@ -219,6 +221,39 @@ export class AccountSettingsPanel extends LitElement {
     `;
   }
 
+  // Store: in the Steam app only, players can turn the sale banners (sales and
+  // flash deals) off, on the home screen and in the store — and, with them,
+  // the end-of-game buy box (Promotions.ts). On = shown, like
+  // the Privacy rows. Not offered anywhere else, where banners always show.
+  private renderStoreCard(): TemplateResult | typeof nothing {
+    if (!isSteamShell()) return nothing;
+    return html`
+      <div
+        class="bg-white/5 rounded-xl border border-white/10 p-6"
+        data-store-settings
+      >
+        <div
+          class="text-xs text-white/40 uppercase tracking-widest font-bold mb-4"
+        >
+          ${translateText("account_modal.store_settings_title")}
+        </div>
+        ${this.renderPrivacySwitchRow(
+          translateText("account_modal.sale_banners_title"),
+          translateText("account_modal.sale_banners_desc"),
+          // Saved on this device (UserSettings), not on the account.
+          !new UserSettings().hideSaleBanners(),
+          false,
+          (shown) => this.setSaleBannersShown(shown),
+        )}
+      </div>
+    `;
+  }
+
+  private setSaleBannersShown(shown: boolean): void {
+    new UserSettings().setHideSaleBanners(!shown);
+    this.requestUpdate();
+  }
+
   // One Privacy row: title, description and the same role="switch" toggle as
   // the email-updates card. On = shown.
   private renderPrivacySwitchRow(
@@ -240,14 +275,14 @@ export class AccountSettingsPanel extends LitElement {
           aria-label=${title}
           ?disabled=${busy}
           @click=${() => setShown(!shown)}
-          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
+          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
             shown
               ? "bg-malibu-blue shadow-[var(--shadow-malibu-blue-pill)]"
               : "bg-white/15"
           }"
         >
           <span
-            class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-200 ${
+            class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-150 ${
               shown ? "translate-x-6" : "translate-x-1"
             }"
           ></span>

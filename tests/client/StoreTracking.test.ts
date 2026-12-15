@@ -1,20 +1,8 @@
-import { base64url } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AnalyticsEvent } from "../../src/client/Analytics";
 import {
-  StoreEventsBodySchema,
-  type StoreEventsBody,
-} from "../../packages/shared/src/ApiSchemas";
-import { uuidToBase64url } from "../../packages/shared/src/Base64";
-import { getApiBase } from "../../src/client/ApiBase";
-import {
-  clearLocalSession,
-  peekAuthHeader,
-  userAuth,
-} from "../../src/client/Auth";
-import { ClientEnv } from "../../src/client/ClientEnv";
-import {
-  sendStoreEvents,
   storeItemKey,
+  storeOpenSource,
   StoreTracker,
 } from "../../src/client/StoreTracking";
 
@@ -58,16 +46,40 @@ function mount(): HTMLElement {
 }
 
 const placement = { kind: "tab", tab: "cosmetics" } as const;
+const impression = (item: string): AnalyticsEvent => ({
+  event: "item_impression",
+  item,
+  placement,
+});
+const click = (item: string): AnalyticsEvent => ({
+  event: "item_click",
+  item,
+  placement,
+});
 
 describe("StoreTracker", () => {
-  let send: ReturnType<typeof vi.fn<(b: StoreEventsBody) => void>>;
+  let track: ReturnType<typeof vi.fn<(e: AnalyticsEvent) => void>>;
+  let flush: ReturnType<typeof vi.fn<() => void>>;
+  let onHide: (() => void)[];
   let tracker: StoreTracker;
+  const tracked = () => track.mock.calls.map((c) => c[0]);
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal("IntersectionObserver", FakeIO);
-    send = vi.fn();
-    tracker = new StoreTracker({ send });
+    track = vi.fn();
+    flush = vi.fn();
+    onHide = [];
+    tracker = new StoreTracker({
+      events: {
+        track,
+        flush,
+        onHide: (fn) => {
+          onHide.push(fn);
+          return () => onHide.splice(onHide.indexOf(fn), 1);
+        },
+      },
+    });
   });
   afterEach(() => {
     tracker.dispose();
@@ -75,21 +87,15 @@ describe("StoreTracker", () => {
     vi.useRealTimers();
   });
 
-  it("queues an impression after 1s at 50% visibility", () => {
+  it("tracks an impression after 1s at 50% visibility", () => {
     const el = mount();
     tracker.observe(el, "flag:a", placement);
     expect(FakeIO.last.opts.threshold).toBe(0.5);
     FakeIO.last.trigger(el, true);
     vi.advanceTimersByTime(999);
-    tracker.flush();
-    expect(send).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    tracker.flush();
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toEqual({
-      platform: "web",
-      events: [{ type: "impression", item: "flag:a", placement }],
-    });
+    expect(tracked()).toEqual([impression("flag:a")]);
   });
 
   it("watches a reused element afresh when it shows another item", () => {
@@ -100,13 +106,10 @@ describe("StoreTracker", () => {
     tracker.observe(el, "flag:b", placement);
     FakeIO.last.trigger(el, true);
     vi.advanceTimersByTime(1000);
-    tracker.flush();
-    expect(send.mock.calls[0][0].events).toEqual([
-      { type: "impression", item: "flag:b", placement },
-    ]);
+    expect(tracked()).toEqual([impression("flag:b")]);
   });
 
-  it("releases a detached card, and its pending impression never queues", () => {
+  it("releases a detached card, and its pending impression is never tracked", () => {
     const gone = mount();
     tracker.observe(gone, "flag:a", placement);
     FakeIO.last.trigger(gone, true);
@@ -114,8 +117,7 @@ describe("StoreTracker", () => {
     tracker.releaseDetached();
     expect(FakeIO.last.observed.has(gone)).toBe(false);
     vi.advanceTimersByTime(2000);
-    tracker.flush();
-    expect(send).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("observe() leaves pruning to one releaseDetached() per pass", () => {
@@ -137,27 +139,9 @@ describe("StoreTracker", () => {
     vi.advanceTimersByTime(1000);
     tracker.click("pattern:stripes:blue", placement);
     tracker.click("pattern:stripes", placement);
-    tracker.flush();
-    expect(send.mock.calls[0][0].events).toEqual([
-      { type: "impression", item: "pattern:stripes", placement },
-      { type: "click", item: "pattern:stripes", placement },
-    ]);
-  });
-
-  it("drops an event whose item key is over 120 characters, keeping the rest", () => {
-    const long = `flag:${"x".repeat(116)}`;
-    expect(long.length).toBe(121);
-    const el = mount();
-    tracker.observe(el, long, placement);
-    FakeIO.last.trigger(el, true);
-    vi.advanceTimersByTime(1000);
-    tracker.click(long, placement);
-    tracker.click(`flag:${"x".repeat(115)}`, placement);
-    tracker.click("flag:a", placement);
-    tracker.flush();
-    expect(send.mock.calls[0][0].events.map((e) => e.item)).toEqual([
-      `flag:${"x".repeat(115)}`,
-      "flag:a",
+    expect(tracked()).toEqual([
+      impression("pattern:stripes"),
+      click("pattern:stripes"),
     ]);
   });
 
@@ -168,8 +152,7 @@ describe("StoreTracker", () => {
     vi.advanceTimersByTime(500);
     FakeIO.last.trigger(el, false);
     vi.advanceTimersByTime(2000);
-    tracker.flush();
-    expect(send).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("dedupes within a page view", () => {
@@ -180,8 +163,7 @@ describe("StoreTracker", () => {
       vi.advanceTimersByTime(1000);
       FakeIO.last.trigger(el, false);
     }
-    tracker.flush();
-    expect(send.mock.calls[0][0].events).toHaveLength(1);
+    expect(track).toHaveBeenCalledTimes(1);
   });
 
   it("counts again after reset", () => {
@@ -193,64 +175,97 @@ describe("StoreTracker", () => {
     FakeIO.last.trigger(el, false);
     FakeIO.last.trigger(el, true);
     vi.advanceTimersByTime(1000);
-    tracker.flush();
-    expect(send.mock.calls[0][0].events).toHaveLength(2);
+    expect(track).toHaveBeenCalledTimes(2);
   });
 
   it("click is deduped per page view", () => {
     tracker.click("flag:a", placement);
     tracker.click("flag:a", placement);
-    tracker.flush();
-    expect(send.mock.calls[0][0].events).toEqual([
-      { type: "click", item: "flag:a", placement },
-    ]);
+    expect(tracked()).toEqual([click("flag:a")]);
     tracker.beginPageView();
     tracker.click("flag:a", placement);
-    tracker.flush();
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(track).toHaveBeenCalledTimes(2);
   });
 
-  it("flushes every 30s", () => {
-    tracker.click("flag:a", placement);
-    vi.advanceTimersByTime(30_000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toEqual({
-      platform: "web",
-      events: [{ type: "click", item: "flag:a", placement }],
-    });
-  });
-
-  it("splits batches over 50, the API's limit", () => {
-    for (let i = 0; i < 120; i++) tracker.click(`flag:${i}`, placement);
-    tracker.flush();
-    expect(send.mock.calls.map((c) => c[0].events.length)).toEqual([
-      50, 50, 20,
+  it("tracks a store open with its source", () => {
+    tracker.open("insufficient_currency");
+    expect(tracked()).toEqual([
+      { event: "shop_open", source: "insufficient_currency" },
     ]);
-    for (const [body] of send.mock.calls) {
-      expect(StoreEventsBodySchema.safeParse(body).success).toBe(true);
+  });
+
+  it("tracks tab changes within a visit, not the tab it opened on", () => {
+    tracker.tab("featured");
+    tracker.open("nav");
+    tracker.tab("featured");
+    tracker.tab("cosmetics", "new");
+    tracker.tab("cosmetics", "flags");
+    tracker.tab("cosmetics", "flags");
+    tracker.tab("packs");
+    expect(tracked()).toEqual([
+      { event: "shop_open", source: "nav" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "new" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "flags" },
+      { event: "shop_tab", tab: "packs" },
+    ]);
+  });
+
+  it("closes a visit with its length and the items it showed", () => {
+    vi.setSystemTime(0);
+    tracker.open("nav");
+    for (const key of ["flag:a", "flag:b"]) {
+      const el = mount();
+      tracker.observe(el, key, placement);
+      FakeIO.last.trigger(el, true);
     }
+    vi.advanceTimersByTime(41_400);
+    tracker.close();
+    expect(tracked()[tracked().length - 1]).toEqual({
+      event: "shop_close",
+      seconds: 41,
+      items_seen: 2,
+    });
+    expect(flush).toHaveBeenCalledTimes(1);
   });
 
-  it("flushes once on pagehide", () => {
-    tracker.click("flag:a", placement);
-    window.dispatchEvent(new Event("pagehide"));
-    expect(send).toHaveBeenCalledTimes(1);
-    window.dispatchEvent(new Event("pagehide"));
-    expect(send).toHaveBeenCalledTimes(1);
+  it("no shop_close outside a visit, and none for impressions elsewhere", () => {
+    const el = mount();
+    tracker.observe(el, "flag:a", placement);
+    FakeIO.last.trigger(el, true);
+    vi.advanceTimersByTime(1000);
+    tracker.close();
+    onHide.forEach((fn) => fn());
+    expect(tracked()).toEqual([impression("flag:a")]);
   });
 
-  it("flushes when the page becomes hidden", () => {
-    tracker.click("flag:a", placement);
-    Object.defineProperty(document, "visibilityState", {
-      value: "hidden",
-      configurable: true,
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-    Object.defineProperty(document, "visibilityState", {
-      value: "visible",
-      configurable: true,
-    });
-    expect(send).toHaveBeenCalledTimes(1);
+  it("sends shop_close when the page is hidden, once per hide", () => {
+    vi.setSystemTime(0);
+    tracker.open("nav");
+    vi.advanceTimersByTime(5000);
+    onHide.forEach((fn) => fn());
+    onHide.forEach((fn) => fn());
+    vi.advanceTimersByTime(5000);
+    tracker.close();
+    expect(tracked()).toEqual([
+      { event: "shop_open", source: "nav" },
+      { event: "shop_close", seconds: 5, items_seen: 0 },
+      // The visit went on after the hide: the last is longest.
+      { event: "shop_close", seconds: 10, items_seen: 0 },
+    ]);
+  });
+
+  it("subscribes to page hide once, and dispose() unsubscribes", () => {
+    tracker.open("nav");
+    tracker.close();
+    tracker.open("nav");
+    expect(onHide).toHaveLength(1);
+    tracker.dispose();
+    expect(onHide).toHaveLength(0);
+  });
+
+  it("flush() sends what the event tracker holds now", () => {
+    tracker.flush();
+    expect(flush).toHaveBeenCalledTimes(1);
   });
 
   it("no impression while less than half the card is in view", () => {
@@ -258,8 +273,7 @@ describe("StoreTracker", () => {
     tracker.observe(el, "flag:a", placement);
     FakeIO.last.trigger(el, true, 0.3);
     vi.advanceTimersByTime(2000);
-    tracker.flush();
-    expect(send).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("a drop below half the card cancels the pending impression", () => {
@@ -269,8 +283,7 @@ describe("StoreTracker", () => {
     vi.advanceTimersByTime(500);
     FakeIO.last.trigger(el, true, 0.1);
     vi.advanceTimersByTime(2000);
-    tracker.flush();
-    expect(send).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("hiding the tab cancels a pending impression; coming back needs a fresh second", () => {
@@ -288,17 +301,12 @@ describe("StoreTracker", () => {
       vi.advanceTimersByTime(100);
       setVisibility("hidden");
       vi.advanceTimersByTime(5000);
-      tracker.flush();
-      expect(send).not.toHaveBeenCalled();
+      expect(track).not.toHaveBeenCalled();
       setVisibility("visible");
       vi.advanceTimersByTime(999);
-      tracker.flush();
-      expect(send).not.toHaveBeenCalled();
+      expect(track).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
-      tracker.flush();
-      expect(send.mock.calls[0][0].events).toEqual([
-        { type: "impression", item: "flag:a", placement },
-      ]);
+      expect(tracked()).toEqual([impression("flag:a")]);
     } finally {
       Object.defineProperty(document, "visibilityState", {
         value: "visible",
@@ -307,10 +315,34 @@ describe("StoreTracker", () => {
     }
   });
 
-  it("no send when empty", () => {
-    tracker.flush();
-    vi.advanceTimersByTime(60_000);
-    expect(send).not.toHaveBeenCalled();
+  it("counts the same card in the same slot again on the next view", () => {
+    const el = mount();
+    tracker.observe(el, "flag:a", placement);
+    FakeIO.last.trigger(el, true);
+    vi.advanceTimersByTime(1000);
+
+    // The next view shows the same item in the same element: observe()
+    // changes nothing, and a real observer reports nothing new on its own.
+    const observe = vi.spyOn(FakeIO.last, "observe");
+    const unobserve = vi.spyOn(FakeIO.last, "unobserve");
+    tracker.beginPageView();
+    tracker.observe(el, "flag:a", placement);
+    expect(unobserve).toHaveBeenCalledWith(el);
+    expect(observe).toHaveBeenCalledWith(el);
+    // The re-observed element's first report starts a fresh second.
+    FakeIO.last.trigger(el, true);
+    vi.advanceTimersByTime(1000);
+    expect(tracked()).toEqual([impression("flag:a"), impression("flag:a")]);
+  });
+
+  it("drops a pending second when the next view begins", () => {
+    const el = mount();
+    tracker.observe(el, "flag:a", placement);
+    FakeIO.last.trigger(el, true);
+    vi.advanceTimersByTime(500);
+    tracker.beginPageView();
+    vi.advanceTimersByTime(1000);
+    expect(track).not.toHaveBeenCalled();
   });
 });
 
@@ -326,119 +358,27 @@ describe("storeItemKey", () => {
   });
 });
 
-function jwt(): string {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = {
-    jti: "j",
-    sub: uuidToBase64url("123e4567-e89b-12d3-a456-426614174000"),
-    iat: now,
-    iss: getApiBase(),
-    aud: "localhost",
-    exp: now + 3600,
-  };
-  return [
-    base64url.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })),
-    base64url.encode(JSON.stringify(payload)),
-    base64url.encode("sig"),
-  ].join(".");
-}
-
-describe("sendStoreEvents and peekAuthHeader", () => {
-  const body: StoreEventsBody = {
-    platform: "web",
-    events: [{ type: "click", item: "flag:a", placement }],
-  };
-
-  beforeEach(() => {
-    localStorage.clear();
-    (window as unknown as { BOOTSTRAP_CONFIG: unknown }).BOOTSTRAP_CONFIG = {
-      gameEnv: "dev",
-      numWorkers: 1,
-      turnstileSiteKey: "x",
-      jwtAudience: "localhost",
-      instanceId: "test",
-      gitCommit: "test",
-    };
-    ClientEnv.reset();
+describe("storeOpenSource", () => {
+  it("is nav for the menu button's open with no args", () => {
+    expect(storeOpenSource(undefined)).toBe("nav");
   });
-  afterEach(() => {
-    clearLocalSession();
-    vi.unstubAllGlobals();
-    delete (window as unknown as { BOOTSTRAP_CONFIG?: unknown })
-      .BOOTSTRAP_CONFIG;
-    ClientEnv.reset();
-    localStorage.clear();
-  });
-
-  it("calls fetch synchronously, keepalive, without Authorization when signed out", () => {
-    const fetchMock = vi.fn(async () => ({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
-    expect(peekAuthHeader()).toBe("");
-    sendStoreEvents(body);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [
-      string,
-      RequestInit,
-    ];
-    expect(url).toBe(`${getApiBase()}/store/events`);
-    expect(init.keepalive).toBe(true);
-    expect(init.method).toBe("POST");
+  it("takes a known from", () => {
     expect(
-      (init.headers as Record<string, string>).Authorization,
-    ).toBeUndefined();
-    expect(JSON.parse(init.body as string)).toEqual(body);
+      storeOpenSource({ modal: "store", from: "insufficient_currency" }),
+    ).toBe("insufficient_currency");
   });
-
-  it("sends the cached token and makes no refresh call", async () => {
-    const token = jwt();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        status: 200,
-        json: async () => ({ jwt: token, expiresIn: 3600 }),
-      })),
-    );
-    await userAuth();
-    const fetchMock = vi.fn(async () => ({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
-    expect(peekAuthHeader()).toBe(`Bearer ${token}`);
-    sendStoreEvents(body);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const init = (
-      fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    )[1];
-    expect((init.headers as Record<string, string>).Authorization).toBe(
-      `Bearer ${token}`,
+  it("keeps an unknown from as other", () => {
+    expect(storeOpenSource({ from: "somewhere_new" })).toBe("other");
+  });
+  it("is affiliate_link for a creator link's code alone", () => {
+    expect(storeOpenSource({ affiliateCode: "abc" })).toBe("affiliate_link");
+  });
+  it("prefers from over an affiliate code (the clan page)", () => {
+    expect(storeOpenSource({ affiliateCode: "abc", from: "clan" })).toBe(
+      "clan",
     );
   });
-
-  it("keeps the token until 30 seconds before it expires", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      const token = jwt();
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => ({
-          status: 200,
-          json: async () => ({ jwt: token, expiresIn: 3600 }),
-        })),
-      );
-      await userAuth();
-      vi.advanceTimersByTime((3600 - 120) * 1000);
-      expect(peekAuthHeader()).toBe(`Bearer ${token}`);
-      vi.advanceTimersByTime(100 * 1000);
-      expect(peekAuthHeader()).toBe("");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("swallows a rejected fetch", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.reject(new Error("offline"))),
-    );
-    expect(() => sendStoreEvents(body)).not.toThrow();
-    await Promise.resolve();
+  it("is link for a store URL with no entry point", () => {
+    expect(storeOpenSource({ modal: "store", tab: "packs" })).toBe("link");
   });
 });

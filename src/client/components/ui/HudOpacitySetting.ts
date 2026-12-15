@@ -1,4 +1,5 @@
 import { html } from "lit";
+import { applyHudOpacity } from "../../HudOpacity";
 import type { UserSettings } from "../../UserSettings";
 import { translateText } from "../../Utils";
 import "../baseComponents/setting/SettingSlider";
@@ -18,10 +19,7 @@ export function hudOpacitySetting(settings: UserSettings) {
           return;
         }
         settings.setHudOpacity(value / 100);
-        document.documentElement.style.setProperty(
-          "--hud-opacity",
-          String(settings.hudOpacity()),
-        );
+        applyHudOpacity(settings.hudOpacity());
       }}
     ></setting-slider>
   `;

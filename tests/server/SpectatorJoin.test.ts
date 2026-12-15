@@ -258,7 +258,18 @@ describe("GameServer - spectators", () => {
     game.joinClient(player);
     game.joinClient(makeClient("p2"));
     const seen = game.gameInfo().clients?.find((c) => c.clientID === cid("p1"));
-    expect(seen?.friends).toEqual([cid("p2")]);
+    expect(seen).toBeDefined();
+    if (!seen) return;
+    expect("friends" in seen).toBe(false);
+
+    vi.advanceTimersByTime(1000);
+    const lobbyInfos = mockWsOf(player)
+      .sent()
+      .filter((m) => m.type === "lobby_info");
+    const lastLobbyInfo = lobbyInfos[lobbyInfos.length - 1];
+    expect(lastLobbyInfo?.type).toBe("lobby_info");
+    if (lastLobbyInfo?.type !== "lobby_info") return;
+    expect(lastLobbyInfo.myFriends).toEqual([cid("p2")]);
   });
 
   it("does not make the winner vote unreachable", async () => {

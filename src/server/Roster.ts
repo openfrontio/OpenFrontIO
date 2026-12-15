@@ -157,6 +157,28 @@ export class Roster {
     return this.connected.filter((c) => !c.spectator);
   }
 
+  // Disconnected non-spectator clients who still hold a reconnect mapping
+  // (e.g., during prestart socket churn) and are not kicked.
+  public reconnectableNonSpectators(): Client[] {
+    if (this.reconnectable.size === 0) return [];
+    const connectedSet = new Set(this.connected);
+    const seen = new Set<ClientID>();
+    const result: Client[] = [];
+    for (const [persistentID, clientID] of this.reconnectable) {
+      if (this.isKicked(persistentID) || seen.has(clientID)) continue;
+      const client = this.everyone.get(clientID);
+      if (client === undefined || connectedSet.has(client) || client.spectator)
+        continue;
+      seen.add(clientID);
+      result.push(client);
+    }
+    return result;
+  }
+
+  public reconnectableNonSpectatorCount(): number {
+    return this.reconnectableNonSpectators().length;
+  }
+
   all(): ReadonlyMap<ClientID, Client> {
     return this.everyone;
   }

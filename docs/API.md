@@ -1,5 +1,38 @@
 # API Usage
 
+## Rate Limits and API Keys
+
+The game-data endpoints share one limit of 60 requests a minute per IP:
+
+- [List Game Metadata](#list-game-metadata) and [Get Game Info](#get-game-info)
+- [Get Player Sessions](#get-player-sessions) and [Get Player Games](#get-player-games)
+- [Clan Sessions](#clan-sessions)
+
+The limit covers all of them together, so spreading requests across endpoints doesn't raise it. A request over the limit gets a 429 with a `Retry-After` header.
+
+Without a key, [Get Game Info](#get-game-info) also has a daily cap of 500 full game records per IP. Requests with `?turns=false` don't count towards it, and IPv6 addresses are counted per /64. The cap resets at midnight UTC; a request over it gets a 429 with a `Retry-After` header set to the reset.
+
+A tool that needs more can apply for an API key at [api.openfront.io/developers](https://api.openfront.io/developers/). You need to log in with Discord or Google. Applications are reviewed by hand; once yours is approved, you create keys on the same page.
+
+| Access  | Limit                                                        |
+| ------- | ------------------------------------------------------------ |
+| No key  | 60 requests a minute per IP, and 500 full game records a day |
+| API key | 250 requests per 10 seconds                                  |
+
+A key's limit is shared by all of your keys, from any IP. Send the key in the `Authorization` header, and your bot name (the one you applied with) as the `User-Agent`:
+
+```bash
+curl "https://api.openfront.io/public/game/ABSgwin6" \
+  -H "Authorization: Bearer ofdata_..." \
+  -H "User-Agent: my-stats-site"
+```
+
+- A key that is unknown, expired or revoked, or whose access is no longer approved, gets a 401.
+- A request whose `User-Agent` isn't your bot name gets a 403.
+- Keys last at most 90 days, and you can have up to 10 at a time. A revoked key stops working within a minute.
+
+With a key, you may store the games you fetch, including in bulk, for use in your own tools. You may not export or share them in bulk with anyone else. Without a key, collecting game data in bulk or compiling it into a dataset needs our written permission. Using game data to train or evaluate AI models needs our written permission, with or without a key. See the [Terms of Service](https://openfront.io/terms-of-service.html).
+
 ## Games
 
 ### List Game Metadata
@@ -79,7 +112,7 @@ GET https://api.openfront.io/public/game/:gameId
 
 **Query Parameters:**
 
-- `turns` (optional): Set to `false` to exclude turn data and reduce response size
+- `turns` (optional): Set to `false` to exclude turn data and reduce response size. Without a key, requests without it count towards the [daily cap](#rate-limits-and-api-keys) of 500 full records.
 
 **Examples:**
 
@@ -380,6 +413,60 @@ GET https://api.openfront.io/public/leaderboard/ranked
 
 ```bash
 curl "https://api.openfront.io/public/leaderboard/ranked?page=2"
+```
+
+This endpoint only covers the top 100. To get every rated player on the `1v1` or `2v2` ladder, use [Full Ranked Ladder](#full-ranked-ladder).
+
+### Full Ranked Ladder
+
+Every rated player on the `1v1` or `2v2` ladder, highest Elo first. Uses keyset (cursor)
+pagination rather than page numbers, so a full export costs the same per page from top to bottom.
+Not cached, so results are current.
+
+**Endpoint:**
+
+```
+GET https://api.openfront.io/public/leaderboard/ranked/:ladder
+```
+
+**Path Parameters:**
+
+- `ladder`: one of `[1v1, 2v2]`
+
+**Query Parameters:**
+
+- `limit` (optional): Players per page, `1` to `500` (default: 100)
+- `cursor` (optional): Opaque continuation token. Pass the `nextCursor` value from the previous response verbatim to fetch the next page — do not construct or parse it. A cursor only works on the ladder it came from.
+
+**Response:**
+
+```json
+{
+  "players": [
+    {
+      "rank": 1,
+      "publicId": "HabCsQYR",
+      "accountUsername": "alice.1234",
+      "elo": 1834,
+      "peakElo": 1902,
+      "wins": 120,
+      "losses": 41,
+      "total": 161
+    }
+  ],
+  "nextCursor": "opaque-token"
+}
+```
+
+- `nextCursor` is `null` on the last page.
+- `accountUsername` is `null` when the player has not set a username.
+- `peakElo` may be `null`.
+- The ladder is live: a player whose Elo changes while you are paging can be skipped or appear twice.
+
+**Example:**
+
+```bash
+curl "https://api.openfront.io/public/leaderboard/ranked/1v1?limit=500"
 ```
 
 ## Clans

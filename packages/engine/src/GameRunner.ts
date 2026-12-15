@@ -6,8 +6,10 @@ import { GameMap, TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   AllPlayers,
   BuildableUnit,
+  ColoredTeams,
   CustomGameMap,
   GameMapSize,
+  GameMode,
   GameType,
   GameUpdates,
   HumanDisconnects,
@@ -47,6 +49,7 @@ import { Executor } from "./execution/ExecutionManager";
 import { PlayerExecution } from "./execution/PlayerExecution";
 import { RecomputeRailClusterExecution } from "./execution/RecomputeRailClusterExecution";
 import { SpawnTimerExecution } from "./execution/SpawnTimerExecution";
+import { WarshipExecution } from "./execution/WarshipExecution";
 import { WinCheckExecution } from "./execution/WinCheckExecution";
 import { Game, Player } from "./game/Game";
 import { createGame } from "./game/GameImpl";
@@ -142,7 +145,9 @@ function loadGameMap(
  * Rebuilds a runner from a snapshot (see snapshot/README.md). The game resumes
  * at the snapshot's tick: the first turn added afterwards is the turn for
  * that tick. Only runtime details (game id, listing) come from `gameStart`;
- * the config, players and all state come from the snapshot.
+ * the config, players and all state come from the snapshot. A scenario start
+ * also takes its game type from `gameStart`: the bundle's snapshot is always
+ * singleplayer, and a lobby's game is not.
  */
 export async function createGameRunnerFromSnapshot(
   gameStart: GameStartInfo,
@@ -154,11 +159,21 @@ export async function createGameRunnerFromSnapshot(
   const header = readSnapshotHeader(snapshot);
   const gameMap = await loadGameMap(header.gameConfig, map);
   const game = restoreGame(snapshot, {
-    config: (gc) => new EngineConfig(gc, false, gameStart.listed),
+    config: (gc) =>
+      new EngineConfig(
+        gameStart.scenario !== undefined
+          ? { ...gc, gameType: gameStart.config.gameType }
+          : gc,
+        false,
+        gameStart.listed,
+      ),
     gameMap: gameMap.gameMap,
     miniGameMap: gameMap.miniGameMap,
     teamGameSpawnAreas: gameMap.teamGameSpawnAreas,
   });
+  if (gameStart.scenario !== undefined) {
+    assignScenarioNations(game, gameStart);
+  }
   // No init(): the snapshot already holds every execution init() adds.
   return new GameRunner(
     game,
@@ -170,6 +185,53 @@ export async function createGameRunnerFromSnapshot(
     ),
     callBack,
   );
+}
+
+/**
+ * Hands each scenario nation to its player (docs/ScenarioEditor.md,
+ * "Starting a game from a bundle"). Every assignment is checked against the
+ * restored game and the start info before any takeover, so a bad start
+ * fails whole, and the same way on every client.
+ */
+function assignScenarioNations(game: Game, gameStart: GameStartInfo): void {
+  const assignments = gameStart.scenario!.assignments;
+  const players = new Set(gameStart.players.map((p) => p.clientID));
+  const nations = new Set<string>();
+  const clients = new Set<ClientID>();
+  for (const { clientID, nationID } of assignments) {
+    const nation = game.hasPlayer(nationID) ? game.player(nationID) : null;
+    if (nation === null || nation.type() !== PlayerType.Nation) {
+      throw new Error(`scenario: no nation ${nationID}`);
+    }
+    if (!nation.playable()) {
+      throw new Error(`scenario: nation ${nationID} is not playable`);
+    }
+    if (nations.has(nationID)) {
+      throw new Error(`scenario: nation ${nationID} is assigned twice`);
+    }
+    if (!players.has(clientID)) {
+      throw new Error(`scenario: client ${clientID} is not a player`);
+    }
+    if (clients.has(clientID)) {
+      throw new Error(`scenario: client ${clientID} has two nations`);
+    }
+    nations.add(nationID);
+    clients.add(clientID);
+  }
+  // The spawn phase is over, so a player without a nation has nowhere to be.
+  if (clients.size !== players.size) {
+    throw new Error("scenario: a player has no nation");
+  }
+  // Others see the player's own name and clan tag, as in any other game.
+  for (const { clientID, nationID } of assignments) {
+    const player = gameStart.players.find((p) => p.clientID === clientID)!;
+    game.takeoverPlayer(nationID, clientID, {
+      name: player.username,
+      clanTag: player.clanTag,
+      isLobbyCreator: player.isLobbyCreator ?? false,
+      friends: player.friends ?? [],
+    });
+  }
 }
 
 export class GameRunner {
@@ -359,10 +421,22 @@ export class GameRunner {
     if (!this.game.inSpawnPhase()) {
       throw new Error("the game is already finalized");
     }
+    // In a team game every nation is on one of the players' teams; in any
+    // other, on none.
+    const teamGame = this.game.config().gameConfig().gameMode === GameMode.Team;
+    const teams = this.game.teams().filter((t) => t !== ColoredTeams.Bot);
+    for (const nation of this.game.nations()) {
+      const team = this.game.player(nation.playerInfo.id).team();
+      if (teamGame ? team === null || !teams.includes(team) : team !== null) {
+        throw new Error(
+          `${nation.playerInfo.id} is on team ${team}, not one of the game's`,
+        );
+      }
+    }
     // In the order a new game adds them: init()'s, then each spawn's, then
-    // each structure's as it's built. Every nation gets its AI, whatever
-    // the config's nations setting: they are the author's. One with no land
-    // is dead and stops on its first tick.
+    // each structure's and warship's as it's built. Every nation gets its
+    // AI, whatever the config's nations setting: they are the author's. One
+    // with no land is dead and stops on its first tick.
     this.game.addExecution(...this.execManager.nationExecutions());
     this.addRunningGameExecutions();
     for (const nation of this.game.nations()) {
@@ -373,13 +447,27 @@ export class GameRunner {
       for (const tile of player.tiles()) {
         if (spawnTile === undefined || tile < spawnTile) spawnTile = tile;
       }
-      if (spawnTile === undefined) continue;
+      // One with no land is dead, and the dead have no allies or units
+      // (see PlayerExecution's removeOnDeath); its only units are warships,
+      // as a structure stands on its nation's land.
+      if (spawnTile === undefined) {
+        player.removeAllAlliances();
+        for (const warship of player.units(UnitType.Warship)) {
+          warship.delete(false);
+        }
+        continue;
+      }
       player.setSpawnTile(spawnTile);
       this.game.stats().recordSpawnTile(player, spawnTile);
       this.game.addExecution(new PlayerExecution(player));
     }
     for (const structure of this.game.units(Structures.types)) {
       this.game.addExecution(structureExecution(structure));
+    }
+    // And every warship the one it gets when built, patrolling around its
+    // tile.
+    for (const warship of this.game.units(UnitType.Warship)) {
+      this.game.addExecution(new WarshipExecution(warship));
     }
     this.game.endSpawnPhase();
   }

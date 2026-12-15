@@ -365,6 +365,11 @@ jobs:
           claude --version
           echo "path=$(command -v claude)" >> "$GITHUB_OUTPUT"
 
+      # allow_fork_prs: since claude-code-action#2114 (2026-11-23, picked up
+      # through @v1) the action skips a merged PR from a fork unless this is
+      # "true", and the step succeeds without fixing anything. Opting in is
+      # safe for the same reason pull_request_target is: the tree is the
+      # release branch plus a commit already merged into main.
       - name: Fix the pick with Claude (primary account)
         id: claude-primary
         if: env.FIX_MODE != ''
@@ -373,6 +378,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          allow_fork_prs: "true"
           path_to_claude_code_executable: ${{ steps.install-claude.outputs.path }}
           prompt: ${{ format('{0}{1}', env.FIX_MODE == 'conflict' && env.CONFLICT_INTRO || env.CHECKS_INTRO, env.FIX_RULES) }}
           claude_args: |
@@ -388,6 +394,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          allow_fork_prs: "true"
           path_to_claude_code_executable: ${{ steps.install-claude.outputs.path }}
           prompt: ${{ format('{0}{1}', env.FIX_MODE == 'conflict' && env.CONFLICT_INTRO || env.CHECKS_INTRO, env.FIX_RULES) }}
           claude_args: |

@@ -188,7 +188,7 @@ export class DoomsdayClockPanel extends LitElement {
         ? "sd-pulse-orange"
         : "";
     const panel =
-      "w-fit flex flex-col gap-1.5 py-2 px-4 bg-gray-800/92 backdrop-blur-sm shadow-xs rounded-l-lg text-white text-sm";
+      "w-fit flex flex-col gap-1.5 py-2 px-4 hud-panel rounded-l-lg text-white text-sm";
 
     return html`
       <style>
@@ -215,6 +215,21 @@ export class DoomsdayClockPanel extends LitElement {
         }
         .sd-pulse-orange {
           animation: sd-orange 1.8s ease-in-out infinite;
+        }
+        /* Reduce motion: the edge holds steady, over the panel's own frame. */
+        :where(:root.reduce-motion) .sd-pulse-red {
+          animation: none;
+          box-shadow:
+            0 0 0 3px rgba(248, 113, 113, 0.95),
+            inset 0 0 0 1px var(--color-hud-line),
+            var(--shadow-hud-panel);
+        }
+        :where(:root.reduce-motion) .sd-pulse-orange {
+          animation: none;
+          box-shadow:
+            0 0 0 3px rgba(251, 146, 60, 0.9),
+            inset 0 0 0 1px var(--color-hud-line),
+            var(--shadow-hud-panel);
         }
       </style>
       <div class="${panel} ${edge}">

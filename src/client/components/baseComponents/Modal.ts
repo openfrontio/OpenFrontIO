@@ -1,6 +1,9 @@
 import { LitElement, PropertyValues, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { prefersReducedMotion } from "../../utilities/ReducedMotion";
+import {
+  onReducedMotionChange,
+  prefersReducedMotion,
+} from "../../utilities/ReducedMotion";
 import { translateText } from "../../Utils";
 import { documentStylesSheet } from "./SharedStyles";
 
@@ -12,6 +15,11 @@ export class OModal extends LitElement {
 
   @state() public isModalOpen = false;
 
+  // The page's motion-reduce variants look for reduce-motion on an ancestor,
+  // and <html> isn't one inside this shadow root: the <aside> carries it too.
+  @state() private reduceMotion = prefersReducedMotion();
+  private stopFollowingMotion?: () => void;
+
   @query("[data-modal-scroll]") private scrollContainer?: HTMLElement;
 
   static openCount = 0;
@@ -21,6 +29,10 @@ export class OModal extends LitElement {
 
   @property({ type: Boolean })
   public alwaysMaximized = false;
+
+  /** Reserve the scrollbar's gutter, so content doesn't shift sideways. */
+  @property({ type: Boolean })
+  public stableScrollbar = false;
 
   @property({ type: Boolean })
   public hideCloseButton = false;
@@ -34,7 +46,7 @@ export class OModal extends LitElement {
   @property({ type: String })
   public maxWidth = "";
 
-  /** A left-aligned panel with an unobscured preview of the game behind it. */
+  /** A left-aligned panel that lets pointer events pass through to the map. */
   @property({ type: Boolean })
   public sidePanel = false;
 
@@ -185,7 +197,17 @@ export class OModal extends LitElement {
     });
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    this.reduceMotion = prefersReducedMotion();
+    this.stopFollowingMotion = onReducedMotionChange(() => {
+      this.reduceMotion = prefersReducedMotion();
+    });
+  }
+
   disconnectedCallback() {
+    this.stopFollowingMotion?.();
+    this.stopFollowingMotion = undefined;
     // Ensure global counter is decremented if this modal is removed while open.
     if (this.isModalOpen && !this.inline) {
       OModal.openCount = Math.max(0, OModal.openCount - 1);
@@ -249,13 +271,13 @@ export class OModal extends LitElement {
     const backdropClass = this.inline
       ? "relative z-10 w-full h-full flex items-stretch bg-transparent"
       : this.sidePanel
-        ? "fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
+        ? "pointer-events-none fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
         : "fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center overflow-hidden";
 
     const wrapperClass = this.inline
       ? "relative flex flex-col w-full h-full m-0 max-w-full max-h-none shadow-none"
       : this.sidePanel
-        ? "relative flex flex-col w-full h-full max-w-[400px] min-w-0"
+        ? "pointer-events-auto relative flex flex-col w-full h-full max-w-[400px] min-w-0"
         : this.fitContent
           ? "relative flex flex-col w-[calc(100%-2rem)] max-h-[calc(100%-2rem)]"
           : `relative flex flex-col w-full h-full lg:w-[90%] lg:h-auto lg:min-w-[400px] lg:max-w-[900px] lg:m-8 lg:rounded-lg lg:max-h-[calc(100vh-4rem)] ${
@@ -281,12 +303,14 @@ export class OModal extends LitElement {
           this.inline ? "compact:pb-[env(safe-area-inset-bottom)]" : ""
         }`;
 
+    const dismissOnBackdrop = !this.inline && !this.sidePanel;
+
     return html`
       <aside
-        class="${backdropClass}"
-        @mousedown=${this.inline ? null : this.handleBackdropMouseDown}
-        @mouseup=${this.inline ? null : this.handleBackdropMouseUp}
-        @click=${this.inline ? null : this.handleBackdropClick}
+        class="${backdropClass} ${this.reduceMotion ? "reduce-motion" : ""}"
+        @mousedown=${dismissOnBackdrop ? this.handleBackdropMouseDown : null}
+        @mouseup=${dismissOnBackdrop ? this.handleBackdropMouseUp : null}
+        @click=${dismissOnBackdrop ? this.handleBackdropClick : null}
       >
         <div
           @click=${(e: Event) => e.stopPropagation()}
@@ -322,7 +346,7 @@ export class OModal extends LitElement {
               @scrollend=${this.handleScrollEnd}
               class="flex-1 min-h-0 overflow-y-auto outline-none ${
                 this.showScrollToTop ? "pb-16" : ""
-              }"
+              } ${this.stableScrollbar ? "[scrollbar-gutter:stable]" : ""}"
             >
               <slot></slot>
             </div>

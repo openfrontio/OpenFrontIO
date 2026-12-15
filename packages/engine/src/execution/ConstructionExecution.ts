@@ -1,5 +1,11 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
-import { Tick, UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  MAX_UPGRADE_AMOUNT,
+  Tick,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
+import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
+import { wouldNukeBreakAlliance } from "@openfront/engine-lib/execution/NukeAlliance";
 import {
   zInt,
   zPlayerRef,
@@ -61,6 +67,7 @@ export class ConstructionExecution implements Execution {
     private tile: TileRef,
     private rocketDirectionUp?: boolean,
     private amount?: number,
+    private allowBetrayal?: boolean,
   ) {}
 
   init(mg: Game, ticks: number): void {
@@ -135,6 +142,36 @@ export class ConstructionExecution implements Execution {
     this.ticksUntilComplete--;
   }
 
+  private isBulkNukeBetrayalBlocked(
+    nukeType: UnitType.AtomBomb | UnitType.HydrogenBomb,
+  ): boolean {
+    if (this.player.canBuild(nukeType, this.tile) === false) {
+      return false;
+    }
+    const loyalAllyIds = new Set(
+      this.player
+        .allies()
+        .filter((a) => !a.isTraitor() && !a.isDisconnected())
+        .map((a) => a.smallID()),
+    );
+    if (loyalAllyIds.size === 0) return false;
+    const blocked = wouldNukeBreakAlliance({
+      game: this.mg,
+      targetTile: this.tile,
+      magnitude: this.mg.config().nukeMagnitudes(nukeType),
+      allySmallIds: loyalAllyIds,
+      threshold: this.mg.config().nukeAllianceBreakThreshold(nukeType),
+    });
+    if (blocked) {
+      this.mg.addUpdate({
+        type: GameUpdateType.NukeLaunchBlocked,
+        playerID: this.player.smallID(),
+        tile: this.tile,
+      });
+    }
+    return blocked;
+  }
+
   private completeConstruction() {
     if (this.structure) {
       this.structure.setUnderConstruction(false);
@@ -144,6 +181,13 @@ export class ConstructionExecution implements Execution {
       case UnitType.AtomBomb:
       case UnitType.HydrogenBomb: {
         const count = this.amount ?? 1;
+        if (
+          count > 1 &&
+          this.allowBetrayal === false &&
+          this.isBulkNukeBetrayalBlocked(this.constructionType)
+        ) {
+          break;
+        }
         for (let i = 0; i < count; i++) {
           // NukeExecution staggers same-tick launches per silo itself.
           this.mg.addExecution(
@@ -155,13 +199,17 @@ export class ConstructionExecution implements Execution {
               -1,
               0,
               this.rocketDirectionUp,
+              false,
+              this.allowBetrayal,
             ),
           );
         }
         break;
       }
       case UnitType.MIRV:
-        this.mg.addExecution(new MirvExecution(player, this.tile));
+        this.mg.addExecution(
+          new MirvExecution(player, this.tile, this.allowBetrayal),
+        );
         break;
       case UnitType.Warship:
         this.mg.addExecution(
@@ -215,6 +263,7 @@ export class ConstructionExecution implements Execution {
       tile: this.tile,
       rocketDirectionUp: this.rocketDirectionUp,
       amount: this.amount,
+      allowBetrayal: this.allowBetrayal,
       structure: w.unitOrNull(this.structure),
       ticksUntilComplete: this.ticksUntilComplete,
     });
@@ -228,6 +277,7 @@ export class ConstructionExecution implements Execution {
     this.tile = s.tile;
     this.rocketDirectionUp = s.rocketDirectionUp;
     this.amount = s.amount;
+    this.allowBetrayal = s.allowBetrayal;
     this.structure = r.unitOrNull(s.structure);
     this.ticksUntilComplete = s.ticksUntilComplete as Tick;
   }
@@ -241,7 +291,9 @@ const ConstructionStateSchema = z.object({
   // Validated in init, so a pending execution may hold any number.
   tile: zInt(),
   rocketDirectionUp: z.boolean().optional(),
-  amount: zInt().optional(),
+  // As BuildUnitIntentSchema bounds it: a bomb build launches this many.
+  amount: zInt().min(1).max(MAX_UPGRADE_AMOUNT).optional(),
+  allowBetrayal: z.boolean().optional(),
   structure: zRef().nullable(),
   // Unset until a structure with a build time is placed.
   ticksUntilComplete: zInt().optional(),

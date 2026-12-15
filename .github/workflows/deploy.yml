@@ -23,6 +23,7 @@ on:
           - staging
           - staging2
           - falk2
+          - falk3
       target_subdomain:
         description: "Deployment Subdomain"
         required: false

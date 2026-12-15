@@ -20,8 +20,10 @@ import {
   type RenewalPushedBy,
   type UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
+import type { ResolvedCosmetic } from "./Cosmetics";
 import type { DesktopUpdateState } from "./DesktopShell";
 import { lapseNoticeDue } from "./PlayerName";
+import { PROMOTIONS_PROMPT_KEYS } from "./Promotions";
 import {
   steamGrantEndedShown,
   steamGrantEndingShown,
@@ -37,6 +39,7 @@ import {
   steamNoticeShown,
   type SteamNotice,
 } from "./SteamNotices";
+import { steamSkinDropShown, type SteamSkinDropAnswer } from "./SteamSkinDrop";
 
 /** Every boot-time interrupt, in the order they win. */
 export type BootInterrupt =
@@ -48,6 +51,8 @@ export type BootInterrupt =
   | "lapse-notice"
   | "grant-ended"
   | "gift-ending"
+  | "steam-skin-drop"
+  | "promotions-prompt"
   | "rewards"
   | "report-thanks";
 
@@ -89,6 +94,14 @@ export interface BootInterruptInputs {
   /** steamNoticeStringsReady(...), as grantStringsReady. */
   steamNoticeStringsReady: boolean;
   /**
+   * steamSkinDropDueThisLaunch(...) for an unseen drop. Before the catalog is
+   * read this only says one is owed; nextBootInterruptResolvingSkinDrop sets
+   * it from the resolved entry.
+   */
+  steamSkinDropDue: boolean;
+  /** steamSkinDropStringsReady(...), as grantStringsReady. */
+  steamSkinDropStringsReady: boolean;
+  /**
    * How many of the account's unclaimed rewards can be claimed now
    * (isRewardClaimable): held ones don't count, since on their own they'd
    * open the popup every boot with nothing to do.
@@ -110,6 +123,13 @@ export interface BootInterruptInputs {
   reportThanksDue: boolean;
   /** reportThanksStringsReady(...), as grantStringsReady. */
   reportThanksStringsReady: boolean;
+  /**
+   * promotionsPromptDue(...) (Promotions.ts) — a Steam device that has not
+   * yet been asked whether to turn store promotions off.
+   */
+  promotionsPromptDue: boolean;
+  /** promotionsPromptStringsReady(...), as grantStringsReady. */
+  promotionsPromptStringsReady: boolean;
 }
 
 /**
@@ -275,7 +295,10 @@ function entitled(status: string | undefined): boolean {
  *    are about to be charged. Marks itself shown when the lapse notice covers
  *    it, so a former grant holder with a reserved name hears it once.
  *    `gift-ending` follows it: a running grant ends within three days.
- * 7. `rewards` — money already in the account. Nothing is at risk and it
+ * 7. `steam-skin-drop` — this month's Steam exclusive skin has dropped and
+ *    the owner has not been told. Nothing is at risk, but it is time-limited
+ *    news the player wants, so it ranks above the rewards popup.
+ * 8. `rewards` — money already in the account. Nothing is at risk and it
  *    survives to the next load unchanged, so it always yields.
  *
  * 1 and 4 are mutually exclusive by state (a TEMPORARY#### rename IS a name),
@@ -323,6 +346,14 @@ export function nextBootInterrupt(
   if (inputs.giftEndingDue && inputs.giftEndingStringsReady)
     return "gift-ending";
 
+  if (inputs.steamSkinDropDue && inputs.steamSkinDropStringsReady)
+    return "steam-skin-drop";
+  // Above rewards, which re-fires every boot while anything is claimable and
+  // so would otherwise starve a once-per-device question. Below everything
+  // else: nothing is at risk, and an unasked prompt keeps for the next launch.
+  if (inputs.promotionsPromptDue && inputs.promotionsPromptStringsReady)
+    return "promotions-prompt";
+
   if (inputs.rewardCount > 0) return "rewards";
 
   // Last: a thank-you has nothing riding on it and keeps on the server until a
@@ -331,6 +362,40 @@ export function nextBootInterrupt(
     return "report-thanks";
 
   return null;
+}
+
+type ResolvedSkinDrop = { notice: string; resolved: ResolvedCosmetic };
+
+/**
+ * nextBootInterrupt for a boot that may owe the Steam skin popup. The popup
+ * needs the cosmetics catalog, so it is read only when the popup would win:
+ * a notice that outranks it never waits on that request. If the drop does not
+ * resolve, or the page stops being clean while the catalog loads, the choice
+ * is made again without it.
+ */
+export async function nextBootInterruptResolvingSkinDrop(
+  inputs: BootInterruptInputs,
+  resolveDrop: () => Promise<{
+    steamSkinDrop: ResolvedSkinDrop | null;
+    cleanHomepage: boolean;
+  }>,
+): Promise<{
+  interrupt: BootInterrupt | null;
+  steamSkinDrop: ResolvedSkinDrop | null;
+}> {
+  const interrupt = nextBootInterrupt(inputs);
+  if (interrupt !== "steam-skin-drop") {
+    return { interrupt, steamSkinDrop: null };
+  }
+  const { steamSkinDrop, cleanHomepage } = await resolveDrop();
+  return {
+    interrupt: nextBootInterrupt({
+      ...inputs,
+      cleanHomepage,
+      steamSkinDropDue: steamSkinDrop !== null,
+    }),
+    steamSkinDrop,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -579,6 +644,23 @@ export function resetReportThanksForTest(): void {
   reportThanksShownThisLaunch.clear();
 }
 
+// The promotions prompt asks a question nothing rides on, so it waits for a
+// launch with nothing else to say. Without this, a launch whose first boot went
+// to another interrupt would offer it on the next /users/@me re-read (session
+// recovery, a portal sign-in): two dialogs in one launch, which the
+// one-per-boot rule exists to prevent. Per launch, not per account: the
+// setting it asks about is per device.
+let otherInterruptShownThisLaunch = false;
+
+/** promotionsPromptDue(...), held back once another interrupt had this launch. */
+export function promotionsPromptDueThisLaunch(due: boolean): boolean {
+  return due && !otherInterruptShownThisLaunch;
+}
+
+export function resetPromotionsPromptForTest(): void {
+  otherInterruptShownThisLaunch = false;
+}
+
 /**
  * The same precondition for the report thank-you: it is marked seen on the
  * server once shown, so a key echoed back would spend it unread.
@@ -680,11 +762,20 @@ export interface BootInterruptPorts {
   /** translateText. Echoes the key back until the language files land. */
   translate(key: string, params?: Record<string, string | number>): string;
   /** Opens a confirm dialog; resolves true when the player accepts. */
-  confirm(body: string, heading: string, confirmText: string): Promise<boolean>;
+  confirm(
+    body: string,
+    heading: string,
+    confirmText: string,
+    cancelText?: string,
+  ): Promise<boolean>;
   /** Opens a close-only dialog; resolves when dismissed. */
   alert(body: string, heading: string): Promise<void>;
   /** The display name of a subscription tier id (translateCosmetic). */
   tierName(tier: string): string;
+  /** Opens the Steam skin popup; resolves with what the player chose. */
+  openSteamSkinDrop(resolved: ResolvedCosmetic): Promise<SteamSkinDropAnswer>;
+  /** Equips a cosmetic the player owns. */
+  equipCosmetic(resolved: ResolvedCosmetic): void;
   /** A tier's daily plutonium from the loaded catalog, or null if unknown. */
   dailyPlutonium?(tier: string): number | null;
   /** Sets window.location.hash. */
@@ -703,6 +794,10 @@ export interface BootInterruptPorts {
   markNoticeSeen(notice: string): void;
   /** POST /users/@me/messages/seen. Fire and forget. */
   markMessageSeen(kind: string): void;
+  /** UserSettings.markPromotionsPromptSeen. */
+  markPromotionsPromptSeen(): void;
+  /** UserSettings.setHideSaleBanners: turns store promotions off. */
+  setHidePromotions(hide: boolean): void;
   now(): number;
 }
 
@@ -711,6 +806,8 @@ export interface BootInterruptContext {
   grantStore: SteamGrantStore;
   publicId: string;
   steamNotice: SteamNotice | null;
+  /** The drop to announce, resolved against the catalog, or null. */
+  steamSkinDrop?: ResolvedSkinDrop | null;
   /** paidFactsOf(...): a paid subscription beside the grant, if any. */
   paid?: PaidFacts | null;
   /** renewalPushedOf(...). */
@@ -750,10 +847,15 @@ export async function runBootInterrupt(
   // only while a dialog is actually open: every case reaches its dialog
   // synchronously, so there is no gap between this check and the flag.
   if (dialogOpen) return;
+  if (interrupt !== null && interrupt !== "promotions-prompt") {
+    otherInterruptShownThisLaunch = true;
+  }
   await runInterrupt(interrupt, context, {
     ...ports,
     confirm: (...args) => whileDialogOpen(() => ports.confirm(...args)),
     alert: (...args) => whileDialogOpen(() => ports.alert(...args)),
+    openSteamSkinDrop: (...args) =>
+      whileDialogOpen(() => ports.openSteamSkinDrop(...args)),
   });
 }
 
@@ -964,8 +1066,34 @@ async function runInterrupt(
       }
       return;
     }
+    case "steam-skin-drop": {
+      const drop = context.steamSkinDrop;
+      if (!drop) return;
+      steamSkinDropShown(context.publicId, drop.notice);
+      const answer = await ports.openSteamSkinDrop(drop.resolved);
+      if (answer === "abandoned") return;
+      ports.markNoticeSeen(drop.notice);
+      if (answer === "claim") ports.navigate("modal=inventory");
+      else if (answer === "equip") ports.equipCosmetic(drop.resolved);
+      return;
+    }
     case "lapse-notice":
       return;
+    case "promotions-prompt": {
+      // Recorded once the player has answered, like the claim prompt: a quit,
+      // crash or update reload under the open dialog must not spend its only
+      // showing. Once per device whichever way they answer; declining (or
+      // closing) keeps promotions as they are.
+      const hide = await ports.confirm(
+        ports.translate(PROMOTIONS_PROMPT_KEYS.body),
+        ports.translate(PROMOTIONS_PROMPT_KEYS.heading),
+        ports.translate(PROMOTIONS_PROMPT_KEYS.confirm),
+        ports.translate(PROMOTIONS_PROMPT_KEYS.cancel),
+      );
+      ports.markPromotionsPromptSeen();
+      if (hide) ports.setHidePromotions(true);
+      return;
+    }
     case "rewards":
       ports.openRewards();
       return;

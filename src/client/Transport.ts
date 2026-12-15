@@ -10,6 +10,7 @@ import {
 import {
   AllPlayersStats,
   ClientID,
+  CrowdControlGameEffect,
   Intent,
   Winner,
 } from "@openfront/engine-api/Schemas";
@@ -53,13 +54,16 @@ import { isDesktopShell } from "./DesktopShell";
 import { showInGameConfirm } from "./InGameModal";
 import {
   SendKickPlayerIntentEvent,
+  SendSetLobbyMapEvent,
+  SendSetLobbyScenarioEvent,
   SendSpectateEvent,
   SendToggleGameStartTimer,
   SendUpdateGameConfigIntentEvent,
 } from "./LobbyEvents";
 import { LocalServer } from "./LocalServer";
 import { describeSocketClose } from "./SocketClose";
-import { homeHref, translateText } from "./Utils";
+import { TURNSTILE_CANCELLED_CODE, TurnstileError } from "./TurnstileToken";
+import { exitGame, translateText } from "./Utils";
 import { PlayerView } from "./view";
 
 export class PauseGameIntentEvent implements GameEvent {
@@ -142,6 +146,7 @@ export class BuildUnitIntentEvent implements GameEvent {
     public readonly tile: TileRef,
     public readonly rocketDirectionUp?: boolean,
     public readonly amount?: number,
+    public readonly allowBetrayal?: boolean,
   ) {}
 }
 
@@ -191,6 +196,14 @@ export class SendEmbargoAllIntentEvent implements GameEvent {
 
 export class SendDeleteUnitIntentEvent implements GameEvent {
   constructor(public readonly unitId: number) {}
+}
+
+export class SendCrowdControlIntentEvent implements GameEvent {
+  constructor(
+    public readonly effect: CrowdControlGameEffect,
+    public readonly durationSec?: number,
+    public readonly stop?: boolean,
+  ) {}
 }
 
 export class CancelAttackIntentEvent implements GameEvent {
@@ -280,6 +293,12 @@ export class Transport {
   // scheduleReconnect and connectRemote so nothing reopens the socket.
   private connectionRefused = false;
 
+  private retriedWithTurnstile = false;
+  private isRetryingTurnstile = false;
+  private hasBeenAdmitted = false;
+  private fallbackCreatorToken: string | undefined = undefined;
+  private turnstileRetryAbort: AbortController | null = null;
+
   // True once the server has responded to join/rejoin (via start or lobby_info),
   // proving the session is admitted and ready to accept gameplay intents.
   private isSessionReady = false;
@@ -366,6 +385,16 @@ export class Transport {
       this.onSendDeleteUnitIntent(e),
     );
 
+    this.subscribe(SendCrowdControlIntentEvent, (e) =>
+      this.sendIntent({
+        type: "crowd_control",
+        effect: e.effect,
+        seed: Math.floor(Math.random() * 0x1_0000_0000),
+        durationSec: e.durationSec,
+        stop: e.stop,
+      }),
+    );
+
     this.subscribe(SendKickPlayerIntentEvent, (e) =>
       this.onSendKickPlayerIntent(e),
     );
@@ -376,6 +405,12 @@ export class Transport {
 
     this.subscribe(SendToggleGameStartTimer, (e) =>
       this.onSendToggleGameStartTimer(e),
+    );
+    this.subscribe(SendSetLobbyScenarioEvent, (e) =>
+      this.sendIntent({ type: "set_lobby_scenario", scenario: e.scenario }),
+    );
+    this.subscribe(SendSetLobbyMapEvent, (e) =>
+      this.sendIntent({ type: "set_lobby_map", customMap: e.customMap }),
     );
     this.subscribe(SendSpectateEvent, (e) => {
       this.lobbyConfig.spectator = e.spectator;
@@ -518,6 +553,9 @@ export class Transport {
           this.zbinCtx = createGameWireContext(msg.gameStartInfo.players);
         }
         if (msg.type === "lobby_info" || msg.type === "start") {
+          this.hasBeenAdmitted = true;
+          this.fallbackCreatorToken = undefined;
+          delete this.lobbyConfig.creatorToken;
           // Admitted, so the redirect that sent us here is spent: drop the
           // source's latch so it can route this player again later. Any other
           // frame proves nothing — a full sibling sends an error frame first.
@@ -573,15 +611,98 @@ export class Transport {
           // The server ended the session (game over, kick): nothing to say
           // and nothing to retry. Latch, or the silence watchdog would open
           // a fresh socket 5s later only to be refused with "game not found".
+          this.fallbackCreatorToken = undefined;
           this.connectionRefused = true;
           this.stopPing();
+        } else if (this.shouldAttemptTurnstileFallback(event)) {
+          void this.retryWithFreshTurnstileToken(event.reason);
         } else {
+          this.fallbackCreatorToken = undefined;
           this.handleConnectionRefused(event.reason);
         }
         return;
       }
+      this.fallbackCreatorToken = undefined;
       this.scheduleReconnect();
     };
+  }
+
+  private shouldAttemptTurnstileFallback(event: CloseEvent): boolean {
+    return (
+      event.code === CloseCode.Unauthorized &&
+      (event.reason === CloseReason.TurnstilePassRequired ||
+        event.reason === CloseReason.TurnstileFailed) &&
+      !this.hasBeenAdmitted &&
+      !this.connectionRefused &&
+      this.lobbyConfig.turnstileToken === null &&
+      !this.retriedWithTurnstile &&
+      this.lobbyConfig.refreshTurnstileToken !== undefined
+    );
+  }
+
+  // Fallback for pass-mode rejections prior to admission: mint a fresh
+  // Turnstile token once and redial without surfacing a modal unless the
+  // refresh fails or the retried join is also rejected.
+  private async retryWithFreshTurnstileToken(
+    fallbackReason: string,
+  ): Promise<void> {
+    this.retriedWithTurnstile = true;
+    this.isRetryingTurnstile = true;
+    this.stopPing();
+    this.cancelReconnect();
+    this.killExistingSocket();
+
+    const refreshTurnstileToken = this.lobbyConfig.refreshTurnstileToken;
+    if (!refreshTurnstileToken) {
+      this.isRetryingTurnstile = false;
+      this.handleConnectionRefused(fallbackReason);
+      return;
+    }
+
+    const abort = new AbortController();
+    this.turnstileRetryAbort = abort;
+    try {
+      const freshToken = await refreshTurnstileToken(abort.signal);
+      if (this.turnstileRetryAbort === abort) {
+        this.turnstileRetryAbort = null;
+      }
+      this.isRetryingTurnstile = false;
+      if (this.connectionRefused || abort.signal.aborted) {
+        return;
+      }
+      if (!freshToken) {
+        this.fallbackCreatorToken = undefined;
+        this.handleConnectionRefused(fallbackReason);
+        return;
+      }
+      this.lobbyConfig.turnstileToken = freshToken;
+      if (this.fallbackCreatorToken !== undefined) {
+        this.lobbyConfig.creatorToken = this.fallbackCreatorToken;
+        this.fallbackCreatorToken = undefined;
+      }
+      this.reconnectAttempts = 0;
+      if (this.onconnect && this.onmessage) {
+        this.connectRemote(this.onconnect, this.onmessage);
+      } else {
+        this.handleConnectionRefused(fallbackReason);
+      }
+    } catch (error) {
+      if (this.turnstileRetryAbort === abort) {
+        this.turnstileRetryAbort = null;
+      }
+      this.isRetryingTurnstile = false;
+      if (
+        this.connectionRefused ||
+        abort.signal.aborted ||
+        (error instanceof TurnstileError &&
+          error.code === TURNSTILE_CANCELLED_CODE)
+      ) {
+        this.fallbackCreatorToken = undefined;
+        this.connectionRefused = true;
+        return;
+      }
+      this.handleConnectionRefused(fallbackReason);
+    }
   }
 
   // The lobby we asked for assigned us to a sibling. Getting here twice is
@@ -648,7 +769,7 @@ export class Transport {
       cancelText: translateText("common.close"),
     }).then((goHome) => {
       if (goHome) {
-        window.location.href = homeHref();
+        exitGame();
       }
     });
   }
@@ -665,7 +786,11 @@ export class Transport {
   }
 
   private scheduleReconnect() {
-    if (this.connectionRefused || this.reconnectTimeout !== null) {
+    if (
+      this.connectionRefused ||
+      this.isRetryingTurnstile ||
+      this.reconnectTimeout !== null
+    ) {
       return;
     }
     // An attempt is already in flight; let it succeed or fail on its own.
@@ -713,6 +838,12 @@ export class Transport {
     }
   }
 
+  // False once the game connection is given up for good, after which
+  // intents are dropped.
+  public acceptsIntents(): boolean {
+    return !this.connectionRefused;
+  }
+
   public turnComplete() {
     if (this.isLocal) {
       this.localServer.turnComplete();
@@ -721,16 +852,25 @@ export class Transport {
 
   async joinGame() {
     // Only the first join: the token is short-lived, and a later reconnect
-    // must not present one that has since expired.
-    const token = this.lobbyConfig.creatorToken ?? (await getPlayToken());
+    // must not present one that has since expired. Stash it in
+    // fallbackCreatorToken so an immediate pre-admission Turnstile pass
+    // fallback can still present it once.
+    const creatorToken = this.lobbyConfig.creatorToken;
     delete this.lobbyConfig.creatorToken;
+    this.fallbackCreatorToken = creatorToken;
+    const token = creatorToken ?? (await getPlayToken());
     this.sendMsg({
       type: "join",
       gameID: this.lobbyConfig.gameID,
       // Note: clientID is not sent - server assigns it based on persistentID
       username: this.lobbyConfig.playerName,
       clanTag: this.lobbyConfig.playerClanTag ?? null,
-      cosmetics: this.lobbyConfig.cosmetics,
+      cosmetics: this.lobbyConfig.anonymize
+        ? {
+            ...this.lobbyConfig.cosmetics,
+            anonymize: this.lobbyConfig.anonymize,
+          }
+        : this.lobbyConfig.cosmetics,
       turnstileToken: this.lobbyConfig.turnstileToken,
       token,
       spectator: this.lobbyConfig.spectator,
@@ -762,6 +902,10 @@ export class Transport {
     // A left game is never rejoined through this transport, whatever still
     // asks (the watchdog, a late send).
     this.connectionRefused = true;
+    this.fallbackCreatorToken = undefined;
+    this.turnstileRetryAbort?.abort();
+    this.turnstileRetryAbort = null;
+    this.isRetryingTurnstile = false;
     this.stopPing();
     this.cancelReconnect();
     if (this.socket === null) {
@@ -905,6 +1049,7 @@ export class Transport {
       tile: event.tile,
       rocketDirectionUp: event.rocketDirectionUp,
       amount: event.amount,
+      allowBetrayal: event.allowBetrayal,
     });
   }
 

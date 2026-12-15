@@ -2,6 +2,8 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
 import "./CosmeticBackground";
+import "./HomeXpBooster";
+import "./JingleJamBanner";
 import "./NavAccountMenu";
 import "./NavUtilityIcons";
 import "./NewsBox";
@@ -88,6 +90,10 @@ export class PlayPage extends LitElement {
             class="lg:hidden h-[calc(env(safe-area-inset-top)+56px)] -mb-4"
           ></div>
 
+          <!-- Jingle Jam (GOSH Charity), 1–14 Dec: full width above news and identity.
+               Hidden unless /jinglejam.json says otherwise. -->
+          <jj-banner class="block lg:col-span-full min-w-0"></jj-banner>
+
           <!-- Left column: news banner + identity row, stacked tight. -->
           <div class="flex flex-col gap-2 min-w-0">
             <!-- Off on compact screens (see styles.css), like Streaming Now. -->
@@ -109,6 +115,12 @@ export class PlayPage extends LitElement {
                 ></username-input>
               </div>
             </div>
+            <!-- XP booster: in the window's bottom-right corner on wider
+                 screens (anywhere the player drags it), its own row under the
+                 name on phones. -->
+            <home-xp-booster
+              class="block empty:hidden px-2 sm:px-0 sm:fixed sm:right-4 sm:bottom-20 sm:z-40 sm:cursor-grab sm:touch-none sm:select-none"
+            ></home-xp-booster>
           </div>
 
           <!-- Right column: Streaming Now (desktop only), stretched to the left column's
@@ -119,6 +131,12 @@ export class PlayPage extends LitElement {
         </div>
 
         <game-mode-selector></game-mode-selector>
+        <!-- The XP booster's stand-in, under Join Lobby: shown only while an
+             ad covers the corner the booster sits in. -->
+        <home-xp-booster
+          variant="column"
+          class="hidden sm:flex sm:empty:hidden justify-end"
+        ></home-xp-booster>
 
         <!-- Desktop gets the compact footer button instead. -->
         <steam-wishlist

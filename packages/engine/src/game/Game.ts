@@ -53,6 +53,12 @@ import type { ExecRecord, SnapshotWriter } from "../snapshot/SnapshotContext";
 import { RailNetwork } from "./RailNetwork";
 import { Stats } from "./Stats";
 
+/** Who a human taking over a player is, as their start info gives it. */
+export type PlayerIdentity = Pick<
+  PlayerInfo,
+  "name" | "clanTag" | "isLobbyCreator" | "friends"
+>;
+
 export interface OwnerComp {
   owner: Player;
 }
@@ -414,15 +420,18 @@ export interface Player extends PlayerLike {
     units?: readonly PlayerBuildableUnitType[],
     includeBuildPreview?: boolean,
   ): BuildableUnit[];
+  // free skips the gold check and charge, for units the game hands out.
   canBuild(
     type: UnitType,
     targetTile: TileRef,
     validTiles?: TileRef[] | null,
+    free?: boolean,
   ): TileRef | false;
   buildUnit<T extends UnitType>(
     type: T,
     spawnTile: TileRef,
     params: UnitParams<T>,
+    free?: boolean,
   ): Unit;
 
   // Returns the existing unit that can be upgraded,
@@ -445,6 +454,8 @@ export interface Player extends PlayerLike {
   // Either allied or on same team.
   isFriendly(other: Player, treatAFKFriendly?: boolean): boolean;
   team(): Team | null;
+  /** Scenario editor: puts the nation on a team, or on none. */
+  setTeam(team: Team | null): void;
   incomingAllianceRequests(): AllianceRequest[];
   outgoingAllianceRequests(): AllianceRequest[];
   alliances(): MutableAlliance[];
@@ -560,6 +571,11 @@ export interface Game extends GameLike {
   teamSpawnArea(team: Team): SpawnArea | undefined;
 
   // Alliances
+  /**
+   * Makes the two players allies from now, as an accepted request does,
+   * for the config's alliance duration. Throws if they already are.
+   */
+  createAlliance(requestor: Player, recipient: Player): MutableAlliance;
   expireAlliance(alliance: Alliance): void;
 
   // Immunity timer
@@ -624,7 +640,11 @@ export interface Game extends GameLike {
   addExecution(...exec: Execution[]): void;
   executions(): Execution[];
   removeExecution(exec: Execution): void;
-  takeoverPlayer(player: Player | PlayerID, localClientID: ClientID): void;
+  takeoverPlayer(
+    player: Player | PlayerID,
+    localClientID: ClientID,
+    identity?: PlayerIdentity,
+  ): void;
   convertHumanToNation(player: Player | PlayerID, gameID: GameID): Execution;
   clearHumanPlayer(player: Player | PlayerID): void;
   clearOtherHumans(keptPlayer: Player | PlayerID): void;
@@ -656,10 +676,11 @@ export interface Game extends GameLike {
 
   // Nations
   nations(): Nation[];
+  addNation(info: PlayerInfo, team?: Team | null): Player;
   // Scenario editor (docs/ScenarioEditor.md)
-  addNation(info: PlayerInfo): Player;
   removeNation(nation: Player): void;
   restoreNation(info: PlayerInfo): void;
+  removeAlliance(alliance: Alliance): void;
   setNationInfo(nation: Player, info: PlayerInfo): void;
   /**
    * Writes the authored terrain of the tiles and repairs the terrain around
