@@ -3235,6 +3235,7 @@
     "you": "You"
   },
   "rewards_modal": {
+    "claimed": "{count, plural, one {Reward claimed!} other {# rewards claimed!}}",
     "title": "Rewards"
   },
   "saved_games": {
