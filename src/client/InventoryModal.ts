@@ -9,7 +9,6 @@ import {
   isNukeExplosionEffect,
   ownsPlayerCard,
   Pattern,
-  Skin,
 } from "@openfront/shared/CosmeticSchemas";
 import type { TemplateResult } from "lit";
 import { html, nothing } from "lit";
@@ -25,6 +24,7 @@ import {
   cosmeticSelectionLabel,
 } from "./components/CosmeticPresentation";
 import "./components/CosmeticPreviewModal";
+import "./components/inventory/InventoryBoosters";
 import "./components/inventory/InventoryBuyDialog";
 import { cardChangeLine } from "./components/inventory/CardChangeText";
 import { CardEditor } from "./components/inventory/CardDraft";
@@ -75,7 +75,7 @@ import {
   refreshStaleCosmetics,
   resolveCosmetics,
   ResolvedCosmetic,
-  resolvedToPlayerPattern,
+  selectedPatternNameFor,
 } from "./Cosmetics";
 import { COSMETICS_CHANGED } from "./Experiments";
 import { modalRouter } from "./ModalRouter";
@@ -1503,6 +1503,13 @@ export class InventoryModal extends BaseModal {
           ></inventory-your-look>
         </div>
         <div class="min-w-0">
+          <inventory-boosters
+            .boosters=${
+              this.userMeResponse === false
+                ? undefined
+                : this.userMeResponse.player.xpBoosters
+            }
+          ></inventory-boosters>
           ${
             category === "effects"
               ? this.renderEffects()
@@ -2227,26 +2234,12 @@ export class InventoryModal extends BaseModal {
   /** Puts the item on; false when it isn't one that can be. */
   private applyEquip(resolved: ResolvedCosmetic, slot?: string): boolean {
     switch (resolved.type) {
-      case "pattern": {
-        const pattern = resolvedToPlayerPattern(resolved);
-        if (pattern === null) {
-          this.userSettings.setSelectedPatternName(undefined);
-        } else {
-          const name =
-            pattern.colorPalette?.name === undefined
-              ? pattern.name
-              : `${pattern.name}:${pattern.colorPalette.name}`;
-          this.userSettings.setSelectedPatternName(`pattern:${name}`);
-        }
-        break;
-      }
-      case "skin": {
-        const name = (resolved.cosmetic as Skin | null)?.name ?? null;
+      case "pattern":
+      case "skin":
         this.userSettings.setSelectedPatternName(
-          name === null ? undefined : `skin:${name}`,
+          selectedPatternNameFor(resolved),
         );
         break;
-      }
       case "flag":
         this.userSettings.setFlag(resolved.key);
         break;

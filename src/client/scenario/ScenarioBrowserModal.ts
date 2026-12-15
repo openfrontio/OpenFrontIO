@@ -11,6 +11,7 @@ import {
   type PlayScenarioRequest,
 } from "./BrowserPick";
 import {
+  canOpenScenarioEditor,
   canUseScenarioEditor,
   scenarioEditorHash,
 } from "./ScenarioEditorRoute";
@@ -799,6 +800,8 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private renderRemix(card: Card, button: string): TemplateResult | null {
+    // Remixing opens the editor, which only the Steam app offers.
+    if (!canOpenScenarioEditor(this.userMe)) return null;
     const version = this.remixVersion();
     if (version === null) return null;
     return html`<button

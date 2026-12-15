@@ -20,6 +20,7 @@ import { NationNukeBehavior } from "@openfront/engine/execution/nation/NationNuk
 import { NukeFund } from "@openfront/engine/execution/nation/NationUtils";
 import { NationWarshipBehavior } from "@openfront/engine/execution/nation/NationWarshipBehavior";
 import { NationExecution } from "@openfront/engine/execution/NationExecution";
+import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { SAMLauncherExecution } from "@openfront/engine/execution/SAMLauncherExecution";
 import { UpgradeStructureExecution } from "@openfront/engine/execution/UpgradeStructureExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
@@ -250,6 +251,55 @@ describe("NationNukeBehavior - maybeDestroyEnemySam", () => {
         expect(bomb.targetTile()).toBe(samTile);
       }
       expect(nation.isAlliedWith(other)).toBe(allied);
+    },
+  );
+
+  // A SAM under construction is finished by the time the bombs land
+  it.each([
+    ["finished", false, 0, 2],
+    ["under construction", true, 0, 2],
+    ["finished, during spawn immunity", false, 1000, 0],
+  ])(
+    "sends a full salvo at a SAM %s",
+    async (_, underConstruction, spawnImmunity, expectedBombs) => {
+      const game = await setup(
+        "big_plains",
+        {
+          difficulty: Difficulty.Impossible,
+          disabledUnits: [UnitType.HydrogenBomb],
+        },
+        [
+          new PlayerInfo("nation", PlayerType.Nation, null, "nation_id"),
+          new PlayerInfo("human", PlayerType.Human, null, "human_id"),
+        ],
+        undefined,
+        RealNukeRadiusConfig,
+      );
+      (game.config() as TestConfig).setSpawnImmunityDuration(spawnImmunity);
+      const nation = game.player("nation_id");
+      const human = game.player("human_id");
+      conquerRect(game, nation, 0, 0, 15, 15);
+      nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
+      nation.buildUnit(UnitType.MissileSilo, game.ref(10, 10), {});
+      nation.addGold(10_000_000n);
+      conquerRect(game, human, 130, 130, 170, 170);
+      const samTile = game.ref(150, 150);
+      human
+        .buildUnit(UnitType.SAMLauncher, samTile, {})
+        .setUnderConstruction(underConstruction);
+      nation.updateRelation(human, -100);
+      const spy = vi.spyOn(game, "addExecution");
+
+      sendNukes(game, nation);
+
+      const atomBombs = nation.units(UnitType.AtomBomb);
+      expect(atomBombs).toHaveLength(expectedBombs);
+      for (const bomb of atomBombs) expect(bomb.targetTile()).toBe(samTile);
+      // Nor launches whose bomb never spawns
+      const launches = spy.mock.calls.filter(
+        (c) => c[0] instanceof NukeExecution,
+      );
+      expect(launches).toHaveLength(expectedBombs);
     },
   );
 

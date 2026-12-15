@@ -474,8 +474,11 @@ export class CosmeticPreviewRenderer {
     this.applyCameraPreset(this.currentMode);
   }
 
-  /** Swap in user-picked colors (skin palette, or an effect's color list); keeps the camera. */
-  setPreviewColors(colors: readonly string[]): void {
+  /**
+   * Swap in user-picked colors (skin palette, or an effect's color list), and
+   * optionally other pattern data; keeps the camera.
+   */
+  setPreviewColors(colors: readonly string[], patternData?: string): void {
     if (!this.currentConfig) return;
     const attrs = this.currentConfig.effectAttributes;
     this.applyConfig(
@@ -484,7 +487,11 @@ export class CosmeticPreviewRenderer {
             ...this.currentConfig,
             effectAttributes: { ...attrs, colors: [...colors] },
           }
-        : { ...this.currentConfig, effectColors: colors },
+        : {
+            ...this.currentConfig,
+            effectColors: colors,
+            patternData: patternData ?? this.currentConfig.patternData,
+          },
       false,
     );
   }

@@ -83,9 +83,15 @@ import {
   rememberPublicId,
   userAuth,
 } from "./Auth";
+import {
+  currencyOf,
+  endFromCurrencyResult,
+  trackCheckout,
+} from "./CheckoutTracking";
 import { ClientEnv } from "./ClientEnv";
 import type { CardItemType } from "./components/card/CardItems";
 import { ensureServerList } from "./ServerList";
+import { storeItemKey } from "./StoreTracking";
 import { UserSettings } from "./UserSettings";
 
 export async function fetchPlayerById(
@@ -1469,6 +1475,38 @@ export async function purchaseWithCurrency(
   placement?: StorePlacement,
   priceCheck?: PurchasePriceCheck,
   stillWanted: () => boolean = () => true,
+  // The item's catalog key, for analytics. An effect's is
+  // `effect:<type>:<name>`, which its type and name alone don't give.
+  itemKey = `${cosmeticType}:${cosmeticName}`,
+): Promise<PurchaseWithCurrencyResult> {
+  // A palette is tracked under its pattern, as the store's cards are.
+  const end = trackCheckout({
+    item: storeItemKey(itemKey),
+    placement,
+    price: priceCheck?.expectedAmount,
+    currency: currencyOf(currencyType),
+  });
+  const result = await sendCurrencyPurchase(
+    cosmeticType,
+    cosmeticName,
+    currencyType,
+    colorPaletteName,
+    placement,
+    priceCheck,
+    stillWanted,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendCurrencyPurchase(
+  cosmeticType: "pattern" | "skin" | "flag" | "crown" | "effect" | CardItemType,
+  cosmeticName: string,
+  currencyType: "hard" | "soft",
+  colorPaletteName: string | undefined,
+  placement: StorePlacement | undefined,
+  priceCheck: PurchasePriceCheck | undefined,
+  stillWanted: () => boolean,
 ): Promise<PurchaseWithCurrencyResult> {
   try {
     // Asked once the token is in hand, as saveCardLoadout does: reading it
@@ -1615,6 +1653,29 @@ export async function purchaseColourSet(
   priceCheck?: PurchasePriceCheck,
   stillWanted: () => boolean = () => true,
 ): Promise<PurchaseColourSetResult> {
+  const end = trackCheckout({
+    item: `pattern:${patternName}`,
+    price: priceCheck?.expectedAmount,
+    currency: currencyOf(currencyType),
+  });
+  const result = await sendColourSetPurchase(
+    patternName,
+    colorPaletteNames,
+    currencyType,
+    priceCheck,
+    stillWanted,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendColourSetPurchase(
+  patternName: string,
+  colorPaletteNames: string[],
+  currencyType: "hard" | "soft",
+  priceCheck: PurchasePriceCheck | undefined,
+  stillWanted: () => boolean,
+): Promise<PurchaseColourSetResult> {
   try {
     const authorization = await getAuthHeader();
     if (!stillWanted()) return { ok: false, code: "cancelled" };
@@ -1724,6 +1785,26 @@ export async function purchaseCosmeticPack(
   packName: string,
   placement?: StorePlacement,
   priceCheck?: PurchasePriceCheck,
+): Promise<PurchaseCosmeticPackResult> {
+  const end = trackCheckout({
+    item: `cosmeticPack:${packName}`,
+    placement,
+    price: priceCheck?.expectedAmount,
+    currency: "plutonium",
+  });
+  const result = await sendCosmeticPackPurchase(
+    packName,
+    placement,
+    priceCheck,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendCosmeticPackPurchase(
+  packName: string,
+  placement: StorePlacement | undefined,
+  priceCheck: PurchasePriceCheck | undefined,
 ): Promise<PurchaseCosmeticPackResult> {
   try {
     const response = await fetch(`${getApiBase()}/shop/purchase/pack`, {

@@ -1253,3 +1253,28 @@ describe("JoinLobbyModal clan overflow spectate toggle", () => {
     ).toHaveLength(0);
   });
 });
+
+describe("JoinLobbyModal XP booster pill", () => {
+  it("uses the brand blues, with no lime", () => {
+    const modal = new JoinLobbyModal();
+    (modal as any).xpBooster = {
+      id: "a",
+      kind: "xp",
+      multiplierPermille: 2000,
+      chargesTotal: 5,
+      chargesLeft: 3,
+      state: "active",
+      source: "steam_dlc",
+      grantedAt: 0,
+      activatedAt: 1,
+    };
+    (modal as any).scheduledQueue = [];
+    (modal as any).isConnecting = false;
+    const host = document.createElement("div");
+    render((modal as any).renderXpBooster(), host);
+    const pill = host.querySelector("[data-lobby-xp-booster]")!;
+    expect(pill.className).toContain("text-aquarius");
+    expect(pill.className).toContain("border-malibu-blue/40");
+    expect(pill.className).not.toContain("lime");
+  });
+});

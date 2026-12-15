@@ -207,6 +207,8 @@ const CosmeticSchema = ItemAvailabilitySchema.extend({
   // absent means "unknown", never "no". Shown beside the artist credit in <cosmetic-info>.
   aiDisclosed: z.boolean().optional(),
   rarity: RaritySchema,
+  // Granted to Steam owners rather than sold.
+  steamExclusive: z.boolean().optional(),
 });
 
 export const PatternSchema = CosmeticSchema.extend({
@@ -215,6 +217,7 @@ export const PatternSchema = CosmeticSchema.extend({
     .object({
       name: z.string(),
       isArchived: z.boolean(),
+      steamExclusive: z.boolean().optional(),
     })
     .array()
     .optional(),

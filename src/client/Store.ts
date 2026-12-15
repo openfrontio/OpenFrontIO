@@ -1002,6 +1002,8 @@ export class StoreModal extends BaseModal {
         this.settledCatalogRequest === this.catalogRequest
       ) {
         this.cosmeticsSubTab = "patterns";
+        // Patterns is what's shown now, so a later pick of it isn't a change.
+        this.noteTab();
         return this.cosmeticsGroups("patterns");
       }
       return groups;
@@ -1281,7 +1283,18 @@ export class StoreModal extends BaseModal {
 
   protected onTabEnter(key: string): void {
     this.selectVisible(this.groupsForTab(key));
+    this.noteTab();
     this.requestUpdate();
+  }
+
+  // The tab shown, for shop_tab (see StoreTracker.tab).
+  private noteTab(): void {
+    const tab = this.activeTab;
+    if (tab === "") return;
+    this.tracker?.tab(
+      tab,
+      tab === "cosmetics" ? this.cosmeticsSubTab : undefined,
+    );
   }
 
   /**
@@ -1311,6 +1324,7 @@ export class StoreModal extends BaseModal {
   private setCosmeticsSubTab(tab: CosmeticsSubTab): void {
     this.cosmeticsSubTab = tab;
     this.selectVisible(this.cosmeticsGroups(tab));
+    this.noteTab();
     this.requestUpdate();
   }
 
@@ -3513,6 +3527,7 @@ export class StoreModal extends BaseModal {
       this.wantedSeasonTab = args.tab;
     }
     this.chooseOpeningTab(args, affiliate);
+    this.noteTab();
     if (this.wantedSeasonTab !== null) this.wantedSeasonFrom = this.activeTab;
     // Not awaited when there's nothing to wait for: the open stays
     // synchronous then.
@@ -3621,6 +3636,8 @@ export class StoreModal extends BaseModal {
       if (wantsLeaving && this.activeTab === "cosmetics") {
         this.setActiveTab(this.featuredVisible ? "featured" : "packs");
       }
+      // Patterns is what's shown now, so a later pick of it isn't a change.
+      this.noteTab();
     }
   }
 
@@ -3707,7 +3724,7 @@ export class StoreModal extends BaseModal {
   protected onClose(): void {
     this.openSource = null;
     this.openCounted = false;
-    this.tracker?.flush();
+    this.tracker?.close();
     // The store hides rather than disconnects: stop the flash card's exposure
     // clock now, before the observer reports it hidden. Reopening re-observes.
     const flash = this.querySelector(FLASH_EXPOSURE_SELECTOR);

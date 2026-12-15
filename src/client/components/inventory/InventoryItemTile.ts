@@ -14,6 +14,7 @@ import "../CosmeticPreview";
 import "../CosmeticPreviewBubble";
 import { formatCurrencyAmount } from "../CurrencyDisplay";
 import "../PlutoniumIcon";
+import { steamExclusiveBand } from "../SteamExclusiveBand";
 import { type ItemState, unlockLabel } from "./ItemState";
 
 /** The props a tile takes, for both Inventory tabs (the Player card tab
@@ -420,12 +421,13 @@ export class InventoryItemTile
         @click=${() => this.onActivate?.(active)}
       >
         <div
-          class="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg bg-black/30 p-1"
+          class="@container relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg bg-black/30 p-1"
         >
           ${
             this.artwork ??
             html`<cosmetic-preview .resolved=${active}></cosmetic-preview>`
           }
+          ${steamExclusiveBand(active)}
         </div>
         <span
           data-tile-rarity
