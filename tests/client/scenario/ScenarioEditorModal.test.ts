@@ -525,6 +525,31 @@ describe("the scenario editor modal's draft rename and delete", () => {
     );
   });
 
+  it("offers no Open while a rename saves, even after reopening", async () => {
+    let finish: (renamed: never) => void = () => {};
+    api.renameScenarioDraft.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    const input = await typeNewName(el, "Renamed");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await vi.waitFor(() => expect(api.renameScenarioDraft).toHaveBeenCalled());
+    el.close();
+    el.open();
+    const open = () =>
+      el.querySelector<HTMLButtonElement>('[data-draft="Draft123"] button')!;
+    await vi.waitFor(() => expect(open()).not.toBeNull());
+    // Opening now would let the editor save the old name over the rename.
+    expect(open().disabled).toBe(true);
+
+    finish({ id: "Draft123", name: "Renamed" } as never);
+    await vi.waitFor(() => expect(open().disabled).toBe(false));
+  });
+
   it("renames and deletes a draft kept in this browser", async () => {
     local.load.mockResolvedValue(newScenarioDocument("Local", 100, 100));
     const el = await mountWith([], [{ id: "loc-1", name: "Local" }]);
