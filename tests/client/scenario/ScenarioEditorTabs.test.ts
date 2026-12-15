@@ -514,24 +514,23 @@ describe("the scenario editor's tabs", () => {
     const south = doc.owners[tile(60, 10)];
     expect(south).not.toBe(0);
 
-    // Dragged from inside, it moves 55 rows down, onto the water.
+    // Dragged from inside, its terrain is copied 55 rows down, onto the
+    // water, and the box follows the copy. The territory isn't copied.
     drag(65.5, 15.5, 65.5, 70.5);
     expect(box()).toMatchObject({ left: "60px", top: "65px" });
     expect(doc.terrain[tile(60, 65)]).toBe(land(0));
-    expect(doc.owners[tile(69, 74)]).toBe(south);
-    expect(doc.terrain[tile(60, 10)]).toBe(WATER);
-    expect(doc.owners[tile(60, 10)]).toBe(0);
-    // Everything around it stays.
-    expect(doc.terrain[tile(59, 10)]).toBe(land(0));
-    expect(doc.owners[tile(70, 19)]).toBe(south);
+    expect(doc.terrain[tile(69, 74)]).toBe(land(0));
+    expect(doc.owners[tile(69, 74)]).toBe(0);
+    // The original stays.
+    expect(doc.terrain[tile(60, 10)]).toBe(land(0));
+    expect(doc.owners[tile(60, 10)]).toBe(south);
 
     // One undo step, which clears the selection: its box no longer holds
-    // what it moved.
+    // what it copied.
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
     );
     expect(doc.terrain[tile(60, 65)]).toBe(WATER);
-    expect(doc.owners[tile(60, 10)]).toBe(south);
     editor.placeSelection(canvas);
     expect(box().display).toBe("none");
 

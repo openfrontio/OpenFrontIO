@@ -126,11 +126,11 @@ import {
 } from "./ScenarioStart";
 import {
   clipRect,
+  copySelection,
   inRect,
-  moveSelection,
   rectBetween,
   type TileRect,
-} from "./SelectionMove";
+} from "./SelectionCopy";
 import {
   type BrushStroke,
   TerrainStroke,
@@ -391,9 +391,9 @@ export class ScenarioEditor extends LitElement {
   /** The select tool's box; null when nothing is selected. */
   private selection: TileRect | null = null;
   /**
-   * The select tool's drag: drawing a box, or moving the selection. Nothing
-   * changes until it lifts; a press that doesn't move past the slop is a
-   * click, which clears the selection.
+   * The select tool's drag: drawing a box, or dragging the selection to copy
+   * its terrain (`move`). Nothing changes until it lifts; a press that
+   * doesn't move past the slop is a click, which clears the selection.
    */
   private selectDrag: {
     pointerId: number;
@@ -1563,8 +1563,8 @@ export class ScenarioEditor extends LitElement {
   }
 
   /**
-   * The select tool's release: a drawn box becomes the selection, a moved
-   * one moves what it holds as one undo step, and a click clears it.
+   * The select tool's release: a drawn box becomes the selection, a dragged
+   * one copies its terrain there as one undo step, and a click clears it.
    */
   private endSelectDrag(): void {
     const drag = this.selectDrag;
@@ -1584,13 +1584,13 @@ export class ScenarioEditor extends LitElement {
         doc.height,
       );
     } else if (this.selection !== null) {
-      this.moveSelected(to.x - from.x, to.y - from.y);
+      this.copySelected(to.x - from.x, to.y - from.y);
     }
     this.requestUpdate();
   }
 
-  /** Moves what the selection holds, and the selection with it. */
-  private moveSelected(dx: number, dy: number): void {
+  /** Copies the selection's terrain, and moves the selection onto the copy. */
+  private copySelected(dx: number, dy: number): void {
     const editor = this.editor;
     const selection = this.selection;
     // As applyEdit: no edit while a test play starts.
@@ -1604,7 +1604,7 @@ export class ScenarioEditor extends LitElement {
     }
     this.endStroke();
     this.settingsRemoved = null;
-    if (moveSelection(editor, selection, dx, dy)) this.saveDraft();
+    if (copySelection(editor, selection, dx, dy)) this.saveDraft();
     this.selection = clipRect(
       { ...selection, x: selection.x + dx, y: selection.y + dy },
       editor.doc.width,
@@ -1751,7 +1751,7 @@ export class ScenarioEditor extends LitElement {
 
   /**
    * Outlines the selection, or the box being drawn, or where the selection
-   * is being moved to.
+   * is being dragged to.
    */
   private placeSelection(canvas: HTMLCanvasElement): void {
     const el = this.selectionBox;

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * The select tool (docs/ScenarioEditor.md, "Select and move"): the box a
- * drag draws, and moving everything in it as one undo step.
+ * The select tool (docs/ScenarioEditor.md, "Select and copy"): the box a
+ * drag draws, and copying its terrain elsewhere as one undo step.
  */
 
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
@@ -18,9 +18,9 @@ import {
   WATER,
 } from "../../../src/client/scenario/ScenarioDocument";
 import {
-  moveSelection,
+  copySelection,
   rectBetween,
-} from "../../../src/client/scenario/SelectionMove";
+} from "../../../src/client/scenario/SelectionCopy";
 
 const W = 100;
 const H = 100;
@@ -144,47 +144,75 @@ describe("rectBetween", () => {
   });
 });
 
-describe("moveSelection", () => {
-  test("moves land, territory, structures, warships and spawns", () => {
+describe("copySelection", () => {
+  test("copies the terrain, and the original stays", () => {
     const { doc, editor } = islands();
     const before = copy(doc);
-    expect(moveSelection(editor, BOX, -10, 0)).toBe(true);
+    expect(copySelection(editor, BOX, 40, 0)).toBe(true);
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const island = x >= 10 && x < 20 && y >= 20 && y < 30;
-        expect(doc.terrain[tile(x, y)]).toBe(island ? land(5) : WATER);
-        expect(doc.owners[tile(x, y)]).toBe(island ? 1 : 0);
+        const copied = x >= 60 && x < 70 && y >= 20 && y < 30;
+        const expected = copied ? land(5) : before.terrain[tile(x, y)];
+        expect(doc.terrain[tile(x, y)]).toBe(expected);
       }
     }
-    expect(doc.structures).toEqual(
-      expect.arrayContaining([
-        {
-          type: UnitType.City,
-          tile: tile(15, 25),
-          nation: "AAAAAAAA",
-          level: 2,
-        },
-        {
-          type: UnitType.Port,
-          tile: tile(10, 22),
-          nation: "AAAAAAAA",
-          level: 1,
-        },
-      ]),
-    );
-    // BBBB's island was under the destination, and is water now.
-    expect(doc.structures).toHaveLength(2);
-    expect(doc.warships).toEqual([{ nation: "AAAAAAAA", tile: tile(7, 25) }]);
-    expect(doc.mapNations[0].spawn).toBe(tile(14, 24));
-    // Nations themselves stay.
+    // Territory, structures, warships and spawns aren't copied.
+    expect(doc.owners).toEqual(before.owners);
+    expect(doc.structures).toEqual(before.structures);
+    expect(doc.warships).toEqual(before.warships);
+    expect(doc.mapNations).toEqual(before.mapNations);
     expect(doc.nations).toEqual(before.nations);
   });
 
-  test("is one undo step, and redo moves it again", () => {
+  test("reads the box before writing, when the copy overlaps it", () => {
+    const { doc, editor } = islands();
+    const row = rect(0, 50, 10, 1);
+    editor.apply({
+      type: "set_terrain",
+      tiles: row,
+      terrain: row.map((_, i) => land(i)),
+    });
+    editor.commit();
+    copySelection(editor, { x: 0, y: 50, width: 10, height: 1 }, 3, 0);
+    const got = rect(0, 50, 13, 1).map((t) => doc.terrain[t]);
+    expect(got).toEqual([0, 1, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(land));
+  });
+
+  test("a tile it turns to water loses what was on it", () => {
+    const { doc, editor } = islands();
+    // Open water over AAAA's island.
+    copySelection(editor, { x: 50, y: 50, width: 10, height: 10 }, -30, -30);
+    for (const t of rect(20, 20, 10, 10)) {
+      expect(doc.terrain[t]).toBe(WATER);
+      expect(doc.owners[t]).toBe(0);
+    }
+    expect(doc.structures).toEqual([
+      { type: UnitType.City, tile: tile(6, 16), nation: "BBBBBBBB", level: 1 },
+    ]);
+    expect(doc.mapNations[0].spawn).toBeNull();
+    // The warship was on water, which stays water.
+    expect(doc.warships).toEqual([{ nation: "AAAAAAAA", tile: tile(17, 25) }]);
+  });
+
+  test("land over land keeps the owner and structures", () => {
+    const { doc, editor } = islands();
+    // BBBB's high tile onto AAAA's city.
+    copySelection(editor, { x: 6, y: 16, width: 1, height: 1 }, 19, 9);
+    expect(doc.terrain[tile(25, 25)]).toBe(land(9));
+    expect(doc.owners[tile(25, 25)]).toBe(1);
+    expect(doc.structures).toContainEqual({
+      type: UnitType.City,
+      tile: tile(25, 25),
+      nation: "AAAAAAAA",
+      level: 2,
+    });
+  });
+
+  test("is one undo step, and redo copies it again", () => {
     const { doc, editor } = islands();
     const before = copy(doc);
-    moveSelection(editor, BOX, -10, 3);
+    copySelection(editor, BOX, -10, 3);
     const after = copy(doc);
     editor.undo();
     expect(doc).toEqual(before);
@@ -192,42 +220,31 @@ describe("moveSelection", () => {
     expect(doc).toEqual(after);
   });
 
-  test("loses what moves off the map", () => {
+  test("loses what lands off the map", () => {
     const { doc, editor } = islands();
-    moveSelection(editor, BOX, -20, 0);
-    // The island lands at x 0..9; the warship, at x -3, is gone.
+    copySelection(editor, BOX, -20, 0);
+    // The copy lands at x 0..9, and the original stays at 20..29.
     expect(doc.terrain[tile(0, 20)]).toBe(land(5));
     expect(doc.terrain[tile(9, 29)]).toBe(land(5));
     expect(doc.terrain[tile(10, 20)]).toBe(WATER);
-    expect(doc.warships).toEqual([]);
-    // The port's shore was off the map's edge: a tile there isn't water.
-    expect(doc.structures).toEqual([
-      { type: UnitType.City, tile: tile(5, 25), nation: "AAAAAAAA", level: 2 },
-    ]);
+    expect(doc.terrain[tile(20, 20)]).toBe(land(5));
+    expect(doc.terrain[tile(29, 29)]).toBe(land(5));
   });
 
-  test("drops a port the move leaves with no shore", () => {
-    const { doc, editor } = islands();
-    // Land just west of where the port's coast lands, outside the box.
-    editor.apply(landAt(rect(5, 20, 5, 10)));
-    editor.commit();
-    moveSelection(editor, { x: 20, y: 20, width: 10, height: 10 }, -10, 0);
-    expect(doc.terrain[tile(9, 22)]).toBe(land(5));
-    expect(doc.structures.filter((s) => s.nation === "AAAAAAAA")).toEqual([
-      { type: UnitType.City, tile: tile(15, 25), nation: "AAAAAAAA", level: 2 },
-    ]);
-  });
-
-  test("does nothing for no move or a box off the map", () => {
+  test("does nothing when no tile would change", () => {
     const { doc, editor } = islands();
     const before = copy(doc);
-    expect(moveSelection(editor, BOX, 0, 0)).toBe(false);
+    expect(copySelection(editor, BOX, 0, 0)).toBe(false);
     expect(
-      moveSelection(editor, { x: W, y: 0, width: 5, height: 5 }, -3, 0),
+      copySelection(editor, { x: W, y: 0, width: 5, height: 5 }, -3, 0),
     ).toBe(false);
-    // A box of open water moved over open water changes nothing.
+    expect(copySelection(editor, BOX, W, 0)).toBe(false);
+    // Open water onto open water, and the island's land onto itself.
     expect(
-      moveSelection(editor, { x: 60, y: 60, width: 5, height: 5 }, 3, 3),
+      copySelection(editor, { x: 60, y: 60, width: 5, height: 5 }, 3, 3),
+    ).toBe(false);
+    expect(
+      copySelection(editor, { x: 20, y: 20, width: 5, height: 10 }, 5, 0),
     ).toBe(false);
     expect(doc).toEqual(before);
   });

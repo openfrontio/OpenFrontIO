@@ -298,7 +298,7 @@ with any tool, and a drag with the units tool or on the Terrain tab's
 Nations moves it too.
 
 - **Terrain**: the terrain brush, with the map's width and height, Select
-  (see "Select and move"), and Nations, which lists the map's nations (`mapNations`) and edits the picked
+  (see "Select and copy"), and Nations, which lists the map's nations (`mapNations`) and edits the picked
   one's name and flag or removes it. Add nation adds one named "Nation n"
   with no flag and no spawn, and picks it. The picked one's Set spawn
   button makes its marker follow the pointer until a click on land puts its
@@ -474,30 +474,23 @@ scenario may be a small duel. A side of 100 still gives a 16x map 25 tiles
 across. Stock maps with a side over 5000 cannot be a scenario's starting
 map.
 
-### Select and move
+### Select and copy
 
-The Terrain tab's Select tool moves part of the map, so an author can shift
-a coastline or an island without painting it again (`SelectionMove.ts`). A
-drag draws a box of tiles, clipped to the map. A drag that starts inside
-the box moves everything in it by whole tiles: terrain, territory,
-structures, warships and map nations' spawns. The box is outlined at the
-new place while dragging, nothing changes until the release, and the box
-then follows what it moved. A click, Escape, another tool, the other tab,
+The Terrain tab's Select tool copies part of the map's terrain elsewhere, so
+an author can duplicate a coastline or an island without painting it again
+(`SelectionCopy.ts`). A drag draws a box of tiles, clipped to the map. A
+drag that starts inside the box copies its terrain (land, water, impassable
+and elevation) by whole tiles; the original stays. The box is outlined at
+the new place while dragging, nothing changes until the release, and the
+box then follows the copy. A click, Escape, another tool, the other tab,
 undo or redo clears it.
 
-A move is one undo step, made of the document's usual edits
-(`moveSelection`):
-
-- What was under the box and where it lands is cleared: owners (which takes
-  their structures), warships and spawns.
-- Each tile where the box lands takes the terrain from where it was; a tile
-  the box leaves and doesn't land on becomes water. Only tiles whose byte
-  changes are sent, as one `set_terrain`.
-- Owners, spawns, structures and warships go to their new tiles.
-
-What lands off the map is lost. A port is placed only if it still has a
-shore: the water that made it one may have been outside the box. The
-scenario's nations and their settings don't change.
+A copy is one undo step, a single `set_terrain` of the tiles whose byte
+changes (`copySelection`). The source is read before anything is written,
+so a copy that overlaps its source is right. Territory, structures,
+warships and spawns are not copied and stay where they are: a tile the copy
+turns from land to water or back loses them, as under the terrain brush.
+What lands off the map is lost.
 
 ## Engine changes
 
