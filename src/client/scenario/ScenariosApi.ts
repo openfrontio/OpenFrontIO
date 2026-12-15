@@ -58,6 +58,9 @@ export const OwnScenarioSchema = z.object({
   createdAt: z.string(),
   documentSizeBytes: z.number().nullable(),
   documentUpdatedAt: z.string().nullable(),
+  /** Players' votes; absent from older APIs. */
+  upvotes: z.int().optional(),
+  downvotes: z.int().optional(),
 });
 export type OwnScenario = z.infer<typeof OwnScenarioSchema>;
 
@@ -106,6 +109,9 @@ const PublishedScenarioSchema = z.object({
   playableNations: z.int().nullable().optional(),
   /** Signed-in players who have played it. */
   players: z.int().optional(),
+  /** Players' votes. */
+  upvotes: z.int().optional(),
+  downvotes: z.int().optional(),
 });
 export type PublishedScenario = z.infer<typeof PublishedScenarioSchema>;
 
@@ -120,6 +126,9 @@ const ScenarioDetailSchema = z.object({
   description: z.string(),
   createdAt: z.string(),
   versions: z.array(ScenarioVersionSchema).min(1),
+  /** Players' votes; absent from older APIs. */
+  upvotes: z.int().optional(),
+  downvotes: z.int().optional(),
   /** The version it was remixed from, while that one is public. */
   remixedFrom: z
     .object({ id: ID, version: z.int().positive(), name: z.string() })
@@ -127,6 +136,33 @@ const ScenarioDetailSchema = z.object({
     .optional(),
 });
 export type ScenarioDetail = z.infer<typeof ScenarioDetailSchema>;
+
+/** A player's vote on a scenario; null when they haven't voted. */
+export type ScenarioVote = "up" | "down" | null;
+const VoteSchema = z.enum(["up", "down"]).nullable();
+const MyVoteResponseSchema = z.object({ vote: VoteSchema });
+const VoteResultSchema = z.object({
+  vote: VoteSchema,
+  upvotes: z.int(),
+  downvotes: z.int(),
+});
+export type ScenarioVoteResult = z.infer<typeof VoteResultSchema>;
+
+/** How many votes a scenario needs before its rating shows. */
+export const MIN_RATING_VOTES = 5;
+
+/**
+ * The share of votes that are upvotes, as a whole percent; null below
+ * MIN_RATING_VOTES, when a few votes would say little.
+ */
+export function ratingPercent(
+  upvotes: number,
+  downvotes: number,
+): number | null {
+  const votes = upvotes + downvotes;
+  if (votes < MIN_RATING_VOTES) return null;
+  return Math.round((100 * upvotes) / votes);
+}
 
 /**
  * The largest gzipped bundle a client downloads: what the API takes on
@@ -230,8 +266,11 @@ export interface ScenarioListQuery {
   kind?: "map";
   /** Part of the name, case-insensitive; 1-64 characters once trimmed. */
   search?: string;
-  /** "played": the most played first. Default: the newest first. */
-  sort?: "played";
+  /**
+   * "played": the most played first. "rated": the best rated first, with
+   * few votes counting for less. Default: the newest first.
+   */
+  sort?: "played" | "rated";
   /** The latest version's nations. */
   minNations?: number;
   maxNations?: number;
@@ -630,6 +669,48 @@ export async function reportScenario(
     return await errorFor(res);
   } catch (err) {
     console.warn("reportScenario: request failed", err);
+    return "request_failed";
+  }
+}
+
+/** The caller's vote on a published scenario. */
+export async function getMyScenarioVote(
+  id: string,
+): Promise<ScenarioVote | ScenarioApiError> {
+  try {
+    const res = await authedFetch(`${path(id)}/vote`);
+    const body = await parse(res, MyVoteResponseSchema);
+    return typeof body === "string" ? body : body.vote;
+  } catch (err) {
+    console.warn("getMyScenarioVote: request failed", err);
+    return "request_failed";
+  }
+}
+
+/**
+ * Sets the caller's vote on a published scenario, or takes it back with
+ * null. Answers with the scenario's counts after it.
+ */
+export async function voteOnScenario(
+  id: string,
+  vote: ScenarioVote,
+): Promise<ScenarioVoteResult | "own_scenario" | ScenarioApiError> {
+  try {
+    const res = await authedFetch(`${path(id)}/vote`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vote }),
+    });
+    if (res.status === 403) {
+      const body = (await res.json().catch(() => null)) as {
+        reason?: unknown;
+      } | null;
+      if (body?.reason === "own_scenario") return "own_scenario";
+      return "request_failed";
+    }
+    return await parse(res, VoteResultSchema);
+  } catch (err) {
+    console.warn("voteOnScenario: request failed", err);
     return "request_failed";
   }
 }

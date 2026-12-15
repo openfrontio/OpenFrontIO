@@ -32,6 +32,7 @@ import {
   deleteScenario,
   downloadScenarioBundle,
   downloadVersionDocument,
+  getMyScenarioVote,
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
@@ -39,11 +40,13 @@ import {
   MAX_BUNDLE_DOWNLOAD_BYTES,
   moveDraftToAccount,
   publishScenarioVersion,
+  ratingPercent,
   renameScenarioDraft,
   reportScenario,
   saveScenarioDocument,
   ScenarioSaver,
   uploadVersionDocument,
+  voteOnScenario,
 } from "../../../src/client/scenario/ScenariosApi";
 
 const SCENARIO = {
@@ -728,6 +731,82 @@ describe("ScenariosApi", () => {
       await expect(reportScenario(SCENARIO.id, "spam")).resolves.toBe(
         "request_failed",
       );
+    });
+  });
+
+  describe("voting on a scenario", () => {
+    it("puts the vote with the session and answers with the counts", async () => {
+      fetchMock.mockResolvedValue(
+        json({ vote: "up", upvotes: 4, downvotes: 1 }),
+      );
+      await expect(voteOnScenario(SCENARIO.id, "up")).resolves.toEqual({
+        vote: "up",
+        upvotes: 4,
+        downvotes: 1,
+      });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/vote`);
+      expect(init.method).toBe("PUT");
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+      expect(JSON.parse(init.body)).toEqual({ vote: "up" });
+    });
+
+    it("takes a vote back with null", async () => {
+      fetchMock.mockResolvedValue(
+        json({ vote: null, upvotes: 3, downvotes: 1 }),
+      );
+      await expect(voteOnScenario(SCENARIO.id, null)).resolves.toMatchObject({
+        vote: null,
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        vote: null,
+      });
+    });
+
+    it.each([
+      [{ reason: "own_scenario" }, 403, "own_scenario"],
+      [{ reason: "something else" }, 403, "request_failed"],
+      [{ reason: "Unauthorized" }, 401, "unauthorized"],
+      [{ reason: "Unknown scenario" }, 404, "not_found"],
+      [{ vote: "sideways" }, 200, "request_failed"],
+    ])("maps %j (%i) to %s", async (body, status, expected) => {
+      fetchMock.mockResolvedValue(json(body, status));
+      await expect(voteOnScenario(SCENARIO.id, "down")).resolves.toBe(expected);
+    });
+
+    it("reports no answer as request_failed", async () => {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(voteOnScenario(SCENARIO.id, "up")).resolves.toBe(
+        "request_failed",
+      );
+    });
+
+    it("gets the caller's own vote with the session", async () => {
+      fetchMock.mockResolvedValue(json({ vote: "down" }));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBe("down");
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/vote`);
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+
+      fetchMock.mockResolvedValue(json({ vote: null }));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBeNull();
+      fetchMock.mockResolvedValue(json({ reason: "Unauthorized" }, 401));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBe(
+        "unauthorized",
+      );
+    });
+  });
+
+  describe("rating", () => {
+    it("is the upvote share once there are enough votes", () => {
+      expect(ratingPercent(4, 0)).toBeNull();
+      expect(ratingPercent(2, 2)).toBeNull();
+      expect(ratingPercent(5, 0)).toBe(100);
+      expect(ratingPercent(0, 5)).toBe(0);
+      expect(ratingPercent(2, 1 + 2)).toBe(40);
+      expect(ratingPercent(2, 1)).toBeNull();
+      expect(ratingPercent(47, 3)).toBe(94);
+      expect(ratingPercent(1, 5)).toBe(17);
     });
   });
 
