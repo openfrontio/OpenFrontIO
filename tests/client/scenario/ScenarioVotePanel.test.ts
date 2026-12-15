@@ -149,10 +149,19 @@ describe("the scenario vote panel", () => {
   it("shows the stored vote when a vote's answer is lost", async () => {
     const el = await mount("scenario", { vote: null });
     api.voteOnScenario.mockResolvedValue("request_failed");
-    api.getMyScenarioVote.mockResolvedValue("up");
+    let answer!: (v: string) => void;
+    api.getMyScenarioVote.mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
     thumb(el, "up").click();
-    await vi.waitFor(() => expect(pressed(el)).toEqual(["up"]));
-    expect(el.querySelector("[data-vote-result]")).not.toBeNull();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-vote-result]")).not.toBeNull(),
+    );
+    // Held until the stored vote is read, so a press can't race it.
+    expect(thumb(el, "down").disabled).toBe(true);
+    answer("up");
+    await vi.waitFor(() => expect(thumb(el, "down").disabled).toBe(false));
+    expect(pressed(el)).toEqual(["up"]);
   });
 
   it("says why a vote failed, keeping the vote shown", async () => {

@@ -65,7 +65,6 @@ export class ScenarioVotePanel extends LitElement {
     this.result = null;
     const result = await voteOnScenario(scenario.id, next);
     if (this.scenario !== scenario) return;
-    this.sending = false;
     if (typeof result === "string") {
       this.result =
         result === "own_scenario"
@@ -74,16 +73,17 @@ export class ScenarioVotePanel extends LitElement {
             ? "sign_in"
             : "failed";
       // The vote may have been stored though its answer was lost: show what's
-      // stored, so the next press sends the right thing.
+      // stored, so the next press sends the right thing. The thumbs stay held
+      // until then, so this can't overwrite a later vote.
       if (this.result === "failed") {
         const stored = await getMyScenarioVote(scenario.id);
-        if (this.scenario === scenario && isVote(stored)) {
-          this.myVote = stored;
-        }
+        if (this.scenario !== scenario) return;
+        if (isVote(stored)) this.myVote = stored;
       }
-      return;
+    } else {
+      this.myVote = result.vote;
     }
-    this.myVote = result.vote;
+    this.sending = false;
   }
 
   render() {
