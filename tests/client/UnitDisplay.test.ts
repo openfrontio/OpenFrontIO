@@ -1150,6 +1150,150 @@ describe("mobile UnitDisplay layout", () => {
     }
   });
 
+  test("draws again on a tick only when something it shows changed", async () => {
+    const { display } = makeDisplay();
+    const me = { gold: 1000n, cities: 0 };
+    const player = {
+      gold: () => me.gold,
+      isAlive: () => true,
+      units: () => [],
+      totalUnitLevels: (type: UnitType) =>
+        type === UnitType.City ? me.cities : 0,
+      buildables: async () =>
+        BuildMenus.types.map((type) => ({ type, cost: 5000n })),
+    };
+    display.game = { ...display.game, myPlayer: () => player } as any;
+    const render = vi.spyOn(display, "render");
+    const tick = async () => {
+      render.mockClear();
+      display.tick();
+      // The costs come back from the worker after the tick.
+      await Promise.resolve();
+      await display.updateComplete;
+      return render.mock.calls.length;
+    };
+    try {
+      await display.updateComplete;
+      // Nothing changed since the bar was first drawn.
+      expect(await tick()).toBe(0);
+      // The costs that came back make every unit too dear.
+      expect(await tick()).toBe(1);
+      expect(await tick()).toBe(0);
+
+      me.gold = 1500n;
+      expect(await tick()).toBe(0);
+      me.gold = 6000n;
+      expect(await tick()).toBe(1);
+      me.cities = 1;
+      expect(await tick()).toBe(1);
+      expect(await tick()).toBe(0);
+
+      // An open tooltip shows the live cost: it draws on every tick.
+      const city = display.querySelector('[data-unit="city"]')!;
+      city.dispatchEvent(new MouseEvent("mouseenter"));
+      await display.updateComplete;
+      expect(await tick()).toBe(1);
+      expect(await tick()).toBe(1);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("a unit let go between two ticks is drawn let go at the next", async () => {
+    const { display } = makeDisplay();
+    const player = {
+      gold: () => 1000n,
+      isAlive: () => true,
+      units: () => [],
+      totalUnitLevels: () => 0,
+      buildables: async () => [],
+    };
+    display.game = { ...display.game, myPlayer: () => player } as any;
+    const selected = () =>
+      display
+        .querySelector('[data-unit="city"] [role="button"]')
+        ?.getAttribute("aria-pressed");
+    try {
+      await display.updateComplete;
+      display.tick();
+      await display.updateComplete;
+      // Picked, and drawn picked, between ticks (as a tap does).
+      display.uiState.ghostStructure = UnitType.City;
+      display.requestUpdate();
+      await display.updateComplete;
+      expect(selected()).toBe("true");
+      // Escape lets it go without telling the bar.
+      display.uiState.ghostStructure = null;
+      display.tick();
+      await display.updateComplete;
+      expect(selected()).toBe("false");
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("an open tooltip follows its tile when the bar scrolls", async () => {
+    const { display } = makeDisplay();
+    try {
+      await display.updateComplete;
+      display
+        .querySelector('[data-unit="city"]')!
+        .dispatchEvent(new MouseEvent("mouseenter"));
+      await display.updateComplete;
+      const render = vi.spyOn(display, "render");
+      display
+        .querySelector(".unit-display-scroll")!
+        .dispatchEvent(new Event("scroll"));
+      await display.updateComplete;
+      expect(render).toHaveBeenCalledTimes(1);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("does not measure the bar when it draws again", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+      frames.push(run);
+      return frames.length;
+    });
+    const { display } = makeDisplay();
+    try {
+      await display.updateComplete;
+      // The first draw is measured at the next frame.
+      frames.splice(0).forEach((run) => run(0));
+      const scroller = display.querySelector(
+        ".unit-display-scroll",
+      ) as HTMLElement;
+      const read = vi.fn(() => 200);
+      for (const name of ["scrollLeft", "scrollWidth", "clientWidth"]) {
+        Object.defineProperty(scroller, name, {
+          get: read,
+          configurable: true,
+        });
+      }
+
+      // The bar draws again: nothing is measured before or during it, only
+      // at the next frame, once, however many renders came first.
+      display.requestUpdate();
+      await display.updateComplete;
+      display.requestUpdate();
+      await display.updateComplete;
+      expect(read).not.toHaveBeenCalled();
+      expect(frames).toHaveLength(1);
+      frames[0](0);
+      expect(read).toHaveBeenCalled();
+
+      // It scrolled: measured at once.
+      read.mockClear();
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(read).toHaveBeenCalled();
+    } finally {
+      display.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("tapping the selected item requests cancellation", async () => {
     const { display, inputHandler } = makeDisplay(UnitType.City);
     try {

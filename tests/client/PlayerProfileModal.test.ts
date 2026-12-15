@@ -167,6 +167,25 @@ describe("public player profile route", () => {
     });
   });
 
+  it("shows past season results without a level card", async () => {
+    fetchPublicPlayerProfileMock.mockResolvedValue({
+      createdAt: "2026-01-01T00:00:00.000Z",
+      stats: statsTree,
+      username: "Bob",
+      ffaRating: null,
+      seasonResults: [{ season: 1, ladder: "1v1", rank: 57, rating: 2140 }],
+    });
+    history.replaceState(null, "", "/#modal=profile&publicID=bob");
+    expect(modalRouter.routeFromHash()).toBe(true);
+
+    await vi.waitFor(async () => {
+      await modal.updateComplete;
+      expect(modal.querySelector("player-stats-tree-view")).not.toBeNull();
+      expect(modal.querySelectorAll("[data-season-result]")).toHaveLength(1);
+    });
+    expect(modal.querySelector("profile-card")).toBeNull();
+  });
+
   it("shows no FFA rating when the profile has none", async () => {
     fetchPublicPlayerProfileMock.mockResolvedValue({
       createdAt: "2026-01-01T00:00:00.000Z",

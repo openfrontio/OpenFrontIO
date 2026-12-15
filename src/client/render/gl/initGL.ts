@@ -10,18 +10,28 @@
  */
 
 import type { WebGLGateStatus } from "../../components/WebGLGate";
+import { reportEvent } from "../../Telemetry";
 import { getPaletteSize } from "./utils/ColorUtils";
 import { readRenderer } from "./utils/GlUtils";
+import { trackGpuMemory } from "./utils/GpuMemory";
+
+export type GLUnavailableStatus = "software" | "unsupported" | "blocked";
 
 export type GLResult =
-  | { gl: WebGL2RenderingContext; status: "ok" }
+  | { gl: WebGL2RenderingContext; status: "ok"; renderer: string }
   | {
       gl: WebGL2RenderingContext;
       status: "limited";
       renderer: string;
       maxTextureSize: number;
     }
-  | { gl: null; status: "software" | "unsupported"; renderer: string };
+  | {
+      gl: null;
+      status: GLUnavailableStatus;
+      renderer: string;
+      /** The browser's webglcontextcreationerror message, "" when none. */
+      statusMessage: string;
+    };
 
 // The renderer unconditionally allocates a PALETTE_SIZE-wide (4096) palette
 // texture, so a context whose MAX_TEXTURE_SIZE is below that renders wrong:
@@ -36,6 +46,28 @@ const REQUIRED_TEXTURE_SIZE = getPaletteSize();
 // in utilities/Diagnostic.ts.
 const SOFTWARE_RENDERER = /swiftshader|llvmpipe|software/i;
 
+// Chromium's creation-error message once it has blocked 3D APIs for a site
+// whose page it blamed for a GPU reset. The block lasts until the browser
+// restarts, so it needs its own advice: the device itself supports WebGL2.
+const BLOCKED_MESSAGE = /caused context loss and was blocked/i;
+
+/** getContext("webgl2") on `canvas`, keeping the creation-error message. */
+function getContext(
+  canvas: HTMLCanvasElement,
+  attrs: WebGLContextAttributes,
+): { gl: WebGL2RenderingContext | null; statusMessage: string } {
+  let statusMessage = "";
+  const onError = (e: Event) => {
+    statusMessage = (e as WebGLContextEvent).statusMessage ?? "";
+  };
+  canvas.addEventListener("webglcontextcreationerror", onError);
+  try {
+    return { gl: canvas.getContext("webgl2", attrs), statusMessage };
+  } finally {
+    canvas.removeEventListener("webglcontextcreationerror", onError);
+  }
+}
+
 /**
  * Acquire a GPU-accelerated WebGL2 context on `canvas`.
  *
@@ -49,7 +81,7 @@ export function initGL(
   attrs: WebGLContextAttributes = {},
 ): GLResult {
   // 1. demand a GPU-accelerated context
-  const accel = canvas.getContext("webgl2", {
+  const { gl: accel, statusMessage: accelMessage } = getContext(canvas, {
     ...attrs,
     failIfMajorPerformanceCaveat: true,
   });
@@ -61,25 +93,42 @@ export function initGL(
     // (~1fps) on it either way.
     const renderer = readRenderer(accel);
     if (SOFTWARE_RENDERER.test(renderer)) {
-      return { gl: null, status: "software", renderer };
+      return { gl: null, status: "software", renderer, statusMessage: "" };
     }
     // Fingerprinting protection caps texture sizes on an otherwise
     // hardware-accelerated context; the map renders with black areas (#4357).
     const maxTextureSize = Number(accel.getParameter(accel.MAX_TEXTURE_SIZE));
+    trackGpuMemory(accel);
     if (maxTextureSize < REQUIRED_TEXTURE_SIZE) {
       return { gl: accel, status: "limited", renderer, maxTextureSize };
     }
-    return { gl: accel, status: "ok" };
+    return { gl: accel, status: "ok", renderer };
   }
 
   // 2. probe what's actually available. A canvas locks to the first context
   // that *succeeds*; the failed (null) call above does NOT lock it, but we use
   // a throwaway canvas here regardless to avoid any chance of context lock-in.
-  const probe = document.createElement("canvas").getContext("webgl2");
-  if (!probe) return { gl: null, status: "unsupported", renderer: "" };
+  const { gl: probe, statusMessage: probeMessage } = getContext(
+    document.createElement("canvas"),
+    {},
+  );
+  const statusMessage = accelMessage || probeMessage;
+  if (!probe) {
+    return {
+      gl: null,
+      status: BLOCKED_MESSAGE.test(statusMessage) ? "blocked" : "unsupported",
+      renderer: "",
+      statusMessage,
+    };
+  }
 
   // WebGL2 exists but couldn't be obtained accelerated → treat as software.
-  return { gl: null, status: "software", renderer: readRenderer(probe) };
+  return {
+    gl: null,
+    status: "software",
+    renderer: readRenderer(probe),
+    statusMessage,
+  };
 }
 
 /**
@@ -89,8 +138,9 @@ export function initGL(
  */
 export class GLUnavailableError extends Error {
   constructor(
-    readonly glStatus: "software" | "unsupported",
+    readonly glStatus: GLUnavailableStatus,
     readonly renderer: string,
+    readonly statusMessage = "",
   ) {
     super(`WebGL2 unavailable: ${glStatus}`);
     this.name = "GLUnavailableError";
@@ -98,22 +148,31 @@ export class GLUnavailableError extends Error {
 }
 
 /**
- * Report the WebGL2 GPU-init outcome to analytics (Google Tag). Fires on every
- * session so we can size the share of users on a software or missing WebGL2
- * context. `renderer` is the unmasked GPU string for non-ok outcomes, empty
- * otherwise.
+ * Report the WebGL2 GPU-init outcome to Google Analytics and Faro on every
+ * game start, so a failure rate can be read against the starts that worked,
+ * per GPU. Google Analytics gets the GPU string only for non-ok outcomes.
  */
-export function trackGLInit(
-  status: "ok" | "software" | "unsupported" | "limited",
-  renderer: string,
-  maxTextureSize?: number,
-): void {
+export function trackGLInit(init: {
+  status: "ok" | "limited" | GLUnavailableStatus;
+  renderer: string;
+  maxTextureSize?: number;
+  statusMessage?: string;
+}): void {
+  const { status, renderer, maxTextureSize, statusMessage } = init;
   window.gtag?.("event", "gl_init", {
     status,
     renderer: status === "ok" ? "" : renderer,
     ...(maxTextureSize !== undefined && {
       max_texture_size: maxTextureSize,
     }),
+  });
+  reportEvent("gl_init", {
+    status,
+    renderer,
+    ...(maxTextureSize !== undefined && {
+      maxTextureSize: String(maxTextureSize),
+    }),
+    ...(statusMessage && { statusMessage }),
   });
 }
 

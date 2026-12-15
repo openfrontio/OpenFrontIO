@@ -97,4 +97,22 @@ describe("play-page mobile top bar", () => {
       ).not.toBeNull();
     });
   });
+
+  describe("the XP booster card", () => {
+    beforeEach(mount);
+
+    it("floats from the name row and has its stand-in after the game modes", () => {
+      const cards = Array.from(el.querySelectorAll("home-xp-booster"));
+      expect(cards.map((c) => c.getAttribute("variant") ?? "floating")).toEqual(
+        ["floating", "column"],
+      );
+      expect(
+        cards[0].previousElementSibling?.closest("username-input, div"),
+      ).not.toBeNull();
+      expect(cards[0].className).toContain("sm:fixed");
+      expect(cards[1].previousElementSibling?.tagName.toLowerCase()).toBe(
+        "game-mode-selector",
+      );
+    });
+  });
 });

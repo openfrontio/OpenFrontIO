@@ -26,6 +26,8 @@ import {
   createScenario,
   createScenarioDraft,
   downloadScenarioBundle,
+  downloadVersionDocument,
+  getMyScenarioVote,
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
@@ -33,8 +35,12 @@ import {
   MAX_BUNDLE_DOWNLOAD_BYTES,
   moveDraftToAccount,
   publishScenarioVersion,
+  ratingPercent,
+  reportScenario,
   saveScenarioDocument,
   ScenarioSaver,
+  uploadVersionDocument,
+  voteOnScenario,
 } from "../../../src/client/scenario/ScenariosApi";
 
 const SCENARIO = {
@@ -179,6 +185,45 @@ describe("ScenariosApi", () => {
     expect(init.body).toBeInstanceOf(Uint8Array);
     expect(JSON.parse(gunzipSync(init.body).toString())).toEqual(
       serializeScenarioDocument(doc),
+    );
+  });
+
+  it("creates a remix naming the version it remixes", async () => {
+    fetchMock.mockResolvedValue(json(SCENARIO, 201));
+    await createScenario(
+      { name: "Islands", description: "" },
+      { scenarioId: "Other1234", version: 2 },
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: "Islands",
+      description: "",
+      remixedFrom: { scenarioId: "Other1234", version: 2 },
+    });
+  });
+
+  it("stores a published version's document gzipped", async () => {
+    fetchMock.mockResolvedValue(json({ ...VERSION, hasDocument: true }));
+    const doc = newScenarioDocument("Islands", 100, 100);
+
+    await expect(uploadVersionDocument(SCENARIO.id, 3, doc)).resolves.toEqual({
+      ...VERSION,
+      hasDocument: true,
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(
+      `https://api.test/scenarios/${SCENARIO.id}/versions/3/document`,
+    );
+    expect(init.method).toBe("PUT");
+    expect(init.headers.Authorization).toBe("Bearer test-jwt");
+    expect(init.headers["Content-Type"]).toBe("application/gzip");
+    expect(init.body).toBeInstanceOf(Uint8Array);
+    expect(JSON.parse(gunzipSync(init.body).toString())).toEqual(
+      serializeScenarioDocument(doc),
+    );
+
+    fetchMock.mockResolvedValue(json({ reason: "already stored" }, 409));
+    await expect(uploadVersionDocument(SCENARIO.id, 3, doc)).resolves.toBe(
+      "conflict",
     );
   });
 
@@ -350,11 +395,53 @@ describe("ScenariosApi", () => {
       fetchMock.mockResolvedValue(
         json({ scenarios: [PUBLISHED], page: 1, limit: 20 }),
       );
-      await expect(listPublishedScenarios(1, 20, "map")).resolves.toEqual([
-        PUBLISHED,
-      ]);
+      await expect(
+        listPublishedScenarios(1, 20, { kind: "map" }),
+      ).resolves.toEqual([PUBLISHED]);
       const parsed = new URL(fetchMock.mock.calls[0][0]);
       expect(parsed.searchParams.get("kind")).toBe("map");
+    });
+
+    it("sends the search, sort and ranges, and drops a blank search", async () => {
+      fetchMock.mockImplementation(async () =>
+        json({ scenarios: [], page: 1, limit: 20 }),
+      );
+      await listPublishedScenarios(1, 20, {
+        search: `  ${"x".repeat(70)} `,
+        sort: "played",
+        minNations: 0,
+        maxNations: 10,
+        minTiles: 500_001,
+      });
+      const params = new URL(fetchMock.mock.calls[0][0]).searchParams;
+      expect(params.get("search")).toBe("x".repeat(64));
+      expect(params.get("sort")).toBe("played");
+      expect(params.get("minNations")).toBe("0");
+      expect(params.get("maxNations")).toBe("10");
+      expect(params.get("minTiles")).toBe("500001");
+      expect(params.has("maxTiles")).toBe(false);
+
+      await listPublishedScenarios(1, 20, { search: "   " });
+      expect(
+        new URL(fetchMock.mock.calls[1][0]).searchParams.has("search"),
+      ).toBe(false);
+    });
+
+    it("reads the author, kinds, map size, nations and players", async () => {
+      const row = {
+        ...PUBLISHED,
+        author: "Evan",
+        kinds: ["scenario", "map"],
+        mapWidth: 1000,
+        mapHeight: 500,
+        nations: 12,
+        playableNations: 10,
+        players: 7,
+      };
+      fetchMock.mockResolvedValue(
+        json({ scenarios: [row], page: 1, limit: 20 }),
+      );
+      await expect(listPublishedScenarios(1, 20)).resolves.toEqual([row]);
     });
 
     it("gets a scenario's versions", async () => {
@@ -362,6 +449,67 @@ describe("ScenariosApi", () => {
       await expect(getPublishedScenario(SCENARIO.id)).resolves.toEqual(DETAIL);
       expect(fetchMock.mock.calls[0][0]).toBe(
         `https://api.test/scenarios/${SCENARIO.id}`,
+      );
+    });
+
+    it("reads what a version remixes, and which can be remixed", async () => {
+      const detail = {
+        ...DETAIL,
+        versions: [{ ...VERSION, hasDocument: true }],
+        remixedFrom: { id: "Other1234", version: 2, name: "Atlantis" },
+      };
+      fetchMock.mockResolvedValue(json(detail));
+      await expect(getPublishedScenario(SCENARIO.id)).resolves.toEqual(detail);
+    });
+
+    it("downloads a version's document to remix, without a session", async () => {
+      const doc = newScenarioDocument("Islands", 100, 100);
+      doc.terrain[5] = land(4);
+      fetchMock.mockResolvedValue(
+        new Response(gzipSync(JSON.stringify(serializeScenarioDocument(doc)))),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toEqual(
+        doc,
+      );
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        `https://api.test/scenarios/${SCENARIO.id}/versions/3/document`,
+      );
+      expect(init?.headers?.Authorization).toBeUndefined();
+    });
+
+    it("reads a version without a document as null", async () => {
+      fetchMock.mockResolvedValue(
+        json({ reason: "No document for this version" }, 404),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBeNull();
+    });
+
+    it("refuses a version's document that isn't one, or is too large", async () => {
+      for (const body of [
+        new Uint8Array([1, 2, 3]),
+        gzipSync("not json"),
+        gzipSync(JSON.stringify({ format: 2 })),
+      ]) {
+        fetchMock.mockResolvedValue(new Response(body));
+        await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBe(
+          "request_failed",
+        );
+      }
+      fetchMock.mockResolvedValue(
+        new Response(new Uint8Array([1]), {
+          headers: { "Content-Length": String(64 * 1024 * 1024 + 1) },
+        }),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBe(
+        "too_large",
+      );
+      // Small to download, but it inflates past the cap.
+      fetchMock.mockResolvedValue(
+        new Response(gzipSync(Buffer.alloc(256 * 1024 * 1024 + 1))),
+      );
+      await expect(downloadVersionDocument(SCENARIO.id, 3)).resolves.toBe(
+        "too_large",
       );
     });
 
@@ -466,6 +614,114 @@ describe("ScenariosApi", () => {
       await expect(downloadScenarioBundle(SCENARIO.id, 3)).resolves.toBe(
         "request_failed",
       );
+    });
+  });
+
+  describe("reporting a scenario", () => {
+    it("posts the reason and version with the session", async () => {
+      fetchMock.mockResolvedValue(json({ reported: true }));
+      await expect(reportScenario(SCENARIO.id, "spam", 3)).resolves.toBe(true);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/report`);
+      expect(init.method).toBe("POST");
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+      expect(JSON.parse(init.body)).toEqual({ reason: "spam", version: 3 });
+    });
+
+    it.each([
+      [{ reason: "own_scenario" }, 403, "own_scenario"],
+      [{ reason: "something else" }, 403, "request_failed"],
+      [{ reason: "Unauthorized" }, 401, "unauthorized"],
+      [{ reason: "Unknown scenario" }, 404, "not_found"],
+      [{ reason: "down" }, 503, "request_failed"],
+    ])("maps %j (%i) to %s", async (body, status, expected) => {
+      fetchMock.mockResolvedValue(json(body, status));
+      await expect(reportScenario(SCENARIO.id, "copyright")).resolves.toBe(
+        expected,
+      );
+    });
+
+    it("reports no answer as request_failed", async () => {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(reportScenario(SCENARIO.id, "spam")).resolves.toBe(
+        "request_failed",
+      );
+    });
+  });
+
+  describe("voting on a scenario", () => {
+    it("puts the vote with the session and answers with the counts", async () => {
+      fetchMock.mockResolvedValue(
+        json({ vote: "up", upvotes: 4, downvotes: 1 }),
+      );
+      await expect(voteOnScenario(SCENARIO.id, "up")).resolves.toEqual({
+        vote: "up",
+        upvotes: 4,
+        downvotes: 1,
+      });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/vote`);
+      expect(init.method).toBe("PUT");
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+      expect(JSON.parse(init.body)).toEqual({ vote: "up" });
+    });
+
+    it("takes a vote back with null", async () => {
+      fetchMock.mockResolvedValue(
+        json({ vote: null, upvotes: 3, downvotes: 1 }),
+      );
+      await expect(voteOnScenario(SCENARIO.id, null)).resolves.toMatchObject({
+        vote: null,
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        vote: null,
+      });
+    });
+
+    it.each([
+      [{ reason: "own_scenario" }, 403, "own_scenario"],
+      [{ reason: "something else" }, 403, "request_failed"],
+      [{ reason: "Unauthorized" }, 401, "unauthorized"],
+      [{ reason: "Unknown scenario" }, 404, "not_found"],
+      [{ vote: "sideways" }, 200, "request_failed"],
+    ])("maps %j (%i) to %s", async (body, status, expected) => {
+      fetchMock.mockResolvedValue(json(body, status));
+      await expect(voteOnScenario(SCENARIO.id, "down")).resolves.toBe(expected);
+    });
+
+    it("reports no answer as request_failed", async () => {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(voteOnScenario(SCENARIO.id, "up")).resolves.toBe(
+        "request_failed",
+      );
+    });
+
+    it("gets the caller's own vote with the session", async () => {
+      fetchMock.mockResolvedValue(json({ vote: "down" }));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBe("down");
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/vote`);
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+
+      fetchMock.mockResolvedValue(json({ vote: null }));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBeNull();
+      fetchMock.mockResolvedValue(json({ reason: "Unauthorized" }, 401));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBe(
+        "unauthorized",
+      );
+    });
+  });
+
+  describe("rating", () => {
+    it("is the upvote share once there are enough votes", () => {
+      expect(ratingPercent(4, 0)).toBeNull();
+      expect(ratingPercent(2, 2)).toBeNull();
+      expect(ratingPercent(5, 0)).toBe(100);
+      expect(ratingPercent(0, 5)).toBe(0);
+      expect(ratingPercent(2, 1 + 2)).toBe(40);
+      expect(ratingPercent(2, 1)).toBeNull();
+      expect(ratingPercent(47, 3)).toBe(94);
+      expect(ratingPercent(1, 5)).toBe(17);
     });
   });
 

@@ -1232,3 +1232,51 @@ describe("GameLeftSidebar", () => {
     sidebar.remove();
   });
 });
+
+describe("GameLeftSidebar table refresh", () => {
+  it("refreshes the tables once the browser is idle, not in the tick", async () => {
+    const idle: { run: () => void; timeout?: number }[] = [];
+    vi.stubGlobal(
+      "requestIdleCallback",
+      (run: () => void, options?: { timeout?: number }) => {
+        idle.push({ run, timeout: options?.timeout });
+        return idle.length;
+      },
+    );
+    const sidebar = new GameLeftSidebar();
+    try {
+      sidebar.game = ffaGame();
+      sidebar.eventBus = new EventBus();
+      document.body.append(sidebar);
+      sidebar.init();
+      await sidebar.updateComplete;
+      const playerStats = sidebar.querySelector("player-stats") as PlayerStats;
+      const teamStats = sidebar.querySelector("team-stats") as TeamStats;
+      const playerRefresh = vi.spyOn(playerStats, "refresh");
+      const teamRefresh = vi.spyOn(teamStats, "refresh");
+
+      sidebar.tick();
+      // A second tick before the browser is idle asks for no second refresh.
+      sidebar.tick();
+      expect(playerRefresh).not.toHaveBeenCalled();
+      expect(idle).toHaveLength(1);
+      // It waits a little, never a whole refresh period.
+      expect(idle[0].timeout).toBeLessThan(1000);
+
+      idle[0].run();
+      expect(playerRefresh).toHaveBeenCalledTimes(1);
+      expect(teamRefresh).toHaveBeenCalledTimes(1);
+
+      sidebar.tick();
+      expect(idle).toHaveLength(2);
+
+      // Off the page by the time the browser is idle: nothing to refresh.
+      sidebar.remove();
+      idle[1].run();
+      expect(playerRefresh).toHaveBeenCalledTimes(1);
+    } finally {
+      sidebar.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});

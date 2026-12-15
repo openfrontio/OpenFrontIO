@@ -12,6 +12,7 @@ import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
 import {
   CustomGameMap,
   GameMapSize,
+  GameMode,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -107,6 +108,7 @@ function nation(id: string, fields: object = {}) {
     troops: 1000,
     gold: 0,
     playable: false,
+    team: null,
     ...fields,
   };
 }
@@ -115,7 +117,7 @@ const CONTINENT = rect(20, 30, 160, 100);
 
 /**
  * Painted land with a mountain range, two allied nations with land, a city,
- * a port and a warship each.
+ * a port and a warship each, and a map nation for each.
  */
 const BUILD: Edit[] = [
   {
@@ -162,6 +164,14 @@ const BUILD: Edit[] = [
     warship: { nation: "EASTNAT1", tile: tile(190, 90) },
   },
   { type: "add_alliance", nations: ["WESTNAT1", "EASTNAT1"] },
+  {
+    type: "add_map_nation",
+    nation: { id: "WESTMAP1", name: "WEST", flag: null, spawn: tile(32, 72) },
+  },
+  {
+    type: "add_map_nation",
+    nation: { id: "EASTMAP1", name: "EAST", flag: "fr", spawn: tile(167, 92) },
+  },
 ];
 
 interface Live {
@@ -271,6 +281,7 @@ function gameState(runner: GameRunner) {
         troops: p.troops(),
         gold: Number(p.gold()),
         playable: p.playable(),
+        team: p.team(),
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     structures: game
@@ -303,10 +314,7 @@ function documentState(doc: ScenarioDocument): ReturnType<typeof gameState> {
     owners: Array.from(doc.owners, (o) =>
       o === 0 ? null : doc.nations[o - 1].id,
     ),
-    // A spawn is the document's alone.
-    nations: doc.nations
-      .map(({ spawn: _, ...n }) => n)
-      .sort((a, b) => a.id.localeCompare(b.id)),
+    nations: [...doc.nations].sort((a, b) => a.id.localeCompare(b.id)),
     structures: doc.structures,
     warships: doc.warships,
     alliances: doc.alliances,
@@ -406,6 +414,39 @@ test("exporting leaves the live editor as it was, and edits made meanwhile out",
   live.editor.commit();
   expect(gameState(live.runner)).toEqual(documentState(live.doc));
   expect(live.runner.game.player("EASTNAT1").numTilesOwned()).toBe(1025);
+}, 30_000);
+
+test("a team scenario exports as a team game, with its nations' teams", async () => {
+  const live = await liveEditor();
+  live.editor.apply({
+    type: "set_config",
+    config: { ...live.doc.config, playerTeams: 3 },
+  });
+  live.editor.apply({ type: "set_nation", id: "EASTNAT1", team: "Yellow" });
+  live.editor.commit();
+  const gzipped = await exportLive(live);
+
+  const { header } = await loadScenarioBundle(gzipped);
+  expect(header.nations).toMatchObject([
+    { id: "WESTNAT1", team: "Red" },
+    { id: "EASTNAT1", team: "Yellow" },
+  ]);
+  // For a lobby to deal its seats by team.
+  expect(header.playerTeams).toBe(3);
+  const runner = await restore(gzipped);
+  // Different teams, so still allies.
+  expect(live.doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
+  expect(gameState(runner)).toEqual(documentState(live.doc));
+  const config = runner.game.config().gameConfig();
+  expect(config.gameMode).toBe(GameMode.Team);
+  expect(config.playerTeams).toBe(3);
+
+  for (let turn = 0; turn < 20; turn++) {
+    runner.addTurn({ turnNumber: turn, intents: [] });
+    expect(runner.executeNextTick()).toBe(true);
+  }
+  expect(runner.game.player("WESTNAT1").team()).toBe("Red");
+  expect(runner.game.player("EASTNAT1").team()).toBe("Yellow");
 }, 30_000);
 
 // --- Loading untrusted bytes ---
@@ -558,6 +599,16 @@ test("a bundle with a section that fails its check is refused", async () => {
   await expect(
     load((c) => (c.header.nations = [{ ...valid.header.nations[0], id: "" }])),
   ).rejects.toThrow("the bundle's header");
+  // A nation on a team the header's count lacks, or a team without one.
+  await expect(load((c) => (c.header.nations[0].team = "Red"))).rejects.toThrow(
+    "the bundle's header",
+  );
+  await expect(
+    load((c) => {
+      c.header.playerTeams = 2;
+      c.header.nations[0].team = "Yellow";
+    }),
+  ).rejects.toThrow("the bundle's header");
   await expect(
     load(
       (c) =>
@@ -661,9 +712,25 @@ test("a scenario-only export is format 1, as before, and doesn't play as a map",
   );
 }, 30_000);
 
-test("a map-only export writes only the files, with the nations at their spawns", async () => {
+test("a map-only export writes only the files, with the map's nations at their spawns", async () => {
   const live = await liveEditor();
-  live.editor.apply({ type: "set_spawn", id: "WESTNAT1", tile: tile(60, 50) });
+  // The map's nations alone: one the scenario doesn't have, and a scenario
+  // nation the map doesn't have. One with no spawn yet is left out, as a
+  // test play has it.
+  live.editor.apply({
+    type: "set_map_nation",
+    id: "WESTMAP1",
+    spawn: tile(60, 50),
+  });
+  live.editor.apply({
+    type: "add_map_nation",
+    nation: { id: "NORTHMAP", name: "NORTH", flag: "de", spawn: tile(100, 35) },
+  });
+  live.editor.apply({ type: "remove_map_nation", id: "EASTMAP1" });
+  live.editor.apply({
+    type: "add_map_nation",
+    nation: { id: "SOUTHMAP", name: "SOUTH", flag: null, spawn: null },
+  });
   live.editor.commit();
   const sent: EditorCommand[] = [];
   const gzipped = await exportLive(
@@ -682,16 +749,19 @@ test("a map-only export writes only the files, with the nations at their spawns"
   const { header, frames } = await written(gzipped);
   expect(header.format).toBe(2);
   expect(header.kinds).toEqual(["map"]);
+  expect(header.nations).toEqual([
+    { id: "WESTMAP1", name: "WEST", flag: null, playable: false, team: null },
+    { id: "NORTHMAP", name: "NORTH", flag: "de", playable: false, team: null },
+  ]);
   // No snapshot.
   expect(frames).toBe(6);
 
   const bundle = await loadMapBundle(gzipped);
   expect(bundle.header.kinds).toEqual(["map"]);
   expect(bundle.files.manifest.name).toBe("Test");
-  // West at its spawn, East (with no spawn) at the middle of its land.
   expect(bundle.files.manifest.nations).toEqual([
     { name: "WEST", coordinates: [60, 50] },
-    { name: "EAST", coordinates: [167, 92], flag: "fr" },
+    { name: "NORTH", coordinates: [100, 35], flag: "de" },
   ]);
   expect(bundle.files.manifest.additionalNations).toBeUndefined();
   expect(bundle.files.manifest.teamGameSpawnAreas).toBeUndefined();
@@ -709,7 +779,11 @@ test("a map-only export writes only the files, with the nations at their spawns"
 
 test("an export as both plays as a scenario and as a map", async () => {
   const live = await liveEditor();
-  live.editor.apply({ type: "set_spawn", id: "EASTNAT1", tile: tile(150, 50) });
+  live.editor.apply({
+    type: "set_map_nation",
+    id: "EASTMAP1",
+    spawn: tile(150, 50),
+  });
   live.editor.commit();
   const gzipped = await exportLive(live, ["scenario", "map"]);
   const { header, frames } = await written(gzipped);
@@ -723,6 +797,14 @@ test("an export as both plays as a scenario and as a map", async () => {
     { name: "WEST", coordinates: [32, 72] },
     { name: "EAST", coordinates: [150, 50], flag: "fr" },
   ]);
+
+  // The header names the scenario's nations, so the map's must be them.
+  live.editor.apply({ type: "set_map_nation", id: "EASTMAP1", flag: "de" });
+  live.editor.commit();
+  await expect(exportLive(live, ["scenario", "map"])).rejects.toThrow(
+    "the map's nations aren't the scenario's",
+  );
+  await expect(exportLive(live, ["map"])).resolves.toBeInstanceOf(Uint8Array);
 }, 30_000);
 
 test("a bundle's snapshot goes with its kinds", async () => {

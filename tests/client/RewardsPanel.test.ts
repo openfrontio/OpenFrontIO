@@ -254,8 +254,36 @@ describe("<rewards-panel> held rewards", () => {
     expect(seen[0]).toEqual({
       currency: { soft: 300, hard: 0 },
       rewards: [held],
+      claimed: 2,
     });
     expect(showInGameAlert).not.toHaveBeenCalled();
+  });
+
+  it("counts a claim that went through", async () => {
+    vi.mocked(claimReward).mockResolvedValue({
+      currency: { soft: 0, hard: 50 },
+    });
+    const level = reward("level_up");
+    const panel = await mount([plutonium("1"), level]);
+    const seen = changes(panel);
+    clickFirstClaim(panel);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toEqual({
+      currency: { soft: 0, hard: 50 },
+      rewards: [level],
+      claimed: 1,
+    });
+  });
+
+  it("counts nothing for a reward already claimed elsewhere", async () => {
+    vi.mocked(claimReward).mockResolvedValue("not_found");
+    vi.mocked(getUserMe).mockResolvedValue(false);
+    const panel = await mount([plutonium("1")]);
+    const seen = changes(panel);
+    clickFirstClaim(panel);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].rewards).toEqual([]);
+    expect(seen[0].claimed).toBeUndefined();
   });
 
   function clickFirstClaim(panel: RewardsPanel): void {

@@ -90,3 +90,32 @@ export function buildPlayerDataTex(
     data: new Float32Array(PLAYER_DATA_COLS * maxPlayers * 4),
   });
 }
+
+/**
+ * Re-specify a data texture's storage at a new height, keeping the same
+ * texture object (the sub-programs hold references to it). `data` must be
+ * exactly `width * height` texels in the texture's format.
+ */
+export function resizeDataTexture(
+  gl: WebGL2RenderingContext,
+  tex: WebGLTexture,
+  width: number,
+  height: number,
+  internalFormat: number,
+  format: number,
+  type: number,
+  data: ArrayBufferView,
+): void {
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    internalFormat,
+    width,
+    height,
+    0,
+    format,
+    type,
+    data,
+  );
+}

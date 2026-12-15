@@ -578,9 +578,15 @@ export class PlayerImpl implements Player {
 
   sharesBorderWith(other: Player | TerraNullius): boolean {
     const map = this.mg.map();
-    const otherID = other.smallID();
+    let borderTiles: ReadonlyTileSet = this._borderTiles;
+    let otherID = other.smallID();
+    // A shared border is in both players' border tiles: walk the shorter one
+    if (other.isPlayer() && other.borderTiles().size < borderTiles.size) {
+      borderTiles = other.borderTiles();
+      otherID = this.smallID();
+    }
     const nbuf = NEIGHBOR_SCRATCH;
-    for (const border of this._borderTiles) {
+    for (const border of borderTiles) {
       const n = map.neighbors4(border, nbuf);
       for (let i = 0; i < n; i++) {
         if (map.ownerID(nbuf[i]) === otherID) {
@@ -1302,6 +1308,10 @@ export class PlayerImpl implements Player {
 
   team(): Team | null {
     return this._team;
+  }
+
+  setTeam(team: Team | null): void {
+    this._team = team;
   }
 
   isOnSameTeam(other: Player): boolean {

@@ -288,6 +288,15 @@ describe("Inventory In game tab", () => {
     await settle(modal);
   }
 
+  /** A fresh Inventory that opens on the map view. */
+  async function openMap(tab = "crowns") {
+    localStorage.setItem("inventoryView", "map");
+    modal.remove();
+    modal = document.createElement("inventory-modal") as InventoryModal;
+    document.body.appendChild(modal);
+    await open(tab);
+  }
+
   describe("tabs and routes", () => {
     it("opens In game on the requested category", async () => {
       await open("crowns");
@@ -595,6 +604,87 @@ describe("Inventory In game tab", () => {
       expect(new UserSettings().getSelectedCrownName()).toBeNull();
     });
 
+    it("Undo puts back the look from before Unequip all", async () => {
+      new UserSettings().setSelectedCrownName("gold_crown");
+      await openMap();
+      modal
+        .querySelector<HTMLElement & { onUnequipAll: () => void }>(
+          "inventory-loadout-select",
+        )!
+        .onUnequipAll();
+      await settle(modal);
+      expect(new UserSettings().getSelectedCrownName()).toBeNull();
+      modal.querySelector<HTMLButtonElement>("[data-inventory-undo]")!.click();
+      await settle(modal);
+      expect(new UserSettings().getSelectedCrownName()).toBe("gold_crown");
+    });
+
+    it("Undo after picking a loadout puts back the loadout that was active", async () => {
+      const settings = new UserSettings();
+      settings.setSelectedCrownName("gold_crown");
+      settings.addLoadout(); // 01: gold crown
+      settings.setActiveLoadout(null);
+      settings.setSelectedCrownName(undefined);
+      settings.addLoadout(); // 02: no crown, now active
+      await openMap();
+      modal
+        .querySelector<HTMLElement & { onSelect: (name: string) => void }>(
+          "inventory-loadout-select",
+        )!
+        .onSelect("01");
+      await settle(modal);
+      expect(new UserSettings().getActiveLoadout()).toBe("01");
+      modal.querySelector<HTMLButtonElement>("[data-inventory-undo]")!.click();
+      await settle(modal);
+      expect(new UserSettings().getActiveLoadout()).toBe("02");
+      expect(new UserSettings().getSelectedCrownName()).toBeNull();
+      expect(modal.querySelector("[data-loadout-update]")).toBeNull();
+    });
+
+    it("a click that changes nothing adds no Undo step", async () => {
+      new UserSettings().setSelectedCrownName("gold_crown");
+      await openMap();
+      await clickTile(modal, "crown:gold_crown");
+      expect(
+        modal.querySelector<HTMLButtonElement>("[data-inventory-undo]")!
+          .disabled,
+      ).toBe(true);
+    });
+
+    it("a map that fails to load offers Retry instead of a skeleton", async () => {
+      // Lazy chunk failure: the component never registers.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.doMock(
+        "../../src/client/components/inventory/InventoryMapLook",
+        () => {
+          throw new Error("chunk failed");
+        },
+      );
+      try {
+        await openMap();
+        await settle(modal);
+        expect(
+          modal.querySelector("[data-inventory-map-failed]"),
+        ).not.toBeNull();
+      } finally {
+        vi.doUnmock("../../src/client/components/inventory/InventoryMapLook");
+        warn.mockRestore();
+      }
+    });
+
+    it("Undo forgets the old account's looks when the session changes", async () => {
+      await openMap();
+      await clickTile(modal, "crown:gold_crown");
+      const undo = () =>
+        modal.querySelector<HTMLButtonElement>("[data-inventory-undo]")!;
+      expect(undo().disabled).toBe(false);
+      window.dispatchEvent(new CustomEvent("session-cleared"));
+      await settle(modal);
+      // The new session's profile loads the Inventory again.
+      await open("crowns");
+      expect(undo().disabled).toBe(true);
+    });
+
     it("ends each grid with the Store tile", async () => {
       await open("skins");
       const grid = modal.querySelector("[data-inventory-grid='skins']")!;
@@ -862,6 +952,59 @@ describe("Inventory In game tab", () => {
       expect(button.listPriceSoft).toBe(2400);
       expect(button.promotion?.name).toBe("Winter sale");
       expect(new UserSettings().getSelectedCrownName()).toBeNull();
+    });
+
+    it("the map view shows only what you own, and its Store tile is the way to buy", async () => {
+      localStorage.setItem("inventoryView", "map");
+      try {
+        modal.remove();
+        modal = document.createElement("inventory-modal") as InventoryModal;
+        document.body.appendChild(modal);
+        await open("crowns");
+        // No ownership filter, and nothing for sale among the tiles.
+        expect(modal.querySelector("[data-inventory-filter]")).toBeNull();
+        expect(() => tile(modal, "crown:sale_crown")).toThrow();
+        modal
+          .querySelector<HTMLButtonElement>("[data-inventory-store-tile]")!
+          .click();
+        await settle(modal);
+        expect(modal.querySelector("inventory-buy-dialog")).toBeNull();
+        expect(window.location.hash).toContain("modal=store");
+      } finally {
+        localStorage.removeItem("inventoryView");
+      }
+    });
+
+    // The same open Inventory switches view: open() would reset the filter.
+    async function switchToMap() {
+      modal
+        .querySelector<HTMLButtonElement>('[data-inventory-view="map"]')!
+        .click();
+      await settle(modal);
+    }
+
+    it("switching to Map after List's Not owned keeps the country flags", async () => {
+      await open("flags", makeUser([]));
+      await setFilter(modal, "notOwned");
+      expect(
+        tiles(modal).some((t) => t.resolved.key.startsWith("country:")),
+      ).toBe(false);
+      await switchToMap();
+      expect(
+        tiles(modal).some((t) => t.resolved.key.startsWith("country:")),
+      ).toBe(true);
+    });
+
+    it("switching to Map after List's Not owned: an empty grid offers the Store, not Show all", async () => {
+      await open("crowns", makeUser([]));
+      await setFilter(modal, "notOwned");
+      await switchToMap();
+      const empty = modal.querySelector("[data-inventory-empty='filter']")!;
+      expect(empty.textContent).toContain("inventory.empty_owned_crowns");
+      expect(empty.querySelector("[data-inventory-show-all]")).toBeNull();
+      expect(
+        empty.querySelector("[data-inventory-browse-store]"),
+      ).not.toBeNull();
     });
 
     it("sends the confirmed price, and after a price_changed reload the retry sends the new one", async () => {
