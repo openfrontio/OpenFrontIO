@@ -304,7 +304,7 @@ describe("trade ship scenarios", () => {
   // Every port rolls its own spawn chance (spawners are registered a tick
   // apart, so each seeds its own RNG stream) and picks a destination with
   // the real proximity weighting, and the growing trade-ship count feeds
-  // back into tradeShipSpawnRate — goldPerMinute here is the fleet's
+  // back into tradeShipSaturation — goldPerMinute here is the fleet's
   // steady-state income, not a single route.
   test("ten ports each across the ocean", async () => {
     expect(
