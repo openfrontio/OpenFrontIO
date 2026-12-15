@@ -334,16 +334,18 @@ export class ScenarioBrowserModal extends BaseModal {
     });
   }
 
-  /** Looks up the player's vote on the open detail. */
-  private loadMyVote(id: string) {
+  /**
+   * Looks up the player's vote on the open detail. A failed lookup shows
+   * `known` (no vote by default; voting still works).
+   */
+  private loadMyVote(id: string, known: ScenarioVote = null) {
     const load = this.detailLoad;
     const lookup = ++this.voteLoad;
     this.vote = "idle";
     this.myVote = "loading";
     void getMyScenarioVote(id).then((v) => {
       if (load !== this.detailLoad || lookup !== this.voteLoad) return;
-      // A failed lookup (signed out too) shows no vote; voting still works.
-      this.myVote = v === "up" || v === "down" ? v : null;
+      this.myVote = v === "up" || v === "down" || v === null ? v : known;
     });
   }
 
@@ -444,7 +446,12 @@ export class ScenarioBrowserModal extends BaseModal {
     if (typeof result === "string") {
       if (!current()) return;
       // An earlier vote may have landed meanwhile: show what's stored.
-      if (this.detail?.card.id === card.id) this.loadMyVote(card.id);
+      if (this.detail?.card.id === card.id) {
+        this.loadMyVote(
+          card.id,
+          this.myVote === "loading" ? null : this.myVote,
+        );
+      }
       this.vote =
         result === "own_scenario"
           ? "own"

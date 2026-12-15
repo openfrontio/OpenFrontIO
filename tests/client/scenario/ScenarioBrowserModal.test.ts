@@ -705,6 +705,23 @@ describe("<scenario-browser-modal>", () => {
         expect(pressed(el)).toEqual(["up"]);
       });
 
+      it("keeps the vote shown when a vote and the lookup after it fail", async () => {
+        api.getMyScenarioVote.mockResolvedValue("up");
+        api.voteOnScenario.mockResolvedValue("request_failed");
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        api.getMyScenarioVote.mockResolvedValue("request_failed");
+        await click(el, '[data-vote="down"]');
+        await settle(el);
+
+        expect(
+          el
+            .querySelector("[data-vote-result]")
+            ?.getAttribute("data-vote-result"),
+        ).toBe("failed");
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
       it("looks a reopened vote up again after a vote on another scenario", async () => {
         api.listPublishedScenarios.mockResolvedValue([
           published(1, { upvotes: 4, downvotes: 1 }),
