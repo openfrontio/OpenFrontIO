@@ -364,8 +364,9 @@ export class NationStructureBehavior implements NukeFund {
     ) {
       return;
     }
-    const affordable = affordableSamUpgrades(this.game, this.player);
-    if (affordable === 0) return;
+    const samPrice = this.game.unitInfo(UnitType.SAMLauncher).cost;
+    if (samPrice(this.game, this.player) > this.player.gold()) return;
+    let affordable: number | undefined;
     const sams = this.player
       .units(UnitType.SAMLauncher)
       .filter((sam) => !sam.isUnderConstruction());
@@ -399,6 +400,7 @@ export class NationStructureBehavior implements NukeFund {
       ) {
         continue;
       }
+      affordable ??= affordableSamUpgrades(this.game, this.player);
       const upgrade = this.cheapestSamUpgradeToIntercept(
         near,
         bomb,
