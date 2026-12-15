@@ -88,7 +88,7 @@ export interface DownloadedScenario {
   nations: PlayableNation[];
 }
 
-function latestVersion(
+export function latestVersion(
   detail: ScenarioDetail,
 ): ScenarioDetail["versions"][number] {
   return detail.versions.reduce((a, b) => (b.version > a.version ? b : a));
