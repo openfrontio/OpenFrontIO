@@ -997,6 +997,38 @@ describe("the name", () => {
     expect(doc.meta.name).toBe("After");
     expect(send).not.toHaveBeenCalled();
   });
+
+  test("a kept name is out of undo, which still takes back the rest", () => {
+    const doc = newScenarioDocument("Before", 100, 100);
+    const editor = new DocumentEditor(doc, vi.fn());
+    const nation = (id: string) => ({
+      id,
+      name: id,
+      flag: null,
+      troops: 1000,
+      gold: 0,
+      playable: true,
+      team: null,
+    });
+    editor.apply({ type: "set_name", name: "After" });
+    editor.commit();
+    editor.apply({ type: "add_nation", nation: nation("NATION01") });
+    editor.commit();
+    editor.apply({ type: "set_name", name: "Later" });
+    editor.commit();
+    editor.undo();
+
+    editor.keepName("Kept");
+    expect(doc.meta.name).toBe("Kept");
+    expect(editor.canRedo()).toBe(false);
+    editor.undo();
+    expect(doc.nations).toEqual([]);
+    expect(editor.canUndo()).toBe(false);
+    editor.redo();
+    expect(doc.nations.map((n) => n.id)).toEqual(["NATION01"]);
+    expect(editor.canRedo()).toBe(false);
+    expect(doc.meta.name).toBe("Kept");
+  });
 });
 
 describe("settings", () => {
