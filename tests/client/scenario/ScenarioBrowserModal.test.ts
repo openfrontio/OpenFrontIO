@@ -680,6 +680,29 @@ describe("<scenario-browser-modal>", () => {
         expect(count(el, "down")).toBe("2");
       });
 
+      it("says why a newer vote failed when an older one lands first", async () => {
+        const sends: ((r: unknown) => void)[] = [];
+        api.voteOnScenario.mockImplementation(
+          () => new Promise((r) => sends.push(r)),
+        );
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="down"]');
+        sends[0]({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+        sends[1]("request_failed");
+        await settle(el);
+
+        expect(
+          el
+            .querySelector("[data-vote-result]")
+            ?.getAttribute("data-vote-result"),
+        ).toBe("failed");
+      });
+
       it("looks the vote up again once the account loads", async () => {
         userMe.last = null;
         api.getMyScenarioVote.mockResolvedValueOnce("unauthorized");

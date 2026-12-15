@@ -462,8 +462,10 @@ export class ScenarioBrowserModal extends BaseModal {
     }
     if (!current()) {
       // Reopened (or another account) since: a lookup sent before this
-      // vote was stored may have missed it.
-      if (this.detail?.card.id === card.id) this.loadMyVote(card.id);
+      // vote was stored may have missed it. A newer vote settles it itself.
+      if (sent === this.voteSent && this.detail?.card.id === card.id) {
+        this.loadMyVote(card.id);
+      }
       return;
     }
     this.myVote = result.vote;
