@@ -1,4 +1,4 @@
-// One shared poller per API-served homepage feed (streams.json, jinglejam.json).
+// One shared poller per API-served homepage feed (e.g. streams.json).
 //
 // The streaming panels used to poll independently — the featured panel every 60s and
 // Streaming Now every 90s via setInterval — which is two requests for the same answer.

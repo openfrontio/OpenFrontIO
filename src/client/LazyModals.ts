@@ -20,7 +20,6 @@ const modules: Record<string, () => Promise<unknown>> = {
   "help-modal": () => import("./HelpModal"),
   "host-lobby-modal": () => import("./HostLobbyModal"),
   "inventory-modal": () => import("./InventoryModal"),
-  "jj-pack-modal": () => import("./JingleJamPackModal"),
   "join-lobby-modal": () => import("./JoinLobbyModal"),
   "leaderboard-modal": () => import("./LeaderboardModal"),
   "matchmaking-modal": () => import("./Matchmaking"),
