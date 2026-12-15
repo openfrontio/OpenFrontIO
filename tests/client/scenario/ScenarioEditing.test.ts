@@ -45,6 +45,7 @@ import {
   WATER,
 } from "../../../src/client/scenario/ScenarioDocument";
 import { replayDocument } from "../../../src/client/scenario/ScenarioReplay";
+import { moveSelection } from "../../../src/client/scenario/SelectionMove";
 import { TerrainStroke } from "../../../src/client/scenario/TerrainBrush";
 import { scriptedGameStart } from "../../util/ScriptedGame";
 
@@ -418,6 +419,35 @@ test("undo takes every edit back, and redo does it again", async () => {
   while (editor.canRedo()) editor.redo();
   expect(doc).toEqual(edited);
   expect(engineState(live.runner)).toEqual(editedEngine);
+}, 30_000);
+
+test("moving a selection keeps the engine in step, and undo takes it back", async () => {
+  const doc = built();
+  const original = copy(doc);
+  const live = await replayed(doc);
+  const editor = new DocumentEditor(doc, live.send);
+  // West's land, its structures and its warship, onto the continent.
+  const box = { x: 5, y: 55, width: 45, height: 35 };
+  expect(moveSelection(editor, box, 30, -10)).toBe(true);
+  expect(doc.warships).toContainEqual({
+    nation: "WESTNAT1",
+    tile: tile(40, 60),
+  });
+  expect(doc.structures).toContainEqual({
+    type: UnitType.City,
+    tile: tile(60, 55),
+    nation: "WESTNAT1",
+    level: 2,
+  });
+  expect(doc.terrain[tile(20, 70)]).toBe(WATER);
+  expectEngineHolds(live.runner, doc);
+  expect(engineState(live.runner)).toEqual(
+    engineState((await replayed(doc)).runner),
+  );
+
+  editor.undo();
+  expect(doc).toEqual(original);
+  expectEngineHolds(live.runner, doc);
 }, 30_000);
 
 test("undoing remove_nation brings back its land, troops, gold, structures, warships and alliances", async () => {

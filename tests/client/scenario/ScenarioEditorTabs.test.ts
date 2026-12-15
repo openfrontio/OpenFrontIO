@@ -78,6 +78,7 @@ import {
 
 const W = 100;
 const H = 100;
+const tile = (x: number, y: number) => y * W + x;
 
 type Editor = HTMLElement & { updateComplete: Promise<unknown> };
 
@@ -189,6 +190,7 @@ type Internals = Session & {
     clientWidth: number;
     clientHeight: number;
   }): void;
+  placeSelection(canvas: { clientWidth: number; clientHeight: number }): void;
 };
 
 // A 100px canvas looking at the whole map at 1px a tile, so a tile's
@@ -215,6 +217,7 @@ function pointer(x: number, y: number, button = 0) {
     currentTarget: {
       setPointerCapture() {},
       getBoundingClientRect: () => RECT,
+      style: {},
     },
     pointerId: 1,
     pointerType: "mouse",
@@ -237,6 +240,7 @@ describe("the scenario editor's tabs", () => {
     ).toBe("true");
     expect(tools(el)).toEqual([
       "scenario_editor.tool_terrain",
+      "scenario_editor.tool_select",
       "scenario_editor.tool_nations",
     ]);
     expect(pressed(el)).toBe("scenario_editor.tool_terrain");
@@ -480,6 +484,60 @@ describe("the scenario editor's tabs", () => {
       await el.updateComplete;
       expect(button(el, name)!.getAttribute("aria-pressed")).toBe("true");
     }
+  });
+
+  it("selects a box by dragging, and moves what it holds by dragging it", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const box = () =>
+      el.querySelector<HTMLElement>("#scenario-editor-selection")!.style;
+    const drag = (x0: number, y0: number, x1: number, y1: number) => {
+      editor.onPointerDown(pointer(x0, y0));
+      editor.onPointerMove(pointer(x1, y1));
+      editor.onPointerUp(pointer(x1, y1));
+      editor.placeSelection(canvas);
+    };
+    await click(el, button(el, "scenario_editor.tool_select"));
+    expect(text(el)).toContain("scenario_editor.select_hint");
+
+    // South's land at (60..69, 10..19).
+    drag(69.5, 19.5, 60.5, 10.5);
+    expect(box()).toMatchObject({
+      display: "block",
+      left: "60px",
+      top: "10px",
+      width: "10px",
+      height: "10px",
+    });
+    const south = doc.owners[tile(60, 10)];
+    expect(south).not.toBe(0);
+
+    // Dragged from inside, it moves 55 rows down, onto the water.
+    drag(65.5, 15.5, 65.5, 70.5);
+    expect(box()).toMatchObject({ left: "60px", top: "65px" });
+    expect(doc.terrain[tile(60, 65)]).toBe(land(0));
+    expect(doc.owners[tile(69, 74)]).toBe(south);
+    expect(doc.terrain[tile(60, 10)]).toBe(WATER);
+    expect(doc.owners[tile(60, 10)]).toBe(0);
+    // Everything around it stays.
+    expect(doc.terrain[tile(59, 10)]).toBe(land(0));
+    expect(doc.owners[tile(70, 19)]).toBe(south);
+
+    // One undo step.
+    editor.editor!.undo();
+    expect(doc.terrain[tile(60, 65)]).toBe(WATER);
+    expect(doc.owners[tile(60, 10)]).toBe(south);
+
+    // A click clears it, and so does Esc.
+    drag(65.5, 70.5, 65.5, 70.5);
+    expect(box().display).toBe("none");
+    drag(10.5, 10.5, 20.5, 20.5);
+    expect(box().display).toBe("block");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
   });
 
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
