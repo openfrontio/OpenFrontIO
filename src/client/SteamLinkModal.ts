@@ -6,6 +6,7 @@ import { getUserMe, invalidateUserMe } from "./Api";
 import { isLoggedIn } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { loadGameClient } from "./GameClientLoader";
 import {
   answerSteamLinkConflict,
   fetchSteamLinkTicket,
@@ -19,6 +20,18 @@ import {
   type SteamConflictAccount,
 } from "./SteamLink";
 import { showToast, translateText } from "./Utils";
+
+// The toast host, <heads-up-message>, is defined by the game-client chunk, and
+// a toast fired before that chunk has loaded has no listener and is dropped.
+// A cold `#steam-link` landing routes here before the idle prefetch has run,
+// so load the chunk now (the prefetch would anyway) and wait for the host.
+function showLoginRequiredToast(): void {
+  const message = translateText("steam_link_modal.login_required");
+  void loadGameClient()
+    .then(() => customElements.whenDefined("heads-up-message"))
+    .then(() => showToast(message, "red"))
+    .catch(() => {});
+}
 
 // "code_entry" is a step before "loading"/"ready"/"load_error" exist at all —
 // the player hasn't given us a code yet, so there's nothing to fetch.
@@ -273,7 +286,7 @@ export class SteamLinkModal extends BaseModal {
       stashPendingCodeEntry();
     }
     if (this.isOpen()) this.close();
-    showToast(translateText("steam_link_modal.login_required"), "red");
+    showLoginRequiredToast();
     window.location.hash = "modal=account";
   }
 
