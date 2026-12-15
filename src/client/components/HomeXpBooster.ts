@@ -403,6 +403,13 @@ export class HomeXpBooster extends LitElement {
     if (result.kind === "ok") {
       this.boosters = result.boosters;
       this.picking = false;
+      // The other card too: if the refresh below fails, no broadcast tells
+      // it, and an ad swapping the two would show the booster as unused.
+      for (const card of document.querySelectorAll<HomeXpBooster>(
+        "home-xp-booster",
+      )) {
+        card.boosters = result.boosters;
+      }
     }
     // Everyone else (Inventory, the lobby pill) reads /users/@me, whatever
     // the answer was: a refusal means what was shown is stale.

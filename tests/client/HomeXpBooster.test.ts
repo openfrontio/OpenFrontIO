@@ -516,6 +516,32 @@ describe("<home-xp-booster>", () => {
     expect(column.childElementCount).toBe(0);
   });
 
+  it("gives both cards the list an activation returned when the refresh after it fails", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    activateBooster.mockResolvedValue({
+      kind: "ok",
+      boosters: [booster("a", 2, "active"), ...READY.slice(1)],
+    });
+    refreshBoosters.mockResolvedValue({ kind: "failed" });
+    const el = await mount();
+    const column = await mount("column");
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await settle(el);
+    // An ad covers the corner: the stand-in shows it running, not ready.
+    setPlacement("column");
+    await column.updateComplete;
+    expect(column.querySelector("[data-home-xp-booster]")).not.toBeNull();
+    expect(column.querySelector("[data-home-xp-booster-activate]")).toBeNull();
+  });
+
   it("ignores ads in a desktop shell", async () => {
     (window as { openfrontDesktop?: unknown }).openfrontDesktop = { steam: {} };
     vi.useFakeTimers({ toFake: ["setInterval"] });

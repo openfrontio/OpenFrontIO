@@ -140,6 +140,53 @@ describe("game-xp-panel reveal polish", () => {
       ).toBe("--accent-a: #0084d1; --accent-b: #3fa9f5");
     });
 
+    // Every style each multiplier's caption wore, from slam-in to hold.
+    async function captionStyles(
+      breakdown: Partial<GameXpEligible["breakdown"]>,
+    ): Promise<Record<string, (string | null)[]>> {
+      await mount({
+        kind: "result",
+        data: {
+          ...boosted,
+          breakdown: { ...boosted.breakdown, ...breakdown },
+        },
+      });
+      const seen: Record<string, Set<string | null>> = {};
+      for (
+        let i = 0;
+        i < 800 && panel.querySelector("[data-xp-revealing]");
+        i++
+      ) {
+        const el = panel.querySelector("[data-xp-caption] .xp-bonus-text");
+        if (el !== null) {
+          (seen[el.textContent!.trim()] ??= new Set()).add(
+            el.getAttribute("style"),
+          );
+        }
+        await step(25);
+      }
+      return Object.fromEntries(
+        Object.entries(seen).map(([text, styles]) => [text, [...styles]]),
+      );
+    }
+
+    it("keeps each caption in its own colours throughout, whatever the panel wears", async () => {
+      const styles = Object.values(
+        await captionStyles({
+          gamePermille: 1500,
+          subscriberPermille: 2000,
+          total: 1020,
+        }),
+      );
+      // One look per caption: the game's bonus in the default lime, the
+      // tier's gold, the booster's blues.
+      expect(styles).toEqual([
+        ["--accent-a: initial; --accent-b: initial"],
+        ["--accent-a: #ffc713; --accent-b: #ffde90"],
+        ["--accent-a: #0084d1; --accent-b: #3fa9f5"],
+      ]);
+    });
+
     it("keeps a subscriber's tier colours on the panel when both apply", async () => {
       await mount({
         kind: "result",
