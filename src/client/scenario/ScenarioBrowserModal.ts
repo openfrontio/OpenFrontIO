@@ -138,6 +138,7 @@ export class ScenarioBrowserModal extends BaseModal {
   private generation = 0;
   // Bumped on every detail opened, so a late lookup is dropped.
   private detailLoad = 0;
+  private voteLoad = 0;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   connectedCallback(): void {
@@ -160,6 +161,13 @@ export class ScenarioBrowserModal extends BaseModal {
     if (before !== after && this.isModalOpen && this.tab === "mine") {
       this.closeDetail();
       this.reload();
+    } else if (
+      before !== after &&
+      this.detail !== null &&
+      this.tab !== "mine"
+    ) {
+      // The vote shown was the old account's (or none, before it loaded).
+      this.loadMyVote(this.detail.card.id);
     }
   };
 
@@ -295,18 +303,13 @@ export class ScenarioBrowserModal extends BaseModal {
       kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
       info: null,
     };
-    // One's own can't be voted on; a guest has no vote to look up.
-    if (!mine && this.userMe !== false) {
-      this.myVote = "loading";
-      void getMyScenarioVote(card.id).then((v) => {
-        if (load !== this.detailLoad) return;
-        // A failed lookup shows no vote; voting still works.
-        this.myVote = v === "up" || v === "down" ? v : null;
-      });
-    }
+    // One's own can't be voted on.
+    if (!mine) this.loadMyVote(card.id);
     // Its versions also say what can be remixed, and what it remixes.
     void getPublishedScenario(card.id).then((d) => {
       if (load !== this.detailLoad || this.detail === null) return;
+      // A vote cast meanwhile has newer counts than the card opened with.
+      const { card } = this.detail;
       if (typeof d === "string") {
         // Only one's own needs them to play.
         if (mine) this.detail = { card, kind: d, info: null };
@@ -323,6 +326,19 @@ export class ScenarioBrowserModal extends BaseModal {
             : "scenario";
       }
       this.detail = { card, kind, info: d };
+    });
+  }
+
+  /** Looks up the player's vote on the open detail. */
+  private loadMyVote(id: string) {
+    const load = this.detailLoad;
+    const lookup = ++this.voteLoad;
+    this.vote = "idle";
+    this.myVote = "loading";
+    void getMyScenarioVote(id).then((v) => {
+      if (load !== this.detailLoad || lookup !== this.voteLoad) return;
+      // A failed lookup (signed out too) shows no vote; voting still works.
+      this.myVote = v === "up" || v === "down" ? v : null;
     });
   }
 
@@ -409,11 +425,14 @@ export class ScenarioBrowserModal extends BaseModal {
   /** Votes `vote`, or takes the vote back when it's the one already cast. */
   private async castVote(card: Card, vote: "up" | "down") {
     const load = this.detailLoad;
+    // A lookup since then (another account) makes this result stale.
+    const lookup = this.voteLoad;
+    const current = () => load === this.detailLoad && lookup === this.voteLoad;
     const next = this.myVote === vote ? null : vote;
     this.vote = "sending";
     const result = await voteOnScenario(card.id, next);
-    if (load !== this.detailLoad) return;
     if (typeof result === "string") {
+      if (!current()) return;
       this.vote =
         result === "own_scenario"
           ? "own"
@@ -422,15 +441,18 @@ export class ScenarioBrowserModal extends BaseModal {
             : "failed";
       return;
     }
-    this.myVote = result.vote;
-    this.vote = "idle";
     const counted = {
       ...card,
       upvotes: result.upvotes,
       downvotes: result.downvotes,
     };
-    this.detail = { ...this.detail!, card: counted };
+    // The vote is stored even if the player went back meanwhile.
     this.cards = this.cards.map((c) => (c.id === card.id ? counted : c));
+    if (load !== this.detailLoad) return;
+    this.detail = { ...this.detail!, card: counted };
+    if (!current()) return;
+    this.myVote = result.vote;
+    this.vote = "idle";
   }
 
   private async sendReport(card: Card, reason: ScenarioReportReason) {

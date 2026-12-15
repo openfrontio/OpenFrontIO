@@ -601,13 +601,78 @@ describe("<scenario-browser-modal>", () => {
         expect(pressed(el)).toEqual([]);
       });
 
-      it("looks up no vote for a guest", async () => {
-        userMe.last = null;
+      it("keeps a vote's counts when the detail loads after it", async () => {
+        let load!: (d: unknown) => void;
+        api.getPublishedScenario.mockReturnValue(
+          new Promise((r) => (load = r)),
+        );
+        api.voteOnScenario.mockResolvedValue({
+          vote: "up",
+          upvotes: 5,
+          downvotes: 1,
+        });
         const el = await browser();
         await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        load(detailOf(1));
+        await settle(el);
 
-        expect(api.getMyScenarioVote).not.toHaveBeenCalled();
-        expect(el.querySelector("[data-votes]")).not.toBeNull();
+        expect(count(el, "up")).toBe("5");
+      });
+
+      it("counts a vote on the card when the player went back", async () => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 3, downvotes: 1 }),
+        ]);
+        let send!: (r: unknown) => void;
+        api.voteOnScenario.mockReturnValue(new Promise((r) => (send = r)));
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        send({ vote: "up", upvotes: 4, downvotes: 1 });
+        await settle(el);
+
+        expect(el.querySelector("[data-scenario-id]")?.textContent).toContain(
+          "scenario_browser.rating",
+        );
+      });
+
+      it("looks the vote up again once the account loads", async () => {
+        userMe.last = null;
+        api.getMyScenarioVote.mockResolvedValueOnce("unauthorized");
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        expect(pressed(el)).toEqual([]);
+
+        api.getMyScenarioVote.mockResolvedValueOnce("up");
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", { detail: entitled.response }),
+        );
+        await settle(el);
+
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("shows the new account's vote, not one cast before it", async () => {
+        let send!: (r: unknown) => void;
+        api.voteOnScenario.mockReturnValue(new Promise((r) => (send = r)));
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+
+        api.getMyScenarioVote.mockResolvedValueOnce("down");
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", {
+            detail: { player: { publicId: "second", flares: [] } },
+          }),
+        );
+        await settle(el);
+        send({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(pressed(el)).toEqual(["down"]);
+        expect(count(el, "up")).toBe("5");
       });
 
       it("offers no vote on one's own", async () => {
