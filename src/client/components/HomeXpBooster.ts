@@ -43,8 +43,10 @@ const FLOATING_QUERY = "(min-width: 640px)";
 // How often to look for an ad over the card: ads load and swap on their own
 // schedule, with nothing to listen for.
 const AD_CHECK_MS = 1000;
-// The picker is about 260px tall: below the card when it won't fit above.
+// The picker is about 260px tall: above the card when it fits there.
 const PICKER_ROOM_PX = 280;
+// Kept clear around the picker: 8px from the card, 8px inside the window.
+const PICKER_MARGIN_PX = 16;
 
 /**
  * The homepage's XP booster card, docked bottom-right on wider screens, in
@@ -87,8 +89,11 @@ export class HomeXpBooster extends LitElement {
   @state() private expanded = readExpanded();
   // Null until the player drags it: then it stays where they put it.
   private position: Position | null = readPosition();
-  // The picker opens below the card when there's no room above it.
+  // The picker opens below the card when it doesn't fit above and there's
+  // more room below.
   @state() private pickerBelow = false;
+  // The room on that side: a taller picker scrolls.
+  @state() private pickerMaxHeight = 0;
   private drag: {
     pointerId: number;
     startX: number;
@@ -131,6 +136,7 @@ export class HomeXpBooster extends LitElement {
     // Crossing the phone width turns the mirroring on or off.
     this.requestUpdate();
     this.place();
+    if (this.picking) this.placePicker();
     this.checkAds();
   };
 
@@ -350,8 +356,19 @@ export class HomeXpBooster extends LitElement {
     }
   }
 
+  /** Picks the picker's side of the card, and how tall it can be there. */
+  private placePicker(): void {
+    const { top, bottom } = this.getBoundingClientRect();
+    const below = window.innerHeight - bottom;
+    this.pickerBelow = top < PICKER_ROOM_PX && below > top;
+    this.pickerMaxHeight = Math.max(
+      0,
+      (this.pickerBelow ? below : top) - PICKER_MARGIN_PX,
+    );
+  }
+
   private openPicker(): void {
-    this.pickerBelow = this.getBoundingClientRect().top < PICKER_ROOM_PX;
+    this.placePicker();
     this.picking = !this.picking;
     this.failed = null;
     // The smallest by default, so short ones don't sit behind long ones.
@@ -601,8 +618,8 @@ export class HomeXpBooster extends LitElement {
       data-home-xp-booster-picker
       class="absolute ${
         this.pickerBelow ? "top-full mt-2" : "bottom-full mb-2"
-      } ${m ? "left-0" : "right-0"} z-10 w-full overflow-hidden border border-white/10 bg-surface"
-      style="clip-path: ${m ? CARD_CLIP_MIRRORED : CARD_CLIP}"
+      } ${m ? "left-0" : "right-0"} z-10 w-full overflow-x-hidden overflow-y-auto overscroll-contain border border-white/10 bg-surface"
+      style="clip-path: ${m ? CARD_CLIP_MIRRORED : CARD_CLIP}; max-height: ${this.pickerMaxHeight}px"
     >
       <div
         class="flex items-center justify-between border-b border-white/10 bg-white/5 px-4 py-2"

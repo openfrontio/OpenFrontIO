@@ -545,6 +545,57 @@ describe("<home-xp-booster>", () => {
     expect(el.querySelector("[data-home-xp-booster-picker]")).not.toBeNull();
   });
 
+  // The open card, 100px tall, with its top at `top` in a `height` window.
+  async function openPickerAt(top: number, height: number) {
+    vi.stubGlobal("innerHeight", height);
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    const el = await mount();
+    const at = (y: number) => {
+      el.getBoundingClientRect = () => new DOMRect(900, y, 320, 100);
+    };
+    at(top);
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    const picker = () =>
+      el.querySelector<HTMLElement>("[data-home-xp-booster-picker]")!;
+    return { el, at, picker };
+  }
+
+  it("opens the picker above the card when it fits there", async () => {
+    // More room below (400px), but above is enough.
+    const { picker } = await openPickerAt(300, 800);
+    expect(picker().className).toContain("bottom-full");
+  });
+
+  it("opens the picker on the side with more room, capped and scrolling, in a short window", async () => {
+    // 360px tall, the card 80px off the bottom: 180px above, 80px below.
+    const { picker } = await openPickerAt(180, 360);
+    expect(picker().className).toContain("bottom-full");
+    expect(picker().className).toContain("overflow-y-auto");
+    // 8px between it and the card, 8px inside the window.
+    expect(picker().style.maxHeight).toBe("164px");
+  });
+
+  it("opens the picker below the card when there's more room there", async () => {
+    const { picker } = await openPickerAt(40, 360);
+    expect(picker().className).toContain("top-full");
+    expect(picker().style.maxHeight).toBe("204px");
+  });
+
+  it("places an open picker again when the window changes size", async () => {
+    const { el, at, picker } = await openPickerAt(620, 800);
+    expect(picker().style.maxHeight).toBe("604px");
+    vi.stubGlobal("innerHeight", 360);
+    at(180);
+    window.dispatchEvent(new Event("resize"));
+    await el.updateComplete;
+    expect(picker().style.maxHeight).toBe("164px");
+  });
+
   it("refreshes after an activation error, keeping the error while that booster is unused", async () => {
     localStorage.setItem("xpBoosterCardExpanded", "true");
     activateBooster.mockResolvedValue({ kind: "error" });

@@ -44,6 +44,7 @@ import {
   NavNotificationsController,
   navNotifications,
 } from "../../src/client/components/NavNotificationsController";
+import { initNavigation } from "../../src/client/Navigation";
 
 const linkedUser = {
   user: { email: "player@example.com" },
@@ -426,6 +427,72 @@ describe("nav notifications", () => {
       expect(nav.controller.showInventoryDot()).toBe(false);
       profile([xp("a", "unused")]);
       expect(nav.controller.showInventoryDot()).toBe(false);
+    });
+
+    describe("with the Inventory already open", () => {
+      // A page as index.html has it: an inline modal whose close() goes back
+      // to the play page, the way BaseModal's does.
+      function page(id: string) {
+        const el = document.createElement("div") as HTMLDivElement & {
+          isOpen(): boolean;
+          open(): void;
+          close(): void;
+        };
+        let open = false;
+        el.id = id;
+        el.className = "page-content hidden";
+        el.setAttribute("inline", "");
+        el.isOpen = () => open;
+        el.open = () => {
+          open = true;
+        };
+        el.close = () => {
+          open = false;
+          el.classList.add("hidden");
+          window.showPage?.("page-play");
+        };
+        document.body.appendChild(el);
+      }
+
+      beforeEach(() => {
+        page("page-inventory");
+        page("page-item-store");
+        initNavigation();
+      });
+
+      afterEach(() => {
+        document.body.innerHTML = "";
+        document.body.className = "";
+        delete window.currentPageId;
+        delete (window as { showPage?: unknown }).showPage;
+      });
+
+      it("marks the boosters seen when the profile arrives after it opened", async () => {
+        const nav = host();
+        await flush();
+        window.showPage?.("page-inventory");
+        profile([xp("a", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(false);
+        // Saved as seen, not only hidden while it's open.
+        window.showPage?.("page-play");
+        profile([xp("a", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(false);
+        // One that arrives after leaving is new.
+        profile([xp("a", "unused"), xp("b", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(true);
+      });
+
+      it("also when the Inventory replaced another open page", async () => {
+        const nav = host();
+        await flush();
+        window.showPage?.("page-item-store");
+        window.showPage?.("page-inventory");
+        // Closing the store re-entered showPage("page-play"), so
+        // currentPageId doesn't say the Inventory is showing.
+        expect(window.currentPageId).toBe("page-play");
+        profile([xp("a", "unused")]);
+        expect(nav.controller.showInventoryDot()).toBe(false);
+      });
     });
 
     it("keeps each account's seen boosters apart", async () => {
