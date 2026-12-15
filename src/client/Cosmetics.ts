@@ -2418,6 +2418,27 @@ export function resolvedToPlayerPattern(
   };
 }
 
+/**
+ * The name the player's selected-cosmetic setting stores for `resolved`:
+ * `skin:<name>`, `pattern:<name>` or `pattern:<name>:<palette>`. Undefined for
+ * the default pattern and for anything that is not a skin or pattern, which
+ * clears the setting.
+ */
+export function selectedPatternNameFor(
+  resolved: ResolvedCosmetic,
+): string | undefined {
+  if (resolved.type === "skin") {
+    const name = resolved.cosmetic?.name;
+    return name === undefined ? undefined : `skin:${name}`;
+  }
+  const pattern = resolvedToPlayerPattern(resolved);
+  if (pattern === null) return undefined;
+  const palette = pattern.colorPalette?.name;
+  return palette === undefined
+    ? `pattern:${pattern.name}`
+    : `pattern:${pattern.name}:${palette}`;
+}
+
 function pickRandomItem<T>(items: readonly T[], rng: () => number): T | null {
   if (items.length === 0) return null;
   const idx = Math.floor(rng() * items.length);
