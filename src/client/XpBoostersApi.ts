@@ -76,6 +76,18 @@ export function activeBooster(
   return boosters?.find((b) => b.state === "active" && b.kind === kind) ?? null;
 }
 
+/**
+ * Whether a profile's list already shows this booster activated. One that
+ * arrives while an activation runs may have been asked for before it went
+ * through: only a list that shows it is newer than the activation's answer.
+ */
+export function showsActivated(
+  boosters: readonly XpBooster[] | undefined,
+  id: string,
+): boolean {
+  return boosters?.some((b) => b.id === id && b.state !== "unused") ?? false;
+}
+
 /** The XP booster in force now, if any. */
 export function activeXpBooster(
   boosters: readonly XpBooster[] | undefined,

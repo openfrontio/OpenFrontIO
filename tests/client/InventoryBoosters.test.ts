@@ -416,6 +416,21 @@ describe("<inventory-boosters>", () => {
     expect(el.querySelector("[data-booster-active]")!.textContent).toBe(before);
   });
 
+  it("keeps the activation's answer over a profile from before it", async () => {
+    const resolve = pendingActivation();
+    const el = await mount([booster("7", 3, "unused")]);
+    el.querySelector<HTMLButtonElement>("[data-booster-activate='7']")!.click();
+    // Asked for before the activation went through: still unused.
+    el.boosters = [booster("7", 3, "unused")];
+    await el.updateComplete;
+    resolve({ status: "ok", data: { boosters: [booster("7", 3, "active")] } });
+    // The refresh after it fails (the default).
+    await flush();
+    await el.updateComplete;
+    expect(el.querySelector("[data-booster-active]")).not.toBeNull();
+    expect(el.querySelector("[data-booster-activate='7']")).toBeNull();
+  });
+
   it("says nothing when its refresh fails after a newer profile loaded", async () => {
     activateXpBooster.mockResolvedValue({ status: "conflict" });
     const resolve = pendingRefresh();

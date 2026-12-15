@@ -14,6 +14,7 @@ import {
   boosterKind,
   boosterKinds,
   boosterMultiplierText,
+  showsActivated,
 } from "../../XpBoostersApi";
 
 // What the section says under the boosters after an activation:
@@ -111,7 +112,6 @@ export class InventoryBoosters extends LitElement {
     this.clearNotice();
     // An answer for another account (a sign-out, another tab's sign-in) is
     // dropped, not shown.
-    const before = this.boosters;
     const result = await activateBooster(booster.id);
     if (result.kind === "stale") {
       this.busyId = null;
@@ -128,7 +128,7 @@ export class InventoryBoosters extends LitElement {
     }
     // If the refresh below fails, this section still shows the activation's
     // own answer, unless a newer profile arrived while it ran.
-    if (result.kind === "ok" && this.boosters === before) {
+    if (result.kind === "ok" && !showsActivated(this.boosters, booster.id)) {
       this.activated = result.boosters;
     }
     // The rest of the page (the lobby badge) reads boosters from /users/@me,

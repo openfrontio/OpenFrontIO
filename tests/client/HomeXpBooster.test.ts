@@ -859,6 +859,33 @@ describe("<home-xp-booster>", () => {
     }
   });
 
+  it("keeps the activation's answer over a profile from before it", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    let answer!: () => void;
+    activateBooster.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () =>
+          resolve({ kind: "ok", boosters: [booster("a", 2, "active")] });
+      }),
+    );
+    refreshBoosters.mockResolvedValue({ kind: "failed" });
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    // Asked for before the activation went through: still unused.
+    sendProfile([...READY]);
+    answer();
+    await settle(el);
+    expect(el.querySelector("[data-home-xp-booster-activate]")).toBeNull();
+  });
+
   it("says so when a refusal's refresh fails", async () => {
     localStorage.setItem("xpBoosterCardExpanded", "true");
     activateBooster.mockResolvedValue({ kind: "refused" });

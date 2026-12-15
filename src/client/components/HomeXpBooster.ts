@@ -10,6 +10,7 @@ import {
   BOOSTER_KINDS,
   type BoosterKind,
   boosterMultiplierText,
+  showsActivated,
 } from "../XpBoostersApi";
 import {
   adCovers,
@@ -484,7 +485,6 @@ export class HomeXpBooster extends LitElement {
     if (this.busy) return;
     this.busy = true;
     this.failed = null;
-    const before = this.boosters;
     const result = await activateBooster(booster.id);
     if (result.kind === "stale") {
       this.busy = false;
@@ -501,7 +501,7 @@ export class HomeXpBooster extends LitElement {
       this.failedId = booster.id;
     }
     if (result.kind === "ok") this.pickingKind = null;
-    if (result.kind === "ok" && this.boosters === before) {
+    if (result.kind === "ok" && !showsActivated(this.boosters, booster.id)) {
       this.boosters = result.boosters;
       // The other card too: if the refresh below fails, no broadcast tells
       // it, and an ad swapping the two would show the booster as unused.
