@@ -111,6 +111,7 @@ export class InventoryBoosters extends LitElement {
     this.clearNotice();
     // An answer for another account (a sign-out, another tab's sign-in) is
     // dropped, not shown.
+    const before = this.boosters;
     const result = await activateBooster(booster.id);
     if (result.kind === "stale") {
       this.busyId = null;
@@ -126,8 +127,10 @@ export class InventoryBoosters extends LitElement {
       this.failedId = booster.id;
     }
     // If the refresh below fails, this section still shows the activation's
-    // own answer.
-    if (result.kind === "ok") this.activated = result.boosters;
+    // own answer, unless a newer profile arrived while it ran.
+    if (result.kind === "ok" && this.boosters === before) {
+      this.activated = result.boosters;
+    }
     // The rest of the page (the lobby badge) reads boosters from /users/@me,
     // so refresh it for everyone, whatever the answer was: a refusal means
     // what we were showing is stale. Refused with nothing newer to show, the

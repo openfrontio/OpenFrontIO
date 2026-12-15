@@ -253,14 +253,15 @@ export class JoinLobbyModal extends BaseModal {
       // titleContent (not title) so boost and the bell can sit at the right edge of the
       // title row via ml-auto, next to the copy/invite cluster. On a phone the
       // title and that cluster don't fit side by side, so the cluster wraps
-      // under the title rather than pushing the bell off the screen.
+      // under the title rather than pushing the bell off the screen, and
+      // wraps within itself when it's wider than the row.
       titleContent: html`<div
         class="flex flex-1 min-w-0 flex-wrap items-center gap-x-4 gap-y-2"
       >
         <span class="${DEFAULT_TITLE_CLASS}"
           >${translateText("public_lobby.title")}</span
         >
-        <div class="ml-auto flex items-center gap-2 shrink-0">
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
           ${this.renderQueuePosition()}${this.renderBoost()}${this.renderXpBooster()}${this.gameStartAlert.renderBell()}
         </div>
       </div>`,

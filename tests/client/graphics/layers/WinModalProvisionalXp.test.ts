@@ -761,6 +761,35 @@ describe("WinModal provisional XP at death", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("still asks for a winner who played on and died before the XP came", async () => {
+      const ineligible = { gameId: GAME_ID, eligible: false, reason: "x" };
+      const replies = [
+        () => new Response("", { status: 404 }),
+        () => json(ineligible),
+        () => json({ ...ineligible, capsBooster: caps }),
+      ];
+      stubXpEndpoint(() =>
+        (replies.length > 1 ? replies.shift()! : replies[0])(),
+      );
+      const opts = {
+        alive: true,
+        winner: ["player", "me"] as Winner,
+        winStats: endStats(),
+        stats: endSnapshot,
+      };
+      const { game, end } = makeGame(opts);
+      await mount(game);
+      broadcastFreshUserMe.mockClear();
+      await endGame(end);
+      opts.alive = false;
+      modal.tick();
+      expect((modal as unknown as { isWin: boolean }).isWin).toBe(false);
+      await settle(20_000);
+      expect(xpState()).toBe("ineligible");
+      expect(line()).not.toBeNull();
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    });
+
     it("doesn't ask again after a loss, or with no Caps booster running", async () => {
       const lost = answers(serverXp());
       await winGame({ winner: ["player", "other"] });

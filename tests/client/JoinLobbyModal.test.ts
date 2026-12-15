@@ -476,7 +476,10 @@ describe("JoinLobbyModal boost button", () => {
     render(m.renderHeaderSlot() as never, container);
     const bell = container.querySelector("button[aria-pressed]")!;
     const cluster = bell.parentElement!;
-    expect(cluster.classList).toContain("shrink-0");
+    // With both boosters' pills the cluster can be wider than a phone: it
+    // shrinks to the row and wraps within itself.
+    expect(cluster.classList).not.toContain("shrink-0");
+    expect(cluster.classList).toContain("flex-wrap");
     const row = cluster.parentElement!;
     expect(row.classList).toContain("flex-wrap");
     expect(row.classList).toContain("min-w-0");

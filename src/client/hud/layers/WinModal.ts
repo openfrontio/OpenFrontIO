@@ -297,6 +297,9 @@ export class WinModal extends LitElement implements Controller {
   // What a Caps booster added to the win, when it came after the XP.
   @state()
   private lateCapsBooster: CapsBoosterBonus | null = null;
+  // The player won this game. Unlike isWin (the screen's gold title), it
+  // stays set if they play on and die.
+  private wonGame = false;
   // The FFA rating this game may have changed; null shows no panel.
   @state()
   private ffaRating: FfaRatingGame | null = null;
@@ -1572,7 +1575,7 @@ export class WinModal extends LitElement implements Controller {
   private wonPublicGame(result: GameXpResponse): boolean {
     return (
       this.game.config().gameConfig().gameType === GameType.Public &&
-      (this.isWin || (result.eligible && result.breakdown.win > 0))
+      (this.wonGame || (result.eligible && result.breakdown.win > 0))
     );
   }
 
@@ -1788,6 +1791,7 @@ export class WinModal extends LitElement implements Controller {
         if (wu.winner[1] === this.game.myPlayer()?.team()) {
           this.setTitle(translateText("win_modal.your_team"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(
@@ -1827,6 +1831,7 @@ export class WinModal extends LitElement implements Controller {
         ) {
           this.setTitle(translateText("win_modal.you_won"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(

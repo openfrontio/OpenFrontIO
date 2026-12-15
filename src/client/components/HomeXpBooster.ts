@@ -478,12 +478,13 @@ export class HomeXpBooster extends LitElement {
    * Starts a booster through the same flow as the Inventory section: an
    * answer for another account is dropped; otherwise the activation's own
    * list shows at once, and the list the refresh after it loaded replaces
-   * it unless a newer profile arrived meanwhile.
+   * it. Neither replaces a newer profile that arrived while it ran.
    */
   private async activate(booster: XpBooster): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     this.failed = null;
+    const before = this.boosters;
     const result = await activateBooster(booster.id);
     if (result.kind === "stale") {
       this.busy = false;
@@ -499,9 +500,9 @@ export class HomeXpBooster extends LitElement {
       this.failed = "error";
       this.failedId = booster.id;
     }
-    if (result.kind === "ok") {
+    if (result.kind === "ok") this.pickingKind = null;
+    if (result.kind === "ok" && this.boosters === before) {
       this.boosters = result.boosters;
-      this.pickingKind = null;
       // The other card too: if the refresh below fails, no broadcast tells
       // it, and an ad swapping the two would show the booster as unused.
       for (const card of document.querySelectorAll<HomeXpBooster>(

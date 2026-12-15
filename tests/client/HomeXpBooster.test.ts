@@ -828,6 +828,37 @@ describe("<home-xp-booster>", () => {
     expect((el as unknown as { failed: unknown }).failed).toBeNull();
   });
 
+  it("keeps a profile that arrived while the activation ran", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    let answer!: () => void;
+    activateBooster.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () =>
+          resolve({ kind: "ok", boosters: [booster("a", 2, "active", 2)] });
+      }),
+    );
+    refreshBoosters.mockResolvedValue({ kind: "failed" });
+    const el = await mount();
+    const column = await mount("column");
+    sendProfile(READY);
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-activate]",
+    )!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    // Newer than the answer: a match has already used a charge.
+    const newer = [booster("a", 2, "active", 1)];
+    sendProfile(newer);
+    answer();
+    await settle(el);
+    for (const card of [el, column]) {
+      expect((card as unknown as { boosters: unknown }).boosters).toBe(newer);
+    }
+  });
+
   it("says so when a refusal's refresh fails", async () => {
     localStorage.setItem("xpBoosterCardExpanded", "true");
     activateBooster.mockResolvedValue({ kind: "refused" });
