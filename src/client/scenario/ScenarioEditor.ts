@@ -125,6 +125,13 @@ import {
   scenarioGameStart,
 } from "./ScenarioStart";
 import {
+  clipRect,
+  copySelection,
+  inRect,
+  rectBetween,
+  type TileRect,
+} from "./SelectionCopy";
+import {
   type BrushStroke,
   TerrainStroke,
   TerritoryStroke,
@@ -139,7 +146,7 @@ const TOUCH_SLOP = 8;
 
 // Each tab's Nations tool: the spawn tool adds the map's nations and places
 // their spawns, and the territory brush paints the scenario's.
-type Tool = "terrain" | "territory" | "units" | "spawn";
+type Tool = "terrain" | "select" | "territory" | "units" | "spawn";
 type TerrainKind = "water" | "land" | "impassable";
 type NationFields = Omit<Extract<Edit, { type: "set_nation" }>, "type" | "id">;
 type MapNationFields = Partial<Pick<MapNation, "name" | "flag">>;
@@ -152,7 +159,7 @@ export type EditorTab = "terrain" | "scenario";
 
 /** Each tab's tools, in the order the tools panel lists them. */
 export const TAB_TOOLS: Record<EditorTab, readonly Tool[]> = {
-  terrain: ["terrain", "spawn"],
+  terrain: ["terrain", "select", "spawn"],
   scenario: ["territory", "units"],
 };
 
@@ -204,6 +211,7 @@ const MAX_STRUCTURE_LEVEL = 100;
 
 const TOOL_NAMES: Record<Tool, string> = {
   terrain: "scenario_editor.tool_terrain",
+  select: "scenario_editor.tool_select",
   territory: "scenario_editor.tool_nations",
   units: "scenario_editor.tool_units",
   spawn: "scenario_editor.tool_nations",
@@ -327,6 +335,10 @@ export class ScenarioEditor extends LitElement {
   @state() private publishing = false;
   /** The version this session last published. */
   @state() private publishedVersion: number | null = null;
+  /** A version was ever published, so the API keeps the scenario's name. */
+  @state() private published = false;
+  /** The name the API keeps for a published scenario, once known. */
+  private keptName: string | null = null;
   /** Whether publishing also publishes to the Steam Workshop (desktop only). */
   @state() private alsoWorkshop = true;
   /** What the next version published plays as: at least one of them. */
@@ -340,6 +352,8 @@ export class ScenarioEditor extends LitElement {
   @state() private renaming: string | null = null;
 
   @query("#scenario-editor-brush") private brushPreview!: HTMLElement | null;
+  @query("#scenario-editor-selection")
+  private selectionBox!: HTMLElement | null;
   @query("#scenario-editor-spawns") private spawnLayer!: HTMLElement | null;
 
   private editor: DocumentEditor | null = null;
@@ -374,6 +388,26 @@ export class ScenarioEditor extends LitElement {
   } | null = null;
   /** Where the pointer is over the map, in CSS px; null when off it. */
   private hover: { x: number; y: number } | null = null;
+  /** The select tool's box; null when nothing is selected. */
+  private selection: TileRect | null = null;
+  /**
+   * The select tool's drag: drawing a box, or dragging the selection to copy
+   * its terrain (`move`). Nothing changes until it lifts; a press that
+   * doesn't move past the slop is a click, which clears the selection.
+   */
+  private selectDrag: {
+    pointerId: number;
+    move: boolean;
+    /** Where it is, in CSS px, and where it started. */
+    x: number;
+    y: number;
+    startX: number;
+    startY: number;
+    /** The tiles under where it started and where it is. */
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    confirmed: boolean;
+  } | null = null;
   /** The spawn markers, and the editor and revision they were listed at. */
   private spawnList: {
     editor: DocumentEditor;
@@ -444,6 +478,7 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.setDraft(id);
+      void this.lookUpPublished(id);
       const session = this.startSession(doc);
       if (loaded === null) this.saveDraft();
       await session;
@@ -469,12 +504,53 @@ export class ScenarioEditor extends LitElement {
     return { ...doc, meta: { ...doc.meta, description: scenario.description } };
   }
 
+  /**
+   * If a version of the draft was ever published, keeps the name the API
+   * has for it (keepName).
+   */
+  private async lookUpPublished(id: string): Promise<void> {
+    const mine = await listMyScenarios();
+    if (typeof mine === "string" || this.draftId !== id) return;
+    const scenario = mine.find((s) => s.id === id);
+    if (scenario !== undefined && scenario.latestVersion !== null) {
+      this.keepName(scenario.name);
+    }
+  }
+
+  /**
+   * A published scenario keeps its name: the document takes it back, and
+   * undo stops renaming, so saves go through again. Other edits stay.
+   */
+  private keepName(name: string): void {
+    this.published = true;
+    this.keptName = name;
+    const doc = this.editor?.doc ?? this.sessionDoc;
+    if (doc === null) return;
+    const renamed = doc.meta.name !== name;
+    if (this.editor !== null) this.editor.keepName(name);
+    else doc.meta.name = name;
+    if (renamed) this.saveDraft();
+    this.requestUpdate();
+  }
+
   private setDraft(id: string): void {
     this.draftId = id;
     this.saver = new ScenarioSaver(
       id,
       () => this.editor?.doc ?? this.sessionDoc,
-      () => this.requestUpdate(),
+      () => {
+        // Published since the lookup, or the lookup failed: the API says so,
+        // and has the name to keep.
+        const doc = this.editor?.doc ?? this.sessionDoc;
+        if (
+          this.saver?.error === "published" &&
+          doc?.meta.name !== this.keptName
+        ) {
+          this.published = true;
+          void this.lookUpPublished(id);
+        }
+        this.requestUpdate();
+      },
     );
     history.replaceState(
       history.state,
@@ -523,6 +599,8 @@ export class ScenarioEditor extends LitElement {
     if (redo ? !editor.canRedo() : !editor.canUndo()) return;
     if (redo) editor.redo();
     else editor.undo();
+    // The selection's box no longer holds what it did.
+    this.clearSelection();
     this.settingsRemoved = null;
     this.saveDraft();
     this.requestUpdate();
@@ -625,6 +703,13 @@ export class ScenarioEditor extends LitElement {
       this.spawnProblem = false;
       return;
     }
+    if (
+      (this.selection !== null || this.selectDrag !== null) &&
+      e.key === "Escape"
+    ) {
+      this.clearSelection();
+      return;
+    }
     const t = e.target;
     // A text field keeps its keys, undo included. Other controls (a select,
     // a checkbox, a slider) keep only the brackets, so undo still works
@@ -673,6 +758,7 @@ export class ScenarioEditor extends LitElement {
     // A stroke or a press from the old tab's tool ends with it.
     this.endStroke();
     this.pendingClick = null;
+    this.clearSelection();
     this.tab = tab;
     this.tool = toolOnTab(this.tool, tab);
     this.unitProblem = null;
@@ -942,6 +1028,7 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.publishedVersion = published.version;
+      this.keepName(exported.meta.name);
       this.publishedToWorkshop = false;
       // The version is out either way; without its document it just can't
       // be remixed.
@@ -1181,6 +1268,7 @@ export class ScenarioEditor extends LitElement {
       // At most one terrain edit a frame, however often the pointer moves.
       if (this.stroke?.confirmed) this.stroke.brush.flush();
       this.placeBrushPreview(canvas);
+      this.placeSelection(canvas);
       this.placeSpawnMarkers(canvas);
     };
     session.rafId = requestAnimationFrame(loop);
@@ -1215,6 +1303,7 @@ export class ScenarioEditor extends LitElement {
     // A stroke still open is dropped with the editor it paints through.
     this.stroke = null;
     this.pendingClick = null;
+    this.clearSelection();
     this.camera = null;
     this.gestures = null;
     // The overlay listens on the bus; a new one leaves the old listeners.
@@ -1227,7 +1316,9 @@ export class ScenarioEditor extends LitElement {
   // The other buttons and two fingers move the camera. With the units
   // tool, a click places or removes and a drag pans. With the spawn tool, a
   // click picks the map nation whose marker it's on, or after Set spawn puts
-  // the picked one's spawn there, and a drag pans.
+  // the picked one's spawn there, and a drag pans. With the select tool, a
+  // drag draws a box, a drag from inside the box moves what it holds, and a
+  // click clears it.
 
   private onPointerDown(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement;
@@ -1242,6 +1333,19 @@ export class ScenarioEditor extends LitElement {
       if (stroke.confirmed) this.endStroke();
       else this.stroke = null;
       this.gestures?.down(stroke.pointerId, stroke.x, stroke.y);
+    } else if (this.selectDrag !== null) {
+      // A second finger: the two pinch, and the drag changes nothing.
+      const drag = this.selectDrag;
+      this.selectDrag = null;
+      this.gestures?.down(drag.pointerId, drag.x, drag.y);
+    } else if (this.tool === "select") {
+      if (
+        e.button === 0 &&
+        this.gestures?.active === false &&
+        this.startSelectDrag(e.pointerId, x, y, rect)
+      ) {
+        return;
+      }
     } else if (this.tool === "units" || this.tool === "spawn") {
       // A second finger makes the first one's press a pinch.
       this.pendingClick =
@@ -1344,6 +1448,25 @@ export class ScenarioEditor extends LitElement {
       this.endStroke();
       this.gestures?.down(e.pointerId, this.hover.x, this.hover.y);
     }
+    const drag = this.selectDrag;
+    if (drag?.pointerId === e.pointerId) {
+      if ((e.buttons & 1) !== 0) {
+        this.dragSelection(this.hover.x, this.hover.y, rect);
+        return;
+      }
+      // As for a stroke: another button held moves the camera.
+      this.selectDrag = null;
+      this.gestures?.down(e.pointerId, this.hover.x, this.hover.y);
+    }
+    // Inside the selection, a drag moves it.
+    const tile = this.worldTile(this.hover.x, this.hover.y, rect);
+    (e.currentTarget as HTMLElement).style.cursor =
+      this.tool === "select" &&
+      this.selection !== null &&
+      tile !== null &&
+      inRect(this.selection, tile.x, tile.y)
+        ? "move"
+        : "";
     const g = this.gestures;
     if (this.status === "ready" && g?.active === false) {
       this.hudBus.emit(new MouseMoveEvent(e.clientX, e.clientY));
@@ -1359,6 +1482,7 @@ export class ScenarioEditor extends LitElement {
 
   private onPointerCancel(e: PointerEvent): void {
     this.pendingClick = null;
+    if (this.selectDrag?.pointerId === e.pointerId) this.selectDrag = null;
     // A cancelled touch, as palm rejection sends, is not a lift: if it
     // hasn't painted yet, it paints nothing.
     if (this.stroke?.pointerId === e.pointerId && !this.stroke.confirmed) {
@@ -1369,6 +1493,7 @@ export class ScenarioEditor extends LitElement {
 
   private onPointerUp(e: PointerEvent): void {
     if (this.stroke?.pointerId === e.pointerId) this.endStroke();
+    if (this.selectDrag?.pointerId === e.pointerId) this.endSelectDrag();
     const click = this.pendingClick;
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
@@ -1388,6 +1513,111 @@ export class ScenarioEditor extends LitElement {
     this.gestures?.up(e.pointerId);
     // A finger lifted leaves nothing to preview the brush under.
     if (e.pointerType !== "mouse") this.hover = null;
+  }
+
+  /** The tile under (x, y), on the map or off it; null with no camera. */
+  private worldTile(
+    x: number,
+    y: number,
+    rect: DOMRect,
+  ): { x: number; y: number } | null {
+    const camera = this.camera;
+    if (camera === null) return null;
+    const world = camera.worldAt(x, y, rect.width, rect.height);
+    return { x: Math.floor(world.x), y: Math.floor(world.y) };
+  }
+
+  /** The select tool's press: starts drawing a box, or moving the one there. */
+  private startSelectDrag(
+    pointerId: number,
+    x: number,
+    y: number,
+    rect: DOMRect,
+  ): boolean {
+    const tile = this.worldTile(x, y, rect);
+    if (this.editor === null || this.status !== "ready" || tile === null) {
+      return false;
+    }
+    const selection = this.selection;
+    this.selectDrag = {
+      pointerId,
+      move: selection !== null && inRect(selection, tile.x, tile.y),
+      x,
+      y,
+      startX: x,
+      startY: y,
+      from: tile,
+      to: tile,
+      confirmed: false,
+    };
+    return true;
+  }
+
+  private dragSelection(x: number, y: number, rect: DOMRect): void {
+    const drag = this.selectDrag;
+    const tile = this.worldTile(x, y, rect);
+    if (drag === null || tile === null) return;
+    drag.x = x;
+    drag.y = y;
+    drag.to = tile;
+    if (Math.hypot(x - drag.startX, y - drag.startY) > TOUCH_SLOP) {
+      drag.confirmed = true;
+    }
+  }
+
+  /**
+   * The select tool's release: a drawn box becomes the selection, a dragged
+   * one copies its terrain there as one undo step, and a click clears it.
+   */
+  private endSelectDrag(): void {
+    const drag = this.selectDrag;
+    const doc = this.doc;
+    this.selectDrag = null;
+    if (drag === null || doc === null) return;
+    const { from, to } = drag;
+    if (!drag.confirmed) {
+      this.clearSelection();
+    } else if (!drag.move) {
+      this.selection = rectBetween(
+        from.x,
+        from.y,
+        to.x,
+        to.y,
+        doc.width,
+        doc.height,
+      );
+    } else if (this.selection !== null) {
+      this.copySelected(to.x - from.x, to.y - from.y);
+    }
+    this.requestUpdate();
+  }
+
+  /** Copies the selection's terrain, and moves the selection onto the copy. */
+  private copySelected(dx: number, dy: number): void {
+    const editor = this.editor;
+    const selection = this.selection;
+    // As applyEdit: no edit while a test play starts.
+    if (
+      editor === null ||
+      selection === null ||
+      this.status !== "ready" ||
+      this.starting
+    ) {
+      return;
+    }
+    this.endStroke();
+    this.settingsRemoved = null;
+    if (copySelection(editor, selection, dx, dy)) this.saveDraft();
+    this.selection = clipRect(
+      { ...selection, x: selection.x + dx, y: selection.y + dy },
+      editor.doc.width,
+      editor.doc.height,
+    );
+  }
+
+  private clearSelection(): void {
+    this.selection = null;
+    this.selectDrag = null;
   }
 
   /** The units tool's click at (x, y): places or removes a unit. */
@@ -1511,13 +1741,45 @@ export class ScenarioEditor extends LitElement {
     // tile.
     const radius =
       this.stroke?.brush.radius ??
-      (this.tool === "units" || this.tool === "spawn" ? 0 : this.brushRadius);
+      (this.tool === "units" || this.tool === "spawn" || this.tool === "select"
+        ? 0
+        : this.brushRadius);
     const size = (2 * radius + 1) * camera.zoom;
     el.style.display = "block";
     el.style.left = `${cx - size / 2}px`;
     el.style.top = `${cy - size / 2}px`;
     el.style.width = `${size}px`;
     el.style.height = `${size}px`;
+  }
+
+  /**
+   * Outlines the selection, or the box being drawn, or where the selection
+   * is being dragged to.
+   */
+  private placeSelection(canvas: HTMLCanvasElement): void {
+    const el = this.selectionBox;
+    const camera = this.camera;
+    const doc = this.doc;
+    if (el === null) return;
+    const drag = this.selectDrag?.confirmed ? this.selectDrag : null;
+    let box: TileRect | null = this.selection;
+    if (drag !== null && doc !== null) {
+      const { from, to } = drag;
+      box = drag.move
+        ? box && { ...box, x: box.x + to.x - from.x, y: box.y + to.y - from.y }
+        : rectBetween(from.x, from.y, to.x, to.y, doc.width, doc.height);
+    }
+    if (box === null || camera === null || this.tool !== "select") {
+      el.style.display = "none";
+      return;
+    }
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    el.style.display = "block";
+    el.style.left = `${(box.x - camera.x) * camera.zoom + w / 2}px`;
+    el.style.top = `${(box.y - camera.y) * camera.zoom + h / 2}px`;
+    el.style.width = `${box.width * camera.zoom}px`;
+    el.style.height = `${box.height * camera.zoom}px`;
   }
 
   /**
@@ -1604,6 +1866,11 @@ export class ScenarioEditor extends LitElement {
                 <div
                   id="scenario-editor-brush"
                   class="pointer-events-none absolute hidden rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+                ></div>
+                <!-- The frame loop places it (placeSelection). -->
+                <div
+                  id="scenario-editor-selection"
+                  class="pointer-events-none absolute hidden border-2 border-dashed border-white/90 bg-white/10 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
                 ></div>
                 ${this.tab === "terrain" ? this.renderSpawnMarkers() : nothing}
               `
@@ -1725,31 +1992,38 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The scenario's name, and a pencil that turns it into a text field. */
+  /**
+   * The scenario's name, and a pencil that turns it into a text field. A
+   * published scenario keeps its name, so it has no pencil.
+   */
   private renderName(name: string) {
     const typed = this.renaming;
     if (typed === null) {
       return html`<span class="flex items-center gap-1">
         <span class="font-semibold">${name}</span>
-        <button
-          class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
-          title=${translateText("scenario_editor.rename")}
-          aria-label=${translateText("scenario_editor.rename")}
-          data-rename
-          ?disabled=${this.status !== "ready" || this.starting}
-          @click=${() => void this.startRename()}
-        >
-          <svg
-            class="h-4 w-4"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path
-              d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
-            />
-          </svg>
-        </button>
+        ${
+          this.published
+            ? nothing
+            : html`<button
+                class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
+                title=${translateText("scenario_editor.rename")}
+                aria-label=${translateText("scenario_editor.rename")}
+                data-rename
+                ?disabled=${this.status !== "ready" || this.starting}
+                @click=${() => void this.startRename()}
+              >
+                <svg
+                  class="h-4 w-4"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
+                  />
+                </svg>
+              </button>`
+        }
       </span>`;
     }
     const ok = isMapName(typed.trim());
@@ -1788,7 +2062,7 @@ export class ScenarioEditor extends LitElement {
   }
 
   private async startRename(): Promise<void> {
-    if (this.doc === null) return;
+    if (this.doc === null || this.published) return;
     this.renaming = this.doc.meta.name;
     await this.updateComplete;
     const input = this.querySelector<HTMLInputElement>("[data-rename-input]");
@@ -1807,7 +2081,8 @@ export class ScenarioEditor extends LitElement {
     const ok = isMapName(name);
     if (how === "enter" && !ok) return;
     this.renaming = null;
-    if (how === "cancel" || !ok || name === this.doc?.meta.name) return;
+    if (how === "cancel" || !ok || this.published) return;
+    if (name === this.doc?.meta.name) return;
     this.applyEdit({ type: "set_name", name });
   }
 
@@ -2345,6 +2620,7 @@ export class ScenarioEditor extends LitElement {
         @click=${() => {
           this.tool = t;
           this.placingSpawn = false;
+          this.clearSelection();
         }}
       >
         ${translateText(TOOL_NAMES[t])}
@@ -2406,6 +2682,13 @@ export class ScenarioEditor extends LitElement {
                 }
                 ${this.renderBrushSize()} ${this.renderMapSize()}
               `
+            : nothing
+        }
+        ${
+          this.tool === "select"
+            ? html`<p class="text-zinc-300">
+                ${translateText("scenario_editor.select_hint")}
+              </p>`
             : nothing
         }
         ${this.tool === "spawn" ? this.renderMapNations() : nothing}

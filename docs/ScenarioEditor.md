@@ -284,7 +284,10 @@ Enter or leaving the field renames it, as one undo step, and Escape keeps
 the old name. The new name must be one a map can have (`isMapName`, as a
 new draft's must), so the draft can still publish as a map; Enter on one
 that isn't says so and leaves the field open, and leaving the field drops
-it. The next save takes the name to the API.
+it. The next save takes the name to the API. Once a version is published
+the scenario keeps its name, so the pencil is gone. The document takes
+back the API's name if a save was refused for a rename, and undo stops
+renaming; other edits stay, and undo still takes them back.
 
 The editor has two tabs over the same view and engine, split by what a
 published map keeps (see "Maps"); switching throws nothing away. One panel,
@@ -294,8 +297,8 @@ stays Nations. The right and middle buttons, and two fingers, move the camera
 with any tool, and a drag with the units tool or on the Terrain tab's
 Nations moves it too.
 
-- **Terrain**: the terrain brush, with the map's width and height, and
-  Nations, which lists the map's nations (`mapNations`) and edits the picked
+- **Terrain**: the terrain brush, with the map's width and height, Select
+  (see "Select and copy"), and Nations, which lists the map's nations (`mapNations`) and edits the picked
   one's name and flag or removes it. Add nation adds one named "Nation n"
   with no flag and no spawn, and picks it. The picked one's Set spawn
   button makes its marker follow the pointer until a click on land puts its
@@ -470,6 +473,24 @@ tiles. The generator's lower bound of 2 million tiles does not hold, as a
 scenario may be a small duel. A side of 100 still gives a 16x map 25 tiles
 across. Stock maps with a side over 5000 cannot be a scenario's starting
 map.
+
+### Select and copy
+
+The Terrain tab's Select tool copies part of the map's terrain elsewhere, so
+an author can duplicate a coastline or an island without painting it again
+(`SelectionCopy.ts`). A drag draws a box of tiles, clipped to the map. A
+drag that starts inside the box copies its terrain (land, water, impassable
+and elevation) by whole tiles; the original stays. The box is outlined at
+the new place while dragging, nothing changes until the release, and the
+box then follows the copy. A click, Escape, another tool, the other tab,
+undo or redo clears it.
+
+A copy is one undo step, a single `set_terrain` of the tiles whose byte
+changes (`copySelection`). The source is read before anything is written,
+so a copy that overlaps its source is right. Territory, structures,
+warships and spawns are not copied and stay where they are: a tile the copy
+turns from land to water or back loses them, as under the terrain brush.
+What lands off the map is lost.
 
 ## Engine changes
 
@@ -815,8 +836,13 @@ GET    /scenarios/:id/versions/:v/bundle   download
 PUT    /scenarios/:id/versions/:v/document store its document   (owner, once)
 GET    /scenarios/:id/versions/:v/document download it to remix
 GET    /scenarios?mine | ?public           list
-DELETE /scenarios/:id                      unpublish             (owner, moderator)
+DELETE /scenarios/:id                      delete                (owner while a draft, moderator)
 ```
+
+- A draft is a scenario with no published version. Its owner can rename
+  it (a document save with a new name) or delete it, from the editor's
+  start modal. Once any version is published, even one a moderator took
+  down, both are a 403 `scenario_published`.
 
 - Publishing creates a new immutable version. It never overwrites one.
 - A bundle can't be turned back into a document, so after publishing the

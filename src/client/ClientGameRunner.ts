@@ -935,6 +935,7 @@ async function createClientGame(
     lobbyConfig.gameStartInfo.players,
     lobbyConfig.snapshot !== undefined,
     scenarioSnapshot !== undefined,
+    lobbyConfig.gameStartInfo.scenario ?? null,
   );
 
   // Transparent fullscreen overlay used purely as the pointer-event /

@@ -78,6 +78,7 @@ import {
 
 const W = 100;
 const H = 100;
+const tile = (x: number, y: number) => y * W + x;
 
 type Editor = HTMLElement & { updateComplete: Promise<unknown> };
 
@@ -189,6 +190,7 @@ type Internals = Session & {
     clientWidth: number;
     clientHeight: number;
   }): void;
+  placeSelection(canvas: { clientWidth: number; clientHeight: number }): void;
 };
 
 // A 100px canvas looking at the whole map at 1px a tile, so a tile's
@@ -215,6 +217,7 @@ function pointer(x: number, y: number, button = 0) {
     currentTarget: {
       setPointerCapture() {},
       getBoundingClientRect: () => RECT,
+      style: {},
     },
     pointerId: 1,
     pointerType: "mouse",
@@ -237,6 +240,7 @@ describe("the scenario editor's tabs", () => {
     ).toBe("true");
     expect(tools(el)).toEqual([
       "scenario_editor.tool_terrain",
+      "scenario_editor.tool_select",
       "scenario_editor.tool_nations",
     ]);
     expect(pressed(el)).toBe("scenario_editor.tool_terrain");
@@ -482,6 +486,74 @@ describe("the scenario editor's tabs", () => {
     }
   });
 
+  it("selects a box by dragging, and moves what it holds by dragging it", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const box = () =>
+      el.querySelector<HTMLElement>("#scenario-editor-selection")!.style;
+    const drag = (x0: number, y0: number, x1: number, y1: number) => {
+      editor.onPointerDown(pointer(x0, y0));
+      editor.onPointerMove(pointer(x1, y1));
+      editor.onPointerUp(pointer(x1, y1));
+      editor.placeSelection(canvas);
+    };
+    await click(el, button(el, "scenario_editor.tool_select"));
+    expect(text(el)).toContain("scenario_editor.select_hint");
+
+    // South's land at (60..69, 10..19).
+    drag(69.5, 19.5, 60.5, 10.5);
+    expect(box()).toMatchObject({
+      display: "block",
+      left: "60px",
+      top: "10px",
+      width: "10px",
+      height: "10px",
+    });
+    const south = doc.owners[tile(60, 10)];
+    expect(south).not.toBe(0);
+
+    // Dragged from inside, its terrain is copied 55 rows down, onto the
+    // water, and the box follows the copy. The territory isn't copied.
+    drag(65.5, 15.5, 65.5, 70.5);
+    expect(box()).toMatchObject({ left: "60px", top: "65px" });
+    expect(doc.terrain[tile(60, 65)]).toBe(land(0));
+    expect(doc.terrain[tile(69, 74)]).toBe(land(0));
+    expect(doc.owners[tile(69, 74)]).toBe(0);
+    // The original stays.
+    expect(doc.terrain[tile(60, 10)]).toBe(land(0));
+    expect(doc.owners[tile(60, 10)]).toBe(south);
+
+    // One undo step, which clears the selection: its box no longer holds
+    // what it copied.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+    );
+    expect(doc.terrain[tile(60, 65)]).toBe(WATER);
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
+
+    // A click clears it, and so does Esc.
+    drag(10.5, 10.5, 20.5, 20.5);
+    expect(box().display).toBe("block");
+    drag(15.5, 15.5, 15.5, 15.5);
+    expect(box().display).toBe("none");
+    drag(10.5, 10.5, 20.5, 20.5);
+    expect(box().display).toBe("block");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
+
+    // Esc mid-drag cancels the box being drawn.
+    editor.onPointerDown(pointer(10.5, 10.5));
+    editor.onPointerMove(pointer(20.5, 20.5));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    editor.onPointerUp(pointer(20.5, 20.5));
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
+  });
+
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
     expect(pressed(el)).toBe("scenario_editor.tool_terrain");
@@ -720,6 +792,8 @@ describe("the scenario editor's tabs", () => {
     vi.mocked(publishScenarioVersion).mockResolvedValueOnce({
       version: 3,
     } as never);
+    editor.editor!.apply({ type: "set_name", name: "Renamed" });
+    editor.editor!.commit();
     const before = vi.mocked(exportScenario).mock.calls.length;
     await editor.publish();
 
@@ -727,6 +801,12 @@ describe("the scenario editor's tabs", () => {
     expect(exported).not.toBe(editor.doc);
     expect(exported.meta).toEqual(editor.doc!.meta);
     expect(uploadVersionDocument).toHaveBeenCalledWith("DRAFT001", 3, exported);
+    // Published, it keeps its name, undo or not.
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename]")).toBeNull();
+    while (editor.editor!.canUndo()) editor.editor!.undo();
+    expect(editor.doc!.meta.name).toBe("Renamed");
+    expect(editor.doc!.nations).toEqual([]);
   });
 
   it("ends a stroke and forgets a press when the tab changes", async () => {
@@ -822,6 +902,55 @@ describe("renaming the scenario", () => {
     await el.updateComplete;
     expect(nameField(el)).toBeNull();
     expect(editor.doc!.meta.name).toBe("Blurred");
+  });
+
+  it("drops the pencil once a save finds the scenario published", async () => {
+    const el = await open();
+    const editor = el as unknown as {
+      setDraft(id: string): void;
+      saver: { error: string | null; onChange(): void };
+    };
+    editor.setDraft("DRAFT001");
+    expect(el.querySelector("[data-rename]")).not.toBeNull();
+    editor.saver.error = "published";
+    editor.saver.onChange();
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename]")).toBeNull();
+  });
+
+  it("takes back the published name when a save is refused, and keeps the other edits", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & {
+      setDraft(id: string): void;
+      saver: { error: string | null; changed(): void; onChange(): void };
+    };
+    editor.setDraft("DRAFT001");
+    const changed = vi
+      .spyOn(editor.saver, "changed")
+      .mockImplementation(() => {});
+    // Renamed while the lookup failed, then edited on.
+    editor.editor!.apply({ type: "set_name", name: "Renamed" });
+    editor.editor!.commit();
+    editor.editor!.apply({ type: "remove_nation", id: "NOWHERE1" });
+    editor.editor!.commit();
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", name: "Tabs", latestVersion: 1 },
+    ] as never);
+
+    editor.saver.error = "published";
+    editor.saver.onChange();
+    await vi.waitFor(() => expect(editor.doc!.meta.name).toBe("Tabs"));
+    expect(changed).toHaveBeenCalledOnce();
+    expect(editor.doc!.nations.map((n) => n.id)).toEqual([
+      "NORTH001",
+      "SOUTH001",
+    ]);
+    // Undo takes back the edit, and no longer the name.
+    editor.editor!.undo();
+    expect(editor.doc!.nations).toHaveLength(3);
+    expect(editor.doc!.meta.name).toBe("Tabs");
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename]")).toBeNull();
   });
 });
 

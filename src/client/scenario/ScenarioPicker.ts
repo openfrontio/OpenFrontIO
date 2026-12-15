@@ -54,6 +54,7 @@ const ERROR_KEYS: Record<ScenarioPlayError, string> = {
   nation_not_allowed: "scenario_picker.error.request_failed",
   map_name_not_allowed: "scenario_picker.error.request_failed",
   unpublished: "scenario_picker.error.request_failed",
+  published: "scenario_picker.error.request_failed",
   not_found: "scenario_picker.error.not_found",
   request_failed: "scenario_picker.error.request_failed",
   too_large: "scenario_picker.error.too_large",
