@@ -9,6 +9,7 @@ import {
   GAME_ID_REGEX,
   GameConfig,
 } from "@openfront/engine-api/Schemas";
+import type { UserMeResponse, XpBooster } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
 import { boostWouldMoveLobby } from "@openfront/shared/LobbyBoost";
@@ -37,12 +38,12 @@ import {
 } from "../client/Utils";
 import { boostLobby, getApiBase, getUserMe } from "./Api";
 import { BaseModal } from "./components/BaseModal";
+import { GameStartAlertController } from "./components/GameStartAlertController";
+import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
 import "./components/ConfirmDialog";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
 import "./components/PlutoniumIcon";
-import { GameStartAlertController } from "./components/GameStartAlertController";
-import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
 import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
@@ -62,16 +63,17 @@ import {
   followingUrl,
 } from "./replay/ReplayFollow";
 import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
-import "./scenario/LobbyScenarioCard";
 import {
   publishedScenarioName,
   scenarioThumbnailUrl,
 } from "./scenario/ScenarioName";
-import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
+import "./scenario/LobbyScenarioCard";
+import { terrainMapFileLoader } from "./TerrainMapFileLoader";
+import "./components/CopyButton";
+import { lastUserMeResponse } from "./UserMeBroadcast";
 import "./components/LobbyPlayerView";
 import "./components/LobbyStoreRow";
-import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
 import {
   disabledUnitsBox,
@@ -82,6 +84,11 @@ import {
 } from "./utilities/LobbySettingsSummary";
 import { normaliseMapKey } from "./Utils";
 import { findVersionedShell } from "./VersionedReplay";
+import {
+  activeBooster,
+  BOOSTER_KINDS,
+  boosterMultiplierText,
+} from "./XpBoostersApi";
 
 /** The ui test that puts store items in the join lobby modal. */
 const LOBBY_STORE_TEST = "lobby_store";
@@ -123,6 +130,10 @@ export class JoinLobbyModal extends BaseModal {
   // lobby has said either way.
   @state() private scheduledQueue: ScheduledPublicGameType | null = null;
   @state() private boosted: boolean | null = null;
+  // The player's boosters in force, from /users/@me, XP first (empty with
+  // none, or while boosters are off): a pill each, "2x XP · 2 matches left"
+  // and "2x Caps · 3 wins left".
+  @state() private activeBoosters: XpBooster[] = [];
   // Every public queue, to tell whether a boost would move this lobby up.
   @state() private publicQueues: PublicGames["games"] = {};
   // Boost price from cosmetics.json; the Boost button hides without it.
@@ -242,15 +253,16 @@ export class JoinLobbyModal extends BaseModal {
       // titleContent (not title) so boost and the bell can sit at the right edge of the
       // title row via ml-auto, next to the copy/invite cluster. On a phone the
       // title and that cluster don't fit side by side, so the cluster wraps
-      // under the title rather than pushing the bell off the screen.
+      // under the title rather than pushing the bell off the screen, and
+      // wraps within itself when it's wider than the row.
       titleContent: html`<div
         class="flex flex-1 min-w-0 flex-wrap items-center gap-x-4 gap-y-2"
       >
         <span class="${DEFAULT_TITLE_CLASS}"
           >${translateText("public_lobby.title")}</span
         >
-        <div class="ml-auto flex items-center gap-2 shrink-0">
-          ${this.renderQueuePosition()}${this.renderBoost()}${this.gameStartAlert.renderBell()}
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+          ${this.renderQueuePosition()}${this.renderBoost()}${this.renderXpBooster()}${this.gameStartAlert.renderBell()}
         </div>
       </div>`,
       onBack: () => this.closeAndLeave(),
@@ -325,6 +337,46 @@ export class JoinLobbyModal extends BaseModal {
   // Scheduled public lobbies still waiting in the queue: pay plutonium to
   // move the lobby right behind the one that's counting down. One boost per
   // lobby; the server refuses the rest (and re-checks all of this).
+  // Public lobbies only: a booster's charge is used only by public games.
+  private renderXpBooster() {
+    if (this.activeBoosters.length === 0 || this.scheduledQueue === null) {
+      return nothing;
+    }
+    if (this.isConnecting) return nothing;
+    return this.activeBoosters.map((b) => {
+      const caps = b.kind === "caps";
+      return html`<span
+        data-lobby-xp-booster=${b.kind}
+        class="px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-full shrink-0 border ${
+          caps
+            ? "bg-amber-400/15 text-amber-300 border-amber-400/40"
+            : "bg-malibu-blue/15 text-aquarius border-malibu-blue/40"
+        }"
+        title=${translateText(
+          caps ? "xp_booster.lobby_tooltip_caps" : "xp_booster.lobby_tooltip",
+        )}
+        >${translateText(
+          caps ? "xp_booster.lobby_badge_caps" : "xp_booster.lobby_badge",
+          {
+            multiplier: boosterMultiplierText(b.multiplierPermille),
+            left: b.chargesLeft,
+          },
+        )}</span
+      >`;
+    });
+  }
+
+  private onUserMe = (event: Event) => {
+    this.applyUserMe((event as CustomEvent<UserMeResponse | false>).detail);
+  };
+
+  private applyUserMe(me: UserMeResponse | false) {
+    const boosters = me === false ? undefined : me.player.xpBoosters;
+    this.activeBoosters = BOOSTER_KINDS.flatMap(
+      (kind) => activeBooster(boosters, kind) ?? [],
+    );
+  }
+
   private renderBoost() {
     if (this.scheduledQueue === null || this.isConnecting) return nothing;
     if (this.boosted) {
@@ -996,10 +1048,14 @@ export class JoinLobbyModal extends BaseModal {
     super.connectedCallback();
     document.addEventListener("session-reauth", this.onSessionReauth);
     document.addEventListener(EXPERIMENTS_CHANGED, this.onExperimentsChanged);
+    document.addEventListener("userMeResponse", this.onUserMe);
+    const last = lastUserMeResponse();
+    if (last !== null) this.applyUserMe(last.response);
   }
 
   disconnectedCallback() {
     document.removeEventListener("session-reauth", this.onSessionReauth);
+    document.removeEventListener("userMeResponse", this.onUserMe);
     document.removeEventListener(
       EXPERIMENTS_CHANGED,
       this.onExperimentsChanged,

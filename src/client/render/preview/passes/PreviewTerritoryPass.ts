@@ -163,6 +163,11 @@ export class PreviewTerritoryPass {
     }
   }
 
+  /** Boost one owner's fill, like hovering a player in a match (0: none). */
+  setHighlightOwner(ownerID: number): void {
+    this.pass.setHighlightOwner(ownerID);
+  }
+
   /** Team games tint the skin with the player color; FFA shows raw skin colors. */
   setTeamMode(isTeamMode: boolean): void {
     this.pass.setTeamMode(isTeamMode);

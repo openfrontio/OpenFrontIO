@@ -114,6 +114,11 @@ export class Camera {
     this.dirty = true;
   }
 
+  /** Where the camera is: its centre (map tiles) and zoom. */
+  getState(): { x: number; y: number; zoom: number } {
+    return { x: this.offsetX, y: this.offsetY, zoom: this.zoom };
+  }
+
   /** Restore camera state, skipping the initial fitMap. */
   setCameraState(x: number, y: number, z: number): void {
     this.offsetX = x;

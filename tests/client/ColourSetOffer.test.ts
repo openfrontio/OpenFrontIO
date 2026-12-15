@@ -217,6 +217,33 @@ describe("Api colour-set calls", () => {
     });
   });
 
+  it("maps a not_available refusal, and one whose code it can't read", async () => {
+    fetchMock.mockResolvedValueOnce(
+      res(
+        {
+          error: "Conflict",
+          reason: "not_available",
+          code: "rotated_out",
+          availability: "rotation",
+        },
+        409,
+      ),
+    );
+    expect(await purchaseColourSet("stripes", ["Blue"], "hard")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "rotated_out",
+    });
+    fetchMock.mockResolvedValueOnce(
+      res({ error: "Conflict", reason: "not_available", code: null }, 409),
+    );
+    expect(await purchaseColourSet("stripes", ["Blue"], "hard")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "",
+    });
+  });
+
   it("purchaseColourSet sends nothing once another account is signed in", async () => {
     const result = await purchaseColourSet(
       "stripes",

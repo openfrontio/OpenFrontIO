@@ -20,6 +20,8 @@ export interface ModalConfig {
   sidePanel?: boolean;
   hideTabs?: boolean;
   showScrollToTop?: boolean;
+  /** Keep room for the scrollbar, so content doesn't shift when it comes and goes. */
+  stableScrollbar?: boolean;
 }
 
 /**
@@ -153,6 +155,7 @@ export abstract class BaseModal extends LitElement {
         maxWidth=${cfg.maxWidth ?? ""}
         ?sidePanel=${cfg.sidePanel ?? false}
         ?showScrollToTop=${cfg.showScrollToTop ?? false}
+        ?stableScrollbar=${cfg.stableScrollbar ?? false}
         .tabs=${cfg.hideTabs ? [] : tabs}
         .activeTab=${this.activeTab}
         .onTabChange=${(key: string) => this.setActiveTab(key)}

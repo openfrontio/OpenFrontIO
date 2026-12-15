@@ -307,6 +307,7 @@ describe("buying on the end screen", () => {
       undefined,
       { expectedAmount: 300, platform: "web" },
       expect.any(Function),
+      "cardBackground:bg_storm_front",
     );
     // Explained with the Store's message, never "couldn't confirm".
     expect(outcome.kind).toBe("handled");

@@ -420,7 +420,10 @@ describe("purchaseCosmetic in the Android app", () => {
 
     await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
 
-    expect(startPlayPurchaseMock).toHaveBeenCalledWith("plutonium_1000");
+    expect(startPlayPurchaseMock).toHaveBeenCalledWith("plutonium_1000", {
+      item: `pack:${PLAY_PACK.name}`,
+      placement: undefined,
+    });
     expect(startPurchaseMock).not.toHaveBeenCalled();
     expect(alertMock).toHaveBeenCalledWith(
       "store.currency_pack_purchase_success",
