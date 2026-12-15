@@ -283,8 +283,12 @@ export class FeedbackPollDialog extends LitElement {
     super.disconnectedCallback();
   }
 
-  protected firstUpdated(): void {
-    this.dialog?.showModal();
+  protected async firstUpdated(): Promise<void> {
+    // The browser focuses the first control as the dialog opens, so the card
+    // has to be drawn by then.
+    await this.querySelector<FeedbackPollCard>("feedback-poll-card")
+      ?.updateComplete;
+    if (this.isConnected) this.dialog?.showModal();
   }
 
   readonly close = (): void => {

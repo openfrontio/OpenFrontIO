@@ -244,8 +244,19 @@ describe("feedback-poll-card", () => {
     const fire = (el: Element, type: string) =>
       el.dispatchEvent(new MouseEvent(type, { bubbles: true }));
 
+    it("opens with the scores there for the browser to focus", async () => {
+      let scores = 0;
+      showModal.mockImplementationOnce(function (this: HTMLDialogElement) {
+        scores = this.querySelectorAll("[data-feedback-score]").length;
+      });
+      await open();
+      await vi.waitFor(() => expect(showModal).toHaveBeenCalled());
+      expect(scores).toBe(10);
+    });
+
     it("is modal, so the browser keeps focus inside it", async () => {
       const { dialog } = await open();
+      await vi.waitFor(() => expect(dialog.open).toBe(true));
       expect(showModal).toHaveBeenCalledTimes(1);
       expect(dialog.open).toBe(true);
     });
