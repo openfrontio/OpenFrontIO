@@ -599,6 +599,8 @@ export class ScenarioEditor extends LitElement {
     if (redo ? !editor.canRedo() : !editor.canUndo()) return;
     if (redo) editor.redo();
     else editor.undo();
+    // The selection's box no longer holds what it did.
+    this.clearSelection();
     this.settingsRemoved = null;
     this.saveDraft();
     this.requestUpdate();

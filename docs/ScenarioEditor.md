@@ -482,8 +482,8 @@ drag draws a box of tiles, clipped to the map. A drag that starts inside
 the box moves everything in it by whole tiles: terrain, territory,
 structures, warships and map nations' spawns. The box is outlined at the
 new place while dragging, nothing changes until the release, and the box
-then follows what it moved. A click, Escape, another tool or the other tab
-clears it.
+then follows what it moved. A click, Escape, another tool, the other tab,
+undo or redo clears it.
 
 A move is one undo step, made of the document's usual edits
 (`moveSelection`):

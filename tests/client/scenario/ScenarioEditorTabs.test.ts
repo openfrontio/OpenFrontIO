@@ -525,13 +525,20 @@ describe("the scenario editor's tabs", () => {
     expect(doc.terrain[tile(59, 10)]).toBe(land(0));
     expect(doc.owners[tile(70, 19)]).toBe(south);
 
-    // One undo step.
-    editor.editor!.undo();
+    // One undo step, which clears the selection: its box no longer holds
+    // what it moved.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+    );
     expect(doc.terrain[tile(60, 65)]).toBe(WATER);
     expect(doc.owners[tile(60, 10)]).toBe(south);
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
 
     // A click clears it, and so does Esc.
-    drag(65.5, 70.5, 65.5, 70.5);
+    drag(10.5, 10.5, 20.5, 20.5);
+    expect(box().display).toBe("block");
+    drag(15.5, 15.5, 15.5, 15.5);
     expect(box().display).toBe("none");
     drag(10.5, 10.5, 20.5, 20.5);
     expect(box().display).toBe("block");
