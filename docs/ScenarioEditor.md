@@ -946,7 +946,9 @@ are shareable.
 
 - **Steam Workshop** as an index, once multiplayer works. A Workshop item
   holds only a scenario id; subscribing makes the client fetch the bundle
-  from the API as usual.
+  from the API as usual. What the item's latest version plays as decides
+  where it shows: a map in the Custom maps tab, a scenario in the Solo
+  scenario list.
 - **Web purchase**: grants the same `scenario_editor` flare. The editor is
   already in every build.
 - Units, team scenarios, triggers.
