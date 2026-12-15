@@ -1174,7 +1174,9 @@ describe("ui tests", () => {
 describe("store analytics are untouched by a refetch", () => {
   it("never counts the flash card's impression twice in one page view", async () => {
     const track = vi.fn();
-    const tracker = new StoreTracker({ events: { track, flush: vi.fn() } });
+    const tracker = new StoreTracker({
+      events: { track, flush: vi.fn(), onHide: () => () => {} },
+    });
     tracker.beginPageView();
     const placement = { kind: "flash" } as const;
 
