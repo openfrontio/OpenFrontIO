@@ -28,6 +28,8 @@ export class ScenarioVotePanel extends LitElement {
   @state() private myVote: ScenarioVote | undefined = undefined;
   @state() private sending = false;
   @state() private result: Result | null = null;
+  /** A vote's answer was lost and reading the stored vote failed too. */
+  private voteUnsure = false;
 
   createRenderRoot() {
     return this;
@@ -36,6 +38,7 @@ export class ScenarioVotePanel extends LitElement {
   protected willUpdate(changed: Map<string, unknown>) {
     if (changed.has("scenario")) {
       this.myVote = undefined;
+      this.voteUnsure = false;
       this.sending = false;
       this.result = null;
       if (this.scenario !== null) void this.load(this.scenario);
@@ -60,9 +63,26 @@ export class ScenarioVotePanel extends LitElement {
   private async cast(vote: "up" | "down") {
     const scenario = this.scenario;
     if (scenario === null) return;
-    const next = this.myVote === vote ? null : vote;
     this.sending = true;
     this.result = null;
+    // The vote shown may not be the one stored: read it first, and when it
+    // differs show it rather than send a toggle built on the wrong one.
+    if (this.voteUnsure) {
+      const stored = await getMyScenarioVote(scenario.id);
+      if (this.scenario !== scenario) return;
+      if (!isVote(stored)) {
+        this.result = "failed";
+        this.sending = false;
+        return;
+      }
+      this.voteUnsure = false;
+      if (stored !== this.myVote) {
+        this.myVote = stored;
+        this.sending = false;
+        return;
+      }
+    }
+    const next = this.myVote === vote ? null : vote;
     const result = await voteOnScenario(scenario.id, next);
     if (this.scenario !== scenario) return;
     if (typeof result === "string") {
@@ -79,6 +99,7 @@ export class ScenarioVotePanel extends LitElement {
         const stored = await getMyScenarioVote(scenario.id);
         if (this.scenario !== scenario) return;
         if (isVote(stored)) this.myVote = stored;
+        else this.voteUnsure = true;
       }
     } else {
       this.myVote = result.vote;

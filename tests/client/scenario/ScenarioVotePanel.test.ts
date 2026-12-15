@@ -164,6 +164,25 @@ describe("the scenario vote panel", () => {
     expect(pressed(el)).toEqual(["up"]);
   });
 
+  it("reads the vote again before toggling one it couldn't read back", async () => {
+    const el = await mount("scenario", { vote: "up" });
+    // The take-back is stored but its answer is lost, and so is the re-read.
+    api.voteOnScenario.mockResolvedValue("request_failed");
+    api.getMyScenarioVote.mockResolvedValue("request_failed");
+    thumb(el, "up").click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-vote-result]")).not.toBeNull(),
+    );
+    await vi.waitFor(() => expect(thumb(el, "up").disabled).toBe(false));
+    expect(pressed(el)).toEqual(["up"]);
+    // The next press reads the vote first, and shows it instead of sending.
+    api.voteOnScenario.mockClear();
+    api.getMyScenarioVote.mockResolvedValue(null);
+    thumb(el, "up").click();
+    await vi.waitFor(() => expect(pressed(el)).toEqual([]));
+    expect(api.voteOnScenario).not.toHaveBeenCalled();
+  });
+
   it("says why a vote failed, keeping the vote shown", async () => {
     const el = await mount("scenario", { vote: "up" });
     api.voteOnScenario.mockResolvedValue("request_failed");
