@@ -989,7 +989,11 @@ export class GameXpPanel extends LitElement {
         // A multiplier slams in, and a wipe runs through it: lime for a
         // bonus, blue for a cut.
         const boost = caption.permille > 1000;
+        // In its own bonus's colours from slam-in to hold, whatever the panel
+        // wears meanwhile ("initial" goes back to the default lime).
+        const [a, b] = this.accentOf(caption) ?? ["initial", "initial"];
         content = html`<div
+          style=${boost ? `--accent-a: ${a}; --accent-b: ${b}` : nothing}
           class="xp-levelup-in xp-bonus-text ${
             boost ? "" : "xp-bonus-text-cut"
           } text-center text-xl font-black uppercase italic tracking-wide sm:text-2xl"
