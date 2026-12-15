@@ -654,6 +654,45 @@ describe("<home-xp-booster>", () => {
     expect(column.querySelector("[data-home-xp-booster-activate]")).toBeNull();
   });
 
+  it("keeps the other kind's picker shut while an activation is pending", async () => {
+    localStorage.setItem("xpBoosterCardExpanded", "true");
+    let fail!: () => void;
+    activateBooster.mockReturnValue(
+      new Promise((resolve) => {
+        fail = () => resolve({ kind: "error" });
+      }),
+    );
+    const el = await mount();
+    sendProfile([...READY, { ...booster("caps", 3, "unused"), kind: "caps" }]);
+    await el.updateComplete;
+    const activate = (kind: string) =>
+      el.querySelector<HTMLButtonElement>(
+        `[data-home-xp-booster-activate="${kind}"]`,
+      )!;
+    const open = () =>
+      el
+        .querySelector("[data-home-xp-booster-picker]")
+        ?.getAttribute("data-home-xp-booster-picker");
+    activate("xp").click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>(
+      "[data-home-xp-booster-start]",
+    )!.click();
+    await el.updateComplete;
+    expect(activate("caps").disabled).toBe(true);
+    activate("caps").click();
+    await el.updateComplete;
+    expect(open()).toBe("xp");
+    // The failure shows where it happened; then the kinds switch again.
+    fail();
+    await settle(el);
+    expect(open()).toBe("xp");
+    expect(el.textContent).toContain("xp_booster.activate_failed");
+    activate("caps").click();
+    await el.updateComplete;
+    expect(open()).toBe("caps");
+  });
+
   it("ignores ads in a desktop shell", async () => {
     (window as { openfrontDesktop?: unknown }).openfrontDesktop = { steam: {} };
     vi.useFakeTimers({ toFake: ["setInterval"] });

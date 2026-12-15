@@ -640,8 +640,9 @@ export class HomeXpBooster extends LitElement {
           ? html`<button
               type="button"
               data-home-xp-booster-activate=${kind}
-              class="shrink-0 px-4 py-2 text-xs font-black uppercase tracking-wider transition-colors ${style.button}"
+              class="shrink-0 px-4 py-2 text-xs font-black uppercase tracking-wider transition-colors disabled:opacity-50 ${style.button}"
               style="clip-path: ${m ? BUTTON_CLIP_MIRRORED : BUTTON_CLIP}"
+              ?disabled=${this.busy}
               @click=${() => this.openPicker(kind)}
             >
               ${translateText("xp_booster.activate")}
