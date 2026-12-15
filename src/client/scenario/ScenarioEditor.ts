@@ -36,7 +36,7 @@ import {
 } from "@openfront/engine-lib/game/DoomsdayClock";
 import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { EventBus } from "@openfront/shared/EventBus";
-import { html, LitElement, nothing } from "lit";
+import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import Countries from "resources/countries.json" with { type: "json" };
@@ -210,12 +210,58 @@ const UNIT_REACH = 10;
 const MAX_STRUCTURE_LEVEL = 100;
 
 const TOOL_NAMES: Record<Tool, string> = {
-  terrain: "scenario_editor.tool_terrain",
+  terrain: "scenario_editor.tool_brush",
   select: "scenario_editor.tool_select",
   territory: "scenario_editor.tool_nations",
   units: "scenario_editor.tool_units",
   spawn: "scenario_editor.tool_nations",
 };
+
+/** The key that picks each tool. Each tab's Nations shares one. */
+const TOOL_KEYS: Record<Tool, string> = {
+  terrain: "b",
+  select: "m",
+  territory: "n",
+  units: "u",
+  spawn: "n",
+};
+
+const icon = (paths: TemplateResult) =>
+  html`<svg
+    viewBox="0 0 24 24"
+    class="size-5"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    ${paths}
+  </svg>`;
+
+const NATIONS_ICON = icon(
+  svg`<path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" />`,
+);
+
+const TOOL_ICONS: Record<Tool, TemplateResult> = {
+  terrain: icon(
+    svg`<path d="M18 3l3 3-9 9-3-3z" /><path d="M9 12c-3 0-5 2-5 5 0 1-1 2-2 2 2 2 7 2 9-1 1-1 1-3 1-3" />`,
+  ),
+  select: icon(
+    svg`<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2" />`,
+  ),
+  territory: NATIONS_ICON,
+  units: icon(svg`<path d="M4 20V10l8-6 8 6v10" /><path d="M10 20v-6h4v6" />`),
+  spawn: NATIONS_ICON,
+};
+
+const UNDO_ICON = icon(
+  svg`<path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 010 10h-3" />`,
+);
+const REDO_ICON = icon(
+  svg`<path d="M15 14l5-5-5-5" /><path d="M20 9H9a5 5 0 000 10h3" />`,
+);
 
 const UNIT_NAMES: Record<UnitPick, string> = {
   [UnitType.City]: "unit_type.city",
@@ -300,6 +346,8 @@ export class ScenarioEditor extends LitElement {
   @state() private doc: ScenarioDocument | null = null;
   @state() private tab: EditorTab = "terrain";
   @state() private tool: Tool = "terrain";
+  /** Whether the picked tool's options show beside the tool column. */
+  @state() private toolOptionsOpen = true;
   @state() private terrainKind: TerrainKind = "land";
   @state() private elevation = 0;
   /** In tiles; 0 paints one tile. */
@@ -728,6 +776,14 @@ export class ScenarioEditor extends LitElement {
       this.setBrushRadius(this.brushRadius + (e.key === "]" ? 1 : -1));
       return;
     }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (control) return;
+      const tool = TAB_TOOLS[this.tab].find(
+        (t) => TOOL_KEYS[t] === e.key.toLowerCase(),
+      );
+      if (tool !== undefined && !this.starting) this.pickTool(tool);
+      return;
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const key = e.key.toLowerCase();
     if (key === "z") this.undoOrRedo(e.shiftKey);
@@ -751,6 +807,23 @@ export class ScenarioEditor extends LitElement {
     if (this.playMenu) this.settingsOpen = false;
   }
 
+  // ---- Tools ----
+
+  /**
+   * Picks `tool` and shows its options. Picking the picked one again hides
+   * them, and keeps the tool.
+   */
+  private pickTool(tool: Tool): void {
+    if (tool === this.tool) {
+      this.toolOptionsOpen = !this.toolOptionsOpen;
+      return;
+    }
+    this.tool = tool;
+    this.toolOptionsOpen = true;
+    this.placingSpawn = false;
+    this.clearSelection();
+  }
+
   // ---- Tabs ----
 
   private setTab(tab: EditorTab): void {
@@ -764,11 +837,10 @@ export class ScenarioEditor extends LitElement {
     this.unitProblem = null;
     this.spawnProblem = false;
     this.placingSpawn = false;
-    // The settings and the play menu's nations are a scenario's.
-    if (tab === "terrain") {
-      this.settingsOpen = false;
-      this.playMenu = false;
-    }
+    // Each tab's settings are its own, and the play menu's nations are a
+    // scenario's.
+    this.settingsOpen = false;
+    if (tab === "terrain") this.playMenu = false;
     this.showScenarioPasses();
   }
 
@@ -2119,17 +2191,17 @@ export class ScenarioEditor extends LitElement {
           )}
         </div>
         ${this.renderSaveState()}
-        ${
-          this.tab === "scenario"
-            ? html`<button
-                class=${button}
-                aria-expanded=${this.settingsOpen}
-                @click=${() => this.toggleSettings()}
-              >
-                ${translateText("scenario_editor.settings")}
-              </button>`
-            : nothing
-        }
+        <button
+          class=${button}
+          aria-expanded=${this.settingsOpen}
+          @click=${() => this.toggleSettings()}
+        >
+          ${translateText(
+            this.tab === "terrain"
+              ? "scenario_editor.map_size"
+              : "scenario_editor.settings",
+          )}
+        </button>
         <button
           class=${button}
           aria-expanded=${this.playMenu}
@@ -2171,7 +2243,13 @@ export class ScenarioEditor extends LitElement {
         </a>
       </div>
       ${this.playMenu ? this.renderPlayMenu() : nothing}
-      ${this.settingsOpen ? this.renderSettings() : nothing}
+      ${
+        !this.settingsOpen
+          ? nothing
+          : this.tab === "terrain"
+            ? this.renderMapSize()
+            : this.renderSettings()
+      }
     `;
   }
 
@@ -2598,13 +2676,16 @@ export class ScenarioEditor extends LitElement {
   }
 
   /**
-   * The one panel, top right: the tab's tools as tabs, undo and redo, and
-   * the picked tool's options. Each tab's Nations tool lists its nations.
+   * The tab's tools as a column of icons, top left, with undo and redo
+   * below them, and the picked tool's options beside the column. Each tab's
+   * Nations tool lists its nations.
    */
   private renderTools() {
     const editor = this.editor!;
     const button =
       "rounded px-2 py-1 disabled:opacity-50 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500";
+    const iconButton =
+      "flex size-9 items-center justify-center rounded text-zinc-300 hover:bg-zinc-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-blue-600 aria-pressed:text-white aria-pressed:hover:bg-blue-500";
     const choice = <T>(value: T, current: T, label: string, pick: () => void) =>
       html`<button
         class="${button} flex-1"
@@ -2613,93 +2694,108 @@ export class ScenarioEditor extends LitElement {
       >
         ${translateText(label)}
       </button>`;
-    const tool = (t: Tool) =>
-      html`<button
-        class="flex-1 border-b-2 border-transparent px-2 py-1 font-semibold text-zinc-400 hover:text-zinc-100 aria-pressed:border-blue-500 aria-pressed:text-white"
+    const tool = (t: Tool) => {
+      const name = translateText(TOOL_NAMES[t]);
+      return html`<button
+        class=${iconButton}
         aria-pressed=${t === this.tool}
-        @click=${() => {
-          this.tool = t;
-          this.placingSpawn = false;
-          this.clearSelection();
-        }}
+        title=${translateText("scenario_editor.tool_key", {
+          tool: name,
+          key: TOOL_KEYS[t].toUpperCase(),
+        })}
+        @click=${() => this.pickTool(t)}
       >
-        ${translateText(TOOL_NAMES[t])}
+        ${TOOL_ICONS[t]}<span class="sr-only">${name}</span>
       </button>`;
+    };
+    const history = (redo: boolean) => {
+      const name = translateText(
+        redo ? "scenario_editor.redo" : "scenario_editor.undo",
+      );
+      return html`<button
+        class=${iconButton}
+        title=${translateText("scenario_editor.tool_key", {
+          tool: name,
+          key: redo ? "Ctrl+Shift+Z" : "Ctrl+Z",
+        })}
+        ?disabled=${redo ? !editor.canRedo() : !editor.canUndo()}
+        @click=${() => this.undoOrRedo(redo)}
+      >
+        ${redo ? REDO_ICON : UNDO_ICON}<span class="sr-only">${name}</span>
+      </button>`;
+    };
     const kind = (k: TerrainKind, label: string) =>
       choice(k, this.terrainKind, label, () => (this.terrainKind = k));
     return html`
       <!-- Inert while a test play starts, whose export reads the document:
            applyEdit ignores edits then, and an input mustn't show one. -->
       <div
-        class="absolute top-14 right-2 flex max-h-[calc(100%-4.5rem)] w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
+        class="absolute top-14 left-2 flex max-h-[calc(100%-4.5rem)] items-start gap-2 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
       >
-        <div class="flex border-b border-zinc-700">
+        <div class="flex flex-col gap-1 rounded-lg bg-zinc-900/90 p-1">
           ${TAB_TOOLS[this.tab].map(tool)}
-        </div>
-        <div class="flex gap-1">
-          <button
-            class="${button} flex-1"
-            ?disabled=${!editor.canUndo()}
-            @click=${() => this.undoOrRedo(false)}
-          >
-            ${translateText("scenario_editor.undo")}
-          </button>
-          <button
-            class="${button} flex-1"
-            ?disabled=${!editor.canRedo()}
-            @click=${() => this.undoOrRedo(true)}
-          >
-            ${translateText("scenario_editor.redo")}
-          </button>
+          <div class="mx-1 my-0.5 border-t border-zinc-700"></div>
+          ${history(false)} ${history(true)}
         </div>
         ${
-          this.tool === "terrain"
-            ? html`
-                <div class="flex gap-1">
-                  ${kind("water", "scenario_editor.water")}
-                  ${kind("land", "scenario_editor.land")}
-                  ${kind("impassable", "scenario_editor.impassable")}
-                </div>
-                ${
-                  this.terrainKind === "land"
-                    ? html`<label class="flex flex-col gap-1">
-                        ${translateText("scenario_editor.elevation", {
-                          value: this.elevation,
-                        })}
-                        <input
-                          type="range"
-                          min="0"
-                          max=${MAX_ELEVATION}
-                          .value=${String(this.elevation)}
-                          @input=${(e: Event) =>
-                            (this.elevation = Number(
-                              (e.target as HTMLInputElement).value,
-                            ))}
-                        />
-                      </label>`
-                    : nothing
-                }
-                ${this.renderBrushSize()} ${this.renderMapSize()}
-              `
+          this.toolOptionsOpen
+            ? html`<div
+                class="flex max-h-full w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3"
+              >
+                <h2 class="font-semibold">
+                  ${translateText(TOOL_NAMES[this.tool])}
+                </h2>
+                ${this.renderToolOptions(kind)}
+              </div>`
             : nothing
         }
-        ${
-          this.tool === "select"
-            ? html`<p class="text-zinc-300">
-                ${translateText("scenario_editor.select_hint")}
-              </p>`
-            : nothing
-        }
-        ${this.tool === "spawn" ? this.renderMapNations() : nothing}
-        ${
-          this.tool === "territory"
-            ? html`${this.renderBrushSize()} ${this.renderNations()}`
-            : nothing
-        }
-        ${this.tool === "units" ? this.renderUnitTool() : nothing}
       </div>
     `;
+  }
+
+  /** The picked tool's options. */
+  private renderToolOptions(kind: (k: TerrainKind, label: string) => unknown) {
+    switch (this.tool) {
+      case "terrain":
+        return html`
+          <div class="flex gap-1">
+            ${kind("water", "scenario_editor.water")}
+            ${kind("land", "scenario_editor.land")}
+            ${kind("impassable", "scenario_editor.impassable")}
+          </div>
+          ${
+            this.terrainKind === "land"
+              ? html`<label class="flex flex-col gap-1">
+                  ${translateText("scenario_editor.elevation", {
+                    value: this.elevation,
+                  })}
+                  <input
+                    type="range"
+                    min="0"
+                    max=${MAX_ELEVATION}
+                    .value=${String(this.elevation)}
+                    @input=${(e: Event) =>
+                      (this.elevation = Number(
+                        (e.target as HTMLInputElement).value,
+                      ))}
+                  />
+                </label>`
+              : nothing
+          }
+          ${this.renderBrushSize()}
+        `;
+      case "select":
+        return html`<p class="text-zinc-300">
+          ${translateText("scenario_editor.select_hint")}
+        </p>`;
+      case "spawn":
+        return this.renderMapNations();
+      case "territory":
+        return html`${this.renderBrushSize()} ${this.renderNations()}`;
+      case "units":
+        return this.renderUnitTool();
+    }
   }
 
   private renderBrushSize() {
@@ -2723,24 +2819,43 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The map's width and height, which a resize rebuilds the engine for. */
+  /**
+   * The Terrain tab's settings: the map's width and height, which a resize
+   * rebuilds the engine for.
+   */
   private renderMapSize() {
     const doc = this.doc!;
     return html`
+      <!-- Inert while a test play starts, as the tools are. -->
       <div
-        class="flex flex-wrap items-center gap-2 border-t border-zinc-700 pt-2"
+        class="absolute top-14 left-1/2 z-10 flex w-72 -translate-x-1/2 flex-col gap-2 rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
+        ?inert=${this.starting}
       >
-        ${this.sizeInputs()}
-        <button
-          class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 disabled:opacity-50"
-          ?disabled=${
-            !isScenarioSize(this.width, this.height) ||
-            (this.width === doc.width && this.height === doc.height)
-          }
-          @click=${() => void this.resize()}
-        >
-          ${translateText("scenario_editor.resize")}
-        </button>
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold">
+            ${translateText("scenario_editor.map_size")}
+          </h2>
+          <button
+            class="text-lg leading-none text-zinc-400 hover:text-white"
+            aria-label=${translateText("common.close")}
+            @click=${() => this.toggleSettings()}
+          >
+            &times;
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${this.sizeInputs()}
+          <button
+            class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 disabled:opacity-50"
+            ?disabled=${
+              !isScenarioSize(this.width, this.height) ||
+              (this.width === doc.width && this.height === doc.height)
+            }
+            @click=${() => void this.resize()}
+          >
+            ${translateText("scenario_editor.resize")}
+          </button>
+        </div>
       </div>
     `;
   }
