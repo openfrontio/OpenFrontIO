@@ -417,46 +417,68 @@ export class ScenarioEditorModal extends BaseModal {
     </div>`;
   }
 
+  /**
+   * The account's scenarios, in two lists: drafts nothing's been published
+   * from yet, which can be renamed and deleted, and published ones, opened
+   * to work on their next version.
+   */
   private renderDrafts() {
-    if (this.drafts.length === 0) return nothing;
-    return html`<details class="group" data-drafts>
-      ${summary(translateText("scenario_editor.drafts"))}
-      <ul class="mt-2 flex flex-col gap-1">
-        ${this.drafts.map((d) => {
-          const ref = { id: d.id, local: false };
-          return html`
-            <li class="flex items-center gap-2" data-draft=${d.id}>
-              ${
-                this.isRenaming(ref)
-                  ? this.renderRenameField()
-                  : html`<button
-                      class="min-w-0 flex-1 rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50"
-                      ?disabled=${this.creating || this.leaving || this.changing}
-                      @click=${() => this.openDraft(d.id)}
-                    >
-                      ${d.name}
-                      <span class="text-sm text-white/50">
-                        ${
-                          d.latestVersion === null
-                            ? translateText("scenario_editor.unpublished")
-                            : translateText("scenario_editor.version", {
-                                version: d.latestVersion,
-                              })
-                        }
-                      </span>
-                    </button>`
-              }
-              ${
-                // A published scenario keeps its name and can't be deleted.
-                d.latestVersion === null
-                  ? this.renderDraftActions(ref, d.name)
-                  : nothing
-              }
-            </li>
-          `;
-        })}
-      </ul>
-    </details>`;
+    const drafts = this.drafts.filter((d) => d.latestVersion === null);
+    const published = this.drafts.filter((d) => d.latestVersion !== null);
+    return html`${
+      drafts.length === 0
+        ? nothing
+        : html`<details class="group" data-drafts>
+            ${summary(translateText("scenario_editor.drafts"))}
+            <ul class="mt-2 flex flex-col gap-1">
+              ${drafts.map((d) => this.renderDraft(d))}
+            </ul>
+          </details>`
+    }
+    ${
+      published.length === 0
+        ? nothing
+        : html`<details class="group" data-published>
+            ${summary(translateText("scenario_editor.published_scenarios"))}
+            <ul class="mt-2 flex flex-col gap-1">
+              ${published.map((d) => this.renderDraft(d))}
+            </ul>
+          </details>`
+    }`;
+  }
+
+  private renderDraft(d: MyScenario) {
+    const ref = { id: d.id, local: false };
+    return html`
+      <li class="flex items-center gap-2" data-draft=${d.id}>
+        ${
+          this.isRenaming(ref)
+            ? this.renderRenameField()
+            : html`<button
+                class="min-w-0 flex-1 rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50"
+                ?disabled=${this.creating || this.leaving || this.changing}
+                @click=${() => this.openDraft(d.id)}
+              >
+                ${d.name}
+                ${
+                  d.latestVersion === null
+                    ? nothing
+                    : html`<span class="text-sm text-white/50">
+                        ${translateText("scenario_editor.version", {
+                          version: d.latestVersion,
+                        })}
+                      </span>`
+                }
+              </button>`
+        }
+        ${
+          // A published scenario keeps its name and can't be deleted.
+          d.latestVersion === null
+            ? this.renderDraftActions(ref, d.name)
+            : nothing
+        }
+      </li>
+    `;
   }
 
   private isRenaming(draft: DraftRef): boolean {
