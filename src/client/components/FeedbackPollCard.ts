@@ -139,6 +139,7 @@ export class FeedbackPollCard extends LitElement {
     return html`
       <h2 class="text-base font-bold">
         ${translateText("feedback_poll.headline", {
+          questions: this.round.extraQuestion === null ? 2 : 3,
           games: this.round.rewardGames,
         })}
       </h2>

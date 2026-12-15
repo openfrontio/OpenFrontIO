@@ -1379,7 +1379,7 @@
     "close": "Close",
     "closed": "This poll has closed.",
     "failed": "Couldn't send your answers. Try again.",
-    "headline": "2 quick questions → +10% XP for your next {games, plural, one {public game} other {# public games}}",
+    "headline": "{questions} quick questions → +10% XP for your next {games, plural, one {public game} other {# public games}}",
     "not_now": "Not now",
     "optional": "(optional)",
     "reason": "What's the main reason for your score?",

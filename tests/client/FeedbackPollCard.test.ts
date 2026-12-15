@@ -74,7 +74,9 @@ describe("feedback-poll-card", () => {
 
   it("leads with the reward and needs only a score", async () => {
     await mount();
-    expect(el.textContent).toContain('feedback_poll.headline:{"games":10}');
+    expect(el.textContent).toContain(
+      'feedback_poll.headline:{"questions":2,"games":10}',
+    );
     expect(submit().disabled).toBe(true);
     await score(8);
     expect(submit().disabled).toBe(false);
@@ -89,6 +91,7 @@ describe("feedback-poll-card", () => {
     el.remove();
     await mount({ extraQuestion: "How are the new nations?" });
     expect(el.textContent).toContain("How are the new nations?");
+    expect(el.textContent).toContain('"questions":3');
     q<HTMLTextAreaElement>("[data-feedback-reason]")!.value = "Fun";
     q<HTMLTextAreaElement>("[data-feedback-extra]")!.value = "Tough";
     await score(9);
