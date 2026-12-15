@@ -720,6 +720,8 @@ describe("the scenario editor's tabs", () => {
     vi.mocked(publishScenarioVersion).mockResolvedValueOnce({
       version: 3,
     } as never);
+    editor.editor!.apply({ type: "set_name", name: "Renamed" });
+    editor.editor!.commit();
     const before = vi.mocked(exportScenario).mock.calls.length;
     await editor.publish();
 
@@ -727,9 +729,12 @@ describe("the scenario editor's tabs", () => {
     expect(exported).not.toBe(editor.doc);
     expect(exported.meta).toEqual(editor.doc!.meta);
     expect(uploadVersionDocument).toHaveBeenCalledWith("DRAFT001", 3, exported);
-    // Published, it keeps its name.
+    // Published, it keeps its name, undo or not.
     await el.updateComplete;
     expect(el.querySelector("[data-rename]")).toBeNull();
+    while (editor.editor!.canUndo()) editor.editor!.undo();
+    expect(editor.doc!.meta.name).toBe("Renamed");
+    expect(editor.doc!.nations).toEqual([]);
   });
 
   it("ends a stroke and forgets a press when the tab changes", async () => {
@@ -837,6 +842,41 @@ describe("renaming the scenario", () => {
     expect(el.querySelector("[data-rename]")).not.toBeNull();
     editor.saver.error = "published";
     editor.saver.onChange();
+    await el.updateComplete;
+    expect(el.querySelector("[data-rename]")).toBeNull();
+  });
+
+  it("takes back the published name when a save is refused, and keeps the other edits", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & {
+      setDraft(id: string): void;
+      saver: { error: string | null; changed(): void; onChange(): void };
+    };
+    editor.setDraft("DRAFT001");
+    const changed = vi
+      .spyOn(editor.saver, "changed")
+      .mockImplementation(() => {});
+    // Renamed while the lookup failed, then edited on.
+    editor.editor!.apply({ type: "set_name", name: "Renamed" });
+    editor.editor!.commit();
+    editor.editor!.apply({ type: "remove_nation", id: "NOWHERE1" });
+    editor.editor!.commit();
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", name: "Tabs", latestVersion: 1 },
+    ] as never);
+
+    editor.saver.error = "published";
+    editor.saver.onChange();
+    await vi.waitFor(() => expect(editor.doc!.meta.name).toBe("Tabs"));
+    expect(changed).toHaveBeenCalledOnce();
+    expect(editor.doc!.nations.map((n) => n.id)).toEqual([
+      "NORTH001",
+      "SOUTH001",
+    ]);
+    // Undo takes back the edit, and no longer the name.
+    editor.editor!.undo();
+    expect(editor.doc!.nations).toHaveLength(3);
+    expect(editor.doc!.meta.name).toBe("Tabs");
     await el.updateComplete;
     expect(el.querySelector("[data-rename]")).toBeNull();
   });

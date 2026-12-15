@@ -182,7 +182,10 @@ export class ScenarioEditorModal extends BaseModal {
     try {
       if (renaming.local) {
         const doc = await scenarioDrafts.load(renaming.id);
-        if (doc !== undefined) {
+        // Removed in another tab since the list loaded.
+        if (doc === undefined) {
+          void showInGameAlert(apiErrorText("not_found"));
+        } else {
           await scenarioDrafts.save(renaming.id, {
             ...doc,
             meta: { ...doc.meta, name },

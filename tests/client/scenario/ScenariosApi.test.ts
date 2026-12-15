@@ -23,6 +23,10 @@ import {
   ScenarioDrafts,
 } from "../../../src/client/scenario/ScenarioDrafts";
 import {
+  handOffNewDraft,
+  takeNewDraft,
+} from "../../../src/client/scenario/ScenarioEditorStart";
+import {
   createScenario,
   createScenarioDraft,
   deleteScenario,
@@ -359,6 +363,22 @@ describe("ScenariosApi", () => {
       gunzipSync(fetchMock.mock.calls[1][1].body).toString(),
     );
     expect(saved.meta).toMatchObject({ name: "Atolls", description: "Kept" });
+  });
+
+  it("renames a just-created draft's document, which the editor opens under the new name", async () => {
+    const doc = newScenarioDocument("Islands", 100, 100);
+    doc.terrain[5] = land(4);
+    handOffNewDraft({ id: SCENARIO.id, doc });
+    fetchMock
+      .mockResolvedValueOnce(json({ reason: "No document saved" }, 404))
+      .mockResolvedValueOnce(json({ ...SCENARIO, name: "Atolls" }));
+
+    await renameScenarioDraft({ ...SCENARIO, latestVersion: null }, "Atolls");
+    const renamed = { ...doc, meta: { ...doc.meta, name: "Atolls" } };
+    expect(
+      JSON.parse(gunzipSync(fetchMock.mock.calls[1][1].body).toString()),
+    ).toEqual(serializeScenarioDocument(renamed));
+    expect(takeNewDraft(SCENARIO.id)?.doc).toEqual(renamed);
   });
 
   it("says a published scenario can't be renamed", async () => {

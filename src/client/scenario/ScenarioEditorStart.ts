@@ -48,6 +48,11 @@ export function handOffNewDraft(draft: NewDraft): void {
   handedOff.set(draft.id, draft);
 }
 
+/** The new draft handed off for this id, which stays for the editor. */
+export function peekNewDraft(id: string): NewDraft | null {
+  return handedOff.get(id) ?? null;
+}
+
 /**
  * The new draft handed off for this id, once: null when there is none (the
  * page reloaded), and the editor loads it instead.

@@ -520,4 +520,20 @@ describe("the scenario editor modal's draft rename and delete", () => {
     await vi.waitFor(() => expect(local.remove).toHaveBeenCalledWith("loc-1"));
     expect(api.deleteScenario).not.toHaveBeenCalled();
   });
+
+  it("says a draft removed from this browser meanwhile wasn't renamed", async () => {
+    local.load.mockResolvedValue(undefined);
+    const el = await mountWith([], [{ id: "loc-1", name: "Local" }]);
+
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    await typeNewName(el, "Renamed");
+    find(el, "[data-save-rename]").click();
+    await vi.waitFor(() =>
+      expect(dialogs.showInGameAlert).toHaveBeenCalledWith(
+        "scenario_editor.draft_not_found",
+      ),
+    );
+    expect(local.save).not.toHaveBeenCalled();
+  });
 });

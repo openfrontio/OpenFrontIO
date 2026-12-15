@@ -21,7 +21,11 @@ import {
   serializeScenarioDocument,
 } from "./ScenarioDocument";
 import { type ScenarioDrafts, scenarioDrafts } from "./ScenarioDrafts";
-import { DEFAULT_SIDE } from "./ScenarioEditorStart";
+import {
+  DEFAULT_SIDE,
+  handOffNewDraft,
+  peekNewDraft,
+} from "./ScenarioEditorStart";
 
 export type ScenarioApiError =
   // No session, or the API refused it.
@@ -496,8 +500,9 @@ export async function createScenarioDraft(
 
 /**
  * Renames a draft: its document, which the listed name follows. A draft
- * whose first save never landed gets a blank document under the new name.
- * A published scenario keeps its name ("published"). A stored document that
+ * whose first save never landed saves the document the editor is to open
+ * it with (handOffNewDraft), else a blank one, under the new name. A
+ * published scenario keeps its name ("published"). A stored document that
  * fails its schema throws.
  */
 export async function renameScenarioDraft(
@@ -507,11 +512,24 @@ export async function renameScenarioDraft(
   const loaded = await loadScenarioDocument(scenario.id);
   if (typeof loaded === "string") return loaded;
   if (loaded === null) {
+    const handed = peekNewDraft(scenario.id);
     const blank = newScenarioDocument(name, DEFAULT_SIDE, DEFAULT_SIDE);
-    return saveScenarioDocument(scenario.id, {
+    const base = handed?.doc ?? {
       ...blank,
       meta: { ...blank.meta, description: scenario.description },
-    });
+    };
+    const doc = { ...base, meta: { ...base.meta, name } };
+    const saved = await saveScenarioDocument(scenario.id, doc);
+    // The editor opens it with that document, unless it took it meanwhile:
+    // under the new name too.
+    if (
+      typeof saved !== "string" &&
+      handed !== null &&
+      peekNewDraft(scenario.id) === handed
+    ) {
+      handOffNewDraft({ ...handed, doc });
+    }
+    return saved;
   }
   return saveScenarioDocument(scenario.id, {
     ...loaded,

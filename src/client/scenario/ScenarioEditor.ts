@@ -329,6 +329,8 @@ export class ScenarioEditor extends LitElement {
   @state() private publishedVersion: number | null = null;
   /** A version was ever published, so the API keeps the scenario's name. */
   @state() private published = false;
+  /** The name the API keeps for a published scenario, once known. */
+  private keptName: string | null = null;
   /** Whether publishing also publishes to the Steam Workshop (desktop only). */
   @state() private alsoWorkshop = true;
   /** What the next version published plays as: at least one of them. */
@@ -472,13 +474,33 @@ export class ScenarioEditor extends LitElement {
     return { ...doc, meta: { ...doc.meta, description: scenario.description } };
   }
 
-  /** Hides the rename pencil if a version of the draft was ever published. */
+  /**
+   * If a version of the draft was ever published, keeps the name the API
+   * has for it (keepName).
+   */
   private async lookUpPublished(id: string): Promise<void> {
     const mine = await listMyScenarios();
     if (typeof mine === "string" || this.draftId !== id) return;
-    this.published ||= mine.some(
-      (s) => s.id === id && s.latestVersion !== null,
-    );
+    const scenario = mine.find((s) => s.id === id);
+    if (scenario !== undefined && scenario.latestVersion !== null) {
+      this.keepName(scenario.name);
+    }
+  }
+
+  /**
+   * A published scenario keeps its name: the document takes it back, and
+   * undo stops renaming, so saves go through again. Other edits stay.
+   */
+  private keepName(name: string): void {
+    this.published = true;
+    this.keptName = name;
+    const doc = this.editor?.doc ?? this.sessionDoc;
+    if (doc === null) return;
+    const renamed = doc.meta.name !== name;
+    if (this.editor !== null) this.editor.keepName(name);
+    else doc.meta.name = name;
+    if (renamed) this.saveDraft();
+    this.requestUpdate();
   }
 
   private setDraft(id: string): void {
@@ -487,8 +509,16 @@ export class ScenarioEditor extends LitElement {
       id,
       () => this.editor?.doc ?? this.sessionDoc,
       () => {
-        // Published since the lookup, or the lookup failed: the API says so.
-        if (this.saver?.error === "published") this.published = true;
+        // Published since the lookup, or the lookup failed: the API says so,
+        // and has the name to keep.
+        const doc = this.editor?.doc ?? this.sessionDoc;
+        if (
+          this.saver?.error === "published" &&
+          doc?.meta.name !== this.keptName
+        ) {
+          this.published = true;
+          void this.lookUpPublished(id);
+        }
         this.requestUpdate();
       },
     );
@@ -958,7 +988,7 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.publishedVersion = published.version;
-      this.published = true;
+      this.keepName(exported.meta.name);
       this.publishedToWorkshop = false;
       // The version is out either way; without its document it just can't
       // be remixed.

@@ -174,6 +174,18 @@ export class DocumentEditor {
     if (step !== undefined) this.undoStack.push(this.applyStep(step));
   }
 
+  /**
+   * Sets the name for good, outside undo: undo and redo stop renaming, and
+   * undo everything else as before (a published scenario keeps its name).
+   */
+  keepName(name: string): void {
+    this.doc.meta.name = ScenarioNameSchema.parse(name);
+    const unnamed = (step: Step) => step.filter((e) => e.type !== "set_name");
+    this.open = this.open.map(unnamed);
+    this.undoStack = this.undoStack.map(unnamed).filter((s) => s.length > 0);
+    this.redoStack = this.redoStack.map(unnamed).filter((s) => s.length > 0);
+  }
+
   /** Applies a step and returns the step that undoes it. */
   private applyStep(step: Step): Step {
     for (const edit of step) this.run(edit);

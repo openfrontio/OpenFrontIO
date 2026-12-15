@@ -285,7 +285,9 @@ the old name. The new name must be one a map can have (`isMapName`, as a
 new draft's must), so the draft can still publish as a map; Enter on one
 that isn't says so and leaves the field open, and leaving the field drops
 it. The next save takes the name to the API. Once a version is published
-the scenario keeps its name, so the pencil is gone.
+the scenario keeps its name, so the pencil is gone. The document takes
+back the API's name if a save was refused for a rename, and undo stops
+renaming; other edits stay, and undo still takes them back.
 
 The editor has two tabs over the same view and engine, split by what a
 published map keeps (see "Maps"); switching throws nothing away. One panel,
