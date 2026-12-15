@@ -3595,26 +3595,26 @@ export class StoreModal extends BaseModal {
     this.decideSeasonTabs();
     const wanted = this.wantedSeasonTab;
     this.wantedSeasonTab = null;
+    // Only if the player hasn't moved on from where the open landed.
+    if (
+      this.affiliateCode === null &&
+      wanted !== null &&
+      this.activeTab === this.wantedSeasonFrom
+    ) {
+      if (wanted === "season" && this.seasonVisible) {
+        this.setActiveTab("season");
+      } else if (this.lastChanceVisible) {
+        this.setActiveTab("last_chance");
+      }
+    }
     // A stale catalog's Season or Last chance tab the fresh one no longer
-    // shows: never sit on it.
+    // shows: never sit on it. After the link, so this move isn't mistaken for
+    // the player's.
     if (
       (this.activeTab === "season" && !this.seasonVisible) ||
       (this.activeTab === "last_chance" && !this.lastChanceVisible)
     ) {
       this.setActiveTab(this.featuredVisible ? "featured" : "packs");
-    }
-    // Not if the player has moved on from where the open landed.
-    if (
-      this.affiliateCode !== null ||
-      wanted === null ||
-      this.activeTab !== this.wantedSeasonFrom
-    ) {
-      return;
-    }
-    if (wanted === "season" && this.seasonVisible) {
-      this.setActiveTab("season");
-    } else if (this.lastChanceVisible) {
-      this.setActiveTab("last_chance");
     }
   }
 

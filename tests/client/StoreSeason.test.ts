@@ -453,6 +453,46 @@ describe("store season", () => {
     expect(internals(modal).activeTab).toBe("featured");
   });
 
+  it("a stale cache's Season link goes to Last chance when the refetch has only that", async () => {
+    const live = season(10 * DAY);
+    const cachedItems = [skin("plain"), seasonItem("snow", live.endsAt)];
+    // The refetch drops the season but brings a last-chance limited item.
+    const ember = skin("ember", {
+      availability: "limited",
+      availableUntil: at(2 * DAY),
+      lastChanceFrom: at(-HOUR),
+    });
+    serveStale(catalog({ season: live }), cachedItems, catalog(), [
+      skin("plain"),
+      ember,
+    ]);
+    const modal = await mountStore();
+    await openOn(modal, { tab: "season" });
+    expect(tabKeys(modal)).not.toContain("season");
+    expect(internals(modal).activeTab).toBe("last_chance");
+    expect(cardKeys(modal)).toEqual(["pattern:ember"]);
+    modal.close();
+
+    // A player who picked another tab during the refetch stays there.
+    let land: (value: Cosmetics) => void = () => {};
+    const fresh = catalog();
+    serveStale(catalog({ season: live }), cachedItems, fresh, [
+      skin("plain"),
+      ember,
+    ]);
+    vi.mocked(fetchCosmetics).mockImplementation(
+      () => new Promise((resolve) => (land = resolve as typeof land)),
+    );
+    const moved = await mountStore();
+    moved.open({ tab: "season" });
+    await vi.advanceTimersByTimeAsync(0);
+    moved.setActiveTab("packs");
+    land(fresh);
+    await settle(moved);
+    expect(tabKeys(moved)).toContain("last_chance");
+    expect(internals(moved).activeTab).toBe("packs");
+  });
+
   it("season end schedules one jittered refetch, no zero-delay loop", async () => {
     const ending = season(60_000);
     const stale = catalog({ season: ending });
