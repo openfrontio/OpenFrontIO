@@ -99,27 +99,30 @@ export function enemyLandBlastCoverage(
   return enemyLand / total;
 }
 
-/** Map tiles on the circle of the given radius around center. */
-export function circleTiles(
+/** Whether fits holds for every map tile on the circle of the given radius around center. */
+export function everyCircleTile(
   game: Game,
   center: TileRef,
   radius: number,
-): TileRef[] {
+  fits: (tile: TileRef) => boolean,
+): boolean {
   const cx = game.x(center);
   const cy = game.y(center);
-  const tiles: TileRef[] = [];
-  const add = (x: number, y: number) => {
-    if (game.isValidCoord(x, y)) tiles.push(game.ref(x, y));
-  };
+  const ok = (x: number, y: number) =>
+    !game.isValidCoord(x, y) || fits(game.ref(x, y));
   // Stepping along both axes leaves no gaps where the circle is steep
   for (let d = -radius; d <= radius; d++) {
     const e = Math.floor(Math.sqrt(radius * radius - d * d));
-    add(cx + d, cy + e);
-    add(cx + d, cy - e);
-    add(cx + e, cy + d);
-    add(cx - e, cy + d);
+    if (
+      !ok(cx + d, cy + e) ||
+      !ok(cx + d, cy - e) ||
+      !ok(cx + e, cy + d) ||
+      !ok(cx - e, cy + d)
+    ) {
+      return false;
+    }
   }
-  return tiles;
+  return true;
 }
 
 /** Whether player's nukes keep off owner's land: its own, and allies' (even AFK ones), as hitting them breaks the alliance. */
@@ -294,6 +297,29 @@ export function samInterceptsAfterUpgrade(
   );
 }
 
+/**
+ * Whether a hostile SAM already covers tile, so isTrajectoryInterceptableBySam
+ * holds for a bomb on it from anywhere. Much cheaper than checking the flight.
+ */
+export function isCoveredByEnemySam(
+  game: Game,
+  player: Player,
+  tile: TileRef,
+  nukeType: NukeType,
+): boolean {
+  return samsNear(game, tile, game.config().maxSamRange()).some(
+    ({ unit, distSquared }) => {
+      const owner = unit.owner();
+      return (
+        owner !== player &&
+        // Its range now: upgrades in flight only make it bigger
+        distSquared <= samReach(game, unit, nukeType, 0, 0) ** 2 &&
+        !player.isFriendly(owner)
+      );
+    },
+  );
+}
+
 // Whether a SAM hostile to player can shoot down a bomb flying from spawnTile
 // to targetTile; mirroring NukeTrajectoryPreviewLayer.ts logic a bit
 export function isTrajectoryInterceptableBySam(
@@ -430,15 +456,14 @@ export function planSamSalvo(
   // Track the first failed attempt so we can upgrade a silo that would
   // actually have helped that plan (rather than an unrelated silo).
   let failed: FailedSamSalvo | null = null;
+  const readySlots = ourSilos.reduce(
+    (sum, silo) =>
+      sum + Math.max(0, silo.level() - silo.missileTimerQueue().length),
+    0,
+  );
 
   for (const targetSam of sortedSams) {
     const targetTile = targetSam.tile();
-    if (
-      blastHitsFriendly(game, player, targetTile, UnitType.AtomBomb) ||
-      isNukeAlreadyLandingNear(game, incoming, targetTile, UnitType.AtomBomb)
-    ) {
-      continue;
-    }
 
     // Find all enemy SAMs whose range covers the target tile (they will all try to intercept)
     const coveringSams = findEnemySamsCoveringTile(game, player, targetTile);
@@ -450,6 +475,24 @@ export function planSamSalvo(
       0,
     );
     const bombsNeeded = totalInterceptions + 1;
+    // Add extra bombs: 1 for every 5 to account for enemy building more SAMs
+    // while our bombs are in flight
+    const extraBombs = Math.floor(bombsNeeded / 5);
+    const totalBombs = bombsNeeded + extraBombs;
+
+    // Too few loaded missiles even if every silo has a clear path
+    const tooFewMissiles = readySlots < totalBombs;
+    if (tooFewMissiles && failed !== null) continue;
+    if (
+      blastHitsFriendly(game, player, targetTile, UnitType.AtomBomb) ||
+      isNukeAlreadyLandingNear(game, incoming, targetTile, UnitType.AtomBomb)
+    ) {
+      continue;
+    }
+    if (tooFewMissiles) {
+      failed = { targetTile, coveringSamIds, totalBombs };
+      continue;
+    }
 
     // NukeExecution always picks the closest non-cooldown silo by Manhattan
     // distance to target (via nukeSpawn). Our planning must mirror that order.
@@ -517,11 +560,6 @@ export function planSamSalvo(
     // Use half the SAM cooldown as the max total arrival spread to be safe.
     const samCooldown = game.config().SAMCooldown();
     const maxTotalArrivalSpread = Math.floor(samCooldown / 2);
-
-    // Add extra bombs: 1 for every 5 to account for enemy building more SAMs
-    // while our bombs are in flight
-    const extraBombs = Math.floor(bombsNeeded / 5);
-    const totalBombs = bombsNeeded + extraBombs;
 
     // Collect bombs from silos whose trajectory to the target is NOT blocked
     // by enemy SAMs other than the covering SAMs we're trying to overwhelm.

@@ -21,6 +21,7 @@ import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEm
 import { NationNukeBehavior } from "@openfront/engine/execution/nation/NationNukeBehavior";
 import {
   incomingNukes,
+  isCoveredByEnemySam,
   isTrajectoryInterceptableBySam,
   NukeType,
 } from "@openfront/engine/execution/nation/NationNukePlanning";
@@ -794,6 +795,67 @@ describe("SAMs that are stronger by the time a bomb arrives", () => {
         UnitType.AtomBomb,
       ),
     ).toBe(true);
+  });
+
+  // Nations skip the flight path check for a covered spot, so it must always fail there
+  it.each<[NukeType, Difficulty]>([
+    [UnitType.AtomBomb, Difficulty.Hard],
+    [UnitType.HydrogenBomb, Difficulty.Hard],
+    [UnitType.AtomBomb, Difficulty.Impossible],
+    [UnitType.HydrogenBomb, Difficulty.Impossible],
+  ])(
+    "%s, %s: a spot under a SAM is interceptable from every silo",
+    async (nukeType, difficulty) => {
+      const { game, nation, defender } = await setupSam(10, { difficulty });
+      // Its range is still growing
+      defender.units(UnitType.SAMLauncher)[0].increaseLevel();
+      defender
+        .buildUnit(UnitType.SAMLauncher, game.ref(150, 110), {})
+        .setUnderConstruction(true);
+      const silos = [
+        [5, 5],
+        [5, 195],
+        [195, 5],
+        [100, 100],
+      ].map(([x, y]) => game.ref(x, y));
+      let covered = 0;
+      let open = 0;
+      for (let x = 1; x < 200; x += 6) {
+        for (let y = 1; y < 200; y += 6) {
+          const tile = game.ref(x, y);
+          if (!isCoveredByEnemySam(game, nation, tile, nukeType)) {
+            open++;
+            continue;
+          }
+          covered++;
+          for (const silo of silos) {
+            expect(
+              isTrajectoryInterceptableBySam(
+                game,
+                nation,
+                silo,
+                tile,
+                nukeType,
+              ),
+              `silo ${silo}, target ${x},${y}`,
+            ).toBe(true);
+          }
+        }
+      }
+      expect(covered).toBeGreaterThan(100);
+      expect(open).toBeGreaterThan(100);
+    },
+  );
+
+  it("our own and allied SAMs don't cover a spot", async () => {
+    const { game, nation, defender } = await setupSam(0);
+    nation.buildUnit(UnitType.SAMLauncher, game.ref(10, 10), {});
+    const covered = (x: number, y: number) =>
+      isCoveredByEnemySam(game, nation, game.ref(x, y), UnitType.AtomBomb);
+    expect(covered(12, 12)).toBe(false);
+    expect(covered(180, 180)).toBe(true);
+    nation.createAllianceRequest(defender)?.accept();
+    expect(covered(180, 180)).toBe(false);
   });
 
   it.each([

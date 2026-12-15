@@ -618,17 +618,20 @@ export class NationStructureBehavior implements NukeFund {
     if (player.gold() < this.cost(UnitType.DefensePost)) return false;
 
     const minTroops = player.troops() * hostileTroopRatio;
-    const threats = new Set<Player>();
-    for (const neighbor of player.nearby()) {
-      if (!neighbor.isPlayer() || neighbor.type() === PlayerType.Bot) continue;
-      if (player.isFriendly(neighbor)) continue;
-      if (
-        player.relation(neighbor) === Relation.Hostile &&
-        neighbor.troops() >= minTroops
-      ) {
-        threats.add(neighbor);
-      }
-    }
+    const hostile = this.game
+      .players()
+      .filter(
+        (p) =>
+          p !== player &&
+          p.type() !== PlayerType.Bot &&
+          player.relation(p) === Relation.Hostile &&
+          p.troops() >= minTroops &&
+          !player.isFriendly(p),
+      );
+    // Finding our neighbors walks the whole border, so only with someone to fear
+    if (hostile.length === 0) return false;
+    const nearby = new Set(player.nearby());
+    const threats = new Set(hostile.filter((p) => nearby.has(p)));
     if (threats.size === 0) return false;
 
     const range = config.defensePostRange();
@@ -824,21 +827,18 @@ export class NationStructureBehavior implements NukeFund {
     if (this.game.config().isUnitDisabled(UnitType.MissileSilo)) {
       return false;
     }
-    const saveUpTarget = this.getSaveUpTarget();
     const gold = this.spendableGold();
     if (this._postSaveUpStartTick === null) {
-      if (gold < saveUpTarget) {
+      if (this.withSaveUpTarget((target) => gold < target)) {
         return false;
       }
       this._postSaveUpStartTick = this.game.ticks();
     }
-    if (gold >= saveUpTarget * 2n) {
-      return false;
-    }
     const elapsed = this.game.ticks() - this._postSaveUpStartTick;
     return (
       elapsed % (TEAM_POST_SAVE_UP_PHASE_TICKS * 2) >=
-      TEAM_POST_SAVE_UP_PHASE_TICKS
+        TEAM_POST_SAVE_UP_PHASE_TICKS &&
+      this.withSaveUpTarget((target) => gold < target * 2n)
     );
   }
 
@@ -1109,24 +1109,21 @@ export class NationStructureBehavior implements NukeFund {
   private getPerceivedCost(type: UnitType): Gold {
     const realCost = this.cost(type);
 
-    const saveUpTarget = this.getSaveUpTarget();
-    if (
-      saveUpTarget === 0n ||
-      this.spendableGold() >= saveUpTarget ||
-      !isSaveUpWithinReach(
-        this.game,
-        this.player,
-        saveUpTarget + this.nukeReserve(),
-      )
-    ) {
-      return realCost;
-    }
-
     // Like humans, nations don't save up before their first few cities stand
     const { difficulty, gameMode } = this.game.config().gameConfig();
     if (this.cityCount() < CITIES_BEFORE_SAVING[difficulty]) {
       return realCost;
     }
+
+    const spendable = this.spendableGold();
+    const reserve = this.nukeReserve();
+    const saving = this.withSaveUpTarget(
+      (target) =>
+        target !== 0n &&
+        spendable < target &&
+        isSaveUpWithinReach(this.game, this.player, target + reserve),
+    );
+    if (!saving) return realCost;
 
     const owned = this.player.unitsOwned(type);
 
@@ -1154,10 +1151,26 @@ export class NationStructureBehavior implements NukeFund {
   }
 
   /**
+   * decide(our save-up target). Whether a MIRV is worth saving for is costly to
+   * find out, so only when decide depends on it.
+   */
+  private withSaveUpTarget<T extends boolean | number>(
+    decide: (target: Gold) => T,
+  ): T {
+    const withoutMirv = decide(this.getSaveUpTarget(false));
+    const withMirv = decide(this.getSaveUpTarget(true));
+    return withMirv === withoutMirv || !this.isMirvWorthSavingFor()
+      ? withoutMirv
+      : withMirv;
+  }
+
+  /**
    * Determines the gold target we want to save up for based on which nukes are enabled.
    * Returns 0 if no saving is needed.
    */
-  private getSaveUpTarget(): Gold {
+  private getSaveUpTarget(
+    mirvWorthSavingFor = this.isMirvWorthSavingFor(),
+  ): Gold {
     const config = this.game.config();
 
     // Just save up for SAMs if missile silos are disabled
@@ -1176,7 +1189,7 @@ export class NationStructureBehavior implements NukeFund {
     const atomEnabled = !config.isUnitDisabled(UnitType.AtomBomb);
 
     // Not for a MIRV that SAMs would shoot down
-    if (mirvEnabled && this.isMirvWorthSavingFor()) {
+    if (mirvEnabled && mirvWorthSavingFor) {
       // Save up for MIRV + Hydrogen Bomb
       return this.cost(UnitType.MIRV) + this.cost(UnitType.HydrogenBomb);
     }
@@ -1419,7 +1432,9 @@ export class NationStructureBehavior implements NukeFund {
   private coversLandWithSams(): boolean {
     return (
       this.isHardOrImpossible() &&
-      this.spendableGold() - this.getSaveUpTarget() >= SAM_LAND_COVER_SPARE_GOLD
+      this.withSaveUpTarget(
+        (target) => this.spendableGold() - target >= SAM_LAND_COVER_SPARE_GOLD,
+      )
     );
   }
 
@@ -1436,15 +1451,18 @@ export class NationStructureBehavior implements NukeFund {
             this.placement.hasCoastalTiles(),
           );
     const max = Math.min(MAX_UPGRADES_AT_ONCE[difficulty], due);
-    let spare = this.spendableGold() - this.getSaveUpTarget();
-    let amount = 0;
-    while (amount < max) {
-      const cost = this.cost(type, amount);
-      if (cost > spare) break;
-      spare -= cost;
-      amount++;
-    }
-    return Math.max(1, amount);
+    const spendable = this.spendableGold();
+    return this.withSaveUpTarget((target) => {
+      let spare = spendable - target;
+      let amount = 0;
+      while (amount < max) {
+        const cost = this.cost(type, amount);
+        if (cost > spare) break;
+        spare -= cost;
+        amount++;
+      }
+      return Math.max(1, amount);
+    });
   }
 
   /** Whether to upgrade a SAM instead of building one, because SAMs already cover every structure (and, when rich, our land). */

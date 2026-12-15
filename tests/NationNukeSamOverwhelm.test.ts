@@ -17,6 +17,7 @@ import { NationAllianceBehavior } from "@openfront/engine/execution/nation/Natio
 import { NationAttackBehavior } from "@openfront/engine/execution/nation/NationAttackBehavior";
 import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEmojiBehavior";
 import { NationNukeBehavior } from "@openfront/engine/execution/nation/NationNukeBehavior";
+import { planSamSalvo } from "@openfront/engine/execution/nation/NationNukePlanning";
 import { NukeFund } from "@openfront/engine/execution/nation/NationUtils";
 import { NationWarshipBehavior } from "@openfront/engine/execution/nation/NationWarshipBehavior";
 import { NationExecution } from "@openfront/engine/execution/NationExecution";
@@ -413,6 +414,49 @@ describe("NationNukeBehavior - maybeDestroyEnemySam", () => {
         .filter((e) => e instanceof UpgradeStructureExecution)
         .map((e) => e["unitId"]);
       expect(upgraded).toEqual(expectUpgrade ? [protectedSilo.id()] : []);
+    },
+  );
+
+  // Both SAMs need more than the one loaded missile
+  it.each([
+    [true, 2],
+    [false, 1],
+  ])(
+    "plans a silo upgrade for the easiest SAM it may nuke (our land next to the level 1 SAM: %s)",
+    async (ourLandNearby, level) => {
+      const game = await setup(
+        "big_plains",
+        { difficulty: Difficulty.Impossible },
+        [
+          new PlayerInfo("nation", PlayerType.Nation, null, "nation_id"),
+          new PlayerInfo("human", PlayerType.Human, null, "human_id"),
+        ],
+        undefined,
+        RealNukeRadiusConfig,
+      );
+      const nation = game.player("nation_id");
+      const human = game.player("human_id");
+      conquerRect(game, nation, 0, 0, 15, 15);
+      nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
+      conquerRect(game, human, 100, 20, 190, 190);
+      if (ourLandNearby) conquerRect(game, nation, 160, 40, 165, 45);
+      const easy = human.buildUnit(UnitType.SAMLauncher, game.ref(150, 40), {});
+      const hard = human.buildUnit(
+        UnitType.SAMLauncher,
+        game.ref(150, 150),
+        {},
+      );
+      hard.increaseLevel();
+      const sam = level === 1 ? easy : hard;
+
+      expect(planSamSalvo(game, nation, human, [], 10_000_000n)).toEqual({
+        salvo: null,
+        failed: {
+          targetTile: sam.tile(),
+          coveringSamIds: new Set([sam.id()]),
+          totalBombs: level + 1,
+        },
+      });
     },
   );
 });
