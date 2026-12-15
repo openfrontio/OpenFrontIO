@@ -703,7 +703,10 @@ export class ScenarioEditor extends LitElement {
       this.spawnProblem = false;
       return;
     }
-    if (this.selection !== null && e.key === "Escape") {
+    if (
+      (this.selection !== null || this.selectDrag !== null) &&
+      e.key === "Escape"
+    ) {
       this.clearSelection();
       return;
     }

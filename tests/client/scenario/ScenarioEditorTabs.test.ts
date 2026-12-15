@@ -544,6 +544,14 @@ describe("the scenario editor's tabs", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     editor.placeSelection(canvas);
     expect(box().display).toBe("none");
+
+    // Esc mid-drag cancels the box being drawn.
+    editor.onPointerDown(pointer(10.5, 10.5));
+    editor.onPointerMove(pointer(20.5, 20.5));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    editor.onPointerUp(pointer(20.5, 20.5));
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
   });
 
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
