@@ -3,7 +3,7 @@ import type { PropertyValues } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import "./components/CosmeticCard";
 import "./components/CosmeticPreviewModal";
-import "./components/ConfirmDialog";
+import { trapTab, type ConfirmDialog } from "./components/ConfirmDialog";
 import type { ResolvedCosmetic } from "./Cosmetics";
 import {
   STEAM_SKIN_DROP_KEYS,
@@ -34,6 +34,7 @@ export class SteamSkinDropModal extends LitElement {
   @state() private view: View = "popup";
 
   private pending: ((answer: SteamSkinDropAnswer) => void) | null = null;
+  private returnFocus: HTMLElement | null = null;
 
   createRenderRoot() {
     return this;
@@ -59,6 +60,9 @@ export class SteamSkinDropModal extends LitElement {
   show(resolved: ResolvedCosmetic): Promise<SteamSkinDropAnswer> {
     // A second call replaces the first rather than leaking its promise.
     this.settle("abandoned");
+    const active = document.activeElement;
+    this.returnFocus =
+      active instanceof HTMLElement && !this.contains(active) ? active : null;
     this.resolved = resolved;
     this.view = "popup";
     return new Promise((resolve) => {
@@ -76,10 +80,15 @@ export class SteamSkinDropModal extends LitElement {
     this.pending = null;
     this.resolved = null;
     this.view = "popup";
+    // Claim and an accepted join go somewhere else, which takes focus itself.
+    if (resolve && (answer === "dismiss" || answer === "equip")) {
+      if (this.returnFocus?.isConnected) this.returnFocus.focus();
+    }
     resolve?.(answer);
   }
 
   protected updated(changed: PropertyValues) {
+    if (changed.has("view") && this.view === "prompt") void this.focusPrompt();
     // Focus starts behind the overlay otherwise, so Tab then Enter would reach
     // the homepage under it. Re-run when the popup comes back from the preview.
     if (
@@ -114,26 +123,14 @@ export class SteamSkinDropModal extends LitElement {
 
   // Keeps Tab inside the panel while it is the only thing on screen.
   private onKeydown = (event: KeyboardEvent) => {
-    if (event.key !== "Tab") return;
-    const panel = event.currentTarget as HTMLElement;
-    const items = [
-      ...panel.querySelectorAll<HTMLElement>("button, [tabindex='0']"),
-    ];
-    if (items.length === 0) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    const active = document.activeElement;
-    if (event.shiftKey && (active === first || !panel.contains(active))) {
-      event.preventDefault();
-      last.focus();
-    } else if (
-      !event.shiftKey &&
-      (active === last || !panel.contains(active))
-    ) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapTab(event, event.currentTarget as HTMLElement);
   };
+
+  private async focusPrompt() {
+    const prompt = this.querySelector<ConfirmDialog>("confirm-dialog");
+    await prompt?.updateComplete;
+    prompt?.focusConfirm();
+  }
 
   private onOpenPreview = (event: Event) => {
     // Stopped so no ancestor opens its own preview over the popup.
@@ -200,6 +197,7 @@ export class SteamSkinDropModal extends LitElement {
         this.view === "prompt"
           ? html`<confirm-dialog
               variant="warning"
+              .trapFocus=${true}
               .message=${translateText(keys.previewPrompt)}
               .confirmText=${translateText(keys.previewConfirm)}
               .cancelText=${translateText(keys.previewBack)}

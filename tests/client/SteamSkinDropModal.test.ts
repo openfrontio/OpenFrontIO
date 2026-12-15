@@ -147,6 +147,52 @@ describe("SteamSkinDropModal", () => {
     expect(document.activeElement).toBe(buttonWithText(K.claimEquip));
   });
 
+  // The prompt's buttons are portaled to <body>, outside the popup.
+  it("moves focus into the preview prompt and keeps Tab there", async () => {
+    modal
+      .querySelector("cosmetic-card")!
+      .dispatchEvent(
+        new CustomEvent("open-cosmetic-preview", { bubbles: true }),
+      );
+    await modal.updateComplete;
+    await new Promise((r) => setTimeout(r));
+    const preview = document.activeElement as HTMLElement;
+    expect(preview.textContent).toContain(K.previewConfirm);
+
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    preview.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement?.textContent).toContain(K.previewBack);
+  });
+
+  it.each([
+    [
+      "dismiss",
+      () => modal.querySelector<HTMLElement>(`[aria-label="${K.close}"]`)!,
+    ],
+    ["equip", () => buttonWithText(K.claimEquip)],
+  ])("gives focus back after %s", async (_, button) => {
+    const before = document.body.appendChild(document.createElement("button"));
+    before.focus();
+    void modal.show(resolved);
+    await modal.updateComplete;
+    button().click();
+    expect(document.activeElement).toBe(before);
+  });
+
+  it("leaves focus to the destination after Claim", async () => {
+    const before = document.body.appendChild(document.createElement("button"));
+    before.focus();
+    void modal.show(resolved);
+    await modal.updateComplete;
+    buttonWithText(K.claim).click();
+    expect(document.activeElement).not.toBe(before);
+  });
+
   it("keeps Tab inside the panel", () => {
     const panel = modal.querySelector<HTMLElement>("[role='dialog']")!;
     const primary = buttonWithText(K.claimEquip);
