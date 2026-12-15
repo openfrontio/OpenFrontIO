@@ -693,6 +693,7 @@ describe("<scenario-browser-modal>", () => {
         await click(el, '[data-vote="down"]');
         sends[0]({ vote: "up", upvotes: 5, downvotes: 1 });
         await settle(el);
+        api.getMyScenarioVote.mockResolvedValue("up");
         sends[1]("request_failed");
         await settle(el);
 
@@ -701,6 +702,36 @@ describe("<scenario-browser-modal>", () => {
             .querySelector("[data-vote-result]")
             ?.getAttribute("data-vote-result"),
         ).toBe("failed");
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("looks a reopened vote up again after a vote on another scenario", async () => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 4, downvotes: 1 }),
+          published(2),
+        ]);
+        const sends: ((r: unknown) => void)[] = [];
+        api.voteOnScenario.mockImplementation(
+          () => new Promise((r) => sends.push(r)),
+        );
+        const el = await browser();
+        const first = `[data-scenario-id="${published(1).id}"]`;
+        const second = `[data-scenario-id="${published(2).id}"]`;
+        await click(el, first);
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, second);
+        await click(el, '[data-vote="down"]');
+        sends[1]({ vote: "down", upvotes: 0, downvotes: 1 });
+        await settle(el);
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, first);
+        api.getMyScenarioVote.mockResolvedValue("up");
+        sends[0]({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(count(el, "up")).toBe("5");
+        expect(pressed(el)).toEqual(["up"]);
       });
 
       it("looks the vote up again once the account loads", async () => {

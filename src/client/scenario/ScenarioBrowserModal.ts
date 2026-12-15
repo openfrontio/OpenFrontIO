@@ -142,6 +142,8 @@ export class ScenarioBrowserModal extends BaseModal {
   private voteSent = 0;
   /** Per scenario, the latest vote whose counts are shown. */
   private countsFrom = new Map<string, number>();
+  /** Per scenario, the newest vote still being sent. */
+  private votesInFlight = new Map<string, number>();
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   connectedCallback(): void {
@@ -433,10 +435,16 @@ export class ScenarioBrowserModal extends BaseModal {
     const current = () => load === this.detailLoad && lookup === this.voteLoad;
     const next = this.myVote === vote ? null : vote;
     const sent = ++this.voteSent;
+    this.votesInFlight.set(card.id, sent);
     this.vote = "sending";
     const result = await voteOnScenario(card.id, next);
+    if (this.votesInFlight.get(card.id) === sent) {
+      this.votesInFlight.delete(card.id);
+    }
     if (typeof result === "string") {
       if (!current()) return;
+      // An earlier vote may have landed meanwhile: show what's stored.
+      if (this.detail?.card.id === card.id) this.loadMyVote(card.id);
       this.vote =
         result === "own_scenario"
           ? "own"
@@ -462,8 +470,12 @@ export class ScenarioBrowserModal extends BaseModal {
     }
     if (!current()) {
       // Reopened (or another account) since: a lookup sent before this
-      // vote was stored may have missed it. A newer vote settles it itself.
-      if (sent === this.voteSent && this.detail?.card.id === card.id) {
+      // vote was stored may have missed it. A newer vote on it still being
+      // sent settles it itself.
+      if (
+        !this.votesInFlight.has(card.id) &&
+        this.detail?.card.id === card.id
+      ) {
         this.loadMyVote(card.id);
       }
       return;
