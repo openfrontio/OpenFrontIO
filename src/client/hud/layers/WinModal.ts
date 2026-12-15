@@ -1882,17 +1882,17 @@ export class WinModal extends LitElement implements Controller {
    * Asks the player to rate the published scenario or map they played on.
    * The panel itself stays empty for a signed-out player or the author.
    * Decided once per game, at its end or the player's death; spectators and
-   * replays aren't asked.
+   * replays aren't asked. Any failure shows nothing.
    */
   private async updateScenarioVote(): Promise<void> {
     if (this.scenarioVoteChecked) return;
     this.scenarioVoteChecked = true;
-    const target = rateableScenario(
-      this.game.config().gameConfig(),
-      this.game.scenario(),
-    );
-    if (target === null || this.game.myPlayer() === null) return;
     try {
+      const target = rateableScenario(
+        this.game.config().gameConfig(),
+        this.game.scenario(),
+      );
+      if (target === null || this.game.myPlayer() === null) return;
       await loadScenarioVotePanel();
       this.scenarioVote = target;
     } catch (err) {
