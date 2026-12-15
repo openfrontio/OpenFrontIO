@@ -239,6 +239,7 @@ export class OModal extends LitElement {
             <button
               type="button"
               role="tab"
+              part=${active ? "tab tab-active" : "tab"}
               data-key=${tab.key}
               aria-selected=${active}
               class="shrink-0 whitespace-nowrap min-h-10 px-2 py-3 text-[11px] leading-4 tracking-wide sm:px-4 sm:text-sm sm:leading-5 sm:tracking-wider font-bold uppercase transition-all relative cursor-pointer ${
@@ -250,6 +251,7 @@ export class OModal extends LitElement {
               ${
                 active
                   ? html`<div
+                      part="tab-indicator"
                       class="absolute bottom-0 left-0 right-0 h-0.5 bg-malibu-blue"
                     ></div>`
                   : ""
