@@ -109,6 +109,9 @@ export class CosmeticPreview extends LitElement {
     }
     if (this.resolved.type === "pattern") {
       const cosmetic = this.resolved.cosmetic;
+      if (cosmetic === null && this.size === "card") {
+        return this.renderPlainTerritory();
+      }
       const playerPattern: PlayerPattern | null =
         cosmetic === null
           ? null
@@ -123,7 +126,7 @@ export class CosmeticPreview extends LitElement {
     if (this.resolved.type === "skin") {
       const cosmetic = this.resolved.cosmetic as Skin | null;
       if (cosmetic === null) {
-        return this.renderDefaultPreview();
+        return this.renderPlainTerritory();
       }
       return html`<img
         src=${cosmetic.url}
@@ -357,6 +360,17 @@ export class CosmeticPreview extends LitElement {
           : nothing
       }
     </div>`;
+  }
+
+  /**
+   * No skin: territory in a plain colour, as the map draws it - a flat
+   * fill inside a darker border.
+   */
+  private renderPlainTerritory(): TemplateResult {
+    return html`<div
+      data-plain-territory
+      class="h-full w-full rounded-md border-4 border-[#1f6fb8] bg-[#3399f2]/70"
+    ></div>`;
   }
 
   private renderDefaultPreview(): TemplateResult {

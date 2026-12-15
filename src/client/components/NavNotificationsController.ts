@@ -27,6 +27,18 @@ function boostersSeenKey(publicId: string): string {
   return `${BOOSTERS_SEEN_KEY}:${publicId}`;
 }
 
+// Whether the Inventory is the page on screen. Asks the page itself:
+// window.currentPageId says "page-play" when the Inventory replaced another
+// open page, because closing that one goes back through showPage.
+function inventoryShowing(): boolean {
+  const page = document.getElementById("page-inventory");
+  return (
+    page !== null &&
+    !page.classList.contains("hidden") &&
+    !document.body.classList.contains("in-game")
+  );
+}
+
 function readSeenBoosters(key: string): string[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -351,6 +363,9 @@ class NavNotificationsStore {
     );
     this._unseenBoosterIds = unused.filter((id) => !seen.has(id));
     this._unusedBoosterIds = unused;
+    // Already on screen: seen as they arrive, since clicking the nav button
+    // of the open page does nothing.
+    if (inventoryShowing()) this.onInventoryClick();
     this.notify();
   }
 

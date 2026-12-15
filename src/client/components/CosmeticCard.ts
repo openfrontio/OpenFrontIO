@@ -16,6 +16,7 @@ import {
   cosmeticRarity,
   cosmeticSelectionLabel,
 } from "./CosmeticPresentation";
+import { steamExclusiveBand } from "./SteamExclusiveBand";
 import "./CosmeticPreview";
 import "./CosmeticPreviewBubble";
 import "./SaleCountdown";
@@ -806,7 +807,7 @@ export class CosmeticCard extends LitElement {
     // below it rather than over the text. The artwork clips inside its own box
     // so the info tooltip can still overflow the card.
     const content = html`
-      <div class="relative w-full flex-1 ${previewShape}">
+      <div class="@container relative w-full flex-1 ${previewShape}">
         <div
           class="flex h-full w-full items-center justify-center overflow-hidden rounded-lg bg-white/5 p-2"
         >
@@ -826,6 +827,7 @@ export class CosmeticCard extends LitElement {
               >`
             : nothing
         }
+        ${steamExclusiveBand(active)}
       </div>
     `;
     const name = html`<span

@@ -153,7 +153,21 @@ describe("nav-account-menu", () => {
     expect(itemKeys()).toContain("subscription");
   });
 
-  it("offers the scenario editor only with its entitlement, and opens it", async () => {
+  it("offers the scenario editor only in the Steam app, with its entitlement, and opens it", async () => {
+    const entitled = {
+      user: { email: "player@example.com" },
+      player: { publicId: "p", scenarioEditor: true },
+    } as unknown as UserMeResponse;
+    // Not on the web, even entitled.
+    fireUserMe(entitled);
+    await el.updateComplete;
+    await click(trigger());
+    expect(itemKeys()).not.toContain("scenario-editor");
+    await click(trigger());
+
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+      steam: {},
+    };
     fireUserMe(userMe());
     await el.updateComplete;
     await click(trigger());
@@ -166,10 +180,7 @@ describe("nav-account-menu", () => {
     await el.updateComplete;
     expect(itemKeys()).not.toContain("scenario-editor");
 
-    fireUserMe({
-      user: { email: "player@example.com" },
-      player: { publicId: "p", scenarioEditor: true },
-    } as unknown as UserMeResponse);
+    fireUserMe(entitled);
     await el.updateComplete;
     expect(itemKeys()).toContain("scenario-editor");
 

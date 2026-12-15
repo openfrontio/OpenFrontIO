@@ -126,11 +126,16 @@ describe("<scenario-browser-modal>", () => {
     api.listMyScenarios.mockResolvedValue([]);
     api.getPublishedScenario.mockResolvedValue("not_found");
     history.replaceState(null, "", "/");
+    // Remixing opens the editor, which only the Steam app offers.
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+      steam: {},
+    };
   });
 
   afterEach(() => {
     vi.useRealTimers();
     document.body.replaceChildren();
+    delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
   });
 
   it("lists published scenarios with what is known about each", async () => {
@@ -555,6 +560,15 @@ describe("<scenario-browser-modal>", () => {
       await click(locked, "[data-scenario-id]");
       expect(locked.querySelector("[data-dlc-offer]")).not.toBeNull();
       expect(locked.querySelector("[data-remix]")).toBeNull();
+    });
+
+    it("offers no remix on the web, even with the DLC", async () => {
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      api.getPublishedScenario.mockResolvedValue(detailOf(1));
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      expect(el.querySelector("[data-play-solo]")).not.toBeNull();
+      expect(el.querySelector("[data-remix]")).toBeNull();
     });
 
     it("goes back to the list", async () => {
