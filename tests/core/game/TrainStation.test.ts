@@ -145,6 +145,7 @@ describe("TrainStation", () => {
       expect.any(String),
       3,
       expect.anything(),
+      1,
     );
   });
 

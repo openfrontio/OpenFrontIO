@@ -125,6 +125,16 @@ function terrainAttackBase(terrain: TerrainType): {
  * The engine's rules: everything in Config plus the tunables only the
  * simulation reads (attack resolution, costs, warships, nukes, trade).
  */
+/** Longest stretch of full allied trade before fatigue starts (5 min). */
+export const ALLIANCE_FATIGUE_MAX_GRACE_TICKS = 5 * 60 * 10;
+/** Decay from full allied trade to the floor, after the grace cycle. */
+export const ALLIANCE_FATIGUE_DECAY_TICKS = 20 * 60 * 10;
+export const ALLIANCE_FATIGUE_FLOOR = 0.65;
+/** Former allies' trade ships restart at least here (train neutral/ally). */
+export const ALLIANCE_UNALLIED_SHIP_MIN = 25_000 / 35_000;
+/** Former allies' trade ships recover this many times faster than they decayed. */
+export const ALLIANCE_UNALLIED_RECOVERY_RATE = 3;
+
 export class EngineConfig extends Config {
   private engineUnitInfoCache = new Map<UnitType, EngineUnitInfo>();
 
@@ -244,17 +254,79 @@ export class EngineConfig extends Config {
     return 1 + (0.5 * within((6 - levels) / 5, 0, 1)) / levels;
   }
 
+  /**
+   * Long-term alliance trade fatigue. An alliance pays full trade for its
+   * first cycle (the alliance duration, at most
+   * ALLIANCE_FATIGUE_MAX_GRACE_TICKS so long custom alliances don't get the
+   * mildest fatigue), then allied train and trade ship payouts drop
+   * linearly over ALLIANCE_FATIGUE_DECAY_TICKS to ALLIANCE_FATIGUE_FLOOR.
+   * Trains land a bit below neutral (35k -> 22.75k vs 25k). Trade ships
+   * have no ally bonus, so their floor is a deliberate 35% cut: ships
+   * out-earn trains and are rarely traded unallied (piracy, and allies
+   * weigh each other's ports higher).
+   */
+  allianceFatigueGraceTicks(): Tick {
+    return Math.min(this.allianceDuration(), ALLIANCE_FATIGUE_MAX_GRACE_TICKS);
+  }
+
+  /** Allied time at which fatigue hits its floor; history is capped here. */
+  allianceFatigueMaxTicks(): Tick {
+    return this.allianceFatigueGraceTicks() + ALLIANCE_FATIGUE_DECAY_TICKS;
+  }
+
+  /** Allied payout multiplier after `alliedTicks` of total allied time. */
+  allianceTradeFatigueMultiplier(alliedTicks: number): number {
+    const progress = within(
+      (alliedTicks - this.allianceFatigueGraceTicks()) /
+        ALLIANCE_FATIGUE_DECAY_TICKS,
+      0,
+      1,
+    );
+    return 1 - (1 - ALLIANCE_FATIGUE_FLOOR) * progress;
+  }
+
+  /**
+   * Trade ship multiplier between former allies, `unalliedTicks` after
+   * their alliance ended. Letting an alliance lapse gives trade back: it
+   * starts at the higher of the allied multiplier at the end and
+   * ALLIANCE_UNALLIED_SHIP_MIN, so it never drops below what the alliance
+   * paid, and recovers to 1 at ALLIANCE_UNALLIED_RECOVERY_RATE times the
+   * decay speed (at most ~6.7 min from the floor). Trains go straight back
+   * to neutral instead, since they have a neutral rate below the ally one.
+   */
+  unalliedTradeShipMultiplier(
+    accumulatedAlliedTicks: number,
+    unalliedTicks: number,
+  ): number {
+    if (accumulatedAlliedTicks <= this.allianceFatigueGraceTicks()) return 1;
+    const capped = Math.min(
+      accumulatedAlliedTicks,
+      this.allianceFatigueMaxTicks(),
+    );
+    return Math.max(
+      ALLIANCE_UNALLIED_SHIP_MIN,
+      this.allianceTradeFatigueMultiplier(
+        capped - unalliedTicks * ALLIANCE_UNALLIED_RECOVERY_RATE,
+      ),
+    );
+  }
+
+  /**
+   * @param allianceMultiplier scales the ally rate only, see
+   *   allianceTradeFatigueMultiplier.
+   */
   trainGold(
     rel: "self" | "team" | "ally" | "other",
     citiesVisited: number,
     player: PlayerLike,
+    allianceMultiplier = 1,
   ): Gold {
     // No penalty for the first 10 cities.
     citiesVisited = Math.max(0, citiesVisited - 9);
     let baseGold: number;
     switch (rel) {
       case "ally":
-        baseGold = 35_000;
+        baseGold = 35_000 * allianceMultiplier;
         break;
       case "team":
       case "other":
@@ -276,10 +348,20 @@ export class EngineConfig extends Config {
     return this.trainStationMaxRange() * 1.4142;
   }
 
-  tradeShipGold(dist: number, player: PlayerLike): Gold {
+  /**
+   * @param allianceMultiplier long-term alliance fatigue, see
+   *   allianceTradeFatigueMultiplier.
+   */
+  tradeShipGold(
+    dist: number,
+    player: PlayerLike,
+    allianceMultiplier = 1,
+  ): Gold {
     // Sigmoid: concave start, sharp S-curve middle, linear end - heavily punishes trades under range debuff.
     const debuff = this.tradeShipShortRangeDebuff();
-    const baseGold = 75_000 / (1 + exp(-0.03 * (dist - debuff))) + 50 * dist;
+    const baseGold =
+      (75_000 / (1 + exp(-0.03 * (dist - debuff))) + 50 * dist) *
+      allianceMultiplier;
     return BigInt(Math.floor(baseGold * this.goldMultiplierFor(player)));
   }
 

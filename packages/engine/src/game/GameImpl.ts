@@ -170,6 +170,16 @@ export class GameImpl implements Game {
   private nextAllianceID: number = 0;
 
   private _mirvsLaunched = 0;
+  /**
+   * Long-term alliance fatigue: per player pair (allianceTradeKey), allied
+   * time from alliances that have ended (capped at the fatigue maximum) and
+   * the tick the last one ended. Never reset, so re-allying resumes the
+   * fatigue where it left off.
+   */
+  private allianceTradeHistory = new Map<
+    number,
+    { alliedTicks: number; lastEndedTick: Tick }
+  >();
   private shipStaggers = { tradeShip: 0, transportShip: 0 };
   private _nationMirvTargets = new Map<PlayerID, Tick>();
 
@@ -547,7 +557,8 @@ export class GameImpl implements Game {
 
   /**
    * Scenario editor: takes back an alliance createAlliance made, with no
-   * update or stat, as if it had never been made.
+   * update or stat, as if it had never been made. Like removeNation, it
+   * leaves no alliance trade history.
    */
   removeAlliance(alliance: Alliance): void {
     this.detachAlliance(alliance);
@@ -1016,6 +1027,13 @@ export class GameImpl implements Game {
    */
   removeNation(nation: Player): void {
     for (const alliance of nation.alliances()) this.detachAlliance(alliance);
+    // restoreNation brings it back as a new nation, with no alliance past.
+    const id = nation.smallID();
+    for (const key of [...this.allianceTradeHistory.keys()]) {
+      if (key >> 12 === id || (key & 0xfff) === id) {
+        this.allianceTradeHistory.delete(key);
+      }
+    }
     for (const unit of [...nation.units()]) unit.delete(false);
     for (const tile of [...nation.tiles()]) this.relinquish(tile);
     this._players.delete(nation.id());
@@ -1218,6 +1236,7 @@ export class GameImpl implements Game {
     // here so their longest-held maximum still sees this alliance.
     this.stats().allianceEnded(breaker, duration, null);
 
+    this.recordAllianceEnd(alliance);
     this.detachAlliance(alliance);
 
     this.addUpdate({
@@ -1243,6 +1262,7 @@ export class GameImpl implements Game {
     const duration = this._ticks - expiring.createdAt();
     this.stats().allianceEnded(expiring.requestor(), duration, "expired");
     this.stats().allianceEnded(expiring.recipient(), duration, "expired");
+    this.recordAllianceEnd(expiring);
     this.detachAlliance(expiring);
     this.addUpdate({
       type: GameUpdateType.AllianceExpired,
@@ -1265,8 +1285,49 @@ export class GameImpl implements Game {
       const duration = this._ticks - alliance.createdAt();
       this.stats().allianceEnded(alliance.requestor(), duration, null);
       this.stats().allianceEnded(alliance.recipient(), duration, null);
+      this.recordAllianceEnd(alliance);
       this.detachAlliance(alliance);
     }
+  }
+
+  allianceTradeMultiplier(
+    a: Player,
+    b: Player,
+    kind: "train" | "ship",
+  ): number {
+    if (a === b || a.isOnSameTeam(b)) return 1;
+    const history = this.allianceTradeHistory.get(
+      allianceTradeKey(a.smallID(), b.smallID()),
+    );
+    const alliance = a.allianceWith(b);
+    if (alliance !== null) {
+      return this._config.allianceTradeFatigueMultiplier(
+        (history?.alliedTicks ?? 0) +
+          Math.max(0, this._ticks - alliance.createdAt()),
+      );
+    }
+    // Unallied trains pay the neutral rate, which is already below the ally one.
+    if (kind === "train" || history === undefined) return 1;
+    return this._config.unalliedTradeShipMultiplier(
+      history.alliedTicks,
+      Math.max(0, this._ticks - history.lastEndedTick),
+    );
+  }
+
+  /** Adds an ending alliance's time to its pair's trade history. */
+  private recordAllianceEnd(alliance: Alliance): void {
+    const key = allianceTradeKey(
+      alliance.requestor().smallID(),
+      alliance.recipient().smallID(),
+    );
+    const prev = this.allianceTradeHistory.get(key)?.alliedTicks ?? 0;
+    this.allianceTradeHistory.set(key, {
+      alliedTicks: Math.min(
+        prev + Math.max(0, this._ticks - alliance.createdAt()),
+        this._config.allianceFatigueMaxTicks(),
+      ),
+      lastEndedTick: this._ticks,
+    });
   }
 
   /** Remove an alliance from both participants' per-player alliance lists. */
@@ -1831,6 +1892,9 @@ export class GameImpl implements Game {
       shipStaggers: { ...this.shipStaggers },
       nationMirvTargets: [...this._nationMirvTargets],
       mirvsLaunched: this._mirvsLaunched,
+      allianceTradeHistory: [...this.allianceTradeHistory]
+        .sort(([x], [y]) => x - y)
+        .map(([key, h]) => [key, h.alliedTicks, h.lastEndedTick]),
       rail: w.versioned(
         RailNetworkSnapshot,
         (this._railNetwork as RailNetworkImpl).snapshot(w),
@@ -1914,6 +1978,12 @@ export class GameImpl implements Game {
     this.shipStaggers = { ...s.shipStaggers };
     this._nationMirvTargets = new Map(s.nationMirvTargets);
     this._mirvsLaunched = s.mirvsLaunched;
+    this.allianceTradeHistory = new Map(
+      s.allianceTradeHistory.map(([key, alliedTicks, lastEndedTick]) => [
+        key,
+        { alliedTicks, lastEndedTick },
+      ]),
+    );
     (this._railNetwork as RailNetworkImpl).restoreSnapshot(
       readVersioned(RailNetworkSnapshot, s.rail),
       r,
@@ -2001,6 +2071,28 @@ export class GameImpl implements Game {
       if (count !== 2) {
         throw new SnapshotError("an alliance is listed by only one player");
       }
+    }
+
+    // As recordAllianceEnd leaves it: one entry per pair of players, keyed
+    // smaller small id first, written in key order, never ended in the future.
+    // No upper bound on allied time: a later build may cap it differently,
+    // and every use clamps it.
+    let prevKey = -1;
+    for (const [key, alliedTicks, lastEndedTick] of s.allianceTradeHistory) {
+      const lo = key >> 12;
+      const hi = key & 0xfff;
+      if (
+        key <= prevKey ||
+        lo < 1 ||
+        lo >= hi ||
+        hi > players.length ||
+        alliedTicks < 0 ||
+        lastEndedTick < 0 ||
+        lastEndedTick > this._ticks
+      ) {
+        throw new SnapshotError(`invalid alliance trade history ${key}`);
+      }
+      prevKey = key;
     }
 
     // As createAllianceRequest leaves them: one per pair, between players
@@ -2102,9 +2194,18 @@ export class GameImpl implements Game {
   }
 }
 
+/** One map key per unordered player pair; small ids fit in 12 bits. */
+function allianceTradeKey(a: number, b: number): number {
+  return a < b ? (a << 12) | b : (b << 12) | a;
+}
+
 export const GameSnapshot = snapshotType({
   name: "Game",
-  version: 1,
+  version: 2,
+  migrations: {
+    // v1 games kept no alliance trade history.
+    1: (d) => ({ ...d, allianceTradeHistory: [] }),
+  },
   schema: z.object({
     ticks: zInt(),
     startTick: zInt().nullable(),
@@ -2134,6 +2235,8 @@ export const GameSnapshot = snapshotType({
     shipStaggers: z.object({ tradeShip: zInt(), transportShip: zInt() }),
     nationMirvTargets: z.array(z.tuple([z.string(), zInt()])),
     mirvsLaunched: zInt(),
+    /** [allianceTradeKey, alliedTicks, lastEndedTick], sorted by key. */
+    allianceTradeHistory: z.array(z.tuple([zInt(), zInt(), zInt()])),
     rail: VersionedSchema,
     water: VersionedSchema,
     sharedWaterCache: VersionedSchema,

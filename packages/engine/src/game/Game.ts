@@ -577,6 +577,12 @@ export interface Game extends GameLike {
    */
   createAlliance(requestor: Player, recipient: Player): MutableAlliance;
   expireAlliance(alliance: Alliance): void;
+  /**
+   * Payout multiplier for trade between two players from how long they
+   * have been allied in total (long-term alliance fatigue). 1 for
+   * teammates, self, and pairs that never got past the first alliance cycle.
+   */
+  allianceTradeMultiplier(a: Player, b: Player, kind: "train" | "ship"): number;
 
   // Immunity timer
   isSpawnImmunityActive(): boolean;
