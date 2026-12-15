@@ -297,8 +297,8 @@ stays Nations. The right and middle buttons, and two fingers, move the camera
 with any tool, and a drag with the units tool or on the Terrain tab's
 Nations moves it too.
 
-- **Terrain**: the terrain brush, with the map's width and height, and
-  Nations, which lists the map's nations (`mapNations`) and edits the picked
+- **Terrain**: the terrain brush, with the map's width and height, Select
+  (see "Select and copy"), and Nations, which lists the map's nations (`mapNations`) and edits the picked
   one's name and flag or removes it. Add nation adds one named "Nation n"
   with no flag and no spawn, and picks it. The picked one's Set spawn
   button makes its marker follow the pointer until a click on land puts its
@@ -473,6 +473,24 @@ tiles. The generator's lower bound of 2 million tiles does not hold, as a
 scenario may be a small duel. A side of 100 still gives a 16x map 25 tiles
 across. Stock maps with a side over 5000 cannot be a scenario's starting
 map.
+
+### Select and copy
+
+The Terrain tab's Select tool copies part of the map's terrain elsewhere, so
+an author can duplicate a coastline or an island without painting it again
+(`SelectionCopy.ts`). A drag draws a box of tiles, clipped to the map. A
+drag that starts inside the box copies its terrain (land, water, impassable
+and elevation) by whole tiles; the original stays. The box is outlined at
+the new place while dragging, nothing changes until the release, and the
+box then follows the copy. A click, Escape, another tool, the other tab,
+undo or redo clears it.
+
+A copy is one undo step, a single `set_terrain` of the tiles whose byte
+changes (`copySelection`). The source is read before anything is written,
+so a copy that overlaps its source is right. Territory, structures,
+warships and spawns are not copied and stay where they are: a tile the copy
+turns from land to water or back loses them, as under the terrain brush.
+What lands off the map is lost.
 
 ## Engine changes
 
