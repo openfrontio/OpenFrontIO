@@ -45,8 +45,13 @@ const realLocationDescriptor = Object.getOwnPropertyDescriptor(
 )!;
 const WEB_HREF = "https://openfront.dev/#modal=account";
 
+// The iOS app's page: Capacitor serves the bundle at the site's host on its
+// own scheme, which the API will not redirect back to.
+const IOS_HREF = "capacitor://openfront.dev/#modal=account";
+
 function stubLocation(href: string): { href: string } {
-  const stub = { href, hash: new URL(href).hash };
+  const { protocol, origin, pathname, hash } = new URL(href);
+  const stub = { href, protocol, origin, pathname, hash };
   Object.defineProperty(window, "location", {
     configurable: true,
     value: stub,
@@ -75,6 +80,16 @@ describe("steamLogin", () => {
 
     expect(location.href).toBe(
       `https://api.openfront.dev/auth/login/steam?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+    );
+  });
+
+  it("returns the iOS app to the site's https address, keeping the hash", () => {
+    location = stubLocation(IOS_HREF);
+
+    steamLogin();
+
+    expect(location.href).toBe(
+      `https://api.openfront.dev/auth/login/steam?redirect_uri=${encodeURIComponent("https://openfront.dev/#modal=account")}`,
     );
   });
 
@@ -130,6 +145,32 @@ describe("linkSteam", () => {
       `https://api.openfront.dev/auth/link/steam?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
     );
     expect(location.href).toBe(authorizeUrl);
+  });
+
+  it("returns the iOS app to the site's https address, keeping the hash", async () => {
+    location = stubLocation(IOS_HREF);
+    const jwt = sessionJwt();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        if (String(input).endsWith("/auth/refresh")) {
+          return new Response(JSON.stringify({ jwt, expiresIn: 900 }), {
+            status: 200,
+          });
+        }
+        return new Response(JSON.stringify({ url: "https://x.test/" }), {
+          status: 200,
+        });
+      });
+
+    await expect(linkSteam()).resolves.toBe(true);
+
+    const linkCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes("/auth/link/steam"),
+    );
+    expect(String(linkCall![0])).toBe(
+      `https://api.openfront.dev/auth/link/steam?redirect_uri=${encodeURIComponent("https://openfront.dev/#modal=account")}`,
+    );
   });
 
   it("returns false without navigating when logged out", async () => {
