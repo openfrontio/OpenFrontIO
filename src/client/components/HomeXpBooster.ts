@@ -503,7 +503,12 @@ export class HomeXpBooster extends LitElement {
             >
             <span
               class="whitespace-nowrap text-lg font-black uppercase italic leading-tight tracking-wide text-bright-white"
-              >${translateText("xp_booster.home_title")}</span
+              >${translateText(
+                // Not every booster is 2x: the feedback poll's is 1.1x.
+                shown.multiplierPermille === 2000
+                  ? "xp_booster.home_title"
+                  : "xp_booster.heading_one",
+              )}</span
             >
             <span class="text-xs text-dawn-blue"
               >${
@@ -550,7 +555,11 @@ export class HomeXpBooster extends LitElement {
     shown: XpBooster,
     active: XpBooster | null,
   ): TemplateResult {
-    const label = translateText("xp_booster.home_expand");
+    const label = translateText(
+      shown.multiplierPermille === 2000
+        ? "xp_booster.home_expand"
+        : "xp_booster.home_expand_other",
+    );
     // The dot sits on the corner facing into the page.
     const dot = this.side() === "left" ? "left-1" : "right-1";
     return html`<button

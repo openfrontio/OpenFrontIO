@@ -69,7 +69,7 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { openFeedbackPoll } from "../../FeedbackPollApi";
+import { closedFeedbackPoll, openFeedbackPoll } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
@@ -1285,6 +1285,7 @@ export class WinModal extends LitElement implements Controller {
     const { publicId, feedbackPoll } = account.me.player;
     const round = openFeedbackPoll(account.me);
     if (!publicId || round === null || feedbackPoll?.dismissed) return;
+    if (closedFeedbackPoll(publicId, round.id)) return;
     this.feedback = { round, account: publicId };
   }
 

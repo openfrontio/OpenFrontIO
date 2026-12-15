@@ -516,11 +516,21 @@ export class NavAccountMenu extends LitElement {
     round: FeedbackRound,
     publicId: string,
   ): Promise<void> {
+    // Where focus returns when the dialog closes: the menu is gone by then.
+    this.querySelector<HTMLElement>("[data-account-trigger]")?.focus();
+    // Never over a match that starts while the dialog loads.
+    let gameStarted = false;
+    const onGameStart = () => {
+      gameStarted = true;
+    };
+    document.addEventListener("game-starting", onGameStart);
     try {
       const { showFeedbackPollDialog } = await import("./FeedbackPollCard");
-      showFeedbackPollDialog(round, publicId);
+      if (!gameStarted) showFeedbackPollDialog(round, publicId);
     } catch (error) {
       console.warn("Feedback poll failed to load", error);
+    } finally {
+      document.removeEventListener("game-starting", onGameStart);
     }
   }
 

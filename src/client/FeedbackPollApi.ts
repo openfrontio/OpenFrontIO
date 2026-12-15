@@ -20,6 +20,19 @@ export function openFeedbackPoll(
   return poll === undefined || poll.answered ? null : poll.round;
 }
 
+// The rounds closed on this page, by account. /users/@me stays cached from the
+// homepage into a game, so it alone would have the end screen ask again about
+// a round just closed (or one whose dismissal failed to save).
+const closedRounds = new Set<string>();
+
+export function closeFeedbackPoll(account: string, roundId: string): void {
+  closedRounds.add(`${account}:${roundId}`);
+}
+
+export function closedFeedbackPoll(account: string, roundId: string): boolean {
+  return closedRounds.has(`${account}:${roundId}`);
+}
+
 export type FeedbackAnswerResult =
   // `booster` queued: it starts when the one running now is used up.
   | { status: "ok"; booster: "active" | "queued"; games: number }

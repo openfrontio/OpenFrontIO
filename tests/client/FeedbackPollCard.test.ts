@@ -23,8 +23,10 @@ vi.mock("../../src/client/Utils", () => ({
 
 import {
   FeedbackPollCard,
+  FeedbackPollDialog,
   showFeedbackPollDialog,
 } from "../../src/client/components/FeedbackPollCard";
+import { closedFeedbackPoll } from "../../src/client/FeedbackPollApi";
 
 const round = {
   id: "7",
@@ -57,8 +59,18 @@ describe("feedback-poll-card", () => {
     await el.updateComplete;
   }
 
+  // jsdom has no modal dialogs.
+  const showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.open = true;
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    dismissFeedbackPoll.mockResolvedValue(true);
     who.id = "me";
     submitFeedbackAnswer.mockResolvedValue({
       status: "ok",
@@ -183,6 +195,84 @@ describe("feedback-poll-card", () => {
     q("[data-feedback-dismiss]")!.click();
     expect(dismissFeedbackPoll).toHaveBeenCalledWith("7");
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers Not now on this page even if saving it failed", async () => {
+    dismissFeedbackPoll.mockResolvedValue(false);
+    await mount({ id: "77" });
+    expect(closedFeedbackPoll("me", "77")).toBe(false);
+    q("[data-feedback-dismiss]")!.click();
+    expect(closedFeedbackPoll("me", "77")).toBe(true);
+    expect(closedFeedbackPoll("other", "77")).toBe(false);
+  });
+
+  it("keeps score keys and button presses from the game", async () => {
+    await mount();
+    const toGame = vi.fn();
+    window.addEventListener("keydown", toGame);
+    const press = (sel: string, key: string, code = key) =>
+      q(sel)!.dispatchEvent(
+        new KeyboardEvent("keydown", { key, code, bubbles: true }),
+      );
+    press('[data-feedback-score="1"]', "7", "Digit7");
+    await el.updateComplete;
+    expect(q('[data-feedback-score="7"]')!.getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    press('[data-feedback-score="7"]', "0", "Digit0");
+    await el.updateComplete;
+    expect(q('[data-feedback-score="10"]')!.getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    press("[data-feedback-dismiss]", " ", "Space");
+    expect(toGame).not.toHaveBeenCalled();
+    press("[data-feedback-dismiss]", "Escape");
+    expect(toGame).toHaveBeenCalledTimes(1);
+    window.removeEventListener("keydown", toGame);
+  });
+
+  describe("dialog", () => {
+    async function open() {
+      showFeedbackPollDialog(round, "me");
+      const host = document.querySelector(
+        "feedback-poll-dialog",
+      ) as FeedbackPollDialog;
+      await host.updateComplete;
+      return { host, dialog: host.querySelector("dialog")! };
+    }
+    const gone = () => document.querySelector("feedback-poll-dialog") === null;
+    const fire = (el: Element, type: string) =>
+      el.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+
+    it("is modal, so the browser keeps focus inside it", async () => {
+      const { dialog } = await open();
+      expect(showModal).toHaveBeenCalledTimes(1);
+      expect(dialog.open).toBe(true);
+    });
+
+    it("closes when a match starts", async () => {
+      await open();
+      document.dispatchEvent(new CustomEvent("game-starting"));
+      expect(gone()).toBe(true);
+    });
+
+    it("closes on a click outside, not on a drag that ends there", async () => {
+      const { host, dialog } = await open();
+      fire(host.querySelector("textarea")!, "pointerdown");
+      fire(dialog, "click");
+      expect(gone()).toBe(false);
+      fire(dialog, "pointerdown");
+      fire(dialog, "click");
+      expect(gone()).toBe(true);
+    });
+
+    it("never throws away something written on a click outside", async () => {
+      const { host, dialog } = await open();
+      host.querySelector("textarea")!.value = "A long answer";
+      fire(dialog, "pointerdown");
+      fire(dialog, "click");
+      expect(gone()).toBe(false);
+    });
   });
 
   it("opens as a dialog, one at a time", async () => {

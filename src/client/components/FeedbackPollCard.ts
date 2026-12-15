@@ -4,10 +4,12 @@ import { customElement, property, state } from "lit/decorators.js";
 import { currentPublicId } from "../Auth";
 import { broadcastFreshUserMe } from "../Cosmetics";
 import {
+  closeFeedbackPoll,
   dismissFeedbackPoll,
   type FeedbackAnswerResult,
   submitFeedbackAnswer,
 } from "../FeedbackPollApi";
+import { keepPressKeysFromGame } from "../hud/HudKeys";
 import { translateText } from "../Utils";
 
 const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -79,22 +81,30 @@ export class FeedbackPollCard extends LitElement {
 
   private dismiss(): void {
     if (this.busy) return;
-    if (this.sameAccount()) void dismissFeedbackPoll(this.round.id);
+    if (this.sameAccount()) {
+      closeFeedbackPoll(this.account, this.round.id);
+      void dismissFeedbackPoll(this.round.id);
+    }
     this.close();
   }
 
+  // Arrows step the score, digits pick it (0 is 10). Either would otherwise
+  // reach the game running behind the end screen.
   private onScoreKey(e: KeyboardEvent): void {
-    const step =
-      e.key === "ArrowRight" || e.key === "ArrowUp"
-        ? 1
-        : e.key === "ArrowLeft" || e.key === "ArrowDown"
-          ? -1
-          : 0;
-    if (step === 0 || this.busy) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    let next: number;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      next = Math.min(10, (this.score ?? 0) + 1);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      next = Math.max(1, (this.score ?? 2) - 1);
+    } else if (/^[0-9]$/.test(e.key)) {
+      next = Number(e.key) || 10;
+    } else {
+      return;
+    }
     e.preventDefault();
-    // The end screen sits over a running game, whose keys include arrows.
     e.stopPropagation();
-    const next = Math.min(10, Math.max(1, (this.score ?? 0) + step));
+    if (this.busy) return;
     this.score = next;
     this.querySelector<HTMLElement>(`[data-feedback-score="${next}"]`)?.focus();
   }
@@ -102,6 +112,8 @@ export class FeedbackPollCard extends LitElement {
   render(): TemplateResult {
     return html`<section
       data-feedback-poll
+      @keydown=${keepPressKeysFromGame}
+      @keyup=${keepPressKeysFromGame}
       class="mt-3 rounded-lg border border-white/10 bg-white/5 p-4 text-left text-white"
     >
       ${this.outcome === null ? this.renderForm() : this.renderOutcome(this.outcome)}
@@ -239,51 +251,74 @@ export class FeedbackPollCard extends LitElement {
   }
 }
 
-/** The card over the homepage, opened from the account menu. */
+/**
+ * The card over the homepage, opened from the account menu. A native modal
+ * dialog: the browser keeps focus inside it, closes it on Escape and gives
+ * focus back to the account trigger.
+ */
 @customElement("feedback-poll-dialog")
 export class FeedbackPollDialog extends LitElement {
   @property({ attribute: false }) round!: FeedbackRound;
   @property({ attribute: false }) account!: string;
 
+  // Whether the press now ending in a click began outside the card: a text
+  // selection dragged out of it ends in a click on the backdrop too.
+  private pressedOutside = false;
+
   createRenderRoot() {
     return this;
   }
 
-  private onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") this.remove();
-  };
+  private get dialog(): HTMLDialogElement | null {
+    return this.querySelector("dialog");
+  }
 
   connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("keydown", this.onKeyDown);
+    document.addEventListener("game-starting", this.close);
   }
 
   disconnectedCallback() {
-    window.removeEventListener("keydown", this.onKeyDown);
+    document.removeEventListener("game-starting", this.close);
     super.disconnectedCallback();
   }
 
+  protected firstUpdated(): void {
+    this.dialog?.showModal();
+  }
+
+  readonly close = (): void => {
+    this.dialog?.close();
+    this.remove();
+  };
+
+  private onClick(e: Event): void {
+    const outside = this.pressedOutside && e.target === this.dialog;
+    this.pressedOutside = false;
+    if (!outside) return;
+    const written = [...this.querySelectorAll("textarea")].some(
+      (field) => field.value.trim() !== "",
+    );
+    if (!written) this.close();
+  }
+
   render(): TemplateResult {
-    return html`<div
-      class="fixed inset-0 z-[10020] flex items-center justify-center bg-black/80 p-4"
-      @click=${(e: Event) => {
-        if (e.target === e.currentTarget) this.remove();
+    return html`<dialog
+      aria-label=${translateText("nav_account_menu.feedback")}
+      class="m-auto max-h-[90vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border-0 bg-surface p-0 backdrop:bg-black/80"
+      @pointerdown=${(e: Event) => {
+        this.pressedOutside = e.target === this.dialog;
       }}
+      @click=${(e: Event) => this.onClick(e)}
+      @close=${() => this.remove()}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label=${translateText("nav_account_menu.feedback")}
-        class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-surface"
-      >
-        <feedback-poll-card
-          class="block [&>section]:mt-0"
-          .round=${this.round}
-          .account=${this.account}
-          @feedback-closed=${() => this.remove()}
-        ></feedback-poll-card>
-      </div>
-    </div>`;
+      <feedback-poll-card
+        class="block [&>section]:mt-0"
+        .round=${this.round}
+        .account=${this.account}
+        @feedback-closed=${this.close}
+      ></feedback-poll-card>
+    </dialog>`;
   }
 }
 
@@ -291,7 +326,7 @@ export function showFeedbackPollDialog(
   round: FeedbackRound,
   account: string,
 ): void {
-  document.querySelector("feedback-poll-dialog")?.remove();
+  document.querySelector<FeedbackPollDialog>("feedback-poll-dialog")?.close();
   const dialog = document.createElement(
     "feedback-poll-dialog",
   ) as FeedbackPollDialog;

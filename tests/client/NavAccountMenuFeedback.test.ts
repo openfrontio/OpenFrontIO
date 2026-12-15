@@ -135,6 +135,39 @@ describe("nav-account-menu feedback poll", () => {
     expect(itemKeys()).not.toContain("feedback");
   });
 
+  it("shows one dot when Prestige waits too, and names both", async () => {
+    const me = withPoll();
+    (me.player as { progress?: unknown }).progress = {
+      prestige: 0,
+      level: 100,
+      xpInLevel: 0,
+      xpForNext: 0,
+      lifetimeXp: 1,
+      legend: false,
+      canPrestige: true,
+    };
+    await signIn(me);
+    expect(
+      el.querySelectorAll(
+        "[data-account-prestige-dot], [data-account-feedback-dot]",
+      ),
+    ).toHaveLength(1);
+    const label = trigger().getAttribute("aria-label");
+    expect(label).toContain("nav_account_menu.prestige_ready");
+    expect(label).toContain("nav_account_menu.feedback_waiting");
+    await click(trigger());
+    expect(itemKeys().slice(0, 2)).toEqual(["prestige", "feedback"]);
+  });
+
+  it("doesn't open over a match that started while it loaded", async () => {
+    await signIn(withPoll());
+    await click(trigger());
+    await click(document.querySelector('[data-menu-item="feedback"]')!);
+    document.dispatchEvent(new CustomEvent("game-starting"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(showFeedbackPollDialog).not.toHaveBeenCalled();
+  });
+
   it("opens the poll for the signed-in account", async () => {
     await signIn(withPoll());
     await click(trigger());

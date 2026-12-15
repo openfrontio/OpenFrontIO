@@ -76,6 +76,7 @@ import "../../../../src/client/components/GameXpPanel";
 import type { GameXpPanel } from "../../../../src/client/components/GameXpPanel";
 import "../../../../src/client/components/LegendCeremony";
 import "../../../../src/client/hud/layers/WinModal";
+import { closeFeedbackPoll } from "../../../../src/client/FeedbackPollApi";
 import type { WinModal } from "../../../../src/client/hud/layers/WinModal";
 import { stopProvisionalProgress } from "../../../../src/client/ProvisionalProgress";
 import { playerProfileUrl } from "../../../../src/client/utilities/PlayerProfileUrl";
@@ -305,6 +306,11 @@ describe("WinModal XP section", () => {
 
   describe("feedback poll", () => {
     const round = { id: "7", extraQuestion: null, rewardGames: 10 };
+    // Each test its own round: closing one is remembered for the page.
+    let rounds = 100;
+    beforeEach(() => {
+      round.id = String(++rounds);
+    });
     const withPoll = (over: object = {}, base: object = signedIn) => ({
       ...base,
       player: {
@@ -338,6 +344,14 @@ describe("WinModal XP section", () => {
       await finishReveal();
       await settle();
       expect(xpState()).toBe("result");
+      expect(card()).toBeNull();
+    });
+
+    it("stays away after Not now in the menu, with the old profile cached", async () => {
+      closeFeedbackPoll("me", round.id);
+      await finishGame(withPoll());
+      await finishReveal();
+      await settle();
       expect(card()).toBeNull();
     });
 
