@@ -128,6 +128,20 @@ describe("<inventory-boosters>", () => {
     ).toBe("xp_booster.queue");
   });
 
+  it("uses the brand blues, with no lime", async () => {
+    const el = await mount([
+      booster("1", 5, "active", 2),
+      booster("3", 2, "unused"),
+    ]);
+    expect(el.innerHTML).not.toContain("lime-");
+    expect(el.querySelector("[data-booster-active]")?.className).toContain(
+      "border-malibu-blue/40",
+    );
+    expect(
+      el.querySelector("[data-booster-activate='3']")?.className,
+    ).toContain("bg-malibu-blue");
+  });
+
   it("activates a booster and refreshes the profile everyone reads", async () => {
     activateXpBooster.mockResolvedValue({
       status: "ok",

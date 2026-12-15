@@ -7,21 +7,9 @@ import {
   TemplateResult,
 } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { currentPublicId, currentSessionSub, isOtherSession } from "../../Auth";
-import { broadcastFreshUserMe } from "../../Cosmetics";
 import { translateText } from "../../Utils";
-import { activateXpBooster, boosterMultiplierText } from "../../XpBoostersApi";
-
-// Bumped on every sign-in and sign-out: an activation answer that arrives
-// after one belongs to a session that is gone.
-let sessionGeneration = 0;
-if (typeof document !== "undefined") {
-  const bump = () => {
-    sessionGeneration++;
-  };
-  document.addEventListener("session-reauth", bump);
-  document.addEventListener("session-cleared", bump);
-}
+import { activateBooster, refreshBoosters } from "../../XpBoosterActivation";
+import { boosterMultiplierText } from "../../XpBoostersApi";
 
 // What the section says under the boosters after an activation:
 // - failed: the activation itself failed (a 5xx, a timeout, a bad answer);
@@ -73,41 +61,31 @@ export class InventoryBoosters extends LitElement {
     if (this.busyId !== null) return;
     this.busyId = booster.id;
     this.clearNotice();
-    // The account the request is made for: an answer for another one (a
-    // sign-out, another tab's sign-in) is dropped, not shown.
-    const session = sessionGeneration;
-    const sub = currentSessionSub();
-    const publicId = currentPublicId();
-    const result = await activateXpBooster(booster.id);
-    const signedInAs = currentPublicId();
-    const sameAccount =
-      session === sessionGeneration &&
-      !(sub !== null && isOtherSession(sub)) &&
-      !(publicId !== null && signedInAs !== null && signedInAs !== publicId);
-    if (!sameAccount) {
+    // An answer for another account (a sign-out, another tab's sign-in) is
+    // dropped, not shown.
+    const result = await activateBooster(booster.id);
+    if (result.kind === "stale") {
       this.busyId = null;
       return;
     }
-    if (result.status === "signed_out") {
+    if (result.kind === "signed_out") {
       this.notice = "signed_out";
       this.busyId = null;
       return;
     }
-    if (result.status === "error") {
+    if (result.kind === "error") {
       this.notice = "failed";
       this.failedId = booster.id;
     }
     // If the refresh below fails, this section still shows the activation's
     // own answer.
-    if (result.status === "ok") this.activated = result.data.boosters;
+    if (result.kind === "ok") this.activated = result.boosters;
     // The rest of the page (the lobby badge) reads boosters from /users/@me,
-    // so refresh it for everyone, whatever the answer was: a conflict or a
-    // 404 means what we were showing is stale. Refused as stale with nothing
-    // newer to show, the Activate button would come back as it was, so say
-    // so and offer the refresh again.
-    await this.refresh(
-      result.status === "conflict" || result.status === "not_found",
-    );
+    // so refresh it for everyone, whatever the answer was: a refusal means
+    // what we were showing is stale. Refused with nothing newer to show, the
+    // Activate button would come back as it was, so say so and offer the
+    // refresh again.
+    await this.refresh(result.kind === "refused");
     this.busyId = null;
   }
 
@@ -120,39 +98,24 @@ export class InventoryBoosters extends LitElement {
   }
 
   /**
-   * Refreshes /users/@me for the page and shows what that refresh loaded.
-   * Its profile isn't always broadcast (a newer refresh owns the broadcast,
-   * even one that then fails), so the section shows the profile itself
-   * rather than waiting for `boosters`. `noticeOnFailure` says whether a
-   * failed refresh leaves the section stale enough to say so.
+   * Refreshes /users/@me for the page and shows the list that refresh
+   * loaded (see refreshBoosters). `noticeOnFailure` says whether a failed
+   * refresh leaves the section stale enough to say so.
    */
   private async refresh(noticeOnFailure: boolean): Promise<void> {
-    const session = sessionGeneration;
-    const sub = currentSessionSub();
     // What the section showed: if a newer profile arrives while this runs,
     // it already answers both the list and the notice.
     const shown = this.boosters;
-    const fresh = await broadcastFreshUserMe();
-    if (this.boosters !== shown) return;
-    if (fresh === false) {
+    const fresh = await refreshBoosters();
+    if (this.boosters !== shown || fresh.kind === "stale") return;
+    if (fresh.kind === "failed") {
       if (noticeOnFailure) this.notice = "refresh_failed";
       return;
     }
-    // A profile read for another account (a sign-out, another tab's
-    // sign-in) is never shown here.
-    const signedInAs = currentPublicId();
-    if (
-      session !== sessionGeneration ||
-      (sub !== null && isOtherSession(sub)) ||
-      (signedInAs !== null && fresh.player.publicId !== signedInAs)
-    ) {
-      return;
-    }
-    const list = fresh.player.xpBoosters ?? [];
-    this.activated = list;
+    this.activated = fresh.boosters;
     // The notice as a newer profile would leave it: a failure stays only
     // while its booster is still waiting to be activated.
-    if (!this.stillUnused(list)) this.clearNotice();
+    if (!this.stillUnused(fresh.boosters)) this.clearNotice();
   }
 
   private stillUnused(list: readonly XpBooster[]): boolean {
@@ -246,9 +209,9 @@ export class InventoryBoosters extends LitElement {
   private renderActive(b: XpBooster): TemplateResult {
     return html`<div
       data-booster-active
-      class="flex items-center gap-3 rounded-lg border border-lime-400/40 bg-lime-400/10 px-3 py-2"
+      class="flex items-center gap-3 rounded-lg border border-malibu-blue/40 bg-malibu-blue/10 px-3 py-2"
     >
-      <span class="text-lg font-black italic text-lime-300"
+      <span class="text-lg font-black italic text-aquarius"
         >${boosterMultiplierText(b.multiplierPermille)}</span
       >
       <span class="text-sm font-bold text-white"
@@ -281,7 +244,7 @@ export class InventoryBoosters extends LitElement {
         data-booster-activate=${b.id}
         ?disabled=${this.busyId !== null}
         title=${translateText("xp_booster.activate_note")}
-        class="rounded-md bg-lime-500 px-3 py-1 text-xs font-bold uppercase text-black hover:bg-lime-400 disabled:cursor-not-allowed disabled:opacity-50"
+        class="rounded-md bg-malibu-blue px-3 py-1 text-xs font-bold uppercase text-bright-white hover:bg-aquarius disabled:cursor-not-allowed disabled:opacity-50"
         @click=${() => void this.activate(b)}
       >
         ${

@@ -29,6 +29,7 @@ import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { copyToClipboard, showToast, translateText } from "../Utils";
 import { levelBadgeLabel } from "./LevelBadge";
+import { PRESTIGE_HASH } from "./PrestigeLinks";
 import { xpBar, xpProgressText } from "./XpBar";
 
 // The account bar catching up after a game: how long the fill takes to the
@@ -66,6 +67,8 @@ type MenuItem = {
   icon: TemplateResult;
   onSelect: () => void;
   danger?: boolean;
+  // Gold text: something waiting on the player (Prestige).
+  highlight?: boolean;
 };
 
 /**
@@ -387,6 +390,20 @@ export class NavAccountMenu extends LitElement {
 
     const items: MenuItem[] = [];
 
+    // At level 100 with ranks left, Prestige heads the menu: otherwise it is
+    // only on the Account page's card, and players at 100 miss it.
+    if (this.canPrestige()) {
+      items.push({
+        key: "prestige",
+        labelKey: "nav_account_menu.prestige",
+        icon: iconRankUp,
+        onSelect: () => {
+          window.location.hash = PRESTIGE_HASH;
+        },
+        highlight: true,
+      });
+    }
+
     // Nothing to share without a publicId (older backend, or a session whose
     // player record hasn't resolved). Not on Poki: the link leads players off
     // Poki.
@@ -557,7 +574,9 @@ export class NavAccountMenu extends LitElement {
               class="w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium normal-case tracking-normal cursor-pointer transition-colors ${
                 item.danger
                   ? "text-red-400 hover:bg-red-500/10 border-t border-white/10"
-                  : "text-white/80 hover:bg-white/10 hover:text-white"
+                  : item.highlight
+                    ? "text-yellow-300 hover:bg-white/10 hover:text-yellow-200"
+                    : "text-white/80 hover:bg-white/10 hover:text-white"
               }"
             >
               <span class="w-4 h-4 shrink-0">${item.icon}</span>
@@ -624,6 +643,22 @@ export class NavAccountMenu extends LitElement {
     `;
   }
 
+  /** At level 100 with ranks left, on confirmed XP (as the card offers it). */
+  private canPrestige(): boolean {
+    const view = this.progressView();
+    return view !== null && !view.provisional && view.progress.canPrestige;
+  }
+
+  // A gold dot on the trigger while Prestige waits in the menu.
+  private renderPrestigeDot(): TemplateResult | typeof nothing {
+    if (!this.canPrestige()) return nothing;
+    return html`<span
+      data-account-prestige-dot
+      class="pointer-events-none absolute -top-0.5 -right-0.5 z-10 h-2 w-2 rounded-full bg-yellow-400 ring-2 ring-zinc-900"
+      aria-hidden="true"
+    ></span>`;
+  }
+
   private progressView(): { progress: Progress; provisional: boolean } | null {
     if (!this.isSignedIn() || this.userMeResponse === false) return null;
     const { publicId, progress } = this.userMeResponse.player;
@@ -644,8 +679,11 @@ export class NavAccountMenu extends LitElement {
         progress.legend,
       ),
     });
-    return view.provisional
-      ? `${label} · ${translateText("progression.provisional_label")}`
+    if (view.provisional) {
+      return `${label} · ${translateText("progression.provisional_label")}`;
+    }
+    return this.canPrestige()
+      ? `${label} · ${translateText("nav_account_menu.prestige_ready")}`
       : label;
   }
 
@@ -856,7 +894,7 @@ export class NavAccountMenu extends LitElement {
           data-i18n="main.sign_in"
         >
         </span>
-        ${this.renderChevron()}
+        ${this.renderChevron()} ${this.renderPrestigeDot()}
       </button>
     `;
   }
@@ -869,7 +907,7 @@ export class NavAccountMenu extends LitElement {
         aria-haspopup="menu"
         aria-expanded=${this.menuOpen ? "true" : "false"}
         @click=${this.handleTriggerClick}
-        class="nav-menu-item h-10 flex items-center justify-center gap-1 pl-1 pr-1.5 rounded-full text-white/90 cursor-pointer transition-colors"
+        class="nav-menu-item relative h-10 flex items-center justify-center gap-1 pl-1 pr-1.5 rounded-full text-white/90 cursor-pointer transition-colors"
         data-page="page-account"
         aria-label=${this.triggerLabel()}
         data-i18n-title="main.account"
@@ -886,7 +924,7 @@ export class NavAccountMenu extends LitElement {
              the affordance, so keep the element (the shared updater toggles it)
              but never show text. -->
         <span data-account-signin-text class="hidden"></span>
-        ${this.renderChevron()}
+        ${this.renderChevron()} ${this.renderPrestigeDot()}
       </button>
     `;
   }
@@ -990,6 +1028,22 @@ const iconGrid = html`<svg
   <rect x="14" y="3" width="7" height="7" rx="1" />
   <rect x="3" y="14" width="7" height="7" rx="1" />
   <rect x="14" y="14" width="7" height="7" rx="1" />
+</svg>`;
+
+// Rank chevrons: Prestige moves the player up a rank.
+const iconRankUp = html`<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  class="w-full h-full"
+  aria-hidden="true"
+>
+  <path d="m17 11-5-5-5 5" />
+  <path d="m17 18-5-5-5 5" />
 </svg>`;
 
 const iconCard = html`<svg

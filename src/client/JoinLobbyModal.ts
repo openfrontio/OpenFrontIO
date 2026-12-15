@@ -337,7 +337,7 @@ export class JoinLobbyModal extends BaseModal {
     if (this.isConnecting) return nothing;
     return html`<span
       data-lobby-xp-booster
-      class="px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-full bg-lime-400/15 text-lime-300 border border-lime-400/30 shrink-0"
+      class="px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-full bg-malibu-blue/15 text-aquarius border border-malibu-blue/40 shrink-0"
       title=${translateText("xp_booster.lobby_tooltip")}
       >${translateText("xp_booster.lobby_badge", {
         multiplier: boosterMultiplierText(this.xpBooster.multiplierPermille),
