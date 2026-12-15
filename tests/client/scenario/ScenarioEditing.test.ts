@@ -45,6 +45,7 @@ import {
   WATER,
 } from "../../../src/client/scenario/ScenarioDocument";
 import { replayDocument } from "../../../src/client/scenario/ScenarioReplay";
+import { copySelection } from "../../../src/client/scenario/SelectionCopy";
 import { TerrainStroke } from "../../../src/client/scenario/TerrainBrush";
 import { scriptedGameStart } from "../../util/ScriptedGame";
 
@@ -418,6 +419,44 @@ test("undo takes every edit back, and redo does it again", async () => {
   while (editor.canRedo()) editor.redo();
   expect(doc).toEqual(edited);
   expect(engineState(live.runner)).toEqual(editedEngine);
+}, 30_000);
+
+test("copying a selection keeps the engine in step, and undo takes it back", async () => {
+  const doc = built();
+  const original = copy(doc);
+  const live = await replayed(doc);
+  const editor = new DocumentEditor(doc, live.send);
+  // West's land, onto the continent.
+  const box = { x: 5, y: 55, width: 45, height: 35 };
+  expect(copySelection(editor, box, 30, -10)).toBe(true);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const copied = x >= 35 && x < 80 && y >= 45 && y < 80;
+      const from = copied ? tile(x - 30, y + 10) : tile(x, y);
+      expect(doc.terrain[tile(x, y)]).toBe(original.terrain[from]);
+    }
+  }
+  // West's city and warship stay where they were. Its defense post, under
+  // the copy, was on land that became water.
+  expect(doc.structures).toContainEqual({
+    type: UnitType.City,
+    tile: tile(30, 65),
+    nation: "WESTNAT1",
+    level: 2,
+  });
+  expect(doc.structures.map((s) => s.tile)).not.toContain(tile(40, 62));
+  expect(doc.terrain[tile(40, 62)]).toBe(WATER);
+  expect(doc.warships.filter((w) => w.nation === "WESTNAT1")).toEqual(
+    original.warships.filter((w) => w.nation === "WESTNAT1"),
+  );
+  expectEngineHolds(live.runner, doc);
+  expect(engineState(live.runner)).toEqual(
+    engineState((await replayed(doc)).runner),
+  );
+
+  editor.undo();
+  expect(doc).toEqual(original);
+  expectEngineHolds(live.runner, doc);
 }, 30_000);
 
 test("undoing remove_nation brings back its land, troops, gold, structures, warships and alliances", async () => {
