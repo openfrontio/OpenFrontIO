@@ -416,10 +416,11 @@ export class UserSettings {
         if (bare === null) continue;
         const scopedKey = `${key}:${playerId}`;
         UserSettings.cache.set(scopedKey, bare);
-        // A failed write (storage full or unavailable) keeps the bare copy,
-        // which may be the only persisted one, for the next login to retry.
-        if (!writeStored(scopedKey, bare)) continue;
-        removeStored(key);
+        // A failed write (storage full or unavailable) keeps the stored bare
+        // copy, which may be the only persisted one, for the next page load
+        // to retry. The cached one always goes: left there, every later login
+        // this session would migrate it again over newer selections.
+        if (writeStored(scopedKey, bare)) removeStored(key);
         UserSettings.cache.set(key, null);
       }
     }

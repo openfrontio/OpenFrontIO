@@ -72,6 +72,15 @@ describe.each(cases)("UserSettings with localStorage %s", (_, get) => {
     UserSettings.setPlayerId("player-1");
     expect(new UserSettings().getSelectedCrownName()).toBe("gold");
   });
+
+  it("does not migrate the same logged-out selection again on a later login", () => {
+    new UserSettings().setSelectedCrownName("gold");
+    UserSettings.setPlayerId("player-1");
+    new UserSettings().setSelectedCrownName("silver");
+    UserSettings.setPlayerId(null);
+    UserSettings.setPlayerId("player-1");
+    expect(new UserSettings().getSelectedCrownName()).toBe("silver");
+  });
 });
 
 describe("UserSettings login migration when the scoped write fails", () => {
