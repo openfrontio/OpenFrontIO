@@ -306,6 +306,44 @@ describe("the scenario editor modal's drafts", () => {
     expect(drafts.open).toBe(true);
   });
 
+  it("lists published scenarios apart from drafts, both collapsed", async () => {
+    api.listMyScenarios.mockResolvedValue([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+      { id: "Pub12345", name: "Released", latestVersion: 3 },
+    ]);
+    const el = await mount();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-published]")).not.toBeNull(),
+    );
+    const drafts = el.querySelector<HTMLDetailsElement>("[data-drafts]")!;
+    const published = el.querySelector<HTMLDetailsElement>("[data-published]")!;
+    expect(drafts.open).toBe(false);
+    expect(published.open).toBe(false);
+    expect(drafts.querySelector('[data-draft="Draft123"]')).not.toBeNull();
+    expect(drafts.querySelector('[data-draft="Pub12345"]')).toBeNull();
+    expect(published.querySelector('[data-draft="Pub12345"]')).not.toBeNull();
+    expect(published.querySelector('[data-draft="Draft123"]')).toBeNull();
+    expect(published.textContent).toContain("Released");
+    expect(published.querySelector("summary")!.textContent).toContain(
+      "scenario_editor.published_scenarios",
+    );
+    expect(
+      drafts.compareDocumentPosition(published) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("leaves out a list with nothing in it", async () => {
+    api.listMyScenarios.mockResolvedValue([
+      { id: "Pub12345", name: "Released", latestVersion: 1 },
+    ]);
+    const el = await mount();
+    await vi.waitFor(() =>
+      expect(el.querySelector("[data-published]")).not.toBeNull(),
+    );
+    expect(el.querySelector("[data-drafts]")).toBeNull();
+  });
+
   it("lists them below the new scenario", async () => {
     api.listMyScenarios.mockResolvedValue([
       { id: "AbCd1234", name: "Mine", latestVersion: null },
