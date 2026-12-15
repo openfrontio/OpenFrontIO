@@ -376,6 +376,18 @@
           }
         }
       })();
+      // Christmas theme (src/client/christmas.css), active by default unless
+      // toggled off in Settings (settings.christmasTheme) or Halloween is active.
+      // Storage can be blocked or null (see UserSettings), so a failed read
+      // keeps the default (on).
+      (() => {
+        if (document.body.classList.contains("halloween-theme")) return;
+        let stored = null;
+        try {
+          stored = localStorage.getItem("settings.christmasTheme");
+        } catch {}
+        if (stored !== "false") document.body.classList.add("christmas-theme");
+      })();
     </script>
     <div id="hex-grid" class="fixed inset-0 -z-50 pointer-events-none">
       <div
@@ -394,6 +406,34 @@
         class="absolute inset-0 bg-center bg-no-repeat bg-contain lg:hidden"
         style="background-image: var(--mobile-logo-image-url); opacity: 0.5"
       ></div>
+    </div>
+
+    <div id="christmas-snowflakes" aria-hidden="true">
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <div class="christmas-sleigh" aria-hidden="true"></div>
     </div>
 
     <!-- LEFT SIDEBAR MENU -->
@@ -537,8 +577,16 @@
       </main-layout>
 
       <div
-        class="[.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
+        class="relative [.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
       >
+        <button
+          id="christmas-gift-egg"
+          type="button"
+          aria-label="Holiday surprise"
+          data-i18n-aria-label="main.christmas_gift_aria"
+          title="Holiday surprise"
+          data-i18n-title="main.christmas_gift_aria"
+        ></button>
         <page-footer></page-footer>
       </div>
 
@@ -791,6 +839,40 @@
           }
         }
       });
+    </script>
+
+    <div
+      id="christmas-gift-toast"
+      role="status"
+      aria-live="polite"
+      aria-hidden="true"
+      data-i18n="main.christmas_gift_toast"
+    >
+      Merry Christmas from the Openfront Team
+    </div>
+    <script>
+      (() => {
+        const gift = document.getElementById("christmas-gift-egg");
+        const toast = document.getElementById("christmas-gift-toast");
+        if (!gift || !toast) return;
+        let timer = null;
+        gift.addEventListener("click", () => {
+          if (
+            !document.body.classList.contains("christmas-theme") ||
+            document.body.classList.contains("in-game")
+          ) {
+            return;
+          }
+          toast.classList.add("is-visible");
+          toast.setAttribute("aria-hidden", "false");
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            toast.classList.remove("is-visible");
+            toast.setAttribute("aria-hidden", "true");
+            timer = null;
+          }, 2500);
+        });
+      })();
     </script>
 
     <!-- Analytics -->

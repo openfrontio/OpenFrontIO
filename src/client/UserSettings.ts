@@ -105,8 +105,9 @@ export function keysMayBeShared(a: string, b: string, key?: string): boolean {
 
 export const USER_SETTINGS_CHANGED_EVENT = "event:user-settings-changed";
 
-// index.html reads this key directly to set the theme class before first paint.
+// index.html reads these keys directly to set the theme class before first paint.
 const HALLOWEEN_THEME_KEY = "settings.halloweenTheme";
+const CHRISTMAS_THEME_KEY = "settings.christmasTheme";
 
 /**
  * Mixer channels. Category is a pure function of the cue name (categoryOf in
@@ -755,6 +756,14 @@ export class UserSettings {
 
   toggleHalloweenTheme() {
     this.setBool(HALLOWEEN_THEME_KEY, !this.halloweenTheme());
+  }
+
+  christmasTheme(): boolean {
+    return this.getBool(CHRISTMAS_THEME_KEY, true);
+  }
+
+  toggleChristmasTheme() {
+    this.setBool(CHRISTMAS_THEME_KEY, !this.christmasTheme());
   }
 
   nukeAllianceSafetyDuration(): number {
