@@ -146,6 +146,15 @@ describe("the scenario vote panel", () => {
     expect(pressed(el)).toEqual(["down"]);
   });
 
+  it("shows the stored vote when a vote's answer is lost", async () => {
+    const el = await mount("scenario", { vote: null });
+    api.voteOnScenario.mockResolvedValue("request_failed");
+    api.getMyScenarioVote.mockResolvedValue("up");
+    thumb(el, "up").click();
+    await vi.waitFor(() => expect(pressed(el)).toEqual(["up"]));
+    expect(el.querySelector("[data-vote-result]")).not.toBeNull();
+  });
+
   it("says why a vote failed, keeping the vote shown", async () => {
     const el = await mount("scenario", { vote: "up" });
     api.voteOnScenario.mockResolvedValue("request_failed");

@@ -11,6 +11,9 @@ import {
 
 type Result = "own" | "sign_in" | "failed";
 
+const isVote = (v: unknown): v is ScenarioVote =>
+  v === null || v === "up" || v === "down";
+
 /**
  * Thumbs up and down for the scenario or map a game was played on, on the
  * game-over screen. Shown only to a signed-in player who isn't its author,
@@ -46,7 +49,7 @@ export class ScenarioVotePanel extends LitElement {
     ]);
     if (this.scenario !== scenario) return;
     // Signed out, or not a public scenario: nothing to ask.
-    if (vote !== null && vote !== "up" && vote !== "down") return;
+    if (!isVote(vote)) return;
     // The author's own (when the list failed, the vote's answer says so).
     if (Array.isArray(mine) && mine.some((s) => s.id === scenario.id)) {
       return;
@@ -70,6 +73,14 @@ export class ScenarioVotePanel extends LitElement {
           : result === "unauthorized"
             ? "sign_in"
             : "failed";
+      // The vote may have been stored though its answer was lost: show what's
+      // stored, so the next press sends the right thing.
+      if (this.result === "failed") {
+        const stored = await getMyScenarioVote(scenario.id);
+        if (this.scenario === scenario && isVote(stored)) {
+          this.myVote = stored;
+        }
+      }
       return;
     }
     this.myVote = result.vote;
