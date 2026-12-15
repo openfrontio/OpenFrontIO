@@ -9,6 +9,7 @@
 // A failure here means the wire format changed. Since zbin has no version byte
 // and peers are expected to run the same build, that is fine to do
 // deliberately — update the vector — but it must never happen by accident.
+import { ClientInfoSchema } from "@openfront/shared/WireSchemas";
 import { zb } from "@openfront/zbin";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -121,5 +122,35 @@ describe("golden wire vectors", () => {
 
     const R = zb.object({ m: z.record(z.string(), zb.uint()) });
     expect(hex(R.serialize({ m: { a: 1 } }))).toBe("01016101");
+  });
+  // The lobby roster entry. Its presence header is ONE byte: clanTag's null
+  // bit (bit 0), verified (presence + value), spectator (presence + value),
+  // teamIndex, levelBadge (bit 6), and cardBackground (bit 7). Fields follow
+  // in declaration order.
+  it("a roster entry's header is one byte, cardBackground last", () => {
+    const S = zb.object(ClientInfoSchema.shape);
+    // clanTag null -> bit0 (nullBit); levelBadge present -> bit6; cardBackground absent.
+    expect(
+      hex(
+        S.serialize({
+          clientID: "ab",
+          username: "Al",
+          clanTag: null,
+          levelBadge: 5,
+        }),
+      ),
+    ).toBe("41" + "026162" + "02416c" + "05");
+    // cardBackground present -> bit7, its string after levelBadge.
+    expect(
+      hex(
+        S.serialize({
+          clientID: "ab",
+          username: "Al",
+          clanTag: null,
+          levelBadge: 5,
+          cardBackground: "bg",
+        }),
+      ),
+    ).toBe("c1" + "026162" + "02416c" + "05" + "026267");
   });
 });

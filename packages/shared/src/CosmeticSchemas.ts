@@ -1,5 +1,7 @@
 import { base64url } from "jose";
 import { z } from "zod/v4";
+import { CardBackgroundAnimationSchema } from "./CardBackgroundAnimation";
+import { TrackerStatSchema } from "./CardTrackers";
 import { decodePatternData } from "./PatternDecoder";
 import { PlayerPattern } from "./WireSchemas";
 
@@ -105,7 +107,88 @@ export const PromotionSchema = z.object({
 });
 export type Promotion = z.infer<typeof PromotionSchema>;
 
-const CosmeticSchema = z.object({
+// Store rarities, plus "oneofone" for a bespoke 1 of 1 card item. Loose: an
+// unknown rarity still parses (it renders as common).
+export const RaritySchema = z
+  .enum(["common", "uncommon", "rare", "epic", "legendary", "oneofone"])
+  .or(z.string());
+
+// Where an earned cosmetic comes from (a season's free track, a quest, an Elo
+// tier…), shown in place of a price. `label` is the API's display text.
+export const UnlockSourceSchema = z.object({
+  kind: z.string(),
+  label: z.string(),
+});
+export type UnlockSource = z.infer<typeof UnlockSourceSchema>;
+
+// An item's place in the store catalog (cosmetics.json v8). Every field is
+// optional: absent on an older API, and on a permanent item. Mirrors the
+// API's ItemAvailabilityJsonSchema (lib/storeCatalog/CatalogJson.ts). Every
+// field is lenient: a value this client can't read (a `null`, a number)
+// drops that field alone, never the item or the whole catalog.
+export const ItemAvailabilitySchema = z.object({
+  // Absent means permanent. Loose like RaritySchema: a kind this client
+  // doesn't know still parses (and is treated as permanent).
+  availability: z
+    .enum(["rotation", "season", "limited"])
+    .or(z.string())
+    .optional()
+    .catch(undefined),
+  // A swap item's: only while it's an announced leaver, then the next swap.
+  // A season or limited item's: the end of its window. Judged against
+  // serverNow(): at or past it the item can't be bought.
+  availableUntil: z.string().optional().catch(undefined),
+  // A retired swap item, live (announced leaving) or not. Any other value
+  // (a later API's `false`, say) reads as absent rather than failing the
+  // whole catalog.
+  retired: z.literal(true).optional().catch(undefined),
+  // An old item that joined the swap: shown as "Classic". Read like retired.
+  classic: z.literal(true).optional().catch(undefined),
+  // Limited items only; season items read them on the `season` block.
+  leavingSoonFrom: z.string().optional().catch(undefined),
+  lastChanceFrom: z.string().optional().catch(undefined),
+});
+export type ItemAvailability = z.infer<typeof ItemAvailabilitySchema>;
+
+// The weekly swap (cosmetics.json v8 `catalog`). Keys are store analytics
+// keys ("flag:<name>", "effect:<responseKey>:<name>", "cosmeticPack:<name>").
+export const CatalogBlockSchema = z.object({
+  // The live week's swap day, YYYY-MM-DD.
+  weekKey: z.string(),
+  startsAt: z.string(),
+  nextSwapAt: z.string(),
+  leavingAnnouncedAt: z.string(),
+  // Empty until leavingAnnouncedAt. A `why` this client doesn't know (a
+  // later API's) parses, so the block survives; the store skips the entry.
+  leaving: z.array(
+    z.object({
+      key: z.string(),
+      why: z.enum(["rotating", "retired"]).or(z.string()),
+    }),
+  ),
+  arrived: z.array(
+    z.object({
+      key: z.string(),
+      why: z.enum(["new", "back", "classic"]).or(z.string()),
+    }),
+  ),
+});
+export type CatalogBlock = z.infer<typeof CatalogBlockSchema>;
+
+// The store season running now (cosmetics.json v8 `season`).
+export const SeasonBlockSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  leavingSoonFrom: z.string(),
+  lastChanceFrom: z.string(),
+  // The season's items on sale: all of them leave when it ends.
+  leavingSoon: z.array(z.string()),
+});
+export type SeasonBlock = z.infer<typeof SeasonBlockSchema>;
+
+const CosmeticSchema = ItemAvailabilitySchema.extend({
   name: CosmeticNameSchema,
   affiliateCode: z.string().nullable().optional(),
   product: ProductSchema.nullable(),
@@ -123,9 +206,9 @@ const CosmeticSchema = z.object({
   // actually answered: the catalogue omits the field for everything nobody was asked about, so
   // absent means "unknown", never "no". Shown beside the artist credit in <cosmetic-info>.
   aiDisclosed: z.boolean().optional(),
-  rarity: z
-    .enum(["common", "uncommon", "rare", "epic", "legendary"])
-    .or(z.string()),
+  rarity: RaritySchema,
+  // Granted to Steam owners rather than sold.
+  steamExclusive: z.boolean().optional(),
 });
 
 export const PatternSchema = CosmeticSchema.extend({
@@ -134,6 +217,7 @@ export const PatternSchema = CosmeticSchema.extend({
     .object({
       name: z.string(),
       isArchived: z.boolean(),
+      steamExclusive: z.boolean().optional(),
     })
     .array()
     .optional(),
@@ -142,6 +226,103 @@ export const PatternSchema = CosmeticSchema.extend({
 export const FlagSchema = CosmeticSchema.extend({
   url: z.string(),
 });
+
+// The player card itself: owning one puts a card on the end screens.
+export const PlayerCardItemSchema = CosmeticSchema.extend({
+  description: z.string().optional(),
+});
+
+// One stat a card can show; the cosmetic's name is the stat.
+export const CardTrackerSchema = CosmeticSchema.extend({
+  stat: TrackerStatSchema,
+});
+
+export const CardBackgroundSchema = CosmeticSchema.extend({
+  // The 2800×400 base image.
+  url: z.string(),
+  // How it animates; a static background has none. Lenient: an animation
+  // that fails validation is dropped, so that background shows still and
+  // the rest of the catalogue is unaffected.
+  animation: CardBackgroundAnimationSchema.optional().catch(undefined),
+  unlockSource: UnlockSourceSchema.optional(),
+});
+
+export const CardTitleSchema = CosmeticSchema.extend({
+  text: z.string(),
+  accent: z.string().optional(),
+  unlockSource: UnlockSourceSchema.optional(),
+});
+
+export const TauntSchema = CosmeticSchema.extend({
+  tauntKind: z.enum(["icon", "card"]),
+  // Which built-in animation plays (the presets ship with the taunt UI).
+  preset: z.string(),
+  url: z.string().optional(),
+  unlockSource: UnlockSourceSchema.optional(),
+});
+
+export type PlayerCardItem = z.infer<typeof PlayerCardItemSchema>;
+export type CardTracker = z.infer<typeof CardTrackerSchema>;
+export type CardBackground = z.infer<typeof CardBackgroundSchema>;
+export type CardTitle = z.infer<typeof CardTitleSchema>;
+export type Taunt = z.infer<typeof TauntSchema>;
+
+// Whether the player owns the card. The one check the game server and the
+// client both use. Any background is the card (no catalogue sells the card
+// on its own); a playerCard flare still counts.
+export function ownsPlayerCard(flares: readonly string[]): boolean {
+  return flares.some(
+    (f) => f.startsWith("playerCard:") || f.startsWith("cardBackground:"),
+  );
+}
+
+// The names of the card backgrounds the player owns, in flare order.
+export function ownedCardBackgrounds(flares: readonly string[]): string[] {
+  return flares
+    .filter((f) => f.startsWith("cardBackground:"))
+    .map((f) => f.slice("cardBackground:".length));
+}
+
+// Of the owned names `known` accepts, the first sorted by name: infra's
+// loadout read picks it the same way. Undefined when none is left.
+export function defaultCardBackground(
+  owned: readonly string[],
+  known: (name: string) => boolean,
+): string | undefined {
+  return owned.filter(known).sort()[0];
+}
+
+// The background a card shows: the saved one while it's owned and `known`
+// (in the catalogue), else the default. The game server, the Account page
+// and the Inventory all go through this so they show the same background;
+// `known` is required because skipping the catalogue check is how they
+// drifted apart.
+export function effectiveCardBackground(
+  saved: string | null | undefined,
+  flares: readonly string[],
+  known: (name: string) => boolean,
+): string | undefined {
+  if (
+    saved !== null &&
+    saved !== undefined &&
+    known(saved) &&
+    flares.includes(`cardBackground:${saved}`)
+  ) {
+    return saved;
+  }
+  return defaultCardBackground(ownedCardBackgrounds(flares), known);
+}
+
+// The one tracker rule: the API names every tracker by its stat, the shop
+// grants it as cardTracker:<name>, and the saved loadout and the game key it
+// on the stat. A catalogue entry where name and stat differ could be bought
+// but never shown, so nothing offers, sells or keeps it.
+export function cardTrackerNamedByStat(t: {
+  name: string;
+  stat: string;
+}): boolean {
+  return t.name === t.stat;
+}
 
 export const CrownSchema = CosmeticSchema.extend({
   url: z.string(),
@@ -498,7 +679,18 @@ export const PackSchema = CosmeticSchema.extend({
 // not sold on its own — the pack is rendered from its items, never gated on
 // the item's own price.
 export const CosmeticPackItemSchema = z.object({
-  type: z.enum(["pattern", "flag", "skin", "crown", "effect"]),
+  type: z.enum([
+    "pattern",
+    "flag",
+    "skin",
+    "crown",
+    "effect",
+    "playerCard",
+    "cardTracker",
+    "cardBackground",
+    "cardTitle",
+    "taunt",
+  ]),
   name: CosmeticNameSchema,
   colorPalette: z.string().optional(),
 });
@@ -517,9 +709,13 @@ export const CosmeticPackSchema = z.object({
   promotion: PromotionSchema.optional(),
   // As on a cosmetic: present only while the pack is new.
   newUntil: z.string().optional(),
-  rarity: z
-    .enum(["common", "uncommon", "rare", "epic", "legendary"])
-    .or(z.string()),
+  rarity: RaritySchema,
+  // As on a cosmetic; a pack is never `retired` or `classic` (packs stay
+  // out of the swap).
+  availability: ItemAvailabilitySchema.shape.availability,
+  availableUntil: ItemAvailabilitySchema.shape.availableUntil,
+  leavingSoonFrom: ItemAvailabilitySchema.shape.leavingSoonFrom,
+  lastChanceFrom: ItemAvailabilitySchema.shape.lastChanceFrom,
   items: CosmeticPackItemSchema.array(),
 });
 
@@ -566,6 +762,13 @@ export const CosmeticsSchema = z.object({
       railroad: lenientRecord(RailroadEffectSchema).optional(),
     })
     .optional(),
+  // Player card cosmetics. Lenient like effects: one entry this client can't
+  // read is dropped alone.
+  playerCards: lenientRecord(PlayerCardItemSchema).optional(),
+  cardTrackers: lenientRecord(CardTrackerSchema).optional(),
+  cardBackgrounds: lenientRecord(CardBackgroundSchema).optional(),
+  cardTitles: lenientRecord(CardTitleSchema).optional(),
+  taunts: lenientRecord(TauntSchema).optional(),
   currencyPacks: z.record(z.string(), PackSchema).optional(),
   // Cosmetic packs keyed by slug. Lenient so a pack whose items use a type
   // this client doesn't know is dropped alone, not the whole catalog.
@@ -593,6 +796,16 @@ export const CosmeticsSchema = z.object({
   // Every sale running when the catalog was served, for the store banner.
   // Optional: an older cosmetics.json has none.
   promotions: PromotionSchema.array().optional(),
+  // The weekly swap: absent before the seed, while rotations are off, and on
+  // an older API. A block this client can't read is dropped alone (as if
+  // absent), never the whole catalog.
+  catalog: CatalogBlockSchema.optional().catch(undefined),
+  // The store season running now, if any. Dropped alone like `catalog`.
+  season: SeasonBlockSchema.optional().catch(undefined),
+  // When this catalog next changes by itself (the next store day at the
+  // latest). Absent on an older API; a value this client can't read is
+  // dropped alone, like `catalog`.
+  nextChangeAt: z.string().optional().catch(undefined),
 });
 
 /**

@@ -26,6 +26,8 @@ export interface GameMap {
   setWater(ref: TileRef): void;
   /** Bumped every time a land tile turns to water; lets callers cache anything derived from water components. */
   waterVersion(): number;
+  /** Bumped by every terrain write, whatever it changes. */
+  terrainVersion(): number;
   setShorelineBit(ref: TileRef): void;
   clearShorelineBit(ref: TileRef): void;
   setOcean(ref: TileRef): void;
@@ -65,6 +67,11 @@ export interface GameMap {
 
   manhattanDist(c1: TileRef, c2: TileRef): number;
   euclideanDistSquared(c1: TileRef, c2: TileRef): number;
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void;
   circleSearch(
     tile: TileRef,
     radius: number,

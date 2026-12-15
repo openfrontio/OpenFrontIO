@@ -6,7 +6,9 @@ const {
   invalidateUserMe,
   fetchProgressionConfig,
   isLoggedIn,
+  broadcastFreshUserMe,
 } = vi.hoisted(() => ({
+  broadcastFreshUserMe: vi.fn(async () => false as const),
   getUserMe: vi.fn(),
   fetchUserMeUncached: vi.fn(),
   invalidateUserMe: vi.fn(),
@@ -23,6 +25,8 @@ vi.mock("../../../../src/client/Utils", () => ({
   exitGame: vi.fn(() => {
     window.location.href = "/";
   }),
+  renderDuration: (s: number) => `${s}s`,
+  formatPercentage: (v: number) => `${v * 100}%`,
   TUTORIAL_VIDEO_URL: "https://example.com/tutorial",
 }));
 
@@ -35,6 +39,11 @@ vi.mock("../../../../src/client/Api", () => ({
 vi.mock("../../../../src/client/Auth", () => ({
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
   isLoggedIn,
+  // The end screen's "Get the look" asks the session itself (userAuth)
+  // when /users/@me fails; it follows the same mocked session.
+  userAuth: vi.fn(async () =>
+    (await isLoggedIn()) ? { jwt: "test-token", claims: {} } : false,
+  ),
 }));
 
 vi.mock("../../../../src/client/ApiBase", () => ({
@@ -56,6 +65,7 @@ vi.mock("../../../../src/client/Cosmetics", async (importOriginal) => ({
   >()),
   fetchCosmetics: vi.fn(async () => null),
   resolveCosmetics: vi.fn(() => []),
+  broadcastFreshUserMe,
 }));
 
 vi.mock("../../../../src/client/CrazyGamesSDK", () => ({
@@ -315,10 +325,15 @@ function makeGame(
     myPlayer: () => ({
       isAlive: () => opts.alive ?? false,
       hasSpawned: () => true,
+      numTilesOwned: () => 100,
       team: () => "Red",
       clientID: () => "me",
     }),
     inSpawnPhase: () => false,
+    elapsedGameSeconds: () => 600,
+    numLandTiles: () => 1000,
+    numTilesWithFallout: () => 0,
+    playerViews: () => [],
     updatesSinceLastTick: () => {
       if (!ended || delivered) return {};
       delivered = true;
@@ -580,6 +595,225 @@ describe("WinModal provisional XP at death", () => {
       "Provisional XP differed from the server's",
       expect.anything(),
     );
+  });
+
+  it("celebrates the levels an XP booster adds to a figure that matched", async () => {
+    const warn = vi.spyOn(console, "warn");
+    broadcastFreshUserMe.mockClear();
+    // The provisional 274, doubled by a booster: 548, and 50 + 548 reaches
+    // level 14, two past the provisional 12.
+    stubXpEndpoint(() =>
+      json(
+        serverXp({
+          breakdown: {
+            ...BREAKDOWN,
+            boosterPermille: 2000,
+            boosterXp: 274,
+            total: 548,
+          },
+          after: { ...serverXp().after, level: 14, xpInLevel: 98 },
+          levelsReached: levels(10, 11, 12, 13, 14),
+        }),
+      ),
+    );
+    const { game, end } = makeGame();
+    await mount(game);
+    expect(await playOut()).toEqual({
+      moments: ["10", "11", "12"],
+      cards: ["10"],
+    });
+
+    await endGame(end);
+    expect(xpState()).toBe("result");
+    // Only the levels the booster added get their moment.
+    expect(await playOut()).toEqual({ moments: ["13", "14"], cards: [] });
+    expect(total()).toContain('"xp":"548"');
+    expect(currentLevel()).toBe(14);
+    expect(warn).not.toHaveBeenCalledWith(
+      "Provisional XP differed from the server's",
+      expect.anything(),
+    );
+    // The charge it used shows everywhere: the profile is refreshed.
+    expect(broadcastFreshUserMe).toHaveBeenCalled();
+  });
+
+  it("refreshes the profile after a win a Caps booster doubled", async () => {
+    stubXpEndpoint(() =>
+      json(serverXp({ capsBooster: { baseCaps: "250", bonusCaps: "250" } })),
+    );
+    const { game, end } = makeGame();
+    await mount(game);
+    broadcastFreshUserMe.mockClear();
+    await endGame(end);
+    expect(xpState()).toBe("result");
+    // The win used one of its charges: the lobby pill and card show it.
+    expect(broadcastFreshUserMe).toHaveBeenCalled();
+  });
+
+  describe("a win with a Caps booster running", () => {
+    const caps = { baseCaps: "250", bonusCaps: "250" };
+    const withBooster = (state: "active" | "unused") => ({
+      ...signedIn,
+      player: {
+        ...signedIn.player,
+        xpBoosters: [
+          {
+            id: "c",
+            kind: "caps",
+            multiplierPermille: 2000,
+            chargesTotal: 3,
+            chargesLeft: 3,
+            state,
+            source: "steam_dlc",
+            grantedAt: 0,
+            activatedAt: state === "active" ? 1 : null,
+          },
+        ],
+      },
+    });
+    const line = () => panel()!.querySelector("[data-xp-caps-booster]");
+
+    // Answers in order, the last one repeated.
+    function answers(...list: object[]) {
+      let i = 0;
+      return stubXpEndpoint(() =>
+        json(list[Math.min(i++, list.length - 1)] as object),
+      );
+    }
+
+    async function winGame(
+      opts: Parameters<typeof makeGame>[0] = {},
+    ): Promise<void> {
+      const { game, end } = makeGame(opts);
+      await mount(game);
+      await finishReveal();
+      broadcastFreshUserMe.mockClear();
+      await endGame(end);
+      await finishReveal();
+    }
+
+    beforeEach(() => {
+      getUserMe.mockResolvedValue(withBooster("active"));
+    });
+
+    it("asks again until the Caps it paid are there, then shows them and refreshes the profile", async () => {
+      const fetchMock = answers(
+        serverXp(),
+        serverXp(),
+        serverXp({ capsBooster: caps }),
+      );
+      await winGame();
+      expect(xpState()).toBe("result");
+      expect(line()).toBeNull();
+      expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+      await settle(10_000);
+      expect(line()?.textContent).toContain("progression.caps_booster_line");
+      // Nothing replays over it.
+      expect(revealing()).toBe(false);
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+      // And it stops asking.
+      await settle(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("gives up after a while, refreshing the profile all the same", async () => {
+      const fetchMock = answers(serverXp());
+      await winGame();
+      await settle(60_000);
+      const asked = fetchMock.mock.calls.length;
+      expect(asked).toBeLessThanOrEqual(8);
+      expect(line()).toBeNull();
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+      await settle(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(asked);
+    });
+
+    it("refreshes the profile for a player who left the end screen meanwhile", async () => {
+      answers(serverXp(), serverXp({ capsBooster: caps }));
+      await winGame();
+      modal.remove();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the Caps of a win that earned no XP", async () => {
+      const ineligible = { gameId: GAME_ID, eligible: false, reason: "x" };
+      answers(ineligible, { ...ineligible, capsBooster: caps });
+      await winGame();
+      expect(xpState()).toBe("ineligible");
+      expect(line()).toBeNull();
+      await settle(10_000);
+      expect(line()?.textContent).toContain("progression.caps_booster_line");
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows them at once when the first answer has them, XP or not", async () => {
+      const fetchMock = answers({
+        gameId: GAME_ID,
+        eligible: false,
+        reason: "x",
+        capsBooster: caps,
+      });
+      await winGame();
+      expect(line()).not.toBeNull();
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+      await settle(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("still asks for a winner who played on and died before the XP came", async () => {
+      const ineligible = { gameId: GAME_ID, eligible: false, reason: "x" };
+      const replies = [
+        () => new Response("", { status: 404 }),
+        () => json(ineligible),
+        () => json({ ...ineligible, capsBooster: caps }),
+      ];
+      stubXpEndpoint(() =>
+        (replies.length > 1 ? replies.shift()! : replies[0])(),
+      );
+      const opts = {
+        alive: true,
+        winner: ["player", "me"] as Winner,
+        winStats: endStats(),
+        stats: endSnapshot,
+      };
+      const { game, end } = makeGame(opts);
+      await mount(game);
+      broadcastFreshUserMe.mockClear();
+      await endGame(end);
+      opts.alive = false;
+      modal.tick();
+      expect((modal as unknown as { isWin: boolean }).isWin).toBe(false);
+      await settle(20_000);
+      expect(xpState()).toBe("ineligible");
+      expect(line()).not.toBeNull();
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't ask again after a loss, or with no Caps booster running", async () => {
+      const lost = answers(serverXp());
+      await winGame({ winner: ["player", "other"] });
+      await settle(60_000);
+      expect(lost).toHaveBeenCalledTimes(1);
+      modal.remove();
+
+      getUserMe.mockResolvedValue(withBooster("unused"));
+      const none = answers(serverXp());
+      await winGame();
+      await settle(60_000);
+      expect(none).toHaveBeenCalledTimes(1);
+      expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+    });
+  });
+
+  it("leaves the profile alone after a game no booster touched", async () => {
+    stubXpEndpoint(() => json(serverXp()));
+    const { game, end } = makeGame();
+    await mount(game);
+    broadcastFreshUserMe.mockClear();
+    await endGame(end);
+    expect(xpState()).toBe("result");
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled();
   });
 
   it("carries a provisional reveal still playing on into the team win's levels", async () => {

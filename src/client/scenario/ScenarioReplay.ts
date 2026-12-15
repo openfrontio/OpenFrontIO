@@ -51,6 +51,7 @@ export function replayDocument(
       troops: n.troops,
       gold: n.gold,
       playable: n.playable,
+      team: n.team,
     });
     if (owned[i].length > 0) {
       send({ type: "set_owner", tiles: owned[i], owner: n.id });
@@ -64,6 +65,12 @@ export function replayDocument(
       nation: s.nation,
       level: s.level,
     });
+  }
+  for (const w of doc.warships) {
+    send({ type: "place_warship", tile: w.tile, nation: w.nation });
+  }
+  for (const nations of doc.alliances) {
+    send({ type: "add_alliance", nations });
   }
 }
 

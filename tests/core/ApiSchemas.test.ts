@@ -162,6 +162,41 @@ describe("UserMeResponseSchema searchHidden", () => {
   });
 });
 
+// The scenario editor entitlement (OPE-882). Absent on an older API, where the
+// client falls back to the flare; a malformed value reads as absent instead
+// of failing the /users/@me parse, which the game server runs at join.
+describe("UserMeResponseSchema scenarioEditor", () => {
+  const parseWith = (player: Record<string, unknown>) =>
+    UserMeResponseSchema.parse({ user: {}, player });
+
+  it("reads true and false", () => {
+    expect(
+      parseWith({ ...samplePlayer(), scenarioEditor: true }).player
+        .scenarioEditor,
+    ).toBe(true);
+    expect(
+      parseWith({ ...samplePlayer(), scenarioEditor: false }).player
+        .scenarioEditor,
+    ).toBe(false);
+  });
+
+  it("is undefined when the API does not send it", () => {
+    expect(parseWith(samplePlayer()).player.scenarioEditor).toBeUndefined();
+  });
+
+  it("reads a malformed value as absent instead of failing the parse", () => {
+    for (const bad of [null, "yes", "true", 1, {}]) {
+      const parsed = parseWith({
+        ...samplePlayer(),
+        flares: ["scenario_editor"],
+        scenarioEditor: bad,
+      });
+      expect(parsed.player.scenarioEditor).toBeUndefined();
+      expect(parsed.player.flares).toEqual(["scenario_editor"]);
+    }
+  });
+});
+
 describe("UserMeResponseSchema subscriptions", () => {
   const row = (tier: string, provider: string | null) => ({
     tier,

@@ -5,7 +5,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
-  zNum,
+  zFinite,
   zPlayerRef,
   zRandom,
 } from "@openfront/engine-lib/snapshot/SnapshotType";
@@ -65,6 +65,7 @@ export class DonateTroopsExecution implements Execution {
     if (this.troops === null) throw new Error("not initialized");
 
     const minTroops = this.getMinTroopsForRelationUpdate();
+    this.troops = Math.floor(Math.min(this.troops, this.sender.troops()));
 
     if (
       this.sender.canDonateTroops(this.recipient) &&
@@ -170,7 +171,7 @@ const DonateTroopsStateSchema = z.object({
   random: zRandom().nullable(),
   sender: zPlayerRef(),
   recipientID: z.string(),
-  troops: zNum().nullable(),
+  troops: zFinite().nullable(),
 });
 type DonateTroopsState = z.infer<typeof DonateTroopsStateSchema>;
 

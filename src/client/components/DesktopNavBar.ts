@@ -99,13 +99,28 @@ export class DesktopNavBar extends LitElement {
               : ""
           }
         </div>
-        <button
-          class="nav-menu-item ${
-            currentPage === "page-inventory" ? "active" : ""
-          } text-white/70 hover:text-malibu-blue font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue"
-          data-page="page-inventory"
-          data-i18n="main.inventory"
-        ></button>
+        <div class="relative">
+          <button
+            class="nav-menu-item ${
+              currentPage === "page-inventory" ? "active" : ""
+            } text-white/70 hover:text-malibu-blue font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue"
+            data-page="page-inventory"
+            data-i18n="main.inventory"
+          ></button>
+          ${
+            this._notifications.showInventoryDot()
+              ? html`
+                  <span
+                    data-nav-inventory-dot
+                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
+                  ></span>
+                  <span
+                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
+                  ></span>
+                `
+              : ""
+          }
+        </div>
         <button
           class="nav-menu-item text-white/70 hover:text-malibu-blue  font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue "
           data-page="page-leaderboard"
@@ -124,6 +139,10 @@ export class DesktopNavBar extends LitElement {
           <nav-utility-icons size="desktop"></nav-utility-icons>
           <nav-account-menu variant="desktop"></nav-account-menu>
         </div>
+        <div
+          class="christmas-lights-strip absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none"
+          aria-hidden="true"
+        ></div>
       </nav>
     `;
   }

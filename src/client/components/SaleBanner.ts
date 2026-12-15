@@ -2,21 +2,127 @@ import type { Cosmetics, Promotion } from "@openfront/shared/CosmeticSchemas";
 import type { TemplateResult } from "lit";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { translateCosmetic } from "../Cosmetics";
+import type { ResolvedCosmetic } from "../Cosmetics";
+import { activeSale, translateCosmetic } from "../Cosmetics";
+import { isSteamShell } from "../DesktopShell";
+import { exposureWatcher } from "../Experiments";
+import { serverNow } from "../ServerClock";
+import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 import "./SaleCountdown";
+
+/**
+ * The sales a banner shows: all of them, or none when the player, in the Steam
+ * app, has turned the sale banners off in account settings (sales and flash
+ * deals alike). The switch only exists in the Steam app, so the setting is
+ * ignored anywhere else: on the web or the other apps, banners always show.
+ */
+export function bannerSales(
+  sales: Promotion[],
+  inSteamApp: boolean,
+  hideBanners: boolean,
+): Promotion[] {
+  return inSteamApp && hideBanners ? [] : sales;
+}
+
+/** {@link bannerSales} for this client and its saved setting. */
+export function visibleBannerSales(sales: Promotion[]): Promotion[] {
+  return bannerSales(
+    sales,
+    isSteamShell(),
+    new UserSettings().hideSaleBanners(),
+  );
+}
 
 /** The catalog's sales that haven't ended yet, of `only` if given. */
 export function runningSales(
   cosmetics: Cosmetics | null,
   only: ReadonlySet<string> | null = null,
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): Promotion[] {
   return (cosmetics?.promotions ?? []).filter(
     (sale) =>
       new Date(sale.endsAt).getTime() > now &&
       (only === null || only.has(sale.id)),
   );
+}
+
+/** Every item in the catalog a sale can discount, effects unnested. */
+function catalogItems(cosmetics: Cosmetics): object[] {
+  return [
+    ...Object.values(cosmetics.patterns ?? {}),
+    ...Object.values(cosmetics.flags ?? {}),
+    ...Object.values(cosmetics.crowns ?? {}),
+    ...Object.values(cosmetics.skins ?? {}),
+    ...Object.values(cosmetics.packs ?? {}),
+    ...Object.values(cosmetics.effects ?? {}).flatMap((byName) =>
+      Object.values(byName ?? {}),
+    ),
+  ];
+}
+
+/**
+ * Every item a sale can be tagged on (every catalog section whose items can
+ * carry a `promotion`): the cosmetics, plus the currency packs, subscriptions
+ * and player card items, which the On sale tab doesn't list.
+ */
+function taggableItems(cosmetics: Cosmetics): object[] {
+  return [
+    ...catalogItems(cosmetics),
+    ...Object.values(cosmetics.currencyPacks ?? {}),
+    ...Object.values(cosmetics.subscriptions ?? {}),
+    ...Object.values(cosmetics.playerCards ?? {}),
+    ...Object.values(cosmetics.cardTrackers ?? {}),
+    ...Object.values(cosmetics.cardBackgrounds ?? {}),
+    ...Object.values(cosmetics.cardTitles ?? {}),
+    ...Object.values(cosmetics.taunts ?? {}),
+    ...Object.values(cosmetics.unlistedSubscriptions ?? {}),
+  ];
+}
+
+/**
+ * The kinds of item the Store's On sale tab lists (`cosmeticsGroups("sale")`).
+ * A sale tagged only on anything else (a currency pack, a subscription) would
+ * send the player to an empty tab.
+ */
+const ON_SALE_TAB_TYPES: ReadonlySet<ResolvedCosmetic["type"]> = new Set([
+  "pattern",
+  "skin",
+  "flag",
+  "crown",
+  "effect",
+  "cosmeticPack",
+]);
+
+const promotionIdOf = (item: unknown): string | undefined =>
+  (item as { promotion?: { id: string } } | null)?.promotion?.id;
+
+/**
+ * The sales this player can buy something in. A sale whose discounted items
+ * the player can't buy (a flash deal on an item they already own, say) would
+ * send them to an On sale tab without it, so its banner is left out. A sale
+ * the catalog tags no item with (an older or partial catalog) is kept. Only
+ * what the On sale tab lists counts as buyable. `purchasable` is the catalog
+ * resolved for the player, filtered to what the store would sell them.
+ */
+export function salesPlayerCanBuy(
+  sales: Promotion[],
+  cosmetics: Cosmetics | null,
+  purchasable: readonly ResolvedCosmetic[],
+  now: number = serverNow(),
+): Promotion[] {
+  if (cosmetics === null) return sales;
+  const tagged = new Set(taggableItems(cosmetics).map(promotionIdOf));
+  const buyable = new Set(
+    purchasable
+      .filter(
+        (resolved) =>
+          ON_SALE_TAB_TYPES.has(resolved.type) &&
+          activeSale(resolved.cosmetic, now) !== null,
+      )
+      .map((resolved) => promotionIdOf(resolved.cosmetic)),
+  );
+  return sales.filter((sale) => !tagged.has(sale.id) || buyable.has(sale.id));
 }
 
 /**
@@ -28,16 +134,10 @@ export function saleCoversEverything(
   promotionId: string,
 ): boolean {
   if (cosmetics === null) return false;
-  const items: { priceHard?: number; promotion?: { id: string } }[] = [
-    ...Object.values(cosmetics.patterns ?? {}),
-    ...Object.values(cosmetics.flags ?? {}),
-    ...Object.values(cosmetics.crowns ?? {}),
-    ...Object.values(cosmetics.skins ?? {}),
-    ...Object.values(cosmetics.packs ?? {}),
-    ...Object.values(cosmetics.effects ?? {}).flatMap((byName) =>
-      Object.values(byName ?? {}),
-    ),
-  ];
+  const items = catalogItems(cosmetics) as {
+    priceHard?: number;
+    promotion?: { id: string };
+  }[];
   const priced = items.filter(
     (item) =>
       item.priceHard !== undefined ||
@@ -141,6 +241,15 @@ export class SaleBanner extends LitElement {
     return this;
   }
 
+  // On the home screen, the deal line is a store experiment exposure surface
+  // (Experiments.ts): watched once it's on screen for a second. The store's
+  // own (unlinked) banner isn't: there the flash card is the surface.
+  protected updated(): void {
+    if (!this.linked) return;
+    const line = this.querySelector("[data-store-flash-banner]");
+    if (line !== null) exposureWatcher.observe(line, "home_banner");
+  }
+
   private openSale(): void {
     this.dispatchEvent(new CustomEvent("open-sale", { bubbles: true }));
   }
@@ -172,7 +281,7 @@ export class SaleBanner extends LitElement {
 
   private renderStrip(sale: Promotion, flash?: Promotion): TemplateResult {
     const endingSoon =
-      new Date(sale.endsAt).getTime() - Date.now() < 86_400_000;
+      new Date(sale.endsAt).getTime() - serverNow() < 86_400_000;
     return html`<div class=${STRIP_CLASS}>
       <div class="flex items-center gap-3 px-3 py-2">
         ${this.renderBadge(sale)}

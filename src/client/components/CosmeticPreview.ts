@@ -1,4 +1,6 @@
 import {
+  type CardBackground,
+  type CardTitle,
   Crown,
   Effect,
   Flag,
@@ -15,6 +17,12 @@ import { ResolvedCosmetic } from "../Cosmetics";
 import { sellsOnlyThroughPlay } from "../Payments";
 import { translateText } from "../Utils";
 import "./CapIcon";
+import {
+  type CardItem,
+  type CardItemType,
+  cardItemName,
+  isCardItemType,
+} from "./card/CardItems";
 import { cosmeticDisplayName } from "./CosmeticPresentation";
 import "./EffectPreview";
 import { observeNear } from "./LazyVisibility";
@@ -93,8 +101,17 @@ export class CosmeticPreview extends LitElement {
   }
 
   private renderResolvedPreview(): TemplateResult {
+    if (isCardItemType(this.resolved.type)) {
+      return this.renderCardItemPreview(
+        this.resolved.type,
+        this.resolved.cosmetic as CardItem,
+      );
+    }
     if (this.resolved.type === "pattern") {
       const cosmetic = this.resolved.cosmetic;
+      if (cosmetic === null && this.size === "card") {
+        return this.renderPlainTerritory();
+      }
       const playerPattern: PlayerPattern | null =
         cosmetic === null
           ? null
@@ -109,7 +126,7 @@ export class CosmeticPreview extends LitElement {
     if (this.resolved.type === "skin") {
       const cosmetic = this.resolved.cosmetic as Skin | null;
       if (cosmetic === null) {
-        return this.renderDefaultPreview();
+        return this.renderPlainTerritory();
       }
       return html`<img
         src=${cosmetic.url}
@@ -289,6 +306,32 @@ export class CosmeticPreview extends LitElement {
 
   // Up to four of the pack's items tiled 2×2; more are summed up in a badge
   // (each tile is a live preview, so a big pack shouldn't paint them all).
+  // A card item in a pack (the Player bundle): a background's art, a
+  // title in its accent, or the item's name (a tracker, the card).
+  private renderCardItemPreview(
+    type: CardItemType,
+    item: CardItem,
+  ): TemplateResult {
+    if (type === "cardBackground") {
+      return html`<div
+        data-card-item-preview=${type}
+        class="h-full w-full rounded bg-cover bg-center"
+        style=${`background-image:url("${(item as CardBackground).url}")`}
+      ></div>`;
+    }
+    const accent =
+      type === "cardTitle"
+        ? ((item as CardTitle).accent ?? "#fbbf24")
+        : "rgba(255,255,255,0.9)";
+    return html`<div
+      data-card-item-preview=${type}
+      class="flex h-full w-full items-center justify-center px-1 text-center text-xs font-black uppercase tracking-wider"
+      style=${`color:${accent}`}
+    >
+      ${cardItemName(type, item)}
+    </div>`;
+  }
+
   private renderPackPreview(
     items: readonly ResolvedCosmetic[],
   ): TemplateResult {
@@ -317,6 +360,17 @@ export class CosmeticPreview extends LitElement {
           : nothing
       }
     </div>`;
+  }
+
+  /**
+   * No skin: territory in a plain colour, as the map draws it - a flat
+   * fill inside a darker border.
+   */
+  private renderPlainTerritory(): TemplateResult {
+    return html`<div
+      data-plain-territory
+      class="h-full w-full rounded-md border-4 border-[#1f6fb8] bg-[#3399f2]/70"
+    ></div>`;
   }
 
   private renderDefaultPreview(): TemplateResult {
