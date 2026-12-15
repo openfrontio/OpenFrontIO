@@ -7,6 +7,7 @@ import type { ResolvedCosmetic } from "../../src/client/Cosmetics";
 import {
   findSteamSkinDrop,
   resetSteamSkinDropForTest,
+  stillSignedInAs,
   showSteamSkinDrop,
   steamSkinDropFor,
   steamSkinDropDueThisLaunch,
@@ -153,6 +154,28 @@ describe("steamSkinDropDueThisLaunch", () => {
   it("another account is still due the same notice", () => {
     steamSkinDropShown("me", "steam_skin:a");
     expect(steamSkinDropDueThisLaunch("other", "steam_skin:a")).toBe(true);
+  });
+});
+
+describe("stillSignedInAs", () => {
+  const broadcast = (publicId: string | null) =>
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: publicId === null ? false : { player: { publicId } },
+      }),
+    );
+
+  it("holds through a refresh of the same account", () => {
+    broadcast("a");
+    broadcast("a");
+    expect(stillSignedInAs("a")).toBe(true);
+  });
+
+  it("fails for another account or none", () => {
+    broadcast("b");
+    expect(stillSignedInAs("a")).toBe(false);
+    broadcast(null);
+    expect(stillSignedInAs("a")).toBe(false);
   });
 });
 

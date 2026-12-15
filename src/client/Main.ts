@@ -172,6 +172,7 @@ import {
   steamSkinDropDueThisLaunch,
   steamSkinDropWhenClean,
   steamSkinDropStringsReady,
+  stillSignedInAs,
   unseenSteamSkinDrop,
 } from "./SteamSkinDrop";
 import type { SteamSkinDropModal } from "./SteamSkinDropModal";
@@ -205,7 +206,7 @@ import {
   scenarioEditorAvailable,
 } from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
-import { userMeGeneration } from "./UserMeBroadcast";
+import "./UserMeBroadcast";
 // The UsernameInput class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./UsernameInput";
@@ -937,7 +938,10 @@ class Client {
     // Before the first userMeResponse below, which starts the first drain.
     watchPlayPurchases();
 
+    // Counts onUserMe runs: a later one makes its own choice of interrupt.
+    let userMeRuns = 0;
     const onUserMe = async (userMeResponse: UserMeResponse | false) => {
+      const run = ++userMeRuns;
       if (gamePortal.isOnGamePortal()) {
         void updatePortalNavButton();
       } else {
@@ -1079,11 +1083,10 @@ class Client {
         // The skin popup needs the catalog, which is read only when that
         // popup is the one to show, so every other player and every notice
         // that outranks it skips the request. The page is checked again once
-        // it lands: a join can start during the fetch, and a newer profile
-        // (a lost session, another account) makes this one stale.
-        const dropGeneration = userMeGeneration();
+        // it lands: a join can start during the fetch, and a later run (a lost
+        // session, a new sign-in) or another account makes this one stale.
         const homepageStillThisProfile = () =>
-          homepageIsClean() && userMeGeneration() === dropGeneration;
+          homepageIsClean() && userMeRuns === run && stillSignedInAs(publicId);
         const unseenDrop = unseenSteamSkinDrop(
           userMeResponse.steamSkinDrop,
           userMeResponse.noticesSeen ?? [],

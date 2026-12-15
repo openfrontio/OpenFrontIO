@@ -1,6 +1,7 @@
 import type { SteamSkinDrop } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { ResolvedCosmetic } from "./Cosmetics";
+import { lastUserMeResponse } from "./UserMeBroadcast";
 
 /**
  * What the player chose in the Steam skin popup. "abandoned" is not a choice:
@@ -49,6 +50,15 @@ export function unseenSteamSkinDrop(
   noticesSeen: string[],
 ): SteamSkinDrop | null {
   return drop && !noticesSeen.includes(drop.notice) ? drop : null;
+}
+
+/**
+ * Is the latest broadcast profile still this account's? A refresh of the same
+ * account (XP scored, a purchase) is, so it must not cost them the popup.
+ */
+export function stillSignedInAs(publicId: string): boolean {
+  const latest = lastUserMeResponse()?.response;
+  return !!latest && latest.player.publicId === publicId;
 }
 
 // /users/@me is re-read several times per launch and the seen POST is fire
