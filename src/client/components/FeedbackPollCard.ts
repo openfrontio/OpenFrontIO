@@ -1,12 +1,13 @@
 import type { FeedbackRound } from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { currentPublicId } from "../Auth";
+import { currentPublicId, currentSessionSub } from "../Auth";
 import { broadcastFreshUserMe } from "../Cosmetics";
 import {
   closeFeedbackPoll,
   dismissFeedbackPoll,
   type FeedbackAnswerResult,
+  markFeedbackAnswered,
   submitFeedbackAnswer,
 } from "../FeedbackPollApi";
 import { keepPressKeysFromGame } from "../hud/HudKeys";
@@ -16,7 +17,11 @@ const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 // The API's limit on each written answer.
 const MAX_TEXT = 1000;
 
-type Outcome = Exclude<FeedbackAnswerResult, { status: "error" }>;
+type Failure = "error" | "signed_out";
+type Outcome = Exclude<
+  FeedbackAnswerResult,
+  { status: Failure | "other_account" }
+>;
 
 /**
  * One feedback round: a 1-10 score, an optional reason and the round's extra
@@ -33,11 +38,21 @@ export class FeedbackPollCard extends LitElement {
 
   @state() private score: number | null = null;
   @state() private busy = false;
-  @state() private failed = false;
+  @state() private failed: Failure | null = null;
   @state() private outcome: Outcome | null = null;
 
   createRenderRoot() {
     return this;
+  }
+
+  // The session the card opened under, which its answer is sent for.
+  private session: string | null = null;
+  // Score keys held down here, whose release is ours too.
+  private readonly held = new Set<string>();
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.session = currentSessionSub();
   }
 
   private close(): void {
@@ -61,20 +76,28 @@ export class FeedbackPollCard extends LitElement {
     if (this.busy || this.score === null) return;
     if (!this.sameAccount()) return this.close();
     this.busy = true;
-    this.failed = false;
-    const result = await submitFeedbackAnswer({
-      roundId: this.round.id,
-      score: this.score,
-      reason: this.text("reason"),
-      extraAnswer: this.text("extra"),
-    });
+    this.failed = null;
+    const result = await submitFeedbackAnswer(
+      {
+        roundId: this.round.id,
+        score: this.score,
+        reason: this.text("reason"),
+        extraAnswer: this.text("extra"),
+      },
+      this.session,
+    );
     this.busy = false;
-    if (!this.sameAccount()) return this.close();
-    if (result.status === "error") {
-      this.failed = true;
+    if (result.status === "other_account" || !this.sameAccount()) {
+      return this.close();
+    }
+    if (result.status === "error" || result.status === "signed_out") {
+      this.failed = result.status;
       return;
     }
     this.outcome = result;
+    if (result.status !== "closed") {
+      markFeedbackAnswered(this.account, this.round.id);
+    }
     // The menu's dot and the booster displays read /users/@me.
     void broadcastFreshUserMe();
   }
@@ -83,7 +106,7 @@ export class FeedbackPollCard extends LitElement {
     if (this.busy) return;
     if (this.sameAccount()) {
       closeFeedbackPoll(this.account, this.round.id);
-      void dismissFeedbackPoll(this.round.id);
+      void dismissFeedbackPoll(this.round.id, this.session);
     }
     this.close();
   }
@@ -104,9 +127,16 @@ export class FeedbackPollCard extends LitElement {
     }
     e.preventDefault();
     e.stopPropagation();
+    this.held.add(e.code);
     if (this.busy) return;
     this.score = next;
     this.querySelector<HTMLElement>(`[data-feedback-score="${next}"]`)?.focus();
+  }
+
+  // The game acts on a digit's release. One that went down elsewhere is the
+  // game's own (an arrow panning the map), so that one goes through.
+  private onScoreKeyUp(e: KeyboardEvent): void {
+    if (this.held.delete(e.code)) e.stopPropagation();
   }
 
   render(): TemplateResult {
@@ -163,6 +193,7 @@ export class FeedbackPollCard extends LitElement {
         aria-labelledby="feedback-score-label"
         class="mt-2 grid grid-cols-5 gap-1.5 sm:grid-cols-10"
         @keydown=${(e: KeyboardEvent) => this.onScoreKey(e)}
+        @keyup=${(e: KeyboardEvent) => this.onScoreKeyUp(e)}
       >
         ${SCORES.map((n) => {
           const picked = this.score === n;
@@ -198,13 +229,17 @@ export class FeedbackPollCard extends LitElement {
           : this.renderText("extra", this.round.extraQuestion)
       }
       ${
-        this.failed
+        this.failed !== null
           ? html`<p
               role="alert"
               data-feedback-error
               class="mt-3 text-sm text-red-300"
             >
-              ${translateText("feedback_poll.failed")}
+              ${translateText(
+                this.failed === "signed_out"
+                  ? "feedback_poll.signed_out"
+                  : "feedback_poll.failed",
+              )}
             </p>`
           : nothing
       }

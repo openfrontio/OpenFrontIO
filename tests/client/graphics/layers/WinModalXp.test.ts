@@ -26,6 +26,7 @@ vi.mock("../../../../src/client/Api", () => ({ getUserMe, invalidateUserMe }));
 
 vi.mock("../../../../src/client/Auth", () => ({
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
+  currentSessionSub: () => "sub-me",
   isLoggedIn,
   // The end screen's "Get the look" asks the session itself (userAuth)
   // when /users/@me fails; it follows the same mocked session.

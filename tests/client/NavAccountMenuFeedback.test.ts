@@ -40,6 +40,7 @@ vi.mock("../../src/client/components/FeedbackPollCard", () => ({
 
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { NavAccountMenu } from "../../src/client/components/NavAccountMenu";
+import { markFeedbackAnswered } from "../../src/client/FeedbackPollApi";
 
 function userMe(subscribed = false, publicId = "p"): UserMeResponse {
   return {
@@ -166,6 +167,31 @@ describe("nav-account-menu feedback poll", () => {
     document.dispatchEvent(new CustomEvent("game-starting"));
     await new Promise((r) => setTimeout(r, 20));
     expect(showFeedbackPollDialog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a sign-out", false as const],
+    ["an answer elsewhere", withPoll({ answered: true })],
+    [
+      "another account",
+      { ...withPoll(), player: { ...withPoll().player, publicId: "q" } },
+    ],
+  ])("doesn't open after %s while it loaded", async (_why, me) => {
+    await signIn(withPoll());
+    await click(trigger());
+    await click(document.querySelector('[data-menu-item="feedback"]')!);
+    fireUserMe(me as UserMeResponse | false);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(showFeedbackPollDialog).not.toHaveBeenCalled();
+  });
+
+  it("drops the dot as soon as the round is answered", async () => {
+    const me = withPoll({ round: { ...round, id: "8" } });
+    await signIn(me);
+    expect(dot()).not.toBeNull();
+    markFeedbackAnswered("p", "8");
+    await el.updateComplete;
+    expect(dot()).toBeNull();
   });
 
   it("opens the poll for the signed-in account", async () => {

@@ -15,7 +15,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { hasLinkedIdentity } from "../AccountIdentity";
 import { logOut } from "../Auth";
-import { openFeedbackPoll } from "../FeedbackPollApi";
+import { FEEDBACK_POLL_ANSWERED, openFeedbackPoll } from "../FeedbackPollApi";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
 import {
@@ -138,6 +138,10 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
+    document.addEventListener(
+      FEEDBACK_POLL_ANSWERED,
+      this.handleFeedbackAnswered,
+    );
     document.addEventListener("click", this.handleDocumentClick);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("showPage", this.closeMenu);
@@ -167,6 +171,10 @@ export class NavAccountMenu extends LitElement {
     document.removeEventListener(
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
+    );
+    document.removeEventListener(
+      FEEDBACK_POLL_ANSWERED,
+      this.handleFeedbackAnswered,
     );
     document.removeEventListener("click", this.handleDocumentClick);
     window.removeEventListener("keydown", this.handleKeyDown);
@@ -506,6 +514,8 @@ export class NavAccountMenu extends LitElement {
     return items;
   }
 
+  private handleFeedbackAnswered = () => this.requestUpdate();
+
   // The feedback round still to answer, also after "Not now" on the end
   // screen: the menu is where to come back to it.
   private feedbackRound(): FeedbackRound | null {
@@ -526,7 +536,13 @@ export class NavAccountMenu extends LitElement {
     document.addEventListener("game-starting", onGameStart);
     try {
       const { showFeedbackPollDialog } = await import("./FeedbackPollCard");
-      if (!gameStarted) showFeedbackPollDialog(round, publicId);
+      // Signed out, switched account or answered elsewhere meanwhile.
+      const me = this.userMeResponse;
+      const stillOpen =
+        me !== false &&
+        me.player.publicId === publicId &&
+        this.feedbackRound()?.id === round.id;
+      if (stillOpen && !gameStarted) showFeedbackPollDialog(round, publicId);
     } catch (error) {
       console.warn("Feedback poll failed to load", error);
     } finally {

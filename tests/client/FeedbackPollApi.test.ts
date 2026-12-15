@@ -4,14 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/client/ApiBase", () => ({
   getApiBase: () => "https://api.test",
 }));
+const auth = vi.hoisted(() => ({ header: "Bearer t", sub: "sub-me" }));
 vi.mock("../../src/client/Auth", () => ({
-  getAuthHeader: async () => "Bearer t",
+  getAuthHeader: async () => auth.header,
+  isOtherSession: (sub: string) => sub !== auth.sub,
 }));
 vi.mock("../../src/client/GameVersion", () => ({
   currentGameVersion: () => "v0.38.0",
 }));
 
 import {
+  dismissFeedbackPoll,
   openFeedbackPoll,
   submitFeedbackAnswer,
 } from "../../src/client/FeedbackPollApi";
@@ -65,7 +68,7 @@ describe("submitFeedbackAnswer", () => {
       games: 10,
       boosters: [],
     });
-    expect(await submitFeedbackAnswer(answer)).toEqual({
+    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
       status: "ok",
       booster: "queued",
       games: 10,
@@ -78,13 +81,31 @@ describe("submitFeedbackAnswer", () => {
     });
   });
 
+  it("sends nothing once the token is another account's, or gone", async () => {
+    const fetchMock = reply(200, {});
+    auth.sub = "sub-other";
+    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
+      status: "other_account",
+    });
+    expect(await dismissFeedbackPoll("7", "sub-me")).toBe(false);
+    auth.sub = "sub-me";
+    auth.header = "";
+    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
+      status: "signed_out",
+    });
+    auth.header = "Bearer t";
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     [409, "already_answered"],
     [404, "closed"],
     [500, "error"],
-    [401, "error"],
+    [401, "signed_out"],
   ])("reads %i as %s", async (status, expected) => {
     reply(status, {});
-    expect(await submitFeedbackAnswer(answer)).toEqual({ status: expected });
+    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
+      status: expected,
+    });
   });
 });
