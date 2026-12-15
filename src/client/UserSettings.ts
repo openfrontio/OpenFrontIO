@@ -408,11 +408,17 @@ export class UserSettings {
     const settings = new UserSettings();
     if (playerId !== null) {
       for (const key of PER_PLAYER_KEYS) {
-        const bare = readStored(key);
+        // The cache first: with storage unavailable, a selection made this
+        // session exists only there.
+        const bare = UserSettings.cache.has(key)
+          ? (UserSettings.cache.get(key) ?? null)
+          : readStored(key);
         if (bare === null) continue;
         const scopedKey = `${key}:${playerId}`;
-        writeStored(scopedKey, bare);
         UserSettings.cache.set(scopedKey, bare);
+        // A failed write (storage full or unavailable) keeps the bare copy,
+        // which may be the only persisted one, for the next login to retry.
+        if (!writeStored(scopedKey, bare)) continue;
         removeStored(key);
         UserSettings.cache.set(key, null);
       }

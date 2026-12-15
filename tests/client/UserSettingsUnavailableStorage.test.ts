@@ -66,4 +66,31 @@ describe.each(cases)("UserSettings with localStorage %s", (_, get) => {
   it("moves logged-out selections on login without throwing", () => {
     expect(() => UserSettings.setPlayerId("player-1")).not.toThrow();
   });
+
+  it("keeps a selection made while logged out through login", () => {
+    new UserSettings().setSelectedCrownName("gold");
+    UserSettings.setPlayerId("player-1");
+    expect(new UserSettings().getSelectedCrownName()).toBe("gold");
+  });
+});
+
+describe("UserSettings login migration when the scoped write fails", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    resetUserSettingsState();
+  });
+
+  it("keeps the stored logged-out selection for a later retry", () => {
+    resetUserSettingsState();
+    localStorage.setItem("crown", "gold");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+
+    UserSettings.setPlayerId("player-1");
+
+    expect(new UserSettings().getSelectedCrownName()).toBe("gold");
+    expect(localStorage.getItem("crown")).toBe("gold");
+  });
 });
