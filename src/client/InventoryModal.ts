@@ -5,9 +5,7 @@ import {
   Effect,
   effectTypeForSlot,
   Flag,
-  effectiveCardBackground,
   isNukeExplosionEffect,
-  ownsPlayerCard,
   Pattern,
 } from "@openfront/shared/CosmeticSchemas";
 import type { TemplateResult } from "lit";
@@ -25,42 +23,23 @@ import {
 } from "./components/CosmeticPresentation";
 import "./components/CosmeticPreviewModal";
 import "./components/inventory/InventoryBoosters";
-import "./components/inventory/InventoryBuyDialog";
 import { cardChangeLine } from "./components/inventory/CardChangeText";
 import { CardEditor } from "./components/inventory/CardDraft";
 import "./components/inventory/CardUnsavedDialog";
 import type { CardGuardChoice } from "./components/inventory/CardUnsavedDialog";
 import "./components/inventory/InventoryCardTab";
 import { EFFECT_SLOTS } from "./components/inventory/EffectSlots";
-import "./components/inventory/InventoryEffectList";
-import type { EffectRow } from "./components/inventory/InventoryEffectList";
 import "./components/inventory/InventoryItemTile";
-import type { InventoryItemTile } from "./components/inventory/InventoryItemTile";
-import "./components/inventory/InventoryYourLook";
 import type {
   MapLookEquipped,
   MapLookHotspot,
   MapLookName,
 } from "./components/inventory/InventoryMapLook";
-import type {
-  YourLookEffect,
-  YourLookSlot,
-} from "./components/inventory/InventoryYourLook";
 import {
   compareTiles,
   type ItemState,
   itemStateOf,
 } from "./components/inventory/ItemState";
-import {
-  clearPendingEquip,
-  peekPendingEquip,
-  rememberPendingEquip,
-} from "./components/inventory/PendingEquip";
-import "./components/InventoryLoadoutBar";
-import type {
-  InventoryCategory,
-  InventoryLoadoutEntry,
-} from "./components/InventoryLoadoutBar";
 import "./components/inventory/InventoryLoadoutSelect";
 import { ProgressiveList } from "./components/ProgressiveList";
 import { modalHeader } from "./components/ui/ModalHeader";
@@ -69,9 +48,6 @@ import {
   fetchCosmetics,
   groupCosmeticVariants,
   invalidateCosmetics,
-  purchaseCosmetic,
-  purchaseReloading,
-  type PurchaseResult,
   refreshStaleCosmetics,
   resolveCosmetics,
   ResolvedCosmetic,
@@ -95,8 +71,7 @@ import { translateText } from "./Utils";
 
 type OwnershipState = "loading" | "guest" | "loaded" | "error";
 
-/** Which items a grid lists. Owned is the default. */
-type OwnershipFilter = "owned" | "all" | "notOwned";
+type InventoryCategory = "skins" | "flags" | "crowns" | "effects";
 
 type GridCategory = Exclude<InventoryCategory, "effects">;
 
@@ -115,25 +90,8 @@ const IN_GAME_TABS: readonly InventoryCategory[] = [
   "effects",
 ];
 const CARD_TAB = "card";
-const MAP_VIEW_KEY = "inventoryView";
 /** How many changes Undo can take back. */
 const MAX_UNDO = 30;
-
-/** The In game category an item is listed under, for the purchase's
- * StorePlacement. */
-function inventoryCategoryOf(item: ResolvedCosmetic): InventoryCategory {
-  switch (item.type) {
-    case "pattern":
-    case "skin":
-      return "skins";
-    case "flag":
-      return "flags";
-    case "crown":
-      return "crowns";
-    default:
-      return "effects";
-  }
-}
 
 function countryFlag(name: string, code: string): Flag {
   return {
@@ -161,9 +119,9 @@ function sameLoadout(a: CosmeticLoadout, b: CosmeticLoadout): boolean {
 
 /**
  * The player's Inventory, in two tabs:
- * - In game (`tab=skins|flags|crowns|effects`): "Your look" beside an item
- *   grid. Clicking an owned item equips it at once; an unowned one opens
- *   the preview-and-buy dialog.
+ * - In game (`tab=skins|flags|crowns|effects`): your look on a live map,
+ *   beside the owned items of the part being changed. Clicking one equips
+ *   it at once; the Store tile is the one way to buying more.
  * - Player card (`tab=card`): <inventory-card-tab>.
  */
 @customElement("inventory-modal")
@@ -175,23 +133,16 @@ export class InventoryModal extends BaseModal {
   @state() private loadFailed = false;
   @state() private ownershipState: OwnershipState = "loading";
   @state() private previewingCosmetic: ResolvedCosmetic | null = null;
-  @state() private filter: OwnershipFilter = "owned";
-  @state() private openEffectSlot: string | null = null;
-  /** In game tab: the map view (your look on a live map) or today's list.
-   * List by default; the choice is remembered on this device. */
-  @state() private mapView = localStorage.getItem(MAP_VIEW_KEY) === "map";
-  /** The part lit up on the map and in the slot strip (map view). */
+  /** The effect slot the Effects category is on. */
+  @state() private openEffectSlot = EFFECT_SLOTS[0];
+  /** The part lit up on the map and in the slot strip. */
   @state() private mapHover: string | null = null;
   private mapLookLoaded = false;
   @state() private mapLookFailed = false;
   /** Looks from before each change made here, newest last, for Undo. */
   @state() private undoLooks: CosmeticLoadout[] = [];
-  /** The unowned item in the preview-and-buy dialog. */
-  @state() private buying: ResolvedCosmetic | null = null;
-  /** The dialog's item has been bought: it offers Equip now. */
-  @state() private buyingBought = false;
   /** Bumped when shown prices change (a sale ended, a fresh catalogue), so
-   * tiles and the buy dialog re-read them. */
+   * the tiles re-read them. */
   @state() private priceEpoch = 0;
   private saleEndTimer: ReturnType<typeof setTimeout> | null = null;
   /** When the catalogue shown was fetched. */
@@ -269,9 +220,6 @@ export class InventoryModal extends BaseModal {
     // one's until that one's arrives.
     this.userMeResponse = false;
     this.ownershipState = "loading";
-    // The buy dialog was the old session's, and so was what it bought.
-    this.buying = null;
-    this.buyingBought = false;
     if (this.cardGuard !== null) {
       this.cardGuard.resolve(false);
       this.cardGuard = null;
@@ -308,7 +256,6 @@ export class InventoryModal extends BaseModal {
     this.setCatalogue(cosmetics);
     this.catalogFetchedAt = Date.now();
     this.priceEpoch++;
-    this.closeBuyIfGone();
   };
 
   connectedCallback() {
@@ -457,7 +404,6 @@ export class InventoryModal extends BaseModal {
     } finally {
       if (loadId === this.inventoryLoadId) {
         this.isLoading = false;
-        this.resumePendingEquip();
         this.updateFromSettings();
       }
     }
@@ -493,36 +439,10 @@ export class InventoryModal extends BaseModal {
       this.inventoryLoadId++;
       this.ownershipLoadId++;
       this.userMeResponse = userMeResponse;
-      this.resumePendingEquip();
       this.updateFromSettings();
       return;
     }
     await this.loadInventory(userMeResponse);
-  }
-
-  /**
-   * After a purchase: the item being bought (remembered across the page
-   * reload a purchase does) gets the Equip now offer once it shows as owned.
-   */
-  private resumePendingEquip(): void {
-    // Only while open: a closed Inventory is still mounted (prefetched), and
-    // a dialog there would take over Tab and Escape on whatever page shows.
-    // onOpen tries again.
-    if (!this.isModalOpen) return;
-    if (this.ownershipState !== "loaded" || this.userMeResponse === false) {
-      return;
-    }
-    if (this.cosmetics === null) return;
-    const key = peekPendingEquip(this.userMeResponse.player.publicId);
-    if (key === null) return;
-    const owned = this.resolvedItems().find(
-      (item) => item.key === key && item.relationship === "owned",
-    );
-    // Not owned yet: the purchase may still be landing. Keep the record.
-    if (owned === undefined) return;
-    clearPendingEquip();
-    this.buying = owned;
-    this.buyingBought = true;
   }
 
   private includedInSearch(name: string): boolean {
@@ -630,56 +550,6 @@ export class InventoryModal extends BaseModal {
         (item) => this.effectSlotFor(item) === slot,
       ) ?? null
     );
-  }
-
-  private loadoutEntries(): InventoryLoadoutEntry[] {
-    const effects = this.equippedEffects();
-    return [
-      ...this.lookSlots().map(({ category, label, item }) => ({
-        category,
-        label,
-        items: item ? [item] : [],
-        summary: item ? cosmeticDisplayName(item) : "",
-      })),
-      {
-        category: "effects",
-        label: translateText("store.effects"),
-        items: effects,
-        summary: translateText("inventory.showing_effects", {
-          count: effects.length,
-        }),
-      },
-    ];
-  }
-
-  private lookSlots(): YourLookSlot[] {
-    return [
-      {
-        category: "skins",
-        label: translateText("inventory.slot_skin"),
-        item:
-          this.equippedSkin() ??
-          this.resolvedItems().find((item) => item.key === "pattern:default") ??
-          null,
-      },
-      {
-        category: "flags",
-        label: translateText("inventory.slot_flag"),
-        item: this.equippedFlag(),
-      },
-      {
-        category: "crowns",
-        label: translateText("inventory.slot_crown"),
-        item: this.equippedCrown(),
-      },
-    ];
-  }
-
-  private lookEffects(): YourLookEffect[] {
-    return EFFECT_SLOTS.map((slot) => ({
-      slot,
-      item: this.equippedEffectIn(slot),
-    }));
   }
 
   /** Slot buttons read as a numbered row, so keep them in slot order. */
@@ -824,23 +694,6 @@ export class InventoryModal extends BaseModal {
     }
   }
 
-  /** The filter the grids use. The map view shows only what you own (its
-   * Store tile is the one way to shopping), whatever List was left on. */
-  private get activeFilter(): OwnershipFilter {
-    return this.mapView ? "owned" : this.filter;
-  }
-
-  private matchesFilter(state: ItemState): boolean {
-    switch (this.activeFilter) {
-      case "owned":
-        return state === "equipped" || state === "owned";
-      case "notOwned":
-        return state === "forSale" || state === "earned";
-      case "all":
-        return true;
-    }
-  }
-
   private matchesSearch(item: ResolvedCosmetic): boolean {
     if (this.search === "") return true;
     if (item.cosmetic === null) return false;
@@ -856,7 +709,7 @@ export class InventoryModal extends BaseModal {
     );
   }
 
-  /** The tiles of one grid, filtered, searched and sorted. */
+  /** The tiles of one grid: what's owned, searched and sorted. */
   private gridEntries(category: GridCategory | { slot: string }): GridEntry[] {
     const equippedKey =
       typeof category === "object"
@@ -868,14 +721,11 @@ export class InventoryModal extends BaseModal {
       if (state !== null) states.set(item, state);
     }
     const visible = [...states.keys()].filter(
-      (item) =>
-        this.matchesFilter(states.get(item)!) && this.matchesSearch(item),
+      (item) => item.relationship === "owned" && this.matchesSearch(item),
     );
-    // Colour variants share one tile, apart from owned and unowned ones.
-    const owned = visible.filter((item) => item.relationship === "owned");
-    const unowned = visible.filter((item) => item.relationship !== "owned");
-    const entries: GridEntry[] = [owned, unowned].flatMap((group) =>
-      groupCosmeticVariants(group).map((variants) => {
+    // Colour variants share one tile.
+    const entries: GridEntry[] = groupCosmeticVariants(visible).map(
+      (variants) => {
         const equipped = variants.find((item) => item.key === equippedKey);
         const resolved = equipped ?? variants[0];
         return {
@@ -884,10 +734,10 @@ export class InventoryModal extends BaseModal {
           state: equipped ? "equipped" : states.get(resolved)!,
           free: false,
         };
-      }),
+      },
     );
     entries.sort(compareTiles);
-    if (category === "flags" && this.activeFilter !== "notOwned") {
+    if (category === "flags") {
       // Country flags are free for everyone, signed in or not; they follow
       // the catalogue's flags.
       for (const flag of this.countryFlagTiles) {
@@ -928,7 +778,7 @@ export class InventoryModal extends BaseModal {
       .activeVariantKey=${entry.resolved.key}
       .state=${entry.state}
       .free=${entry.free}
-      .ownedOnly=${this.mapView}
+      .ownedOnly=${true}
       .footerAction=${
         entry.resolved.type === "pattern" && entry.resolved.cosmetic !== null
           ? html`<colour-set-offer-badge
@@ -938,14 +788,8 @@ export class InventoryModal extends BaseModal {
             ></colour-set-offer-badge>`
           : null
       }
-      .onActivate=${(item: ResolvedCosmetic) =>
-        this.activate(item, entry.state, slot)}
-      .onVariantActivate=${(item: ResolvedCosmetic) =>
-        this.activate(
-          item,
-          entry.state === "equipped" ? "owned" : entry.state,
-          slot,
-        )}
+      .onActivate=${(item: ResolvedCosmetic) => this.equip(item, slot)}
+      .onVariantActivate=${(item: ResolvedCosmetic) => this.equip(item, slot)}
     ></inventory-item-tile>`;
   }
 
@@ -982,7 +826,7 @@ export class InventoryModal extends BaseModal {
     entries: readonly GridEntry[],
     ownsAny: boolean,
   ): TemplateResult | typeof nothing {
-    if (this.activeFilter === "owned" && !ownsAny && this.search === "") {
+    if (!ownsAny && this.search === "") {
       if (category === "skins") {
         return html`<div
           data-inventory-empty="nothing"
@@ -1001,21 +845,7 @@ export class InventoryModal extends BaseModal {
         <p class="text-sm text-white/70">
           ${translateText(`inventory.empty_owned_${category}`)}
         </p>
-        <div class="flex flex-wrap justify-center gap-2">
-          ${
-            this.mapView
-              ? nothing
-              : html`<button
-                  type="button"
-                  data-inventory-show-all
-                  class="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-500"
-                  @click=${() => this.setFilter("all")}
-                >
-                  ${translateText(`inventory.show_all_${category}`)}
-                </button>`
-          }
-          ${this.renderBrowseStore()}
-        </div>
+        ${this.renderBrowseStore()}
       </div>`;
     }
     if (entries.length > 0) return nothing;
@@ -1024,11 +854,7 @@ export class InventoryModal extends BaseModal {
       class="flex flex-col items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-6 text-center"
     >
       <p class="text-sm text-white/70">
-        ${translateText(
-          this.search !== ""
-            ? "inventory.no_search_results"
-            : "inventory.empty_not_owned",
-        )}
+        ${translateText("inventory.no_search_results")}
       </p>
       ${this.renderBrowseStore()}
     </div>`;
@@ -1040,10 +866,9 @@ export class InventoryModal extends BaseModal {
   ): TemplateResult {
     const entries = this.gridEntries(target);
     const slot = typeof target === "object" ? target.slot : undefined;
-    const pageKey = `${this.search}|${this.activeFilter}`;
     const page = this.pages.page(
       `inventory-${slot ?? category}`,
-      pageKey,
+      this.search,
       entries,
     );
     return html`
@@ -1055,12 +880,7 @@ export class InventoryModal extends BaseModal {
       )}
       <div
         data-inventory-grid=${slot ?? category}
-        class="grid grid-cols-2 gap-3 pt-3 ${
-          // Beside the map the column is narrow: two tiles a row, always.
-          this.mapView
-            ? ""
-            : "sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]"
-        }"
+        class="grid grid-cols-2 gap-3 pt-3"
       >
         ${page.items.map((entry) => this.renderTile(entry, slot))} ${page.more}
         ${
@@ -1071,66 +891,10 @@ export class InventoryModal extends BaseModal {
     `;
   }
 
-  private renderFilters(): TemplateResult | typeof nothing {
-    // The map view shows only what you own; the Store tile ends each grid.
-    if (this.mapView) return nothing;
-    const filters: Array<[OwnershipFilter, string]> = [
-      ["owned", "inventory.filter_owned"],
-      ["all", "inventory.filter_all"],
-      ["notOwned", "inventory.filter_not_owned"],
-    ];
-    return html`<div
-      role="group"
-      aria-label=${translateText("inventory.filter_label")}
-      class="flex rounded-lg border border-white/10 bg-black/30 p-0.5"
-    >
-      ${filters.map(
-        ([key, label]) =>
-          html`<button
-            type="button"
-            data-inventory-filter=${key}
-            aria-pressed=${this.filter === key ? "true" : "false"}
-            class="min-h-11 rounded-md px-3 text-xs font-bold transition-colors ${
-              this.filter === key
-                ? "bg-blue-600/80 text-white"
-                : "text-white/70 hover:text-white"
-            }"
-            @click=${() => this.setFilter(key)}
-          >
-            ${translateText(label)}
-          </button>`,
-      )}
-    </div>`;
-  }
-
-  private renderSearch(): TemplateResult {
-    return html`<input
-      data-inventory-search
-      type="search"
-      class="order-last min-h-11 w-full min-w-0 basis-full rounded-lg border border-white/10 bg-black/40 px-3 text-sm text-white placeholder-white/40 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-      placeholder=${translateText("inventory.search_owned")}
-      aria-label=${translateText("inventory.search_owned")}
-      .value=${this.search}
-      @input=${this.handleSearch}
-      @change=${this.handleSearch}
-    />`;
-  }
-
-  private renderUseDefault(
-    isDefault: boolean,
-    onUse: () => void,
-  ): TemplateResult {
-    return html`<button
-      type="button"
-      data-inventory-use-default
-      ?disabled=${isDefault}
-      class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-      @click=${onUse}
-    >
-      ${translateText("inventory.use_default")}
-    </button>`;
-  }
-
+  /**
+   * A slot's items: one header row (name, count, search, Use default), then
+   * the grid. The map already says what's equipped.
+   */
   private renderCategory(category: GridCategory): TemplateResult {
     const equipped =
       category === "skins"
@@ -1138,52 +902,8 @@ export class InventoryModal extends BaseModal {
         : category === "flags"
           ? this.equippedFlag()
           : this.equippedCrown();
-    if (this.mapView) return this.renderMapCategory(category, equipped);
     return html`<div class="flex flex-col">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-lg font-black uppercase tracking-wider text-white">
-          ${translateText(
-            category === "skins" ? "store.patterns" : `store.${category}`,
-          )}
-        </h2>
-        <span data-inventory-owned-count class="text-sm text-white/50"
-          >${translateText("inventory.owned_count", {
-            count: this.ownedCount(category),
-          })}</span
-        >
-        ${
-          equipped
-            ? html`<span
-                data-inventory-equipped-chip
-                class="flex items-center gap-1 text-xs font-semibold text-sky-300"
-                ><span aria-hidden="true">✓</span>${translateText(
-                  "inventory.item_equipped",
-                  { name: cosmeticSelectionLabel(equipped) },
-                )}</span
-              >`
-            : nothing
-        }
-      </div>
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        ${this.renderFilters()} ${this.renderSearch()}
-        ${this.renderUseDefault(equipped === null, () =>
-          this.useDefault(category),
-        )}
-      </div>
-      ${this.renderGrid(category, category)}
-    </div>`;
-  }
-
-  /**
-   * A slot's items in the map view: one header row (name, count, search,
-   * Use default), then the grid. The map already says what's equipped.
-   */
-  private renderMapCategory(
-    category: GridCategory,
-    equipped: ResolvedCosmetic | null,
-  ): TemplateResult {
-    return html`<div class="flex flex-col">
-      ${this.renderMapHeader(
+      ${this.renderItemsHeader(
         translateText(
           category === "skins" ? "store.patterns" : `store.${category}`,
         ),
@@ -1195,7 +915,7 @@ export class InventoryModal extends BaseModal {
     </div>`;
   }
 
-  private renderMapHeader(
+  private renderItemsHeader(
     title: string,
     count: number,
     isDefault: boolean,
@@ -1213,7 +933,7 @@ export class InventoryModal extends BaseModal {
           type="button"
           data-inventory-use-default
           ?disabled=${isDefault}
-          class="ml-auto text-xs font-semibold text-white/60 underline-offset-2 hover:text-white hover:underline disabled:cursor-default disabled:text-white/25 disabled:no-underline"
+          class="ml-auto min-h-11 text-xs font-semibold text-white/60 md:min-h-0 underline-offset-2 hover:text-white hover:underline disabled:cursor-default disabled:text-white/25 disabled:no-underline"
           @click=${onUseDefault}
         >
           ${translateText("inventory.use_default")}
@@ -1222,7 +942,7 @@ export class InventoryModal extends BaseModal {
       <input
         data-inventory-search
         type="search"
-        class="min-h-9 w-full min-w-0 rounded-md border border-white/10 bg-black/40 px-3 text-sm text-white placeholder-white/40 focus:border-white/30 focus:outline-none"
+        class="min-h-11 w-full min-w-0 rounded-md border border-white/10 bg-black/40 md:min-h-9 px-3 text-sm text-white placeholder-white/40 focus:border-white/30 focus:outline-none"
         placeholder=${translateText("inventory.search_owned")}
         aria-label=${translateText("inventory.search_owned")}
         .value=${this.search}
@@ -1232,68 +952,11 @@ export class InventoryModal extends BaseModal {
     </div>`;
   }
 
-  private effectRows(): EffectRow[] {
-    return EFFECT_SLOTS.map((slot) => ({
-      slot,
-      item: this.equippedEffectIn(slot),
-      ownedCount: this.ownedCount({ slot }),
-    }));
-  }
-
-  private renderEffects(): TemplateResult {
-    return html`<div class="flex flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-lg font-black uppercase tracking-wider text-white">
-          ${translateText("store.effects")}
-        </h2>
-        <span class="text-sm text-white/50"
-          >${translateText("inventory.effects_heading", {
-            count: EFFECT_SLOTS.length,
-          })}</span
-        >
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        ${this.renderFilters()} ${this.renderSearch()}
-      </div>
-      <inventory-effect-list
-        .rows=${this.effectRows()}
-        .openSlot=${this.openEffectSlot}
-        .onToggle=${(slot: string) => {
-          this.openEffectSlot = this.openEffectSlot === slot ? null : slot;
-        }}
-        .renderGrid=${(slot: string) => html`
-          <div class="flex justify-end pt-1">
-            ${this.renderUseDefault(this.equippedEffectIn(slot) === null, () =>
-              this.useDefaultEffect(slot),
-            )}
-          </div>
-          ${this.renderGrid("effects", { slot })}
-        `}
-      ></inventory-effect-list>
-    </div>`;
-  }
-
   // Every catalogue the Inventory takes goes to the card editor too, so its
-  // background (and the thumbnail read from it) never names one that's gone.
+  // background never names one that's gone.
   private setCatalogue(cosmetics: Cosmetics | null): void {
     this.cosmetics = cosmetics;
     this.cardEditor.useCatalogue(cosmetics);
-  }
-
-  private cardThumbnail(): string | null {
-    if (this.userMeResponse === false) return null;
-    const player = this.userMeResponse.player;
-    if (!ownsPlayerCard(player.flares ?? [])) return null;
-    // What the Player card tab last saved, else what the profile says.
-    const background = this.cardEditor.isSeededWith(this.userMeResponse)
-      ? this.cardEditor.saved.background
-      : effectiveCardBackground(
-          player.card?.background,
-          player.flares ?? [],
-          (name) => this.cosmetics?.cardBackgrounds?.[name] !== undefined,
-        );
-    if (!background) return null;
-    return this.cosmetics?.cardBackgrounds?.[background]?.url ?? null;
   }
 
   private renderTopTabs(): TemplateResult {
@@ -1362,22 +1025,6 @@ export class InventoryModal extends BaseModal {
       </div>
       ${this.renderCardGuard()}
       ${
-        this.buying && this.isModalOpen
-          ? html`<inventory-buy-dialog
-              .resolved=${this.currentBuying()}
-              .bought=${this.buyingBought}
-              .priceEpoch=${this.priceEpoch}
-              .onPurchase=${(method: "hard" | "soft", shownAmount?: number) =>
-                this.purchase(this.currentBuying()!, method, shownAmount)}
-              .onEquip=${() => this.equipBought()}
-              .onPreview=${() => {
-                this.previewingCosmetic = this.buying;
-              }}
-              .onClose=${() => this.closeBuy()}
-            ></inventory-buy-dialog>`
-          : nothing
-      }
-      ${
         this.previewingCosmetic
           ? html`<cosmetic-preview-modal
               .resolved=${this.previewingCosmetic}
@@ -1394,17 +1041,14 @@ export class InventoryModal extends BaseModal {
     return html`<div
       data-inventory-state="loading"
       aria-busy="true"
-      class="grid gap-4 p-3 md:grid-cols-[14rem_minmax(0,1fr)]"
+      class="grid gap-4 p-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
     >
       <span class="sr-only">${translateText("inventory.loading")}</span>
       <div
-        data-inventory-skeleton="loadout"
-        class="h-28 animate-pulse rounded-xl bg-white/5 md:h-96"
+        data-inventory-skeleton="map"
+        class="h-[22rem] animate-pulse rounded-xl bg-white/5 md:h-[24rem]"
       ></div>
-      <div
-        data-inventory-skeleton="grid"
-        class="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]"
-      >
+      <div data-inventory-skeleton="grid" class="grid grid-cols-2 gap-3">
         ${Array.from(
           { length: 6 },
           () =>
@@ -1473,80 +1117,10 @@ export class InventoryModal extends BaseModal {
     const category = (
       IN_GAME_TABS.includes(tab as InventoryCategory) ? tab : "skins"
     ) as InventoryCategory;
-    const loadout = this.renderLoadoutArea();
-    if (this.mapView) return this.renderMapView(category, loadout);
-    return html`
-      ${this.ownershipState === "guest" ? this.renderSignIn() : nothing}
-      <div class="flex justify-end px-3 pt-3">${this.renderViewToggle()}</div>
-      <div class="md:hidden">
-        <inventory-loadout-bar
-          .entries=${this.loadoutEntries()}
-          .activeCategory=${category}
-          .onCategorySelect=${(selected: InventoryCategory) =>
-            this.setActiveTab(selected)}
-        ></inventory-loadout-bar>
-        <div class="px-3 pb-2">${loadout}</div>
-      </div>
-      <div
-        class="grid gap-4 p-3 md:grid-cols-[14rem_minmax(0,1fr)] md:items-start"
-      >
-        <div class="hidden md:block md:border-r md:border-white/10 md:pr-4">
-          <inventory-your-look
-            .slots=${this.lookSlots()}
-            .effects=${this.lookEffects()}
-            .activeCategory=${category}
-            .loadout=${loadout}
-            .cardThumbnail=${this.cardThumbnail()}
-            .onSelect=${(selected: InventoryCategory) =>
-              this.setActiveTab(selected)}
-            .onOpenCard=${() => this.setActiveTab(CARD_TAB)}
-          ></inventory-your-look>
-        </div>
-        <div class="min-w-0">
-          <inventory-boosters
-            .boosters=${
-              this.userMeResponse === false
-                ? undefined
-                : this.userMeResponse.player.xpBoosters
-            }
-          ></inventory-boosters>
-          ${
-            category === "effects"
-              ? this.renderEffects()
-              : this.renderCategory(category)
-          }
-        </div>
-      </div>
-    `;
+    return this.renderMapView(category, this.renderLoadoutArea());
   }
 
-  // ---- Map view ------------------------------------------------------------
-
-  private renderViewToggle(): TemplateResult {
-    const option = (map: boolean, label: string) =>
-      html`<button
-        type="button"
-        data-inventory-view=${map ? "map" : "list"}
-        aria-pressed=${this.mapView === map ? "true" : "false"}
-        class="min-h-9 rounded-md px-3 text-xs font-bold ${
-          this.mapView === map
-            ? "bg-blue-700 text-white"
-            : "text-white/70 hover:text-white"
-        }"
-        @click=${() => {
-          this.mapView = map;
-          localStorage.setItem(MAP_VIEW_KEY, map ? "map" : "list");
-        }}
-      >
-        ${label}
-      </button>`;
-    return html`<div
-      class="flex gap-1 rounded-lg border border-white/10 bg-white/5 p-1"
-    >
-      ${option(true, translateText("inventory.view_map"))}
-      ${option(false, translateText("inventory.view_list"))}
-    </div>`;
-  }
+  // ---- The map --------------------------------------------------------------
 
   private mapEquipped(): MapLookEquipped {
     const effects: Record<string, ResolvedCosmetic | null> = {};
@@ -1668,13 +1242,19 @@ export class InventoryModal extends BaseModal {
     return html`
       ${this.ownershipState === "guest" ? this.renderSignIn() : nothing}
       <div class="flex flex-col gap-3 p-3">
+        <inventory-boosters
+          class="empty:hidden"
+          .boosters=${
+            this.userMeResponse === false
+              ? undefined
+              : this.userMeResponse.player.xpBoosters
+          }
+        ></inventory-boosters>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs font-medium text-white/60"
             >${translateText("inventory.map_hint")}</span
           >
-          <span class="ml-auto flex items-center gap-2">
-            ${this.renderUndo()} ${this.renderViewToggle()}
-          </span>
+          <span class="ml-auto">${this.renderUndo()}</span>
         </div>
         <div
           class="grid gap-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] md:items-start"
@@ -1721,11 +1301,9 @@ export class InventoryModal extends BaseModal {
           </div>
           <div data-map-items class="min-w-0 scroll-mt-3">
             ${
-              effectSlot !== null
-                ? this.renderMapEffect(effectSlot)
-                : category === "effects"
-                  ? this.renderEffects()
-                  : this.renderCategory(category)
+              category === "effects"
+                ? this.renderEffect(this.openEffectSlot)
+                : this.renderCategory(category)
             }
           </div>
         </div>
@@ -1756,7 +1334,7 @@ export class InventoryModal extends BaseModal {
         data-map-slot=${key}
         aria-pressed=${active ? "true" : "false"}
         title=${offMap ? translateText("inventory.map_not_on_map") : ""}
-        class="flex min-w-0 flex-col rounded-md border px-2 py-1 text-left transition-colors ${offMap ? "border-dashed" : ""} ${
+        class="flex min-h-11 min-w-0 flex-col rounded-md border px-2 py-1 text-left transition-colors ${offMap ? "border-dashed" : ""} ${
           active
             ? "border-sky-400 bg-white/10 ring-1 ring-sky-400"
             : this.mapHover === key
@@ -1827,7 +1405,7 @@ export class InventoryModal extends BaseModal {
       type="button"
       data-inventory-undo
       ?disabled=${count === 0}
-      class="flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold ${
+      class="flex min-h-11 items-center gap-1.5 md:min-h-9 rounded-lg border px-3 text-xs font-bold ${
         count === 0
           ? "cursor-default border-white/5 text-white/30"
           : "border-white/20 text-white hover:bg-white/10"
@@ -1853,10 +1431,10 @@ export class InventoryModal extends BaseModal {
     </button>`;
   }
 
-  /** Map view: the picker for one effect slot, the part clicked on the map. */
-  private renderMapEffect(slot: string): TemplateResult {
+  /** The picker for one effect slot, the part clicked on the map. */
+  private renderEffect(slot: string): TemplateResult {
     return html`<div class="flex flex-col">
-      ${this.renderMapHeader(
+      ${this.renderItemsHeader(
         translateText(`inventory.effect_slot.${slot}`),
         this.ownedCount({ slot }),
         this.equippedEffectIn(slot) === null,
@@ -1877,7 +1455,6 @@ export class InventoryModal extends BaseModal {
   }
 
   protected async onOpen(): Promise<void> {
-    this.filter = "owned";
     if (
       this.ownershipState === "loading" ||
       (this.cosmetics === null && !this.loadFailed)
@@ -1885,7 +1462,6 @@ export class InventoryModal extends BaseModal {
       await this.loadInventory();
       return;
     }
-    this.resumePendingEquip();
     this.updateFromSettings();
     // Prices change when a sale starts or ends: like the Store, refetch a
     // catalogue more than a minute old, or one still carrying an ended sale.
@@ -1913,7 +1489,6 @@ export class InventoryModal extends BaseModal {
     this.setCatalogue(fresh);
     this.catalogFetchedAt = Date.now();
     this.priceEpoch++;
-    this.closeBuyIfGone();
   }
 
   private salePromotions(): PricedItem[] {
@@ -1948,8 +1523,8 @@ export class InventoryModal extends BaseModal {
   }
 
   /**
-   * At the soonest sale end, re-render (tiles and the buy dialog switch to
-   * list prices then) and refetch the catalogue for whatever runs next.
+   * At the soonest sale end, re-render (tiles switch to list prices
+   * then) and refetch the catalogue for whatever runs next.
    * Rescheduled on every render; cleared on close.
    */
   private scheduleSaleEnd(): void {
@@ -1992,9 +1567,7 @@ export class InventoryModal extends BaseModal {
     this.clearStatus();
     this.search = "";
     this.previewingCosmetic = null;
-    this.buying = null;
-    this.buyingBought = false;
-    this.openEffectSlot = null;
+    this.openEffectSlot = EFFECT_SLOTS[0];
     this.undoLooks = [];
     this.pages.reset();
   }
@@ -2006,10 +1579,6 @@ export class InventoryModal extends BaseModal {
     if (IN_GAME_TABS.includes(key as InventoryCategory)) {
       this.lastInGameTab = key as InventoryCategory;
     }
-  }
-
-  private setFilter(filter: OwnershipFilter) {
-    this.filter = filter;
   }
 
   /** The Store's cosmetics; `"card"` for its Card tab, or an item key
@@ -2166,24 +1735,6 @@ export class InventoryModal extends BaseModal {
 
   // ---- Actions -----------------------------------------------------------
 
-  /** A tile was clicked: equip what's owned; preview and buy the rest. */
-  private activate(
-    resolved: ResolvedCosmetic,
-    state: ItemState,
-    slot?: string,
-  ) {
-    if (state === "equipped" || state === "owned") {
-      this.equip(resolved, slot);
-      return;
-    }
-    if (this.ownershipState === "guest" || this.userMeResponse === false) {
-      window.showPage?.("page-account");
-      return;
-    }
-    this.buying = resolved;
-    this.buyingBought = false;
-  }
-
   /** The look now, named for the active loadout (`""` for none), so Undo
    * can put both back. */
   private lookNow(): CosmeticLoadout {
@@ -2281,87 +1832,6 @@ export class InventoryModal extends BaseModal {
       this.userSettings.setSelectedEffectName(slot, undefined),
     );
     this.updateFromSettings();
-  }
-
-  /**
-   * Buys the dialog's item through the Store's purchase flow. The item is
-   * remembered first: a successful purchase reloads the page, and the
-   * Inventory offers Equip now when it comes back (resumePendingEquip).
-   */
-  private async purchase(
-    resolved: ResolvedCosmetic,
-    method: "hard" | "soft",
-    shownAmount?: number,
-  ): Promise<PurchaseResult> {
-    const remembered =
-      this.userMeResponse !== false
-        ? rememberPendingEquip(
-            this.userMeResponse.player.publicId,
-            resolved.key,
-          )
-        : null;
-    try {
-      // With the price the confirm box showed: the server refuses (409) to
-      // charge more than that.
-      return await purchaseCosmetic(
-        resolved,
-        method,
-        { kind: "inventory", subTab: inventoryCategoryOf(resolved) },
-        shownAmount,
-      );
-    } finally {
-      // No reload means no purchase (failed, cancelled or thrown): forget
-      // the item, or a later purchase of it elsewhere (the Store) would
-      // bring back this Equip now. Only this purchase's record: one
-      // started since (even of the same item) may have written over it.
-      if (!purchaseReloading() && remembered !== null) {
-        clearPendingEquip(remembered);
-      }
-    }
-  }
-
-  private async equipBought() {
-    const item = this.buying;
-    this.closeBuy();
-    if (item === null) return;
-    this.equip(item);
-    // Equipping re-sorts the grid equipped-first, and its tiles aren't
-    // keyed, so the tile the closing dialog gave focus back to may now show
-    // another item: move focus to the one just equipped.
-    await this.updateComplete;
-    [...this.querySelectorAll<InventoryItemTile>("inventory-item-tile")]
-      .find(
-        (tile) =>
-          tile.resolved.key === item.key ||
-          tile.variants.some((variant) => variant.key === item.key),
-      )
-      ?.querySelector<HTMLElement>("[data-tile-main]")
-      ?.focus();
-  }
-
-  /** The dialog's item from the catalogue now shown: a refetch may have
-   * changed its price or sale. */
-  private currentBuying(): ResolvedCosmetic | null {
-    const key = this.buying?.key;
-    if (key === undefined) return null;
-    return this.resolvedItems().find((item) => item.key === key) ?? this.buying;
-  }
-
-  private closeBuy() {
-    this.buying = null;
-    this.buyingBought = false;
-  }
-
-  /** An open buy popup re-prices from the catalogue now shown
-   * (currentBuying); one whose item that catalogue no longer has closes, as
-   * the Store's bundle dialog does, rather than selling from the old one.
-   * Not once bought: Equip now is still on offer. */
-  private closeBuyIfGone() {
-    const key = this.buying?.key;
-    if (key === undefined || this.buyingBought) return;
-    if (!this.resolvedItems().some((item) => item.key === key)) {
-      this.closeBuy();
-    }
   }
 
   /**
