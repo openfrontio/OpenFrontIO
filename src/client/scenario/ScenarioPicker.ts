@@ -96,15 +96,31 @@ export function latestVersion(
 }
 
 /**
- * The scenarios the player subscribes to on the Steam Workshop, as our API
- * has them: its name and latest version (for the thumbnail), never the
- * Workshop item's. One the API no longer has (deleted, taken down) is left
- * out. A lookup that failed is left out too, unless nothing resolved: then
- * the list is "request_failed", so the player gets a Retry rather than being
- * told they subscribe to nothing.
+ * What a version plays as: a map when that is all it is, else a scenario
+ * (a bundle that is both plays as a scenario; one from before kinds, as a
+ * scenario).
  */
-export async function subscribedWorkshopScenarios(
+export function versionKind(
+  version: ScenarioDetail["versions"][number],
+): "scenario" | "map" {
+  const kinds = version.kinds ?? [];
+  return kinds.includes("map") && !kinds.includes("scenario")
+    ? "map"
+    : "scenario";
+}
+
+/**
+ * The scenarios or maps (`kind`, by what their latest version plays as) the
+ * player subscribes to on the Steam Workshop, as our API has them: its name
+ * and latest version (for the thumbnail), never the Workshop item's. One the
+ * API no longer has (deleted, taken down) is left out. A lookup that failed
+ * is left out too, unless nothing of `kind` resolved: then the list is
+ * "request_failed", so the player gets a Retry rather than being told they
+ * subscribe to nothing.
+ */
+export async function subscribedWorkshopItems(
   workshop: DesktopWorkshopBridge,
+  kind: "scenario" | "map",
 ): Promise<
   | { id: string; name: string; description: string; version: number }[]
   | "request_failed"
@@ -113,25 +129,26 @@ export async function subscribedWorkshopScenarios(
   try {
     subscribed = await workshop.subscribedScenarios();
   } catch (err) {
-    console.warn("subscribedWorkshopScenarios: the shell failed", err);
+    console.warn("subscribedWorkshopItems: the shell failed", err);
     return "request_failed";
   }
   const ids = new Set(subscribed.map((s) => s.scenarioId));
   const details = await Promise.all(
     [...ids].map((id) => getPublishedScenario(id)),
   );
-  const found = details.flatMap((d) =>
-    typeof d === "string"
-      ? []
-      : [
-          {
-            id: d.id,
-            name: d.name,
-            description: d.description,
-            version: latestVersion(d).version,
-          },
-        ],
-  );
+  const found = details.flatMap((d) => {
+    if (typeof d === "string") return [];
+    const latest = latestVersion(d);
+    if (versionKind(latest) !== kind) return [];
+    return [
+      {
+        id: d.id,
+        name: d.name,
+        description: d.description,
+        version: latest.version,
+      },
+    ];
+  });
   const failed = details.some(
     (d) => typeof d === "string" && d !== "not_found",
   );

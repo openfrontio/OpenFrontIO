@@ -21,6 +21,7 @@ import {
   latestVersion,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
+  versionKind,
 } from "./ScenarioPicker";
 import {
   createScenario,
@@ -330,13 +331,9 @@ export class ScenarioBrowserModal extends BaseModal {
         // A newer version may have been published since the list loaded.
         const latest = latestVersion(d);
         shownCard = { ...card, version: latest.version };
-        const kinds = latest.kinds ?? [];
         // A scenario's map plays too, but the scenario is what it was made
         // as.
-        kind =
-          kinds.includes("map") && !kinds.includes("scenario")
-            ? "map"
-            : "scenario";
+        kind = versionKind(latest);
       }
       this.detail = { card: shownCard, kind, info: d };
     });

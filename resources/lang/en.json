@@ -1117,7 +1117,8 @@
     "downloading": "Downloading the map…",
     "lobby_label": "Custom map",
     "start_failed": "Couldn't start the custom map.",
-    "tab": "Custom"
+    "tab": "Custom",
+    "workshop_empty": "No subscribed Workshop maps to show."
   },
   "desktop_gate": {
     "back_to_game": "Back to Game",
