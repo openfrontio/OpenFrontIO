@@ -100,6 +100,38 @@ describe("nav-account-menu scenario editor '!'", () => {
     expect(editorItem()!.querySelector("[data-new-mark]")).toBeNull();
   });
 
+  it("clears when another tab opens the editor", async () => {
+    await mount(true);
+    localStorage.setItem("scenario-editor-seen", "1");
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "scenario-editor-seen" }),
+    );
+    await el.updateComplete;
+    expect(trigger().querySelector("[data-new-mark]")).toBeNull();
+  });
+
+  it("counts as seen for the rest of the page when storage won't keep it", async () => {
+    // A fresh module: what it remembers for the page outlives a test.
+    vi.resetModules();
+    const route = await import("../../src/client/scenario/ScenarioEditorRoute");
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+    const seen = vi.fn();
+    document.addEventListener(route.SCENARIO_EDITOR_SEEN, seen);
+    try {
+      expect(route.scenarioEditorSeen()).toBe(false);
+      route.markScenarioEditorSeen();
+      expect(seen).toHaveBeenCalledOnce();
+      expect(route.scenarioEditorSeen()).toBe(true);
+    } finally {
+      setItem.mockRestore();
+      document.removeEventListener(route.SCENARIO_EDITOR_SEEN, seen);
+    }
+  });
+
   it("isn't shown to a player the editor isn't offered to", async () => {
     await mount(false);
     expect(trigger().querySelector("[data-new-mark]")).toBeNull();

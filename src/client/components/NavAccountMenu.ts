@@ -25,6 +25,7 @@ import {
 } from "../ProvisionalProgress";
 import {
   canOpenScenarioEditor,
+  isScenarioEditorSeenChange,
   SCENARIO_EDITOR_SEEN,
   scenarioEditorSeen,
 } from "../scenario/ScenarioEditorRoute";
@@ -142,7 +143,11 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
+    // Opened here (the event) or in another tab (storage), or while this
+    // menu was detached.
+    this.editorSeen = scenarioEditorSeen();
     document.addEventListener(SCENARIO_EDITOR_SEEN, this.handleEditorSeen);
+    window.addEventListener("storage", this.handleStorage);
     document.addEventListener("click", this.handleDocumentClick);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("showPage", this.closeMenu);
@@ -174,6 +179,7 @@ export class NavAccountMenu extends LitElement {
       this.handleProvisionalChanged,
     );
     document.removeEventListener(SCENARIO_EDITOR_SEEN, this.handleEditorSeen);
+    window.removeEventListener("storage", this.handleStorage);
     document.removeEventListener("click", this.handleDocumentClick);
     window.removeEventListener("keydown", this.handleKeyDown);
     window.removeEventListener("showPage", this.closeMenu);
@@ -319,6 +325,12 @@ export class NavAccountMenu extends LitElement {
 
   private handleEditorSeen = () => {
     this.editorSeen = true;
+  };
+
+  private handleStorage = (event: StorageEvent) => {
+    if (isScenarioEditorSeenChange(event)) {
+      this.editorSeen = scenarioEditorSeen();
+    }
   };
 
   private handleUserMeResponse = (
