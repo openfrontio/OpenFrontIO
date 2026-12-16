@@ -19,6 +19,7 @@ import {
 } from "../../../src/client/scenario/ScenarioDocument";
 import {
   copySelection,
+  inShape,
   rectBetween,
 } from "../../../src/client/scenario/SelectionCopy";
 
@@ -144,6 +145,42 @@ describe("rectBetween", () => {
   });
 });
 
+describe("inShape", () => {
+  test("is the whole box for a rectangle, and the oval in it for an oval", () => {
+    const box = { x: 10, y: 20, width: 10, height: 6 };
+    const rows = (shape: "rectangle" | "oval") =>
+      [...Array(8).keys()].map((y) =>
+        [...Array(12).keys()]
+          .map((x) => (inShape(box, shape, x + 9, y + 19) ? "#" : "."))
+          .join(""),
+      );
+    expect(rows("rectangle")).toEqual([
+      "............",
+      ".##########.",
+      ".##########.",
+      ".##########.",
+      ".##########.",
+      ".##########.",
+      ".##########.",
+      "............",
+    ]);
+    expect(rows("oval")).toEqual([
+      "............",
+      "...######...",
+      "..########..",
+      ".##########.",
+      ".##########.",
+      "..########..",
+      "...######...",
+      "............",
+    ]);
+    // One tile is its own oval.
+    expect(inShape({ x: 3, y: 3, width: 1, height: 1 }, "oval", 3, 3)).toBe(
+      true,
+    );
+  });
+});
+
 describe("copySelection", () => {
   test("copies the terrain, and the original stays", () => {
     const { doc, editor } = islands();
@@ -247,5 +284,121 @@ describe("copySelection", () => {
       copySelection(editor, { x: 20, y: 20, width: 5, height: 10 }, 5, 0),
     ).toBe(false);
     expect(doc).toEqual(before);
+  });
+
+  test("copies only the oval of an oval selection", () => {
+    const { doc, editor } = islands();
+    copySelection(editor, { x: 20, y: 20, width: 10, height: 10 }, 40, 0, {
+      shape: "oval",
+    });
+    expect(doc.terrain[tile(65, 25)]).toBe(land(5));
+    expect(doc.terrain[tile(60, 25)]).toBe(land(5));
+    // The box's corners are outside the oval.
+    expect(doc.terrain[tile(60, 20)]).toBe(WATER);
+    expect(doc.terrain[tile(69, 29)]).toBe(WATER);
+  });
+});
+
+describe("copySelection, moving", () => {
+  test("leaves water where the selection was", () => {
+    const { doc, editor } = islands();
+    const before = copy(doc);
+    expect(copySelection(editor, BOX, 40, 0, { move: true })).toBe(true);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const moved = x >= 60 && x < 70 && y >= 20 && y < 30;
+        const emptied = x >= 15 && x < 35 && y >= 15 && y < 35;
+        const expected = moved
+          ? land(5)
+          : emptied
+            ? WATER
+            : before.terrain[tile(x, y)];
+        expect(doc.terrain[tile(x, y)]).toBe(expected);
+      }
+    }
+    // The island turned to water, and lost what was on it.
+    expect(doc.owners[tile(25, 25)]).toBe(0);
+    expect(doc.structures).toEqual([
+      { type: UnitType.City, tile: tile(6, 16), nation: "BBBBBBBB", level: 1 },
+    ]);
+  });
+
+  test("keeps what lands on its own place, when the move overlaps it", () => {
+    const { doc, editor } = islands();
+    const row = rect(0, 50, 10, 1);
+    editor.apply({
+      type: "set_terrain",
+      tiles: row,
+      terrain: row.map((_, i) => land(i)),
+    });
+    editor.commit();
+    copySelection(editor, { x: 0, y: 50, width: 10, height: 1 }, 3, 0, {
+      move: true,
+    });
+    const got = rect(0, 50, 13, 1).map((t) => doc.terrain[t]);
+    expect(got).toEqual([
+      WATER,
+      WATER,
+      WATER,
+      ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(land),
+    ]);
+  });
+
+  test("moves only the oval, and leaves the corners", () => {
+    const { doc, editor } = islands();
+    copySelection(editor, { x: 20, y: 20, width: 10, height: 10 }, 40, 0, {
+      shape: "oval",
+      move: true,
+    });
+    expect(doc.terrain[tile(65, 25)]).toBe(land(5));
+    expect(doc.terrain[tile(25, 25)]).toBe(WATER);
+    expect(doc.terrain[tile(20, 20)]).toBe(land(5));
+    expect(doc.terrain[tile(29, 29)]).toBe(land(5));
+    expect(doc.terrain[tile(60, 20)]).toBe(WATER);
+  });
+
+  test("empties what came from past the map's edge, as nothing lands there", () => {
+    const { doc, editor } = islands();
+    const oval = { x: 20, y: 20, width: 10, height: 10 };
+    const opts = { shape: "oval", move: true } as const;
+    // Half the oval lands off the map; the selection follows it, unclipped.
+    copySelection(editor, oval, -25, 0, opts);
+    const moved = { ...oval, x: -5 };
+    for (let y = 20; y < 30; y++) {
+      for (let x = 0; x < 5; x++) {
+        expect(doc.terrain[tile(x, y)]).toBe(
+          inShape(moved, "oval", x, y) ? land(5) : WATER,
+        );
+      }
+    }
+    // Three tiles right: the first three columns' sources are off the map.
+    copySelection(editor, moved, 3, 0, opts);
+    const back = { ...moved, x: -2 };
+    for (let y = 20; y < 30; y++) {
+      for (let x = 0; x < 8; x++) {
+        const landed = inShape(back, "oval", x, y) && x - 3 >= 0;
+        const fromOnMap = inShape(moved, "oval", x - 3, y) && x - 3 >= 0;
+        expect(doc.terrain[tile(x, y)]).toBe(
+          landed && fromOnMap ? land(5) : WATER,
+        );
+      }
+    }
+  });
+
+  test("empties the source even when the move lands off the map", () => {
+    const { doc, editor } = islands();
+    expect(copySelection(editor, BOX, W, 0, { move: true })).toBe(true);
+    for (const t of rect(20, 20, 10, 10)) expect(doc.terrain[t]).toBe(WATER);
+  });
+
+  test("is one undo step", () => {
+    const { doc, editor } = islands();
+    const before = copy(doc);
+    copySelection(editor, BOX, -10, 3, { shape: "oval", move: true });
+    const after = copy(doc);
+    editor.undo();
+    expect(doc).toEqual(before);
+    editor.redo();
+    expect(doc).toEqual(after);
   });
 });

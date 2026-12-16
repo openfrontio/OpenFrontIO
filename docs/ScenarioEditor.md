@@ -482,21 +482,26 @@ map.
 
 ### Select and copy
 
-The Terrain tab's Select tool copies part of the map's terrain elsewhere, so
-an author can duplicate a coastline or an island without painting it again
-(`SelectionCopy.ts`). A drag draws a box of tiles, clipped to the map. A
-drag that starts inside the box copies its terrain (land, water, impassable
-and elevation) by whole tiles; the original stays. The box is outlined at
-the new place while dragging, nothing changes until the release, and the
-box then follows the copy. A click, Escape, another tool, the other tab,
-undo or redo clears it.
+The Terrain tab's Select tool copies or moves part of the map's terrain, so
+an author can duplicate or shift a coastline or an island without painting
+it again (`SelectionCopy.ts`). A drag draws a box of tiles, clipped to the
+map. The tool's options pick the shape, the whole box or the oval that fits
+in it (the tiles whose centre is in the oval), and whether a drag moves or
+copies; a change applies to the current selection. A drag that starts
+inside the shape copies its terrain (land, water, impassable and elevation)
+by whole tiles. A copy leaves the original; a move leaves water where the
+shape was and the copy didn't land. The shape is outlined at the new place
+while dragging, nothing changes until the release, and the selection then
+follows the copy, past the map's edge if the copy goes there, so an oval
+keeps its shape; only the part on the map is copied again. A click,
+Escape, another tool, the other tab, undo or redo clears it.
 
-A copy is one undo step, a single `set_terrain` of the tiles whose byte
-changes (`copySelection`). The source is read before anything is written,
-so a copy that overlaps its source is right. Territory, structures,
-warships and spawns are not copied and stay where they are: a tile the copy
-turns from land to water or back loses them, as under the terrain brush.
-What lands off the map is lost.
+A copy or move is one undo step, a single `set_terrain` of the tiles whose
+byte changes (`copySelection`). The source is read before anything is
+written, so a copy that overlaps its source is right. Territory,
+structures, warships and spawns are not copied and stay where they are: a
+tile that turns from land to water or back loses them, as under the
+terrain brush. What lands off the map is lost.
 
 ## Engine changes
 

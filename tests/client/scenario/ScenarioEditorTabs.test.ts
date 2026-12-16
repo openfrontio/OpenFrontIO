@@ -589,6 +589,60 @@ describe("the scenario editor's tabs", () => {
     expect(box().display).toBe("none");
   });
 
+  it("moves an oval selection, leaving water, with the tool's options", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const box = () =>
+      el.querySelector<HTMLElement>("#scenario-editor-selection")!.style;
+    const drag = (x0: number, y0: number, x1: number, y1: number) => {
+      editor.onPointerDown(pointer(x0, y0));
+      editor.onPointerMove(pointer(x1, y1));
+      editor.onPointerUp(pointer(x1, y1));
+      editor.placeSelection(canvas);
+    };
+    const on = (label: string) =>
+      button(el, label)!.getAttribute("aria-pressed") === "true";
+    await click(el, button(el, "scenario_editor.tool_select"));
+    expect(on("scenario_editor.select_rectangle")).toBe(true);
+    expect(on("scenario_editor.select_copy")).toBe(true);
+    await click(el, button(el, "scenario_editor.select_oval"));
+    await click(el, button(el, "scenario_editor.select_move"));
+    expect(on("scenario_editor.select_oval")).toBe(true);
+    expect(on("scenario_editor.select_rectangle")).toBe(false);
+    expect(on("scenario_editor.select_move")).toBe(true);
+    expect(text(el)).toContain("scenario_editor.select_hint_move");
+
+    // South's land at (60..69, 10..19), outlined as an oval.
+    drag(60.5, 10.5, 69.5, 19.5);
+    expect(box()).toMatchObject({ display: "block", borderRadius: "50%" });
+
+    // Its centre moves 55 rows down, and water stays where it was. The
+    // corners are outside the oval, so they stay.
+    drag(65.5, 15.5, 65.5, 70.5);
+    expect(doc.terrain[tile(65, 70)]).toBe(land(0));
+    expect(doc.terrain[tile(60, 65)]).toBe(WATER);
+    expect(doc.terrain[tile(65, 15)]).toBe(WATER);
+    expect(doc.terrain[tile(60, 10)]).toBe(land(0));
+
+    // Moved past the map's edge, it keeps its size, so the oval keeps its
+    // shape.
+    drag(65.5, 70.5, 100.5, 70.5);
+    expect(box()).toMatchObject({ left: "95px", width: "10px" });
+    expect(doc.terrain[tile(95, 70)]).toBe(land(0));
+    // Back from its part on the map: the part that went off is lost.
+    drag(97.5, 70.5, 62.5, 70.5);
+    expect(box()).toMatchObject({ left: "60px", width: "10px" });
+    expect(doc.terrain[tile(64, 70)]).toBe(land(0));
+    expect(doc.terrain[tile(65, 70)]).toBe(WATER);
+
+    // A press on a corner is outside the oval, so it draws a new box.
+    drag(60.5, 65.5, 70.5, 75.5);
+    expect(box()).toMatchObject({ left: "60px", top: "65px", width: "11px" });
+    expect(doc.terrain[tile(60, 65)]).toBe(WATER);
+  });
+
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
     expect(pressed(el)).toBe("scenario_editor.tool_brush");
