@@ -40,7 +40,7 @@ vi.mock("../../src/client/components/FeedbackPollCard", () => ({
 
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { NavAccountMenu } from "../../src/client/components/NavAccountMenu";
-import { markFeedbackAnswered } from "../../src/client/FeedbackPollApi";
+import { retireFeedbackRound } from "../../src/client/FeedbackPollApi";
 
 function userMe(subscribed = false, publicId = "p"): UserMeResponse {
   return {
@@ -189,7 +189,7 @@ describe("nav-account-menu feedback poll", () => {
     const me = withPoll({ round: { ...round, id: "8" } });
     await signIn(me);
     expect(dot()).not.toBeNull();
-    markFeedbackAnswered("p", "8");
+    retireFeedbackRound("p", "8");
     await el.updateComplete;
     expect(dot()).toBeNull();
   });

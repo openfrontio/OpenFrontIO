@@ -15,7 +15,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { hasLinkedIdentity } from "../AccountIdentity";
 import { logOut } from "../Auth";
-import { FEEDBACK_POLL_ANSWERED, openFeedbackPoll } from "../FeedbackPollApi";
+import { FEEDBACK_POLL_RETIRED, openFeedbackPoll } from "../FeedbackPollApi";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
 import {
@@ -139,8 +139,8 @@ export class NavAccountMenu extends LitElement {
       this.handleProvisionalChanged,
     );
     document.addEventListener(
-      FEEDBACK_POLL_ANSWERED,
-      this.handleFeedbackAnswered,
+      FEEDBACK_POLL_RETIRED,
+      this.handleFeedbackRetired,
     );
     document.addEventListener("click", this.handleDocumentClick);
     window.addEventListener("keydown", this.handleKeyDown);
@@ -173,8 +173,8 @@ export class NavAccountMenu extends LitElement {
       this.handleProvisionalChanged,
     );
     document.removeEventListener(
-      FEEDBACK_POLL_ANSWERED,
-      this.handleFeedbackAnswered,
+      FEEDBACK_POLL_RETIRED,
+      this.handleFeedbackRetired,
     );
     document.removeEventListener("click", this.handleDocumentClick);
     window.removeEventListener("keydown", this.handleKeyDown);
@@ -514,7 +514,7 @@ export class NavAccountMenu extends LitElement {
     return items;
   }
 
-  private handleFeedbackAnswered = () => this.requestUpdate();
+  private handleFeedbackRetired = () => this.requestUpdate();
 
   // The feedback round still to answer, also after "Not now" on the end
   // screen: the menu is where to come back to it.

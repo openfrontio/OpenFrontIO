@@ -36,11 +36,12 @@ import {
 } from "@openfront/engine-lib/game/DoomsdayClock";
 import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { EventBus } from "@openfront/shared/EventBus";
-import { html, LitElement, nothing } from "lit";
+import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import Countries from "resources/countries.json" with { type: "json" };
 import { ClientEnv } from "../ClientEnv";
+import "../components/OfIcon";
 import { desktopWorkshop, type DesktopWorkshopBridge } from "../DesktopShell";
 import "../hud/layers/PlayerInfoOverlay";
 import type { PlayerInfoOverlay } from "../hud/layers/PlayerInfoOverlay";
@@ -97,6 +98,7 @@ import {
   type ScenarioDocument,
   type ScenarioNation,
   scenarioTeams,
+  type TerrainKind,
   WATER,
 } from "./ScenarioDocument";
 import { scenarioEditorHash } from "./ScenarioEditorRoute";
@@ -125,9 +127,24 @@ import {
   scenarioGameStart,
 } from "./ScenarioStart";
 import {
+  circleAround,
+  clipRect,
+  copySelection,
+  inShape,
+  readTerrain,
+  rectBetween,
+  type SelectionShape,
+  snapTurn,
+  type TerrainSnapshot,
+  type TileRect,
+  turnCircle,
+} from "./SelectionCopy";
+import {
   type BrushStroke,
   TerrainStroke,
+  terrainFill,
   TerritoryStroke,
+  territoryFill,
 } from "./TerrainBrush";
 import { unitClick, type UnitPick, type UnitProblem } from "./UnitTool";
 import { publishToWorkshop } from "./WorkshopPublish";
@@ -136,11 +153,14 @@ const WHEEL_ZOOM = 1.0015;
 const MAX_BRUSH_RADIUS = 50;
 /** How far, in CSS px, a finger moves before its touch is a stroke. */
 const TOUCH_SLOP = 8;
+/** How far, in CSS px, the circle's turn handle sits outside it. */
+const HANDLE_GAP = 16;
+/** How near, in CSS px, a press grabs the turn handle. */
+const HANDLE_REACH = 14;
 
 // Each tab's Nations tool: the spawn tool adds the map's nations and places
 // their spawns, and the territory brush paints the scenario's.
-type Tool = "terrain" | "territory" | "units" | "spawn";
-type TerrainKind = "water" | "land" | "impassable";
+type Tool = "terrain" | "select" | "territory" | "units" | "spawn";
 type NationFields = Omit<Extract<Edit, { type: "set_nation" }>, "type" | "id">;
 type MapNationFields = Partial<Pick<MapNation, "name" | "flag">>;
 
@@ -152,7 +172,7 @@ export type EditorTab = "terrain" | "scenario";
 
 /** Each tab's tools, in the order the tools panel lists them. */
 export const TAB_TOOLS: Record<EditorTab, readonly Tool[]> = {
-  terrain: ["terrain", "spawn"],
+  terrain: ["terrain", "select", "spawn"],
   scenario: ["territory", "units"],
 };
 
@@ -203,11 +223,58 @@ const UNIT_REACH = 10;
 const MAX_STRUCTURE_LEVEL = 100;
 
 const TOOL_NAMES: Record<Tool, string> = {
-  terrain: "scenario_editor.tool_terrain",
+  terrain: "scenario_editor.tool_brush",
+  select: "scenario_editor.tool_select",
   territory: "scenario_editor.tool_nations",
   units: "scenario_editor.tool_units",
   spawn: "scenario_editor.tool_nations",
 };
+
+/** The key that picks each tool. Each tab's Nations shares one. */
+const TOOL_KEYS: Record<Tool, string> = {
+  terrain: "b",
+  select: "m",
+  territory: "n",
+  units: "u",
+  spawn: "n",
+};
+
+const icon = (paths: TemplateResult) =>
+  html`<svg
+    viewBox="0 0 24 24"
+    class="size-5"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    ${paths}
+  </svg>`;
+
+const NATIONS_ICON = icon(
+  svg`<path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" />`,
+);
+
+const TOOL_ICONS: Record<Tool, TemplateResult> = {
+  terrain: icon(
+    svg`<path d="M18 3l3 3-9 9-3-3z" /><path d="M9 12c-3 0-5 2-5 5 0 1-1 2-2 2 2 2 7 2 9-1 1-1 1-3 1-3" />`,
+  ),
+  select: icon(
+    svg`<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2" />`,
+  ),
+  territory: NATIONS_ICON,
+  units: html`<of-icon name="warship" size="20"></of-icon>`,
+  spawn: NATIONS_ICON,
+};
+
+const UNDO_ICON = icon(
+  svg`<path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 010 10h-3" />`,
+);
+const REDO_ICON = icon(
+  svg`<path d="M15 14l5-5-5-5" /><path d="M20 9H9a5 5 0 000 10h3" />`,
+);
 
 const UNIT_NAMES: Record<UnitPick, string> = {
   [UnitType.City]: "unit_type.city",
@@ -292,10 +359,20 @@ export class ScenarioEditor extends LitElement {
   @state() private doc: ScenarioDocument | null = null;
   @state() private tab: EditorTab = "terrain";
   @state() private tool: Tool = "terrain";
+  /** Whether the picked tool's options show beside the tool column. */
+  @state() private toolOptionsOpen = true;
   @state() private terrainKind: TerrainKind = "land";
   @state() private elevation = 0;
+  /** The select tool's shape, and whether a drag moves or copies. */
+  @state() private selectShape: SelectionShape = "rectangle";
+  @state() private selectMove = false;
   /** In tiles; 0 paints one tile. */
   @state() private brushRadius = 2;
+  /**
+   * The brush and the territory brush fill instead: a click paints the
+   * connected area under it.
+   */
+  @state() private fill = false;
   @state() private unitType: UnitPick = UnitType.City;
   @state() private structureLevel = 1;
   /** Why the units tool's last click placed nothing. */
@@ -327,6 +404,10 @@ export class ScenarioEditor extends LitElement {
   @state() private publishing = false;
   /** The version this session last published. */
   @state() private publishedVersion: number | null = null;
+  /** A version was ever published, so the API keeps the scenario's name. */
+  @state() private published = false;
+  /** The name the API keeps for a published scenario, once known. */
+  private keptName: string | null = null;
   /** Whether publishing also publishes to the Steam Workshop (desktop only). */
   @state() private alsoWorkshop = true;
   /** What the next version published plays as: at least one of them. */
@@ -340,6 +421,10 @@ export class ScenarioEditor extends LitElement {
   @state() private renaming: string | null = null;
 
   @query("#scenario-editor-brush") private brushPreview!: HTMLElement | null;
+  @query("#scenario-editor-selection")
+  private selectionBox!: HTMLElement | null;
+  @query("#scenario-editor-turn")
+  private turnHandleEl!: HTMLElement | null;
   @query("#scenario-editor-spawns") private spawnLayer!: HTMLElement | null;
 
   private editor: DocumentEditor | null = null;
@@ -364,8 +449,8 @@ export class ScenarioEditor extends LitElement {
     confirmed: boolean;
   } | null = null;
   /**
-   * The units tool's press, which places or removes on release unless
-   * it moved (a drag pans) or a second finger came (a pinch).
+   * The units tool's press, or a fill's, which acts on release unless it
+   * moved (a drag pans) or a second finger came (a pinch).
    */
   private pendingClick: {
     pointerId: number;
@@ -374,6 +459,55 @@ export class ScenarioEditor extends LitElement {
   } | null = null;
   /** Where the pointer is over the map, in CSS px; null when off it. */
   private hover: { x: number; y: number } | null = null;
+  /**
+   * The select tool's box, which may reach past the map's edge after a
+   * copy; null when nothing is selected.
+   */
+  private selection: TileRect | null = null;
+  /**
+   * The select tool's drag: drawing a box, or dragging the selection to copy
+   * its terrain (`move`). Nothing changes until it lifts; a press that
+   * doesn't move past the slop is a click, which clears the selection.
+   */
+  private selectDrag: {
+    pointerId: number;
+    move: boolean;
+    /** Where it is, in CSS px, and where it started. */
+    x: number;
+    y: number;
+    startX: number;
+    startY: number;
+    /** The tiles under where it started and where it is. */
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    confirmed: boolean;
+  } | null = null;
+  /**
+   * The circle's turn since it was drawn or moved: the terrain it held
+   * then, how far it has turned, how far of that is applied, and the
+   * editor's revision after its last turn. Each turn starts again from
+   * `base`, so turning twice is as sharp as turning once. Stale once the
+   * selection changes or anything else edits.
+   */
+  private turn: {
+    box: TileRect;
+    base: TerrainSnapshot;
+    angle: number;
+    applied: number;
+    revision: number;
+  } | null = null;
+  /**
+   * Dragging the circle's handle: where it is, in CSS px, the handle's
+   * bearing from the centre when pressed, and the turn then. The frame
+   * loop applies the turn as it goes; the release ends the undo step.
+   */
+  private turnDrag: {
+    pointerId: number;
+    x: number;
+    y: number;
+    from: number;
+    angle: number;
+  } | null = null;
   /** The spawn markers, and the editor and revision they were listed at. */
   private spawnList: {
     editor: DocumentEditor;
@@ -444,6 +578,7 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.setDraft(id);
+      void this.lookUpPublished(id);
       const session = this.startSession(doc);
       if (loaded === null) this.saveDraft();
       await session;
@@ -469,12 +604,53 @@ export class ScenarioEditor extends LitElement {
     return { ...doc, meta: { ...doc.meta, description: scenario.description } };
   }
 
+  /**
+   * If a version of the draft was ever published, keeps the name the API
+   * has for it (keepName).
+   */
+  private async lookUpPublished(id: string): Promise<void> {
+    const mine = await listMyScenarios();
+    if (typeof mine === "string" || this.draftId !== id) return;
+    const scenario = mine.find((s) => s.id === id);
+    if (scenario !== undefined && scenario.latestVersion !== null) {
+      this.keepName(scenario.name);
+    }
+  }
+
+  /**
+   * A published scenario keeps its name: the document takes it back, and
+   * undo stops renaming, so saves go through again. Other edits stay.
+   */
+  private keepName(name: string): void {
+    this.published = true;
+    this.keptName = name;
+    const doc = this.editor?.doc ?? this.sessionDoc;
+    if (doc === null) return;
+    const renamed = doc.meta.name !== name;
+    if (this.editor !== null) this.editor.keepName(name);
+    else doc.meta.name = name;
+    if (renamed) this.saveDraft();
+    this.requestUpdate();
+  }
+
   private setDraft(id: string): void {
     this.draftId = id;
     this.saver = new ScenarioSaver(
       id,
       () => this.editor?.doc ?? this.sessionDoc,
-      () => this.requestUpdate(),
+      () => {
+        // Published since the lookup, or the lookup failed: the API says so,
+        // and has the name to keep.
+        const doc = this.editor?.doc ?? this.sessionDoc;
+        if (
+          this.saver?.error === "published" &&
+          doc?.meta.name !== this.keptName
+        ) {
+          this.published = true;
+          void this.lookUpPublished(id);
+        }
+        this.requestUpdate();
+      },
     );
     history.replaceState(
       history.state,
@@ -499,8 +675,9 @@ export class ScenarioEditor extends LitElement {
     if (doc === null || id === null || this.starting) return;
     if (!isScenarioSize(this.width, this.height)) return;
     if (this.width === doc.width && this.height === doc.height) return;
-    // A stroke still open goes into the resized document.
+    // A stroke or turn still open goes into the resized document.
     this.endStroke();
+    this.endTurn();
     this.status = "loading";
     try {
       const resized = resizeScenarioDocument(doc, this.width, this.height);
@@ -519,10 +696,12 @@ export class ScenarioEditor extends LitElement {
     // While a test play starts, its export reads the document (testPlay).
     if (editor === null || this.status !== "ready" || this.starting) return;
     // Mid-stroke, undo would split the stroke in two.
-    if (this.stroke !== null) return;
+    if (this.stroke !== null || this.turnDrag !== null) return;
     if (redo ? !editor.canRedo() : !editor.canUndo()) return;
     if (redo) editor.redo();
     else editor.undo();
+    // The selection's box no longer holds what it did.
+    this.clearSelection();
     this.settingsRemoved = null;
     this.saveDraft();
     this.requestUpdate();
@@ -539,18 +718,19 @@ export class ScenarioEditor extends LitElement {
     return this.doc?.nations.find((n) => n.id === this.nationId) ?? null;
   }
 
-  /** Applies an edit as an undo step of its own, and saves. */
-  private applyEdit(edit: Edit): void {
+  /** Applies an edit, or edits, as an undo step of its own, and saves. */
+  private applyEdit(edit: Edit | Edit[]): void {
     const editor = this.editor;
     // While a test play starts, its export reads the document: an edit then
     // could, say, make the nation being played unplayable.
     if (editor === null || this.status !== "ready" || this.starting) return;
-    // A stroke still open ends first, as its own step.
+    // A stroke or turn still open ends first, as its own step.
     this.endStroke();
+    this.endTurn();
     // Undo would now take back this edit, not the settings change the note
     // describes. setSetting sets the note again after its own edit.
     this.settingsRemoved = null;
-    editor.apply(edit);
+    for (const e of [edit].flat()) editor.apply(e);
     editor.commit();
     this.saveDraft();
     this.requestUpdate();
@@ -625,6 +805,15 @@ export class ScenarioEditor extends LitElement {
       this.spawnProblem = false;
       return;
     }
+    if (
+      (this.selection !== null ||
+        this.selectDrag !== null ||
+        this.turnDrag !== null) &&
+      e.key === "Escape"
+    ) {
+      this.clearSelection();
+      return;
+    }
     const t = e.target;
     // A text field keeps its keys, undo included. Other controls (a select,
     // a checkbox, a slider) keep only the brackets, so undo still works
@@ -641,6 +830,15 @@ export class ScenarioEditor extends LitElement {
     if (!e.metaKey && (e.key === "[" || e.key === "]")) {
       if (control) return;
       this.setBrushRadius(this.brushRadius + (e.key === "]" ? 1 : -1));
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Holding a key toggles the options once.
+      if (control || e.repeat) return;
+      const tool = TAB_TOOLS[this.tab].find(
+        (t) => TOOL_KEYS[t] === e.key.toLowerCase(),
+      );
+      if (tool !== undefined && !this.starting) this.pickTool(tool);
       return;
     }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -666,6 +864,27 @@ export class ScenarioEditor extends LitElement {
     if (this.playMenu) this.settingsOpen = false;
   }
 
+  // ---- Tools ----
+
+  /**
+   * Picks `tool` and shows its options. Picking the picked one again hides
+   * them, and keeps the tool.
+   */
+  private pickTool(tool: Tool): void {
+    if (tool === this.tool) {
+      this.toolOptionsOpen = !this.toolOptionsOpen;
+      return;
+    }
+    this.tool = tool;
+    this.toolOptionsOpen = true;
+    // A stroke or a press from the old tool ends with it: a key can pick a
+    // tool mid-drag.
+    this.endStroke();
+    this.pendingClick = null;
+    this.placingSpawn = false;
+    this.clearSelection();
+  }
+
   // ---- Tabs ----
 
   private setTab(tab: EditorTab): void {
@@ -673,16 +892,16 @@ export class ScenarioEditor extends LitElement {
     // A stroke or a press from the old tab's tool ends with it.
     this.endStroke();
     this.pendingClick = null;
+    this.clearSelection();
     this.tab = tab;
     this.tool = toolOnTab(this.tool, tab);
     this.unitProblem = null;
     this.spawnProblem = false;
     this.placingSpawn = false;
-    // The settings and the play menu's nations are a scenario's.
-    if (tab === "terrain") {
-      this.settingsOpen = false;
-      this.playMenu = false;
-    }
+    // Each tab's settings are its own, and the play menu's nations are a
+    // scenario's.
+    this.settingsOpen = false;
+    if (tab === "terrain") this.playMenu = false;
     this.showScenarioPasses();
   }
 
@@ -776,8 +995,9 @@ export class ScenarioEditor extends LitElement {
       );
       return;
     }
-    // A stroke still open may take away the last land.
+    // A stroke or turn still open may take away the last land.
     this.endStroke();
+    this.endTurn();
     if (!doc.terrain.some(isOwnable)) {
       void showInGameAlert(translateText("scenario_editor.play_map_no_land"));
       return;
@@ -808,6 +1028,7 @@ export class ScenarioEditor extends LitElement {
     }
     if (this.status !== "ready" || this.starting) return;
     this.endStroke();
+    this.endTurn();
     this.playMenu = false;
     this.starting = true;
     try {
@@ -871,6 +1092,10 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     if (this.status !== "ready" || this.starting) return;
+    // A stroke or turn still open may take a spawn's land: the checks see
+    // the map as it publishes.
+    this.endStroke();
+    this.endTurn();
     const kinds: BundleKind[] = [
       ...(this.publishScenario ? (["scenario"] as const) : []),
       ...(this.publishMap ? (["map"] as const) : []),
@@ -896,7 +1121,6 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     this.publishDialog = false;
-    this.endStroke();
     this.playMenu = false;
     this.starting = true;
     this.publishing = true;
@@ -942,6 +1166,7 @@ export class ScenarioEditor extends LitElement {
         return;
       }
       this.publishedVersion = published.version;
+      this.keepName(exported.meta.name);
       this.publishedToWorkshop = false;
       // The version is out either way; without its document it just can't
       // be remixed.
@@ -1180,7 +1405,9 @@ export class ScenarioEditor extends LitElement {
       session.rafId = requestAnimationFrame(loop);
       // At most one terrain edit a frame, however often the pointer moves.
       if (this.stroke?.confirmed) this.stroke.brush.flush();
+      if (this.turnDrag !== null) this.applyTurn();
       this.placeBrushPreview(canvas);
+      this.placeSelection(canvas);
       this.placeSpawnMarkers(canvas);
     };
     session.rafId = requestAnimationFrame(loop);
@@ -1215,6 +1442,7 @@ export class ScenarioEditor extends LitElement {
     // A stroke still open is dropped with the editor it paints through.
     this.stroke = null;
     this.pendingClick = null;
+    this.clearSelection();
     this.camera = null;
     this.gestures = null;
     // The overlay listens on the bus; a new one leaves the old listeners.
@@ -1225,9 +1453,12 @@ export class ScenarioEditor extends LitElement {
 
   // With a brush tool, the primary button or a single finger paints.
   // The other buttons and two fingers move the camera. With the units
-  // tool, a click places or removes and a drag pans. With the spawn tool, a
+  // tool, a click places or removes and a drag pans; with a brush set to
+  // fill, a click fills and a drag pans. With the spawn tool, a
   // click picks the map nation whose marker it's on, or after Set spawn puts
-  // the picked one's spawn there, and a drag pans.
+  // the picked one's spawn there, and a drag pans. With the select tool, a
+  // drag draws a box, a drag from inside the box moves what it holds, and a
+  // click clears it.
 
   private onPointerDown(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement;
@@ -1242,7 +1473,30 @@ export class ScenarioEditor extends LitElement {
       if (stroke.confirmed) this.endStroke();
       else this.stroke = null;
       this.gestures?.down(stroke.pointerId, stroke.x, stroke.y);
-    } else if (this.tool === "units" || this.tool === "spawn") {
+    } else if (this.selectDrag !== null) {
+      // A second finger: the two pinch, and the drag changes nothing.
+      const drag = this.selectDrag;
+      this.selectDrag = null;
+      this.gestures?.down(drag.pointerId, drag.x, drag.y);
+    } else if (this.turnDrag !== null) {
+      // A second finger: the two pinch, and the turn so far stays.
+      const drag = this.turnDrag;
+      this.endTurn();
+      this.gestures?.down(drag.pointerId, drag.x, drag.y);
+    } else if (this.tool === "select") {
+      if (
+        e.button === 0 &&
+        this.gestures?.active === false &&
+        (this.startTurn(e.pointerId, x, y, rect) ||
+          this.startSelectDrag(e.pointerId, x, y, rect))
+      ) {
+        return;
+      }
+    } else if (
+      this.tool === "units" ||
+      this.tool === "spawn" ||
+      this.filling()
+    ) {
       // A second finger makes the first one's press a pinch.
       this.pendingClick =
         e.button === 0 && this.gestures?.active === false
@@ -1272,15 +1526,9 @@ export class ScenarioEditor extends LitElement {
       return false;
     }
     this.settingsRemoved = null;
-    const terrain =
-      this.terrainKind === "water"
-        ? WATER
-        : this.terrainKind === "land"
-          ? land(this.elevation)
-          : IMPASSABLE;
     const brush =
       this.tool === "terrain"
-        ? new TerrainStroke(editor, terrain, this.brushRadius)
+        ? new TerrainStroke(editor, this.pickedTerrain(), this.brushRadius)
         : new TerritoryStroke(
             editor,
             this.selectedNation()?.id ?? null,
@@ -1297,6 +1545,44 @@ export class ScenarioEditor extends LitElement {
     };
     this.paint(x, y, rect);
     return true;
+  }
+
+  /** The terrain byte the brush paints. */
+  private pickedTerrain(): number {
+    if (this.terrainKind === "water") return WATER;
+    return this.terrainKind === "land" ? land(this.elevation) : IMPASSABLE;
+  }
+
+  /** Whether a click with the picked tool fills. */
+  private filling(): boolean {
+    return this.fill && (this.tool === "terrain" || this.tool === "territory");
+  }
+
+  /**
+   * Fills the area under (x, y), with the brush's terrain or the territory
+   * brush's nation, as one undo step.
+   */
+  private fillAt(x: number, y: number, rect: DOMRect): void {
+    const doc = this.doc;
+    const tile = this.worldTile(x, y, rect);
+    if (
+      doc === null ||
+      tile === null ||
+      tile.x < 0 ||
+      tile.y < 0 ||
+      tile.x >= doc.width ||
+      tile.y >= doc.height
+    ) {
+      return;
+    }
+    const t = tile.y * doc.width + tile.x;
+    if (this.tool === "terrain") {
+      const edits = terrainFill(doc, t, this.pickedTerrain());
+      if (edits.length > 0) this.applyEdit(edits);
+      return;
+    }
+    const edit = territoryFill(doc, t, this.selectedNation()?.id ?? null);
+    if (edit !== null) this.applyEdit(edit);
   }
 
   /** Moves the stroke's brush to the tile under (x, y). */
@@ -1344,6 +1630,38 @@ export class ScenarioEditor extends LitElement {
       this.endStroke();
       this.gestures?.down(e.pointerId, this.hover.x, this.hover.y);
     }
+    const drag = this.selectDrag;
+    if (drag?.pointerId === e.pointerId) {
+      if ((e.buttons & 1) !== 0) {
+        this.dragSelection(this.hover.x, this.hover.y, rect);
+        return;
+      }
+      // As for a stroke: another button held moves the camera.
+      this.selectDrag = null;
+      this.gestures?.down(e.pointerId, this.hover.x, this.hover.y);
+    }
+    if (this.turnDrag?.pointerId === e.pointerId) {
+      if ((e.buttons & 1) !== 0) {
+        this.dragTurn(this.hover.x, this.hover.y, rect);
+        return;
+      }
+      this.endTurn();
+      this.gestures?.down(e.pointerId, this.hover.x, this.hover.y);
+    }
+    // Inside the selection, a drag moves it; on the handle, turns it.
+    const tile = this.worldTile(this.hover.x, this.hover.y, rect);
+    (e.currentTarget as HTMLElement).style.cursor = this.onHandle(
+      this.hover.x,
+      this.hover.y,
+      rect,
+    )
+      ? "grab"
+      : this.tool === "select" &&
+          this.selection !== null &&
+          tile !== null &&
+          inShape(this.selection, this.selectShape, tile.x, tile.y)
+        ? "move"
+        : "";
     const g = this.gestures;
     if (this.status === "ready" && g?.active === false) {
       this.hudBus.emit(new MouseMoveEvent(e.clientX, e.clientY));
@@ -1359,6 +1677,7 @@ export class ScenarioEditor extends LitElement {
 
   private onPointerCancel(e: PointerEvent): void {
     this.pendingClick = null;
+    if (this.selectDrag?.pointerId === e.pointerId) this.selectDrag = null;
     // A cancelled touch, as palm rejection sends, is not a lift: if it
     // hasn't painted yet, it paints nothing.
     if (this.stroke?.pointerId === e.pointerId && !this.stroke.confirmed) {
@@ -1369,6 +1688,8 @@ export class ScenarioEditor extends LitElement {
 
   private onPointerUp(e: PointerEvent): void {
     if (this.stroke?.pointerId === e.pointerId) this.endStroke();
+    if (this.selectDrag?.pointerId === e.pointerId) this.endSelectDrag();
+    if (this.turnDrag?.pointerId === e.pointerId) this.endTurn();
     const click = this.pendingClick;
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
@@ -1378,6 +1699,7 @@ export class ScenarioEditor extends LitElement {
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       if (this.tool === "units") this.clickUnit(x, y, rect);
+      else if (this.filling()) this.fillAt(x, y, rect);
       else if (this.placingNation() !== null) {
         this.placeSpawn(x, y, rect);
       } else {
@@ -1388,6 +1710,263 @@ export class ScenarioEditor extends LitElement {
     this.gestures?.up(e.pointerId);
     // A finger lifted leaves nothing to preview the brush under.
     if (e.pointerType !== "mouse") this.hover = null;
+  }
+
+  /** The tile under (x, y), on the map or off it; null with no camera. */
+  private worldTile(
+    x: number,
+    y: number,
+    rect: DOMRect,
+  ): { x: number; y: number } | null {
+    const camera = this.camera;
+    if (camera === null) return null;
+    const world = camera.worldAt(x, y, rect.width, rect.height);
+    return { x: Math.floor(world.x), y: Math.floor(world.y) };
+  }
+
+  /** The select tool's press: starts drawing a box, or moving the one there. */
+  private startSelectDrag(
+    pointerId: number,
+    x: number,
+    y: number,
+    rect: DOMRect,
+  ): boolean {
+    const tile = this.worldTile(x, y, rect);
+    if (this.editor === null || this.status !== "ready" || tile === null) {
+      return false;
+    }
+    const selection = this.selection;
+    this.selectDrag = {
+      pointerId,
+      move:
+        selection !== null &&
+        inShape(selection, this.selectShape, tile.x, tile.y),
+      x,
+      y,
+      startX: x,
+      startY: y,
+      from: tile,
+      to: tile,
+      confirmed: false,
+    };
+    return true;
+  }
+
+  private dragSelection(x: number, y: number, rect: DOMRect): void {
+    const drag = this.selectDrag;
+    const tile = this.worldTile(x, y, rect);
+    if (drag === null || tile === null) return;
+    drag.x = x;
+    drag.y = y;
+    drag.to = tile;
+    if (Math.hypot(x - drag.startX, y - drag.startY) > TOUCH_SLOP) {
+      drag.confirmed = true;
+    }
+  }
+
+  /**
+   * The select tool's release: a drawn box becomes the selection, a dragged
+   * one copies its terrain there as one undo step, and a click clears it.
+   */
+  private endSelectDrag(): void {
+    const drag = this.selectDrag;
+    const doc = this.doc;
+    this.selectDrag = null;
+    if (drag === null || doc === null) return;
+    const { from, to } = drag;
+    if (!drag.confirmed) {
+      this.clearSelection();
+    } else if (!drag.move) {
+      this.selection = this.drawnBox(from, to, doc);
+    } else if (this.selection !== null) {
+      this.copySelected(to.x - from.x, to.y - from.y);
+    }
+    this.requestUpdate();
+  }
+
+  /**
+   * Copies or moves the selection's terrain, and moves the selection onto
+   * the copy, part of it past the map's edge if the copy is.
+   */
+  private copySelected(dx: number, dy: number): void {
+    const editor = this.editor;
+    const selection = this.selection;
+    // As applyEdit: no edit while a test play starts.
+    if (
+      editor === null ||
+      selection === null ||
+      this.status !== "ready" ||
+      this.starting
+    ) {
+      return;
+    }
+    this.endStroke();
+    this.settingsRemoved = null;
+    const options = { shape: this.selectShape, move: this.selectMove };
+    if (copySelection(editor, selection, dx, dy, options)) this.saveDraft();
+    // Unclipped, so an oval past the map's edge keeps its shape; dropped
+    // once none of it is on the map.
+    const moved = { ...selection, x: selection.x + dx, y: selection.y + dy };
+    this.selection =
+      clipRect(moved, editor.doc.width, editor.doc.height) === null
+        ? null
+        : moved;
+  }
+
+  /**
+   * The box a drag from tile `from` to `to` draws: a box with those
+   * corners, clipped to the map, or for a circle the one centred on `from`
+   * reaching `to`, unclipped so it keeps its shape. Null if none is on the
+   * map.
+   */
+  private drawnBox(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    doc: ScenarioDocument,
+  ): TileRect | null {
+    if (this.selectShape !== "circle") {
+      return rectBetween(from.x, from.y, to.x, to.y, doc.width, doc.height);
+    }
+    const radius = Math.round(Math.hypot(to.x - from.x, to.y - from.y));
+    const box = circleAround(from.x, from.y, radius);
+    return clipRect(box, doc.width, doc.height) === null ? null : box;
+  }
+
+  /** A box isn't a circle, so picking Circle clears it. */
+  private pickCircle(): void {
+    if (this.selectShape !== "circle") this.clearSelection();
+    this.selectShape = "circle";
+  }
+
+  private clearSelection(): void {
+    this.endTurn();
+    this.selection = null;
+    this.selectDrag = null;
+    this.turn = null;
+  }
+
+  /** How far the circle has turned since it was drawn or moved. */
+  private turnAngle(): number {
+    const turn = this.turn;
+    const current =
+      turn !== null &&
+      turn.box === this.selection &&
+      (this.turnDrag !== null || turn.revision === this.editor?.revision);
+    return current ? turn.angle : 0;
+  }
+
+  /**
+   * The circle's turn handle and centre, in CSS px over a `w` x `h`
+   * canvas; null unless the select tool has a circle.
+   */
+  private turnHandle(
+    w: number,
+    h: number,
+  ): { x: number; y: number; cx: number; cy: number } | null {
+    const box = this.selection;
+    const camera = this.camera;
+    if (
+      box === null ||
+      camera === null ||
+      this.tool !== "select" ||
+      this.selectShape !== "circle"
+    ) {
+      return null;
+    }
+    const cx = (box.x + box.width / 2 - camera.x) * camera.zoom + w / 2;
+    const cy = (box.y + box.height / 2 - camera.y) * camera.zoom + h / 2;
+    const reach = (box.width / 2) * camera.zoom + HANDLE_GAP;
+    const a = (this.turnAngle() * Math.PI) / 180;
+    return { x: cx + reach * Math.sin(a), y: cy - reach * Math.cos(a), cx, cy };
+  }
+
+  private onHandle(x: number, y: number, rect: DOMRect): boolean {
+    const handle = this.turnHandle(rect.width, rect.height);
+    return (
+      handle !== null && Math.hypot(x - handle.x, y - handle.y) <= HANDLE_REACH
+    );
+  }
+
+  /** A press on the circle's handle: starts turning it. */
+  private startTurn(
+    pointerId: number,
+    x: number,
+    y: number,
+    rect: DOMRect,
+  ): boolean {
+    const editor = this.editor;
+    const box = this.selection;
+    const handle = this.turnHandle(rect.width, rect.height);
+    // As applyEdit: no edit while a test play starts.
+    if (
+      editor === null ||
+      box === null ||
+      handle === null ||
+      this.status !== "ready" ||
+      this.starting ||
+      !this.onHandle(x, y, rect)
+    ) {
+      return false;
+    }
+    const angle = this.turnAngle();
+    if (angle === 0) {
+      this.turn = {
+        box,
+        base: readTerrain(editor, box),
+        angle: 0,
+        applied: 0,
+        revision: editor.revision,
+      };
+    }
+    this.settingsRemoved = null;
+    this.turnDrag = {
+      pointerId,
+      x,
+      y,
+      from: bearing(x - handle.cx, y - handle.cy),
+      angle,
+    };
+    return true;
+  }
+
+  private dragTurn(x: number, y: number, rect: DOMRect): void {
+    const drag = this.turnDrag;
+    const turn = this.turn;
+    const handle = this.turnHandle(rect.width, rect.height);
+    if (drag === null || turn === null || handle === null) return;
+    drag.x = x;
+    drag.y = y;
+    const now = bearing(x - handle.cx, y - handle.cy);
+    turn.angle = snapTurn(drag.angle + now - drag.from);
+  }
+
+  /** Turns the circle's terrain as far as the handle has gone. */
+  private applyTurn(): void {
+    const editor = this.editor;
+    const turn = this.turn;
+    if (editor === null || turn === null || turn.applied === turn.angle) {
+      return;
+    }
+    // From where the drag started, so a tile the last frame turned to water
+    // gets back its owner, structures and spawn.
+    editor.revertOpen();
+    turnCircle(editor, turn.box, turn.base, turn.angle);
+    turn.applied = turn.angle;
+  }
+
+  /** The handle's release: the whole turn is one undo step. */
+  private endTurn(): void {
+    const drag = this.turnDrag;
+    const editor = this.editor;
+    const turn = this.turn;
+    this.turnDrag = null;
+    if (drag === null || editor === null || turn === null) return;
+    this.applyTurn();
+    editor.commit();
+    const changed = editor.revision !== turn.revision;
+    turn.revision = editor.revision;
+    if (changed) this.saveDraft();
+    this.requestUpdate();
   }
 
   /** The units tool's click at (x, y): places or removes a unit. */
@@ -1507,17 +2086,65 @@ export class ScenarioEditor extends LitElement {
     // The centre tile's centre, on screen; the disc reaches radius + 0.5.
     const cx = (Math.floor(world.x) + 0.5 - camera.x) * camera.zoom + w / 2;
     const cy = (Math.floor(world.y) + 0.5 - camera.y) * camera.zoom + h / 2;
-    // A stroke keeps the radius it started with. A unit or spawn takes a
-    // tile.
+    // A stroke keeps the radius it started with. A unit, a spawn or a fill
+    // takes a tile.
     const radius =
       this.stroke?.brush.radius ??
-      (this.tool === "units" || this.tool === "spawn" ? 0 : this.brushRadius);
+      (this.tool === "units" ||
+      this.tool === "spawn" ||
+      this.tool === "select" ||
+      this.filling()
+        ? 0
+        : this.brushRadius);
     const size = (2 * radius + 1) * camera.zoom;
     el.style.display = "block";
     el.style.left = `${cx - size / 2}px`;
     el.style.top = `${cy - size / 2}px`;
     el.style.width = `${size}px`;
     el.style.height = `${size}px`;
+  }
+
+  /**
+   * Outlines the selection, or the box being drawn, or where the selection
+   * is being dragged to.
+   */
+  private placeSelection(canvas: HTMLCanvasElement): void {
+    const el = this.selectionBox;
+    const camera = this.camera;
+    const doc = this.doc;
+    if (el === null) return;
+    const drag = this.selectDrag?.confirmed ? this.selectDrag : null;
+    let box: TileRect | null = this.selection;
+    if (drag !== null && doc !== null) {
+      const { from, to } = drag;
+      box = drag.move
+        ? box && { ...box, x: box.x + to.x - from.x, y: box.y + to.y - from.y }
+        : this.drawnBox(from, to, doc);
+    }
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    // The circle's handle, unless it's being moved or a new one drawn.
+    const knob = this.turnHandleEl;
+    const handle = drag === null ? this.turnHandle(w, h) : null;
+    if (knob !== null) {
+      knob.style.display = handle === null ? "none" : "block";
+      if (handle !== null) {
+        knob.style.left = `${handle.x}px`;
+        knob.style.top = `${handle.y}px`;
+        const label = `${this.turnAngle()}°`;
+        if (knob.textContent !== label) knob.textContent = label;
+      }
+    }
+    if (box === null || camera === null || this.tool !== "select") {
+      el.style.display = "none";
+      return;
+    }
+    el.style.display = "block";
+    el.style.left = `${(box.x - camera.x) * camera.zoom + w / 2}px`;
+    el.style.top = `${(box.y - camera.y) * camera.zoom + h / 2}px`;
+    el.style.width = `${box.width * camera.zoom}px`;
+    el.style.height = `${box.height * camera.zoom}px`;
+    el.style.borderRadius = this.selectShape === "rectangle" ? "" : "50%";
   }
 
   /**
@@ -1604,6 +2231,17 @@ export class ScenarioEditor extends LitElement {
                 <div
                   id="scenario-editor-brush"
                   class="pointer-events-none absolute hidden rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+                ></div>
+                <!-- The frame loop places it (placeSelection). -->
+                <div
+                  id="scenario-editor-selection"
+                  class="pointer-events-none absolute hidden border-2 border-dashed border-white/90 bg-white/10 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+                ></div>
+                <!-- A circle's turn handle, showing how far it has turned.
+                     The frame loop places it (placeSelection). -->
+                <div
+                  id="scenario-editor-turn"
+                  class="pointer-events-none absolute hidden -translate-x-1/2 -translate-y-1/2 rounded-full bg-white px-1.5 text-xs font-semibold text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
                 ></div>
                 ${this.tab === "terrain" ? this.renderSpawnMarkers() : nothing}
               `
@@ -1725,31 +2363,38 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The scenario's name, and a pencil that turns it into a text field. */
+  /**
+   * The scenario's name, and a pencil that turns it into a text field. A
+   * published scenario keeps its name, so it has no pencil.
+   */
   private renderName(name: string) {
     const typed = this.renaming;
     if (typed === null) {
       return html`<span class="flex items-center gap-1">
         <span class="font-semibold">${name}</span>
-        <button
-          class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
-          title=${translateText("scenario_editor.rename")}
-          aria-label=${translateText("scenario_editor.rename")}
-          data-rename
-          ?disabled=${this.status !== "ready" || this.starting}
-          @click=${() => void this.startRename()}
-        >
-          <svg
-            class="h-4 w-4"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path
-              d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
-            />
-          </svg>
-        </button>
+        ${
+          this.published
+            ? nothing
+            : html`<button
+                class="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-white disabled:opacity-50"
+                title=${translateText("scenario_editor.rename")}
+                aria-label=${translateText("scenario_editor.rename")}
+                data-rename
+                ?disabled=${this.status !== "ready" || this.starting}
+                @click=${() => void this.startRename()}
+              >
+                <svg
+                  class="h-4 w-4"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M13.6 2.6a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L7.3 16.5l-4.3 1 1-4.3L13.6 2.6Z"
+                  />
+                </svg>
+              </button>`
+        }
       </span>`;
     }
     const ok = isMapName(typed.trim());
@@ -1788,7 +2433,7 @@ export class ScenarioEditor extends LitElement {
   }
 
   private async startRename(): Promise<void> {
-    if (this.doc === null) return;
+    if (this.doc === null || this.published) return;
     this.renaming = this.doc.meta.name;
     await this.updateComplete;
     const input = this.querySelector<HTMLInputElement>("[data-rename-input]");
@@ -1807,7 +2452,8 @@ export class ScenarioEditor extends LitElement {
     const ok = isMapName(name);
     if (how === "enter" && !ok) return;
     this.renaming = null;
-    if (how === "cancel" || !ok || name === this.doc?.meta.name) return;
+    if (how === "cancel" || !ok || this.published) return;
+    if (name === this.doc?.meta.name) return;
     this.applyEdit({ type: "set_name", name });
   }
 
@@ -1844,17 +2490,17 @@ export class ScenarioEditor extends LitElement {
           )}
         </div>
         ${this.renderSaveState()}
-        ${
-          this.tab === "scenario"
-            ? html`<button
-                class=${button}
-                aria-expanded=${this.settingsOpen}
-                @click=${() => this.toggleSettings()}
-              >
-                ${translateText("scenario_editor.settings")}
-              </button>`
-            : nothing
-        }
+        <button
+          class=${button}
+          aria-expanded=${this.settingsOpen}
+          @click=${() => this.toggleSettings()}
+        >
+          ${translateText(
+            this.tab === "terrain"
+              ? "scenario_editor.map_size"
+              : "scenario_editor.settings",
+          )}
+        </button>
         <button
           class=${button}
           aria-expanded=${this.playMenu}
@@ -1896,7 +2542,13 @@ export class ScenarioEditor extends LitElement {
         </a>
       </div>
       ${this.playMenu ? this.renderPlayMenu() : nothing}
-      ${this.settingsOpen ? this.renderSettings() : nothing}
+      ${
+        !this.settingsOpen
+          ? nothing
+          : this.tab === "terrain"
+            ? this.renderMapSize()
+            : this.renderSettings()
+      }
     `;
   }
 
@@ -1929,6 +2581,7 @@ export class ScenarioEditor extends LitElement {
 
   private openPublishDialog(): void {
     this.endStroke();
+    this.endTurn();
     this.playMenu = false;
     this.settingsOpen = false;
     this.publishDialog = true;
@@ -2323,13 +2976,16 @@ export class ScenarioEditor extends LitElement {
   }
 
   /**
-   * The one panel, top right: the tab's tools as tabs, undo and redo, and
-   * the picked tool's options. Each tab's Nations tool lists its nations.
+   * The tab's tools as a column of icons, top left, with undo and redo
+   * below them, and the picked tool's options beside the column. Each tab's
+   * Nations tool lists its nations.
    */
   private renderTools() {
     const editor = this.editor!;
     const button =
       "rounded px-2 py-1 disabled:opacity-50 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500";
+    const iconButton =
+      "flex size-9 items-center justify-center rounded text-zinc-300 hover:bg-zinc-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-blue-600 aria-pressed:text-white aria-pressed:hover:bg-blue-500";
     const choice = <T>(value: T, current: T, label: string, pick: () => void) =>
       html`<button
         class="${button} flex-1"
@@ -2338,85 +2994,146 @@ export class ScenarioEditor extends LitElement {
       >
         ${translateText(label)}
       </button>`;
-    const tool = (t: Tool) =>
-      html`<button
-        class="flex-1 border-b-2 border-transparent px-2 py-1 font-semibold text-zinc-400 hover:text-zinc-100 aria-pressed:border-blue-500 aria-pressed:text-white"
+    const tool = (t: Tool) => {
+      const name = translateText(TOOL_NAMES[t]);
+      return html`<button
+        class=${iconButton}
         aria-pressed=${t === this.tool}
-        @click=${() => {
-          this.tool = t;
-          this.placingSpawn = false;
-        }}
+        title=${translateText("scenario_editor.tool_key", {
+          tool: name,
+          key: TOOL_KEYS[t].toUpperCase(),
+        })}
+        @click=${() => this.pickTool(t)}
       >
-        ${translateText(TOOL_NAMES[t])}
+        ${TOOL_ICONS[t]}<span class="sr-only">${name}</span>
       </button>`;
-    const kind = (k: TerrainKind, label: string) =>
-      choice(k, this.terrainKind, label, () => (this.terrainKind = k));
+    };
+    const history = (redo: boolean) => {
+      const name = translateText(
+        redo ? "scenario_editor.redo" : "scenario_editor.undo",
+      );
+      return html`<button
+        class=${iconButton}
+        title=${translateText("scenario_editor.tool_key", {
+          tool: name,
+          key: redo ? "Ctrl+Shift+Z" : "Ctrl+Z",
+        })}
+        ?disabled=${redo ? !editor.canRedo() : !editor.canUndo()}
+        @click=${() => this.undoOrRedo(redo)}
+      >
+        ${redo ? REDO_ICON : UNDO_ICON}<span class="sr-only">${name}</span>
+      </button>`;
+    };
     return html`
       <!-- Inert while a test play starts, whose export reads the document:
            applyEdit ignores edits then, and an input mustn't show one. -->
       <div
-        class="absolute top-14 right-2 flex max-h-[calc(100%-4.5rem)] w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
+        class="absolute top-14 left-2 flex items-start gap-2 text-sm ${this.starting ? "opacity-50" : ""}"
         ?inert=${this.starting}
       >
-        <div class="flex border-b border-zinc-700">
+        <div class="flex flex-col gap-1 rounded-lg bg-zinc-900/90 p-1">
           ${TAB_TOOLS[this.tab].map(tool)}
-        </div>
-        <div class="flex gap-1">
-          <button
-            class="${button} flex-1"
-            ?disabled=${!editor.canUndo()}
-            @click=${() => this.undoOrRedo(false)}
-          >
-            ${translateText("scenario_editor.undo")}
-          </button>
-          <button
-            class="${button} flex-1"
-            ?disabled=${!editor.canRedo()}
-            @click=${() => this.undoOrRedo(true)}
-          >
-            ${translateText("scenario_editor.redo")}
-          </button>
+          <div class="mx-1 my-0.5 border-t border-zinc-700"></div>
+          ${history(false)} ${history(true)}
         </div>
         ${
-          this.tool === "terrain"
-            ? html`
-                <div class="flex gap-1">
-                  ${kind("water", "scenario_editor.water")}
-                  ${kind("land", "scenario_editor.land")}
-                  ${kind("impassable", "scenario_editor.impassable")}
-                </div>
-                ${
-                  this.terrainKind === "land"
-                    ? html`<label class="flex flex-col gap-1">
-                        ${translateText("scenario_editor.elevation", {
-                          value: this.elevation,
-                        })}
-                        <input
-                          type="range"
-                          min="0"
-                          max=${MAX_ELEVATION}
-                          .value=${String(this.elevation)}
-                          @input=${(e: Event) =>
-                            (this.elevation = Number(
-                              (e.target as HTMLInputElement).value,
-                            ))}
-                        />
-                      </label>`
-                    : nothing
-                }
-                ${this.renderBrushSize()} ${this.renderMapSize()}
-              `
+          this.toolOptionsOpen
+            ? html`<div
+                class="flex max-h-[calc(100dvh-4.5rem)] w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3"
+              >
+                <h2 class="font-semibold">
+                  ${translateText(TOOL_NAMES[this.tool])}
+                </h2>
+                ${this.renderToolOptions(choice)}
+              </div>`
             : nothing
         }
-        ${this.tool === "spawn" ? this.renderMapNations() : nothing}
-        ${
-          this.tool === "territory"
-            ? html`${this.renderBrushSize()} ${this.renderNations()}`
-            : nothing
-        }
-        ${this.tool === "units" ? this.renderUnitTool() : nothing}
       </div>
     `;
+  }
+
+  /** The picked tool's options. */
+  private renderToolOptions(
+    choice: <T>(
+      value: T,
+      current: T,
+      label: string,
+      pick: () => void,
+    ) => unknown,
+  ) {
+    const kind = (k: TerrainKind, label: string) =>
+      choice(k, this.terrainKind, label, () => (this.terrainKind = k));
+    // Brush or fill, then the brush's radius or what a fill takes.
+    const mode = (fillHint: string) => html`
+      <div class="flex gap-1">
+        ${choice(false, this.fill, "scenario_editor.paint_brush", () => (this.fill = false))}
+        ${choice(true, this.fill, "scenario_editor.paint_fill", () => (this.fill = true))}
+      </div>
+      ${
+        this.fill
+          ? html`<p class="text-zinc-300">${translateText(fillHint)}</p>`
+          : this.renderBrushSize()
+      }
+    `;
+    switch (this.tool) {
+      case "terrain":
+        return html`
+          ${mode("scenario_editor.fill_hint_terrain")}
+          <div class="flex gap-1">
+            ${kind("water", "scenario_editor.water")}
+            ${kind("land", "scenario_editor.land")}
+            ${kind("impassable", "scenario_editor.impassable")}
+          </div>
+          ${
+            this.terrainKind === "land"
+              ? html`<label class="flex flex-col gap-1">
+                  ${translateText("scenario_editor.elevation", {
+                    value: this.elevation,
+                  })}
+                  <input
+                    type="range"
+                    min="0"
+                    max=${MAX_ELEVATION}
+                    .value=${String(this.elevation)}
+                    @input=${(e: Event) =>
+                      (this.elevation = Number(
+                        (e.target as HTMLInputElement).value,
+                      ))}
+                  />
+                </label>`
+              : nothing
+          }
+        `;
+      case "select":
+        return html`
+          <div class="flex gap-1">
+            ${choice("rectangle", this.selectShape, "scenario_editor.select_rectangle", () => (this.selectShape = "rectangle"))}
+            ${choice("oval", this.selectShape, "scenario_editor.select_oval", () => (this.selectShape = "oval"))}
+            ${choice("circle", this.selectShape, "scenario_editor.select_circle", () => this.pickCircle())}
+          </div>
+          <div class="flex gap-1">
+            ${choice(true, this.selectMove, "scenario_editor.select_move", () => (this.selectMove = true))}
+            ${choice(false, this.selectMove, "scenario_editor.select_copy", () => (this.selectMove = false))}
+          </div>
+          <p class="text-zinc-300">
+            ${translateText(this.selectMove ? "scenario_editor.select_hint_move" : "scenario_editor.select_hint")}
+          </p>
+          ${
+            this.selectShape === "circle"
+              ? html`<p class="text-zinc-300">
+                  ${translateText("scenario_editor.select_hint_turn")}
+                </p>`
+              : nothing
+          }
+        `;
+      case "spawn":
+        return this.renderMapNations();
+      case "territory":
+        return html`${mode("scenario_editor.fill_hint_territory")}
+        ${this.renderNations()}`;
+      case "units":
+        return this.renderUnitTool();
+    }
   }
 
   private renderBrushSize() {
@@ -2440,24 +3157,43 @@ export class ScenarioEditor extends LitElement {
     `;
   }
 
-  /** The map's width and height, which a resize rebuilds the engine for. */
+  /**
+   * The Terrain tab's settings: the map's width and height, which a resize
+   * rebuilds the engine for.
+   */
   private renderMapSize() {
     const doc = this.doc!;
     return html`
+      <!-- Inert while a test play starts, as the tools are. -->
       <div
-        class="flex flex-wrap items-center gap-2 border-t border-zinc-700 pt-2"
+        class="absolute top-14 left-1/2 z-10 flex w-72 -translate-x-1/2 flex-col gap-2 rounded-lg bg-zinc-900/90 p-3 text-sm ${this.starting ? "opacity-50" : ""}"
+        ?inert=${this.starting}
       >
-        ${this.sizeInputs()}
-        <button
-          class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 disabled:opacity-50"
-          ?disabled=${
-            !isScenarioSize(this.width, this.height) ||
-            (this.width === doc.width && this.height === doc.height)
-          }
-          @click=${() => void this.resize()}
-        >
-          ${translateText("scenario_editor.resize")}
-        </button>
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold">
+            ${translateText("scenario_editor.map_size")}
+          </h2>
+          <button
+            class="text-lg leading-none text-zinc-400 hover:text-white"
+            aria-label=${translateText("common.close")}
+            @click=${() => this.toggleSettings()}
+          >
+            &times;
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${this.sizeInputs()}
+          <button
+            class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 disabled:opacity-50"
+            ?disabled=${
+              !isScenarioSize(this.width, this.height) ||
+              (this.width === doc.width && this.height === doc.height)
+            }
+            @click=${() => void this.resize()}
+          >
+            ${translateText("scenario_editor.resize")}
+          </button>
+        </div>
       </div>
     `;
   }
@@ -2895,4 +3631,9 @@ export class ScenarioEditor extends LitElement {
       </div>
     `;
   }
+}
+
+/** The bearing of (dx, dy) in degrees, clockwise from up. */
+function bearing(dx: number, dy: number): number {
+  return (Math.atan2(dx, -dy) * 180) / Math.PI;
 }

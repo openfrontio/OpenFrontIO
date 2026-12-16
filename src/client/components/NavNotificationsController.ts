@@ -13,11 +13,12 @@ import {
 } from "../FriendsApi";
 import { latestUserMeResponse } from "../NavAccountButton";
 import { getGamesPlayed } from "../Utils";
+import { boosterKind } from "../XpBoostersApi";
 
 const HELP_SEEN_KEY = "helpSeen";
 const STORE_SEEN_HASH_KEY = "storeSeenHash";
 const NEWS_SEEN_VERSION_KEY = "newsSeenVersion";
-// Ids of the unused XP boosters the player has seen in the Inventory, kept
+// Ids of the unused boosters (XP and Caps) the player has seen in the Inventory, kept
 // per account (boosters belong to one): `xpBoostersSeen:<publicId>`.
 const BOOSTERS_SEEN_KEY = "xpBoostersSeen";
 const FRIEND_REQUEST_POLL_MS = 60_000;
@@ -323,7 +324,7 @@ class NavNotificationsStore {
     return this._hasNewVersion || this._friendRequests.length > 0;
   }
 
-  // An XP booster waiting to be turned on outranks new Store items: it's
+  // A booster waiting to be turned on outranks new Store items: it's
   // something the player already owns.
   showInventoryDot(): boolean {
     return this._unseenBoosterIds.length > 0 && !this.showBellDot();
@@ -350,7 +351,8 @@ class NavNotificationsStore {
       response === false
         ? []
         : (response.player.xpBoosters ?? [])
-            .filter((b) => b.state === "unused")
+            // A kind this client doesn't show wouldn't be in the Inventory.
+            .filter((b) => b.state === "unused" && boosterKind(b) !== null)
             .map((b) => b.id);
     this._boostersSeenKey =
       response === false ? null : boostersSeenKey(response.player.publicId);

@@ -6,7 +6,12 @@ import { lastUserMeResponse } from "../UserMeBroadcast";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
 import { activateBooster, refreshBoosters } from "../XpBoosterActivation";
-import { activeXpBooster, boosterMultiplierText } from "../XpBoostersApi";
+import {
+  BOOSTER_KINDS,
+  type BoosterKind,
+  boosterMultiplierText,
+  showsActivated,
+} from "../XpBoostersApi";
 import {
   adCovers,
   clampOffset,
@@ -48,12 +53,87 @@ const PICKER_ROOM_PX = 280;
 // Kept clear around the picker: 8px from the card, 8px inside the window.
 const PICKER_MARGIN_PX = 16;
 
+// Each kind's words: an XP booster counts matches, a Caps booster wins.
+const KIND_TEXT: Record<
+  BoosterKind,
+  {
+    name: string;
+    title: string;
+    left: string;
+    pickTitle: string;
+    pickNote: string;
+    unit: string;
+    start: string;
+  }
+> = {
+  xp: {
+    name: "xp_booster.kind_xp",
+    title: "xp_booster.home_title",
+    left: "xp_booster.home_left",
+    pickTitle: "xp_booster.home_pick_title",
+    pickNote: "xp_booster.home_pick_note",
+    unit: "xp_booster.home_matches",
+    start: "xp_booster.home_start_size",
+  },
+  caps: {
+    name: "xp_booster.kind_caps",
+    title: "xp_booster.home_title_caps",
+    left: "xp_booster.home_left_caps",
+    pickTitle: "xp_booster.home_pick_title_caps",
+    pickNote: "xp_booster.home_pick_note_caps",
+    unit: "xp_booster.home_wins",
+    start: "xp_booster.home_start_size_caps",
+  },
+};
+
+// Each kind's colours: XP in the brand blues, Caps in the amber Caps wear
+// elsewhere.
+const KIND_STYLE: Record<
+  BoosterKind,
+  {
+    lit: string;
+    accent: string;
+    button: string;
+    tile: string;
+    tileHover: string;
+    dot: string;
+  }
+> = {
+  xp: {
+    lit: "stroke-aquarius",
+    accent: "text-aquarius",
+    button: "bg-malibu-blue text-bright-white hover:bg-aquarius",
+    tile: "border-aquarius bg-malibu-blue/30",
+    tileHover: "hover:border-aquarius/60",
+    dot: "bg-aquarius",
+  },
+  caps: {
+    lit: "stroke-amber-300",
+    accent: "text-amber-300",
+    button: "bg-amber-400 text-black hover:bg-amber-300",
+    tile: "border-amber-300 bg-amber-400/20",
+    tileHover: "hover:border-amber-300/60",
+    dot: "bg-amber-300",
+  },
+};
+
+// One row of the card: a kind the player has running or ready to start.
+interface Row {
+  kind: BoosterKind;
+  active: XpBooster | null;
+  unused: XpBooster[];
+  // Unused and queued boosters of this kind, behind the active one.
+  waiting: number;
+}
+
 /**
- * The homepage's XP booster card, docked bottom-right on wider screens, in
- * the style of a shooter's XP token: an emblem ringed by one segment per
- * match, lit for each one left. A player holding unused boosters opens a
- * token picker (one tile per size) and starts one; a booster can't be turned
- * off, which the picker says. Renders nothing for a player with no boosters.
+ * The homepage's booster card, docked bottom-right on wider screens, in the
+ * style of a shooter's XP token: a row per kind (Double XP, Double Caps),
+ * each an emblem ringed by one segment per match (win, for Caps), lit for
+ * each one left. A player holding unused boosters of a kind opens that
+ * kind's token picker (one tile per size) and starts one; a booster can't be
+ * turned off, which the picker says. One of each kind can run at once.
+ * Renders nothing for a player with no boosters.
  */
 // Whether the player last left the card open (folded until they open it).
 function readExpanded(): boolean {
@@ -72,7 +152,8 @@ export class HomeXpBooster extends LitElement {
   @property() variant: "floating" | "column" = "floating";
   @state() private placement: Placement = currentPlacement();
   @state() private boosters: readonly XpBooster[] | undefined;
-  @state() private picking = false;
+  // The kind whose picker is open, if any.
+  @state() private pickingKind: BoosterKind | null = null;
   // The size picked in the picker, in matches.
   @state() private pickedSize: number | null = null;
   @state() private busy = false;
@@ -136,7 +217,7 @@ export class HomeXpBooster extends LitElement {
     // Crossing the phone width turns the mirroring on or off.
     this.requestUpdate();
     this.place();
-    if (this.picking) this.placePicker();
+    if (this.pickingKind !== null) this.placePicker();
     this.checkAds();
   };
 
@@ -221,7 +302,7 @@ export class HomeXpBooster extends LitElement {
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
-      this.picking = false;
+      this.pickingKind = null;
       this.classList.add("cursor-grabbing");
     }
     const width = this.getBoundingClientRect().width;
@@ -318,7 +399,7 @@ export class HomeXpBooster extends LitElement {
     // A failed activation stays on screen (picker and all) while its
     // booster is still waiting: the refresh after it brings a profile too.
     if (this.errorStillTrue(this.boosters ?? [])) return;
-    this.picking = false;
+    this.pickingKind = null;
     this.failed = null;
   }
 
@@ -329,14 +410,33 @@ export class HomeXpBooster extends LitElement {
     );
   }
 
-  private unused(): XpBooster[] {
-    return (this.boosters ?? []).filter((b) => b.state === "unused");
+  private unused(kind: BoosterKind): XpBooster[] {
+    return (this.boosters ?? []).filter(
+      (b) => b.state === "unused" && b.kind === kind,
+    );
   }
 
-  /** Unused boosters by size, smallest first: one picker tile each. */
-  private sizes(): { size: number; count: number; first: XpBooster }[] {
+  /** The kinds to show, XP first: each running or ready to start. */
+  private rows(): Row[] {
+    const boosters = this.boosters ?? [];
+    return BOOSTER_KINDS.flatMap((kind): Row[] => {
+      const active =
+        boosters.find((b) => b.state === "active" && b.kind === kind) ?? null;
+      const unused = this.unused(kind);
+      if (active === null && unused.length === 0) return [];
+      const queued = boosters.filter(
+        (b) => b.state === "queued" && b.kind === kind,
+      ).length;
+      return [{ kind, active, unused, waiting: unused.length + queued }];
+    });
+  }
+
+  /** A kind's unused boosters by size, smallest first: one tile each. */
+  private sizes(
+    kind: BoosterKind,
+  ): { size: number; count: number; first: XpBooster }[] {
     const bySize = new Map<number, XpBooster[]>();
-    for (const b of this.unused()) {
+    for (const b of this.unused(kind)) {
       const list = bySize.get(b.chargesTotal) ?? [];
       list.push(b);
       bySize.set(b.chargesTotal, list);
@@ -348,7 +448,7 @@ export class HomeXpBooster extends LitElement {
 
   private setExpanded(expanded: boolean): void {
     this.expanded = expanded;
-    if (!expanded) this.picking = false;
+    if (!expanded) this.pickingKind = null;
     try {
       localStorage.setItem(EXPANDED_KEY, String(expanded));
     } catch {
@@ -367,19 +467,19 @@ export class HomeXpBooster extends LitElement {
     );
   }
 
-  private openPicker(): void {
+  private openPicker(kind: BoosterKind): void {
     this.placePicker();
-    this.picking = !this.picking;
+    this.pickingKind = this.pickingKind === kind ? null : kind;
     this.failed = null;
     // The smallest by default, so short ones don't sit behind long ones.
-    this.pickedSize = this.sizes()[0]?.size ?? null;
+    this.pickedSize = this.sizes(kind)[0]?.size ?? null;
   }
 
   /**
    * Starts a booster through the same flow as the Inventory section: an
    * answer for another account is dropped; otherwise the activation's own
    * list shows at once, and the list the refresh after it loaded replaces
-   * it unless a newer profile arrived meanwhile.
+   * it. Neither replaces a newer profile that arrived while it ran.
    */
   private async activate(booster: XpBooster): Promise<void> {
     if (this.busy) return;
@@ -400,9 +500,9 @@ export class HomeXpBooster extends LitElement {
       this.failed = "error";
       this.failedId = booster.id;
     }
-    if (result.kind === "ok") {
+    if (result.kind === "ok") this.pickingKind = null;
+    if (result.kind === "ok" && !showsActivated(this.boosters, booster.id)) {
       this.boosters = result.boosters;
-      this.picking = false;
       // The other card too: if the refresh below fails, no broadcast tells
       // it, and an ad swapping the two would show the booster as unused.
       for (const card of document.querySelectorAll<HomeXpBooster>(
@@ -418,7 +518,12 @@ export class HomeXpBooster extends LitElement {
     if (fresh.kind === "loaded" && this.boosters === shown) {
       this.boosters = fresh.boosters;
       if (!this.errorStillTrue(fresh.boosters)) this.failed = null;
-      if (this.unused().length === 0) this.picking = false;
+      if (
+        this.pickingKind !== null &&
+        this.unused(this.pickingKind).length === 0
+      ) {
+        this.pickingKind = null;
+      }
     } else if (
       fresh.kind === "failed" &&
       result.kind === "refused" &&
@@ -431,14 +536,8 @@ export class HomeXpBooster extends LitElement {
   }
 
   render(): TemplateResult | typeof nothing {
-    const boosters = this.boosters ?? [];
-    if (boosters.length === 0) return nothing;
-    const active = activeXpBooster(boosters);
-    const unused = this.unused();
-    if (active === null && unused.length === 0) return nothing;
-    const waiting =
-      unused.length + boosters.filter((b) => b.state === "queued").length;
-    const shown = active ?? unused[0];
+    const rows = this.rows();
+    if (rows.length === 0) return nothing;
 
     // The stand-in under the game modes: there only while an ad covers the
     // corner, and always open (it's in the page, not over it).
@@ -451,18 +550,22 @@ export class HomeXpBooster extends LitElement {
       this.variant === "floating" && this.floating() && !this.expanded;
     // On the left half everything is drawn the other way round.
     const m = this.side() === "left";
+    // A picker only for a kind with nothing running.
+    const picking = rows.find(
+      (r) => r.kind === this.pickingKind && r.active === null,
+    );
     return html`<div
       class="relative flex w-full flex-col ${m ? "items-start" : "items-end"} ${
-        collapsed ? "sm:w-auto" : "sm:w-80"
+        collapsed ? "sm:w-auto" : "sm:w-88"
       }"
     >
       ${
         // Only with the card open: folded, it's the width of the ring.
-        this.picking && active === null && !collapsed
-          ? this.renderPicker()
+        picking !== undefined && !collapsed
+          ? this.renderPicker(picking.kind)
           : nothing
       }
-      ${collapsed ? this.renderCollapsed(shown, active) : nothing}
+      ${collapsed ? this.renderCollapsed(rows) : nothing}
       <div
         data-home-xp-booster
         class="relative w-full ${collapsed ? "sm:hidden" : ""} overflow-hidden border border-white/10 bg-surface"
@@ -484,84 +587,86 @@ export class HomeXpBooster extends LitElement {
               </button>`
             : nothing
         }
-        <div
-          class="relative flex ${
-            m ? "flex-row-reverse pr-4" : "pl-4"
-          } items-center gap-3 p-3"
-        >
-          ${this.renderEmblem(shown, active)}
-          <div
-            class="flex min-w-0 flex-1 flex-col ${m ? "items-end text-right" : ""}"
-          >
-            <span
-              class="text-[10px] font-bold uppercase tracking-[0.2em] text-aquarius"
-              >${
-                active !== null
-                  ? translateText("xp_booster.home_status_active")
-                  : translateText("xp_booster.home_status_ready")
-              }</span
-            >
-            <span
-              class="whitespace-nowrap text-lg font-black uppercase italic leading-tight tracking-wide text-bright-white"
-              >${translateText(
-                // Not every booster is 2x: the feedback poll's is 1.1x.
-                shown.multiplierPermille === 2000
-                  ? "xp_booster.home_title"
-                  : "xp_booster.heading_one",
-              )}</span
-            >
-            <span class="text-xs text-dawn-blue"
-              >${
-                active !== null
-                  ? translateText("xp_booster.home_left", {
-                      left: active.chargesLeft,
-                    })
-                  : translateText("xp_booster.home_ready", {
-                      count: unused.length,
-                    })
-              }${
-                active !== null && waiting > 0
-                  ? html` ·
-                    ${translateText("xp_booster.home_waiting", {
-                      count: waiting,
-                    })}`
-                  : nothing
-              }</span
-            >
-          </div>
-          ${
-            active === null
-              ? html`<button
-                  type="button"
-                  data-home-xp-booster-activate
-                  class="shrink-0 bg-malibu-blue px-4 py-2 text-xs font-black uppercase tracking-wider text-bright-white transition-colors hover:bg-aquarius"
-                  style="clip-path: ${m ? BUTTON_CLIP_MIRRORED : BUTTON_CLIP}"
-                  @click=${() => this.openPicker()}
-                >
-                  ${translateText("xp_booster.activate")}
-                </button>`
-              : nothing
-          }
-        </div>
+        ${rows.map((row, i) => this.renderRow(row, m, i > 0))}
       </div>
     </div>`;
   }
 
+  /** One kind: its emblem, whether it's running, and Activate if not. */
+  private renderRow(row: Row, m: boolean, divided: boolean): TemplateResult {
+    const { kind, active, unused, waiting } = row;
+    const text = KIND_TEXT[kind];
+    const style = KIND_STYLE[kind];
+    return html`<div
+      data-home-xp-booster-row=${kind}
+      class="relative flex ${m ? "flex-row-reverse pr-4" : "pl-4"} ${
+        divided ? "border-t border-white/10" : ""
+      } items-center gap-3 p-3"
+    >
+      ${this.renderEmblem(kind, active ?? unused[0], active)}
+      <div
+        class="flex min-w-0 flex-1 flex-col ${m ? "items-end text-right" : ""}"
+      >
+        <span
+          class="text-[10px] font-bold uppercase tracking-[0.2em] ${style.accent}"
+          >${
+            active !== null
+              ? translateText("xp_booster.home_status_active")
+              : translateText("xp_booster.home_status_ready")
+          }</span
+        >
+        <span
+          class="whitespace-nowrap text-lg font-black uppercase italic leading-tight tracking-wide text-bright-white"
+          >${translateText(
+            // Not every XP booster is 2x: the feedback poll's is 1.1x.
+            kind === "xp" && (active ?? unused[0]).multiplierPermille !== 2000
+              ? "xp_booster.heading_one"
+              : text.title,
+          )}</span
+        >
+        <span class="text-xs text-dawn-blue"
+          >${
+            active !== null
+              ? translateText(text.left, { left: active.chargesLeft })
+              : translateText("xp_booster.home_ready", {
+                  count: unused.length,
+                })
+          }${
+            active !== null && waiting > 0
+              ? html` ·
+                ${translateText("xp_booster.home_waiting", {
+                  count: waiting,
+                })}`
+              : nothing
+          }</span
+        >
+      </div>
+      ${
+        active === null
+          ? html`<button
+              type="button"
+              data-home-xp-booster-activate=${kind}
+              class="shrink-0 px-4 py-2 text-xs font-black uppercase tracking-wider transition-colors disabled:opacity-50 ${style.button}"
+              style="clip-path: ${m ? BUTTON_CLIP_MIRRORED : BUTTON_CLIP}"
+              ?disabled=${this.busy}
+              @click=${() => this.openPicker(kind)}
+            >
+              ${translateText("xp_booster.activate")}
+            </button>`
+          : nothing
+      }
+    </div>`;
+  }
+
   /**
-   * The card folded to its ring, bottom-right: click to open it. A dot
-   * pulses while there's a booster ready to start and none running.
+   * The card folded to its rings, one per kind: click to open it. A dot
+   * shows while a kind has a booster ready to start and none running.
    */
-  private renderCollapsed(
-    shown: XpBooster,
-    active: XpBooster | null,
-  ): TemplateResult {
-    const label = translateText(
-      shown.multiplierPermille === 2000
-        ? "xp_booster.home_expand"
-        : "xp_booster.home_expand_other",
-    );
+  private renderCollapsed(rows: Row[]): TemplateResult {
+    const label = translateText("xp_booster.home_expand");
     // The dot sits on the corner facing into the page.
-    const dot = this.side() === "left" ? "left-1" : "right-1";
+    const m = this.side() === "left";
+    const ready = rows.find((r) => r.active === null);
     return html`<button
       type="button"
       data-home-xp-booster-expand
@@ -570,11 +675,18 @@ export class HomeXpBooster extends LitElement {
       class="relative hidden rounded-full border border-white/10 bg-surface p-1 transition-colors hover:border-aquarius sm:block"
       @click=${() => this.setExpanded(true)}
     >
-      ${this.renderEmblem(shown, active)}
+      <span class="flex ${m ? "flex-row-reverse" : ""} gap-1"
+        >${rows.map((r) =>
+          this.renderEmblem(r.kind, r.active ?? r.unused[0], r.active),
+        )}</span
+      >
       ${
-        active === null
+        ready !== undefined
           ? html`<span
-              class="absolute ${dot} top-1 size-3 rounded-full border-2 border-surface bg-aquarius"
+              data-home-xp-booster-dot
+              class="absolute ${m ? "left-1" : "right-1"} top-1 size-3 rounded-full border-2 border-surface ${
+                KIND_STYLE[ready.kind].dot
+              }"
             ></span>`
           : nothing
       }
@@ -582,10 +694,11 @@ export class HomeXpBooster extends LitElement {
   }
 
   /**
-   * The multiplier, ringed by one segment per match of the
-   * booster shown: lit for each match left (all of them before it starts).
+   * The multiplier, ringed by one segment per match (win, for Caps) of the
+   * booster shown: lit for each one left (all of them before it starts).
    */
   private renderEmblem(
+    kind: BoosterKind,
     booster: XpBooster,
     active: XpBooster | null,
   ): TemplateResult {
@@ -595,7 +708,11 @@ export class HomeXpBooster extends LitElement {
     const circumference = 2 * Math.PI * r;
     const step = circumference / total;
     const gap = total > 1 ? Math.min(4, step * 0.3) : 0;
-    return html`<div class="relative size-16 shrink-0">
+    const style = KIND_STYLE[kind];
+    return html`<div
+      data-home-xp-booster-emblem=${kind}
+      class="relative size-16 shrink-0"
+    >
       <svg viewBox="0 0 64 64" class="absolute inset-0 -rotate-90">
         ${Array.from(
           { length: total },
@@ -605,7 +722,7 @@ export class HomeXpBooster extends LitElement {
             r=${r}
             fill="none"
             stroke-width="3.5"
-            class=${i < left ? "stroke-aquarius" : "stroke-white/15"}
+            class=${i < left ? style.lit : "stroke-white/15"}
             stroke-dasharray="${step - gap} ${circumference - step + gap}"
             stroke-dashoffset=${-i * step}
           ></circle>`,
@@ -618,20 +735,22 @@ export class HomeXpBooster extends LitElement {
           >${boosterMultiplierText(booster.multiplierPermille)}</span
         >
         <span
-          class="text-[10px] font-black uppercase leading-none tracking-wider text-aquarius"
-          >XP</span
+          class="text-[10px] font-black uppercase leading-none tracking-wider ${style.accent}"
+          >${translateText(KIND_TEXT[kind].name)}</span
         >
       </div>
     </div>`;
   }
 
   // Above the card: it sits at the bottom of the screen.
-  private renderPicker(): TemplateResult {
-    const sizes = this.sizes();
+  private renderPicker(kind: BoosterKind): TemplateResult {
+    const sizes = this.sizes(kind);
     const picked = sizes.find((s) => s.size === this.pickedSize) ?? sizes[0];
     const m = this.side() === "left";
+    const text = KIND_TEXT[kind];
+    const style = KIND_STYLE[kind];
     return html`<div
-      data-home-xp-booster-picker
+      data-home-xp-booster-picker=${kind}
       class="absolute ${
         this.pickerBelow ? "top-full mt-2" : "bottom-full mb-2"
       } ${m ? "left-0" : "right-0"} z-10 w-full overflow-x-hidden overflow-y-auto overscroll-contain border border-white/10 bg-surface"
@@ -642,7 +761,7 @@ export class HomeXpBooster extends LitElement {
       >
         <span
           class="text-sm font-black uppercase italic tracking-wider text-bright-white"
-          >${translateText("xp_booster.home_pick_title")}</span
+          >${translateText(text.pickTitle)}</span
         >
         <button
           type="button"
@@ -650,7 +769,7 @@ export class HomeXpBooster extends LitElement {
           class="text-lg leading-none text-bright-white/80 hover:text-bright-white"
           ?disabled=${this.busy}
           @click=${() => {
-            this.picking = false;
+            this.pickingKind = null;
           }}
         >
           ×
@@ -665,8 +784,8 @@ export class HomeXpBooster extends LitElement {
               data-home-xp-booster-size=${s.size}
               class="relative flex flex-col items-center gap-0.5 border px-2 py-2 transition-colors ${
                 selected
-                  ? "border-aquarius bg-malibu-blue/30"
-                  : "border-white/10 bg-white/5 hover:border-aquarius/60"
+                  ? style.tile
+                  : `border-white/10 bg-white/5 ${style.tileHover}`
               }"
               ?disabled=${this.busy}
               @click=${() => {
@@ -678,12 +797,10 @@ export class HomeXpBooster extends LitElement {
                 >${s.size}</span
               >
               <span class="text-[10px] font-bold uppercase text-dawn-blue"
-                >${translateText("xp_booster.home_matches", {
-                  count: s.size,
-                })}</span
+                >${translateText(text.unit, { count: s.size })}</span
               >
               <span
-                class="absolute right-1 top-0.5 text-[10px] font-bold text-aquarius"
+                class="absolute right-1 top-0.5 text-[10px] font-bold ${style.accent}"
                 >×${s.count}</span
               >
             </button>`;
@@ -701,13 +818,13 @@ export class HomeXpBooster extends LitElement {
                         : "xp_booster.activate_failed",
                   )}</span
                 >`
-              : translateText("xp_booster.home_pick_note")
+              : translateText(text.pickNote)
           }
         </p>
         <button
           type="button"
           data-home-xp-booster-start
-          class="bg-malibu-blue py-2.5 text-sm font-black uppercase italic tracking-wider text-bright-white transition-colors hover:bg-aquarius disabled:opacity-50"
+          class="py-2.5 text-sm font-black uppercase italic tracking-wider transition-colors disabled:opacity-50 ${style.button}"
           style="clip-path: ${m ? BUTTON_CLIP_MIRRORED : BUTTON_CLIP}"
           ?disabled=${this.busy || picked === undefined}
           @click=${() => picked && void this.activate(picked.first)}
@@ -715,9 +832,7 @@ export class HomeXpBooster extends LitElement {
           ${
             this.busy
               ? translateText("xp_booster.activating")
-              : translateText("xp_booster.home_start_size", {
-                  count: picked?.size ?? 0,
-                })
+              : translateText(text.start, { count: picked?.size ?? 0 })
           }
         </button>
       </div>

@@ -7,7 +7,7 @@ import {
   closeFeedbackPoll,
   dismissFeedbackPoll,
   type FeedbackAnswerResult,
-  markFeedbackAnswered,
+  retireFeedbackRound,
   submitFeedbackAnswer,
 } from "../FeedbackPollApi";
 import { keepPressKeysFromGame } from "../hud/HudKeys";
@@ -45,24 +45,17 @@ export class FeedbackPollCard extends LitElement {
     return this;
   }
 
-  // The session the card opened under, which its answer is sent for.
-  private session: string | null = null;
   // Score keys held down here, whose release is ours too.
   private readonly held = new Set<string>();
-
-  connectedCallback() {
-    super.connectedCallback();
-    this.session = currentSessionSub();
-  }
 
   private close(): void {
     this.dispatchEvent(new CustomEvent("feedback-closed"));
   }
 
   private sameAccount(): boolean {
-    const now = currentPublicId();
-    // Not known for now (a refresh that failed) isn't another account.
-    return now === null || now === this.account;
+    // No token for now (a refresh that failed) isn't another account. A token
+    // whose account isn't known yet is: this one's came with the round.
+    return currentSessionSub() === null || currentPublicId() === this.account;
   }
 
   private text(name: "reason" | "extra"): string | undefined {
@@ -84,7 +77,7 @@ export class FeedbackPollCard extends LitElement {
         reason: this.text("reason"),
         extraAnswer: this.text("extra"),
       },
-      this.session,
+      this.account,
     );
     this.busy = false;
     if (result.status === "other_account" || !this.sameAccount()) {
@@ -95,9 +88,7 @@ export class FeedbackPollCard extends LitElement {
       return;
     }
     this.outcome = result;
-    if (result.status !== "closed") {
-      markFeedbackAnswered(this.account, this.round.id);
-    }
+    retireFeedbackRound(this.account, this.round.id);
     // The menu's dot and the booster displays read /users/@me.
     void broadcastFreshUserMe();
   }
@@ -106,7 +97,7 @@ export class FeedbackPollCard extends LitElement {
     if (this.busy) return;
     if (this.sameAccount()) {
       closeFeedbackPoll(this.account, this.round.id);
-      void dismissFeedbackPoll(this.round.id, this.session);
+      void dismissFeedbackPoll(this.round.id, this.account);
     }
     this.close();
   }
@@ -127,7 +118,8 @@ export class FeedbackPollCard extends LitElement {
     }
     e.preventDefault();
     e.stopPropagation();
-    this.held.add(e.code);
+    // A repeat is of a key pressed before it got here, unless already ours.
+    if (!e.repeat) this.held.add(e.code);
     if (this.busy) return;
     this.score = next;
     this.querySelector<HTMLElement>(`[data-feedback-score="${next}"]`)?.focus();
@@ -288,8 +280,8 @@ export class FeedbackPollCard extends LitElement {
 
 /**
  * The card over the homepage, opened from the account menu. A native modal
- * dialog: the browser keeps focus inside it, closes it on Escape and gives
- * focus back to the account trigger.
+ * dialog: the browser keeps focus inside it and gives it back to the account
+ * trigger.
  */
 @customElement("feedback-poll-dialog")
 export class FeedbackPollDialog extends LitElement {
@@ -311,10 +303,12 @@ export class FeedbackPollDialog extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     document.addEventListener("game-starting", this.close);
+    window.addEventListener("keydown", this.onEscape, true);
   }
 
   disconnectedCallback() {
     document.removeEventListener("game-starting", this.close);
+    window.removeEventListener("keydown", this.onEscape, true);
     super.disconnectedCallback();
   }
 
@@ -331,14 +325,26 @@ export class FeedbackPollDialog extends LitElement {
     this.remove();
   };
 
-  private onClick(e: Event): void {
-    const outside = this.pressedOutside && e.target === this.dialog;
-    this.pressedOutside = false;
-    if (!outside) return;
+  // Ahead of the page the dialog is over (the Store, say), which listens on
+  // `window` and would close itself instead.
+  private readonly onEscape = (e: KeyboardEvent): void => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.closeUnlessWritten();
+  };
+
+  private closeUnlessWritten(): void {
     const written = [...this.querySelectorAll("textarea")].some(
       (field) => field.value.trim() !== "",
     );
     if (!written) this.close();
+  }
+
+  private onClick(e: Event): void {
+    const outside = this.pressedOutside && e.target === this.dialog;
+    this.pressedOutside = false;
+    if (outside) this.closeUnlessWritten();
   }
 
   render(): TemplateResult {

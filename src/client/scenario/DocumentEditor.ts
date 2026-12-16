@@ -42,12 +42,11 @@ import {
   type ScenarioWarship,
   ScenarioWarshipSchema,
   scenarioTeams,
+  terrainKind,
   smallestTeam,
   structureAt,
   warshipAt,
   warshipsAllowed,
-  WATER,
-  IMPASSABLE,
 } from "./ScenarioDocument";
 import { type SendCommand, sendTerrain } from "./ScenarioReplay";
 
@@ -153,6 +152,22 @@ export class DocumentEditor {
   /** Ends the current step, which undo() then takes back as one. */
   commit(): void {
     if (this.open.length > 0) this.undoStack.push(this.closeStep());
+    // A step taken back whole still ends its terrain writes.
+    else if (this.openTerrain) this.closeStep();
+  }
+
+  /**
+   * Takes back the current step's edits, which it then no longer holds: a
+   * drag that applies afresh each frame keeps one frame's edits, and what
+   * an earlier frame cleared from a tile comes back.
+   */
+  revertOpen(): void {
+    const inverse = this.open.reverse().flat();
+    this.open = [];
+    for (const edit of inverse) {
+      this.applyEdit(edit);
+      this.revision++;
+    }
   }
 
   canUndo(): boolean {
@@ -172,6 +187,18 @@ export class DocumentEditor {
   redo(): void {
     const step = this.redoStack.pop();
     if (step !== undefined) this.undoStack.push(this.applyStep(step));
+  }
+
+  /**
+   * Sets the name for good, outside undo: undo and redo stop renaming, and
+   * undo everything else as before (a published scenario keeps its name).
+   */
+  keepName(name: string): void {
+    this.doc.meta.name = ScenarioNameSchema.parse(name);
+    const unnamed = (step: Step) => step.filter((e) => e.type !== "set_name");
+    this.open = this.open.map(unnamed);
+    this.undoStack = this.undoStack.map(unnamed).filter((s) => s.length > 0);
+    this.redoStack = this.redoStack.map(unnamed).filter((s) => s.length > 0);
   }
 
   /** Applies a step and returns the step that undoes it. */
@@ -481,7 +508,7 @@ export class DocumentEditor {
         const before = new Map<number, number[]>();
         const kindChanged = new Set<number>();
         for (const [t, value] of terrain) {
-          if (kind(doc.terrain[t]) === kind(value)) continue;
+          if (terrainKind(doc.terrain[t]) === terrainKind(value)) continue;
           kindChanged.add(t);
           const owner = doc.owners[t];
           if (owner === 0) continue;
@@ -602,9 +629,4 @@ function mapNationIndex(doc: ScenarioDocument, id: string): number {
   const index = doc.mapNations.findIndex((n) => n.id === id);
   if (index === -1) throw new Error(`no map nation ${id}`);
   return index;
-}
-
-function kind(b: number): "water" | "land" | "impassable" {
-  if (b === WATER) return "water";
-  return b === IMPASSABLE ? "impassable" : "land";
 }

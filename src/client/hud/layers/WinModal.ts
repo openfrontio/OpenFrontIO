@@ -6,8 +6,10 @@ import type {
   Winner,
 } from "@openfront/engine-api/Schemas";
 import type {
+  CapsBoosterBonus,
   FeedbackRound,
   GameXpEligible,
+  GameXpResponse,
   Progress,
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
@@ -88,7 +90,11 @@ import { Platform } from "../../Platform";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import "../../components/FeedbackPollCard";
 import { resolveXpAccount } from "../../ProgressionAccount";
-import { fetchProgressionConfig, pollGameXp } from "../../ProgressionApi";
+import {
+  fetchProgressionConfig,
+  pollCapsBooster,
+  pollGameXp,
+} from "../../ProgressionApi";
 import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
@@ -104,12 +110,17 @@ import {
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
 import { requeueModeForGame } from "../../RequeueUrl";
+import {
+  rateableScenario,
+  type RateableScenario,
+} from "../../scenario/RateableScenario";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
 import { GameView } from "../../view";
+import { activeBooster } from "../../XpBoostersApi";
 import { endScreenStats, type EndScreenStats } from "../EndScreenStats";
 import { HUD_BUTTON_MAIN, HUD_BUTTON_QUIET } from "../HudModal";
 import type { EndCardClan, EndCardMode } from "./EndCardSection";
@@ -162,6 +173,12 @@ function loadGameXpPanel(): void {
 // when the win screen finds the viewer has a rating to show.
 function loadFfaRatingPanel(): Promise<unknown> {
   return import("../../components/ffaRating/FfaRatingPanel");
+}
+
+// The vote panel is fetched only after a game on a published scenario or
+// map.
+function loadScenarioVotePanel(): Promise<unknown> {
+  return import("../../scenario/ScenarioVotePanel");
 }
 
 // The glyphs proprietary/fonts/OpenFront.ttf has. A title with any other
@@ -290,11 +307,21 @@ export class WinModal extends LitElement implements Controller {
   // no progression, a spectator or a replay never see the section at all.
   @state()
   private xpView: GameXpPanelState = { kind: "hidden" };
+  // What a Caps booster added to the win, when it came after the XP.
+  @state()
+  private lateCapsBooster: CapsBoosterBonus | null = null;
+  // The player won this game. Unlike isWin (the screen's gold title), it
+  // stays set if they play on and die.
+  private wonGame = false;
   // The FFA rating this game may have changed; null shows no panel.
   @state()
   private ffaRating: FfaRatingGame | null = null;
   // Decided once per game.
   private ffaRatingChecked = false;
+  // The published scenario or map to rate; null shows no vote panel.
+  @state()
+  private scenarioVote: RateableScenario | null = null;
+  private scenarioVoteChecked = false;
   // Polling starts once, at the end of the game.
   private xpPolling = false;
   private xpAbort: AbortController | null = null;
@@ -400,6 +427,7 @@ export class WinModal extends LitElement implements Controller {
             ></end-card-section>
             <game-xp-panel
               .view=${this.xpView}
+              .lateCapsBooster=${this.lateCapsBooster}
               .onScreen=${this.isVisible}
               @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) => {
                 this.xpSettled = e.detail;
@@ -416,6 +444,14 @@ export class WinModal extends LitElement implements Controller {
                     .gameId=${this.ffaRating.gameId}
                     .lobbyHumans=${this.ffaRating.lobbyHumans}
                   ></ffa-rating-panel>`
+            }
+            ${
+              this.scenarioVote === null
+                ? nothing
+                : html`<scenario-vote-panel
+                    class="mt-3 block"
+                    .scenario=${this.scenarioVote}
+                  ></scenario-vote-panel>`
             }
             ${
               this.feedback === null
@@ -1542,11 +1578,22 @@ export class WinModal extends LitElement implements Controller {
       if (result.eligible && (result.flares ?? []).length > 0) {
         invalidateUserMe();
       }
-      // A game an XP booster boosted used one of its charges: refresh the
-      // profile and broadcast it, so the lobby badge and the Inventory show
-      // what's left (or that the next queued booster has started).
-      if (result.eligible && result.breakdown.boosterPermille !== undefined) {
+      // A game a booster boosted (XP, or a Caps booster on a win) used one of
+      // its charges: refresh the profile and broadcast it, so the lobby
+      // badge, the card and the Inventory show what's left (or that the next
+      // queued booster has started).
+      if (
+        result.capsBooster !== undefined ||
+        (result.eligible && result.breakdown.boosterPermille !== undefined)
+      ) {
         void broadcastFreshUserMe();
+      }
+      if (
+        result.capsBooster === undefined &&
+        this.wonPublicGame(result) &&
+        activeBooster(account.me.player.xpBoosters, "caps") !== null
+      ) {
+        void this.awaitCapsBooster(result);
       }
       if (provisional === null) {
         this.xpView = { kind: "result", data: result };
@@ -1580,6 +1627,24 @@ export class WinModal extends LitElement implements Controller {
       console.warn("WinModal: XP section failed", err);
       this.xpView = { kind: "hidden" };
     }
+  }
+
+  // A public win, the only kind that pays Caps: by this client's result, or
+  // by the server's where they differ.
+  private wonPublicGame(result: GameXpResponse): boolean {
+    return (
+      this.game.config().gameConfig().gameType === GameType.Public &&
+      (this.wonGame || (result.eligible && result.breakdown.win > 0))
+    );
+  }
+
+  // The Caps a booster added are written after the XP: shows them once they
+  // are there, then refreshes the profile, since the charge is only used by
+  // then. Refreshed even if they never show, and carries on if the player
+  // leaves the end screen: the homepage card shows the wins left.
+  private async awaitCapsBooster(result: GameXpResponse): Promise<void> {
+    this.lateCapsBooster = await pollCapsBooster(result);
+    await broadcastFreshUserMe();
   }
 
   // Keeps an eligible provisional figure for the account, so the account
@@ -1752,6 +1817,7 @@ export class WinModal extends LitElement implements Controller {
       );
       this.eventBus.emit(new PlaySoundEffectEvent("defeat"));
       void this.updateXp(false);
+      void this.updateScenarioVote();
       void this.show();
     }
     const updates = this.game.updatesSinceLastTick();
@@ -1785,6 +1851,7 @@ export class WinModal extends LitElement implements Controller {
         if (wu.winner[1] === this.game.myPlayer()?.team()) {
           this.setTitle(translateText("win_modal.your_team"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(
@@ -1824,6 +1891,7 @@ export class WinModal extends LitElement implements Controller {
         ) {
           this.setTitle(translateText("win_modal.you_won"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(
@@ -1843,6 +1911,29 @@ export class WinModal extends LitElement implements Controller {
     if (winUpdates.length > 0) {
       void this.updateXp(true);
       void this.updateFfaRating();
+      void this.updateScenarioVote();
+    }
+  }
+
+  /**
+   * Asks the player to rate the published scenario or map they played on.
+   * The panel itself stays empty for a signed-out player or the author.
+   * Decided once per game, at its end or the player's death; spectators and
+   * replays aren't asked. Any failure shows nothing.
+   */
+  private async updateScenarioVote(): Promise<void> {
+    if (this.scenarioVoteChecked) return;
+    this.scenarioVoteChecked = true;
+    try {
+      const target = rateableScenario(
+        this.game.config().gameConfig(),
+        this.game.scenario(),
+      );
+      if (target === null || this.game.myPlayer() === null) return;
+      await loadScenarioVotePanel();
+      this.scenarioVote = target;
+    } catch (err) {
+      console.warn("WinModal: no scenario vote panel", err);
     }
   }
 

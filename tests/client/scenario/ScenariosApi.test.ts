@@ -23,10 +23,16 @@ import {
   ScenarioDrafts,
 } from "../../../src/client/scenario/ScenarioDrafts";
 import {
+  handOffNewDraft,
+  takeNewDraft,
+} from "../../../src/client/scenario/ScenarioEditorStart";
+import {
   createScenario,
   createScenarioDraft,
+  deleteScenario,
   downloadScenarioBundle,
   downloadVersionDocument,
+  getMyScenarioVote,
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
@@ -34,10 +40,13 @@ import {
   MAX_BUNDLE_DOWNLOAD_BYTES,
   moveDraftToAccount,
   publishScenarioVersion,
+  ratingPercent,
+  renameScenarioDraft,
   reportScenario,
   saveScenarioDocument,
   ScenarioSaver,
   uploadVersionDocument,
+  voteOnScenario,
 } from "../../../src/client/scenario/ScenariosApi";
 
 const SCENARIO = {
@@ -305,6 +314,85 @@ describe("ScenariosApi", () => {
       createScenarioDraft(newScenarioDocument("Islands", 100, 100)),
     ).resolves.toBe("limit");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes a draft, and says when it's been published", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(deleteScenario(SCENARIO.id)).resolves.toBe(true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}`);
+    expect(init.method).toBe("DELETE");
+
+    fetchMock.mockResolvedValueOnce(
+      json({ error: "Forbidden", reason: "scenario_published" }, 403),
+    );
+    await expect(deleteScenario(SCENARIO.id)).resolves.toBe("published");
+  });
+
+  it("renames a draft by saving its document under the new name", async () => {
+    const doc = newScenarioDocument("Islands", 100, 100);
+    doc.meta.description = "Kept";
+    doc.terrain[5] = land(4);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(gzipSync(JSON.stringify(serializeScenarioDocument(doc)))),
+      )
+      .mockResolvedValueOnce(json({ ...SCENARIO, name: "Atolls" }));
+
+    await expect(
+      renameScenarioDraft({ ...SCENARIO, latestVersion: null }, "Atolls"),
+    ).resolves.toMatchObject({ name: "Atolls" });
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(init.method).toBe("PUT");
+    expect(new URL(url).searchParams.get("name")).toBe("Atolls");
+    expect(JSON.parse(gunzipSync(init.body).toString())).toEqual(
+      serializeScenarioDocument({
+        ...doc,
+        meta: { ...doc.meta, name: "Atolls" },
+      }),
+    );
+  });
+
+  it("renames a draft with no document by saving a blank one", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ reason: "No document saved" }, 404))
+      .mockResolvedValueOnce(json({ ...SCENARIO, name: "Atolls" }));
+
+    await renameScenarioDraft(
+      { ...SCENARIO, description: "Kept", latestVersion: null },
+      "Atolls",
+    );
+    const saved = JSON.parse(
+      gunzipSync(fetchMock.mock.calls[1][1].body).toString(),
+    );
+    expect(saved.meta).toMatchObject({ name: "Atolls", description: "Kept" });
+  });
+
+  it("renames a just-created draft's document, which the editor opens under the new name", async () => {
+    const doc = newScenarioDocument("Islands", 100, 100);
+    doc.terrain[5] = land(4);
+    handOffNewDraft({ id: SCENARIO.id, doc });
+    fetchMock
+      .mockResolvedValueOnce(json({ reason: "No document saved" }, 404))
+      .mockResolvedValueOnce(json({ ...SCENARIO, name: "Atolls" }));
+
+    await renameScenarioDraft({ ...SCENARIO, latestVersion: null }, "Atolls");
+    const renamed = { ...doc, meta: { ...doc.meta, name: "Atolls" } };
+    expect(
+      JSON.parse(gunzipSync(fetchMock.mock.calls[1][1].body).toString()),
+    ).toEqual(serializeScenarioDocument(renamed));
+    expect(takeNewDraft(SCENARIO.id)?.doc).toEqual(renamed);
+  });
+
+  it("says a published scenario can't be renamed", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ reason: "No document saved" }, 404))
+      .mockResolvedValueOnce(
+        json({ error: "Forbidden", reason: "scenario_published" }, 403),
+      );
+    await expect(
+      renameScenarioDraft({ ...SCENARIO, latestVersion: 1 }, "Atolls"),
+    ).resolves.toBe("published");
   });
 
   it("publishes the bundle as sent", async () => {
@@ -643,6 +731,82 @@ describe("ScenariosApi", () => {
       await expect(reportScenario(SCENARIO.id, "spam")).resolves.toBe(
         "request_failed",
       );
+    });
+  });
+
+  describe("voting on a scenario", () => {
+    it("puts the vote with the session and answers with the counts", async () => {
+      fetchMock.mockResolvedValue(
+        json({ vote: "up", upvotes: 4, downvotes: 1 }),
+      );
+      await expect(voteOnScenario(SCENARIO.id, "up")).resolves.toEqual({
+        vote: "up",
+        upvotes: 4,
+        downvotes: 1,
+      });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/vote`);
+      expect(init.method).toBe("PUT");
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+      expect(JSON.parse(init.body)).toEqual({ vote: "up" });
+    });
+
+    it("takes a vote back with null", async () => {
+      fetchMock.mockResolvedValue(
+        json({ vote: null, upvotes: 3, downvotes: 1 }),
+      );
+      await expect(voteOnScenario(SCENARIO.id, null)).resolves.toMatchObject({
+        vote: null,
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        vote: null,
+      });
+    });
+
+    it.each([
+      [{ reason: "own_scenario" }, 403, "own_scenario"],
+      [{ reason: "something else" }, 403, "request_failed"],
+      [{ reason: "Unauthorized" }, 401, "unauthorized"],
+      [{ reason: "Unknown scenario" }, 404, "not_found"],
+      [{ vote: "sideways" }, 200, "request_failed"],
+    ])("maps %j (%i) to %s", async (body, status, expected) => {
+      fetchMock.mockResolvedValue(json(body, status));
+      await expect(voteOnScenario(SCENARIO.id, "down")).resolves.toBe(expected);
+    });
+
+    it("reports no answer as request_failed", async () => {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(voteOnScenario(SCENARIO.id, "up")).resolves.toBe(
+        "request_failed",
+      );
+    });
+
+    it("gets the caller's own vote with the session", async () => {
+      fetchMock.mockResolvedValue(json({ vote: "down" }));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBe("down");
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.test/scenarios/${SCENARIO.id}/vote`);
+      expect(init.headers.Authorization).toBe("Bearer test-jwt");
+
+      fetchMock.mockResolvedValue(json({ vote: null }));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBeNull();
+      fetchMock.mockResolvedValue(json({ reason: "Unauthorized" }, 401));
+      await expect(getMyScenarioVote(SCENARIO.id)).resolves.toBe(
+        "unauthorized",
+      );
+    });
+  });
+
+  describe("rating", () => {
+    it("is the upvote share once there are enough votes", () => {
+      expect(ratingPercent(4, 0)).toBeNull();
+      expect(ratingPercent(2, 2)).toBeNull();
+      expect(ratingPercent(5, 0)).toBe(100);
+      expect(ratingPercent(0, 5)).toBe(0);
+      expect(ratingPercent(2, 1 + 2)).toBe(40);
+      expect(ratingPercent(2, 1)).toBeNull();
+      expect(ratingPercent(47, 3)).toBe(94);
+      expect(ratingPercent(1, 5)).toBe(17);
     });
   });
 

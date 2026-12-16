@@ -4,7 +4,7 @@ import type {
 } from "@openfront/shared/ApiSchemas";
 import { FeedbackAnswerResponseSchema } from "@openfront/shared/ApiSchemas";
 import { getApiBase } from "./ApiBase";
-import { getAuthHeader, isOtherSession } from "./Auth";
+import { currentPublicId, getAuthHeader } from "./Auth";
 import { currentGameVersion } from "./GameVersion";
 import { requestSignal } from "./ProgressionApi";
 
@@ -13,16 +13,17 @@ import { requestSignal } from "./ProgressionApi";
 
 const key = (account: string, roundId: string) => `${account}:${roundId}`;
 
-// The rounds answered on this page, by account: true at once, while
-// /users/@me may still say otherwise (its refresh can fail).
-const answeredRounds = new Set<string>();
+// The rounds done with on this page (answered, or closed by the server), by
+// account: true at once, while /users/@me may still say otherwise (its refresh
+// can fail).
+const retiredRounds = new Set<string>();
 
-/** Dispatched on `document` when a round is answered on this page. */
-export const FEEDBACK_POLL_ANSWERED = "feedback-poll-answered";
+/** Dispatched on `document` when a round is done with on this page. */
+export const FEEDBACK_POLL_RETIRED = "feedback-poll-retired";
 
-export function markFeedbackAnswered(account: string, roundId: string): void {
-  answeredRounds.add(key(account, roundId));
-  document.dispatchEvent(new CustomEvent(FEEDBACK_POLL_ANSWERED));
+export function retireFeedbackRound(account: string, roundId: string): void {
+  retiredRounds.add(key(account, roundId));
+  document.dispatchEvent(new CustomEvent(FEEDBACK_POLL_RETIRED));
 }
 
 /** The round this player can still answer, whether or not they closed it. */
@@ -33,7 +34,7 @@ export function openFeedbackPoll(
   const poll = me.player.feedbackPoll;
   if (
     poll?.round &&
-    answeredRounds.has(key(me.player.publicId, poll.round.id))
+    retiredRounds.has(key(me.player.publicId, poll.round.id))
   ) {
     return null;
   }
@@ -64,17 +65,18 @@ export type FeedbackAnswerResult =
   | { status: "other_account" }
   | { status: "error" };
 
-// `session` is the subject of the session the poll was opened under. Getting
-// the token can refresh it into another account (another tab's sign-in), and
-// nothing is ever sent for that one.
+// `account` is who the poll was opened for. The server credits whoever the
+// token belongs to, and getting it can refresh it into another account (another
+// tab's sign-in), so it is checked after: an account not known yet isn't
+// `account`, whose public id came with the round.
 async function post(
   path: string,
   body: object,
-  session: string | null,
+  account: string,
 ): Promise<Response | "signed_out" | "other_account"> {
   const authorization = await getAuthHeader();
   if (authorization === "") return "signed_out";
-  if (session !== null && isOtherSession(session)) return "other_account";
+  if (currentPublicId() !== account) return "other_account";
   return fetch(`${getApiBase()}/users/@me/feedback_poll/${path}`, {
     method: "POST",
     headers: {
@@ -95,18 +97,19 @@ export async function submitFeedbackAnswer(
     reason?: string;
     extraAnswer?: string;
   },
-  session: string | null,
+  account: string,
 ): Promise<FeedbackAnswerResult> {
   try {
     const res = await post(
       "answer",
       { ...answer, gameVersion: currentGameVersion().slice(0, 32) },
-      session,
+      account,
     );
     if (typeof res === "string") return { status: res };
     if (res.status === 401) return { status: "signed_out" };
     if (res.status === 409) return { status: "already_answered" };
-    if (res.status === 404) return { status: "closed" };
+    // 403: not a poll for this player (a guest), so nothing to try again.
+    if (res.status === 404 || res.status === 403) return { status: "closed" };
     if (!res.ok) return { status: "error" };
     const parsed = FeedbackAnswerResponseSchema.safeParse(await res.json());
     return parsed.success
@@ -120,10 +123,10 @@ export async function submitFeedbackAnswer(
 // POST /users/@me/feedback_poll/dismiss: the end screen stops asking.
 export async function dismissFeedbackPoll(
   roundId: string,
-  session: string | null,
+  account: string,
 ): Promise<boolean> {
   try {
-    const res = await post("dismiss", { roundId }, session);
+    const res = await post("dismiss", { roundId }, account);
     return typeof res !== "string" && res.ok;
   } catch {
     return false;

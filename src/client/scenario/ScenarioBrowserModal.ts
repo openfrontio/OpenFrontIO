@@ -17,19 +17,28 @@ import {
 } from "./ScenarioEditorRoute";
 import { apiErrorText, handOffNewDraft } from "./ScenarioEditorStart";
 import { scenarioThumbnailUrl } from "./ScenarioName";
-import { type ScenarioPlayError, scenarioPlayErrorKey } from "./ScenarioPicker";
+import {
+  latestVersion,
+  type ScenarioPlayError,
+  scenarioPlayErrorKey,
+  versionKind,
+} from "./ScenarioPicker";
 import {
   createScenario,
   downloadVersionDocument,
+  getMyScenarioVote,
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
+  ratingPercent,
   reportScenario,
   SCENARIO_REPORT_REASONS,
   saveScenarioDocument,
   type ScenarioDetail,
   type ScenarioListQuery,
   type ScenarioReportReason,
+  type ScenarioVote,
+  voteOnScenario,
 } from "./ScenariosApi";
 
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
@@ -54,8 +63,12 @@ interface Card {
   mapHeight?: number | null;
   nations?: number | null;
   players?: number;
+  upvotes?: number;
+  downvotes?: number;
   publishedAt?: string | null;
 }
+
+type Sort = "newest" | "played" | "rated";
 
 /** The map size filter's buckets, in tiles. */
 const SIZES = {
@@ -72,6 +85,8 @@ const NATION_COUNTS = {
   many: { minNations: 41 },
 } satisfies Record<string, ScenarioListQuery>;
 type NationCount = keyof typeof NATION_COUNTS | "";
+
+type VoteState = "idle" | "sending" | "own" | "sign_in" | "failed";
 
 type ReportState =
   | "closed"
@@ -100,7 +115,7 @@ export class ScenarioBrowserModal extends BaseModal {
   @state() private search = "";
   @state() private size: Size = "";
   @state() private nationCount: NationCount = "";
-  @state() private sort: "newest" | "played" = "newest";
+  @state() private sort: Sort = "newest";
 
   @state() private cards: Card[] = [];
   // "more" once a full page has loaded, so another may follow.
@@ -113,6 +128,9 @@ export class ScenarioBrowserModal extends BaseModal {
     // Its versions and credit; null until looked up, or if that failed.
     info: ScenarioDetail | null;
   } | null = null;
+  // The player's vote on the detail's scenario, "loading" until looked up.
+  @state() private myVote: ScenarioVote | "loading" = null;
+  @state() private vote: VoteState = "idle";
   @state() private report: ReportState = "closed";
   @state() private remixing = false;
   @state() private remixError: string | null = null;
@@ -125,6 +143,12 @@ export class ScenarioBrowserModal extends BaseModal {
   private generation = 0;
   // Bumped on every detail opened, so a late lookup is dropped.
   private detailLoad = 0;
+  private voteLoad = 0;
+  private voteSent = 0;
+  /** Per scenario, the latest vote whose counts are shown. */
+  private countsFrom = new Map<string, number>();
+  /** Per scenario, the newest vote still being sent. */
+  private votesInFlight = new Map<string, number>();
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   connectedCallback(): void {
@@ -147,6 +171,13 @@ export class ScenarioBrowserModal extends BaseModal {
     if (before !== after && this.isModalOpen && this.tab === "mine") {
       this.closeDetail();
       this.reload();
+    } else if (
+      before !== after &&
+      this.detail !== null &&
+      this.tab !== "mine"
+    ) {
+      // The vote shown was the old account's (or none, before it loaded).
+      this.loadMyVote(this.detail.card.id);
     }
   };
 
@@ -194,7 +225,7 @@ export class ScenarioBrowserModal extends BaseModal {
     return {
       ...(this.tab === "maps" ? { kind: "map" as const } : {}),
       ...(this.search.trim() === "" ? {} : { search: this.search }),
-      ...(this.sort === "played" ? { sort: "played" as const } : {}),
+      ...(this.sort === "newest" ? {} : { sort: this.sort }),
       ...(this.size === "" ? {} : SIZES[this.size]),
       ...(this.nationCount === "" ? {} : NATION_COUNTS[this.nationCount]),
     };
@@ -271,6 +302,8 @@ export class ScenarioBrowserModal extends BaseModal {
   private openDetail(card: Card) {
     const load = ++this.detailLoad;
     this.report = "closed";
+    this.vote = "idle";
+    this.myVote = null;
     this.remixing = false;
     this.remixError = null;
     const mine = this.tab === "mine";
@@ -280,25 +313,44 @@ export class ScenarioBrowserModal extends BaseModal {
       kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
       info: null,
     };
+    // One's own can't be voted on.
+    if (!mine) this.loadMyVote(card.id);
     // Its versions also say what can be remixed, and what it remixes.
     void getPublishedScenario(card.id).then((d) => {
       if (load !== this.detailLoad || this.detail === null) return;
+      // A vote cast meanwhile has newer counts than the card opened with.
+      const { card } = this.detail;
       if (typeof d === "string") {
         // Only one's own needs them to play.
         if (mine) this.detail = { card, kind: d, info: null };
         return;
       }
+      let shownCard = card;
       let kind = this.detail.kind;
       if (mine) {
-        const kinds = d.versions[d.versions.length - 1].kinds ?? [];
+        // A newer version may have been published since the list loaded.
+        const latest = latestVersion(d);
+        shownCard = { ...card, version: latest.version };
         // A scenario's map plays too, but the scenario is what it was made
         // as.
-        kind =
-          kinds.includes("map") && !kinds.includes("scenario")
-            ? "map"
-            : "scenario";
+        kind = versionKind(latest);
       }
-      this.detail = { card, kind, info: d };
+      this.detail = { card: shownCard, kind, info: d };
+    });
+  }
+
+  /**
+   * Looks up the player's vote on the open detail. A failed lookup shows
+   * `known` (no vote by default; voting still works).
+   */
+  private loadMyVote(id: string, known: ScenarioVote = null) {
+    const load = this.detailLoad;
+    const lookup = ++this.voteLoad;
+    this.vote = "idle";
+    this.myVote = "loading";
+    void getMyScenarioVote(id).then((v) => {
+      if (load !== this.detailLoad || lookup !== this.voteLoad) return;
+      this.myVote = v === "up" || v === "down" || v === null ? v : known;
     });
   }
 
@@ -380,6 +432,68 @@ export class ScenarioBrowserModal extends BaseModal {
     } finally {
       if (current()) this.remixing = false;
     }
+  }
+
+  /** Votes `vote`, or takes the vote back when it's the one already cast. */
+  private async castVote(card: Card, vote: "up" | "down") {
+    const load = this.detailLoad;
+    // A lookup since then (another account) makes this result stale.
+    const lookup = this.voteLoad;
+    const current = () => load === this.detailLoad && lookup === this.voteLoad;
+    const next = this.myVote === vote ? null : vote;
+    const sent = ++this.voteSent;
+    this.votesInFlight.set(card.id, sent);
+    this.vote = "sending";
+    const result = await voteOnScenario(card.id, next);
+    if (this.votesInFlight.get(card.id) === sent) {
+      this.votesInFlight.delete(card.id);
+    }
+    if (typeof result === "string") {
+      if (!current()) return;
+      // An earlier vote may have landed meanwhile: show what's stored.
+      if (this.detail?.card.id === card.id) {
+        this.loadMyVote(
+          card.id,
+          this.myVote === "loading" ? null : this.myVote,
+        );
+      }
+      this.vote =
+        result === "own_scenario"
+          ? "own"
+          : result === "unauthorized"
+            ? "sign_in"
+            : "failed";
+      return;
+    }
+    // The vote is stored even if the player went back (or reopened it)
+    // meanwhile, unless a later vote's counts are already in.
+    if ((this.countsFrom.get(card.id) ?? 0) < sent) {
+      this.countsFrom.set(card.id, sent);
+      const counts = { upvotes: result.upvotes, downvotes: result.downvotes };
+      this.cards = this.cards.map((c) =>
+        c.id === card.id ? { ...c, ...counts } : c,
+      );
+      if (this.detail?.card.id === card.id) {
+        this.detail = {
+          ...this.detail,
+          card: { ...this.detail.card, ...counts },
+        };
+      }
+    }
+    if (!current()) {
+      // Reopened (or another account) since: a lookup sent before this
+      // vote was stored may have missed it. A newer vote on it still being
+      // sent settles it itself.
+      if (
+        !this.votesInFlight.has(card.id) &&
+        this.detail?.card.id === card.id
+      ) {
+        this.loadMyVote(card.id);
+      }
+      return;
+    }
+    this.myVote = result.vote;
+    this.vote = "idle";
   }
 
   private async sendReport(card: Card, reason: ScenarioReportReason) {
@@ -485,12 +599,13 @@ export class ScenarioBrowserModal extends BaseModal {
               ],
               (v) => this.setFilter(() => (this.nationCount = v)),
             )}
-            ${this.select<"newest" | "played">(
+            ${this.select<Sort>(
               translateText("scenario_browser.sort_newest"),
               this.sort,
               [
                 ["newest", "scenario_browser.sort_newest"],
                 ["played", "scenario_browser.sort_played"],
+                ["rated", "scenario_browser.sort_rated"],
               ],
               (v) => this.setFilter(() => (this.sort = v)),
             )}`
@@ -610,6 +725,17 @@ export class ScenarioBrowserModal extends BaseModal {
         translateText("scenario_browser.player_count", { count: card.players }),
       );
     }
+    if (
+      typeof card.upvotes === "number" &&
+      typeof card.downvotes === "number"
+    ) {
+      const percent = ratingPercent(card.upvotes, card.downvotes);
+      facts.push(
+        percent === null
+          ? translateText("scenario_browser.not_rated")
+          : translateText("scenario_browser.rating", { percent }),
+      );
+    }
     if (card.publishedAt) {
       facts.push(
         translateText("scenario_browser.published", {
@@ -716,6 +842,7 @@ export class ScenarioBrowserModal extends BaseModal {
             ? this.renderPlay(card, kind)
             : this.renderLookupError(card, kind)
       }
+      ${this.tab === "mine" ? null : this.renderVote(card)}
       ${this.tab === "mine" ? null : this.renderReport(card)}
     </div>`;
   }
@@ -824,6 +951,51 @@ export class ScenarioBrowserModal extends BaseModal {
               ${this.remixError}
             </div>`
       }`;
+  }
+
+  private renderVote(card: Card): TemplateResult {
+    const thumb = (vote: "up" | "down", count: number | undefined) => {
+      const pressed = this.myVote === vote;
+      return html`<button
+        type="button"
+        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors border disabled:opacity-50 ${
+          pressed
+            ? "bg-blue-600/30 border-blue-400/60 text-white"
+            : "bg-white/5 hover:bg-white/10 border-white/10 text-white/80"
+        }"
+        data-vote=${vote}
+        aria-pressed=${pressed ? "true" : "false"}
+        aria-label=${translateText(`scenario_browser.vote_${vote}`)}
+        title=${translateText(`scenario_browser.vote_${vote}`)}
+        ?disabled=${this.myVote === "loading" || this.vote === "sending"}
+        @click=${() => void this.castVote(card, vote)}
+      >
+        <svg
+          class="w-4 h-4 ${vote === "down" ? "rotate-180" : ""}"
+          viewBox="0 0 24 24"
+          fill=${pressed ? "currentColor" : "none"}
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path
+            d="M7 10v11H3V10h4zm0 0 4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.1 21H7"
+          />
+        </svg>
+        ${count === undefined ? null : html`<span>${count}</span>`}
+      </button>`;
+    };
+    const vote = this.vote;
+    return html`<div class="flex flex-wrap items-center gap-2" data-votes>
+      ${thumb("up", card.upvotes)} ${thumb("down", card.downvotes)}
+      ${
+        vote === "idle" || vote === "sending"
+          ? null
+          : html`<div class="text-sm text-red-400" data-vote-result=${vote}>
+              ${translateText(`scenario_browser.vote_${vote}`)}
+            </div>`
+      }
+    </div>`;
   }
 
   private renderReport(card: Card): TemplateResult {

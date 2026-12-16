@@ -4,10 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/client/ApiBase", () => ({
   getApiBase: () => "https://api.test",
 }));
-const auth = vi.hoisted(() => ({ header: "Bearer t", sub: "sub-me" }));
+const auth = vi.hoisted(() => ({
+  header: "Bearer t",
+  id: "me" as string | null,
+}));
 vi.mock("../../src/client/Auth", () => ({
   getAuthHeader: async () => auth.header,
-  isOtherSession: (sub: string) => sub !== auth.sub,
+  currentPublicId: () => auth.id,
 }));
 vi.mock("../../src/client/GameVersion", () => ({
   currentGameVersion: () => "v0.38.0",
@@ -68,7 +71,7 @@ describe("submitFeedbackAnswer", () => {
       games: 10,
       boosters: [],
     });
-    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
+    expect(await submitFeedbackAnswer(answer, "me")).toEqual({
       status: "ok",
       booster: "queued",
       games: 10,
@@ -81,16 +84,25 @@ describe("submitFeedbackAnswer", () => {
     });
   });
 
-  it("sends nothing once the token is another account's, or gone", async () => {
+  it.each([
+    ["another account", "other"],
+    // Another tab's sign-in can arrive with this very token refresh.
+    ["an account not known yet", null],
+  ])("sends nothing once the token is %s's", async (_name, id) => {
     const fetchMock = reply(200, {});
-    auth.sub = "sub-other";
-    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
+    auth.id = id;
+    expect(await submitFeedbackAnswer(answer, "me")).toEqual({
       status: "other_account",
     });
-    expect(await dismissFeedbackPoll("7", "sub-me")).toBe(false);
-    auth.sub = "sub-me";
+    expect(await dismissFeedbackPoll("7", "me")).toBe(false);
+    auth.id = "me";
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing with no token", async () => {
+    const fetchMock = reply(200, {});
     auth.header = "";
-    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
+    expect(await submitFeedbackAnswer(answer, "me")).toEqual({
       status: "signed_out",
     });
     auth.header = "Bearer t";
@@ -100,11 +112,12 @@ describe("submitFeedbackAnswer", () => {
   it.each([
     [409, "already_answered"],
     [404, "closed"],
+    [403, "closed"],
     [500, "error"],
     [401, "signed_out"],
   ])("reads %i as %s", async (status, expected) => {
     reply(status, {});
-    expect(await submitFeedbackAnswer(answer, "sub-me")).toEqual({
+    expect(await submitFeedbackAnswer(answer, "me")).toEqual({
       status: expected,
     });
   });

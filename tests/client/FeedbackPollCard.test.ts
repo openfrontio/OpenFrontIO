@@ -5,7 +5,7 @@ const { submitFeedbackAnswer, dismissFeedbackPoll, broadcastFreshUserMe, who } =
     submitFeedbackAnswer: vi.fn(),
     dismissFeedbackPoll: vi.fn(async () => true),
     broadcastFreshUserMe: vi.fn(async () => false),
-    who: { id: "me" as string | null },
+    who: { id: "me" as string | null, token: true },
   }));
 vi.mock("../../src/client/FeedbackPollApi", async (importOriginal) => ({
   ...(await importOriginal<
@@ -17,7 +17,7 @@ vi.mock("../../src/client/FeedbackPollApi", async (importOriginal) => ({
 vi.mock("../../src/client/Cosmetics", () => ({ broadcastFreshUserMe }));
 vi.mock("../../src/client/Auth", () => ({
   currentPublicId: () => who.id,
-  currentSessionSub: () => "sub-me",
+  currentSessionSub: () => (who.token ? "sub" : null),
 }));
 vi.mock("../../src/client/Utils", () => ({
   translateText: (key: string, params?: object) =>
@@ -32,7 +32,7 @@ import {
 } from "../../src/client/components/FeedbackPollCard";
 import {
   closedFeedbackPoll,
-  FEEDBACK_POLL_ANSWERED,
+  FEEDBACK_POLL_RETIRED,
   openFeedbackPoll,
 } from "../../src/client/FeedbackPollApi";
 
@@ -80,6 +80,7 @@ describe("feedback-poll-card", () => {
     };
     dismissFeedbackPoll.mockResolvedValue(true);
     who.id = "me";
+    who.token = true;
     submitFeedbackAnswer.mockResolvedValue({
       status: "ok",
       booster: "active",
@@ -118,7 +119,7 @@ describe("feedback-poll-card", () => {
     await send();
     expect(submitFeedbackAnswer).toHaveBeenCalledWith(
       { roundId: "7", score: 9, reason: "Fun", extraAnswer: "Tough" },
-      "sub-me",
+      "me",
     );
   });
 
@@ -145,28 +146,35 @@ describe("feedback-poll-card", () => {
     );
   });
 
-  it("marks the round answered even if the profile refresh fails", async () => {
-    const answered = vi.fn();
-    document.addEventListener(FEEDBACK_POLL_ANSWERED, answered);
-    const me = {
-      user: {},
-      player: {
-        publicId: "me",
-        feedbackPoll: {
-          round: { ...round, id: "55" },
-          answered: false,
-          dismissed: false,
+  it.each([
+    ["answered", { status: "ok", booster: "active", games: 10 }, "55"],
+    ["closed on the server", { status: "closed" }, "56"],
+  ])(
+    "stops offering a round %s, even if the profile refresh fails",
+    async (_name, result, id) => {
+      submitFeedbackAnswer.mockResolvedValue(result);
+      const answered = vi.fn();
+      document.addEventListener(FEEDBACK_POLL_RETIRED, answered);
+      const me = {
+        user: {},
+        player: {
+          publicId: "me",
+          feedbackPoll: {
+            round: { ...round, id },
+            answered: false,
+            dismissed: false,
+          },
         },
-      },
-    } as unknown as UserMeResponse;
-    expect(openFeedbackPoll(me)).not.toBeNull();
-    await mount({ id: "55" });
-    await score(8);
-    await send();
-    expect(openFeedbackPoll(me)).toBeNull();
-    expect(answered).toHaveBeenCalledTimes(1);
-    document.removeEventListener(FEEDBACK_POLL_ANSWERED, answered);
-  });
+      } as unknown as UserMeResponse;
+      expect(openFeedbackPoll(me)).not.toBeNull();
+      await mount({ id });
+      await score(8);
+      await send();
+      expect(openFeedbackPoll(me)).toBeNull();
+      expect(answered).toHaveBeenCalledTimes(1);
+      document.removeEventListener(FEEDBACK_POLL_RETIRED, answered);
+    },
+  );
 
   it("closes, sending nothing, when the session is another account's", async () => {
     submitFeedbackAnswer.mockResolvedValue({ status: "other_account" });
@@ -240,10 +248,32 @@ describe("feedback-poll-card", () => {
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
+  it("drops it too while the new account is not known yet", async () => {
+    submitFeedbackAnswer.mockImplementation(async () => {
+      who.id = null;
+      return { status: "ok", booster: "active", games: 10 };
+    });
+    await mount();
+    await score(8);
+    await send();
+    expect(el.textContent).not.toContain("feedback_poll.thanks");
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("still sends after a refresh that failed left no token", async () => {
+    who.id = null;
+    who.token = false;
+    await mount();
+    await score(8);
+    await send();
+    expect(submitFeedbackAnswer).toHaveBeenCalledTimes(1);
+    expect(el.textContent).toContain("feedback_poll.thanks");
+  });
+
   it("Not now dismisses the round and closes", async () => {
     await mount();
     q("[data-feedback-dismiss]")!.click();
-    expect(dismissFeedbackPoll).toHaveBeenCalledWith("7", "sub-me");
+    expect(dismissFeedbackPoll).toHaveBeenCalledWith("7", "me");
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
@@ -285,6 +315,18 @@ describe("feedback-poll-card", () => {
     release('[data-feedback-score="10"]', "0", "Digit0");
     expect(toGame).not.toHaveBeenCalled();
     // A key held for the game since before: its release is the game's.
+    release('[data-feedback-score="10"]', "ArrowUp", "ArrowUp");
+    expect(toGame).toHaveBeenCalledTimes(1);
+    toGame.mockClear();
+    // Also when it repeats over the scores before that.
+    q('[data-feedback-score="10"]')!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowUp",
+        code: "ArrowUp",
+        repeat: true,
+        bubbles: true,
+      }),
+    );
     release('[data-feedback-score="10"]', "ArrowUp", "ArrowUp");
     expect(toGame).toHaveBeenCalledTimes(1);
     toGame.mockClear();
@@ -339,6 +381,33 @@ describe("feedback-poll-card", () => {
       fire(dialog, "pointerdown");
       fire(dialog, "click");
       expect(gone()).toBe(true);
+    });
+
+    it("takes Escape from the page behind, wherever focus is", async () => {
+      const behind = vi.fn();
+      window.addEventListener("keydown", behind);
+      const escape = (from: Element) => {
+        const e = new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        });
+        from.dispatchEvent(e);
+        return e;
+      };
+      const { host } = await open();
+      const field = host.querySelector("textarea")!;
+      field.value = "A long answer";
+      expect(escape(field).defaultPrevented).toBe(true);
+      expect(gone()).toBe(false);
+      field.value = "";
+      escape(document.body);
+      expect(gone()).toBe(true);
+      expect(behind).not.toHaveBeenCalled();
+      // Closed, it leaves the key alone.
+      escape(document.body);
+      expect(behind).toHaveBeenCalledTimes(1);
+      window.removeEventListener("keydown", behind);
     });
 
     it("never throws away something written on a click outside", async () => {

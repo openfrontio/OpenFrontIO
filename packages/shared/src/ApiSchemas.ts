@@ -199,12 +199,16 @@ export const ProgressSchema = z.object({
 });
 export type Progress = z.infer<typeof ProgressSchema>;
 
-// An XP booster the player holds (GET /users/@me/boosters, /users/@me
-// `xpBoosters`): it multiplies the XP of its next `chargesLeft` qualifying
-// matches. `active` is in force now; `queued` starts when the active one runs
-// out; `unused` is owned and never activated.
+// A booster the player holds (GET /users/@me/boosters, /users/@me
+// `xpBoosters`, which lists Caps boosters too). `kind` "xp" multiplies the XP
+// of its next `chargesLeft` qualifying matches; "caps" multiplies the Caps of
+// its next `chargesLeft` public wins. One of each kind can be active.
+// `active` is in force now; `queued` starts when the active one of its kind
+// runs out; `unused` is owned and never activated.
 export const XpBoosterSchema = z.object({
   id: z.string(),
+  // Open-ended, so a kind this client doesn't know yet still parses: the
+  // booster UI skips it (XpBoostersApi.boosterKind).
   kind: z.string(),
   // 2000 = 2x.
   multiplierPermille: z.number(),
@@ -319,6 +323,18 @@ export const GameXpFlareSchema = z.object({
 });
 export type GameXpFlare = z.infer<typeof GameXpFlareSchema>;
 
+// Set when a Caps booster doubled a game's win: the Caps the win paid before
+// it and what it added, as decimal strings. The win reward lands after the XP,
+// so an early read can miss it; never set for a loss. A malformed value reads
+// as absent.
+const CapsBoosterBonusSchema = z
+  .object({ baseCaps: z.string(), bonusCaps: z.string() })
+  .optional()
+  .catch(undefined);
+export type CapsBoosterBonus = NonNullable<
+  z.infer<typeof CapsBoosterBonusSchema>
+>;
+
 // GET /users/@me/xp/:gameId — the XP a finished game awarded the caller. 404
 // until the game has been processed. `reason` is open-ended server-side, so it
 // stays a string: an unknown reason shows a generic line, never a parse error.
@@ -333,6 +349,7 @@ export const GameXpEligibleSchema = z.object({
     .array(z.object({ prestige: z.number(), level: z.number() }))
     .optional()
     .default([]),
+  capsBooster: CapsBoosterBonusSchema,
   // What the levels this game crossed paid: one entry per grant, in level
   // order, Caps before Plutonium. `id` is the reward to claim while
   // `claimed` is false. Optional (an API without it still parses), and a
@@ -346,6 +363,8 @@ export const GameXpIneligibleSchema = z.object({
   gameId: z.string(),
   eligible: z.literal(false),
   reason: z.string(),
+  // A win can pay Caps (and use a booster's charge) without earning XP.
+  capsBooster: CapsBoosterBonusSchema,
 });
 export const GameXpResponseSchema = z.discriminatedUnion("eligible", [
   GameXpEligibleSchema,
@@ -853,7 +872,7 @@ export const UserMeResponseSchema = z.object({
     // reads as absent: drift in this cosmetic field must never fail the whole
     // /users/@me parse, which would make the player look signed out.
     progress: ProgressSchema.optional().catch(undefined),
-    // XP boosters still held, active first. Absent while boosters are off
+    // Boosters still held (XP and Caps), active first. Absent while boosters are off
     // (or on an API that predates them): then every booster UI hides itself.
     // A malformed list reads as absent, never failing /users/@me.
     xpBoosters: z.array(XpBoosterSchema).optional().catch(undefined),
@@ -1233,6 +1252,34 @@ export const PurchasePackResponseSchema = z.object({
   flareNames: z.string().array(),
 });
 export type PurchasePackResponse = z.infer<typeof PurchasePackResponseSchema>;
+
+// Why a shop purchase was refused as not available (409 not_available).
+// Loose: a code this client doesn't know still parses, and is told as "has
+// left the store".
+export const NotAvailableCodeSchema = z
+  .enum([
+    "rotated_out",
+    "retired",
+    "season_over",
+    "not_yet_available",
+    "window_closed",
+  ])
+  .or(z.string());
+export type NotAvailableCode = z.infer<typeof NotAvailableCodeSchema>;
+
+// The 409 body of POST /shop/purchase, /shop/purchase/pack and
+// /shop/purchase/colour-set for an item that can't be bought right now (out
+// of the weekly swap, retired, past its season or limited window, or before
+// it): `{ error: "Conflict", reason: "not_available", code, availability }`.
+// Nothing was charged.
+export const NotAvailableRefusalSchema = z.object({
+  reason: z.literal("not_available"),
+  // Lenient: a code this client can't read (`null`, a number) is dropped,
+  // so the refusal is still told as not available ("has left the store"),
+  // never as another 409.
+  code: NotAvailableCodeSchema.optional().catch(undefined),
+  availability: z.string().optional().catch(undefined),
+});
 
 // GET /shop/colour-set-offers: the player's open colour-set offers. After a
 // player buys their first colour of a pattern, its other colours are 40% off
@@ -1958,6 +2005,10 @@ export const StorePlacementTabSchema = z.enum([
   "packs",
   "subscriptions",
   "tribes",
+  // The store season's tab, and Last chance in its final days or for a
+  // limited item's (cosmetics.json v8).
+  "season",
+  "last_chance",
 ]);
 export type StorePlacementTab = z.infer<typeof StorePlacementTabSchema>;
 export const StorePlacementSubTabSchema = z.enum([
@@ -1968,6 +2019,8 @@ export const StorePlacementSubTabSchema = z.enum([
   "crowns",
   // Player card items.
   "card",
+  // Swap items announced as leaving at the next swap.
+  "leaving",
 ]);
 export type StorePlacementSubTab = z.infer<typeof StorePlacementSubTabSchema>;
 // The Inventory's tabs: its In game categories, and its Player card tab.
@@ -1994,6 +2047,11 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   // before that the placement is dropped and the purchase goes through.
   "picks",
   "packs",
+  // The weekly swap's arrivals and announced leavers, and the season or
+  // limited items in their last chance.
+  "arrived",
+  "leaving",
+  "last_chance",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema
