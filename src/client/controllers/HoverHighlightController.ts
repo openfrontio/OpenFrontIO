@@ -1,6 +1,7 @@
 /**
  * HoverHighlightController — pushes the cursor's tile-owner to the WebGL
  * view so the territory + border passes can highlight the hovered player.
+ * While the alliance view key is held, it also pushes that player's allies.
  *
  * Replaces the hover path inside the renderer's MapInteraction class (which
  * was bound to the WebGL canvas; that canvas has pointer-events: none in the
@@ -11,7 +12,7 @@
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
-import { MouseMoveEvent } from "../InputHandler";
+import { AllianceViewEvent, MouseMoveEvent } from "../InputHandler";
 import { MapRenderer } from "../render/gl";
 import { OWNER_MASK } from "../render/gl/utils/TileCodec";
 import { TransformHandler } from "../TransformHandler";
@@ -19,6 +20,7 @@ import { GameView, UnitView } from "../view";
 
 export class HoverHighlightController implements Controller {
   private lastOwnerID = 0;
+  private allianceViewHeld = false;
 
   constructor(
     private game: GameView,
@@ -29,6 +31,15 @@ export class HoverHighlightController implements Controller {
 
   init() {
     this.eventBus.on(MouseMoveEvent, (e) => this.onMouseMove(e));
+    this.eventBus.on(AllianceViewEvent, (e) => {
+      this.allianceViewHeld = e.active;
+      this.updateAllianceView();
+    });
+  }
+
+  // Alliances can form or end while the key is held.
+  tick() {
+    if (this.allianceViewHeld) this.updateAllianceView();
   }
 
   private navalHighlightEnabled(): boolean {
@@ -37,16 +48,32 @@ export class HoverHighlightController implements Controller {
     return this.view.getSettings().mapOverlay?.navalHighlight ?? false;
   }
 
+  private updateAllianceView(): void {
+    const hovered = this.game.playerBySmallID(this.lastOwnerID);
+    if (!this.allianceViewHeld || !hovered.isPlayer()) {
+      this.view.setAllianceView(0, []);
+      return;
+    }
+    this.view.setAllianceView(
+      hovered.smallID(),
+      hovered.allies().map((ally) => ally.smallID()),
+    );
+  }
+
+  private setHighlightOwner(ownerID: number): void {
+    if (ownerID === this.lastOwnerID) return;
+    this.lastOwnerID = ownerID;
+    this.view.setHighlightOwner(ownerID);
+    if (this.allianceViewHeld) this.updateAllianceView();
+  }
+
   private onMouseMove(e: MouseMoveEvent): void {
     const world = this.transformHandler.screenToWorldCoordinatesFloat(e.x, e.y);
     this.view.setMouseWorldPos(world.x, world.y);
 
     const cell = this.transformHandler.screenToWorldCoordinates(e.x, e.y);
     if (!this.game.isValidCoord(cell.x, cell.y)) {
-      if (this.lastOwnerID !== 0) {
-        this.lastOwnerID = 0;
-        this.view.setHighlightOwner(0);
-      }
+      this.setHighlightOwner(0);
       return;
     }
     let ownerID = 0;
@@ -74,8 +101,6 @@ export class HoverHighlightController implements Controller {
       }
     }
 
-    if (ownerID === this.lastOwnerID) return;
-    this.lastOwnerID = ownerID;
-    this.view.setHighlightOwner(ownerID);
+    this.setHighlightOwner(ownerID);
   }
 }

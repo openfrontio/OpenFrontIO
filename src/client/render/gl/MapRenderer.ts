@@ -501,6 +501,10 @@ export class MapRenderer {
   setHighlightOwner(ownerID: number): void {
     this.renderer?.setHighlightOwner(ownerID);
   }
+  /** Highlight the allies of the player with smallID `ownerID` (0 = off). */
+  setAllianceView(ownerID: number, allyIDs: readonly number[]): void {
+    this.renderer?.setAllianceView(ownerID, allyIDs);
+  }
   setMouseWorldPos(x: number, y: number): void {
     this.renderer?.setMouseWorldPos(x, y);
   }

@@ -5,7 +5,10 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HoverHighlightController } from "../../../src/client/controllers/HoverHighlightController";
-import { MouseMoveEvent } from "../../../src/client/InputHandler";
+import {
+  AllianceViewEvent,
+  MouseMoveEvent,
+} from "../../../src/client/InputHandler";
 import { setup } from "../../util/Setup";
 
 describe("HoverHighlightController", () => {
@@ -33,7 +36,82 @@ describe("HoverHighlightController", () => {
     view = {
       setMouseWorldPos: vi.fn(),
       setHighlightOwner: vi.fn(),
+      setAllianceView: vi.fn(),
     };
+  });
+
+  describe("alliance view", () => {
+    let player1: any;
+    let player2: any;
+    let moveMouse: (e: MouseMoveEvent) => void;
+    let setAllianceViewHeld: (e: AllianceViewEvent) => void;
+    let ui: HoverHighlightController;
+
+    beforeEach(() => {
+      player1 = game.player("player1_id");
+      player2 = game.addPlayer(
+        new PlayerInfo("player2", PlayerType.Human, null, "player2_id"),
+      );
+      player1.conquer(game.ref(200, 200));
+      player2.conquer(game.ref(210, 200));
+
+      ui = new HoverHighlightController(game, eventBus, transformHandler, view);
+      ui.init();
+      moveMouse = eventBus.on.mock.calls[0][1];
+      setAllianceViewHeld = eventBus.on.mock.calls[1][1];
+    });
+
+    function ally(a: any, b: any) {
+      const request = a.createAllianceRequest(b);
+      request.accept();
+    }
+
+    it("shows the hovered player's allies while the key is held", () => {
+      ally(player1, player2);
+      moveMouse(new MouseMoveEvent(200, 200));
+      expect(view.setAllianceView).not.toHaveBeenCalled();
+
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      expect(view.setAllianceView).toHaveBeenLastCalledWith(player1.smallID(), [
+        player2.smallID(),
+      ]);
+
+      setAllianceViewHeld(new AllianceViewEvent(false));
+      expect(view.setAllianceView).toHaveBeenLastCalledWith(0, []);
+    });
+
+    it("follows the cursor to another player", () => {
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      moveMouse(new MouseMoveEvent(200, 200));
+      expect(view.setAllianceView).toHaveBeenLastCalledWith(
+        player1.smallID(),
+        [],
+      );
+
+      moveMouse(new MouseMoveEvent(210, 200));
+      expect(view.setAllianceView).toHaveBeenLastCalledWith(
+        player2.smallID(),
+        [],
+      );
+    });
+
+    it("turns off over unowned land", () => {
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      moveMouse(new MouseMoveEvent(200, 200));
+      moveMouse(new MouseMoveEvent(205, 200));
+      expect(view.setAllianceView).toHaveBeenLastCalledWith(0, []);
+    });
+
+    it("picks up an alliance formed while the key is held", () => {
+      moveMouse(new MouseMoveEvent(200, 200));
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      ally(player1, player2);
+
+      ui.tick();
+      expect(view.setAllianceView).toHaveBeenLastCalledWith(player1.smallID(), [
+        player2.smallID(),
+      ]);
+    });
   });
 
   it("sets highlight owner for land tiles and updates mouse world pos", () => {

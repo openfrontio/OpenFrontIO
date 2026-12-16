@@ -95,6 +95,10 @@ export class AlternateViewEvent implements GameEvent {
   constructor(public readonly alternateView: boolean) {}
 }
 
+export class AllianceViewEvent implements GameEvent {
+  constructor(public readonly active: boolean) {}
+}
+
 export class CloseViewEvent implements GameEvent {}
 
 /**
@@ -389,6 +393,7 @@ export class InputHandler {
   private lastPointerType: string | null = null;
 
   private alternateView = false;
+  private allianceView = false;
 
   // Warship selection box state
   private selectionBoxActive: boolean = false;
@@ -554,6 +559,12 @@ export class InputHandler {
     if (!crosshairInUse) this.canvas.style.cursor = "";
   }
 
+  private setAllianceView(active: boolean) {
+    if (this.allianceView === active) return;
+    this.allianceView = active;
+    this.eventBus.emit(new AllianceViewEvent(active));
+  }
+
   private releaseKeys(codes: string[]) {
     for (const code of codes) this.activeKeys.delete(code);
   }
@@ -661,6 +672,13 @@ export class InputHandler {
       this.alternateView = false;
       this.eventBus.emit(new AlternateViewEvent(false));
     });
+    // Shift may be pressed or released during the hold, so the keyup must
+    // end the view either way.
+    this.addKeybindAndEvent(
+      this.keybinds.allianceView,
+      () => this.setAllianceView(false),
+      { ignoreShift: true },
+    );
     const resetKey = this.keybinds.resetGfx ?? "KeyR";
     const ignoreShift =
       this.keybinds.altKey === "ShiftLeft" ||
@@ -831,6 +849,7 @@ export class InputHandler {
           this.alternateView = false;
           this.eventBus.emit(new AlternateViewEvent(false));
         }
+        this.setAllianceView(false);
         const hadSelection =
           this.selectionBoxActive || this.multiSelectionActive;
         this.resetPointerState();
@@ -952,6 +971,14 @@ export class InputHandler {
             this.alternateView = true;
             this.eventBus.emit(new AlternateViewEvent(true));
           }
+        }
+        // Cmd+V never sends the V keyup on macOS, which would latch the view.
+        if (
+          this.keybindMatchesEvent(e, this.keybinds.allianceView) &&
+          !e.ctrlKey &&
+          !e.metaKey
+        ) {
+          this.setAllianceView(true);
         }
 
         if (
