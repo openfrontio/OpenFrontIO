@@ -1128,9 +1128,9 @@ const iconLogOut = html`<svg
   <line x1="21" y1="12" x2="9" y2="12" />
 </svg>`;
 
-// The dot on the avatar while a feature waits untried, with a halo that
-// pings out of it (no halo under reduced motion). Decorative: the trigger's
-// label says it in words.
+// The dot on the avatar while a feature waits untried: it flashes, with a halo
+// that pings out of it (a steady dot, no halo, under reduced motion).
+// Decorative: the trigger's label says it in words.
 function newDot(position: string): TemplateResult {
   return html`<span
     data-new-mark
@@ -1141,7 +1141,7 @@ function newDot(position: string): TemplateResult {
       class="absolute inset-0 rounded-full bg-red-500 opacity-75 animate-ping motion-reduce:hidden [:root.reduce-motion_&]:hidden"
     ></span>
     <span
-      class="relative h-3 w-3 rounded-full bg-red-500 ring-2 ring-zinc-900"
+      class="new-dot-blink relative h-3 w-3 rounded-full bg-red-500 ring-2 ring-zinc-900"
     ></span>
   </span>`;
 }

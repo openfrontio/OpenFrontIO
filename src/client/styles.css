@@ -592,6 +592,24 @@ unit-display .tutorial-highlight::after {
   }
 }
 
+/* The red dot on the avatar while a feature waits untried: it flashes
+   between bright and glowing and nearly dark, once a second. */
+.new-dot-blink {
+  animation: newDotBlink 1s ease-in-out infinite;
+}
+
+@keyframes newDotBlink {
+  0%,
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 4px rgb(239 68 68));
+  }
+  50% {
+    opacity: 0.2;
+    filter: none;
+  }
+}
+
 /* Reduce motion: the tutorial's ring and the troop-bar alert hold steady and
    the arrow stays put. */
 :where(:root.reduce-motion) .troop-bar-alert {
@@ -608,6 +626,10 @@ unit-display .tutorial-highlight::after {
 }
 
 :where(:root.reduce-motion) unit-display .tutorial-highlight::after {
+  animation: none;
+}
+
+:where(:root.reduce-motion) .new-dot-blink {
   animation: none;
 }
 
