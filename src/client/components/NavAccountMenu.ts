@@ -683,14 +683,17 @@ export class NavAccountMenu extends LitElement {
     return !this.editorSeen && canOpenScenarioEditor(this.userMeResponse);
   }
 
-  // A gold dot on the trigger while Prestige waits in the menu; otherwise a
-  // "!" while the scenario editor does.
+  // A "!" on the avatar's top-right corner while the scenario editor waits in
+  // the menu. Prestige's gold dot takes precedence.
+  private renderEditorMark(position: string): TemplateResult | typeof nothing {
+    return !this.canPrestige() && this.editorIsNew()
+      ? newMark(`absolute ${position} z-10 ring-2 ring-zinc-900`)
+      : nothing;
+  }
+
+  // A gold dot on the trigger while Prestige waits in the menu.
   private renderPrestigeDot(): TemplateResult | typeof nothing {
-    if (!this.canPrestige()) {
-      return this.editorIsNew()
-        ? newMark("absolute -top-1 -right-1 z-10 ring-2 ring-zinc-900")
-        : nothing;
-    }
+    if (!this.canPrestige()) return nothing;
     return html`<span
       data-account-prestige-dot
       class="pointer-events-none absolute -top-0.5 -right-0.5 z-10 h-2 w-2 rounded-full bg-yellow-400 ring-2 ring-zinc-900"
@@ -932,6 +935,7 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -top-1 -right-1.5",
           })}
           ${this.renderXpBar("desktop")}
+          ${this.renderEditorMark("-top-1.5 -right-1.5")}
         </span>
         <span
           id="nav-account-signin-text"
@@ -965,6 +969,7 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -bottom-0.5 -right-0.5",
           })}
           ${this.renderLevel("mobile")} ${this.renderXpBar("mobile")}
+          ${this.renderEditorMark("-top-1 -right-1")}
         </span>
         <!-- The sign-in label is desktop-only; on the top bar the icon alone is
              the affordance, so keep the element (the shared updater toggles it)
