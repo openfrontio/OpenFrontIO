@@ -16,7 +16,7 @@ import {
   downloadPlayableScenario,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
-  subscribedWorkshopScenarios,
+  subscribedWorkshopItems,
 } from "./ScenarioPicker";
 
 /** The scenario and nation to start a game on. */
@@ -135,7 +135,7 @@ export class ScenarioPickerPanel extends LitElement {
     const generation = this.generation;
     const load = ++this.workshopLoad;
     this.subscribed = "loading";
-    const list = await subscribedWorkshopScenarios(workshop);
+    const list = await subscribedWorkshopItems(workshop, "scenario");
     if (generation !== this.generation || load !== this.workshopLoad) return;
     this.subscribed = list;
   }

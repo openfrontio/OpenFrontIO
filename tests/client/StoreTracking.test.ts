@@ -60,6 +60,7 @@ const click = (item: string): AnalyticsEvent => ({
 describe("StoreTracker", () => {
   let track: ReturnType<typeof vi.fn<(e: AnalyticsEvent) => void>>;
   let flush: ReturnType<typeof vi.fn<() => void>>;
+  let onHide: (() => void)[];
   let tracker: StoreTracker;
   const tracked = () => track.mock.calls.map((c) => c[0]);
 
@@ -68,7 +69,17 @@ describe("StoreTracker", () => {
     vi.stubGlobal("IntersectionObserver", FakeIO);
     track = vi.fn();
     flush = vi.fn();
-    tracker = new StoreTracker({ events: { track, flush } });
+    onHide = [];
+    tracker = new StoreTracker({
+      events: {
+        track,
+        flush,
+        onHide: (fn) => {
+          onHide.push(fn);
+          return () => onHide.splice(onHide.indexOf(fn), 1);
+        },
+      },
+    });
   });
   afterEach(() => {
     tracker.dispose();
@@ -181,6 +192,75 @@ describe("StoreTracker", () => {
     expect(tracked()).toEqual([
       { event: "shop_open", source: "insufficient_currency" },
     ]);
+  });
+
+  it("tracks tab changes within a visit, not the tab it opened on", () => {
+    tracker.tab("featured");
+    tracker.open("nav");
+    tracker.tab("featured");
+    tracker.tab("cosmetics", "new");
+    tracker.tab("cosmetics", "flags");
+    tracker.tab("cosmetics", "flags");
+    tracker.tab("packs");
+    expect(tracked()).toEqual([
+      { event: "shop_open", source: "nav" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "new" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "flags" },
+      { event: "shop_tab", tab: "packs" },
+    ]);
+  });
+
+  it("closes a visit with its length and the items it showed", () => {
+    vi.setSystemTime(0);
+    tracker.open("nav");
+    for (const key of ["flag:a", "flag:b"]) {
+      const el = mount();
+      tracker.observe(el, key, placement);
+      FakeIO.last.trigger(el, true);
+    }
+    vi.advanceTimersByTime(41_400);
+    tracker.close();
+    expect(tracked()[tracked().length - 1]).toEqual({
+      event: "shop_close",
+      seconds: 41,
+      items_seen: 2,
+    });
+    expect(flush).toHaveBeenCalledTimes(1);
+  });
+
+  it("no shop_close outside a visit, and none for impressions elsewhere", () => {
+    const el = mount();
+    tracker.observe(el, "flag:a", placement);
+    FakeIO.last.trigger(el, true);
+    vi.advanceTimersByTime(1000);
+    tracker.close();
+    onHide.forEach((fn) => fn());
+    expect(tracked()).toEqual([impression("flag:a")]);
+  });
+
+  it("sends shop_close when the page is hidden, once per hide", () => {
+    vi.setSystemTime(0);
+    tracker.open("nav");
+    vi.advanceTimersByTime(5000);
+    onHide.forEach((fn) => fn());
+    onHide.forEach((fn) => fn());
+    vi.advanceTimersByTime(5000);
+    tracker.close();
+    expect(tracked()).toEqual([
+      { event: "shop_open", source: "nav" },
+      { event: "shop_close", seconds: 5, items_seen: 0 },
+      // The visit went on after the hide: the last is longest.
+      { event: "shop_close", seconds: 10, items_seen: 0 },
+    ]);
+  });
+
+  it("subscribes to page hide once, and dispose() unsubscribes", () => {
+    tracker.open("nav");
+    tracker.close();
+    tracker.open("nav");
+    expect(onHide).toHaveLength(1);
+    tracker.dispose();
+    expect(onHide).toHaveLength(0);
   });
 
   it("flush() sends what the event tracker holds now", () => {

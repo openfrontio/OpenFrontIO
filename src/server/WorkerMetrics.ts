@@ -36,7 +36,9 @@ export function initWorkerMetrics(
   // Configure the metric reader
   const metricReader = new PeriodicExportingMetricReader({
     exporter: metricExporter,
-    exportIntervalMillis: 15000, // Export metrics every 15 seconds
+    // Every 60s: Grafana Cloud bills data points per minute, and the dashboards
+    // and alerts on these gauges are fine at 1-minute resolution.
+    exportIntervalMillis: 60000,
   });
 
   // Create a meter provider

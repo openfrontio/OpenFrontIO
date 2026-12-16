@@ -448,6 +448,20 @@ class ModalRouter {
     this.replaceHash("#" + params.toString());
   }
 
+  /**
+   * Drops a one-shot arg (one the modal reads once, like `prestige=1`) from
+   * the URL. Through the router, so the hashes it keeps for the open modal
+   * and the page under a popup lose it too: closing a popup, or a route-leave
+   * guard saying no, would otherwise put it back.
+   */
+  dropArg(key: string): void {
+    const params = this.currentHashParams();
+    if (!params.has(key)) return;
+    params.delete(key);
+    const rest = params.toString();
+    this.replaceHash(rest ? `#${rest}` : "");
+  }
+
   /** True if the current hash is `#modal=...`. */
   isHashRouted(): boolean {
     const hash = window.location.hash;

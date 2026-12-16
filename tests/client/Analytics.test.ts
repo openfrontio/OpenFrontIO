@@ -16,7 +16,6 @@ import {
   userAuth,
 } from "../../src/client/Auth";
 import { ClientEnv } from "../../src/client/ClientEnv";
-import { Platform } from "../../src/client/Platform";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -32,7 +31,9 @@ describe("EventTracker", () => {
   let tracker: EventTracker;
   const bodies = () => send.mock.calls.map((c) => c[0]);
   const itemsSent = (body: EventsBody) =>
-    body.events.map((e) => ("item" in e ? e.item : e.source));
+    body.events.map((e) =>
+      "item" in e ? e.item : "source" in e ? e.source : e.event,
+    );
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -112,6 +113,22 @@ describe("EventTracker", () => {
         configurable: true,
       });
     }
+  });
+
+  it("runs onHide listeners before the hide flush, so their events go with it", () => {
+    tracker.onHide(() => tracker.track({ event: "session_end", seconds: 7 }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(bodies()[0].events).toEqual([
+      expect.objectContaining({ event: "session_end", seconds: 7 }),
+    ]);
+  });
+
+  it("stops running an onHide listener once it is removed", () => {
+    const fn = vi.fn();
+    tracker.onHide(fn)();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(fn).not.toHaveBeenCalled();
   });
 
   it("no send when empty", () => {
@@ -296,10 +313,9 @@ describe("sendEvents and peekAuthHeader", () => {
 });
 
 describe("analyticsPlatform", () => {
-  const isAndroid = Platform.isAndroid;
   afterEach(() => {
     delete window.openfrontDesktop;
-    Platform.isAndroid = isAndroid;
+    delete (window as { Capacitor?: unknown }).Capacitor;
   });
 
   it("is web outside any app shell", () => {
@@ -313,14 +329,14 @@ describe("analyticsPlatform", () => {
 
   it("is android in the Android app", () => {
     window.openfrontDesktop = {};
-    Platform.isAndroid = true;
     expect(analyticsPlatform()).toBe("android");
   });
 
-  // The iOS app defines the same shell global as the Android app.
-  it("is web, not android, in the iOS app", () => {
+  // The iOS app may define the same shell global as the Android app.
+  it("is ios in the iOS app, with or without the shell global", () => {
+    (window as { Capacitor?: unknown }).Capacitor = {};
+    expect(analyticsPlatform()).toBe("ios");
     window.openfrontDesktop = {};
-    Platform.isAndroid = false;
-    expect(analyticsPlatform()).toBe("web");
+    expect(analyticsPlatform()).toBe("ios");
   });
 });

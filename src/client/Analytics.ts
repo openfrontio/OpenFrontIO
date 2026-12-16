@@ -5,7 +5,7 @@ import type {
 import { getApiBase } from "./ApiBase";
 import { peekAuthHeader } from "./Auth";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
-import { isDesktopShell, isSteamShell } from "./DesktopShell";
+import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
 import { Platform } from "./Platform";
 import { generateCryptoRandomUUID } from "./Utils";
@@ -32,17 +32,36 @@ const CLIENT_VERSION_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 // The events this client sends, with their own fields (the API's
 // ClientEventSchemas).
 export type AnalyticsEvent =
+  | {
+      event: "session_start";
+      entry: string;
+      first_session?: boolean;
+      adblock?: boolean;
+      ad_free?: boolean;
+    }
+  | { event: "session_end"; seconds: number }
   | { event: "shop_open"; source: StoreOpenSource }
   | {
       event: "item_impression" | "item_click";
       item: string;
       placement: StorePlacement;
-    };
+    }
+  | { event: "shop_tab"; tab: string; sub_tab?: string }
+  | { event: "shop_close"; seconds: number; items_seen: number }
+  | {
+      event: "checkout_start";
+      item: string;
+      placement?: StorePlacement;
+      price?: number;
+      currency: "plutonium" | "caps" | "cash";
+      provider?: "stripe" | "steam" | "google";
+    }
+  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" };
 
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 
 export interface EventsBody {
-  platform: "web" | "steam" | "crazygames" | "android";
+  platform: "web" | "steam" | "crazygames" | "android" | "ios";
   client_version: string;
   device: "desktop" | "mobile" | "tablet";
   session_id: string;
@@ -55,10 +74,10 @@ export type SendResult = "ok" | "retry" | "drop";
 
 export function analyticsPlatform(): EventsBody["platform"] {
   if (isSteamShell()) return "steam";
-  // The Android and iOS apps both define the shell global (DesktopShell.ts),
-  // so the OS says which. The API has no "ios" yet; the iOS app reports
-  // "web", as it did before this tracker.
-  if (isDesktopShell()) return Platform.isAndroid ? "android" : "web";
+  // Before the shell check: the iOS app may define the shell global too.
+  if (isIosAppShell()) return "ios";
+  // Then only the Android app is left.
+  if (isDesktopShell()) return "android";
   if (crazyGamesSDK.isOnCrazyGames()) return "crazygames";
   return "web";
 }
@@ -116,6 +135,7 @@ export class EventTracker {
   // dropped if that fails too.
   private retrying: QueuedEvent[] = [];
   private readonly interval: ReturnType<typeof setInterval>;
+  private readonly hideListeners: (() => void)[] = [];
 
   constructor(deps: EventTrackerDeps = {}) {
     this.send = deps.send ?? sendEvents;
@@ -124,10 +144,25 @@ export class EventTracker {
     document.addEventListener("visibilitychange", this.onVisibility);
   }
 
-  private readonly onPageHide = () => this.flush();
+  private readonly onPageHide = () => this.hidden();
   private readonly onVisibility = () => {
-    if (document.visibilityState === "hidden") this.flush();
+    if (document.visibilityState === "hidden") this.hidden();
   };
+
+  // Runs `fn` each time the page is hidden or closed, just before that flush,
+  // so what it tracks goes out with it.
+  onHide(fn: () => void): () => void {
+    this.hideListeners.push(fn);
+    return () => {
+      const i = this.hideListeners.indexOf(fn);
+      if (i !== -1) this.hideListeners.splice(i, 1);
+    };
+  }
+
+  private hidden(): void {
+    for (const fn of this.hideListeners) fn();
+    this.flush();
+  }
 
   track(event: AnalyticsEvent): void {
     this.queue.push({
