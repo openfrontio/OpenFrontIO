@@ -239,17 +239,18 @@ describe("the scenario editor's tabs", () => {
       el.querySelector('[data-tab="terrain"]')!.getAttribute("aria-selected"),
     ).toBe("true");
     expect(tools(el)).toEqual([
-      "scenario_editor.tool_brush",
+      "scenario_editor.tool_paint",
       "scenario_editor.tool_select",
       "scenario_editor.tool_nations",
     ]);
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
     expect(button(el, "scenario_editor.settings")).toBeUndefined();
     // The territory brush's eraser is a scenario thing.
     expect(button(el, "scenario_editor.nobody")).toBeUndefined();
     // The map's size is the Terrain tab's settings.
     expect(button(el, "scenario_editor.resize")).toBeUndefined();
-    await click(el, button(el, "scenario_editor.map_size"));
+    expect(text(el)).toContain("scenario_editor.map_size");
+    await click(el, button(el, "scenario_editor.change_size"));
     expect(button(el, "scenario_editor.resize")).toBeDefined();
     await tab(el, "scenario");
     expect(button(el, "scenario_editor.resize")).toBeUndefined();
@@ -264,17 +265,17 @@ describe("the scenario editor's tabs", () => {
     expect(button(el, "scenario_editor.water")).toBeDefined();
     await key("m");
     expect(pressed(el)).toBe("scenario_editor.tool_select");
-    expect(text(el)).toContain("scenario_editor.select_hint");
+    expect(text(el)).toContain("scenario_editor.hint_select");
     await key("N");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
     // Units is the Scenario tab's.
     await key("u");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
     await key("b");
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
 
-    await click(el, button(el, "scenario_editor.tool_brush"));
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    await click(el, button(el, "scenario_editor.tool_paint"));
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
     expect(button(el, "scenario_editor.water")).toBeUndefined();
     await key("b");
     expect(button(el, "scenario_editor.water")).toBeDefined();
@@ -292,12 +293,70 @@ describe("the scenario editor's tabs", () => {
       "scenario_editor.tool_nations",
       "scenario_editor.tool_units",
     ]);
-    expect(button(el, "scenario_editor.map_size")).toBeUndefined();
+    expect(text(el)).not.toContain("scenario_editor.map_size");
     expect(button(el, "scenario_editor.settings")).toBeDefined();
     expect(button(el, "scenario_editor.nobody")).toBeDefined();
     // Play and Publish are on both.
     expect(button(el, "scenario_editor.play")).toBeDefined();
     expect(button(el, "scenario_editor.publish")).toBeDefined();
+  });
+
+  it("shows the size inputs at the foot of the panel until cancelled", async () => {
+    const el = await open();
+    const panel = el.querySelector<HTMLElement>("#scenario-editor-panel")!;
+    const inputs = () => panel.querySelectorAll('input[type="number"]').length;
+    expect(inputs()).toBe(0);
+    await click(el, button(el, "scenario_editor.change_size"));
+    expect(inputs()).toBe(2);
+    await click(el, button(el, "common.cancel"));
+    expect(inputs()).toBe(0);
+  });
+
+  it("undoes and redoes from the top bar", async () => {
+    const el = await open();
+    const { doc } = el as unknown as Session;
+    const undo = () => button(el, "scenario_editor.undo")!;
+    const redo = () => button(el, "scenario_editor.redo")!;
+    expect(el.querySelector("#scenario-editor-panel")!.contains(undo())).toBe(
+      false,
+    );
+    expect(redo().disabled).toBe(true);
+    await click(el, undo());
+    expect(doc!.nations).toHaveLength(0);
+    expect(undo().disabled).toBe(true);
+    await click(el, redo());
+    expect(doc!.nations).toHaveLength(3);
+  });
+
+  it("shows elevation for land only, and the brush's size unless filling", async () => {
+    const el = await open();
+    const sliders = () => el.querySelectorAll('input[type="range"]').length;
+    expect(sliders()).toBe(2);
+    await click(el, button(el, "scenario_editor.water"));
+    expect(button(el, "scenario_editor.water")!.ariaPressed).toBe("true");
+    expect(sliders()).toBe(1);
+    await click(el, button(el, "scenario_editor.paint_fill"));
+    expect(sliders()).toBe(0);
+  });
+
+  it("says what a click or drag does with the picked tool", async () => {
+    const el = await open();
+    const hint = () =>
+      el.querySelector("#scenario-editor-hint")!.textContent!.trim();
+    expect(hint()).toBe("scenario_editor.hint_brush_terrain");
+    await click(el, button(el, "scenario_editor.paint_fill"));
+    expect(hint()).toBe("scenario_editor.hint_fill_terrain");
+    await click(el, button(el, "scenario_editor.tool_nations"));
+    expect(hint()).toBe("scenario_editor.hint_spawns");
+    await click(el, button(el, "Alpha"));
+    await click(el, button(el, "scenario_editor.spawn_set"));
+    expect(hint()).toBe("scenario_editor.spawn_set_hint");
+    await tab(el, "scenario");
+    expect(hint()).toBe("scenario_editor.hint_fill_clear");
+    await click(el, button(el, "North"));
+    expect(hint()).toBe("scenario_editor.hint_fill_territory");
+    await click(el, button(el, "scenario_editor.tool_units"));
+    expect(hint()).toBe("scenario_editor.structure_hint");
   });
 
   it("closes the settings with their close button", async () => {
@@ -535,7 +594,7 @@ describe("the scenario editor's tabs", () => {
       editor.placeSelection(canvas);
     };
     await click(el, button(el, "scenario_editor.tool_select"));
-    expect(text(el)).toContain("scenario_editor.select_hint");
+    expect(text(el)).toContain("scenario_editor.hint_select");
 
     // South's land at (60..69, 10..19).
     drag(69.5, 19.5, 60.5, 10.5);
@@ -612,7 +671,7 @@ describe("the scenario editor's tabs", () => {
     expect(on("scenario_editor.select_oval")).toBe(true);
     expect(on("scenario_editor.select_rectangle")).toBe(false);
     expect(on("scenario_editor.select_move")).toBe(true);
-    expect(text(el)).toContain("scenario_editor.select_hint_move");
+    expect(text(el)).toContain("scenario_editor.select_note_move");
 
     // South's land at (60..69, 10..19), outlined as an oval.
     drag(60.5, 10.5, 69.5, 19.5);
@@ -669,7 +728,7 @@ describe("the scenario editor's tabs", () => {
     await click(el, button(el, "scenario_editor.select_circle"));
     editor.placeSelection(canvas);
     expect(box().display).toBe("none");
-    expect(text(el)).toContain("scenario_editor.select_hint_turn");
+    expect(text(el)).toContain("scenario_editor.select_note_turn");
 
     // From its centre (65, 47) to 9 tiles away. Land is rows 0..49, so its
     // top is land and its bottom water.
@@ -856,13 +915,13 @@ describe("the scenario editor's tabs", () => {
 
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
     await tab(el, "scenario");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
 
     await click(el, button(el, "scenario_editor.tool_units"));
     await tab(el, "terrain");
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
 
     expect(toolOnTab("spawn", "terrain")).toBe("spawn");
     expect(toolOnTab("spawn", "scenario")).toBe("territory");

@@ -5,6 +5,7 @@
 import type { ScenarioTeam } from "@openfront/engine-api/EditorCommands";
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
+import { styledSelect } from "../../../components/ui/StyledSelect";
 import { getTranslatedPlayerTeamLabel, translateText } from "../../../Utils";
 import {
   MAX_NATIONS,
@@ -14,6 +15,13 @@ import {
   scenarioTeams,
 } from "../../ScenarioDocument";
 import type { ScenarioEditor } from "../../ScenarioEditor";
+import {
+  BUTTON,
+  DANGER_BUTTON,
+  field,
+  INPUT,
+  switchRow,
+} from "../EditorControls";
 import { renderNameAndFlag } from "./NationFields";
 
 /**
@@ -25,12 +33,10 @@ import { renderNameAndFlag } from "./NationFields";
 export function renderNations(ed: ScenarioEditor) {
   const doc = ed.doc!;
   const selected = ed.selectedNation();
-  const button =
-    "rounded px-2 py-1 disabled:opacity-50 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500";
   const pick = (id: string | null, label: string) =>
     html`<li>
       <button
-        class="${button} w-full truncate text-left"
+        class="${BUTTON} w-full truncate text-left"
         aria-pressed=${(selected?.id ?? null) === id}
         @click=${() => {
           ed.nationId = id;
@@ -42,7 +48,7 @@ export function renderNations(ed: ScenarioEditor) {
     </li>`;
   return html`
     <div
-      class="flex items-center justify-between gap-2 border-t border-zinc-700 pt-2"
+      class="flex items-center justify-between gap-2 border-t border-white/10 pt-3"
     >
       <h2 class="font-semibold">
         ${translateText("scenario_editor.nations", {
@@ -51,7 +57,7 @@ export function renderNations(ed: ScenarioEditor) {
         })}
       </h2>
       <button
-        class=${button}
+        class=${BUTTON}
         ?disabled=${doc.nations.length >= MAX_NATIONS}
         @click=${() => ed.addNation()}
       >
@@ -71,11 +77,11 @@ export function renderNations(ed: ScenarioEditor) {
 
 export function renderNation(ed: ScenarioEditor, n: ScenarioNation) {
   return html`
-    <div class="flex flex-col gap-2 border-t border-zinc-700 pt-2">
-      ${renderNameAndFlag(ed, n, (fields) => ed.setNation(n, fields))}
+    <div class="flex flex-col gap-2 border-t border-white/10 pt-3">
+      ${renderNameAndFlag(n, (fields) => ed.setNation(n, fields))}
       ${renderScenarioFields(ed, n)} ${renderAllies(ed, n)}
       <button
-        class="rounded bg-red-700 px-2 py-1 hover:bg-red-600"
+        class=${DANGER_BUTTON}
         @click=${() => ed.applyEdit({ type: "remove_nation", id: n.id })}
       >
         ${translateText("scenario_editor.remove_nation")}
@@ -85,68 +91,49 @@ export function renderNation(ed: ScenarioEditor, n: ScenarioNation) {
 }
 
 /** The nation's team, troops, gold and whether a player may take it. */
-export function renderScenarioFields(ed: ScenarioEditor, n: ScenarioNation) {
-  const input = "rounded bg-zinc-800 px-2 py-1 text-white";
-  const target = (e: Event) => e.target as HTMLInputElement;
+function renderScenarioFields(ed: ScenarioEditor, n: ScenarioNation) {
   const teams = scenarioTeams(ed.doc!.config);
+  const team = translateText("scenario_editor.team");
+  const amount = (value: number, set: (value: number) => void) =>
+    html`<input
+      type="number"
+      min="0"
+      step="1"
+      class=${INPUT}
+      .value=${live(String(value))}
+      @change=${(e: Event) => set((e.target as HTMLInputElement).valueAsNumber)}
+    />`;
   return html`
     ${
       teams.length === 0
         ? nothing
-        : html`<label class="flex flex-col gap-1">
-            ${translateText("scenario_editor.team")}
-            <select
-              class=${input}
-              @change=${(e: Event) =>
-                ed.setNation(n, {
-                  team: (e.target as HTMLSelectElement).value as ScenarioTeam,
-                })}
-            >
-              ${teams.map(
-                (team) =>
-                  html`<option value=${team} .selected=${team === n.team}>
-                    ${getTranslatedPlayerTeamLabel(team)}
-                  </option>`,
-              )}
-            </select>
-          </label>`
+        : field(
+            team,
+            styledSelect({
+              ariaLabel: team,
+              value: n.team ?? "",
+              options: teams.map((t) => ({
+                value: t,
+                label: getTranslatedPlayerTeamLabel(t),
+              })),
+              onChange: (t) => ed.setNation(n, { team: t as ScenarioTeam }),
+            }),
+          )
     }
-    <label class="flex flex-col gap-1">
-      ${translateText("scenario_editor.troops")}
-      <input
-        type="number"
-        min="0"
-        step="1"
-        class=${input}
-        .value=${live(String(n.troops))}
-        @change=${(e: Event) =>
-          ed.setNation(n, { troops: target(e).valueAsNumber })}
-      />
-    </label>
-    <label class="flex flex-col gap-1">
-      ${translateText("scenario_editor.gold")}
-      <input
-        type="number"
-        min="0"
-        step="1"
-        class=${input}
-        .value=${live(String(n.gold))}
-        @change=${(e: Event) =>
-          ed.setNation(n, { gold: target(e).valueAsNumber })}
-      />
-    </label>
-    <label
-      class="flex items-center gap-2"
-      title=${translateText("scenario_editor.playable_hint")}
-    >
-      <input
-        type="checkbox"
-        .checked=${live(n.playable)}
-        @change=${(e: Event) =>
-          ed.setNation(n, { playable: target(e).checked })}
-      />
-      ${translateText("scenario_editor.playable")}
-    </label>
+    ${field(
+      translateText("scenario_editor.troops"),
+      amount(n.troops, (troops) => ed.setNation(n, { troops })),
+    )}
+    ${field(
+      translateText("scenario_editor.gold"),
+      amount(n.gold, (gold) => ed.setNation(n, { gold })),
+    )}
+    ${switchRow(
+      translateText("scenario_editor.playable"),
+      n.playable,
+      (playable) => ed.setNation(n, { playable }),
+      translateText("scenario_editor.playable_hint"),
+    )}
   `;
 }
 
@@ -170,18 +157,12 @@ export function renderAllies(ed: ScenarioEditor, n: ScenarioNation) {
         ${others.map((other) => {
           const allied = allianceIndex(doc, n.id, other.id) !== -1;
           return html`<li>
-            <label class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                .checked=${live(allied)}
-                @change=${() =>
-                  ed.applyEdit({
-                    type: allied ? "remove_alliance" : "add_alliance",
-                    nations: [n.id, other.id],
-                  })}
-              />
-              <span class="truncate">${other.name}</span>
-            </label>
+            ${switchRow(other.name, allied, () =>
+              ed.applyEdit({
+                type: allied ? "remove_alliance" : "add_alliance",
+                nations: [n.id, other.id],
+              }),
+            )}
           </li>`;
         })}
       </ul>

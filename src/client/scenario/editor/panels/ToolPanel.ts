@@ -1,94 +1,58 @@
 /**
- * The tools of the open tab, and the picked one's options.
+ * The panel on the right: the open tab's tools, and the picked one's options
+ * under them. It's as tall as what it holds, so the map shows below it.
  */
 
 import { html, nothing } from "lit";
+import { hudSlider } from "../../../components/ui/HudSlider";
+import { segmentedControl } from "../../../components/ui/SegmentedControl";
 import { translateText } from "../../../Utils";
 import { MAX_ELEVATION, type TerrainKind } from "../../ScenarioDocument";
 import type { ScenarioEditor } from "../../ScenarioEditor";
-import { REDO_ICON, TOOL_ICONS, UNDO_ICON } from "../EditorIcons";
+import type { SelectionShape } from "../../SelectionCopy";
+import { note } from "../EditorControls";
+import { TOOL_ICONS } from "../EditorIcons";
 import {
   MAX_BRUSH_RADIUS,
   TAB_TOOLS,
+  type Tool,
   TOOL_KEYS,
   TOOL_NAMES,
-  type Tool,
 } from "../EditorTools";
+import { elevationTrack, HIGHLAND, MOUNTAIN } from "../TerrainColors";
 import { renderMapNations } from "./MapNationsPanel";
+import { renderMapSize } from "./MapSizePanel";
 import { renderNations } from "./NationsPanel";
 import { renderUnitTool } from "./UnitsPanel";
 
-/**
- * The tab's tools as a column of icons, top left, with undo and redo
- * below them, and the picked tool's options beside the column. Each tab's
- * Nations tool lists its nations.
- */
 export function renderTools(ed: ScenarioEditor) {
-  const editor = ed.editor!;
-  const button =
-    "rounded px-2 py-1 disabled:opacity-50 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500";
-  const iconButton =
-    "flex size-9 items-center justify-center rounded text-zinc-300 hover:bg-zinc-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-blue-600 aria-pressed:text-white aria-pressed:hover:bg-blue-500";
-  const choice = <T>(value: T, current: T, label: string, pick: () => void) =>
-    html`<button
-      class="${button} flex-1"
-      aria-pressed=${value === current}
-      @click=${pick}
-    >
-      ${translateText(label)}
-    </button>`;
   const tool = (t: Tool) => {
     const name = translateText(TOOL_NAMES[t]);
+    const key = TOOL_KEYS[t].toUpperCase();
+    // The key is drawn, not written: it isn't part of the button's name.
     return html`<button
-      class=${iconButton}
+      class="relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg bg-white/5 px-1 text-[13px] leading-4 text-white/80 transition-colors after:absolute after:end-1.5 after:top-1 after:text-[10px] after:leading-3 after:opacity-60 after:content-[attr(data-key)] hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius aria-pressed:bg-malibu-blue aria-pressed:text-white"
       aria-pressed=${t === ed.tool}
-      title=${translateText("scenario_editor.tool_key", {
-        tool: name,
-        key: TOOL_KEYS[t].toUpperCase(),
-      })}
+      data-key=${key}
+      title=${translateText("scenario_editor.tool_key", { tool: name, key })}
       @click=${() => ed.pickTool(t)}
     >
-      ${TOOL_ICONS[t]}<span class="sr-only">${name}</span>
-    </button>`;
-  };
-  const history = (redo: boolean) => {
-    const name = translateText(
-      redo ? "scenario_editor.redo" : "scenario_editor.undo",
-    );
-    return html`<button
-      class=${iconButton}
-      title=${translateText("scenario_editor.tool_key", {
-        tool: name,
-        key: redo ? "Ctrl+Shift+Z" : "Ctrl+Z",
-      })}
-      ?disabled=${redo ? !editor.canRedo() : !editor.canUndo()}
-      @click=${() => ed.undoOrRedo(redo)}
-    >
-      ${redo ? REDO_ICON : UNDO_ICON}<span class="sr-only">${name}</span>
+      ${TOOL_ICONS[t]}<span class="max-w-full truncate">${name}</span>
     </button>`;
   };
   return html`
     <!-- Inert while a test play starts, whose export reads the document:
          applyEdit ignores edits then, and an input mustn't show one. -->
     <div
-      class="absolute top-14 left-2 flex items-start gap-2 text-sm ${ed.starting ? "opacity-50" : ""}"
+      id="scenario-editor-panel"
+      class="absolute top-14 right-0 flex max-h-[calc(100dvh-3.5rem)] w-80 max-w-full flex-col gap-3 overflow-y-auto rounded-bl-xl bg-hud-modal p-4 pt-3 text-sm shadow-hud-panel ${ed.starting ? "opacity-50" : ""}"
       ?inert=${ed.starting}
     >
-      <div class="flex flex-col gap-1 rounded-lg bg-zinc-900/90 p-1">
-        ${TAB_TOOLS[ed.tab].map(tool)}
-        <div class="mx-1 my-0.5 border-t border-zinc-700"></div>
-        ${history(false)} ${history(true)}
-      </div>
+      <div class="flex gap-2">${TAB_TOOLS[ed.tab].map(tool)}</div>
       ${
         ed.toolOptionsOpen
-          ? html`<div
-              class="flex max-h-[calc(100dvh-4.5rem)] w-64 flex-col gap-2 overflow-y-auto rounded-lg bg-zinc-900/90 p-3"
-            >
-              <h2 class="font-semibold">
-                ${translateText(TOOL_NAMES[ed.tool])}
-              </h2>
-              ${renderToolOptions(ed, choice)}
-            </div>`
+          ? html`${renderToolOptions(ed)}
+            ${ed.tab === "terrain" ? renderMapSize(ed) : nothing}`
           : nothing
       }
     </div>
@@ -96,102 +60,154 @@ export function renderTools(ed: ScenarioEditor) {
 }
 
 /** The picked tool's options. */
-export function renderToolOptions(
-  ed: ScenarioEditor,
-  choice: <T>(value: T, current: T, label: string, pick: () => void) => unknown,
-) {
-  const kind = (k: TerrainKind, label: string) =>
-    choice(k, ed.terrainKind, label, () => (ed.terrainKind = k));
-  // Brush or fill, then the brush's radius or what a fill takes.
-  const mode = (fillHint: string) => html`
-    <div class="flex gap-1">
-      ${choice(false, ed.fill, "scenario_editor.paint_brush", () => (ed.fill = false))}
-      ${choice(true, ed.fill, "scenario_editor.paint_fill", () => (ed.fill = true))}
-    </div>
-    ${
-      ed.fill
-        ? html`<p class="text-zinc-300">${translateText(fillHint)}</p>`
-        : renderBrushSize(ed)
-    }
-  `;
+function renderToolOptions(ed: ScenarioEditor) {
   switch (ed.tool) {
     case "terrain":
-      return html`
-        ${mode("scenario_editor.fill_hint_terrain")}
-        <div class="flex gap-1">
-          ${kind("water", "scenario_editor.water")}
-          ${kind("land", "scenario_editor.land")}
-          ${kind("impassable", "scenario_editor.impassable")}
-        </div>
-        ${
-          ed.terrainKind === "land"
-            ? html`<label class="flex flex-col gap-1">
-                ${translateText("scenario_editor.elevation", {
-                  value: ed.elevation,
-                })}
-                <input
-                  type="range"
-                  min="0"
-                  max=${MAX_ELEVATION}
-                  .value=${String(ed.elevation)}
-                  @input=${(e: Event) =>
-                    (ed.elevation = Number(
-                      (e.target as HTMLInputElement).value,
-                    ))}
-                />
-              </label>`
-            : nothing
-        }
-      `;
+      return html`${renderPaintMode(ed, "scenario_editor.fill_hint_terrain")}
+      ${renderTerrainKinds(ed)}
+      ${ed.terrainKind === "land" ? renderElevation(ed) : nothing}
+      ${ed.fill ? nothing : renderBrushSize(ed)}`;
     case "select":
-      return html`
-        <div class="flex gap-1">
-          ${choice("rectangle", ed.select.selectShape, "scenario_editor.select_rectangle", () => (ed.select.selectShape = "rectangle"))}
-          ${choice("oval", ed.select.selectShape, "scenario_editor.select_oval", () => (ed.select.selectShape = "oval"))}
-          ${choice("circle", ed.select.selectShape, "scenario_editor.select_circle", () => ed.select.pickCircle())}
-        </div>
-        <div class="flex gap-1">
-          ${choice(true, ed.select.selectMove, "scenario_editor.select_move", () => (ed.select.selectMove = true))}
-          ${choice(false, ed.select.selectMove, "scenario_editor.select_copy", () => (ed.select.selectMove = false))}
-        </div>
-        <p class="text-zinc-300">
-          ${translateText(ed.select.selectMove ? "scenario_editor.select_hint_move" : "scenario_editor.select_hint")}
-        </p>
-        ${
-          ed.select.selectShape === "circle"
-            ? html`<p class="text-zinc-300">
-                ${translateText("scenario_editor.select_hint_turn")}
-              </p>`
-            : nothing
-        }
-      `;
+      return renderSelectOptions(ed);
     case "spawn":
       return renderMapNations(ed);
     case "territory":
-      return html`${mode("scenario_editor.fill_hint_territory")}
-      ${renderNations(ed)}`;
+      return html`${renderPaintMode(ed, "scenario_editor.fill_hint_territory")}
+      ${ed.fill ? nothing : renderBrushSize(ed)} ${renderNations(ed)}`;
     case "units":
       return renderUnitTool(ed);
   }
 }
 
-export function renderBrushSize(ed: ScenarioEditor) {
-  return html`
-    <label
-      class="flex flex-col gap-1"
-      title=${translateText("scenario_editor.brush_size_keys")}
+/** Brush or fill, and what a fill takes. */
+function renderPaintMode(ed: ScenarioEditor, fillHint: string) {
+  return html`${segmentedControl({
+    ariaLabel: translateText("scenario_editor.paint_mode"),
+    value: ed.fill,
+    onChange: (fill) => (ed.fill = fill),
+    options: [
+      { value: false, label: translateText("scenario_editor.paint_brush") },
+      { value: true, label: translateText("scenario_editor.paint_fill") },
+    ],
+  })}
+  ${ed.fill ? note(translateText(fillHint)) : nothing}`;
+}
+
+function renderBrushSize(ed: ScenarioEditor) {
+  return hudSlider({
+    label: translateText("scenario_editor.brush_size_label"),
+    title: translateText("scenario_editor.brush_size_keys"),
+    value: ed.brushRadius,
+    min: 0,
+    max: MAX_BRUSH_RADIUS,
+    onInput: (radius) => ed.setBrushRadius(radius),
+  });
+}
+
+/** Water, land or impassable, each in the colour the map draws it. */
+function renderTerrainKinds(ed: ScenarioEditor) {
+  const colors = ed.terrainColors;
+  const [plains, highland, mountain] = [0, HIGHLAND, MOUNTAIN].map(
+    (e) => colors.land[e],
+  );
+  const kind = (k: TerrainKind, label: string, swatch: string) =>
+    html`<button
+      class="min-w-0 flex-1 rounded-lg bg-white/5 p-1 pb-2 text-[13px] leading-4 text-white/80 ring-malibu-blue transition-colors ring-inset hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-aquarius aria-pressed:bg-malibu-blue/25 aria-pressed:text-white aria-pressed:ring-2"
+      aria-pressed=${k === ed.terrainKind}
+      @click=${() => (ed.terrainKind = k)}
     >
-      ${translateText("scenario_editor.brush_size", {
-        value: ed.brushRadius,
+      <span
+        class="mb-1.5 block h-8 rounded-sm"
+        style="background: ${swatch}"
+        aria-hidden="true"
+      ></span>
+      ${translateText(label)}
+    </button>`;
+  return html`<div class="flex gap-2">
+    ${kind("water", "scenario_editor.water", colors.water)}
+    ${kind(
+      "land",
+      "scenario_editor.land",
+      `linear-gradient(100deg, ${plains} 38%, ${highland} 38% 70%, ${mountain} 70%)`,
+    )}
+    ${kind("impassable", "scenario_editor.impassable", colors.impassable)}
+  </div>`;
+}
+
+function renderElevation(ed: ScenarioEditor) {
+  const band = (from: number, to: number, label: string) =>
+    html`<span
+      class="min-w-0 truncate ${ed.elevation >= from && ed.elevation < to ? "text-white" : ""}"
+      >${translateText(label)}</span
+    >`;
+  return html`<div>
+    ${hudSlider({
+      label: translateText("scenario_editor.elevation_label"),
+      value: ed.elevation,
+      min: 0,
+      max: MAX_ELEVATION,
+      track: elevationTrack(ed.terrainColors),
+      onInput: (elevation) => (ed.elevation = elevation),
+    })}
+    <div class="mt-1 grid grid-cols-3 text-xs text-white/60">
+      ${band(0, HIGHLAND, "scenario_editor.plains")}
+      ${band(HIGHLAND, MOUNTAIN, "scenario_editor.highland")}
+      ${band(MOUNTAIN, MAX_ELEVATION + 1, "scenario_editor.mountain")}
+    </div>
+  </div>`;
+}
+
+function renderSelectOptions(ed: ScenarioEditor) {
+  const { select } = ed;
+  const shape = translateText("scenario_editor.select_shape");
+  const drag = translateText("scenario_editor.select_drag");
+  return html`
+    <div class="flex flex-col gap-1.5">
+      <span class="text-white/80">${shape}</span>
+      ${segmentedControl<SelectionShape>({
+        ariaLabel: shape,
+        value: select.selectShape,
+        onChange: (s) =>
+          s === "circle" ? select.pickCircle() : (select.selectShape = s),
+        options: [
+          {
+            value: "rectangle",
+            label: translateText("scenario_editor.select_rectangle"),
+          },
+          {
+            value: "oval",
+            label: translateText("scenario_editor.select_oval"),
+          },
+          {
+            value: "circle",
+            label: translateText("scenario_editor.select_circle"),
+          },
+        ],
       })}
-      <input
-        type="range"
-        min="0"
-        max=${MAX_BRUSH_RADIUS}
-        .value=${String(ed.brushRadius)}
-        @input=${(e: Event) =>
-          ed.setBrushRadius(Number((e.target as HTMLInputElement).value))}
-      />
-    </label>
+    </div>
+    <div class="flex flex-col gap-1.5">
+      <span class="text-white/80">${drag}</span>
+      ${segmentedControl({
+        ariaLabel: drag,
+        value: select.selectMove,
+        onChange: (move) => (select.selectMove = move),
+        options: [
+          { value: true, label: translateText("scenario_editor.select_move") },
+          { value: false, label: translateText("scenario_editor.select_copy") },
+        ],
+      })}
+    </div>
+    ${note(
+      translateText(
+        select.selectMove
+          ? "scenario_editor.select_note_move"
+          : "scenario_editor.select_note_copy",
+      ),
+    )}
+    ${
+      select.selectShape === "circle"
+        ? note(translateText("scenario_editor.select_note_turn"))
+        : nothing
+    }
   `;
 }

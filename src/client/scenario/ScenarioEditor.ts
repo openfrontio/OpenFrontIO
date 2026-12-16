@@ -12,8 +12,8 @@
  * marker at each one's spawn and the territory and units hidden; its Play
  * starts a game on the map. The Scenario tab has the scenario's nations,
  * whose territory the brush paints, the units tool and the settings panel.
- * The two nation lists are apart: neither changes the other. One panel, top
- * right, holds the tab's tools.
+ * The two nation lists are apart: neither changes the other. One panel, on
+ * the right, holds the tab's tools. The parts are in editor/.
  */
 
 import "../hud/layers/PlayerInfoOverlay";
@@ -57,10 +57,12 @@ import {
   placeSpawnMarkers,
   renderSpawnMarkers,
 } from "./editor/MapOverlays";
+import { renderHint } from "./editor/panels/HintBar";
 import { renderPublishDialog } from "./editor/panels/PublishDialog";
 import { renderTools } from "./editor/panels/ToolPanel";
 import { renderBar } from "./editor/panels/TopBar";
 import { SelectTool } from "./editor/SelectTool";
+import { terrainColors } from "./editor/TerrainColors";
 import {
   MAX_NATIONS,
   type MapNation,
@@ -108,7 +110,7 @@ export class ScenarioEditor extends LitElement {
   @state() doc: ScenarioDocument | null = null;
   @state() tab: EditorTab = "terrain";
   @state() tool: Tool = "terrain";
-  /** Whether the picked tool's options show beside the tool column. */
+  /** Whether the picked tool's options show under the tools. */
   @state() toolOptionsOpen = true;
   @state() terrainKind: TerrainKind = "land";
   @state() elevation = 0;
@@ -167,6 +169,8 @@ export class ScenarioEditor extends LitElement {
   @state() renaming: string | null = null;
 
   readonly select = new SelectTool(this);
+  /** The map's colours, for the terrain tool. A session reads them again. */
+  terrainColors = terrainColors();
 
   @query("#scenario-editor-brush") brushPreview!: HTMLElement | null;
   @query("#scenario-editor-selection")
@@ -752,7 +756,7 @@ export class ScenarioEditor extends LitElement {
                 <!-- The frame loop places it (placeSelection). -->
                 <div
                   id="scenario-editor-selection"
-                  class="pointer-events-none absolute hidden border-2 border-dashed border-white/90 bg-white/10 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+                  class="pointer-events-none absolute hidden border-2 border-dashed border-white/90 bg-malibu-blue/20 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] after:absolute after:top-full after:left-1/2 after:mt-1.5 after:-translate-x-1/2 after:rounded-md after:bg-hud-modal after:px-2 after:py-0.5 after:text-xs after:font-semibold after:whitespace-nowrap after:content-[attr(data-size)]"
                 ></div>
                 <!-- A circle's turn handle, showing how far it has turned.
                      The frame loop places it (placeSelection). -->
@@ -772,6 +776,7 @@ export class ScenarioEditor extends LitElement {
         ></player-info-overlay>
         ${this.status === "ready" ? renderBar(this) : nothing}
         ${this.status === "ready" ? renderTools(this) : nothing}
+        ${this.status === "ready" ? renderHint(this) : nothing}
         ${
           this.status === "ready" && this.publishDialog
             ? renderPublishDialog(this)
@@ -801,9 +806,7 @@ export class ScenarioEditor extends LitElement {
   private renderPanel(content: unknown) {
     return html`
       <div class="absolute inset-0 flex items-center justify-center p-4">
-        <div
-          class="w-full max-w-lg max-h-full overflow-y-auto rounded-lg bg-zinc-900 p-6 shadow-xl"
-        >
+        <div class="w-full max-w-lg max-h-full overflow-y-auto hud-modal p-6">
           ${content}
         </div>
       </div>

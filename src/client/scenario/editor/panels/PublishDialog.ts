@@ -7,28 +7,27 @@ import { live } from "lit/directives/live.js";
 import { desktopWorkshop } from "../../../DesktopShell";
 import { translateText } from "../../../Utils";
 import type { ScenarioEditor } from "../../ScenarioEditor";
+import { BAR_BUTTON, BAR_BUTTON_MAIN } from "../EditorControls";
 import { publish } from "../EditorPublish";
 
 /** What to publish the next version as, and whether to the Workshop too. */
 export function renderPublishDialog(ed: ScenarioEditor) {
-  const button =
-    "rounded bg-zinc-700 px-3 py-1 hover:bg-zinc-600 disabled:opacity-50";
   const kind = (
     checked: boolean,
     set: (checked: boolean) => void,
     label: string,
     hint: string,
   ) => html`
-    <label class="flex items-start gap-2">
+    <label class="flex items-start gap-3">
       <input
         type="checkbox"
-        class="mt-1"
+        class="mt-1 accent-malibu-blue"
         .checked=${live(checked)}
         @change=${(e: Event) => set((e.target as HTMLInputElement).checked)}
       />
       <span>
         <span class="font-semibold">${translateText(label)}</span>
-        <span class="block text-zinc-400">${translateText(hint)}</span>
+        <span class="block text-white/60">${translateText(hint)}</span>
       </span>
     </label>
   `;
@@ -43,9 +42,12 @@ export function renderPublishDialog(ed: ScenarioEditor) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="scenario-editor-publish-title"
-        class="flex w-96 max-w-[calc(100%-2rem)] flex-col gap-3 rounded-lg bg-zinc-900 p-4 text-sm"
+        class="flex max-h-[calc(100%-2rem)] w-[26rem] max-w-[calc(100%-2rem)] flex-col gap-4 overflow-y-auto hud-modal p-6 text-sm"
       >
-        <h2 id="scenario-editor-publish-title" class="text-base font-semibold">
+        <h2
+          id="scenario-editor-publish-title"
+          class="text-lg leading-6 font-semibold"
+        >
           ${translateText("scenario_editor.publish_as")}
         </h2>
         ${kind(
@@ -62,9 +64,10 @@ export function renderPublishDialog(ed: ScenarioEditor) {
         )}
         ${
           desktopWorkshop() !== null
-            ? html`<label class="flex items-center gap-2">
+            ? html`<label class="flex items-center gap-3">
                 <input
                   type="checkbox"
+                  class="accent-malibu-blue"
                   .checked=${live(ed.alsoWorkshop)}
                   @change=${(e: Event) =>
                     (ed.alsoWorkshop = (e.target as HTMLInputElement).checked)}
@@ -74,11 +77,14 @@ export function renderPublishDialog(ed: ScenarioEditor) {
             : nothing
         }
         <div class="flex justify-end gap-2">
-          <button class=${button} @click=${() => (ed.publishDialog = false)}>
+          <button
+            class=${BAR_BUTTON}
+            @click=${() => (ed.publishDialog = false)}
+          >
             ${translateText("common.cancel")}
           </button>
           <button
-            class="rounded bg-blue-600 px-3 py-1 hover:bg-blue-500 disabled:opacity-50"
+            class=${BAR_BUTTON_MAIN}
             ?disabled=${ed.starting || (!ed.publishScenario && !ed.publishMap)}
             @click=${() => void publish(ed)}
           >

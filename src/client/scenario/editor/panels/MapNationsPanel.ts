@@ -6,6 +6,7 @@ import { html, nothing } from "lit";
 import { translateText } from "../../../Utils";
 import { MAX_NATIONS, type MapNation } from "../../ScenarioDocument";
 import type { ScenarioEditor } from "../../ScenarioEditor";
+import { BUTTON, DANGER_BUTTON, note } from "../EditorControls";
 import { renderNameAndFlag } from "./NationFields";
 
 /**
@@ -16,21 +17,15 @@ import { renderNameAndFlag } from "./NationFields";
 export function renderMapNations(ed: ScenarioEditor) {
   const doc = ed.doc!;
   const selected = ed.selectedMapNation();
-  const button =
-    "rounded px-2 py-1 disabled:opacity-50 aria-pressed:bg-blue-600 bg-zinc-700 hover:bg-zinc-600 aria-pressed:hover:bg-blue-500";
   return html`
-    <p class="text-zinc-400">
-      ${translateText("scenario_editor.spawn_add_hint")}
-    </p>
+    ${note(translateText("scenario_editor.spawn_add_hint"))}
     ${
       ed.spawnProblem
-        ? html`<p class="text-red-400">
-            ${translateText("scenario_editor.spawn_land")}
-          </p>`
+        ? note(translateText("scenario_editor.spawn_land"), "problem")
         : nothing
     }
     <div
-      class="flex items-center justify-between gap-2 border-t border-zinc-700 pt-2"
+      class="flex items-center justify-between gap-2 border-t border-white/10 pt-3"
     >
       <h2 class="font-semibold">
         ${translateText("scenario_editor.nations", {
@@ -39,7 +34,7 @@ export function renderMapNations(ed: ScenarioEditor) {
         })}
       </h2>
       <button
-        class=${button}
+        class=${BUTTON}
         ?disabled=${doc.mapNations.length >= MAX_NATIONS}
         @click=${() => ed.addMapNation()}
       >
@@ -48,9 +43,7 @@ export function renderMapNations(ed: ScenarioEditor) {
     </div>
     ${
       doc.mapNations.length === 0
-        ? html`<p class="text-zinc-400">
-            ${translateText("scenario_editor.map_nations_empty")}
-          </p>`
+        ? note(translateText("scenario_editor.map_nations_empty"))
         : html`<ul
             class="flex max-h-60 shrink-0 flex-col gap-1 overflow-y-auto"
           >
@@ -58,7 +51,7 @@ export function renderMapNations(ed: ScenarioEditor) {
               (n) =>
                 html`<li>
                   <button
-                    class="${button} w-full truncate text-left"
+                    class="${BUTTON} w-full truncate text-left"
                     aria-pressed=${selected?.id === n.id}
                     @click=${() => ed.pickMapNation(n.id)}
                   >
@@ -75,13 +68,11 @@ export function renderMapNations(ed: ScenarioEditor) {
 export function renderMapNation(ed: ScenarioEditor, n: MapNation) {
   const doc = ed.doc!;
   return html`
-    <div class="flex flex-col gap-2 border-t border-zinc-700 pt-2">
-      ${renderNameAndFlag(ed, n, (fields) => ed.setMapNation(n, fields))}
+    <div class="flex flex-col gap-2 border-t border-white/10 pt-3">
+      ${renderNameAndFlag(n, (fields) => ed.setMapNation(n, fields))}
       ${
         n.spawn === null
-          ? html`<p class="text-amber-300">
-              ${translateText("scenario_editor.spawn_none")}
-            </p>`
+          ? note(translateText("scenario_editor.spawn_none"), "warning")
           : html`<p>
               ${translateText("scenario_editor.spawn_at", {
                 x: n.spawn % doc.width,
@@ -90,7 +81,7 @@ export function renderMapNation(ed: ScenarioEditor, n: MapNation) {
             </p>`
       }
       <button
-        class="rounded bg-zinc-700 px-2 py-1 hover:bg-zinc-600 aria-pressed:bg-blue-600 aria-pressed:hover:bg-blue-500"
+        class=${BUTTON}
         aria-pressed=${ed.placingSpawn}
         @click=${() => {
           ed.placingSpawn = !ed.placingSpawn;
@@ -99,15 +90,8 @@ export function renderMapNation(ed: ScenarioEditor, n: MapNation) {
       >
         ${translateText("scenario_editor.spawn_set")}
       </button>
-      ${
-        ed.placingSpawn
-          ? html`<p class="text-zinc-400">
-              ${translateText("scenario_editor.spawn_set_hint")}
-            </p>`
-          : nothing
-      }
       <button
-        class="rounded bg-red-700 px-2 py-1 hover:bg-red-600"
+        class=${DANGER_BUTTON}
         @click=${() => ed.applyEdit({ type: "remove_map_nation", id: n.id })}
       >
         ${translateText("scenario_editor.remove_nation")}

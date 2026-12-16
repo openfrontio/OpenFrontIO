@@ -121,6 +121,7 @@ export function placeSelection(
   el.style.top = `${(box.y - camera.y) * camera.zoom + h / 2}px`;
   el.style.width = `${box.width * camera.zoom}px`;
   el.style.height = `${box.height * camera.zoom}px`;
+  el.dataset.size = `${box.width} × ${box.height}`;
   el.style.borderRadius = ed.select.selectShape === "rectangle" ? "" : "50%";
 }
 

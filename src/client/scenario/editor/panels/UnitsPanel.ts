@@ -5,10 +5,12 @@
 import { Structures, UnitType } from "@openfront/engine-api/game/GameTypes";
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
+import { styledSelect } from "../../../components/ui/StyledSelect";
 import { translateText } from "../../../Utils";
 import { MAX_WARSHIPS, type ScenarioDocument } from "../../ScenarioDocument";
 import type { ScenarioEditor } from "../../ScenarioEditor";
 import type { UnitPick, UnitProblem } from "../../UnitTool";
+import { field, INPUT, note } from "../EditorControls";
 
 export const UNIT_NAMES: Record<UnitPick, string> = {
   [UnitType.City]: "unit_type.city",
@@ -60,55 +62,52 @@ export function renderUnitTool(ed: ScenarioEditor) {
   const picked = placedType(ed, doc);
   const warship = picked === UnitType.Warship;
   const levels = !warship && picked !== UnitType.DefensePost;
-  const nation = ed.selectedNation();
+  const unit = translateText("scenario_editor.unit_type");
+  const owner = translateText("scenario_editor.warship_nation");
   return html`
-    <label class="flex flex-col gap-1">
-      ${translateText("scenario_editor.unit_type")}
-      <select
-        class="rounded bg-zinc-800 px-2 py-1 text-white"
-        @change=${(e: Event) => {
-          ed.unitType = (e.target as HTMLSelectElement).value as UnitPick;
+    ${field(
+      unit,
+      styledSelect({
+        ariaLabel: unit,
+        value: picked,
+        options: types.map((t) => ({
+          value: t,
+          label: translateText(UNIT_NAMES[t]),
+        })),
+        onChange: (t) => {
+          ed.unitType = t as UnitPick;
           ed.unitProblem = null;
-        }}
-      >
-        ${types.map(
-          (t) =>
-            html`<option value=${t} .selected=${t === picked}>
-              ${translateText(UNIT_NAMES[t])}
-            </option>`,
-        )}
-      </select>
-    </label>
+        },
+      }),
+    )}
     ${
       warship
-        ? html`<label class="flex flex-col gap-1">
-            ${translateText("scenario_editor.warship_nation")}
-            <select
-              class="rounded bg-zinc-800 px-2 py-1 text-white"
-              @change=${(e: Event) => {
-                ed.nationId = (e.target as HTMLSelectElement).value || null;
+        ? field(
+            owner,
+            styledSelect({
+              ariaLabel: owner,
+              value: ed.selectedNation()?.id ?? "",
+              options: [
+                {
+                  value: "",
+                  label: translateText("scenario_editor.no_nation"),
+                },
+                ...doc.nations.map((n) => ({ value: n.id, label: n.name })),
+              ],
+              onChange: (id) => {
+                ed.nationId = id || null;
                 ed.unitProblem = null;
-              }}
-            >
-              <option value="" .selected=${nation === null}>
-                ${translateText("scenario_editor.no_nation")}
-              </option>
-              ${doc.nations.map(
-                (n) =>
-                  html`<option value=${n.id} .selected=${n.id === nation?.id}>
-                    ${n.name}
-                  </option>`,
-              )}
-            </select>
-          </label>`
-        : html`<label class="flex flex-col gap-1 ${levels ? "" : "opacity-50"}">
-            ${translateText("scenario_editor.structure_level")}
-            <input
+              },
+            }),
+          )
+        : field(
+            translateText("scenario_editor.structure_level"),
+            html`<input
               type="number"
               min="1"
               max=${MAX_STRUCTURE_LEVEL}
               step="1"
-              class="rounded bg-zinc-800 px-2 py-1 text-white"
+              class=${INPUT}
               ?disabled=${!levels}
               .value=${live(String(levels ? ed.structureLevel : 1))}
               @change=${(e: Event) => {
@@ -121,24 +120,18 @@ export function renderUnitTool(ed: ScenarioEditor) {
                 }
                 ed.requestUpdate();
               }}
-            />
-          </label>`
+            />`,
+          )
     }
-    <p class="text-zinc-400">
-      ${translateText(
-        warship
-          ? "scenario_editor.warship_hint"
-          : "scenario_editor.structure_hint",
-      )}
-    </p>
     ${
       ed.unitProblem === null
         ? nothing
-        : html`<p class="text-red-400">
-            ${translateText(UNIT_PROBLEMS[ed.unitProblem], {
+        : note(
+            translateText(UNIT_PROBLEMS[ed.unitProblem], {
               max: MAX_WARSHIPS,
-            })}
-          </p>`
+            }),
+            "problem",
+          )
     }
   `;
 }

@@ -40,7 +40,7 @@ export function toolOnTab(tool: Tool, tab: EditorTab): Tool {
 }
 
 export const TOOL_NAMES: Record<Tool, string> = {
-  terrain: "scenario_editor.tool_brush",
+  terrain: "scenario_editor.tool_paint",
   select: "scenario_editor.tool_select",
   territory: "scenario_editor.tool_nations",
   units: "scenario_editor.tool_units",
@@ -55,6 +55,9 @@ export const TOOL_KEYS: Record<Tool, string> = {
   units: "u",
   spawn: "n",
 };
+
+/** The panel's width in CSS px (its w-80), which covers the map's right. */
+export const PANEL_WIDTH = 320;
 
 export const MAX_BRUSH_RADIUS = 50;
 

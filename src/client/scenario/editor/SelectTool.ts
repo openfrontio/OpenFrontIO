@@ -224,6 +224,7 @@ export class SelectTool {
     this.selection = null;
     this.selectDrag = null;
     this.turn = null;
+    this.ed.requestUpdate();
   }
 
   /** How far the circle has turned since it was drawn or moved. */

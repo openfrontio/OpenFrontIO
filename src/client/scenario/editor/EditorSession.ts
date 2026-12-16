@@ -31,11 +31,13 @@ import { DocumentEditor } from "../DocumentEditor";
 import { editorStartInfo, startEditorEngine } from "../EditorEngine";
 import type { ScenarioDocument } from "../ScenarioDocument";
 import type { ScenarioEditor } from "../ScenarioEditor";
+import { PANEL_WIDTH } from "./EditorTools";
 import {
   placeBrushPreview,
   placeSelection,
   placeSpawnMarkers,
 } from "./MapOverlays";
+import { terrainColors } from "./TerrainColors";
 
 /**
  * The render passes that draw what only a scenario adds (territory, its
@@ -250,7 +252,8 @@ export function createView(
   view.onContextRestored = () => builder.restoreContext(gameView);
 
   const camera = new ReplayCamera(mapWidth, mapHeight);
-  camera.fit(canvas.clientWidth, canvas.clientHeight);
+  fitBesidePanel(camera, canvas.clientWidth, canvas.clientHeight);
+  ed.terrainColors = terrainColors();
   ed.camera = camera;
   ed.gestures = new CameraGestures(camera);
   let last: number | null = null;
@@ -309,4 +312,18 @@ export function endSession(ed: ScenarioEditor): void {
   ed.gestures = null;
   // The overlay listens on the bus; a new one leaves the old listeners.
   ed.hudBus = new EventBus();
+}
+
+/**
+ * Fits the map in the room the panel leaves, or on a screen too narrow to
+ * share, in the whole of it.
+ */
+export function fitBesidePanel(
+  camera: ReplayCamera,
+  width: number,
+  height: number,
+): void {
+  const panel = width >= 2 * PANEL_WIDTH ? PANEL_WIDTH : 0;
+  camera.fit(width - panel, height);
+  camera.panBy(-panel / 2, 0);
 }
