@@ -185,13 +185,6 @@ export class RankedModal extends BaseModal {
                 : translateText("mode_selector.ranked_title")),
             () => this.handleRanked("2v2"),
           )}
-          ${this.renderCard(
-            translateText("mode_selector.ranked_clanwars_title"),
-            this.errorMessage ??
-              translateText("mode_selector.ranked_clanwars_subtitle"),
-            () => this.handleRanked("clanwars"),
-            true,
-          )}
         </div>
         <p class="mt-6 text-xs text-white/60 leading-relaxed text-center">
           ${translateText("mode_selector.ranked_pairing_note")}
@@ -253,14 +246,12 @@ export class RankedModal extends BaseModal {
           translateText("ranked_modal.casual_1v1"),
           subtitle,
           () => this.handleRanked("casual1v1"),
-          false,
           !open,
         )}
         ${this.renderCard(
           translateText("ranked_modal.casual_2v2"),
           subtitle,
           () => this.handleRanked("casual2v2"),
-          false,
           !open,
         )}
       </div>
@@ -271,7 +262,6 @@ export class RankedModal extends BaseModal {
     title: string,
     subtitle: string,
     onClick: () => void,
-    wide = false,
     // Set on a casual card: disables it while its queue is closed.
     casualClosed?: boolean,
   ) {
@@ -289,9 +279,7 @@ export class RankedModal extends BaseModal {
         @click=${onClick}
         ?disabled=${casualClosed === true}
         data-casual=${casualClosed === undefined ? nothing : ""}
-        class="${
-          wide ? "sm:col-span-2 " : ""
-        }disabled:opacity-50 disabled:pointer-events-none relative flex flex-col w-full h-28 sm:h-32 rounded-2xl bg-malibu-blue border-0 transition-all duration-200 hover:bg-aquarius hover:scale-[1.03] hover:shadow-[var(--shadow-action-card-hover)] active:bg-malibu-blue/80 active:scale-[0.98] p-6 items-center justify-center gap-3"
+        class="disabled:opacity-50 disabled:pointer-events-none relative flex flex-col w-full h-28 sm:h-32 rounded-2xl bg-malibu-blue border-0 transition-all duration-200 hover:bg-aquarius hover:scale-[1.03] hover:shadow-[var(--shadow-action-card-hover)] active:bg-malibu-blue/80 active:scale-[0.98] p-6 items-center justify-center gap-3"
       >
         <div class="flex flex-col items-center gap-1 text-center">
           <h3
