@@ -298,8 +298,8 @@ picking the picked tool again hides them. A new tool is one more icon and
 one more case in that panel. A
 tool the new tab doesn't have falls back to its first, except that Nations
 stays Nations. The right and middle buttons, and two fingers, move the camera
-with any tool, and a drag with the units tool or on the Terrain tab's
-Nations moves it too.
+with any tool, and a drag with the units tool, a brush set to Fill or on
+the Terrain tab's Nations moves it too.
 
 - **Terrain**: the Brush, which paints water, land at the picked elevation
   or impassable terrain, Select
@@ -319,6 +319,21 @@ Nations moves it too.
   allies; the
   brush paints the picked one's territory, or erases with Nobody picked. The
   Settings button is on this tab.
+
+Both brushes, the Brush and the Scenario tab's Nations, can be set to Fill
+instead (one switch for both). A click then paints the connected area under
+it as one undo step, through tiles that share an edge
+(`terrainFill`, `territoryFill` in `TerrainBrush.ts`):
+
+- The Brush fills the water, land or impassable area the click is on with
+  the picked terrain. Land of every elevation is one area, so a fill sets a
+  whole island to one elevation, and a lake is an area apart from the
+  ocean.
+- Nations gives the picked nation the land the click is on that has the
+  clicked tile's owner, up to the coast, impassable land and other owners'
+  borders: a click on unowned land takes the unowned land around it, a click
+  on a nation's land takes that nation's land there. With Nobody picked it
+  clears it. A click on water or impassable land fills nothing.
 
 The units tool places a unit of the picked type, a structure or a warship;
 a click on or near a unit of any type removes the nearest, and a drag pans.

@@ -98,6 +98,7 @@ import {
   type ScenarioDocument,
   type ScenarioNation,
   scenarioTeams,
+  type TerrainKind,
   WATER,
 } from "./ScenarioDocument";
 import { scenarioEditorHash } from "./ScenarioEditorRoute";
@@ -141,7 +142,9 @@ import {
 import {
   type BrushStroke,
   TerrainStroke,
+  terrainFill,
   TerritoryStroke,
+  territoryFill,
 } from "./TerrainBrush";
 import { unitClick, type UnitPick, type UnitProblem } from "./UnitTool";
 import { publishToWorkshop } from "./WorkshopPublish";
@@ -158,7 +161,6 @@ const HANDLE_REACH = 14;
 // Each tab's Nations tool: the spawn tool adds the map's nations and places
 // their spawns, and the territory brush paints the scenario's.
 type Tool = "terrain" | "select" | "territory" | "units" | "spawn";
-type TerrainKind = "water" | "land" | "impassable";
 type NationFields = Omit<Extract<Edit, { type: "set_nation" }>, "type" | "id">;
 type MapNationFields = Partial<Pick<MapNation, "name" | "flag">>;
 
@@ -366,6 +368,11 @@ export class ScenarioEditor extends LitElement {
   @state() private selectMove = false;
   /** In tiles; 0 paints one tile. */
   @state() private brushRadius = 2;
+  /**
+   * The brush and the territory brush fill instead: a click paints the
+   * connected area under it.
+   */
+  @state() private fill = false;
   @state() private unitType: UnitPick = UnitType.City;
   @state() private structureLevel = 1;
   /** Why the units tool's last click placed nothing. */
@@ -442,8 +449,8 @@ export class ScenarioEditor extends LitElement {
     confirmed: boolean;
   } | null = null;
   /**
-   * The units tool's press, which places or removes on release unless
-   * it moved (a drag pans) or a second finger came (a pinch).
+   * The units tool's press, or a fill's, which acts on release unless it
+   * moved (a drag pans) or a second finger came (a pinch).
    */
   private pendingClick: {
     pointerId: number;
@@ -1446,7 +1453,8 @@ export class ScenarioEditor extends LitElement {
 
   // With a brush tool, the primary button or a single finger paints.
   // The other buttons and two fingers move the camera. With the units
-  // tool, a click places or removes and a drag pans. With the spawn tool, a
+  // tool, a click places or removes and a drag pans; with a brush set to
+  // fill, a click fills and a drag pans. With the spawn tool, a
   // click picks the map nation whose marker it's on, or after Set spawn puts
   // the picked one's spawn there, and a drag pans. With the select tool, a
   // drag draws a box, a drag from inside the box moves what it holds, and a
@@ -1484,7 +1492,11 @@ export class ScenarioEditor extends LitElement {
       ) {
         return;
       }
-    } else if (this.tool === "units" || this.tool === "spawn") {
+    } else if (
+      this.tool === "units" ||
+      this.tool === "spawn" ||
+      this.filling()
+    ) {
       // A second finger makes the first one's press a pinch.
       this.pendingClick =
         e.button === 0 && this.gestures?.active === false
@@ -1514,15 +1526,9 @@ export class ScenarioEditor extends LitElement {
       return false;
     }
     this.settingsRemoved = null;
-    const terrain =
-      this.terrainKind === "water"
-        ? WATER
-        : this.terrainKind === "land"
-          ? land(this.elevation)
-          : IMPASSABLE;
     const brush =
       this.tool === "terrain"
-        ? new TerrainStroke(editor, terrain, this.brushRadius)
+        ? new TerrainStroke(editor, this.pickedTerrain(), this.brushRadius)
         : new TerritoryStroke(
             editor,
             this.selectedNation()?.id ?? null,
@@ -1539,6 +1545,42 @@ export class ScenarioEditor extends LitElement {
     };
     this.paint(x, y, rect);
     return true;
+  }
+
+  /** The terrain byte the brush paints. */
+  private pickedTerrain(): number {
+    if (this.terrainKind === "water") return WATER;
+    return this.terrainKind === "land" ? land(this.elevation) : IMPASSABLE;
+  }
+
+  /** Whether a click with the picked tool fills. */
+  private filling(): boolean {
+    return this.fill && (this.tool === "terrain" || this.tool === "territory");
+  }
+
+  /**
+   * Fills the area under (x, y), with the brush's terrain or the territory
+   * brush's nation, as one undo step.
+   */
+  private fillAt(x: number, y: number, rect: DOMRect): void {
+    const doc = this.doc;
+    const tile = this.worldTile(x, y, rect);
+    if (
+      doc === null ||
+      tile === null ||
+      tile.x < 0 ||
+      tile.y < 0 ||
+      tile.x >= doc.width ||
+      tile.y >= doc.height
+    ) {
+      return;
+    }
+    const t = tile.y * doc.width + tile.x;
+    const edit =
+      this.tool === "terrain"
+        ? terrainFill(doc, t, this.pickedTerrain())
+        : territoryFill(doc, t, this.selectedNation()?.id ?? null);
+    if (edit !== null) this.applyEdit(edit);
   }
 
   /** Moves the stroke's brush to the tile under (x, y). */
@@ -1655,6 +1697,7 @@ export class ScenarioEditor extends LitElement {
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       if (this.tool === "units") this.clickUnit(x, y, rect);
+      else if (this.filling()) this.fillAt(x, y, rect);
       else if (this.placingNation() !== null) {
         this.placeSpawn(x, y, rect);
       } else {
@@ -2041,11 +2084,14 @@ export class ScenarioEditor extends LitElement {
     // The centre tile's centre, on screen; the disc reaches radius + 0.5.
     const cx = (Math.floor(world.x) + 0.5 - camera.x) * camera.zoom + w / 2;
     const cy = (Math.floor(world.y) + 0.5 - camera.y) * camera.zoom + h / 2;
-    // A stroke keeps the radius it started with. A unit or spawn takes a
-    // tile.
+    // A stroke keeps the radius it started with. A unit, a spawn or a fill
+    // takes a tile.
     const radius =
       this.stroke?.brush.radius ??
-      (this.tool === "units" || this.tool === "spawn" || this.tool === "select"
+      (this.tool === "units" ||
+      this.tool === "spawn" ||
+      this.tool === "select" ||
+      this.filling()
         ? 0
         : this.brushRadius);
     const size = (2 * radius + 1) * camera.zoom;
@@ -3015,9 +3061,22 @@ export class ScenarioEditor extends LitElement {
   ) {
     const kind = (k: TerrainKind, label: string) =>
       choice(k, this.terrainKind, label, () => (this.terrainKind = k));
+    // Brush or fill, then the brush's radius or what a fill takes.
+    const mode = (fillHint: string) => html`
+      <div class="flex gap-1">
+        ${choice(false, this.fill, "scenario_editor.paint_brush", () => (this.fill = false))}
+        ${choice(true, this.fill, "scenario_editor.paint_fill", () => (this.fill = true))}
+      </div>
+      ${
+        this.fill
+          ? html`<p class="text-zinc-300">${translateText(fillHint)}</p>`
+          : this.renderBrushSize()
+      }
+    `;
     switch (this.tool) {
       case "terrain":
         return html`
+          ${mode("scenario_editor.fill_hint_terrain")}
           <div class="flex gap-1">
             ${kind("water", "scenario_editor.water")}
             ${kind("land", "scenario_editor.land")}
@@ -3042,7 +3101,6 @@ export class ScenarioEditor extends LitElement {
                 </label>`
               : nothing
           }
-          ${this.renderBrushSize()}
         `;
       case "select":
         return html`
@@ -3069,7 +3127,8 @@ export class ScenarioEditor extends LitElement {
       case "spawn":
         return this.renderMapNations();
       case "territory":
-        return html`${this.renderBrushSize()} ${this.renderNations()}`;
+        return html`${mode("scenario_editor.fill_hint_territory")}
+        ${this.renderNations()}`;
       case "units":
         return this.renderUnitTool();
     }
