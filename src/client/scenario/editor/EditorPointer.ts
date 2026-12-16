@@ -21,6 +21,14 @@ export const WHEEL_ZOOM = 1.0015;
 /** How far from a unit, in CSS px, a click still hits it. */
 export const UNIT_REACH = 10;
 
+// With a brush tool, the primary button or a single finger paints.
+// The other buttons and two fingers move the camera. With the units
+// tool, a click places or removes and a drag pans; with a brush set to
+// fill, a click fills and a drag pans. With the spawn tool, a
+// click picks the map nation whose marker it's on, or after Set spawn puts
+// the picked one's spawn there, and a drag pans. With the select tool, a
+// drag draws a box, a drag from inside the box moves what it holds, and a
+// click clears it.
 export function onPointerDown(ed: ScenarioEditor, e: PointerEvent): void {
   const el = e.currentTarget as HTMLElement;
   el.setPointerCapture(e.pointerId);

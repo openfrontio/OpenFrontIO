@@ -29,9 +29,10 @@ export function renderTools(ed: ScenarioEditor) {
   const tool = (t: Tool) => {
     const name = translateText(TOOL_NAMES[t]);
     const key = TOOL_KEYS[t].toUpperCase();
-    // The key is drawn, not written: it isn't part of the button's name.
+    // The key is drawn with no alternative text (the empty string after the
+    // slash), so it isn't part of the button's name.
     return html`<button
-      class="relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg bg-white/5 px-1 text-[13px] leading-4 text-white/80 transition-colors after:absolute after:end-1.5 after:top-1 after:text-[10px] after:leading-3 after:opacity-60 after:content-[attr(data-key)] hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius aria-pressed:bg-malibu-blue aria-pressed:text-white"
+      class="relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg bg-white/5 px-1 text-[13px] leading-4 text-white/80 transition-colors after:absolute after:end-1.5 after:top-1 after:text-[10px] after:leading-3 after:opacity-60 after:content-[attr(data-key)_/_''] hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius aria-pressed:bg-malibu-blue aria-pressed:text-white"
       aria-pressed=${t === ed.tool}
       data-key=${key}
       title=${translateText("scenario_editor.tool_key", { tool: name, key })}

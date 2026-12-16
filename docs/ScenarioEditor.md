@@ -327,12 +327,12 @@ the Terrain tab's Nations moves it too.
   brush paints the picked one's territory, or erases with Nobody picked. The
   Settings button is on this tab.
 
-Both brushes, the Brush and the Scenario tab's Nations, can be set to Fill
+Both brushes, Paint and the Scenario tab's Nations, can be set to Fill
 instead (one switch for both). A click then paints the connected area under
 it as one undo step, through tiles that share an edge
 (`terrainFill`, `territoryFill` in `TerrainBrush.ts`):
 
-- The Brush fills the water, land or impassable area the click is on with
+- Paint fills the water, land or impassable area the click is on with
   the picked terrain. Land of every elevation is one area, so a fill sets a
   whole island to one elevation, and a lake is an area apart from the
   ocean.

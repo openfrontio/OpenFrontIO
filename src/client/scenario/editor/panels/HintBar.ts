@@ -7,7 +7,7 @@ import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { html } from "lit";
 import { translateText } from "../../../Utils";
 import type { ScenarioEditor } from "../../ScenarioEditor";
-import { placedType } from "./UnitsPanel";
+import { placedType, unitTypes } from "./UnitsPanel";
 
 export function renderHint(ed: ScenarioEditor) {
   return html`
@@ -53,6 +53,9 @@ function hint(ed: ScenarioEditor): string {
       );
     }
     case "units":
+      if (unitTypes(ed, ed.doc!).length === 0) {
+        return translateText("scenario_editor.units_all_disabled");
+      }
       return translateText(
         placedType(ed, ed.doc!) === UnitType.Warship
           ? "scenario_editor.warship_hint"

@@ -74,7 +74,7 @@ export function renderName(ed: ScenarioEditor, name: string) {
         ? nothing
         : html`<span
             id="scenario-editor-name-invalid"
-            class="absolute top-14 left-3 z-10 mt-2 max-w-72 rounded-lg bg-hud-modal px-3 py-2 text-red-400 shadow-hud-panel"
+            class="fixed top-14 left-3 z-10 mt-2 max-w-72 rounded-lg bg-hud-modal px-3 py-2 text-red-400 shadow-hud-panel"
             data-name-invalid
           >
             ${translateText("scenario_editor.name_invalid")}
@@ -138,7 +138,7 @@ export function renderBar(ed: ScenarioEditor) {
         ${translateText(
           ed.starting && !ed.publishing
             ? "scenario_editor.starting"
-            : "scenario_editor.play",
+            : "scenario_editor.test_play",
         )}
       </button>
       <button

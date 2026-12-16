@@ -36,7 +36,10 @@ export const field = (
   </label>
 `;
 
-/** A setting that is on or off. */
+/**
+ * A setting that is on or off. Relative, so the hidden checkbox stays in the
+ * row when the list around it scrolls.
+ */
 export const switchRow = (
   label: string,
   checked: boolean,
@@ -44,17 +47,17 @@ export const switchRow = (
   title?: string,
 ): TemplateResult => html`
   <label
-    class="flex min-h-6 cursor-pointer items-center justify-between gap-2 rounded-sm has-focus-visible:outline-2 has-focus-visible:outline-aquarius"
+    class="relative flex min-h-6 cursor-pointer items-center justify-between gap-2 rounded-sm has-focus-visible:outline-2 has-focus-visible:outline-aquarius"
     title=${title ?? nothing}
   >
-    <span class="text-white/80">${label}</span>
+    <span class="min-w-0 truncate text-white/80" title=${label}>${label}</span>
     <input
       type="checkbox"
       class="sr-only"
       .checked=${live(checked)}
       @change=${(e: Event) => onChange((e.target as HTMLInputElement).checked)}
     />
-    ${hudSwitch(checked)}
+    <span class="flex shrink-0">${hudSwitch(checked)}</span>
   </label>
 `;
 

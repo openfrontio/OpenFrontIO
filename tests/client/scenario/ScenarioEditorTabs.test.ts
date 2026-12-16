@@ -6,7 +6,7 @@
  * setting the state a session would.
  */
 
-import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import { Structures, UnitType } from "@openfront/engine-api/game/GameTypes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock(
@@ -244,6 +244,10 @@ describe("the scenario editor's tabs", () => {
       "scenario_editor.tool_nations",
     ]);
     expect(pressed(el)).toBe("scenario_editor.tool_paint");
+    // The picked one's highlight, and the key it shows.
+    const paint = button(el, "scenario_editor.tool_paint")!;
+    expect(paint.className).toContain("aria-pressed:bg-malibu-blue");
+    expect(paint.dataset.key).toBe("B");
     expect(button(el, "scenario_editor.settings")).toBeUndefined();
     // The territory brush's eraser is a scenario thing.
     expect(button(el, "scenario_editor.nobody")).toBeUndefined();
@@ -297,7 +301,7 @@ describe("the scenario editor's tabs", () => {
     expect(button(el, "scenario_editor.settings")).toBeDefined();
     expect(button(el, "scenario_editor.nobody")).toBeDefined();
     // Play and Publish are on both.
-    expect(button(el, "scenario_editor.play")).toBeDefined();
+    expect(button(el, "scenario_editor.test_play")).toBeDefined();
     expect(button(el, "scenario_editor.publish")).toBeDefined();
   });
 
@@ -308,8 +312,15 @@ describe("the scenario editor's tabs", () => {
     expect(inputs()).toBe(0);
     await click(el, button(el, "scenario_editor.change_size"));
     expect(inputs()).toBe(2);
+    const width = () =>
+      panel.querySelector<HTMLInputElement>('input[type="number"]')!;
+    width().value = "400";
+    width().dispatchEvent(new Event("input"));
     await click(el, button(el, "common.cancel"));
     expect(inputs()).toBe(0);
+    // What was typed goes too.
+    await click(el, button(el, "scenario_editor.change_size"));
+    expect(width().value).toBe("100");
   });
 
   it("undoes and redoes from the top bar", async () => {
@@ -357,6 +368,16 @@ describe("the scenario editor's tabs", () => {
     expect(hint()).toBe("scenario_editor.hint_fill_territory");
     await click(el, button(el, "scenario_editor.tool_units"));
     expect(hint()).toBe("scenario_editor.structure_hint");
+    const { editor, doc } = el as unknown as Session;
+    editor!.apply({
+      type: "set_config",
+      config: {
+        ...doc!.config,
+        disabledUnits: [...Structures.types, UnitType.Warship],
+      },
+    });
+    await click(el, button(el, "scenario_editor.tool_units"));
+    expect(hint()).toBe("scenario_editor.units_all_disabled");
   });
 
   it("closes the settings with their close button", async () => {
@@ -1024,7 +1045,7 @@ describe("the scenario editor's tabs", () => {
     const joined = vi.fn((e: Event) => e.preventDefault());
     el.addEventListener("join-lobby", joined);
 
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     await vi.waitFor(() => expect(joined).toHaveBeenCalledOnce());
     expect(vi.mocked(exportScenario).mock.calls[0][0]).toBe(editor.doc);
     expect(vi.mocked(exportScenario).mock.calls[0][2]).toMatchObject({
@@ -1042,7 +1063,7 @@ describe("the scenario editor's tabs", () => {
 
     // A map needs a name a map can have.
     editor.doc!.meta.name = "No/slashes";
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     expect(showInGameAlert).toHaveBeenCalledWith(
       "scenario_editor.play_map_name_invalid",
     );
@@ -1052,7 +1073,7 @@ describe("the scenario editor's tabs", () => {
     editor.doc!.meta.name = "Tabs";
     const terrain = editor.doc!.terrain.slice();
     editor.doc!.terrain.fill(WATER);
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     expect(showInGameAlert).toHaveBeenCalledWith(
       "scenario_editor.play_map_no_land",
     );
@@ -1070,7 +1091,7 @@ describe("the scenario editor's tabs", () => {
         },
       },
     };
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     expect(showInGameAlert).toHaveBeenLastCalledWith(
       "scenario_editor.play_map_no_land",
     );
@@ -1079,7 +1100,7 @@ describe("the scenario editor's tabs", () => {
 
     // The Scenario tab's Play is as before: a nation to play first.
     await tab(el, "scenario");
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     await click(el, button(el, "South"));
     await vi.waitFor(() => expect(joined).toHaveBeenCalledTimes(2));
     expect(vi.mocked(exportScenario).mock.calls[1][2]).toMatchObject({
