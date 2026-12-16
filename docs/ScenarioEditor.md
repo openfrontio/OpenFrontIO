@@ -201,7 +201,10 @@ Before gzip, each section is a frame: a little-endian u32 length, then the
 bytes (`ScenarioBundle.ts`). The header and the manifest are JSON. The header
 comes first in every format, so any build can read its `format` and refuse
 one it doesn't know. The thumbnail is drawn from the 4x map as the map
-generator draws a stock map's; Safari can't encode webp, so it can't export.
+generator draws a stock map's, except that water is opaque: impassable
+terrain stays transparent, so a wall the author drew shows as the gap the
+game draws instead of looking like water. Safari can't encode webp, so it
+can't export.
 The hash is SHA-256 over every frame after the header, so the header can
 carry it. The header's nations are for showing before play; the snapshot's
 own nations are what play. The API screens the header's names, not the
@@ -899,8 +902,9 @@ DELETE /scenarios/:id                      delete                (owner while a 
   caps, header schema, manifest schema, bin lengths against the manifest.
 - Names and descriptions go through the existing name filter, as do a
   published bundle's nation names and map name. A refusal is a 400 with
-  `code: "SCENARIO_TEXT_NOT_ALLOWED"` and the `field` refused (`name`,
-  `description`, `nation` or `map_name`), and the editor says which.
+  `code: "SCENARIO_TEXT_NOT_ALLOWED"`, the `field` refused (`name`,
+  `description`, `nation` or `map_name`) and the `text` refused, and the
+  editor says which: for a nation, its name.
 - There is a report and takedown path. Publishing a scenario a moderator
   took down is a 403 `scenario_unpublished`, which the editor says.
   Thumbnails are rendered from terrain, so terrain itself can be offensive;
