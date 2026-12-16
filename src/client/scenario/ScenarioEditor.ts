@@ -41,6 +41,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import Countries from "resources/countries.json" with { type: "json" };
 import { ClientEnv } from "../ClientEnv";
+import "../components/OfIcon";
 import { desktopWorkshop, type DesktopWorkshopBridge } from "../DesktopShell";
 import "../hud/layers/PlayerInfoOverlay";
 import type { PlayerInfoOverlay } from "../hud/layers/PlayerInfoOverlay";
@@ -252,7 +253,7 @@ const TOOL_ICONS: Record<Tool, TemplateResult> = {
     svg`<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2" />`,
   ),
   territory: NATIONS_ICON,
-  units: icon(svg`<path d="M4 20V10l8-6 8 6v10" /><path d="M10 20v-6h4v6" />`),
+  units: html`<of-icon name="warship" size="20"></of-icon>`,
   spawn: NATIONS_ICON,
 };
 
