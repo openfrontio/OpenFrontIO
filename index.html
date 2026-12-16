@@ -453,9 +453,10 @@
     ></mobile-nav-bar>
 
     <!-- MAIN CONTENT AREA (shrink-0 while a page is open: ad creatives inject
-         in-flow siblings into <body>, which would squeeze the page otherwise) -->
+         in-flow siblings into <body>, which would squeeze the page otherwise;
+         padded above the Steam app's status bar while that shows) -->
     <div
-      class="in-[.in-game]:hidden flex-1 basis-full min-w-0 min-h-dvh in-[.page-open]:min-h-0 in-[.page-open]:shrink-0 in-[.page-open]:overflow-hidden relative pt-[var(--top-ad-pad,0px)] in-[.page-open]:pt-[var(--top-ad-height,0px)] flex flex-col"
+      class="in-[.in-game]:hidden flex-1 basis-full min-w-0 min-h-dvh in-[.page-open]:min-h-0 in-[.page-open]:shrink-0 in-[.page-open]:overflow-hidden relative pt-[var(--top-ad-pad,0px)] in-[.page-open]:pt-[var(--top-ad-height,0px)] in-[.page-open]:pb-[var(--status-bar-height,0px)] flex flex-col"
     >
       <!-- Desktop Top Bar (sticky so it stays visible while the page scrolls,
            offset below the header ad when one is showing; static while an

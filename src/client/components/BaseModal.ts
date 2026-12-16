@@ -125,7 +125,7 @@ export abstract class BaseModal extends LitElement {
 
   // ---- Rendering ----
 
-  createRenderRoot() {
+  createRenderRoot(): HTMLElement {
     return this;
   }
 
