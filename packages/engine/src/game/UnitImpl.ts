@@ -14,10 +14,7 @@ import {
   GameUpdateType,
   UnitUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
-import {
-  nextSiloDeparture,
-  siloLastDeparture,
-} from "@openfront/engine-lib/game/SiloLaunch";
+import { nextSiloDeparture } from "@openfront/engine-lib/game/SiloLaunch";
 import { maxHealthWithVeterancy } from "@openfront/engine-lib/game/Veterancy";
 import {
   snapshotType,
@@ -952,14 +949,8 @@ export const UnitSnapshot = snapshotType({
   name: "Unit",
   version: 2,
   migrations: {
-    // v1 rebuilt a silo's departure schedule from its cooldown queue.
-    1: (d) => ({
-      ...d,
-      lastDeparture:
-        d.type === UnitType.MissileSilo
-          ? siloLastDeparture(d.missileTimerQueue)
-          : 0,
-    }),
+    // v1 kept no departure schedule: a restored silo starts with none booked.
+    1: (d) => ({ ...d, lastDeparture: 0 }),
   },
   schema: z.object({
     id: zInt(),

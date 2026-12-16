@@ -4,7 +4,6 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import { siloLastDeparture } from "@openfront/engine-lib/game/SiloLaunch";
 import { MissileSiloExecution } from "@openfront/engine/execution/MissileSiloExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
@@ -161,10 +160,9 @@ describe("Missile silo departures", () => {
     expect(restoredSilo.lastDeparture()).toBe(silo.lastDeparture());
   });
 
-  test("a snapshot from before the stored schedule rebuilds it from the queue", async () => {
+  test("a snapshot from before the stored schedule restores with none booked", async () => {
     silo = buildSilo(5);
     reserveBombs(game.ticks() + 1, 3);
-    const queue = [...silo.missileTimerQueue()];
 
     // Rewrite the silo's record as the previous Unit layout (v1).
     const root = decodeSnapshotValue(snapshotGame(game)) as {
@@ -180,7 +178,7 @@ describe("Missile silo departures", () => {
       .player("attacker")
       .units(UnitType.MissileSilo)[0];
 
-    expect(restoredSilo.lastDeparture()).toBe(siloLastDeparture(queue));
-    expect(restoredSilo.lastDeparture()).toBe(silo.lastDeparture());
+    expect(restoredSilo.lastDeparture()).toBe(0);
+    expect(restoredSilo.missileTimerQueue()).toEqual(silo.missileTimerQueue());
   });
 });

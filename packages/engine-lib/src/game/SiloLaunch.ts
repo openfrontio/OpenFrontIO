@@ -22,9 +22,8 @@ export function nextSiloDeparture(prevDeparture: Tick, launchTick: Tick): Tick {
  * a launch. Only right while no entry has reloaded: a reloaded entry drops
  * out of the queue, and the launches still waiting behind it would be
  * forgotten. The engine keeps the schedule on the silo instead
- * (`Unit.lastDeparture`). This rebuild reads it from snapshots written before
- * that, and gives the client's aiming preview, which isn't sent the stored
- * value, a close estimate.
+ * (`Unit.lastDeparture`); this rebuild gives the client's aiming preview,
+ * which isn't sent the stored value, a close estimate.
  */
 export function siloLastDeparture(missileTimerQueue: readonly Tick[]): Tick {
   let departure = 0;
