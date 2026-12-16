@@ -48,6 +48,25 @@ export class FeedbackPollCard extends LitElement {
   // Score keys held down here, whose release is ours too.
   private readonly held = new Set<string>();
 
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("blur", this.forgetHeld);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("blur", this.forgetHeld);
+    super.disconnectedCallback();
+  }
+
+  // Once focus is elsewhere, so is the release: one still counted as ours
+  // would later swallow the game's.
+  private readonly forgetHeld = (): void => this.held.clear();
+
+  private onScoresFocusOut(e: FocusEvent): void {
+    const scores = e.currentTarget as HTMLElement;
+    if (!scores.contains(e.relatedTarget as Node | null)) this.forgetHeld();
+  }
+
   private close(): void {
     this.dispatchEvent(new CustomEvent("feedback-closed"));
   }
@@ -186,6 +205,7 @@ export class FeedbackPollCard extends LitElement {
         class="mt-2 grid grid-cols-5 gap-1.5 sm:grid-cols-10"
         @keydown=${(e: KeyboardEvent) => this.onScoreKey(e)}
         @keyup=${(e: KeyboardEvent) => this.onScoreKeyUp(e)}
+        @focusout=${(e: FocusEvent) => this.onScoresFocusOut(e)}
       >
         ${SCORES.map((n) => {
           const picked = this.score === n;

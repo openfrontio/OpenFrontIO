@@ -28,6 +28,8 @@ vi.mock("../../../../src/client/Auth", () => ({
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
   currentSessionSub: () => "sub-me",
   isLoggedIn,
+  knownSignedOut: () => false,
+  sessionUncertain: () => false,
   // The end screen's "Get the look" asks the session itself (userAuth)
   // when /users/@me fails; it follows the same mocked session.
   userAuth: vi.fn(async () =>
@@ -369,6 +371,25 @@ describe("WinModal XP section", () => {
       );
       await settle();
       expect(card()).toBe(shown);
+    });
+
+    it.each([
+      ["signs out", false],
+      ["switches", { ...signedIn, player: { publicId: "other" } }],
+    ])("stays away when the player %s while it looks", async (_why, now) => {
+      await finishGame(withPoll());
+      let answer = (_me: unknown) => {};
+      getUserMe.mockReturnValue(new Promise((done) => (answer = done)));
+      await finishReveal();
+      await settle();
+      isLoggedIn.mockResolvedValue(now !== false);
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: now }),
+      );
+      await settle();
+      answer(withPoll());
+      await settle();
+      expect(card()).toBeNull();
     });
 
     it("goes when closed, or when another account signs in", async () => {

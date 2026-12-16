@@ -337,6 +337,38 @@ describe("feedback-poll-card", () => {
     window.removeEventListener("keydown", toGame);
   });
 
+  it.each([
+    [
+      "focus leaves the scores",
+      (from: HTMLElement) =>
+        from.dispatchEvent(
+          new FocusEvent("focusout", {
+            bubbles: true,
+            relatedTarget: q("[data-feedback-submit]"),
+          }),
+        ),
+    ],
+    ["the window loses focus", () => window.dispatchEvent(new Event("blur"))],
+  ])("forgets a held score key when %s", async (_when, leave) => {
+    await mount();
+    const key = (type: string) =>
+      q('[data-feedback-score="1"]')!.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: "ArrowUp",
+          code: "ArrowUp",
+          bubbles: true,
+        }),
+      );
+    const toGame = vi.fn();
+    window.addEventListener("keyup", toGame);
+    key("keydown");
+    leave(q('[data-feedback-score="1"]')!);
+    // Released elsewhere, then pressed again for the game.
+    key("keyup");
+    expect(toGame).toHaveBeenCalledTimes(1);
+    window.removeEventListener("keyup", toGame);
+  });
+
   describe("dialog", () => {
     async function open() {
       showFeedbackPollDialog(round, "me");

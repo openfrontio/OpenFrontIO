@@ -1316,12 +1316,17 @@ export class WinModal extends LitElement implements Controller {
   private async offerFeedbackPoll(): Promise<void> {
     if (this.feedbackChecked) return;
     this.feedbackChecked = true;
+    const call = this.userMeCall;
     const account = await resolveXpAccount();
     if (account.kind !== "signed_in") return;
     const { publicId, feedbackPoll } = account.me.player;
     const round = openFeedbackPoll(account.me);
     if (!publicId || round === null || feedbackPoll?.dismissed) return;
     if (closedFeedbackPoll(publicId, round.id)) return;
+    // Signed out, or someone else signed in, while this was looked up.
+    const now = this.viewerAccount;
+    const left = !this.signedIn || (now !== null && now !== publicId);
+    if (call !== this.userMeCall && left) return;
     this.feedback = { round, account: publicId };
   }
 

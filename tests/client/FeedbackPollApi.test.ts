@@ -109,10 +109,20 @@ describe("submitFeedbackAnswer", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("reads a 403 as closed only when the API says why", async () => {
+    reply(403, { reason: "no_account" });
+    expect((await submitFeedbackAnswer(answer, "me")).status).toBe("closed");
+    // Cloudflare's own block (a word in the reason, say): they can reword it.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html>Blocked</html>", { status: 403 })),
+    );
+    expect((await submitFeedbackAnswer(answer, "me")).status).toBe("error");
+  });
+
   it.each([
     [409, "already_answered"],
     [404, "closed"],
-    [403, "closed"],
     [500, "error"],
     [401, "signed_out"],
   ])("reads %i as %s", async (status, expected) => {

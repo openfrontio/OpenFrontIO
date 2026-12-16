@@ -108,8 +108,13 @@ export async function submitFeedbackAnswer(
     if (typeof res === "string") return { status: res };
     if (res.status === 401) return { status: "signed_out" };
     if (res.status === 409) return { status: "already_answered" };
-    // 403: not a poll for this player (a guest), so nothing to try again.
-    if (res.status === 404 || res.status === 403) return { status: "closed" };
+    if (res.status === 404) return { status: "closed" };
+    // Not a poll for this player (a guest). Any other 403 is Cloudflare's, of
+    // the text say, which they can change and send again.
+    if (res.status === 403) {
+      const { reason } = (await res.json()) as { reason?: unknown };
+      return { status: reason === "no_account" ? "closed" : "error" };
+    }
     if (!res.ok) return { status: "error" };
     const parsed = FeedbackAnswerResponseSchema.safeParse(await res.json());
     return parsed.success
