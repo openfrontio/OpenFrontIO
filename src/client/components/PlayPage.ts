@@ -116,7 +116,7 @@ export class PlayPage extends LitElement {
                 class="absolute inset-0 z-0 overflow-hidden sm:rounded-xl pointer-events-none"
               ></cosmetic-background>
               <div
-                class="relative z-10 flex h-full w-full min-w-0 items-center bg-surface/80 p-1 sm:rounded-xl"
+                class="relative z-10 flex self-stretch w-full min-w-0 items-center bg-surface/80 p-1 sm:rounded-xl"
               >
                 <username-input
                   class="flex-1 min-w-0 h-10 sm:h-[50px] sm:compact:h-[38px]"
@@ -132,7 +132,8 @@ export class PlayPage extends LitElement {
           </div>
 
           <!-- Right column: Streaming Now (desktop only), stretched to the left column's
-               full height so the top strip has no dead space. -->
+               full height. The username bar keeps its own height, so with no news
+               the left column can leave space under it. -->
           <streaming-now
             class="hidden lg:flex lg:h-full lg:flex-col w-full min-w-0"
           ></streaming-now>
