@@ -611,7 +611,7 @@ export class NavAccountMenu extends LitElement {
               <span class="min-w-0 break-words"
                 >${translateText(item.labelKey)}</span
               >
-              ${item.isNew ? newMark("ml-auto") : nothing}
+              ${item.isNew ? newPill() : nothing}
             </button>
           `,
         )}
@@ -683,11 +683,11 @@ export class NavAccountMenu extends LitElement {
     return !this.editorSeen && canOpenScenarioEditor(this.userMeResponse);
   }
 
-  // A "!" on the avatar's top-right corner while the scenario editor waits in
-  // the menu. Prestige's gold dot takes precedence.
+  // A blinking red dot on the avatar's top-right corner while the scenario
+  // editor waits in the menu. Prestige's gold dot takes precedence.
   private renderEditorMark(position: string): TemplateResult | typeof nothing {
     return !this.canPrestige() && this.editorIsNew()
-      ? newMark(`absolute ${position} z-10 ring-2 ring-zinc-900`)
+      ? newDot(position)
       : nothing;
   }
 
@@ -935,7 +935,7 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -top-1 -right-1.5",
           })}
           ${this.renderXpBar("desktop")}
-          ${this.renderEditorMark("-top-1.5 -right-1.5")}
+          ${this.renderEditorMark("-top-0.5 -right-0.5")}
         </span>
         <span
           id="nav-account-signin-text"
@@ -969,7 +969,7 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -bottom-0.5 -right-0.5",
           })}
           ${this.renderLevel("mobile")} ${this.renderXpBar("mobile")}
-          ${this.renderEditorMark("-top-1 -right-1")}
+          ${this.renderEditorMark("-top-0.5 -right-0.5")}
         </span>
         <!-- The sign-in label is desktop-only; on the top bar the icon alone is
              the affordance, so keep the element (the shared updater toggles it)
@@ -1128,13 +1128,29 @@ const iconLogOut = html`<svg
   <line x1="21" y1="12" x2="9" y2="12" />
 </svg>`;
 
-// The "!" on a feature the player hasn't tried yet. Decorative: the trigger's
-// label says it in words, and the menu entry's label names the feature.
-function newMark(position: string): TemplateResult {
+// The dot on the avatar while a feature waits untried, with a halo that
+// pings out of it (no halo under reduced motion). Decorative: the trigger's
+// label says it in words.
+function newDot(position: string): TemplateResult {
   return html`<span
     data-new-mark
-    class="pointer-events-none ${position} flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold leading-none text-white"
+    class="pointer-events-none absolute ${position} z-10 flex h-3 w-3"
     aria-hidden="true"
-    >!</span
+  >
+    <span
+      class="absolute inset-0 rounded-full bg-red-500 opacity-75 animate-ping motion-reduce:hidden [:root.reduce-motion_&]:hidden"
+    ></span>
+    <span
+      class="relative h-3 w-3 rounded-full bg-red-500 ring-2 ring-zinc-900"
+    ></span>
+  </span>`;
+}
+
+// "New" at the end of the untried feature's menu entry.
+function newPill(): TemplateResult {
+  return html`<span
+    data-new-mark
+    class="ml-auto shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wide text-white"
+    >${translateText("nav_account_menu.new_badge")}</span
   >`;
 }
