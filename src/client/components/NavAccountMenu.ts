@@ -18,13 +18,11 @@ import {
   updateAccountNavButton,
 } from "../NavAccountButton";
 import { closeMobileSidebar } from "../Navigation";
-import { FEATURE_SEEN, featureSeen, isFeatureSeenChange } from "../NewFeatures";
 import { levelFraction } from "../Progression";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
 } from "../ProvisionalProgress";
-import { canOpenScenarioEditor } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
@@ -70,8 +68,6 @@ type MenuItem = {
   danger?: boolean;
   // Gold text: something waiting on the player (Prestige).
   highlight?: boolean;
-  // A "New" label after it: a feature the player hasn't tried yet.
-  isNew?: boolean;
 };
 
 /**
@@ -107,11 +103,6 @@ export class NavAccountMenu extends LitElement {
   @state() private provisional = false;
   // Bumped when the pending XP changes, so the progress is read again.
   @state() private provisionalRev = 0;
-  // Whether the scenario editor and the scenario browser have been opened on
-  // this device; until then their menu entries say "New" and the trigger
-  // carries a dot.
-  @state() private editorSeen = featureSeen("scenario-editor");
-  @state() private scenariosSeen = featureSeen("scenarios");
   // While catching up: the fill's width in place of the progress's (100 to
   // finish the old level, 0 to start the new one), and its transition.
   @state() private barOverride: number | null = null;
@@ -141,11 +132,6 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
-    // Opened here (the event) or in another tab (storage), or while this
-    // menu was detached.
-    this.readFeaturesSeen();
-    document.addEventListener(FEATURE_SEEN, this.readFeaturesSeen);
-    window.addEventListener("storage", this.handleStorage);
     document.addEventListener("click", this.handleDocumentClick);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("showPage", this.closeMenu);
@@ -176,8 +162,6 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
-    document.removeEventListener(FEATURE_SEEN, this.readFeaturesSeen);
-    window.removeEventListener("storage", this.handleStorage);
     document.removeEventListener("click", this.handleDocumentClick);
     window.removeEventListener("keydown", this.handleKeyDown);
     window.removeEventListener("showPage", this.closeMenu);
@@ -321,15 +305,6 @@ export class NavAccountMenu extends LitElement {
     this.provisionalRev++;
   };
 
-  private readFeaturesSeen = () => {
-    this.editorSeen = featureSeen("scenario-editor");
-    this.scenariosSeen = featureSeen("scenarios");
-  };
-
-  private handleStorage = (event: StorageEvent) => {
-    if (isFeatureSeenChange(event)) this.readFeaturesSeen();
-  };
-
   private handleUserMeResponse = (
     event: CustomEvent<UserMeResponse | false>,
   ) => {
@@ -468,30 +443,6 @@ export class NavAccountMenu extends LitElement {
       onSelect: () => this.openModal("change-username"),
     });
 
-    // Only in the Steam app, for the accounts the API lets create
-    // scenarios; it checks again.
-    if (canOpenScenarioEditor(this.userMeResponse)) {
-      items.push({
-        key: "scenario-editor",
-        labelKey: "nav_account_menu.scenario_editor",
-        icon: iconMap,
-        onSelect: () => this.openModal("scenario-editor"),
-        isNew: !this.editorSeen,
-      });
-    }
-
-    // For everyone signed in: browsing is free, and the browser offers the
-    // DLC where playing one needs it.
-    items.push({
-      key: "scenarios",
-      labelKey: "nav_account_menu.scenarios",
-      icon: iconGrid,
-      onSelect: () => {
-        window.showPage?.("page-scenarios");
-      },
-      isNew: !this.scenariosSeen,
-    });
-
     if (subscribed) {
       items.push({
         key: "subscription",
@@ -609,7 +560,6 @@ export class NavAccountMenu extends LitElement {
               <span class="min-w-0 break-words"
                 >${translateText(item.labelKey)}</span
               >
-              ${item.isNew ? newPill() : nothing}
             </button>
           `,
         )}
@@ -676,26 +626,6 @@ export class NavAccountMenu extends LitElement {
     return view !== null && !view.provisional && view.progress.canPrestige;
   }
 
-  /** The "New: …" for each menu entry that hasn't been opened here yet. */
-  private newEntryLabels(): string[] {
-    const labels: string[] = [];
-    if (!this.editorSeen && canOpenScenarioEditor(this.userMeResponse)) {
-      labels.push(translateText("nav_account_menu.scenario_editor_new"));
-    }
-    if (!this.scenariosSeen && this.isSignedIn()) {
-      labels.push(translateText("nav_account_menu.scenarios_new"));
-    }
-    return labels;
-  }
-
-  // A blinking red dot on the avatar's top-right corner while a new feature
-  // waits in the menu. Prestige's gold dot takes precedence.
-  private renderNewMark(position: string): TemplateResult | typeof nothing {
-    return !this.canPrestige() && this.newEntryLabels().length > 0
-      ? newDot(position)
-      : nothing;
-  }
-
   // A gold dot on the trigger while Prestige waits in the menu.
   private renderPrestigeDot(): TemplateResult | typeof nothing {
     if (!this.canPrestige()) return nothing;
@@ -716,10 +646,6 @@ export class NavAccountMenu extends LitElement {
   // The trigger's accessible name. Its aria-label would otherwise hide the
   // level badge inside it from screen readers, so the level is in it too.
   private triggerLabel(): string {
-    return [this.levelLabel(), ...this.newEntryLabels()].join(" · ");
-  }
-
-  private levelLabel(): string {
     const view = this.progressView();
     if (view === null) return translateText("main.account");
     const { progress } = view;
@@ -937,7 +863,6 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -top-1 -right-1.5",
           })}
           ${this.renderXpBar("desktop")}
-          ${this.renderNewMark("-top-0.5 -right-0.5")}
         </span>
         <span
           id="nav-account-signin-text"
@@ -971,7 +896,6 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -bottom-0.5 -right-0.5",
           })}
           ${this.renderLevel("mobile")} ${this.renderXpBar("mobile")}
-          ${this.renderNewMark("-top-0.5 -right-0.5")}
         </span>
         <!-- The sign-in label is desktop-only; on the top bar the icon alone is
              the affordance, so keep the element (the shared updater toggles it)
@@ -1050,39 +974,6 @@ const iconTag = html`<svg
   <line x1="7" y1="7" x2="7.01" y2="7" />
 </svg>`;
 
-const iconMap = html`<svg
-  xmlns="http://www.w3.org/2000/svg"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="1.8"
-  stroke-linecap="round"
-  stroke-linejoin="round"
-  class="w-full h-full"
-  aria-hidden="true"
->
-  <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
-  <line x1="9" y1="3" x2="9" y2="18" />
-  <line x1="15" y1="6" x2="15" y2="21" />
-</svg>`;
-
-const iconGrid = html`<svg
-  xmlns="http://www.w3.org/2000/svg"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="1.8"
-  stroke-linecap="round"
-  stroke-linejoin="round"
-  class="w-full h-full"
-  aria-hidden="true"
->
-  <rect x="3" y="3" width="7" height="7" rx="1" />
-  <rect x="14" y="3" width="7" height="7" rx="1" />
-  <rect x="3" y="14" width="7" height="7" rx="1" />
-  <rect x="14" y="14" width="7" height="7" rx="1" />
-</svg>`;
-
 // Rank chevrons: Prestige moves the player up a rank.
 const iconRankUp = html`<svg
   xmlns="http://www.w3.org/2000/svg"
@@ -1129,30 +1020,3 @@ const iconLogOut = html`<svg
   <polyline points="16 17 21 12 16 7" />
   <line x1="21" y1="12" x2="9" y2="12" />
 </svg>`;
-
-// The dot on the avatar while a feature waits untried: it flashes, with a halo
-// that pings out of it (a steady dot, no halo, under reduced motion).
-// Decorative: the trigger's label says it in words.
-function newDot(position: string): TemplateResult {
-  return html`<span
-    data-new-mark
-    class="pointer-events-none absolute ${position} z-10 flex h-3 w-3"
-    aria-hidden="true"
-  >
-    <span
-      class="absolute inset-0 rounded-full bg-red-500 opacity-75 animate-ping motion-reduce:hidden [:root.reduce-motion_&]:hidden"
-    ></span>
-    <span
-      class="new-dot-blink relative h-3 w-3 rounded-full bg-red-500 ring-2 ring-zinc-900"
-    ></span>
-  </span>`;
-}
-
-// "New" at the end of the untried feature's menu entry.
-function newPill(): TemplateResult {
-  return html`<span
-    data-new-mark
-    class="ml-auto shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wide text-white"
-    >${translateText("nav_account_menu.new_badge")}</span
-  >`;
-}

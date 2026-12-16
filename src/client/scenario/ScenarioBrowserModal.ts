@@ -2,8 +2,9 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
+import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { modalHeader } from "../components/ui/ModalHeader";
-import { markFeatureSeen } from "../NewFeatures";
+import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
 import {
@@ -112,6 +113,8 @@ export class ScenarioBrowserModal extends BaseModal {
   protected routerName?: string = "scenarios";
   // The Solo and Host modals' picker: Select instead of Play solo and Host.
   protected picker = false;
+  // Clears the editor button's "New" once the editor is opened elsewhere.
+  protected featureSeenController = new FeatureSeenController(this);
 
   @state() private search = "";
   @state() private size: Size = "";
@@ -523,7 +526,26 @@ export class ScenarioBrowserModal extends BaseModal {
       title: translateText("scenario_browser.title"),
       onBack: () => (this.detail === null ? this.close() : this.closeDetail()),
       ariaLabel: translateText("common.back"),
+      rightContent: this.renderEditorButton(),
     });
+  }
+
+  // The way into the editor, for the accounts that have it in this app.
+  private renderEditorButton(): TemplateResult | undefined {
+    if (this.picker || !canOpenScenarioEditor(this.userMe)) return undefined;
+    return html`<button
+      type="button"
+      class="relative px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white"
+      data-open-editor
+      @click=${() => (window.location.hash = "modal=scenario-editor")}
+    >
+      ${translateText("scenario_browser.open_editor")}
+      ${
+        featureSeen("scenario-editor")
+          ? null
+          : newBadge("absolute -top-2 -right-2")
+      }
+    </button>`;
   }
 
   protected renderBody(): TemplateResult {

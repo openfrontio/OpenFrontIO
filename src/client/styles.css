@@ -592,21 +592,21 @@ unit-display .tutorial-highlight::after {
   }
 }
 
-/* The red dot on the avatar while a feature waits untried: it flashes
-   between bright and glowing and nearly dark, once a second. */
-.new-dot-blink {
-  animation: newDotBlink 1s ease-in-out infinite;
+/* The red "New" badge on a feature not tried yet: it flashes between
+   bright and glowing and dimmed, once a second. */
+.new-badge-flash {
+  animation: newBadgeFlash 1s ease-in-out infinite;
 }
 
-@keyframes newDotBlink {
+@keyframes newBadgeFlash {
   0%,
   100% {
     opacity: 1;
-    filter: drop-shadow(0 0 4px rgb(239 68 68));
+    box-shadow: 0 0 8px rgb(239 68 68);
   }
   50% {
-    opacity: 0.2;
-    filter: none;
+    opacity: 0.4;
+    box-shadow: none;
   }
 }
 
@@ -629,7 +629,7 @@ unit-display .tutorial-highlight::after {
   animation: none;
 }
 
-:where(:root.reduce-motion) .new-dot-blink {
+:where(:root.reduce-motion) .new-badge-flash {
   animation: none;
 }
 

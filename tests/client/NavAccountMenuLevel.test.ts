@@ -57,12 +57,9 @@ describe("nav-account-menu level", () => {
     if (!customElements.get("nav-account-menu")) {
       customElements.define("nav-account-menu", NavAccountMenu);
     }
-    // Scenarios already opened, so the trigger's name is just the level.
-    localStorage.setItem("scenarios-seen", "1");
   });
 
   afterEach(() => {
-    localStorage.removeItem("scenarios-seen");
     el?.remove();
   });
 

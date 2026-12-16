@@ -1,6 +1,6 @@
 /**
- * Features the account menu marks "New" until they're first opened on this
- * device, so players find them.
+ * Features marked "New" (the Scenarios nav item, the browser's editor
+ * button) until they're first opened on this device, so players find them.
  */
 export type NewFeature = "scenario-editor" | "scenarios";
 
