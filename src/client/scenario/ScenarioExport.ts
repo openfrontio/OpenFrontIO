@@ -210,11 +210,19 @@ function copyFiles(files: MapFiles): MapFiles {
 /**
  * The thumbnail's RGBA pixels, as the map generator draws a stock map's
  * (mapgen/Thumbnail): half the 4x map's size, one pixel per other tile,
- * water and impassable transparent.
+ * impassable transparent. Unlike a stock map's, water is opaque, so
+ * impassable terrain the author drew (a wall between islands) shows as the
+ * gap the game draws, not as more water.
  */
 export function thumbnailPixels(files: MapFiles): ImageData["data"] {
   const { width, height } = files.manifest.map4x;
-  const { rgba } = mapThumbnailPixels(files.map4xBin!, width, height);
+  const { rgba } = mapThumbnailPixels(
+    files.map4xBin!,
+    width,
+    height,
+    undefined,
+    true,
+  );
   return new Uint8ClampedArray(rgba.buffer);
 }
 
