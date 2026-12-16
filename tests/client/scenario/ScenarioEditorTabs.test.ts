@@ -613,6 +613,11 @@ describe("the scenario editor's tabs", () => {
       editor.onPointerMove(pointer(x1, y1));
       editor.onPointerUp(pointer(x1, y1));
       editor.placeSelection(canvas);
+      // Its size, in the player's language.
+      expect(
+        el.querySelector<HTMLElement>("#scenario-editor-selection")!.dataset
+          .size,
+      ).toBe("scenario_editor.stock_size");
     };
     await click(el, button(el, "scenario_editor.tool_select"));
     expect(text(el)).toContain("scenario_editor.hint_select");
