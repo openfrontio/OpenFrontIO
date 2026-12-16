@@ -24,7 +24,7 @@ import {
   latestVersion,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
-  subscribedWorkshopItems,
+  subscribedWorkshopItemsByKind,
   versionKind,
 } from "./ScenarioPicker";
 import {
@@ -307,15 +307,14 @@ export class ScenarioBrowserModal extends BaseModal {
     this.listState = "loading";
     // The tab is only offered with the bridge.
     const workshop = this.workshop!;
-    const lists = await Promise.all(
-      (["scenario", "map"] as const).map(async (kind) => {
-        const list = await subscribedWorkshopItems(workshop, kind);
-        return list === "request_failed"
-          ? list
-          : list.map((e): Card => ({ ...e, kinds: [kind] }));
-      }),
-    );
+    const byKind = await subscribedWorkshopItemsByKind(workshop);
     if (generation !== this.generation) return;
+    const lists = (["scenario", "map"] as const).map((kind) => {
+      const list = byKind[kind];
+      return list === "request_failed"
+        ? list
+        : list.map((e): Card => ({ ...e, kinds: [kind] }));
+    });
     const found = lists.flatMap((l) => (l === "request_failed" ? [] : l));
     // As each list does: a Retry rather than "subscribes to nothing".
     if (found.length === 0 && lists.includes("request_failed")) {

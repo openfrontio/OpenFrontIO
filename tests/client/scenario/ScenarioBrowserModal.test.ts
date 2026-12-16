@@ -1019,6 +1019,9 @@ describe("<scenario-browser-modal>", () => {
 
       expect(tabs(el)).toContain("scenario_browser.tab_workshop");
       expect(ids(el)).toEqual([published(1).id, published(2).id]);
+      // Both kinds from one ask of the shell, and one lookup per item.
+      expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(1);
+      expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
       const [scenario, map] = el.querySelectorAll("[data-scenario-id]");
       expect(scenario.textContent).toContain("Scenario 1");
       expect(scenario.querySelector('[data-kind="scenario"]')).not.toBeNull();
