@@ -1080,11 +1080,30 @@ export class ScenarioBrowserModal extends BaseModal {
  * page it would close them), with one Select button that fires
  * `browser-pick` and closes. Its own tag, so the modal router's
  * #modal=scenarios still finds the page.
+ *
+ * It renders into a <div> of its own under <body>, like ConfirmDialog: the
+ * page it sits in is a stacking context below the site's nav and footer, so
+ * in there its full-screen overlay had both drawn over its first and last
+ * rows.
  */
 @customElement("scenario-browser-picker")
 export class ScenarioBrowserPicker extends ScenarioBrowserModal {
   protected routerName = undefined;
   protected picker = true;
+
+  createRenderRoot() {
+    return document.createElement("div");
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.body.append(this.renderRoot);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    (this.renderRoot as HTMLElement).remove();
+  }
 }
 
 declare global {

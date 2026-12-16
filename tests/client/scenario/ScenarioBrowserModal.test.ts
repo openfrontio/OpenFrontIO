@@ -101,7 +101,8 @@ async function browser(): Promise<ScenarioBrowserModal> {
 }
 
 async function click(el: ScenarioBrowserModal, selector: string) {
-  const target = el.querySelector<HTMLElement>(selector);
+  // The picker renders outside its own element.
+  const target = el.renderRoot.querySelector<HTMLElement>(selector);
   expect(target, selector).not.toBeNull();
   target!.click();
   await settle(el);
@@ -372,7 +373,10 @@ describe("<scenario-browser-modal>", () => {
       await picker.updateComplete;
       picker.open();
       await settle(picker);
-      expect(button(picker)).toBeNull();
+      expect(
+        picker.renderRoot.querySelector("[data-scenario-list]"),
+      ).not.toBeNull();
+      expect(picker.renderRoot.querySelector("[data-open-editor]")).toBeNull();
 
       delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
       expect(button(await browser())).toBeNull();
@@ -983,9 +987,9 @@ describe("<scenario-browser-picker>", () => {
     });
     expect(location.hash).toBe("");
     await click(el, "[data-scenario-id]");
-    expect(el.querySelector("[data-play-solo]")).toBeNull();
-    expect(el.querySelector("[data-host]")).toBeNull();
-    expect(el.querySelector("[data-remix]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-play-solo]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-host]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-remix]")).toBeNull();
     await click(el, "[data-select]");
 
     expect(picks).toEqual([
@@ -1001,5 +1005,28 @@ describe("<scenario-browser-picker>", () => {
     ]);
     expect(el.isOpen()).toBe(false);
     expect(location.hash).toBe("");
+  });
+
+  // Inside the page, its overlay sat under the site's nav and footer: the
+  // page is a stacking context below both.
+  it("renders outside the page that opened it, straight under <body>", async () => {
+    const page = document.createElement("div");
+    page.className = "page-content relative z-50";
+    const el = document.createElement("scenario-browser-picker");
+    page.append(el);
+    document.body.replaceChildren(page);
+    await el.updateComplete;
+    el.open({ tab: "maps" });
+    await settle(el);
+
+    const list = document.querySelector("[data-scenario-list]")!;
+    expect(page.contains(list)).toBe(false);
+    expect(list.closest("body > *")).toBe(el.renderRoot);
+
+    // It leaves with the page, and comes back with it.
+    page.remove();
+    expect(document.querySelector("[data-scenario-list]")).toBeNull();
+    document.body.append(page);
+    expect(document.querySelectorAll("[data-scenario-list]")).toHaveLength(1);
   });
 });

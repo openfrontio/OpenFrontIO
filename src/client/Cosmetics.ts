@@ -61,7 +61,7 @@ import {
   clearPendingPurchase,
   hasPendingPurchase,
   peekPendingPurchase,
-} from "./components/inventory/PendingEquip";
+} from "./components/inventory/PendingPurchase";
 import { getCachedCosmetics, setCachedCosmetics } from "./CosmeticsCache";
 import { isDesktopShell } from "./DesktopShell";
 import {
@@ -171,20 +171,7 @@ export interface InsufficientCurrency {
 /** Outcome of a purchase: unaffordable details, or void on success/redirect. */
 export type PurchaseResult = InsufficientCurrency | void;
 
-let purchaseReloadStarted = false;
-
-/**
- * True once a purchase has started reloading the page. `purchaseCosmetic`
- * calls `location.reload()` and then returns, so the caller runs again
- * before the page unloads: this is how it tells that apart from a purchase
- * that ended without a reload (failed, cancelled, or not enough currency).
- */
-export function purchaseReloading(): boolean {
-  return purchaseReloadStarted;
-}
-
 function reloadAfterPurchase(): void {
-  purchaseReloadStarted = true;
   window.location.reload();
 }
 
@@ -339,7 +326,7 @@ export function handlePurchaseReturn(
 /**
  * After a Plutonium top-up that started from the end screen ("Get
  * Plutonium"), open the Store on the item the player was buying, ready to
- * buy. True when it did. The record (PendingEquip.ts) is this player's and
+ * buy. True when it did. The record (PendingPurchase.ts) is this player's and
  * fresh, or it is dropped; it is dropped too once the item is owned.
  */
 export async function resumePendingPurchase({
