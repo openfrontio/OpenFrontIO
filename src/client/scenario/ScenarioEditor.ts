@@ -668,8 +668,9 @@ export class ScenarioEditor extends LitElement {
     if (doc === null || id === null || this.starting) return;
     if (!isScenarioSize(this.width, this.height)) return;
     if (this.width === doc.width && this.height === doc.height) return;
-    // A stroke still open goes into the resized document.
+    // A stroke or turn still open goes into the resized document.
     this.endStroke();
+    this.endTurn();
     this.status = "loading";
     try {
       const resized = resizeScenarioDocument(doc, this.width, this.height);
@@ -716,8 +717,9 @@ export class ScenarioEditor extends LitElement {
     // While a test play starts, its export reads the document: an edit then
     // could, say, make the nation being played unplayable.
     if (editor === null || this.status !== "ready" || this.starting) return;
-    // A stroke still open ends first, as its own step.
+    // A stroke or turn still open ends first, as its own step.
     this.endStroke();
+    this.endTurn();
     // Undo would now take back this edit, not the settings change the note
     // describes. setSetting sets the note again after its own edit.
     this.settingsRemoved = null;
@@ -986,8 +988,9 @@ export class ScenarioEditor extends LitElement {
       );
       return;
     }
-    // A stroke still open may take away the last land.
+    // A stroke or turn still open may take away the last land.
     this.endStroke();
+    this.endTurn();
     if (!doc.terrain.some(isOwnable)) {
       void showInGameAlert(translateText("scenario_editor.play_map_no_land"));
       return;
@@ -1082,6 +1085,10 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     if (this.status !== "ready" || this.starting) return;
+    // A stroke or turn still open may take a spawn's land: the checks see
+    // the map as it publishes.
+    this.endStroke();
+    this.endTurn();
     const kinds: BundleKind[] = [
       ...(this.publishScenario ? (["scenario"] as const) : []),
       ...(this.publishMap ? (["map"] as const) : []),
@@ -1107,8 +1114,6 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     this.publishDialog = false;
-    this.endStroke();
-    this.endTurn();
     this.playMenu = false;
     this.starting = true;
     this.publishing = true;
@@ -2528,6 +2533,7 @@ export class ScenarioEditor extends LitElement {
 
   private openPublishDialog(): void {
     this.endStroke();
+    this.endTurn();
     this.playMenu = false;
     this.settingsOpen = false;
     this.publishDialog = true;

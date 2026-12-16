@@ -756,6 +756,57 @@ describe("the scenario editor's tabs", () => {
     expect(doc.owners[tile(65, 40)]).toBe(south);
   });
 
+  it("ends a turn before another edit, each its own undo step", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const docEditor = editor.editor!;
+    const internals = el as unknown as {
+      applyTurn(): void;
+      applyEdit(edit: unknown): void;
+    };
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const undo = () =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+      );
+    docEditor.apply({
+      type: "set_owner",
+      tiles: [tile(65, 40)],
+      owner: "SOUTH001",
+    });
+    docEditor.commit();
+    const south = doc.owners[tile(65, 40)];
+    await click(el, button(el, "scenario_editor.tool_select"));
+    await click(el, button(el, "scenario_editor.select_circle"));
+    editor.onPointerDown(pointer(65.5, 47.5));
+    editor.onPointerMove(pointer(74.5, 47.5));
+    editor.onPointerUp(pointer(74.5, 47.5));
+    editor.placeSelection(canvas);
+
+    // Upside down, then another input claims (5, 5) mid-drag.
+    editor.onPointerDown(pointer(65.5, 22));
+    editor.onPointerMove(pointer(65.5, 73));
+    internals.applyTurn();
+    internals.applyEdit({
+      type: "set_owner",
+      tiles: [tile(5, 5)],
+      owner: "SOUTH001",
+    });
+    // The turn has ended: the handle no longer turns anything.
+    editor.onPointerMove(pointer(65.5, 22));
+    internals.applyTurn();
+    expect(doc.terrain[tile(65, 40)]).toBe(WATER);
+    expect(doc.owners[tile(5, 5)]).toBe(south);
+
+    undo();
+    expect(doc.owners[tile(5, 5)]).toBe(0);
+    expect(doc.terrain[tile(65, 40)]).toBe(WATER);
+    undo();
+    expect(doc.terrain[tile(65, 40)]).toBe(land(0));
+    expect(doc.owners[tile(65, 40)]).toBe(south);
+  });
+
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
     expect(pressed(el)).toBe("scenario_editor.tool_brush");
