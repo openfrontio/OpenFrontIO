@@ -12,7 +12,6 @@ import {
   cosmeticTypeLabel,
 } from "../CosmeticPresentation";
 import "../CosmeticPreview";
-import { isPreviewableCosmetic } from "../CosmeticPreviewBubble";
 import "../PurchaseButton";
 import { lockIcon } from "./InventoryItemTile";
 import { unlockLabel } from "./ItemState";
@@ -20,26 +19,17 @@ import { unlockLabel } from "./ItemState";
 /**
  * Preview and buy an item the player doesn't own, in place. The same
  * <purchase-button> as the Store, fed the same shownPrice values, so a sale
- * shows (and ends) identically. Nothing is equipped until the item is bought;
- * then the dialog offers "Equip now". An earned-only item shows how to unlock
- * it instead of a price.
+ * shows (and ends) identically. An earned-only item shows how
+ * to unlock it instead of a price.
  */
 @customElement("inventory-buy-dialog")
 export class InventoryBuyDialog extends LitElement {
   @property({ attribute: false }) resolved: ResolvedCosmetic | null = null;
-  /** True once the player owns the item: the dialog offers Equip now. */
-  @property({ type: Boolean }) bought = false;
-  /** Changes when shown prices may have (a sale ended); prices are read
-   * through shownPrice at render, so this only asks for a re-render. */
-  @property({ type: Number }) priceEpoch = 0;
   @property({ attribute: false })
   onPurchase?: (
     method: "hard" | "soft",
     shownAmount?: number,
   ) => Promise<PurchaseResult>;
-  @property({ attribute: false }) onEquip?: () => void;
-  /** Opens the Store's full-screen 3D preview (skins and effects). */
-  @property({ attribute: false }) onPreview?: () => void;
   @property({ attribute: false }) onClose?: () => void;
 
   createRenderRoot() {
@@ -65,21 +55,11 @@ export class InventoryBuyDialog extends LitElement {
     this.returnFocusTo = null;
   }
 
-  // Focus moves into the dialog when it opens, and to Equip now once the
-  // item is bought; never otherwise (a refreshed item, say, while the 3D
-  // preview has focus).
+  // Focus moves into the dialog when it opens, never later (a refreshed
+  // item, say).
   protected firstUpdated(changed: PropertyValues): void {
     super.firstUpdated(changed);
-    if (!this.bought) {
-      this.querySelector<HTMLElement>("[data-buy-close]")?.focus();
-    }
-  }
-
-  protected updated(changed: PropertyValues): void {
-    super.updated(changed);
-    if (changed.has("bought") && this.bought) {
-      this.querySelector<HTMLElement>("[data-buy-equip-now]")?.focus();
-    }
+    this.querySelector<HTMLElement>("[data-buy-close]")?.focus();
   }
 
   /** The dialog open over this one, if any: an alert from the purchase flow
@@ -102,8 +82,6 @@ export class InventoryBuyDialog extends LitElement {
 
   // Capture phase, so Escape closes this and not the Inventory behind it.
   private onKeyDown = (event: KeyboardEvent) => {
-    // The 3D preview is on top: it handles its own keys.
-    if (document.querySelector("cosmetic-preview-modal")) return;
     const nested = this.nestedConfirm();
     if (event.key === "Tab" && nested === null) {
       // Keep focus inside the dialog.
@@ -164,23 +142,6 @@ export class InventoryBuyDialog extends LitElement {
   }
 
   private renderAction(resolved: ResolvedCosmetic) {
-    if (this.bought) {
-      return html`<div class="flex flex-col gap-2">
-        <p data-buy-owned class="text-sm font-semibold text-white">
-          ${translateText("inventory.buy_owned_now", {
-            name: cosmeticSelectionLabel(resolved),
-          })}
-        </p>
-        <button
-          type="button"
-          data-buy-equip-now
-          class="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-black uppercase tracking-wider text-white hover:bg-blue-500"
-          @click=${() => this.onEquip?.()}
-        >
-          ${translateText("inventory.buy_equip_now")}
-        </button>
-      </div>`;
-    }
     const unlock = unlockLabel(resolved);
     if (unlock !== null) {
       return html`<div
@@ -282,18 +243,6 @@ export class InventoryBuyDialog extends LitElement {
             size="detail"
           ></cosmetic-preview>
         </div>
-        ${
-          isPreviewableCosmetic(resolved) && this.onPreview
-            ? html`<button
-                type="button"
-                data-buy-preview
-                class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-bold text-white hover:bg-white/10"
-                @click=${() => this.onPreview?.()}
-              >
-                ${translateText("inventory.buy_preview")}
-              </button>`
-            : nothing
-        }
         ${this.renderAction(resolved)}
       </div>
     </div>`;

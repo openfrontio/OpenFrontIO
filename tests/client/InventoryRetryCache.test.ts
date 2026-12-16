@@ -49,7 +49,7 @@ describe("Inventory catalog retry", () => {
     modal.querySelector<HTMLButtonElement>("[data-inventory-retry]")!.click();
 
     await vi.waitFor(() =>
-      expect(modal!.querySelector("inventory-loadout-bar")).toBeTruthy(),
+      expect(modal!.querySelector("inventory-loadout-select")).toBeTruthy(),
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

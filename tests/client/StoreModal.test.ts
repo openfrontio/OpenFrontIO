@@ -1068,6 +1068,19 @@ describe("StoreModal cosmetic browser", () => {
       expect(keys(store)).toEqual([newFlag.key]);
     });
 
+    it("opens on the category an Inventory link names", async () => {
+      resolvedCatalog = [red, flag];
+      store = document.createElement("store-modal") as StoreModal;
+      store.inline = true;
+      document.body.appendChild(store);
+      await store.updateComplete;
+      store.open({ tab: "cosmetics", sub: "flags" });
+      await vi.waitFor(() => expect(keys(store!)).toEqual([flag.key]));
+      store.close();
+      store.open({ tab: "cosmetics", sub: "patterns" });
+      await vi.waitFor(() => expect(keys(store!)).toEqual([red.key]));
+    });
+
     it("keeps sub=new while the catalog is still loading", async () => {
       const newFlag = withNew(flag, soon());
       resolvedCatalog = [red, newFlag];
