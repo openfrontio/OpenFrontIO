@@ -807,6 +807,53 @@ describe("the scenario editor's tabs", () => {
     expect(doc.owners[tile(65, 40)]).toBe(south);
   });
 
+  it("fills the area a click lands on, and a drag pans", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const before = doc.terrain.slice();
+    const press = (x0: number, y0: number, x1 = x0, y1 = y0) => {
+      editor.onPointerDown(pointer(x0, y0));
+      editor.onPointerMove(pointer(x1, y1));
+      editor.onPointerUp(pointer(x1, y1));
+    };
+    await click(el, button(el, "scenario_editor.paint_fill"));
+    await click(el, button(el, "scenario_editor.water"));
+    expect(text(el)).toContain("scenario_editor.fill_hint_terrain");
+    expect(text(el)).not.toContain("scenario_editor.brush_size");
+
+    // A drag pans and fills nothing.
+    press(50.5, 30.5, 70.5, 30.5);
+    expect(doc.terrain).toEqual(before);
+    // A click turns the land, all of it joined, to water.
+    press(50.5, 30.5);
+    expect(doc.terrain.every((b) => b === WATER)).toBe(true);
+    expect(doc.owners.every((o) => o === 0)).toBe(true);
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+    );
+    expect(doc.terrain).toEqual(before);
+
+    // On the Scenario tab, Nations (its first tool) fills North into the
+    // unowned land the click is on, up to South's border.
+    await tab(el, "scenario");
+    expect(pressed(el)).toBe("scenario_editor.tool_nations");
+    expect(text(el)).toContain("scenario_editor.fill_hint_territory");
+    await click(el, button(el, "North"));
+    press(50.5, 5.5);
+    const owner = (y: number) => doc.owners[tile(50, y)];
+    expect([owner(0), owner(9), owner(10), owner(19), owner(20)]).toEqual([
+      1, 1, 2, 2, 0,
+    ]);
+
+    // The brush paints again once picked.
+    await click(el, button(el, "scenario_editor.paint_brush"));
+    expect(text(el)).toContain("scenario_editor.brush_size");
+    press(50.5, 25.5);
+    expect(owner(25)).toBe(1);
+    expect(owner(40)).toBe(0);
+  });
+
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
     expect(pressed(el)).toBe("scenario_editor.tool_brush");
