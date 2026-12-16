@@ -996,6 +996,8 @@ test("the thumbnail is drawn from the 4x map as the map generator draws one", ()
     ...[190, 214, 138, 255],
     ...[230, 213, 168, 255],
     ...[242, 242, 242, 255],
-    ...[0, 0, 0, 0],
+    // Impassable terrain shows, dark grey: in a scenario it's part of the
+    // map, where a stock map's is outside it.
+    ...[80, 80, 80, 255],
   ]);
 });

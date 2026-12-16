@@ -207,14 +207,25 @@ function copyFiles(files: MapFiles): MapFiles {
   };
 }
 
+// Impassable terrain in a scenario's thumbnail. Stock maps leave it
+// transparent, as it's outside their map; a scenario's is part of the map
+// (a wall between islands), and transparent it would look like water.
+const IMPASSABLE_THUMBNAIL: readonly [number, number, number] = [80, 80, 80];
+
 /**
  * The thumbnail's RGBA pixels, as the map generator draws a stock map's
  * (mapgen/Thumbnail): half the 4x map's size, one pixel per other tile,
- * water and impassable transparent.
+ * water transparent. Impassable terrain is dark grey, so it shows.
  */
 export function thumbnailPixels(files: MapFiles): ImageData["data"] {
   const { width, height } = files.manifest.map4x;
-  const { rgba } = mapThumbnailPixels(files.map4xBin!, width, height);
+  const { rgba } = mapThumbnailPixels(
+    files.map4xBin!,
+    width,
+    height,
+    undefined,
+    IMPASSABLE_THUMBNAIL,
+  );
   return new Uint8ClampedArray(rgba.buffer);
 }
 
