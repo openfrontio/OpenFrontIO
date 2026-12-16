@@ -117,6 +117,7 @@ import {
   listMyScenarios,
   loadScenarioDocument,
   publishScenarioVersion,
+  refusedText,
   uploadVersionDocument,
   type ScenarioApiError,
   ScenarioSaver,
@@ -1162,7 +1163,7 @@ export class ScenarioEditor extends LitElement {
       const published = await publishScenarioVersion(id, bundle);
       if (this.abort.signal.aborted) return;
       if (typeof published === "string") {
-        void showInGameAlert(apiErrorText(published));
+        void showInGameAlert(apiErrorText(published, refusedText()));
         return;
       }
       this.publishedVersion = published.version;
