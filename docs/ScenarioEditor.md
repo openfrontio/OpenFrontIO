@@ -482,7 +482,7 @@ map.
 
 ### Select and copy
 
-The Terrain tab's Select tool copies or moves part of the map's terrain, so
+The Terrain tab's Select tool copies, moves or turns part of the map's terrain, so
 an author can duplicate or shift a coastline or an island without painting
 it again (`SelectionCopy.ts`). A drag draws a box of tiles, clipped to the
 map. The tool's options pick the shape, the whole box or the oval that fits
@@ -502,6 +502,22 @@ written, so a copy that overlaps its source is right. Territory,
 structures, warships and spawns are not copied and stay where they are: a
 tile that turns from land to water or back loses them, as under the
 terrain brush. What lands off the map is lost.
+
+The third shape, Circle, is drawn from its centre: a drag from a tile
+selects the circle around it reaching the tile under the pointer, a square
+box with an odd side (`circleAround`), unclipped so it stays a circle past
+the map's edge. Picking Circle clears a box. A circle can turn, since
+turning doesn't change its outline: a handle above it, labelled with how
+far it has turned, turns its terrain about the centre tile as it's
+dragged, in whole degrees, snapping to a quarter turn within 5°
+(`snapTurn`). Each tile takes the nearest tile it turned from
+(`turnCircle`), so a quarter turn is exact and other angles roughen
+coastlines a little. Every turn reads the terrain the circle held when it
+was drawn or moved, so turning in steps is as sharp as one turn; that
+snapshot is dropped once the selection changes or anything else edits.
+What turns past the map's edge is lost, and what turns in from past it is
+water. The frame loop applies the turn at most once a frame; the release
+makes the whole drag one undo step, and undo is ignored mid-drag.
 
 ## Engine changes
 

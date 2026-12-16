@@ -18,9 +18,13 @@ import {
   WATER,
 } from "../../../src/client/scenario/ScenarioDocument";
 import {
+  circleAround,
   copySelection,
   inShape,
   rectBetween,
+  snapTurn,
+  turnCircle,
+  readTerrain,
 } from "../../../src/client/scenario/SelectionCopy";
 
 const W = 100;
@@ -400,5 +404,116 @@ describe("copySelection, moving", () => {
     expect(doc).toEqual(before);
     editor.redo();
     expect(doc).toEqual(after);
+  });
+});
+
+describe("snapTurn", () => {
+  it("rounds to whole degrees from 0 to 359, snapping to quarter turns", () => {
+    expect(snapTurn(0)).toBe(0);
+    expect(snapTurn(44.4)).toBe(44);
+    expect(snapTurn(96)).toBe(96);
+    expect(snapTurn(94.6)).toBe(90);
+    expect(snapTurn(85)).toBe(90);
+    expect(snapTurn(354)).toBe(354);
+    expect(snapTurn(357)).toBe(0);
+    expect(snapTurn(-90)).toBe(270);
+    expect(snapTurn(450)).toBe(90);
+  });
+});
+
+describe("turnCircle", () => {
+  // A circle of radius 5 around (50, 50), with a bar of land from its
+  // centre to its top edge and the centre a different height.
+  function bar(cx = 50) {
+    const doc = newScenarioDocument("Turn", W, H);
+    const editor = new DocumentEditor(doc, () => {});
+    editor.apply(landAt(rect(cx, 45, 1, 5), 3));
+    editor.apply(landAt([tile(cx, 50)], 7));
+    editor.commit();
+    const box = circleAround(cx, 50, 5);
+    return { doc, editor, box, base: readTerrain(editor, box) };
+  }
+  const landTiles = (doc: ScenarioDocument) =>
+    [...doc.terrain.keys()].filter((t) => doc.terrain[t] !== WATER);
+
+  it("is an odd square around its centre", () => {
+    expect(circleAround(50, 50, 5)).toEqual({
+      x: 45,
+      y: 45,
+      width: 11,
+      height: 11,
+    });
+  });
+
+  it("turns a quarter turn exactly, clockwise", () => {
+    const { doc, editor, box, base } = bar();
+    expect(turnCircle(editor, box, base, 90)).toBe(true);
+    expect(landTiles(doc)).toEqual([...rect(50, 50, 6, 1)]);
+    expect(doc.terrain[tile(50, 50)]).toBe(land(7));
+    expect(doc.terrain[tile(55, 50)]).toBe(land(3));
+  });
+
+  it("turns from its base, so turns don't add up their rounding", () => {
+    const { doc, editor, box, base } = bar();
+    turnCircle(editor, box, base, 45);
+    // The nearest tiles to the diagonal.
+    expect(landTiles(doc)).toEqual([
+      tile(53, 47),
+      tile(52, 48),
+      tile(51, 49),
+      tile(50, 50),
+    ]);
+    turnCircle(editor, box, base, 180);
+    expect(landTiles(doc)).toEqual(rect(50, 50, 1, 6));
+    expect(turnCircle(editor, box, base, 180)).toBe(false);
+    turnCircle(editor, box, base, 0);
+    expect(landTiles(doc)).toEqual(rect(50, 45, 1, 6));
+  });
+
+  it("is one undo step once committed, however many turns", () => {
+    const { doc, editor, box, base } = bar();
+    const before = copy(doc);
+    turnCircle(editor, box, base, 30);
+    turnCircle(editor, box, base, 90);
+    editor.commit();
+    editor.undo();
+    expect(doc).toEqual(before);
+  });
+
+  it("takes the nearest tile in the circle when rounding steps out of it", () => {
+    // Turned 16°, (49, 48) is from about (48.49, 48.35): (48, 48) is out of
+    // the circle, and of the tiles around that point in it, (49, 48) is
+    // nearest.
+    const doc = newScenarioDocument("Turn", W, H);
+    const editor = new DocumentEditor(doc, () => {});
+    editor.apply(landAt([tile(49, 48)], 2));
+    editor.apply(landAt([tile(49, 49), tile(48, 49)], 9));
+    editor.commit();
+    const box = circleAround(50, 50, 2);
+    turnCircle(editor, box, readTerrain(editor, box), 16);
+    expect(doc.terrain[tile(49, 48)]).toBe(land(2));
+  });
+
+  it("reads only the part of the box on the map", () => {
+    const { editor } = bar();
+    const snapshot = readTerrain(editor, circleAround(2, 50, 5000));
+    expect(snapshot).toMatchObject({ x: 0, y: 0, width: W, height: H });
+    expect(snapshot.terrain).toHaveLength(W * H);
+    expect(readTerrain(editor, circleAround(-20, 50, 5)).terrain).toHaveLength(
+      0,
+    );
+  });
+
+  it("loses what turns past the map's edge, and brings in water", () => {
+    // Its centre at x = 2: three of its columns are past the edge.
+    const doc = newScenarioDocument("Turn", W, H);
+    const editor = new DocumentEditor(doc, () => {});
+    editor.apply(landAt(rect(0, 50, 8, 1), 3));
+    editor.commit();
+    const box = circleAround(2, 50, 5);
+    turnCircle(editor, box, readTerrain(editor, box), 180);
+    expect(landTiles(doc)).toEqual(rect(0, 50, 5, 1));
+    // Past the circle, the row stays.
+    expect(doc.terrain[tile(7, 50)]).toBe(WATER);
   });
 });

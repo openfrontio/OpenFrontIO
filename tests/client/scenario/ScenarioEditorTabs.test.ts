@@ -643,6 +643,170 @@ describe("the scenario editor's tabs", () => {
     expect(doc.terrain[tile(60, 65)]).toBe(WATER);
   });
 
+  it("turns a circle's terrain by its handle, one undo step a turn", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const box = () =>
+      el.querySelector<HTMLElement>("#scenario-editor-selection")!.style;
+    const handle = () =>
+      el.querySelector<HTMLElement>("#scenario-editor-turn")!;
+    const drag = (x0: number, y0: number, x1: number, y1: number) => {
+      editor.onPointerDown(pointer(x0, y0));
+      editor.onPointerMove(pointer(x1, y1));
+      editor.onPointerUp(pointer(x1, y1));
+      editor.placeSelection(canvas);
+    };
+    const undo = () =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+      );
+    await click(el, button(el, "scenario_editor.tool_select"));
+    // A box, then Circle: a box isn't a circle, so it's cleared.
+    drag(60.5, 40.5, 70.5, 45.5);
+    expect(box().display).toBe("block");
+    await click(el, button(el, "scenario_editor.select_circle"));
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
+    expect(text(el)).toContain("scenario_editor.select_hint_turn");
+
+    // From its centre (65, 47) to 9 tiles away. Land is rows 0..49, so its
+    // top is land and its bottom water.
+    drag(65.5, 47.5, 74.5, 47.5);
+    expect(box()).toMatchObject({
+      display: "block",
+      left: "56px",
+      top: "38px",
+      width: "19px",
+      borderRadius: "50%",
+    });
+    // The handle is 16px above its edge.
+    expect(handle().style).toMatchObject({
+      display: "block",
+      left: "65.5px",
+      top: "22px",
+    });
+    expect(handle().textContent).toBe("0°");
+    expect(doc.terrain[tile(56, 47)]).toBe(land(0));
+    expect(doc.terrain[tile(65, 56)]).toBe(WATER);
+
+    // A quarter turn clockwise: the land on top goes right, the water
+    // below goes left. 2.5° off snaps to it.
+    drag(65.5, 22, 91, 46.4);
+    expect(handle().textContent).toBe("90°");
+    expect(handle().style).toMatchObject({ left: "91px", top: "47.5px" });
+    expect(doc.terrain[tile(56, 47)]).toBe(WATER);
+    expect(doc.terrain[tile(74, 47)]).toBe(land(0));
+    expect(doc.terrain[tile(65, 56)]).toBe(land(0));
+    expect(doc.terrain[tile(65, 38)]).toBe(land(0));
+
+    // Another, from where it is: upside down.
+    drag(91, 47.5, 65.5, 73);
+    expect(handle().textContent).toBe("180°");
+    expect(doc.terrain[tile(65, 38)]).toBe(WATER);
+    expect(doc.terrain[tile(65, 56)]).toBe(land(0));
+    expect(doc.terrain[tile(56, 47)]).toBe(land(0));
+
+    // Each turn is one undo step, which clears the selection.
+    undo();
+    editor.placeSelection(canvas);
+    expect(box().display).toBe("none");
+    expect(doc.terrain[tile(56, 47)]).toBe(WATER);
+    expect(doc.terrain[tile(65, 38)]).toBe(land(0));
+    undo();
+    expect(doc.terrain[tile(56, 47)]).toBe(land(0));
+    expect(doc.terrain[tile(65, 56)]).toBe(WATER);
+  });
+
+  it("keeps what's on a tile a turn crosses water on, and lands back on", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const docEditor = editor.editor!;
+    const internals = el as unknown as { applyTurn(): void };
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    // South owns (65, 40), on land at the top of a circle whose bottom is
+    // water.
+    docEditor.apply({
+      type: "set_owner",
+      tiles: [tile(65, 40)],
+      owner: "SOUTH001",
+    });
+    docEditor.commit();
+    const south = doc.owners[tile(65, 40)];
+    expect(south).not.toBe(0);
+    await click(el, button(el, "scenario_editor.tool_select"));
+    await click(el, button(el, "scenario_editor.select_circle"));
+    editor.onPointerDown(pointer(65.5, 47.5));
+    editor.onPointerMove(pointer(74.5, 47.5));
+    editor.onPointerUp(pointer(74.5, 47.5));
+    editor.placeSelection(canvas);
+
+    // Upside down for a frame, the tile is water; then back up.
+    editor.onPointerDown(pointer(65.5, 22));
+    editor.onPointerMove(pointer(65.5, 73));
+    internals.applyTurn();
+    expect(doc.terrain[tile(65, 40)]).toBe(WATER);
+    expect(doc.owners[tile(65, 40)]).toBe(0);
+    editor.onPointerMove(pointer(65.5, 22));
+    internals.applyTurn();
+    editor.onPointerUp(pointer(65.5, 22));
+    expect(doc.terrain[tile(65, 40)]).toBe(land(0));
+    expect(doc.owners[tile(65, 40)]).toBe(south);
+  });
+
+  it("ends a turn before another edit, each its own undo step", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    const docEditor = editor.editor!;
+    const internals = el as unknown as {
+      applyTurn(): void;
+      applyEdit(edit: unknown): void;
+    };
+    const canvas = { clientWidth: 100, clientHeight: 100 };
+    const undo = () =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+      );
+    docEditor.apply({
+      type: "set_owner",
+      tiles: [tile(65, 40)],
+      owner: "SOUTH001",
+    });
+    docEditor.commit();
+    const south = doc.owners[tile(65, 40)];
+    await click(el, button(el, "scenario_editor.tool_select"));
+    await click(el, button(el, "scenario_editor.select_circle"));
+    editor.onPointerDown(pointer(65.5, 47.5));
+    editor.onPointerMove(pointer(74.5, 47.5));
+    editor.onPointerUp(pointer(74.5, 47.5));
+    editor.placeSelection(canvas);
+
+    // Upside down, then another input claims (5, 5) mid-drag.
+    editor.onPointerDown(pointer(65.5, 22));
+    editor.onPointerMove(pointer(65.5, 73));
+    internals.applyTurn();
+    internals.applyEdit({
+      type: "set_owner",
+      tiles: [tile(5, 5)],
+      owner: "SOUTH001",
+    });
+    // The turn has ended: the handle no longer turns anything.
+    editor.onPointerMove(pointer(65.5, 22));
+    internals.applyTurn();
+    expect(doc.terrain[tile(65, 40)]).toBe(WATER);
+    expect(doc.owners[tile(5, 5)]).toBe(south);
+
+    undo();
+    expect(doc.owners[tile(5, 5)]).toBe(0);
+    expect(doc.terrain[tile(65, 40)]).toBe(WATER);
+    undo();
+    expect(doc.terrain[tile(65, 40)]).toBe(land(0));
+    expect(doc.owners[tile(65, 40)]).toBe(south);
+  });
+
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
     expect(pressed(el)).toBe("scenario_editor.tool_brush");

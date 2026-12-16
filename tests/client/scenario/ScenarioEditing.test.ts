@@ -575,6 +575,49 @@ test("a stroke is one undo, with one full terrain pass", async () => {
   expectEngineHolds(live.runner, doc);
 });
 
+test("reverting the open step puts back what it cleared, and keeps no edits", async () => {
+  const doc = built();
+  const original = copy(doc);
+  const live = await replayed(doc);
+  const editor = new DocumentEditor(doc, live.send);
+  // West's port and city go under, then a drag's next frame takes it back.
+  const sea = rect(20, 60, 15, 10);
+  editor.apply({
+    type: "set_terrain",
+    tiles: sea,
+    terrain: sea.map(() => WATER),
+  });
+  expect(doc.structures).not.toEqual(original.structures);
+  editor.revertOpen();
+  expect(doc).toEqual(original);
+  expect(editor.canUndo()).toBe(false);
+
+  // A step taken back whole still ends with its terrain pass.
+  live.sent.length = 0;
+  editor.commit();
+  expect(live.sent.map((c) => c.type)).toEqual(["end_terrain_edit"]);
+  expect(editor.canUndo()).toBe(false);
+  expectEngineHolds(live.runner, doc);
+
+  // The next frame's edit is the step's only one.
+  const strip = rect(40, 30, 1, 10);
+  editor.apply({
+    type: "set_terrain",
+    tiles: strip,
+    terrain: strip.map(() => WATER),
+  });
+  editor.revertOpen();
+  editor.apply({
+    type: "set_terrain",
+    tiles: strip,
+    terrain: strip.map(() => IMPASSABLE),
+  });
+  editor.commit();
+  editor.undo();
+  expect(doc).toEqual(original);
+  expectEngineHolds(live.runner, doc);
+});
+
 test("a new edit ends redo", () => {
   const doc = built();
   const editor = new DocumentEditor(doc, () => {});
