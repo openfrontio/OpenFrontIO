@@ -4,6 +4,7 @@
  * DocumentEditor in batches, and the fill that paints a connected area.
  */
 
+import { MAX_TERRAIN_BATCH } from "@openfront/engine-api/EditorCommands";
 import type { DocumentEditor, Edit } from "./DocumentEditor";
 import {
   isOwnable,
@@ -218,13 +219,16 @@ export function fillTiles(
 
 /**
  * Paints `terrain` over the area of water, land or impassable terrain that
- * holds `start`, whatever the land's elevations. Null if it changes nothing.
+ * holds `start`, whatever the land's elevations: edits of at most `batch`
+ * tiles, to apply as one step. A whole large map is more tiles than the
+ * DocumentEditor can index in one edit. None if it changes nothing.
  */
 export function terrainFill(
   doc: ScenarioDocument,
   start: number,
   terrain: number,
-): Edit | null {
+  batch: number = MAX_TERRAIN_BATCH,
+): Edit[] {
   const kind = terrainKind(doc.terrain[start]);
   const tiles = fillTiles(
     start,
@@ -232,8 +236,16 @@ export function terrainFill(
     doc.height,
     (t) => terrainKind(doc.terrain[t]) === kind,
   ).filter((t) => doc.terrain[t] !== terrain);
-  if (tiles.length === 0) return null;
-  return { type: "set_terrain", tiles, terrain: tiles.map(() => terrain) };
+  const edits: Edit[] = [];
+  for (let i = 0; i < tiles.length; i += batch) {
+    const part = tiles.slice(i, i + batch);
+    edits.push({
+      type: "set_terrain",
+      tiles: part,
+      terrain: part.map(() => terrain),
+    });
+  }
+  return edits;
 }
 
 /**

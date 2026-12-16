@@ -315,8 +315,10 @@ describe("terrainFill", () => {
   test("paints the land around the click, whatever its elevation", () => {
     const { doc, editor } = setup();
     const before = doc.terrain.slice();
-    const edit = terrainFill(doc, 11 * W + 11, land(9))!;
-    editor.apply(edit);
+    // In edits of 16 tiles, which undo takes back as one step.
+    const edits = terrainFill(doc, 11 * W + 11, land(9), 16);
+    expect(edits.length).toBe(Math.ceil(95 / 16));
+    for (const edit of edits) editor.apply(edit);
     editor.commit();
     for (let t = 0; t < W * H; t++) {
       const was = before[t];
@@ -329,15 +331,15 @@ describe("terrainFill", () => {
 
   test("fills a lake without reaching the ocean, and skips tiles that hold the terrain", () => {
     const { doc } = setup();
-    const lake = terrainFill(doc, 14 * W + 14, land(2))!;
+    const [lake] = terrainFill(doc, 14 * W + 14, land(2));
     expect(lake.type === "set_terrain" && sorted([...lake.tiles])).toEqual(
       sorted([14 * W + 14, 14 * W + 15, 15 * W + 14, 15 * W + 15]),
     );
     // Of the island's 95 land tiles, columns 13 and 17 are already land(1).
-    const flat = terrainFill(doc, 11 * W + 11, land(1))!;
+    const [flat] = terrainFill(doc, 11 * W + 11, land(1));
     expect(flat.type === "set_terrain" && flat.tiles.length).toBe(95 - 20);
-    expect(terrainFill(doc, 12 * W + 12, IMPASSABLE)).toBeNull();
-    expect(terrainFill(doc, 0, WATER)).toBeNull();
+    expect(terrainFill(doc, 12 * W + 12, IMPASSABLE)).toEqual([]);
+    expect(terrainFill(doc, 0, WATER)).toEqual([]);
   });
 });
 

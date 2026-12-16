@@ -718,8 +718,8 @@ export class ScenarioEditor extends LitElement {
     return this.doc?.nations.find((n) => n.id === this.nationId) ?? null;
   }
 
-  /** Applies an edit as an undo step of its own, and saves. */
-  private applyEdit(edit: Edit): void {
+  /** Applies an edit, or edits, as an undo step of its own, and saves. */
+  private applyEdit(edit: Edit | Edit[]): void {
     const editor = this.editor;
     // While a test play starts, its export reads the document: an edit then
     // could, say, make the nation being played unplayable.
@@ -730,7 +730,7 @@ export class ScenarioEditor extends LitElement {
     // Undo would now take back this edit, not the settings change the note
     // describes. setSetting sets the note again after its own edit.
     this.settingsRemoved = null;
-    editor.apply(edit);
+    for (const e of [edit].flat()) editor.apply(e);
     editor.commit();
     this.saveDraft();
     this.requestUpdate();
@@ -1576,10 +1576,12 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     const t = tile.y * doc.width + tile.x;
-    const edit =
-      this.tool === "terrain"
-        ? terrainFill(doc, t, this.pickedTerrain())
-        : territoryFill(doc, t, this.selectedNation()?.id ?? null);
+    if (this.tool === "terrain") {
+      const edits = terrainFill(doc, t, this.pickedTerrain());
+      if (edits.length > 0) this.applyEdit(edits);
+      return;
+    }
+    const edit = territoryFill(doc, t, this.selectedNation()?.id ?? null);
     if (edit !== null) this.applyEdit(edit);
   }
 
