@@ -18,6 +18,7 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
 }));
 
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import {
   CARD_SLOT_KINDS,
   CardEditor,
@@ -297,11 +298,86 @@ describe("CardEditor", () => {
     expect(editor.unownedInChanges()).toEqual([]);
   });
 
+  it("a background owner with no saved background has their first one by name selected, unchanged", () => {
+    const editor = new CardEditor();
+    // Sorted by name, as infra picks it, not in flare order.
+    const flares = ["cardBackground:bg_storm", "cardBackground:bg_neon"];
+    editor.seed(me(null, flares));
+    expect(editor.saved.background).toBe("bg_neon");
+    expect(editor.draft.background).toBe("bg_neon");
+    expect(editor.changeCount()).toBe(0);
+    editor.seed(me({ ...CARD, background: undefined }, flares));
+    expect(editor.saved.background).toBe("bg_neon");
+    // A saved one stays.
+    editor.seed(me({ ...CARD, background: "bg_storm" }, flares));
+    expect(editor.saved.background).toBe("bg_storm");
+  });
+
   it("with no changes the draft follows the stored card", () => {
     const editor = new CardEditor();
-    editor.seed(me(CARD));
-    editor.seed(me({ ...CARD, background: "bg_x" }));
+    const flares = ["cardBackground:bg_pacific", "cardBackground:bg_x"];
+    editor.seed(me(CARD, flares));
+    editor.seed(me({ ...CARD, background: "bg_x" }, flares));
     expect(editor.draft.background).toBe("bg_x");
+  });
+
+  it("shows the background the game server picks: never one out of the catalogue or not owned", () => {
+    const editor = new CardEditor();
+    const flares = [
+      "cardBackground:aaa_old",
+      "cardBackground:bg_pacific",
+      "cardBackground:bg_storm",
+    ];
+    const catalogue = (names: string[]) =>
+      ({
+        cardBackgrounds: Object.fromEntries(names.map((n) => [n, { name: n }])),
+      }) as unknown as Cosmetics;
+    // Seeded before the catalogue loads: the first owned by name for now.
+    editor.seed(me(null, flares));
+    expect(editor.saved.background).toBe("aaa_old");
+    // It arrives without aaa_old: the pick moves on, with nothing to save.
+    editor.useCatalogue(catalogue(["bg_pacific", "bg_storm"]));
+    expect(editor.saved.background).toBe("bg_pacific");
+    expect(editor.draft.background).toBe("bg_pacific");
+    expect(editor.changeCount()).toBe(0);
+    // A saved one that has since left the catalogue falls back the same way.
+    editor.seed(me({ ...CARD, background: "aaa_old" }, flares));
+    expect(editor.saved.background).toBe("bg_pacific");
+    // So does a saved one the player no longer owns.
+    editor.seed(me({ ...CARD, background: "bg_gone" }, flares));
+    expect(editor.saved.background).toBe("bg_pacific");
+    // A pick the player made is left alone when the catalogue changes.
+    editor.pick({ kind: "background" }, "bg_storm");
+    editor.useCatalogue(catalogue(["bg_storm"]));
+    expect(editor.saved.background).toBe("bg_storm");
+    expect(editor.draft.background).toBe("bg_storm");
+  });
+
+  it("a background just saved survives a new catalogue with no fresh profile", async () => {
+    const editor = new CardEditor();
+    const flares = ["cardBackground:bg_pacific", "cardBackground:bg_storm"];
+    const catalogue = {
+      cardBackgrounds: {
+        bg_pacific: { name: "bg_pacific" },
+        bg_storm: { name: "bg_storm" },
+      },
+    } as unknown as Cosmetics;
+    editor.useCatalogue(catalogue);
+    editor.seed(me(CARD, flares));
+    editor.pick({ kind: "background" }, "bg_storm");
+    api.save.mockResolvedValueOnce({
+      ok: true,
+      loadout: {
+        background: "bg_storm",
+        title: null,
+        taunt: null,
+        trackers: ["wins", "nukes_launched", "best_elo"],
+      },
+    });
+    expect(await editor.save()).toBe(true);
+    editor.useCatalogue({ ...catalogue } as Cosmetics);
+    expect(editor.saved.background).toBe("bg_storm");
+    expect(editor.draft.background).toBe("bg_storm");
   });
 
   it("an unowned item blocks saving until bought or discarded", () => {
@@ -1070,8 +1146,9 @@ describe("CardEditor", () => {
     });
     await first;
     // A later profile shows Storm; then Ocean is set on a phone.
-    editor.seed(me({ ...CARD, background: "bg_storm" }, B_FLARES, "account-a"));
-    editor.seed(me({ ...CARD, background: "bg_ocean" }, B_FLARES, "account-a"));
+    const flares = [...B_FLARES, "cardBackground:bg_ocean"];
+    editor.seed(me({ ...CARD, background: "bg_storm" }, flares, "account-a"));
+    editor.seed(me({ ...CARD, background: "bg_ocean" }, flares, "account-a"));
     editor.pick({ kind: "tracker", index: 0 }, "games_played");
     api.save.mockResolvedValueOnce({ ok: true, loadout: {} });
     expect(await editor.save()).toBe(true);
@@ -1125,24 +1202,25 @@ describe("CardEditor", () => {
 
   it("a save that waited for an earlier PUT is checked again before it sends", async () => {
     session.id = "account-a";
+    const PAID_FLARES = [...B_FLARES, "cardTracker:conquests"];
     let finishOld!: (v: unknown) => void;
     api.save.mockReturnValueOnce(new Promise((r) => (finishOld = r)));
     const editor = new CardEditor();
-    editor.seed(me(CARD, B_FLARES, "account-a"));
+    editor.seed(me(CARD, PAID_FLARES, "account-a"));
     editor.pick({ kind: "background" }, "bg_storm");
     void editor.save();
     // A reauth into the same account; the new save waits for the old PUT.
     editor.dropAccount();
-    editor.seed(me(CARD, B_FLARES, "account-a"));
-    editor.pick({ kind: "tracker", index: 0 }, "games_played");
+    editor.seed(me(CARD, PAID_FLARES, "account-a"));
+    editor.pick({ kind: "tracker", index: 0 }, "conquests");
     const saving = editor.save();
     await Promise.resolve();
     expect(editor.saveState).toBe("saving");
-    // Meanwhile a fresh profile says Games played isn't owned (a refund).
+    // Meanwhile a fresh profile says Conquests isn't owned (a refund).
     editor.seed(
       me(
         CARD,
-        B_FLARES.filter((f) => f !== "cardTracker:games_played"),
+        PAID_FLARES.filter((f) => f !== "cardTracker:conquests"),
         "account-a",
       ),
     );
@@ -1151,7 +1229,7 @@ describe("CardEditor", () => {
     expect(await saving).toBe(false);
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(editor.saveState).toBe("idle");
-    expect(editor.draft.rows.tracker[0]).toBe("games_played");
+    expect(editor.draft.rows.tracker[0]).toBe("conquests");
   });
 
   it("a token refresh that fails while a save waits ends it failed, with a Retry, and nothing sent", async () => {

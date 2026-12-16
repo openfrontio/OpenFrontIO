@@ -4,24 +4,32 @@
  * the engine the matching commands and records its inverse. The document
  * makes the same side effects the engine does (a tile that stops being land
  * loses its owner and structure, one that stops being water its warship, a
- * port that loses its shore goes), so the two stay alike.
+ * port that loses its shore goes), so the two stay alike. The map's nations
+ * are the document's alone: the engine never hears of them, and one whose
+ * spawn stops being land loses its spawn.
  */
 
 import {
   MAX_TERRAIN_BATCH,
+  type ScenarioTeam,
   SetNationCommandSchema,
 } from "@openfront/engine-api/EditorCommands";
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import { z } from "zod";
 import {
   addAlliance,
   addStructure,
   addWarship,
   allianceIndex,
   alliancesAllowed,
+  checkSpawn,
+  checkTeam,
   checkTile,
   isAuthoredTerrain,
   isOwnable,
   isShore,
+  type MapNation,
+  MapNationSchema,
   MAX_NATIONS,
   nationIndex,
   type ScenarioConfig,
@@ -33,20 +41,26 @@ import {
   ScenarioStructureSchema,
   type ScenarioWarship,
   ScenarioWarshipSchema,
+  scenarioTeams,
+  terrainKind,
+  smallestTeam,
   structureAt,
   warshipAt,
   warshipsAllowed,
-  WATER,
-  IMPASSABLE,
 } from "./ScenarioDocument";
 import { type SendCommand, sendTerrain } from "./ScenarioReplay";
 
 export type Edit =
+  /** Renames the scenario. */
+  | { type: "set_name"; name: string }
   /** At `index` in the nation list, or at its end. */
   | { type: "add_nation"; nation: ScenarioNation; index?: number }
   /** Takes its land, structures, warships and alliances with it. */
   | { type: "remove_nation"; id: string }
-  /** Changes only the fields given. */
+  /**
+   * Changes only the fields given. A nation that joins a team stops being
+   * allied with the nations on it.
+   */
   | {
       type: "set_nation";
       id: string;
@@ -55,6 +69,18 @@ export type Edit =
       troops?: number;
       gold?: number;
       playable?: boolean;
+      team?: ScenarioTeam | null;
+    }
+  /** At `index` in the map's nation list, or at its end. */
+  | { type: "add_map_nation"; nation: MapNation; index?: number }
+  | { type: "remove_map_nation"; id: string }
+  /** Changes only the fields given. */
+  | {
+      type: "set_map_nation";
+      id: string;
+      name?: string;
+      flag?: string | null;
+      spawn?: number | null;
     }
   | { type: "set_owner"; tiles: number[]; owner: string | null }
   | { type: "place_structure"; structure: ScenarioStructure }
@@ -67,15 +93,30 @@ export type Edit =
   /**
    * Replaces the settings. Structures of a type it disables go with it, as
    * do all warships if it disables them and all alliances if it turns
-   * alliances off.
+   * alliances off. A nation in `teams` joins the team it names; any other
+   * on a team the new settings lack moves to the one with the fewest
+   * nations (to none in free-for-all). Nations stop being allied with their
+   * new teammates.
    */
-  | { type: "set_config"; config: ScenarioConfig }
+  | {
+      type: "set_config";
+      config: ScenarioConfig;
+      teams?: Record<string, ScenarioTeam | null>;
+    }
   /** `terrain[i]` for `tiles[i]`; the last value given for a tile wins. */
   | {
       type: "set_terrain";
       tiles: readonly number[];
       terrain: readonly number[];
     };
+
+// As a stored document's.
+const ScenarioNameSchema = z.string().min(1).max(64);
+
+const SetMapNationSchema = MapNationSchema.partial().extend({
+  type: z.literal("set_map_nation"),
+  id: z.string(),
+});
 
 /** One undo step: the edits that undo a step, in order. */
 type Step = Edit[];
@@ -87,6 +128,8 @@ export class DocumentEditor {
   // commit, in the order applied.
   private open: Edit[][] = [];
   private openTerrain = false;
+  /** Goes up with each edit run, undo and redo included. */
+  revision = 0;
 
   constructor(
     readonly doc: ScenarioDocument,
@@ -109,6 +152,22 @@ export class DocumentEditor {
   /** Ends the current step, which undo() then takes back as one. */
   commit(): void {
     if (this.open.length > 0) this.undoStack.push(this.closeStep());
+    // A step taken back whole still ends its terrain writes.
+    else if (this.openTerrain) this.closeStep();
+  }
+
+  /**
+   * Takes back the current step's edits, which it then no longer holds: a
+   * drag that applies afresh each frame keeps one frame's edits, and what
+   * an earlier frame cleared from a tile comes back.
+   */
+  revertOpen(): void {
+    const inverse = this.open.reverse().flat();
+    this.open = [];
+    for (const edit of inverse) {
+      this.applyEdit(edit);
+      this.revision++;
+    }
   }
 
   canUndo(): boolean {
@@ -130,6 +189,18 @@ export class DocumentEditor {
     if (step !== undefined) this.undoStack.push(this.applyStep(step));
   }
 
+  /**
+   * Sets the name for good, outside undo: undo and redo stop renaming, and
+   * undo everything else as before (a published scenario keeps its name).
+   */
+  keepName(name: string): void {
+    this.doc.meta.name = ScenarioNameSchema.parse(name);
+    const unnamed = (step: Step) => step.filter((e) => e.type !== "set_name");
+    this.open = this.open.map(unnamed);
+    this.undoStack = this.undoStack.map(unnamed).filter((s) => s.length > 0);
+    this.redoStack = this.redoStack.map(unnamed).filter((s) => s.length > 0);
+  }
+
   /** Applies a step and returns the step that undoes it. */
   private applyStep(step: Step): Step {
     for (const edit of step) this.run(edit);
@@ -138,6 +209,7 @@ export class DocumentEditor {
 
   private run(edit: Edit): void {
     this.open.push(this.applyEdit(edit));
+    this.revision++;
     if (edit.type === "set_terrain") this.openTerrain = true;
   }
 
@@ -154,8 +226,15 @@ export class DocumentEditor {
   private applyEdit(edit: Edit): Edit[] {
     const doc = this.doc;
     switch (edit.type) {
+      case "set_name": {
+        const name = ScenarioNameSchema.parse(edit.name);
+        const before = doc.meta.name;
+        doc.meta.name = name;
+        return [{ type: "set_name", name: before }];
+      }
       case "add_nation": {
         const nation = ScenarioNationSchema.parse(edit.nation);
+        checkTeam(doc.config, nation.team);
         const index = edit.index ?? doc.nations.length;
         if (doc.nations.some((n) => n.id === nation.id)) {
           throw new Error(`nation ${nation.id} already exists`);
@@ -184,6 +263,7 @@ export class DocumentEditor {
           troops: nation.troops,
           gold: nation.gold,
           playable: nation.playable,
+          team: nation.team,
         });
         return [{ type: "remove_nation", id: nation.id }];
       }
@@ -227,13 +307,53 @@ export class DocumentEditor {
       case "set_nation": {
         const { type, id, ...given } = SetNationCommandSchema.parse(edit);
         const nation = doc.nations[nationIndex(doc, id)];
+        if (given.team !== undefined) checkTeam(doc.config, given.team);
         const keys = (Object.keys(given) as (keyof typeof given)[]).filter(
           (k) => given[k] !== undefined,
         );
         const fields = Object.fromEntries(keys.map((k) => [k, given[k]]));
         const before = Object.fromEntries(keys.map((k) => [k, nation[k]]));
         Object.assign(nation, fields);
+        // The engine refuses a team the nation has an ally on.
+        const alliances = this.removeTeammateAlliances();
         this.send({ type, id, ...fields });
+        return [{ type, id, ...before }, ...alliances];
+      }
+      case "add_map_nation": {
+        const nation = MapNationSchema.parse(edit.nation);
+        const index = edit.index ?? doc.mapNations.length;
+        if (doc.mapNations.some((n) => n.id === nation.id)) {
+          throw new Error(`map nation ${nation.id} already exists`);
+        }
+        if (doc.mapNations.length >= MAX_NATIONS) {
+          throw new Error(`a map has at most ${MAX_NATIONS} nations`);
+        }
+        if (index < 0 || index > doc.mapNations.length) {
+          throw new Error(`no place ${index} in the map's nation list`);
+        }
+        if (nation.spawn !== null) checkSpawn(doc.terrain, nation.spawn);
+        doc.mapNations.splice(index, 0, nation);
+        return [{ type: "remove_map_nation", id: nation.id }];
+      }
+      case "remove_map_nation": {
+        const index = mapNationIndex(doc, edit.id);
+        const [nation] = doc.mapNations.splice(index, 1);
+        return [{ type: "add_map_nation", nation, index }];
+      }
+      case "set_map_nation": {
+        const nation = doc.mapNations[mapNationIndex(doc, edit.id)];
+        const { type, id, ...given } = SetMapNationSchema.parse(edit);
+        if (given.spawn !== undefined && given.spawn !== null) {
+          checkSpawn(doc.terrain, given.spawn);
+        }
+        const keys = (Object.keys(given) as (keyof typeof given)[]).filter(
+          (k) => given[k] !== undefined,
+        );
+        const before = Object.fromEntries(keys.map((k) => [k, nation[k]]));
+        Object.assign(
+          nation,
+          Object.fromEntries(keys.map((k) => [k, given[k]])),
+        );
         return [{ type, id, ...before }];
       }
       case "set_owner": {
@@ -283,6 +403,11 @@ export class DocumentEditor {
       }
       case "set_config": {
         const config = ScenarioConfigSchema.parse(edit.config);
+        const given = edit.teams ?? {};
+        for (const [id, team] of Object.entries(given)) {
+          nationIndex(doc, id);
+          checkTeam(config, team);
+        }
         const before = doc.config;
         doc.config = config;
         // The engine keeps the editor's own settings, so only what the new
@@ -307,9 +432,21 @@ export class DocumentEditor {
         for (const nations of alliances) {
           this.send({ type: "remove_alliance", nations });
         }
+        const teams = this.setTeams(given);
+        const teammates = this.removeTeammateAlliances();
+        // Off their teams first: allies swapping teams would otherwise each
+        // join the other's for a moment.
+        for (const id of Object.keys(teams)) {
+          this.send({ type: "set_nation", id, team: null });
+        }
+        for (const id of Object.keys(teams)) {
+          const team = doc.nations[nationIndex(doc, id)].team;
+          if (team !== null) this.send({ type: "set_nation", id, team });
+        }
         // The old settings first: they allow what the rest puts back.
         return [
-          { type: "set_config", config: before },
+          { type: "set_config", config: before, teams },
+          ...teammates,
           ...structures.map((structure): Edit => ({
             type: "place_structure",
             structure,
@@ -367,11 +504,11 @@ export class DocumentEditor {
         const tiles = [...terrain.keys()];
         const previous = tiles.map((t) => doc.terrain[t]);
         // A tile that changes between water, land and impassable loses its
-        // owner, its structure and its warship.
+        // owner, its structure, its warship and any map nation's spawn on it.
         const before = new Map<number, number[]>();
         const kindChanged = new Set<number>();
         for (const [t, value] of terrain) {
-          if (kind(doc.terrain[t]) === kind(value)) continue;
+          if (terrainKind(doc.terrain[t]) === terrainKind(value)) continue;
           kindChanged.add(t);
           const owner = doc.owners[t];
           if (owner === 0) continue;
@@ -382,6 +519,7 @@ export class DocumentEditor {
         const lost = [
           ...this.removeStructures((s) => kindChanged.has(s.tile)),
           ...this.removeWarships((w) => kindChanged.has(w.tile)),
+          ...this.clearSpawns((t) => kindChanged.has(t)),
         ];
         // A port needs a shore, which an edit beside it can take away. The
         // engine checks after each set_terrain, so the document writes the
@@ -408,6 +546,48 @@ export class DocumentEditor {
     }
   }
 
+  /**
+   * Puts each nation in `given` (checked by the caller) on its team, and
+   * each other one on a team the settings lack on the smallest team.
+   * Returns the moved nations' teams before.
+   */
+  private setTeams(
+    given: Record<string, ScenarioTeam | null>,
+  ): Record<string, ScenarioTeam | null> {
+    const doc = this.doc;
+    const valid = scenarioTeams(doc.config);
+    // Own keys only: a nation id such as "toString" isn't in `{}`.
+    const has = (id: string) => Object.prototype.hasOwnProperty.call(given, id);
+    const moved = doc.nations.filter((n) =>
+      has(n.id)
+        ? n.team !== given[n.id]
+        : n.team === null
+          ? valid.length > 0
+          : !valid.includes(n.team),
+    );
+    const before = Object.fromEntries(moved.map((n) => [n.id, n.team]));
+    // Off every team first, so the smallest counts only nations staying.
+    for (const n of moved) n.team = null;
+    for (const n of moved) n.team = has(n.id) ? given[n.id] : smallestTeam(doc);
+    return before;
+  }
+
+  /** Ends each alliance between teammates; returns the edits restoring them. */
+  private removeTeammateAlliances(): Edit[] {
+    const doc = this.doc;
+    const team = new Map(doc.nations.map((n) => [n.id, n.team]));
+    const removed = doc.alliances.filter(
+      ([a, b]) => team.get(a) !== null && team.get(a) === team.get(b),
+    );
+    if (removed.length === 0) return [];
+    const gone = new Set(removed);
+    doc.alliances = doc.alliances.filter((p) => !gone.has(p));
+    for (const nations of removed) {
+      this.send({ type: "remove_alliance", nations });
+    }
+    return removed.map((nations): Edit => ({ type: "add_alliance", nations }));
+  }
+
   /** Removes the matching structures; returns the edits that put them back. */
   private removeStructures(remove: (s: ScenarioStructure) => boolean): Edit[] {
     const removed = this.doc.structures.filter(remove);
@@ -422,6 +602,19 @@ export class DocumentEditor {
     return removed.map((warship) => ({ type: "place_warship", warship }));
   }
 
+  /**
+   * Clears the map nations' spawns that match; returns the edits that put
+   * them back.
+   */
+  private clearSpawns(clear: (spawn: number) => boolean): Edit[] {
+    return this.doc.mapNations.flatMap((nation): Edit[] => {
+      if (nation.spawn === null || !clear(nation.spawn)) return [];
+      const spawn = nation.spawn;
+      nation.spawn = null;
+      return [{ type: "set_map_nation", id: nation.id, spawn }];
+    });
+  }
+
   /** set_owner edits giving tiles back to their owners by index. */
   private ownerEdits(before: Map<number, number[]>): Edit[] {
     return [...before].map(([owner, tiles]) => ({
@@ -432,7 +625,8 @@ export class DocumentEditor {
   }
 }
 
-function kind(b: number): "water" | "land" | "impassable" {
-  if (b === WATER) return "water";
-  return b === IMPASSABLE ? "impassable" : "land";
+function mapNationIndex(doc: ScenarioDocument, id: string): number {
+  const index = doc.mapNations.findIndex((n) => n.id === id);
+  if (index === -1) throw new Error(`no map nation ${id}`);
+  return index;
 }

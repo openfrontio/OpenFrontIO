@@ -14,6 +14,11 @@ import {
   type PaymentsCheckoutResult,
 } from "./Api";
 import {
+  checkoutItem,
+  endFromPurchaseOutcome,
+  trackCheckout,
+} from "./CheckoutTracking";
+import {
   desktopPlayBilling,
   isDesktopShell,
   type PlayBilling,
@@ -526,7 +531,15 @@ export async function startPurchase(
   const reserved = provider === "steam";
   if (reserved) steamPurchaseInFlight = true;
   try {
-    return await runPurchase(provider, request, navigate);
+    const end = trackCheckout({
+      item: checkoutItem(request),
+      placement: request.placement,
+      currency: "cash",
+      provider,
+    });
+    const outcome = await runPurchase(provider, request, navigate);
+    endFromPurchaseOutcome(end, outcome);
+    return outcome;
   } finally {
     if (reserved) steamPurchaseInFlight = false;
   }
@@ -653,7 +666,8 @@ interface PlayDrainPass {
 let playDrain: PlayDrainPass | null = null;
 
 /**
- * Buys one Play product. `productId` is the pack's googleProductId.
+ * Buys one Play product. `productId` is the pack's googleProductId; `checkout`
+ * is the catalog item and placement it is tracked under.
  *
  * "pending" carries its own message: a purchase Play has not finished, and one
  * the server could not credit yet, are both credited later without the player
@@ -661,6 +675,7 @@ let playDrain: PlayDrainPass | null = null;
  */
 export async function startPlayPurchase(
   productId: string | undefined,
+  checkout?: { item: string; placement?: StorePlacement },
 ): Promise<PurchaseOutcome> {
   const billing = desktopPlayBilling();
   if (billing === null || productId === undefined) {
@@ -673,11 +688,17 @@ export async function startPlayPurchase(
     const userMe = await getUserMe();
     if (userMe === false) return error(translateText("store.login_required"));
 
-    return await buyOnPlay(
+    const end =
+      checkout === undefined
+        ? null
+        : trackCheckout({ ...checkout, currency: "cash", provider: "google" });
+    const outcome = await buyOnPlay(
       billing,
       { productId, accountId: userMe.player.publicId },
       false,
     );
+    if (end !== null) endFromPurchaseOutcome(end, outcome);
+    return outcome;
   } finally {
     playPurchaseInFlight = false;
     drainAfterPurchase();

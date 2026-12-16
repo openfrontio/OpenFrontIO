@@ -524,15 +524,6 @@ body.halloween-theme:not(.in-game)
 }
 
 /* --- Animations --- */
-@keyframes hw-glow-pulse-orange {
-  from {
-    box-shadow: 0 0 3px rgba(234, 112, 8, 0.2);
-  }
-  to {
-    box-shadow: 0 0 10px rgba(234, 112, 8, 0.4);
-  }
-}
-
 /* Organic Jack-o'-Lantern Candlelight Flame Flicker */
 @keyframes hw-candle-flicker {
   0%,
@@ -581,15 +572,24 @@ body.halloween-theme:not(.in-game)
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  body.halloween-theme:not(.in-game) desktop-nav-bar img[src*="OpenFrontLogo"],
-  body.halloween-theme:not(.in-game) mobile-nav-bar img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
   body.halloween-theme:not(.in-game)
-    play-page
-    div.fixed
-    img[src*="OpenFrontLogo"],
-  body.halloween-theme:not(.in-game) img[src*="OpenFrontLogo"],
-  body.halloween-theme:not(.in-game) .l-header__highlightText {
-    animation: none !important;
-  }
+  desktop-nav-bar
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  mobile-nav-bar
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  play-page
+  div.fixed
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  img[src*="OpenFrontLogo"],
+:where(:root.reduce-motion)
+  body.halloween-theme:not(.in-game)
+  .l-header__highlightText {
+  animation: none !important;
 }

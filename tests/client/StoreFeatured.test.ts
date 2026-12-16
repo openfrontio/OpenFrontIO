@@ -113,7 +113,8 @@ async function settle(modal: StoreModal) {
 
 /**
  * A window width for matchMedia, which jsdom lacks. Returns a resize that
- * fires the change listeners of the queries it flips.
+ * fires the change listeners of the width queries it flips. Other queries
+ * (<o-modal> follows reduced motion) never match and are not counted.
  */
 function fakeWidth(px: number): ((next: number) => void) & {
   listeners: () => number;
@@ -123,6 +124,13 @@ function fakeWidth(px: number): ((next: number) => void) & {
   const matches = (query: string) =>
     width >= Number(/min-width: (\d+)rem/.exec(query)![1]) * 16;
   window.matchMedia = ((query: string) => {
+    if (!query.includes("min-width")) {
+      return {
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      } as unknown as MediaQueryList;
+    }
     const list = { query, listeners: new Set<() => void>() };
     lists.push(list);
     return {

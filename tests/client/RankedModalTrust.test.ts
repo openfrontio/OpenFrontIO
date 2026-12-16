@@ -5,6 +5,8 @@ const getUserMe = vi.fn<() => Promise<UserMeResponse | false>>();
 
 vi.mock("../../src/client/Api", () => ({
   getUserMe: () => getUserMe(),
+  fetchCasualHours: async () => null,
+  fetchCurrentSeason: async () => null,
 }));
 
 const userAuth = vi.fn(async (): Promise<unknown> => false);
@@ -74,25 +76,26 @@ describe("RankedModal trust lock", () => {
     return [...modal.querySelectorAll<HTMLElement>("[data-trust]")];
   }
 
-  it("shows a green open lock on every ranked card for a trusted account", async () => {
+  it("shows a green open lock on every ranked and casual card for a trusted account", async () => {
     const locks = await openWith(userMe("trusted"));
-    expect(locks).toHaveLength(3);
+    expect(locks).toHaveLength(4);
     for (const lock of locks) {
       expect(lock.dataset.trust).toBe("unlocked");
       expect(lock.classList.contains("text-green-400")).toBe(true);
     }
   });
 
-  it("has no FFA card", async () => {
+  it("has no FFA or Clan Wars card", async () => {
     await openWith(userMe("trusted"));
     expect(modal.textContent).not.toContain("mode_selector.ranked_ffa_title");
+    expect(modal.textContent).not.toContain("clanwars");
   });
 
   it.each(["untrusted", null, undefined] as const)(
     "shows a red closed lock when the tier is %s",
     async (tier) => {
       const locks = await openWith(userMe(tier));
-      expect(locks).toHaveLength(3);
+      expect(locks).toHaveLength(4);
       for (const lock of locks) {
         expect(lock.dataset.trust).toBe("locked");
         expect(lock.classList.contains("text-red-400")).toBe(true);
@@ -103,6 +106,7 @@ describe("RankedModal trust lock", () => {
   it("shows a red closed lock when signed out", async () => {
     const locks = await openWith(false);
     expect(locks.map((l) => l.dataset.trust)).toEqual([
+      "locked",
       "locked",
       "locked",
       "locked",
@@ -118,7 +122,7 @@ describe("RankedModal trust lock", () => {
     resolve(userMe("trusted"));
     await vi.waitFor(async () => {
       await modal.updateComplete;
-      expect(modal.querySelectorAll("[data-trust]")).toHaveLength(3);
+      expect(modal.querySelectorAll("[data-trust]")).toHaveLength(4);
     });
   });
 
@@ -166,7 +170,7 @@ describe("RankedModal trust lock", () => {
       await modal.updateComplete;
     }
 
-    it.each([0, 1, 2])(
+    it.each([0, 1])(
       "shows the ranked trust popup for an untrusted account (card %i)",
       async (index) => {
         await openWith(userMe("untrusted"));
@@ -189,7 +193,6 @@ describe("RankedModal trust lock", () => {
     it.each([
       [0, "1v1"],
       [1, "2v2"],
-      [2, "clanwars"],
     ] as const)(
       "opens matchmaking for a trusted account (card %i, %s)",
       async (index, mode) => {

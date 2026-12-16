@@ -145,14 +145,14 @@ export class AccountSettingsPanel extends LitElement {
                   aria-label=${translateText("account_modal.marketing_title")}
                   ?disabled=${this.consentBusy || steamNoEmail}
                   @click=${() => this.setConsent(!on)}
-                  class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
+                  class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
                     on
                       ? "bg-malibu-blue shadow-[var(--shadow-malibu-blue-pill)]"
                       : "bg-white/15"
                   }"
                 >
                   <span
-                    class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-200 ${
+                    class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-150 ${
                       on ? "translate-x-6" : "translate-x-1"
                     }"
                   ></span>
@@ -275,14 +275,14 @@ export class AccountSettingsPanel extends LitElement {
           aria-label=${title}
           ?disabled=${busy}
           @click=${() => setShown(!shown)}
-          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
+          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-malibu-blue/50 disabled:opacity-60 ${
             shown
               ? "bg-malibu-blue shadow-[var(--shadow-malibu-blue-pill)]"
               : "bg-white/15"
           }"
         >
           <span
-            class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-200 ${
+            class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-150 ${
               shown ? "translate-x-6" : "translate-x-1"
             }"
           ></span>

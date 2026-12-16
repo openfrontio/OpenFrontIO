@@ -6,6 +6,7 @@ import {
   type Cosmetics,
   type PlayerCardItem,
 } from "@openfront/shared/CosmeticSchemas";
+import { isFreeTrackerStat } from "@openfront/shared/PlayerCardSchemas";
 import { translateText } from "../../Translate";
 
 // The player card cosmetics, as the client lists and sells them. Taunts are
@@ -64,8 +65,10 @@ function readableName(name: string): string {
 }
 
 // Whether a card item may be offered at all: a tracker only when its name
-// is its stat (cardTrackerNamedByStat). Ownership is then `<type>:<name>`,
-// the flare the shop grants.
+// is its stat (cardTrackerNamedByStat), and never a free one (every card
+// has it). Ownership is then `<type>:<name>`, the flare the shop grants.
 export function isOfferedCardItem(type: CardItemType, item: CardItem): boolean {
-  return type !== "cardTracker" || cardTrackerNamedByStat(item as CardTracker);
+  if (type !== "cardTracker") return true;
+  const tracker = item as CardTracker;
+  return cardTrackerNamedByStat(tracker) && !isFreeTrackerStat(tracker.stat);
 }

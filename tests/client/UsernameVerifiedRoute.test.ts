@@ -63,9 +63,7 @@ describe("username-input verified toggle", () => {
   it("sends an entitled player with no name to the username form", async () => {
     // Used to open the account modal, which no longer hosts the username
     // form — it moved to its own modal.
-    const toggle = el.querySelector<HTMLButtonElement>(
-      'button[aria-pressed="false"]',
-    );
+    const toggle = el.querySelector<HTMLButtonElement>("#verified-name-toggle");
     expect(toggle).toBeTruthy();
     toggle!.click();
     await new Promise((r) => setTimeout(r, 0));

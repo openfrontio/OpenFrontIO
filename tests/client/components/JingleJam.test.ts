@@ -4,11 +4,13 @@ import {
 } from "@openfront/shared/ApiSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import jingleJamFallback from "../../../resources/jinglejam.json";
+import en from "../../../resources/lang/en.json";
 import {
   acceptJingleJam,
   formatGbp,
   formatPackGbp,
   jingleJamFeed,
+  jingleJamAllowedHere,
   jingleJamPacksAllowedHere,
   matchPercent,
   packTiersOf,
@@ -28,6 +30,14 @@ vi.mock("../../../src/client/MenuChrome", async (importOriginal) => ({
 }));
 vi.mock("../../../src/client/LazyModals", () => ({
   whenModalLoaded: (_tag: string, open: () => void) => open(),
+}));
+
+// Off in the code between events; on here, so the banner stays tested for the next one.
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock("../../../src/client/JingleJamFlag", () => ({
+  get JINGLE_JAM_ENABLED() {
+    return flag.on;
+  },
 }));
 
 const portal = vi.hoisted(() => ({ on: false }));
@@ -246,6 +256,7 @@ type Lit = HTMLElement & { updateComplete: Promise<boolean> };
 describe("jj-banner and jj-tracker", () => {
   beforeEach(async () => {
     portal.on = false;
+    flag.on = true;
     vi.stubGlobal("matchMedia", () => ({
       matches: false,
       addEventListener: () => {},
@@ -257,6 +268,7 @@ describe("jj-banner and jj-tracker", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
+    localStorage.removeItem("jingleJam.minimised");
     jingleJamFeed.reset();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
@@ -267,7 +279,7 @@ describe("jj-banner and jj-tracker", () => {
     const el = document.createElement(tag) as Lit;
     document.body.appendChild(el);
     await el.updateComplete;
-    if (!portal.on) {
+    if (!portal.on && flag.on) {
       await vi.waitFor(() => expect(getJingleJam).toHaveBeenCalled());
     }
     await new Promise((r) => setTimeout(r, 0));
@@ -281,6 +293,22 @@ describe("jj-banner and jj-tracker", () => {
     expect(el.textContent?.trim()).toBe("");
   });
 
+  it("shows nothing and asks the API nothing while the flag is off", async () => {
+    flag.on = false;
+    const packRewards = {
+      tiers: [{ id: "bundle" as const, amountPence: 1_000 }],
+    };
+    for (const tag of ["jj-banner", "jj-tracker"] as const) {
+      for (const mode of ["live", "ended"] as const) {
+        const el = await mount(tag, feed({ mode, totals, packRewards }));
+        expect(el.style.display).toBe("none");
+        expect(el.textContent?.trim()).toBe("");
+      }
+    }
+    expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    expect(getJingleJam).not.toHaveBeenCalled();
+  });
+
   it("shows the total, match bar and Donate while live", async () => {
     const el = await mount("jj-banner", feed({ totals }));
     expect(el.textContent).toContain("£20,208");
@@ -288,6 +316,71 @@ describe("jj-banner and jj-tracker", () => {
       null,
     );
     expect(el.querySelector('[style*="width:61.0%"]')).not.toBe(null);
+  });
+
+  describe("minimising", () => {
+    const packRewards = {
+      tiers: [{ id: "bundle" as const, amountPence: 1_000 }],
+    };
+    const fold = (el: HTMLElement) =>
+      el.querySelector<HTMLButtonElement>("button.jj-fold")!;
+
+    it("folds to one line with the total, the match and Donate", async () => {
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(fold(el).getAttribute("aria-expanded")).toBe("true");
+      fold(el).click();
+      await (el as Lit).updateComplete;
+      const bar = el.querySelector(".jj-minimised");
+      expect(bar).not.toBe(null);
+      expect(bar?.textContent).toContain("£20,208");
+      expect(bar?.textContent).toContain("jingle_jam.matched_short");
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      // The pack stays with its statement in the full banner.
+      expect(el.querySelector(".jj-pack")).toBe(null);
+      expect(el.querySelector(".jj-pack-statement")).toBe(null);
+      expect(fold(el).getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("stays folded on the next visit, until opened again", async () => {
+      const first = await mount("jj-banner", feed({ totals }));
+      fold(first).click();
+      first.remove();
+      jingleJamFeed.reset();
+      const el = await mount("jj-banner", feed({ totals }));
+      expect(el.querySelector(".jj-minimised")).not.toBe(null);
+      fold(el).click();
+      await (el as Lit).updateComplete;
+      expect(el.querySelector(".jj-minimised")).toBe(null);
+      expect(localStorage.getItem("jingleJam.minimised")).toBe(null);
+    });
+
+    it("says thanks without Donate once the event has ended", async () => {
+      localStorage.setItem("jingleJam.minimised", "1");
+      const el = await mount("jj-banner", feed({ mode: "ended", totals }));
+      expect(el.querySelector(".jj-minimised")?.textContent).toContain(
+        "jingle_jam.thanks_short",
+      );
+      expect(el.querySelector("a.jj-donate")).toBe(null);
+    });
+
+    it("keeps the approx. label on an estimated total", async () => {
+      localStorage.setItem("jingleJam.minimised", "1");
+      const approx = { ...totals, approx: true };
+      const live = await mount("jj-banner", feed({ totals: approx }));
+      const liveText = live.querySelector(".jj-minimised")?.textContent ?? "";
+      expect(liveText).toContain("jingle_jam.approx");
+      expect(liveText).toContain("£20,208");
+      live.remove();
+      jingleJamFeed.reset();
+      const ended = await mount(
+        "jj-banner",
+        feed({ mode: "ended", totals: approx }),
+      );
+      const endedText = ended.querySelector(".jj-minimised")?.textContent ?? "";
+      // An estimate never appears as an exact figure: the plain thank-you instead.
+      expect(endedText).not.toContain("jingle_jam.thanks_short");
+      expect(endedText).toContain("jingle_jam.thanks");
+    });
   });
 
   it("never shows a £ figure without a total", async () => {
@@ -468,6 +561,31 @@ describe("jj-banner and jj-tracker", () => {
       }
     });
 
+    it("carries the contract's charity statement wherever the pack button is", async () => {
+      for (const tag of ["jj-banner", "jj-tracker"] as const) {
+        const withPack = await mount(tag, feed({ totals, packRewards }));
+        expect(
+          withPack.querySelector(".jj-pack-statement")?.textContent?.trim(),
+          tag,
+        ).toBe("jingle_jam.charity_statement");
+        withPack.remove();
+        jingleJamFeed.reset();
+        const without = await mount(tag, feed({ totals }));
+        expect(without.querySelector(".jj-pack-statement"), tag).toBe(null);
+        without.remove();
+        jingleJamFeed.reset();
+      }
+    });
+
+    it("words the statement and the pack exactly as the GOSH Charity contract does", () => {
+      const jj = (en as { jingle_jam: Record<string, string> }).jingle_jam;
+      expect(jj.charity_statement).toBe(
+        "100% of the revenue received by OpenFront from sales of the GOSH Charity in-game items (£4.99 each) and GOSH Charity pack (£9.99) within OpenFront will be donated to Great Ormond Street Hospital Children’s Charity (Registered charity no. 1160024).",
+      );
+      expect(jj.pack_button).toBe("Get the GOSH Charity pack");
+      expect(jj.pack_title).toBe("Get the GOSH Charity pack");
+    });
+
     it("isn't there without packRewards in the feed", async () => {
       const el = await mount("jj-banner", feed({ totals }));
       expect(el.querySelector("a.jj-donate")).not.toBe(null);
@@ -497,10 +615,26 @@ describe("jj-banner and jj-tracker", () => {
       expect(el.querySelector(".jj-pack")).toBe(null);
     });
 
-    it("isn't offered in the Steam or Android shells", async () => {
+    it("isn't offered in the Android app", async () => {
       window.openfrontDesktop = {};
       expect(jingleJamPacksAllowedHere()).toBe(false);
       expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    });
+
+    it("shows the banner, Donate and the pack on Steam", async () => {
+      window.openfrontDesktop = { steam: {} };
+      expect(jingleJamAllowedHere()).toBe(true);
+      expect(jingleJamPacksAllowedHere()).toBe(true);
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(el.style.display).not.toBe("none");
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      expect(el.querySelector(".jj-pack")).not.toBe(null);
+      expect(el.querySelector(".jj-pack-statement")).not.toBe(null);
+    });
+
+    it("hides the whole event in the Android app", () => {
+      window.openfrontDesktop = {};
+      expect(jingleJamAllowedHere()).toBe(false);
     });
 
     it("isn't offered on a game portal", () => {

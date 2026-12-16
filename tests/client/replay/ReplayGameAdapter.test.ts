@@ -5,7 +5,12 @@
  * how a change to the HUD is meant to be caught.
  */
 
-import { Cell, GameType, UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  Cell,
+  GameType,
+  PlayerType,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
 import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { EventBus } from "@openfront/shared/EventBus";
@@ -15,11 +20,13 @@ import "../../../src/client/hud/layers/PlayerInfoOverlay";
 import type { PlayerInfoOverlay } from "../../../src/client/hud/layers/PlayerInfoOverlay";
 import "../../../src/client/hud/layers/PlayerStats";
 import type { PlayerStats } from "../../../src/client/hud/layers/PlayerStats";
+import { visiblePlayerCard } from "../../../src/client/hud/layers/VisiblePlayerCard";
 import { getPlayerIcons } from "../../../src/client/hud/PlayerIcons";
 import type { UnitState } from "../../../src/client/render/types";
 import type { ReplayReader } from "../../../src/client/replay/codec/decode/ReplayReader";
 import type { ReplayFrame } from "../../../src/client/replay/codec/ReplayTypes";
 import { ReplayGameView } from "../../../src/client/replay/ReplayGameAdapter";
+import type { PlayerView } from "../../../src/client/view";
 import { setup } from "../../util/Setup";
 import { config as gameConfig } from "./util/ArchiveGame";
 import { openReader, recordGame, type RecordedGame } from "./util/RecordGame";
@@ -630,4 +637,35 @@ describe("ReplayGameAdapter", () => {
       feed.remove();
     }
   }, 30_000);
+
+  test("exposes playerCardOf and myClientID for visiblePlayerCard", () => {
+    const frame = reader.seek(119);
+    const prevFocus = adapter.focus;
+    try {
+      adapter.focus = null;
+      adapter.update(frame, EMPTY, 0, false);
+      expect(adapter.playerCardOf("client-1")).toEqual({
+        card: undefined,
+      });
+      expect(adapter.myClientID()).toBeNull();
+
+      adapter.focus = {
+        clientID: () => "client-1",
+      } as unknown as typeof adapter.focus;
+      expect(adapter.myClientID()).toBe("client-1");
+
+      const human = {
+        type: () => PlayerType.Human,
+        clientID: () => "client-1",
+      } as unknown as PlayerView;
+      expect(
+        visiblePlayerCard(adapter.asGameView(), human, false),
+      ).toBeUndefined();
+      expect(
+        visiblePlayerCard(adapter.asGameView(), human, true),
+      ).toBeUndefined();
+    } finally {
+      adapter.focus = prevFocus;
+    }
+  });
 });

@@ -1057,19 +1057,17 @@ const LEGEND_STYLES = html`<style>
       letter-spacing: 0.03em;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .lc-root,
-    .lc-root * {
-      animation: none !important;
-    }
-    .lc-root {
-      animation: ceremony-fade-in 400ms ease-out both !important;
-    }
-    .lc-backdrop {
-      filter: brightness(0.32) saturate(0.8);
-    }
-    .lc-hx-idle .hx {
-      opacity: 0.2;
-    }
+  :where(:root.reduce-motion) .lc-root,
+  :where(:root.reduce-motion) .lc-root * {
+    animation: none !important;
+  }
+  :where(:root.reduce-motion) .lc-root {
+    animation: ceremony-fade-in 400ms ease-out both !important;
+  }
+  :where(:root.reduce-motion) .lc-backdrop {
+    filter: brightness(0.32) saturate(0.8);
+  }
+  :where(:root.reduce-motion) .lc-hx-idle .hx {
+    opacity: 0.2;
   }
 </style>`;

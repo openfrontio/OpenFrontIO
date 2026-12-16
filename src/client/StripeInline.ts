@@ -10,6 +10,11 @@ import type {
 // loadStripe() call, i.e. to the first time a priced store tile renders.
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import { loadStripe } from "@stripe/stripe-js/pure";
+import {
+  type CheckoutEnd,
+  checkoutItem,
+  trackCheckout,
+} from "./CheckoutTracking";
 import { ClientEnv } from "./ClientEnv";
 import {
   createInlinePaymentIntent,
@@ -146,6 +151,9 @@ export type InlineConfirmResult =
 export class InlineCheckoutSession {
   private clientSecret: string | null = null;
   private pendingUpdate: Promise<void> = Promise.resolve();
+  // The analytics checkout of the confirm in flight, from the moment the
+  // player's details pass validation.
+  private checkoutEnd: CheckoutEnd | null = null;
 
   private constructor(
     private readonly stripe: Stripe,
@@ -239,11 +247,12 @@ export class InlineCheckoutSession {
     // dead pay button. Stripe.js rejects (rather than resolving {error}) on
     // integration-level failures, e.g. the Elements amount disagreeing with
     // the intent, and the fetch inside minting can reject outright.
+    let result: InlineConfirmResult;
     try {
-      return await this.confirmInner(options);
+      result = await this.confirmInner(options);
     } catch (error) {
       console.error("inline checkout confirm failed", error);
-      return {
+      result = {
         kind: "error",
         message: translateText("store.purchase_failed"),
         // "checkout": the payment was never processed, so the wallet sheet
@@ -252,6 +261,18 @@ export class InlineCheckoutSession {
         stage: "checkout",
       };
     }
+    this.endCheckout(result);
+    return result;
+  }
+
+  // A redirect handoff is ended by its landing back on the site.
+  private endCheckout(result: InlineConfirmResult): void {
+    const end = this.checkoutEnd;
+    this.checkoutEnd = null;
+    if (end === null || result.kind === "redirecting") return;
+    if (result.kind === "success") end("paid");
+    else if (result.kind === "pending") end();
+    else end("failed");
   }
 
   private async confirmInner(options: {
@@ -268,6 +289,13 @@ export class InlineCheckoutSession {
         stage: "checkout",
       };
     }
+    this.checkoutEnd = trackCheckout({
+      item: checkoutItem(this.request),
+      placement: this.request.placement,
+      price: this.amountCents,
+      currency: "cash",
+      provider: "stripe",
+    });
 
     if (this.clientSecret === null) {
       const minted = await createInlinePaymentIntent(this.request);

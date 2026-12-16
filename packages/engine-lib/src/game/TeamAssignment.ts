@@ -12,6 +12,120 @@ import { ClientID, TeamCountConfig } from "@openfront/engine-api/Schemas";
 import { PseudoRandom } from "../PseudoRandom";
 import { simpleHash } from "../Util";
 
+export function namedTeamSize(config: TeamCountConfig): number | undefined {
+  if (config === Duos) return 2;
+  if (config === Trios) return 3;
+  if (config === Quads) return 4;
+  return undefined;
+}
+
+export function isValidTeamPin(
+  idx: number | null | undefined,
+  numTeams: number,
+): idx is number {
+  return (
+    typeof idx === "number" &&
+    Number.isInteger(idx) &&
+    idx >= 0 &&
+    idx < numTeams
+  );
+}
+
+export function resolveTeamBounds(
+  config: TeamCountConfig,
+  totalPlayers: number,
+): { numTeams: number; maxTeamSize: number } | null {
+  if (config === HumansVsNations) {
+    return null;
+  }
+  const namedSize = namedTeamSize(config);
+  if (namedSize !== undefined) {
+    const numTeams = Math.max(2, Math.ceil(totalPlayers / namedSize));
+    return {
+      numTeams,
+      maxTeamSize: getMaxTeamSize(totalPlayers, numTeams),
+    };
+  }
+  if (typeof config === "number" && Number.isInteger(config) && config >= 2) {
+    return {
+      numTeams: config,
+      maxTeamSize: getMaxTeamSize(totalPlayers, config),
+    };
+  }
+  return null;
+}
+
+export interface PinClanEntry<T> {
+  item: T;
+  teamIndex: number | null | undefined;
+  clanTag: string | null;
+}
+
+export interface PinClanPackResult<T> {
+  assigned: Map<T, number | "kicked">;
+  teamSizes: number[];
+  kicked: T[];
+}
+
+export function packPinsAndClans<T>(
+  entries: readonly PinClanEntry<T>[],
+  numTeams: number,
+  maxTeamSize: number,
+): PinClanPackResult<T> {
+  if (numTeams <= 0) {
+    return { assigned: new Map(), teamSizes: [], kicked: [] };
+  }
+
+  const assigned = new Map<T, number | "kicked">();
+  const teamSizes = new Array<number>(numTeams).fill(0);
+  const kicked: T[] = [];
+
+  // Matchmade games arrive with a server-pinned team slot (teamIndex). The
+  // matchmaker already balanced those teams, so pins are honored
+  // unconditionally — before and regardless of clan/friend grouping and
+  // maxTeamSize — and seed the counts the balancing below sees.
+  const clanGroups = new Map<string, T[]>();
+  for (const e of entries) {
+    if (isValidTeamPin(e.teamIndex, numTeams)) {
+      assigned.set(e.item, e.teamIndex);
+      teamSizes[e.teamIndex]++;
+    } else if (e.clanTag) {
+      let members = clanGroups.get(e.clanTag);
+      if (members === undefined) {
+        members = [];
+        clanGroups.set(e.clanTag, members);
+      }
+      members.push(e.item);
+    }
+  }
+
+  // Clans are strict: a clan goes to one team together, and any overflow
+  // members get kicked. (You opted into the clan, so we honor "all or
+  // nothing" for placement.)
+  const sortedClans = Array.from(clanGroups.values()).sort(
+    (a, b) => b.length - a.length,
+  );
+  for (const clanMembers of sortedClans) {
+    let minIdx = 0;
+    for (let i = 1; i < numTeams; i++) {
+      if (teamSizes[i] < teamSizes[minIdx]) {
+        minIdx = i;
+      }
+    }
+    for (const item of clanMembers) {
+      if (teamSizes[minIdx] < maxTeamSize) {
+        teamSizes[minIdx]++;
+        assigned.set(item, minIdx);
+      } else {
+        assigned.set(item, "kicked");
+        kicked.push(item);
+      }
+    }
+  }
+
+  return { assigned, teamSizes, kicked };
+}
+
 export function assignTeams(
   players: PlayerInfo[],
   teams: Team[],
@@ -21,58 +135,23 @@ export function assignTeams(
   const result = new Map<PlayerInfo, Team | "kicked">();
   const teamPlayerCount = new Map<Team, number>();
 
-  // Matchmade games arrive with a server-pinned team slot (teamIndex). The
-  // matchmaker already balanced those teams, so pins are honored
-  // unconditionally — before and regardless of clan/friend grouping and
-  // maxTeamSize — and seed the counts the balancing below sees.
-  const unpinned: PlayerInfo[] = [];
-  for (const p of players) {
-    const pinnedTeam = p.teamIndex === null ? undefined : teams[p.teamIndex];
-    if (pinnedTeam === undefined) {
-      unpinned.push(p);
-      continue;
-    }
-    result.set(p, pinnedTeam);
-    teamPlayerCount.set(pinnedTeam, (teamPlayerCount.get(pinnedTeam) ?? 0) + 1);
-  }
-
-  // Clans are strict: a clan goes to one team together, and any overflow
-  // members get kicked. (You opted into the clan, so we honor "all or
-  // nothing" for placement.)
-  const clanGroups = new Map<string, PlayerInfo[]>();
-  const nonClanPlayers: PlayerInfo[] = [];
-  for (const p of unpinned) {
-    if (p.clanTag) {
-      if (!clanGroups.has(p.clanTag)) clanGroups.set(p.clanTag, []);
-      clanGroups.get(p.clanTag)!.push(p);
-    } else {
-      nonClanPlayers.push(p);
-    }
-  }
-
-  const sortedClans = Array.from(clanGroups.values()).sort(
-    (a, b) => b.length - a.length,
+  const packed = packPinsAndClans(
+    players.map((p) => ({
+      item: p,
+      teamIndex: p.teamIndex,
+      clanTag: p.clanTag,
+    })),
+    teams.length,
+    maxTeamSize,
   );
-  for (const clan of sortedClans) {
-    let team: Team | null = null;
-    let teamSize = 0;
-    for (const t of teams) {
-      const p = teamPlayerCount.get(t) ?? 0;
-      if (team !== null && teamSize <= p) continue;
-      teamSize = p;
-      team = t;
-    }
-    if (team === null) continue;
-    for (const player of clan) {
-      if (teamSize < maxTeamSize) {
-        teamSize++;
-        result.set(player, team);
-      } else {
-        result.set(player, "kicked");
-      }
-    }
-    teamPlayerCount.set(team, teamSize);
+
+  for (const [player, slot] of packed.assigned.entries()) {
+    result.set(player, slot === "kicked" ? "kicked" : teams[slot]);
   }
+  for (let i = 0; i < teams.length; i++) {
+    teamPlayerCount.set(teams[i], packed.teamSizes[i]);
+  }
+  const nonClanPlayers = players.filter((p) => !packed.assigned.has(p));
 
   // Friend edges are a soft preference: when placing a player, prefer the
   // team where the most of their friends already are. If that team is full
@@ -281,30 +360,16 @@ export function resolveTeamsList(
   if (config === HumansVsNations) {
     return [ColoredTeams.Humans, ColoredTeams.Nations];
   }
-  let numTeams: number;
-  if (typeof config !== "number") {
-    const divisor =
-      config === Duos ? 2 : config === Trios ? 3 : config === Quads ? 4 : 0;
-    if (divisor === 0) {
+  // Named modes clamp to at least 2 teams even when attendance can't fill two;
+  // numeric configs state the team count outright, so below 2 stays loud.
+  const bounds = resolveTeamBounds(config, totalPlayers);
+  if (bounds === null) {
+    if (typeof config !== "number") {
       throw new Error(`Unknown TeamCountConfig ${config}`);
     }
-    // At least 2, even when attendance can't fill two teams: public lobbies
-    // start on their countdown no matter how few players are seated (or none,
-    // when only spectators remain), and a private Duos lobby can start with a
-    // single clan packed onto one team. Throwing here ("Too few teams") killed
-    // game construction on every client — the game ran server-side while
-    // everyone hung on the loading screen. The lobby preview already clamps
-    // the same way (LobbyPlayerView.getTeamList), so this keeps them in step.
-    numTeams = Math.max(2, Math.ceil(totalPlayers / divisor));
-  } else {
-    numTeams = config;
+    throw new Error(`Too few teams: ${config}`);
   }
-  // Numeric configs state the team count outright, so below 2 is a
-  // misconfiguration (e.g. a Team game with playerTeams unset resolves to 0)
-  // and should stay loud rather than be silently reshaped.
-  if (numTeams < 2) {
-    throw new Error(`Too few teams: ${numTeams}`);
-  }
+  const { numTeams } = bounds;
   if (numTeams < 8) {
     const teams = [ColoredTeams.Red, ColoredTeams.Blue];
     if (numTeams >= 3) teams.push(ColoredTeams.Yellow);
@@ -321,9 +386,9 @@ export function adjustForTeams(
   count: number,
   teams: TeamCountConfig | undefined,
 ): number {
-  if (count <= 0) return count;
-  if (teams !== Duos && teams !== Trios && teams !== Quads) return count;
-  const size = teams === Duos ? 2 : teams === Trios ? 3 : 4;
+  if (count <= 0 || teams === undefined) return count;
+  const size = namedTeamSize(teams);
+  if (size === undefined) return count;
   const rounded = count - (count % size);
   return Math.max(size, rounded);
 }

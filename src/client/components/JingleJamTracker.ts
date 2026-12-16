@@ -16,6 +16,7 @@ import {
   jingleJamEventLogo,
   jingleJamLogo,
   packButton,
+  packStatement,
 } from "./JingleJamBanner";
 
 // One compact row at the top of the join and host lobby modals: the total, the match
@@ -125,6 +126,7 @@ export class JingleJamTracker extends LitElement {
         <div class="mt-0.5 text-[10px] leading-snug text-white/45">
           ${translateText("jingle_jam.charity_line")}
         </div>
+        ${packStatement(feed, "m-0 mt-0.5 text-[10px] leading-snug text-white/45")}
       </div>
       <span
         class="ml-auto flex shrink-0 items-center gap-2 sm:ml-0 ${

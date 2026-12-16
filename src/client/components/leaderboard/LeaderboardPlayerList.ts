@@ -3,11 +3,13 @@ import {
   PlayerLeaderboardEntry,
   RankedLeaderboardEntry,
   RankedLeaderboardResponse,
+  SeasonStandingsResponse,
 } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import {
+  fetchSeasonStandings,
   fetchFfaRankLeaderboard,
   fetchFfaAllRanksLeaderboard,
   fetchFfaRankPosition,
@@ -128,6 +130,15 @@ export class LeaderboardPlayerList extends LitElement {
   @state() private ffaSeason: NonNullable<
     RankedLeaderboardResponse["ffaSeason"]
   > | null = null;
+  // The last season's frozen standings for this tab's ladder, while the
+  // banner's "last season" toggle is on. Every ladder shares one season
+  // calendar, so the banner's season is the 1v1/2v2 one too.
+  @state() private pastSeasonOpen = false;
+  @state() private pastSeason: SeasonStandingsResponse | null = null;
+  @state() private pastSeasonLoading = false;
+  // Bumped per request, on close and on a ladder change: a late answer for a
+  // view the player has left is dropped.
+  private pastSeasonRequest = 0;
 
   // The selected rank tab on the FFA board, and each rank's rows so far.
   @state() private ffaRank: FfaTierBase | null = null;
@@ -257,6 +268,114 @@ export class LeaderboardPlayerList extends LitElement {
 
   private ffaRatingAnnounced = false;
 
+  private ladderKey(): "ffa" | "1v1" | "2v2" {
+    return this.rankedType === RankedType.TwoVTwo
+      ? "2v2"
+      : this.rankedType === RankedType.FreeForAll
+        ? "ffa"
+        : "1v1";
+  }
+
+  private togglePastSeason() {
+    if (this.pastSeasonOpen || this.ffaSeason === null) {
+      this.pastSeasonOpen = false;
+      this.pastSeasonLoading = false;
+      this.pastSeasonRequest++;
+      return;
+    }
+    this.pastSeasonOpen = true;
+    void this.loadPastSeason();
+  }
+
+  private async loadPastSeason() {
+    if (this.ffaSeason === null) return;
+    const request = ++this.pastSeasonRequest;
+    this.pastSeasonLoading = true;
+    const standings = await fetchSeasonStandings(
+      this.ffaSeason.number - 1,
+      this.ladderKey(),
+    );
+    if (request !== this.pastSeasonRequest) return;
+    this.pastSeason = standings;
+    this.pastSeasonLoading = false;
+  }
+
+  // The last season's frozen top 250 in place of the live table.
+  private renderPastSeason() {
+    if (this.pastSeasonLoading) {
+      return html`<div class="p-6 text-center text-white/60">
+        ${translateText("leaderboard_modal.loading")}
+      </div>`;
+    }
+    if (this.pastSeason === null) {
+      return html`<div class="p-6 text-center text-white/60">
+        <p>${translateText("leaderboard_modal.past_season_error")}</p>
+        <button
+          type="button"
+          data-past-season-retry
+          class="mt-3 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-bold text-white/80 hover:bg-white/10"
+          @click=${() => void this.loadPastSeason()}
+        >
+          ${translateText("leaderboard_modal.try_again")}
+        </button>
+      </div>`;
+    }
+    if (this.pastSeason.entries.length === 0) {
+      return html`<div class="p-6 text-center text-white/60">
+        ${translateText("leaderboard_modal.past_season_none")}
+      </div>`;
+    }
+    return html`<div class="flex-1 min-h-0 overflow-y-auto">
+      <h3
+        data-past-season-title
+        class="px-4 py-3 text-sm font-bold uppercase tracking-wider text-orange-300"
+      >
+        ${translateText("leaderboard_modal.past_season_title", {
+          n: this.pastSeason.season,
+        })}
+      </h3>
+      <table class="w-full text-sm border-collapse">
+        <thead class="sticky top-0 z-10">
+          <tr
+            class="text-white/40 text-[10px] uppercase tracking-wider border-b border-white/5 bg-[#1e2433]"
+          >
+            <th class="py-3 px-4 text-center font-bold">
+              ${translateText("leaderboard_modal.rank")}
+            </th>
+            <th class="py-3 px-4 text-left font-bold">
+              ${translateText("leaderboard_modal.player")}
+            </th>
+            <th class="py-3 px-4 text-right font-bold">
+              ${translateText(
+                this.rankedType === RankedType.FreeForAll
+                  ? "ffa_rating.rating"
+                  : "leaderboard_modal.elo",
+              )}
+            </th>
+            <th class="py-3 px-4 text-right font-bold pr-6">
+              ${translateText("leaderboard_modal.games")}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this.pastSeason.entries.map(
+            (e) =>
+              html`<tr data-past-season-row class="border-b border-white/5">
+                <td class="py-2 px-4 text-center tabular-nums">${e.rank}</td>
+                <td class="py-2 px-4 truncate">${e.username}</td>
+                <td class="py-2 px-4 text-right tabular-nums">
+                  ${Math.round(e.rating)}
+                </td>
+                <td class="py-2 px-4 text-right tabular-nums pr-6">
+                  ${e.games}
+                </td>
+              </tr>`,
+          )}
+        </tbody>
+      </table>
+    </div>`;
+  }
+
   protected updated(changed: PropertyValues) {
     // Tells the modal once, whichever tab is up: a page carries every ladder.
     if (
@@ -266,6 +385,13 @@ export class LeaderboardPlayerList extends LitElement {
     ) {
       this.ffaRatingAnnounced = true;
       this.dispatchEvent(new CustomEvent("ffa-rating-live", { bubbles: true }));
+    }
+    if (changed.has("rankedType") && this.pastSeasonOpen) {
+      // Each tab shows its own ladder's past season.
+      this.pastSeasonOpen = false;
+      this.pastSeason = null;
+      this.pastSeasonLoading = false;
+      this.pastSeasonRequest++;
     }
     if (changed.has("rankedType")) {
       // The ladders are separate lists sharing one scroll container: show the
@@ -981,6 +1107,23 @@ export class LeaderboardPlayerList extends LitElement {
             >
               ${translateText("ffa_rating.season", { n: number })}
             </h2>
+            ${
+              number >= 2
+                ? html`<button
+                    data-past-season
+                    class="rounded-md border border-white/20 px-2 py-1 text-xs font-bold uppercase tracking-wide text-white/80 hover:bg-white/10"
+                    @click=${() => this.togglePastSeason()}
+                  >
+                    ${
+                      this.pastSeasonOpen
+                        ? translateText("leaderboard_modal.current_season")
+                        : translateText("leaderboard_modal.past_season", {
+                            n: number - 1,
+                          })
+                    }
+                  </button>`
+                : nothing
+            }
             <span
               class="text-base font-black uppercase tracking-wide tabular-nums sm:text-2xl ${statusColor}"
               >${status}</span
@@ -1419,21 +1562,40 @@ export class LeaderboardPlayerList extends LitElement {
     const pinnedCalibration =
       this.rankedType === RankedType.FreeForAll &&
       (this.ffaCalibration !== null || this.ffaHidden !== null);
+    const ratingLive = this.ffaRatingLive;
+    // The season banner: on the live FFA board, and on 1v1/2v2, which share
+    // its calendar.
+    const showSeason =
+      this.ffaSeason !== null &&
+      (ratingLive || this.rankedType !== RankedType.FreeForAll);
     if (
       this.hasLoadedPlayers &&
       this.playerData.length === 0 &&
       !pinnedCalibration &&
       !this.ffaRankActive &&
       !this.ffaAllActive
-    )
-      return this.renderNoData();
+    ) {
+      if (!showSeason) return this.renderNoData();
+      // Nobody on this ladder yet this season: the banner still offers the
+      // last season, with the empty state where the live table would be.
+      return html`<div
+        class="h-full flex flex-col border-x border-t border-white/5 bg-black/20"
+      >
+        ${this.renderSeasonLabel()}
+        ${
+          this.pastSeasonOpen
+            ? this.renderPastSeason()
+            : html`<div class="flex-1 min-h-0">${this.renderNoData()}</div>`
+        }
+      </div>`;
+    }
 
     // Level badges mark prestiged players and Legends only (see
     // isPrestigedOrLegend for why). Rows without one keep an empty slot so
     // names line up — but only once some loaded row in this ladder has a
     // badge, so the board is unchanged until then.
     const badgeSlot = this.playerData.some(isPrestigedOrLegend);
-    const ratingLive = this.ffaRatingLive;
+    const column = ratingLive || showSeason;
 
     return html`
       <div class="h-full">
@@ -1444,18 +1606,22 @@ export class LeaderboardPlayerList extends LitElement {
         -->
         <div
           class="h-full border-x border-t border-white/5 bg-black/20 relative ${
-            ratingLive ? "flex flex-col" : ""
+            column ? "flex flex-col" : ""
           }"
         >
-          ${ratingLive ? this.renderSeasonLabel() : nothing}
+          ${showSeason ? this.renderSeasonLabel() : nothing}
+          ${this.pastSeasonOpen ? this.renderPastSeason() : nothing}
           ${
-            ratingLive && (this.ffaRank !== null || this.ffaAllRanks)
+            // The rank tabs filter the live board, not the past season.
+            ratingLive &&
+            !this.pastSeasonOpen &&
+            (this.ffaRank !== null || this.ffaAllRanks)
               ? this.renderRankTabs()
               : nothing
           }
           <div
-            class="scroll-container ${
-              ratingLive ? "flex-1 min-h-0" : "h-full"
+            class="scroll-container ${column ? "flex-1 min-h-0" : "h-full"} ${
+              this.pastSeasonOpen ? "hidden" : ""
             } overflow-y-auto overflow-x-auto scrollbar-thin scrollbar-thumb-white/20"
             @scroll=${() => this.handleScroll()}
           >

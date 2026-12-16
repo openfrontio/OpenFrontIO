@@ -1,7 +1,14 @@
 import { UserMeResponseSchema } from "@openfront/shared/ApiSchemas";
 import {
+  FREE_TRACKER_STATS,
+  isFreeTrackerStat,
+} from "@openfront/shared/CardTrackers";
+import {
   CosmeticPackItemSchema,
   CosmeticsSchema,
+  defaultCardBackground,
+  effectiveCardBackground,
+  ownedCardBackgrounds,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import {
@@ -61,15 +68,35 @@ describe("PlayerCard wire schema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("tracker stats are the launch set", () => {
+  it("tracker stats are the launch set plus win rate; three are free", () => {
     expect(TrackerStatSchema.options).toEqual([
       "wins",
       "games_played",
+      "win_rate",
       "nukes_launched",
       "conquests",
       "best_elo",
       "ffa_peak_rating",
     ]);
+    expect(FREE_TRACKER_STATS).toEqual(["wins", "games_played", "win_rate"]);
+    expect(isFreeTrackerStat("win_rate")).toBe(true);
+    expect(isFreeTrackerStat("best_elo")).toBe(false);
+  });
+
+  it("a tracker with no value (win rate under 10 games) round-trips with none", () => {
+    const Wire = zb.object(WirePlayerSchema.shape);
+    const card: PlayerCard = {
+      trackers: [{ stat: "win_rate" }, { stat: "wins", value: 3 }],
+    };
+    const decoded = Wire.parseBytes(
+      Wire.serialize({
+        clientID: "aB3dEf7h",
+        username: "Volt",
+        clanTag: null,
+        card,
+      }),
+    );
+    expect(decoded.card).toEqual(card);
   });
 
   it("refs (the @me card) carry no publicId", () => {
@@ -175,10 +202,57 @@ describe("card cosmetics in the catalogue", () => {
     }
   });
 
-  it("ownsPlayerCard reads the card flare only", () => {
+  it("ownsPlayerCard: a background is the card, and the card flare still counts", () => {
     expect(ownsPlayerCard(["playerCard:standard"])).toBe(true);
-    expect(ownsPlayerCard(["cardBackground:bg_pacific"])).toBe(false);
+    expect(ownsPlayerCard(["cardBackground:bg_pacific"])).toBe(true);
+    expect(ownsPlayerCard(["cardTitle:warmonger", "cardTracker:wins"])).toBe(
+      false,
+    );
     expect(ownsPlayerCard([])).toBe(false);
+  });
+
+  it("ownedCardBackgrounds: the background names in the flares", () => {
+    expect(
+      ownedCardBackgrounds([
+        "flag:x",
+        "cardBackground:bg_pacific",
+        "cardTitle:veteran",
+        "cardBackground:bg_alps",
+      ]),
+    ).toEqual(["bg_pacific", "bg_alps"]);
+  });
+
+  it("defaultCardBackground: the first owned name, sorted, that the check accepts (as infra picks it)", () => {
+    const owned = ["bg_pacific", "bg_gone", "bg_alps"];
+    expect(defaultCardBackground(owned, () => true)).toBe("bg_alps");
+    expect(defaultCardBackground(owned, (n) => n !== "bg_alps")).toBe(
+      "bg_gone",
+    );
+    expect(defaultCardBackground(owned, (n) => n === "bg_pacific")).toBe(
+      "bg_pacific",
+    );
+    expect(defaultCardBackground([], () => true)).toBeUndefined();
+    // Never reorders the caller's list.
+    expect(owned).toEqual(["bg_pacific", "bg_gone", "bg_alps"]);
+  });
+
+  it("effectiveCardBackground: the saved one while owned and known, else the default", () => {
+    const flares = [
+      "cardBackground:aaa_old",
+      "cardBackground:forest",
+      "cardBackground:zebra",
+    ];
+    const known = (n: string) => n !== "aaa_old";
+    expect(effectiveCardBackground("zebra", flares, known)).toBe("zebra");
+    // Never saved, and the first owned by name is out of the catalogue.
+    expect(effectiveCardBackground(undefined, flares, known)).toBe("forest");
+    expect(effectiveCardBackground(null, flares, known)).toBe("forest");
+    // Saved, but delisted or no longer owned.
+    expect(effectiveCardBackground("aaa_old", flares, known)).toBe("forest");
+    expect(effectiveCardBackground("sunset", flares, () => true)).toBe(
+      "aaa_old",
+    );
+    expect(effectiveCardBackground(undefined, [], known)).toBeUndefined();
   });
 });
 
@@ -259,6 +333,30 @@ describe("@me card fields", () => {
     expect(parsed.player.card).toEqual({
       title: "warmonger",
       trackers: [{ stat: "wins", value: 3 }],
+    });
+  });
+
+  it("win rate with a null or missing value keeps the tracker, with no value", () => {
+    const parsed = UserMeResponseSchema.parse(
+      userMe({
+        card: {
+          background: null,
+          title: null,
+          taunt: null,
+          trackers: [
+            { stat: "win_rate", value: null },
+            { stat: "games_played" },
+            { stat: "wins", value: 3 },
+          ],
+        },
+      }),
+    );
+    expect(parsed.player.card).toEqual({
+      trackers: [
+        { stat: "win_rate" },
+        { stat: "games_played" },
+        { stat: "wins", value: 3 },
+      ],
     });
   });
 

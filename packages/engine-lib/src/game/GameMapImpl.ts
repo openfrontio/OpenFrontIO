@@ -163,6 +163,12 @@ export class GameMapImpl implements GameMap {
     return this.waterVersion_;
   }
 
+  // Not snapshotted: it keys caches of this map object only.
+  private terrainVersion_ = 0;
+  terrainVersion(): number {
+    return this.terrainVersion_;
+  }
+
   // Original terrain byte of every tile whose terrain changed (water nukes),
   // in first-edit order. Lets a snapshot store terrain as a diff against the
   // map file and verify the file it will be restored onto is the same one.
@@ -187,6 +193,7 @@ export class GameMapImpl implements GameMap {
   }
 
   private noteTerrainEdit(ref: TileRef): void {
+    this.terrainVersion_++;
     const mask = (this.editedMask ??= new Uint8Array(
       (this.terrain.length + 7) >>> 3,
     ));
@@ -454,6 +461,29 @@ export class GameMapImpl implements GameMap {
     const x = this.x(c1) - this.x(c2);
     const y = this.y(c1) - this.y(c2);
     return x * x + y * y;
+  }
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void {
+    const cx = this.x(tile);
+    const cy = this.y(tile);
+    const r2 = radius * radius;
+    const minX = Math.max(0, cx - radius);
+    const maxX = Math.min(this.width_ - 1, cx + radius);
+    const minY = Math.max(0, cy - radius);
+    const maxY = Math.min(this.height_ - 1, cy + radius);
+    for (let x = minX; x <= maxX; ++x) {
+      const dx = x - cx;
+      const dx2 = dx * dx;
+      for (let y = minY; y <= maxY; ++y) {
+        const dy = y - cy;
+        const d2 = dx2 + dy * dy;
+        if (d2 > r2) continue;
+        if (fn(this.yToRef[y] + x, d2) === false) return;
+      }
+    }
   }
   circleSearch(
     tile: TileRef,
