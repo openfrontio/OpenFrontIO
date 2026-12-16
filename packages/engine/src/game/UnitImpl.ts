@@ -949,8 +949,15 @@ export const UnitSnapshot = snapshotType({
   name: "Unit",
   version: 2,
   migrations: {
-    // v1 kept no departure schedule: a restored silo starts with none booked.
-    1: (d) => ({ ...d, lastDeparture: 0 }),
+    // v1 rebuilt a silo's departure schedule from its cooldown queue at each
+    // launch; rebuild it once from the saved queue the same way.
+    1: (d) => ({
+      ...d,
+      lastDeparture:
+        d.type === UnitType.MissileSilo
+          ? (d.missileTimerQueue as Tick[]).reduce(nextSiloDeparture, 0)
+          : 0,
+    }),
   },
   schema: z.object({
     id: zInt(),

@@ -160,9 +160,10 @@ describe("Missile silo departures", () => {
     expect(restoredSilo.lastDeparture()).toBe(silo.lastDeparture());
   });
 
-  test("a snapshot from before the stored schedule restores with none booked", async () => {
+  test("a snapshot from before the stored schedule rebuilds it from the queue", async () => {
     silo = buildSilo(5);
-    reserveBombs(game.ticks() + 1, 3);
+    const start = game.ticks() + 1;
+    reserveBombs(start, 3);
 
     // Rewrite the silo's record as the previous Unit layout (v1).
     const root = decodeSnapshotValue(snapshotGame(game)) as {
@@ -173,12 +174,22 @@ describe("Missile silo departures", () => {
     record.v = 1;
     delete record.d.lastDeparture;
 
-    const restored = await restoreTestGame(encodeSnapshotValue(root), MAP);
-    const restoredSilo = restored
-      .player("attacker")
-      .units(UnitType.MissileSilo)[0];
+    game = await restoreTestGame(encodeSnapshotValue(root), MAP);
+    attacker = game.player("attacker");
+    silo = attacker.units(UnitType.MissileSilo)[0];
+    expect(silo.lastDeparture()).toBe(start + 3);
 
-    expect(restoredSilo.lastDeparture()).toBe(0);
-    expect(restoredSilo.missileTimerQueue()).toEqual(silo.missileTimerQueue());
+    // A bomb reserved after the restore still waits behind those on the pad.
+    reserveBombs(start + 2);
+    const [late] = bombsReservedAt(start + 2);
+    stepUntil(start + 8);
+
+    const waiting = bombsReservedAt(start).map(departureOf);
+    expect(waiting.sort((a, b) => a - b)).toEqual([
+      start + 1,
+      start + 2,
+      start + 3,
+    ]);
+    expect(departureOf(late)).toBe(start + 4);
   });
 });
