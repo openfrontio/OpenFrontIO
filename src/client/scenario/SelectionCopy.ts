@@ -154,29 +154,31 @@ export function copySelection(
   return true;
 }
 
-/**
- * The terrain under the box, row by row, with water past the map's edge:
- * what turnCircle turns.
- */
-export function readTerrain(editor: DocumentEditor, box: TileRect): Uint8Array {
+/** The terrain of a box of tiles, row by row: what turnCircle turns. */
+export interface TerrainSnapshot extends TileRect {
+  terrain: Uint8Array;
+}
+
+/** The terrain under the part of the box on the map. */
+export function readTerrain(
+  editor: DocumentEditor,
+  box: TileRect,
+): TerrainSnapshot {
   const { width: w, height: h, terrain } = editor.doc;
-  const out = new Uint8Array(box.width * box.height).fill(WATER);
-  for (let y = 0; y < box.height; y++) {
-    for (let x = 0; x < box.width; x++) {
-      const mx = box.x + x;
-      const my = box.y + y;
-      if (mx >= 0 && my >= 0 && mx < w && my < h) {
-        out[y * box.width + x] = terrain[my * w + mx];
-      }
-    }
+  const on = clipRect(box, w, h) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const out = new Uint8Array(on.width * on.height);
+  for (let y = 0; y < on.height; y++) {
+    const from = (on.y + y) * w + on.x;
+    out.set(terrain.subarray(from, from + on.width), y * on.width);
   }
-  return out;
+  return { ...on, terrain: out };
 }
 
 /**
  * Sets the circle in `box` (from circleAround) to `base` (readTerrain of
  * the box) turned `degrees` clockwise about its centre tile. Each tile
- * takes the nearest tile it turned from, so quarter turns are exact. What
+ * takes the nearest tile in the circle to where it turned from, so quarter
+ * turns are exact. What
  * turns past the map's edge is lost, and what turns in from past it is
  * water. Applies one edit without ending the step, so a drag can turn it
  * again from the same `base`. Returns whether anything changed.
@@ -184,7 +186,7 @@ export function readTerrain(editor: DocumentEditor, box: TileRect): Uint8Array {
 export function turnCircle(
   editor: DocumentEditor,
   box: TileRect,
-  base: Uint8Array,
+  base: TerrainSnapshot,
   degrees: number,
 ): boolean {
   const doc = editor.doc;
@@ -209,13 +211,25 @@ export function turnCircle(
       const ty = fy * cos - fx * sin;
       let sx = cx + Math.round(tx);
       let sy = cy + Math.round(ty);
-      // Rounding can step just outside the circle; rounding toward the
-      // centre can't.
+      // Rounding can step just outside the circle: the nearest of the
+      // tiles around the point that's in it. Rounding toward the centre is.
       if (!inShape(box, "circle", sx, sy)) {
-        sx = cx + Math.trunc(tx);
-        sy = cy + Math.trunc(ty);
+        let best = Infinity;
+        for (const ox of [Math.floor(tx), Math.ceil(tx)]) {
+          for (const oy of [Math.floor(ty), Math.ceil(ty)]) {
+            const d = (ox - tx) * (ox - tx) + (oy - ty) * (oy - ty);
+            if (d < best && inShape(box, "circle", cx + ox, cy + oy)) {
+              best = d;
+              sx = cx + ox;
+              sy = cy + oy;
+            }
+          }
+        }
       }
-      const value = base[(sy - box.y) * box.width + (sx - box.x)];
+      // Past the map's edge, water.
+      const value = inRect(base, sx, sy)
+        ? base.terrain[(sy - base.y) * base.width + (sx - base.x)]
+        : WATER;
       if (value === doc.terrain[y * w + x]) continue;
       tiles.push(y * w + x);
       terrain.push(value);

@@ -134,6 +134,7 @@ import {
   rectBetween,
   type SelectionShape,
   snapTurn,
+  type TerrainSnapshot,
   type TileRect,
   turnCircle,
 } from "./SelectionCopy";
@@ -483,7 +484,7 @@ export class ScenarioEditor extends LitElement {
    */
   private turn: {
     box: TileRect;
-    base: Uint8Array;
+    base: TerrainSnapshot;
     angle: number;
     applied: number;
     revision: number;
@@ -1017,6 +1018,7 @@ export class ScenarioEditor extends LitElement {
     }
     if (this.status !== "ready" || this.starting) return;
     this.endStroke();
+    this.endTurn();
     this.playMenu = false;
     this.starting = true;
     try {
@@ -1106,6 +1108,7 @@ export class ScenarioEditor extends LitElement {
     }
     this.publishDialog = false;
     this.endStroke();
+    this.endTurn();
     this.playMenu = false;
     this.starting = true;
     this.publishing = true;
@@ -1894,6 +1897,9 @@ export class ScenarioEditor extends LitElement {
     if (editor === null || turn === null || turn.applied === turn.angle) {
       return;
     }
+    // From where the drag started, so a tile the last frame turned to water
+    // gets back its owner, structures and spawn.
+    editor.revertOpen();
     turnCircle(editor, turn.box, turn.base, turn.angle);
     turn.applied = turn.angle;
   }

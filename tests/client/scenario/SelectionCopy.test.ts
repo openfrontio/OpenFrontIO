@@ -480,6 +480,30 @@ describe("turnCircle", () => {
     expect(doc).toEqual(before);
   });
 
+  it("takes the nearest tile in the circle when rounding steps out of it", () => {
+    // Turned 16°, (49, 48) is from about (48.49, 48.35): (48, 48) is out of
+    // the circle, and of the tiles around that point in it, (49, 48) is
+    // nearest.
+    const doc = newScenarioDocument("Turn", W, H);
+    const editor = new DocumentEditor(doc, () => {});
+    editor.apply(landAt([tile(49, 48)], 2));
+    editor.apply(landAt([tile(49, 49), tile(48, 49)], 9));
+    editor.commit();
+    const box = circleAround(50, 50, 2);
+    turnCircle(editor, box, readTerrain(editor, box), 16);
+    expect(doc.terrain[tile(49, 48)]).toBe(land(2));
+  });
+
+  it("reads only the part of the box on the map", () => {
+    const { editor } = bar();
+    const snapshot = readTerrain(editor, circleAround(2, 50, 5000));
+    expect(snapshot).toMatchObject({ x: 0, y: 0, width: W, height: H });
+    expect(snapshot.terrain).toHaveLength(W * H);
+    expect(readTerrain(editor, circleAround(-20, 50, 5)).terrain).toHaveLength(
+      0,
+    );
+  });
+
   it("loses what turns past the map's edge, and brings in water", () => {
     // Its centre at x = 2: three of its columns are past the edge.
     const doc = newScenarioDocument("Turn", W, H);
