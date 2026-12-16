@@ -774,6 +774,7 @@ function createDummyUnitState(
     targetTile: null,
     troops: 10,
     missileTimerQueue: [],
+    lastDeparture: 0,
     level: 1,
     veterancy: 0,
     hasTrainStation: false,

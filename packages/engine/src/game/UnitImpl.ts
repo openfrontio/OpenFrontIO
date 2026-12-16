@@ -199,6 +199,8 @@ export class UnitImpl implements Unit {
       targetUnitId: this._targetUnit?.id() ?? undefined,
       targetTile: this.targetTile() ?? undefined,
       missileTimerQueue: this._missileTimerQueue,
+      lastDeparture:
+        this._type === UnitType.MissileSilo ? this._lastDeparture : undefined,
       level: this.level(),
       hasTrainStation: this._hasTrainStation,
       trainType: this._trainType,

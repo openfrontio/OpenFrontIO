@@ -4,6 +4,10 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameUpdateType,
+  UnitUpdate,
+} from "@openfront/engine-api/game/GameUpdates";
 import { MissileSiloExecution } from "@openfront/engine/execution/MissileSiloExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
@@ -146,6 +150,23 @@ describe("Missile silo departures", () => {
     silo.decreaseLevel();
 
     expect(silo.lastDeparture()).toBe(start + 3);
+  });
+
+  test("the client is sent the schedule, for its aiming preview", () => {
+    silo = buildSilo(3);
+    const start = game.ticks() + 1;
+    stepUntil(start - 1);
+    for (let i = 0; i < 3; i++) {
+      game.addExecution(new NukeExecution(UnitType.AtomBomb, attacker, target));
+    }
+    game.executeNextTick();
+    const updates = game.executeNextTick()[GameUpdateType.Unit] as UnitUpdate[];
+
+    const siloUpdates = updates.filter((u) => u.id === silo.id());
+    expect(siloUpdates[siloUpdates.length - 1].lastDeparture).toBe(start + 3);
+    expect(silo.lastDeparture()).toBe(start + 3);
+    const bomb = updates.find((u) => u.unitType === UnitType.AtomBomb);
+    expect(bomb?.lastDeparture).toBeUndefined();
   });
 
   test("the schedule survives a snapshot", async () => {

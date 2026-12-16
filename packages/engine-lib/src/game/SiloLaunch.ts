@@ -17,22 +17,6 @@ export function nextSiloDeparture(prevDeparture: Tick, launchTick: Tick): Tick {
   return Math.max(launchTick + 1, prevDeparture + 1);
 }
 
-/**
- * The departure schedule rebuilt from a cooldown queue, as if each entry were
- * a launch. Only right while no entry has reloaded: a reloaded entry drops
- * out of the queue, and the launches still waiting behind it would be
- * forgotten. The engine keeps the schedule on the silo instead
- * (`Unit.lastDeparture`); this rebuild gives the client's aiming preview,
- * which isn't sent the stored value, a close estimate.
- */
-export function siloLastDeparture(missileTimerQueue: readonly Tick[]): Tick {
-  let departure = 0;
-  for (const launchTick of missileTimerQueue) {
-    departure = nextSiloDeparture(departure, launchTick);
-  }
-  return departure;
-}
-
 export interface LaunchCandidate {
   tile: TileRef;
   /** Departure tick of the last nuke reserved on this silo (0 if none). */

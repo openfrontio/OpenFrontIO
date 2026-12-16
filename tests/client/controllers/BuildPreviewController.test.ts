@@ -693,7 +693,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
     // Silo 1: active, at tile 19 (x=19, y=0). Distance is 19 + 5 = 24.
@@ -701,7 +701,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 19,
     });
     // Silo 2: at tile 100 (dist 0), but in cooldown -> must be ignored!
@@ -709,7 +709,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => true,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 100,
     });
     // Silo 3: at tile 100 (dist 0), but inactive -> must be ignored!
@@ -717,7 +717,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => false,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 100,
     });
 
@@ -766,7 +766,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [0, 0, 0, 0, 0],
+      lastDeparture: () => 5,
       tile: () => 0,
     });
     // Silo 1 is idle, 24 tiles away.
@@ -774,7 +774,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 19,
     });
 
@@ -819,7 +819,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -868,7 +868,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -907,7 +907,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -941,7 +941,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -990,7 +990,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -1021,7 +1021,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -1057,7 +1057,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
-      missileTimerQueue: () => [],
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -1816,7 +1816,7 @@ describe("BuildPreviewController touch preview", () => {
           isActive: () => true,
           isInCooldown: () => false,
           isUnderConstruction: () => false,
-          missileTimerQueue: () => [],
+          lastDeparture: () => 0,
           tile: () => 101,
         },
       ],
