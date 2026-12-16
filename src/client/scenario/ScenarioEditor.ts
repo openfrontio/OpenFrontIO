@@ -128,8 +128,9 @@ import {
 import {
   clipRect,
   copySelection,
-  inRect,
+  inShape,
   rectBetween,
+  type SelectionShape,
   type TileRect,
 } from "./SelectionCopy";
 import {
@@ -351,6 +352,9 @@ export class ScenarioEditor extends LitElement {
   @state() private toolOptionsOpen = true;
   @state() private terrainKind: TerrainKind = "land";
   @state() private elevation = 0;
+  /** The select tool's shape, and whether a drag moves or copies. */
+  @state() private selectShape: SelectionShape = "rectangle";
+  @state() private selectMove = false;
   /** In tiles; 0 paints one tile. */
   @state() private brushRadius = 2;
   @state() private unitType: UnitPick = UnitType.City;
@@ -1542,7 +1546,7 @@ export class ScenarioEditor extends LitElement {
       this.tool === "select" &&
       this.selection !== null &&
       tile !== null &&
-      inRect(this.selection, tile.x, tile.y)
+      inShape(this.selection, this.selectShape, tile.x, tile.y)
         ? "move"
         : "";
     const g = this.gestures;
@@ -1619,7 +1623,9 @@ export class ScenarioEditor extends LitElement {
     const selection = this.selection;
     this.selectDrag = {
       pointerId,
-      move: selection !== null && inRect(selection, tile.x, tile.y),
+      move:
+        selection !== null &&
+        inShape(selection, this.selectShape, tile.x, tile.y),
       x,
       y,
       startX: x,
@@ -1670,7 +1676,10 @@ export class ScenarioEditor extends LitElement {
     this.requestUpdate();
   }
 
-  /** Copies the selection's terrain, and moves the selection onto the copy. */
+  /**
+   * Copies or moves the selection's terrain, and moves the selection onto
+   * the copy.
+   */
   private copySelected(dx: number, dy: number): void {
     const editor = this.editor;
     const selection = this.selection;
@@ -1685,7 +1694,8 @@ export class ScenarioEditor extends LitElement {
     }
     this.endStroke();
     this.settingsRemoved = null;
-    if (copySelection(editor, selection, dx, dy)) this.saveDraft();
+    const options = { shape: this.selectShape, move: this.selectMove };
+    if (copySelection(editor, selection, dx, dy, options)) this.saveDraft();
     this.selection = clipRect(
       { ...selection, x: selection.x + dx, y: selection.y + dy },
       editor.doc.width,
@@ -1858,6 +1868,7 @@ export class ScenarioEditor extends LitElement {
     el.style.top = `${(box.y - camera.y) * camera.zoom + h / 2}px`;
     el.style.width = `${box.width * camera.zoom}px`;
     el.style.height = `${box.height * camera.zoom}px`;
+    el.style.borderRadius = this.selectShape === "oval" ? "50%" : "";
   }
 
   /**
@@ -2730,8 +2741,6 @@ export class ScenarioEditor extends LitElement {
         ${redo ? REDO_ICON : UNDO_ICON}<span class="sr-only">${name}</span>
       </button>`;
     };
-    const kind = (k: TerrainKind, label: string) =>
-      choice(k, this.terrainKind, label, () => (this.terrainKind = k));
     return html`
       <!-- Inert while a test play starts, whose export reads the document:
            applyEdit ignores edits then, and an input mustn't show one. -->
@@ -2752,7 +2761,7 @@ export class ScenarioEditor extends LitElement {
                 <h2 class="font-semibold">
                   ${translateText(TOOL_NAMES[this.tool])}
                 </h2>
-                ${this.renderToolOptions(kind)}
+                ${this.renderToolOptions(choice)}
               </div>`
             : nothing
         }
@@ -2761,7 +2770,16 @@ export class ScenarioEditor extends LitElement {
   }
 
   /** The picked tool's options. */
-  private renderToolOptions(kind: (k: TerrainKind, label: string) => unknown) {
+  private renderToolOptions(
+    choice: <T>(
+      value: T,
+      current: T,
+      label: string,
+      pick: () => void,
+    ) => unknown,
+  ) {
+    const kind = (k: TerrainKind, label: string) =>
+      choice(k, this.terrainKind, label, () => (this.terrainKind = k));
     switch (this.tool) {
       case "terrain":
         return html`
@@ -2792,9 +2810,19 @@ export class ScenarioEditor extends LitElement {
           ${this.renderBrushSize()}
         `;
       case "select":
-        return html`<p class="text-zinc-300">
-          ${translateText("scenario_editor.select_hint")}
-        </p>`;
+        return html`
+          <div class="flex gap-1">
+            ${choice("rectangle", this.selectShape, "scenario_editor.select_rectangle", () => (this.selectShape = "rectangle"))}
+            ${choice("oval", this.selectShape, "scenario_editor.select_oval", () => (this.selectShape = "oval"))}
+          </div>
+          <div class="flex gap-1">
+            ${choice(true, this.selectMove, "scenario_editor.select_move", () => (this.selectMove = true))}
+            ${choice(false, this.selectMove, "scenario_editor.select_copy", () => (this.selectMove = false))}
+          </div>
+          <p class="text-zinc-300">
+            ${translateText(this.selectMove ? "scenario_editor.select_hint_move" : "scenario_editor.select_hint")}
+          </p>
+        `;
       case "spawn":
         return this.renderMapNations();
       case "territory":
