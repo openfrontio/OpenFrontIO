@@ -239,15 +239,50 @@ describe("the scenario editor's tabs", () => {
       el.querySelector('[data-tab="terrain"]')!.getAttribute("aria-selected"),
     ).toBe("true");
     expect(tools(el)).toEqual([
-      "scenario_editor.tool_terrain",
+      "scenario_editor.tool_brush",
       "scenario_editor.tool_select",
       "scenario_editor.tool_nations",
     ]);
-    expect(pressed(el)).toBe("scenario_editor.tool_terrain");
-    expect(button(el, "scenario_editor.resize")).toBeDefined();
+    expect(pressed(el)).toBe("scenario_editor.tool_brush");
     expect(button(el, "scenario_editor.settings")).toBeUndefined();
     // The territory brush's eraser is a scenario thing.
     expect(button(el, "scenario_editor.nobody")).toBeUndefined();
+    // The map's size is the Terrain tab's settings.
+    expect(button(el, "scenario_editor.resize")).toBeUndefined();
+    await click(el, button(el, "scenario_editor.map_size"));
+    expect(button(el, "scenario_editor.resize")).toBeDefined();
+    await tab(el, "scenario");
+    expect(button(el, "scenario_editor.resize")).toBeUndefined();
+  });
+
+  it("picks a tool by its key, and hides its options when picked again", async () => {
+    const el = await open();
+    const key = async (k: string) => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: k }));
+      await el.updateComplete;
+    };
+    expect(button(el, "scenario_editor.water")).toBeDefined();
+    await key("m");
+    expect(pressed(el)).toBe("scenario_editor.tool_select");
+    expect(text(el)).toContain("scenario_editor.select_hint");
+    await key("N");
+    expect(pressed(el)).toBe("scenario_editor.tool_nations");
+    // Units is the Scenario tab's.
+    await key("u");
+    expect(pressed(el)).toBe("scenario_editor.tool_nations");
+    await key("b");
+    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+
+    await click(el, button(el, "scenario_editor.tool_brush"));
+    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(button(el, "scenario_editor.water")).toBeUndefined();
+    await key("b");
+    expect(button(el, "scenario_editor.water")).toBeDefined();
+
+    await tab(el, "scenario");
+    await key("u");
+    expect(pressed(el)).toBe("scenario_editor.tool_units");
+    expect(text(el)).toContain("scenario_editor.unit_type");
   });
 
   it("shows the Scenario tab's tools and settings, and no map size", async () => {
@@ -257,7 +292,7 @@ describe("the scenario editor's tabs", () => {
       "scenario_editor.tool_nations",
       "scenario_editor.tool_units",
     ]);
-    expect(button(el, "scenario_editor.resize")).toBeUndefined();
+    expect(button(el, "scenario_editor.map_size")).toBeUndefined();
     expect(button(el, "scenario_editor.settings")).toBeDefined();
     expect(button(el, "scenario_editor.nobody")).toBeDefined();
     // Play and Publish are on both.
@@ -556,13 +591,13 @@ describe("the scenario editor's tabs", () => {
 
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
-    expect(pressed(el)).toBe("scenario_editor.tool_terrain");
+    expect(pressed(el)).toBe("scenario_editor.tool_brush");
     await tab(el, "scenario");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
 
     await click(el, button(el, "scenario_editor.tool_units"));
     await tab(el, "terrain");
-    expect(pressed(el)).toBe("scenario_editor.tool_terrain");
+    expect(pressed(el)).toBe("scenario_editor.tool_brush");
 
     expect(toolOnTab("spawn", "terrain")).toBe("spawn");
     expect(toolOnTab("spawn", "scenario")).toBe("territory");
@@ -822,6 +857,34 @@ describe("the scenario editor's tabs", () => {
     expect(end).toHaveBeenCalledOnce();
     expect(editor.stroke).toBeNull();
     expect(editor.pendingClick).toBeNull();
+  });
+
+  it("ends a stroke and forgets a press when a key picks another tool", async () => {
+    const el = await open();
+    const editor = el as unknown as {
+      stroke: { brush: { end(): boolean } } | null;
+      pendingClick: { pointerId: number; x: number; y: number } | null;
+    };
+    const end = vi.fn(() => false);
+    editor.stroke = { brush: { end } };
+    editor.pendingClick = { pointerId: 1, x: 10, y: 10 };
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m" }));
+    await el.updateComplete;
+    expect(pressed(el)).toBe("scenario_editor.tool_select");
+    expect(end).toHaveBeenCalledOnce();
+    expect(editor.stroke).toBeNull();
+    expect(editor.pendingClick).toBeNull();
+  });
+
+  it("toggles the options once while a tool's key is held", async () => {
+    const el = await open();
+    const key = async (repeat: boolean) => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", repeat }));
+      await el.updateComplete;
+    };
+    await key(false);
+    await key(true);
+    expect(button(el, "scenario_editor.water")).toBeUndefined();
   });
 });
 

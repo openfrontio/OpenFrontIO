@@ -290,14 +290,19 @@ back the API's name if a save was refused for a rename, and undo stops
 renaming; other edits stay, and undo still takes them back.
 
 The editor has two tabs over the same view and engine, split by what a
-published map keeps (see "Maps"); switching throws nothing away. One panel,
-top right, holds the tab's tools as tabs of its own, with undo and redo. A
+published map keeps (see "Maps"); switching throws nothing away. A column
+of icons, top left, holds the tab's tools, with undo and redo below them.
+Each tool has a key (Brush B, Select M, Nations N, Units U), shown in its
+tooltip. The picked tool's options open in a panel beside the column;
+picking the picked tool again hides them. A new tool is one more icon and
+one more case in that panel. A
 tool the new tab doesn't have falls back to its first, except that Nations
 stays Nations. The right and middle buttons, and two fingers, move the camera
 with any tool, and a drag with the units tool or on the Terrain tab's
 Nations moves it too.
 
-- **Terrain**: the terrain brush, with the map's width and height, Select
+- **Terrain**: the Brush, which paints water, land at the picked elevation
+  or impassable terrain, Select
   (see "Select and copy"), and Nations, which lists the map's nations (`mapNations`) and edits the picked
   one's name and flag or removes it. Add nation adds one named "Nation n"
   with no flag and no spawn, and picks it. The picked one's Set spawn
@@ -307,7 +312,8 @@ Nations moves it too.
   name, the picked one highlighted, and a click on a marker picks it.
   Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
-  like the published map.
+  like the published map. The bar's Map size button sets the map's width
+  and height.
 - **Scenario**: Nations and the units tool. Nations lists the scenario's
   nations and edits their name, flag, team, troops, gold, playable and
   allies; the
