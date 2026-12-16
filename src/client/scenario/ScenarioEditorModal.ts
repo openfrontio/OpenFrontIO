@@ -7,6 +7,7 @@ import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
 import { modalHeader } from "../components/ui/ModalHeader";
 import { showInGameAlert, showInGameConfirm } from "../InGameModal";
+import { markFeatureSeen } from "../NewFeatures";
 import {
   loadCachedManifest,
   terrainMapFileLoader,
@@ -112,6 +113,7 @@ export class ScenarioEditorModal extends BaseModal {
   private listing = 0;
 
   protected onOpen(): void {
+    markFeatureSeen("scenario-editor");
     this.leaving = false;
     this.createError = "";
     void this.listDrafts();

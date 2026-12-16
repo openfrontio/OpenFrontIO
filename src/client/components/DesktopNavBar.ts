@@ -1,13 +1,16 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
+import { featureSeen } from "../NewFeatures";
 import "./NavAccountMenu";
 import { NavNotificationsController } from "./NavNotificationsController";
+import { FeatureSeenController, newBadge } from "./NewBadge";
 import "./NavUtilityIcons";
 
 @customElement("desktop-nav-bar")
 export class DesktopNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
+  protected featureSeenController = new FeatureSeenController(this);
 
   createRenderRoot() {
     return this;
@@ -116,6 +119,18 @@ export class DesktopNavBar extends LitElement {
           data-page="page-clan"
           data-i18n="main.clans"
         ></button>
+        <div class="relative no-game-portal">
+          <button
+            class="nav-menu-item text-white/70 hover:text-malibu-blue font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue"
+            data-page="page-scenarios"
+            data-i18n="main.scenarios"
+          ></button>
+          ${
+            featureSeen("scenarios")
+              ? ""
+              : newBadge("absolute -top-3.5 -right-6")
+          }
+        </div>
         <!-- Utility cluster: bell, help, settings and the profile control are
              account/notification/utility affordances rather than page links,
              so they sit tight together behind a divider instead of in the nav

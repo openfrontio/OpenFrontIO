@@ -598,6 +598,24 @@ unit-display .tutorial-highlight::after {
   }
 }
 
+/* The red "New" badge on a feature not tried yet: it flashes between
+   bright and glowing and dimmed, once a second. */
+.new-badge-flash {
+  animation: newBadgeFlash 1s ease-in-out infinite;
+}
+
+@keyframes newBadgeFlash {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 8px rgb(239 68 68);
+  }
+  50% {
+    opacity: 0.4;
+    box-shadow: none;
+  }
+}
+
 /* Reduce motion: the tutorial's ring and the troop-bar alert hold steady and
    the arrow stays put. */
 :where(:root.reduce-motion) .troop-bar-alert {
@@ -614,6 +632,10 @@ unit-display .tutorial-highlight::after {
 }
 
 :where(:root.reduce-motion) unit-display .tutorial-highlight::after {
+  animation: none;
+}
+
+:where(:root.reduce-motion) .new-badge-flash {
   animation: none;
 }
 
