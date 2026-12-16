@@ -42,12 +42,11 @@ import {
   type ScenarioWarship,
   ScenarioWarshipSchema,
   scenarioTeams,
+  terrainKind,
   smallestTeam,
   structureAt,
   warshipAt,
   warshipsAllowed,
-  WATER,
-  IMPASSABLE,
 } from "./ScenarioDocument";
 import { type SendCommand, sendTerrain } from "./ScenarioReplay";
 
@@ -509,7 +508,7 @@ export class DocumentEditor {
         const before = new Map<number, number[]>();
         const kindChanged = new Set<number>();
         for (const [t, value] of terrain) {
-          if (kind(doc.terrain[t]) === kind(value)) continue;
+          if (terrainKind(doc.terrain[t]) === terrainKind(value)) continue;
           kindChanged.add(t);
           const owner = doc.owners[t];
           if (owner === 0) continue;
@@ -630,9 +629,4 @@ function mapNationIndex(doc: ScenarioDocument, id: string): number {
   const index = doc.mapNations.findIndex((n) => n.id === id);
   if (index === -1) throw new Error(`no map nation ${id}`);
   return index;
-}
-
-function kind(b: number): "water" | "land" | "impassable" {
-  if (b === WATER) return "water";
-  return b === IMPASSABLE ? "impassable" : "land";
 }

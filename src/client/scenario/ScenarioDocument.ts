@@ -59,6 +59,13 @@ export function isAuthoredTerrain(b: number): boolean {
   return Number.isInteger(b) && (b === WATER || (b >= 0x80 && b <= IMPASSABLE));
 }
 
+export type TerrainKind = "water" | "land" | "impassable";
+
+export function terrainKind(b: number): TerrainKind {
+  if (b === WATER) return "water";
+  return b === IMPASSABLE ? "impassable" : "land";
+}
+
 /** Land a nation can own: not water and not impassable. */
 export function isOwnable(b: number): boolean {
   return b !== WATER && b !== IMPASSABLE;
