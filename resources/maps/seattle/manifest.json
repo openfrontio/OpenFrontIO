@@ -1,0 +1,333 @@
+{
+  "categories": ["north_america"],
+  "id": "Seattle",
+  "layers": [
+    {
+      "alpha": 0.85,
+      "id": "seattleland",
+      "placement": "land"
+    },
+    {
+      "alpha": 0.7,
+      "id": "seattlewater",
+      "placement": "water"
+    }
+  ],
+  "map": {
+    "height": 1604,
+    "num_land_tiles": 2409268,
+    "width": 2000
+  },
+  "map16x": {
+    "height": 401,
+    "num_land_tiles": 147872,
+    "width": 500
+  },
+  "map4x": {
+    "height": 802,
+    "num_land_tiles": 598713,
+    "width": 1000
+  },
+  "name": "Seattle",
+  "nations": [
+    {
+      "coordinates": [986, 854],
+      "flag": "Washington",
+      "name": "Seattle"
+    },
+    {
+      "coordinates": [1372, 824],
+      "flag": "Cascadia",
+      "name": "Bellevue"
+    },
+    {
+      "coordinates": [1332, 575],
+      "flag": "Cascadia",
+      "name": "Kirkland"
+    },
+    {
+      "coordinates": [1557, 603],
+      "flag": "Cascadia",
+      "name": "Redmond"
+    },
+    {
+      "coordinates": [1342, 1363],
+      "flag": "Washington",
+      "name": "Renton"
+    },
+    {
+      "coordinates": [1336, 231],
+      "flag": "Cascadia",
+      "name": "Bothell"
+    },
+    {
+      "coordinates": [1774, 1143],
+      "flag": "Cascadia",
+      "name": "Issaquah"
+    },
+    {
+      "coordinates": [1779, 875],
+      "flag": "Cascadia",
+      "name": "Sammamish"
+    },
+    {
+      "coordinates": [1276, 975],
+      "flag": "Washington",
+      "name": "Mercer Island"
+    },
+    {
+      "coordinates": [962, 254],
+      "flag": "Washington",
+      "name": "Shoreline"
+    },
+    {
+      "coordinates": [871, 37],
+      "flag": "Washington",
+      "name": "Edmonds"
+    },
+    {
+      "coordinates": [1217, 241],
+      "flag": "Washington",
+      "name": "Kenmore"
+    },
+    {
+      "coordinates": [1462, 262],
+      "flag": "Cascadia",
+      "name": "Woodinville"
+    },
+    {
+      "coordinates": [949, 1403],
+      "flag": "Washington",
+      "name": "Burien"
+    },
+    {
+      "coordinates": [1126, 1504],
+      "flag": "Washington",
+      "name": "SeaTac"
+    },
+    {
+      "coordinates": [1200, 1432],
+      "flag": "Washington",
+      "name": "Tukwila"
+    },
+    {
+      "coordinates": [483, 777],
+      "flag": "Washington",
+      "name": "Bainbridge Island"
+    },
+    {
+      "coordinates": [140, 994],
+      "flag": "Washington",
+      "name": "Bremerton"
+    },
+    {
+      "coordinates": [164, 324],
+      "flag": "Washington",
+      "name": "Poulsbo"
+    },
+    {
+      "coordinates": [166, 1156],
+      "flag": "Washington",
+      "name": "Port Orchard"
+    },
+    {
+      "coordinates": [646, 1491],
+      "flag": "Washington",
+      "name": "Vashon"
+    },
+    {
+      "coordinates": [543, 85],
+      "flag": "Washington",
+      "name": "Kingston"
+    },
+    {
+      "coordinates": [1469, 1124],
+      "flag": "Cascadia",
+      "name": "Newcastle"
+    },
+    {
+      "coordinates": [1279, 799],
+      "flag": "Cascadia",
+      "name": "Medina"
+    },
+    {
+      "coordinates": [1930, 311],
+      "flag": "Cascadia",
+      "name": "Duvall"
+    },
+    {
+      "coordinates": [1063, 116],
+      "flag": "Washington",
+      "name": "Mountlake Terrace"
+    },
+    {
+      "coordinates": [1132, 253],
+      "flag": "Washington",
+      "name": "Lake Forest Park"
+    },
+    {
+      "coordinates": [930, 1217],
+      "flag": "Washington",
+      "name": "White Center"
+    },
+    {
+      "coordinates": [974, 1543],
+      "flag": "Washington",
+      "name": "Normandy Park"
+    },
+    {
+      "coordinates": [1678, 321],
+      "flag": "Cascadia",
+      "name": "Cottage Lake"
+    },
+    {
+      "coordinates": [1816, 564],
+      "flag": "Cascadia",
+      "name": "Union Hill"
+    },
+    {
+      "coordinates": [1479, 1496],
+      "flag": "Washington",
+      "name": "Fairwood"
+    },
+    {
+      "coordinates": [397, 360],
+      "flag": "Washington",
+      "name": "Suquamish"
+    },
+    {
+      "coordinates": [405, 1073],
+      "flag": "Washington",
+      "name": "Manchester"
+    },
+    {
+      "coordinates": [432, 1235],
+      "flag": "Washington",
+      "name": "Southworth"
+    },
+    {
+      "coordinates": [263, 1170],
+      "flag": "Washington",
+      "name": "Parkwood"
+    },
+    {
+      "coordinates": [1150, 142],
+      "flag": "Washington",
+      "name": "Brier"
+    },
+    {
+      "coordinates": [1582, 59],
+      "flag": "Washington",
+      "name": "Maltby"
+    },
+    {
+      "coordinates": [848, 575],
+      "flag": "Washington",
+      "name": "Ballard"
+    },
+    {
+      "coordinates": [847, 998],
+      "flag": "Washington",
+      "name": "West Seattle"
+    },
+    {
+      "coordinates": [1045, 636],
+      "flag": "Washington",
+      "name": "University District"
+    },
+    {
+      "coordinates": [1105, 1072],
+      "flag": "Washington",
+      "name": "Rainier Valley"
+    },
+    {
+      "coordinates": [1018, 442],
+      "flag": "Washington",
+      "name": "Northgate"
+    },
+    {
+      "coordinates": [1031, 786],
+      "flag": "Washington",
+      "name": "Capitol Hill"
+    },
+    {
+      "coordinates": [1322, 464],
+      "flag": "Cascadia",
+      "name": "Juanita"
+    },
+    {
+      "coordinates": [1513, 978],
+      "flag": "Cascadia",
+      "name": "Eastgate"
+    },
+    {
+      "coordinates": [1876, 996],
+      "flag": "Cascadia",
+      "name": "Klahanie"
+    },
+    {
+      "coordinates": [132, 835],
+      "flag": "Washington",
+      "name": "Tracyton"
+    },
+    {
+      "coordinates": [1649, 1354],
+      "flag": "Washington",
+      "name": "East Renton Highlands"
+    },
+    {
+      "coordinates": [479, 274],
+      "flag": "Washington",
+      "name": "Indianola"
+    },
+    {
+      "coordinates": [1763, 153],
+      "flag": "Washington",
+      "name": "Echo Lake"
+    }
+  ],
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "height": 1604,
+        "width": 1186,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "height": 1604,
+        "width": 754,
+        "x": 1246,
+        "y": 0
+      }
+    ],
+    "4": [
+      {
+        "height": 792,
+        "width": 1186,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "height": 792,
+        "width": 754,
+        "x": 1246,
+        "y": 0
+      },
+      {
+        "height": 752,
+        "width": 1186,
+        "x": 0,
+        "y": 852
+      },
+      {
+        "height": 752,
+        "width": 754,
+        "x": 1246,
+        "y": 852
+      }
+    ]
+  },
+  "themes": ["north_america", "western"],
+  "translation_key": "map.seattle"
+}

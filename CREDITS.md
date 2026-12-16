@@ -178,6 +178,14 @@ Public Domain
 
 1683 borders approximated from modern provinces.
 
+### Seattle Map
+
+Coastline, lakes, waterways, bridges, streets, parks and cities: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)  
+Licensed under ODbL
+
+Elevation: Copernicus GLO-30 Digital Elevation Model distributed by [OpenTopography](https://opentopography.org/).  
+© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. [Terms of Use](https://opentopography.org/usageterms)
+
 ## FFA Rating
 
 ### OFstats
