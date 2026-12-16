@@ -1,16 +1,19 @@
 /**
  * The select tool (docs/ScenarioEditor.md, "Select and copy"): a box of
- * tiles, or the oval in it, and copying or moving its terrain elsewhere, as
- * one undo step.
+ * tiles, the oval in it or a circle, copying or moving its terrain
+ * elsewhere, and turning a circle's, each as one undo step.
  */
 
 import type { DocumentEditor } from "./DocumentEditor";
 import { WATER } from "./ScenarioDocument";
 
-/** All of the box, or the oval that fits in it. */
-export type SelectionShape = "rectangle" | "oval";
+/**
+ * All of the box, or the oval that fits in it. A circle is an oval in a
+ * square box with a centre tile (circleAround), which can turn.
+ */
+export type SelectionShape = "rectangle" | "oval" | "circle";
 
-/** A box of whole tiles on the map. */
+/** A box of whole tiles. */
 export interface TileRect {
   x: number;
   y: number;
@@ -42,6 +45,19 @@ export function rectBetween(
   );
 }
 
+/**
+ * The circle centred on tile (cx, cy) reaching the tile `radius` away,
+ * unclipped, so it keeps its shape past the map's edge.
+ */
+export function circleAround(cx: number, cy: number, radius: number): TileRect {
+  return {
+    x: cx - radius,
+    y: cy - radius,
+    width: 2 * radius + 1,
+    height: 2 * radius + 1,
+  };
+}
+
 /** The part of the box on a `width` x `height` map, or null if none is. */
 export function clipRect(
   r: TileRect,
@@ -61,8 +77,8 @@ export function inRect(r: TileRect, x: number, y: number): boolean {
 }
 
 /**
- * Whether tile (x, y) is in the shape: in the box, and for an oval, its
- * centre in the oval that fits the box.
+ * Whether tile (x, y) is in the shape: in the box, and for an oval or a
+ * circle, its centre in the oval that fits the box.
  */
 export function inShape(
   r: TileRect,
@@ -136,4 +152,100 @@ export function copySelection(
   editor.apply({ type: "set_terrain", tiles, terrain });
   editor.commit();
   return true;
+}
+
+/** The terrain of a box of tiles, row by row: what turnCircle turns. */
+export interface TerrainSnapshot extends TileRect {
+  terrain: Uint8Array;
+}
+
+/** The terrain under the part of the box on the map. */
+export function readTerrain(
+  editor: DocumentEditor,
+  box: TileRect,
+): TerrainSnapshot {
+  const { width: w, height: h, terrain } = editor.doc;
+  const on = clipRect(box, w, h) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const out = new Uint8Array(on.width * on.height);
+  for (let y = 0; y < on.height; y++) {
+    const from = (on.y + y) * w + on.x;
+    out.set(terrain.subarray(from, from + on.width), y * on.width);
+  }
+  return { ...on, terrain: out };
+}
+
+/**
+ * Sets the circle in `box` (from circleAround) to `base` (readTerrain of
+ * the box) turned `degrees` clockwise about its centre tile. Each tile
+ * takes the nearest tile in the circle to where it turned from, so quarter
+ * turns are exact. What
+ * turns past the map's edge is lost, and what turns in from past it is
+ * water. Applies one edit without ending the step, so a drag can turn it
+ * again from the same `base`. Returns whether anything changed.
+ */
+export function turnCircle(
+  editor: DocumentEditor,
+  box: TileRect,
+  base: TerrainSnapshot,
+  degrees: number,
+): boolean {
+  const doc = editor.doc;
+  const w = doc.width;
+  const on = clipRect(box, w, doc.height);
+  if (on === null) return false;
+  const r = (box.width - 1) / 2;
+  const cx = box.x + r;
+  const cy = box.y + r;
+  const angle = (degrees * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const tiles: number[] = [];
+  const terrain: number[] = [];
+  for (let y = on.y; y < on.y + on.height; y++) {
+    for (let x = on.x; x < on.x + on.width; x++) {
+      if (!inShape(box, "circle", x, y)) continue;
+      // Where this tile turned from: the inverse turn.
+      const fx = x - cx;
+      const fy = y - cy;
+      const tx = fx * cos + fy * sin;
+      const ty = fy * cos - fx * sin;
+      let sx = cx + Math.round(tx);
+      let sy = cy + Math.round(ty);
+      // Rounding can step just outside the circle: the nearest of the
+      // tiles around the point that's in it. Rounding toward the centre is.
+      if (!inShape(box, "circle", sx, sy)) {
+        let best = Infinity;
+        for (const ox of [Math.floor(tx), Math.ceil(tx)]) {
+          for (const oy of [Math.floor(ty), Math.ceil(ty)]) {
+            const d = (ox - tx) * (ox - tx) + (oy - ty) * (oy - ty);
+            if (d < best && inShape(box, "circle", cx + ox, cy + oy)) {
+              best = d;
+              sx = cx + ox;
+              sy = cy + oy;
+            }
+          }
+        }
+      }
+      // Past the map's edge, water.
+      const value = inRect(base, sx, sy)
+        ? base.terrain[(sy - base.y) * base.width + (sx - base.x)]
+        : WATER;
+      if (value === doc.terrain[y * w + x]) continue;
+      tiles.push(y * w + x);
+      terrain.push(value);
+    }
+  }
+  if (tiles.length === 0) return false;
+  editor.apply({ type: "set_terrain", tiles, terrain });
+  return true;
+}
+
+/** How near, in degrees, a turn snaps to a quarter turn. */
+const SNAP_DEGREES = 5;
+
+/** A turn in whole degrees from 0 to 359, near a quarter turn snapped to it. */
+export function snapTurn(degrees: number): number {
+  const d = ((Math.round(degrees) % 360) + 360) % 360;
+  const quarter = Math.round(d / 90) * 90;
+  return Math.abs(d - quarter) <= SNAP_DEGREES ? quarter % 360 : d;
 }
