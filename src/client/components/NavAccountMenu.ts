@@ -23,7 +23,11 @@ import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
 } from "../ProvisionalProgress";
-import { canOpenScenarioEditor } from "../scenario/ScenarioEditorRoute";
+import {
+  canOpenScenarioEditor,
+  SCENARIO_EDITOR_SEEN,
+  scenarioEditorSeen,
+} from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
@@ -69,6 +73,8 @@ type MenuItem = {
   danger?: boolean;
   // Gold text: something waiting on the player (Prestige).
   highlight?: boolean;
+  // A "!" after the label: a feature the player hasn't tried yet.
+  isNew?: boolean;
 };
 
 /**
@@ -104,6 +110,9 @@ export class NavAccountMenu extends LitElement {
   @state() private provisional = false;
   // Bumped when the pending XP changes, so the progress is read again.
   @state() private provisionalRev = 0;
+  // Whether the scenario editor has been opened on this device; until then
+  // the trigger and its menu entry carry a "!".
+  @state() private editorSeen = scenarioEditorSeen();
   // While catching up: the fill's width in place of the progress's (100 to
   // finish the old level, 0 to start the new one), and its transition.
   @state() private barOverride: number | null = null;
@@ -133,6 +142,7 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
+    document.addEventListener(SCENARIO_EDITOR_SEEN, this.handleEditorSeen);
     document.addEventListener("click", this.handleDocumentClick);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("showPage", this.closeMenu);
@@ -163,6 +173,7 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
+    document.removeEventListener(SCENARIO_EDITOR_SEEN, this.handleEditorSeen);
     document.removeEventListener("click", this.handleDocumentClick);
     window.removeEventListener("keydown", this.handleKeyDown);
     window.removeEventListener("showPage", this.closeMenu);
@@ -304,6 +315,10 @@ export class NavAccountMenu extends LitElement {
 
   private handleProvisionalChanged = () => {
     this.provisionalRev++;
+  };
+
+  private handleEditorSeen = () => {
+    this.editorSeen = true;
   };
 
   private handleUserMeResponse = (
@@ -452,6 +467,7 @@ export class NavAccountMenu extends LitElement {
         labelKey: "nav_account_menu.scenario_editor",
         icon: iconMap,
         onSelect: () => this.openModal("scenario-editor"),
+        isNew: !this.editorSeen,
       });
     }
 
@@ -583,6 +599,7 @@ export class NavAccountMenu extends LitElement {
               <span class="min-w-0 break-words"
                 >${translateText(item.labelKey)}</span
               >
+              ${item.isNew ? newMark("ml-auto") : nothing}
             </button>
           `,
         )}
@@ -649,9 +666,19 @@ export class NavAccountMenu extends LitElement {
     return view !== null && !view.provisional && view.progress.canPrestige;
   }
 
-  // A gold dot on the trigger while Prestige waits in the menu.
+  /** Offered the scenario editor, and it hasn't been opened here yet. */
+  private editorIsNew(): boolean {
+    return !this.editorSeen && canOpenScenarioEditor(this.userMeResponse);
+  }
+
+  // A gold dot on the trigger while Prestige waits in the menu; otherwise a
+  // "!" while the scenario editor does.
   private renderPrestigeDot(): TemplateResult | typeof nothing {
-    if (!this.canPrestige()) return nothing;
+    if (!this.canPrestige()) {
+      return this.editorIsNew()
+        ? newMark("absolute -top-1 -right-1 z-10 ring-2 ring-zinc-900")
+        : nothing;
+    }
     return html`<span
       data-account-prestige-dot
       class="pointer-events-none absolute -top-0.5 -right-0.5 z-10 h-2 w-2 rounded-full bg-yellow-400 ring-2 ring-zinc-900"
@@ -669,6 +696,13 @@ export class NavAccountMenu extends LitElement {
   // The trigger's accessible name. Its aria-label would otherwise hide the
   // level badge inside it from screen readers, so the level is in it too.
   private triggerLabel(): string {
+    const label = this.levelLabel();
+    return this.editorIsNew()
+      ? `${label} · ${translateText("nav_account_menu.scenario_editor_new")}`
+      : label;
+  }
+
+  private levelLabel(): string {
     const view = this.progressView();
     if (view === null) return translateText("main.account");
     const { progress } = view;
@@ -1076,3 +1110,14 @@ const iconLogOut = html`<svg
   <polyline points="16 17 21 12 16 7" />
   <line x1="21" y1="12" x2="9" y2="12" />
 </svg>`;
+
+// The "!" on a feature the player hasn't tried yet. Decorative: the trigger's
+// label says it in words, and the menu entry's label names the feature.
+function newMark(position: string): TemplateResult {
+  return html`<span
+    data-new-mark
+    class="pointer-events-none ${position} flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold leading-none text-white"
+    aria-hidden="true"
+    >!</span
+  >`;
+}

@@ -28,7 +28,10 @@ import {
   ScenarioDocumentSchema,
 } from "./ScenarioDocument";
 import { type DraftInfo, scenarioDrafts } from "./ScenarioDrafts";
-import { scenarioEditorHash } from "./ScenarioEditorRoute";
+import {
+  markScenarioEditorSeen,
+  scenarioEditorHash,
+} from "./ScenarioEditorRoute";
 import {
   apiErrorText,
   DEFAULT_SIDE,
@@ -112,6 +115,7 @@ export class ScenarioEditorModal extends BaseModal {
   private listing = 0;
 
   protected onOpen(): void {
+    markScenarioEditorSeen();
     this.leaving = false;
     this.createError = "";
     void this.listDrafts();

@@ -60,6 +60,35 @@ export function canOpenScenarioEditor(userMe: UserMeResponse | false): boolean {
   return scenarioEditorAvailable() && canUseScenarioEditor(userMe);
 }
 
+/**
+ * Set once the editor has been opened on this device. Until then the
+ * account menu marks its trigger and the editor entry with a "!", so new
+ * players find it.
+ */
+const SCENARIO_EDITOR_SEEN_KEY = "scenario-editor-seen";
+
+/** Dispatched on document when the editor is opened for the first time. */
+export const SCENARIO_EDITOR_SEEN = "scenario-editor-seen";
+
+export function scenarioEditorSeen(): boolean {
+  try {
+    return localStorage.getItem(SCENARIO_EDITOR_SEEN_KEY) === "1";
+  } catch {
+    // Storage blocked: never nag about something we can't remember.
+    return true;
+  }
+}
+
+export function markScenarioEditorSeen(): void {
+  if (scenarioEditorSeen()) return;
+  try {
+    localStorage.setItem(SCENARIO_EDITOR_SEEN_KEY, "1");
+  } catch {
+    return;
+  }
+  document.dispatchEvent(new Event(SCENARIO_EDITOR_SEEN));
+}
+
 const HASH = "#scenario-editor";
 
 /** The draft to open (null for none), or null when the hash is not ours. */
