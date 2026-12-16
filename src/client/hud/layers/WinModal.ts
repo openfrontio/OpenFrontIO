@@ -100,6 +100,10 @@ import {
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
 import { requeueModeForRankedType } from "../../RequeueUrl";
+import {
+  rateableScenario,
+  type RateableScenario,
+} from "../../scenario/RateableScenario";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
@@ -158,6 +162,12 @@ function loadGameXpPanel(): void {
 // when the win screen finds the viewer has a rating to show.
 function loadFfaRatingPanel(): Promise<unknown> {
   return import("../../components/ffaRating/FfaRatingPanel");
+}
+
+// The vote panel is fetched only after a game on a published scenario or
+// map.
+function loadScenarioVotePanel(): Promise<unknown> {
+  return import("../../scenario/ScenarioVotePanel");
 }
 
 // The glyphs proprietary/fonts/OpenFront.ttf has. A title with any other
@@ -291,6 +301,10 @@ export class WinModal extends LitElement implements Controller {
   private ffaRating: FfaRatingGame | null = null;
   // Decided once per game.
   private ffaRatingChecked = false;
+  // The published scenario or map to rate; null shows no vote panel.
+  @state()
+  private scenarioVote: RateableScenario | null = null;
+  private scenarioVoteChecked = false;
   // Polling starts once, at the end of the game.
   private xpPolling = false;
   private xpAbort: AbortController | null = null;
@@ -403,6 +417,14 @@ export class WinModal extends LitElement implements Controller {
                     .gameId=${this.ffaRating.gameId}
                     .lobbyHumans=${this.ffaRating.lobbyHumans}
                   ></ffa-rating-panel>`
+            }
+            ${
+              this.scenarioVote === null
+                ? nothing
+                : html`<scenario-vote-panel
+                    class="mt-3 block"
+                    .scenario=${this.scenarioVote}
+                  ></scenario-vote-panel>`
             }
             ${this.innerHtml()}
           </div>
@@ -1710,6 +1732,7 @@ export class WinModal extends LitElement implements Controller {
       );
       this.eventBus.emit(new PlaySoundEffectEvent("defeat"));
       void this.updateXp(false);
+      void this.updateScenarioVote();
       void this.show();
     }
     const updates = this.game.updatesSinceLastTick();
@@ -1801,6 +1824,29 @@ export class WinModal extends LitElement implements Controller {
     if (winUpdates.length > 0) {
       void this.updateXp(true);
       void this.updateFfaRating();
+      void this.updateScenarioVote();
+    }
+  }
+
+  /**
+   * Asks the player to rate the published scenario or map they played on.
+   * The panel itself stays empty for a signed-out player or the author.
+   * Decided once per game, at its end or the player's death; spectators and
+   * replays aren't asked. Any failure shows nothing.
+   */
+  private async updateScenarioVote(): Promise<void> {
+    if (this.scenarioVoteChecked) return;
+    this.scenarioVoteChecked = true;
+    try {
+      const target = rateableScenario(
+        this.game.config().gameConfig(),
+        this.game.scenario(),
+      );
+      if (target === null || this.game.myPlayer() === null) return;
+      await loadScenarioVotePanel();
+      this.scenarioVote = target;
+    } catch (err) {
+      console.warn("WinModal: no scenario vote panel", err);
     }
   }
 
