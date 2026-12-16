@@ -201,9 +201,10 @@ Before gzip, each section is a frame: a little-endian u32 length, then the
 bytes (`ScenarioBundle.ts`). The header and the manifest are JSON. The header
 comes first in every format, so any build can read its `format` and refuse
 one it doesn't know. The thumbnail is drawn from the 4x map as the map
-generator draws a stock map's, except that impassable terrain is dark grey
-instead of transparent: on a stock map it is outside the map, on a scenario
-it is part of the design. Safari can't encode webp, so it can't export.
+generator draws a stock map's, except that water is opaque: impassable
+terrain stays transparent, so a wall the author drew shows as the gap the
+game draws instead of looking like water. Safari can't encode webp, so it
+can't export.
 The hash is SHA-256 over every frame after the header, so the header can
 carry it. The header's nations are for showing before play; the snapshot's
 own nations are what play. The API screens the header's names, not the

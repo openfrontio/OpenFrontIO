@@ -990,14 +990,12 @@ test("the thumbnail is drawn from the 4x map as the map generator draws one", ()
     map4xBin,
   };
   expect(Array.from(thumbnailPixels(files))).toEqual([
-    // Transparent water keeps the generator's colour, as its webp does.
-    ...[71, 133, 181, 0],
+    // Water is opaque, unlike a stock map's, so impassable terrain shows.
+    ...[71, 133, 181, 255],
     ...[204, 203, 158, 255],
     ...[190, 214, 138, 255],
     ...[230, 213, 168, 255],
     ...[242, 242, 242, 255],
-    // Impassable terrain shows, dark grey: in a scenario it's part of the
-    // map, where a stock map's is outside it.
-    ...[80, 80, 80, 255],
+    ...[0, 0, 0, 0],
   ]);
 });
