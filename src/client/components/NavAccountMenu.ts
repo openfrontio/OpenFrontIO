@@ -18,17 +18,13 @@ import {
   updateAccountNavButton,
 } from "../NavAccountButton";
 import { closeMobileSidebar } from "../Navigation";
+import { FEATURE_SEEN, featureSeen, isFeatureSeenChange } from "../NewFeatures";
 import { levelFraction } from "../Progression";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
 } from "../ProvisionalProgress";
-import {
-  canOpenScenarioEditor,
-  isScenarioEditorSeenChange,
-  SCENARIO_EDITOR_SEEN,
-  scenarioEditorSeen,
-} from "../scenario/ScenarioEditorRoute";
+import { canOpenScenarioEditor } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
@@ -74,7 +70,7 @@ type MenuItem = {
   danger?: boolean;
   // Gold text: something waiting on the player (Prestige).
   highlight?: boolean;
-  // A "!" after the label: a feature the player hasn't tried yet.
+  // A "New" label after it: a feature the player hasn't tried yet.
   isNew?: boolean;
 };
 
@@ -111,9 +107,11 @@ export class NavAccountMenu extends LitElement {
   @state() private provisional = false;
   // Bumped when the pending XP changes, so the progress is read again.
   @state() private provisionalRev = 0;
-  // Whether the scenario editor has been opened on this device; until then
-  // the trigger and its menu entry carry a "!".
-  @state() private editorSeen = scenarioEditorSeen();
+  // Whether the scenario editor and the scenario browser have been opened on
+  // this device; until then their menu entries say "New" and the trigger
+  // carries a dot.
+  @state() private editorSeen = featureSeen("scenario-editor");
+  @state() private scenariosSeen = featureSeen("scenarios");
   // While catching up: the fill's width in place of the progress's (100 to
   // finish the old level, 0 to start the new one), and its transition.
   @state() private barOverride: number | null = null;
@@ -145,8 +143,8 @@ export class NavAccountMenu extends LitElement {
     );
     // Opened here (the event) or in another tab (storage), or while this
     // menu was detached.
-    this.editorSeen = scenarioEditorSeen();
-    document.addEventListener(SCENARIO_EDITOR_SEEN, this.handleEditorSeen);
+    this.readFeaturesSeen();
+    document.addEventListener(FEATURE_SEEN, this.readFeaturesSeen);
     window.addEventListener("storage", this.handleStorage);
     document.addEventListener("click", this.handleDocumentClick);
     window.addEventListener("keydown", this.handleKeyDown);
@@ -178,7 +176,7 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
-    document.removeEventListener(SCENARIO_EDITOR_SEEN, this.handleEditorSeen);
+    document.removeEventListener(FEATURE_SEEN, this.readFeaturesSeen);
     window.removeEventListener("storage", this.handleStorage);
     document.removeEventListener("click", this.handleDocumentClick);
     window.removeEventListener("keydown", this.handleKeyDown);
@@ -323,14 +321,13 @@ export class NavAccountMenu extends LitElement {
     this.provisionalRev++;
   };
 
-  private handleEditorSeen = () => {
-    this.editorSeen = true;
+  private readFeaturesSeen = () => {
+    this.editorSeen = featureSeen("scenario-editor");
+    this.scenariosSeen = featureSeen("scenarios");
   };
 
   private handleStorage = (event: StorageEvent) => {
-    if (isScenarioEditorSeenChange(event)) {
-      this.editorSeen = scenarioEditorSeen();
-    }
+    if (isFeatureSeenChange(event)) this.readFeaturesSeen();
   };
 
   private handleUserMeResponse = (
@@ -492,6 +489,7 @@ export class NavAccountMenu extends LitElement {
       onSelect: () => {
         window.showPage?.("page-scenarios");
       },
+      isNew: !this.scenariosSeen,
     });
 
     if (subscribed) {
@@ -678,15 +676,22 @@ export class NavAccountMenu extends LitElement {
     return view !== null && !view.provisional && view.progress.canPrestige;
   }
 
-  /** Offered the scenario editor, and it hasn't been opened here yet. */
-  private editorIsNew(): boolean {
-    return !this.editorSeen && canOpenScenarioEditor(this.userMeResponse);
+  /** The "New: …" for each menu entry that hasn't been opened here yet. */
+  private newEntryLabels(): string[] {
+    const labels: string[] = [];
+    if (!this.editorSeen && canOpenScenarioEditor(this.userMeResponse)) {
+      labels.push(translateText("nav_account_menu.scenario_editor_new"));
+    }
+    if (!this.scenariosSeen && this.isSignedIn()) {
+      labels.push(translateText("nav_account_menu.scenarios_new"));
+    }
+    return labels;
   }
 
-  // A blinking red dot on the avatar's top-right corner while the scenario
-  // editor waits in the menu. Prestige's gold dot takes precedence.
-  private renderEditorMark(position: string): TemplateResult | typeof nothing {
-    return !this.canPrestige() && this.editorIsNew()
+  // A blinking red dot on the avatar's top-right corner while a new feature
+  // waits in the menu. Prestige's gold dot takes precedence.
+  private renderNewMark(position: string): TemplateResult | typeof nothing {
+    return !this.canPrestige() && this.newEntryLabels().length > 0
       ? newDot(position)
       : nothing;
   }
@@ -711,10 +716,7 @@ export class NavAccountMenu extends LitElement {
   // The trigger's accessible name. Its aria-label would otherwise hide the
   // level badge inside it from screen readers, so the level is in it too.
   private triggerLabel(): string {
-    const label = this.levelLabel();
-    return this.editorIsNew()
-      ? `${label} · ${translateText("nav_account_menu.scenario_editor_new")}`
-      : label;
+    return [this.levelLabel(), ...this.newEntryLabels()].join(" · ");
   }
 
   private levelLabel(): string {
@@ -935,7 +937,7 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -top-1 -right-1.5",
           })}
           ${this.renderXpBar("desktop")}
-          ${this.renderEditorMark("-top-0.5 -right-0.5")}
+          ${this.renderNewMark("-top-0.5 -right-0.5")}
         </span>
         <span
           id="nav-account-signin-text"
@@ -969,7 +971,7 @@ export class NavAccountMenu extends LitElement {
             badgeClass: "absolute -bottom-0.5 -right-0.5",
           })}
           ${this.renderLevel("mobile")} ${this.renderXpBar("mobile")}
-          ${this.renderEditorMark("-top-0.5 -right-0.5")}
+          ${this.renderNewMark("-top-0.5 -right-0.5")}
         </span>
         <!-- The sign-in label is desktop-only; on the top bar the icon alone is
              the affordance, so keep the element (the shared updater toggles it)

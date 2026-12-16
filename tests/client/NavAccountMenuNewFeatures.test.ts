@@ -21,7 +21,7 @@ vi.mock("../../src/client/Utils", () => ({
 
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { NavAccountMenu } from "../../src/client/components/NavAccountMenu";
-import { markScenarioEditorSeen } from "../../src/client/scenario/ScenarioEditorRoute";
+import { markFeatureSeen } from "../../src/client/NewFeatures";
 
 function userMe(scenarioEditor: boolean): UserMeResponse {
   return {
@@ -30,7 +30,7 @@ function userMe(scenarioEditor: boolean): UserMeResponse {
   } as unknown as UserMeResponse;
 }
 
-describe("nav-account-menu scenario editor '!'", () => {
+describe("nav-account-menu New marks", () => {
   let el: NavAccountMenu;
 
   beforeEach(() => {
@@ -64,13 +64,13 @@ describe("nav-account-menu scenario editor '!'", () => {
 
   const trigger = () =>
     el.querySelector<HTMLButtonElement>("[data-account-trigger]")!;
-  const editorItem = () =>
-    document.body.querySelector<HTMLElement>(
-      '[data-menu-item="scenario-editor"]',
-    );
+  const item = (key: string) =>
+    document.body.querySelector<HTMLElement>(`[data-menu-item="${key}"]`);
+  const editorItem = () => item("scenario-editor");
 
   for (const variant of ["desktop", "mobile"] as const) {
     it(`marks the ${variant} trigger and the menu entry until the editor is opened`, async () => {
+      markFeatureSeen("scenarios");
       await mount(true, variant);
       expect(trigger().querySelector("[data-new-mark]")).not.toBeNull();
       expect(trigger().getAttribute("aria-label")).toContain(
@@ -81,7 +81,7 @@ describe("nav-account-menu scenario editor '!'", () => {
       expect(editorItem()!.querySelector("[data-new-mark]")).not.toBeNull();
 
       // The editor modal marks it seen when it opens.
-      markScenarioEditorSeen();
+      markFeatureSeen("scenario-editor");
       await el.updateComplete;
       expect(trigger().querySelector("[data-new-mark]")).toBeNull();
       expect(trigger().getAttribute("aria-label")).not.toContain(
@@ -91,16 +91,49 @@ describe("nav-account-menu scenario editor '!'", () => {
     });
   }
 
-  it("stays gone once the editor has been opened on this device", async () => {
-    markScenarioEditorSeen();
+  it("stays gone once both have been opened on this device", async () => {
+    markFeatureSeen("scenario-editor");
+    markFeatureSeen("scenarios");
     await mount(true);
     expect(trigger().querySelector("[data-new-mark]")).toBeNull();
     trigger().click();
     await el.updateComplete;
     expect(editorItem()!.querySelector("[data-new-mark]")).toBeNull();
+    expect(item("scenarios")!.querySelector("[data-new-mark]")).toBeNull();
+  });
+
+  it("marks Scenarios until the browser is opened, for players without the editor too", async () => {
+    await mount(false);
+    expect(trigger().querySelector("[data-new-mark]")).not.toBeNull();
+    expect(trigger().getAttribute("aria-label")).toContain(
+      "nav_account_menu.scenarios_new",
+    );
+    expect(trigger().getAttribute("aria-label")).not.toContain(
+      "scenario_editor_new",
+    );
+    trigger().click();
+    await el.updateComplete;
+    expect(item("scenarios")!.querySelector("[data-new-mark]")).not.toBeNull();
+
+    // The browser marks it seen when it opens.
+    markFeatureSeen("scenarios");
+    await el.updateComplete;
+    expect(trigger().querySelector("[data-new-mark]")).toBeNull();
+    expect(item("scenarios")!.querySelector("[data-new-mark]")).toBeNull();
+  });
+
+  it("keeps the dot while either is still new", async () => {
+    await mount(true);
+    markFeatureSeen("scenarios");
+    await el.updateComplete;
+    expect(trigger().querySelector("[data-new-mark]")).not.toBeNull();
+    markFeatureSeen("scenario-editor");
+    await el.updateComplete;
+    expect(trigger().querySelector("[data-new-mark]")).toBeNull();
   });
 
   it("clears when another tab opens the editor", async () => {
+    markFeatureSeen("scenarios");
     await mount(true);
     localStorage.setItem("scenario-editor-seen", "1");
     window.dispatchEvent(
@@ -113,26 +146,28 @@ describe("nav-account-menu scenario editor '!'", () => {
   it("counts as seen for the rest of the page when storage won't keep it", async () => {
     // A fresh module: what it remembers for the page outlives a test.
     vi.resetModules();
-    const route = await import("../../src/client/scenario/ScenarioEditorRoute");
+    const features = await import("../../src/client/NewFeatures");
     const setItem = vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(() => {
         throw new Error("QuotaExceededError");
       });
     const seen = vi.fn();
-    document.addEventListener(route.SCENARIO_EDITOR_SEEN, seen);
+    document.addEventListener(features.FEATURE_SEEN, seen);
     try {
-      expect(route.scenarioEditorSeen()).toBe(false);
-      route.markScenarioEditorSeen();
+      expect(features.featureSeen("scenario-editor")).toBe(false);
+      features.markFeatureSeen("scenario-editor");
       expect(seen).toHaveBeenCalledOnce();
-      expect(route.scenarioEditorSeen()).toBe(true);
+      expect(features.featureSeen("scenario-editor")).toBe(true);
+      expect(features.featureSeen("scenarios")).toBe(false);
     } finally {
       setItem.mockRestore();
-      document.removeEventListener(route.SCENARIO_EDITOR_SEEN, seen);
+      document.removeEventListener(features.FEATURE_SEEN, seen);
     }
   });
 
-  it("isn't shown to a player the editor isn't offered to", async () => {
+  it("doesn't mark the editor for a player it isn't offered to", async () => {
+    markFeatureSeen("scenarios");
     await mount(false);
     expect(trigger().querySelector("[data-new-mark]")).toBeNull();
     delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;

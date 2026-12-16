@@ -60,45 +60,6 @@ export function canOpenScenarioEditor(userMe: UserMeResponse | false): boolean {
   return scenarioEditorAvailable() && canUseScenarioEditor(userMe);
 }
 
-/**
- * Set once the editor has been opened on this device. Until then the
- * account menu marks its trigger and the editor entry with a "!", so new
- * players find it.
- */
-const SCENARIO_EDITOR_SEEN_KEY = "scenario-editor-seen";
-
-/** Dispatched on document when the editor is opened for the first time. */
-export const SCENARIO_EDITOR_SEEN = "scenario-editor-seen";
-
-/** Opened in this page, but storage wouldn't keep it (storage full). */
-let seenUnsaved = false;
-
-export function scenarioEditorSeen(): boolean {
-  if (seenUnsaved) return true;
-  try {
-    return localStorage.getItem(SCENARIO_EDITOR_SEEN_KEY) === "1";
-  } catch {
-    // Storage blocked: never nag about something we can't remember.
-    return true;
-  }
-}
-
-/** Whether a `storage` event is another tab marking the editor seen. */
-export function isScenarioEditorSeenChange(event: StorageEvent): boolean {
-  return event.key === SCENARIO_EDITOR_SEEN_KEY;
-}
-
-export function markScenarioEditorSeen(): void {
-  if (scenarioEditorSeen()) return;
-  try {
-    localStorage.setItem(SCENARIO_EDITOR_SEEN_KEY, "1");
-  } catch {
-    // Not kept for next time, but cleared for now.
-    seenUnsaved = true;
-  }
-  document.dispatchEvent(new Event(SCENARIO_EDITOR_SEEN));
-}
-
 const HASH = "#scenario-editor";
 
 /** The draft to open (null for none), or null when the hash is not ours. */

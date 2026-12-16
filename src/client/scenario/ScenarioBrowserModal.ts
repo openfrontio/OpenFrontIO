@@ -3,6 +3,7 @@ import { html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
 import { modalHeader } from "../components/ui/ModalHeader";
+import { markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
 import {
@@ -192,6 +193,10 @@ export class ScenarioBrowserModal extends BaseModal {
         { key: "mine", label: translateText("scenario_browser.tab_mine") },
       ],
     };
+  }
+
+  protected onOpen(): void {
+    markFeatureSeen("scenarios");
   }
 
   protected onTabEnter(): void {
