@@ -30,6 +30,7 @@ vi.mock("../../../src/client/UserMeBroadcast", () => ({
   lastUserMeResponse: () => userMe.last,
 }));
 
+import { markFeatureSeen } from "../../../src/client/NewFeatures";
 import type { PlayScenarioRequest } from "../../../src/client/scenario/BrowserPick";
 import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocument";
 import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
@@ -340,6 +341,42 @@ describe("<scenario-browser-modal>", () => {
 
     expect(api.listMyScenarios).toHaveBeenCalledTimes(2);
     expect(ids(el)).toEqual([published(2).id]);
+  });
+
+  describe("editor button", () => {
+    afterEach(() => localStorage.removeItem("scenario-editor-seen"));
+
+    const button = (el: Element) =>
+      el.querySelector<HTMLElement>("[data-open-editor]");
+
+    it("opens the editor, marked New until it has been opened", async () => {
+      const el = await browser();
+      expect(button(el)!.querySelector("[data-new-badge]")).not.toBeNull();
+      await click(el, "[data-open-editor]");
+      expect(location.hash).toBe("#modal=scenario-editor");
+
+      // The editor marks itself seen when it opens.
+      markFeatureSeen("scenario-editor");
+      await el.updateComplete;
+      expect(button(el)).not.toBeNull();
+      expect(button(el)!.querySelector("[data-new-badge]")).toBeNull();
+    });
+
+    it("isn't offered on the web, without the DLC, or in the picker", async () => {
+      userMe.last = notEntitled;
+      expect(button(await browser())).toBeNull();
+
+      userMe.last = entitled;
+      const picker = document.createElement("scenario-browser-picker");
+      document.body.replaceChildren(picker);
+      await picker.updateComplete;
+      picker.open();
+      await settle(picker);
+      expect(button(picker)).toBeNull();
+
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      expect(button(await browser())).toBeNull();
+    });
   });
 
   describe("detail", () => {
