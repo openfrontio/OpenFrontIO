@@ -79,9 +79,9 @@ export function inShape(
 
 /**
  * Copies the terrain (land, water, impassable and elevation) of the box's
- * shape to (dx, dy) tiles away. A copy leaves the original; a move leaves
- * water where the shape was and the copy doesn't land. What lands off the
- * map is lost. Territory, structures, warships and spawns stay where they
+ * shape, the part of it on the map, to (dx, dy) tiles away. A copy leaves
+ * the original; a move leaves water where the shape was and the copy
+ * doesn't land. What lands off the map is lost. Territory, structures, warships and spawns stay where they
  * are: a tile that turns from land to water or back loses them, as under
  * the terrain brush. One undo step. Returns whether anything changed.
  */
@@ -125,9 +125,10 @@ export function copySelection(
   if (move) {
     for (let y = from.y; y < from.y + from.height; y++) {
       for (let x = from.x; x < from.x + from.width; x++) {
-        if (inShape(box, shape, x, y) && !inShape(box, shape, x - dx, y - dy)) {
-          set(x, y, WATER);
-        }
+        // The copy landed here if this tile's source is on the map.
+        const covered =
+          inRect(from, x - dx, y - dy) && inShape(box, shape, x - dx, y - dy);
+        if (inShape(box, shape, x, y) && !covered) set(x, y, WATER);
       }
     }
   }

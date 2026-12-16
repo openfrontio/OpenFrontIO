@@ -357,6 +357,34 @@ describe("copySelection, moving", () => {
     expect(doc.terrain[tile(60, 20)]).toBe(WATER);
   });
 
+  test("empties what came from past the map's edge, as nothing lands there", () => {
+    const { doc, editor } = islands();
+    const oval = { x: 20, y: 20, width: 10, height: 10 };
+    const opts = { shape: "oval", move: true } as const;
+    // Half the oval lands off the map; the selection follows it, unclipped.
+    copySelection(editor, oval, -25, 0, opts);
+    const moved = { ...oval, x: -5 };
+    for (let y = 20; y < 30; y++) {
+      for (let x = 0; x < 5; x++) {
+        expect(doc.terrain[tile(x, y)]).toBe(
+          inShape(moved, "oval", x, y) ? land(5) : WATER,
+        );
+      }
+    }
+    // Three tiles right: the first three columns' sources are off the map.
+    copySelection(editor, moved, 3, 0, opts);
+    const back = { ...moved, x: -2 };
+    for (let y = 20; y < 30; y++) {
+      for (let x = 0; x < 8; x++) {
+        const landed = inShape(back, "oval", x, y) && x - 3 >= 0;
+        const fromOnMap = inShape(moved, "oval", x - 3, y) && x - 3 >= 0;
+        expect(doc.terrain[tile(x, y)]).toBe(
+          landed && fromOnMap ? land(5) : WATER,
+        );
+      }
+    }
+  });
+
   test("empties the source even when the move lands off the map", () => {
     const { doc, editor } = islands();
     expect(copySelection(editor, BOX, W, 0, { move: true })).toBe(true);

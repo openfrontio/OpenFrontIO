@@ -441,7 +441,10 @@ export class ScenarioEditor extends LitElement {
   } | null = null;
   /** Where the pointer is over the map, in CSS px; null when off it. */
   private hover: { x: number; y: number } | null = null;
-  /** The select tool's box; null when nothing is selected. */
+  /**
+   * The select tool's box, which may reach past the map's edge after a
+   * copy; null when nothing is selected.
+   */
   private selection: TileRect | null = null;
   /**
    * The select tool's drag: drawing a box, or dragging the selection to copy
@@ -1678,7 +1681,7 @@ export class ScenarioEditor extends LitElement {
 
   /**
    * Copies or moves the selection's terrain, and moves the selection onto
-   * the copy.
+   * the copy, part of it past the map's edge if the copy is.
    */
   private copySelected(dx: number, dy: number): void {
     const editor = this.editor;
@@ -1696,11 +1699,13 @@ export class ScenarioEditor extends LitElement {
     this.settingsRemoved = null;
     const options = { shape: this.selectShape, move: this.selectMove };
     if (copySelection(editor, selection, dx, dy, options)) this.saveDraft();
-    this.selection = clipRect(
-      { ...selection, x: selection.x + dx, y: selection.y + dy },
-      editor.doc.width,
-      editor.doc.height,
-    );
+    // Unclipped, so an oval past the map's edge keeps its shape; dropped
+    // once none of it is on the map.
+    const moved = { ...selection, x: selection.x + dx, y: selection.y + dy };
+    this.selection =
+      clipRect(moved, editor.doc.width, editor.doc.height) === null
+        ? null
+        : moved;
   }
 
   private clearSelection(): void {

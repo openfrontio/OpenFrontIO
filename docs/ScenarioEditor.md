@@ -492,8 +492,9 @@ inside the shape copies its terrain (land, water, impassable and elevation)
 by whole tiles. A copy leaves the original; a move leaves water where the
 shape was and the copy didn't land. The shape is outlined at the new place
 while dragging, nothing changes until the release, and the selection then
-follows the copy. A click, Escape, another tool, the other tab, undo or redo
-clears it.
+follows the copy, past the map's edge if the copy goes there, so an oval
+keeps its shape; only the part on the map is copied again. A click,
+Escape, another tool, the other tab, undo or redo clears it.
 
 A copy or move is one undo step, a single `set_terrain` of the tiles whose
 byte changes (`copySelection`). The source is read before anything is

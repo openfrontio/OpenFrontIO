@@ -626,6 +626,17 @@ describe("the scenario editor's tabs", () => {
     expect(doc.terrain[tile(65, 15)]).toBe(WATER);
     expect(doc.terrain[tile(60, 10)]).toBe(land(0));
 
+    // Moved past the map's edge, it keeps its size, so the oval keeps its
+    // shape.
+    drag(65.5, 70.5, 100.5, 70.5);
+    expect(box()).toMatchObject({ left: "95px", width: "10px" });
+    expect(doc.terrain[tile(95, 70)]).toBe(land(0));
+    // Back from its part on the map: the part that went off is lost.
+    drag(97.5, 70.5, 62.5, 70.5);
+    expect(box()).toMatchObject({ left: "60px", width: "10px" });
+    expect(doc.terrain[tile(64, 70)]).toBe(land(0));
+    expect(doc.terrain[tile(65, 70)]).toBe(WATER);
+
     // A press on a corner is outside the oval, so it draws a new box.
     drag(60.5, 65.5, 70.5, 75.5);
     expect(box()).toMatchObject({ left: "60px", top: "65px", width: "11px" });
