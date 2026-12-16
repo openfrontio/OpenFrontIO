@@ -899,8 +899,9 @@ DELETE /scenarios/:id                      delete                (owner while a 
   caps, header schema, manifest schema, bin lengths against the manifest.
 - Names and descriptions go through the existing name filter, as do a
   published bundle's nation names and map name. A refusal is a 400 with
-  `code: "SCENARIO_TEXT_NOT_ALLOWED"` and the `field` refused (`name`,
-  `description`, `nation` or `map_name`), and the editor says which.
+  `code: "SCENARIO_TEXT_NOT_ALLOWED"`, the `field` refused (`name`,
+  `description`, `nation` or `map_name`) and the `text` refused, and the
+  editor says which: for a nation, its name.
 - There is a report and takedown path. Publishing a scenario a moderator
   took down is a 403 `scenario_unpublished`, which the editor says.
   Thumbnails are rendered from terrain, so terrain itself can be offensive;

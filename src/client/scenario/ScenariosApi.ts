@@ -191,6 +191,15 @@ async function authedFetch(path: string, init?: RequestInit) {
   });
 }
 
+// The text the API's last SCENARIO_TEXT_NOT_ALLOWED refused, when it said:
+// of a scenario's many nation names, the one to change.
+let refused: string | null = null;
+
+/** What the text refusal just returned refused, if the API said. */
+export function refusedText(): string | null {
+  return refused;
+}
+
 /** A 409 means the scenario cap on create, a publish race on publish. */
 async function errorFor(
   res: Response,
@@ -200,6 +209,7 @@ async function errorFor(
     reason?: unknown;
     code?: unknown;
     field?: unknown;
+    text?: unknown;
   } | null;
   console.warn(`scenarios API: ${res.status}`, body?.reason);
   if (res.status === 401) return "unauthorized";
@@ -214,6 +224,7 @@ async function errorFor(
   }
   if (res.status === 409) return conflict;
   if (res.status === 400 && body?.code === "SCENARIO_TEXT_NOT_ALLOWED") {
+    refused = typeof body.text === "string" ? body.text : null;
     switch (body.field) {
       case "name":
         return "name_not_allowed";
