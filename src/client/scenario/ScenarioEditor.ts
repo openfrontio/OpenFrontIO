@@ -126,12 +126,16 @@ import {
   scenarioGameStart,
 } from "./ScenarioStart";
 import {
+  circleAround,
   clipRect,
   copySelection,
   inShape,
+  readTerrain,
   rectBetween,
   type SelectionShape,
+  snapTurn,
   type TileRect,
+  turnCircle,
 } from "./SelectionCopy";
 import {
   type BrushStroke,
@@ -145,6 +149,10 @@ const WHEEL_ZOOM = 1.0015;
 const MAX_BRUSH_RADIUS = 50;
 /** How far, in CSS px, a finger moves before its touch is a stroke. */
 const TOUCH_SLOP = 8;
+/** How far, in CSS px, the circle's turn handle sits outside it. */
+const HANDLE_GAP = 16;
+/** How near, in CSS px, a press grabs the turn handle. */
+const HANDLE_REACH = 14;
 
 // Each tab's Nations tool: the spawn tool adds the map's nations and places
 // their spawns, and the territory brush paints the scenario's.
@@ -407,6 +415,8 @@ export class ScenarioEditor extends LitElement {
   @query("#scenario-editor-brush") private brushPreview!: HTMLElement | null;
   @query("#scenario-editor-selection")
   private selectionBox!: HTMLElement | null;
+  @query("#scenario-editor-turn")
+  private turnHandleEl!: HTMLElement | null;
   @query("#scenario-editor-spawns") private spawnLayer!: HTMLElement | null;
 
   private editor: DocumentEditor | null = null;
@@ -463,6 +473,32 @@ export class ScenarioEditor extends LitElement {
     from: { x: number; y: number };
     to: { x: number; y: number };
     confirmed: boolean;
+  } | null = null;
+  /**
+   * The circle's turn since it was drawn or moved: the terrain it held
+   * then, how far it has turned, how far of that is applied, and the
+   * editor's revision after its last turn. Each turn starts again from
+   * `base`, so turning twice is as sharp as turning once. Stale once the
+   * selection changes or anything else edits.
+   */
+  private turn: {
+    box: TileRect;
+    base: Uint8Array;
+    angle: number;
+    applied: number;
+    revision: number;
+  } | null = null;
+  /**
+   * Dragging the circle's handle: where it is, in CSS px, the handle's
+   * bearing from the centre when pressed, and the turn then. The frame
+   * loop applies the turn as it goes; the release ends the undo step.
+   */
+  private turnDrag: {
+    pointerId: number;
+    x: number;
+    y: number;
+    from: number;
+    angle: number;
   } | null = null;
   /** The spawn markers, and the editor and revision they were listed at. */
   private spawnList: {
@@ -651,7 +687,7 @@ export class ScenarioEditor extends LitElement {
     // While a test play starts, its export reads the document (testPlay).
     if (editor === null || this.status !== "ready" || this.starting) return;
     // Mid-stroke, undo would split the stroke in two.
-    if (this.stroke !== null) return;
+    if (this.stroke !== null || this.turnDrag !== null) return;
     if (redo ? !editor.canRedo() : !editor.canUndo()) return;
     if (redo) editor.redo();
     else editor.undo();
@@ -760,7 +796,9 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     if (
-      (this.selection !== null || this.selectDrag !== null) &&
+      (this.selection !== null ||
+        this.selectDrag !== null ||
+        this.turnDrag !== null) &&
       e.key === "Escape"
     ) {
       this.clearSelection();
@@ -1352,6 +1390,7 @@ export class ScenarioEditor extends LitElement {
       session.rafId = requestAnimationFrame(loop);
       // At most one terrain edit a frame, however often the pointer moves.
       if (this.stroke?.confirmed) this.stroke.brush.flush();
+      if (this.turnDrag !== null) this.applyTurn();
       this.placeBrushPreview(canvas);
       this.placeSelection(canvas);
       this.placeSpawnMarkers(canvas);
@@ -1423,11 +1462,17 @@ export class ScenarioEditor extends LitElement {
       const drag = this.selectDrag;
       this.selectDrag = null;
       this.gestures?.down(drag.pointerId, drag.x, drag.y);
+    } else if (this.turnDrag !== null) {
+      // A second finger: the two pinch, and the turn so far stays.
+      const drag = this.turnDrag;
+      this.endTurn();
+      this.gestures?.down(drag.pointerId, drag.x, drag.y);
     } else if (this.tool === "select") {
       if (
         e.button === 0 &&
         this.gestures?.active === false &&
-        this.startSelectDrag(e.pointerId, x, y, rect)
+        (this.startTurn(e.pointerId, x, y, rect) ||
+          this.startSelectDrag(e.pointerId, x, y, rect))
       ) {
         return;
       }
@@ -1543,13 +1588,26 @@ export class ScenarioEditor extends LitElement {
       this.selectDrag = null;
       this.gestures?.down(e.pointerId, this.hover.x, this.hover.y);
     }
-    // Inside the selection, a drag moves it.
+    if (this.turnDrag?.pointerId === e.pointerId) {
+      if ((e.buttons & 1) !== 0) {
+        this.dragTurn(this.hover.x, this.hover.y, rect);
+        return;
+      }
+      this.endTurn();
+      this.gestures?.down(e.pointerId, this.hover.x, this.hover.y);
+    }
+    // Inside the selection, a drag moves it; on the handle, turns it.
     const tile = this.worldTile(this.hover.x, this.hover.y, rect);
-    (e.currentTarget as HTMLElement).style.cursor =
-      this.tool === "select" &&
-      this.selection !== null &&
-      tile !== null &&
-      inShape(this.selection, this.selectShape, tile.x, tile.y)
+    (e.currentTarget as HTMLElement).style.cursor = this.onHandle(
+      this.hover.x,
+      this.hover.y,
+      rect,
+    )
+      ? "grab"
+      : this.tool === "select" &&
+          this.selection !== null &&
+          tile !== null &&
+          inShape(this.selection, this.selectShape, tile.x, tile.y)
         ? "move"
         : "";
     const g = this.gestures;
@@ -1579,6 +1637,7 @@ export class ScenarioEditor extends LitElement {
   private onPointerUp(e: PointerEvent): void {
     if (this.stroke?.pointerId === e.pointerId) this.endStroke();
     if (this.selectDrag?.pointerId === e.pointerId) this.endSelectDrag();
+    if (this.turnDrag?.pointerId === e.pointerId) this.endTurn();
     const click = this.pendingClick;
     if (click?.pointerId === e.pointerId) {
       this.pendingClick = null;
@@ -1665,14 +1724,7 @@ export class ScenarioEditor extends LitElement {
     if (!drag.confirmed) {
       this.clearSelection();
     } else if (!drag.move) {
-      this.selection = rectBetween(
-        from.x,
-        from.y,
-        to.x,
-        to.y,
-        doc.width,
-        doc.height,
-      );
+      this.selection = this.drawnBox(from, to, doc);
     } else if (this.selection !== null) {
       this.copySelected(to.x - from.x, to.y - from.y);
     }
@@ -1708,9 +1760,157 @@ export class ScenarioEditor extends LitElement {
         : moved;
   }
 
+  /**
+   * The box a drag from tile `from` to `to` draws: a box with those
+   * corners, clipped to the map, or for a circle the one centred on `from`
+   * reaching `to`, unclipped so it keeps its shape. Null if none is on the
+   * map.
+   */
+  private drawnBox(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    doc: ScenarioDocument,
+  ): TileRect | null {
+    if (this.selectShape !== "circle") {
+      return rectBetween(from.x, from.y, to.x, to.y, doc.width, doc.height);
+    }
+    const radius = Math.round(Math.hypot(to.x - from.x, to.y - from.y));
+    const box = circleAround(from.x, from.y, radius);
+    return clipRect(box, doc.width, doc.height) === null ? null : box;
+  }
+
+  /** A box isn't a circle, so picking Circle clears it. */
+  private pickCircle(): void {
+    if (this.selectShape !== "circle") this.clearSelection();
+    this.selectShape = "circle";
+  }
+
   private clearSelection(): void {
+    this.endTurn();
     this.selection = null;
     this.selectDrag = null;
+    this.turn = null;
+  }
+
+  /** How far the circle has turned since it was drawn or moved. */
+  private turnAngle(): number {
+    const turn = this.turn;
+    const current =
+      turn !== null &&
+      turn.box === this.selection &&
+      (this.turnDrag !== null || turn.revision === this.editor?.revision);
+    return current ? turn.angle : 0;
+  }
+
+  /**
+   * The circle's turn handle and centre, in CSS px over a `w` x `h`
+   * canvas; null unless the select tool has a circle.
+   */
+  private turnHandle(
+    w: number,
+    h: number,
+  ): { x: number; y: number; cx: number; cy: number } | null {
+    const box = this.selection;
+    const camera = this.camera;
+    if (
+      box === null ||
+      camera === null ||
+      this.tool !== "select" ||
+      this.selectShape !== "circle"
+    ) {
+      return null;
+    }
+    const cx = (box.x + box.width / 2 - camera.x) * camera.zoom + w / 2;
+    const cy = (box.y + box.height / 2 - camera.y) * camera.zoom + h / 2;
+    const reach = (box.width / 2) * camera.zoom + HANDLE_GAP;
+    const a = (this.turnAngle() * Math.PI) / 180;
+    return { x: cx + reach * Math.sin(a), y: cy - reach * Math.cos(a), cx, cy };
+  }
+
+  private onHandle(x: number, y: number, rect: DOMRect): boolean {
+    const handle = this.turnHandle(rect.width, rect.height);
+    return (
+      handle !== null && Math.hypot(x - handle.x, y - handle.y) <= HANDLE_REACH
+    );
+  }
+
+  /** A press on the circle's handle: starts turning it. */
+  private startTurn(
+    pointerId: number,
+    x: number,
+    y: number,
+    rect: DOMRect,
+  ): boolean {
+    const editor = this.editor;
+    const box = this.selection;
+    const handle = this.turnHandle(rect.width, rect.height);
+    // As applyEdit: no edit while a test play starts.
+    if (
+      editor === null ||
+      box === null ||
+      handle === null ||
+      this.status !== "ready" ||
+      this.starting ||
+      !this.onHandle(x, y, rect)
+    ) {
+      return false;
+    }
+    const angle = this.turnAngle();
+    if (angle === 0) {
+      this.turn = {
+        box,
+        base: readTerrain(editor, box),
+        angle: 0,
+        applied: 0,
+        revision: editor.revision,
+      };
+    }
+    this.settingsRemoved = null;
+    this.turnDrag = {
+      pointerId,
+      x,
+      y,
+      from: bearing(x - handle.cx, y - handle.cy),
+      angle,
+    };
+    return true;
+  }
+
+  private dragTurn(x: number, y: number, rect: DOMRect): void {
+    const drag = this.turnDrag;
+    const turn = this.turn;
+    const handle = this.turnHandle(rect.width, rect.height);
+    if (drag === null || turn === null || handle === null) return;
+    drag.x = x;
+    drag.y = y;
+    const now = bearing(x - handle.cx, y - handle.cy);
+    turn.angle = snapTurn(drag.angle + now - drag.from);
+  }
+
+  /** Turns the circle's terrain as far as the handle has gone. */
+  private applyTurn(): void {
+    const editor = this.editor;
+    const turn = this.turn;
+    if (editor === null || turn === null || turn.applied === turn.angle) {
+      return;
+    }
+    turnCircle(editor, turn.box, turn.base, turn.angle);
+    turn.applied = turn.angle;
+  }
+
+  /** The handle's release: the whole turn is one undo step. */
+  private endTurn(): void {
+    const drag = this.turnDrag;
+    const editor = this.editor;
+    const turn = this.turn;
+    this.turnDrag = null;
+    if (drag === null || editor === null || turn === null) return;
+    this.applyTurn();
+    editor.commit();
+    const changed = editor.revision !== turn.revision;
+    turn.revision = editor.revision;
+    if (changed) this.saveDraft();
+    this.requestUpdate();
   }
 
   /** The units tool's click at (x, y): places or removes a unit. */
@@ -1860,20 +2060,32 @@ export class ScenarioEditor extends LitElement {
       const { from, to } = drag;
       box = drag.move
         ? box && { ...box, x: box.x + to.x - from.x, y: box.y + to.y - from.y }
-        : rectBetween(from.x, from.y, to.x, to.y, doc.width, doc.height);
+        : this.drawnBox(from, to, doc);
+    }
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    // The circle's handle, unless it's being moved or a new one drawn.
+    const knob = this.turnHandleEl;
+    const handle = drag === null ? this.turnHandle(w, h) : null;
+    if (knob !== null) {
+      knob.style.display = handle === null ? "none" : "block";
+      if (handle !== null) {
+        knob.style.left = `${handle.x}px`;
+        knob.style.top = `${handle.y}px`;
+        const label = `${this.turnAngle()}°`;
+        if (knob.textContent !== label) knob.textContent = label;
+      }
     }
     if (box === null || camera === null || this.tool !== "select") {
       el.style.display = "none";
       return;
     }
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
     el.style.display = "block";
     el.style.left = `${(box.x - camera.x) * camera.zoom + w / 2}px`;
     el.style.top = `${(box.y - camera.y) * camera.zoom + h / 2}px`;
     el.style.width = `${box.width * camera.zoom}px`;
     el.style.height = `${box.height * camera.zoom}px`;
-    el.style.borderRadius = this.selectShape === "oval" ? "50%" : "";
+    el.style.borderRadius = this.selectShape === "rectangle" ? "" : "50%";
   }
 
   /**
@@ -1965,6 +2177,12 @@ export class ScenarioEditor extends LitElement {
                 <div
                   id="scenario-editor-selection"
                   class="pointer-events-none absolute hidden border-2 border-dashed border-white/90 bg-white/10 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+                ></div>
+                <!-- A circle's turn handle, showing how far it has turned.
+                     The frame loop places it (placeSelection). -->
+                <div
+                  id="scenario-editor-turn"
+                  class="pointer-events-none absolute hidden -translate-x-1/2 -translate-y-1/2 rounded-full bg-white px-1.5 text-xs font-semibold text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
                 ></div>
                 ${this.tab === "terrain" ? this.renderSpawnMarkers() : nothing}
               `
@@ -2819,6 +3037,7 @@ export class ScenarioEditor extends LitElement {
           <div class="flex gap-1">
             ${choice("rectangle", this.selectShape, "scenario_editor.select_rectangle", () => (this.selectShape = "rectangle"))}
             ${choice("oval", this.selectShape, "scenario_editor.select_oval", () => (this.selectShape = "oval"))}
+            ${choice("circle", this.selectShape, "scenario_editor.select_circle", () => this.pickCircle())}
           </div>
           <div class="flex gap-1">
             ${choice(true, this.selectMove, "scenario_editor.select_move", () => (this.selectMove = true))}
@@ -2827,6 +3046,13 @@ export class ScenarioEditor extends LitElement {
           <p class="text-zinc-300">
             ${translateText(this.selectMove ? "scenario_editor.select_hint_move" : "scenario_editor.select_hint")}
           </p>
+          ${
+            this.selectShape === "circle"
+              ? html`<p class="text-zinc-300">
+                  ${translateText("scenario_editor.select_hint_turn")}
+                </p>`
+              : nothing
+          }
         `;
       case "spawn":
         return this.renderMapNations();
@@ -3332,4 +3558,9 @@ export class ScenarioEditor extends LitElement {
       </div>
     `;
   }
+}
+
+/** The bearing of (dx, dy) in degrees, clockwise from up. */
+function bearing(dx: number, dy: number): number {
+  return (Math.atan2(dx, -dy) * 180) / Math.PI;
 }
