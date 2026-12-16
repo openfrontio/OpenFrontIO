@@ -90,6 +90,13 @@ const IN_GAME_TABS: readonly InventoryCategory[] = [
   "effects",
 ];
 const CARD_TAB = "card";
+/** Where the Store sells each category. */
+const STORE_PAGE: Record<InventoryCategory, string> = {
+  skins: "tab=cosmetics&sub=patterns",
+  flags: "tab=cosmetics&sub=flags",
+  crowns: "tab=cosmetics&sub=crowns",
+  effects: "tab=effects",
+};
 /** How many changes Undo can take back. */
 const MAX_UNDO = 30;
 
@@ -798,7 +805,7 @@ export class InventoryModal extends BaseModal {
       type="button"
       data-inventory-store-tile
       class="flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 p-4 text-center text-sm font-bold text-sky-300 hover:border-white/40 hover:bg-white/5"
-      @click=${() => this.openStore()}
+      @click=${() => this.openStoreAt(category)}
     >
       <span
         >${translateText("inventory.store_tile", {
@@ -809,12 +816,12 @@ export class InventoryModal extends BaseModal {
     </button>`;
   }
 
-  private renderBrowseStore(): TemplateResult {
+  private renderBrowseStore(category: InventoryCategory): TemplateResult {
     return html`<button
       type="button"
       data-inventory-browse-store
       class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-bold text-white hover:bg-white/10"
-      @click=${() => this.openStore()}
+      @click=${() => this.openStoreAt(category)}
     >
       ${translateText("inventory.browse_store")}
     </button>`;
@@ -835,7 +842,7 @@ export class InventoryModal extends BaseModal {
           <p class="text-sm text-white/70">
             ${translateText("inventory.no_owned_skins")}
           </p>
-          ${this.renderBrowseStore()}
+          ${this.renderBrowseStore(category)}
         </div>`;
       }
       return html`<div
@@ -845,7 +852,7 @@ export class InventoryModal extends BaseModal {
         <p class="text-sm text-white/70">
           ${translateText(`inventory.empty_owned_${category}`)}
         </p>
-        ${this.renderBrowseStore()}
+        ${this.renderBrowseStore(category)}
       </div>`;
     }
     if (entries.length > 0) return nothing;
@@ -856,7 +863,7 @@ export class InventoryModal extends BaseModal {
       <p class="text-sm text-white/70">
         ${translateText("inventory.no_search_results")}
       </p>
-      ${this.renderBrowseStore()}
+      ${this.renderBrowseStore(category)}
     </div>`;
   }
 
@@ -1592,6 +1599,15 @@ export class InventoryModal extends BaseModal {
           : target === "card"
             ? "modal=store&tab=cosmetics&sub=card&from=inventory"
             : `modal=store&tab=cosmetics&item=${encodeURIComponent(target)}&from=inventory`;
+    });
+  }
+
+  /** The Store's own page for a category: the Inventory only shows what's
+   * owned, so its Store links are how to find more of it. */
+  private openStoreAt(category: InventoryCategory) {
+    this.leaveThen(() => {
+      this.close();
+      window.location.hash = `modal=store&${STORE_PAGE[category]}&from=inventory`;
     });
   }
 

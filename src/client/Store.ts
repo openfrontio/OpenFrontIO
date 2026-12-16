@@ -3535,6 +3535,14 @@ export class StoreModal extends BaseModal {
     if (wantsLeaving) this.cosmeticsSubTab = "leaving";
     // `sub=card`: the Inventory's Player card tab ("More … in the Store").
     if (args?.sub === "card") this.cosmeticsSubTab = "card";
+    // The Inventory's "Get more flags in the Store" and the like.
+    if (
+      args?.sub === "patterns" ||
+      args?.sub === "flags" ||
+      args?.sub === "crowns"
+    ) {
+      this.cosmeticsSubTab = args.sub;
+    }
     // A Season or Last chance link this cold open can't land on yet (the
     // router's second open call may carry it while the first one's fetch is
     // still on its way).

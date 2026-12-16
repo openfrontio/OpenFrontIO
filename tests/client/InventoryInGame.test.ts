@@ -787,11 +787,30 @@ describe("Inventory In game tab", () => {
     it("shows only what you own, and its Store tile is the way to buy", async () => {
       await open("crowns");
       expect(() => tile(modal, "crown:sale_crown")).toThrow();
+      expect(modal.querySelector("[data-inventory-store-tile]")).not.toBeNull();
+    });
+
+    it.each([
+      ["skins", "tab=cosmetics&sub=patterns"],
+      ["flags", "tab=cosmetics&sub=flags"],
+      ["crowns", "tab=cosmetics&sub=crowns"],
+      ["effects", "tab=effects"],
+    ])("the %s Store tile opens that part of the Store", async (tab, page) => {
+      await open(tab);
       modal
         .querySelector<HTMLButtonElement>("[data-inventory-store-tile]")!
         .click();
       await settle(modal);
-      expect(window.location.hash).toContain("modal=store");
+      expect(window.location.hash).toBe(`#modal=store&${page}&from=inventory`);
+    });
+
+    it("an empty category's Browse the Store opens that part of it", async () => {
+      await open("crowns", makeUser([]));
+      modal
+        .querySelector<HTMLButtonElement>("[data-inventory-browse-store]")!
+        .click();
+      await settle(modal);
+      expect(window.location.hash).toContain("sub=crowns");
     });
 
     it("shows the player's boosters above the map", async () => {
