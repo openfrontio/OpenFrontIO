@@ -143,6 +143,17 @@ export function mapNationsMatch(doc: ScenarioDocument): boolean {
 }
 
 /**
+ * Whether publishing a document as `kinds` leaves nobody a nation to play:
+ * a scenario needs a playable one, a map alone has none by design.
+ */
+export function lacksPlayableNation(
+  doc: ScenarioDocument,
+  kinds: BundleKind[],
+): boolean {
+  return kinds.includes("scenario") && !doc.nations.some((n) => n.playable);
+}
+
+/**
  * The map's nations a map bundle has: those with a spawn. Publishing needs
  * them all placed; a test play leaves out those that aren't.
  */
