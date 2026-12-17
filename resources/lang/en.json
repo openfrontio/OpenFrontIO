@@ -3314,13 +3314,15 @@
     "tab_maps": "Maps",
     "tab_mine": "Mine",
     "tab_scenarios": "Scenarios",
+    "tab_workshop": "Workshop",
     "title": "Scenarios",
     "unknown_author": "Unknown author",
     "vote_down": "Downvote",
     "vote_failed": "Couldn't save your vote. Try again later.",
     "vote_own": "You can't rate your own scenario.",
     "vote_sign_in": "Log in to rate a scenario.",
-    "vote_up": "Upvote"
+    "vote_up": "Upvote",
+    "workshop_empty": "No subscribed Workshop scenarios or maps to show."
   },
   "scenario_editor": {
     "add_nation": "Add nation",
