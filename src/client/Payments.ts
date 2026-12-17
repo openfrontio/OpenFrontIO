@@ -446,6 +446,12 @@ function checkoutError(
     // Nothing was charged; the store's own copy for "you have this already".
     case "already_subscribed":
       return error(translateText("store.already_subscribed"));
+    // Both are refused before any payment, so each message says nothing was
+    // charged.
+    case "starter_pack_used":
+      return error(translateText("store.starter_pack_used"));
+    case "starter_pack_item_owned":
+      return error(translateText("store.starter_pack_item_owned"));
     // The server's text says what to do (cancel in the Steam account, then
     // subscribe again); fall back to a generic line if it sent none.
     case "tier_change_unavailable_on_provider":

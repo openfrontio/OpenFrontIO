@@ -859,6 +859,24 @@ describe("startPurchase — error mapping", () => {
     });
   });
 
+  it("explains a starter pack the player already bought", async () => {
+    expect(await failWith({ ok: false, code: "starter_pack_used" })).toEqual({
+      outcome: "error",
+      message: "store.starter_pack_used",
+      refetchCatalog: false,
+    });
+  });
+
+  it("explains a starter pack with an item the player already owns", async () => {
+    expect(
+      await failWith({ ok: false, code: "starter_pack_item_owned" }),
+    ).toEqual({
+      outcome: "error",
+      message: "store.starter_pack_item_owned",
+      refetchCatalog: false,
+    });
+  });
+
   it("uses the store's own copy for a tier the player already holds", async () => {
     expect(
       await failWith({

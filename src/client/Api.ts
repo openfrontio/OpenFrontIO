@@ -2050,6 +2050,13 @@ export type PaymentsCheckoutResult =
   // The recovery is fixing the card in the billing portal, which admits a
   // past_due subscription even though /users/@me does not return it.
   | { ok: false; code: "subscription_past_due" }
+  // 409 starter_pack_used: the once-per-player starter pack was already
+  // bought. Refused before any payment, so nothing was charged.
+  | { ok: false; code: "starter_pack_used" }
+  // 409 starter_pack_item_owned: the player already owns something in the
+  // starter pack. Also before any payment. The server's list of owned items
+  // is not passed on; the message does not need it.
+  | { ok: false; code: "starter_pack_item_owned" }
   // 409 tier_change_unavailable_on_provider: a Steam subscriber tried to
   // change tier and Steam refused a second agreement while one is live, or
   // tier changes are switched off on that rail. `message` is the server's
@@ -2196,6 +2203,12 @@ export async function createPaymentsCheckout(
         }
         if (reason === "subscription_past_due") {
           return { ok: false, code: "subscription_past_due" };
+        }
+        if (reason === "starter_pack_used") {
+          return { ok: false, code: "starter_pack_used" };
+        }
+        if (reason === "starter_pack_item_owned") {
+          return { ok: false, code: "starter_pack_item_owned" };
         }
         if (reason === "already_subscribed") {
           return {

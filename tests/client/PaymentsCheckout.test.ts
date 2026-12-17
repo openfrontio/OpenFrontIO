@@ -432,6 +432,27 @@ describe("createPaymentsCheckout errors", () => {
     });
   });
 
+  it("maps 409 starter_pack_used", async () => {
+    respond(409, { reason: "starter_pack_used" });
+    expect(await checkout()).toEqual({ ok: false, code: "starter_pack_used" });
+  });
+
+  it("maps 409 starter_pack_item_owned", async () => {
+    respond(409, {
+      reason: "starter_pack_item_owned",
+      ownedFlareNames: ["flare:a"],
+    });
+    expect(await checkout()).toEqual({
+      ok: false,
+      code: "starter_pack_item_owned",
+    });
+  });
+
+  it("keeps a 409 with an unknown reason as a plain failure", async () => {
+    respond(409, { reason: "something_new" });
+    expect(await checkout()).toEqual({ ok: false, code: "failed" });
+  });
+
   it("maps 409 subscription_past_due", async () => {
     respond(409, {
       reason: "subscription_past_due",
