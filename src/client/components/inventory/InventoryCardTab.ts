@@ -704,25 +704,21 @@ export class InventoryCardTab extends LitElement {
           ${this.hint(slot)}
         </p>
         ${this.renderFilters()}
-        ${
-          // A background is the card: there's no card without one to go
-          // back to.
-          slot.kind === "background"
-            ? nothing
-            : html`<button
-                type="button"
-                data-card-clear-slot
-                ?disabled=${current === null}
-                class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
-                @click=${() => this.editor?.pick(slot, null)}
-              >
-                ${translateText(
-                  slot.kind === "title"
-                    ? "inventory_card.title_none"
-                    : "inventory_card.leave_empty",
-                )}
-              </button>`
-        }
+        <button
+          type="button"
+          data-card-clear-slot
+          ?disabled=${current === null}
+          class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
+          @click=${() => this.editor?.pick(slot, null)}
+        >
+          ${translateText(
+            slot.kind === "background"
+              ? "inventory_card.background_none"
+              : slot.kind === "title"
+                ? "inventory_card.title_none"
+                : "inventory_card.leave_empty",
+          )}
+        </button>
       </div>
       ${
         this.unlockNote !== null
