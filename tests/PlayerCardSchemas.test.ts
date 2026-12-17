@@ -238,7 +238,7 @@ describe("card cosmetics in the catalogue", () => {
     expect(owned).toEqual(["bg_pacific", "bg_gone", "bg_alps"]);
   });
 
-  it("effectiveCardBackground: the saved one while owned and known, else the default", () => {
+  it("effectiveCardBackground: the saved one while owned and known, else undefined", () => {
     const flares = [
       "cardBackground:aaa_old",
       "cardBackground:forest",
@@ -246,14 +246,14 @@ describe("card cosmetics in the catalogue", () => {
     ];
     const known = (n: string) => n !== "aaa_old";
     expect(effectiveCardBackground("zebra", flares, known)).toBe("zebra");
-    // Never saved, and the first owned by name is out of the catalogue.
-    expect(effectiveCardBackground(undefined, flares, known)).toBe("forest");
-    expect(effectiveCardBackground(null, flares, known)).toBe("forest");
+    // Unset or cleared background stays unequipped (even when backgrounds are owned).
+    expect(effectiveCardBackground(undefined, flares, known)).toBeUndefined();
+    expect(effectiveCardBackground(null, flares, known)).toBeUndefined();
     // Saved, but delisted or no longer owned.
-    expect(effectiveCardBackground("aaa_old", flares, known)).toBe("forest");
-    expect(effectiveCardBackground("sunset", flares, () => true)).toBe(
-      "aaa_old",
-    );
+    expect(effectiveCardBackground("aaa_old", flares, known)).toBeUndefined();
+    expect(
+      effectiveCardBackground("sunset", flares, () => true),
+    ).toBeUndefined();
     expect(effectiveCardBackground(undefined, [], known)).toBeUndefined();
   });
 });

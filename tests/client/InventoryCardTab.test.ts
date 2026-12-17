@@ -698,11 +698,13 @@ describe("<inventory-card-tab> save bar", () => {
 });
 
 describe("<inventory-card-tab> with only a background", () => {
-  it("a background is the card: the editor opens with it selected and nothing to save", async () => {
+  it("a background owner with no saved background opens with None selected and nothing to save", async () => {
     await render(userMe(["cardBackground:bg_neon"], null));
     expect(q("[data-card-get-card]")).toBeNull();
-    expect(q("[data-card-slot='background']")!.textContent).toContain("Neon");
-    expect(editor.draft.background).toBe("bg_neon");
+    expect(q("[data-card-slot='background']")!.textContent).toContain(
+      "inventory_card.background_none",
+    );
+    expect(editor.draft.background).toBeNull();
     expect(editor.changeCount()).toBe(0);
     expect(q("[data-card-save-bar]")).toBeNull();
     const view = (
@@ -710,17 +712,24 @@ describe("<inventory-card-tab> with only a background", () => {
         view: { background: { name: string } | null };
       }
     ).view;
-    expect(view.background?.name).toBe("bg_neon");
+    expect(view.background).toBeNull();
   });
 
-  it("the background picker has no way back to a card without one", async () => {
-    await render(userMe(["cardBackground:bg_neon"], null));
+  it("the background picker lets an owner with only 1 background unequip it", async () => {
+    await render(
+      userMe(["cardBackground:bg_neon"], {
+        background: "bg_neon",
+        trackers: [],
+      }),
+    );
     await click(q("[data-card-slot='background']"));
     expect(q("[data-card-picker='background']")).not.toBeNull();
-    expect(q("[data-card-clear-slot]")).toBeNull();
-    await click(q("[data-card-slot='background']"));
-    await click(qa("[data-card-row-open]")[0]);
-    expect(q("[data-card-clear-slot]")).not.toBeNull();
+    const clear = q<HTMLButtonElement>("[data-card-clear-slot]")!;
+    expect(clear).not.toBeNull();
+    expect(clear.disabled).toBe(false);
+    await click(clear);
+    expect(editor.draft.background).toBeNull();
+    expect(clear.disabled).toBe(true);
   });
 });
 

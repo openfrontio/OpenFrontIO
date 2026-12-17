@@ -81,7 +81,7 @@ describe("resolveCard", () => {
     });
   });
 
-  it("a background owner with none saved shows their first owned one by name, in the catalogue", () => {
+  it("a background owner with none saved shows no background", () => {
     const sorted = new PrivilegeCheckerImpl(
       {
         ...cosmetics,
@@ -92,8 +92,6 @@ describe("resolveCard", () => {
       } as unknown as Cosmetics,
       () => new Uint8Array(),
     );
-    // bg_gone sorts first but isn't in the catalogue; bg_alps sorts before
-    // bg_pacific whatever the flare order.
     expect(
       sorted.resolveCard(
         [
@@ -104,22 +102,22 @@ describe("resolveCard", () => {
         { trackers: [] },
         "pub1",
       ),
-    ).toEqual({ background: "bg_alps", trackers: [], publicId: "pub1" });
+    ).toEqual({ trackers: [], publicId: "pub1" });
     expect(
       checker.resolveCard(
         ["cardBackground:bg_gone", "cardBackground:bg_pacific"],
         { trackers: [] },
         "pub1",
       ),
-    ).toEqual({ background: "bg_pacific", trackers: [], publicId: "pub1" });
-    // One saved that they no longer own falls back the same way.
+    ).toEqual({ trackers: [], publicId: "pub1" });
+    // One saved that they no longer own clears to undefined.
     expect(
       checker.resolveCard(
         ["cardBackground:bg_pacific"],
         { background: "bg_alps", trackers: [] },
         "pub1",
       )?.background,
-    ).toBe("bg_pacific");
+    ).toBeUndefined();
   });
 
   it("drops an unowned paid tracker, keeps the rest", () => {
@@ -136,13 +134,13 @@ describe("resolveCard", () => {
     expect(card?.title).toBeUndefined();
   });
 
-  it("unknown background name is dropped for an owned one in the catalogue", () => {
+  it("unknown background name is dropped", () => {
     const card = checker.resolveCard(
       ["cardBackground:bg_gone", ...ALL],
       { ...refs, background: "bg_gone" },
       "pub1",
     );
-    expect(card?.background).toBe("bg_pacific");
+    expect(card?.background).toBeUndefined();
     // Owning none the catalogue has: no background.
     expect(
       checker.resolveCard(
