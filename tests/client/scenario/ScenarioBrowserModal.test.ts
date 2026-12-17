@@ -667,6 +667,70 @@ describe("<scenario-browser-modal>", () => {
         expect(el.querySelector("[data-play-solo]")).not.toBeNull();
       });
 
+      it("publishes the verified profile itself, for the other screens too", async () => {
+        userMe.last = {
+          response: {
+            player: { publicId: "first", scenarioEditor: false, flares: [] },
+          },
+        };
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        steam.broadcast.mockResolvedValue(entitled.response);
+        const heard: unknown[] = [];
+        const listen = (e: Event) => heard.push((e as CustomEvent).detail);
+        document.addEventListener("userMeResponse", listen);
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, "[data-dlc-bought]");
+        document.removeEventListener("userMeResponse", listen);
+        expect(heard).toEqual([entitled.response]);
+      });
+
+      it("doesn't replace a profile that landed while its read was running", async () => {
+        userMe.last = {
+          response: {
+            player: { publicId: "first", scenarioEditor: false, flares: [] },
+          },
+        };
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        steam.broadcast.mockImplementation(async () => {
+          // A newer, entitled profile is published; this read is the older.
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", { detail: entitled.response }),
+          );
+          return {
+            player: { publicId: "first", scenarioEditor: false, flares: [] },
+          };
+        });
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, "[data-dlc-bought]");
+        expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        expect(status(el)).toBeUndefined();
+      });
+
+      it("a late profile failure doesn't override a newer check's cooldown", async () => {
+        steam.refresh.mockResolvedValueOnce(answer({ scenarioEditor: true }));
+        steam.refresh.mockResolvedValueOnce({
+          ok: false,
+          code: "rate_limited",
+          retryAfterSeconds: 90,
+        });
+        let failRead!: (v: false) => void;
+        steam.broadcast.mockReturnValueOnce(
+          new Promise<false>((r) => (failRead = r)),
+        );
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("rate_limited");
+        failRead(false);
+        await settle(el);
+        expect(status(el)).toBe("rate_limited");
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(true);
+      });
+
       it("says Deluxe isn't visible when the refreshed profile still lacks it", async () => {
         userMe.last = {
           response: {

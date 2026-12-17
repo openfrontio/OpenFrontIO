@@ -2383,11 +2383,13 @@ const SteamRefreshResponseSchema = z.object({
 export async function refreshSteamEntitlements(): Promise<SteamRefreshResult> {
   try {
     const auth = await getAuthHeader();
+    // No usable session (signed out, or a refresh that failed for now): there
+    // is nothing to check for, and a 401 must not end a session that may well
+    // still be valid. A retryable failure, as requestUserMe treats it.
+    if (auth === "") return { ok: false, code: "failed" };
     // The account this request is for, so a late 401 can be told from one for
     // the current session (the same guard requestUserMe applies).
-    const sub = auth.startsWith("Bearer ")
-      ? sessionSubOf(auth.slice("Bearer ".length))
-      : null;
+    const sub = sessionSubOf(auth.slice("Bearer ".length));
     const response = await fetch(`${getApiBase()}/users/@me/steam/refresh`, {
       method: "POST",
       headers: { Authorization: auth },
@@ -2398,7 +2400,7 @@ export async function refreshSteamEntitlements(): Promise<SteamRefreshResult> {
     if (response.status === 401) {
       // logOut() revokes whatever session is live *now*: only when the 401 is
       // for the account still signed in, not one that replaced it meanwhile.
-      if (sub === null || isSessionActive(sub)) await logOut();
+      if (sub !== null && isSessionActive(sub)) await logOut();
       return { ok: false, code: "unauthorized" };
     }
     if (response.status === 429) {

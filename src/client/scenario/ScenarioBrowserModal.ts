@@ -177,6 +177,9 @@ export class ScenarioBrowserModal extends BaseModal {
   // The local answer has had its one automatic refresh (or an in-flight check
   // covered it): polling stops until the next store trip or account.
   private localSettled = false;
+  // Counts the profiles applied (userMeResponse), so a profile read that
+  // started before one landed can tell it's no longer the latest.
+  private profileSeq = 0;
 
   private nextPage = 1;
   // Bumped on every reload, so a page that lands after one is dropped.
@@ -336,6 +339,8 @@ export class ScenarioBrowserModal extends BaseModal {
   private async checkDlc(): Promise<void> {
     if (!isSteamShell()) return;
     if (this.dlcCheck === "checking" || this.userMe === false) return;
+    // A server-requested wait holds for every trigger, the manual one too.
+    if (Date.now() < this.dlcCooldownUntil) return;
     const generation = this.dlcGeneration;
     this.dlcCheck = "checking";
     const result = await refreshSteamEntitlements();
@@ -357,23 +362,39 @@ export class ScenarioBrowserModal extends BaseModal {
       // /users/@me carries both the entitlement and the flares the DLC's
       // cosmetics were just granted as: one re-read, broadcast to everyone.
       // A failed read leaves the offer up: say so, and the button retries.
+      const seq = this.profileSeq;
       const fresh = await broadcastFreshUserMe();
       // The account changed while the profile was read: not this one's.
       if (generation !== this.dlcGeneration) return;
+      // Another check (or its cooldown) took the status over meanwhile.
+      if (this.dlcCheck !== "idle") return;
       // Read again: it may have changed across the awaits above.
       const current = this.userMe as UserMeResponse | false;
       if (fresh === false) {
         this.dlcCheck = "failed";
-      } else if (
-        typeof fresh === "object" &&
-        current !== false &&
-        fresh.player.publicId === current.player.publicId
-      ) {
+      } else if (typeof fresh === "object") {
         // The helper doesn't publish when a newer read owns the broadcast
-        // (which may then fail), so this offer would stay up. The profile is
-        // this account's and the server's: take it here too.
-        this.userMe = fresh;
-        if (!canUseScenarioEditor(fresh)) this.dlcCheck = "not_yet";
+        // (which may then fail), so the offer, and the other screens holding
+        // a profile, would stay as they were. Publish this account's verified
+        // profile ourselves, unless a profile landed since this read began (it
+        // is newer, and this one may be the older).
+        if (
+          seq === this.profileSeq &&
+          current !== false &&
+          fresh.player.publicId === current.player.publicId
+        ) {
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", {
+              detail: fresh,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+        const now = this.userMe as UserMeResponse | false;
+        if (now !== false && !canUseScenarioEditor(now)) {
+          this.dlcCheck = "not_yet";
+        }
       }
       return;
     }
@@ -381,6 +402,7 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private onUserMe = (e: Event) => {
+    this.profileSeq++;
     const before = this.userMe === false ? false : this.userMe.player.publicId;
     this.userMe = (e as CustomEvent<UserMeResponse | false>).detail;
     const after = this.userMe === false ? false : this.userMe.player.publicId;

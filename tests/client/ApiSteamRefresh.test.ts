@@ -6,6 +6,7 @@ vi.mock("../../src/client/ClientEnv", () => ({
 const auth = vi.hoisted(() => ({
   logOut: vi.fn(async () => {}),
   isSessionActive: vi.fn(() => true),
+  sessionSubOf: vi.fn((): string | null => "sub-a"),
   header: "Bearer t",
 }));
 vi.mock("../../src/client/Auth", () => ({
@@ -13,7 +14,7 @@ vi.mock("../../src/client/Auth", () => ({
   getPlayToken: vi.fn(async () => null),
   logOut: auth.logOut,
   userAuth: vi.fn(async () => false),
-  sessionSubOf: vi.fn(() => "sub-a"),
+  sessionSubOf: auth.sessionSubOf,
   isSessionActive: auth.isSessionActive,
 }));
 
@@ -32,6 +33,8 @@ beforeEach(() => {
   auth.logOut.mockClear();
   auth.isSessionActive.mockReset();
   auth.isSessionActive.mockReturnValue(true);
+  auth.sessionSubOf.mockReset();
+  auth.sessionSubOf.mockReturnValue("sub-a");
   auth.header = "Bearer t";
 });
 
@@ -86,11 +89,21 @@ describe("refreshSteamEntitlements", () => {
     expect(auth.logOut).not.toHaveBeenCalled();
   });
 
-  it("still logs out on a 401 with no session behind the request", async () => {
+  it("makes no request, and logs nothing out, with no session to ask for", async () => {
     auth.header = "";
+    expect(await refreshSteamEntitlements()).toEqual({
+      ok: false,
+      code: "failed",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(auth.logOut).not.toHaveBeenCalled();
+  });
+
+  it("doesn't log out on a 401 for a token whose account can't be read", async () => {
+    auth.sessionSubOf.mockReturnValue(null);
     vi.mocked(fetch).mockResolvedValue(res(401));
     await refreshSteamEntitlements();
-    expect(auth.logOut).toHaveBeenCalledTimes(1);
+    expect(auth.logOut).not.toHaveBeenCalled();
   });
 
   it("gives up on a stalled server, returning a retryable failure", async () => {
