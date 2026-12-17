@@ -45,6 +45,7 @@ import { userAuth } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
+import "./scenario/MakeYourOwnCta";
 import "./components/ConfirmDialog";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
@@ -1193,7 +1194,7 @@ export class JoinLobbyModal extends BaseModal {
         <div
           data-test-map-preview
           class="flex items-center justify-center w-full ${
-            tags.length > 0 || showDetails ? "sm:w-3/5" : ""
+            tags.length > 0 || showDetails || customMap ? "sm:w-3/5" : ""
           } shrink-0 rounded-lg border border-white/10 bg-black/20 overflow-hidden"
         >
           <img
@@ -1207,7 +1208,7 @@ export class JoinLobbyModal extends BaseModal {
           />
         </div>
         ${
-          tags.length > 0 || showDetails
+          tags.length > 0 || showDetails || customMap
             ? html`<div class="flex flex-col gap-3 min-w-0 flex-1">
                 ${
                   tags.length > 0
@@ -1227,6 +1228,16 @@ export class JoinLobbyModal extends BaseModal {
                       >
                         ${renderMapDetails(mapInfo)}
                       </div>`
+                    : html``
+                }
+                ${
+                  customMap
+                    ? html`<make-your-own-cta
+                        class="mt-auto"
+                        .placement=${"lobby_map"}
+                        .kind=${"map"}
+                        .scenarioId=${customMap.id}
+                      ></make-your-own-cta>`
                     : html``
                 }
               </div>`

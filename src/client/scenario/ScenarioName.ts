@@ -12,13 +12,22 @@ const scenarioUrl = (id: string) =>
 // Names for the lobby lists, which re-render on every update: one request
 // per scenario. Null while it's fetched, and for a while after it fails.
 const scenarioNames = new Map<string, string | null>();
+// Authors, from the same response, when the API sends one (the list does; the
+// detail may not yet). Absent means show no author.
+const scenarioAuthors = new Map<string, string>();
 const SCENARIO_NAME_RETRY_MS = 30_000;
 
 async function fetchScenarioName(id: string): Promise<string | null> {
   try {
     const res = await fetch(scenarioUrl(id));
     if (!res.ok) return null;
-    const body = (await res.json()) as { name?: unknown } | null;
+    const body = (await res.json()) as {
+      name?: unknown;
+      author?: unknown;
+    } | null;
+    if (typeof body?.author === "string" && body.author !== "") {
+      scenarioAuthors.set(id, body.author);
+    }
     return typeof body?.name === "string" ? body.name : null;
   } catch (err) {
     console.warn("publishedScenarioName: request failed", err);
@@ -46,6 +55,14 @@ export function publishedScenarioName(
     onLoaded();
   });
   return undefined;
+}
+
+/**
+ * A published scenario's author, once publishedScenarioName has fetched it and
+ * the API named one; undefined otherwise.
+ */
+export function publishedScenarioAuthor(id: string): string | undefined {
+  return scenarioAuthors.get(id);
 }
 
 /** A published version's thumbnail (webp), for an `<img>`; it may 404. */

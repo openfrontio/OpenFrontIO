@@ -74,7 +74,11 @@ import {
   resolveCosmetics,
   type ResolvedCosmetic,
 } from "../../Cosmetics";
-import { isDesktopShell } from "../../DesktopShell";
+import {
+  isDesktopShell,
+  isIosAppShell,
+  isSteamShell,
+} from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
 import { promptPlace } from "../../FeedbackPlacement";
 import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
@@ -107,6 +111,7 @@ import {
 } from "../../ProgressionApi";
 import { XpPanelViews } from "../../ProgressionTracking";
 import { promotionsHidden } from "../../Promotions";
+import "../../scenario/MakeYourOwnCta";
 import {
   applyGameXp,
   firstGameXp,
@@ -339,6 +344,10 @@ export class WinModal extends LitElement implements Controller {
   @state()
   private scenarioVote: RateableScenario | null = null;
   private scenarioVoteChecked = false;
+  // The published scenario or map just played, for the "Want to make your
+  // own?" row; set for anyone who played it, signed in or not.
+  @state()
+  private makeYourOwn: RateableScenario | null = null;
   // Polling starts once, at the end of the game.
   private xpPolling = false;
   private xpAbort: AbortController | null = null;
@@ -499,6 +508,24 @@ export class WinModal extends LitElement implements Controller {
             }
             ${this.innerHtml()}
           </div>
+          ${
+            // Pinned between the scrolling body and the buttons so the XP
+            // reveal can't push it out of sight, and held back until the
+            // reveal has settled so it doesn't compete with it.
+            this.makeYourOwn === null || this.xpSettled !== this.xpView
+              ? nothing
+              : html`<div
+                  data-win-make-your-own
+                  class="flex justify-end px-3 pt-2"
+                >
+                  <make-your-own-cta
+                    .placement=${"end_screen"}
+                    .kind=${this.makeYourOwn.kind}
+                    .scenarioId=${this.makeYourOwn.id}
+                    align="right"
+                  ></make-your-own-cta>
+                </div>`
+          }
           <!-- Leaving is the quieter action, on the left; staying in the game
                is the main one, on the right. Sharing a milestone sits between
                them, or on its own row above where three don't fit. -->
@@ -877,6 +904,9 @@ export class WinModal extends LitElement implements Controller {
     // Poki doesn't allow promoting other platforms (see SteamWishlist), and
     // an outbound Discord link is the same kind of thing.
     if (gamePortal.name() === "poki") return nothing;
+    // On a custom map or scenario game the "make your own" row below is the
+    // promotion: two would stack.
+    if (this.makeYourOwn !== null) return nothing;
 
     switch (this.promo()) {
       case "steam":
@@ -2051,6 +2081,12 @@ export class WinModal extends LitElement implements Controller {
         this.game.scenario(),
       );
       if (target === null || this.game.myPlayer() === null) return;
+      // Where the button is never shown, the usual promotion stays.
+      const offered =
+        !gamePortal.isOnGamePortal() &&
+        !isIosAppShell() &&
+        !(isDesktopShell() && !isSteamShell());
+      if (offered) this.makeYourOwn = target;
       await loadScenarioVotePanel();
       this.scenarioVote = target;
     } catch (err) {

@@ -10,6 +10,7 @@ import {
 import { scenarioThumbnailUrl } from "./ScenarioName";
 import { playableNations } from "./ScenarioPicker";
 import { getPublishedScenario } from "./ScenariosApi";
+import "./MakeYourOwnCta";
 
 type Status = "loading" | "ready" | { nations: number } | { errorKey: string };
 
@@ -131,7 +132,7 @@ export class LobbyScenarioCard extends LitElement {
     const scenario = this.scenario;
     if (scenario === null) return nothing;
     return html`<div
-      class="flex items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4"
+      class="relative flex items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4"
       data-lobby-scenario
     >
       ${
@@ -171,6 +172,15 @@ export class LobbyScenarioCard extends LitElement {
         }
         ${this.renderStatus()}
       </div>
+      <!-- In the corner, over nothing: the card's height is the thumbnail's,
+           and the name sits at the top, so it moves nothing. -->
+      <make-your-own-cta
+        class="absolute right-3 bottom-3"
+        .placement=${this.map ? "lobby_map" : "lobby_scenario"}
+        .kind=${this.map ? "map" : "scenario"}
+        .scenarioId=${scenario.id}
+        align="right"
+      ></make-your-own-cta>
       ${
         this.onClear === undefined
           ? nothing

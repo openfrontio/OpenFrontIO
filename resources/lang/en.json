@@ -3315,6 +3315,17 @@
     "title": "Saved games",
     "unshare": "Unshare"
   },
+  "make_your_own": {
+    "title": "Want to make your own?",
+    "open_editor": "Open the editor here",
+    "open_on_steam": "Open the editor in OpenFront on Steam",
+    "view_on_steam": "View on Steam",
+    "leave_confirm": "Leave this lobby to open the editor?",
+    "made_map": "Map made by {author} in the scenario editor.",
+    "made_scenario": "Scenario made by {author} in the scenario editor.",
+    "made_anon": "Made in the scenario editor.",
+    "early_access": "Deluxe currently has alpha access to the editor, soon to be available to everyone on Steam."
+  },
   "scenario_browser": {
     "alpha": "Alpha",
     "badge_map": "Map",
