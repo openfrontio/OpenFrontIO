@@ -3,6 +3,7 @@ import { html } from "lit";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import en from "../../resources/lang/en.json";
 import type { PlayerCard } from "../../src/client/components/card/PlayerCard";
+import { cosmeticSelectionLabel } from "../../src/client/components/CosmeticPresentation";
 import type { CosmeticPreview } from "../../src/client/components/CosmeticPreview";
 import {
   starterPackCardView,
@@ -88,14 +89,24 @@ function viewOf(
   };
 }
 
+/** en.json as the client reads it: dotted keys. */
+function flatten(node: object, prefix = ""): Record<string, string> {
+  return Object.assign(
+    {},
+    ...Object.entries(node).map(([key, value]) =>
+      typeof value === "string"
+        ? { [prefix + key]: value }
+        : flatten(value, `${prefix}${key}.`),
+    ),
+  );
+}
+
 describe("starter-pack-card", () => {
   let lang: HTMLElement;
   let card: StarterPackCard;
 
   beforeEach(() => {
-    const translations = Object.fromEntries(
-      Object.entries(en.store).map(([key, text]) => [`store.${key}`, text]),
-    );
+    const translations = flatten(en);
     lang = document.createElement("lang-selector");
     Object.assign(lang, {
       translations,
@@ -234,6 +245,49 @@ describe("starter-pack-card", () => {
     expect([...classes("[data-starter-art]")][0]).toContain("aspect-square");
     expect(classes("[data-starter-label]").size).toBe(1);
     expect([...classes("[data-starter-label]")][0]).not.toMatch(/break-/);
+  });
+
+  test("the blue items are named OpenFront, not Openfront", async () => {
+    const effect = (name: string, effectType: string, attributes: object) =>
+      ({
+        ...item("effect", { name, effectType, attributes, rarity: "common" }),
+        effectType,
+      }) as ResolvedCosmetic;
+    const gradient = { type: "gradient", colors: ["#0ff"], colorSize: 4 };
+    const pattern: ResolvedCosmetic = {
+      ...item("pattern", {
+        name: "openfront_blue",
+        pattern: "AAAAAA",
+        rarity: "common",
+      }),
+      colorPalette: skin.colorPalette,
+    };
+    await mount({
+      ...viewOf(),
+      items: [
+        pattern,
+        effect("openfront_blue_trail", "transportShipTrail", {
+          ...gradient,
+          movementSpeed: 0,
+        }),
+        effect("openfront_blue_structure", "structures", {
+          ...gradient,
+          movementSpeed: 0,
+        }),
+      ],
+    });
+    expect(
+      [...card.querySelectorAll("[data-starter-label]")].map(text),
+    ).toEqual([
+      "OpenFront Blue",
+      "OpenFront Blue Boat Trail",
+      "OpenFront Blue Structures",
+      "50 Plutonium",
+    ]);
+    // With its colour, as the "Already own" message and other cards name it.
+    expect(cosmeticSelectionLabel(pattern)).toBe(
+      "OpenFront Blue (OpenFront Blue)",
+    );
   });
 
   test("only the main buy button is enlarged, not the small card link", async () => {

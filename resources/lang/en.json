@@ -1273,6 +1273,8 @@
       "hydro": "Hydrogen",
       "mirvWarhead": "MIRV"
     },
+    "openfront_blue_structure": "OpenFront Blue Structures",
+    "openfront_blue_trail": "OpenFront Blue Boat Trail",
     "type": {
       "nukeExplosion": "Nuke Explosion",
       "nukeTrail": "Nuke Trail",
@@ -3906,8 +3908,12 @@
     "yellow": "Yellow"
   },
   "territory_patterns": {
+    "color_palette": {
+      "openfront_blue": "OpenFront Blue"
+    },
     "pattern": {
-      "default": "Default"
+      "default": "Default",
+      "openfront_blue": "OpenFront Blue"
     },
     "select_skin": "Skin"
   },
