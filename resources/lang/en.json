@@ -1963,6 +1963,8 @@
     "leave_empty": "Leave empty",
     "move_down": "Move {name} down",
     "move_up": "Move {name} up",
+    "no_card_body": "Other players won't see a card. Pick a background to show yours again.",
+    "no_card_title": "No card equipped",
     "none_all": "Nothing to pick here yet.",
     "none_notOwned": "You own everything here.",
     "none_owned": "You don't own any of these yet.",

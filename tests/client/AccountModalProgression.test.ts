@@ -307,7 +307,11 @@ describe("AccountModal — Progression tab", () => {
   it("the card owner's XP line is translated", async () => {
     me = {
       ...me,
-      player: { ...me.player, flares: ["playerCard:standard"] },
+      player: {
+        ...me.player,
+        flares: ["cardBackground:bg_pacific"],
+        card: { background: "bg_pacific", trackers: [] },
+      },
     } as unknown as UserMeResponse;
     modal.open();
     await settle(() => {
@@ -607,7 +611,11 @@ describe("AccountModal — Progression tab", () => {
     it("a card owner's header shows the projected level too, marked provisional", async () => {
       me = {
         ...me,
-        player: { ...me.player, flares: ["playerCard:standard"] },
+        player: {
+          ...me.player,
+          flares: ["cardBackground:bg_pacific"],
+          card: { background: "bg_pacific", trackers: [] },
+        },
       } as unknown as UserMeResponse;
       await runCheck();
       modal.open();

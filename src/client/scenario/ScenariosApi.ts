@@ -134,6 +134,8 @@ const ScenarioDetailSchema = z.object({
     .object({ id: ID, version: z.int().positive(), name: z.string() })
     .nullable()
     .optional(),
+  /** Its Steam Workshop item; null for none, absent from older APIs. */
+  workshopItemId: z.string().nullable().optional(),
 });
 export type ScenarioDetail = z.infer<typeof ScenarioDetailSchema>;
 
