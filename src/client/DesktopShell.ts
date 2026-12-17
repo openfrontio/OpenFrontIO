@@ -869,6 +869,11 @@ export interface DesktopWorkshopBridge {
   subscribedScenarios: () => Promise<{ itemId: string; scenarioId: string }[]>;
   /** Opens the item's page, or the Workshop home, in the Steam overlay. */
   open: (itemId?: string) => Promise<boolean>;
+  /**
+   * Sets the player's vote on an item (shell api 9, OPE-1035); absent from
+   * older shells. Steam can't clear a vote. Resolves whether Steam took it.
+   */
+  vote?: (itemId: string, up: boolean) => Promise<boolean>;
 }
 
 export function desktopWorkshop(): DesktopWorkshopBridge | null {
