@@ -1124,6 +1124,9 @@
     "tab": "Custom",
     "workshop_empty": "No subscribed Workshop maps to show."
   },
+  "deluxe_early_access": {
+    "open_to_owners": "{features} {count, plural, one {is} other {are}} in alpha and currently open to Deluxe owners."
+  },
   "desktop_gate": {
     "back_to_game": "Back to Game",
     "browser_fallback": "Couldn't open your browser automatically — use the link above.",
@@ -3301,14 +3304,15 @@
     "dlc_bought": "I've bought Deluxe",
     "dlc_checking": "Checking…",
     "dlc_failed": "Couldn't check your purchase. Please try again.",
-    "dlc_needed": "Community scenarios and maps are in alpha and currently open to Deluxe owners. Joining a friend's lobby is free.",
     "dlc_not_linked": "No Steam account is linked to your player, so we can't check your purchase.",
     "dlc_not_yet": "We can't see Deluxe on your Steam account yet. If you just bought it, try again in a minute.",
     "dlc_rate_limited": "Too many checks. Please wait a minute and try again.",
     "dlc_unreachable": "Couldn't reach Steam. Please try again shortly.",
     "empty": "Nothing matches. Try another search or filter.",
+    "feature_community_content": "Community scenarios and maps",
     "get_dlc": "View on Steam",
     "host": "Host",
+    "lobby_free": "Joining a friend's lobby is free.",
     "nation_count": "{count, plural, one {# nation} other {# nations}}",
     "nations_any": "Any nations",
     "nations_few": "Up to 10 nations",

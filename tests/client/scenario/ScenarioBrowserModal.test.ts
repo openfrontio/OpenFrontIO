@@ -504,10 +504,11 @@ describe("<scenario-browser-modal>", () => {
           .replace(/\s+/g, " ")
           .replace(/> </g, "><")
           .trim();
-        // What the template at HEAD (before the purchase check) renders.
+        // The template at HEAD (before the purchase check), with its one text
+        // node now the generic early-access sentence plus the lobby sentence.
         expect(html).toBe(
           '<div class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3" data-dlc-offer="">' +
-            '<div class="flex-1 text-sm text-amber-100"> scenario_browser.dlc_needed </div>' +
+            '<div class="flex-1 text-sm text-amber-100"> deluxe_early_access.open_to_owners scenario_browser.lobby_free </div>' +
             '<a class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black" target="_blank" rel="noopener" href="https://store.steampowered.com/app/5037540/">scenario_browser.get_dlc</a>' +
             "</div>",
         );
