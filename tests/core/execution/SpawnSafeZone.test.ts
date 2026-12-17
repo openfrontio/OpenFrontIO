@@ -160,6 +160,21 @@ describe("Spawn safe zone", () => {
     ).toBeGreaterThanOrEqual(zone);
   });
 
+  test("picking impassable land beside someone does not get around their zone", async () => {
+    const game = await spawnPhaseGame();
+    const zone = game.config().minDistanceBetweenPlayers();
+    const home = game.ref(50, 50);
+    pick(game, first, home);
+    const rock = game.ref(60, 50);
+    const isImpassable = game.isImpassable.bind(game);
+    game.isImpassable = (tile) => tile === rock || isImpassable(tile);
+    pick(game, second, rock);
+
+    expect(
+      game.manhattanDist(home, spawnOf(game, second)!),
+    ).toBeGreaterThanOrEqual(zone);
+  });
+
   test("a crowded game runs without zones", async () => {
     // 10,000 land tiles: one human's zone is 18% of it.
     const game = await spawnPhaseGame({}, undefined, "plains");

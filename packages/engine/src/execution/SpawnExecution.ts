@@ -237,8 +237,12 @@ export class SpawnExecution implements Execution {
     }
 
     // Walks the land only, so a moved spawn never crosses water. A pick on
-    // water still spawns on the shore beside it, so it starts from there.
-    const start = mg.isLand(pick) ? pick : getSpawnTiles(mg, pick, false)[0];
+    // water or impassable land still spawns on the free tiles around it, so
+    // the walk starts from one of those.
+    const start =
+      mg.isLand(pick) && !mg.isImpassable(pick)
+        ? pick
+        : getSpawnTiles(mg, pick, false)[0];
     if (start === undefined) return pick;
     const landmass = mg.bfs(
       start,
