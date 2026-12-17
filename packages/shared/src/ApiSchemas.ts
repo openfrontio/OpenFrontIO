@@ -230,6 +230,28 @@ export type ActivateXpBoosterResponse = z.infer<
   typeof ActivateXpBoosterResponseSchema
 >;
 
+// The feedback round open now (/users/@me `feedbackPoll`): answering it pays an
+// XP booster lasting `rewardGames` matches.
+export const FeedbackRoundSchema = z.object({
+  id: z.string(),
+  // Written by staff, shown as it is.
+  extraQuestion: z.string().nullable(),
+  rewardGames: z.number(),
+});
+export type FeedbackRound = z.infer<typeof FeedbackRoundSchema>;
+
+export const FeedbackPollSchema = z.object({
+  round: FeedbackRoundSchema.nullable(),
+  answered: z.boolean(),
+  dismissed: z.boolean(),
+});
+
+// POST /users/@me/feedback_poll/answer.
+export const FeedbackAnswerResponseSchema = z.object({
+  booster: z.enum(["active", "queued"]),
+  games: z.number(),
+});
+
 // POST /users/@me/prestige — the player's progress after prestiging, and the
 // rewards it granted (unclaimed, like every reward; a Caps bonus at least).
 export const PrestigeResponseSchema = z.object({
@@ -854,6 +876,9 @@ export const UserMeResponseSchema = z.object({
     // (or on an API that predates them): then every booster UI hides itself.
     // A malformed list reads as absent, never failing /users/@me.
     xpBoosters: z.array(XpBoosterSchema).optional().catch(undefined),
+    // The open feedback round and what the player did about it. Absent while
+    // boosters are off; a malformed one reads as absent.
+    feedbackPoll: FeedbackPollSchema.optional().catch(undefined),
     // The player card loadout. Null without the card; a malformed one reads
     // as absent (the game server parses this at join, so it must never fail
     // the whole parse).
