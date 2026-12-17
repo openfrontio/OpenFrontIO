@@ -281,6 +281,9 @@ export const GameInfoSchema = z.object({
   // Scenario lobbies only: the published version the game starts from. The
   // nations are assigned at start.
   scenario: ScenarioVersionSchema.optional(),
+  // True once the game has started (used by lobby invite polling to detect
+  // started private lobbies even when startsAt was unset).
+  started: z.boolean().optional(),
 });
 
 // Browser-facing lobby info. Master/worker-internal fields (the creator hash
@@ -359,6 +362,7 @@ export class LobbyInfoEvent implements GameEvent {
     public lobby: GameInfo,
     public myClientID: ClientID,
     public myFriends: ClientID[] = [],
+    public clanOverflowBlocked: boolean = false,
   ) {}
 }
 
@@ -630,6 +634,9 @@ export const ServerLobbyInfoMessageSchema = z.object({
   // the game id. On this message it only ever reaches a connected
   // participant of this game.
   groupToken: GroupToken.optional(),
+  // Per-recipient: true when this client is spectating due to clan overflow
+  // and cannot manually switch back to Play until a slot opens.
+  clanOverflowBlocked: z.boolean().optional(),
 });
 
 // Broadcast by a finished private game's server to every still-connected client

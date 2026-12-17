@@ -17,7 +17,7 @@ import {
   type InlineConfirmResult,
 } from "../StripeInline";
 import { translateText } from "../Utils";
-import { hasPendingPurchase } from "./inventory/PendingEquip";
+import { hasPendingPurchase } from "./inventory/PendingPurchase";
 
 /**
  * The webhook grants the entitlement, so the balance read immediately after a

@@ -21,12 +21,13 @@ import { FxAttackRingPass } from "./FxAttackRingPass";
 import { nukeExplosionRadius } from "./FxSettings";
 import {
   calculateExplosionDurationMs,
+  MAX_EXPLOSION_DURATION_MS,
   FxShockwavePass,
 } from "./FxShockwavePass";
 import { FxSpritePass } from "./FxSpritePass";
 
 export type { AttackRingInput } from "../../../types";
-export { calculateExplosionDurationMs };
+export { calculateExplosionDurationMs, MAX_EXPLOSION_DURATION_MS };
 
 // What FxPass calls on each sub-pass. A sub-pass whose program fails to build
 // is replaced by a no-op of the same shape (see buildOptional).

@@ -32,6 +32,14 @@ vi.mock("../../../src/client/LazyModals", () => ({
   whenModalLoaded: (_tag: string, open: () => void) => open(),
 }));
 
+// Off in the code between events; on here, so the banner stays tested for the next one.
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock("../../../src/client/JingleJamFlag", () => ({
+  get JINGLE_JAM_ENABLED() {
+    return flag.on;
+  },
+}));
+
 const portal = vi.hoisted(() => ({ on: false }));
 vi.mock("../../../src/client/GamePortal", async (importOriginal) => {
   const mod =
@@ -248,6 +256,7 @@ type Lit = HTMLElement & { updateComplete: Promise<boolean> };
 describe("jj-banner and jj-tracker", () => {
   beforeEach(async () => {
     portal.on = false;
+    flag.on = true;
     vi.stubGlobal("matchMedia", () => ({
       matches: false,
       addEventListener: () => {},
@@ -259,6 +268,7 @@ describe("jj-banner and jj-tracker", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
+    localStorage.removeItem("jingleJam.minimised");
     jingleJamFeed.reset();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
@@ -269,7 +279,7 @@ describe("jj-banner and jj-tracker", () => {
     const el = document.createElement(tag) as Lit;
     document.body.appendChild(el);
     await el.updateComplete;
-    if (!portal.on) {
+    if (!portal.on && flag.on) {
       await vi.waitFor(() => expect(getJingleJam).toHaveBeenCalled());
     }
     await new Promise((r) => setTimeout(r, 0));
@@ -283,6 +293,22 @@ describe("jj-banner and jj-tracker", () => {
     expect(el.textContent?.trim()).toBe("");
   });
 
+  it("shows nothing and asks the API nothing while the flag is off", async () => {
+    flag.on = false;
+    const packRewards = {
+      tiers: [{ id: "bundle" as const, amountPence: 1_000 }],
+    };
+    for (const tag of ["jj-banner", "jj-tracker"] as const) {
+      for (const mode of ["live", "ended"] as const) {
+        const el = await mount(tag, feed({ mode, totals, packRewards }));
+        expect(el.style.display).toBe("none");
+        expect(el.textContent?.trim()).toBe("");
+      }
+    }
+    expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    expect(getJingleJam).not.toHaveBeenCalled();
+  });
+
   it("shows the total, match bar and Donate while live", async () => {
     const el = await mount("jj-banner", feed({ totals }));
     expect(el.textContent).toContain("£20,208");
@@ -290,6 +316,71 @@ describe("jj-banner and jj-tracker", () => {
       null,
     );
     expect(el.querySelector('[style*="width:61.0%"]')).not.toBe(null);
+  });
+
+  describe("minimising", () => {
+    const packRewards = {
+      tiers: [{ id: "bundle" as const, amountPence: 1_000 }],
+    };
+    const fold = (el: HTMLElement) =>
+      el.querySelector<HTMLButtonElement>("button.jj-fold")!;
+
+    it("folds to one line with the total, the match and Donate", async () => {
+      const el = await mount("jj-banner", feed({ totals, packRewards }));
+      expect(fold(el).getAttribute("aria-expanded")).toBe("true");
+      fold(el).click();
+      await (el as Lit).updateComplete;
+      const bar = el.querySelector(".jj-minimised");
+      expect(bar).not.toBe(null);
+      expect(bar?.textContent).toContain("£20,208");
+      expect(bar?.textContent).toContain("jingle_jam.matched_short");
+      expect(el.querySelector("a.jj-donate")).not.toBe(null);
+      // The pack stays with its statement in the full banner.
+      expect(el.querySelector(".jj-pack")).toBe(null);
+      expect(el.querySelector(".jj-pack-statement")).toBe(null);
+      expect(fold(el).getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("stays folded on the next visit, until opened again", async () => {
+      const first = await mount("jj-banner", feed({ totals }));
+      fold(first).click();
+      first.remove();
+      jingleJamFeed.reset();
+      const el = await mount("jj-banner", feed({ totals }));
+      expect(el.querySelector(".jj-minimised")).not.toBe(null);
+      fold(el).click();
+      await (el as Lit).updateComplete;
+      expect(el.querySelector(".jj-minimised")).toBe(null);
+      expect(localStorage.getItem("jingleJam.minimised")).toBe(null);
+    });
+
+    it("says thanks without Donate once the event has ended", async () => {
+      localStorage.setItem("jingleJam.minimised", "1");
+      const el = await mount("jj-banner", feed({ mode: "ended", totals }));
+      expect(el.querySelector(".jj-minimised")?.textContent).toContain(
+        "jingle_jam.thanks_short",
+      );
+      expect(el.querySelector("a.jj-donate")).toBe(null);
+    });
+
+    it("keeps the approx. label on an estimated total", async () => {
+      localStorage.setItem("jingleJam.minimised", "1");
+      const approx = { ...totals, approx: true };
+      const live = await mount("jj-banner", feed({ totals: approx }));
+      const liveText = live.querySelector(".jj-minimised")?.textContent ?? "";
+      expect(liveText).toContain("jingle_jam.approx");
+      expect(liveText).toContain("£20,208");
+      live.remove();
+      jingleJamFeed.reset();
+      const ended = await mount(
+        "jj-banner",
+        feed({ mode: "ended", totals: approx }),
+      );
+      const endedText = ended.querySelector(".jj-minimised")?.textContent ?? "";
+      // An estimate never appears as an exact figure: the plain thank-you instead.
+      expect(endedText).not.toContain("jingle_jam.thanks_short");
+      expect(endedText).toContain("jingle_jam.thanks");
+    });
   });
 
   it("never shows a £ figure without a total", async () => {

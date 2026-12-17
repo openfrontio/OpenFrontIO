@@ -276,6 +276,7 @@ export async function fetchLobbyInviteDetails(
       return { status: "error" };
     }
     const json = (await res.json()) as {
+      started?: unknown;
       startsAt?: unknown;
       serverTime?: unknown;
       clients?: Array<{ spectator?: unknown }>;
@@ -287,6 +288,9 @@ export async function fetchLobbyInviteDetails(
     } | null;
     if (!json || typeof json !== "object") {
       return { status: "error" };
+    }
+    if (json.started === true) {
+      return { status: "gone" };
     }
     if (
       typeof json.startsAt === "number" &&

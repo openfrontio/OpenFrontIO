@@ -248,4 +248,26 @@ describe("LobbyInviteApi (/social v1)", () => {
       status: "gone",
     });
   });
+
+  it("treats started private lobbies as gone even without startsAt", async () => {
+    vi.spyOn(ClientEnv, "gameHttpBase").mockReturnValue(
+      "https://s1.openfront.io",
+    );
+    vi.spyOn(ClientEnv, "gameWorkerPath").mockReturnValue("w2");
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          gameID: "AbCd1234",
+          started: true,
+          serverTime: 10_000,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    expect(await fetchLobbyInviteDetails("AbCd1234")).toEqual({
+      status: "gone",
+    });
+  });
 });

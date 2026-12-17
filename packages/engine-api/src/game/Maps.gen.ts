@@ -8,6 +8,7 @@ export enum GameMapType {
   Africa = "Africa", // map-generator/assets/maps/africa/info.json
   Alps = "Alps", // map-generator/assets/maps/alps/info.json
   AmazonRiver = "Amazon River", // map-generator/assets/maps/amazonriver/info.json
+  Americas = "Americas", // map-generator/assets/maps/americas/info.json
   Antarctica = "Antarctica", // map-generator/assets/maps/antarctica/info.json
   ArchipelagoSea = "ArchipelagoSea", // map-generator/assets/maps/archipelagosea/info.json
   Arctic = "Arctic", // map-generator/assets/maps/arctic/info.json
@@ -59,6 +60,7 @@ export enum GameMapType {
   FingerLakes = "Finger Lakes", // map-generator/assets/maps/fingerlakes/info.json
   FourIslands = "Four Islands", // map-generator/assets/maps/fourislands/info.json
   France = "France", // map-generator/assets/maps/france/info.json
+  Galapagos = "Galapagos", // map-generator/assets/maps/galapagos/info.json
   GatewayToTheAtlantic = "Gateway to the Atlantic", // map-generator/assets/maps/gatewaytotheatlantic/info.json
   Germany = "Germany", // map-generator/assets/maps/germany/info.json
   GiantWorldMap = "Giant World Map", // map-generator/assets/maps/giantworldmap/info.json
@@ -73,6 +75,7 @@ export enum GameMapType {
   HornOfAfrica = "Horn Of Africa", // map-generator/assets/maps/hornofafrica/info.json
   Iceland = "Iceland", // map-generator/assets/maps/iceland/info.json
   IndianSubcontinent = "Indian Subcontinent", // map-generator/assets/maps/indiansubcontinent/info.json
+  Indochina = "Indochina", // map-generator/assets/maps/indochina/info.json
   IrishSea = "Irish Sea", // map-generator/assets/maps/irishsea/info.json
   Italia = "Italia", // map-generator/assets/maps/italia/info.json
   Japan = "Japan", // map-generator/assets/maps/japan/info.json
@@ -130,6 +133,7 @@ export enum GameMapType {
   TierraDelFuego = "Tierra Del Fuego", // map-generator/assets/maps/tierradelfuego/info.json
   Titan = "Titan", // map-generator/assets/maps/titan/info.json
   Tongass = "Tongass", // map-generator/assets/maps/tongass/info.json
+  Torngat = "Torngat", // map-generator/assets/maps/torngat/info.json
   Tourney1 = "Tourney 2 Teams", // map-generator/assets/maps/tourney1/info.json
   Tourney2 = "Tourney 3 Teams", // map-generator/assets/maps/tourney2/info.json
   Tourney3 = "Tourney 4 Teams", // map-generator/assets/maps/tourney3/info.json
@@ -140,6 +144,7 @@ export enum GameMapType {
   TwoLakes = "Two Lakes", // map-generator/assets/maps/twolakes/info.json
   Ukraine = "Ukraine", // map-generator/assets/maps/ukraine/info.json
   UnitedStates = "United States", // map-generator/assets/maps/unitedstates/info.json
+  ValdesPeninsula = "Valdes Peninsula", // map-generator/assets/maps/valdespeninsula/info.json
   VancouverIsland = "Vancouver Island", // map-generator/assets/maps/vancouverisland/info.json
   Venice = "Venice", // map-generator/assets/maps/venice/info.json
   Vietnam = "Vietnam", // map-generator/assets/maps/vietnam/info.json
@@ -316,6 +321,17 @@ export const maps: readonly MapInfo[] = [
     author: "FloPinguin",
     descriptionKey: "map_description.amazonriver",
     location: { lat: -3.4, lon: -68.6 },
+  },
+  {
+    id: "Americas",
+    type: GameMapType.Americas,
+    translationKey: "map.americas",
+    categories: ["continental", "north_america", "south_america", "new"],
+    defaultNationCount: 85,
+    themes: ["north_america", "south_america"],
+    author: "I Clowned Out",
+    descriptionKey: "map_description.americas",
+    location: { lat: 15, lon: -80 },
   },
   {
     id: "Antarctica",
@@ -571,7 +587,7 @@ export const maps: readonly MapInfo[] = [
     id: "California",
     type: GameMapType.California,
     translationKey: "map.california",
-    categories: ["north_america", "new"],
+    categories: ["north_america"],
     defaultNationCount: 63,
     themes: ["north_america", "western"],
     customTribes: [
@@ -1203,6 +1219,17 @@ export const maps: readonly MapInfo[] = [
     location: { lat: 46.6, lon: 2.4 },
   },
   {
+    id: "Galapagos",
+    type: GameMapType.Galapagos,
+    translationKey: "map.galapagos",
+    categories: ["south_america"],
+    defaultNationCount: 21,
+    themes: ["south_america"],
+    author: "Tristar",
+    descriptionKey: "map_description.galapagos",
+    location: { lat: -0.4, lon: -90.3 },
+  },
+  {
     id: "GatewayToTheAtlantic",
     type: GameMapType.GatewayToTheAtlantic,
     translationKey: "map.gatewaytotheatlantic",
@@ -1758,6 +1785,17 @@ export const maps: readonly MapInfo[] = [
     author: "Tristar",
     descriptionKey: "map_description.indiansubcontinent",
     location: { lat: 22, lon: 79 },
+  },
+  {
+    id: "Indochina",
+    type: GameMapType.Indochina,
+    translationKey: "map.indochina",
+    categories: ["asia"],
+    defaultNationCount: 66,
+    themes: ["asia"],
+    author: "Tristar",
+    descriptionKey: "map_description.indochina",
+    location: { lat: 15, lon: 100 },
   },
   {
     id: "IrishSea",
@@ -2543,8 +2581,9 @@ export const maps: readonly MapInfo[] = [
     translationKey: "map.svalmel",
     categories: ["fictional", "europe", "north_america"],
     defaultNationCount: 5,
-    themes: ["europe", "north_america"],
+    themes: ["europe", "north_america", "jolly"],
     author: "Duwibi",
+    descriptionKey: "map_description.svalmel",
   },
   {
     id: "TaiwanStrait",
@@ -2591,13 +2630,28 @@ export const maps: readonly MapInfo[] = [
     id: "Tongass",
     type: GameMapType.Tongass,
     translationKey: "map.tongass",
-    categories: ["north_america", "new"],
+    categories: ["north_america"],
     defaultNationCount: 27,
     themes: ["north_america"],
     layers: [{ id: "impassable", placement: "land" }],
     author: "Tristar",
     descriptionKey: "map_description.tongass",
     location: { lat: 57, lon: -134 },
+  },
+  {
+    id: "Torngat",
+    type: GameMapType.Torngat,
+    translationKey: "map.torngat",
+    categories: ["north_america", "new"],
+    defaultNationCount: 9,
+    themes: ["north_america", "jolly"],
+    layers: [
+      { id: "background", placement: "water" },
+      { id: "star", placement: "water", nukeable: true },
+    ],
+    author: "Tristar, nikas",
+    descriptionKey: "map_description.torngat",
+    location: { lat: 59.2, lon: -64.3 },
   },
   {
     id: "Tourney1",
@@ -2675,7 +2729,7 @@ export const maps: readonly MapInfo[] = [
     id: "Ukraine",
     type: GameMapType.Ukraine,
     translationKey: "map.ukraine",
-    categories: ["europe", "countries", "new"],
+    categories: ["europe", "countries"],
     defaultNationCount: 33,
     themes: ["ukraine"],
     customTribes: [
@@ -2797,6 +2851,17 @@ export const maps: readonly MapInfo[] = [
     location: { lat: 38.5, lon: -97 },
   },
   {
+    id: "ValdesPeninsula",
+    type: GameMapType.ValdesPeninsula,
+    translationKey: "map.valdespeninsula",
+    categories: ["south_america"],
+    defaultNationCount: 12,
+    themes: ["south_america"],
+    author: "Tristar, jaziciz",
+    descriptionKey: "map_description.valdespeninsula",
+    location: { lat: -42.3, lon: -64 },
+  },
+  {
     id: "VancouverIsland",
     type: GameMapType.VancouverIsland,
     translationKey: "map.vancouverisland",
@@ -2843,7 +2908,7 @@ export const maps: readonly MapInfo[] = [
     id: "WhiteSea",
     type: GameMapType.WhiteSea,
     translationKey: "map.whitesea",
-    categories: ["europe", "new"],
+    categories: ["europe"],
     defaultNationCount: 34,
     themes: ["europe"],
     author: "Tristar",

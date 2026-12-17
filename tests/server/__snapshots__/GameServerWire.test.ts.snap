@@ -1814,6 +1814,7 @@ exports[`GameServer wire transcript > matches the golden transcript for a script
     "queued": undefined,
     "scenario": undefined,
     "serverTime": 1700000002000,
+    "started": undefined,
     "startsAt": 1700000001000,
   },
 }

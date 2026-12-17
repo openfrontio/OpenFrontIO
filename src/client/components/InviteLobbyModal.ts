@@ -17,6 +17,7 @@ import { usernameText } from "./ui/UsernameText";
 export interface InviteLobbyModalOpenArgs {
   lobbyId: string;
   isStillInLobby?: () => boolean;
+  getInLobbyUsernames?: () => ReadonlySet<string>;
 }
 
 interface ClanGroup {
@@ -41,6 +42,7 @@ export class InviteLobbyModal extends BaseModal {
   @state() private cooldownKeys = new Set<string>();
   @state() private pendingKeys = new Set<string>();
   private isStillInLobbyCheck: (() => boolean) | null = null;
+  private getInLobbyUsernames: (() => ReadonlySet<string>) | null = null;
   private rosterLoadSeq = 0;
   private sessionGeneration = 0;
 
@@ -101,6 +103,10 @@ export class InviteLobbyModal extends BaseModal {
       typeof inviteArgs?.isStillInLobby === "function"
         ? inviteArgs.isStillInLobby
         : null;
+    this.getInLobbyUsernames =
+      typeof inviteArgs?.getInLobbyUsernames === "function"
+        ? inviteArgs.getInLobbyUsernames
+        : null;
     this.searchQuery = "";
     void this.loadRoster();
   }
@@ -108,6 +114,7 @@ export class InviteLobbyModal extends BaseModal {
   protected onClose(): void {
     this.lobbyId = "";
     this.isStillInLobbyCheck = null;
+    this.getInLobbyUsernames = null;
     this.rosterLoadSeq++;
     this.loading = false;
     this.searchQuery = "";
@@ -309,8 +316,12 @@ export class InviteLobbyModal extends BaseModal {
   private renderPlayerRow(
     publicId: string,
     username?: string | null,
+    inLobbyUsernames?: ReadonlySet<string> | null,
   ): TemplateResult {
     const key = this.inviteKey(publicId);
+    const inLobby = Boolean(
+      username && inLobbyUsernames?.has(username.toLowerCase()),
+    );
     const invited = this.invitedKeys.has(key);
     const onCooldown = this.cooldownKeys.has(key);
     const pending = this.pendingKeys.has(key);
@@ -335,20 +346,26 @@ export class InviteLobbyModal extends BaseModal {
         </div>
         <div>
           ${
-            invited
+            inLobby
               ? html`<span
-                  class="text-xs font-semibold px-2.5 py-1 rounded-md bg-green-500/20 text-green-300"
+                  class="text-xs font-semibold px-2.5 py-1 rounded-md bg-white/10 text-white/70"
                 >
-                  ${translateText("invite_modal.invited")}
+                  ${translateText("invite_modal.in_lobby")}
                 </span>`
-              : html`<button
-                  type="button"
-                  ?disabled=${pending || onCooldown}
-                  @click=${() => void this.handleInvite(publicId)}
-                  class="text-xs font-bold uppercase tracking-wider px-3 py-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors cursor-pointer"
-                >
-                  ${translateText("invite_modal.invite")}
-                </button>`
+              : invited
+                ? html`<span
+                    class="text-xs font-semibold px-2.5 py-1 rounded-md bg-green-500/20 text-green-300"
+                  >
+                    ${translateText("invite_modal.invited")}
+                  </span>`
+                : html`<button
+                    type="button"
+                    ?disabled=${pending || onCooldown}
+                    @click=${() => void this.handleInvite(publicId)}
+                    class="text-xs font-bold uppercase tracking-wider px-3 py-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors cursor-pointer"
+                  >
+                    ${translateText("invite_modal.invite")}
+                  </button>`
           }
         </div>
       </div>
@@ -385,6 +402,7 @@ export class InviteLobbyModal extends BaseModal {
 
     const hasAny = filteredFriends.length > 0 || filteredClans.length > 0;
     const canSteamInvite = desktopPresence.isAvailable();
+    const inLobbyUsernames = this.getInLobbyUsernames?.() ?? null;
 
     return html`
       <div class="flex flex-col gap-4 p-4 text-white">
@@ -469,6 +487,7 @@ export class InviteLobbyModal extends BaseModal {
                                   this.renderPlayerRow(
                                     friend.publicId,
                                     friend.username,
+                                    inLobbyUsernames,
                                   ),
                                 )}
                               </div>
@@ -494,6 +513,7 @@ export class InviteLobbyModal extends BaseModal {
                               this.renderPlayerRow(
                                 member.publicId,
                                 member.username,
+                                inLobbyUsernames,
                               ),
                             )}
                           </div>

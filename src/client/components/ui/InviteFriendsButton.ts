@@ -8,6 +8,7 @@ import type { InviteLobbyModal } from "../InviteLobbyModal";
 export interface InviteFriendsButtonOptions {
   lobbyId?: string;
   isStillInLobby?: () => boolean;
+  getInLobbyUsernames?: () => ReadonlySet<string>;
 }
 
 /**
@@ -67,6 +68,7 @@ export function inviteFriendsButton(
           modal?.open({
             lobbyId: options?.lobbyId,
             isStillInLobby: () => isPlayerStillInLobby(options),
+            getInLobbyUsernames: options?.getInLobbyUsernames,
           });
         });
       }

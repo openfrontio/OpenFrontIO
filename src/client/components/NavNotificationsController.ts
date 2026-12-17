@@ -26,10 +26,14 @@ import {
 import { latestUserMeResponse } from "../NavAccountButton";
 import { SocialInboxSocket } from "../SocialInboxSocket";
 import { getGamesPlayed } from "../Utils";
+import { boosterKind } from "../XpBoostersApi";
 
 const HELP_SEEN_KEY = "helpSeen";
 const STORE_SEEN_HASH_KEY = "storeSeenHash";
 const NEWS_SEEN_VERSION_KEY = "newsSeenVersion";
+// Ids of the unused boosters (XP and Caps) the player has seen in the Inventory, kept
+// per account (boosters belong to one): `xpBoostersSeen:<publicId>`.
+const BOOSTERS_SEEN_KEY = "xpBoostersSeen";
 const FRIEND_REQUEST_POLL_MS = 60_000;
 const SOCIAL_INBOX_FALLBACK_POLL_MS = 30_000;
 const LOBBY_DETAILS_REVALIDATE_MS = 10_000;
@@ -39,6 +43,33 @@ export interface HydratedLobbyInvite extends LobbyInviteEntry {
   map?: string;
   playerCount?: number;
   maxPlayers?: number;
+}
+
+function boostersSeenKey(publicId: string): string {
+  return `${BOOSTERS_SEEN_KEY}:${publicId}`;
+}
+
+// Whether the Inventory is the page on screen. Asks the page itself:
+// window.currentPageId says "page-play" when the Inventory replaced another
+// open page, because closing that one goes back through showPage.
+function inventoryShowing(): boolean {
+  const page = document.getElementById("page-inventory");
+  return (
+    page !== null &&
+    !page.classList.contains("hidden") &&
+    !document.body.classList.contains("in-game")
+  );
+}
+
+function readSeenBoosters(key: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function normalizedVersion(): string {
@@ -78,6 +109,8 @@ class NavNotificationsStore {
   >();
   private lobbyDetailsLastAttemptAt = new Map<string, number>();
   private lobbyDetailsInFlight = new Set<string>();
+  // Unused XP boosters not yet seen in the Inventory.
+  private _unseenBoosterIds: string[] = [];
 
   private friendRequestsEnabled = false;
   private friendRequestPollingPaused = false;
@@ -140,6 +173,7 @@ class NavNotificationsStore {
     document.addEventListener("menu-restored", this.handleMenuRestored);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
     window.addEventListener("focus", this.handleFocus);
+    window.addEventListener("showPage", this.handleShowPage);
 
     // Auth normally resolves before late-created mobile/desktop nav instances.
     // Seed from its cache so such an instance does not wait for an event that
@@ -148,6 +182,14 @@ class NavNotificationsStore {
     if (cached !== null) this.applyUserMeResponse(cached);
   }
 
+  // Every way into the Inventory (the nav buttons, the pack modal, the
+  // route) goes through showPage, so opening it marks the boosters seen.
+  private handleShowPage = (event: Event): void => {
+    if ((event as CustomEvent<unknown>).detail === "page-inventory") {
+      this.onInventoryClick();
+    }
+  };
+
   private handleUserMeResponse = (event: Event): void => {
     this.applyUserMeResponse(
       (event as CustomEvent<UserMeResponse | false>).detail,
@@ -155,6 +197,7 @@ class NavNotificationsStore {
   };
 
   private applyUserMeResponse(response: UserMeResponse | false): void {
+    this.applyBoosters(response);
     const generation = ++this.authGeneration;
     this.stopFriendRequestPolling();
     this.stopSocialInbox();
@@ -644,8 +687,16 @@ class NavNotificationsStore {
     );
   }
 
+  // A booster waiting to be turned on outranks new Store items: it's
+  // something the player already owns.
+  showInventoryDot(): boolean {
+    return this._unseenBoosterIds.length > 0 && !this.showBellDot();
+  }
+
   showStoreDot(): boolean {
-    return this._hasNewCosmetics && !this.showBellDot();
+    return (
+      this._hasNewCosmetics && !this.showBellDot() && !this.showInventoryDot()
+    );
   }
 
   showHelpDot(): boolean {
@@ -653,9 +704,55 @@ class NavNotificationsStore {
       getGamesPlayed() < 10 &&
       !this._helpSeen &&
       !this.showBellDot() &&
+      !this.showInventoryDot() &&
       !this.showStoreDot()
     );
   }
+
+  private applyBoosters(response: UserMeResponse | false): void {
+    const unused =
+      response === false
+        ? []
+        : (response.player.xpBoosters ?? [])
+            // A kind this client doesn't show wouldn't be in the Inventory.
+            .filter((b) => b.state === "unused" && boosterKind(b) !== null)
+            .map((b) => b.id);
+    this._boostersSeenKey =
+      response === false ? null : boostersSeenKey(response.player.publicId);
+    const seen = new Set(
+      this._boostersSeenKey === null
+        ? []
+        : readSeenBoosters(this._boostersSeenKey),
+    );
+    this._unseenBoosterIds = unused.filter((id) => !seen.has(id));
+    this._unusedBoosterIds = unused;
+    // Already on screen: seen as they arrive, since clicking the nav button
+    // of the open page does nothing.
+    if (inventoryShowing()) this.onInventoryClick();
+    this.notify();
+  }
+
+  // The unused boosters as of the last profile, for marking them seen.
+  private _unusedBoosterIds: string[] = [];
+  // Where the last profile's account keeps its seen boosters.
+  private _boostersSeenKey: string | null = null;
+
+  onInventoryClick = (): void => {
+    if (this._unseenBoosterIds.length === 0) return;
+    // Only ids still unused are kept, so the list doesn't grow forever.
+    if (this._boostersSeenKey !== null) {
+      try {
+        localStorage.setItem(
+          this._boostersSeenKey,
+          JSON.stringify(this._unusedBoosterIds),
+        );
+      } catch {
+        // Storage blocked: the dot clears for this visit only.
+      }
+    }
+    this._unseenBoosterIds = [];
+    this.notify();
+  };
 
   markVersionSeen(): void {
     this._hasNewVersion = false;
@@ -696,6 +793,7 @@ class NavNotificationsStore {
         this.handleVisibilityChange,
       );
       window.removeEventListener("focus", this.handleFocus);
+      window.removeEventListener("showPage", this.handleShowPage);
     }
     this.stopFriendRequestPolling();
     this.stopSocialInbox();
@@ -715,11 +813,13 @@ class NavNotificationsStore {
     this.lobbyDetailsCache.clear();
     this.lobbyDetailsLastAttemptAt.clear();
     this.lobbyDetailsInFlight.clear();
+    this._unseenBoosterIds = [];
+    this._unusedBoosterIds = [];
+    this._boostersSeenKey = null;
     this.friendRequestsEnabled = false;
     this.friendRequestPollingPaused = false;
     this.friendRequestPollingGeneration++;
     this.friendRequestFetch = null;
-    this.lobbyDetailsInFlight.clear();
     this.friendRequestsSeq = 0;
   }
 }
@@ -778,6 +878,10 @@ export class NavNotificationsController implements ReactiveController {
     return navNotifications.showStoreDot();
   }
 
+  showInventoryDot(): boolean {
+    return navNotifications.showInventoryDot();
+  }
+
   showHelpDot(): boolean {
     return navNotifications.showHelpDot();
   }
@@ -787,5 +891,6 @@ export class NavNotificationsController implements ReactiveController {
   }
 
   onStoreClick = (): void => navNotifications.onStoreClick();
+  onInventoryClick = (): void => navNotifications.onInventoryClick();
   onHelpClick = (): void => navNotifications.onHelpClick();
 }

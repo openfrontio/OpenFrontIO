@@ -156,6 +156,29 @@ describe("<ffa-rating-panel>", () => {
     );
   });
 
+  // The one rule written the other way round: it animates unless the page
+  // reduces motion.
+  it.each([
+    { reduce: false, animates: true },
+    { reduce: true, animates: false },
+  ])(
+    "pops the promotion in unless motion is reduced: reduce $reduce",
+    async ({ reduce, animates }) => {
+      document.documentElement.classList.toggle("reduce-motion", reduce);
+      try {
+        await render(async () => rated);
+        const tierUp = await vi.waitFor(() =>
+          panel.querySelector<HTMLElement>("[data-ffa-tier-up]")!,
+        );
+        const animation =
+          getComputedStyle(tierUp).getPropertyValue("animation");
+        expect(animation.includes("ffa-tier-up-in")).toBe(animates);
+      } finally {
+        document.documentElement.classList.remove("reduce-motion");
+      }
+    },
+  );
+
   it.each([
     ["Platinum III", "Platinum III"],
     ["Platinum III", "Gold I"],

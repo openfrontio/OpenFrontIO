@@ -2,6 +2,7 @@ import { html, LitElement, nothing, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { gamePortal } from "../GamePortal";
 import { Platform } from "../Platform";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { copyToClipboard, showToast, translateText } from "../Utils";
 
 // Ways to pass a profile on: copy the link, post it to X, or copy a ready
@@ -78,7 +79,7 @@ function shareRingEnabled(): boolean {
     return false;
   return (
     window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
-    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    !prefersReducedMotion()
   );
 }
 

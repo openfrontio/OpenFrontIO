@@ -180,4 +180,23 @@ describe("InviteLobbyModal (/social v1)", () => {
     await settle(modal);
     expect(modal.isOpen()).toBe(false);
   });
+
+  it("shows an In lobby badge instead of an invite button for players already in the lobby", async () => {
+    const modal = document.createElement(
+      "invite-lobby-modal",
+    ) as InviteLobbyModal;
+    document.body.appendChild(modal);
+
+    modal.open({
+      lobbyId: "AbCd1234",
+      getInLobbyUsernames: () => new Set(["bob.1111"]),
+    });
+    await settle(modal);
+
+    expect(modal.textContent).toContain("invite_modal.in_lobby");
+    const inviteButtons = Array.from(modal.querySelectorAll("button")).filter(
+      (b) => b.textContent?.trim() === "invite_modal.invite",
+    );
+    expect(inviteButtons).toHaveLength(2);
+  });
 });
