@@ -22,7 +22,7 @@ export const COLUMN_MEANING: Partial<Record<ColumnId, string>> = {
 // Look. Opaque at any HUD opacity, since it is read. Above the replay viewer
 // (z 9000), which hosts the table too, and under the column menu.
 const TOOLTIP =
-  "fixed z-9400 hud-modal rounded-lg max-w-62 px-2.5 py-1.5 pointer-events-none text-white animate-hud-rise motion-reduce:animate-none";
+  "fixed z-9400 hud-modal rounded-lg max-w-62 px-2.5 py-1.5 pointer-events-none text-white";
 const NAME = "text-[13px] font-bold";
 const MEANING = "text-xs text-white/70";
 const HINT = "mt-1 border-t border-white/12 pt-1 text-[11px] text-white/55";
@@ -92,8 +92,8 @@ export class ColumnTooltip extends LitElement {
     );
 
     // Centred under the header, inside the window; above it when there is
-    // no room below. offsetWidth, not the rectangle: the entrance moves it.
-    // Worked out on screen, then put in the zoomed pixels of the table's HUD.
+    // no room below. Worked out on screen, then put in the zoomed pixels of
+    // the table's HUD.
     const zoom = matchHudZoom(this.portal, anchor);
     const box = this.portal.firstElementChild as HTMLElement;
     const rect = anchor.getBoundingClientRect();

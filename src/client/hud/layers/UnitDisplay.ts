@@ -25,8 +25,13 @@ import { KeyboardLayoutController } from "../../KeyboardLayout";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "../../Platform";
 import { UIState } from "../../UIState";
 import { UserSettings } from "../../UserSettings";
-import { resolveKeybindLabel, translateText } from "../../Utils";
+import {
+  compactKeyLabel,
+  resolveKeybindLabel,
+  translateText,
+} from "../../Utils";
 import { GameView } from "../../view";
+import type { PlayerView } from "../../view/PlayerView";
 import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
 
 /** Why a unit can or cannot be picked: no gold for it, or something it needs is missing. */
@@ -44,12 +49,14 @@ interface BuildNeeds {
 // The border is a real one: the tutorial highlight in styles.css recolours it.
 // From lg a tile is at least 44px wide, so the row does not shift when a
 // count goes from 9 to 10, and wider when its count needs it (1.19K), so the
-// count never spills over the tiles beside it.
+// count never spills over the tiles beside it. The side padding keeps a wide
+// count off the border.
 // The column's scroller gets 100dvh - 5.5rem and ten tiles need ten heights
 // plus nine 2px gaps (1.125rem), so on short screens the tiles shrink, down
-// to 36px, instead of scrolling. From 586px tall they stay 48px.
+// to 36px, instead of scrolling. From 586px tall they stay 48px. Without a
+// mouse the column is 30px wide, for its 24px icons.
 const TILE =
-  "relative flex w-full items-center justify-center rounded-sm border text-white cursor-pointer transition-colors h-6.5 lg:min-w-11 max-lg:landscape:h-7.5 side-bar:h-[clamp(2.25rem,calc((100dvh/var(--hud-zoom,1)-6.625rem)/10),3rem)] side-bar:min-w-6.5";
+  "relative flex w-full items-center justify-center rounded-sm border px-0.5 text-white cursor-pointer transition-colors h-7.5 lg:min-w-11 side-bar:h-[clamp(2.25rem,calc((100dvh/var(--hud-zoom,1)-6.625rem)/10),3rem)] side-bar:min-w-6.5";
 // The armed unit (picked, waiting for a spot on the map) is filled blue.
 const TILE_SELECTION = {
   idle: "border-white/15 pointer-fine:hover:bg-white/10 active:bg-white/15",
@@ -64,10 +71,52 @@ const ICON_STATE: Record<BuildState, string> = {
   poor: "opacity-50",
   locked: "opacity-30",
 };
-// In place of the count from lg; below lg, where no count is shown, a badge
-// in the tile's bottom end corner. The lock is narrower than it is tall, so
-// end-px leaves as much room beside it as below it.
-const LOCK = "absolute bottom-0.5 end-px text-white/60 lg:static lg:ms-0.5";
+// What a tile holds sits in a grid, so none of it runs into the rest, with
+// at least 1.5px between any two parts and between a part and the border.
+// In a row the icon is on the start side and beside it the hotkey sits over
+// the count (or the lock), in rows of 12px and 10px: every tile's key is at
+// the same height, and the 30px tile leaves 2px above and below them.
+// The key's column keeps the keycap's 12px, and a key wider than its column
+// (a Shift bind in a window under about 480px) is cut there, not drawn over
+// the icon.
+// The column has no count: the hotkey goes above the icon and the lock below
+// it. Their bands share what the icon leaves, so the icon is in the same
+// place in every 48px tile; a band never gets less than its part and a
+// 1.5px margin on each side of it. The column is a size container, so a
+// shorter tile can drop what no longer fits (see ICON_KEYED and
+// HOTKEY_LOCKED).
+// Without a keyboard (a touch screen nobody has typed on) there are no keys
+// to show: the column's icons are then 24px (KEYLESS).
+const CONTENT =
+  "grid min-w-0 grid-rows-[0.75rem_0.625rem] items-center gap-x-0.5 gap-y-0.5 side-bar:size-full side-bar:[container-type:size] side-bar:grid-cols-1 side-bar:grid-rows-[1fr_auto_1fr] side-bar:gap-0 side-bar:justify-items-center";
+const ICON = "col-start-1 row-span-2 side-bar:row-[2]";
+// With a key over it, the column's icon is as big as in a row: in a 26px tile
+// a larger one would touch the sides. On the shortest tiles (under 38.5px) it
+// gives up 3px, so the key's band keeps its margin.
+const ICON_KEYED = "side-bar:[@container(height<36.5px)]:[zoom:0.85]";
+// A 48px column tile holds a key, an icon and a lock only with the icon 2px
+// smaller. A shorter one drops the key instead (HOTKEY_LOCKED).
+const ICON_CROWDED = "side-bar:[@container(height>=46px)]:[zoom:0.9]";
+// The row's columns: the icon, then the key over the count or the lock. With
+// nothing for the second (no key, no lock, and no count: a bomb never has
+// one, and below lg no tile shows it), one column keeps the icon in the
+// middle.
+const COLUMNS = {
+  two: "grid-cols-[auto_minmax(0.75rem,auto)]",
+  countOnly: "grid-cols-[auto_minmax(0.75rem,auto)] max-lg:grid-cols-1",
+  one: "grid-cols-1",
+} as const;
+// Without keys the column is 30px wide and its icon 24px. Over a lock the
+// icon fits from 40.5px tall; on shorter tiles it is 19px.
+const KEYLESS = {
+  tile: "side-bar:min-w-7.5",
+  open: "side-bar:[zoom:1.2]",
+  locked:
+    "side-bar:[@container(height>=38.5px)]:[zoom:1.2] side-bar:[@container(height<38.5px)]:[zoom:0.95]",
+} as const;
+// In place of the count from lg, under the hotkey.
+const LOCK =
+  "col-start-2 row-start-2 justify-self-end text-white/60 side-bar:col-[1] side-bar:row-[3] side-bar:justify-self-center side-bar:my-[1.5px]";
 const REASON_STATE: Record<Exclude<BuildState, "ready">, string> = {
   poor: "text-red-400",
   locked: "text-white/55",
@@ -79,10 +128,20 @@ const DETAILS_PRICE: Record<BuildState, string> = {
   poor: "text-red-400",
   locked: "text-cyber-yellow",
 };
-// In the corner, out of the tile's flow, so it does not push the icon aside.
+// Drawn as a small keycap, so it does not read as a second number over the
+// count. It is 12px tall so an accented capital (Å, É) or a cedilla is not
+// cut off, in pixels like the column's cutoffs, which a larger browser font
+// would otherwise break. A long key name (CapsLock) is cut short rather than
+// widen the tile past 32px, or past the room a phone's row leaves it; the
+// tooltip has it in full. The 32px is a plain length from lg: there the
+// column is sized by its content, and a percentage of it would not hold.
 const HOTKEY =
-  "absolute top-0.5 start-0.5 max-w-full truncate text-[10px] leading-none text-white/45";
-const COUNT = "hidden lg:inline text-xs leading-none tabular-nums hud-caps";
+  "col-start-2 row-start-1 justify-self-end h-[12px] min-w-[12px] max-w-8 max-lg:max-w-[min(2rem,100%)] truncate rounded-[3px] bg-white/10 px-0.5 text-center text-[10px] leading-[12px] text-white/60 side-bar:col-[1] side-bar:row-[1] side-bar:justify-self-center side-bar:my-[1.5px] side-bar:max-w-full";
+// A column tile under 48px has no room for a key, an icon and a lock: a
+// locked unit cannot be picked, so its key goes first.
+const HOTKEY_LOCKED = "side-bar:[@container(height<46px)]:hidden";
+const COUNT =
+  "hidden lg:block col-start-2 row-start-2 justify-self-start text-xs leading-none tabular-nums hud-caps";
 const COUNT_EMPTY = "text-white/45";
 
 /** How long a build button has to be held before it shows its details (cost etc.) */
@@ -101,6 +160,12 @@ export class UnitDisplay extends LitElement implements Controller {
   public uiState: UIState;
   public inputHandler: InputHandler;
   private playerBuildables: BuildableUnit[] | null = null;
+  // What this render builds from, read once in willUpdate().
+  private needs: BuildNeeds = { gold: 0n, hasSilo: false, hasPort: false };
+  // drawnState() as of the bar's last render, whatever asked for it.
+  private lastDrawnState: string | null = null;
+  // A measure of the hidden actions waits for the next frame.
+  private measureQueued = false;
   private keybinds: Record<string, { value: string; key: string }> = {};
   private keyboardLayout = new KeyboardLayoutController(this);
   private _cities = 0;
@@ -149,6 +214,17 @@ export class UnitDisplay extends LitElement implements Controller {
   private moreActionsStart = false;
   private moreActionsEnd = false;
   private observedScroller: HTMLElement | null = null;
+  // Tells when the bar or its actions change size, which can hide actions
+  // off an edge or bring them back.
+  private scrollerResize: ResizeObserver | null = null;
+  // Below lg in portrait the bar is a column on the right edge of the
+  // screen, scrolling up and down; everywhere else it is a row in the bottom
+  // panel. Matches the `side-bar:` variant (styles.css) used by the bar and
+  // its host in index.html. Kept: a list's `matches` follows the window.
+  private readonly sideBarQuery: MediaQueryList | null =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(width < 64rem) and (orientation: portrait)")
+      : null;
   private windowListenersAttached = false;
   /**
    * A touch on a build button that may become a drag onto the map. It
@@ -251,11 +327,15 @@ export class UnitDisplay extends LitElement implements Controller {
     this.suppressNextClick = false;
     this.suppressReleaseClick = false;
     this.clearTouchClickTarget();
+    this.scrollerResize?.disconnect();
+    this.scrollerResize = null;
+    this.observedScroller = null;
     this.windowListenersAttached = false;
   }
 
   /** The bar moved or resized: the tooltip and the edge fades have to follow. */
   private onLayoutChange = () => {
+    this.measureScrollState();
     this.requestUpdate();
   };
 
@@ -505,26 +585,21 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   private onScroll = () => {
-    this.requestUpdate();
+    this.measureScrollState();
+    // An open tooltip follows its tile.
+    if (this.tooltipOpen()) this.requestUpdate();
   };
 
-  /**
-   * Below lg in portrait the bar is a column on the right edge of the
-   * screen, scrolling up and down; everywhere else it is a row in the bottom
-   * panel. Matches the `side-bar:` variant (styles.css) used by the bar and
-   * its host in index.html.
-   */
   private isSideBar(): boolean {
-    return (
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(width < 64rem) and (orientation: portrait)").matches
-    );
+    return this.sideBarQuery?.matches === true;
   }
 
   /**
    * Track which end of the build bar still hides actions, so the fade can
    * point at it. The bar only scrolls where it does not fit, so on a big
-   * screen neither end is marked.
+   * screen neither end is marked. Measured when the bar scrolls or changes
+   * size, never on a tick: read before a render, the sizes would make the
+   * browser lay the page out again ten times a second.
    */
   private measureScrollState() {
     const scroller = this.getScroller();
@@ -532,8 +607,12 @@ export class UnitDisplay extends LitElement implements Controller {
     const [scrolled, visible, total] = this.isSideBar()
       ? [scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight]
       : [scroller.scrollLeft, scroller.clientWidth, scroller.scrollWidth];
-    this.moreActionsStart = scrolled > 1;
-    this.moreActionsEnd = scrolled + visible < total - 1;
+    const start = scrolled > 1;
+    const end = scrolled + visible < total - 1;
+    if (start === this.moreActionsStart && end === this.moreActionsEnd) return;
+    this.moreActionsStart = start;
+    this.moreActionsEnd = end;
+    this.requestUpdate();
   }
 
   private getScroller(): HTMLElement | null {
@@ -541,17 +620,55 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   willUpdate() {
-    this.measureScrollState();
+    const player = this.game?.myPlayer();
+    this.needs = this.buildNeeds();
+    this.lastDrawnState = player ? this.drawnState(player, this.needs) : null;
   }
 
   updated() {
     const scroller = this.getScroller();
     if (scroller !== this.observedScroller) {
-      this.observedScroller?.removeEventListener("scroll", this.onScroll);
       this.observedScroller = scroller;
-      scroller?.addEventListener("scroll", this.onScroll);
+      this.watchScroller(scroller);
     }
+    this.measureNextFrame();
     this.clampTooltipToViewport();
+  }
+
+  /**
+   * What a render changed in the tiles (a count, a lock, the hotkeys once a
+   * keyboard shows up) can hide actions without resizing the bar or its
+   * grid, which the ResizeObserver would see. So the bar is measured again
+   * at the next frame, once the browser has laid it out for that frame
+   * anyway, never before a render.
+   */
+  private measureNextFrame() {
+    if (this.measureQueued || typeof requestAnimationFrame !== "function") {
+      return;
+    }
+    this.measureQueued = true;
+    requestAnimationFrame(() => {
+      this.measureQueued = false;
+      if (this.isConnected) this.measureScrollState();
+    });
+  }
+
+  /**
+   * A new bar (the first one, or one drawn again after the spawn phase or a
+   * death) is measured once it is laid out, then each time it or its actions
+   * change size.
+   */
+  private watchScroller(scroller: HTMLElement | null) {
+    this.scrollerResize?.disconnect();
+    if (scroller === null) return;
+    if (typeof ResizeObserver === "undefined") {
+      this.measureScrollState();
+      return;
+    }
+    this.scrollerResize ??= new ResizeObserver(() => this.measureScrollState());
+    this.scrollerResize.observe(scroller);
+    const grid = scroller.firstElementChild;
+    if (grid !== null) this.scrollerResize.observe(grid);
   }
 
   /**
@@ -664,7 +781,40 @@ export class UnitDisplay extends LitElement implements Controller {
     this._samLauncher = player.totalUnitLevels(UnitType.SAMLauncher);
     this._factories = player.totalUnitLevels(UnitType.Factory);
     this._warships = player.totalUnitLevels(UnitType.Warship);
+    // Most ticks change nothing the bar shows: it draws again only when
+    // something did since it last drew, or while a tooltip (with its live
+    // cost) is open.
+    if (this.drawnState(player) === this.lastDrawnState && !this.tooltipOpen())
+      return;
     this.requestUpdate();
+  }
+
+  private tooltipOpen(): boolean {
+    return (
+      this._hoveredUnitTooltip !== null || this._peekedUnitTooltip !== null
+    );
+  }
+
+  /**
+   * What the bar draws from the game, as a string to compare between ticks:
+   * whether it shows, the counts, which unit is held, and each unit's state
+   * (locked, too dear or ready).
+   */
+  private drawnState(player: PlayerView, needs = this.buildNeeds()): string {
+    return [
+      this.game.inSpawnPhase(),
+      player.isAlive(),
+      needs.hasSilo,
+      this.uiState?.ghostStructure,
+      this._cities,
+      this._factories,
+      this._port,
+      this._defensePost,
+      this._missileSilo,
+      this._samLauncher,
+      this._warships,
+      ...BuildMenus.types.map((type) => this.buildState(type, needs)),
+    ].join();
   }
 
   render() {
@@ -688,7 +838,7 @@ export class UnitDisplay extends LitElement implements Controller {
     ) {
       return null;
     }
-    const needs = this.buildNeeds();
+    const needs = this.needs;
     // A row in the bottom panel: below the control panel from lg up, above
     // it on landscape phones (index.html orders it), spread over the panel's
     // width there. Below lg in portrait (side-bar) it is a column on the
@@ -827,10 +977,6 @@ export class UnitDisplay extends LitElement implements Controller {
       ...(number !== null && state !== "locked" ? [renderNumber(number)] : []),
       ...(state === "ready" ? [] : [this.unbuildableReason(unitType, state)]),
     ].join(", ");
-    const displayHotkey = hotkey
-      .replace("Digit", "")
-      .replace("Key", "")
-      .toUpperCase();
 
     return html`
       <div
@@ -857,8 +1003,8 @@ export class UnitDisplay extends LitElement implements Controller {
       >
         <div
           class="${TILE} ${TILE_SELECTION[selected ? "selected" : "idle"]} ${
-            highlighted ? "tutorial-highlight" : ""
-          }"
+            hotkey ? "" : KEYLESS.tile
+          } ${highlighted ? "tutorial-highlight" : ""}"
           role="button"
           aria-label=${label}
           aria-pressed=${selected}
@@ -871,39 +1017,56 @@ export class UnitDisplay extends LitElement implements Controller {
           @pointerleave=${(event: PointerEvent) =>
             this.onUnitPointerLeave(event)}
         >
-          ${
-            hotkey
-              ? html`<div class="unit-display-hotkey ${HOTKEY}">
-                  ${displayHotkey}
-                </div>`
-              : nothing
-          }
-          <div class="flex items-center gap-0.5 ${ICON_STATE[state]}">
+          <div
+            class="${CONTENT} ${
+              hotkey || state === "locked"
+                ? COLUMNS.two
+                : number === null
+                  ? COLUMNS.one
+                  : COLUMNS.countOnly
+            }"
+          >
             <of-icon
               name=${icon}
               size="20"
-              class="side-bar:scale-120"
+              class="${ICON} ${ICON_STATE[state]} ${
+                hotkey
+                  ? `${ICON_KEYED} ${state === "locked" ? ICON_CROWDED : ""}`
+                  : KEYLESS[state === "locked" ? "locked" : "open"]
+              }"
             ></of-icon>
+            ${
+              hotkey
+                ? html`<span
+                    class="unit-display-hotkey ${HOTKEY} ${
+                      state === "locked" ? HOTKEY_LOCKED : ""
+                    }"
+                    >${compactKeyLabel(hotkey)}</span
+                  >`
+                : nothing
+            }
             ${
               number !== null && state !== "locked"
                 ? html`<span
                     data-unit-count
-                    class="${COUNT} ${number === 0 ? COUNT_EMPTY : ""}"
+                    class="${COUNT} ${ICON_STATE[state]} ${
+                      number === 0 ? COUNT_EMPTY : ""
+                    }"
                     >${renderNumber(number)}</span
                   >`
-                : null
+                : nothing
+            }
+            ${
+              state === "locked"
+                ? html`<of-icon
+                    name="lock"
+                    size="10"
+                    data-unit-lock
+                    class=${LOCK}
+                  ></of-icon>`
+                : nothing
             }
           </div>
-          ${
-            state === "locked"
-              ? html`<of-icon
-                  name="lock"
-                  size="10"
-                  data-unit-lock
-                  class=${LOCK}
-                ></of-icon>`
-              : nothing
-          }
         </div>
       </div>
     `;
@@ -935,7 +1098,8 @@ export class UnitDisplay extends LitElement implements Controller {
           new ToggleStructureEvent(highlightTypesForUnit(unitType)),
         );
       }
-    } else {
+    } else if (fromTouch) {
+      // A tap has no hover to fall back to: show the selected unit's.
       const selectedGhost = this.uiState.ghostStructure;
       this.eventBus?.emit(
         new ToggleStructureEvent(
@@ -958,12 +1122,7 @@ export class UnitDisplay extends LitElement implements Controller {
 
   private onUnitPointerLeave(event: PointerEvent) {
     if (event.pointerType === "touch") return;
-    const selectedGhost = this.uiState.ghostStructure;
-    this.eventBus?.emit(
-      new ToggleStructureEvent(
-        selectedGhost === null ? null : highlightTypesForUnit(selectedGhost),
-      ),
-    );
+    this.eventBus?.emit(new ToggleStructureEvent(null));
   }
 
   private renderUnitTooltip(needs: BuildNeeds) {

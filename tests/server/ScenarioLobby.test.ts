@@ -289,17 +289,40 @@ describe("scenario lobbies", () => {
     expect(info.statsAgreed).toBe(false);
   });
 
-  it("seats the host and watches the rest when a prestart rejoin overfills the nations", async () => {
+  it("keeps a dropped player's seat during prestart so a new joiner cannot overfill nations", async () => {
     const { game, host } = lobby();
     setScenario(game, host, { ...SCENARIO, nations: ["NATION01", "NATION02"] });
     const { client: p2 } = join(game, "p2");
     game.prestart();
-    // p2 drops during prestart, p3 takes the free seat, then p2 comes back:
-    // a rejoin skips the lobby cap, so three players face two nations.
+    // p2 drops during prestart: their seat stays reserved, so p3 is rejected
+    // at maxPlayers and p2 reclaims their seat without overfilling nations.
     await mockWsOf(p2).trigger("close");
+    const { result } = join(game, "p3");
+    expect(result).toBe("rejected");
+    expect(game.rejoinClient(makeMockWs() as any, p2.persistentID)).toBe(true);
+    expect(game.numPlayers()).toBe(2);
+
+    game.start();
+    const start = mockWsOf(host)
+      .sent()
+      .find((m) => m.type === "start");
+    if (start?.type !== "start") throw new Error("no start frame");
+    const { players, scenario } = start.gameStartInfo;
+    expect(players).toHaveLength(2);
+    expect(players.map((p) => p.clientID)).toEqual([HOST, p2.clientID]);
+    expect(scenario!.assignments.map((a) => a.clientID)).toEqual(
+      players.map((p) => p.clientID),
+    );
+  });
+
+  it("seats the host and watches the rest when start() sees more players than nations", () => {
+    const { game, host } = lobby();
+    setScenario(game, host, { ...SCENARIO, nations: ["NATION01", "NATION02"] });
+    const { client: p2 } = join(game, "p2");
+    // Bypass maxPlayers as a defensive guard test for convertScenarioOverflowToSpectators().
+    game.gameConfig.maxPlayers = 3;
     const { client: p3, result } = join(game, "p3");
     expect(result).toBe("joined");
-    expect(game.rejoinClient(makeMockWs() as any, p2.persistentID)).toBe(true);
     expect(game.numPlayers()).toBe(3);
 
     game.start();
@@ -310,10 +333,11 @@ describe("scenario lobbies", () => {
     const { players, scenario } = start.gameStartInfo;
     expect(players).toHaveLength(2);
     expect(players.map((p) => p.clientID)).toContain(HOST);
+    expect(p3.spectator).toBe(true);
+    expect(p2.spectator).toBe(false);
     expect(scenario!.assignments.map((a) => a.clientID)).toEqual(
       players.map((p) => p.clientID),
     );
-    expect([p2, p3].filter((c) => c.spectator)).toHaveLength(1);
   });
 
   it("deals the nations at random", () => {
@@ -334,6 +358,34 @@ describe("scenario lobbies", () => {
     expect(seen.size).toBe(2);
   });
 
+  it("deals a team scenario's seats evenly across its teams, and starts a team game", async () => {
+    // Red has three nations and Blue one: two players are one on each.
+    const TEAMS: LobbyScenario = {
+      ...SCENARIO,
+      nations: ["NATION01", "NATION02", "NATION03", "NATION04"],
+      playerTeams: 2,
+      teams: ["Red", "Red", "Red", "Blue"],
+    };
+    for (let run = 0; run < 10; run++) {
+      const { game, host } = lobby();
+      expect(setScenario(game, host, TEAMS)).toBe(200);
+      // The lobby's own settings stay a free-for-all's.
+      expect(game.gameConfig.gameMode).toBe(GameMode.FFA);
+      join(game, "p2");
+      startGame(game);
+      const start = mockWsOf(host)
+        .sent()
+        .find((m) => m.type === "start");
+      if (start?.type !== "start") throw new Error("no start frame");
+      const { config, scenario } = start.gameStartInfo;
+      expect(config.gameMode).toBe(GameMode.Team);
+      expect(config.playerTeams).toBe(2);
+      expect(scenario!.assignments.map((a) => a.nationID)).toContain(
+        "NATION04",
+      );
+    }
+  });
+
   it.each([
     ["no nations", { ...SCENARIO, nations: [] }],
     ["a nation twice", { ...SCENARIO, nations: ["NATION01", "NATION01"] }],
@@ -348,6 +400,20 @@ describe("scenario lobbies", () => {
       },
     ],
     ["a bad hash", { ...SCENARIO, hash: "nothex" }],
+    ["teams without a count", { ...SCENARIO, teams: ["Red", "Red", "Blue"] }],
+    ["a count without teams", { ...SCENARIO, playerTeams: 2 }],
+    [
+      "a nation per team short",
+      { ...SCENARIO, playerTeams: 2, teams: ["Red", "Blue"] },
+    ],
+    [
+      "a team the count lacks",
+      { ...SCENARIO, playerTeams: 2, teams: ["Red", "Blue", "Yellow"] },
+    ],
+    [
+      "more than seven teams",
+      { ...SCENARIO, playerTeams: 8, teams: ["Red", "Blue", "Red"] },
+    ],
   ])("the intent schema refuses %s", (_, scenario) => {
     expect(
       IntentSchema.safeParse({ type: "set_lobby_scenario", scenario }).success,

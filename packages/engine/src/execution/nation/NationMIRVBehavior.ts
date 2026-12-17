@@ -69,16 +69,21 @@ const RIVAL_MIN_TILE_RATIO = 0.5;
 /** Target tiles sampled to estimate SAM coverage */
 const MIRV_COVERAGE_SAMPLES = 40;
 
+/** Estimated number of warheads a MIRV drops on target's land. */
+function mirvWarheads(target: Player): number {
+  return Math.min(
+    MIRV_MAX_WARHEADS,
+    Math.max(1, target.numTilesOwned() / LAND_TILES_PER_MIRV_WARHEAD),
+  );
+}
+
 /** Estimated share of a MIRV's warheads at `target` that SAMs, each shooting its level in warheads, would miss */
 export function mirvLeakShare(
   game: Game,
   attacker: Player,
   target: Player,
 ): number {
-  const warheads = Math.min(
-    MIRV_MAX_WARHEADS,
-    Math.max(1, target.numTilesOwned() / LAND_TILES_PER_MIRV_WARHEAD),
-  );
+  const warheads = mirvWarheads(target);
   // Own seed, so the estimate is a pure function of the game state
   const random = new PseudoRandom(game.ticks() * 1024 + target.smallID());
   const samples = randTerritoryTileArray(
@@ -128,8 +133,18 @@ export function mirvGetsThrough(
 ): boolean {
   const minLeakShare =
     MIN_MIRV_LEAK_SHARE[game.config().gameConfig().difficulty];
+  if (minLeakShare === 0) return true;
+  // Often too few SAMs exist to stop enough warheads, wherever they stand
+  let samLevels = 0;
+  for (const sam of game.units(UnitType.SAMLauncher)) {
+    const owner = sam.owner();
+    if (owner !== attacker && !owner.isFriendly(attacker)) {
+      samLevels += sam.level();
+    }
+  }
   return (
-    minLeakShare === 0 || mirvLeakShare(game, attacker, target) >= minLeakShare
+    1 - samLevels / mirvWarheads(target) >= minLeakShare ||
+    mirvLeakShare(game, attacker, target) >= minLeakShare
   );
 }
 

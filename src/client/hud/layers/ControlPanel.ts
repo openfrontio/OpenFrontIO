@@ -12,7 +12,6 @@ import {
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
-import { repeat } from "lit/directives/repeat.js";
 import { Controller } from "../../Controller";
 import { AttackRatioEvent, isForwardedClick } from "../../InputHandler";
 import { UIState } from "../../UIState";
@@ -21,6 +20,7 @@ import { getGamesPlayed, translateText } from "../../Utils";
 import { GameView } from "../../view";
 import { PlayerView } from "../../view/PlayerView";
 import "../../components/OfIcon";
+import { BarGlide } from "../BarGlide";
 import { TICKS_PER_SECOND, ticksToSeconds } from "../GameTicks";
 import { OnboardingLowTroopsEvent } from "../Onboarding";
 import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
@@ -68,30 +68,26 @@ const RATE_TREND = {
 // comes in.
 const GOLD =
   "gap-1 bg-cyber-yellow/8 px-1.5 text-xs text-cyber-yellow min-w-18.5 lg:min-w-[5.5rem] lg:gap-1.5 lg:px-2 lg:text-sm";
-// Just above the panel's edge, from the chip's start edge. On landscape phones
-// the unit bar is the row above the panel, so the pops go beside the chip,
-// toward the map. The pops share one grid cell.
-const GOLD_POPS =
-  "bottom-full start-1 mb-2 lg:start-1.5 lg:mb-3 justify-items-start sm:max-lg:landscape:top-0.5 sm:max-lg:landscape:bottom-auto sm:max-lg:landscape:start-auto sm:max-lg:landscape:end-full sm:max-lg:landscape:mb-0 sm:max-lg:landscape:me-4 sm:max-lg:landscape:justify-items-end";
-// The top-layer box the pops are drawn in, laid over the chip.
+// The top-layer box the pop is drawn in, laid over the chip.
 const GOLD_POP_LAYER =
   "fixed inset-auto m-0 p-0 border-0 bg-transparent overflow-visible pointer-events-none";
-// It grows from the side it is pinned to, and each newer pop lifts it a row
-// (rank 0 is the newest, 3 the one a fourth gain pushed out). The rim keeps
-// it readable on any terrain.
+// Just over the chip, from its start edge. On landscape phones
+// the unit bar is the row above the panel, so the pop goes beside the chip,
+// toward the map, and grows from that side. The rim keeps it readable on any
+// terrain.
 const GOLD_POP =
-  "group col-start-1 row-start-1 origin-left sm:max-lg:landscape:origin-right whitespace-nowrap text-[15px] leading-4.5 font-extrabold tabular-nums text-green-400 text-shadow-hud-rim animate-gold-pop motion-reduce:animate-gold-pop-fade transition-transform duration-220 ease-out motion-reduce:transition-none data-[rank=1]:-translate-y-4.5 data-[rank=2]:-translate-y-9 data-[rank=3]:-translate-y-13.5";
-// Older pops fade a little and a pushed-out one fades fast. Below lg only the
-// newest shows: there one pop already covers the row above the chip. A merge
-// bumps the amount.
+  "pointer-events-none absolute bottom-full start-1 mb-0.5 lg:start-1.5 lg:mb-1.5 sm:max-lg:landscape:top-0.5 sm:max-lg:landscape:bottom-auto sm:max-lg:landscape:start-auto sm:max-lg:landscape:end-full sm:max-lg:landscape:mb-0 sm:max-lg:landscape:me-4 origin-left sm:max-lg:landscape:origin-right whitespace-nowrap text-sm leading-4.5 font-bold tabular-nums text-green-400 text-shadow-hud-rim animate-gold-pop motion-reduce:animate-gold-pop-fade";
+// A gain that joins the pop bumps its amount.
 const GOLD_POP_AMOUNT =
-  "inline-block origin-[inherit] transition-opacity duration-220 group-data-[rank=1]:opacity-78 group-data-[rank=2]:opacity-56 group-data-[rank=3]:opacity-0 group-data-[rank=3]:duration-150 max-lg:group-data-[rank=1]:opacity-0 max-lg:group-data-[rank=2]:opacity-0 data-bump:animate-gold-pop-bump motion-reduce:data-bump:animate-none";
+  "inline-block origin-[inherit] data-bump:animate-gold-pop-bump motion-reduce:data-bump:animate-none";
 // The percentage over the troops it sends below lg, both on one line from lg.
+// On one line they are the same size and share a baseline, so neither looks
+// higher than the other; the troops are dimmer.
 const RATIO =
   "gap-1 whitespace-nowrap font-bold tabular-nums text-white lg:ps-2";
 const RATIO_PERCENT = "text-xs leading-3.5 lg:text-[13px] lg:hud-caps";
 const RATIO_TROOPS =
-  "text-[11px] leading-3.5 text-white/70 lg:text-xs lg:hud-caps";
+  "text-[11px] leading-3.5 text-white/70 lg:text-[13px] lg:hud-caps";
 // The track is inset by half the thumb (1rem, hud-range), so its fill and
 // marks end under the thumb's centre.
 const SLIDER = "h-7 lg:h-5";
@@ -120,13 +116,11 @@ const HINT_TONE = {
   info: "bg-blue-400/10 text-blue-300",
 } as const;
 
-// Gains this close together (a conquest and its bonus, several in one tick)
-// add up in one pop.
-const GOLD_POP_MERGE_MS = 90;
-// A pop stops taking gains after a second: one that joined later would go
-// out with it almost at once.
-const GOLD_POP_OPEN_MS = 1000;
-const GOLD_POP_MAX = 3;
+// One pop at a time. Its animation is its whole life (1.8 s, tokens.css):
+// gains join it for 1.2 s, so a steady income counts up in it. It stops 200 ms
+// before it fades out, so the last bump plays out first; later gains wait and
+// start the next pop when this one ends, and the pops never stack.
+const GOLD_POP_OPEN_MS = 1200;
 
 type GoldPop = { id: number; amount: bigint; merges: number; at: number };
 
@@ -151,6 +145,7 @@ export class ControlPanel extends LitElement implements Controller {
 
   @state()
   private _isVisible = false;
+  private readonly troopGlide = new BarGlide();
 
   @state()
   private _notification: { type: "warning" | "info"; message: string } | null =
@@ -162,14 +157,12 @@ export class ControlPanel extends LitElement implements Controller {
   @state()
   private _attackingTroops: number = 0;
 
-  /** The gold gains on screen, oldest first. */
+  /** The gold gain on screen. */
   @state()
-  private _goldPops: GoldPop[] = [];
-  /** The pop a fourth gain pushed out, fading until its animation ends. */
-  @state()
-  private _goldPopOut: GoldPop | null = null;
+  private _goldPop: GoldPop | null = null;
+  /** Gains that came once the pop stopped taking them, for the next one. */
+  private _goldPending = 0n;
   private _goldPopSeq = 0;
-  private _lastGoldGainAt = -Infinity;
 
   @state()
   private _tutorialHighlight: TutorialHighlight | null = null;
@@ -349,94 +342,76 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   private addGoldGain(amount: bigint) {
-    const now = performance.now();
-    const newest = this._goldPops[this._goldPops.length - 1];
-    if (
-      newest &&
-      now - this._lastGoldGainAt < GOLD_POP_MERGE_MS &&
-      now - newest.at < GOLD_POP_OPEN_MS
-    ) {
-      // The merged pop keeps its animation; its amount bumps.
-      this._goldPops = [
-        ...this._goldPops.slice(0, -1),
-        {
-          ...newest,
-          amount: newest.amount + amount,
-          merges: newest.merges + 1,
-        },
-      ];
+    const pop = this._goldPop;
+    if (pop === null) {
+      this.startGoldPop(amount);
+    } else if (performance.now() - pop.at < GOLD_POP_OPEN_MS) {
+      // The pop keeps its animation; its amount bumps.
+      this._goldPop = {
+        ...pop,
+        amount: pop.amount + amount,
+        merges: pop.merges + 1,
+      };
     } else {
-      const pops = [
-        ...this._goldPops,
-        { id: ++this._goldPopSeq, amount, merges: 0, at: now },
-      ];
-      // The oldest fades out instead of vanishing. One still fading from the
-      // last push goes at once.
-      if (pops.length > GOLD_POP_MAX) this._goldPopOut = pops.shift()!;
-      this._goldPops = pops;
+      this._goldPending += amount;
     }
-    this._lastGoldGainAt = now;
   }
 
-  // A pop's animation is its whole life (two seconds): it goes when the
-  // animation ends, so no timer has to match it.
-  private endGoldPop(e: Event, id: number) {
+  private startGoldPop(amount: bigint) {
+    const at = performance.now();
+    this._goldPop = { id: ++this._goldPopSeq, amount, merges: 0, at };
+  }
+
+  // The pop goes when its animation ends, so no timer has to match it, and
+  // the gains that waited start the next one.
+  private endGoldPop(e: Event) {
     // The amount's bump ends too, and bubbles up here.
     if (e.target !== e.currentTarget) return;
-    if (this._goldPopOut?.id === id) this._goldPopOut = null;
-    else this._goldPops = this._goldPops.filter((p) => p.id !== id);
+    const pending = this._goldPending;
+    this._goldPending = 0n;
+    if (pending > 0n) this.startGoldPop(pending);
+    else this._goldPop = null;
   }
 
   private clearGoldGain() {
-    this._goldPops = [];
-    this._goldPopOut = null;
+    this._goldPop = null;
+    this._goldPending = 0n;
   }
 
   // A popover, so it's drawn in the top layer: the events display and the
   // tutorial panel sit above this panel (so the portrait unit bar doesn't
-  // cover them) and would otherwise hide the pops. `updated` lays it over the
-  // gold chip, so the pops' offsets work from the chip as they would inside it.
-  private renderGoldPops() {
-    const live = this._goldPops;
-    const out = this._goldPopOut;
-    if (live.length === 0 && out === null) return nothing;
-    const pops = html`<span
-      data-gold-pops
-      class="pointer-events-none absolute grid ${GOLD_POPS}"
-    >
-      ${repeat(
-        out ? [out, ...live] : live,
-        (p) => p.id,
-        (p) =>
-          html`<span
-            data-gold-pop
-            data-rank=${
-              p === out ? GOLD_POP_MAX : live.length - 1 - live.indexOf(p)
-            }
-            class=${GOLD_POP}
-            aria-hidden="true"
-            @animationend=${(e: Event) => this.endGoldPop(e, p.id)}
-            @animationcancel=${(e: Event) => this.endGoldPop(e, p.id)}
-            >${
-              // A merge draws the amount again, so its bump plays again.
-              keyed(
-                p.merges,
-                html`<span ?data-bump=${p.merges > 0} class=${GOLD_POP_AMOUNT}
-                  >+${renderNumber(p.amount)}</span
-                >`,
-              )
-            }</span
+  // cover them) and would otherwise hide the pop. `updated` lays it over the
+  // gold chip, so the pop's offsets work from the chip as they would inside it.
+  private renderGoldPop() {
+    const p = this._goldPop;
+    if (p === null) return nothing;
+    // A new pop is a new element, so its animation starts over. A merge draws
+    // the amount again, so its bump plays again.
+    const pop = keyed(
+      p.id,
+      html`<span
+        data-gold-pop
+        class=${GOLD_POP}
+        aria-hidden="true"
+        @animationend=${(e: Event) => this.endGoldPop(e)}
+        @animationcancel=${(e: Event) => this.endGoldPop(e)}
+        >${keyed(
+          p.merges,
+          html`<span ?data-bump=${p.merges > 0} class=${GOLD_POP_AMOUNT}
+            >+${renderNumber(p.amount)}</span
           >`,
-      )}
-    </span>`;
+        )}</span
+      >`,
+    );
     return supportsPopover
       ? html`<div popover="manual" data-gold-pop-layer class=${GOLD_POP_LAYER}>
-          ${pops}
+          ${pop}
         </div>`
-      : pops;
+      : pop;
   }
 
   updated() {
+    if (this.troopGlide.check(this.troopFills())) this.requestUpdate();
     const layer = this.querySelector<HTMLElement>("[data-gold-pop-layer]");
     if (layer === null) return;
     const chip = layer.parentElement!;
@@ -627,6 +602,7 @@ export class ControlPanel extends LitElement implements Controller {
 
   setVisibile(visible: boolean) {
     this._isVisible = visible;
+    if (!visible) this.troopGlide.forget();
     // A dead player's panel hides while a pop may still be up, and a hidden
     // pop's animation stops without ending.
     if (!visible) this.clearGoldGain();
@@ -705,11 +681,34 @@ export class ControlPanel extends LitElement implements Controller {
     return { greenPercent, orangePercent };
   }
 
+  // A troop fill ended its glide: once both have, the bar takes what changed
+  // meanwhile.
+  private onTroopGlideEnd = (event: TransitionEvent) => {
+    if (!(event.target as Element).hasAttribute("data-troop-fill")) return;
+    if (this.troopGlide.check(this.troopFills(), { ended: true })) {
+      this.requestUpdate();
+    }
+  };
+
+  private troopFills() {
+    return this.querySelectorAll("[data-troop-fill]");
+  }
+
   private renderTroopBar() {
     // Troops above a shrunken cap drain away: the rate is then below zero.
     const sign = this.troopRate < 0 ? "−" : "+";
     const rate = `${sign}${renderTroops(Math.abs(this.troopRate))}/s`;
     const { greenPercent, orangePercent } = this.calculateTroopBar();
+    // Drawn hidden too, where no glide could end.
+    const {
+      lengths: [green, out],
+      glide,
+    } = this._isVisible
+      ? this.troopGlide.next([greenPercent, orangePercent])
+      : { lengths: [greenPercent, orangePercent], glide: false };
+    const fill = `absolute inset-y-0 left-0 w-full origin-left ${
+      glide ? "transition-transform duration-200 ease-out" : ""
+    }`;
     const trend = this._rateTrendUp ? "up" : "down";
     return html`
       <div
@@ -724,16 +723,19 @@ export class ControlPanel extends LitElement implements Controller {
           class="absolute inset-0 overflow-hidden ${TRACK} ${
             this._lowTroopsAlert ? TRACK_BORDER.alert : TRACK_BORDER.calm
           }"
+          ?data-gliding=${glide}
+          @transitionend=${this.onTroopGlideEnd}
+          @transitioncancel=${this.onTroopGlideEnd}
         >
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left transition-transform duration-200 ease-out ${TROOP_FILL}"
-            style="transform: scaleX(${greenPercent / 100});"
+            data-troop-fill
+            class="${fill} ${TROOP_FILL}"
+            style="transform: scaleX(${green / 100});"
           ></div>
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left transition-transform duration-200 ease-out ${TROOPS_OUT}"
-            style="transform: translateX(${greenPercent}%) scaleX(${
-              orangePercent / 100
-            });"
+            data-troop-fill
+            class="${fill} ${TROOPS_OUT}"
+            style="transform: translateX(${green}%) scaleX(${out / 100});"
           ></div>
           ${
             this._lowTroopsAlert
@@ -818,7 +820,7 @@ export class ControlPanel extends LitElement implements Controller {
         )}"
         translate="no"
       >
-        ${this.renderGoldPops()}
+        ${this.renderGoldPop()}
         <of-icon name="gold" size="14"></of-icon>
         <span class="ms-auto hud-caps">${renderNumber(this._gold)}</span>
       </span>
@@ -843,7 +845,7 @@ export class ControlPanel extends LitElement implements Controller {
     return html`
       <of-icon name="sword" size="12"></of-icon>
       <span
-        class="flex flex-col items-end lg:flex-row lg:items-center lg:gap-1"
+        class="flex flex-col items-end lg:flex-row lg:items-baseline lg:gap-1"
       >
         <span class=${RATIO_PERCENT}>${percent}</span>
         ${

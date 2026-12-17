@@ -1,12 +1,8 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import {
-  CardFx,
-  cardSurface,
-  onReducedMotionChange,
-  playableAnimation,
-} from "./CardFx";
+import { onReducedMotionChange } from "../../utilities/ReducedMotion";
+import { CardFx, cardSurface, playableAnimation } from "./CardFx";
 import type { PlayerCardView } from "./PlayerCardModel";
 
 // A player card's background: the 2800×400 master, cropped like

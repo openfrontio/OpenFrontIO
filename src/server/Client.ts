@@ -13,6 +13,8 @@ import {
 } from "@openfront/shared/WireSchemas";
 import WebSocket from "ws";
 
+export type SpectatorReason = "voluntary" | "clan_overflow" | null;
+
 export class Client {
   public lastPing: number = Date.now();
 
@@ -24,6 +26,19 @@ export class Client {
   // levelBadge as the lobby roster carries it (ClientInfo.levelBadge), packed
   // once here rather than for every entry of every per-recipient broadcast.
   public readonly wireLevelBadge: number | undefined;
+
+  // Why this client is currently spectating (null when playing). Only
+  // "clan_overflow" spectators are eligible for automatic promotion when
+  // slots or team caps open up, and they cannot manually un-spectate.
+  public spectatorReason: SpectatorReason;
+
+  // Monotonic seat assignment order (set at join or voluntary un-spectate,
+  // briefly preserved across pre-start reconnects). Used for clan overflow
+  // priority instead of Roster.connected array order.
+  public seatOrder: number = 0;
+
+  // Timestamp when stale-client prune disconnected this client, if any.
+  public prunedAt: number | undefined = undefined;
 
   constructor(
     public readonly clientID: ClientID,
@@ -67,5 +82,6 @@ export class Client {
     public readonly hideCard: boolean = false,
   ) {
     this.wireLevelBadge = packLevelBadge(levelBadge);
+    this.spectatorReason = spectator ? "voluntary" : null;
   }
 }

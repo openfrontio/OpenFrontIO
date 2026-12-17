@@ -26,7 +26,7 @@ export class SettingToggle extends LitElement {
 
   render() {
     const rainbowClass = this.easter
-      ? "bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)] bg-[length:1400%_1400%] animate-rainbow-bg text-white hover:bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)]"
+      ? "bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)] bg-[length:1400%_1400%] text-white hover:bg-[linear-gradient(270deg,#990033,#996600,#336600,#008080,#1c3f99,#5e0099,#990033)]"
       : "";
 
     return html`
@@ -56,9 +56,9 @@ export class SettingToggle extends LitElement {
             @change=${this.handleChange}
           />
           <span
-            class="absolute inset-0 bg-black/60 border border-white/10 transition-all duration-300 rounded-full
+            class="absolute inset-0 bg-black/60 border border-white/10 transition-all duration-150 rounded-full
             before:absolute before:content-[''] before:h-5 before:w-5 before:left-[3px] before:top-[3px]
-            before:bg-white/40 before:transition-all before:duration-300 before:rounded-full before:shadow-sm hover:before:bg-white/60
+            before:bg-white/40 before:transition-all before:duration-150 before:rounded-full before:shadow-sm hover:before:bg-white/60
             peer-checked:bg-blue-600 peer-checked:border-blue-500 peer-checked:before:translate-x-[24px] peer-checked:before:bg-white"
           ></span>
         </div>

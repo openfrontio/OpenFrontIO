@@ -12,6 +12,8 @@ import { GameView, PlayerView } from "../../view";
 // Parameters for the alert animation
 const ALERT_SPEED = 1.6;
 const ALERT_COUNT = 2;
+// Seconds the frame holds under reduced motion.
+const ALERT_HOLD = 2;
 const RETALIATION_WINDOW_TICKS = 15 * 10; // 15 seconds
 const ALERT_COOLDOWN_TICKS = 15 * 10; // 15 seconds
 
@@ -66,6 +68,19 @@ export class AlertFrame extends LitElement implements Controller {
       }
       100% {
         opacity: 0;
+      }
+    }
+
+    /* Reduce motion: the frame holds steady instead of blinking. It still
+       runs a keyframe, because its animationend is what removes the frame. */
+    :where(:root.reduce-motion) .alert-border.animate {
+      animation: alertHold ${ALERT_HOLD}s;
+    }
+
+    @keyframes alertHold {
+      from,
+      to {
+        opacity: 1;
       }
     }
   `;

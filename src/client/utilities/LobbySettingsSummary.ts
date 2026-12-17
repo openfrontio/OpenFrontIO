@@ -119,6 +119,11 @@ export function notableLobbySettings(
       label: translateText("game_settings.random_spawn"),
       value: enabled,
     });
+  if (c.crowdControl)
+    items.push({
+      label: translateText("crowd_control.title"),
+      value: enabled,
+    });
   if (c.maxTimerValue)
     items.push({
       label: translateText("private_lobby.game_length"),
@@ -183,6 +188,11 @@ export function notableLobbySettings(
   if (c.anonymizeNames)
     items.push({
       label: translateText("host_modal.anonymous_players"),
+      value: enabled,
+    });
+  if (isTeam && c.disableClanTags)
+    items.push({
+      label: translateText("host_modal.disable_clan_tags"),
       value: enabled,
     });
   if ((isTeam && !c.donateGold) || (!isTeam && c.donateGold))

@@ -1,0 +1,274 @@
+{
+  "$schema": "https://dev.crowdcontrol.live/schemas/third-party-menu.json",
+  "format": 1,
+  "kind": "built-in",
+  "effects": {
+    "game": {
+      "screen_shake": {
+        "name": "Screen Shake",
+        "price": 50,
+        "description": "Shakes the streamer's view of the map",
+        "duration": {
+          "value": 15
+        },
+        "category": ["Screen"],
+        "group": ["screen"],
+        "image": "screen_shake.png",
+        "inactive": true
+      },
+      "grayscale": {
+        "name": "Grayscale",
+        "price": 50,
+        "description": "Drains every colour from the map",
+        "duration": {
+          "value": 30
+        },
+        "category": ["Screen"],
+        "group": ["screen"],
+        "image": "grayscale.png"
+      },
+      "blur": {
+        "name": "Blurry Vision",
+        "price": 75,
+        "description": "Blurs the map",
+        "duration": {
+          "value": 15
+        },
+        "category": ["Screen"],
+        "group": ["screen"],
+        "image": "blur.png"
+      },
+      "invert_colors": {
+        "name": "Inverted Colors",
+        "price": 75,
+        "description": "Inverts the map's colours",
+        "duration": {
+          "value": 20
+        },
+        "category": ["Screen"],
+        "group": ["screen"],
+        "image": "invert_colors.png"
+      },
+      "zoom_out": {
+        "name": "Zoom Out",
+        "price": 25,
+        "description": "Snaps the camera out to the whole map",
+        "category": ["Screen"],
+        "group": ["screen"],
+        "image": "zoom_out.png"
+      },
+      "gift_gold": {
+        "name": "Gold Gift",
+        "price": 100,
+        "description": "Gives the streamer a quarter more gold (at least 50,000)",
+        "category": ["Gold"],
+        "group": ["gameplay"],
+        "image": "gift_gold.png"
+      },
+      "tax_gold": {
+        "name": "Gold Tax",
+        "price": 150,
+        "description": "Takes a quarter of the streamer's gold",
+        "category": ["Gold"],
+        "group": ["gameplay"],
+        "image": "tax_gold.png"
+      },
+      "reinforcements": {
+        "name": "Reinforcements",
+        "price": 100,
+        "description": "Adds a quarter more troops, up to the troop cap",
+        "category": ["Troops"],
+        "group": ["gameplay"],
+        "image": "reinforcements.png"
+      },
+      "plague": {
+        "name": "Plague",
+        "price": 200,
+        "description": "Kills a quarter of the streamer's troops",
+        "category": ["Troops"],
+        "group": ["gameplay"],
+        "image": "plague.png"
+      },
+      "robin_hood": {
+        "name": "Robin Hood",
+        "price": 150,
+        "description": "Steals a quarter of the richest other player's gold and gives it to the streamer",
+        "category": ["Gold"],
+        "group": ["gameplay"],
+        "image": "robin_hood.png"
+      },
+      "gold_rush": {
+        "name": "Gold Rush",
+        "price": 150,
+        "description": "Doubles the streamer's gold income for a while",
+        "duration": {
+          "value": 30
+        },
+        "category": ["Gold"],
+        "group": ["gameplay"],
+        "image": "gold_rush.png"
+      },
+      "recession": {
+        "name": "Recession",
+        "price": 150,
+        "description": "Stops the streamer's gold income for a while",
+        "duration": {
+          "value": 30
+        },
+        "category": ["Gold"],
+        "group": ["gameplay"],
+        "image": "recession.png"
+      },
+      "adrenaline": {
+        "name": "Adrenaline",
+        "price": 150,
+        "description": "Doubles the streamer's troop growth for a while",
+        "duration": {
+          "value": 20
+        },
+        "category": ["Troops"],
+        "group": ["gameplay"],
+        "image": "adrenaline.png"
+      },
+      "famine": {
+        "name": "Famine",
+        "price": 150,
+        "description": "Stops the streamer's troop growth for a while",
+        "duration": {
+          "value": 20
+        },
+        "category": ["Troops"],
+        "group": ["gameplay"],
+        "image": "famine.png"
+      },
+      "boomtown": {
+        "name": "Boomtown",
+        "price": 250,
+        "description": "Builds the streamer a free city, or pays its cost if there's no room",
+        "category": ["Buildings"],
+        "group": ["gameplay"],
+        "image": "boomtown.png"
+      },
+      "fortify": {
+        "name": "Fortify",
+        "price": 200,
+        "description": "Builds three free defense posts along the streamer's border, or pays the cost of any that don't fit",
+        "category": ["Buildings"],
+        "group": ["gameplay"],
+        "image": "fortify.png"
+      },
+      "renovation": {
+        "name": "Renovation",
+        "price": 200,
+        "description": "Upgrades one of the streamer's buildings for free",
+        "category": ["Buildings"],
+        "group": ["gameplay"],
+        "image": "renovation.png"
+      },
+      "earthquake": {
+        "name": "Earthquake",
+        "price": 250,
+        "description": "Damages one of the streamer's buildings, or destroys it outright",
+        "category": ["Buildings"],
+        "group": ["gameplay"],
+        "image": "earthquake.png"
+      },
+      "land_grab": {
+        "name": "Land Grab",
+        "price": 200,
+        "description": "Claims unowned land next to the streamer's border",
+        "category": ["Land"],
+        "group": ["gameplay"],
+        "image": "land_grab.png"
+      },
+      "border_dispute": {
+        "name": "Border Dispute",
+        "price": 300,
+        "description": "A random neighbour takes a slice of the streamer's land",
+        "category": ["Land"],
+        "group": ["gameplay"],
+        "image": "border_dispute.png"
+      },
+      "rebel_nation": {
+        "name": "Rebel Nation",
+        "price": 400,
+        "description": "A slice of the streamer's land and troops breaks away as a new nation that wants them gone",
+        "category": ["Land"],
+        "group": ["gameplay"],
+        "image": "rebel_nation.png"
+      },
+      "backstab": {
+        "name": "Backstab",
+        "price": 300,
+        "description": "Breaks every one of the streamer's alliances",
+        "category": ["Diplomacy"],
+        "group": ["gameplay"],
+        "image": "backstab.png"
+      },
+      "charm_offensive": {
+        "name": "Charm Offensive",
+        "price": 100,
+        "description": "Every nation warms to the streamer",
+        "category": ["Diplomacy"],
+        "group": ["gameplay"],
+        "image": "charm_offensive.png"
+      },
+      "diplomatic_incident": {
+        "name": "Diplomatic Incident",
+        "price": 150,
+        "description": "Every nation turns against the streamer",
+        "category": ["Diplomacy"],
+        "group": ["gameplay"],
+        "image": "diplomatic_incident.png"
+      },
+      "berserk": {
+        "name": "Berserk",
+        "price": 200,
+        "description": "Sends a fifth of the streamer's troops at a random neighbour",
+        "category": ["Chaos"],
+        "group": ["gameplay"],
+        "image": "berserk.png"
+      },
+      "cold_feet": {
+        "name": "Cold Feet",
+        "price": 150,
+        "description": "Calls off every attack the streamer has going",
+        "category": ["Chaos"],
+        "group": ["gameplay"],
+        "image": "cold_feet.png"
+      },
+      "nuke_strike": {
+        "name": "Nuke Strike",
+        "price": 500,
+        "description": "An atom bomb falls on a random part of the streamer's territory",
+        "category": ["Chaos"],
+        "group": ["gameplay"],
+        "image": "nuke_strike.png"
+      },
+      "airstrike": {
+        "name": "Airstrike",
+        "price": 400,
+        "description": "An atom bomb falls on one of the streamer's neighbours, on the house",
+        "category": ["Chaos"],
+        "group": ["gameplay"],
+        "image": "airstrike.png"
+      },
+      "pirate_warship": {
+        "name": "Pirate Warship",
+        "price": 300,
+        "description": "A hostile warship appears off the streamer's coast and goes after their ships",
+        "category": ["Chaos"],
+        "group": ["gameplay"],
+        "image": "pirate_warship.png"
+      },
+      "mystery_box": {
+        "name": "Mystery Box",
+        "price": 150,
+        "description": "A random gameplay effect, revealed when it lands. Could be good, could be very bad",
+        "category": ["Chaos"],
+        "group": ["gameplay"],
+        "image": "mystery_box.png"
+      }
+    }
+  }
+}

@@ -26,6 +26,28 @@ import { translateText } from "../Utils";
  * ></confirm-dialog>
  * ```
  */
+/** A keydown handler body that keeps Tab inside `container`. */
+export function trapTab(event: KeyboardEvent, container: HTMLElement) {
+  if (event.key !== "Tab") return;
+  const items = [
+    ...container.querySelectorAll<HTMLElement>("button, [tabindex='0']"),
+  ];
+  if (items.length === 0) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || !container.contains(active))) {
+    event.preventDefault();
+    last.focus();
+  } else if (
+    !event.shiftKey &&
+    (active === last || !container.contains(active))
+  ) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 @customElement("confirm-dialog")
 export class ConfirmDialog extends LitElement {
   @property() heading = "";
@@ -37,6 +59,7 @@ export class ConfirmDialog extends LitElement {
   @property({ type: Boolean }) disabled = false;
   @property({ type: Boolean }) showClose = false;
   @property({ type: Boolean }) wide = false;
+  @property({ type: Boolean }) trapFocus = false;
   @property() buttons: "confirmCancel" | "confirmOnly" | "none" =
     "confirmCancel";
 
@@ -63,6 +86,11 @@ export class ConfirmDialog extends LitElement {
     }
   }
 
+  // The buttons are portaled to <body>, so a host can't reach them itself.
+  focusConfirm() {
+    this.portal?.querySelector<HTMLElement>("[data-confirm-button]")?.focus();
+  }
+
   render() {
     if (this.portal) {
       litRender(this.renderOverlay(), this.portal);
@@ -84,6 +112,9 @@ export class ConfirmDialog extends LitElement {
         class="fixed inset-0 z-[10020] flex items-center justify-center bg-black/80"
         @click=${(e: Event) => {
           if (e.target === e.currentTarget) this.handleCancel();
+        }}
+        @keydown=${(e: KeyboardEvent) => {
+          if (this.trapFocus) trapTab(e, e.currentTarget as HTMLElement);
         }}
       >
         <div
@@ -143,6 +174,7 @@ export class ConfirmDialog extends LitElement {
                       : ""
                   }
                   <button
+                    data-confirm-button
                     @click=${() => this.handleConfirm()}
                     ?disabled=${this.disabled}
                     class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl ${btnClass} transition-all disabled:opacity-50 disabled:pointer-events-none border-0"

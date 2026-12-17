@@ -4,6 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { broadcastFreshUserMe } from "./Cosmetics";
+import { isSteamShell } from "./DesktopShell";
 import { formatPackGbp } from "./JingleJamFeed";
 import {
   getMyPackRewards,
@@ -203,9 +204,12 @@ export class JingleJamPackModal extends BaseModal {
 
   private async donate(tier: PackTierId): Promise<void> {
     if (this.busy !== null) return;
-    // Opened inside the click, so popup blockers allow it, and pointed at Tiltify once
-    // the API answers. Cut off from this page before it goes anywhere.
-    const tab = window.open("", "_blank");
+    // On the web the tab is opened inside the click, so popup blockers allow it, and
+    // pointed at Tiltify once the API answers. Cut off from this page before it goes
+    // anywhere. The Steam shell sends only https links to the system browser and
+    // refuses a blank window, so there the link is opened once it is known.
+    const steam = isSteamShell();
+    const tab = steam ? null : window.open("", "_blank");
     if (tab) tab.opener = null;
     const session = this.session;
     // Read at the click: a lookup landing during the relay call could show the tier
@@ -221,7 +225,11 @@ export class JingleJamPackModal extends BaseModal {
     }
     this.busy = null;
     if (result.kind === "ok") {
-      if (tab && !tab.closed) {
+      if (steam) {
+        // Never a Window here: the shell denies every in-app window. The waiting
+        // row below keeps a link to Tiltify in case the browser didn't come up.
+        window.open(result.url, "_blank", "noopener,noreferrer");
+      } else if (tab && !tab.closed) {
         tab.location.href = result.url;
       } else {
         this.blockedUrl = result.url;
