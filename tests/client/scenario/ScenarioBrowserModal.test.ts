@@ -143,6 +143,13 @@ describe("<scenario-browser-modal>", () => {
     delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
   });
 
+  it("marks the browser as alpha", async () => {
+    const el = await browser();
+    expect(el.querySelector("[data-alpha-badge]")?.textContent).toBe(
+      "scenario_browser.alpha",
+    );
+  });
+
   it("lists published scenarios with what is known about each", async () => {
     const el = await browser();
 

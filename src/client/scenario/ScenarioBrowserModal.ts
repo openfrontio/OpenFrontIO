@@ -3,7 +3,7 @@ import { html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
-import { modalHeader } from "../components/ui/ModalHeader";
+import { DEFAULT_TITLE_CLASS, modalHeader } from "../components/ui/ModalHeader";
 import { desktopWorkshop } from "../DesktopShell";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
@@ -564,7 +564,17 @@ export class ScenarioBrowserModal extends BaseModal {
 
   protected renderHeaderSlot(): TemplateResult {
     return modalHeader({
-      title: translateText("scenario_browser.title"),
+      // Marked alpha so players expect rough edges.
+      titleContent: html`<span class="flex items-center gap-3">
+        <span class=${DEFAULT_TITLE_CLASS}
+          >${translateText("scenario_browser.title")}</span
+        >
+        <span
+          data-alpha-badge
+          class="shrink-0 rounded-full border border-amber-400/60 bg-amber-500/20 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-amber-300"
+          >${translateText("scenario_browser.alpha")}</span
+        >
+      </span>`,
       onBack: () => (this.detail === null ? this.close() : this.closeDetail()),
       ariaLabel: translateText("common.back"),
       rightContent: this.renderEditorButton(),
