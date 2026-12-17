@@ -5,7 +5,9 @@
 import type { ScenarioTeam } from "@openfront/engine-api/EditorCommands";
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
+import { repeat } from "lit/directives/repeat.js";
 import { styledSelect } from "../../../components/ui/StyledSelect";
+import { pageLocale } from "../../../Locale";
 import { getTranslatedPlayerTeamLabel, translateText } from "../../../Utils";
 import {
   MAX_NATIONS,
@@ -20,32 +22,21 @@ import {
   DANGER_BUTTON,
   field,
   INPUT,
+  note,
   switchRow,
 } from "../EditorControls";
 import { renderNameAndFlag } from "./NationFields";
+import { nationRow, nationTag } from "./NationRow";
 
 /**
- * The scenario's nations, the Scenario tab's Nations tool. Picking one
- * makes it what the territory brush paints, or nobody to erase, and whose
- * warships the units tool places. The picked one's fields are edited
- * below the list.
+ * The scenario's nations, the Scenario tab's Nations tool. Picking one, in
+ * the list or with Alt+click on its land, makes it what the territory brush
+ * paints and whose warships the units tool places, and opens its fields.
  */
 export function renderNations(ed: ScenarioEditor) {
   const doc = ed.doc!;
   const selected = ed.selectedNation();
-  const pick = (id: string | null, label: string) =>
-    html`<li>
-      <button
-        class="${BUTTON} w-full truncate text-left"
-        aria-pressed=${(selected?.id ?? null) === id}
-        @click=${() => {
-          ed.nationId = id;
-          ed.spawnProblem = false;
-        }}
-      >
-        ${label}
-      </button>
-    </li>`;
+  const land = ed.nationLand();
   return html`
     <div
       class="flex items-center justify-between gap-2 border-t border-white/10 pt-3"
@@ -64,29 +55,59 @@ export function renderNations(ed: ScenarioEditor) {
         ${translateText("scenario_editor.add_nation")}
       </button>
     </div>
-    <ul class="flex max-h-60 shrink-0 flex-col gap-1 overflow-y-auto">
-      ${
-        // Nobody is the territory brush's eraser.
-        pick(null, translateText("scenario_editor.nobody"))
-      }
-      ${doc.nations.map((n) => pick(n.id, n.name))}
-    </ul>
-    ${selected === null ? nothing : renderNation(ed, selected)}
+    ${
+      doc.nations.length === 0
+        ? note(translateText("scenario_editor.map_nations_empty"))
+        : html`<ul class="flex flex-col gap-0.5">
+            ${repeat(
+              doc.nations,
+              (n) => n.id,
+              (n, i) =>
+                nationRow({
+                  name: n.name,
+                  flag: n.flag,
+                  color: nationColor(ed, n.id),
+                  picked: n === selected,
+                  aside:
+                    land[i].tiles === 0
+                      ? nationTag(translateText("scenario_editor.no_land"))
+                      : html`${landShare(land[i].share)}`,
+                  onPick: () => ed.pickNation(n.id),
+                  fields: () => renderNation(ed, n),
+                }),
+            )}
+          </ul>`
+    }
   `;
+}
+
+/** The colour the map draws the nation in; null until the engine has it. */
+function nationColor(ed: ScenarioEditor, id: string): string | null {
+  const player = ed.session?.game?.players().find((p) => p.id() === id);
+  return player?.territoryColor().toRgbString() ?? null;
+}
+
+/** A share of the map's land, as a percentage. */
+function landShare(share: number): string {
+  const percent = (n: number) =>
+    n.toLocaleString(pageLocale(), {
+      style: "percent",
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+  return share < 0.001 ? `<${percent(0.001)}` : percent(share);
 }
 
 export function renderNation(ed: ScenarioEditor, n: ScenarioNation) {
   return html`
-    <div class="flex flex-col gap-2 border-t border-white/10 pt-3">
-      ${renderNameAndFlag(n, (fields) => ed.setNation(n, fields))}
-      ${renderScenarioFields(ed, n)} ${renderAllies(ed, n)}
-      <button
-        class=${DANGER_BUTTON}
-        @click=${() => ed.applyEdit({ type: "remove_nation", id: n.id })}
-      >
-        ${translateText("scenario_editor.remove_nation")}
-      </button>
-    </div>
+    ${renderNameAndFlag(n, (fields) => ed.setNation(n, fields))}
+    ${renderScenarioFields(ed, n)} ${renderAllies(ed, n)}
+    <button
+      class=${DANGER_BUTTON}
+      @click=${() => ed.applyEdit({ type: "remove_nation", id: n.id })}
+    >
+      ${translateText("scenario_editor.remove_nation")}
+    </button>
   `;
 }
 

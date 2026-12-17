@@ -182,9 +182,10 @@ export class SelectTool {
       return;
     }
     endStroke(this.ed);
-    this.ed.settingsRemoved = null;
+    this.ed.beginEdit();
     const options = { shape: this.selectShape, move: this.selectMove };
     if (copySelection(editor, selection, dx, dy, options)) this.ed.saveDraft();
+    this.ed.noteTerrainRemoved();
     // Unclipped, so an oval past the map's edge keeps its shape; dropped
     // once none of it is on the map.
     const moved = { ...selection, x: selection.x + dx, y: selection.y + dy };
@@ -295,7 +296,7 @@ export class SelectTool {
         revision: editor.revision,
       };
     }
-    this.ed.settingsRemoved = null;
+    this.ed.beginEdit();
     this.turnDrag = {
       pointerId,
       x,
@@ -343,6 +344,7 @@ export class SelectTool {
     const changed = editor.revision !== turn.revision;
     turn.revision = editor.revision;
     if (changed) this.ed.saveDraft();
+    this.ed.noteTerrainRemoved();
     this.ed.requestUpdate();
   }
 }

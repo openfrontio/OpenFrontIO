@@ -70,3 +70,10 @@ export type SettingsRemoved = {
   warships: number;
   alliances: number;
 };
+
+/** What a terrain edit took with it, to say so. */
+export type TerrainRemoved = {
+  structures: number;
+  warships: number;
+  spawns: number;
+};

@@ -3,30 +3,25 @@
  */
 
 import { html, nothing } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { translateText } from "../../../Utils";
 import { MAX_NATIONS, type MapNation } from "../../ScenarioDocument";
 import type { ScenarioEditor } from "../../ScenarioEditor";
 import { BUTTON, DANGER_BUTTON, note } from "../EditorControls";
 import { renderNameAndFlag } from "./NationFields";
+import { nationRow, nationTag } from "./NationRow";
 
 /**
  * The map's nations, the Terrain tab's Nations tool, which adds them and
- * places their spawns. Picking one, in the list or by its marker, edits it
- * below the list.
+ * places their spawns. Picking one, in the list or by its marker, opens its
+ * fields.
  */
 export function renderMapNations(ed: ScenarioEditor) {
   const doc = ed.doc!;
   const selected = ed.selectedMapNation();
+  const unplaced = doc.mapNations.filter((n) => n.spawn === null).length;
   return html`
-    ${note(translateText("scenario_editor.spawn_add_hint"))}
-    ${
-      ed.spawnProblem
-        ? note(translateText("scenario_editor.spawn_land"), "problem")
-        : nothing
-    }
-    <div
-      class="flex items-center justify-between gap-2 border-t border-white/10 pt-3"
-    >
+    <div class="flex items-center justify-between gap-2">
       <h2 class="font-semibold">
         ${translateText("scenario_editor.nations", {
           count: doc.mapNations.length,
@@ -42,46 +37,62 @@ export function renderMapNations(ed: ScenarioEditor) {
       </button>
     </div>
     ${
+      unplaced === 0
+        ? nothing
+        : note(
+            translateText("scenario_editor.spawns_missing", {
+              count: unplaced,
+            }),
+            "warning",
+          )
+    }
+    ${
+      ed.spawnProblem
+        ? note(translateText("scenario_editor.spawn_land"), "problem")
+        : nothing
+    }
+    ${
       doc.mapNations.length === 0
         ? note(translateText("scenario_editor.map_nations_empty"))
-        : html`<ul
-            class="flex max-h-60 shrink-0 flex-col gap-1 overflow-y-auto"
-          >
-            ${doc.mapNations.map(
+        : html`<ul class="flex flex-col gap-0.5">
+            ${repeat(
+              doc.mapNations,
+              (n) => n.id,
               (n) =>
-                html`<li>
-                  <button
-                    class="${BUTTON} w-full truncate text-left"
-                    aria-pressed=${selected?.id === n.id}
-                    @click=${() => ed.pickMapNation(n.id)}
-                  >
-                    ${n.name}
-                  </button>
-                </li>`,
+                nationRow({
+                  name: n.name,
+                  flag: n.flag,
+                  picked: n === selected,
+                  aside:
+                    n.spawn === null
+                      ? nationTag(translateText("scenario_editor.no_spawn"))
+                      : nothing,
+                  onPick: () => ed.pickMapNation(n.id),
+                  fields: () => renderMapNation(ed, n),
+                }),
             )}
           </ul>`
     }
-    ${selected === null ? nothing : renderMapNation(ed, selected)}
   `;
 }
 
 export function renderMapNation(ed: ScenarioEditor, n: MapNation) {
   const doc = ed.doc!;
   return html`
-    <div class="flex flex-col gap-2 border-t border-white/10 pt-3">
-      ${renderNameAndFlag(n, (fields) => ed.setMapNation(n, fields))}
-      ${
-        n.spawn === null
-          ? note(translateText("scenario_editor.spawn_none"), "warning")
-          : html`<p>
-              ${translateText("scenario_editor.spawn_at", {
+    ${renderNameAndFlag(n, (fields) => ed.setMapNation(n, fields))}
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-white/80">
+        ${
+          n.spawn === null
+            ? translateText("scenario_editor.spawn_none")
+            : translateText("scenario_editor.spawn_at", {
                 x: n.spawn % doc.width,
                 y: Math.floor(n.spawn / doc.width),
-              })}
-            </p>`
-      }
+              })
+        }
+      </span>
       <button
-        class=${BUTTON}
+        class="${BUTTON} shrink-0"
         aria-pressed=${ed.placingSpawn}
         @click=${() => {
           ed.placingSpawn = !ed.placingSpawn;
@@ -90,12 +101,12 @@ export function renderMapNation(ed: ScenarioEditor, n: MapNation) {
       >
         ${translateText("scenario_editor.spawn_set")}
       </button>
-      <button
-        class=${DANGER_BUTTON}
-        @click=${() => ed.applyEdit({ type: "remove_map_nation", id: n.id })}
-      >
-        ${translateText("scenario_editor.remove_nation")}
-      </button>
     </div>
+    <button
+      class=${DANGER_BUTTON}
+      @click=${() => ed.applyEdit({ type: "remove_map_nation", id: n.id })}
+    >
+      ${translateText("scenario_editor.remove_nation")}
+    </button>
   `;
 }
