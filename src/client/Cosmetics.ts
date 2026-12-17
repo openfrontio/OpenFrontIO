@@ -2141,7 +2141,7 @@ export function findPackItem(
  * 409; there is no partial grant), so callers use this to explain why.
  */
 export function ownedPackItems(
-  pack: CosmeticPack,
+  pack: Pick<CosmeticPack, "items">,
   userMeResponse: UserMeResponse | false,
 ): CosmeticPackItem[] {
   const flares =
@@ -2227,6 +2227,24 @@ function cardPackItem(
     relationship: flares.includes(key) ? "owned" : "purchasable",
     key,
   };
+}
+
+/**
+ * A pack's items resolved against the catalogue, in pack order. An item whose
+ * cosmetic is no longer there is skipped, so a caller that needs every item
+ * compares the length with `items`.
+ */
+export function resolvePackItems(
+  items: readonly CosmeticPackItem[],
+  resolved: readonly ResolvedCosmetic[],
+  cosmetics: Cosmetics,
+  flares: readonly string[],
+): ResolvedCosmetic[] {
+  return items.flatMap((item) => {
+    const found =
+      findPackItem(item, resolved) ?? cardPackItem(item, cosmetics, flares);
+    return found ? [found] : [];
+  });
 }
 
 /**
@@ -2353,11 +2371,12 @@ export function resolveCosmetics(
   const packFlares =
     userMeResponse === false ? [] : (userMeResponse.player.flares ?? []);
   for (const [packKey, pack] of Object.entries(cosmetics.packs ?? {})) {
-    const packItems = pack.items.flatMap((item) => {
-      const found =
-        findPackItem(item, result) ?? cardPackItem(item, cosmetics, packFlares);
-      return found ? [found] : [];
-    });
+    const packItems = resolvePackItems(
+      pack.items,
+      result,
+      cosmetics,
+      packFlares,
+    );
     result.push({
       type: "cosmeticPack",
       cosmetic: pack,
