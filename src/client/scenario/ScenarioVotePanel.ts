@@ -8,6 +8,7 @@ import {
   type ScenarioVote,
   voteOnScenario,
 } from "./ScenariosApi";
+import { mirrorVoteToWorkshop } from "./WorkshopVote";
 
 type Result = "own" | "sign_in" | "failed";
 
@@ -84,6 +85,9 @@ export class ScenarioVotePanel extends LitElement {
     }
     const next = this.myVote === vote ? null : vote;
     const result = await voteOnScenario(scenario.id, next);
+    if (typeof result !== "string") {
+      void mirrorVoteToWorkshop(scenario.id, result.vote);
+    }
     if (this.scenario !== scenario) return;
     if (typeof result === "string") {
       this.result =

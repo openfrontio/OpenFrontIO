@@ -19,6 +19,9 @@ vi.mock(
   }),
 );
 
+const workshop = vi.hoisted(() => ({ mirrorVoteToWorkshop: vi.fn() }));
+vi.mock("../../../src/client/scenario/WorkshopVote", () => workshop);
+
 vi.mock("../../../src/client/Api", () => ({
   getApiBase: vi.fn(() => "https://api.test"),
 }));
@@ -604,6 +607,12 @@ describe("<scenario-browser-modal>", () => {
         );
         expect(pressed(el)).toEqual([]);
         expect(count(el, "down")).toBe("1");
+        // Each stored vote goes to the Steam Workshop too.
+        expect(workshop.mirrorVoteToWorkshop.mock.calls).toEqual([
+          [published(1).id, "up"],
+          [published(1).id, "down"],
+          [published(1).id, null],
+        ]);
       });
 
       it("keeps the new counts on the card after going back", async () => {

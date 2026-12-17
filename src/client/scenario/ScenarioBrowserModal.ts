@@ -52,6 +52,7 @@ import {
   type ScenarioVote,
   voteOnScenario,
 } from "./ScenariosApi";
+import { mirrorVoteToWorkshop } from "./WorkshopVote";
 
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
 export const SCENARIO_DLC_URL = "https://store.steampowered.com/app/5037540/";
@@ -514,6 +515,7 @@ export class ScenarioBrowserModal extends BaseModal {
             : "failed";
       return;
     }
+    void mirrorVoteToWorkshop(card.id, result.vote);
     // The vote is stored even if the player went back (or reopened it)
     // meanwhile, unless a later vote's counts are already in.
     if ((this.countsFrom.get(card.id) ?? 0) < sent) {
