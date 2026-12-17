@@ -1,10 +1,16 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
-import { html, type TemplateResult } from "lit";
+import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { refreshSteamEntitlements } from "../Api";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "../components/ui/ModalHeader";
-import { desktopWorkshop } from "../DesktopShell";
+import { broadcastFreshUserMe } from "../Cosmetics";
+import {
+  desktopSteamOwnership,
+  desktopWorkshop,
+  isSteamShell,
+} from "../DesktopShell";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
@@ -54,7 +60,22 @@ import {
 } from "./ScenariosApi";
 
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
-export const SCENARIO_DLC_URL = "https://store.steampowered.com/app/5037540/";
+export const SCENARIO_DLC_APP_ID = 5037540;
+export const SCENARIO_DLC_URL = `https://store.steampowered.com/app/${SCENARIO_DLC_APP_ID}/`;
+
+/** How often the Steam app is asked whether the DLC is owned locally. */
+export const LOCAL_DLC_POLL_MS = 5000;
+
+/** Where the "did the DLC land" check stands. */
+type DlcCheck =
+  | "idle"
+  | "checking"
+  // Steam answered, but hasn't registered the purchase yet.
+  | "not_yet"
+  | "unreachable"
+  | "rate_limited"
+  | "not_linked"
+  | "failed";
 
 /** How many a page loads (the API takes up to 50). */
 const PAGE_SIZE = 24;
@@ -138,6 +159,24 @@ export class ScenarioBrowserModal extends BaseModal {
   @state() private remixing = false;
   @state() private remixError: string | null = null;
   @state() private userMe: UserMeResponse | false = false;
+  @state() private dlcCheck: DlcCheck = "idle";
+
+  // The player went to the store from the offer: the next time the page is
+  // back in view the purchase is checked, once. Set again by the next click on
+  // "Get the DLC"; retries go through the manual button, so tabbing back and
+  // forth can't spend the server's few checks per window.
+  private wentToStore = false;
+  private dlcCooldownUntil = 0;
+  private dlcCooldownTimer: ReturnType<typeof setTimeout> | null = null;
+  // Bumped when the account changes, so a check still in flight for the old
+  // one is dropped.
+  private dlcGeneration = 0;
+  // The Steam app's own answer (a hint only) is polled while the offer shows.
+  private localPollTimer: ReturnType<typeof setInterval> | null = null;
+  private localProbing = false;
+  // The local answer has had its one automatic refresh (or an in-flight check
+  // covered it): polling stops until the next store trip or account.
+  private localSettled = false;
 
   private nextPage = 1;
   // Bumped on every reload, so a page that lands after one is dropped.
@@ -156,18 +195,177 @@ export class ScenarioBrowserModal extends BaseModal {
     super.connectedCallback();
     this.userMe = lastUserMeResponse()?.response ?? false;
     document.addEventListener("userMeResponse", this.onUserMe);
+    // Everything about the DLC purchase check is the Steam shell's alone: on
+    // the web and in the Android shell the offer is the plain store link.
+    if (isSteamShell()) {
+      document.addEventListener("visibilitychange", this.onReturn);
+      window.addEventListener("focus", this.onReturn);
+    }
+    // A cooldown whose timer was cleared at disconnect: resume it, or lift it.
+    if (this.dlcCheck === "rate_limited") {
+      this.startDlcCooldown(this.dlcCooldownUntil - Date.now());
+    }
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     document.removeEventListener("userMeResponse", this.onUserMe);
+    document.removeEventListener("visibilitychange", this.onReturn);
+    window.removeEventListener("focus", this.onReturn);
+    this.clearDlcCooldownTimer();
+    this.stopLocalPoll();
     this.clearSearchTimer();
+  }
+
+  protected updated(changed: PropertyValues): void {
+    super.updated(changed);
+    this.syncLocalPoll();
+  }
+
+  // Whether the DLC offer is on screen for a signed-in player without it.
+  private offerShown(): boolean {
+    return (
+      this.isModalOpen &&
+      this.userMe !== false &&
+      !canUseScenarioEditor(this.userMe) &&
+      this.detail !== null &&
+      (this.detail.kind === "scenario" || this.detail.kind === "map")
+    );
+  }
+
+  private syncLocalPoll(): void {
+    const want =
+      isSteamShell() &&
+      !this.localSettled &&
+      this.offerShown() &&
+      document.visibilityState !== "hidden" &&
+      desktopSteamOwnership() !== null;
+    if (!want) {
+      this.stopLocalPoll();
+    } else if (this.localPollTimer === null) {
+      this.localPollTimer = setInterval(
+        () => void this.probeLocalDlc(),
+        LOCAL_DLC_POLL_MS,
+      );
+      void this.probeLocalDlc();
+    }
+  }
+
+  private stopLocalPoll(): void {
+    if (this.localPollTimer !== null) clearInterval(this.localPollTimer);
+    this.localPollTimer = null;
+  }
+
+  // Asks the Steam app whether the DLC is owned. A rejection or a throw reads
+  // as "no" and never reaches the player.
+  private async probeLocalDlc(): Promise<void> {
+    const bridge = desktopSteamOwnership();
+    if (bridge === null || this.localProbing) return;
+    this.localProbing = true;
+    const generation = this.dlcGeneration;
+    let owned = false;
+    try {
+      owned = (await bridge.isSubscribedApp(SCENARIO_DLC_APP_ID)) === true;
+    } catch {
+      owned = false;
+    } finally {
+      this.localProbing = false;
+    }
+    if (!owned || generation !== this.dlcGeneration) return;
+    if (this.localSettled || !this.offerShown()) return;
+    // A check already running (the focus trigger's) covers this flip.
+    if (this.dlcCheck === "checking") {
+      this.localSettled = true;
+      this.stopLocalPoll();
+      return;
+    }
+    if (Date.now() < this.dlcCooldownUntil) return;
+    // The one automatic refresh for this flip, whatever it answers.
+    this.localSettled = true;
+    this.wentToStore = false;
+    this.stopLocalPoll();
+    void this.checkDlc();
+  }
+
+  // Back from the store (or any other tab): check the purchase if that's
+  // where the player went.
+  private onReturn = () => {
+    if (!isSteamShell()) return;
+    this.syncLocalPoll();
+    if (document.visibilityState === "hidden" || !this.isModalOpen) return;
+    if (!this.wentToStore || this.dlcCheck === "checking") return;
+    if (Date.now() < this.dlcCooldownUntil) return;
+    if (this.userMe === false || canUseScenarioEditor(this.userMe)) return;
+    this.wentToStore = false;
+    void this.checkDlc();
+  };
+
+  private clearDlcCooldownTimer(): void {
+    if (this.dlcCooldownTimer !== null) clearTimeout(this.dlcCooldownTimer);
+    this.dlcCooldownTimer = null;
+  }
+
+  private startDlcCooldown(waitMs: number): void {
+    this.clearDlcCooldownTimer();
+    if (waitMs <= 0) {
+      this.dlcCooldownUntil = 0;
+      this.dlcCheck = "idle";
+      return;
+    }
+    this.dlcCooldownUntil = Date.now() + waitMs;
+    this.dlcCheck = "rate_limited";
+    this.dlcCooldownTimer = setTimeout(() => {
+      this.dlcCooldownTimer = null;
+      this.dlcCooldownUntil = 0;
+      if (this.dlcCheck === "rate_limited") this.dlcCheck = "idle";
+    }, waitMs);
+  }
+
+  // Another account (or none): the old one's trip to the store, cooldown and
+  // answer don't carry over.
+  private resetDlcState(): void {
+    this.dlcGeneration++;
+    this.wentToStore = false;
+    this.localSettled = false;
+    this.dlcCooldownUntil = 0;
+    this.clearDlcCooldownTimer();
+    this.dlcCheck = "idle";
+  }
+
+  private async checkDlc(): Promise<void> {
+    if (!isSteamShell()) return;
+    if (this.dlcCheck === "checking" || this.userMe === false) return;
+    const generation = this.dlcGeneration;
+    this.dlcCheck = "checking";
+    const result = await refreshSteamEntitlements();
+    if (generation !== this.dlcGeneration) return;
+    if (!result.ok) {
+      if (result.code === "rate_limited") {
+        this.startDlcCooldown(result.retryAfterSeconds * 1000);
+      } else if (result.code === "steam_not_linked") {
+        this.dlcCheck = "not_linked";
+      } else {
+        this.dlcCheck = "failed";
+      }
+      return;
+    }
+    if (result.scenarioEditor) {
+      this.wentToStore = false;
+      this.dlcCheck = "idle";
+      // /users/@me carries both the entitlement and the flares the DLC's
+      // cosmetics were just granted as: one re-read, broadcast to everyone.
+      // A failed read leaves the offer up: say so, and the button retries.
+      if ((await broadcastFreshUserMe()) === false) this.dlcCheck = "failed";
+      return;
+    }
+    this.dlcCheck = result.answered ? "not_yet" : "unreachable";
   }
 
   private onUserMe = (e: Event) => {
     const before = this.userMe === false ? false : this.userMe.player.publicId;
     this.userMe = (e as CustomEvent<UserMeResponse | false>).detail;
     const after = this.userMe === false ? false : this.userMe.player.publicId;
+    if (before !== after && isSteamShell()) this.resetDlcState();
     // Another account (or none): the list of one's own was the old one's.
     if (before !== after && this.isModalOpen && this.tab === "mine") {
       this.closeDetail();
@@ -837,8 +1035,62 @@ export class ScenarioBrowserModal extends BaseModal {
     </div>`;
   }
 
+  private renderDlcCheck(): TemplateResult | null {
+    const key = {
+      idle: null,
+      checking: null,
+      not_yet: "scenario_browser.dlc_not_yet",
+      unreachable: "scenario_browser.dlc_unreachable",
+      rate_limited: "scenario_browser.dlc_rate_limited",
+      not_linked: "scenario_browser.dlc_not_linked",
+      failed: "scenario_browser.dlc_failed",
+    }[this.dlcCheck];
+    if (key === null) return null;
+    return html`<div
+      class="basis-full text-sm text-amber-100"
+      data-dlc-status=${this.dlcCheck}
+    >
+      ${translateText(key)}
+    </div>`;
+  }
+
+  // The player went to the store: check the purchase when they come back.
+  private onGetDlc = () => {
+    if (!isSteamShell()) return;
+    this.wentToStore = true;
+    // A new store trip: the local answer may flip again.
+    this.localSettled = false;
+    this.syncLocalPoll();
+  };
+
+  // The manual "I've bought it" retry and the result of a check: Steam shell
+  // only.
+  private renderDlcCheckControls(): TemplateResult {
+    return html`${
+      this.userMe === false
+        ? nothing
+        : html`<button
+            type="button"
+            class="px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider bg-white/5 hover:bg-white/10 text-white/80 border border-white/10 disabled:opacity-50"
+            data-dlc-bought
+            ?disabled=${
+              this.dlcCheck === "checking" || this.dlcCheck === "rate_limited"
+            }
+            @click=${() => void this.checkDlc()}
+          >
+            ${translateText(
+              this.dlcCheck === "checking"
+                ? "scenario_browser.dlc_checking"
+                : "scenario_browser.dlc_bought",
+            )}
+          </button>`
+    }
+    ${this.renderDlcCheck()}`;
+  }
+
   private renderPlay(card: Card, kind: BrowserPick["kind"]): TemplateResult {
     if (!canUseScenarioEditor(this.userMe)) {
+      const shell = isSteamShell();
       return html`<div
         class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3"
         data-dlc-offer
@@ -851,8 +1103,11 @@ export class ScenarioBrowserModal extends BaseModal {
           href=${SCENARIO_DLC_URL}
           target="_blank"
           rel="noopener"
+          data-get-dlc=${shell ? "" : nothing}
+          @click=${shell ? this.onGetDlc : nothing}
           >${translateText("scenario_browser.get_dlc")}</a
         >
+        ${shell ? this.renderDlcCheckControls() : nothing}
       </div>`;
     }
     const pick: BrowserPick = {

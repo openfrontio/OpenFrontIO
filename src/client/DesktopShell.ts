@@ -880,3 +880,29 @@ export function desktopWorkshop(): DesktopWorkshopBridge | null {
     ? (desktop.workshop as DesktopWorkshopBridge)
     : null;
 }
+
+/**
+ * The Steam shell's local ownership check (`shell.api` 10): whether the Steam
+ * client says this account owns an app id. The shell answers only for this
+ * product's own ids (the app and its DLC); any other id is false.
+ *
+ * A HINT ONLY. It is the local Steam client's word, which also says yes for a
+ * free weekend or a trial that the server ignores. Nothing may be unlocked or
+ * granted from it: it only says when it is worth asking the server.
+ *
+ * Null on the web, in the Android shell and in a Steam shell older than api 10.
+ * FEATURE DETECTION ON THE METHOD, not on `shell.api`, like the rest.
+ */
+export interface DesktopSteamOwnershipBridge {
+  isSubscribedApp: (appId: number) => Promise<boolean>;
+}
+
+export function desktopSteamOwnership(): DesktopSteamOwnershipBridge | null {
+  if (typeof window === "undefined") return null;
+  const desktop = window.openfrontDesktop as
+    | { steam?: { isSubscribedApp?: unknown } }
+    | undefined;
+  return typeof desktop?.steam?.isSubscribedApp === "function"
+    ? (desktop.steam as DesktopSteamOwnershipBridge)
+    : null;
+}

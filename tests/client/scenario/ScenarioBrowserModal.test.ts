@@ -19,8 +19,26 @@ vi.mock(
   }),
 );
 
+const steam = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  broadcast: vi.fn(),
+  link: vi.fn(),
+}));
 vi.mock("../../../src/client/Api", () => ({
   getApiBase: vi.fn(() => "https://api.test"),
+  refreshSteamEntitlements: steam.refresh,
+}));
+vi.mock("../../../src/client/Cosmetics", () => ({
+  broadcastFreshUserMe: steam.broadcast,
+}));
+vi.mock("../../../src/client/Auth", () => ({
+  linkSteam: steam.link,
+  getAuthHeader: vi.fn(async () => "Bearer t"),
+  logOut: vi.fn(async () => {}),
+}));
+// Only the real refreshSteamEntitlements (importActual of Api) reads this.
+vi.mock("../../../src/client/ApiBase", () => ({
+  getApiBase: () => "https://api.test",
 }));
 
 const userMe = vi.hoisted(() => ({
@@ -36,6 +54,8 @@ import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocume
 import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
 // A value import, so the module loads and the custom element registers.
 import {
+  LOCAL_DLC_POLL_MS,
+  SCENARIO_DLC_APP_ID,
   SCENARIO_DLC_URL,
   type ScenarioBrowserModal,
 } from "../../../src/client/scenario/ScenarioBrowserModal";
@@ -138,6 +158,7 @@ describe("<scenario-browser-modal>", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     document.body.replaceChildren();
     delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
@@ -429,6 +450,571 @@ describe("<scenario-browser-modal>", () => {
       const link = el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
       expect(link.href).toBe(SCENARIO_DLC_URL);
       expect(link.target).toBe("_blank");
+    });
+
+    // The web and the Android shell must behave exactly as before the
+    // purchase check existed: the plain store link and nothing else.
+    describe.each([
+      ["the web", undefined],
+      ["an Android-style shell", {}],
+    ])("the DLC offer on %s", (_name, shell) => {
+      beforeEach(() => {
+        if (shell === undefined) {
+          delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+        } else {
+          (window as { openfrontDesktop?: unknown }).openfrontDesktop = shell;
+        }
+        vi.useFakeTimers({
+          toFake: [
+            "setInterval",
+            "clearInterval",
+            "setTimeout",
+            "clearTimeout",
+          ],
+        });
+        vi.stubGlobal("fetch", vi.fn());
+        userMe.last = notEntitled;
+      });
+      afterEach(() => vi.unstubAllGlobals());
+
+      async function offerHere() {
+        const el = document.createElement(
+          "scenario-browser-modal",
+        ) as ScenarioBrowserModal;
+        document.body.replaceChildren(el);
+        await el.updateComplete;
+        el.open();
+        for (let i = 0; i < 5; i++) {
+          await vi.advanceTimersByTimeAsync(10);
+          await el.updateComplete;
+        }
+        (el.querySelector("[data-scenario-id]") as HTMLElement).click();
+        for (let i = 0; i < 5; i++) {
+          await vi.advanceTimersByTimeAsync(10);
+          await el.updateComplete;
+        }
+        return el;
+      }
+
+      it("is the original markup: the store link and its text, nothing more", async () => {
+        const el = await offerHere();
+        const html = el
+          .querySelector("[data-dlc-offer]")!
+          .outerHTML.replace(/<!--.*?-->/g, "")
+          .replace(/\s+/g, " ")
+          .replace(/> </g, "><")
+          .trim();
+        // What the template at HEAD (before the purchase check) renders.
+        expect(html).toBe(
+          '<div class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3" data-dlc-offer="">' +
+            '<div class="flex-1 text-sm text-amber-100"> scenario_browser.dlc_needed </div>' +
+            '<a class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black" target="_blank" rel="noopener" href="https://store.steampowered.com/app/5037540/">scenario_browser.get_dlc</a>' +
+            "</div>",
+        );
+        expect(el.querySelector("[data-dlc-bought]")).toBeNull();
+        expect(el.querySelector("[data-dlc-status]")).toBeNull();
+      });
+
+      it("makes no call and creates no timer, whatever the player does", async () => {
+        const el = await offerHere();
+        const link = el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
+        link.addEventListener("click", (e) => e.preventDefault());
+        link.click();
+        window.dispatchEvent(new Event("focus"));
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(steam.refresh).not.toHaveBeenCalled();
+        expect(steam.broadcast).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(el.querySelector("[data-dlc-status]")).toBeNull();
+      });
+    });
+
+    describe("DLC purchase check", () => {
+      async function offer() {
+        userMe.last = notEntitled;
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        return el;
+      }
+      const status = (el: ScenarioBrowserModal) =>
+        el.querySelector<HTMLElement>("[data-dlc-status]")?.dataset.dlcStatus;
+      const returnToPage = async (el: ScenarioBrowserModal) => {
+        window.dispatchEvent(new Event("focus"));
+        await settle(el);
+      };
+      const answer = (extra: object) => ({
+        ok: true,
+        answered: true,
+        gained: false,
+        scenarioEditor: false,
+        ...extra,
+      });
+
+      it("checks on return only after the store link was clicked", async () => {
+        steam.refresh.mockResolvedValue(answer({}));
+        const el = await offer();
+        await returnToPage(el);
+        expect(steam.refresh).not.toHaveBeenCalled();
+
+        const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+        link.addEventListener("click", (e) => e.preventDefault());
+        link.click();
+        await returnToPage(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
+        expect(status(el)).toBe("not_yet");
+      });
+
+      it("makes at most one automatic check per store trip", async () => {
+        steam.refresh.mockResolvedValue(answer({}));
+        const el = await offer();
+        const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+        link.addEventListener("click", (e) => e.preventDefault());
+        link.click();
+        await returnToPage(el);
+        expect(status(el)).toBe("not_yet");
+        await returnToPage(el);
+        document.dispatchEvent(new Event("visibilitychange"));
+        await settle(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
+
+        link.click();
+        await returnToPage(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(2);
+      });
+
+      it("checks when the tab becomes visible again", async () => {
+        steam.refresh.mockResolvedValue(answer({}));
+        const el = await offer();
+        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
+          "click",
+          (e) => e.preventDefault(),
+        );
+        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        document.dispatchEvent(new Event("visibilitychange"));
+        await settle(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
+      });
+
+      it("re-reads the profile and drops the offer once the DLC is found", async () => {
+        steam.refresh.mockResolvedValue(
+          answer({ gained: true, scenarioEditor: true }),
+        );
+        steam.broadcast.mockImplementation(async () => {
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", { detail: entitled.response }),
+          );
+          return entitled.response;
+        });
+        const el = await offer();
+        expect(el.querySelector("[data-dlc-offer]")).not.toBeNull();
+        await click(el, "[data-dlc-bought]");
+        expect(steam.broadcast).toHaveBeenCalledTimes(1);
+        expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        expect(el.querySelector("[data-play-solo]")).not.toBeNull();
+      });
+
+      it("says so when the profile re-read fails, and can retry", async () => {
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        steam.broadcast.mockResolvedValue(false);
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("failed");
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(false);
+      });
+
+      it("doesn't check while the modal is closed", async () => {
+        steam.refresh.mockResolvedValue(answer({}));
+        const el = await offer();
+        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
+          "click",
+          (e) => e.preventDefault(),
+        );
+        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        el.close();
+        await settle(el);
+        await returnToPage(el);
+        expect(steam.refresh).not.toHaveBeenCalled();
+      });
+
+      it("makes one call when focus and visibilitychange fire together", async () => {
+        steam.refresh.mockResolvedValue(answer({}));
+        const el = await offer();
+        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
+          "click",
+          (e) => e.preventDefault(),
+        );
+        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        window.dispatchEvent(new Event("focus"));
+        document.dispatchEvent(new Event("visibilitychange"));
+        await settle(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
+      });
+
+      it("drops an answer that lands after the account changed", async () => {
+        let resolve!: (v: unknown) => void;
+        steam.refresh.mockReturnValue(new Promise((r) => (resolve = r)));
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", {
+            detail: { player: { publicId: "other", flares: [] } },
+          }),
+        );
+        resolve({ ok: false, code: "rate_limited", retryAfterSeconds: 90 });
+        await settle(el);
+        expect(status(el)).toBeUndefined();
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(false);
+      });
+
+      it("forgets the store trip when the account changes", async () => {
+        steam.refresh.mockResolvedValue(answer({}));
+        const el = await offer();
+        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
+          "click",
+          (e) => e.preventDefault(),
+        );
+        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", {
+            detail: { player: { publicId: "other", flares: [] } },
+          }),
+        );
+        await returnToPage(el);
+        expect(steam.refresh).not.toHaveBeenCalled();
+      });
+
+      it("lifts the cooldown after the modal is re-attached", async () => {
+        steam.refresh.mockResolvedValue({
+          ok: false,
+          code: "rate_limited",
+          retryAfterSeconds: 90,
+        });
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("rate_limited");
+        const parent = el.parentElement!;
+        el.remove();
+        // The cooldown ran out while detached.
+        (el as unknown as { dlcCooldownUntil: number }).dlcCooldownUntil =
+          Date.now() - 1;
+        parent.append(el);
+        await settle(el);
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(false);
+      });
+
+      it("offers no check when signed out", async () => {
+        userMe.last = null;
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        expect(el.querySelector("[data-dlc-offer]")).not.toBeNull();
+        expect(el.querySelector("[data-dlc-bought]")).toBeNull();
+      });
+
+      it("says the DLC isn't visible yet", async () => {
+        steam.refresh.mockResolvedValue(answer({}));
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("not_yet");
+        expect(steam.broadcast).not.toHaveBeenCalled();
+      });
+
+      it("says Steam couldn't be reached", async () => {
+        steam.refresh.mockResolvedValue(answer({ answered: false }));
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("unreachable");
+      });
+
+      it("waits out a 429, then allows another check", async () => {
+        steam.refresh.mockResolvedValue({
+          ok: false,
+          code: "rate_limited",
+          retryAfterSeconds: 90,
+        });
+        const timers: { fn: () => void; ms: number }[] = [];
+        const realSetTimeout = globalThis.setTimeout;
+        vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+          fn: () => void,
+          ms?: number,
+        ) => {
+          if (ms === 90_000) {
+            timers.push({ fn, ms });
+            return 0;
+          }
+          return realSetTimeout(fn, ms);
+        }) as typeof setTimeout);
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("rate_limited");
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(true);
+        await returnToPage(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
+
+        const timer = timers.find((t) => t.ms === 90_000);
+        expect(timer).toBeDefined();
+        timer!.fn();
+        await settle(el);
+        expect(status(el)).toBeUndefined();
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(false);
+      });
+
+      describe("local Steam check", () => {
+        const owned = vi.fn();
+        const bridge = (impl: () => Promise<boolean> = async () => false) => {
+          owned.mockReset();
+          owned.mockImplementation(impl);
+          (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+            steam: { isSubscribedApp: owned },
+          };
+        };
+        // Only the interval is faked: settle() and the modal use setTimeout.
+        const tick = async (el: ScenarioBrowserModal, n = 1) => {
+          for (let i = 0; i < n; i++) {
+            vi.advanceTimersByTime(LOCAL_DLC_POLL_MS);
+            await settle(el);
+          }
+        };
+        beforeEach(() => {
+          vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+        });
+
+        it("asks about the DLC id when the offer shows, and not without a bridge", async () => {
+          const el = await offer();
+          await tick(el, 2);
+          expect(owned).not.toHaveBeenCalled();
+          expect(steam.refresh).not.toHaveBeenCalled();
+
+          bridge();
+          const el2 = await offer();
+          expect(owned).toHaveBeenCalledWith(SCENARIO_DLC_APP_ID);
+          expect(owned).toHaveBeenCalledTimes(1);
+          await tick(el2, 2);
+          expect(owned).toHaveBeenCalledTimes(3);
+          expect(steam.refresh).not.toHaveBeenCalled();
+        });
+
+        it("refreshes once when the local answer flips true, then stops asking", async () => {
+          let local = false;
+          bridge(async () => local);
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await tick(el);
+          expect(steam.refresh).not.toHaveBeenCalled();
+          local = true;
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          expect(status(el)).toBe("not_yet");
+          const asked = owned.mock.calls.length;
+          await tick(el, 3);
+          expect(owned).toHaveBeenCalledTimes(asked);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("re-reads the profile when that refresh entitles the player", async () => {
+          bridge(async () => true);
+          steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+          steam.broadcast.mockResolvedValue(entitled.response);
+          await offer();
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          expect(steam.broadcast).toHaveBeenCalledTimes(1);
+        });
+
+        it("is true on first open: one refresh straight away", async () => {
+          bridge(async () => true);
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          await tick(el, 3);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("a new store trip allows the next flip one more refresh", async () => {
+          bridge(async () => true);
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          await settle(el);
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+        });
+
+        it("stops when the modal closes, and when the page is hidden", async () => {
+          bridge();
+          const el = await offer();
+          expect(vi.getTimerCount()).toBe(1);
+          el.close();
+          await settle(el);
+          expect(vi.getTimerCount()).toBe(0);
+
+          const el2 = await offer();
+          expect(vi.getTimerCount()).toBe(1);
+          const hidden = vi
+            .spyOn(document, "visibilityState", "get")
+            .mockReturnValue("hidden");
+          document.dispatchEvent(new Event("visibilitychange"));
+          expect(vi.getTimerCount()).toBe(0);
+          hidden.mockReturnValue("visible");
+          document.dispatchEvent(new Event("visibilitychange"));
+          await settle(el2);
+          expect(vi.getTimerCount()).toBe(1);
+        });
+
+        it("stops on entitlement, on removal and on an account change", async () => {
+          bridge();
+          const el = await offer();
+          expect(vi.getTimerCount()).toBe(1);
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", { detail: entitled.response }),
+          );
+          await settle(el);
+          expect(vi.getTimerCount()).toBe(0);
+
+          const el2 = await offer();
+          expect(vi.getTimerCount()).toBe(1);
+          el2.remove();
+          expect(vi.getTimerCount()).toBe(0);
+
+          const el3 = await offer();
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", { detail: false }),
+          );
+          await settle(el3);
+          expect(vi.getTimerCount()).toBe(0);
+        });
+
+        it("a rejecting or throwing bridge never refreshes or shows an error", async () => {
+          bridge(async () => {
+            throw new Error("boom");
+          });
+          const el = await offer();
+          await tick(el, 2);
+          owned.mockImplementation((() => {
+            throw new Error("sync");
+          }) as never);
+          await tick(el, 2);
+          expect(steam.refresh).not.toHaveBeenCalled();
+          expect(status(el)).toBeUndefined();
+          expect(vi.getTimerCount()).toBe(1);
+        });
+
+        it("makes no extra call while the focus-triggered check is in flight", async () => {
+          let local = false;
+          bridge(async () => local);
+          let finish!: (v: unknown) => void;
+          steam.refresh.mockReturnValue(new Promise((r) => (finish = r)));
+          const el = await offer();
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          local = true;
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          finish(answer({}));
+          await settle(el);
+          await tick(el, 2);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("waits out a 429 cooldown before asking the server", async () => {
+          bridge(async () => true);
+          steam.refresh.mockResolvedValue({
+            ok: false,
+            code: "rate_limited",
+            retryAfterSeconds: 3600,
+          });
+          const el = await offer();
+          expect(status(el)).toBe("rate_limited");
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          await settle(el);
+          await tick(el, 3);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it("shows the not-yet message when another product was gained but not the DLC", async () => {
+        steam.refresh.mockResolvedValue(answer({ gained: true }));
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("not_yet");
+        expect(el.textContent).toContain("scenario_browser.dlc_not_yet");
+        expect(steam.broadcast).not.toHaveBeenCalled();
+      });
+
+      it("uses a real Retry-After header end to end: 7 seconds, not the fallback", async () => {
+        const { refreshSteamEntitlements } = await vi.importActual<
+          typeof import("../../../src/client/Api")
+        >("../../../src/client/Api");
+        steam.refresh.mockImplementation(refreshSteamEntitlements);
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(
+            async () =>
+              new Response("{}", {
+                status: 429,
+                headers: { "Retry-After": "7" },
+              }),
+          ),
+        );
+        const timers: { ms?: number }[] = [];
+        const realSetTimeout = globalThis.setTimeout;
+        vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+          fn: () => void,
+          ms?: number,
+        ) => {
+          if (ms === 7_000 || ms === 120_000) {
+            timers.push({ ms });
+            return 0;
+          }
+          return realSetTimeout(fn, ms);
+        }) as typeof setTimeout);
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("rate_limited");
+        expect(timers.map((t) => t.ms)).toEqual([7_000]);
+        vi.unstubAllGlobals();
+      });
+
+      it("says no Steam account is linked, with no link action", async () => {
+        steam.refresh.mockResolvedValue({
+          ok: false,
+          code: "steam_not_linked",
+        });
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("not_linked");
+        expect(el.textContent).toContain("scenario_browser.dlc_not_linked");
+        expect(el.textContent).not.toContain("link_steam_permanent");
+        expect(el.querySelector("[data-link-steam]")).toBeNull();
+        expect(steam.link).not.toHaveBeenCalled();
+      });
+
+      it("shows a failure for any other error", async () => {
+        steam.refresh.mockResolvedValue({ ok: false, code: "failed" });
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("failed");
+      });
     });
 
     it("unlocks once the account turns out entitled", async () => {

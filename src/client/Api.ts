@@ -2350,6 +2350,91 @@ export async function finalizeSteamOrder(
   }
 }
 
+export type SteamRefreshResult =
+  // `answered`: Steam replied. `gained`: something new was granted.
+  // `scenarioEditor`: the account now holds the Scenario Editor DLC.
+  | {
+      ok: true;
+      answered: boolean;
+      gained: boolean;
+      scenarioEditor: boolean;
+    }
+  // 400 steam_not_linked: the account has no Steam identity to check.
+  | { ok: false; code: "steam_not_linked" }
+  // `retryAfterSeconds`: the server's Retry-After, or 120 when it's missing.
+  | { ok: false; code: "rate_limited"; retryAfterSeconds: number }
+  | { ok: false; code: "unauthorized" }
+  | { ok: false; code: "failed" };
+
+const STEAM_REFRESH_DEFAULT_RETRY_SECONDS = 120;
+// A bound on what the header may ask for: setTimeout fires at once past
+// 2^31 ms, and a day-long lockout would be as bad.
+const STEAM_REFRESH_MAX_RETRY_SECONDS = 3600;
+
+const SteamRefreshResponseSchema = z.object({
+  answered: z.boolean(),
+  gained: z.boolean(),
+  scenarioEditor: z.boolean(),
+});
+
+// POST /users/@me/steam/refresh — asks the server to re-read the account's
+// Steam entitlements now. Otherwise ownership is only re-read at login, at
+// most once an hour per account (so up to ~75 minutes after a purchase).
+export async function refreshSteamEntitlements(): Promise<SteamRefreshResult> {
+  try {
+    const response = await fetch(`${getApiBase()}/users/@me/steam/refresh`, {
+      method: "POST",
+      headers: { Authorization: await getAuthHeader() },
+    });
+    if (response.status === 401) {
+      await logOut();
+      return { ok: false, code: "unauthorized" };
+    }
+    if (response.status === 429) {
+      const retry = Number(response.headers.get("Retry-After"));
+      return {
+        ok: false,
+        code: "rate_limited",
+        retryAfterSeconds:
+          Number.isFinite(retry) && retry > 0
+            ? Math.min(Math.ceil(retry), STEAM_REFRESH_MAX_RETRY_SECONDS)
+            : STEAM_REFRESH_DEFAULT_RETRY_SECONDS,
+      };
+    }
+    if (response.status === 400) {
+      const body: unknown = await response.json().catch(() => null);
+      if (
+        typeof body === "object" &&
+        body !== null &&
+        "reason" in body &&
+        body.reason === "steam_not_linked"
+      ) {
+        return { ok: false, code: "steam_not_linked" };
+      }
+      return { ok: false, code: "failed" };
+    }
+    if (!response.ok) {
+      console.error(
+        "refreshSteamEntitlements: request failed",
+        response.status,
+      );
+      return { ok: false, code: "failed" };
+    }
+    const parsed = SteamRefreshResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      console.error(
+        "refreshSteamEntitlements: Zod validation failed",
+        z.prettifyError(parsed.error),
+      );
+      return { ok: false, code: "failed" };
+    }
+    return { ok: true, ...parsed.data };
+  } catch (e) {
+    console.error("refreshSteamEntitlements: request failed", e);
+    return { ok: false, code: "failed" };
+  }
+}
+
 export type FinalizeGooglePurchaseResult =
   // "settled": credited. "pending": Play has not taken the money yet; the
   // server credits it when the purchase completes.
