@@ -298,16 +298,15 @@ describe("CardEditor", () => {
     expect(editor.unownedInChanges()).toEqual([]);
   });
 
-  it("a background owner with no saved background has their first one by name selected, unchanged", () => {
+  it("a background owner with no saved background opens with null selected, unchanged", () => {
     const editor = new CardEditor();
-    // Sorted by name, as infra picks it, not in flare order.
     const flares = ["cardBackground:bg_storm", "cardBackground:bg_neon"];
     editor.seed(me(null, flares));
-    expect(editor.saved.background).toBe("bg_neon");
-    expect(editor.draft.background).toBe("bg_neon");
+    expect(editor.saved.background).toBeNull();
+    expect(editor.draft.background).toBeNull();
     expect(editor.changeCount()).toBe(0);
     editor.seed(me({ ...CARD, background: undefined }, flares));
-    expect(editor.saved.background).toBe("bg_neon");
+    expect(editor.saved.background).toBeNull();
     // A saved one stays.
     editor.seed(me({ ...CARD, background: "bg_storm" }, flares));
     expect(editor.saved.background).toBe("bg_storm");
@@ -332,24 +331,21 @@ describe("CardEditor", () => {
       ({
         cardBackgrounds: Object.fromEntries(names.map((n) => [n, { name: n }])),
       }) as unknown as Cosmetics;
-    // Seeded before the catalogue loads: the first owned by name for now.
-    editor.seed(me(null, flares));
-    expect(editor.saved.background).toBe("aaa_old");
-    // It arrives without aaa_old: the pick moves on, with nothing to save.
-    editor.useCatalogue(catalogue(["bg_pacific", "bg_storm"]));
-    expect(editor.saved.background).toBe("bg_pacific");
-    expect(editor.draft.background).toBe("bg_pacific");
-    expect(editor.changeCount()).toBe(0);
-    // A saved one that has since left the catalogue falls back the same way.
+    // Seeded before the catalogue loads: saved background is kept until verified.
     editor.seed(me({ ...CARD, background: "aaa_old" }, flares));
-    expect(editor.saved.background).toBe("bg_pacific");
-    // So does a saved one the player no longer owns.
+    expect(editor.saved.background).toBe("aaa_old");
+    // It arrives without aaa_old: the delisted pick clears to null, with nothing to save.
+    editor.useCatalogue(catalogue(["bg_pacific", "bg_storm"]));
+    expect(editor.saved.background).toBeNull();
+    expect(editor.draft.background).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+    // A saved one the player no longer owns clears the same way.
     editor.seed(me({ ...CARD, background: "bg_gone" }, flares));
-    expect(editor.saved.background).toBe("bg_pacific");
+    expect(editor.saved.background).toBeNull();
     // A pick the player made is left alone when the catalogue changes.
     editor.pick({ kind: "background" }, "bg_storm");
     editor.useCatalogue(catalogue(["bg_storm"]));
-    expect(editor.saved.background).toBe("bg_storm");
+    expect(editor.saved.background).toBeNull();
     expect(editor.draft.background).toBe("bg_storm");
   });
 
