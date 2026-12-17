@@ -524,6 +524,49 @@ describe("<home-xp-booster>", () => {
     expect(localStorage.getItem("xpBoosterCardExpanded")).toBeNull();
   });
 
+  it("rises above the footer as it scrolls into view, then goes back", async () => {
+    sendProfile(READY);
+    const el = await mount();
+    sendProfile(READY);
+    await el.updateComplete;
+    const wrapper = document.createElement("page-footer");
+    const footer = document.createElement("footer");
+    wrapper.append(footer);
+    document.body.append(wrapper);
+    let top = HEIGHT + 50;
+    footer.getBoundingClientRect = () => new DOMRect(0, top, WIDTH, 100);
+    const scrollTo = (y: number) => {
+      top = y;
+      window.dispatchEvent(new Event("scroll"));
+    };
+
+    scrollTo(HEIGHT + 50);
+    expect(el.style.bottom).toBe("80px");
+    scrollTo(HEIGHT - 100);
+    expect(el.style.bottom).toBe("108px");
+    // What a theme draws above the footer counts too.
+    footer.style.setProperty("--footer-overhang", "24px");
+    scrollTo(HEIGHT - 100);
+    expect(el.style.bottom).toBe("132px");
+
+    // It can't be dragged under it either.
+    pointer("pointerdown", 1200, 600, el);
+    pointer("pointermove", 1200, 790, window);
+    pointer("pointerup", 1200, 790, window);
+    expect(el.style.bottom).toBe("132px");
+
+    // A spot lower down comes back once the footer has gone.
+    scrollTo(HEIGHT + 50);
+    pointer("pointerdown", 1200, 600, el);
+    pointer("pointermove", 1200, 790, window);
+    pointer("pointerup", 1200, 790, window);
+    expect(el.style.bottom).toBe("8px");
+    scrollTo(HEIGHT - 100);
+    expect(el.style.bottom).toBe("132px");
+    scrollTo(HEIGHT + 50);
+    expect(el.style.bottom).toBe("8px");
+  });
+
   it("a drag ending off the card doesn't eat the next click", async () => {
     const el = await mount();
     sendProfile(READY);

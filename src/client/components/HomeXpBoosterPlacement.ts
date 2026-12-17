@@ -60,14 +60,36 @@ export function sideOf(
   return left + width / 2 < viewportWidth / 2 ? "left" : "right";
 }
 
-/** An offset from an edge, kept 8px inside the window. */
+/**
+ * An offset from an edge, kept 8px inside the window, and 8px clear of
+ * whatever takes up the first `taken` px from that edge.
+ */
 export function clampOffset(
   value: number,
   size: number,
   viewport: number,
+  taken = 0,
 ): number {
-  const max = Math.max(EDGE_PX, viewport - size - EDGE_PX);
-  return Math.min(Math.max(value, EDGE_PX), max);
+  const min = taken + EDGE_PX;
+  const max = Math.max(min, viewport - size - EDGE_PX);
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * How much of the window's bottom the page footer takes up, 0 while it's
+ * scrolled out of view. The footer is drawn over the card. Includes what a
+ * theme draws above the footer's box (--footer-overhang: Christmas snow).
+ */
+export function footerInset(): number {
+  const footer = document.querySelector("page-footer footer");
+  if (footer === null) return 0;
+  const { top, height } = footer.getBoundingClientRect();
+  if (height === 0) return 0;
+  const overhang =
+    parseFloat(
+      getComputedStyle(footer).getPropertyValue("--footer-overhang"),
+    ) || 0;
+  return Math.max(0, window.innerHeight - top + overhang);
 }
 
 /**

@@ -86,6 +86,9 @@ describe("home XP booster placement", () => {
     expect(clampOffset(200, 74, 1280)).toBe(200);
     // A window narrower than the card still keeps the 8px margin.
     expect(clampOffset(200, 400, 300)).toBe(8);
+    // Kept 8px clear of what's taken up at that edge.
+    expect(clampOffset(20, 74, 800, 100)).toBe(108);
+    expect(clampOffset(200, 74, 800, 100)).toBe(200);
   });
 
   it("counts a pw- unit once it has drawn over the card", () => {
