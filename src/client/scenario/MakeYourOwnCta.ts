@@ -3,6 +3,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { analytics } from "../Analytics";
 import {
+  CTA_BUTTON_SIZE,
   EDITOR_CTA_BUTTON,
   steamLogo,
   STEAM_CTA_BUTTON,
@@ -14,8 +15,11 @@ import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 import { ctaMadeKey, splitAroundName, type CtaVariant } from "./MakeYourOwn";
 import { currentCtaVariant } from "./MakeYourOwnEnv";
-import { homeHrefForEditor } from "./MakeYourOwnNav";
+import { leaveToEditor } from "./MakeYourOwnNav";
 import { publishedScenarioAuthor, publishedScenarioName } from "./ScenarioName";
+
+// State set by placing the card, which must not place it again.
+const SIDE_STATE = new Set(["below", "caretX"]);
 
 export type CtaPlacement = "lobby_map" | "lobby_scenario" | "end_screen";
 
@@ -28,6 +32,20 @@ const HOVER_OPEN_MS = 160;
 const HOVER_CLOSE_MS = 120;
 const GAP_PX = 10;
 const EDGE_PX = 8;
+// How far the caret stays from the card's corners.
+const CARET_INSET_PX = 12;
+
+let nextCardId = 0;
+
+// A focus ring is a keyboard's: a tap that focuses the button must not open
+// the card before its click does.
+function focusVisible(el: EventTarget | null): boolean {
+  try {
+    return (el as Element | null)?.matches(":focus-visible") ?? false;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * "Want to make your own?": a green button for custom map and scenario lobbies
@@ -53,6 +71,9 @@ export class MakeYourOwnCta extends LitElement {
   @property({ attribute: false }) author: string | null | undefined = undefined;
 
   @state() private userMe: UserMeResponse | false = false;
+  // Whether /users/@me has answered, so the variant is the player's own. State,
+  // because a signed-out answer (false) leaves userMe as it was.
+  @state() private resolved = false;
   @state() private open = false;
   @state() private below = false;
   @state() private caretX = 0;
@@ -61,11 +82,17 @@ export class MakeYourOwnCta extends LitElement {
   @query("[data-cta-card]") private card!: HTMLElement | null;
 
   private settings = new UserSettings();
-  // Whether /users/@me has answered, so the variant is the player's own.
-  private resolved = false;
+  // Opened by a click (web_access): leaving the button doesn't close it.
+  private pinned = false;
+  private raf = 0;
   private impressionKey: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private cardId = `cta-card-${Math.random().toString(36).slice(2, 8)}`;
+  private cardId = `cta-card-${nextCardId++}`;
+  // Without the Popover API the card would sit open on the page: it is never
+  // shown instead (the button still works).
+  private popoverOk =
+    typeof HTMLElement !== "undefined" &&
+    "showPopover" in HTMLElement.prototype;
   // CSS anchor positioning places the card where the browser has it; the
   // script below is only for the rest (Firefox, Safari until they ship it).
   private anchored =
@@ -91,9 +118,7 @@ export class MakeYourOwnCta extends LitElement {
 
   disconnectedCallback() {
     document.removeEventListener("userMeResponse", this.onUserMe);
-    window.removeEventListener("keydown", this.onKeyDown, true);
-    document.removeEventListener("pointerdown", this.onOutsideTap, true);
-    this.clearTimer();
+    this.setOpen(false);
     super.disconnectedCallback();
   }
 
@@ -145,16 +170,30 @@ export class MakeYourOwnCta extends LitElement {
 
   private setOpen(open: boolean) {
     this.clearTimer();
+    if (!open) {
+      this.pinned = false;
+      cancelAnimationFrame(this.raf);
+    }
     if (this.open === open) return;
     this.open = open;
     if (open) {
       window.addEventListener("keydown", this.onKeyDown, true);
       document.addEventListener("pointerdown", this.onOutsideTap, true);
+      window.addEventListener("scroll", this.onReflow, true);
+      window.addEventListener("resize", this.onReflow);
     } else {
       window.removeEventListener("keydown", this.onKeyDown, true);
       document.removeEventListener("pointerdown", this.onOutsideTap, true);
+      window.removeEventListener("scroll", this.onReflow, true);
+      window.removeEventListener("resize", this.onReflow);
     }
   }
+
+  // The page or a dialog scrolled, or the window changed: the card follows
+  // its button (and, anchored, may have flipped sides).
+  private onReflow = () => {
+    if (this.card !== null && this.open) this.place(this.card);
+  };
 
   private clearTimer() {
     if (this.timer !== null) clearTimeout(this.timer);
@@ -163,7 +202,7 @@ export class MakeYourOwnCta extends LitElement {
 
   private scheduleOpen(open: boolean) {
     this.clearTimer();
-    if (open === this.open) return;
+    if (open === this.open || (!open && this.pinned)) return;
     this.timer = setTimeout(
       () => this.setOpen(open),
       open ? HOVER_OPEN_MS : HOVER_CLOSE_MS,
@@ -203,7 +242,11 @@ export class MakeYourOwnCta extends LitElement {
       this.place(card);
     } else if (!this.open && shown) {
       card.hidePopover?.();
-    } else if (this.open && changed.size > 0) {
+    } else if (
+      this.open &&
+      [...changed.keys()].some((k) => !SIDE_STATE.has(k))
+    ) {
+      // Not when only the caret moved: placing it is what moved it.
       this.place(card);
     }
   }
@@ -215,7 +258,7 @@ export class MakeYourOwnCta extends LitElement {
   private place(card: HTMLElement) {
     const trigger = this.trigger;
     if (trigger === null) return;
-    const zoom = card.currentCSSZoom ?? 1;
+    const zoom = this.zoomOf(card);
     card.style.maxWidth = `min(18rem, ${(window.innerWidth - 2 * EDGE_PX) / zoom}px)`;
     if (this.anchored) {
       this.placeAnchored(card, trigger, zoom);
@@ -231,9 +274,26 @@ export class MakeYourOwnCta extends LitElement {
     const top = below ? t.bottom + GAP_PX : t.top - c.height - GAP_PX;
     card.style.left = `${left / zoom}px`;
     card.style.top = `${top / zoom}px`;
-    const caretX = (t.left + t.width / 2 - left) / zoom;
+    this.setSide(below, (t.left + t.width / 2 - left) / zoom, c.width / zoom);
+  }
+
+  // The scale an ancestor's CSS zoom puts on the card. Safari before 26.4 has
+  // no currentCSSZoom: the HUD's own variable stands in.
+  private zoomOf(card: HTMLElement): number {
+    return (
+      card.currentCSSZoom ??
+      (parseFloat(getComputedStyle(card).getPropertyValue("--hud-zoom")) || 1)
+    );
+  }
+
+  private setSide(below: boolean, caretX: number, cardWidth: number) {
+    // Kept off the rounded corners, however far the card was pushed aside.
+    const x = Math.min(
+      Math.max(caretX, CARET_INSET_PX),
+      Math.max(CARET_INSET_PX, cardWidth - CARET_INSET_PX),
+    );
     if (below !== this.below) this.below = below;
-    if (caretX !== this.caretX) this.caretX = caretX;
+    if (x !== this.caretX) this.caretX = x;
   }
 
   private placeAnchored(card: HTMLElement, trigger: HTMLElement, zoom: number) {
@@ -247,13 +307,17 @@ export class MakeYourOwnCta extends LitElement {
     // Where it landed, for the side and the place the caret points: read, not
     // set. (The caret can't use anchor() itself: the button isn't inside the
     // card.)
-    requestAnimationFrame(() => {
+    cancelAnimationFrame(this.raf);
+    this.raf = requestAnimationFrame(() => {
+      // Closed or removed meanwhile: the card has no box to read.
+      if (!this.open || !this.isConnected) return;
       const t = trigger.getBoundingClientRect();
       const c = card.getBoundingClientRect();
-      const below = c.top > t.top;
-      const caretX = (t.left + t.width / 2 - c.left) / zoom;
-      if (below !== this.below) this.below = below;
-      if (caretX !== this.caretX) this.caretX = caretX;
+      this.setSide(
+        c.top > t.top,
+        (t.left + t.width / 2 - c.left) / zoom,
+        c.width / zoom,
+      );
     });
   }
 
@@ -271,17 +335,21 @@ export class MakeYourOwnCta extends LitElement {
   };
 
   private openEditor = async () => {
+    // The card is in the top layer: left open it would float above the dialog
+    // and keep Escape.
+    this.setOpen(false);
     if (this.placement === "end_screen") {
       this.track("editor_cta_click");
       // The game is over: back to the menu with the editor open.
-      window.location.href = homeHrefForEditor();
+      leaveToEditor();
       return;
     }
     // Opening another page closes the lobby, which leaves it.
     const leave = await showInGameConfirm(
       translateText("make_your_own.leave_confirm"),
     );
-    if (!leave) return;
+    // The lobby may have closed while the dialog was up.
+    if (!leave || !this.isConnected) return;
     this.track("editor_cta_click");
     if (window.showPage !== undefined) window.showPage("page-scenario-editor");
     else window.location.hash = "#modal=scenario-editor";
@@ -349,15 +417,20 @@ export class MakeYourOwnCta extends LitElement {
   // bordered, so it reads as the card's own point.
   private renderCaret(variant: CtaVariant): TemplateResult {
     const steam = variant === "deluxe_store" || variant === "game_store";
-    const fill = steam
+    // Each colour is the card's own at the edge the caret grows from: a dark
+    // bevel below and right, a light one above and left, the accent on top.
+    const look = steam
       ? this.below
-        ? "bg-[#3b4351]"
-        : "bg-[#282e39]"
-      : "bg-[var(--color-surface)]";
-    const edge = steam ? "border-[#424c5c]" : "border-white/15";
+        ? "bg-[#3b4351] border-[#424c5c]"
+        : "bg-[#282e39] border-[#1b2029]"
+      : this.below
+        ? variant === "open_editor"
+          ? "bg-[var(--color-surface)] border-[var(--color-aquarius)]"
+          : "bg-[var(--color-surface)] border-[#8ec72e]"
+        : "bg-[var(--color-surface)] border-white/15";
     return html`<span
       aria-hidden="true"
-      class="absolute size-2.5 rotate-45 ${fill} ${edge} ${
+      class="absolute size-2.5 rotate-45 ${look} ${
         this.below
           ? "border-t border-l -top-[6px]"
           : "border-b border-r -bottom-[6px]"
@@ -375,7 +448,7 @@ export class MakeYourOwnCta extends LitElement {
         data-cta-trigger
         data-cta-variant=${variant}
         aria-describedby=${this.cardId}
-        class=${EDITOR_CTA_BUTTON}
+        class="${EDITOR_CTA_BUTTON} ${CTA_BUTTON_SIZE}"
         @click=${() => void this.openEditor()}
       >
         <svg
@@ -398,10 +471,16 @@ export class MakeYourOwnCta extends LitElement {
         data-cta-variant=${variant}
         aria-expanded=${this.open}
         aria-controls=${this.cardId}
-        class=${STEAM_CTA_BUTTON}
+        class="${STEAM_CTA_BUTTON} ${CTA_BUTTON_SIZE}"
         @click=${() => {
-          // Pins it open: a hover already opened it, so a toggle would close it.
+          // A hover already opened it, so the click pins it open (until the
+          // next click, Escape, or a tap elsewhere) instead of toggling.
+          if (this.pinned) {
+            this.setOpen(false);
+            return;
+          }
           this.track("editor_cta_click");
+          this.pinned = true;
           this.setOpen(true);
         }}
       >
@@ -419,7 +498,7 @@ export class MakeYourOwnCta extends LitElement {
       data-cta-trigger
       data-cta-variant=${variant}
       aria-describedby=${this.cardId}
-      class=${STEAM_CTA_BUTTON}
+      class="${STEAM_CTA_BUTTON} ${CTA_BUTTON_SIZE}"
       @click=${(e: Event) => this.onTriggerClick(e)}
     >
       ${steamLogo()}${title}
@@ -441,7 +520,7 @@ export class MakeYourOwnCta extends LitElement {
         e.pointerType === "mouse" && this.scheduleOpen(true)}
       @pointerleave=${(e: PointerEvent) =>
         e.pointerType === "mouse" && this.scheduleOpen(false)}
-      @focusin=${() => this.setOpen(true)}
+      @focusin=${(e: FocusEvent) => focusVisible(e.target) && this.setOpen(true)}
       @focusout=${(e: FocusEvent) => {
         if (!this.contains(e.relatedTarget as Node | null)) this.setOpen(false);
       }}
@@ -450,11 +529,14 @@ export class MakeYourOwnCta extends LitElement {
       <div
         id=${this.cardId}
         popover="manual"
-        role="tooltip"
+        ?hidden=${!this.popoverOk}
+        role=${storeLink && this.hoverless ? nothing : "tooltip"}
         data-cta-card
         class=${this.cardClass(variant)}
-        @pointerenter=${() => this.scheduleOpen(true)}
-        @pointerleave=${() => this.scheduleOpen(false)}
+        @pointerenter=${(e: PointerEvent) =>
+          e.pointerType === "mouse" && this.scheduleOpen(true)}
+        @pointerleave=${(e: PointerEvent) =>
+          e.pointerType === "mouse" && this.scheduleOpen(false)}
       >
         ${this.renderCardBody(variant)}
         ${
@@ -464,7 +546,7 @@ export class MakeYourOwnCta extends LitElement {
                 href=${href}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="${STEAM_CTA_BUTTON} mt-2 flex w-full"
+                class="${STEAM_CTA_BUTTON} mt-2 flex w-full px-3 py-1.5 text-xs"
                 @click=${() => {
                   this.track("editor_cta_click");
                   this.setOpen(false);

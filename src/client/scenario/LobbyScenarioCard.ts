@@ -138,12 +138,7 @@ export class LobbyScenarioCard extends LitElement {
     const scenario = this.scenario;
     if (scenario === null) return nothing;
     return html`<div
-      class="relative flex items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 ${
-        // Room for the button under the retry and error text.
-        typeof this.status === "object" && "errorKey" in this.status
-          ? "pb-14"
-          : ""
-      }"
+      class="flex flex-wrap items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4"
       data-lobby-scenario
     >
       ${
@@ -156,7 +151,7 @@ export class LobbyScenarioCard extends LitElement {
               @error=${() => (this.brokenThumb = true)}
             />`
       }
-      <div class="flex-1 min-w-0 flex flex-col gap-1">
+      <div class="flex-1 basis-40 min-w-0 flex flex-col gap-1">
         <div
           class="text-[11px] font-bold uppercase tracking-wider text-blue-300/80"
         >
@@ -183,27 +178,31 @@ export class LobbyScenarioCard extends LitElement {
         }
         ${this.renderStatus()}
       </div>
-      <!-- In the corner, over nothing: the card's height is the thumbnail's,
-           and the name sits at the top, so it moves nothing. -->
-      <make-your-own-cta
-        class="absolute right-3 bottom-3"
-        .placement=${this.map ? "lobby_map" : "lobby_scenario"}
-        .kind=${this.map ? "map" : "scenario"}
-        .scenarioId=${scenario.id}
-        .author=${this.author}
-      ></make-your-own-cta>
-      ${
-        this.onClear === undefined
-          ? nothing
-          : html`<button
-              type="button"
-              class="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
-              data-scenario-clear
-              @click=${() => this.onClear?.()}
-            >
-              ${translateText("scenario_picker.remove")}
-            </button>`
-      }
+      <!-- Remove on top, the button under it, in the order they read: beside
+           the name, or on a row of their own where there is no room. -->
+      <div
+        class="ml-auto flex flex-col items-end gap-2 self-stretch max-sm:w-full"
+      >
+        ${
+          this.onClear === undefined
+            ? nothing
+            : html`<button
+                type="button"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+                data-scenario-clear
+                @click=${() => this.onClear?.()}
+              >
+                ${translateText("scenario_picker.remove")}
+              </button>`
+        }
+        <make-your-own-cta
+          class="mt-auto"
+          .placement=${this.map ? "lobby_map" : "lobby_scenario"}
+          .kind=${this.map ? "map" : "scenario"}
+          .scenarioId=${scenario.id}
+          .author=${this.author}
+        ></make-your-own-cta>
+      </div>
     </div>`;
   }
 }

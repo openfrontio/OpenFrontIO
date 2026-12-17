@@ -750,7 +750,12 @@ describe("game-xp-panel level rewards", () => {
     panel.addEventListener("xp-reveal-settled", (e) =>
       settled.push((e as CustomEvent).detail),
     );
-    panel.view = { kind: "provisional", provisional, confirming: false };
+    const provisionalView = {
+      kind: "provisional" as const,
+      provisional,
+      confirming: false,
+    };
+    panel.view = provisionalView;
     document.body.appendChild(panel);
     await settle();
     expect(revealing()).toBe(true);
@@ -760,7 +765,9 @@ describe("game-xp-panel level rewards", () => {
     }
     expect(revealing()).toBe(false);
     expect(row()).toBeNull();
-    expect(settled).toEqual([]);
+    // The provisional figure reports itself settled too (the end screen waits
+    // on it), but only after its reveal, and it brings no rewards row.
+    expect(settled).toEqual([provisionalView]);
 
     // The game ends: the server's figure is higher and reaches level 47.
     const view = {
@@ -794,7 +801,7 @@ describe("game-xp-panel level rewards", () => {
     expect(row()).not.toBeNull();
     expect(amounts()).toEqual(["+300"]);
     expect(claimButton()).not.toBeNull();
-    expect(settled).toEqual([view]);
+    expect(settled).toEqual([provisionalView, view]);
   });
 
   it("brings the rewards in when the confirmed result reaches no level beyond the provisional one", async () => {

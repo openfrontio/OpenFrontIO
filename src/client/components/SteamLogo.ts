@@ -21,7 +21,14 @@ export function steamLogo(className = "h-3.5 w-3.5"): TemplateResult {
 }
 
 const CTA_BUTTON_BASE =
-  "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border-t border-white/25 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_2px_4px_rgb(0_0_0/0.4)] transition-[filter,transform] hover:brightness-110 active:translate-y-px active:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
+  "cursor-pointer items-center justify-center gap-1.5 rounded-sm border-t border-white/25 font-bold whitespace-nowrap text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_2px_4px_rgb(0_0_0/0.4)] transition-[filter,transform] hover:brightness-110 active:translate-y-px active:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none motion-reduce:active:translate-y-0";
+
+/**
+ * Size and display of a call-to-action button, kept out of the look below so a
+ * caller can swap them: two utilities for one property (`text-xs`, `text-sm`)
+ * don't override each other by their order in the class list.
+ */
+export const CTA_BUTTON_SIZE = "inline-flex px-3 py-1.5 text-xs";
 
 /** The Steam-green call-to-action button look, shared by every store button. */
 export const STEAM_CTA_BUTTON = `${CTA_BUTTON_BASE} bg-[linear-gradient(to_bottom,#8ec72e,#4c7a17)]`;

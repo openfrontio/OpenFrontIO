@@ -1415,7 +1415,7 @@ export class ScenarioBrowserModal extends BaseModal {
           ${translateText("scenario_browser.lobby_free")}
         </div>
         <a
-          class="${STEAM_CTA_BUTTON} px-4 py-2 text-sm uppercase tracking-wider"
+          class="${STEAM_CTA_BUTTON} inline-flex px-4 py-2 text-sm uppercase tracking-wider"
           href=${SCENARIO_DLC_URL}
           target="_blank"
           rel="noopener"
