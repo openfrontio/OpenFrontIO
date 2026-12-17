@@ -34,6 +34,7 @@ import type { ScenarioEditor } from "../ScenarioEditor";
 import { PANEL_WIDTH } from "./EditorTools";
 import {
   placeBrushPreview,
+  placeNationNames,
   placeSelection,
   placeSpawnMarkers,
 } from "./MapOverlays";
@@ -52,6 +53,12 @@ export const SCENARIO_PASSES = [
   "unit",
   "bar",
 ] as const;
+
+/**
+ * How far out the camera goes, in CSS px per tile: far enough to see the
+ * whole of the largest map beside the panel in a narrow window.
+ */
+export const EDITOR_MIN_ZOOM = 0.04;
 
 /** Copies of the files' maps: the client and the worker each take theirs. */
 export function copyMapFiles(files: MapFiles): MapFiles {
@@ -74,6 +81,10 @@ export interface Session {
     live: RenderSettings["passEnabled"];
     shown: RenderSettings["passEnabled"];
   } | null;
+  /** The engine's state, which has the nations' colours. */
+  game: GameView | null;
+  /** How large the renderer draws structures. */
+  structure: RenderSettings["structure"] | null;
 }
 
 /** Draws territory and units on the Scenario tab only. */
@@ -109,6 +120,8 @@ export async function startSession(
     canvas: null,
     rafId: null,
     passes: null,
+    game: null,
+    structure: null,
   };
   ed.session = session;
   const { signal } = session.abort;
@@ -146,6 +159,7 @@ export async function startSession(
         [],
       );
       gameView = view;
+      session.game = view;
       builder = createView(
         ed,
         session,
@@ -162,6 +176,15 @@ export async function startSession(
         view.update(gu);
         builder?.update(view);
         overlay?.tick();
+        // A nation just added has its colour now. Mid-stroke nothing in the
+        // panel changes, and counting the land would slow the stroke.
+        if (
+          ed.status === "ready" &&
+          ed.stroke === null &&
+          ed.select.turnDrag === null
+        ) {
+          ed.requestUpdate();
+        }
       });
       return (command) => {
         worker.editorCommand(command).catch((e: unknown) => {
@@ -179,6 +202,7 @@ export async function startSession(
   ed.editor = new DocumentEditor(doc, send);
   // The new editor has no undo history to bring removed content back.
   ed.settingsRemoved = null;
+  ed.terrainRemoved = null;
   ed.doc = doc;
   ed.status = "ready";
   if (overlay !== null && gameView !== null) {
@@ -241,6 +265,7 @@ export function createView(
     throw err;
   }
   session.view = view;
+  session.structure = settings.structure;
   // The renderer reads them each frame.
   session.passes = {
     live: settings.passEnabled,
@@ -251,7 +276,7 @@ export function createView(
   // The editor never ticks, so nothing else would redraw the state.
   view.onContextRestored = () => builder.restoreContext(gameView);
 
-  const camera = new ReplayCamera(mapWidth, mapHeight);
+  const camera = new ReplayCamera(mapWidth, mapHeight, EDITOR_MIN_ZOOM);
   fitBesidePanel(camera, canvas.clientWidth, canvas.clientHeight);
   ed.terrainColors = terrainColors();
   ed.camera = camera;
@@ -271,6 +296,7 @@ export function createView(
     placeBrushPreview(ed, canvas);
     placeSelection(ed, canvas);
     placeSpawnMarkers(ed, canvas);
+    placeNationNames(ed, canvas);
   };
   session.rafId = requestAnimationFrame(loop);
   return builder;

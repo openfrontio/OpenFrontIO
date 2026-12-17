@@ -37,18 +37,19 @@ function hint(ed: ScenarioEditor): string {
           : "scenario_editor.spawn_set_hint",
       );
     case "territory": {
+      if (ed.erase) return translateText("scenario_editor.hint_erase");
       const nation = ed.selectedNation();
       if (nation === null) {
         return translateText(
-          ed.fill
-            ? "scenario_editor.hint_fill_clear"
-            : "scenario_editor.hint_brush_clear",
+          ed.doc!.nations.length === 0
+            ? "scenario_editor.hint_add_nation"
+            : "scenario_editor.hint_pick_nation",
         );
       }
       return translateText(
         ed.fill
-          ? "scenario_editor.hint_fill_territory"
-          : "scenario_editor.hint_brush_territory",
+          ? "scenario_editor.hint_fill_nation"
+          : "scenario_editor.hint_paint_nation",
         { name: nation.name },
       );
     }

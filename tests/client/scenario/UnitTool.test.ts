@@ -10,6 +10,7 @@ import {
   DocumentEditor,
   type Edit,
 } from "../../../src/client/scenario/DocumentEditor";
+import { structureReach } from "../../../src/client/scenario/editor/EditorPointer";
 import {
   land,
   MAX_WARSHIPS,
@@ -198,4 +199,57 @@ test("no more than MAX_WARSHIPS are placed", () => {
   expect(unitClick(doc, tile(95, 50), UnitType.Warship, 1, "WESTNAT1", 0)).toBe(
     "too_many",
   );
+});
+
+describe("how far a click reaches", () => {
+  it("reaches a structure's edge and not as far for a warship", () => {
+    const { doc, editor } = setup();
+    editor.apply({
+      type: "place_structure",
+      structure: {
+        type: UnitType.City,
+        tile: tile(15, 50),
+        nation: "WESTNAT1",
+        level: 1,
+      },
+    });
+    editor.apply({
+      type: "place_warship",
+      warship: { nation: "WESTNAT1", tile: tile(5, 20) },
+    });
+    const click = (t: number, type: UnitPick) =>
+      unitClick(doc, t, type, 1, "WESTNAT1", 4, 1);
+    expect(click(tile(19, 50), UnitType.City)).toEqual({
+      type: "remove_structure",
+      tile: tile(15, 50),
+    });
+    expect(click(tile(20, 50), UnitType.City)).toMatchObject({
+      type: "place_structure",
+    });
+    expect(click(tile(5, 21), UnitType.Warship)).toEqual({
+      type: "remove_warship",
+      tile: tile(5, 20),
+    });
+    expect(click(tile(5, 23), UnitType.Warship)).toMatchObject({
+      type: "place_warship",
+    });
+  });
+
+  it("is as large as the icon is drawn", () => {
+    const settings = {
+      iconSize: 60,
+      dotsZoomThreshold: 1.2,
+      dotScale: 0.3,
+      iconScaleFactorZoomedOut: 3,
+      iconGrowZoom: 7,
+    };
+    // A 9px dot is easier to hit than it looks.
+    expect(structureReach(1, 1, settings)).toBe(10);
+    expect(structureReach(2, 1, settings)).toBe(20);
+    expect(structureReach(5, 1, settings)).toBe(30);
+    // Past iconGrowZoom it grows with the map.
+    expect(structureReach(14, 1, settings)).toBe(60);
+    // The renderer's sizes are device px.
+    expect(structureReach(2.5, 2, settings)).toBe(15);
+  });
 });

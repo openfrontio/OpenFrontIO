@@ -249,8 +249,8 @@ describe("the scenario editor's tabs", () => {
     expect(paint.className).toContain("aria-pressed:bg-malibu-blue");
     expect(paint.dataset.key).toBe("B");
     expect(button(el, "scenario_editor.settings")).toBeUndefined();
-    // The territory brush's eraser is a scenario thing.
-    expect(button(el, "scenario_editor.nobody")).toBeUndefined();
+    // Erasing territory is a scenario thing.
+    expect(button(el, "scenario_editor.paint_erase")).toBeUndefined();
     // The map's size is the Terrain tab's settings.
     expect(button(el, "scenario_editor.resize")).toBeUndefined();
     expect(text(el)).toContain("scenario_editor.map_size");
@@ -287,7 +287,7 @@ describe("the scenario editor's tabs", () => {
     await tab(el, "scenario");
     await key("u");
     expect(pressed(el)).toBe("scenario_editor.tool_units");
-    expect(text(el)).toContain("scenario_editor.unit_type");
+    expect(button(el, "unit_type.city")!.ariaPressed).toBe("true");
   });
 
   it("shows the Scenario tab's tools and settings, and no map size", async () => {
@@ -299,7 +299,7 @@ describe("the scenario editor's tabs", () => {
     ]);
     expect(text(el)).not.toContain("scenario_editor.map_size");
     expect(button(el, "scenario_editor.settings")).toBeDefined();
-    expect(button(el, "scenario_editor.nobody")).toBeDefined();
+    expect(button(el, "scenario_editor.paint_erase")).toBeDefined();
     // Play and Publish are on both.
     expect(button(el, "scenario_editor.test_play")).toBeDefined();
     expect(button(el, "scenario_editor.publish")).toBeDefined();
@@ -363,9 +363,13 @@ describe("the scenario editor's tabs", () => {
     await click(el, button(el, "scenario_editor.spawn_set"));
     expect(hint()).toBe("scenario_editor.spawn_set_hint");
     await tab(el, "scenario");
-    expect(hint()).toBe("scenario_editor.hint_fill_clear");
+    expect(hint()).toBe("scenario_editor.hint_pick_nation");
     await click(el, button(el, "North"));
-    expect(hint()).toBe("scenario_editor.hint_fill_territory");
+    expect(hint()).toBe("scenario_editor.hint_fill_nation");
+    await click(el, button(el, "scenario_editor.paint_erase"));
+    expect(hint()).toBe("scenario_editor.hint_erase");
+    await click(el, button(el, "scenario_editor.paint_brush"));
+    expect(hint()).toBe("scenario_editor.hint_paint_nation");
     await click(el, button(el, "scenario_editor.tool_units"));
     expect(hint()).toBe("scenario_editor.structure_hint");
     const { editor, doc } = el as unknown as Session;
@@ -442,14 +446,20 @@ describe("the scenario editor's tabs", () => {
     const editor = lookAtMap(el);
     const canvas = { clientWidth: 100, clientHeight: 100 };
     await click(el, button(el, "scenario_editor.tool_nations"));
-    expect(text(el)).toContain("scenario_editor.spawn_add_hint");
+    expect(text(el)).not.toContain("scenario_editor.no_spawn");
+    expect(text(el)).not.toContain("scenario_editor.spawns_missing");
 
     await click(el, button(el, "scenario_editor.add_nation"));
     const added = editor.doc!.mapNations[2];
     expect(added).toMatchObject({ flag: null, spawn: null });
-    // Picked: its panel is open, and says it has no spawn.
+    // Picked: its row is open, and says it has no spawn, as the list does.
     expect(text(el)).toContain("scenario_editor.spawn_none");
-    // No marker until Set spawn places it.
+    expect(text(el)).toContain("scenario_editor.no_spawn");
+    expect(text(el)).toContain("scenario_editor.spawns_missing");
+    // The next click on land places it; no marker until the pointer moves.
+    expect(
+      button(el, "scenario_editor.spawn_set")!.getAttribute("aria-pressed"),
+    ).toBe("true");
     const marker = el.querySelector<HTMLElement>(
       `[data-spawn-marker="${added.id}"]`,
     )!;
@@ -561,7 +571,6 @@ describe("the scenario editor's tabs", () => {
     const added = editor.doc!.mapNations[1];
     const marker = () =>
       el.querySelector<HTMLElement>(`[data-spawn-marker="${added.id}"]`)!;
-    await click(el, setSpawn());
     editor.onPointerMove(pointer(40, 20));
     editor.placeSpawnMarkers(canvas);
     expect(marker().hidden).toBe(false);
@@ -923,7 +932,7 @@ describe("the scenario editor's tabs", () => {
     // unowned land the click is on, up to South's border.
     await tab(el, "scenario");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
-    expect(text(el)).toContain("scenario_editor.fill_hint_territory");
+    expect(text(el)).toContain("scenario_editor.fill_hint_nation");
     await click(el, button(el, "North"));
     press(50.5, 5.5);
     const owner = (y: number) => doc.owners[tile(50, y)];
@@ -961,11 +970,8 @@ describe("the scenario editor's tabs", () => {
     const el = await open();
     await tab(el, "scenario");
     await click(el, button(el, "scenario_editor.tool_units"));
-    const type = el.querySelector<HTMLSelectElement>("select")!;
-    type.value = String(UnitType.Warship);
-    type.dispatchEvent(new Event("change"));
-    await el.updateComplete;
-    const owner = el.querySelectorAll<HTMLSelectElement>("select")[1];
+    await click(el, button(el, "unit_type.warship"));
+    const owner = el.querySelector<HTMLSelectElement>("select")!;
     expect([...owner.options].map((o) => o.textContent!.trim())).toEqual([
       "scenario_editor.no_nation",
       "North",
@@ -978,6 +984,258 @@ describe("the scenario editor's tabs", () => {
     // The same pick as Nations'.
     await click(el, button(el, "scenario_editor.tool_nations"));
     expect(button(el, "South")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  const press = (
+    editor: Internals,
+    x: number,
+    y: number,
+    keys: object = {},
+  ) => {
+    editor.onPointerDown({ ...pointer(x, y), ...keys });
+    editor.onPointerUp({ ...pointer(x, y), ...keys });
+  };
+
+  it("paints for nobody until a nation is picked, and clears only in Erase", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    await tab(el, "scenario");
+    const before = doc.owners.slice();
+    press(editor, 50.5, 15.5);
+    expect(doc.owners).toEqual(before);
+
+    await click(el, button(el, "scenario_editor.paint_erase"));
+    press(editor, 50.5, 15.5);
+    expect(doc.owners[tile(50, 15)]).toBe(0);
+    expect(doc.owners[tile(80, 15)]).toBe(2);
+    // Shift+click clears the rest of the area, as one undo step.
+    press(editor, 80.5, 15.5, { shiftKey: true });
+    expect(doc.owners.every((o) => o === 0)).toBe(true);
+    editor.editor!.undo();
+    expect(doc.owners[tile(80, 15)]).toBe(2);
+    expect(doc.owners[tile(50, 15)]).toBe(0);
+
+    // Picking a nation paints again.
+    await click(el, button(el, "North"));
+    expect(button(el, "scenario_editor.paint_brush")!.ariaPressed).toBe("true");
+    press(editor, 50.5, 15.5);
+    expect(doc.owners[tile(50, 15)]).toBe(1);
+  });
+
+  it("keeps the Terrain tab's Fill through an Erase", async () => {
+    const el = await open();
+    await click(el, button(el, "scenario_editor.paint_fill"));
+    await tab(el, "scenario");
+    await click(el, button(el, "scenario_editor.paint_erase"));
+    expect(button(el, "scenario_editor.paint_erase")!.ariaPressed).toBe("true");
+    await tab(el, "terrain");
+    await click(el, button(el, "scenario_editor.tool_paint"));
+    expect(button(el, "scenario_editor.paint_fill")!.ariaPressed).toBe("true");
+  });
+
+  it("picks the nation whose land Alt+click is on, and paints nothing", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    const doc = editor.doc!;
+    await tab(el, "scenario");
+    await click(el, button(el, "North"));
+    const before = doc.owners.slice();
+    press(editor, 50.5, 15.5, { altKey: true });
+    await el.updateComplete;
+    expect(button(el, "South")!.ariaPressed).toBe("true");
+    expect(button(el, "North")!.ariaPressed).toBe("false");
+    // Nobody's land keeps the pick.
+    press(editor, 50.5, 45.5, { altKey: true });
+    await el.updateComplete;
+    expect(button(el, "South")!.ariaPressed).toBe("true");
+    expect(doc.owners).toEqual(before);
+  });
+
+  it("shows each nation's share of the land, and names them on the map", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    await tab(el, "scenario");
+    const row = (name: string) => button(el, name)!.closest("li")!;
+    // 10 of the 50 rows of land.
+    expect(row("South").textContent).toContain("20.0%");
+    expect(row("North").textContent).toContain("scenario_editor.no_land");
+
+    const names = () => [
+      ...el.querySelectorAll<HTMLElement>("[data-nation-name]"),
+    ];
+    expect(names().map((n) => n.textContent!.trim())).toEqual(["South"]);
+    const placing = el as unknown as { namesPlacedAt: string | null };
+    const { placeNationNames } =
+      await import("../../../src/client/scenario/editor/MapOverlays");
+    const place = () =>
+      placeNationNames(
+        el as never,
+        { clientWidth: 100, clientHeight: 100 } as never,
+      );
+    place();
+    // Its land is 10 tiles deep: too small at 1px a tile, unless picked.
+    expect(names()[0].hidden).toBe(true);
+    await click(el, button(el, "South"));
+    place();
+    expect(names()[0].hidden).toBe(false);
+    const [, x, y] = /translate\((.*)px, (.*)px\)/.exec(
+      names()[0].style.transform,
+    )!;
+    expect(Number(y)).toBeGreaterThan(12);
+    expect(Number(y)).toBeLessThan(18);
+    expect(Number(x)).toBeGreaterThan(5);
+    expect(placing.namesPlacedAt).not.toBeNull();
+
+    // They're the Scenario tab's.
+    await tab(el, "terrain");
+    expect(names()).toEqual([]);
+    expect(editor.doc!.nations).toHaveLength(3);
+  });
+
+  it("says what a terrain edit took with it, until the next edit or undo", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    editor.editor!.apply({
+      type: "place_structure",
+      structure: {
+        type: UnitType.City,
+        tile: tile(50, 15),
+        nation: "SOUTH001",
+        level: 1,
+      },
+    });
+    editor.editor!.commit();
+    const said = () => text(el).includes("scenario_editor.terrain_removed");
+    await click(el, button(el, "scenario_editor.water"));
+    // Away from everything: nothing to say.
+    press(editor, 80.5, 40.5);
+    await el.updateComplete;
+    expect(said()).toBe(false);
+    // Over the city.
+    press(editor, 50.5, 15.5);
+    await el.updateComplete;
+    expect(editor.doc!.structures).toHaveLength(0);
+    expect(said()).toBe(true);
+    await click(el, button(el, "scenario_editor.undo"));
+    expect(editor.doc!.structures).toHaveLength(1);
+    expect(said()).toBe(false);
+
+    // A fill, over the city and both spawns.
+    await click(el, button(el, "scenario_editor.paint_fill"));
+    press(editor, 50.5, 15.5);
+    await el.updateComplete;
+    expect(
+      (el as unknown as { terrainRemoved: unknown }).terrainRemoved,
+    ).toEqual({ structures: 1, warships: 0, spawns: 2 });
+    expect(said()).toBe(true);
+    press(editor, 50.5, 80.5);
+    await click(el, button(el, "scenario_editor.land"));
+    press(editor, 50.5, 80.5);
+    await el.updateComplete;
+    expect(said()).toBe(false);
+  });
+
+  it("lists what to fix before publishing, and goes to where it's fixed", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & {
+      publishMap: boolean;
+      placingSpawn: boolean;
+    };
+    editor.editor!.apply({
+      type: "set_map_nation",
+      id: "BETA0001",
+      spawn: null,
+    });
+    for (const id of ["NORTH001", "SOUTH001", "NOWHERE1"]) {
+      editor.editor!.apply({ type: "set_nation", id, playable: false });
+    }
+    editor.editor!.commit();
+    const openDialog = () =>
+      click(el, el.querySelector<HTMLElement>('[aria-haspopup="dialog"]'));
+    const dialog = () => el.querySelector<HTMLElement>('[role="dialog"]')!;
+    const checks = () =>
+      [...el.querySelectorAll<HTMLElement>("[data-check]")].map(
+        (c) => c.dataset.check,
+      );
+    const go = () => button(dialog(), "scenario_editor.publish")!;
+    const fix = (check: string) =>
+      el.querySelector<HTMLElement>(`[data-check="${check}"] [data-fix]`);
+
+    await openDialog();
+    expect(checks()).toEqual(["no_playable", "no_land", "no_description"]);
+    expect(go().disabled).toBe(true);
+    expect(text(dialog())).toContain("scenario_editor.publish_final");
+    // Fixed right there, so nowhere to go.
+    expect(fix("no_description")).toBeNull();
+
+    await click(el, fix("no_land"));
+    expect(dialog()).toBeNull();
+    expect(pressed(el)).toBe("scenario_editor.tool_nations");
+    expect(button(el, "North")!.ariaPressed).toBe("true");
+
+    editor.publishMap = true;
+    await openDialog();
+    expect(checks()).toEqual([
+      "no_playable",
+      "no_spawn",
+      "nations_differ",
+      "no_land",
+      "no_description",
+    ]);
+    await click(el, fix("no_spawn"));
+    expect(button(el, "Beta")!.ariaPressed).toBe("true");
+    expect(editor.placingSpawn).toBe(true);
+
+    // With what blocks it fixed, the rest are only warnings.
+    editor.publishMap = false;
+    editor.editor!.apply({
+      type: "set_nation",
+      id: "SOUTH001",
+      playable: true,
+    });
+    await openDialog();
+    expect(checks()).toEqual(["no_land", "no_description"]);
+    expect(go().disabled).toBe(false);
+  });
+
+  it("edits the description in the publish dialog, as one undo step", async () => {
+    const el = await open();
+    const { doc } = el as unknown as Session;
+    await click(el, el.querySelector<HTMLElement>('[aria-haspopup="dialog"]'));
+    const field = () =>
+      el.querySelector<HTMLTextAreaElement>("[data-description]")!;
+    field().value = "Bring it back";
+    // Keys typed in it are its own, not the tools'.
+    const before = pressed(el);
+    field().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "n", bubbles: true }),
+    );
+    await el.updateComplete;
+    expect(pressed(el)).toBe(before);
+
+    field().dispatchEvent(new Event("change"));
+    await el.updateComplete;
+    expect(doc!.meta.description).toBe("Bring it back");
+    expect(el.querySelector('[data-check="no_description"]')).toBeNull();
+    await click(el, button(el, "scenario_editor.undo"));
+    expect(doc!.meta.description).toBe("");
+    expect(field().value).toBe("");
+  });
+
+  it("warns before a test play as a nation with no land", async () => {
+    const el = await open();
+    const { editor } = el as unknown as Session;
+    for (const id of ["SOUTH001", "NOWHERE1"]) {
+      editor!.apply({ type: "set_nation", id, playable: false });
+    }
+    await tab(el, "scenario");
+    const exports = vi.mocked(exportScenario).mock.calls.length;
+    // Only North is playable, which would start at once if it had land.
+    await click(el, button(el, "scenario_editor.test_play"));
+    expect(text(el)).toContain("scenario_editor.play_as");
+    expect(text(el)).toContain("scenario_editor.play_no_land");
+    expect(exportScenario).toHaveBeenCalledTimes(exports);
   });
 
   it("marks each map nation's spawn on the Terrain tab only", async () => {
@@ -1140,9 +1398,6 @@ describe("the scenario editor's tabs", () => {
     editor.publishMap = true;
     const exports = vi.mocked(exportScenario).mock.calls.length;
     await editor.publish();
-    expect(showInGameAlert).toHaveBeenCalledWith(
-      "scenario_editor.map_nation_no_spawn",
-    );
     expect(exportScenario).toHaveBeenCalledTimes(exports);
 
     // Placed, it goes on to the export.
@@ -1178,32 +1433,23 @@ describe("the scenario editor's tabs", () => {
     for (const id of ["NORTH001", "SOUTH001", "NOWHERE1"]) {
       editor.editor!.apply({ type: "set_nation", id, playable: false });
     }
-    vi.mocked(showInGameAlert).mockClear();
     const exports = vi.mocked(exportScenario).mock.calls.length;
 
     editor.publishScenario = true;
     editor.publishMap = false;
     await editor.publish();
-    expect(showInGameAlert).toHaveBeenCalledWith(
-      "scenario_editor.publish_no_playable",
-    );
     expect(exportScenario).toHaveBeenCalledTimes(exports);
 
     // A map alone has no nations to play: it goes on to the export.
-    vi.mocked(showInGameAlert).mockClear();
     vi.mocked(listMyScenarios).mockResolvedValueOnce([
       { id: "DRAFT001", latestVersion: null },
     ] as never);
     editor.publishScenario = false;
     editor.publishMap = true;
     await editor.publish();
-    expect(showInGameAlert).not.toHaveBeenCalledWith(
-      "scenario_editor.publish_no_playable",
-    );
     expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
 
     // Both, with the two lists alike (none), is still a scenario.
-    vi.mocked(showInGameAlert).mockClear();
     for (const id of ["NORTH001", "SOUTH001", "NOWHERE1"]) {
       editor.editor!.apply({ type: "remove_nation", id });
     }
@@ -1213,9 +1459,6 @@ describe("the scenario editor's tabs", () => {
     editor.publishScenario = true;
     editor.publishMap = true;
     await editor.publish();
-    expect(showInGameAlert).toHaveBeenCalledWith(
-      "scenario_editor.publish_no_playable",
-    );
     expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
 
     // One playable nation lets the scenario through.

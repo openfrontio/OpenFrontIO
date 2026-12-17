@@ -34,7 +34,7 @@ export type UnitProblem =
  * The edit a click on `tile` makes, or why it makes none. A structure
  * takes `level`; a warship belongs to `nation` (an id, or null for none
  * picked). A unit is drawn larger than its tile, so a click within `reach`
- * tiles of one hits it.
+ * tiles of a structure hits it, and within `warshipReach` of a warship.
  */
 export function unitClick(
   doc: ScenarioDocument,
@@ -43,8 +43,9 @@ export function unitClick(
   level: number,
   nation: string | null,
   reach: number,
+  warshipReach: number = reach,
 ): Edit | UnitProblem {
-  const hit = nearestUnit(doc, tile, reach);
+  const hit = nearestUnit(doc, tile, reach, warshipReach);
   if (hit !== null) return hit;
   if (doc.config.disabledUnits?.includes(type)) return "disabled";
   if (type === UnitType.Warship) {
@@ -68,29 +69,32 @@ export function unitClick(
   };
 }
 
-/** The removal of the unit nearest `tile` within `reach`, if any. */
+/** The removal of the unit nearest `tile`, of those in reach, if any. */
 function nearestUnit(
   doc: ScenarioDocument,
   tile: number,
   reach: number,
+  warshipReach: number,
 ): Edit | null {
   const x = tile % doc.width;
   const y = Math.floor(tile / doc.width);
   let hit: Edit | null = null;
-  let best = reach * reach;
-  const near = (t: number) => {
+  let best = Infinity;
+  const near = (t: number, within: number) => {
     const dx = (t % doc.width) - x;
     const dy = Math.floor(t / doc.width) - y;
     const d = dx * dx + dy * dy;
-    if (d > best) return false;
+    if (d > within * within || d > best) return false;
     best = d;
     return true;
   };
   for (const s of doc.structures) {
-    if (near(s.tile)) hit = { type: "remove_structure", tile: s.tile };
+    if (near(s.tile, reach)) hit = { type: "remove_structure", tile: s.tile };
   }
   for (const w of doc.warships) {
-    if (near(w.tile)) hit = { type: "remove_warship", tile: w.tile };
+    if (near(w.tile, warshipReach)) {
+      hit = { type: "remove_warship", tile: w.tile };
+    }
   }
   return hit;
 }
