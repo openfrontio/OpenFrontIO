@@ -196,7 +196,7 @@ export class LobbyScenarioCard extends LitElement {
               </button>`
         }
         <make-your-own-cta
-          class="mt-auto [&:not(:has([data-cta-trigger]))]:hidden"
+          class="sm:mt-auto [&:not(:has([data-cta-trigger]))]:hidden"
           .placement=${this.map ? "lobby_map" : "lobby_scenario"}
           .kind=${this.map ? "map" : "scenario"}
           .scenarioId=${scenario.id}

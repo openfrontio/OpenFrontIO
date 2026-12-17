@@ -369,6 +369,9 @@ export class WinModal extends LitElement implements Controller {
   private feedbackChecked = false;
   // The "make your own" row is let in (see xpRevealDone): once per game.
   private ctaReleased = false;
+  // updateXp calls in flight: "hidden" is where the XP section starts as well
+  // as where it ends up with nothing to show, and only the second is done.
+  private xpRuns = 0;
   // The provisional figure shown at death (or, for a player still in the
   // game, at its end), if any: the server's figure is compared with it.
   private provisionalXp: ProvisionalXp | null = null;
@@ -924,7 +927,7 @@ export class WinModal extends LitElement implements Controller {
     if (this.ctaReleased) return true;
     const kind = this.xpView.kind;
     this.ctaReleased =
-      kind === "hidden" ||
+      (kind === "hidden" && this.xpRuns === 0) ||
       kind === "signed_out" ||
       kind === "awaiting_end" ||
       this.xpSettled === this.xpView;
@@ -1625,6 +1628,7 @@ export class WinModal extends LitElement implements Controller {
     // Normally here since the game started; tried again should that fetch
     // have failed.
     loadGameXpPanel();
+    this.xpRuns++;
     try {
       const game = this.game;
       // Spectators and replay viewers have no XP of their own, and a game
@@ -1808,6 +1812,10 @@ export class WinModal extends LitElement implements Controller {
     } catch (err) {
       console.warn("WinModal: XP section failed", err);
       this.xpView = { kind: "hidden" };
+    } finally {
+      this.xpRuns--;
+      // Nothing may have changed but this: the row waits on it.
+      this.requestUpdate();
     }
   }
 
