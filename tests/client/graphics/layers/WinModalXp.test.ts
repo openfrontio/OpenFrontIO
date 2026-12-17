@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getUserMe, invalidateUserMe, fetchProgressionConfig, isLoggedIn } =
-  vi.hoisted(() => ({
-    getUserMe: vi.fn(),
-    invalidateUserMe: vi.fn(),
-    fetchProgressionConfig: vi.fn(),
-    isLoggedIn: vi.fn(),
-  }));
+const {
+  getUserMe,
+  invalidateUserMe,
+  fetchProgressionConfig,
+  isLoggedIn,
+  currentSessionSub,
+  currentPublicId,
+  sessionUncertain,
+} = vi.hoisted(() => ({
+  getUserMe: vi.fn(),
+  invalidateUserMe: vi.fn(),
+  fetchProgressionConfig: vi.fn(),
+  isLoggedIn: vi.fn(),
+  currentSessionSub: vi.fn(),
+  currentPublicId: vi.fn(),
+  sessionUncertain: vi.fn(),
+}));
 
 vi.mock("../../../../src/client/Utils", () => ({
   translateText: (key: string, params?: Record<string, string | number>) =>
@@ -26,10 +36,11 @@ vi.mock("../../../../src/client/Api", () => ({ getUserMe, invalidateUserMe }));
 
 vi.mock("../../../../src/client/Auth", () => ({
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
-  currentSessionSub: () => "sub-me",
+  currentSessionSub,
+  currentPublicId,
   isLoggedIn,
   knownSignedOut: () => false,
-  sessionUncertain: () => false,
+  sessionUncertain,
   // The end screen's "Get the look" asks the session itself (userAuth)
   // when /users/@me fails; it follows the same mocked session.
   userAuth: vi.fn(async () =>
@@ -212,6 +223,9 @@ describe("WinModal XP section", () => {
     vi.useFakeTimers();
     getUserMe.mockResolvedValue(signedIn);
     isLoggedIn.mockResolvedValue(true);
+    currentSessionSub.mockReturnValue("sub-me");
+    currentPublicId.mockReturnValue("me");
+    sessionUncertain.mockReturnValue(false);
     fetchProgressionConfig.mockResolvedValue({
       version: 1,
       maxLevel: 100,
@@ -391,6 +405,60 @@ describe("WinModal XP section", () => {
       await settle();
       expect(card()).toBeNull();
     });
+
+    // A token refresh can change the account with no userMeResponse.
+    it.each([
+      ["another account", "sub-other", "other", false],
+      ["an account not known yet", "sub-other", null, false],
+      ["the same account", "sub-me", "me", true],
+      ["no token for now", null, null, true],
+    ])(
+      "looks at the live session before it comes: %s",
+      async (_why, sub, publicId, shown) => {
+        await finishGame(withPoll());
+        let answer = (_me: unknown) => {};
+        getUserMe.mockReturnValue(new Promise((done) => (answer = done)));
+        await finishReveal();
+        await settle();
+        currentSessionSub.mockReturnValue(sub);
+        currentPublicId.mockReturnValue(publicId);
+        answer(withPoll());
+        await settle();
+        expect(card() !== null).toBe(shown);
+      },
+    );
+
+    it.each([
+      ["goes once a sign-out is confirmed", false, false],
+      ["stays when the refresh couldn't tell", true, true],
+    ])(
+      "shown while a refresh is under way, %s",
+      async (_why, uncertain, stays) => {
+        await finishGame(withPoll());
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", { detail: withPoll() }),
+        );
+        let answer = (_me: unknown) => {};
+        getUserMe.mockReturnValue(new Promise((done) => (answer = done)));
+        await finishReveal();
+        await settle();
+        let refreshed = (_session: boolean) => {};
+        isLoggedIn.mockReturnValue(new Promise((done) => (refreshed = done)));
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", { detail: false }),
+        );
+        answer(withPoll());
+        await settle();
+        expect(card()).not.toBeNull();
+
+        sessionUncertain.mockReturnValue(uncertain);
+        currentSessionSub.mockReturnValue(null);
+        currentPublicId.mockReturnValue(null);
+        refreshed(false);
+        await settle();
+        expect(card() !== null).toBe(stays);
+      },
+    );
 
     it("goes when closed, or when another account signs in", async () => {
       await finishGame(withPoll());

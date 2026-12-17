@@ -30,7 +30,13 @@ import {
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
-import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
+import {
+  currentPublicId,
+  currentSessionSub,
+  knownSignedOut,
+  sessionUncertain,
+  userAuth,
+} from "../../Auth";
 import "../../components/CosmeticCard";
 import {
   CARD_ITEM_GROUP,
@@ -1306,7 +1312,10 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
-    if (!this.signedIn) this.viewerAccount = null;
+    if (!this.signedIn) {
+      this.viewerAccount = null;
+      this.feedback = null;
+    }
     this.viewerFlares = [];
   }
   private userMeCall = 0;
@@ -1327,6 +1336,10 @@ export class WinModal extends LitElement implements Controller {
     const now = this.viewerAccount;
     const left = !this.signedIn || (now !== null && now !== publicId);
     if (call !== this.userMeCall && left) return;
+    // A token refresh can change the account with no profile broadcast. No
+    // token for now isn't another account; one not known yet is (as in
+    // FeedbackPollCard).
+    if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
     this.feedback = { round, account: publicId };
   }
 
