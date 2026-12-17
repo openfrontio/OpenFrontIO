@@ -102,21 +102,22 @@ export class PlayPage extends LitElement {
                Hidden unless /jinglejam.json says otherwise. -->
           <jj-banner class="block lg:col-span-full min-w-0"></jj-banner>
 
-          <!-- Left column: news banner + identity row, stacked tight. -->
-          <div class="flex flex-col gap-2 min-w-0">
+          <!-- Left column: news banner + identity row, stacked tight. Centered so that
+               with no news the username bar sits mid-height beside Streaming Now. -->
+          <div class="flex flex-col justify-center gap-2 min-w-0">
             <!-- Off on compact screens (see styles.css), like Streaming Now. -->
             <news-box class="compact:hidden"></news-box>
 
             <!-- Identity row: username over the currently selected cosmetic background. -->
             <div
-              class="relative bg-surface border-y border-white/10 overflow-visible flex items-center sm:min-h-[60px] sm:compact:min-h-[45px] sm:flex-1 sm:z-20 sm:border-y-0 sm:rounded-xl"
+              class="relative bg-surface border-y border-white/10 overflow-visible flex items-center sm:min-h-[60px] sm:compact:min-h-[45px] sm:z-20 sm:border-y-0 sm:rounded-xl"
             >
               <!-- Selected skin/pattern fills the bubble like the player's territory in game. -->
               <cosmetic-background
                 class="absolute inset-0 z-0 overflow-hidden sm:rounded-xl pointer-events-none"
               ></cosmetic-background>
               <div
-                class="relative z-10 flex h-full w-full min-w-0 items-center bg-surface/80 p-1 sm:rounded-xl"
+                class="relative z-10 flex self-stretch w-full min-w-0 items-center bg-surface/80 p-1 sm:rounded-xl"
               >
                 <username-input
                   class="flex-1 min-w-0 h-10 sm:h-[50px] sm:compact:h-[38px]"
@@ -132,7 +133,8 @@ export class PlayPage extends LitElement {
           </div>
 
           <!-- Right column: Streaming Now (desktop only), stretched to the left column's
-               full height so the top strip has no dead space. -->
+               full height. The username bar keeps its own height, so with no news
+               it is centered in the left column. -->
           <streaming-now
             class="hidden lg:flex lg:h-full lg:flex-col w-full min-w-0"
           ></streaming-now>
