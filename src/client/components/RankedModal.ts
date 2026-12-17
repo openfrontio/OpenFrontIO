@@ -5,7 +5,7 @@ import { responseHasLinkedIdentity } from "../AccountIdentity";
 import {
   type CasualHours,
   fetchCasualHours,
-  fetchCurrentSeason,
+  fetchRankedSeason,
   getUserMe,
 } from "../Api";
 import { userAuth } from "../Auth";
@@ -39,9 +39,8 @@ export class RankedModal extends BaseModal {
   // The casual queues' opening hours; null until read, or when unreadable
   // (treated as closed).
   @state() private casualHours: CasualHours | null = null;
-  // The season every ladder is in, for the line above the cards.
-  @state() private season: Awaited<ReturnType<typeof fetchCurrentSeason>> =
-    null;
+  // The 1v1/2v2 season, for the line above the cards.
+  @state() private season: Awaited<ReturnType<typeof fetchRankedSeason>> = null;
   // Re-renders the "opens in" countdown once a minute while open.
   private casualTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -123,7 +122,7 @@ export class RankedModal extends BaseModal {
 
   protected override async onOpen(): Promise<void> {
     void this.loadCasualHours();
-    void fetchCurrentSeason().then((season) => (this.season = season));
+    void fetchRankedSeason().then((season) => (this.season = season));
     this.stopCasualTimer();
     // Refetches as well as re-rendering, so the cards flip when the window
     // opens or closes while the menu is up.

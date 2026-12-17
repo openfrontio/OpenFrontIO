@@ -2869,15 +2869,15 @@ export async function fetchSeasonStandings(
   }
 }
 
-// The ranked season running today (every ladder shares one calendar), from
-// GET /public/ffa-rating/seasons. Null between seasons or when unreadable.
-export async function fetchCurrentSeason(): Promise<{
+// The 1v1/2v2 season running today, from GET /public/ranked/seasons (the FFA
+// rating has its own seasons). Null between seasons or when unreadable.
+export async function fetchRankedSeason(): Promise<{
   number: number;
   startDate: string;
   endDate: string | null;
 } | null> {
   try {
-    const res = await fetch(`${getApiBase()}/public/ffa-rating/seasons`, {
+    const res = await fetch(`${getApiBase()}/public/ranked/seasons`, {
       headers: { Accept: "application/json" },
     });
     if (!res.ok) return null;
@@ -2899,7 +2899,7 @@ export async function fetchCurrentSeason(): Promise<{
     );
     return running[running.length - 1] ?? null;
   } catch (error) {
-    console.warn("fetchCurrentSeason failed", error);
+    console.warn("fetchRankedSeason failed", error);
     return null;
   }
 }

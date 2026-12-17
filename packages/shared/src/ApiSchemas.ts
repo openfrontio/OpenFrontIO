@@ -1625,6 +1625,15 @@ export type RankedLeaderboardEntry = z.infer<
   typeof RankedLeaderboardEntrySchema
 >;
 
+// A ladder's season, for its board's label.
+const LeaderboardSeasonSchema = z.object({
+  number: z.number().int().positive(),
+  startDate: z.iso.date(),
+  // Null until the next season is scheduled; absent on an older API.
+  endDate: z.iso.date().nullable().optional(),
+});
+export type LeaderboardSeason = z.infer<typeof LeaderboardSeasonSchema>;
+
 export const RankedLeaderboardResponseSchema = z.object({
   [RankedType.OneVOne]: RankedLeaderboardEntrySchema.array(),
   // Each ranked type is its own ladder, ranked independently: a player can
@@ -1633,17 +1642,13 @@ export const RankedLeaderboardResponseSchema = z.object({
   [RankedType.TwoVTwo]: RankedLeaderboardEntrySchema.array().default([]),
   // Defaulted for the same reason: older APIs have no FFA ladder.
   [RankedType.FreeForAll]: RankedLeaderboardEntrySchema.array().default([]),
-  // The season today falls in, for the FFA board's label. Absent before the
-  // first season and until the API serves the rating; malformed reads as absent.
-  ffaSeason: z
-    .object({
-      number: z.number().int().positive(),
-      startDate: z.iso.date(),
-      // Null until the next season is scheduled; absent on an older API.
-      endDate: z.iso.date().nullable().optional(),
-    })
-    .optional()
-    .catch(undefined),
+  // The FFA season today falls in. Absent between seasons and until the API
+  // serves the rating; malformed reads as absent.
+  ffaSeason: LeaderboardSeasonSchema.optional().catch(undefined),
+  // The 1v1/2v2 season today falls in: those ladders' seasons have their own
+  // numbers and dates. Absent between seasons and on an older API; malformed
+  // reads as absent.
+  rankedSeason: LeaderboardSeasonSchema.optional().catch(undefined),
 });
 export type RankedLeaderboardResponse = z.infer<
   typeof RankedLeaderboardResponseSchema
