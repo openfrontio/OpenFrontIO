@@ -184,6 +184,8 @@ export class HomeXpBooster extends LitElement {
     startY: number;
     fromLeft: number;
     fromBottom: number;
+    // Its own spot before the drag, which the footer may have raised it from.
+    ownBottom: number;
     moved: boolean;
   } | null = null;
   // Set by a drag, so the click that ends it doesn't also open or close.
@@ -237,6 +239,9 @@ export class HomeXpBooster extends LitElement {
     typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(this.onFooterMoved);
+
+  // As do a theme's snow and opening or closing a page: both are body classes.
+  private readonly bodyClass = new MutationObserver(this.onFooterMoved);
 
   private floating(): boolean {
     // No matchMedia (an old embed, a test DOM): treat it as a phone.
@@ -316,6 +321,7 @@ export class HomeXpBooster extends LitElement {
       startY: e.clientY,
       fromLeft: rect.left,
       fromBottom: window.innerHeight - rect.bottom,
+      ownBottom: this.position?.bottom ?? DEFAULT_BOTTOM_PX,
       moved: false,
     };
     // Followed on the window: a quick flick leaves the card before the
@@ -368,14 +374,21 @@ export class HomeXpBooster extends LitElement {
     // Save where it actually ended up, after keeping it on screen.
     const rect = this.getBoundingClientRect();
     const side = this.position?.side ?? "right";
+    const bottom = Math.round(window.innerHeight - rect.bottom);
+    // Left resting on the footer, that height is the footer's doing: keep its
+    // own spot if that's lower, to go back to once the footer has gone.
+    const footer = footerInset();
+    const lowest = clampOffset(0, rect.height, window.innerHeight, footer);
+    const onFooter = footer > 0 && bottom <= lowest + DRAG_THRESHOLD_PX;
     this.position = {
       side,
       x: Math.round(
         side === "left" ? rect.left : window.innerWidth - rect.right,
       ),
-      bottom: Math.round(window.innerHeight - rect.bottom),
+      bottom: onFooter ? Math.min(drag.ownBottom, bottom) : bottom,
     };
     savePosition(this.position);
+    this.place();
   };
 
   private stopFollowing(): void {
@@ -399,6 +412,7 @@ export class HomeXpBooster extends LitElement {
       window.addEventListener("resize", this.onResize);
       window.addEventListener("scroll", this.onFooterMoved, { passive: true });
       this.pageSize?.observe(document.body);
+      this.bodyClass.observe(document.body, { attributeFilter: ["class"] });
       this.addEventListener("pointerdown", this.onPointerDown);
       this.addEventListener("click", this.onClickCapture, true);
       if (!isDesktopShell()) {
@@ -417,6 +431,7 @@ export class HomeXpBooster extends LitElement {
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("scroll", this.onFooterMoved);
     this.pageSize?.disconnect();
+    this.bodyClass.disconnect();
     if (this.adTimer !== null) clearInterval(this.adTimer);
     this.adTimer = null;
     this.removeEventListener("pointerdown", this.onPointerDown);

@@ -524,47 +524,93 @@ describe("<home-xp-booster>", () => {
     expect(localStorage.getItem("xpBoosterCardExpanded")).toBeNull();
   });
 
-  it("rises above the footer as it scrolls into view, then goes back", async () => {
-    sendProfile(READY);
-    const el = await mount();
-    sendProfile(READY);
-    await el.updateComplete;
-    const wrapper = document.createElement("page-footer");
-    const footer = document.createElement("footer");
-    wrapper.append(footer);
-    document.body.append(wrapper);
-    let top = HEIGHT + 50;
-    footer.getBoundingClientRect = () => new DOMRect(0, top, WIDTH, 100);
+  describe("with the footer", () => {
+    let footer: HTMLElement;
+    let top: number;
+
     const scrollTo = (y: number) => {
       top = y;
       window.dispatchEvent(new Event("scroll"));
     };
+    const footerAway = () => scrollTo(HEIGHT + 50);
+    const footerShown = () => scrollTo(HEIGHT - 100);
+    const dragBy = (el: HTMLElement, dx: number, dy: number) => {
+      pointer("pointerdown", 1200, 400, el);
+      pointer("pointermove", 1200 + dx, 400 + dy, window);
+      pointer("pointerup", 1200 + dx, 400 + dy, window);
+    };
+    const savedBottom = () =>
+      JSON.parse(localStorage.getItem("xpBoosterCardPosition")!).bottom;
 
-    scrollTo(HEIGHT + 50);
-    expect(el.style.bottom).toBe("80px");
-    scrollTo(HEIGHT - 100);
-    expect(el.style.bottom).toBe("108px");
-    // What a theme draws above the footer counts too.
-    footer.style.setProperty("--footer-overhang", "24px");
-    scrollTo(HEIGHT - 100);
-    expect(el.style.bottom).toBe("132px");
+    beforeEach(() => {
+      const wrapper = document.createElement("page-footer");
+      footer = document.createElement("footer");
+      wrapper.append(footer);
+      document.body.append(wrapper);
+      top = HEIGHT + 50;
+      footer.getBoundingClientRect = () => new DOMRect(0, top, WIDTH, 100);
+    });
 
-    // It can't be dragged under it either.
-    pointer("pointerdown", 1200, 600, el);
-    pointer("pointermove", 1200, 790, window);
-    pointer("pointerup", 1200, 790, window);
-    expect(el.style.bottom).toBe("132px");
+    afterEach(() => {
+      document.body.className = "";
+    });
 
-    // A spot lower down comes back once the footer has gone.
-    scrollTo(HEIGHT + 50);
-    pointer("pointerdown", 1200, 600, el);
-    pointer("pointermove", 1200, 790, window);
-    pointer("pointerup", 1200, 790, window);
-    expect(el.style.bottom).toBe("8px");
-    scrollTo(HEIGHT - 100);
-    expect(el.style.bottom).toBe("132px");
-    scrollTo(HEIGHT + 50);
-    expect(el.style.bottom).toBe("8px");
+    async function card() {
+      const el = await mount();
+      sendProfile(READY);
+      await el.updateComplete;
+      return el;
+    }
+
+    it("rises above it as it scrolls into view, then goes back", async () => {
+      const el = await card();
+      expect(el.style.bottom).toBe("80px");
+      footerShown();
+      expect(el.style.bottom).toBe("108px");
+      footerAway();
+      expect(el.style.bottom).toBe("80px");
+
+      dragBy(el, 0, 300);
+      expect(el.style.bottom).toBe("8px");
+      footerShown();
+      expect(el.style.bottom).toBe("108px");
+      footerAway();
+      expect(el.style.bottom).toBe("8px");
+    });
+
+    it("moves when a theme's overhang comes with a body class", async () => {
+      const el = await card();
+      footerShown();
+      footer.style.setProperty("--footer-overhang", "24px");
+      document.body.classList.add("christmas-theme");
+      await settle(el);
+      expect(el.style.bottom).toBe("132px");
+    });
+
+    it("a drag along or onto it keeps the card's own lower spot", async () => {
+      const el = await card();
+      footerShown();
+      // Sideways, with a little upwards drift.
+      dragBy(el, -100, -3);
+      expect(el.style.bottom).toBe("108px");
+      expect(savedBottom()).toBe(80);
+      dragBy(el, 0, 60);
+      expect(el.style.bottom).toBe("108px");
+      expect(savedBottom()).toBe(80);
+      footerAway();
+      expect(el.style.bottom).toBe("80px");
+    });
+
+    it("a drag clear of it, or down to it from above, saves where it lands", async () => {
+      const el = await card();
+      footerShown();
+      dragBy(el, 0, -100);
+      expect(savedBottom()).toBe(208);
+      dragBy(el, 0, 300);
+      expect(savedBottom()).toBe(108);
+      footerAway();
+      expect(el.style.bottom).toBe("108px");
+    });
   });
 
   it("a drag ending off the card doesn't eat the next click", async () => {

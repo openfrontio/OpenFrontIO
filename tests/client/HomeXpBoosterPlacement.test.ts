@@ -89,6 +89,8 @@ describe("home XP booster placement", () => {
     // Kept 8px clear of what's taken up at that edge.
     expect(clampOffset(20, 74, 800, 100)).toBe(108);
     expect(clampOffset(200, 74, 800, 100)).toBe(200);
+    // No room for both: inside the window wins.
+    expect(clampOffset(80, 190, 360, 180)).toBe(360 - 190 - 8);
   });
 
   it("counts a pw- unit once it has drawn over the card", () => {

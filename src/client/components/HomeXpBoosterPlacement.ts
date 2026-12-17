@@ -62,7 +62,8 @@ export function sideOf(
 
 /**
  * An offset from an edge, kept 8px inside the window, and 8px clear of
- * whatever takes up the first `taken` px from that edge.
+ * whatever takes up the first `taken` px from that edge. With no room for
+ * both, staying inside the window wins.
  */
 export function clampOffset(
   value: number,
@@ -70,9 +71,8 @@ export function clampOffset(
   viewport: number,
   taken = 0,
 ): number {
-  const min = taken + EDGE_PX;
-  const max = Math.max(min, viewport - size - EDGE_PX);
-  return Math.min(Math.max(value, min), max);
+  const max = Math.max(EDGE_PX, viewport - size - EDGE_PX);
+  return Math.min(Math.max(value, taken + EDGE_PX), max);
 }
 
 /**
