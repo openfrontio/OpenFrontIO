@@ -1,5 +1,6 @@
 import {
   ColoredTeams,
+  CustomGameMap,
   Duos,
   GameMapSize,
   GameMapType,
@@ -111,7 +112,7 @@ async function playedTeams(info: WireGameStartInfo) {
 }
 
 // What GameServer.archiveGame records for the same start info.
-function recordedTeams(info: WireGameStartInfo) {
+function recordedTeams(info: WireGameStartInfo, customMapNations?: number) {
   const players: PlayerRecord[] = info.players.map((p) => ({
     ...p,
     persistentID: null,
@@ -125,13 +126,24 @@ function recordedTeams(info: WireGameStartInfo) {
     0,
     1000,
     undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    customMapNations,
   );
   return record.info.players.map((p) => p.team);
 }
 
-async function expectRecordMatchesGame(info: WireGameStartInfo) {
+async function expectRecordMatchesGame(
+  info: WireGameStartInfo,
+  customMapNations?: number,
+) {
   const played = await playedTeams(info);
-  expect(recordedTeams(info)).toEqual(played);
+  expect(recordedTeams(info, customMapNations)).toEqual(played);
   return played;
 }
 
@@ -220,6 +232,30 @@ describe("recorded teams (match telemetry)", () => {
       ]),
     );
     expect(played).toEqual(["Humans", "Humans", "Humans"]);
+  });
+
+  it("records teams on a custom map from the lobby's nation count", async () => {
+    // The custom map's manifest is the World one: its nations join teams.
+    const info = startInfo(
+      teamConfig(Duos, {
+        gameMap: CustomGameMap,
+        customMap: { id: "MAPTEST1", version: 1, hash: "ab".repeat(32) },
+      }),
+      [
+        { clan: "AAA" },
+        {},
+        { clan: "AAA" },
+        { friends: [4] },
+        { friends: [3] },
+      ],
+    );
+    const played = await expectRecordMatchesGame(
+      info,
+      worldManifest.nations.length,
+    );
+    expect(played.every((t) => t !== undefined)).toBe(true);
+    // Without the count, the record can't know the teams.
+    expect(recordedTeams(info)).toEqual(played.map(() => undefined));
   });
 
   it("records matchmade pins as their team", async () => {

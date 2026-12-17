@@ -1,5 +1,6 @@
 import type {
   NewsItem,
+  NotAvailableCode,
   StorePlacement,
   StreamsFeed,
 } from "@openfront/shared/ApiSchemas";
@@ -54,6 +55,7 @@ import {
   StreamsFeedSchema,
   JingleJamFeed,
   JingleJamFeedSchema,
+  NotAvailableRefusalSchema,
   TribeLeaderboardResponse,
   TribeLeaderboardResponseSchema,
   TribeStatsResponse,
@@ -81,9 +83,15 @@ import {
   rememberPublicId,
   userAuth,
 } from "./Auth";
+import {
+  currencyOf,
+  endFromCurrencyResult,
+  trackCheckout,
+} from "./CheckoutTracking";
 import { ClientEnv } from "./ClientEnv";
 import type { CardItemType } from "./components/card/CardItems";
 import { ensureServerList } from "./ServerList";
+import { storeItemKey } from "./StoreTracking";
 import { UserSettings } from "./UserSettings";
 
 export async function fetchPlayerById(
@@ -1380,6 +1388,9 @@ export type PurchaseWithCurrencyResult =
   // the price the store showed (a stale catalog, or a store experiment that
   // stopped since). Nothing charged. `amount` is the price now, when given.
   | { ok: false; code: "price_changed"; amount?: number }
+  // 409 not_available: the item can't be bought right now (see
+  // notAvailableRefusal). Nothing charged.
+  | NotAvailableResult
   // `stillWanted` said no: the account changed, so nothing was sent (or a
   // 401 came back for a token that's no longer the session's).
   | { ok: false; code: "cancelled" }
@@ -1429,6 +1440,30 @@ function priceChangedRefusal(
   };
 }
 
+/**
+ * A purchase the shop refused because the item can't be bought right now
+ * (409 not_available): rotated out of the weekly swap, retired, past its
+ * season or limited window, or before it. `refusal` is the server's code,
+ * which picks the message (notAvailableMessage in Cosmetics.ts).
+ */
+export type NotAvailableResult = {
+  ok: false;
+  code: "not_available";
+  refusal: NotAvailableCode;
+};
+
+/**
+ * A 409 body's not_available refusal, or null for any other 409. Read before
+ * the price-change and already-owned answers; only the code is kept, and
+ * nothing of the body is logged. A refusal without a code still counts (its
+ * message is the generic "has left the store").
+ */
+export function notAvailableRefusal(body: unknown): NotAvailableResult | null {
+  const parsed = NotAvailableRefusalSchema.safeParse(body);
+  if (!parsed.success) return null;
+  return { ok: false, code: "not_available", refusal: parsed.data.code ?? "" };
+}
+
 // POST /shop/purchase — buy a single cosmetic for hard or soft currency. The
 // only spend path that takes soft currency. Any error means no debit and no
 // grant. Callers invalidate the cached /users/@me on success.
@@ -1440,6 +1475,38 @@ export async function purchaseWithCurrency(
   placement?: StorePlacement,
   priceCheck?: PurchasePriceCheck,
   stillWanted: () => boolean = () => true,
+  // The item's catalog key, for analytics. An effect's is
+  // `effect:<type>:<name>`, which its type and name alone don't give.
+  itemKey = `${cosmeticType}:${cosmeticName}`,
+): Promise<PurchaseWithCurrencyResult> {
+  // A palette is tracked under its pattern, as the store's cards are.
+  const end = trackCheckout({
+    item: storeItemKey(itemKey),
+    placement,
+    price: priceCheck?.expectedAmount,
+    currency: currencyOf(currencyType),
+  });
+  const result = await sendCurrencyPurchase(
+    cosmeticType,
+    cosmeticName,
+    currencyType,
+    colorPaletteName,
+    placement,
+    priceCheck,
+    stillWanted,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendCurrencyPurchase(
+  cosmeticType: "pattern" | "skin" | "flag" | "crown" | "effect" | CardItemType,
+  cosmeticName: string,
+  currencyType: "hard" | "soft",
+  colorPaletteName: string | undefined,
+  placement: StorePlacement | undefined,
+  priceCheck: PurchasePriceCheck | undefined,
+  stillWanted: () => boolean,
 ): Promise<PurchaseWithCurrencyResult> {
   try {
     // Asked once the token is in hand, as saveCardLoadout does: reading it
@@ -1482,10 +1549,13 @@ export async function purchaseWithCurrency(
       return { ok: false, code: "failed" };
     }
     if (response.status === 409) {
-      // Read only for the price-change refusal; the "Already owned" body
-      // carries no item list, and nothing of either reaches a log line.
+      // Read only for the not-available and price-change refusals; the
+      // "Already owned" body carries no item list, and nothing of any of
+      // them reaches a log line.
+      const body = await response.json().catch(() => null);
       return (
-        priceChangedRefusal(await response.json().catch(() => null)) ?? {
+        notAvailableRefusal(body) ??
+        priceChangedRefusal(body) ?? {
           ok: false,
           code: "already_owned",
         }
@@ -1562,6 +1632,7 @@ export type PurchaseColourSetResult =
   // timed-out success). Nothing charged.
   | { ok: false; code: "already_owned"; ownedFlareNames: string[] }
   | { ok: false; code: "price_changed"; amount?: number }
+  | NotAvailableResult
   // `stillWanted` said no once the token was read (another account signed
   // in meanwhile): nothing was sent.
   | { ok: false; code: "cancelled" }
@@ -1581,6 +1652,29 @@ export async function purchaseColourSet(
   currencyType: "hard" | "soft",
   priceCheck?: PurchasePriceCheck,
   stillWanted: () => boolean = () => true,
+): Promise<PurchaseColourSetResult> {
+  const end = trackCheckout({
+    item: `pattern:${patternName}`,
+    price: priceCheck?.expectedAmount,
+    currency: currencyOf(currencyType),
+  });
+  const result = await sendColourSetPurchase(
+    patternName,
+    colorPaletteNames,
+    currencyType,
+    priceCheck,
+    stillWanted,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendColourSetPurchase(
+  patternName: string,
+  colorPaletteNames: string[],
+  currencyType: "hard" | "soft",
+  priceCheck: PurchasePriceCheck | undefined,
+  stillWanted: () => boolean,
 ): Promise<PurchaseColourSetResult> {
   try {
     const authorization = await getAuthHeader();
@@ -1621,6 +1715,8 @@ export async function purchaseColourSet(
     }
     if (response.status === 409) {
       const body = await response.json().catch(() => null);
+      const notAvailable = notAvailableRefusal(body);
+      if (notAvailable !== null) return notAvailable;
       const priceChanged = priceChangedRefusal(body);
       if (priceChanged !== null) return priceChanged;
       const owned: unknown = body?.ownedFlareNames;
@@ -1670,6 +1766,7 @@ export type PurchaseCosmeticPackResult =
   | { ok: false; code: "already_owned"; ownedFlareNames: string[] }
   // 409 price_changed: see PurchaseWithCurrencyResult. Nothing charged.
   | { ok: false; code: "price_changed"; amount?: number }
+  | NotAvailableResult
   | { ok: false; code: "failed" };
 
 const PACK_UNAVAILABLE_REASONS = [
@@ -1688,6 +1785,26 @@ export async function purchaseCosmeticPack(
   packName: string,
   placement?: StorePlacement,
   priceCheck?: PurchasePriceCheck,
+): Promise<PurchaseCosmeticPackResult> {
+  const end = trackCheckout({
+    item: `cosmeticPack:${packName}`,
+    placement,
+    price: priceCheck?.expectedAmount,
+    currency: "plutonium",
+  });
+  const result = await sendCosmeticPackPurchase(
+    packName,
+    placement,
+    priceCheck,
+  );
+  endFromCurrencyResult(end, result);
+  return result;
+}
+
+async function sendCosmeticPackPurchase(
+  packName: string,
+  placement: StorePlacement | undefined,
+  priceCheck: PurchasePriceCheck | undefined,
 ): Promise<PurchaseCosmeticPackResult> {
   try {
     const response = await fetch(`${getApiBase()}/shop/purchase/pack`, {
@@ -1726,6 +1843,8 @@ export async function purchaseCosmeticPack(
     }
     if (response.status === 409) {
       const body = await response.json().catch(() => null);
+      const notAvailable = notAvailableRefusal(body);
+      if (notAvailable !== null) return notAvailable;
       const priceChanged = priceChangedRefusal(body);
       if (priceChanged !== null) return priceChanged;
       const owned: unknown = body?.ownedFlareNames;

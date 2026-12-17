@@ -146,21 +146,21 @@
       "name": "Solovetsky"
     }
   ],
-  "categories": ["europe", "new"],
+  "categories": ["europe"],
   "id": "WhiteSea",
   "map": {
     "height": 2000,
-    "num_land_tiles": 2277985,
+    "num_land_tiles": 2278002,
     "width": 2000
   },
   "map16x": {
     "height": 500,
-    "num_land_tiles": 135389,
+    "num_land_tiles": 135392,
     "width": 500
   },
   "map4x": {
     "height": 1000,
-    "num_land_tiles": 560318,
+    "num_land_tiles": 560327,
     "width": 1000
   },
   "name": "White Sea",

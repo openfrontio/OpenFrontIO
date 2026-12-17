@@ -30,6 +30,10 @@ export class OModal extends LitElement {
   @property({ type: Boolean })
   public alwaysMaximized = false;
 
+  /** Reserve the scrollbar's gutter, so content doesn't shift sideways. */
+  @property({ type: Boolean })
+  public stableScrollbar = false;
+
   @property({ type: Boolean })
   public hideCloseButton = false;
 
@@ -42,7 +46,7 @@ export class OModal extends LitElement {
   @property({ type: String })
   public maxWidth = "";
 
-  /** A left-aligned panel with an unobscured preview of the game behind it. */
+  /** A left-aligned panel that lets pointer events pass through to the map. */
   @property({ type: Boolean })
   public sidePanel = false;
 
@@ -235,6 +239,7 @@ export class OModal extends LitElement {
             <button
               type="button"
               role="tab"
+              part=${active ? "tab tab-active" : "tab"}
               data-key=${tab.key}
               aria-selected=${active}
               class="shrink-0 whitespace-nowrap min-h-10 px-2 py-3 text-[11px] leading-4 tracking-wide sm:px-4 sm:text-sm sm:leading-5 sm:tracking-wider font-bold uppercase transition-all relative cursor-pointer ${
@@ -246,6 +251,7 @@ export class OModal extends LitElement {
               ${
                 active
                   ? html`<div
+                      part="tab-indicator"
                       class="absolute bottom-0 left-0 right-0 h-0.5 bg-malibu-blue"
                     ></div>`
                   : ""
@@ -267,13 +273,13 @@ export class OModal extends LitElement {
     const backdropClass = this.inline
       ? "relative z-10 w-full h-full flex items-stretch bg-transparent"
       : this.sidePanel
-        ? "fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
+        ? "pointer-events-none fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
         : "fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center overflow-hidden";
 
     const wrapperClass = this.inline
       ? "relative flex flex-col w-full h-full m-0 max-w-full max-h-none shadow-none"
       : this.sidePanel
-        ? "relative flex flex-col w-full h-full max-w-[400px] min-w-0"
+        ? "pointer-events-auto relative flex flex-col w-full h-full max-w-[400px] min-w-0"
         : this.fitContent
           ? "relative flex flex-col w-[calc(100%-2rem)] max-h-[calc(100%-2rem)]"
           : `relative flex flex-col w-full h-full lg:w-[90%] lg:h-auto lg:min-w-[400px] lg:max-w-[900px] lg:m-8 lg:rounded-lg lg:max-h-[calc(100vh-4rem)] ${
@@ -299,12 +305,14 @@ export class OModal extends LitElement {
           this.inline ? "compact:pb-[env(safe-area-inset-bottom)]" : ""
         }`;
 
+    const dismissOnBackdrop = !this.inline && !this.sidePanel;
+
     return html`
       <aside
         class="${backdropClass} ${this.reduceMotion ? "reduce-motion" : ""}"
-        @mousedown=${this.inline ? null : this.handleBackdropMouseDown}
-        @mouseup=${this.inline ? null : this.handleBackdropMouseUp}
-        @click=${this.inline ? null : this.handleBackdropClick}
+        @mousedown=${dismissOnBackdrop ? this.handleBackdropMouseDown : null}
+        @mouseup=${dismissOnBackdrop ? this.handleBackdropMouseUp : null}
+        @click=${dismissOnBackdrop ? this.handleBackdropClick : null}
       >
         <div
           @click=${(e: Event) => e.stopPropagation()}
@@ -340,7 +348,7 @@ export class OModal extends LitElement {
               @scrollend=${this.handleScrollEnd}
               class="flex-1 min-h-0 overflow-y-auto outline-none ${
                 this.showScrollToTop ? "pb-16" : ""
-              }"
+              } ${this.stableScrollbar ? "[scrollbar-gutter:stable]" : ""}"
             >
               <slot></slot>
             </div>

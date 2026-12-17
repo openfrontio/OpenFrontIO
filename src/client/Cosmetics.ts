@@ -2,6 +2,7 @@ import {
   giftSubscriptionOf,
   isGrantedSubscription,
   paidSubscriptionOf,
+  type NotAvailableCode,
   type StorePlacement,
   subscriptionsOf,
   UserMeResponse,
@@ -45,6 +46,7 @@ import {
   sessionUncertain,
   userAuth,
 } from "./Auth";
+import { trackCheckout, trackCheckoutEnd } from "./CheckoutTracking";
 import { isFirstColourOf } from "./ColourSetOffer";
 import {
   cardItemName,
@@ -54,11 +56,12 @@ import {
   isCardItemType,
   isOfferedCardItem,
 } from "./components/card/CardItems";
+import { cosmeticDisplayName } from "./components/CosmeticPresentation";
 import {
   clearPendingPurchase,
   hasPendingPurchase,
   peekPendingPurchase,
-} from "./components/inventory/PendingEquip";
+} from "./components/inventory/PendingPurchase";
 import { getCachedCosmetics, setCachedCosmetics } from "./CosmeticsCache";
 import { isDesktopShell } from "./DesktopShell";
 import {
@@ -78,6 +81,7 @@ import {
   startPurchase,
 } from "./Payments";
 import { currentPrice } from "./SalePrice";
+import { noteServerDate, serverNow } from "./ServerClock";
 import { storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
 import {
@@ -167,20 +171,7 @@ export interface InsufficientCurrency {
 /** Outcome of a purchase: unaffordable details, or void on success/redirect. */
 export type PurchaseResult = InsufficientCurrency | void;
 
-let purchaseReloadStarted = false;
-
-/**
- * True once a purchase has started reloading the page. `purchaseCosmetic`
- * calls `location.reload()` and then returns, so the caller runs again
- * before the page unloads: this is how it tells that apart from a purchase
- * that ended without a reload (failed, cancelled, or not enough currency).
- */
-export function purchaseReloading(): boolean {
-  return purchaseReloadStarted;
-}
-
 function reloadAfterPurchase(): void {
-  purchaseReloadStarted = true;
   window.location.reload();
 }
 
@@ -251,6 +242,17 @@ export function handlePurchaseReturn(
   actions: PurchaseReturnActions,
 ): void {
   const status = classifyPurchaseReturn(params.get("status"));
+  // A checkout that left for the rail's page ends here, in this page's
+  // session. The in-page card form's own reload (resume) ended on its page.
+  if (params.get("resume") !== "1") {
+    trackCheckoutEnd(
+      status === "success"
+        ? "paid"
+        : status === "failed"
+          ? "cancelled"
+          : undefined,
+    );
+  }
 
   if (status === "failed") {
     actions.alertAndStrip(translateText("store.purchase_failed"));
@@ -324,7 +326,7 @@ export function handlePurchaseReturn(
 /**
  * After a Plutonium top-up that started from the end screen ("Get
  * Plutonium"), open the Store on the item the player was buying, ready to
- * buy. True when it did. The record (PendingEquip.ts) is this player's and
+ * buy. True when it did. The record (PendingPurchase.ts) is this player's and
  * fresh, or it is dropped; it is dropped too once the item is owned.
  */
 export async function resumePendingPurchase({
@@ -928,6 +930,7 @@ export async function purchaseCosmeticInPlace(
       placement,
       { expectedAmount: shownAmount ?? price, platform: storePlatform() },
       stillSignedInAs,
+      resolved.key,
     );
   } catch (error) {
     console.error("End-screen purchase failed", error);
@@ -939,6 +942,12 @@ export async function purchaseCosmeticInPlace(
   // reload announces the catalogue now, so the end screen re-prices.
   if (!result.ok && result.code === "price_changed") {
     await priceChanged();
+    return { kind: "handled" };
+  }
+  // Left the store (or not in it yet): nothing charged. Said without the
+  // Store's "see what's new" line, as this isn't the Store.
+  if (!result.ok && result.code === "not_available") {
+    await notAvailable(result.refusal, cosmeticDisplayName(resolved));
     return { kind: "handled" };
   }
   if (!result.ok && result.code === "insufficient_balance") {
@@ -1111,7 +1120,14 @@ export async function purchaseCosmetic(
         return;
       }
 
+      const endCheckout = trackCheckout({
+        item: `subscription:${sub.name}`,
+        placement,
+        currency: "cash",
+        provider: "stripe",
+      });
       const result = await changeSubscriptionTier(sub.name);
+      endCheckout(result === true ? "paid" : "failed");
       if (result === "rate_limited") {
         await showInGameAlert(translateText("store.change_tier_rate_limited"));
         return;
@@ -1146,7 +1162,10 @@ export async function purchaseCosmetic(
       // In the Android app a currency pack is a Play product instead.
       const outcome =
         isPack && paymentsProvider() === "google"
-          ? await startPlayPurchase((c as Pack).googleProductId)
+          ? await startPlayPurchase((c as Pack).googleProductId, {
+              item: `pack:${c.name}`,
+              placement,
+            })
           : await startPurchase(
               isPack
                 ? { kind: "currency_pack", packName: c.name, placement }
@@ -1261,6 +1280,7 @@ export async function purchaseCosmetic(
     placement,
     { expectedAmount: shownPrice, platform: storePlatform() },
     () => currentPublicId() === boughtAs,
+    resolved.key,
   );
   if (!result.ok) {
     switch (result.code) {
@@ -1271,6 +1291,13 @@ export async function purchaseCosmetic(
         return;
       case "price_changed":
         await priceChanged();
+        return;
+      case "not_available":
+        await notAvailable(
+          result.refusal,
+          cosmeticDisplayName(resolved),
+          placement,
+        );
         return;
       case "insufficient_balance": {
         // The balance moved since the pre-check: re-read it for the shortfall,
@@ -1416,6 +1443,49 @@ async function priceChanged(): Promise<void> {
 }
 
 /**
+ * The message for a purchase refused as not available (409 not_available),
+ * naming the item. Nothing was charged. In the Store (a tab, Today or the
+ * flash sale) a rotated-out item adds a pointer to what's new this week.
+ * An unknown code is told as "has left the store".
+ */
+export function notAvailableMessage(
+  code: NotAvailableCode,
+  name: string,
+  placement?: StorePlacement,
+): string {
+  if (code === "not_yet_available") {
+    return translateText("store.not_yet_available", { name });
+  }
+  if (code !== "rotated_out") {
+    return translateText("store.left_store", { name });
+  }
+  const message = translateText("store.rotated_out", { name });
+  const inStore =
+    placement?.kind === "tab" ||
+    placement?.kind === "featured" ||
+    placement?.kind === "flash";
+  return inStore
+    ? `${message} ${translateText("store.rotated_out_see_new")}`
+    : message;
+}
+
+/**
+ * The server refused an item that can't be bought right now (409
+ * not_available): nothing was charged. As for price_changed, the catalog is
+ * refetched (it starts before the alert, and COSMETICS_CHANGED redraws the
+ * Store and the banner without the item), and the player is told why.
+ */
+async function notAvailable(
+  code: NotAvailableCode,
+  name: string,
+  placement?: StorePlacement,
+): Promise<void> {
+  const reload = reloadCosmetics();
+  await showInGameAlert(notAvailableMessage(code, name, placement));
+  await reload;
+}
+
+/**
  * The success alert. The server prices off its own clock, so a sale that
  * started or ended since the store loaded (or a client clock that is off)
  * can charge something other than the price shown: say what was taken, and
@@ -1512,6 +1582,9 @@ async function purchasePack(
   switch (result.code) {
     case "price_changed":
       await priceChanged();
+      return;
+    case "not_available":
+      await notAvailable(result.refusal, pack.displayName, placement);
       return;
     case "insufficient_balance": {
       // The balance moved since the pre-check: re-read it for the shortfall,
@@ -1615,7 +1688,7 @@ export function resetCatalogGenerationForTest(): void {
  * it is (added in the last 14 days). Judged against the clock, since the
  * catalog is cached and an item can stop being new while the store is open.
  */
-export function isNew(cosmetic: unknown, now: number = Date.now()): boolean {
+export function isNew(cosmetic: unknown, now: number = serverNow()): boolean {
   const until = newUntilMs(cosmetic);
   return until !== null && until > now;
 }
@@ -1638,7 +1711,7 @@ export function newUntilMs(cosmetic: unknown): number | null {
  */
 export function activeSale(
   cosmetic: unknown,
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): { percentOff: number; endsAt: string; kind?: "flash" } | null {
   const priced = cosmetic as {
     promotion?: { percentOff: number; endsAt: string; kind?: "flash" };
@@ -1725,13 +1798,18 @@ export async function fetchCosmetics(): Promise<Cosmetics | null> {
       const cohort = experiments?.catalogCohort ?? null;
       tag.generation = experiments?.generation ?? null;
       tag.cohort = cohort;
+      // `no-cache`: revalidate rather than take the browser's stored copy,
+      // whose Date header is when it was first served, not now (serverNow).
       const response = await fetch(cosmeticsJsonUrl(cohort), {
+        cache: "no-cache",
         signal: AbortSignal.timeout(COSMETICS_FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {
         console.warn(`HTTP error! status: ${response.status}`);
         return null;
       }
+      // The store's availability turns on the server's clock (serverNow).
+      noteServerDate(response);
       const result = CosmeticsSchema.safeParse(await response.json());
       if (!result.success) {
         console.error(`Invalid cosmetics: ${result.error.message}`);
@@ -1794,7 +1872,11 @@ export async function reloadCosmetics(): Promise<Cosmetics | null> {
   return fresh;
 }
 
-function announceCatalog(cosmetics: Cosmetics): void {
+/**
+ * Tells the open Store, the lobby row and the homepage banner about a new
+ * catalog (COSMETICS_CHANGED). The caller checks it is the one in use.
+ */
+export function announceCatalog(cosmetics: Cosmetics): void {
   document.dispatchEvent(
     new CustomEvent<Cosmetics>(COSMETICS_CHANGED, { detail: cosmetics }),
   );
@@ -2392,6 +2474,27 @@ export function resolvedToPlayerPattern(
     patternData: (c as Pattern).pattern,
     colorPalette: resolved.colorPalette ?? undefined,
   };
+}
+
+/**
+ * The name the player's selected-cosmetic setting stores for `resolved`:
+ * `skin:<name>`, `pattern:<name>` or `pattern:<name>:<palette>`. Undefined for
+ * the default pattern and for anything that is not a skin or pattern, which
+ * clears the setting.
+ */
+export function selectedPatternNameFor(
+  resolved: ResolvedCosmetic,
+): string | undefined {
+  if (resolved.type === "skin") {
+    const name = resolved.cosmetic?.name;
+    return name === undefined ? undefined : `skin:${name}`;
+  }
+  const pattern = resolvedToPlayerPattern(resolved);
+  if (pattern === null) return undefined;
+  const palette = pattern.colorPalette?.name;
+  return palette === undefined
+    ? `pattern:${pattern.name}`
+    : `pattern:${pattern.name}:${palette}`;
 }
 
 function pickRandomItem<T>(items: readonly T[], rng: () => number): T | null {

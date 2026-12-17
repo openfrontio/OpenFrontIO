@@ -4,7 +4,7 @@
   "name": "Valdes Peninsula",
   "display_name": "Valdés Peninsula",
   "translation_key": "map.valdespeninsula",
-  "categories": ["south_america", "new"],
+  "categories": ["south_america"],
   "location": { "lat": -42.3, "lon": -64 },
   "description": "Designated a UNESCO World Heritage Site in 1999, the Valdés Peninsula is located in the Province of Chubut on the central coast of Argentine Patagonia. Renowned globally for breeding and feeding populations of whales, elephant seals, sea lions, dolphins, orcas and colonies of Magellanic penguins.",
   "themes": ["south_america"],

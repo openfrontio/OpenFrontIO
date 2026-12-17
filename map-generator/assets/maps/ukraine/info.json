@@ -3,7 +3,7 @@
   "id": "Ukraine",
   "name": "Ukraine",
   "translation_key": "map.ukraine",
-  "categories": ["europe", "countries", "new"],
+  "categories": ["europe", "countries"],
   "location": { "lat": 49, "lon": 31 },
   "themes": ["ukraine"],
   "author": "n1cksyy",
