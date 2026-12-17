@@ -7,15 +7,64 @@ export const INTENTIONAL_EXIT_STORAGE_KEY =
   "openfront:live-snapshot-intentional-exit";
 const GAME_PATH_REGEX = /^(?:\/v\/[^/]+)?\/(?:w\d+\/)?game\/([^/]+)/;
 
+const LIVE_GAME_LOCK_PREFIX = "openfront-live-game:";
+
 let activeLiveGameID: GameID | null = null;
+let heldLiveGameLockID: GameID | null = null;
+let releaseLiveGameLock: (() => void) | null = null;
 
 /**
  * Tracks the currently running multiplayer game ID independently of the
  * visible URL so intentional exits still record the game ID when streamer mode
- * replaces the URL with `/streamer-mode`.
+ * replaces the URL with `/streamer-mode`, and holds a Web Lock so other tabs
+ * do not prompt to rejoin a game that is still running here.
  */
 export function setActiveLiveGameID(gameID: GameID | null): void {
   activeLiveGameID = gameID;
+  heldLiveGameLockID = gameID;
+  releaseLiveGameLock?.();
+  releaseLiveGameLock = null;
+  if (
+    gameID !== null &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.locks?.request === "function"
+  ) {
+    void navigator.locks
+      .request(`${LIVE_GAME_LOCK_PREFIX}${gameID}`, () => {
+        if (heldLiveGameLockID !== gameID) {
+          return;
+        }
+        return new Promise<void>((resolve) => {
+          releaseLiveGameLock = resolve;
+        });
+      })
+      .catch(() => {
+        // Ignore lock errors in restricted environments.
+      });
+  }
+}
+
+export async function isLiveGameActiveInAnotherTab(
+  gameID: GameID,
+): Promise<boolean> {
+  if (activeLiveGameID === gameID) {
+    return true;
+  }
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.locks?.request !== "function"
+  ) {
+    return false;
+  }
+  try {
+    return await navigator.locks.request(
+      `${LIVE_GAME_LOCK_PREFIX}${gameID}`,
+      { ifAvailable: true },
+      (lock) => lock === null,
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function getActiveLiveGameID(): GameID | null {
@@ -103,6 +152,7 @@ export interface LiveSnapshotRejoinDeps {
   rejoinGame: (gameID: GameID) => void;
   peekIntentionalExit?: () => GameID | null;
   clearIntentionalExit?: (gameID: GameID) => void;
+  isGameActiveInOtherTab?: (gameID: GameID) => Promise<boolean>;
   timeoutMs?: number;
 }
 
@@ -174,6 +224,10 @@ export async function checkAndPromptLiveSnapshotRejoin(
   for (const candidate of candidates) {
     if (!deps.canPrompt()) {
       return "skipped";
+    }
+
+    if (await deps.isGameActiveInOtherTab?.(candidate.gameID)) {
+      continue;
     }
 
     const controller = new AbortController();

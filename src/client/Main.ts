@@ -119,6 +119,7 @@ import {
   clearIntentionalGameExit,
   fetchGameExists,
   getActiveLiveGameID,
+  isLiveGameActiveInAnotherTab,
   peekIntentionalGameExit,
   recordIntentionalGameExit,
 } from "./LiveSnapshotRejoinPrompt";
@@ -2037,6 +2038,7 @@ class Client {
       canPrompt,
       peekIntentionalExit: peekIntentionalGameExit,
       clearIntentionalExit: clearIntentionalGameExit,
+      isGameActiveInOtherTab: isLiveGameActiveInAnotherTab,
       ensureServerList,
       listRejoinableMeta: (commit) =>
         liveSnapshotStore.listRejoinableMeta(commit),

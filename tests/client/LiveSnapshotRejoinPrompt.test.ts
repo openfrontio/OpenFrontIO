@@ -209,4 +209,16 @@ describe("checkAndPromptLiveSnapshotRejoin", () => {
     expect(inside).toBe(true);
     expect(isBootDialogOpen()).toBe(false);
   });
+
+  it("skips prompting without deleting when the game is active in another tab", async () => {
+    const deps = makeDeps({
+      listRejoinableMeta: vi.fn(async () => [CAND_NEW]),
+      isGameActiveInOtherTab: vi.fn(async () => true),
+    });
+
+    expect(await checkAndPromptLiveSnapshotRejoin(deps)).toBe("none");
+    expect(deps.checkGameExists).not.toHaveBeenCalled();
+    expect(deps.deleted).toEqual([]);
+    expect(deps.prompted).toEqual([]);
+  });
 });

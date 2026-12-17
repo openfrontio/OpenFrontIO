@@ -320,8 +320,7 @@ export class LiveSnapshotStore {
       const stale: StoredLiveSnapshotMeta[] = [];
       for (const entry of allMeta) {
         const expired = now - entry.savedAt > LIVE_SNAPSHOT_TTL_MS;
-        const commitMismatch = entry.gitCommit !== expectedGitCommit;
-        if (expired || commitMismatch || entry.tick <= 0) {
+        if (expired || entry.tick <= 0) {
           stale.push(entry);
           continue;
         }

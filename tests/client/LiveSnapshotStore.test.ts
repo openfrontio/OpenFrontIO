@@ -248,10 +248,13 @@ describe("LiveSnapshotStore", () => {
 
     const listed = await store.listRejoinableMeta("commit_a");
     expect(getSnapshotBlobGetAllCalls()).toBe(0);
-    expect(listed.map((m) => m.gameID)).toEqual(["game_alive_1"]);
+    expect(listed.map((m) => m.gameID)).toEqual([
+      "game_alive_1",
+      "game_old_commit",
+    ]);
 
-    // Commit-mismatched entry was pruned.
-    expect(await store.load("game_old_commit", "commit_old")).toBeNull();
+    // Different-commit snapshot is preserved for games still running on another build.
+    expect((await store.load("game_old_commit", "commit_old"))?.tick).toBe(300);
     // Dead player's snapshot blob is still preserved for manual /game/<id> reload.
     expect((await store.load("game_dead", "commit_a"))?.tick).toBe(500);
   });
