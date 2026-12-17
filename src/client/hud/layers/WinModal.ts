@@ -367,6 +367,8 @@ export class WinModal extends LitElement implements Controller {
   private prestigeReasonFor: string | null = null;
   // Asked at most once per game.
   private feedbackChecked = false;
+  // The "make your own" row is let in (see xpRevealDone): once per game.
+  private ctaReleased = false;
   // The provisional figure shown at death (or, for a player still in the
   // game, at its end), if any: the server's figure is compared with it.
   private provisionalXp: ProvisionalXp | null = null;
@@ -464,7 +466,9 @@ export class WinModal extends LitElement implements Controller {
               .onScreen=${this.isVisible}
               @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) => {
                 this.xpSettled = e.detail;
-                void this.offerFeedbackPoll();
+                // A provisional figure settles too, but the game may still be
+                // on: the poll waits for the server's result.
+                if (e.detail.kind === "result") void this.offerFeedbackPoll();
               }}
               .gameType=${this.game?.config().gameConfig().gameType ?? null}
               @xp-legend=${this.onXpLegend}
@@ -914,11 +918,17 @@ export class WinModal extends LitElement implements Controller {
   // The XP reveal has played out, or there is none to wait for: the states
   // that never reveal anything never report back.
   private xpRevealDone(): boolean {
+    // Once released it stays: the figure is replaced by the server's (a new
+    // object that settles a moment later), and the button mustn't be torn
+    // down and counted again for it.
+    if (this.ctaReleased) return true;
     const kind = this.xpView.kind;
-    if (kind === "hidden" || kind === "signed_out" || kind === "awaiting_end") {
-      return true;
-    }
-    return this.xpSettled === this.xpView;
+    this.ctaReleased =
+      kind === "hidden" ||
+      kind === "signed_out" ||
+      kind === "awaiting_end" ||
+      this.xpSettled === this.xpView;
+    return this.ctaReleased;
   }
 
   innerHtml() {

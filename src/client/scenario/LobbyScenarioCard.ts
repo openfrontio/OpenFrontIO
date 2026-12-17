@@ -151,7 +151,7 @@ export class LobbyScenarioCard extends LitElement {
               @error=${() => (this.brokenThumb = true)}
             />`
       }
-      <div class="flex-1 basis-40 min-w-0 flex flex-col gap-1">
+      <div class="flex-1 basis-32 min-w-0 flex flex-col gap-1">
         <div
           class="text-[11px] font-bold uppercase tracking-wider text-blue-300/80"
         >
@@ -181,7 +181,7 @@ export class LobbyScenarioCard extends LitElement {
       <!-- Remove on top, the button under it, in the order they read: beside
            the name, or on a row of their own where there is no room. -->
       <div
-        class="ml-auto flex flex-col items-end gap-2 self-stretch max-sm:w-full"
+        class="ml-auto flex flex-col items-end gap-2 self-stretch max-sm:w-full max-sm:flex-row max-sm:items-center max-sm:justify-end [&:not(:has(button,[data-cta-trigger]))]:hidden"
       >
         ${
           this.onClear === undefined
@@ -196,7 +196,7 @@ export class LobbyScenarioCard extends LitElement {
               </button>`
         }
         <make-your-own-cta
-          class="mt-auto"
+          class="mt-auto [&:not(:has([data-cta-trigger]))]:hidden"
           .placement=${this.map ? "lobby_map" : "lobby_scenario"}
           .kind=${this.map ? "map" : "scenario"}
           .scenarioId=${scenario.id}

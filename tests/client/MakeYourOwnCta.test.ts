@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gamePortal } from "../../src/client/GamePortal";
 import "../../src/client/scenario/MakeYourOwnCta";
 import type { MakeYourOwnCta } from "../../src/client/scenario/MakeYourOwnCta";
@@ -48,7 +48,19 @@ async function mount(author: string | null | undefined = "VoltMaker") {
   return el;
 }
 
+// jsdom has no Popover API: say it does, as the browsers do.
+beforeEach(() => {
+  Object.assign(HTMLElement.prototype, {
+    showPopover: vi.fn(),
+    hidePopover: vi.fn(),
+  });
+});
+
 afterEach(() => {
+  delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+  delete (HTMLElement.prototype as { hidePopover?: unknown }).hidePopover;
+  delete (window as { showPage?: unknown }).showPage;
+  delete (window as { matchMedia?: unknown }).matchMedia;
   document.body.innerHTML = "";
   track.mockClear();
   confirm.mockReset();
@@ -153,7 +165,6 @@ describe("<make-your-own-cta>", () => {
       expect(show).toHaveBeenCalledWith("page-scenario-editor"),
     );
     expect(events()).toContain("editor_cta_click");
-    delete (window as unknown as { showPage?: unknown }).showPage;
   });
 
   it("keeps a clicked web_access card open until the next click", async () => {
@@ -198,6 +209,22 @@ describe("<make-your-own-cta>", () => {
     link.dispatchEvent(second);
     expect(second.defaultPrevented).toBe(false);
     expect(events()).toContain("editor_cta_click");
-    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it("offers nothing that only a card could say where there is no Popover API", async () => {
+    delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+    const el = await mountWithAccess(false);
+    expect(el.querySelector("[data-cta-trigger]")).toBeNull();
+  });
+
+  it("follows the link on the first tap where there is no Popover API", async () => {
+    delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("hover: none"),
+    })) as typeof window.matchMedia;
+    const el = await mount();
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    el.querySelector("a[data-cta-trigger]")!.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
   });
 });

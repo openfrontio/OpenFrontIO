@@ -77,6 +77,8 @@ export class MakeYourOwnCta extends LitElement {
   @state() private open = false;
   @state() private below = false;
   @state() private caretX = 0;
+  // The caret waits for the card to be placed: until then it has no side.
+  @state() private placed = false;
 
   @query("[data-cta-trigger]") private trigger!: HTMLElement | null;
   @query("[data-cta-card]") private card!: HTMLElement | null;
@@ -128,7 +130,10 @@ export class MakeYourOwnCta extends LitElement {
   };
 
   private variant(): CtaVariant {
-    return currentCtaVariant(this.userMe, this.settings);
+    const variant = currentCtaVariant(this.userMe, this.settings);
+    // Its only action is opening the card: with no popover there is nothing
+    // to offer.
+    return variant === "web_access" && !this.popoverOk ? "hidden" : variant;
   }
 
   private get hoverless(): boolean {
@@ -144,6 +149,8 @@ export class MakeYourOwnCta extends LitElement {
   }
 
   willUpdate(changed: Map<string, unknown>) {
+    // It went away while open (a setting, a sign-out): let go of the page.
+    if (this.open && this.variant() === "hidden") this.setOpen(false);
     // Asked once per scenario, not on every render.
     if (
       changed.has("scenarioId") &&
@@ -172,8 +179,11 @@ export class MakeYourOwnCta extends LitElement {
     this.clearTimer();
     if (!open) {
       this.pinned = false;
+      this.placed = false;
       cancelAnimationFrame(this.raf);
     }
+    // Without the Popover API there is no card to open.
+    if (open && !this.popoverOk) return;
     if (this.open === open) return;
     this.open = open;
     if (open) {
@@ -227,7 +237,7 @@ export class MakeYourOwnCta extends LitElement {
 
   private syncCard(changed: Map<string, unknown>) {
     const card = this.card;
-    if (card === null) return;
+    if (card === null || !this.popoverOk) return;
     if (this.anchored)
       this.trigger?.style.setProperty("anchor-name", this.anchorName);
     let shown = false;
@@ -274,7 +284,9 @@ export class MakeYourOwnCta extends LitElement {
     const top = below ? t.bottom + GAP_PX : t.top - c.height - GAP_PX;
     card.style.left = `${left / zoom}px`;
     card.style.top = `${top / zoom}px`;
-    this.setSide(below, (t.left + t.width / 2 - left) / zoom, c.width / zoom);
+    // After this update: set during it, Lit would warn of a change in update.
+    const caretX = (t.left + t.width / 2 - left) / zoom;
+    queueMicrotask(() => this.setSide(below, caretX, c.width / zoom));
   }
 
   // The scale an ancestor's CSS zoom puts on the card. Safari before 26.4 has
@@ -294,6 +306,7 @@ export class MakeYourOwnCta extends LitElement {
     );
     if (below !== this.below) this.below = below;
     if (x !== this.caretX) this.caretX = x;
+    if (this.open) this.placed = true;
   }
 
   private placeAnchored(card: HTMLElement, trigger: HTMLElement, zoom: number) {
@@ -326,7 +339,7 @@ export class MakeYourOwnCta extends LitElement {
   private onTriggerClick = (e: Event) => {
     // On touch there is no hover: the first tap opens the card, the next
     // follows the link.
-    if (this.hoverless && !this.open) {
+    if (this.hoverless && this.popoverOk && !this.open) {
       e.preventDefault();
       this.setOpen(true);
       return;
@@ -402,7 +415,7 @@ export class MakeYourOwnCta extends LitElement {
 
   private cardClass(variant: CtaVariant): string {
     const base =
-      "m-0 inset-auto fixed w-max max-w-72 overflow-visible p-3 text-xs leading-snug text-white/70 animate-hud-rise motion-reduce:animate-none shadow-[var(--shadow-hud-modal)]";
+      "m-0 inset-auto fixed outline-none w-max max-w-72 overflow-visible p-3 text-xs leading-snug text-white/70 animate-hud-rise motion-reduce:animate-none shadow-[var(--shadow-hud-modal)]";
     const steam = variant === "deluxe_store" || variant === "game_store";
     return steam
       ? `${base} rounded-lg border-t border-l border-[#424c5c] border-r border-b border-r-[#1b2029] border-b-[#1b2029] bg-[linear-gradient(130deg,#3b4351,#282e39)]`
@@ -435,7 +448,7 @@ export class MakeYourOwnCta extends LitElement {
           ? "border-t border-l -top-[6px]"
           : "border-b border-r -bottom-[6px]"
       }"
-      style="left:${this.caretX - 5}px"
+      style="left:${this.caretX - 5}px;${this.placed ? "" : "visibility:hidden"}"
     ></span>`;
   }
 
@@ -529,6 +542,7 @@ export class MakeYourOwnCta extends LitElement {
       <div
         id=${this.cardId}
         popover="manual"
+        tabindex="-1"
         ?hidden=${!this.popoverOk}
         role=${storeLink && this.hoverless ? nothing : "tooltip"}
         data-cta-card
