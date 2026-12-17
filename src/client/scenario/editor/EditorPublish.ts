@@ -13,6 +13,7 @@ import { fallbackPlayerName } from "../../PlayerName";
 import type { UsernameInput } from "../../UsernameInput";
 import { UserSettings } from "../../UserSettings";
 import { returnFromGameTo, translateText } from "../../Utils";
+import { publishChecks } from "../PublishChecks";
 import type { BundleKind } from "../ScenarioBundle";
 import { isOwnable } from "../ScenarioDocument";
 import type { ScenarioEditor } from "../ScenarioEditor";
@@ -21,8 +22,6 @@ import { apiErrorText } from "../ScenarioEditorStart";
 import {
   exportScenario,
   isMapName,
-  lacksPlayableNation,
-  mapNationsMatch,
   renderScenarioThumbnail,
 } from "../ScenarioExport";
 import {
@@ -141,6 +140,14 @@ export async function testPlay(
   }
 }
 
+/** What the dialog has the next version playing as. */
+export function publishKinds(ed: ScenarioEditor): BundleKind[] {
+  return [
+    ...(ed.publishScenario ? (["scenario"] as const) : []),
+    ...(ed.publishMap ? (["map"] as const) : []),
+  ];
+}
+
 /**
  * Saves the draft, then exports it and publishes it as the next version.
  * The API numbers versions from 1 and takes only the next one, which the
@@ -159,30 +166,14 @@ export async function publish(ed: ScenarioEditor): Promise<void> {
   // the map as it publishes.
   endStroke(ed);
   ed.select.endTurn();
-  const kinds: BundleKind[] = [
-    ...(ed.publishScenario ? (["scenario"] as const) : []),
-    ...(ed.publishMap ? (["map"] as const) : []),
-  ];
-  if (kinds.length === 0) return;
-  if (ed.publishMap && !isMapName(editor.doc.meta.name)) {
-    void showInGameAlert(translateText("scenario_editor.map_name_invalid"));
-    return;
-  }
-  const unplaced = editor.doc.mapNations.find((n) => n.spawn === null);
-  if (ed.publishMap && unplaced !== undefined) {
-    void showInGameAlert(
-      translateText("scenario_editor.map_nation_no_spawn", {
-        name: unplaced.name,
-      }),
-    );
-    return;
-  }
-  if (kinds.length > 1 && !mapNationsMatch(editor.doc)) {
-    void showInGameAlert(translateText("scenario_editor.map_nations_mismatch"));
-    return;
-  }
-  if (lacksPlayableNation(editor.doc, kinds)) {
-    void showInGameAlert(translateText("scenario_editor.publish_no_playable"));
+  ed.keepDescription();
+  const kinds = publishKinds(ed);
+  // The dialog lists them, with Publish off.
+  if (
+    kinds.length === 0 ||
+    publishChecks(editor.doc, kinds, ed.landless()).some((c) => c.blocks)
+  ) {
+    ed.requestUpdate();
     return;
   }
   ed.publishDialog = false;

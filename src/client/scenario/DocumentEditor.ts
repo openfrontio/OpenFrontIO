@@ -53,6 +53,7 @@ import { type SendCommand, sendTerrain } from "./ScenarioReplay";
 export type Edit =
   /** Renames the scenario. */
   | { type: "set_name"; name: string }
+  | { type: "set_description"; description: string }
   /** At `index` in the nation list, or at its end. */
   | { type: "add_nation"; nation: ScenarioNation; index?: number }
   /** Takes its land, structures, warships and alliances with it. */
@@ -112,11 +113,20 @@ export type Edit =
 
 // As a stored document's.
 const ScenarioNameSchema = z.string().min(1).max(64);
+export const MAX_DESCRIPTION = 1000;
+const DescriptionSchema = z.string().max(MAX_DESCRIPTION);
 
 const SetMapNationSchema = MapNationSchema.partial().extend({
   type: z.literal("set_map_nation"),
   id: z.string(),
 });
+
+const LAND_EDITS: readonly Edit["type"][] = [
+  "add_nation",
+  "remove_nation",
+  "set_owner",
+  "set_terrain",
+];
 
 /** One undo step: the edits that undo a step, in order. */
 type Step = Edit[];
@@ -130,6 +140,8 @@ export class DocumentEditor {
   private openTerrain = false;
   /** Goes up with each edit run, undo and redo included. */
   revision = 0;
+  /** The same, for edits that change the land, who owns it or the nations. */
+  landRevision = 0;
 
   constructor(
     readonly doc: ScenarioDocument,
@@ -225,12 +237,19 @@ export class DocumentEditor {
   /** Applies one edit and returns the edits that undo it, in order. */
   private applyEdit(edit: Edit): Edit[] {
     const doc = this.doc;
+    if (LAND_EDITS.includes(edit.type)) this.landRevision++;
     switch (edit.type) {
       case "set_name": {
         const name = ScenarioNameSchema.parse(edit.name);
         const before = doc.meta.name;
         doc.meta.name = name;
         return [{ type: "set_name", name: before }];
+      }
+      case "set_description": {
+        const description = DescriptionSchema.parse(edit.description);
+        const before = doc.meta.description;
+        doc.meta.description = description;
+        return [{ type: "set_description", description: before }];
       }
       case "add_nation": {
         const nation = ScenarioNationSchema.parse(edit.nation);
