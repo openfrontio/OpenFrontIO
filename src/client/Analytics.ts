@@ -18,6 +18,7 @@ import type {
   ProgressionViewSource,
   XpPanelViewState,
 } from "./ProgressionTracking";
+import type { CtaVariant } from "./scenario/MakeYourOwn";
 import { generateCryptoRandomUUID } from "./Utils";
 
 // Player analytics: every client event goes through one tracker, which sends
@@ -60,7 +61,7 @@ export type AnalyticsEvent =
       // The "Want to make your own?" button (scenario/MakeYourOwnCta).
       event: "editor_cta_impression" | "editor_cta_click";
       placement: "lobby_map" | "lobby_scenario" | "end_screen";
-      variant: string;
+      variant: Exclude<CtaVariant, "hidden">;
     }
   | { event: "shop_tab"; tab: string; sub_tab?: string }
   | { event: "shop_close"; seconds: number; items_seen: number }

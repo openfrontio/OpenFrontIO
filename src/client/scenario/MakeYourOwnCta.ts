@@ -89,6 +89,7 @@ export class MakeYourOwnCta extends LitElement {
   disconnectedCallback() {
     document.removeEventListener("userMeResponse", this.onUserMe);
     window.removeEventListener("keydown", this.onKeyDown, true);
+    document.removeEventListener("pointerdown", this.onOutsideTap, true);
     this.clearTimer();
     super.disconnectedCallback();
   }
@@ -110,7 +111,7 @@ export class MakeYourOwnCta extends LitElement {
     analytics().track({
       event,
       placement: this.placement,
-      variant: this.variant(),
+      variant: this.variant() as Exclude<CtaVariant, "hidden">,
     });
   }
 
@@ -143,8 +144,13 @@ export class MakeYourOwnCta extends LitElement {
     this.clearTimer();
     if (this.open === open) return;
     this.open = open;
-    if (open) window.addEventListener("keydown", this.onKeyDown, true);
-    else window.removeEventListener("keydown", this.onKeyDown, true);
+    if (open) {
+      window.addEventListener("keydown", this.onKeyDown, true);
+      document.addEventListener("pointerdown", this.onOutsideTap, true);
+    } else {
+      window.removeEventListener("keydown", this.onKeyDown, true);
+      document.removeEventListener("pointerdown", this.onOutsideTap, true);
+    }
   }
 
   private clearTimer() {
@@ -161,6 +167,14 @@ export class MakeYourOwnCta extends LitElement {
     );
   }
 
+  // A tap elsewhere closes a card a tap opened (there is no mouse to leave).
+  private onOutsideTap = (e: PointerEvent) => {
+    const target = e.target as Node | null;
+    if (target !== null && this.contains(target)) return;
+    if (this.card?.contains(target)) return;
+    this.setOpen(false);
+  };
+
   // Closing the card comes before closing the modal behind it.
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !this.open) return;
@@ -172,7 +186,13 @@ export class MakeYourOwnCta extends LitElement {
   private syncCard(changed: Map<string, unknown>) {
     const card = this.card;
     if (card === null) return;
-    const shown = card.matches(":popover-open");
+    let shown = false;
+    try {
+      shown = card.matches(":popover-open");
+    } catch {
+      // No popover support (jsdom, an old engine): the card stays closed.
+      return;
+    }
     if (this.open && !shown) {
       card.showPopover?.();
       this.place(card);
@@ -198,6 +218,7 @@ export class MakeYourOwnCta extends LitElement {
     );
     const below = t.top - c.height - GAP_PX < EDGE_PX;
     const top = below ? t.bottom + GAP_PX : t.top - c.height - GAP_PX;
+    card.style.maxWidth = `${(window.innerWidth - 2 * EDGE_PX) / zoom}px`;
     card.style.left = `${left / zoom}px`;
     card.style.top = `${top / zoom}px`;
     const caretX = (t.left + t.width / 2 - left) / zoom;
@@ -207,7 +228,7 @@ export class MakeYourOwnCta extends LitElement {
 
   // --- actions ---
 
-  private onTriggerClick = (e: Event, follows: boolean) => {
+  private onTriggerClick = (e: Event) => {
     // On touch there is no hover: the first tap opens the card, the next
     // follows the link.
     if (this.hoverless && !this.open) {
@@ -215,7 +236,7 @@ export class MakeYourOwnCta extends LitElement {
       this.setOpen(true);
       return;
     }
-    if (follows) this.track("editor_cta_click");
+    this.track("editor_cta_click");
   };
 
   private openEditor = async () => {
@@ -351,7 +372,11 @@ export class MakeYourOwnCta extends LitElement {
         aria-expanded=${this.open}
         aria-controls=${this.cardId}
         class=${STEAM_CTA_BUTTON}
-        @click=${() => this.setOpen(!this.open)}
+        @click=${() => {
+          // Pins it open: a hover already opened it, so a toggle would close it.
+          this.track("editor_cta_click");
+          this.setOpen(true);
+        }}
       >
         ${steamLogo()}${title}
       </button>`;
@@ -368,7 +393,7 @@ export class MakeYourOwnCta extends LitElement {
       data-cta-variant=${variant}
       aria-describedby=${this.cardId}
       class=${STEAM_CTA_BUTTON}
-      @click=${(e: Event) => this.onTriggerClick(e, true)}
+      @click=${(e: Event) => this.onTriggerClick(e)}
     >
       ${steamLogo()}${title}
     </a>`;
@@ -414,7 +439,10 @@ export class MakeYourOwnCta extends LitElement {
                 target="_blank"
                 rel="noopener noreferrer"
                 class="${STEAM_CTA_BUTTON} mt-2 flex w-full"
-                @click=${() => this.track("editor_cta_click")}
+                @click=${() => {
+                  this.track("editor_cta_click");
+                  this.setOpen(false);
+                }}
                 >${steamLogo()}${translateText("make_your_own.view_on_steam")}</a
               >`
             : nothing

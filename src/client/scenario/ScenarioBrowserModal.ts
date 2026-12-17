@@ -10,6 +10,7 @@ import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { steamLogo, STEAM_CTA_BUTTON } from "../components/SteamLogo";
+import { STEAM_DELUXE_APP_ID } from "../components/SteamWishlist";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "../components/ui/ModalHeader";
 import { broadcastFreshUserMe } from "../Cosmetics";
 import {
@@ -68,7 +69,7 @@ import {
 import { mirrorVoteToWorkshop } from "./WorkshopVote";
 
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
-export const SCENARIO_DLC_APP_ID = 5037540;
+export const SCENARIO_DLC_APP_ID = STEAM_DELUXE_APP_ID;
 export const SCENARIO_DLC_URL = `https://store.steampowered.com/app/${SCENARIO_DLC_APP_ID}/`;
 
 /**

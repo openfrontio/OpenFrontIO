@@ -6,7 +6,7 @@ import { translateText } from "../Utils";
 
 const STEAM_APP_ID = "3560670";
 /** The Deluxe edition, which carries the scenario editor. */
-const STEAM_DELUXE_APP_ID = "5037540";
+export const STEAM_DELUXE_APP_ID = 5037540;
 
 /** Nominal size of Steam's store widget, as published in its embed snippet. */
 const WIDGET_WIDTH = 646;
