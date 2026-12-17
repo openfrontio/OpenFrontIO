@@ -198,7 +198,14 @@ export function joinLobby(
   goldRateTracker.resetAll(); // drop samples from a previous in-page game
 
   const transport = new Transport(lobbyConfig, eventBus);
-  if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
+  const trackLiveGameLock =
+    !transport.isLocal && lobbyConfig.gameRecord === undefined;
+  const releaseLiveGameLock = () => {
+    if (trackLiveGameLock) {
+      setActiveLiveGameID(null);
+    }
+  };
+  if (trackLiveGameLock) {
     setActiveLiveGameID(lobbyConfig.gameID);
   }
 
@@ -490,12 +497,8 @@ export function joinLobby(
             return;
           }
           if (!r) {
-            if (
-              !lobbyStopped &&
-              !transport.isLocal &&
-              lobbyConfig.gameRecord === undefined
-            ) {
-              setActiveLiveGameID(null);
+            if (!lobbyStopped) {
+              releaseLiveGameLock();
             }
             return;
           }
@@ -504,9 +507,7 @@ export function joinLobby(
         })
         .catch((e) => {
           if (lobbyStopped) return;
-          if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
-            setActiveLiveGameID(null);
-          }
+          releaseLiveGameLock();
           console.error("error creating client game", e);
 
           currentGameRunner = null;
@@ -575,9 +576,7 @@ export function joinLobby(
         );
       } else if (message.error === CloseReason.HostClosedLobby) {
         lobbyStopped = true;
-        if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
-          setActiveLiveGameID(null);
-        }
+        releaseLiveGameLock();
         if (prestarted) tabAttention.release();
         transport.leaveGame();
         void showInGameAlert(translateText(CloseReason.HostClosedLobby)).then(
@@ -595,9 +594,7 @@ export function joinLobby(
         // Handles HostEndedMatch arriving during the async createClientGame()
         // loading window after "start", before ClientGameRunner.start() replaces onmessage.
         lobbyStopped = true;
-        if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
-          setActiveLiveGameID(null);
-        }
+        releaseLiveGameLock();
         if (prestarted) tabAttention.release();
         transport.leaveGame();
         void showInGameAlert(translateText(CloseReason.HostEndedMatch)).then(
@@ -654,6 +651,7 @@ export function joinLobby(
         // else this tab is simply stale (left open across a deploy), so
         // reload. See docs/MultiServer.md (OPE-471).
         if (isDesktopShell()) {
+          releaseLiveGameLock();
           void showInGameAlert(translateText("update_available.desktop"));
         } else {
           const versioned = versionedPathForMismatchedGame(
@@ -678,6 +676,7 @@ export function joinLobby(
             // lap per click. Nothing this page can fetch is the build it
             // needs (that is what a mismatch on a pinned page MEANS: the
             // version's page is not being served), so say so and stop.
+            releaseLiveGameLock();
             void showInGameAlert(translateText("update_available.message"));
           } else {
             void showInGameAlert(
@@ -688,6 +687,7 @@ export function joinLobby(
           }
         }
       } else {
+        releaseLiveGameLock();
         showErrorModal(
           message.error,
           message.message,
@@ -716,9 +716,7 @@ export function joinLobby(
         // No runner yet to release the flash. Only release if this lobby got
         // as far as asking for one; a handle that never prestarted has none.
         if (prestarted) tabAttention.release();
-        if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
-          setActiveLiveGameID(null);
-        }
+        releaseLiveGameLock();
         transport.leaveGame();
       }
       return true;
