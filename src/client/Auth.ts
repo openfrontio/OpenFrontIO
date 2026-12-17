@@ -669,8 +669,11 @@ export function isOtherSession(sub: string): boolean {
 
 /** The session's subject (the JWT `sub`, as a UUID): null with no token. */
 export function currentSessionSub(): string | null {
-  const jwt = __jwt;
-  if (jwt === null) return null;
+  return __jwt === null ? null : sessionSubOf(__jwt);
+}
+
+/** A token's subject, as a UUID: null when it can't be read. */
+export function sessionSubOf(jwt: string): string | null {
   try {
     const raw = decodeJwt(jwt).sub;
     return raw === undefined ? null : base64urlToUuid(raw);
@@ -1175,7 +1178,7 @@ export function rememberPublicId(persistentId: string, publicId: string): void {
  * in-memory publicId learned from /users/@me during this session, and falling
  * back to localStorage.
  */
-function getCachedPublicId(persistentId: string): string | null {
+export function getCachedPublicId(persistentId: string): string | null {
   if (__inMemoryPublicIdSub === persistentId && __inMemoryPublicId !== null) {
     return __inMemoryPublicId;
   }
