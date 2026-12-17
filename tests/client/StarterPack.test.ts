@@ -7,9 +7,11 @@ import { starterPackView } from "../../src/client/StarterPack";
 vi.mock("../../src/client/Payments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Payments")>()),
   paymentsProvider: vi.fn(() => "stripe"),
+  starterPackRefusedAsUsed: vi.fn(() => false),
 }));
 
-const { paymentsProvider } = await import("../../src/client/Payments");
+const { paymentsProvider, starterPackRefusedAsUsed } =
+  await import("../../src/client/Payments");
 
 const flag = {
   type: "flag",
@@ -77,6 +79,7 @@ function userWith(flares: string[]): UserMeResponse {
 describe("starterPackView", () => {
   beforeEach(() => {
     vi.mocked(paymentsProvider).mockReturnValue("stripe");
+    vi.mocked(starterPackRefusedAsUsed).mockReturnValue(false);
   });
 
   test.each([
@@ -172,6 +175,70 @@ describe("starterPackView", () => {
       null,
     );
     expect(view?.pack.name).toBe("starter_pack");
+  });
+
+  test("an expired pack doesn't hide one still on sale", () => {
+    const expired = {
+      ...pack,
+      name: "expired",
+      availableUntil: new Date(Date.now() - 1000).toISOString(),
+    };
+    expect(
+      starterPackView(catalogue({ expired }), userWith([]), null),
+    ).toBeNull();
+    // Even a blocked one shows, though the expired one would be buyable.
+    const blocked = { ...pack, name: "blocked" };
+    const other = { ...expired, items: [pack.items[1]] };
+    const view = starterPackView(
+      catalogue({ expired: other, blocked }),
+      userWith(["flag:pirate"]),
+      null,
+    );
+    expect(view?.pack.name).toBe("blocked");
+  });
+
+  test("skips a pack whose pattern colours are gone from the catalogue", () => {
+    const pattern = {
+      name: "camo",
+      pattern: "AAAAAA",
+      affiliateCode: null,
+      product: null,
+      priceHard: 100,
+      rarity: "common",
+      colorPalettes: [{ name: "red", isArchived: false }],
+    };
+    const coloured = {
+      ...pack,
+      name: "coloured",
+      items: [{ type: "pattern", name: "camo", colorPalette: "red" }],
+    } as StarterPack;
+    const red = { name: "red", primaryColor: "#f00", secondaryColor: "#000" };
+    const withColours = (colorPalettes: object) =>
+      ({
+        ...catalogue({ coloured, starter_pack: pack }),
+        patterns: { camo: pattern },
+        colorPalettes,
+      }) as unknown as Cosmetics;
+    expect(
+      starterPackView(withColours({ red }), userWith([]), null)?.pack.name,
+    ).toBe("coloured");
+    expect(
+      starterPackView(withColours({}), userWith([]), null)?.pack.name,
+    ).toBe("starter_pack");
+  });
+
+  test("skips a pack checkout said this player has used", () => {
+    vi.mocked(starterPackRefusedAsUsed).mockImplementation(
+      (name) => name === "starter_pack",
+    );
+    const me = userWith([]);
+    expect(starterPackView(catalogue(), me, null)).toBeNull();
+    expect(starterPackRefusedAsUsed).toHaveBeenCalledWith("starter_pack", me);
+    const next = { ...pack, name: "next" };
+    expect(
+      starterPackView(catalogue({ starter_pack: pack, next }), me, null)?.pack
+        .name,
+    ).toBe("next");
   });
 
   test("null in affiliate mode", () => {

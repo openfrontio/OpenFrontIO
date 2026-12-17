@@ -11,6 +11,7 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
   translateText: vi.fn((key: string) => key),
 }));
 
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { PaymentsCheckoutResult } from "../../src/client/Api";
 import {
   createPaymentsCheckout,
@@ -25,6 +26,7 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
   setPurchaseAccountRefresh,
+  starterPackRefusedAsUsed,
   startPurchase,
   STEAM_OVERLAY_TIMEOUT_MS,
   steamMicroTxn,
@@ -867,6 +869,20 @@ describe("startPurchase — error mapping", () => {
       // Our copy of the account is out of date.
       refreshAccount: true,
     });
+  });
+
+  it("remembers a used starter pack for that account only", async () => {
+    const me = (publicId: string) =>
+      ({ player: { publicId } }) as unknown as UserMeResponse;
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: me("buyer") }),
+    );
+    await failWith({ ok: false, code: "starter_pack_item_owned" });
+    expect(starterPackRefusedAsUsed("starter_pack", me("buyer"))).toBe(false);
+    await failWith({ ok: false, code: "starter_pack_used" });
+    expect(starterPackRefusedAsUsed("starter_pack", me("buyer"))).toBe(true);
+    expect(starterPackRefusedAsUsed("another_pack", me("buyer"))).toBe(false);
+    expect(starterPackRefusedAsUsed("starter_pack", me("someone"))).toBe(false);
   });
 
   it("explains a starter pack with an item the player already owns", async () => {

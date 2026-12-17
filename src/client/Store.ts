@@ -21,6 +21,7 @@ import type { LevelBadge } from "@openfront/shared/LevelBadgeWire";
 import type { LitElement, PropertyValues, TemplateResult } from "lit";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import { CATALOG_END_JITTER_MS, CatalogEndRefetch } from "./CatalogEndRefetch";
 import { BaseModal } from "./components/BaseModal";
 import { isCardItemType } from "./components/card/CardItems";
@@ -946,8 +947,7 @@ export class StoreModal extends BaseModal {
 
   /**
    * The starter pack to show, or null. Resolves the whole catalog, so a
-   * render calls it once. An owned one, or one whose window has closed, has
-   * nothing to show.
+   * render calls it once. An owned one has nothing to show.
    */
   private starterPack(): StarterPackView | null {
     const view = starterPackView(
@@ -955,11 +955,7 @@ export class StoreModal extends BaseModal {
       this.userMeResponse,
       this.affiliateCode,
     );
-    return view !== null &&
-      view.state !== "owned" &&
-      availableAt(view.pack, serverNow())
-      ? view
-      : null;
+    return view?.state === "owned" ? null : view;
   }
 
   /** The starter pack for Featured, which shows it only while it can be bought. */
@@ -2005,7 +2001,9 @@ export class StoreModal extends BaseModal {
         : this.userMeResponse.player.username;
     // Without an account name, the one the player typed on the homepage.
     const typed = document.querySelector<UsernameInput>("username-input");
-    return html`<starter-pack-card
+    // Keyed by pack: if another one takes its place, an open card form closes
+    // with the old card instead of going on to charge for the new pack.
+    const card = html`<starter-pack-card
       data-store-product
       data-cosmetic-key=${view.resolved.key}
       data-featured-section=${featured ? "starter" : nothing}
@@ -2032,6 +2030,7 @@ export class StoreModal extends BaseModal {
           : this.renderPurchaseAction(view.resolved, false)
       }
     ></starter-pack-card>`;
+    return html`${keyed(view.resolved.key, card)}`;
   }
 
   /** The Featured tab: loading, error, empty, or its sections in order. */
@@ -3153,7 +3152,8 @@ export class StoreModal extends BaseModal {
 
   /**
    * The refetch's "done" test: no ended season, no purchasable item past its
-   * availableUntil, and no nextChangeAt passed in the catalog in hand.
+   * availableUntil (a starter pack included), and no nextChangeAt passed in
+   * the catalog in hand.
    */
   private catalogUpToDate(): boolean {
     const cosmetics = this.cosmetics;
@@ -3164,6 +3164,14 @@ export class StoreModal extends BaseModal {
     if (
       this.listedPurchasables().some(
         (resolved) => !availableAt(resolved.cosmetic, now),
+      )
+    ) {
+      return false;
+    }
+    if (
+      this.affiliateCode === null &&
+      Object.values(cosmetics.starterPacks ?? {}).some(
+        (pack) => !availableAt(pack, now),
       )
     ) {
       return false;

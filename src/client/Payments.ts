@@ -23,6 +23,7 @@ import {
   isDesktopShell,
   type PlayBilling,
 } from "./DesktopShell";
+import { lastUserMeResponse } from "./UserMeBroadcast";
 import { showToast, translateText } from "./Utils";
 
 export type { PaymentsProvider };
@@ -405,8 +406,31 @@ function error(message: string, refetchCatalog = false): PurchaseError {
   return { outcome: "error", message, refetchCatalog };
 }
 
+/**
+ * Starter packs checkout refused as already used, per account, for this page's
+ * life. The account doesn't say so itself: after a refund the player owns none
+ * of the items, yet can't buy the pack again.
+ */
+const usedStarterPacks = new Set<string>();
+
+function usedStarterPackKey(
+  packName: string,
+  userMe: UserMeResponse | false,
+): string {
+  return `${userMe === false ? "" : userMe.player.publicId}:${packName}`;
+}
+
+/** Whether checkout has told this player they already used this starter pack. */
+export function starterPackRefusedAsUsed(
+  packName: string,
+  userMe: UserMeResponse | false,
+): boolean {
+  return usedStarterPacks.has(usedStarterPackKey(packName, userMe));
+}
+
 function checkoutError(
   result: Extract<PaymentsCheckoutResult, { ok: false }>,
+  request: PurchaseRequest,
 ): PurchaseError {
   switch (result.code) {
     case "listing_stale":
@@ -453,6 +477,14 @@ function checkoutError(
     // charged. The pack was still on sale here, so the player got it, or one
     // of its items, somewhere this page hasn't heard about.
     case "starter_pack_used":
+      if (request.kind === "currency_pack") {
+        usedStarterPacks.add(
+          usedStarterPackKey(
+            request.packName,
+            lastUserMeResponse()?.response ?? false,
+          ),
+        );
+      }
       return {
         ...error(translateText("store.starter_pack_used")),
         refreshAccount: true,
@@ -575,7 +607,7 @@ async function runPurchase(
     ...request,
     ...(withoutOverlay ? { handoffs: ["redirect"] } : {}),
   } as PaymentsCheckoutRequest);
-  if (!result.ok) return checkoutError(result);
+  if (!result.ok) return checkoutError(result, request);
 
   const { handoff, redirectUrl, orderId } = result.data;
 
@@ -996,7 +1028,9 @@ export async function createInlinePaymentIntent(
     handoffs: ["redirect", "client_secret"],
     ...request,
   } as PaymentsCheckoutRequest);
-  if (!result.ok) return { kind: "error", error: checkoutError(result) };
+  if (!result.ok) {
+    return { kind: "error", error: checkoutError(result, request) };
+  }
 
   const { handoff, redirectUrl, clientSecret } = result.data;
   if (handoff === "client_secret") {

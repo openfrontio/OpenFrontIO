@@ -1199,6 +1199,42 @@ describe("store Featured tab", () => {
       expect(modal.querySelector(STARTER)).toBeNull();
     });
 
+    it("refetches the catalogue when only a starter pack's window closes", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const until = new Date(Date.now() + 60_000).toISOString();
+      const modal = await openWith(
+        false,
+        { tab: "packs" },
+        starterCatalog([], { ...starterPack, availableUntil: until }),
+      );
+      const upToDate = () =>
+        (modal as unknown as { catalogUpToDate(): boolean }).catalogUpToDate();
+      expect(upToDate()).toBe(true);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(upToDate()).toBe(false);
+    });
+
+    it("another pack taking its place gets a new card, so an open card form closes", async () => {
+      const modal = await openWith(userWith([]), { tab: "packs" });
+      const first = modal.querySelector(STARTER);
+      modal.requestUpdate();
+      await settle(modal);
+      expect(modal.querySelector(STARTER)).toBe(first);
+
+      const next = { ...starterPack, name: "next_pack" };
+      const cosmetics = {
+        ...starterCatalog(),
+        starterPacks: { next_pack: next },
+      } as unknown as Cosmetics;
+      (modal as unknown as { cosmetics: Cosmetics }).cosmetics = cosmetics;
+      modal.requestUpdate();
+      await settle(modal);
+      const second = modal.querySelector(STARTER);
+      expect(second?.getAttribute("data-cosmetic-key")).toBe("pack:next_pack");
+      expect(second).not.toBe(first);
+      expect(first!.isConnected).toBe(false);
+    });
+
     it("signed out, the card has the name typed on the homepage", async () => {
       const input = document.createElement("div");
       vi.spyOn(document, "querySelector").mockImplementation((selector) =>
