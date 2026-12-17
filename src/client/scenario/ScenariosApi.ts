@@ -558,6 +558,7 @@ export async function createScenarioDraft(
 export async function renameScenarioDraft(
   scenario: MyScenario,
   name: string,
+  save: typeof saveScenarioDocument = saveScenarioDocument,
 ): Promise<OwnScenario | ScenarioApiError> {
   const loaded = await loadScenarioDocument(scenario.id);
   if (typeof loaded === "string") return loaded;
@@ -569,7 +570,7 @@ export async function renameScenarioDraft(
       meta: { ...blank.meta, description: scenario.description },
     };
     const doc = { ...base, meta: { ...base.meta, name } };
-    const saved = await saveScenarioDocument(scenario.id, doc);
+    const saved = await save(scenario.id, doc);
     // The editor opens it with that document, unless it took it meanwhile:
     // under the new name too.
     if (
@@ -581,7 +582,7 @@ export async function renameScenarioDraft(
     }
     return saved;
   }
-  return saveScenarioDocument(scenario.id, {
+  return save(scenario.id, {
     ...loaded,
     meta: { ...loaded.meta, name },
   });
@@ -755,8 +756,6 @@ export class ScenarioSaver {
   private dirty = false;
   /** Why the last save failed, until another starts. */
   error: ScenarioApiError | null = null;
-  /** When the API has the last save that landed as made. */
-  savedAt: string | null = null;
 
   constructor(
     private readonly id: string,
@@ -794,11 +793,7 @@ export class ScenarioSaver {
     this.dirty = false;
     this.error = null;
     const run = this.save(this.id, doc).then(
-      (r) => {
-        if (typeof r === "string") return r;
-        this.savedAt = r.documentUpdatedAt;
-        return null;
-      },
+      (r) => (typeof r === "string" ? r : null),
       (err: unknown): ScenarioApiError => {
         console.error("scenario editor: saving the draft failed:", err);
         return "request_failed";

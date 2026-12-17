@@ -6,7 +6,13 @@
  */
 
 import { thumbnailPixels } from "@openfront/engine-lib/mapgen/Thumbnail";
+import { currentPublicId } from "../Auth";
 import type { ScenarioDocument } from "./ScenarioDocument";
+import {
+  type OwnScenario,
+  saveScenarioDocument,
+  type ScenarioApiError,
+} from "./ScenariosApi";
 
 /** The picture's longer side, in px. */
 const LONG_SIDE = 400;
@@ -82,41 +88,56 @@ async function withStore(
   }
 }
 
-/** Keeps the draft's picture as the document was saved at `savedAt`. */
-export async function saveDraftThumbnail(
-  id: string,
-  doc: ScenarioDocument,
-  savedAt: string,
-): Promise<void> {
+/** Pictures are kept by account: more than one may use this browser. */
+const keyOf = (account: string, id: string) => `${account}:${id}`;
+
+async function keep(account: string, id: string, kept: Kept): Promise<void> {
   try {
-    await keep(id, { picture: draw(doc), savedAt });
+    await withStore("readwrite", (s) => s.put(kept, keyOf(account, id)));
   } catch (e) {
     console.warn("scenario editor: keeping the draft's picture failed:", e);
   }
 }
 
-const keep = (id: string, kept: Kept) =>
-  withStore("readwrite", (s) => s.put(kept, id));
-
-/** A save at `savedAt` left the map as it was (a rename): so does its picture. */
-export async function keepDraftThumbnail(
-  id: string,
-  picture: string,
-  savedAt: string,
-): Promise<void> {
+function tryDraw(doc: ScenarioDocument): string | null {
   try {
-    await keep(id, { picture, savedAt });
+    return draw(doc);
   } catch (e) {
-    console.warn("scenario editor: keeping the draft's picture failed:", e);
+    console.warn("scenario editor: drawing the draft's picture failed:", e);
+    return null;
   }
 }
 
 /**
- * The pictures kept for the account's drafts, as image URLs by id. One of a
- * draft saved since from somewhere else is left out, and any of a draft not
- * among these (deleted or published elsewhere) is removed.
+ * saveScenarioDocument, keeping the draft's picture once it lands. The
+ * picture is drawn on the call, as the document is serialised, so it shows
+ * just what was saved whatever is edited meanwhile.
+ */
+export async function saveDraftWithThumbnail(
+  id: string,
+  doc: ScenarioDocument,
+): Promise<OwnScenario | ScenarioApiError> {
+  const account = currentPublicId();
+  const picture = account === null ? null : tryDraw(doc);
+  const saved = await saveScenarioDocument(id, doc);
+  if (
+    account !== null &&
+    picture !== null &&
+    typeof saved !== "string" &&
+    saved.documentUpdatedAt !== null
+  ) {
+    void keep(account, id, { picture, savedAt: saved.documentUpdatedAt });
+  }
+  return saved;
+}
+
+/**
+ * The pictures kept for `account`'s drafts, as image URLs by id. One of a
+ * draft saved since from somewhere else is left out, and any of the account's
+ * not among these (deleted or published elsewhere) is removed.
  */
 export async function loadDraftThumbnails(
+  account: string,
   drafts: readonly { id: string; documentUpdatedAt: string | null }[],
 ): Promise<Map<string, string>> {
   const found = new Map<string, string>();
@@ -127,7 +148,13 @@ export async function loadDraftThumbnails(
       walk.onsuccess = () => {
         const cursor = walk.result;
         if (cursor === null) return;
-        const id = String(cursor.key);
+        const key = String(cursor.key);
+        const prefix = keyOf(account, "");
+        if (!key.startsWith(prefix)) {
+          cursor.continue();
+          return;
+        }
+        const id = key.slice(prefix.length);
         const kept: unknown = cursor.value;
         const updated = updatedAt.get(id);
         if (updated === undefined || !isKept(kept)) cursor.delete();
@@ -148,8 +175,10 @@ export async function loadDraftThumbnails(
 }
 
 export async function removeDraftThumbnail(id: string): Promise<void> {
+  const account = currentPublicId();
+  if (account === null) return;
   try {
-    await withStore("readwrite", (s) => s.delete(id));
+    await withStore("readwrite", (s) => s.delete(keyOf(account, id)));
   } catch (e) {
     console.warn("scenario editor: removing the draft's picture failed:", e);
   }

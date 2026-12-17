@@ -25,7 +25,10 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { CameraGestures, ReplayCamera } from "../replay/ReplayCamera";
 import { homeHref, translateText } from "../Utils";
 import { DocumentEditor, type Edit } from "./DocumentEditor";
-import { removeDraftThumbnail, saveDraftThumbnail } from "./DraftThumbnails";
+import {
+  removeDraftThumbnail,
+  saveDraftWithThumbnail,
+} from "./DraftThumbnails";
 import {
   endStroke,
   onPointerCancel,
@@ -94,6 +97,7 @@ import {
   ScenarioSaver,
   listMyScenarios,
   loadScenarioDocument,
+  saveScenarioDocument,
 } from "./ScenariosApi";
 import type { BrushStroke } from "./TerrainBrush";
 import type { UnitPick, UnitProblem } from "./UnitTool";
@@ -388,18 +392,13 @@ export class ScenarioEditor extends LitElement {
           this.published = true;
           void this.lookUpPublished(id);
         }
-        // Saved: the start screen's picture of the draft follows it.
-        if (
-          doc !== null &&
-          !this.published &&
-          this.saver?.error === null &&
-          !this.saver.pending() &&
-          this.saver.savedAt !== null
-        ) {
-          void saveDraftThumbnail(id, doc, this.saver.savedAt);
-        }
         this.requestUpdate();
       },
+      // The API has a picture of a published one.
+      (id, doc) =>
+        this.published
+          ? saveScenarioDocument(id, doc)
+          : saveDraftWithThumbnail(id, doc),
     );
     history.replaceState(
       history.state,

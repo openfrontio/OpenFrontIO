@@ -4,6 +4,7 @@ import { maps } from "@openfront/engine-api/game/Maps.gen";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
 import { html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import "../components/map/MapPicker";
 import "../components/OfIcon";
@@ -18,9 +19,9 @@ import {
 } from "../TerrainMapFileLoader";
 import { translateText } from "../Utils";
 import {
-  keepDraftThumbnail,
   loadDraftThumbnails,
   removeDraftThumbnail,
+  saveDraftWithThumbnail,
 } from "./DraftThumbnails";
 import { icon } from "./editor/EditorIcons";
 import { stockMapStart } from "./EditorEngine";
@@ -257,6 +258,7 @@ export class ScenarioEditorModal extends BaseModal {
 
   private async listDrafts(): Promise<void> {
     const listing = ++this.listing;
+    const before = currentPublicId();
     const [mine, local] = await Promise.all([
       listMyScenarios(),
       scenarioDrafts.list().catch((e: unknown) => {
@@ -276,8 +278,12 @@ export class ScenarioEditorModal extends BaseModal {
     this.listed = true;
     // Loading them removes those of drafts not listed, so not on a failure.
     if (typeof mine === "string") return;
+    // Nor when the account changed, and the list may be the other's.
+    const account = currentPublicId();
+    if (account === null || (before !== null && before !== account)) return;
     // A published one has the API's picture.
     const pictures = await loadDraftThumbnails(
+      account,
       mine.filter((d) => d.latestVersion === null),
     );
     if (listing === this.listing) this.pictures = pictures;
@@ -326,18 +332,10 @@ export class ScenarioEditorModal extends BaseModal {
         const renamed =
           draft === undefined
             ? "not_found"
-            : await renameScenarioDraft(draft, name);
+            : await renameScenarioDraft(draft, name, saveDraftWithThumbnail);
         if (typeof renamed === "string") {
           void showInGameAlert(apiErrorText(renamed));
           return;
-        }
-        const picture = this.pictures.get(renaming.id);
-        if (picture !== undefined && renamed.documentUpdatedAt !== null) {
-          await keepDraftThumbnail(
-            renaming.id,
-            picture,
-            renamed.documentUpdatedAt,
-          );
         }
       }
       this.renaming = null;

@@ -1,15 +1,30 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   draftPixels,
-  keepDraftThumbnail,
   loadDraftThumbnails,
-  saveDraftThumbnail,
+  saveDraftWithThumbnail,
 } from "../../../src/client/scenario/DraftThumbnails";
 import {
   IMPASSABLE,
   land,
   newScenarioDocument,
 } from "../../../src/client/scenario/ScenarioDocument";
+
+const api = vi.hoisted(() => ({
+  account: "ACCOUNT1" as string | null,
+  save: vi.fn(),
+}));
+vi.mock("../../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  currentPublicId: () => api.account,
+}));
+vi.mock(
+  "../../../src/client/scenario/ScenariosApi",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    saveScenarioDocument: api.save,
+  }),
+);
 
 const T1 = "2026-12-17T10:00:00.000Z";
 const T2 = "2026-12-17T10:00:05.000Z";
@@ -63,41 +78,107 @@ function fakeIndexedDB(rows: Map<string, unknown>) {
   };
 }
 
-describe("the pictures kept", () => {
-  afterEach(() => vi.unstubAllGlobals());
+/** A canvas whose image names the colour of the first tile drawn on it. */
+function fakeCanvas() {
+  vi.stubGlobal(
+    "ImageData",
+    class {
+      constructor(readonly data: Uint8ClampedArray) {}
+    },
+  );
+  let first = "";
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    putImageData: (image: ImageData) => {
+      first = [...image.data.slice(0, 3)].join();
+    },
+  } as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(
+    () => first,
+  );
+}
+const WATER_RGB = "71,133,181";
+const LAND_RGB = "190,220,138";
 
-  it("are shown only while the draft is as it was saved here", async () => {
-    vi.stubGlobal("indexedDB", fakeIndexedDB(new Map()));
-    await keepDraftThumbnail("SAME0000", "same", T1);
-    await keepDraftThumbnail("ELSEWHER", "old", T1);
-    // Saved here again while the drafts were being listed.
-    await keepDraftThumbnail("NEWER000", "newer", T2);
-    expect(
-      await loadDraftThumbnails([
-        { id: "SAME0000", documentUpdatedAt: T1 },
-        { id: "ELSEWHER", documentUpdatedAt: T2 },
-        { id: "NEWER000", documentUpdatedAt: T1 },
-        { id: "NONEHERE", documentUpdatedAt: T1 },
-      ]),
-    ).toEqual(
-      new Map([
-        ["SAME0000", "same"],
-        ["NEWER000", "newer"],
-      ]),
-    );
+describe("the pictures kept", () => {
+  let rows: Map<string, unknown>;
+  beforeEach(() => {
+    rows = new Map();
+    vi.stubGlobal("indexedDB", fakeIndexedDB(rows));
+    fakeCanvas();
+    api.account = "ACCOUNT1";
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("go once their draft is no longer listed", async () => {
-    const rows = new Map<string, unknown>([["BROKEN00", 5]]);
-    vi.stubGlobal("indexedDB", fakeIndexedDB(rows));
-    await keepDraftThumbnail("KEPT0000", "kept", T1);
-    await keepDraftThumbnail("DELETED0", "gone", T1);
-    const found = await loadDraftThumbnails([
+  /** Saves the draft, as the API has it made at `savedAt`. */
+  async function save(id: string, savedAt: string, doc = map()) {
+    api.save.mockResolvedValueOnce({ documentUpdatedAt: savedAt });
+    const before = rows.get(`${api.account}:${id}`);
+    await saveDraftWithThumbnail(id, doc);
+    await vi.waitFor(() =>
+      expect(rows.get(`${api.account}:${id}`)).not.toBe(before),
+    );
+  }
+  const map = () => newScenarioDocument("M", 100, 100);
+
+  it("are shown only while the draft is as it was saved here", async () => {
+    await save("SAME0000", T1);
+    await save("ELSEWHER", T1);
+    // Saved here again while the drafts were being listed.
+    await save("NEWER000", T2);
+    const found = await loadDraftThumbnails("ACCOUNT1", [
+      { id: "SAME0000", documentUpdatedAt: T1 },
+      { id: "ELSEWHER", documentUpdatedAt: T2 },
+      { id: "NEWER000", documentUpdatedAt: T1 },
+      { id: "NONEHERE", documentUpdatedAt: T1 },
+    ]);
+    expect([...found.keys()]).toEqual(["SAME0000", "NEWER000"]);
+  });
+
+  it("show what was saved, not what was painted since", async () => {
+    const doc = map();
+    let land1: (saved: object) => void = () => {};
+    api.save.mockReturnValueOnce(new Promise((r) => (land1 = r)));
+    const saving = saveDraftWithThumbnail("DRAFT000", doc);
+    doc.terrain.fill(land(0));
+    land1({ documentUpdatedAt: T1 });
+    await saving;
+    const load = () =>
+      loadDraftThumbnails("ACCOUNT1", [
+        { id: "DRAFT000", documentUpdatedAt: T1 },
+      ]);
+    await vi.waitFor(async () =>
+      expect((await load()).get("DRAFT000")).toBe(WATER_RGB),
+    );
+    await save("DRAFT000", T1, doc);
+    expect((await load()).get("DRAFT000")).toBe(LAND_RGB);
+  });
+
+  it("stay as they were when a save fails", async () => {
+    api.save.mockResolvedValueOnce("request_failed");
+    expect(await saveDraftWithThumbnail("DRAFT000", map())).toBe(
+      "request_failed",
+    );
+    expect(rows.size).toBe(0);
+  });
+
+  it("go once their draft is no longer listed, and only the account's own", async () => {
+    await save("KEPT0000", T1);
+    await save("DELETED0", T1);
+    rows.set("ACCOUNT1:BROKEN00", 5);
+    api.account = "ACCOUNT2";
+    await save("OTHERS00", T1);
+    const found = await loadDraftThumbnails("ACCOUNT1", [
       { id: "KEPT0000", documentUpdatedAt: T1 },
       { id: "BROKEN00", documentUpdatedAt: T1 },
     ]);
     expect([...found.keys()]).toEqual(["KEPT0000"]);
-    expect([...rows.keys()]).toEqual(["KEPT0000"]);
+    expect([...rows.keys()]).toEqual([
+      "ACCOUNT1:KEPT0000",
+      "ACCOUNT2:OTHERS00",
+    ]);
   });
 });
 
@@ -132,13 +213,17 @@ describe("a draft's picture", () => {
   it("does without where the browser can't keep or draw them", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     // jsdom has neither IndexedDB nor a canvas.
-    await saveDraftThumbnail(
-      "AAAAAAAA",
-      newScenarioDocument("M", 100, 100),
-      T1,
-    );
+    api.save.mockResolvedValueOnce({ documentUpdatedAt: T1 });
     expect(
-      await loadDraftThumbnails([{ id: "AAAAAAAA", documentUpdatedAt: T1 }]),
+      await saveDraftWithThumbnail(
+        "AAAAAAAA",
+        newScenarioDocument("M", 100, 100),
+      ),
+    ).toEqual({ documentUpdatedAt: T1 });
+    expect(
+      await loadDraftThumbnails("ACCOUNT1", [
+        { id: "AAAAAAAA", documentUpdatedAt: T1 },
+      ]),
     ).toEqual(new Map());
     warn.mockRestore();
   });
