@@ -278,27 +278,13 @@ export function ownsPlayerCard(flares: readonly string[]): boolean {
   );
 }
 
-// The names of the card backgrounds the player owns, in flare order.
-export function ownedCardBackgrounds(flares: readonly string[]): string[] {
-  return flares
-    .filter((f) => f.startsWith("cardBackground:"))
-    .map((f) => f.slice("cardBackground:".length));
-}
-
-// Of the owned names `known` accepts, the first sorted by name: infra's
-// loadout read picks it the same way. Undefined when none is left.
-export function defaultCardBackground(
-  owned: readonly string[],
-  known: (name: string) => boolean,
-): string | undefined {
-  return owned.filter(known).sort()[0];
-}
-
 // The background a card shows: the saved one while it's owned and `known`
-// (in the catalogue), else none (unequipped). The game server, the Account
-// page and the Inventory all go through this so they show the same
-// background; `known` is required because skipping the catalogue check is how
-// they drifted apart.
+// (in the catalogue), else undefined. A background is the card, so undefined
+// means the player has no card equipped and none is shown, whatever title and
+// trackers are saved. A player who never saved a card gets a first background
+// from the API, not here. The game server, the Account page and the Inventory
+// all go through this so they agree; `known` is required because skipping the
+// catalogue check is how they drifted apart.
 export function effectiveCardBackground(
   saved: string | null | undefined,
   flares: readonly string[],

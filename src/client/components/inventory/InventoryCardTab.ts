@@ -433,6 +433,7 @@ export class InventoryCardTab extends LitElement {
     const editor = this.editor!;
     const hasChanges = editor.changeCount() > 0;
     const showing = hasChanges ? this.showing : "saved";
+    const shown = showing === "saved" ? editor.saved : editor.draft;
     const switchButton = (key: "saved" | "changes", label: string) =>
       html`<button
         type="button"
@@ -463,11 +464,26 @@ export class InventoryCardTab extends LitElement {
         >
       </div>
       <div data-card-preview data-showing=${showing} class="min-w-0">
-        <player-card
-          size="account"
-          animated
-          .view=${this.view(showing === "saved" ? editor.saved : editor.draft)}
-        ></player-card>
+        ${
+          // A background is the card: without one nothing shows anywhere.
+          shown.background === null
+            ? html`<div
+                data-card-none
+                class="flex min-h-28 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-white/20 p-4 text-center"
+              >
+                <span class="text-sm font-bold text-white"
+                  >${translateText("inventory_card.no_card_title")}</span
+                >
+                <span class="text-xs text-white/60"
+                  >${translateText("inventory_card.no_card_body")}</span
+                >
+              </div>`
+            : html`<player-card
+                size="account"
+                animated
+                .view=${this.view(shown)}
+              ></player-card>`
+        }
       </div>
     </div>`;
   }

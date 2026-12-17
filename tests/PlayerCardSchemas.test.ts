@@ -6,9 +6,7 @@ import {
 import {
   CosmeticPackItemSchema,
   CosmeticsSchema,
-  defaultCardBackground,
   effectiveCardBackground,
-  ownedCardBackgrounds,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import {
@@ -211,31 +209,6 @@ describe("card cosmetics in the catalogue", () => {
       false,
     );
     expect(ownsPlayerCard([])).toBe(false);
-  });
-
-  it("ownedCardBackgrounds: the background names in the flares", () => {
-    expect(
-      ownedCardBackgrounds([
-        "flag:x",
-        "cardBackground:bg_pacific",
-        "cardTitle:veteran",
-        "cardBackground:bg_alps",
-      ]),
-    ).toEqual(["bg_pacific", "bg_alps"]);
-  });
-
-  it("defaultCardBackground: the first owned name, sorted, that the check accepts (as infra picks it)", () => {
-    const owned = ["bg_pacific", "bg_gone", "bg_alps"];
-    expect(defaultCardBackground(owned, () => true)).toBe("bg_alps");
-    expect(defaultCardBackground(owned, (n) => n !== "bg_alps")).toBe(
-      "bg_gone",
-    );
-    expect(defaultCardBackground(owned, (n) => n === "bg_pacific")).toBe(
-      "bg_pacific",
-    );
-    expect(defaultCardBackground([], () => true)).toBeUndefined();
-    // Never reorders the caller's list.
-    expect(owned).toEqual(["bg_pacific", "bg_gone", "bg_alps"]);
   });
 
   it("effectiveCardBackground: the saved one while owned and known, else undefined", () => {

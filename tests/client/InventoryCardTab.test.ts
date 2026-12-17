@@ -707,12 +707,51 @@ describe("<inventory-card-tab> with only a background", () => {
     expect(editor.draft.background).toBeNull();
     expect(editor.changeCount()).toBe(0);
     expect(q("[data-card-save-bar]")).toBeNull();
-    const view = (
-      q("[data-card-preview] player-card") as unknown as {
-        view: { background: { name: string } | null };
-      }
-    ).view;
-    expect(view.background).toBeNull();
+    expect(q("[data-card-preview] player-card")).toBeNull();
+    expect(q("[data-card-none]")).not.toBeNull();
+  });
+
+  it("None previews as no card, and picking a background brings the rest back", async () => {
+    await render(userMe(OWNER));
+    expect(q("[data-card-none]")).toBeNull();
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    expect(q("[data-card-none]")).not.toBeNull();
+    expect(q("[data-card-preview] player-card")).toBeNull();
+    // Only the background changes: the title and trackers stay saved.
+    expect(editor.changeCount()).toBe(1);
+    expect(editor.draft.title).toBe("warmonger");
+    expect(editor.draft.rows.tracker).toEqual([
+      "wins",
+      "nukes_launched",
+      "best_elo",
+    ]);
+    // The Saved view still shows the card.
+    await click(q("[data-card-view='saved']"));
+    expect(q("[data-card-preview] player-card")).not.toBeNull();
+    await pickTile("cardBackground:bg_pacific");
+    expect(q("[data-card-none]")).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+  });
+
+  it("saving None sends no background with the title and trackers kept, and it stays None", async () => {
+    api.save.mockImplementation(async (body: unknown) => ({
+      ok: true,
+      loadout: body,
+    }));
+    await render(userMe(OWNER));
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    await click(q("[data-card-save]"));
+    expect(api.save.mock.calls[0][0]).toEqual({
+      background: null,
+      title: "warmonger",
+      taunt: "salute",
+      trackers: ["wins", "nukes_launched", "best_elo"],
+    });
+    expect(editor.saved.background).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+    expect(q("[data-card-none]")).not.toBeNull();
   });
 
   it("the background picker lets an owner with only 1 background unequip it", async () => {
