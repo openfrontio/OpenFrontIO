@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getUserMe = vi.fn<() => Promise<UserMeResponse | false>>();
 const fetchCasualHours = vi.fn();
-const fetchCurrentSeason = vi.fn(async (): Promise<unknown> => null);
+const fetchRankedSeason = vi.fn(async (): Promise<unknown> => null);
 
 vi.mock("../../src/client/Api", () => ({
   getUserMe: () => getUserMe(),
   fetchCasualHours: () => fetchCasualHours(),
-  fetchCurrentSeason: () => fetchCurrentSeason(),
+  fetchRankedSeason: () => fetchRankedSeason(),
 }));
 
 vi.mock("../../src/client/Auth", () => ({
@@ -113,7 +113,7 @@ describe("RankedModal casual queues", () => {
 
   it("names the current season and the days left", async () => {
     fetchCasualHours.mockResolvedValue(null);
-    fetchCurrentSeason.mockResolvedValueOnce({
+    fetchRankedSeason.mockResolvedValueOnce({
       number: 2,
       startDate: "2026-12-14",
       endDate: "2027-03-13",

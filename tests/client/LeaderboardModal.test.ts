@@ -957,7 +957,74 @@ describe("LeaderboardModal", () => {
       expect(value.textContent).toContain("± 61");
     });
 
-    it("labels every ladder with the season, the 1v1 tab included", async () => {
+    it("labels each ladder with its own season: FFA's, or 1v1 and 2v2's", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+      try {
+        fetchMock().mockResolvedValueOnce(
+          jsonRes({
+            "1v1": [entry(1, "p1", 1532)],
+            "2v2": [entry(1, "p2", 1516)],
+            ffa: [rated(1, "p4", 2012.6, "Diamond II")],
+            ffaSeason: {
+              number: 1,
+              startDate: "2026-11-09",
+              endDate: "2027-02-06",
+            },
+            rankedSeason: {
+              number: 2,
+              startDate: "2026-12-22",
+              endDate: "2027-03-21",
+            },
+          }),
+        );
+        await getPlayerList()!.loadPlayerLeaderboard(true);
+        const banner = () => {
+          const el = modal.querySelector("[data-ffa-season]")!;
+          return {
+            past: el.querySelector("[data-past-season]") !== null,
+            text: el.textContent,
+            width: el.querySelector<HTMLElement>("[data-ffa-season-progress]")!
+              .style.width,
+          };
+        };
+        // Two days into a 90-day Season 2, with Season 1's results on offer.
+        expect(banner()).toMatchObject({ past: true, width: "2%" });
+        expect(banner().text).toContain("Mar");
+        await showLadder("players2v2");
+        expect(banner()).toMatchObject({ past: true, width: "2%" });
+        // FFA is halfway through its Season 1, which has no season before it.
+        await showLadder("playersFfa");
+        expect(banner()).toMatchObject({ past: false, width: "50%" });
+        expect(banner().text).toContain("Feb");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("asks for the season before the tab's own, not FFA's", async () => {
+      const { fetchSeasonStandings } = await import("../../src/client/Api");
+      vi.mocked(fetchSeasonStandings).mockClear();
+      fetchMock().mockResolvedValueOnce(
+        jsonRes({
+          "1v1": [entry(1, "p1", 1532)],
+          "2v2": [],
+          ffa: [rated(1, "p4", 2012.6, "Diamond II")],
+          ffaSeason: { number: 2, startDate: "2027-02-07" },
+          rankedSeason: { number: 4, startDate: "2027-01-20" },
+        }),
+      );
+      await getPlayerList()!.loadPlayerLeaderboard(true);
+      const toggle = () =>
+        modal.querySelector<HTMLButtonElement>("[data-past-season]")!.click();
+      toggle();
+      expect(fetchSeasonStandings).toHaveBeenLastCalledWith(3, "1v1");
+      await showLadder("playersFfa");
+      toggle();
+      expect(fetchSeasonStandings).toHaveBeenLastCalledWith(1, "ffa");
+    });
+
+    it("shows no 1v1 banner when the API sends only FFA's season", async () => {
       fetchMock().mockResolvedValueOnce(
         jsonRes({
           "1v1": [entry(1, "p1", 1200)],
@@ -967,10 +1034,9 @@ describe("LeaderboardModal", () => {
         }),
       );
       await getPlayerList()!.loadPlayerLeaderboard(true);
-      expect(modal.querySelector("[data-ffa-season]")).not.toBeNull(); // 1v1 tab
+      expect(modal.querySelector("[data-ffa-season]")).toBeNull();
       await showLadder("playersFfa");
       const label = modal.querySelector("[data-ffa-season]")!;
-      expect(label.textContent).toContain("ffa_rating.season");
       expect(label.textContent).toContain("ffa_rating.season_started");
     });
 
@@ -1002,6 +1068,7 @@ describe("LeaderboardModal", () => {
           "2v2": [],
           ffa: [rated(1, "p4", 2012.6, "Diamond II")],
           ffaSeason: { number: 2, startDate: "2026-12-14" },
+          rankedSeason: { number: 2, startDate: "2026-12-14" },
         }),
       );
       await getPlayerList()!.loadPlayerLeaderboard(true);
@@ -1039,6 +1106,7 @@ describe("LeaderboardModal", () => {
           "2v2": [],
           ffa: [rated(1, "p4", 2012.6, "Diamond II")],
           ffaSeason: { number: 2, startDate: "2026-12-14" },
+          rankedSeason: { number: 2, startDate: "2026-12-14" },
         }),
       );
 
