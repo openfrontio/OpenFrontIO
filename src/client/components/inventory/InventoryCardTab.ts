@@ -725,7 +725,10 @@ export class InventoryCardTab extends LitElement {
           data-card-clear-slot
           ?disabled=${current === null}
           class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
-          @click=${() => this.editor?.pick(slot, null)}
+          @click=${() => {
+            this.editor?.pick(slot, null);
+            this.showing = "changes";
+          }}
         >
           ${translateText(
             slot.kind === "background"

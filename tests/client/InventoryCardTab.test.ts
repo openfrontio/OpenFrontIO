@@ -734,6 +734,16 @@ describe("<inventory-card-tab> with only a background", () => {
     expect(editor.changeCount()).toBe(0);
   });
 
+  it("None shows the changes, even from the Saved view", async () => {
+    await render(userMe(OWNER));
+    await click(row(0).querySelector("[data-card-row-down]"));
+    await click(q("[data-card-view='saved']"));
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    expect(q("[data-card-preview]")!.dataset.showing).toBe("changes");
+    expect(q("[data-card-none]")).not.toBeNull();
+  });
+
   it("saving None sends no background with the title and trackers kept, and it stays None", async () => {
     api.save.mockImplementation(async (body: unknown) => ({
       ok: true,
