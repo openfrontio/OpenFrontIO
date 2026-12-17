@@ -25,6 +25,8 @@ vi.mock("../../../src/client/scenario/WorkshopVote", () => workshop);
 const steam = vi.hoisted(() => ({
   refresh: vi.fn(),
   broadcast: vi.fn(),
+  // The signed-in player's id as Auth knows it; null once signed out.
+  session: { publicId: "first" as string | null },
 }));
 vi.mock("../../../src/client/Api", () => ({
   getApiBase: vi.fn(() => "https://api.test"),
@@ -38,6 +40,7 @@ vi.mock("../../../src/client/Auth", () => ({
   logOut: vi.fn(async () => {}),
   sessionSubOf: vi.fn(() => "sub-a"),
   isSessionActive: vi.fn(() => true),
+  currentPublicId: () => steam.session.publicId,
 }));
 // Only the real refreshSteamEntitlements (importActual of Api) reads this.
 vi.mock("../../../src/client/ApiBase", () => ({
@@ -149,6 +152,7 @@ describe("<scenario-browser-modal>", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     userMe.last = entitled;
+    steam.session.publicId = "first";
     api.listPublishedScenarios.mockResolvedValue([published(1), published(2)]);
     api.listMyScenarios.mockResolvedValue([]);
     api.getPublishedScenario.mockResolvedValue("not_found");
@@ -683,6 +687,51 @@ describe("<scenario-browser-modal>", () => {
         await click(el, "[data-dlc-bought]");
         document.removeEventListener("userMeResponse", listen);
         expect(heard).toEqual([entitled.response]);
+      });
+
+      it("doesn't publish a profile read across a sign-out", async () => {
+        userMe.last = {
+          response: {
+            player: { publicId: "first", scenarioEditor: false, flares: [] },
+          },
+        };
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        steam.broadcast.mockImplementation(async () => {
+          // Signed out while the read ran; the helper refused to publish it.
+          steam.session.publicId = null;
+          return entitled.response;
+        });
+        const heard: unknown[] = [];
+        const listen = (e: Event) => heard.push((e as CustomEvent).detail);
+        document.addEventListener("userMeResponse", listen);
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, "[data-dlc-bought]");
+        document.removeEventListener("userMeResponse", listen);
+        expect(heard).toEqual([]);
+        expect(el.querySelector("[data-dlc-offer]")).not.toBeNull();
+      });
+
+      it("doesn't publish from a modal that left the page meanwhile", async () => {
+        userMe.last = {
+          response: {
+            player: { publicId: "first", scenarioEditor: false, flares: [] },
+          },
+        };
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        let finish!: (v: unknown) => void;
+        steam.broadcast.mockReturnValue(new Promise((r) => (finish = r)));
+        const heard: unknown[] = [];
+        const listen = (e: Event) => heard.push((e as CustomEvent).detail);
+        document.addEventListener("userMeResponse", listen);
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, "[data-dlc-bought]");
+        el.remove();
+        finish(entitled.response);
+        await settle(el);
+        document.removeEventListener("userMeResponse", listen);
+        expect(heard).toEqual([]);
       });
 
       it("doesn't replace a profile that landed while its read was running", async () => {

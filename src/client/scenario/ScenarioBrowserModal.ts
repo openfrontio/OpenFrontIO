@@ -2,6 +2,7 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { refreshSteamEntitlements } from "../Api";
+import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "../components/ui/ModalHeader";
@@ -378,10 +379,15 @@ export class ScenarioBrowserModal extends BaseModal {
         // a profile, would stay as they were. Publish this account's verified
         // profile ourselves, unless a profile landed since this read began (it
         // is newer, and this one may be the older).
+        // Only while this modal is still on the page and the session it read
+        // under is still the signed-in one: a profile read across a sign-out
+        // is the helper's to refuse (this modal, detached, never heard of it).
         if (
+          this.isConnected &&
           seq === this.profileSeq &&
           current !== false &&
-          fresh.player.publicId === current.player.publicId
+          fresh.player.publicId === current.player.publicId &&
+          currentPublicId() === fresh.player.publicId
         ) {
           document.dispatchEvent(
             new CustomEvent("userMeResponse", {
