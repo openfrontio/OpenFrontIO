@@ -31,6 +31,7 @@ import {
   translateText,
 } from "../../Utils";
 import { GameView } from "../../view";
+import type { PlayerView } from "../../view/PlayerView";
 import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
 
 /** Why a unit can or cannot be picked: no gold for it, or something it needs is missing. */
@@ -159,6 +160,12 @@ export class UnitDisplay extends LitElement implements Controller {
   public uiState: UIState;
   public inputHandler: InputHandler;
   private playerBuildables: BuildableUnit[] | null = null;
+  // What this render builds from, read once in willUpdate().
+  private needs: BuildNeeds = { gold: 0n, hasSilo: false, hasPort: false };
+  // drawnState() as of the bar's last render, whatever asked for it.
+  private lastDrawnState: string | null = null;
+  // A measure of the hidden actions waits for the next frame.
+  private measureQueued = false;
   private keybinds: Record<string, { value: string; key: string }> = {};
   private keyboardLayout = new KeyboardLayoutController(this);
   private _cities = 0;
@@ -207,6 +214,17 @@ export class UnitDisplay extends LitElement implements Controller {
   private moreActionsStart = false;
   private moreActionsEnd = false;
   private observedScroller: HTMLElement | null = null;
+  // Tells when the bar or its actions change size, which can hide actions
+  // off an edge or bring them back.
+  private scrollerResize: ResizeObserver | null = null;
+  // Below lg in portrait the bar is a column on the right edge of the
+  // screen, scrolling up and down; everywhere else it is a row in the bottom
+  // panel. Matches the `side-bar:` variant (styles.css) used by the bar and
+  // its host in index.html. Kept: a list's `matches` follows the window.
+  private readonly sideBarQuery: MediaQueryList | null =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(width < 64rem) and (orientation: portrait)")
+      : null;
   private windowListenersAttached = false;
   /**
    * A touch on a build button that may become a drag onto the map. It
@@ -309,11 +327,15 @@ export class UnitDisplay extends LitElement implements Controller {
     this.suppressNextClick = false;
     this.suppressReleaseClick = false;
     this.clearTouchClickTarget();
+    this.scrollerResize?.disconnect();
+    this.scrollerResize = null;
+    this.observedScroller = null;
     this.windowListenersAttached = false;
   }
 
   /** The bar moved or resized: the tooltip and the edge fades have to follow. */
   private onLayoutChange = () => {
+    this.measureScrollState();
     this.requestUpdate();
   };
 
@@ -563,26 +585,21 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   private onScroll = () => {
-    this.requestUpdate();
+    this.measureScrollState();
+    // An open tooltip follows its tile.
+    if (this.tooltipOpen()) this.requestUpdate();
   };
 
-  /**
-   * Below lg in portrait the bar is a column on the right edge of the
-   * screen, scrolling up and down; everywhere else it is a row in the bottom
-   * panel. Matches the `side-bar:` variant (styles.css) used by the bar and
-   * its host in index.html.
-   */
   private isSideBar(): boolean {
-    return (
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(width < 64rem) and (orientation: portrait)").matches
-    );
+    return this.sideBarQuery?.matches === true;
   }
 
   /**
    * Track which end of the build bar still hides actions, so the fade can
    * point at it. The bar only scrolls where it does not fit, so on a big
-   * screen neither end is marked.
+   * screen neither end is marked. Measured when the bar scrolls or changes
+   * size, never on a tick: read before a render, the sizes would make the
+   * browser lay the page out again ten times a second.
    */
   private measureScrollState() {
     const scroller = this.getScroller();
@@ -590,8 +607,12 @@ export class UnitDisplay extends LitElement implements Controller {
     const [scrolled, visible, total] = this.isSideBar()
       ? [scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight]
       : [scroller.scrollLeft, scroller.clientWidth, scroller.scrollWidth];
-    this.moreActionsStart = scrolled > 1;
-    this.moreActionsEnd = scrolled + visible < total - 1;
+    const start = scrolled > 1;
+    const end = scrolled + visible < total - 1;
+    if (start === this.moreActionsStart && end === this.moreActionsEnd) return;
+    this.moreActionsStart = start;
+    this.moreActionsEnd = end;
+    this.requestUpdate();
   }
 
   private getScroller(): HTMLElement | null {
@@ -599,17 +620,55 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   willUpdate() {
-    this.measureScrollState();
+    const player = this.game?.myPlayer();
+    this.needs = this.buildNeeds();
+    this.lastDrawnState = player ? this.drawnState(player, this.needs) : null;
   }
 
   updated() {
     const scroller = this.getScroller();
     if (scroller !== this.observedScroller) {
-      this.observedScroller?.removeEventListener("scroll", this.onScroll);
       this.observedScroller = scroller;
-      scroller?.addEventListener("scroll", this.onScroll);
+      this.watchScroller(scroller);
     }
+    this.measureNextFrame();
     this.clampTooltipToViewport();
+  }
+
+  /**
+   * What a render changed in the tiles (a count, a lock, the hotkeys once a
+   * keyboard shows up) can hide actions without resizing the bar or its
+   * grid, which the ResizeObserver would see. So the bar is measured again
+   * at the next frame, once the browser has laid it out for that frame
+   * anyway, never before a render.
+   */
+  private measureNextFrame() {
+    if (this.measureQueued || typeof requestAnimationFrame !== "function") {
+      return;
+    }
+    this.measureQueued = true;
+    requestAnimationFrame(() => {
+      this.measureQueued = false;
+      if (this.isConnected) this.measureScrollState();
+    });
+  }
+
+  /**
+   * A new bar (the first one, or one drawn again after the spawn phase or a
+   * death) is measured once it is laid out, then each time it or its actions
+   * change size.
+   */
+  private watchScroller(scroller: HTMLElement | null) {
+    this.scrollerResize?.disconnect();
+    if (scroller === null) return;
+    if (typeof ResizeObserver === "undefined") {
+      this.measureScrollState();
+      return;
+    }
+    this.scrollerResize ??= new ResizeObserver(() => this.measureScrollState());
+    this.scrollerResize.observe(scroller);
+    const grid = scroller.firstElementChild;
+    if (grid !== null) this.scrollerResize.observe(grid);
   }
 
   /**
@@ -722,7 +781,40 @@ export class UnitDisplay extends LitElement implements Controller {
     this._samLauncher = player.totalUnitLevels(UnitType.SAMLauncher);
     this._factories = player.totalUnitLevels(UnitType.Factory);
     this._warships = player.totalUnitLevels(UnitType.Warship);
+    // Most ticks change nothing the bar shows: it draws again only when
+    // something did since it last drew, or while a tooltip (with its live
+    // cost) is open.
+    if (this.drawnState(player) === this.lastDrawnState && !this.tooltipOpen())
+      return;
     this.requestUpdate();
+  }
+
+  private tooltipOpen(): boolean {
+    return (
+      this._hoveredUnitTooltip !== null || this._peekedUnitTooltip !== null
+    );
+  }
+
+  /**
+   * What the bar draws from the game, as a string to compare between ticks:
+   * whether it shows, the counts, which unit is held, and each unit's state
+   * (locked, too dear or ready).
+   */
+  private drawnState(player: PlayerView, needs = this.buildNeeds()): string {
+    return [
+      this.game.inSpawnPhase(),
+      player.isAlive(),
+      needs.hasSilo,
+      this.uiState?.ghostStructure,
+      this._cities,
+      this._factories,
+      this._port,
+      this._defensePost,
+      this._missileSilo,
+      this._samLauncher,
+      this._warships,
+      ...BuildMenus.types.map((type) => this.buildState(type, needs)),
+    ].join();
   }
 
   render() {
@@ -746,7 +838,7 @@ export class UnitDisplay extends LitElement implements Controller {
     ) {
       return null;
     }
-    const needs = this.buildNeeds();
+    const needs = this.needs;
     // A row in the bottom panel: below the control panel from lg up, above
     // it on landscape phones (index.html orders it), spread over the panel's
     // width there. Below lg in portrait (side-bar) it is a column on the

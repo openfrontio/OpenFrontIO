@@ -101,10 +101,10 @@ function parseCreateGameRequest(reqBody: unknown): ParsedCreateGame {
   if (config.pool !== undefined) {
     return fail(400, { error: "pool_is_generated" });
   }
-  // A lobby gets a Custom map only from its host's set_lobby_scenario, and a
-  // bot lobby has no host, so stock maps only (as on the public create_game
-  // route).
-  if (config.gameMap === CustomGameMap) {
+  // A lobby gets a Custom map only from its host's set_lobby_map or
+  // set_lobby_scenario, and a bot lobby has no host, so stock maps only (as
+  // on the public create_game route).
+  if (config.gameMap === CustomGameMap || config.customMap !== undefined) {
     return fail(400, { error: "custom_map_unsupported" });
   }
   // Optional public listing (#4480). Read alongside the config, not from it:
@@ -296,6 +296,9 @@ export function registerAdminBotRoutes(opts: {
       undefined,
       undefined,
       teams,
+      undefined,
+      false, // matchmade
+      true, // adminBotCreated
     );
     if (game === null) {
       return res.status(409).json({ error: "Game ID already exists" });
@@ -357,7 +360,17 @@ export function registerAdminBotRoutes(opts: {
     const pool = { id: crypto.randomUUID(), siblings: ids };
     const lobbies: GameServer[] = [];
     for (const id of ids) {
-      const game = gm.createGame(id, { ...request.config, pool });
+      const game = gm.createGame(
+        id,
+        { ...request.config, pool },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false, // matchmade
+        true, // adminBotCreated
+      );
       if (game === null) {
         // Unreachable after the check above, and there is no way to unmake the
         // lobbies already created — so say so loudly rather than pretend.
@@ -483,5 +496,39 @@ export function registerAdminBotRoutes(opts: {
     }
     log.info(`admin bot intent ${parsed.data.type} on game ${id}`);
     res.json(game.gameInfo());
+  });
+
+  // Immediately close a lobby or end an in-progress match created by the admin
+  // bot. Idempotent while the game is still held by GameManager before its next
+  // tick prunes it.
+  app.post("/api/adminbot/game/:id/end", requireAdminBotKey, (req, res) => {
+    const id = req.params.id as string;
+    if (!ownsGame(id, res)) return;
+
+    const parsed = z
+      .object({
+        reason: z.string().max(128).trim().min(1).optional(),
+      })
+      .safeParse(req.body === undefined ? {} : req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: z.prettifyError(parsed.error) });
+    }
+    const game = gm.game(id);
+    if (game === null) {
+      return res.status(404).json({ error: "Game not found" });
+    }
+    if (!game.isAdminBotCreated()) {
+      return res
+        .status(403)
+        .json({ error: "Game was not created by admin bot" });
+    }
+
+    const newlyEnded = game.closeByAdminBot();
+    log.info(`admin bot ended game ${id}`, {
+      gameID: id,
+      reason: parsed.data.reason ?? "host_closed",
+      alreadyEnded: !newlyEnded,
+    });
+    res.json({ gameID: id, ended: true });
   });
 }

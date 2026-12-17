@@ -2,6 +2,7 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { translateText } from "../Utils";
 import {
+  loadLobbyMap,
   loadLobbyScenario,
   lobbyScenarioErrorKey,
   type LobbyScenarioRef,
@@ -10,16 +11,19 @@ import { scenarioThumbnailUrl } from "./ScenarioName";
 import { playableNations } from "./ScenarioPicker";
 import { getPublishedScenario } from "./ScenariosApi";
 
-type Status = "loading" | { nations: number } | { errorKey: string };
+type Status = "loading" | "ready" | { nations: number } | { errorKey: string };
 
 /**
- * The scenario a lobby starts from, for everyone in it: its name and
- * thumbnail, and its nation count once this client has downloaded and
- * checked the bundle (loadLobbyScenario), or why it couldn't.
+ * The scenario a lobby starts from, or the custom map it plays on, for
+ * everyone in it: its name and thumbnail, and a scenario's nation count once
+ * this client has downloaded and checked the bundle (loadLobbyScenario,
+ * loadLobbyMap), or why it couldn't.
  */
 @customElement("lobby-scenario-card")
 export class LobbyScenarioCard extends LitElement {
   @property({ attribute: false }) scenario: LobbyScenarioRef | null = null;
+  /** `scenario` names a custom map (gameConfig.customMap), not a scenario. */
+  @property({ type: Boolean }) map = false;
   /** The host's: shows a button that takes the scenario off the lobby. */
   @property({ attribute: false }) onClear?: () => void;
 
@@ -40,12 +44,12 @@ export class LobbyScenarioCard extends LitElement {
   }
 
   willUpdate(changed: PropertyValues<this>) {
-    if (!changed.has("scenario")) return;
+    if (!changed.has("scenario") && !changed.has("map")) return;
     const scenario = this.scenario;
     const key =
       scenario === null
         ? null
-        : `${scenario.id}:${scenario.version}:${scenario.hash}`;
+        : `${this.map}:${scenario.id}:${scenario.version}:${scenario.hash}`;
     if (key === this.shown) return;
     this.shown = key;
     this.name = null;
@@ -64,6 +68,12 @@ export class LobbyScenarioCard extends LitElement {
     const load = ++this.loads;
     this.status = "loading";
     try {
+      if (this.map) {
+        await loadLobbyMap(scenario, retry);
+        if (load !== this.loads) return;
+        this.status = "ready";
+        return;
+      }
       const { bundle } = await loadLobbyScenario(scenario, retry);
       if (load !== this.loads) return;
       this.status = { nations: playableNations(bundle.header).length };
@@ -84,9 +94,12 @@ export class LobbyScenarioCard extends LitElement {
         <div
           class="size-4 shrink-0 rounded-full border-2 border-white/20 border-t-white animate-spin"
         ></div>
-        ${translateText("scenario_picker.downloading")}
+        ${translateText(
+          this.map ? "custom_maps.downloading" : "scenario_picker.downloading",
+        )}
       </div>`;
     }
+    if (status === "ready") return nothing;
     if ("nations" in status) {
       return html`<div class="text-sm text-white/70" data-scenario-nations>
         ${translateText("scenario_picker.playable_nations", {
@@ -135,7 +148,11 @@ export class LobbyScenarioCard extends LitElement {
         <div
           class="text-[11px] font-bold uppercase tracking-wider text-blue-300/80"
         >
-          ${translateText("scenario_picker.lobby_label")}
+          ${translateText(
+            this.map
+              ? "custom_maps.lobby_label"
+              : "scenario_picker.lobby_label",
+          )}
         </div>
         ${
           this.nameFailed

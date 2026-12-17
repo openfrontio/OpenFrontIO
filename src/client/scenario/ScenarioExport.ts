@@ -9,6 +9,7 @@
  */
 
 import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
+import { GameMode } from "@openfront/engine-api/game/GameTypes";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import {
   type MapManifest,
@@ -23,7 +24,7 @@ import {
   encodeScenarioBundle,
   type ScenarioBundleHeader,
 } from "./ScenarioBundle";
-import type { ScenarioDocument } from "./ScenarioDocument";
+import type { MapNation, ScenarioDocument } from "./ScenarioDocument";
 import { replayDocument } from "./ScenarioReplay";
 
 /** The engine export finalises: a worker in the page, a GameRunner in tests. */
@@ -94,18 +95,23 @@ export async function exportScenario(
       scenario,
       engineCommit: gitCommit,
       nations: kinds.includes("scenario")
-        ? copy.nations.map(({ id, name, flag, playable }) => ({
+        ? copy.nations.map(({ id, name, flag, playable, team }) => ({
             id,
             name,
             flag,
             playable,
+            team,
           }))
-        : copy.mapNations.map(({ id, name, flag }) => ({
+        : placedMapNations(copy).map(({ id, name, flag }) => ({
             id,
             name,
             flag,
             playable: false,
+            team: null,
           })),
+      playerTeams: kinds.includes("scenario")
+        ? copy.config.playerTeams
+        : undefined,
       kinds,
     },
     files: kinds.includes("map")
@@ -137,6 +143,29 @@ export function mapNationsMatch(doc: ScenarioDocument): boolean {
 }
 
 /**
+ * Whether publishing a document as `kinds` leaves nobody a nation to play:
+ * a scenario needs a playable one, a map alone has none by design.
+ */
+export function lacksPlayableNation(
+  doc: ScenarioDocument,
+  kinds: BundleKind[],
+): boolean {
+  return kinds.includes("scenario") && !doc.nations.some((n) => n.playable);
+}
+
+/**
+ * The map's nations a map bundle has: those with a spawn. Publishing needs
+ * them all placed; a test play leaves out those that aren't.
+ */
+function placedMapNations(
+  doc: ScenarioDocument,
+): (MapNation & { spawn: number })[] {
+  return doc.mapNations.flatMap((n) =>
+    n.spawn === null ? [] : [{ ...n, spawn: n.spawn }],
+  );
+}
+
+/**
  * The manifest of the document published as a map: its name, and the map's
  * nations at their spawns.
  */
@@ -147,7 +176,7 @@ function mapManifest(
   return {
     ...manifest,
     name: doc.meta.name,
-    nations: doc.mapNations.map((n) => ({
+    nations: placedMapNations(doc).map((n) => ({
       name: n.name,
       coordinates: [n.spawn % doc.width, Math.floor(n.spawn / doc.width)],
       ...(n.flag !== null ? { flag: n.flag } : {}),
@@ -155,10 +184,15 @@ function mapManifest(
   };
 }
 
-/** The editor's game with the document's settings, which the snapshot keeps. */
+/**
+ * The editor's game with the document's settings, which the snapshot keeps:
+ * a team game when the scenario has teams.
+ */
 export function exportStartInfo(doc: ScenarioDocument): GameStartInfo {
   const start = editorStartInfo();
-  return { ...start, config: { ...start.config, ...doc.config } };
+  const config = { ...start.config, ...doc.config };
+  if (doc.config.playerTeams !== undefined) config.gameMode = GameMode.Team;
+  return { ...start, config };
 }
 
 async function startWorkerEngine(
@@ -187,11 +221,19 @@ function copyFiles(files: MapFiles): MapFiles {
 /**
  * The thumbnail's RGBA pixels, as the map generator draws a stock map's
  * (mapgen/Thumbnail): half the 4x map's size, one pixel per other tile,
- * water and impassable transparent.
+ * impassable transparent. Unlike a stock map's, water is opaque, so
+ * impassable terrain the author drew (a wall between islands) shows as the
+ * gap the game draws, not as more water.
  */
 export function thumbnailPixels(files: MapFiles): ImageData["data"] {
   const { width, height } = files.manifest.map4x;
-  const { rgba } = mapThumbnailPixels(files.map4xBin!, width, height);
+  const { rgba } = mapThumbnailPixels(
+    files.map4xBin!,
+    width,
+    height,
+    undefined,
+    true,
+  );
   return new Uint8ClampedArray(rgba.buffer);
 }
 

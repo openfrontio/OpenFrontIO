@@ -456,6 +456,8 @@ export interface Player extends PlayerLike {
   // Either allied or on same team.
   isFriendly(other: Player, treatAFKFriendly?: boolean): boolean;
   team(): Team | null;
+  /** Scenario editor: puts the nation on a team, or on none. */
+  setTeam(team: Team | null): void;
   incomingAllianceRequests(): AllianceRequest[];
   outgoingAllianceRequests(): AllianceRequest[];
   alliances(): MutableAlliance[];

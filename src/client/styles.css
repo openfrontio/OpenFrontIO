@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./halloween.css";
+@import "./christmas.css";
 @import "./styles/hud/tokens.css";
 @import "./styles/hud/utilities.css";
 
@@ -78,7 +79,7 @@
 .graphics-panel-surface {
   background-color: var(--color-hud-panel);
   border-color: var(--color-hud-line);
-  backdrop-filter: blur(var(--backdrop-blur-hud));
+  backdrop-filter: var(--hud-backdrop, blur(var(--backdrop-blur-hud)));
   box-shadow: var(--shadow-hud-panel);
 }
 
@@ -218,33 +219,27 @@ body.page-open {
   }
 }
 
-@media (min-width: 1024px) {
-  * {
-    scrollbar-width: auto;
-    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
-  }
-}
-
-/* Add custom scrollbar styles */
+/* One slim scrollbar for every scroller (store, inventory, leaderboard, clan,
+   detailed view, lobbies): a sharp thumb on a transparent track. Firefox has
+   no ::-webkit-scrollbar and its native bar is left alone, so these rules are
+   the only styling: Chromium and Safari get 8px, Gecko keeps the system one. */
 ::-webkit-scrollbar {
-  width: 12px;
+  width: 8px;
+  height: 8px;
 }
 
-@media (min-width: 1024px) {
-  ::-webkit-scrollbar {
-    width: 12px;
-    display: block;
-  }
-}
-
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
-  border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .hide-scrollbar {
@@ -597,6 +592,24 @@ unit-display .tutorial-highlight::after {
   }
 }
 
+/* The red "New" badge on a feature not tried yet: it flashes between
+   bright and glowing and dimmed, once a second. */
+.new-badge-flash {
+  animation: newBadgeFlash 1s ease-in-out infinite;
+}
+
+@keyframes newBadgeFlash {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 8px rgb(239 68 68);
+  }
+  50% {
+    opacity: 0.4;
+    box-shadow: none;
+  }
+}
+
 /* Reduce motion: the tutorial's ring and the troop-bar alert hold steady and
    the arrow stays put. */
 :where(:root.reduce-motion) .troop-bar-alert {
@@ -613,6 +626,10 @@ unit-display .tutorial-highlight::after {
 }
 
 :where(:root.reduce-motion) unit-display .tutorial-highlight::after {
+  animation: none;
+}
+
+:where(:root.reduce-motion) .new-badge-flash {
   animation: none;
 }
 

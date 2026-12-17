@@ -198,6 +198,11 @@ export class StatusIconProgram {
     );
   }
 
+  /** Follow NamePass when it grows its per-player textures. */
+  setMaxPlayers(maxPlayers: number): void {
+    this.maxPlayers = maxPlayers;
+  }
+
   dispose(): void {
     const gl = this.gl;
     gl.deleteProgram(this.program);

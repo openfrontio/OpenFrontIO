@@ -34,6 +34,7 @@ import {
   land,
   type MapNation,
   MAX_NATIONS,
+  newNation,
   newScenarioDocument,
   resizeScenarioDocument,
   type ScenarioConfig,
@@ -44,6 +45,7 @@ import {
   WATER,
 } from "../../../src/client/scenario/ScenarioDocument";
 import { replayDocument } from "../../../src/client/scenario/ScenarioReplay";
+import { copySelection } from "../../../src/client/scenario/SelectionCopy";
 import { TerrainStroke } from "../../../src/client/scenario/TerrainBrush";
 import { scriptedGameStart } from "../../util/ScriptedGame";
 
@@ -160,6 +162,7 @@ function engineState(runner: GameRunner) {
         troops: p.troops(),
         gold: Number(p.gold()),
         playable: p.playable(),
+        team: p.team(),
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     structures: game
@@ -214,7 +217,10 @@ function rect(x: number, y: number, w: number, h: number): number[] {
   return tiles;
 }
 
-function nation(id: string, fields: Partial<ScenarioNation> = {}) {
+function nation(
+  id: string,
+  fields: Partial<ScenarioNation> = {},
+): ScenarioNation {
   return {
     id,
     name: id.slice(0, 4),
@@ -222,6 +228,7 @@ function nation(id: string, fields: Partial<ScenarioNation> = {}) {
     troops: 1000,
     gold: 0,
     playable: false,
+    team: null,
     ...fields,
   };
 }
@@ -414,6 +421,44 @@ test("undo takes every edit back, and redo does it again", async () => {
   expect(engineState(live.runner)).toEqual(editedEngine);
 }, 30_000);
 
+test("copying a selection keeps the engine in step, and undo takes it back", async () => {
+  const doc = built();
+  const original = copy(doc);
+  const live = await replayed(doc);
+  const editor = new DocumentEditor(doc, live.send);
+  // West's land, onto the continent.
+  const box = { x: 5, y: 55, width: 45, height: 35 };
+  expect(copySelection(editor, box, 30, -10)).toBe(true);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const copied = x >= 35 && x < 80 && y >= 45 && y < 80;
+      const from = copied ? tile(x - 30, y + 10) : tile(x, y);
+      expect(doc.terrain[tile(x, y)]).toBe(original.terrain[from]);
+    }
+  }
+  // West's city and warship stay where they were. Its defense post, under
+  // the copy, was on land that became water.
+  expect(doc.structures).toContainEqual({
+    type: UnitType.City,
+    tile: tile(30, 65),
+    nation: "WESTNAT1",
+    level: 2,
+  });
+  expect(doc.structures.map((s) => s.tile)).not.toContain(tile(40, 62));
+  expect(doc.terrain[tile(40, 62)]).toBe(WATER);
+  expect(doc.warships.filter((w) => w.nation === "WESTNAT1")).toEqual(
+    original.warships.filter((w) => w.nation === "WESTNAT1"),
+  );
+  expectEngineHolds(live.runner, doc);
+  expect(engineState(live.runner)).toEqual(
+    engineState((await replayed(doc)).runner),
+  );
+
+  editor.undo();
+  expect(doc).toEqual(original);
+  expectEngineHolds(live.runner, doc);
+}, 30_000);
+
 test("undoing remove_nation brings back its land, troops, gold, structures, warships and alliances", async () => {
   const doc = built();
   const original = copy(doc);
@@ -530,6 +575,49 @@ test("a stroke is one undo, with one full terrain pass", async () => {
   expectEngineHolds(live.runner, doc);
 });
 
+test("reverting the open step puts back what it cleared, and keeps no edits", async () => {
+  const doc = built();
+  const original = copy(doc);
+  const live = await replayed(doc);
+  const editor = new DocumentEditor(doc, live.send);
+  // West's port and city go under, then a drag's next frame takes it back.
+  const sea = rect(20, 60, 15, 10);
+  editor.apply({
+    type: "set_terrain",
+    tiles: sea,
+    terrain: sea.map(() => WATER),
+  });
+  expect(doc.structures).not.toEqual(original.structures);
+  editor.revertOpen();
+  expect(doc).toEqual(original);
+  expect(editor.canUndo()).toBe(false);
+
+  // A step taken back whole still ends with its terrain pass.
+  live.sent.length = 0;
+  editor.commit();
+  expect(live.sent.map((c) => c.type)).toEqual(["end_terrain_edit"]);
+  expect(editor.canUndo()).toBe(false);
+  expectEngineHolds(live.runner, doc);
+
+  // The next frame's edit is the step's only one.
+  const strip = rect(40, 30, 1, 10);
+  editor.apply({
+    type: "set_terrain",
+    tiles: strip,
+    terrain: strip.map(() => WATER),
+  });
+  editor.revertOpen();
+  editor.apply({
+    type: "set_terrain",
+    tiles: strip,
+    terrain: strip.map(() => IMPASSABLE),
+  });
+  editor.commit();
+  editor.undo();
+  expect(doc).toEqual(original);
+  expectEngineHolds(live.runner, doc);
+});
+
 test("a new edit ends redo", () => {
   const doc = built();
   const editor = new DocumentEditor(doc, () => {});
@@ -590,7 +678,7 @@ test("an edit that can't apply changes nothing", () => {
   expect(editor.canUndo()).toBe(false);
 });
 
-function mapNation(id: string, spawn: number): MapNation {
+function mapNation(id: string, spawn: number | null): MapNation {
   return { id, name: id.slice(0, 4), flag: null, spawn };
 }
 
@@ -655,7 +743,7 @@ describe("map nations", () => {
     expect(live.sent.length).toBe(sent);
   });
 
-  test("goes with its land, and undo brings both back in their places", async () => {
+  test("loses its spawn with its land, and undo brings both back", async () => {
     const doc = built();
     const live = await replayed(doc);
     const editor = new DocumentEditor(doc, live.send);
@@ -676,7 +764,7 @@ describe("map nations", () => {
       [{ type: "add_map_nation", nation: mapNation("MAPNAT04", tile(90, 90)) }],
     ]);
     const before = copy(doc);
-    // Elevation only keeps a map nation; water and mountain take one away.
+    // Elevation keeps a map nation's spawn; water and mountain clear it.
     applySteps(editor, [
       [
         {
@@ -686,7 +774,9 @@ describe("map nations", () => {
         },
       ],
     ]);
-    expect(doc.mapNations).toHaveLength(4);
+    expect(doc.mapNations.map((n) => n.spawn)).toEqual(
+      before.mapNations.map((n) => n.spawn),
+    );
     applySteps(editor, [
       [
         {
@@ -701,7 +791,13 @@ describe("map nations", () => {
         },
       ],
     ]);
-    expect(doc.mapNations.map((n) => n.id)).toEqual(["MAPNAT02", "MAPNAT04"]);
+    // The nations all stay, in their places.
+    expect(doc.mapNations).toEqual([
+      mapNation("MAPNAT01", null),
+      mapNation("MAPNAT02", tile(160, 85)),
+      mapNation("MAPNAT03", null),
+      mapNation("MAPNAT04", tile(90, 90)),
+    ]);
     expectEngineHolds(live.runner, doc);
 
     editor.undo();
@@ -784,7 +880,39 @@ describe("map nations", () => {
     ).toThrow(/at most/);
   });
 
-  test("moves with its tile when the map is resized, and goes when its tile does", () => {
+  test("one with no spawn yet stays through terrain and resizing, and undo takes its spawn away again", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    const unplaced: MapNation = { ...mapNation("MAPNAT01", 0), spawn: null };
+    applySteps(editor, [
+      [{ type: "add_map_nation", nation: unplaced }],
+      // All of it water: nothing to take away.
+      [
+        {
+          type: "set_terrain",
+          tiles: rect(0, 0, W, H),
+          terrain: rect(0, 0, W, H).map(() => WATER),
+        },
+      ],
+    ]);
+    expect(doc.mapNations).toEqual([unplaced]);
+    expect(resizeScenarioDocument(doc, 160, 120).mapNations).toEqual([
+      unplaced,
+    ]);
+    editor.undo();
+
+    applySteps(editor, [
+      [{ type: "set_map_nation", id: "MAPNAT01", spawn: tile(40, 80) }],
+    ]);
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+    editor.undo();
+    expect(doc.mapNations).toEqual([unplaced]);
+    editor.redo();
+    expect(doc.mapNations[0].spawn).toBe(tile(40, 80));
+  });
+
+  test("moves with its tile when the map is resized, and loses its spawn when its tile goes", () => {
     const doc = built();
     doc.mapNations = [
       mapNation("MAPNAT01", tile(30, 70)),
@@ -792,7 +920,11 @@ describe("map nations", () => {
       mapNation("MAPNAT03", tile(40, 125)),
     ];
     const cropped = resizeScenarioDocument(doc, 160, 120);
-    expect(cropped.mapNations).toEqual([mapNation("MAPNAT01", 70 * 160 + 30)]);
+    expect(cropped.mapNations).toEqual([
+      mapNation("MAPNAT01", 70 * 160 + 30),
+      mapNation("MAPNAT02", null),
+      mapNation("MAPNAT03", null),
+    ]);
     expect(copy(cropped)).toEqual(cropped);
     const grown = resizeScenarioDocument(doc, 240, 200);
     expect(grown.mapNations.map((n) => n.spawn)).toEqual([
@@ -928,6 +1060,59 @@ test("a brush stroke reaches the engine in batches, and undo takes it all back",
   expectEngineHolds(live.runner, doc);
 });
 
+describe("the name", () => {
+  test("is one undo step, sends the engine nothing, and must be a stored document's", () => {
+    const doc = newScenarioDocument("Before", 100, 100);
+    const send = vi.fn();
+    const editor = new DocumentEditor(doc, send);
+    editor.apply({ type: "set_name", name: "After" });
+    editor.commit();
+    expect(doc.meta.name).toBe("After");
+    editor.undo();
+    expect(doc.meta.name).toBe("Before");
+    editor.redo();
+    expect(doc.meta.name).toBe("After");
+    expect(() => editor.apply({ type: "set_name", name: "" })).toThrow();
+    expect(() =>
+      editor.apply({ type: "set_name", name: "x".repeat(65) }),
+    ).toThrow();
+    expect(doc.meta.name).toBe("After");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test("a kept name is out of undo, which still takes back the rest", () => {
+    const doc = newScenarioDocument("Before", 100, 100);
+    const editor = new DocumentEditor(doc, vi.fn());
+    const nation = (id: string) => ({
+      id,
+      name: id,
+      flag: null,
+      troops: 1000,
+      gold: 0,
+      playable: true,
+      team: null,
+    });
+    editor.apply({ type: "set_name", name: "After" });
+    editor.commit();
+    editor.apply({ type: "add_nation", nation: nation("NATION01") });
+    editor.commit();
+    editor.apply({ type: "set_name", name: "Later" });
+    editor.commit();
+    editor.undo();
+
+    editor.keepName("Kept");
+    expect(doc.meta.name).toBe("Kept");
+    expect(editor.canRedo()).toBe(false);
+    editor.undo();
+    expect(doc.nations).toEqual([]);
+    expect(editor.canUndo()).toBe(false);
+    editor.redo();
+    expect(doc.nations.map((n) => n.id)).toEqual(["NATION01"]);
+    expect(editor.canRedo()).toBe(false);
+    expect(doc.meta.name).toBe("Kept");
+  });
+});
+
 describe("settings", () => {
   test("a change is one undo step, and reaches the engine only through what it removes", async () => {
     const doc = built();
@@ -1038,6 +1223,195 @@ describe("settings", () => {
     editor.undo();
     expect(doc).toEqual(original);
     expectEngineHolds(live.runner, doc);
+  });
+});
+
+describe("teams", () => {
+  const teamsOf = (doc: ScenarioDocument) =>
+    doc.nations.map((n) => [n.id, n.team]);
+  const setTeams = (
+    doc: ScenarioDocument,
+    n: number | undefined,
+  ): Extract<Edit, { type: "set_config" }> => ({
+    type: "set_config",
+    config: { ...doc.config, playerTeams: n },
+  });
+
+  test("turning teams on puts each nation on the smallest team, ends teammates' alliances, and undo puts it back", async () => {
+    const doc = built();
+    const original = copy(doc);
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Red"],
+      ["EASTNAT1", "Blue"],
+      ["NOLAND01", "Red"],
+    ]);
+    // West and Nowhere were never allies; East's allies are on Red.
+    expect(doc.alliances).toEqual([
+      ["EASTNAT1", "NOLAND01"],
+      ["EASTNAT1", "WESTNAT1"],
+    ]);
+    expectEngineHolds(live.runner, doc);
+    expect(copy(doc)).toEqual(doc);
+
+    applySteps(editor, [[setTeams(doc, undefined)]]);
+    expect(teamsOf(doc).every(([, team]) => team === null)).toBe(true);
+    expectEngineHolds(live.runner, doc);
+
+    editor.undo();
+    editor.undo();
+    expect(doc).toEqual(original);
+    expectEngineHolds(live.runner, doc);
+    editor.redo();
+    expect(teamsOf(doc).map(([, team]) => team)).toEqual([
+      "Red",
+      "Blue",
+      "Red",
+    ]);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("fewer teams moves the nations off the teams that go, and undo puts them back as they were", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [
+      [setTeams(doc, 3)],
+      [{ type: "set_nation", id: "EASTNAT1", team: "Yellow" }],
+    ]);
+    const before = copy(doc);
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Red"],
+      ["EASTNAT1", "Yellow"],
+      ["NOLAND01", "Yellow"],
+    ]);
+    // Teammates already: setting a team ended East and Nowhere's alliance.
+    expect(doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
+
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    // Red has West, Blue nobody: East goes to Blue, then Nowhere to Red.
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Red"],
+      ["EASTNAT1", "Blue"],
+      ["NOLAND01", "Red"],
+    ]);
+    expectEngineHolds(live.runner, doc);
+
+    editor.undo();
+    expect(doc).toEqual(before);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("a nation that joins its ally's team stops being allied, in one undo step", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    const before = copy(doc);
+    applySteps(editor, [[{ type: "set_nation", id: "EASTNAT1", team: "Red" }]]);
+    expect(doc.alliances).toEqual([]);
+    expectEngineHolds(live.runner, doc);
+    editor.undo();
+    expect(doc).toEqual(before);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("allies can swap teams, and stay allied", async () => {
+    const doc = built();
+    const live = await replayed(doc);
+    const editor = new DocumentEditor(doc, live.send);
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    const before = copy(doc);
+    applySteps(editor, [
+      [{ ...setTeams(doc, 2), teams: { WESTNAT1: "Blue", EASTNAT1: "Red" } }],
+    ]);
+    expect(teamsOf(doc)).toEqual([
+      ["WESTNAT1", "Blue"],
+      ["EASTNAT1", "Red"],
+      ["NOLAND01", "Red"],
+    ]);
+    expect(doc.alliances).toEqual([["EASTNAT1", "WESTNAT1"]]);
+    expectEngineHolds(live.runner, doc);
+    editor.undo();
+    expect(doc).toEqual(before);
+    expectEngineHolds(live.runner, doc);
+  }, 30_000);
+
+  test("a new nation joins the smallest team", () => {
+    const doc = built();
+    const editor = new DocumentEditor(doc, () => {});
+    applySteps(editor, [[setTeams(doc, 3)]]);
+    // One nation each: the first team.
+    expect(newNation(doc, (n) => `N${n}`).team).toBe("Red");
+    applySteps(editor, [[setTeams(doc, 4)]]);
+    expect(newNation(doc, (n) => `N${n}`).team).toBe("Green");
+    applySteps(editor, [[setTeams(doc, undefined)]]);
+    expect(newNation(doc, (n) => `N${n}`).team).toBeNull();
+  });
+
+  test("refuses a team the settings lack, no team in a team scenario, and teammates as allies", () => {
+    const doc = built();
+    const editor = new DocumentEditor(doc, () => {});
+    // The stored form: comparing the typed arrays each time is slow.
+    const refuses = (edit: Edit, error: RegExp) => {
+      const before = serializeScenarioDocument(doc);
+      expect(() => editor.apply(edit)).toThrow(error);
+      expect(serializeScenarioDocument(doc)).toEqual(before);
+    };
+    refuses(
+      { type: "set_nation", id: "WESTNAT1", team: "Red" },
+      /free-for-all scenario has no team Red/,
+    );
+    refuses(
+      { type: "add_nation", nation: nation("NEWNAT01", { team: "Red" }) },
+      /free-for-all scenario has no team Red/,
+    );
+    applySteps(editor, [[setTeams(doc, 2)]]);
+    refuses(
+      { type: "set_nation", id: "WESTNAT1", team: "Yellow" },
+      /one of the teams Red, Blue, not Yellow/,
+    );
+    refuses(
+      { type: "set_nation", id: "WESTNAT1", team: null },
+      /one of the teams Red, Blue, not null/,
+    );
+    refuses(
+      { type: "add_nation", nation: nation("NEWNAT01") },
+      /one of the teams Red, Blue, not null/,
+    );
+    refuses(
+      { type: "add_alliance", nations: ["WESTNAT1", "NOLAND01"] },
+      /WESTNAT1 and NOLAND01 are teammates/,
+    );
+    // Checked before the settings change: three teams would move nobody,
+    // but the document must keep two.
+    refuses({ ...setTeams(doc, 3), teams: { WESTNAT1: "Teal" } }, /not Teal/);
+  });
+
+  test("a stored document's teams load as the editor would leave them", () => {
+    const doc = built();
+    applySteps(new DocumentEditor(doc, () => {}), [[setTeams(doc, 2)]]);
+    const stored = serializeScenarioDocument(doc);
+    const loads = (edit: (s: typeof stored) => void) => {
+      const changed = structuredClone(stored);
+      edit(changed);
+      return ScenarioDocumentSchema.safeParse(changed);
+    };
+    expect(loads(() => {}).success).toBe(true);
+    expect(loads((s) => delete s.nations[0].team).success).toBe(false);
+    expect(loads((s) => (s.nations[0].team = "Teal")).success).toBe(false);
+    expect(loads((s) => (s.config.playerTeams = undefined)).success).toBe(
+      false,
+    );
+    expect(
+      loads((s) => s.alliances!.push(["NOLAND01", "WESTNAT1"])).success,
+    ).toBe(false);
+    // A free-for-all document stores no teams.
+    expect(serializeScenarioDocument(built()).nations[0]).not.toHaveProperty(
+      "team",
+    );
   });
 });
 

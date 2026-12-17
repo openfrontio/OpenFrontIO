@@ -1,5 +1,6 @@
 import { GameMode, type GameType } from "@openfront/engine-api/game/GameTypes";
 import type {
+  CapsBoosterBonus,
   GameXpEligible,
   GameXpResponse,
   GameXpReward,
@@ -30,6 +31,7 @@ import {
   levelFraction,
   levelsReachedInGame,
   MAX_LEVEL,
+  type MultiplierKey,
   reachedLegendThisGame,
   subscriberTierOf,
   visibleMultipliers,
@@ -49,8 +51,13 @@ import "./CapIcon";
 import "./CosmeticPreview";
 import "./LevelBadge";
 import "./PlutoniumIcon";
+import { PRESTIGE_HREF } from "./PrestigeLinks";
 import type { RewardsChangedDetail } from "./RewardsPanel";
 import { formatXp, xpBonusText, xpProgressText } from "./XpBar";
+
+// The XP booster's line on the end screen: Malibu Blue and Aquarius, the
+// brand blues its homepage card and Inventory section use.
+const BOOSTER_COLORS: readonly [string, string] = ["#0084d1", "#3fa9f5"];
 
 // What the XP section of a finished game is showing. The caller owns the
 // fetching; this element only renders, so every state can be set directly.
@@ -159,7 +166,12 @@ const REST_STEP = -1;
 // lives in the counter under the bar, never in two places.
 type Caption =
   | { kind: "line"; key: XpLineKey; amount: number }
-  | { kind: "multiplier"; key: "game" | "subscriber"; permille: number }
+  | {
+      kind: "multiplier";
+      key: MultiplierKey;
+      permille: number;
+      boosterXp?: number;
+    }
   | { kind: "heading" }
   | { kind: "level_up"; level: number }
   | { kind: "legend" };
@@ -248,6 +260,10 @@ export class GameXpPanel extends LitElement {
   // The finished game's type, when known: picks the copy for a game that
   // didn't earn XP (see ineligibleReasonKey).
   @property({ attribute: false }) gameType: GameType | null = null;
+  // What a Caps booster added to the win, when it came after the result. Kept
+  // out of `view`, where a change would replay the reveal.
+  @property({ attribute: false }) lateCapsBooster: CapsBoosterBonus | null =
+    null;
 
   // The reveal in progress, or null once it has finished (or when there is
   // none: reduced motion, a skip). Null renders the final
@@ -327,7 +343,17 @@ export class GameXpPanel extends LitElement {
         ) {
           // The provisional figure had its full reveal at death, levels and
           // milestones included: never a second one.
-          if (reconciled.outcome.matched) {
+          // "Matched" compares the figure without an XP booster
+          // (reconcileXp), so a boosted game can match and still pay more
+          // than was shown: what the booster added goes on to the
+          // celebration below.
+          if (
+            reconciled.outcome.matched &&
+            !(
+              (s.data.breakdown.boosterXp ?? 0) > 0 &&
+              s.data.breakdown.total > shown.breakdown.total
+            )
+          ) {
             // Confirmed as shown. A reveal still playing carries on.
             return;
           }
@@ -637,6 +663,7 @@ export class GameXpPanel extends LitElement {
         kind: "multiplier",
         key: m.key,
         permille: m.permille,
+        boosterXp: m.boosterXp,
       };
       showCaption(t, caption);
       t += MULTIPLIER_LEAD_MS;
@@ -690,6 +717,7 @@ export class GameXpPanel extends LitElement {
             kind: "multiplier",
             key: multipliers[multipliers.length - 1].key,
             permille: multipliers[multipliers.length - 1].permille,
+            boosterXp: multipliers[multipliers.length - 1].boosterXp,
           }
         : null;
     const settleFrom = counted;
@@ -798,11 +826,13 @@ export class GameXpPanel extends LitElement {
   }
 
   // The colours of a multiplier's bonus: a subscription tier's own (see
-  // SUBSCRIBER_TIERS), or null for the default lime.
+  // SUBSCRIBER_TIERS), the XP booster's brand blues, or null for the default
+  // lime.
   private accentOf(m: {
-    key: "game" | "subscriber";
+    key: MultiplierKey;
     permille: number;
   }): readonly [string, string] | null {
+    if (m.key === "booster") return BOOSTER_COLORS;
     if (m.key !== "subscriber") return null;
     return subscriberTierOf(m.permille)?.colors ?? null;
   }
@@ -878,7 +908,7 @@ export class GameXpPanel extends LitElement {
         <p class="m-0 text-sm text-white/80">
           ${translateText(ineligibleReasonKey(reason, this.gameType))}
         </p>
-        ${this.renderReconcileNotes()}`,
+        ${this.renderCapsBooster()} ${this.renderReconcileNotes()}`,
       stateName,
     );
   }
@@ -910,7 +940,11 @@ export class GameXpPanel extends LitElement {
             })}</span
           >`;
       case "multiplier":
-        return html`${xpBonusText(caption.key, caption.permille)}`;
+        return html`${xpBonusText(
+          caption.key,
+          caption.permille,
+          caption.boosterXp,
+        )}`;
       case "heading":
         return html`${translateText("progression.xp_heading")}`;
       case "level_up":
@@ -961,7 +995,11 @@ export class GameXpPanel extends LitElement {
         // A multiplier slams in, and a wipe runs through it: lime for a
         // bonus, blue for a cut.
         const boost = caption.permille > 1000;
+        // In its own bonus's colours from slam-in to hold, whatever the panel
+        // wears meanwhile ("initial" goes back to the default lime).
+        const [a, b] = this.accentOf(caption) ?? ["initial", "initial"];
         content = html`<div
+          style=${boost ? `--accent-a: ${a}; --accent-b: ${b}` : nothing}
           class="xp-levelup-in xp-bonus-text ${
             boost ? "" : "xp-bonus-text-cut"
           } text-center text-xl font-black uppercase italic tracking-wide sm:text-2xl"
@@ -1132,6 +1170,23 @@ export class GameXpPanel extends LitElement {
                         class="xp-burst-late pointer-events-none absolute inset-0 rounded-full border border-white/80"
                       ></span>`,
                   )
+                : nothing
+            }
+            ${
+              next === null && this.prestigeOffered(data) && r === null
+                ? html`<span
+                    data-xp-next-rank
+                    class="xp-rank-in inline-block"
+                    title=${translateText("progression.prestige", {
+                      prestige: after.prestige + 1,
+                    })}
+                    >${html`<level-badge
+                      .level=${1}
+                      .prestige=${after.prestige + 1}
+                      .legend=${false}
+                      .size=${40}
+                    ></level-badge>`}</span
+                  >`
                 : nothing
             }
             ${
@@ -1395,6 +1450,24 @@ export class GameXpPanel extends LitElement {
       }
       .xp-badge-pop {
         animation: xp-badge-pop 650ms ease-out;
+      }
+      /* Prestige offered: the next rank's emblem pops once as the prompt
+         slides open under the bar, and the Prestige press brightens once
+         after it. Then both stay still. */
+      .xp-rank-in {
+        animation: xp-badge-pop 650ms ease-out 260ms both;
+      }
+      @keyframes xp-prestige-glint {
+        0%,
+        100% {
+          color: #fde047;
+        }
+        40% {
+          color: #fefce8;
+        }
+      }
+      .xp-prestige-glint {
+        animation: xp-prestige-glint 900ms ease-out 520ms;
       }
       /* A level badge moving on after a level-up. No end opacity, so the
          next level's badge settles at its own dimmed opacity. */
@@ -1692,6 +1765,8 @@ export class GameXpPanel extends LitElement {
       :where(:root.reduce-motion) .xp-levelup-in,
       :where(:root.reduce-motion) .xp-bar-flash,
       :where(:root.reduce-motion) .xp-badge-pop,
+      :where(:root.reduce-motion) .xp-rank-in,
+      :where(:root.reduce-motion) .xp-prestige-glint,
       :where(:root.reduce-motion) .xp-badge-in,
       :where(:root.reduce-motion) .xp-legend-pop,
       :where(:root.reduce-motion) .xp-burst,
@@ -1719,8 +1794,9 @@ export class GameXpPanel extends LitElement {
   private renderRecap(data: GameXpEligible): TemplateResult {
     const r = this.reveal;
     return html`
-      ${this.renderLevelUp(data)} ${this.renderRewards(data)}
-      ${this.renderBreakdown(data)}
+      ${this.renderLevelUp(data)} ${this.renderPrestigePrompt(data)}
+      ${this.renderRewards(data)} ${this.renderBreakdown(data)}
+      ${this.renderCapsBooster()}
       ${
         data.breakdown.leftEarly
           ? this.collapsible(
@@ -1736,6 +1812,67 @@ export class GameXpPanel extends LitElement {
       }
     `;
   }
+
+  // At level 100 with ranks left, on the server's figure (a provisional one
+  // can't prestige). Not for a Legend: there is no rank left.
+  private prestigeOffered(data: GameXpEligible): boolean {
+    return (
+      this.view.kind === "result" &&
+      data.after.canPrestige &&
+      !data.after.legend
+    );
+  }
+
+  // Under the bar at level 100: XP now only adds to the lifetime total, and
+  // Prestige, which the next rank's emblem at the bar's end points to. The
+  // press leaves the game for the Account page with the confirmation up.
+  private renderPrestigePrompt(
+    data: GameXpEligible,
+  ): TemplateResult | typeof nothing {
+    if (!this.prestigeOffered(data)) return nothing;
+    const shown = this.reveal === null;
+    return this.collapsible(
+      shown,
+      html`<div
+        data-xp-prestige
+        class="mt-3 flex items-center justify-between gap-4 ${this.slideSlotClass(
+          shown,
+        )}"
+      >
+        <p class="m-0 min-w-0 text-sm text-white/60">
+          ${translateText("progression.prestige_waiting")}
+        </p>
+        <button
+          type="button"
+          data-xp-prestige-button
+          class="${shown ? "xp-prestige-glint" : ""} flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-yellow-300 transition-colors hover:bg-white/10 hover:text-yellow-200 focus-visible:outline-2 focus-visible:outline-yellow-300"
+          @click=${(e: Event) => {
+            e.stopPropagation();
+            this.openPrestige();
+          }}
+        >
+          ${translateText("prestige.button")}
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      </div>`,
+    );
+  }
+
+  // Replaceable for tests: leaving the page isn't something jsdom can do.
+  openPrestige = (): void => {
+    window.location.href = PRESTIGE_HREF;
+  };
 
   // Classes for a slot that waits for the reveal: hidden until it lands, then
   // animated in.
@@ -1987,6 +2124,30 @@ export class GameXpPanel extends LitElement {
   // ---------------------------------------------------------------------------
   // Level rewards: the row under the level-up, and claiming it.
   // ---------------------------------------------------------------------------
+
+  // What a Caps booster added to this game's win, in the amber Caps wear,
+  // once the reveal is over. Only for the server's result: a provisional
+  // figure knows nothing of the win's Caps.
+  private renderCapsBooster(): TemplateResult | typeof nothing {
+    if (this.view.kind !== "result") return nothing;
+    const caps = this.view.data.capsBooster ?? this.lateCapsBooster;
+    if (caps === null) return nothing;
+    const base = Number(caps.baseCaps);
+    const bonus = Number(caps.bonusCaps);
+    if (!(base > 0) || !(bonus > 0)) return nothing;
+    return this.collapsible(
+      this.reveal === null,
+      html`<p
+        data-xp-caps-booster
+        class="m-0 mt-3 text-center text-sm font-bold uppercase italic tracking-wide text-amber-300"
+      >
+        ${translateText("progression.caps_booster_line", {
+          caps: bonus.toLocaleString(),
+          multiplier: String(Number(((base + bonus) / base).toFixed(2))),
+        })}
+      </p>`,
+    );
+  }
 
   // The rewards row, once the reveal has reached the game's last level-up:
   // its space slides open and it rises in like a source card, its amounts
@@ -2362,7 +2523,7 @@ export class GameXpPanel extends LitElement {
             class="inline-block text-sm font-bold uppercase italic tracking-wide ${
               m.permille > 1000 ? "xp-bonus-line" : "text-sky-300"
             } ${this.slideSlotClass(shown)}"
-            >${xpBonusText(m.key, m.permille)}</span
+            >${xpBonusText(m.key, m.permille, m.boosterXp)}</span
           >`;
         })}
       </div>`,

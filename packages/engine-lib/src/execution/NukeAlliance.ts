@@ -22,15 +22,18 @@ export function computeNukeBlastCounts(
   const inner2 = magnitude.inner * magnitude.inner;
   const counts = new Map<number, number>();
 
-  gm.circleSearch(targetTile, magnitude.outer, (tile: TileRef, d2: number) => {
-    const ownerSmallId = gm.ownerID(tile);
-    if (ownerSmallId > 0) {
-      const weight = d2 <= inner2 ? 1 : 0.5;
-      const prev = counts.get(ownerSmallId) ?? 0;
-      counts.set(ownerSmallId, prev + weight);
-    }
-    return true;
-  });
+  gm.forEachTileInCircle(
+    targetTile,
+    magnitude.outer,
+    (tile: TileRef, d2: number) => {
+      const ownerSmallId = gm.ownerID(tile);
+      if (ownerSmallId > 0) {
+        const weight = d2 <= inner2 ? 1 : 0.5;
+        const prev = counts.get(ownerSmallId) ?? 0;
+        counts.set(ownerSmallId, prev + weight);
+      }
+    },
+  );
 
   return counts;
 }
@@ -41,6 +44,93 @@ export interface NukeAllianceCheckParams {
   magnitude: NukeMagnitude;
   allySmallIds?: Set<number>;
   threshold: number;
+}
+
+export type NukeAllianceWarning = "none" | "breaksAlliance" | "traitor";
+
+export interface NukeAllianceWarningParams {
+  game: GameLike;
+  targetTile: TileRef;
+  magnitude: NukeMagnitude;
+  traitorAllySmallIds: ReadonlySet<number>;
+  noMarkAllySmallIds: ReadonlySet<number>;
+  threshold: number;
+}
+
+function classifyAlliedStructures(
+  params: NukeAllianceWarningParams,
+): NukeAllianceWarning {
+  const {
+    game,
+    targetTile,
+    magnitude,
+    traitorAllySmallIds,
+    noMarkAllySmallIds,
+  } = params;
+  let breaksAlliance = false;
+  const hitsTraitor = game.anyUnitNearby(
+    targetTile,
+    magnitude.outer,
+    Structures.types,
+    (unit) => {
+      if (!unit.owner().isPlayer()) return false;
+      const id = unit.owner().smallID();
+      if (traitorAllySmallIds.has(id)) return true;
+      if (noMarkAllySmallIds.has(id)) breaksAlliance = true;
+      return false;
+    },
+  );
+  return hitsTraitor ? "traitor" : breaksAlliance ? "breaksAlliance" : "none";
+}
+
+// Single-pass classifier distinguishing loyal allies ("traitor") from
+// traitor/disconnected allies ("breaksAlliance") without scanning twice.
+export function classifyNukeAllianceWarning(
+  params: NukeAllianceWarningParams,
+): NukeAllianceWarning {
+  const {
+    game,
+    targetTile,
+    magnitude,
+    traitorAllySmallIds,
+    noMarkAllySmallIds,
+    threshold,
+  } = params;
+  if (traitorAllySmallIds.size === 0 && noMarkAllySmallIds.size === 0) {
+    return "none";
+  }
+
+  const structureWarning = classifyAlliedStructures(params);
+  if (structureWarning === "traitor") return "traitor";
+  let breaksAlliance = structureWarning === "breaksAlliance";
+  if (breaksAlliance && traitorAllySmallIds.size === 0) {
+    return "breaksAlliance";
+  }
+
+  const inner2 = magnitude.inner * magnitude.inner;
+  const allyTileCounts = new Map<number, number>();
+  let hitsTraitor = false;
+
+  game.forEachTileInCircle(targetTile, magnitude.outer, (tile, d2) => {
+    const id = game.ownerID(tile);
+    if (id === 0) return;
+    const isTraitor = traitorAllySmallIds.has(id);
+    const isNoMark =
+      !isTraitor && !breaksAlliance && noMarkAllySmallIds.has(id);
+    if (!isTraitor && !isNoMark) return;
+    const newCount = (allyTileCounts.get(id) ?? 0) + (d2 <= inner2 ? 1 : 0.5);
+    allyTileCounts.set(id, newCount);
+    if (newCount > threshold) {
+      if (isTraitor) {
+        hitsTraitor = true;
+        return false;
+      }
+      breaksAlliance = true;
+      if (traitorAllySmallIds.size === 0) return false;
+    }
+  });
+
+  return hitsTraitor ? "traitor" : breaksAlliance ? "breaksAlliance" : "none";
 }
 
 // Checks if nuking this tile would break an alliance.
@@ -71,7 +161,7 @@ export function wouldNukeBreakAlliance(
 
   let result = false;
 
-  game.circleSearch(
+  game.forEachTileInCircle(
     targetTile,
     magnitude.outer,
     (tile: TileRef, d2: number) => {
@@ -86,7 +176,6 @@ export function wouldNukeBreakAlliance(
           return false; // Found one! Stop searching.
         }
       }
-      return true;
     },
   );
 

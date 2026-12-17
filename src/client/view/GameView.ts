@@ -23,7 +23,7 @@ import {
   ReadonlyTileSet,
   UnitPredicate,
 } from "@openfront/engine-api/game/ReadViews";
-import { ClientID, GameID } from "@openfront/engine-api/Schemas";
+import { ClientID, GameConfig, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { unpackMotionPlans } from "@openfront/engine-lib/game/MotionPlans";
 import {
@@ -166,6 +166,7 @@ export class GameView implements GameLike {
     humans: WirePlayer[],
     private _resumedFromSave = false,
     private _startedFromScenario = false,
+    private _scenario: NonNullable<GameConfig["customMap"]> | null = null,
   ) {
     this._map = this._mapData.gameMap;
     this.lastUpdate = null;
@@ -1123,6 +1124,13 @@ export class GameView implements GameLike {
   euclideanDistSquared(c1: TileRef, c2: TileRef): number {
     return this._map.euclideanDistSquared(c1, c2);
   }
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void {
+    this._map.forEachTileInCircle(tile, radius, fn);
+  }
   circleSearch(
     tile: TileRef,
     radius: number,
@@ -1168,6 +1176,11 @@ export class GameView implements GameLike {
   // A scenario lobby's game, started from the scenario's snapshot.
   startedFromScenario(): boolean {
     return this._startedFromScenario;
+  }
+
+  // The published scenario version the game started from, if any.
+  scenario(): NonNullable<GameConfig["customMap"]> | null {
+    return this._scenario;
   }
 
   private _markedPlayers: ReadonlySet<number> | null = null;

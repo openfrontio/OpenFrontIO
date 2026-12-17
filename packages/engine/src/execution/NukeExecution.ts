@@ -5,10 +5,12 @@ import {
   TerraNullius,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
 import { atan2 } from "@openfront/engine-lib/DetMath";
 import { listNukeBreakAlliance } from "@openfront/engine-lib/execution/NukeAlliance";
+import { siloLastDeparture } from "@openfront/engine-lib/game/SiloLaunch";
 import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
@@ -57,6 +59,7 @@ export class NukeExecution implements Execution {
     // than the player's: the owner needs no land, and it breaks no alliances
     // and isn't counted as a launch.
     private freeLaunch = false,
+    private allowBetrayal: boolean = true,
   ) {}
 
   init(mg: Game, ticks: number): void {
@@ -152,7 +155,7 @@ export class NukeExecution implements Execution {
    * Break alliances with players significantly affected by the nuke strike.
    * Uses weighted tile counting (inner=1, outer=0.5) OR if any allied structure would be destroyed.
    */
-  private maybeBreakAlliances() {
+  private maybeBreakAlliances(precomputedBreakSet?: Set<number>) {
     if (this.nuke === null) {
       throw new Error("Not initialized");
     }
@@ -161,14 +164,16 @@ export class NukeExecution implements Execution {
       return;
     }
 
-    const magnitude = this.mg.config().nukeMagnitudes(this.nuke.type());
-
-    const playersToBreakAllianceWith = listNukeBreakAlliance({
-      game: this.mg,
-      targetTile: this.dst,
-      magnitude,
-      threshold: this.mg.config().nukeAllianceBreakThreshold(this.nuke.type()),
-    });
+    const playersToBreakAllianceWith =
+      precomputedBreakSet ??
+      listNukeBreakAlliance({
+        game: this.mg,
+        targetTile: this.dst,
+        magnitude: this.mg.config().nukeMagnitudes(this.nuke.type()),
+        threshold: this.mg
+          .config()
+          .nukeAllianceBreakThreshold(this.nuke.type()),
+      });
 
     // Automatically reject incoming alliance requests.
     for (const incoming of this.player.incomingAllianceRequests()) {
@@ -203,6 +208,41 @@ export class NukeExecution implements Execution {
     }
   }
 
+  private checkBetrayalBeforeLaunch(): Set<number> | null | false {
+    if (
+      this.allowBetrayal ||
+      this.freeLaunch ||
+      this.nukeType === UnitType.MIRVWarhead
+    ) {
+      return null;
+    }
+    const loyalAllyIds = new Set(
+      this.player
+        .allies()
+        .filter((a) => !a.isTraitor() && !a.isDisconnected())
+        .map((a) => a.smallID()),
+    );
+    if (loyalAllyIds.size === 0) return null;
+    const breakSet = listNukeBreakAlliance({
+      game: this.mg,
+      targetTile: this.dst,
+      magnitude: this.mg.config().nukeMagnitudes(this.nukeType),
+      threshold: this.mg.config().nukeAllianceBreakThreshold(this.nukeType),
+    });
+    for (const id of loyalAllyIds) {
+      if (breakSet.has(id)) {
+        this.mg.addUpdate({
+          type: GameUpdateType.NukeLaunchBlocked,
+          playerID: this.player.smallID(),
+          tile: this.dst,
+        });
+        this.active = false;
+        return false;
+      }
+    }
+    return breakSet;
+  }
+
   tick(ticks: number): void {
     if (this.nuke === null) {
       const spawn = this.freeLaunch
@@ -211,6 +251,10 @@ export class NukeExecution implements Execution {
       if (spawn === false) {
         console.warn(`cannot build Nuke`);
         this.active = false;
+        return;
+      }
+      const precomputedBreakSet = this.checkBetrayalBeforeLaunch();
+      if (precomputedBreakSet === false) {
         return;
       }
       // The launch tile can be overridden by the caller (e.g. MIRV warheads
@@ -226,10 +270,7 @@ export class NukeExecution implements Execution {
       // need to check the entire queue because even if nukes have waitticks,
       // the silo queue will be filled with the same tick.
       if (silo !== undefined) {
-        let lastDep = 0;
-        for (const launchTick of silo.missileTimerQueue()) {
-          lastDep = Math.max(launchTick + 1, lastDep + 1);
-        }
+        const lastDep = siloLastDeparture(silo.missileTimerQueue());
         if (lastDep > this.mg.ticks()) {
           this.waitTicks += lastDep - this.mg.ticks();
         }
@@ -246,7 +287,7 @@ export class NukeExecution implements Execution {
       this.nuke.updateNukeState({ waitTicks: this.waitTicks });
       this.recordMotionPlan(ticks);
       if (this.nuke.type() !== UnitType.MIRVWarhead && !this.freeLaunch) {
-        this.maybeBreakAlliances();
+        this.maybeBreakAlliances(precomputedBreakSet ?? undefined);
       }
       if (this.mg.hasOwner(this.dst)) {
         const target = this.mg.owner(this.dst);
@@ -578,6 +619,7 @@ export class NukeExecution implements Execution {
       waitTicks: this.waitTicks,
       rocketDirectionUp: this.rocketDirectionUp,
       freeLaunch: this.freeLaunch,
+      allowBetrayal: this.allowBetrayal,
     });
   }
 
@@ -596,6 +638,7 @@ export class NukeExecution implements Execution {
     this.waitTicks = s.waitTicks;
     this.rocketDirectionUp = s.rocketDirectionUp;
     this.freeLaunch = s.freeLaunch ?? false;
+    this.allowBetrayal = s.allowBetrayal ?? true;
   }
 }
 
@@ -612,6 +655,7 @@ const NukeStateSchema = z.object({
   waitTicks: zInt(),
   rocketDirectionUp: z.boolean(),
   freeLaunch: z.boolean().optional(),
+  allowBetrayal: z.boolean().optional(),
 });
 type NukeState = z.infer<typeof NukeStateSchema>;
 

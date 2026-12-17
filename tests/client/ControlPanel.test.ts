@@ -29,7 +29,8 @@ describe("control-panel troop bar", () => {
     panel.tick();
     await panel.updateComplete;
   };
-  const q = (selector: string) => panel.querySelector(selector);
+  const q = <E extends Element = Element>(selector: string) =>
+    panel.querySelector<E>(selector);
 
   beforeEach(() => {
     document.body.innerHTML = "";
@@ -113,6 +114,38 @@ describe("control-panel troop bar", () => {
     me.attacking = [];
     await tick();
     expect(q("[data-troop-bar]")?.hasAttribute("data-attacking")).toBe(false);
+  });
+
+  it("glides the bar only when troops change a lot", async () => {
+    const track = () => q("[data-troop-bar] [data-gliding]");
+    const fill = () => q<HTMLElement>("[data-troop-fill]")!;
+    await tick();
+    expect(fill().style.transform).toBe("scaleX(0.5)");
+    expect(track()).toBeNull();
+
+    // A tick's growth jumps: a transition restarted every tick never ends.
+    me.troops += 1_000;
+    await tick();
+    expect(fill().style.transform).toBe("scaleX(0.501)");
+    expect(track()).toBeNull();
+
+    // Troops sent out glide.
+    me.troops = 300_000;
+    me.attacking = [200_000];
+    await tick();
+    expect(fill().style.transform).toBe("scaleX(0.3)");
+    expect(track()).not.toBeNull();
+
+    // The glide runs on: the next tick waits for it.
+    me.troops = 301_000;
+    await tick();
+    expect(fill().style.transform).toBe("scaleX(0.3)");
+
+    // It ended: the bar takes the tick it waited for, at once.
+    fill().dispatchEvent(new Event("transitionend", { bubbles: true }));
+    await panel.updateComplete;
+    expect(fill().style.transform).toBe("scaleX(0.301)");
+    expect(track()).toBeNull();
   });
 
   it("marks the bar while the tutorial's low-troops alert is up", async () => {

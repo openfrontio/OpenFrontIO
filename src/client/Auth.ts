@@ -255,6 +255,17 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
   }
 }
 
+// Where Steam's sign-in returns the player: this page. The API returns only
+// to the site's https pages, so the iOS app, whose page is
+// capacitor://openfront.io/..., sends the site's address with the page's
+// hash instead. The app loads that address back in itself, and the hash
+// brings the player back to the modal that started (see LinkResult).
+function steamReturnUrl(): string {
+  const { protocol, href, hash } = window.location;
+  if (protocol === "http:" || protocol === "https:") return href;
+  return `${ClientEnv.shareBase()}${hash}`;
+}
+
 // "Sign in through Steam" (OPE-115). The web-only way into an account whose
 // only identity is Steam, which before this had no way into the website at all.
 //
@@ -264,7 +275,7 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
 // than broken -- the caller hides it on the desktop shell instead. Keeping the
 // guard out of here means the function does exactly one thing.
 export function steamLogin() {
-  const redirectUri = encodeURIComponent(window.location.href);
+  const redirectUri = encodeURIComponent(steamReturnUrl());
   window.location.href = `${getApiBase()}/auth/login/steam?redirect_uri=${redirectUri}`;
 }
 
@@ -393,7 +404,7 @@ async function linkGoogleIdToken(
 export async function linkSteam(): Promise<boolean> {
   const authHeader = await getAuthHeader();
   if (authHeader === "") return false;
-  const redirectUri = encodeURIComponent(window.location.href);
+  const redirectUri = encodeURIComponent(steamReturnUrl());
   try {
     const response = await fetch(
       `${getApiBase()}/auth/link/steam?redirect_uri=${redirectUri}`,

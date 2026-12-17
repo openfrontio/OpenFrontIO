@@ -462,6 +462,29 @@ export class GameMapImpl implements GameMap {
     const y = this.y(c1) - this.y(c2);
     return x * x + y * y;
   }
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void {
+    const cx = this.x(tile);
+    const cy = this.y(tile);
+    const r2 = radius * radius;
+    const minX = Math.max(0, cx - radius);
+    const maxX = Math.min(this.width_ - 1, cx + radius);
+    const minY = Math.max(0, cy - radius);
+    const maxY = Math.min(this.height_ - 1, cy + radius);
+    for (let x = minX; x <= maxX; ++x) {
+      const dx = x - cx;
+      const dx2 = dx * dx;
+      for (let y = minY; y <= maxY; ++y) {
+        const dy = y - cy;
+        const d2 = dx2 + dy * dy;
+        if (d2 > r2) continue;
+        if (fn(this.yToRef[y] + x, d2) === false) return;
+      }
+    }
+  }
   circleSearch(
     tile: TileRef,
     radius: number,
