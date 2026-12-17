@@ -94,6 +94,43 @@ describe("mirrorVoteToWorkshop", () => {
     expect(vote).not.toHaveBeenCalled();
   });
 
+  it("mirrors only the newest of quick votes, whatever order lookups end", async () => {
+    const lookups: (() => void)[] = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) =>
+          lookups.push(() =>
+            resolve(json({ ...DETAIL, workshopItemId: "3012345678" })),
+          ),
+        ),
+    );
+    const { workshop, vote } = bridge();
+    const up = mirrorVoteToWorkshop("Scen1234", "up", workshop);
+    const down = mirrorVoteToWorkshop("Scen1234", "down", workshop);
+    lookups[1]();
+    await down;
+    lookups[0]();
+    await up;
+    expect(vote.mock.calls).toEqual([["3012345678", false]]);
+  });
+
+  it("stops an older vote still on its way when the vote is taken back", async () => {
+    let lookup = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          lookup = () =>
+            resolve(json({ ...DETAIL, workshopItemId: "3012345678" }));
+        }),
+    );
+    const { workshop, vote } = bridge();
+    const up = mirrorVoteToWorkshop("Scen1234", "up", workshop);
+    await mirrorVoteToWorkshop("Scen1234", null, workshop);
+    lookup();
+    await up;
+    expect(vote).not.toHaveBeenCalled();
+  });
+
   it("never rejects when the lookup or the bridge fails", async () => {
     const { workshop, vote } = bridge();
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
