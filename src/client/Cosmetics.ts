@@ -80,6 +80,7 @@ import {
   startPlayPurchase,
   startPurchase,
 } from "./Payments";
+import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
 import { storePlatform } from "./StoreTracking";
@@ -1190,11 +1191,19 @@ export async function purchaseCosmetic(
       }
       const message = purchaseOutcomeMessage(
         outcome,
-        isPack
-          ? "store.currency_pack_purchase_success"
-          : "store.subscription_purchase_success",
+        isStarterPack(resolved)
+          ? "store.starter_pack_purchase_success"
+          : isPack
+            ? "store.currency_pack_purchase_success"
+            : "store.subscription_purchase_success",
       );
       if (message !== null) await showInGameAlert(message);
+      // After the message, so the store changing under it can't be what the
+      // player sees first.
+      if (outcome.outcome === "error" && outcome.refreshAccount) {
+        document.dispatchEvent(new Event(PURCHASE_REFUSED));
+        await broadcastFreshUserMe();
+      }
       // A top-up for an item from the end screen: open the Store on it.
       if (isPack && outcome.outcome === "completed") {
         // In page: the profile is as known as it will be.
@@ -2141,7 +2150,7 @@ export function findPackItem(
  * 409; there is no partial grant), so callers use this to explain why.
  */
 export function ownedPackItems(
-  pack: CosmeticPack,
+  pack: Pick<CosmeticPack, "items">,
   userMeResponse: UserMeResponse | false,
 ): CosmeticPackItem[] {
   const flares =
@@ -2203,6 +2212,15 @@ export type ResolvedCosmetic = {
   packItems?: ResolvedCosmetic[];
 };
 
+/** Whether a store entry is a starter pack, not a plain currency pack. */
+export function isStarterPack(resolved: ResolvedCosmetic): boolean {
+  return (
+    resolved.type === "pack" &&
+    resolved.cosmetic !== null &&
+    "items" in resolved.cosmetic
+  );
+}
+
 /** A pack's card item, looked up in its own catalogue group: owned by its
  * flare. Undefined for any other type, or one the catalogue no longer has. */
 function cardPackItem(
@@ -2227,6 +2245,24 @@ function cardPackItem(
     relationship: flares.includes(key) ? "owned" : "purchasable",
     key,
   };
+}
+
+/**
+ * A pack's items resolved against the catalogue, in pack order. An item whose
+ * cosmetic is no longer there is skipped, so a caller that needs every item
+ * compares the length with `items`.
+ */
+export function resolvePackItems(
+  items: readonly CosmeticPackItem[],
+  resolved: readonly ResolvedCosmetic[],
+  cosmetics: Cosmetics,
+  flares: readonly string[],
+): ResolvedCosmetic[] {
+  return items.flatMap((item) => {
+    const found =
+      findPackItem(item, resolved) ?? cardPackItem(item, cosmetics, flares);
+    return found ? [found] : [];
+  });
 }
 
 /**
@@ -2353,11 +2389,12 @@ export function resolveCosmetics(
   const packFlares =
     userMeResponse === false ? [] : (userMeResponse.player.flares ?? []);
   for (const [packKey, pack] of Object.entries(cosmetics.packs ?? {})) {
-    const packItems = pack.items.flatMap((item) => {
-      const found =
-        findPackItem(item, result) ?? cardPackItem(item, cosmetics, packFlares);
-      return found ? [found] : [];
-    });
+    const packItems = resolvePackItems(
+      pack.items,
+      result,
+      cosmetics,
+      packFlares,
+    );
     result.push({
       type: "cosmeticPack",
       cosmetic: pack,
