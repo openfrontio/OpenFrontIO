@@ -735,7 +735,9 @@ export class UnitImpl implements Unit {
 
   setTrainStation(trainStation: boolean): void {
     this._hasTrainStation = trainStation;
-    this.mg.addUpdate(this.toUpdate());
+    if (this.isActive()) {
+      this.mg.addUpdate(this.toUpdate());
+    }
   }
 
   hasTrainStation(): boolean {
