@@ -378,6 +378,17 @@ export class AccountModal extends BaseModal {
     window.location.hash = EDIT_CARD_HASH;
   }
 
+  private renderEditCardLink(): TemplateResult {
+    return html`<button
+      type="button"
+      data-account-edit-card
+      class="self-end text-xs font-bold text-sky-300 hover:underline"
+      @click=${() => this.editCard()}
+    >
+      ${translateText("account_modal.edit_card")}
+    </button>`;
+  }
+
   private renderAccountTab(): TemplateResult {
     if (this.portalUser) {
       return this.renderPortalAccount(this.portalUser);
@@ -420,9 +431,9 @@ export class AccountModal extends BaseModal {
     `;
   }
 
-  // The page reads as the player's profile: their card for a card owner, with
-  // the XP bar under it and "Edit card"; otherwise the profile card as before,
-  // with a way to the card.
+  // The page reads as the player's profile: their card when they have one
+  // equipped, with the XP bar under it and "Edit card"; otherwise the profile
+  // card as before, with a way to the card.
   // The catalogue the card header resolves the equipped items from: read
   // once, or once per opening until a read succeeds (the store's cache makes
   // it cheap).
@@ -443,17 +454,32 @@ export class AccountModal extends BaseModal {
 
   private renderAccountHeader(): TemplateResult | typeof nothing {
     const player = this.userMeResponse?.player;
-    if (!player || !ownsPlayerCard(player.flares ?? [])) {
+    const ownsCard = ownsPlayerCard(player?.flares ?? []);
+    const cosmetics = ownsCard ? this.headerCosmetics() : null;
+    // Until the catalogue loads nothing can be checked against it, so the
+    // saved background stands.
+    const background = effectiveCardBackground(
+      player?.card?.background,
+      player?.flares ?? [],
+      (name) =>
+        cosmetics === null || cosmetics.cardBackgrounds?.[name] !== undefined,
+    );
+    // No card, or an owner with none equipped.
+    if (!player || !ownsCard || background === undefined) {
       return html`<div class="flex flex-col gap-1.5">
         ${this.renderProfileCard("compact")}
-        <button
-          type="button"
-          data-account-get-card
-          class="self-end text-xs font-bold text-sky-300 hover:underline"
-          @click=${() => this.editCard()}
-        >
-          ${translateText("account_modal.get_card_background")}
-        </button>
+        ${
+          ownsCard
+            ? this.renderEditCardLink()
+            : html`<button
+                type="button"
+                data-account-get-card
+                class="self-end text-xs font-bold text-sky-300 hover:underline"
+                @click=${() => this.editCard()}
+              >
+                ${translateText("account_modal.get_card_background")}
+              </button>`
+        }
       </div>`;
     }
     // With any XP still waiting to be scored, provisionally, as the profile
@@ -463,16 +489,7 @@ export class AccountModal extends BaseModal {
         ? provisionalProgress(player.publicId, player.progress)
         : null;
     const progress = provisional?.progress ?? player.progress;
-    const cosmetics = this.headerCosmetics();
-    const saved = player.card ?? { trackers: [] };
-    const card = {
-      ...saved,
-      background: effectiveCardBackground(
-        saved.background,
-        player.flares ?? [],
-        (name) => cosmetics?.cardBackgrounds?.[name] !== undefined,
-      ),
-    };
+    const card = { ...(player.card ?? { trackers: [] }), background };
     const view = buildPlayerCardView(
       {
         username: player.username ?? player.publicId ?? "",
@@ -531,14 +548,7 @@ export class AccountModal extends BaseModal {
         </div>`
       : nothing;
     return html`<div data-account-card-header class="flex flex-col gap-2">
-      <button
-        type="button"
-        data-account-edit-card
-        class="self-end text-xs font-bold text-sky-300 hover:underline"
-        @click=${() => this.editCard()}
-      >
-        ${translateText("account_modal.edit_card")}
-      </button>
+      ${this.renderEditCardLink()}
       <player-card size="account" animated .view=${view}></player-card>
       ${bar} ${provisionalLabel}
     </div>`;
