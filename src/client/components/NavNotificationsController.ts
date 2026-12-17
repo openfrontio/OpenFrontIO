@@ -108,7 +108,7 @@ class NavNotificationsStore {
     { details: LobbyInviteDetails; fetchedAt: number }
   >();
   private lobbyDetailsLastAttemptAt = new Map<string, number>();
-  private lobbyDetailsInFlight = new Set<string>();
+  private lobbyDetailsInFlight = new Map<string, symbol>();
   // Unused XP boosters not yet seen in the Inventory.
   private _unseenBoosterIds: string[] = [];
 
@@ -199,6 +199,7 @@ class NavNotificationsStore {
   private applyUserMeResponse(response: UserMeResponse | false): void {
     this.applyBoosters(response);
     const generation = ++this.authGeneration;
+    this.lobbyDetailsInFlight.clear();
     this.stopFriendRequestPolling();
     this.friendRequestsEnabled = false;
     this.setFriendRequests([]);
@@ -455,7 +456,8 @@ class NavNotificationsStore {
       return;
     }
     this.lobbyDetailsLastAttemptAt.set(invite.gameID, Date.now());
-    this.lobbyDetailsInFlight.add(invite.gameID);
+    const inFlightToken = Symbol();
+    this.lobbyDetailsInFlight.set(invite.gameID, inFlightToken);
     const authGeneration = this.authGeneration;
     const pollingGeneration = this.friendRequestPollingGeneration;
     try {
@@ -493,10 +495,7 @@ class NavNotificationsStore {
         if (updated) this.notify();
       }
     } finally {
-      if (
-        authGeneration === this.authGeneration &&
-        pollingGeneration === this.friendRequestPollingGeneration
-      ) {
+      if (this.lobbyDetailsInFlight.get(invite.gameID) === inFlightToken) {
         this.lobbyDetailsInFlight.delete(invite.gameID);
       }
     }
