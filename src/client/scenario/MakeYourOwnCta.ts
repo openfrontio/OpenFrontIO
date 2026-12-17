@@ -19,9 +19,6 @@ import { publishedScenarioAuthor, publishedScenarioName } from "./ScenarioName";
 
 export type CtaPlacement = "lobby_map" | "lobby_scenario" | "end_screen";
 
-/** Two looks for the card, to choose between: see `cardStyle`. */
-export type CtaCardStyle = "navy" | "steam";
-
 // Stands for the author's name while the sentence is translated.
 const NAME_MARKER = "\uE000";
 
@@ -54,8 +51,6 @@ export class MakeYourOwnCta extends LitElement {
    * the button asks for it itself.
    */
   @property({ attribute: false }) author: string | null | undefined = undefined;
-  @property({ type: String, attribute: "card-style" })
-  cardStyle: CtaCardStyle = "navy";
 
   @state() private userMe: UserMeResponse | false = false;
   @state() private open = false;
@@ -71,6 +66,14 @@ export class MakeYourOwnCta extends LitElement {
   private impressionKey: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private cardId = `cta-card-${Math.random().toString(36).slice(2, 8)}`;
+  // CSS anchor positioning places the card where the browser has it; the
+  // script below is only for the rest (Firefox, Safari until they ship it).
+  private anchored =
+    typeof CSS !== "undefined" &&
+    CSS.supports?.("position-area", "block-start") === true;
+  private get anchorName(): string {
+    return `--${this.cardId}`;
+  }
 
   createRenderRoot() {
     return this;
@@ -186,6 +189,8 @@ export class MakeYourOwnCta extends LitElement {
   private syncCard(changed: Map<string, unknown>) {
     const card = this.card;
     if (card === null) return;
+    if (this.anchored)
+      this.trigger?.style.setProperty("anchor-name", this.anchorName);
     let shown = false;
     try {
       shown = card.matches(":popover-open");
@@ -203,13 +208,19 @@ export class MakeYourOwnCta extends LitElement {
     }
   }
 
-  // Beside the button, above it unless there is no room, and kept on screen.
-  // The card is placed in viewport pixels; an ancestor's CSS zoom (the end
-  // screen's) scales what is written to it, so divide by that.
+  // Above the button, below it where there is no room, kept on screen. With
+  // anchor positioning the browser does it (and the caret, in CSS); without,
+  // it is worked out here in viewport pixels. An ancestor's CSS zoom (the end
+  // screen's) scales what is written to the card, so that is divided by.
   private place(card: HTMLElement) {
     const trigger = this.trigger;
     if (trigger === null) return;
     const zoom = card.currentCSSZoom ?? 1;
+    card.style.maxWidth = `min(18rem, ${(window.innerWidth - 2 * EDGE_PX) / zoom}px)`;
+    if (this.anchored) {
+      this.placeAnchored(card, trigger, zoom);
+      return;
+    }
     const t = trigger.getBoundingClientRect();
     const c = card.getBoundingClientRect();
     const left = Math.min(
@@ -218,12 +229,32 @@ export class MakeYourOwnCta extends LitElement {
     );
     const below = t.top - c.height - GAP_PX < EDGE_PX;
     const top = below ? t.bottom + GAP_PX : t.top - c.height - GAP_PX;
-    card.style.maxWidth = `${(window.innerWidth - 2 * EDGE_PX) / zoom}px`;
     card.style.left = `${left / zoom}px`;
     card.style.top = `${top / zoom}px`;
     const caretX = (t.left + t.width / 2 - left) / zoom;
     if (below !== this.below) this.below = below;
     if (caretX !== this.caretX) this.caretX = caretX;
+  }
+
+  private placeAnchored(card: HTMLElement, trigger: HTMLElement, zoom: number) {
+    const style = card.style;
+    style.inset = "auto";
+    style.positionAnchor = this.anchorName;
+    style.positionArea = "block-start";
+    style.positionTryFallbacks = "flip-block";
+    style.marginBlock = `${GAP_PX / zoom}px`;
+    style.marginInline = `${EDGE_PX / zoom}px`;
+    // Where it landed, for the side and the place the caret points: read, not
+    // set. (The caret can't use anchor() itself: the button isn't inside the
+    // card.)
+    requestAnimationFrame(() => {
+      const t = trigger.getBoundingClientRect();
+      const c = card.getBoundingClientRect();
+      const below = c.top > t.top;
+      const caretX = (t.left + t.width / 2 - c.left) / zoom;
+      if (below !== this.below) this.below = below;
+      if (caretX !== this.caretX) this.caretX = caretX;
+    });
   }
 
   // --- actions ---
@@ -304,9 +335,7 @@ export class MakeYourOwnCta extends LitElement {
   private cardClass(variant: CtaVariant): string {
     const base =
       "m-0 inset-auto fixed w-max max-w-72 overflow-visible p-3 text-xs leading-snug text-white/70 animate-hud-rise motion-reduce:animate-none shadow-[var(--shadow-hud-modal)]";
-    const steam =
-      this.cardStyle === "steam" &&
-      (variant === "deluxe_store" || variant === "game_store");
+    const steam = variant === "deluxe_store" || variant === "game_store";
     return steam
       ? `${base} rounded-lg border-t border-l border-[#424c5c] border-r border-b border-r-[#1b2029] border-b-[#1b2029] bg-[linear-gradient(130deg,#3b4351,#282e39)]`
       : `${base} rounded-lg border border-white/15 bg-[var(--color-surface)] ${
@@ -319,9 +348,7 @@ export class MakeYourOwnCta extends LitElement {
   // A square turned to a diamond, filled like the card, its two outer edges
   // bordered, so it reads as the card's own point.
   private renderCaret(variant: CtaVariant): TemplateResult {
-    const steam =
-      this.cardStyle === "steam" &&
-      (variant === "deluxe_store" || variant === "game_store");
+    const steam = variant === "deluxe_store" || variant === "game_store";
     const fill = steam
       ? this.below
         ? "bg-[#3b4351]"
@@ -425,7 +452,6 @@ export class MakeYourOwnCta extends LitElement {
         popover="manual"
         role="tooltip"
         data-cta-card
-        data-cta-style=${this.cardStyle}
         class=${this.cardClass(variant)}
         @pointerenter=${() => this.scheduleOpen(true)}
         @pointerleave=${() => this.scheduleOpen(false)}
