@@ -43,15 +43,27 @@ export function openFeedbackPoll(
 
 // The rounds closed on this page, by account. /users/@me stays cached from the
 // homepage into a game, so it alone would have the end screen ask again about
-// a round just closed (or one whose dismissal failed to save).
+// a round just closed. The last one is also kept in the browser, for a reload
+// after a dismissal that failed to save.
 const closedRounds = new Set<string>();
+const closedStorageKey = (account: string) => `feedback-poll-closed:${account}`;
 
 export function closeFeedbackPoll(account: string, roundId: string): void {
   closedRounds.add(key(account, roundId));
+  try {
+    localStorage.setItem(closedStorageKey(account), roundId);
+  } catch {
+    // No storage: this page still remembers.
+  }
 }
 
 export function closedFeedbackPoll(account: string, roundId: string): boolean {
-  return closedRounds.has(key(account, roundId));
+  if (closedRounds.has(key(account, roundId))) return true;
+  try {
+    return localStorage.getItem(closedStorageKey(account)) === roundId;
+  } catch {
+    return false;
+  }
 }
 
 export type FeedbackAnswerResult =
@@ -108,12 +120,13 @@ export async function submitFeedbackAnswer(
     if (typeof res === "string") return { status: res };
     if (res.status === 401) return { status: "signed_out" };
     if (res.status === 409) return { status: "already_answered" };
-    if (res.status === 404) return { status: "closed" };
-    // Not a poll for this player (a guest). Any other 403 is Cloudflare's, of
-    // the text say, which they can change and send again.
-    if (res.status === 403) {
+    // The round has closed, or isn't for this player (a guest). Without the
+    // API's reason they can try again: a 403 is Cloudflare's, of the text say,
+    // and a 404 a route that's missing for now.
+    if (res.status === 403 || res.status === 404) {
       const { reason } = (await res.json()) as { reason?: unknown };
-      return { status: reason === "no_account" ? "closed" : "error" };
+      const closed = res.status === 403 ? "no_account" : "round_closed";
+      return { status: reason === closed ? "closed" : "error" };
     }
     if (!res.ok) return { status: "error" };
     const parsed = FeedbackAnswerResponseSchema.safeParse(await res.json());

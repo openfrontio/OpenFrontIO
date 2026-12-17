@@ -1,4 +1,7 @@
-import type { FeedbackRound } from "@openfront/shared/ApiSchemas";
+import type {
+  FeedbackRound,
+  UserMeResponse,
+} from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { currentPublicId, currentSessionSub } from "../Auth";
@@ -323,11 +326,15 @@ export class FeedbackPollDialog extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     document.addEventListener("game-starting", this.close);
+    document.addEventListener("session-cleared", this.close);
+    document.addEventListener("userMeResponse", this.onUserMe);
     window.addEventListener("keydown", this.onEscape, true);
   }
 
   disconnectedCallback() {
     document.removeEventListener("game-starting", this.close);
+    document.removeEventListener("session-cleared", this.close);
+    document.removeEventListener("userMeResponse", this.onUserMe);
     window.removeEventListener("keydown", this.onEscape, true);
     super.disconnectedCallback();
   }
@@ -343,6 +350,13 @@ export class FeedbackPollDialog extends LitElement {
   readonly close = (): void => {
     this.dialog?.close();
     this.remove();
+  };
+
+  // What's written here is its account's: it goes when another signs in. No
+  // profile can be one that couldn't be read; a sign-out is session-cleared.
+  private readonly onUserMe = (e: Event): void => {
+    const me = (e as CustomEvent<UserMeResponse | false>).detail;
+    if (me !== false && me.player.publicId !== this.account) this.close();
   };
 
   // Ahead of the page the dialog is over (the Store, say), which listens on

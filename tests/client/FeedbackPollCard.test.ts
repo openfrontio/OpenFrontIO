@@ -405,6 +405,24 @@ describe("feedback-poll-card", () => {
       expect(gone()).toBe(true);
     });
 
+    it("takes a draft away with the session it belongs to", async () => {
+      const { host } = await open();
+      host.querySelector("textarea")!.value = "Mine";
+      const profile = (detail: unknown) =>
+        document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+      profile({ player: { publicId: "me" } });
+      // A profile that couldn't be read says nothing about the account.
+      profile(false);
+      expect(gone()).toBe(false);
+      profile({ player: { publicId: "other" } });
+      expect(gone()).toBe(true);
+
+      const again = await open();
+      again.host.querySelector("textarea")!.value = "Mine";
+      document.dispatchEvent(new CustomEvent("session-cleared"));
+      expect(gone()).toBe(true);
+    });
+
     it("closes on a click outside, not on a drag that ends there", async () => {
       const { host, dialog } = await open();
       fire(host.querySelector("textarea")!, "pointerdown");

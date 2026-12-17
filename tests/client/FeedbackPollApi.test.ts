@@ -17,6 +17,8 @@ vi.mock("../../src/client/GameVersion", () => ({
 }));
 
 import {
+  closedFeedbackPoll,
+  closeFeedbackPoll,
   dismissFeedbackPoll,
   openFeedbackPoll,
   submitFeedbackAnswer,
@@ -50,6 +52,34 @@ describe("openFeedbackPoll", () => {
   it("a missing or malformed poll never fails the profile", () => {
     expect(openFeedbackPoll(me())).toBeNull();
     expect(openFeedbackPoll(me({ round: 3 }))).toBeNull();
+  });
+});
+
+describe("closeFeedbackPoll", () => {
+  // A reload: the page's own memory is gone.
+  async function reloaded() {
+    vi.resetModules();
+    return await import("../../src/client/FeedbackPollApi");
+  }
+
+  it("outlives a reload, for that account and round only", async () => {
+    closeFeedbackPoll("me", "70");
+    const { closedFeedbackPoll } = await reloaded();
+    expect(closedFeedbackPoll("me", "70")).toBe(true);
+    expect(closedFeedbackPoll("me", "71")).toBe(false);
+    expect(closedFeedbackPoll("other", "70")).toBe(false);
+  });
+
+  it("still holds on the page when storage is refused", () => {
+    const refuse = () => {
+      throw new Error("denied");
+    };
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse);
+    closeFeedbackPoll("me", "72");
+    expect(closedFeedbackPoll("me", "72")).toBe(true);
+    expect(closedFeedbackPoll("me", "73")).toBe(false);
+    vi.restoreAllMocks();
   });
 });
 
@@ -120,9 +150,16 @@ describe("submitFeedbackAnswer", () => {
     expect((await submitFeedbackAnswer(answer, "me")).status).toBe("error");
   });
 
+  it("reads a 404 as closed only when the API says the round is", async () => {
+    reply(404, { reason: "round_closed" });
+    expect((await submitFeedbackAnswer(answer, "me")).status).toBe("closed");
+    // No such route for now (an API rollback), or polls switched off.
+    reply(404, {});
+    expect((await submitFeedbackAnswer(answer, "me")).status).toBe("error");
+  });
+
   it.each([
     [409, "already_answered"],
-    [404, "closed"],
     [500, "error"],
     [401, "signed_out"],
   ])("reads %i as %s", async (status, expected) => {
