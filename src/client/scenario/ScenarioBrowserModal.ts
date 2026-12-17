@@ -74,7 +74,6 @@ type DlcCheck =
   | "not_yet"
   | "unreachable"
   | "rate_limited"
-  | "not_linked"
   | "failed";
 
 /** How many a page loads (the API takes up to 50). */
@@ -342,9 +341,9 @@ export class ScenarioBrowserModal extends BaseModal {
     if (!result.ok) {
       if (result.code === "rate_limited") {
         this.startDlcCooldown(result.retryAfterSeconds * 1000);
-      } else if (result.code === "steam_not_linked") {
-        this.dlcCheck = "not_linked";
       } else {
+        // Any other refusal, a Steam account that isn't linked included (the
+        // Steam app's player always has one): a retryable failure.
         this.dlcCheck = "failed";
       }
       return;
@@ -1042,7 +1041,6 @@ export class ScenarioBrowserModal extends BaseModal {
       not_yet: "scenario_browser.dlc_not_yet",
       unreachable: "scenario_browser.dlc_unreachable",
       rate_limited: "scenario_browser.dlc_rate_limited",
-      not_linked: "scenario_browser.dlc_not_linked",
       failed: "scenario_browser.dlc_failed",
     }[this.dlcCheck];
     if (key === null) return null;

@@ -22,7 +22,6 @@ vi.mock(
 const steam = vi.hoisted(() => ({
   refresh: vi.fn(),
   broadcast: vi.fn(),
-  link: vi.fn(),
 }));
 vi.mock("../../../src/client/Api", () => ({
   getApiBase: vi.fn(() => "https://api.test"),
@@ -32,7 +31,6 @@ vi.mock("../../../src/client/Cosmetics", () => ({
   broadcastFreshUserMe: steam.broadcast,
 }));
 vi.mock("../../../src/client/Auth", () => ({
-  linkSteam: steam.link,
   getAuthHeader: vi.fn(async () => "Bearer t"),
   logOut: vi.fn(async () => {}),
 }));
@@ -996,18 +994,20 @@ describe("<scenario-browser-modal>", () => {
         vi.unstubAllGlobals();
       });
 
-      it("says no Steam account is linked, with no link action", async () => {
+      it("treats an unlinked Steam account as a plain failure, with no link action", async () => {
         steam.refresh.mockResolvedValue({
           ok: false,
           code: "steam_not_linked",
         });
         const el = await offer();
         await click(el, "[data-dlc-bought]");
-        expect(status(el)).toBe("not_linked");
-        expect(el.textContent).toContain("scenario_browser.dlc_not_linked");
-        expect(el.textContent).not.toContain("link_steam_permanent");
+        expect(status(el)).toBe("failed");
+        expect(el.textContent).toContain("scenario_browser.dlc_failed");
+        expect(el.textContent).not.toContain("link_steam");
         expect(el.querySelector("[data-link-steam]")).toBeNull();
-        expect(steam.link).not.toHaveBeenCalled();
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(false);
       });
 
       it("shows a failure for any other error", async () => {
