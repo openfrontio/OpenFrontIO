@@ -2382,12 +2382,23 @@ const SteamRefreshResponseSchema = z.object({
 // most once an hour per account (so up to ~75 minutes after a purchase).
 export async function refreshSteamEntitlements(): Promise<SteamRefreshResult> {
   try {
+    const auth = await getAuthHeader();
+    // The account this request is for, so a late 401 can be told from one for
+    // the current session (the same guard requestUserMe applies).
+    const sub = auth.startsWith("Bearer ")
+      ? sessionSubOf(auth.slice("Bearer ".length))
+      : null;
     const response = await fetch(`${getApiBase()}/users/@me/steam/refresh`, {
       method: "POST",
-      headers: { Authorization: await getAuthHeader() },
+      headers: { Authorization: auth },
+      // Covers the body read too, so a stalled server fails the call (a
+      // retryable "failed") instead of leaving the check pending for good.
+      signal: AbortSignal.timeout(10_000),
     });
     if (response.status === 401) {
-      await logOut();
+      // logOut() revokes whatever session is live *now*: only when the 401 is
+      // for the account still signed in, not one that replaced it meanwhile.
+      if (sub === null || isSessionActive(sub)) await logOut();
       return { ok: false, code: "unauthorized" };
     }
     if (response.status === 429) {

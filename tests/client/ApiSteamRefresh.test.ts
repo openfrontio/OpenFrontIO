@@ -3,12 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/client/ClientEnv", () => ({
   ClientEnv: { jwtAudience: () => "localhost" },
 }));
-const auth = vi.hoisted(() => ({ logOut: vi.fn(async () => {}) }));
+const auth = vi.hoisted(() => ({
+  logOut: vi.fn(async () => {}),
+  isSessionActive: vi.fn(() => true),
+  header: "Bearer t",
+}));
 vi.mock("../../src/client/Auth", () => ({
-  getAuthHeader: vi.fn(async () => "Bearer t"),
+  getAuthHeader: vi.fn(async () => auth.header),
   getPlayToken: vi.fn(async () => null),
   logOut: auth.logOut,
   userAuth: vi.fn(async () => false),
+  sessionSubOf: vi.fn(() => "sub-a"),
+  isSessionActive: auth.isSessionActive,
 }));
 
 import { refreshSteamEntitlements } from "../../src/client/Api";
@@ -24,6 +30,9 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
   vi.spyOn(console, "error").mockImplementation(() => {});
   auth.logOut.mockClear();
+  auth.isSessionActive.mockReset();
+  auth.isSessionActive.mockReturnValue(true);
+  auth.header = "Bearer t";
 });
 
 describe("refreshSteamEntitlements", () => {
@@ -64,6 +73,36 @@ describe("refreshSteamEntitlements", () => {
       code: "unauthorized",
     });
     expect(auth.logOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't log out a session that replaced the request's", async () => {
+    auth.isSessionActive.mockReturnValue(false);
+    vi.mocked(fetch).mockResolvedValue(res(401));
+    expect(await refreshSteamEntitlements()).toEqual({
+      ok: false,
+      code: "unauthorized",
+    });
+    expect(auth.isSessionActive).toHaveBeenCalledWith("sub-a");
+    expect(auth.logOut).not.toHaveBeenCalled();
+  });
+
+  it("still logs out on a 401 with no session behind the request", async () => {
+    auth.header = "";
+    vi.mocked(fetch).mockResolvedValue(res(401));
+    await refreshSteamEntitlements();
+    expect(auth.logOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up on a stalled server, returning a retryable failure", async () => {
+    vi.mocked(fetch).mockRejectedValue(
+      new DOMException("timed out", "TimeoutError"),
+    );
+    expect(await refreshSteamEntitlements()).toEqual({
+      ok: false,
+      code: "failed",
+    });
+    const init = vi.mocked(fetch).mock.calls[0][1]!;
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("fails on a bad body, a server error and a network error", async () => {

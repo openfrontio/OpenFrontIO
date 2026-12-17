@@ -273,12 +273,10 @@ export class ScenarioBrowserModal extends BaseModal {
     }
     if (!owned || generation !== this.dlcGeneration) return;
     if (this.localSettled || !this.offerShown()) return;
-    // A check already running (the focus trigger's) covers this flip.
-    if (this.dlcCheck === "checking") {
-      this.localSettled = true;
-      this.stopLocalPoll();
-      return;
-    }
+    // A check already running may have read Steam before this flip, so it
+    // doesn't cover it: keep polling, and the next probe after it settles
+    // starts the one refresh (a check that finds Deluxe settles the flip).
+    if (this.dlcCheck === "checking") return;
     if (Date.now() < this.dlcCooldownUntil) return;
     // The one automatic refresh for this flip, whatever it answers.
     this.localSettled = true;
@@ -318,6 +316,9 @@ export class ScenarioBrowserModal extends BaseModal {
       this.dlcCooldownTimer = null;
       this.dlcCooldownUntil = 0;
       if (this.dlcCheck === "rate_limited") this.dlcCheck = "idle";
+      // A return from the store during the cooldown was held back: check it
+      // now, under the same guards as any return (one automatic check a trip).
+      this.onReturn();
     }, waitMs);
   }
 
@@ -350,12 +351,30 @@ export class ScenarioBrowserModal extends BaseModal {
       return;
     }
     if (result.scenarioEditor) {
+      this.localSettled = true;
       this.wentToStore = false;
       this.dlcCheck = "idle";
       // /users/@me carries both the entitlement and the flares the DLC's
       // cosmetics were just granted as: one re-read, broadcast to everyone.
       // A failed read leaves the offer up: say so, and the button retries.
-      if ((await broadcastFreshUserMe()) === false) this.dlcCheck = "failed";
+      const fresh = await broadcastFreshUserMe();
+      // The account changed while the profile was read: not this one's.
+      if (generation !== this.dlcGeneration) return;
+      // Read again: it may have changed across the awaits above.
+      const current = this.userMe as UserMeResponse | false;
+      if (fresh === false) {
+        this.dlcCheck = "failed";
+      } else if (
+        typeof fresh === "object" &&
+        current !== false &&
+        fresh.player.publicId === current.player.publicId
+      ) {
+        // The helper doesn't publish when a newer read owns the broadcast
+        // (which may then fail), so this offer would stay up. The profile is
+        // this account's and the server's: take it here too.
+        this.userMe = fresh;
+        if (!canUseScenarioEditor(fresh)) this.dlcCheck = "not_yet";
+      }
       return;
     }
     this.dlcCheck = result.answered ? "not_yet" : "unreachable";

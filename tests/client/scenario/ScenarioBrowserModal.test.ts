@@ -36,6 +36,8 @@ vi.mock("../../../src/client/Cosmetics", () => ({
 vi.mock("../../../src/client/Auth", () => ({
   getAuthHeader: vi.fn(async () => "Bearer t"),
   logOut: vi.fn(async () => {}),
+  sessionSubOf: vi.fn(() => "sub-a"),
+  isSessionActive: vi.fn(() => true),
 }));
 // Only the real refreshSteamEntitlements (importActual of Api) reads this.
 vi.mock("../../../src/client/ApiBase", () => ({
@@ -636,6 +638,102 @@ describe("<scenario-browser-modal>", () => {
         ).toBe(false);
       });
 
+      it("drops a failed profile read that lands after the account changed", async () => {
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        steam.broadcast.mockImplementation(async () => {
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", { detail: false }),
+          );
+          return false;
+        });
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBeUndefined();
+      });
+
+      it("takes the verified profile when the helper didn't publish it", async () => {
+        userMe.last = {
+          response: {
+            player: { publicId: "first", scenarioEditor: false, flares: [] },
+          },
+        };
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        // Resolves the profile without dispatching it: a newer read owns that.
+        steam.broadcast.mockResolvedValue(entitled.response);
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, "[data-dlc-bought]");
+        expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        expect(el.querySelector("[data-play-solo]")).not.toBeNull();
+      });
+
+      it("says Deluxe isn't visible when the refreshed profile still lacks it", async () => {
+        userMe.last = {
+          response: {
+            player: { publicId: "first", scenarioEditor: false, flares: [] },
+          },
+        };
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        steam.broadcast.mockResolvedValue({
+          player: { publicId: "first", scenarioEditor: false, flares: [] },
+        });
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("not_yet");
+      });
+
+      it("ignores a refreshed profile of another account", async () => {
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        steam.broadcast.mockResolvedValue({
+          player: {
+            publicId: "someone-else",
+            scenarioEditor: true,
+            flares: [],
+          },
+        });
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(el.querySelector("[data-dlc-offer]")).not.toBeNull();
+      });
+
+      it("checks a store return held back by the cooldown once it ends", async () => {
+        steam.refresh.mockResolvedValue({
+          ok: false,
+          code: "rate_limited",
+          retryAfterSeconds: 90,
+        });
+        const timers: { fn: () => void; ms: number }[] = [];
+        const realSetTimeout = globalThis.setTimeout;
+        vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+          fn: () => void,
+          ms?: number,
+        ) => {
+          if (ms === 90_000) {
+            timers.push({ fn, ms });
+            return 0;
+          }
+          return realSetTimeout(fn, ms);
+        }) as typeof setTimeout);
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("rate_limited");
+        const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+        link.addEventListener("click", (e) => e.preventDefault());
+        link.click();
+        await returnToPage(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
+
+        steam.refresh.mockResolvedValue(answer({}));
+        timers[0].fn();
+        await settle(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(2);
+        expect(status(el)).toBe("not_yet");
+        // That was the trip's one automatic check.
+        await returnToPage(el);
+        expect(steam.refresh).toHaveBeenCalledTimes(2);
+      });
+
       it("doesn't check while the modal is closed", async () => {
         steam.refresh.mockResolvedValue(answer({}));
         const el = await offer();
@@ -922,11 +1020,12 @@ describe("<scenario-browser-modal>", () => {
           expect(vi.getTimerCount()).toBe(1);
         });
 
-        it("makes no extra call while the focus-triggered check is in flight", async () => {
+        it("makes no extra call while a check is in flight, then one follow-up if it missed the flip", async () => {
           let local = false;
           bridge(async () => local);
           let finish!: (v: unknown) => void;
-          steam.refresh.mockReturnValue(new Promise((r) => (finish = r)));
+          steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
+          steam.refresh.mockResolvedValue(answer({}));
           const el = await offer();
           const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
           link.addEventListener("click", (e) => e.preventDefault());
@@ -934,12 +1033,35 @@ describe("<scenario-browser-modal>", () => {
           window.dispatchEvent(new Event("focus"));
           await settle(el);
           expect(steam.refresh).toHaveBeenCalledTimes(1);
+          // Steam says owned while that check runs: it may have read before.
           local = true;
           await tick(el);
           expect(steam.refresh).toHaveBeenCalledTimes(1);
           finish(answer({}));
           await settle(el);
-          await tick(el, 2);
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          await tick(el, 3);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+        });
+
+        it("a check that finds Deluxe settles the flip: no follow-up", async () => {
+          let local = false;
+          bridge(async () => local);
+          let finish!: (v: unknown) => void;
+          steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
+          steam.broadcast.mockResolvedValue(false);
+          const el = await offer();
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          local = true;
+          await tick(el);
+          finish(answer({ scenarioEditor: true }));
+          await settle(el);
+          await tick(el, 3);
           expect(steam.refresh).toHaveBeenCalledTimes(1);
         });
 
