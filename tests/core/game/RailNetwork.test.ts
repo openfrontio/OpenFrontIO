@@ -1011,4 +1011,23 @@ describe("ghost rail preview cost controls", () => {
     expect(city.hasTrainStation()).toBe(false);
     expect(manager.findStation(factory)?.getRailroads().size ?? 0).toBe(0);
   });
+
+  test("suppresses unit updates when clearing train station flag on an inactive unit", async () => {
+    const game = await setup("plains", {}, [
+      playerInfo("player", PlayerType.Human),
+    ]);
+    const player = game.player("player")!;
+    const city = player.buildUnit(UnitType.City, game.ref(10, 40), {});
+    const addUpdateSpy = vi.spyOn(game, "addUpdate");
+
+    city.setTrainStation(true);
+    expect(addUpdateSpy).toHaveBeenCalledTimes(1);
+
+    city.delete(false);
+    addUpdateSpy.mockClear();
+
+    city.setTrainStation(false);
+    expect(city.hasTrainStation()).toBe(false);
+    expect(addUpdateSpy).not.toHaveBeenCalled();
+  });
 });
