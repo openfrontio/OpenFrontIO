@@ -42,6 +42,7 @@ export class NavUtilityIcons extends LitElement {
   private notificationsPanel: HTMLDivElement | null = null;
   private readonly notificationsPanelId = `nav-notifications-${++nextNotificationsPanelId}`;
   private pendingAcceptedInviteId: string | null = null;
+  private confirmingInviteAccept = false;
 
   createRenderRoot() {
     return this;
@@ -240,6 +241,9 @@ export class NavUtilityIcons extends LitElement {
   private acceptLobbyInvite = async (
     invite: HydratedLobbyInvite,
   ): Promise<void> => {
+    if (this.confirmingInviteAccept) {
+      return;
+    }
     this.pendingAcceptedInviteId = invite.id;
     const accountGenAtAccept = this._notifications.accountGeneration;
     const pageAtAccept = window.currentPageId;
@@ -255,13 +259,21 @@ export class NavUtilityIcons extends LitElement {
       visibleModal &&
       typeof visibleModal.isOpen === "function" &&
       visibleModal.isOpen() &&
-      typeof visibleModal.confirmBeforeClose === "function" &&
-      !(await visibleModal.confirmBeforeClose())
+      typeof visibleModal.confirmBeforeClose === "function"
     ) {
-      if (this.pendingAcceptedInviteId === invite.id) {
-        this.pendingAcceptedInviteId = null;
+      this.confirmingInviteAccept = true;
+      let confirmed = false;
+      try {
+        confirmed = await visibleModal.confirmBeforeClose();
+      } finally {
+        this.confirmingInviteAccept = false;
       }
-      return;
+      if (!confirmed) {
+        if (this.pendingAcceptedInviteId === invite.id) {
+          this.pendingAcceptedInviteId = null;
+        }
+        return;
+      }
     }
 
     if (
