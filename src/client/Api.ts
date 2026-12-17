@@ -81,6 +81,7 @@ import {
   isSessionActive,
   logOut,
   rememberPublicId,
+  sessionSubOf,
   userAuth,
 } from "./Auth";
 import {
@@ -2050,6 +2051,16 @@ export type PaymentsCheckoutResult =
   // The recovery is fixing the card in the billing portal, which admits a
   // past_due subscription even though /users/@me does not return it.
   | { ok: false; code: "subscription_past_due" }
+  // 409 starter_pack_used: the once-per-player starter pack was already
+  // bought. Refused before any payment, so nothing was charged. `sentAs` is
+  // the session (its subject) whose token the checkout carried: the account
+  // that was refused, which may be neither the one shown nor the one signed
+  // in by now.
+  | { ok: false; code: "starter_pack_used"; sentAs: string | null }
+  // 409 starter_pack_item_owned: the player already owns something in the
+  // starter pack. Also before any payment. The server's list of owned items
+  // is not passed on; the message does not need it.
+  | { ok: false; code: "starter_pack_item_owned" }
   // 409 tier_change_unavailable_on_provider: a Steam subscriber tried to
   // change tier and Steam refused a second agreement while one is live, or
   // tier changes are switched off on that rail. `message` is the server's
@@ -2113,11 +2124,17 @@ export async function createPaymentsCheckout(
   request: PaymentsCheckoutRequest,
 ): Promise<PaymentsCheckoutResult> {
   try {
+    const authorization = await getAuthHeader();
+    // From the token itself: getAuthHeader can refresh into another tab's
+    // sign-in, and the session can have changed again since.
+    const sentAs = authorization.startsWith("Bearer ")
+      ? sessionSubOf(authorization.slice("Bearer ".length))
+      : null;
     const response = await fetch(`${getApiBase()}/payments/checkout`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: await getAuthHeader(),
+        Authorization: authorization,
       },
       body: JSON.stringify({
         ...request,
@@ -2196,6 +2213,12 @@ export async function createPaymentsCheckout(
         }
         if (reason === "subscription_past_due") {
           return { ok: false, code: "subscription_past_due" };
+        }
+        if (reason === "starter_pack_used") {
+          return { ok: false, code: "starter_pack_used", sentAs };
+        }
+        if (reason === "starter_pack_item_owned") {
+          return { ok: false, code: "starter_pack_item_owned" };
         }
         if (reason === "already_subscribed") {
           return {

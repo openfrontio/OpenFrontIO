@@ -617,7 +617,12 @@ export class HomeXpBooster extends LitElement {
         >
         <span
           class="whitespace-nowrap text-lg font-black uppercase italic leading-tight tracking-wide text-bright-white"
-          >${translateText(text.title)}</span
+          >${translateText(
+            // Not every XP booster is 2x: the feedback poll's is 1.1x.
+            kind === "xp" && (active ?? unused[0]).multiplierPermille !== 2000
+              ? "xp_booster.heading_one"
+              : text.title,
+          )}</span
         >
         <span class="text-xs text-dawn-blue"
           >${

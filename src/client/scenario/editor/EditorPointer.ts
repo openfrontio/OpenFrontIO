@@ -2,7 +2,9 @@
  * Pointer and wheel input over the editor's map, by the picked tool.
  */
 
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { MouseMoveEvent } from "../../InputHandler";
+import { type RenderSettings, renderDpr } from "../../render/gl";
 import { IMPASSABLE, WATER, isOwnable, land } from "../ScenarioDocument";
 import type { ScenarioEditor } from "../ScenarioEditor";
 import { inShape } from "../SelectionCopy";
@@ -12,16 +14,48 @@ import {
   terrainFill,
   territoryFill,
 } from "../TerrainBrush";
-import { unitClick } from "../UnitTool";
+import { type StructureType, unitClick, type UnitPick } from "../UnitTool";
 import { TOUCH_SLOP } from "./EditorTools";
 import { placedType } from "./panels/UnitsPanel";
 
 export const WHEEL_ZOOM = 1.0015;
 
-/** How far from a unit, in CSS px, a click still hits it. */
+/** How far from a unit, in CSS px, a click still hits it, at the least. */
 export const UNIT_REACH = 10;
 
-// With a brush tool, the primary button or a single finger paints.
+/**
+ * How far from a structure, in CSS px, its icon is drawn, as the structure
+ * shader sizes it: a dot far out, growing to its full size and then with the
+ * map, each type's shape at its own scale. `zoom` is CSS px per tile.
+ */
+export function structureReach(
+  type: StructureType,
+  zoom: number,
+  dpr: number,
+  settings: Pick<
+    RenderSettings["structure"],
+    | "iconSize"
+    | "dotsZoomThreshold"
+    | "dotScale"
+    | "iconScaleFactorZoomedOut"
+    | "iconGrowZoom"
+    | "shapes"
+  >,
+): number {
+  const z = zoom * dpr;
+  const scale =
+    z <= settings.dotsZoomThreshold
+      ? settings.dotScale
+      : z >= settings.iconGrowZoom
+        ? z / settings.iconGrowZoom
+        : Math.min(1, z / settings.iconScaleFactorZoomedOut);
+  const shape = settings.shapes[type]?.scale ?? 1;
+  return Math.max(UNIT_REACH, (settings.iconSize * scale * shape) / 2 / dpr);
+}
+
+// With a brush tool, the primary button or a single finger paints (on the
+// Scenario tab, for the picked nation; Alt+click picks the one whose land it
+// is, and while erasing Shift+click clears a whole area).
 // The other buttons and two fingers move the camera. With the units
 // tool, a click places or removes and a drag pans; with a brush set to
 // fill, a click fills and a drag pans. With the spawn tool, a
@@ -61,6 +95,16 @@ export function onPointerDown(ed: ScenarioEditor, e: PointerEvent): void {
     ) {
       return;
     }
+  } else if (
+    ed.tool === "territory" &&
+    e.button === 0 &&
+    ed.gestures?.active === false &&
+    (e.altKey || (e.shiftKey && ed.erase))
+  ) {
+    // Neither paints: Alt picks the nation there, Shift erases the area.
+    if (e.altKey) pickNationAt(ed, x, y, rect);
+    else eraseAreaAt(ed, x, y, rect);
+    return;
   } else if (ed.tool === "units" || ed.tool === "spawn" || filling(ed)) {
     // A second finger makes the first one's press a pinch.
     ed.pendingClick =
@@ -91,15 +135,14 @@ export function startStroke(
   if (editor === null || ed.status !== "ready" || ed.starting) {
     return false;
   }
-  ed.settingsRemoved = null;
+  const nation = ed.erase ? null : (ed.selectedNation()?.id ?? null);
+  // With nobody to paint for, the drag pans. Only Erase clears land.
+  if (ed.tool === "territory" && nation === null && !ed.erase) return false;
+  ed.beginEdit();
   const brush =
     ed.tool === "terrain"
       ? new TerrainStroke(editor, pickedTerrain(ed), ed.brushRadius)
-      : new TerritoryStroke(
-          editor,
-          ed.selectedNation()?.id ?? null,
-          ed.brushRadius,
-        );
+      : new TerritoryStroke(editor, nation, ed.brushRadius);
   ed.stroke = {
     pointerId,
     brush,
@@ -121,7 +164,37 @@ export function pickedTerrain(ed: ScenarioEditor): number {
 
 /** Whether a click with the picked tool fills. */
 export function filling(ed: ScenarioEditor): boolean {
-  return ed.fill && (ed.tool === "terrain" || ed.tool === "territory");
+  return (
+    ed.fill && (ed.tool === "terrain" || (ed.tool === "territory" && !ed.erase))
+  );
+}
+
+/** Picks the nation that owns the land under (x, y), if one does. */
+function pickNationAt(
+  ed: ScenarioEditor,
+  x: number,
+  y: number,
+  rect: DOMRect,
+): void {
+  const doc = ed.doc;
+  const tile = tileAt(ed, x, y, rect);
+  if (doc === null || tile === null || doc.owners[tile] === 0) return;
+  ed.pickNation(doc.nations[doc.owners[tile] - 1].id);
+  void ed.showPickedNation();
+}
+
+/** Clears the land joined to (x, y) that has the same owner, in one step. */
+function eraseAreaAt(
+  ed: ScenarioEditor,
+  x: number,
+  y: number,
+  rect: DOMRect,
+): void {
+  const doc = ed.doc;
+  const tile = tileAt(ed, x, y, rect);
+  if (doc === null || tile === null) return;
+  const edit = territoryFill(doc, tile, null);
+  if (edit !== null && ed.applyEdit(edit)) ed.noteTerrainRemoved();
 }
 
 /**
@@ -149,11 +222,13 @@ export function fillAt(
   const t = tile.y * doc.width + tile.x;
   if (ed.tool === "terrain") {
     const edits = terrainFill(doc, t, pickedTerrain(ed));
-    if (edits.length > 0) ed.applyEdit(edits);
+    if (edits.length > 0 && ed.applyEdit(edits)) ed.noteTerrainRemoved();
     return;
   }
-  const edit = territoryFill(doc, t, ed.selectedNation()?.id ?? null);
-  if (edit !== null) ed.applyEdit(edit);
+  const nation = ed.selectedNation();
+  if (nation === null) return;
+  const edit = territoryFill(doc, t, nation.id);
+  if (edit !== null && ed.applyEdit(edit)) ed.noteTerrainRemoved();
 }
 
 /** Moves the stroke's brush to the tile under (x, y). */
@@ -178,6 +253,7 @@ export function endStroke(ed: ScenarioEditor): void {
   if (stroke === null) return;
   ed.stroke = null;
   if (stroke.brush.end()) ed.saveDraft();
+  ed.noteTerrainRemoved();
   ed.requestUpdate();
 }
 
@@ -276,13 +352,16 @@ export function onPointerUp(ed: ScenarioEditor, e: PointerEvent): void {
     // under the pointer: the release point is the one clicked.
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    if (ed.tool === "units") clickUnit(ed, x, y, rect);
+    if (ed.tool === "units") clickUnit(ed, x, y, rect, e.shiftKey);
     else if (filling(ed)) fillAt(ed, x, y, rect);
     else if (ed.placingNation() !== null) {
       placeSpawn(ed, x, y, rect);
     } else {
       const marker = markerAt(ed, x, y, rect);
-      if (marker !== null) ed.pickMapNation(marker);
+      if (marker !== null) {
+        ed.pickMapNation(marker);
+        void ed.showPickedNation();
+      }
     }
   }
   ed.gestures?.up(e.pointerId);
@@ -303,12 +382,17 @@ export function worldTile(
   return { x: Math.floor(world.x), y: Math.floor(world.y) };
 }
 
-/** The units tool's click at (x, y): places or removes a unit. */
+/**
+ * The units tool's click at (x, y): places a unit, or removes the one whose
+ * icon it's on. With `beside`, only one on the very tile clicked goes, so a
+ * unit can stand closer to another than their icons allow.
+ */
 export function clickUnit(
   ed: ScenarioEditor,
   x: number,
   y: number,
   rect: DOMRect,
+  beside = false,
 ): void {
   const doc = ed.doc;
   const camera = ed.camera;
@@ -317,13 +401,18 @@ export function clickUnit(
   const tx = Math.floor(world.x);
   const ty = Math.floor(world.y);
   if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
+  const structure = ed.session?.structure ?? null;
+  const reach = (type: UnitPick) =>
+    type === UnitType.Warship || structure === null
+      ? UNIT_REACH
+      : structureReach(type, camera.zoom, renderDpr(), structure);
   const result = unitClick(
     doc,
     ty * doc.width + tx,
     placedType(ed, doc),
     ed.structureLevel,
     ed.selectedNation()?.id ?? null,
-    UNIT_REACH / camera.zoom,
+    (type) => (beside ? 0 : reach(type) / camera.zoom),
   );
   if (typeof result === "string") {
     ed.unitProblem = result;

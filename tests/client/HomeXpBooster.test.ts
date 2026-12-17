@@ -136,6 +136,20 @@ afterEach(() => {
 });
 
 describe("<home-xp-booster>", () => {
+  it("calls only a 2x booster Double XP", async () => {
+    const el = await mount("column");
+    setPlacement("column");
+    const small = { ...booster("f", 10, "active"), multiplierPermille: 1100 };
+    sendProfile([small]);
+    await settle(el);
+    expect(el.textContent).toContain("1.1x");
+    expect(el.textContent).toContain("xp_booster.heading_one");
+    expect(el.textContent).not.toContain("xp_booster.home_title");
+    sendProfile([booster("a", 2, "active")]);
+    await settle(el);
+    expect(el.textContent).toContain("xp_booster.home_title");
+  });
+
   it("renders nothing without an unused or running booster", async () => {
     const el = await mount();
     for (const list of [undefined, [], [booster("q", 5, "queued")]]) {

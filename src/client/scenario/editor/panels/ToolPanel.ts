@@ -1,17 +1,21 @@
 /**
  * The panel on the right: the open tab's tools, and the picked one's options
- * under them. It's as tall as what it holds, so the map shows below it.
+ * under them. It's as tall as what it holds, so the map shows below it, and
+ * on a narrow screen, where it covers the map's whole width, at most half as
+ * tall as the screen.
  */
 
 import { html, nothing } from "lit";
 import { hudSlider } from "../../../components/ui/HudSlider";
 import { segmentedControl } from "../../../components/ui/SegmentedControl";
+import { pageLocale } from "../../../Locale";
 import { translateText } from "../../../Utils";
 import { MAX_ELEVATION, type TerrainKind } from "../../ScenarioDocument";
 import type { ScenarioEditor } from "../../ScenarioEditor";
 import type { SelectionShape } from "../../SelectionCopy";
 import { note } from "../EditorControls";
 import { TOOL_ICONS } from "../EditorIcons";
+import { filling } from "../EditorPointer";
 import {
   MAX_BRUSH_RADIUS,
   TAB_TOOLS,
@@ -46,10 +50,11 @@ export function renderTools(ed: ScenarioEditor) {
          applyEdit ignores edits then, and an input mustn't show one. -->
     <div
       id="scenario-editor-panel"
-      class="absolute top-14 right-0 flex max-h-[calc(100dvh-3.5rem)] w-80 max-w-full flex-col gap-3 overflow-y-auto rounded-bl-xl bg-hud-modal p-4 pt-3 text-sm shadow-hud-panel ${ed.starting ? "opacity-50" : ""}"
+      class="absolute top-14 right-0 flex max-h-[calc(100dvh-3.5rem)] w-80 max-w-full max-sm:max-h-[50dvh] flex-col gap-3 overflow-y-auto rounded-bl-xl bg-hud-modal p-4 pt-3 text-sm shadow-hud-panel ${ed.starting ? "opacity-50" : ""}"
       ?inert=${ed.starting}
     >
       <div class="flex gap-2">${TAB_TOOLS[ed.tab].map(tool)}</div>
+      ${renderTerrainRemoved(ed)}
       ${
         ed.toolOptionsOpen
           ? html`${renderToolOptions(ed)}
@@ -60,12 +65,31 @@ export function renderTools(ed: ScenarioEditor) {
   `;
 }
 
+/**
+ * What the last terrain edit took with it: on this tab the structures and
+ * warships are hidden, so nothing else would show it.
+ */
+function renderTerrainRemoved(ed: ScenarioEditor) {
+  const removed = ed.terrainRemoved;
+  if (removed === null) return nothing;
+  const parts = (["structures", "warships", "spawns"] as const)
+    .filter((k) => removed[k] > 0)
+    .map((k) =>
+      translateText(`scenario_editor.removed_${k}`, { count: removed[k] }),
+    );
+  return note(
+    translateText("scenario_editor.terrain_removed", {
+      removed: new Intl.ListFormat(pageLocale()).format(parts),
+    }),
+    "warning",
+  );
+}
+
 /** The picked tool's options. */
 function renderToolOptions(ed: ScenarioEditor) {
   switch (ed.tool) {
     case "terrain":
-      return html`${renderPaintMode(ed, "scenario_editor.fill_hint_terrain")}
-      ${renderTerrainKinds(ed)}
+      return html`${renderPaintMode(ed)} ${renderTerrainKinds(ed)}
       ${ed.terrainKind === "land" ? renderElevation(ed) : nothing}
       ${ed.fill ? nothing : renderBrushSize(ed)}`;
     case "select":
@@ -73,15 +97,15 @@ function renderToolOptions(ed: ScenarioEditor) {
     case "spawn":
       return renderMapNations(ed);
     case "territory":
-      return html`${renderPaintMode(ed, "scenario_editor.fill_hint_territory")}
-      ${ed.fill ? nothing : renderBrushSize(ed)} ${renderNations(ed)}`;
+      return html`${renderTerritoryMode(ed)}
+      ${filling(ed) ? nothing : renderBrushSize(ed)} ${renderNations(ed)}`;
     case "units":
       return renderUnitTool(ed);
   }
 }
 
 /** Brush or fill, and what a fill takes. */
-function renderPaintMode(ed: ScenarioEditor, fillHint: string) {
+function renderPaintMode(ed: ScenarioEditor) {
   return html`${segmentedControl({
     ariaLabel: translateText("scenario_editor.paint_mode"),
     value: ed.fill,
@@ -91,7 +115,26 @@ function renderPaintMode(ed: ScenarioEditor, fillHint: string) {
       { value: true, label: translateText("scenario_editor.paint_fill") },
     ],
   })}
-  ${ed.fill ? note(translateText(fillHint)) : nothing}`;
+  ${ed.fill ? note(translateText("scenario_editor.fill_hint_terrain")) : nothing}`;
+}
+
+/** Brush or fill for the picked nation, or erase anyone's land. */
+function renderTerritoryMode(ed: ScenarioEditor) {
+  return html`${segmentedControl<"brush" | "fill" | "erase">({
+    ariaLabel: translateText("scenario_editor.paint_mode"),
+    value: ed.erase ? "erase" : ed.fill ? "fill" : "brush",
+    onChange: (mode) => {
+      ed.erase = mode === "erase";
+      // Erasing leaves the Terrain tab's choice as it was.
+      if (!ed.erase) ed.fill = mode === "fill";
+    },
+    options: [
+      { value: "brush", label: translateText("scenario_editor.paint_brush") },
+      { value: "fill", label: translateText("scenario_editor.paint_fill") },
+      { value: "erase", label: translateText("scenario_editor.paint_erase") },
+    ],
+  })}
+  ${filling(ed) ? note(translateText("scenario_editor.fill_hint_nation")) : nothing}`;
 }
 
 function renderBrushSize(ed: ScenarioEditor) {

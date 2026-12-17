@@ -26,6 +26,10 @@ import { CameraGestures, ReplayCamera } from "../replay/ReplayCamera";
 import { homeHref, translateText } from "../Utils";
 import { DocumentEditor, type Edit } from "./DocumentEditor";
 import {
+  removeDraftThumbnail,
+  saveDraftWithThumbnail,
+} from "./DraftThumbnails";
+import {
   endStroke,
   onPointerCancel,
   onPointerDown,
@@ -47,6 +51,7 @@ import {
   type NationFields,
   type SettingsRemoved,
   TAB_TOOLS,
+  type TerrainRemoved,
   TOOL_KEYS,
   type Tool,
   toolOnTab,
@@ -55,8 +60,10 @@ import {
   type SpawnMarker,
   placeSelection,
   placeSpawnMarkers,
+  renderNationNames,
   renderSpawnMarkers,
 } from "./editor/MapOverlays";
+import { type NationLand, nationLand } from "./editor/NationLand";
 import { renderHint } from "./editor/panels/HintBar";
 import { renderPublishDialog } from "./editor/panels/PublishDialog";
 import { renderTools } from "./editor/panels/ToolPanel";
@@ -90,12 +97,20 @@ import {
   ScenarioSaver,
   listMyScenarios,
   loadScenarioDocument,
+  saveScenarioDocument,
 } from "./ScenariosApi";
 import type { BrushStroke } from "./TerrainBrush";
 import type { UnitPick, UnitProblem } from "./UnitTool";
 
 export { toolOnTab } from "./editor/EditorTools";
 export { spawnMarkers } from "./editor/MapOverlays";
+
+/** What a terrain edit can take with it. */
+const holds = (doc: ScenarioDocument): TerrainRemoved => ({
+  structures: doc.structures.length,
+  warships: doc.warships.length,
+  spawns: doc.mapNations.filter((n) => n.spawn !== null).length,
+});
 
 @customElement("scenario-editor")
 export class ScenarioEditor extends LitElement {
@@ -121,6 +136,8 @@ export class ScenarioEditor extends LitElement {
    * connected area under it.
    */
   @state() fill = false;
+  /** The territory brush clears land, whoever is picked. */
+  @state() erase = false;
   @state() unitType: UnitPick = UnitType.City;
   @state() structureLevel = 1;
   /** Why the units tool's last click placed nothing. */
@@ -135,8 +152,8 @@ export class ScenarioEditor extends LitElement {
    */
   @state() placingSpawn = false;
   /**
-   * The scenario nation picked, which the territory brush paints (null, or
-   * a nation since removed, erases) and the units tool places warships for.
+   * The scenario nation picked, which the territory brush paints for and
+   * the units tool places warships for.
    */
   @state() nationId: string | null = null;
   /** The Play button's menu: the nations to play as, or why there are none. */
@@ -144,6 +161,10 @@ export class ScenarioEditor extends LitElement {
   @state() settingsOpen = false;
   /** What the last settings change removed, if anything. */
   @state() settingsRemoved: SettingsRemoved | null = null;
+  /** What the last terrain edit took with it, if anything. */
+  @state() terrainRemoved: TerrainRemoved | null = null;
+  /** What the document held when the terrain edit under way began. */
+  private held: TerrainRemoved | null = null;
   /**
    * A test game is being exported and started, or a version exported and
    * published: the export reads the document, which mustn't change meanwhile.
@@ -163,6 +184,13 @@ export class ScenarioEditor extends LitElement {
   @state() publishMap = false;
   /** The dialog that asks what to publish as. */
   @state() publishDialog = false;
+  /**
+   * The description being typed in it, until the field is left: a render
+   * meanwhile, as a save makes, would put the document's back.
+   */
+  @state() typedDescription: string | null = null;
+  /** The press under way began beside the dialog, so its click closes it. */
+  pressedBeside = false;
   /** Whether the version this session last published reached the Workshop. */
   @state() publishedToWorkshop = false;
   /** The name being typed in the bar, while renaming. */
@@ -178,6 +206,7 @@ export class ScenarioEditor extends LitElement {
   @query("#scenario-editor-turn")
   turnHandleEl!: HTMLElement | null;
   @query("#scenario-editor-spawns") spawnLayer!: HTMLElement | null;
+  @query("#scenario-editor-names") nameLayer!: HTMLElement | null;
 
   editor: DocumentEditor | null = null;
   /** The document the session started from: saved until it has an editor. */
@@ -219,6 +248,14 @@ export class ScenarioEditor extends LitElement {
   } | null = null;
   /** The camera the markers were last placed for; null places them again. */
   spawnsPlacedAt: string | null = null;
+  /** The same for the nations' names. */
+  namesPlacedAt: string | null = null;
+  /** The nations' land, and the editor and landRevision it was counted at. */
+  private landList: {
+    editor: DocumentEditor;
+    revision: number;
+    land: NationLand[];
+  } | null = null;
   /** Sends pointer moves to the HUD (InputHandler does this in game). */
   hudBus = new EventBus();
   readonly abort = new AbortController();
@@ -251,8 +288,9 @@ export class ScenarioEditor extends LitElement {
   }
 
   protected updated(): void {
-    // A render may have added, removed or reordered the spawn markers.
+    // A render may have added, removed or reordered the markers and names.
     this.spawnsPlacedAt = null;
+    this.namesPlacedAt = null;
   }
 
   private async openDraft(id: string): Promise<void> {
@@ -327,6 +365,8 @@ export class ScenarioEditor extends LitElement {
   keepName(name: string): void {
     this.published = true;
     this.keptName = name;
+    // The API has a picture of it now.
+    if (this.draftId !== null) void removeDraftThumbnail(this.draftId);
     const doc = this.editor?.doc ?? this.sessionDoc;
     if (doc === null) return;
     const renamed = doc.meta.name !== name;
@@ -354,6 +394,11 @@ export class ScenarioEditor extends LitElement {
         }
         this.requestUpdate();
       },
+      // The API has a picture of a published one.
+      (id, doc) =>
+        this.published
+          ? saveScenarioDocument(id, doc)
+          : saveDraftWithThumbnail(id, doc),
     );
     history.replaceState(
       history.state,
@@ -406,8 +451,35 @@ export class ScenarioEditor extends LitElement {
     // The selection's box no longer holds what it did.
     this.select.clearSelection();
     this.settingsRemoved = null;
+    this.terrainRemoved = null;
     this.saveDraft();
     this.requestUpdate();
+  }
+
+  /**
+   * An edit starts: the notes about the last one go, as undo would no longer
+   * take that one back.
+   */
+  beginEdit(): void {
+    this.settingsRemoved = null;
+    this.terrainRemoved = null;
+    this.held = this.doc === null ? null : holds(this.doc);
+  }
+
+  /** A terrain edit ended: says what it took with it since beginEdit. */
+  noteTerrainRemoved(): void {
+    const before = this.held;
+    if (before === null || this.doc === null) return;
+    this.held = null;
+    const after = holds(this.doc);
+    const removed = {
+      structures: before.structures - after.structures,
+      warships: before.warships - after.warships,
+      spawns: before.spawns - after.spawns,
+    };
+    if (Object.values(removed).some((n) => n > 0)) {
+      this.terrainRemoved = removed;
+    }
   }
 
   saveDraft(): void {
@@ -421,22 +493,86 @@ export class ScenarioEditor extends LitElement {
     return this.doc?.nations.find((n) => n.id === this.nationId) ?? null;
   }
 
-  /** Applies an edit, or edits, as an undo step of its own, and saves. */
-  applyEdit(edit: Edit | Edit[]): void {
+  /** Picks the nation to paint for, which ends erasing. */
+  pickNation(id: string): void {
+    this.nationId = id;
+    this.erase = false;
+    this.unitProblem = null;
+  }
+
+  /** Brings the nation picked on the map into view in the panel's list. */
+  async showPickedNation(): Promise<void> {
+    await this.updateComplete;
+    this.querySelector("[data-picked-nation]")?.scrollIntoView?.({
+      block: "nearest",
+    });
+  }
+
+  /**
+   * Each nation's land, counted again only when an edit changed it, and not
+   * until a stroke ends: a save can render mid-stroke.
+   */
+  nationLand(): NationLand[] {
+    const editor = this.editor!;
+    const list = this.landList;
+    if (
+      list?.editor === editor &&
+      list.land.length === editor.doc.nations.length &&
+      (list.revision === editor.landRevision || this.stroke !== null)
+    ) {
+      return list.land;
+    }
+    const land = nationLand(editor.doc);
+    this.landList = { editor, revision: editor.landRevision, land };
+    return land;
+  }
+
+  /** The ids of the nations with no land. */
+  landless(): string[] {
+    const land = this.nationLand();
+    return this.doc!.nations.filter((_, i) => land[i].tiles === 0).map(
+      (n) => n.id,
+    );
+  }
+
+  /** Keeps the description typed, as an undo step of its own. */
+  keepDescription(): void {
+    const description = this.typedDescription;
+    this.typedDescription = null;
+    if (description === null || description === this.doc?.meta.description) {
+      return;
+    }
+    this.applyEdit({ type: "set_description", description });
+  }
+
+  /** Closes the dialog, with what was typed in it kept. */
+  closePublishDialog(): void {
+    this.keepDescription();
+    this.publishDialog = false;
+  }
+
+  /**
+   * Applies an edit, or edits, as an undo step of its own, and saves. Returns
+   * whether it did.
+   */
+  applyEdit(edit: Edit | Edit[]): boolean {
     const editor = this.editor;
     // While a test play starts, its export reads the document: an edit then
     // could, say, make the nation being played unplayable.
-    if (editor === null || this.status !== "ready" || this.starting) return;
+    if (editor === null || this.status !== "ready" || this.starting) {
+      return false;
+    }
     // A stroke or turn still open ends first, as its own step.
     endStroke(this);
     this.select.endTurn();
     // Undo would now take back this edit, not the settings change the note
     // describes. setSetting sets the note again after its own edit.
-    this.settingsRemoved = null;
+    this.beginEdit();
     for (const e of [edit].flat()) editor.apply(e);
     editor.commit();
     this.saveDraft();
     this.requestUpdate();
+    return true;
   }
 
   /** The map nation picked on the Terrain tab, unless removed since. */
@@ -478,7 +614,8 @@ export class ScenarioEditor extends LitElement {
       translateText("scenario_editor.new_nation_name", { n }),
     );
     this.applyEdit({ type: "add_nation", nation });
-    this.nationId = nation.id;
+    this.pickNation(nation.id);
+    void this.showPickedNation();
   }
 
   /**
@@ -500,7 +637,7 @@ export class ScenarioEditor extends LitElement {
 
   private onKey(e: KeyboardEvent): void {
     if (this.publishDialog && e.key === "Escape") {
-      this.publishDialog = false;
+      this.closePublishDialog();
       return;
     }
     if (this.placingSpawn && e.key === "Escape") {
@@ -522,8 +659,9 @@ export class ScenarioEditor extends LitElement {
     // a checkbox, a slider) keep only the brackets, so undo still works
     // after a change in one.
     if (
-      t instanceof HTMLInputElement &&
-      (t.type === "text" || t.type === "number")
+      t instanceof HTMLTextAreaElement ||
+      (t instanceof HTMLInputElement &&
+        (t.type === "text" || t.type === "number"))
     ) {
       return;
     }
@@ -561,8 +699,10 @@ export class ScenarioEditor extends LitElement {
       return;
     }
     const playable = this.doc?.nations.filter((n) => n.playable) ?? [];
-    if (playable.length === 1) playScenario(this, playable[0].id);
-    else this.playMenu = !this.playMenu;
+    // The menu warns about one with no land.
+    if (playable.length === 1 && !this.landless().includes(playable[0].id)) {
+      playScenario(this, playable[0].id);
+    } else this.playMenu = !this.playMenu;
     // The two open in the same place.
     if (this.playMenu) this.settingsOpen = false;
   }
@@ -588,6 +728,13 @@ export class ScenarioEditor extends LitElement {
     this.select.clearSelection();
   }
 
+  /** Opens `tool` on `tab` with its options showing. */
+  showTool(tab: EditorTab, tool: Tool): void {
+    this.setTab(tab);
+    if (tool !== this.tool) this.pickTool(tool);
+    this.toolOptionsOpen = true;
+  }
+
   // ---- Tabs ----
 
   setTab(tab: EditorTab): void {
@@ -600,6 +747,7 @@ export class ScenarioEditor extends LitElement {
     this.tool = toolOnTab(this.tool, tab);
     this.unitProblem = null;
     this.spawnProblem = false;
+    this.terrainRemoved = null;
     this.placingSpawn = false;
     // Each tab's settings are its own, and the play menu's nations are a
     // scenario's.
@@ -702,7 +850,7 @@ export class ScenarioEditor extends LitElement {
     return publish(this);
   }
 
-  /** Adds a map nation with no spawn yet, and picks it. */
+  /** Adds a map nation and picks it: the next click on land is its spawn. */
   addMapNation(): void {
     const doc = this.doc;
     if (doc === null || doc.mapNations.length >= MAX_NATIONS) return;
@@ -711,6 +859,8 @@ export class ScenarioEditor extends LitElement {
     );
     this.applyEdit({ type: "add_map_nation", nation });
     this.pickMapNation(nation.id);
+    this.placingSpawn = true;
+    void this.showPickedNation();
   }
 
   setBrushRadius(radius: number): void {
@@ -756,7 +906,11 @@ export class ScenarioEditor extends LitElement {
                   id="scenario-editor-turn"
                   class="pointer-events-none absolute hidden -translate-x-1/2 -translate-y-1/2 rounded-full bg-white px-1.5 text-xs font-semibold text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
                 ></div>
-                ${this.tab === "terrain" ? renderSpawnMarkers(this) : nothing}
+                ${
+                  this.tab === "terrain"
+                    ? renderSpawnMarkers(this)
+                    : renderNationNames(this)
+                }
               `
             : nothing
         }

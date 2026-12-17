@@ -7,6 +7,7 @@ import type {
 } from "@openfront/engine-api/Schemas";
 import type {
   CapsBoosterBonus,
+  FeedbackRound,
   GameXpEligible,
   GameXpResponse,
   Progress,
@@ -29,7 +30,13 @@ import {
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
-import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
+import {
+  currentPublicId,
+  currentSessionSub,
+  knownSignedOut,
+  sessionUncertain,
+  userAuth,
+} from "../../Auth";
 import "../../components/CosmeticCard";
 import {
   CARD_ITEM_GROUP,
@@ -70,10 +77,11 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { gamePortal } from "../../GamePortal";
+import { closedFeedbackPoll, openFeedbackPoll } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
+import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
@@ -86,6 +94,7 @@ import {
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
+import "../../components/FeedbackPollCard";
 import { resolveXpAccount } from "../../ProgressionAccount";
 import {
   fetchProgressionConfig,
@@ -330,6 +339,13 @@ export class WinModal extends LitElement implements Controller {
   // out (or unknown): no share button.
   @state()
   private sharePublicId = "";
+  // The feedback round to ask about, once this game's XP has been shown, and
+  // the account it was read for. Kept until the player closes it: their own
+  // answer must not take the thanks away.
+  @state()
+  private feedback: { round: FeedbackRound; account: string } | null = null;
+  // Asked at most once per game.
+  private feedbackChecked = false;
   // The provisional figure shown at death (or, for a player still in the
   // game, at its end), if any: the server's figure is compared with it.
   private provisionalXp: ProvisionalXp | null = null;
@@ -419,8 +435,10 @@ export class WinModal extends LitElement implements Controller {
               .view=${this.xpView}
               .lateCapsBooster=${this.lateCapsBooster}
               .onScreen=${this.isVisible}
-              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) =>
-                (this.xpSettled = e.detail)}
+              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) => {
+                this.xpSettled = e.detail;
+                void this.offerFeedbackPoll();
+              }}
               .gameType=${this.game?.config().gameConfig().gameType ?? null}
               @xp-legend=${this.onXpLegend}
             ></game-xp-panel>
@@ -440,6 +458,15 @@ export class WinModal extends LitElement implements Controller {
                     class="mt-3 block"
                     .scenario=${this.scenarioVote}
                   ></scenario-vote-panel>`
+            }
+            ${
+              this.feedback === null
+                ? nothing
+                : html`<feedback-poll-card
+                    .round=${this.feedback.round}
+                    .account=${this.feedback.account}
+                    @feedback-closed=${() => (this.feedback = null)}
+                  ></feedback-poll-card>`
             }
             ${this.innerHtml()}
           </div>
@@ -1259,6 +1286,7 @@ export class WinModal extends LitElement implements Controller {
     if (me === undefined) return;
     const call = ++this.userMeCall;
     if (me !== false) {
+      if (me.player.publicId !== this.feedback?.account) this.feedback = null;
       this.signedIn = true;
       this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
@@ -1268,6 +1296,7 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.feedback = null;
       this.viewerAccount = null;
       this.viewerFlares = [];
       return;
@@ -1283,10 +1312,36 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
-    if (!this.signedIn) this.viewerAccount = null;
+    if (!this.signedIn) {
+      this.viewerAccount = null;
+      this.feedback = null;
+    }
     this.viewerFlares = [];
   }
   private userMeCall = 0;
+
+  // The server's XP result has been shown in full, so the game is over for
+  // good: ask for feedback, unless the player answered or closed this round.
+  private async offerFeedbackPoll(): Promise<void> {
+    if (this.feedbackChecked) return;
+    this.feedbackChecked = true;
+    const call = this.userMeCall;
+    const account = await resolveXpAccount();
+    if (account.kind !== "signed_in") return;
+    const { publicId, feedbackPoll } = account.me.player;
+    const round = openFeedbackPoll(account.me);
+    if (!publicId || round === null || feedbackPoll?.dismissed) return;
+    if (closedFeedbackPoll(publicId, round.id)) return;
+    // Signed out, or someone else signed in, while this was looked up.
+    const now = this.viewerAccount;
+    const left = !this.signedIn || (now !== null && now !== publicId);
+    if (call !== this.userMeCall && left) return;
+    // A token refresh can change the account with no profile broadcast. No
+    // token for now isn't another account; one not known yet is (as in
+    // FeedbackPollCard).
+    if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
+    this.feedback = { round, account: publicId };
+  }
 
   // The finished game is left for the Inventory's Player card tab.
   private onEditCard = (): void => {
