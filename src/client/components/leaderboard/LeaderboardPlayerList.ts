@@ -1,8 +1,8 @@
 import { RankedType } from "@openfront/engine-api/game/GameTypes";
 import {
+  LeaderboardSeason,
   PlayerLeaderboardEntry,
   RankedLeaderboardEntry,
-  RankedLeaderboardResponse,
   SeasonStandingsResponse,
 } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
@@ -127,12 +127,11 @@ export class LeaderboardPlayerList extends LitElement {
   @state() private ffaCalibration: FfaCalibration | null = null;
   // The signed-in player's rating while the board's ± rule keeps them off it.
   @state() private ffaHidden: LadderRow | null = null;
-  @state() private ffaSeason: NonNullable<
-    RankedLeaderboardResponse["ffaSeason"]
-  > | null = null;
+  // The FFA rating's season, and the one 1v1 and 2v2 share.
+  @state() private ffaSeason: LeaderboardSeason | null = null;
+  @state() private rankedSeason: LeaderboardSeason | null = null;
   // The last season's frozen standings for this tab's ladder, while the
-  // banner's "last season" toggle is on. Every ladder shares one season
-  // calendar, so the banner's season is the 1v1/2v2 one too.
+  // banner's "last season" toggle is on.
   @state() private pastSeasonOpen = false;
   @state() private pastSeason: SeasonStandingsResponse | null = null;
   @state() private pastSeasonLoading = false;
@@ -276,8 +275,15 @@ export class LeaderboardPlayerList extends LitElement {
         : "1v1";
   }
 
+  // The selected tab's season.
+  private get season(): LeaderboardSeason | null {
+    return this.rankedType === RankedType.FreeForAll
+      ? this.ffaSeason
+      : this.rankedSeason;
+  }
+
   private togglePastSeason() {
-    if (this.pastSeasonOpen || this.ffaSeason === null) {
+    if (this.pastSeasonOpen || this.season === null) {
       this.pastSeasonOpen = false;
       this.pastSeasonLoading = false;
       this.pastSeasonRequest++;
@@ -288,11 +294,12 @@ export class LeaderboardPlayerList extends LitElement {
   }
 
   private async loadPastSeason() {
-    if (this.ffaSeason === null) return;
+    const { season } = this;
+    if (season === null) return;
     const request = ++this.pastSeasonRequest;
     this.pastSeasonLoading = true;
     const standings = await fetchSeasonStandings(
-      this.ffaSeason.number - 1,
+      season.number - 1,
       this.ladderKey(),
     );
     if (request !== this.pastSeasonRequest) return;
@@ -467,8 +474,10 @@ export class LeaderboardPlayerList extends LitElement {
         return;
       }
 
-      // A fresh load replaces it: between seasons the API sends none.
+      // A fresh load replaces them: between seasons the API sends none.
       this.ffaSeason = result.ffaSeason ?? (reset ? null : this.ffaSeason);
+      this.rankedSeason =
+        result.rankedSeason ?? (reset ? null : this.rankedSeason);
 
       const userJustLoaded = !this.currentUserIdLoaded;
       if (!this.currentUserIdLoaded) {
@@ -1068,11 +1077,11 @@ export class LeaderboardPlayerList extends LitElement {
     `;
   }
 
-  // Which season the live FFA board is in. The API sends it, so a new season
+  // Which season the selected board is in. The API sends it, so a new season
   // needs no client release.
   private renderSeasonLabel() {
-    if (this.ffaSeason === null) return nothing;
-    const { number, startDate, endDate } = this.ffaSeason;
+    if (this.season === null) return nothing;
+    const { number, startDate, endDate } = this.season;
     // The API refuses these, so this only guards against a bad response.
     if (endDate && endDate < startDate) return nothing;
     const timing = endDate
@@ -1563,10 +1572,9 @@ export class LeaderboardPlayerList extends LitElement {
       this.rankedType === RankedType.FreeForAll &&
       (this.ffaCalibration !== null || this.ffaHidden !== null);
     const ratingLive = this.ffaRatingLive;
-    // The season banner: on the live FFA board, and on 1v1/2v2, which share
-    // its calendar.
+    // The season banner: on 1v1 and 2v2, and on the FFA board once it's live.
     const showSeason =
-      this.ffaSeason !== null &&
+      this.season !== null &&
       (ratingLive || this.rankedType !== RankedType.FreeForAll);
     if (
       this.hasLoadedPlayers &&
