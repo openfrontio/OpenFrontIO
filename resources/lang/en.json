@@ -3268,6 +3268,7 @@
     "unshare": "Unshare"
   },
   "scenario_browser": {
+    "alpha": "Alpha",
     "badge_map": "Map",
     "badge_scenario": "Scenario",
     "by_author": "by {author}",
