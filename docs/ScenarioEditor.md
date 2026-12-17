@@ -201,7 +201,10 @@ Before gzip, each section is a frame: a little-endian u32 length, then the
 bytes (`ScenarioBundle.ts`). The header and the manifest are JSON. The header
 comes first in every format, so any build can read its `format` and refuse
 one it doesn't know. The thumbnail is drawn from the 4x map as the map
-generator draws a stock map's; Safari can't encode webp, so it can't export.
+generator draws a stock map's, except that water is opaque: impassable
+terrain stays transparent, so a wall the author drew shows as the gap the
+game draws instead of looking like water. Safari can't encode webp, so it
+can't export.
 The hash is SHA-256 over every frame after the header, so the header can
 carry it. The header's nations are for showing before play; the snapshot's
 own nations are what play. The API screens the header's names, not the
@@ -284,18 +287,30 @@ Enter or leaving the field renames it, as one undo step, and Escape keeps
 the old name. The new name must be one a map can have (`isMapName`, as a
 new draft's must), so the draft can still publish as a map; Enter on one
 that isn't says so and leaves the field open, and leaving the field drops
-it. The next save takes the name to the API.
+it. The next save takes the name to the API. Once a version is published
+the scenario keeps its name, so the pencil is gone. The document takes
+back the API's name if a save was refused for a rename, and undo stops
+renaming; other edits stay, and undo still takes them back.
 
 The editor has two tabs over the same view and engine, split by what a
-published map keeps (see "Maps"); switching throws nothing away. One panel,
-top right, holds the tab's tools as tabs of its own, with undo and redo. A
+published map keeps (see "Maps"); switching throws nothing away. One
+panel on the right holds the tab's tools, as labelled buttons with their
+keys (Paint B, Select M, Nations N, Units U), and the picked tool's options
+under them. It is as tall as what it holds, so the map shows below it, and
+the map opens centred in the room it leaves. Picking the picked tool again
+hides its options. A line at the bottom of the map says what a click or drag
+does (`HintBar`). Undo and redo are in the top bar. The panels are functions
+in `src/client/scenario/editor/panels/`, not elements: the document changes
+in place, so an element given the same one wouldn't render again. A new tool
+is one more button and one more case in `ToolPanel`. A
 tool the new tab doesn't have falls back to its first, except that Nations
 stays Nations. The right and middle buttons, and two fingers, move the camera
-with any tool, and a drag with the units tool or on the Terrain tab's
-Nations moves it too.
+with any tool, and a drag with the units tool, a brush set to Fill or on
+the Terrain tab's Nations moves it too.
 
-- **Terrain**: the terrain brush, with the map's width and height, and
-  Nations, which lists the map's nations (`mapNations`) and edits the picked
+- **Terrain**: Paint, which paints water, land at the picked elevation
+  or impassable terrain, Select
+  (see "Select and copy"), and Nations, which lists the map's nations (`mapNations`) and edits the picked
   one's name and flag or removes it. Add nation adds one named "Nation n"
   with no flag and no spawn, and picks it. The picked one's Set spawn
   button makes its marker follow the pointer until a click on land puts its
@@ -304,12 +319,28 @@ Nations moves it too.
   name, the picked one highlighted, and a click on a marker picks it.
   Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
-  like the published map.
+  like the published map. The foot of the panel sets the map's width and
+  height.
 - **Scenario**: Nations and the units tool. Nations lists the scenario's
   nations and edits their name, flag, team, troops, gold, playable and
   allies; the
   brush paints the picked one's territory, or erases with Nobody picked. The
   Settings button is on this tab.
+
+Both brushes, Paint and the Scenario tab's Nations, can be set to Fill
+instead (one switch for both). A click then paints the connected area under
+it as one undo step, through tiles that share an edge
+(`terrainFill`, `territoryFill` in `TerrainBrush.ts`):
+
+- Paint fills the water, land or impassable area the click is on with
+  the picked terrain. Land of every elevation is one area, so a fill sets a
+  whole island to one elevation, and a lake is an area apart from the
+  ocean.
+- Nations gives the picked nation the land the click is on that has the
+  clicked tile's owner, up to the coast, impassable land and other owners'
+  borders: a click on unowned land takes the unowned land around it, a click
+  on a nation's land takes that nation's land there. With Nobody picked it
+  clears it. A click on water or impassable land fills nothing.
 
 The units tool places a unit of the picked type, a structure or a warship;
 a click on or near a unit of any type removes the nearest, and a drag pans.
@@ -470,6 +501,45 @@ tiles. The generator's lower bound of 2 million tiles does not hold, as a
 scenario may be a small duel. A side of 100 still gives a 16x map 25 tiles
 across. Stock maps with a side over 5000 cannot be a scenario's starting
 map.
+
+### Select and copy
+
+The Terrain tab's Select tool copies, moves or turns part of the map's terrain, so
+an author can duplicate or shift a coastline or an island without painting
+it again (`SelectionCopy.ts`). A drag draws a box of tiles, clipped to the
+map. The tool's options pick the shape, the whole box or the oval that fits
+in it (the tiles whose centre is in the oval), and whether a drag moves or
+copies; a change applies to the current selection. A drag that starts
+inside the shape copies its terrain (land, water, impassable and elevation)
+by whole tiles. A copy leaves the original; a move leaves water where the
+shape was and the copy didn't land. The shape is outlined at the new place
+while dragging, nothing changes until the release, and the selection then
+follows the copy, past the map's edge if the copy goes there, so an oval
+keeps its shape; only the part on the map is copied again. A click,
+Escape, another tool, the other tab, undo or redo clears it.
+
+A copy or move is one undo step, a single `set_terrain` of the tiles whose
+byte changes (`copySelection`). The source is read before anything is
+written, so a copy that overlaps its source is right. Territory,
+structures, warships and spawns are not copied and stay where they are: a
+tile that turns from land to water or back loses them, as under the
+terrain brush. What lands off the map is lost.
+
+The third shape, Circle, is drawn from its centre: a drag from a tile
+selects the circle around it reaching the tile under the pointer, a square
+box with an odd side (`circleAround`), unclipped so it stays a circle past
+the map's edge. Picking Circle clears a box. A circle can turn, since
+turning doesn't change its outline: a handle above it, labelled with how
+far it has turned, turns its terrain about the centre tile as it's
+dragged, in whole degrees, snapping to a quarter turn within 5°
+(`snapTurn`). Each tile takes the nearest tile it turned from
+(`turnCircle`), so a quarter turn is exact and other angles roughen
+coastlines a little. Every turn reads the terrain the circle held when it
+was drawn or moved, so turning in steps is as sharp as one turn; that
+snapshot is dropped once the selection changes or anything else edits.
+What turns past the map's edge is lost, and what turns in from past it is
+water. The frame loop applies the turn at most once a frame; the release
+makes the whole drag one undo step, and undo is ignored mid-drag.
 
 ## Engine changes
 
@@ -815,8 +885,13 @@ GET    /scenarios/:id/versions/:v/bundle   download
 PUT    /scenarios/:id/versions/:v/document store its document   (owner, once)
 GET    /scenarios/:id/versions/:v/document download it to remix
 GET    /scenarios?mine | ?public           list
-DELETE /scenarios/:id                      unpublish             (owner, moderator)
+DELETE /scenarios/:id                      delete                (owner while a draft, moderator)
 ```
+
+- A draft is a scenario with no published version. Its owner can rename
+  it (a document save with a new name) or delete it, from the editor's
+  start modal. Once any version is published, even one a moderator took
+  down, both are a 403 `scenario_published`.
 
 - Publishing creates a new immutable version. It never overwrites one.
 - A bundle can't be turned back into a document, so after publishing the
@@ -831,8 +906,9 @@ DELETE /scenarios/:id                      unpublish             (owner, moderat
   caps, header schema, manifest schema, bin lengths against the manifest.
 - Names and descriptions go through the existing name filter, as do a
   published bundle's nation names and map name. A refusal is a 400 with
-  `code: "SCENARIO_TEXT_NOT_ALLOWED"` and the `field` refused (`name`,
-  `description`, `nation` or `map_name`), and the editor says which.
+  `code: "SCENARIO_TEXT_NOT_ALLOWED"`, the `field` refused (`name`,
+  `description`, `nation` or `map_name`) and the `text` refused, and the
+  editor says which: for a nation, its name.
 - There is a report and takedown path. Publishing a scenario a moderator
   took down is a 403 `scenario_unpublished`, which the editor says.
   Thumbnails are rendered from terrain, so terrain itself can be offensive;
@@ -867,10 +943,15 @@ Joining a friend's scenario lobby does not need it. Bundles and thumbnails
 stay publicly downloadable, since joiners and replays need them, so a
 determined player could play solo with a modified client. That is accepted.
 
-The client shows the editor's menu entry only when `/users/@me` reports it.
-That is a convenience, not a gate: the client is open source, so anyone can
-open the editor in their own build. What they cannot do is create or publish
-on the API.
+The client offers the editor only in the Steam app: its menu entry, its
+links (`#modal=scenario-editor`, `#scenario-editor=<draft>`) and Remix in
+the scenario browser, and only when `/users/@me` reports the entitlement. On
+the web it stays hidden even for an entitled account, who can still browse
+and play scenarios there. To test it on the web, open the site with
+`?scenario-editor=1` (remembered; `?scenario-editor=0` turns it off). That
+is a convenience, not a gate: the client is open source, so anyone can open
+the editor in their own build. What they cannot do is create or publish on
+the API.
 
 The editor has no way to export a scenario to a file. It can import one: a
 document in its stored form (a `scenario.json` built outside the editor)
@@ -915,7 +996,9 @@ are shareable.
 
 - **Steam Workshop** as an index, once multiplayer works. A Workshop item
   holds only a scenario id; subscribing makes the client fetch the bundle
-  from the API as usual.
+  from the API as usual. What the item's latest version plays as decides
+  where it shows: a map in the Custom maps tab, a scenario in the Solo
+  scenario list.
 - **Web purchase**: grants the same `scenario_editor` flare. The editor is
   already in every build.
 - Units, team scenarios, triggers.

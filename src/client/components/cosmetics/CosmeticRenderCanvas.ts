@@ -43,6 +43,10 @@ export class CosmeticRenderCanvas extends LitElement {
   @property({ attribute: false })
   customColors: string[] | null = null;
 
+  /** Drawn instead of a pattern's catalog data: its team-game form. */
+  @property({ attribute: false })
+  patternData: string | null = null;
+
   @property({ attribute: false })
   salvoEnabled = false;
 
@@ -92,15 +96,21 @@ export class CosmeticRenderCanvas extends LitElement {
     super.updated(changedProps);
     if (changedProps.has("resolved") && this.renderer) {
       this.applyCosmetic();
-    } else if (changedProps.has("customColors") && this.renderer) {
-      if (this.customColors && this.customColors.length > 0) {
-        this.renderer.setPreviewColors(this.customColors);
-      } else if (this.resolved) {
-        // Back to the catalog colors without re-framing the camera. Only
-        // skins/patterns get custom colors, so this never clears an effect.
-        const catalog = this.buildPreviewConfig(this.resolved);
-        this.renderer.setPreviewColors(catalog.effectColors ?? []);
-      }
+    } else if (
+      (changedProps.has("customColors") || changedProps.has("patternData")) &&
+      this.renderer &&
+      this.resolved
+    ) {
+      // Anything not overridden goes back to the catalog's, without
+      // re-framing the camera. Only skins/patterns get custom colors, so
+      // this never clears an effect.
+      const catalog = this.buildPreviewConfig(this.resolved);
+      this.renderer.setPreviewColors(
+        this.customColors?.length
+          ? this.customColors
+          : (catalog.effectColors ?? []),
+        this.patternData ?? catalog.patternData,
+      );
     }
     if (changedProps.has("salvoEnabled") && this.renderer) {
       this.renderer.setSalvoMode(this.salvoEnabled);
@@ -144,6 +154,7 @@ export class CosmeticRenderCanvas extends LitElement {
     if (this.customColors && this.customColors.length > 0) {
       config.effectColors = this.customColors;
     }
+    if (this.patternData !== null) config.patternData = this.patternData;
     config.salvoMode = this.salvoEnabled;
     if (this.reuseScene) {
       if (this.renderer.updateCosmetic(config) !== "reframe") return;

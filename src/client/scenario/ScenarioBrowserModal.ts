@@ -2,7 +2,10 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
+import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { modalHeader } from "../components/ui/ModalHeader";
+import { desktopWorkshop } from "../DesktopShell";
+import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
 import {
@@ -11,24 +14,35 @@ import {
   type PlayScenarioRequest,
 } from "./BrowserPick";
 import {
+  canOpenScenarioEditor,
   canUseScenarioEditor,
   scenarioEditorHash,
 } from "./ScenarioEditorRoute";
 import { apiErrorText, handOffNewDraft } from "./ScenarioEditorStart";
 import { scenarioThumbnailUrl } from "./ScenarioName";
-import { type ScenarioPlayError, scenarioPlayErrorKey } from "./ScenarioPicker";
+import {
+  latestVersion,
+  type ScenarioPlayError,
+  scenarioPlayErrorKey,
+  subscribedWorkshopItemsByKind,
+  versionKind,
+} from "./ScenarioPicker";
 import {
   createScenario,
   downloadVersionDocument,
+  getMyScenarioVote,
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
+  ratingPercent,
   reportScenario,
   SCENARIO_REPORT_REASONS,
   saveScenarioDocument,
   type ScenarioDetail,
   type ScenarioListQuery,
   type ScenarioReportReason,
+  type ScenarioVote,
+  voteOnScenario,
 } from "./ScenariosApi";
 
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
@@ -39,7 +53,7 @@ const PAGE_SIZE = 24;
 /** How long typing pauses before the search runs. */
 const SEARCH_DELAY_MS = 300;
 
-type Tab = "scenarios" | "maps" | "mine";
+type Tab = "scenarios" | "maps" | "mine" | "workshop";
 
 /** A published entry, from the shared list or the player's own. */
 interface Card {
@@ -53,8 +67,12 @@ interface Card {
   mapHeight?: number | null;
   nations?: number | null;
   players?: number;
+  upvotes?: number;
+  downvotes?: number;
   publishedAt?: string | null;
 }
+
+type Sort = "newest" | "played" | "rated";
 
 /** The map size filter's buckets, in tiles. */
 const SIZES = {
@@ -72,6 +90,8 @@ const NATION_COUNTS = {
 } satisfies Record<string, ScenarioListQuery>;
 type NationCount = keyof typeof NATION_COUNTS | "";
 
+type VoteState = "idle" | "sending" | "own" | "sign_in" | "failed";
+
 type ReportState =
   | "closed"
   | "open"
@@ -82,8 +102,9 @@ type ReportState =
   | "failed";
 
 /**
- * Everyone's published scenarios and maps, and the player's own: search,
- * filter and sort them, then open one to play it solo or host it. Playing
+ * Everyone's published scenarios and maps, the player's own, and in the
+ * Steam app the ones they subscribe to on the Workshop: search, filter and
+ * sort them, then open one to play it solo or host it. Playing
  * needs the scenario editor entitlement (the DLC); without it the detail
  * offers the DLC. Joining a friend's lobby on one stays free. Play solo and
  * Host fire PLAY_SCENARIO_EVENT, and the homepage opens that modal with the
@@ -95,11 +116,15 @@ export class ScenarioBrowserModal extends BaseModal {
   protected routerName?: string = "scenarios";
   // The Solo and Host modals' picker: Select instead of Play solo and Host.
   protected picker = false;
+  // Clears the editor button's "New" once the editor is opened elsewhere.
+  protected featureSeenController = new FeatureSeenController(this);
+  // The Steam shell's Workshop bridge; null hides the Workshop tab.
+  private readonly workshop = desktopWorkshop();
 
   @state() private search = "";
   @state() private size: Size = "";
   @state() private nationCount: NationCount = "";
-  @state() private sort: "newest" | "played" = "newest";
+  @state() private sort: Sort = "newest";
 
   @state() private cards: Card[] = [];
   // "more" once a full page has loaded, so another may follow.
@@ -112,6 +137,9 @@ export class ScenarioBrowserModal extends BaseModal {
     // Its versions and credit; null until looked up, or if that failed.
     info: ScenarioDetail | null;
   } | null = null;
+  // The player's vote on the detail's scenario, "loading" until looked up.
+  @state() private myVote: ScenarioVote | "loading" = null;
+  @state() private vote: VoteState = "idle";
   @state() private report: ReportState = "closed";
   @state() private remixing = false;
   @state() private remixError: string | null = null;
@@ -124,6 +152,12 @@ export class ScenarioBrowserModal extends BaseModal {
   private generation = 0;
   // Bumped on every detail opened, so a late lookup is dropped.
   private detailLoad = 0;
+  private voteLoad = 0;
+  private voteSent = 0;
+  /** Per scenario, the latest vote whose counts are shown. */
+  private countsFrom = new Map<string, number>();
+  /** Per scenario, the newest vote still being sent. */
+  private votesInFlight = new Map<string, number>();
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   connectedCallback(): void {
@@ -146,6 +180,13 @@ export class ScenarioBrowserModal extends BaseModal {
     if (before !== after && this.isModalOpen && this.tab === "mine") {
       this.closeDetail();
       this.reload();
+    } else if (
+      before !== after &&
+      this.detail !== null &&
+      this.tab !== "mine"
+    ) {
+      // The vote shown was the old account's (or none, before it loaded).
+      this.loadMyVote(this.detail.card.id);
     }
   };
 
@@ -158,8 +199,20 @@ export class ScenarioBrowserModal extends BaseModal {
         },
         { key: "maps", label: translateText("scenario_browser.tab_maps") },
         { key: "mine", label: translateText("scenario_browser.tab_mine") },
+        ...(this.workshop === null
+          ? []
+          : [
+              {
+                key: "workshop",
+                label: translateText("scenario_browser.tab_workshop"),
+              },
+            ]),
       ],
     };
+  }
+
+  protected onOpen(): void {
+    markFeatureSeen("scenarios");
   }
 
   protected onTabEnter(): void {
@@ -186,14 +239,18 @@ export class ScenarioBrowserModal extends BaseModal {
     this.generation++;
     this.cards = [];
     this.nextPage = 1;
-    void (this.tab === "mine" ? this.loadMine() : this.loadPage());
+    void (this.tab === "mine"
+      ? this.loadMine()
+      : this.tab === "workshop"
+        ? this.loadWorkshop()
+        : this.loadPage());
   }
 
   private query(): ScenarioListQuery {
     return {
       ...(this.tab === "maps" ? { kind: "map" as const } : {}),
       ...(this.search.trim() === "" ? {} : { search: this.search }),
-      ...(this.sort === "played" ? { sort: "played" as const } : {}),
+      ...(this.sort === "newest" ? {} : { sort: this.sort }),
       ...(this.size === "" ? {} : SIZES[this.size]),
       ...(this.nationCount === "" ? {} : NATION_COUNTS[this.nationCount]),
     };
@@ -241,6 +298,33 @@ export class ScenarioBrowserModal extends BaseModal {
     this.listState = "done";
   }
 
+  /**
+   * The scenarios and maps the player subscribes to on the Workshop. Loaded
+   * on every entry to the tab: subscriptions change in the Steam overlay.
+   */
+  private async loadWorkshop(): Promise<void> {
+    const generation = this.generation;
+    this.listState = "loading";
+    // The tab is only offered with the bridge.
+    const workshop = this.workshop!;
+    const byKind = await subscribedWorkshopItemsByKind(workshop);
+    if (generation !== this.generation) return;
+    const lists = (["scenario", "map"] as const).map((kind) => {
+      const list = byKind[kind];
+      return list === "request_failed"
+        ? list
+        : list.map((e): Card => ({ ...e, kinds: [kind] }));
+    });
+    const found = lists.flatMap((l) => (l === "request_failed" ? [] : l));
+    // As each list does: a Retry rather than "subscribes to nothing".
+    if (found.length === 0 && lists.includes("request_failed")) {
+      this.listState = "request_failed";
+      return;
+    }
+    this.cards = [...new Map(found.map((c) => [c.id, c])).values()];
+    this.listState = "done";
+  }
+
   /** The cards to show: the player's own are searched here, by name. */
   private shown(): Card[] {
     const search = this.search.trim().toLowerCase();
@@ -270,34 +354,60 @@ export class ScenarioBrowserModal extends BaseModal {
   private openDetail(card: Card) {
     const load = ++this.detailLoad;
     this.report = "closed";
+    this.vote = "idle";
+    this.myVote = null;
     this.remixing = false;
     this.remixError = null;
     const mine = this.tab === "mine";
     this.detail = {
       card,
       // The list of one's own doesn't say what the latest version plays as.
-      kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
+      kind: mine
+        ? "loading"
+        : this.tab === "maps" ||
+            (this.tab === "workshop" && card.kinds?.includes("map"))
+          ? "map"
+          : "scenario",
       info: null,
     };
+    // One's own can't be voted on.
+    if (!mine) this.loadMyVote(card.id);
     // Its versions also say what can be remixed, and what it remixes.
     void getPublishedScenario(card.id).then((d) => {
       if (load !== this.detailLoad || this.detail === null) return;
+      // A vote cast meanwhile has newer counts than the card opened with.
+      const { card } = this.detail;
       if (typeof d === "string") {
         // Only one's own needs them to play.
         if (mine) this.detail = { card, kind: d, info: null };
         return;
       }
+      let shownCard = card;
       let kind = this.detail.kind;
       if (mine) {
-        const kinds = d.versions[d.versions.length - 1].kinds ?? [];
+        // A newer version may have been published since the list loaded.
+        const latest = latestVersion(d);
+        shownCard = { ...card, version: latest.version };
         // A scenario's map plays too, but the scenario is what it was made
         // as.
-        kind =
-          kinds.includes("map") && !kinds.includes("scenario")
-            ? "map"
-            : "scenario";
+        kind = versionKind(latest);
       }
-      this.detail = { card, kind, info: d };
+      this.detail = { card: shownCard, kind, info: d };
+    });
+  }
+
+  /**
+   * Looks up the player's vote on the open detail. A failed lookup shows
+   * `known` (no vote by default; voting still works).
+   */
+  private loadMyVote(id: string, known: ScenarioVote = null) {
+    const load = this.detailLoad;
+    const lookup = ++this.voteLoad;
+    this.vote = "idle";
+    this.myVote = "loading";
+    void getMyScenarioVote(id).then((v) => {
+      if (load !== this.detailLoad || lookup !== this.voteLoad) return;
+      this.myVote = v === "up" || v === "down" || v === null ? v : known;
     });
   }
 
@@ -381,6 +491,68 @@ export class ScenarioBrowserModal extends BaseModal {
     }
   }
 
+  /** Votes `vote`, or takes the vote back when it's the one already cast. */
+  private async castVote(card: Card, vote: "up" | "down") {
+    const load = this.detailLoad;
+    // A lookup since then (another account) makes this result stale.
+    const lookup = this.voteLoad;
+    const current = () => load === this.detailLoad && lookup === this.voteLoad;
+    const next = this.myVote === vote ? null : vote;
+    const sent = ++this.voteSent;
+    this.votesInFlight.set(card.id, sent);
+    this.vote = "sending";
+    const result = await voteOnScenario(card.id, next);
+    if (this.votesInFlight.get(card.id) === sent) {
+      this.votesInFlight.delete(card.id);
+    }
+    if (typeof result === "string") {
+      if (!current()) return;
+      // An earlier vote may have landed meanwhile: show what's stored.
+      if (this.detail?.card.id === card.id) {
+        this.loadMyVote(
+          card.id,
+          this.myVote === "loading" ? null : this.myVote,
+        );
+      }
+      this.vote =
+        result === "own_scenario"
+          ? "own"
+          : result === "unauthorized"
+            ? "sign_in"
+            : "failed";
+      return;
+    }
+    // The vote is stored even if the player went back (or reopened it)
+    // meanwhile, unless a later vote's counts are already in.
+    if ((this.countsFrom.get(card.id) ?? 0) < sent) {
+      this.countsFrom.set(card.id, sent);
+      const counts = { upvotes: result.upvotes, downvotes: result.downvotes };
+      this.cards = this.cards.map((c) =>
+        c.id === card.id ? { ...c, ...counts } : c,
+      );
+      if (this.detail?.card.id === card.id) {
+        this.detail = {
+          ...this.detail,
+          card: { ...this.detail.card, ...counts },
+        };
+      }
+    }
+    if (!current()) {
+      // Reopened (or another account) since: a lookup sent before this
+      // vote was stored may have missed it. A newer vote on it still being
+      // sent settles it itself.
+      if (
+        !this.votesInFlight.has(card.id) &&
+        this.detail?.card.id === card.id
+      ) {
+        this.loadMyVote(card.id);
+      }
+      return;
+    }
+    this.myVote = result.vote;
+    this.vote = "idle";
+  }
+
   private async sendReport(card: Card, reason: ScenarioReportReason) {
     const load = this.detailLoad;
     this.report = "sending";
@@ -403,7 +575,26 @@ export class ScenarioBrowserModal extends BaseModal {
       title: translateText("scenario_browser.title"),
       onBack: () => (this.detail === null ? this.close() : this.closeDetail()),
       ariaLabel: translateText("common.back"),
+      rightContent: this.renderEditorButton(),
     });
+  }
+
+  // The way into the editor, for the accounts that have it in this app.
+  private renderEditorButton(): TemplateResult | undefined {
+    if (this.picker || !canOpenScenarioEditor(this.userMe)) return undefined;
+    return html`<button
+      type="button"
+      class="relative px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white"
+      data-open-editor
+      @click=${() => (window.location.hash = "modal=scenario-editor")}
+    >
+      ${translateText("scenario_browser.open_editor")}
+      ${
+        featureSeen("scenario-editor")
+          ? null
+          : newBadge("absolute -top-2 -right-2")
+      }
+    </button>`;
   }
 
   protected renderBody(): TemplateResult {
@@ -413,7 +604,8 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private renderBrowse(): TemplateResult {
-    return html`${this.renderFilters()}
+    // The Workshop list is short and its own: nothing to search or filter.
+    return html`${this.tab === "workshop" ? null : this.renderFilters()}
       <div class="flex flex-col gap-3" data-scenario-list>
         ${this.renderCards()} ${this.renderListFooter()}
       </div>`;
@@ -484,12 +676,13 @@ export class ScenarioBrowserModal extends BaseModal {
               ],
               (v) => this.setFilter(() => (this.nationCount = v)),
             )}
-            ${this.select<"newest" | "played">(
+            ${this.select<Sort>(
               translateText("scenario_browser.sort_newest"),
               this.sort,
               [
                 ["newest", "scenario_browser.sort_newest"],
                 ["played", "scenario_browser.sort_played"],
+                ["rated", "scenario_browser.sort_rated"],
               ],
               (v) => this.setFilter(() => (this.sort = v)),
             )}`
@@ -517,7 +710,9 @@ export class ScenarioBrowserModal extends BaseModal {
       return this.message(
         this.tab === "mine" && this.cards.length === 0
           ? "scenario_picker.mine_empty"
-          : "scenario_browser.empty",
+          : this.tab === "workshop"
+            ? "scenario_browser.workshop_empty"
+            : "scenario_browser.empty",
       );
     }
     return null;
@@ -607,6 +802,17 @@ export class ScenarioBrowserModal extends BaseModal {
     if (typeof card.players === "number") {
       facts.push(
         translateText("scenario_browser.player_count", { count: card.players }),
+      );
+    }
+    if (
+      typeof card.upvotes === "number" &&
+      typeof card.downvotes === "number"
+    ) {
+      const percent = ratingPercent(card.upvotes, card.downvotes);
+      facts.push(
+        percent === null
+          ? translateText("scenario_browser.not_rated")
+          : translateText("scenario_browser.rating", { percent }),
       );
     }
     if (card.publishedAt) {
@@ -715,6 +921,7 @@ export class ScenarioBrowserModal extends BaseModal {
             ? this.renderPlay(card, kind)
             : this.renderLookupError(card, kind)
       }
+      ${this.tab === "mine" ? null : this.renderVote(card)}
       ${this.tab === "mine" ? null : this.renderReport(card)}
     </div>`;
   }
@@ -799,6 +1006,8 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private renderRemix(card: Card, button: string): TemplateResult | null {
+    // Remixing opens the editor, which only the Steam app offers.
+    if (!canOpenScenarioEditor(this.userMe)) return null;
     const version = this.remixVersion();
     if (version === null) return null;
     return html`<button
@@ -821,6 +1030,51 @@ export class ScenarioBrowserModal extends BaseModal {
               ${this.remixError}
             </div>`
       }`;
+  }
+
+  private renderVote(card: Card): TemplateResult {
+    const thumb = (vote: "up" | "down", count: number | undefined) => {
+      const pressed = this.myVote === vote;
+      return html`<button
+        type="button"
+        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors border disabled:opacity-50 ${
+          pressed
+            ? "bg-blue-600/30 border-blue-400/60 text-white"
+            : "bg-white/5 hover:bg-white/10 border-white/10 text-white/80"
+        }"
+        data-vote=${vote}
+        aria-pressed=${pressed ? "true" : "false"}
+        aria-label=${translateText(`scenario_browser.vote_${vote}`)}
+        title=${translateText(`scenario_browser.vote_${vote}`)}
+        ?disabled=${this.myVote === "loading" || this.vote === "sending"}
+        @click=${() => void this.castVote(card, vote)}
+      >
+        <svg
+          class="w-4 h-4 ${vote === "down" ? "rotate-180" : ""}"
+          viewBox="0 0 24 24"
+          fill=${pressed ? "currentColor" : "none"}
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path
+            d="M7 10v11H3V10h4zm0 0 4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.1 21H7"
+          />
+        </svg>
+        ${count === undefined ? null : html`<span>${count}</span>`}
+      </button>`;
+    };
+    const vote = this.vote;
+    return html`<div class="flex flex-wrap items-center gap-2" data-votes>
+      ${thumb("up", card.upvotes)} ${thumb("down", card.downvotes)}
+      ${
+        vote === "idle" || vote === "sending"
+          ? null
+          : html`<div class="text-sm text-red-400" data-vote-result=${vote}>
+              ${translateText(`scenario_browser.vote_${vote}`)}
+            </div>`
+      }
+    </div>`;
   }
 
   private renderReport(card: Card): TemplateResult {
@@ -878,11 +1132,30 @@ export class ScenarioBrowserModal extends BaseModal {
  * page it would close them), with one Select button that fires
  * `browser-pick` and closes. Its own tag, so the modal router's
  * #modal=scenarios still finds the page.
+ *
+ * It renders into a <div> of its own under <body>, like ConfirmDialog: the
+ * page it sits in is a stacking context below the site's nav and footer, so
+ * in there its full-screen overlay had both drawn over its first and last
+ * rows.
  */
 @customElement("scenario-browser-picker")
 export class ScenarioBrowserPicker extends ScenarioBrowserModal {
   protected routerName = undefined;
   protected picker = true;
+
+  createRenderRoot() {
+    return document.createElement("div");
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.body.append(this.renderRoot);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    (this.renderRoot as HTMLElement).remove();
+  }
 }
 
 declare global {

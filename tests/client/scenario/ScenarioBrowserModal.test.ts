@@ -5,6 +5,8 @@ const api = vi.hoisted(() => ({
   listPublishedScenarios: vi.fn(),
   getPublishedScenario: vi.fn(),
   reportScenario: vi.fn(),
+  getMyScenarioVote: vi.fn(),
+  voteOnScenario: vi.fn(),
   downloadVersionDocument: vi.fn(),
   createScenario: vi.fn(),
   saveScenarioDocument: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock("../../../src/client/UserMeBroadcast", () => ({
   lastUserMeResponse: () => userMe.last,
 }));
 
+import { markFeatureSeen } from "../../../src/client/NewFeatures";
 import type { PlayScenarioRequest } from "../../../src/client/scenario/BrowserPick";
 import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocument";
 import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
@@ -98,7 +101,8 @@ async function browser(): Promise<ScenarioBrowserModal> {
 }
 
 async function click(el: ScenarioBrowserModal, selector: string) {
-  const target = el.querySelector<HTMLElement>(selector);
+  // The picker renders outside its own element.
+  const target = el.renderRoot.querySelector<HTMLElement>(selector);
   expect(target, selector).not.toBeNull();
   target!.click();
   await settle(el);
@@ -125,12 +129,18 @@ describe("<scenario-browser-modal>", () => {
     api.listPublishedScenarios.mockResolvedValue([published(1), published(2)]);
     api.listMyScenarios.mockResolvedValue([]);
     api.getPublishedScenario.mockResolvedValue("not_found");
+    api.getMyScenarioVote.mockResolvedValue(null);
     history.replaceState(null, "", "/");
+    // Remixing opens the editor, which only the Steam app offers.
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+      steam: {},
+    };
   });
 
   afterEach(() => {
     vi.useRealTimers();
     document.body.replaceChildren();
+    delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
   });
 
   it("lists published scenarios with what is known about each", async () => {
@@ -159,6 +169,31 @@ describe("<scenario-browser-modal>", () => {
     const card = el.querySelector("[data-scenario-id]")!;
     expect(card.textContent).not.toContain("×");
     expect(card.textContent).toContain("scenario_browser.unknown_author");
+  });
+
+  it("rates a listing once it has enough votes", async () => {
+    api.listPublishedScenarios.mockResolvedValue([
+      published(1, { upvotes: 9, downvotes: 1 }),
+      published(2, { upvotes: 3, downvotes: 1 }),
+      published(3),
+    ]);
+    const el = await browser();
+
+    const [rated, few, unknown] = el.querySelectorAll("[data-scenario-id]");
+    expect(rated.textContent).toContain("scenario_browser.rating");
+    expect(few.textContent).toContain("scenario_browser.not_rated");
+    // An older API sends no counts: nothing to say.
+    expect(unknown.textContent).not.toContain("scenario_browser.not_rated");
+    expect(unknown.textContent).not.toContain("scenario_browser.rating");
+  });
+
+  it("sorts by rating through the API", async () => {
+    const el = await browser();
+    await choose(el, 2, "rated");
+
+    expect(api.listPublishedScenarios).toHaveBeenLastCalledWith(1, 24, {
+      sort: "rated",
+    });
   });
 
   it("asks the maps tab for maps", async () => {
@@ -309,6 +344,45 @@ describe("<scenario-browser-modal>", () => {
     expect(ids(el)).toEqual([published(2).id]);
   });
 
+  describe("editor button", () => {
+    afterEach(() => localStorage.removeItem("scenario-editor-seen"));
+
+    const button = (el: Element) =>
+      el.querySelector<HTMLElement>("[data-open-editor]");
+
+    it("opens the editor, marked New until it has been opened", async () => {
+      const el = await browser();
+      expect(button(el)!.querySelector("[data-new-badge]")).not.toBeNull();
+      await click(el, "[data-open-editor]");
+      expect(location.hash).toBe("#modal=scenario-editor");
+
+      // The editor marks itself seen when it opens.
+      markFeatureSeen("scenario-editor");
+      await el.updateComplete;
+      expect(button(el)).not.toBeNull();
+      expect(button(el)!.querySelector("[data-new-badge]")).toBeNull();
+    });
+
+    it("isn't offered on the web, without the DLC, or in the picker", async () => {
+      userMe.last = notEntitled;
+      expect(button(await browser())).toBeNull();
+
+      userMe.last = entitled;
+      const picker = document.createElement("scenario-browser-picker");
+      document.body.replaceChildren(picker);
+      await picker.updateComplete;
+      picker.open();
+      await settle(picker);
+      expect(
+        picker.renderRoot.querySelector("[data-scenario-list]"),
+      ).not.toBeNull();
+      expect(picker.renderRoot.querySelector("[data-open-editor]")).toBeNull();
+
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      expect(button(await browser())).toBeNull();
+    });
+  });
+
   describe("detail", () => {
     it("plays the pick solo or hosts it", async () => {
       const requests: PlayScenarioRequest[] = [];
@@ -363,20 +437,13 @@ describe("<scenario-browser-modal>", () => {
       expect(el.querySelector("[data-play-solo]")).not.toBeNull();
     });
 
-    it("plays one's own as what its latest version is", async () => {
+    it("refreshes a stale Mine card to the latest published version", async () => {
       api.listMyScenarios.mockResolvedValue([
-        { ...published(1), latestVersion: 2 },
+        { ...published(1), latestVersion: 1 },
       ]);
-      api.getPublishedScenario.mockResolvedValue({
-        id: published(1).id,
-        name: "Scenario 1",
-        description: "About 1",
-        createdAt: "",
-        versions: [
-          { version: 1, kinds: ["scenario"] },
-          { version: 2, kinds: ["map"] },
-        ],
-      });
+      api.getPublishedScenario.mockResolvedValue(
+        detailOf(1, {}, { kinds: ["map"], hasDocument: false }),
+      );
       const requests: PlayScenarioRequest[] = [];
       const listener = (e: Event) =>
         requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
@@ -389,7 +456,11 @@ describe("<scenario-browser-modal>", () => {
       document.removeEventListener("play-scenario", listener);
 
       expect(api.getPublishedScenario).toHaveBeenCalledWith(published(1).id);
-      expect(requests[0].pick.kind).toBe("map");
+      expect(requests[0].pick).toMatchObject({
+        kind: "map",
+        entry: { version: 2 },
+      });
+      expect(el.querySelector("[data-remix]")).toBeNull();
       // No reporting one's own.
       expect(el.querySelector("[data-report]")).toBeNull();
     });
@@ -457,6 +528,314 @@ describe("<scenario-browser-modal>", () => {
           .querySelector("[data-report-result]")
           ?.getAttribute("data-report-result"),
       ).toBe(shown);
+    });
+
+    describe("voting", () => {
+      const pressed = (el: ScenarioBrowserModal) =>
+        [
+          ...el.querySelectorAll<HTMLElement>("[data-vote][aria-pressed=true]"),
+        ].map((b) => b.dataset.vote);
+      const count = (el: ScenarioBrowserModal, vote: string) =>
+        el.querySelector(`[data-vote="${vote}"]`)?.textContent?.trim();
+
+      beforeEach(() => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 4, downvotes: 1 }),
+        ]);
+      });
+
+      it("shows the player's vote and the counts", async () => {
+        api.getMyScenarioVote.mockResolvedValue("up");
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+
+        expect(api.getMyScenarioVote).toHaveBeenCalledWith(published(1).id);
+        expect(pressed(el)).toEqual(["up"]);
+        expect(count(el, "up")).toBe("4");
+        expect(count(el, "down")).toBe("1");
+      });
+
+      it("votes, changes the vote, and takes it back", async () => {
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+
+        api.voteOnScenario.mockResolvedValueOnce({
+          vote: "up",
+          upvotes: 5,
+          downvotes: 1,
+        });
+        await click(el, '[data-vote="up"]');
+        expect(api.voteOnScenario).toHaveBeenLastCalledWith(
+          published(1).id,
+          "up",
+        );
+        expect(pressed(el)).toEqual(["up"]);
+        expect(count(el, "up")).toBe("5");
+
+        api.voteOnScenario.mockResolvedValueOnce({
+          vote: "down",
+          upvotes: 4,
+          downvotes: 2,
+        });
+        await click(el, '[data-vote="down"]');
+        expect(api.voteOnScenario).toHaveBeenLastCalledWith(
+          published(1).id,
+          "down",
+        );
+        expect(pressed(el)).toEqual(["down"]);
+
+        // The vote already cast takes it back.
+        api.voteOnScenario.mockResolvedValueOnce({
+          vote: null,
+          upvotes: 4,
+          downvotes: 1,
+        });
+        await click(el, '[data-vote="down"]');
+        expect(api.voteOnScenario).toHaveBeenLastCalledWith(
+          published(1).id,
+          null,
+        );
+        expect(pressed(el)).toEqual([]);
+        expect(count(el, "down")).toBe("1");
+      });
+
+      it("keeps the new counts on the card after going back", async () => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 3, downvotes: 1 }),
+        ]);
+        api.voteOnScenario.mockResolvedValue({
+          vote: "up",
+          upvotes: 4,
+          downvotes: 1,
+        });
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+
+        // The fifth vote rates it.
+        expect(el.querySelector("[data-scenario-id]")?.textContent).toContain(
+          "scenario_browser.rating",
+        );
+        await click(el, "[data-scenario-id]");
+        expect(count(el, "up")).toBe("4");
+      });
+
+      it.each([
+        ["own_scenario", "own"],
+        ["unauthorized", "sign_in"],
+        ["request_failed", "failed"],
+      ])("says why a vote wasn't taken (%s)", async (result, shown) => {
+        api.voteOnScenario.mockResolvedValue(result);
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+
+        expect(
+          el
+            .querySelector("[data-vote-result]")
+            ?.getAttribute("data-vote-result"),
+        ).toBe(shown);
+        expect(pressed(el)).toEqual([]);
+      });
+
+      it("keeps a vote's counts when the detail loads after it", async () => {
+        let load!: (d: unknown) => void;
+        api.getPublishedScenario.mockReturnValue(
+          new Promise((r) => (load = r)),
+        );
+        api.voteOnScenario.mockResolvedValue({
+          vote: "up",
+          upvotes: 5,
+          downvotes: 1,
+        });
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        load(detailOf(1));
+        await settle(el);
+
+        expect(count(el, "up")).toBe("5");
+      });
+
+      it("counts a vote on the card when the player went back", async () => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 3, downvotes: 1 }),
+        ]);
+        let send!: (r: unknown) => void;
+        api.voteOnScenario.mockReturnValue(new Promise((r) => (send = r)));
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        send({ vote: "up", upvotes: 4, downvotes: 1 });
+        await settle(el);
+
+        expect(el.querySelector("[data-scenario-id]")?.textContent).toContain(
+          "scenario_browser.rating",
+        );
+      });
+
+      it("counts a vote in a detail reopened before it landed", async () => {
+        let send!: (r: unknown) => void;
+        api.voteOnScenario.mockReturnValue(new Promise((r) => (send = r)));
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, "[data-scenario-id]");
+        api.getMyScenarioVote.mockResolvedValue("up");
+        send({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(count(el, "up")).toBe("5");
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("keeps a later vote's counts over an earlier one's", async () => {
+        const sends: ((r: unknown) => void)[] = [];
+        api.voteOnScenario.mockImplementation(
+          () => new Promise((r) => sends.push(r)),
+        );
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        // Another account votes while the first vote is in flight.
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", {
+            detail: { player: { publicId: "second", flares: [] } },
+          }),
+        );
+        await settle(el);
+        await click(el, '[data-vote="down"]');
+        sends[1]({ vote: "down", upvotes: 5, downvotes: 2 });
+        await settle(el);
+        api.getMyScenarioVote.mockResolvedValue("down");
+        sends[0]({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(pressed(el)).toEqual(["down"]);
+        expect(count(el, "down")).toBe("2");
+      });
+
+      it("says why a newer vote failed when an older one lands first", async () => {
+        const sends: ((r: unknown) => void)[] = [];
+        api.voteOnScenario.mockImplementation(
+          () => new Promise((r) => sends.push(r)),
+        );
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="down"]');
+        sends[0]({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+        api.getMyScenarioVote.mockResolvedValue("up");
+        sends[1]("request_failed");
+        await settle(el);
+
+        expect(
+          el
+            .querySelector("[data-vote-result]")
+            ?.getAttribute("data-vote-result"),
+        ).toBe("failed");
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("keeps the vote shown when a vote and the lookup after it fail", async () => {
+        api.getMyScenarioVote.mockResolvedValue("up");
+        api.voteOnScenario.mockResolvedValue("request_failed");
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        api.getMyScenarioVote.mockResolvedValue("request_failed");
+        await click(el, '[data-vote="down"]');
+        await settle(el);
+
+        expect(
+          el
+            .querySelector("[data-vote-result]")
+            ?.getAttribute("data-vote-result"),
+        ).toBe("failed");
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("looks a reopened vote up again after a vote on another scenario", async () => {
+        api.listPublishedScenarios.mockResolvedValue([
+          published(1, { upvotes: 4, downvotes: 1 }),
+          published(2),
+        ]);
+        const sends: ((r: unknown) => void)[] = [];
+        api.voteOnScenario.mockImplementation(
+          () => new Promise((r) => sends.push(r)),
+        );
+        const el = await browser();
+        const first = `[data-scenario-id="${published(1).id}"]`;
+        const second = `[data-scenario-id="${published(2).id}"]`;
+        await click(el, first);
+        await click(el, '[data-vote="up"]');
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, second);
+        await click(el, '[data-vote="down"]');
+        sends[1]({ vote: "down", upvotes: 0, downvotes: 1 });
+        await settle(el);
+        await click(el, 'button[aria-label="common.back"]');
+        await click(el, first);
+        api.getMyScenarioVote.mockResolvedValue("up");
+        sends[0]({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(count(el, "up")).toBe("5");
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("looks the vote up again once the account loads", async () => {
+        userMe.last = null;
+        api.getMyScenarioVote.mockResolvedValueOnce("unauthorized");
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        expect(pressed(el)).toEqual([]);
+
+        api.getMyScenarioVote.mockResolvedValueOnce("up");
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", { detail: entitled.response }),
+        );
+        await settle(el);
+
+        expect(pressed(el)).toEqual(["up"]);
+      });
+
+      it("shows the new account's vote, not one cast before it", async () => {
+        let send!: (r: unknown) => void;
+        api.voteOnScenario.mockReturnValue(new Promise((r) => (send = r)));
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        await click(el, '[data-vote="up"]');
+
+        api.getMyScenarioVote.mockResolvedValue("down");
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", {
+            detail: { player: { publicId: "second", flares: [] } },
+          }),
+        );
+        await settle(el);
+        send({ vote: "up", upvotes: 5, downvotes: 1 });
+        await settle(el);
+
+        expect(pressed(el)).toEqual(["down"]);
+        expect(count(el, "up")).toBe("5");
+      });
+
+      it("offers no vote on one's own", async () => {
+        api.listMyScenarios.mockResolvedValue([published(1)]);
+        const el = await browser();
+        el.setActiveTab("mine");
+        await settle(el);
+        await click(el, "[data-scenario-id]");
+
+        expect(el.querySelector("[data-votes]")).toBeNull();
+        expect(api.getMyScenarioVote).not.toHaveBeenCalled();
+      });
     });
 
     it("credits the version it remixes", async () => {
@@ -557,6 +936,15 @@ describe("<scenario-browser-modal>", () => {
       expect(locked.querySelector("[data-remix]")).toBeNull();
     });
 
+    it("offers no remix on the web, even with the DLC", async () => {
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      api.getPublishedScenario.mockResolvedValue(detailOf(1));
+      const el = await browser();
+      await click(el, "[data-scenario-id]");
+      expect(el.querySelector("[data-play-solo]")).not.toBeNull();
+      expect(el.querySelector("[data-remix]")).toBeNull();
+    });
+
     it("goes back to the list", async () => {
       const el = await browser();
       await click(el, "[data-scenario-id]");
@@ -565,6 +953,155 @@ describe("<scenario-browser-modal>", () => {
       await click(el, 'button[aria-label="common.back"]');
       expect(el.querySelector("[data-scenario-detail]")).toBeNull();
       expect(ids(el)).toHaveLength(2);
+    });
+  });
+
+  describe("Workshop", () => {
+    const workshop = {
+      publish: vi.fn(),
+      subscribedScenarios: vi.fn(),
+      open: vi.fn(),
+    };
+    // The tab row is in <o-modal>'s shadow root.
+    const tabs = (el: ScenarioBrowserModal) =>
+      [
+        ...(el
+          .querySelector("o-modal")
+          ?.shadowRoot?.querySelectorAll('[role="tab"]') ?? []),
+      ].map((t) => t.textContent?.trim());
+
+    beforeEach(() => {
+      workshop.subscribedScenarios.mockResolvedValue([
+        { itemId: "11", scenarioId: published(1).id },
+        { itemId: "12", scenarioId: published(2).id },
+        { itemId: "13", scenarioId: published(1).id },
+        { itemId: "14", scenarioId: published(3).id },
+      ]);
+      // 1 is a scenario, 2 a map; 3 is gone from the API.
+      api.getPublishedScenario.mockImplementation(async (id: string) =>
+        id === published(1).id
+          ? detailOf(1)
+          : id === published(2).id
+            ? detailOf(2, {}, { kinds: ["map"] })
+            : "not_found",
+      );
+      (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+        steam: {},
+        workshop,
+      };
+    });
+
+    async function workshopTab(): Promise<ScenarioBrowserModal> {
+      const el = await browser();
+      el.setActiveTab("workshop");
+      await settle(el);
+      return el;
+    }
+
+    it("isn't offered without the desktop shell's Workshop bridge", async () => {
+      (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+        steam: {},
+      };
+      const el = await browser();
+      expect(tabs(el)).toEqual([
+        "scenario_browser.tab_scenarios",
+        "scenario_browser.tab_maps",
+        "scenario_browser.tab_mine",
+      ]);
+      el.setActiveTab("workshop");
+      await settle(el);
+      expect(workshop.subscribedScenarios).not.toHaveBeenCalled();
+      expect(ids(el)).toEqual([published(1).id, published(2).id]);
+    });
+
+    it("lists subscribed scenarios and maps once each, without filters", async () => {
+      const el = await workshopTab();
+
+      expect(tabs(el)).toContain("scenario_browser.tab_workshop");
+      expect(ids(el)).toEqual([published(1).id, published(2).id]);
+      // Both kinds from one ask of the shell, and one lookup per item.
+      expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(1);
+      expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
+      const [scenario, map] = el.querySelectorAll("[data-scenario-id]");
+      expect(scenario.textContent).toContain("Scenario 1");
+      expect(scenario.querySelector('[data-kind="scenario"]')).not.toBeNull();
+      expect(map.querySelector('[data-kind="map"]')).not.toBeNull();
+      expect(el.querySelector("[data-filters]")).toBeNull();
+      expect(el.querySelector("[data-load-more]")).toBeNull();
+    });
+
+    it("opens one in the detail to play, host, vote on and report", async () => {
+      const requests: PlayScenarioRequest[] = [];
+      const listener = (e: Event) =>
+        requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
+      document.addEventListener("play-scenario", listener);
+      const el = await workshopTab();
+      el.querySelector<HTMLElement>(
+        `[data-scenario-id="${published(2).id}"]`,
+      )!.click();
+      await settle(el);
+      await click(el, "[data-play-solo]");
+      await click(el, "[data-host]");
+      document.removeEventListener("play-scenario", listener);
+
+      const pick = {
+        kind: "map",
+        entry: {
+          id: published(2).id,
+          name: "Scenario 2",
+          description: "About 2",
+          version: 2,
+        },
+      };
+      expect(requests).toEqual([
+        { mode: "solo", pick },
+        { mode: "host", pick },
+      ]);
+      expect(api.getMyScenarioVote).toHaveBeenCalledWith(published(2).id);
+      expect(el.querySelector("[data-votes]")).not.toBeNull();
+      expect(el.querySelector("[data-report]")).not.toBeNull();
+    });
+
+    it("loads the list again every time the tab is entered", async () => {
+      workshop.subscribedScenarios.mockResolvedValue([]);
+      const el = await workshopTab();
+      expect(ids(el)).toEqual([]);
+      expect(el.textContent).toContain("scenario_browser.workshop_empty");
+
+      // Subscribed to one in the Steam overlay meanwhile.
+      workshop.subscribedScenarios.mockResolvedValue([
+        { itemId: "11", scenarioId: published(1).id },
+      ]);
+      el.setActiveTab("scenarios");
+      await settle(el);
+      el.setActiveTab("workshop");
+      await settle(el);
+
+      expect(ids(el)).toEqual([published(1).id]);
+      expect(el.textContent).not.toContain("scenario_browser.workshop_empty");
+    });
+
+    it("offers a Retry when the list fails to load", async () => {
+      workshop.subscribedScenarios.mockRejectedValue(new Error("shell"));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const el = await workshopTab();
+
+      expect(ids(el)).toEqual([]);
+      expect(el.querySelector("[data-scenario-error]")?.textContent).toContain(
+        "scenario_picker.error.request_failed",
+      );
+      expect(el.textContent).not.toContain("scenario_browser.workshop_empty");
+      expect(el.querySelector("[data-load-more]")?.textContent).toContain(
+        "scenario_picker.retry",
+      );
+
+      workshop.subscribedScenarios.mockResolvedValue([
+        { itemId: "11", scenarioId: published(1).id },
+      ]);
+      await click(el, "[data-load-more]");
+
+      expect(ids(el)).toEqual([published(1).id]);
+      expect(el.querySelector("[data-scenario-error]")).toBeNull();
     });
   });
 });
@@ -599,9 +1136,9 @@ describe("<scenario-browser-picker>", () => {
     });
     expect(location.hash).toBe("");
     await click(el, "[data-scenario-id]");
-    expect(el.querySelector("[data-play-solo]")).toBeNull();
-    expect(el.querySelector("[data-host]")).toBeNull();
-    expect(el.querySelector("[data-remix]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-play-solo]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-host]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-remix]")).toBeNull();
     await click(el, "[data-select]");
 
     expect(picks).toEqual([
@@ -617,5 +1154,28 @@ describe("<scenario-browser-picker>", () => {
     ]);
     expect(el.isOpen()).toBe(false);
     expect(location.hash).toBe("");
+  });
+
+  // Inside the page, its overlay sat under the site's nav and footer: the
+  // page is a stacking context below both.
+  it("renders outside the page that opened it, straight under <body>", async () => {
+    const page = document.createElement("div");
+    page.className = "page-content relative z-50";
+    const el = document.createElement("scenario-browser-picker");
+    page.append(el);
+    document.body.replaceChildren(page);
+    await el.updateComplete;
+    el.open({ tab: "maps" });
+    await settle(el);
+
+    const list = document.querySelector("[data-scenario-list]")!;
+    expect(page.contains(list)).toBe(false);
+    expect(list.closest("body > *")).toBe(el.renderRoot);
+
+    // It leaves with the page, and comes back with it.
+    page.remove();
+    expect(document.querySelector("[data-scenario-list]")).toBeNull();
+    document.body.append(page);
+    expect(document.querySelectorAll("[data-scenario-list]")).toHaveLength(1);
   });
 });

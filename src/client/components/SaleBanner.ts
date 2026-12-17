@@ -6,6 +6,7 @@ import type { ResolvedCosmetic } from "../Cosmetics";
 import { activeSale, translateCosmetic } from "../Cosmetics";
 import { isSteamShell } from "../DesktopShell";
 import { exposureWatcher } from "../Experiments";
+import { serverNow } from "../ServerClock";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 import "./SaleCountdown";
@@ -37,7 +38,7 @@ export function visibleBannerSales(sales: Promotion[]): Promotion[] {
 export function runningSales(
   cosmetics: Cosmetics | null,
   only: ReadonlySet<string> | null = null,
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): Promotion[] {
   return (cosmetics?.promotions ?? []).filter(
     (sale) =>
@@ -108,7 +109,7 @@ export function salesPlayerCanBuy(
   sales: Promotion[],
   cosmetics: Cosmetics | null,
   purchasable: readonly ResolvedCosmetic[],
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): Promotion[] {
   if (cosmetics === null) return sales;
   const tagged = new Set(taggableItems(cosmetics).map(promotionIdOf));
@@ -280,7 +281,7 @@ export class SaleBanner extends LitElement {
 
   private renderStrip(sale: Promotion, flash?: Promotion): TemplateResult {
     const endingSoon =
-      new Date(sale.endsAt).getTime() - Date.now() < 86_400_000;
+      new Date(sale.endsAt).getTime() - serverNow() < 86_400_000;
     return html`<div class=${STRIP_CLASS}>
       <div class="flex items-center gap-3 px-3 py-2">
         ${this.renderBadge(sale)}

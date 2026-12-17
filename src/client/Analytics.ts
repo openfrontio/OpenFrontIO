@@ -45,7 +45,18 @@ export type AnalyticsEvent =
       event: "item_impression" | "item_click";
       item: string;
       placement: StorePlacement;
-    };
+    }
+  | { event: "shop_tab"; tab: string; sub_tab?: string }
+  | { event: "shop_close"; seconds: number; items_seen: number }
+  | {
+      event: "checkout_start";
+      item: string;
+      placement?: StorePlacement;
+      price?: number;
+      currency: "plutonium" | "caps" | "cash";
+      provider?: "stripe" | "steam" | "google";
+    }
+  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" };
 
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 

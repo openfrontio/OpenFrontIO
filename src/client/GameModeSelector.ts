@@ -63,13 +63,13 @@ import {
 import { isReplayShellHost } from "./VersionedReplay";
 
 const PRIMARY_ACTION =
-  "bg-malibu-blue hover:bg-aquarius active:bg-malibu-blue/80 hover:scale-y-105 hover:scale-x-[1.01]";
+  "bg-malibu-blue hover:bg-aquarius active:bg-malibu-blue/80 text-white hover:scale-y-105 hover:scale-x-[1.01]";
 const SECONDARY_ACTION =
-  "bg-surface hover:brightness-[1.08] active:brightness-[0.95] hover:scale-105 hover:shadow-[var(--shadow-action-card-hover)]";
+  "bg-surface hover:brightness-[1.08] active:brightness-[0.95] text-white hover:scale-105 hover:shadow-[var(--shadow-action-card-hover)]";
 const DISABLED = "opacity-50 cursor-not-allowed pointer-events-none";
 /** Tutorial card: the panel's gold, dark text for contrast. */
 const TUTORIAL_ACTION =
-  "bg-cyber-yellow hover:bg-yellow-300 active:bg-cyber-yellow/80 !text-gray-900 hover:scale-y-105 hover:scale-x-[1.01]";
+  "bg-cyber-yellow hover:bg-yellow-300 active:bg-cyber-yellow/80 text-gray-900 hover:scale-y-105 hover:scale-x-[1.01]";
 
 /** The Tutorial card shows beside Solo until the player has played this many games. */
 const TUTORIAL_CARD_MAX_GAMES = 5;
@@ -715,6 +715,7 @@ export class GameModeSelector extends LitElement {
         >
           <div class="flex-[2]">
             ${this.renderSmallActionCard(
+              "solo",
               translateText("main.solo"),
               this.openSinglePlayerModal,
               PRIMARY_ACTION,
@@ -724,6 +725,7 @@ export class GameModeSelector extends LitElement {
             getGamesPlayed() < TUTORIAL_CARD_MAX_GAMES
               ? html`<div class="flex-1">
                   ${this.renderSmallActionCard(
+                    "tutorial",
                     translateText("main.tutorial"),
                     this.startTutorial,
                     TUTORIAL_ACTION,
@@ -736,6 +738,7 @@ export class GameModeSelector extends LitElement {
           class="grid grid-cols-3 gap-4 sm:compact:gap-3 h-14 sm:col-span-2 sm:row-start-3"
         >
           ${this.renderSmallActionCard(
+            "create-lobby",
             translateText("main.create"),
             this.openHostLobby,
             SECONDARY_ACTION,
@@ -743,6 +746,7 @@ export class GameModeSelector extends LitElement {
             true,
           )}
           ${this.renderSmallActionCard(
+            "ranked",
             translateText("mode_selector.ranked_title"),
             this.openRankedMenu,
             SECONDARY_ACTION,
@@ -763,6 +767,7 @@ export class GameModeSelector extends LitElement {
               : nothing,
           )}
           ${this.renderSmallActionCard(
+            "join-lobby",
             translateText("main.join"),
             this.openJoinLobby,
             SECONDARY_ACTION,
@@ -1019,6 +1024,7 @@ export class GameModeSelector extends LitElement {
   }
 
   private renderSmallActionCard(
+    action: "solo" | "tutorial" | "create-lobby" | "ranked" | "join-lobby",
     title: string,
     onClick: () => void,
     bgClass: string = SECONDARY_ACTION,
@@ -1039,10 +1045,11 @@ export class GameModeSelector extends LitElement {
     const disabled = !this.inputValid || this.inLobby;
     return html`
       <button
+        data-action=${action}
         @click=${onClick}
         ?disabled=${disabled}
         aria-disabled=${blocked || this.inLobby}
-        class="relative flex items-center justify-center w-full h-full rounded-lg ${bgClass} transition-all duration-200 text-sm lg:text-base font-medium text-white uppercase tracking-wider text-center ${
+        class="relative flex items-center justify-center w-full h-full rounded-lg ${bgClass} transition-all duration-200 text-sm lg:text-base font-medium uppercase tracking-wider text-center ${
           disabled ? DISABLED : blocked ? "opacity-50 cursor-not-allowed" : ""
         }"
       >
@@ -1050,6 +1057,7 @@ export class GameModeSelector extends LitElement {
         ${
           badge
             ? html`<span
+                data-lobby-badge
                 class="absolute -top-2 -right-2 min-w-[1.375rem] h-[1.375rem] px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold tracking-normal"
                 >${badge}</span
               >`

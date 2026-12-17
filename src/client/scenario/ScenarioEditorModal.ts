@@ -6,7 +6,8 @@ import { html, nothing, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
 import { modalHeader } from "../components/ui/ModalHeader";
-import { showInGameAlert } from "../InGameModal";
+import { showInGameAlert, showInGameConfirm } from "../InGameModal";
+import { markFeatureSeen } from "../NewFeatures";
 import {
   loadCachedManifest,
   terrainMapFileLoader,
@@ -37,13 +38,23 @@ import {
 import { isMapName } from "./ScenarioExport";
 import {
   createScenario,
+  deleteScenario,
   listMyScenarios,
   moveDraftToAccount,
   type MyScenario,
+  renameScenarioDraft,
 } from "./ScenariosApi";
 
 const BUTTON =
   "px-3 py-1.5 rounded-lg text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50";
+const SMALL_BUTTON =
+  "shrink-0 px-2 py-1 rounded-lg text-sm bg-white/10 hover:bg-white/20 text-white disabled:opacity-50";
+
+/** A draft in either list: the account's (by the API) or this browser's. */
+interface DraftRef {
+  id: string;
+  local: boolean;
+}
 const INPUT =
   "rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm text-white";
 
@@ -74,6 +85,10 @@ export class ScenarioEditorModal extends BaseModal {
   @state() private localDrafts: DraftInfo[] = [];
   /** The local draft being moved to the account. */
   @state() private moving: string | null = null;
+  /** The draft being renamed, and the name typed for it. */
+  @state() private renaming: (DraftRef & { name: string }) | null = null;
+  /** A draft is being renamed or deleted. */
+  @state() private changing = false;
   @state() private name = "";
   @state() private width = DEFAULT_SIDE;
   @state() private height = DEFAULT_SIDE;
@@ -98,6 +113,7 @@ export class ScenarioEditorModal extends BaseModal {
   private listing = 0;
 
   protected onOpen(): void {
+    markFeatureSeen("scenario-editor");
     this.leaving = false;
     this.createError = "";
     void this.listDrafts();
@@ -105,6 +121,7 @@ export class ScenarioEditorModal extends BaseModal {
 
   protected onClose(): void {
     this.leaving = false;
+    this.renaming = null;
     // A create still pending can't lock the modal opened next.
     this.creating = false;
     this.closes++;
@@ -150,6 +167,75 @@ export class ScenarioEditorModal extends BaseModal {
       void showInGameAlert(translateText("scenario_editor.move_failed"));
     } finally {
       this.moving = null;
+    }
+    await this.listDrafts();
+  }
+
+  /**
+   * Renames the draft to the name typed, if a map can have it, then lists
+   * the drafts again. A name the API refuses leaves the field open to fix.
+   */
+  private async saveRename(): Promise<void> {
+    const renaming = this.renaming;
+    if (renaming === null || this.changing) return;
+    const name = renaming.name.trim();
+    if (!isMapName(name)) return;
+    this.changing = true;
+    try {
+      if (renaming.local) {
+        const doc = await scenarioDrafts.load(renaming.id);
+        // Removed in another tab since the list loaded.
+        if (doc === undefined) {
+          void showInGameAlert(apiErrorText("not_found"));
+        } else {
+          await scenarioDrafts.save(renaming.id, {
+            ...doc,
+            meta: { ...doc.meta, name },
+          });
+        }
+      } else {
+        const draft = this.drafts.find((d) => d.id === renaming.id);
+        const renamed =
+          draft === undefined
+            ? "not_found"
+            : await renameScenarioDraft(draft, name);
+        if (typeof renamed === "string") {
+          void showInGameAlert(apiErrorText(renamed));
+          return;
+        }
+      }
+      this.renaming = null;
+    } catch (e) {
+      console.error("scenario editor: renaming the draft failed:", e);
+      void showInGameAlert(translateText("scenario_editor.rename_failed"));
+      return;
+    } finally {
+      this.changing = false;
+    }
+    await this.listDrafts();
+  }
+
+  /** Deletes the draft once the player confirms, then lists them again. */
+  private async deleteDraft(draft: DraftRef, name: string): Promise<void> {
+    if (this.changing) return;
+    const confirmed = await showInGameConfirm(
+      translateText("scenario_editor.delete_draft_confirm", { name }),
+      { confirmText: translateText("scenario_editor.delete_draft") },
+    );
+    if (!confirmed || this.changing) return;
+    this.changing = true;
+    try {
+      if (draft.local) {
+        await scenarioDrafts.remove(draft.id);
+      } else {
+        const deleted = await deleteScenario(draft.id);
+        if (deleted !== true) void showInGameAlert(apiErrorText(deleted));
+      }
+    } catch (e) {
+      console.error("scenario editor: deleting the draft failed:", e);
+      void showInGameAlert(translateText("scenario_editor.delete_failed"));
+    } finally {
+      this.changing = false;
     }
     await this.listDrafts();
   }
@@ -333,35 +419,153 @@ export class ScenarioEditorModal extends BaseModal {
     </div>`;
   }
 
+  /**
+   * The account's scenarios, in two lists: drafts nothing's been published
+   * from yet, which can be renamed and deleted, and published ones, opened
+   * to work on their next version.
+   */
   private renderDrafts() {
-    if (this.drafts.length === 0) return nothing;
-    return html`<details class="group" data-drafts>
-      ${summary(translateText("scenario_editor.drafts"))}
-      <ul class="mt-2 flex flex-col gap-1">
-        ${this.drafts.map(
-          (d) => html`
-            <li>
-              <button
-                class="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50"
-                ?disabled=${this.creating || this.leaving}
+    const drafts = this.drafts.filter((d) => d.latestVersion === null);
+    const published = this.drafts.filter((d) => d.latestVersion !== null);
+    return html`${
+      drafts.length === 0
+        ? nothing
+        : html`<details class="group" data-drafts>
+            ${summary(translateText("scenario_editor.drafts"))}
+            <ul class="mt-2 flex flex-col gap-1">
+              ${drafts.map((d) => this.renderDraft(d))}
+            </ul>
+          </details>`
+    }
+    ${
+      published.length === 0
+        ? nothing
+        : html`<details class="group" data-published>
+            ${summary(translateText("scenario_editor.published_scenarios"))}
+            <ul class="mt-2 flex flex-col gap-1">
+              ${published.map((d) => this.renderDraft(d))}
+            </ul>
+          </details>`
+    }`;
+  }
+
+  private renderDraft(d: MyScenario) {
+    const ref = { id: d.id, local: false };
+    return html`
+      <li class="flex items-center gap-2" data-draft=${d.id}>
+        ${
+          this.isRenaming(ref)
+            ? this.renderRenameField()
+            : html`<button
+                class="min-w-0 flex-1 rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50"
+                ?disabled=${this.creating || this.leaving || this.changing}
                 @click=${() => this.openDraft(d.id)}
               >
                 ${d.name}
-                <span class="text-sm text-white/50">
-                  ${
-                    d.latestVersion === null
-                      ? translateText("scenario_editor.unpublished")
-                      : translateText("scenario_editor.version", {
+                ${
+                  d.latestVersion === null
+                    ? nothing
+                    : html`<span class="text-sm text-white/50">
+                        ${translateText("scenario_editor.version", {
                           version: d.latestVersion,
-                        })
-                  }
-                </span>
-              </button>
-            </li>
-          `,
-        )}
-      </ul>
-    </details>`;
+                        })}
+                      </span>`
+                }
+              </button>`
+        }
+        ${
+          // A published scenario keeps its name and can't be deleted.
+          d.latestVersion === null
+            ? this.renderDraftActions(ref, d.name)
+            : nothing
+        }
+      </li>
+    `;
+  }
+
+  private isRenaming(draft: DraftRef): boolean {
+    return (
+      this.renaming?.id === draft.id && this.renaming.local === draft.local
+    );
+  }
+
+  /** Rename and Delete, for a draft not being renamed. */
+  private renderDraftActions(draft: DraftRef, name: string) {
+    if (this.isRenaming(draft)) return nothing;
+    const busy =
+      this.changing || this.creating || this.leaving || this.moving !== null;
+    return html`<button
+        class=${SMALL_BUTTON}
+        ?disabled=${busy}
+        data-rename-draft
+        @click=${() => (this.renaming = { ...draft, name })}
+      >
+        ${translateText("scenario_editor.rename_draft")}
+      </button>
+      <button
+        class=${SMALL_BUTTON}
+        ?disabled=${busy}
+        data-delete-draft
+        @click=${() => void this.deleteDraft(draft, name)}
+      >
+        ${translateText("scenario_editor.delete_draft")}
+      </button>`;
+  }
+
+  /** The new name for the draft being renamed: Enter saves, Escape cancels. */
+  private renderRenameField() {
+    const typed = this.renaming?.name ?? "";
+    const ok = isMapName(typed.trim());
+    return html`<span class="flex min-w-0 flex-1 flex-col gap-1">
+        <input
+          class=${INPUT}
+          maxlength="29"
+          aria-label=${translateText("scenario_editor.name")}
+          aria-invalid=${!ok}
+          data-rename-draft-input
+          .value=${typed}
+          @input=${(e: Event) => {
+            if (this.renaming !== null) {
+              this.renaming = {
+                ...this.renaming,
+                name: (e.target as HTMLInputElement).value,
+              };
+            }
+          }}
+          @keydown=${(e: KeyboardEvent) => {
+            if (e.key === "Enter") void this.saveRename();
+            else if (e.key === "Escape") {
+              // The modal closes on Escape too; this only ends the rename,
+              // and not while it saves (as Cancel): the draft's Open would
+              // be back, and the editor could open it under the old name.
+              e.stopPropagation();
+              if (!this.changing) this.renaming = null;
+            }
+          }}
+        />
+        ${
+          ok
+            ? nothing
+            : html`<span class="text-sm text-red-400" data-name-invalid>
+                ${translateText("scenario_editor.name_invalid")}
+              </span>`
+        }
+      </span>
+      <button
+        class=${SMALL_BUTTON}
+        ?disabled=${!ok || this.changing}
+        data-save-rename
+        @click=${() => void this.saveRename()}
+      >
+        ${translateText("scenario_editor.save_name")}
+      </button>
+      <button
+        class=${SMALL_BUTTON}
+        ?disabled=${this.changing}
+        @click=${() => (this.renaming = null)}
+      >
+        ${translateText("common.cancel")}
+      </button>`;
   }
 
   private renderLocalDrafts() {
@@ -374,26 +578,33 @@ export class ScenarioEditorModal extends BaseModal {
         ${translateText("scenario_editor.local_drafts_hint")}
       </p>
       <ul class="flex flex-col gap-1">
-        ${this.localDrafts.map(
-          (d) => html`
+        ${this.localDrafts.map((d) => {
+          const ref = { id: d.id, local: true };
+          return html`
             <li
               class="flex items-center gap-2 rounded-lg bg-white/5 border border-white/10 px-3 py-2"
+              data-local-draft=${d.id}
             >
-              <span class="min-w-0 flex-1 truncate">${d.name}</span>
-              <button
-                class=${BUTTON}
-                ?disabled=${this.moving !== null}
-                @click=${() => void this.moveDraft(d.id)}
-              >
-                ${translateText(
-                  this.moving === d.id
-                    ? "scenario_editor.moving"
-                    : "scenario_editor.move_to_account",
-                )}
-              </button>
+              ${
+                this.isRenaming(ref)
+                  ? this.renderRenameField()
+                  : html`<span class="min-w-0 flex-1 truncate">${d.name}</span>
+                      <button
+                        class=${BUTTON}
+                        ?disabled=${this.moving !== null || this.changing}
+                        @click=${() => void this.moveDraft(d.id)}
+                      >
+                        ${translateText(
+                          this.moving === d.id
+                            ? "scenario_editor.moving"
+                            : "scenario_editor.move_to_account",
+                        )}
+                      </button>`
+              }
+              ${this.renderDraftActions(ref, d.name)}
             </li>
-          `,
-        )}
+          `;
+        })}
       </ul>
     </section>`;
   }
