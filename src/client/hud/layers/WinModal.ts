@@ -74,11 +74,7 @@ import {
   resolveCosmetics,
   type ResolvedCosmetic,
 } from "../../Cosmetics";
-import {
-  isDesktopShell,
-  isIosAppShell,
-  isSteamShell,
-} from "../../DesktopShell";
+import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
 import { promptPlace } from "../../FeedbackPlacement";
 import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
@@ -111,7 +107,6 @@ import {
 } from "../../ProgressionApi";
 import { XpPanelViews } from "../../ProgressionTracking";
 import { promotionsHidden } from "../../Promotions";
-import "../../scenario/MakeYourOwnCta";
 import {
   applyGameXp,
   firstGameXp,
@@ -119,6 +114,7 @@ import {
   recordPendingXp,
   withPendingXp,
 } from "../../ProvisionalProgress";
+import "../../scenario/MakeYourOwnCta";
 import {
   loadProvisionalXp,
   type ProvisionalXp,
@@ -126,6 +122,7 @@ import {
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
 import { requeueModeForGame } from "../../RequeueUrl";
+import { currentCtaVariant } from "../../scenario/MakeYourOwnEnv";
 import {
   rateableScenario,
   type RateableScenario,
@@ -139,6 +136,7 @@ import {
 } from "../../StarterPackOfferTrigger";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
+import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
 import { GameView } from "../../view";
@@ -512,7 +510,7 @@ export class WinModal extends LitElement implements Controller {
             // Pinned between the scrolling body and the buttons so the XP
             // reveal can't push it out of sight, and held back until the
             // reveal has settled so it doesn't compete with it.
-            this.makeYourOwn === null || this.xpSettled !== this.xpView
+            !this.isVisible || !this.ctaShown() || !this.xpRevealDone()
               ? nothing
               : html`<div
                   data-win-make-your-own
@@ -520,9 +518,8 @@ export class WinModal extends LitElement implements Controller {
                 >
                   <make-your-own-cta
                     .placement=${"end_screen"}
-                    .kind=${this.makeYourOwn.kind}
-                    .scenarioId=${this.makeYourOwn.id}
-                    align="right"
+                    .kind=${this.makeYourOwn?.kind ?? "map"}
+                    .scenarioId=${this.makeYourOwn?.id ?? ""}
                   ></make-your-own-cta>
                 </div>`
           }
@@ -900,13 +897,37 @@ export class WinModal extends LitElement implements Controller {
     });
   }
 
+  // The "make your own" row is on this end screen: a custom map or scenario
+  // game, and a player the button is for (not a portal, a mobile app, or a
+  // Steam player with promotions off). Where it isn't, the usual promotion
+  // stays.
+  private ctaShown(): boolean {
+    return (
+      this.makeYourOwn !== null &&
+      currentCtaVariant(
+        lastUserMeResponse()?.response ?? false,
+        this.userSettings,
+      ) !== "hidden"
+    );
+  }
+
+  // The XP reveal has played out, or there is none to wait for: the states
+  // that never reveal anything never report back.
+  private xpRevealDone(): boolean {
+    const kind = this.xpView.kind;
+    if (kind === "hidden" || kind === "signed_out" || kind === "awaiting_end") {
+      return true;
+    }
+    return this.xpSettled === this.xpView;
+  }
+
   innerHtml() {
     // Poki doesn't allow promoting other platforms (see SteamWishlist), and
     // an outbound Discord link is the same kind of thing.
     if (gamePortal.name() === "poki") return nothing;
     // On a custom map or scenario game the "make your own" row below is the
     // promotion: two would stack.
-    if (this.makeYourOwn !== null) return nothing;
+    if (this.ctaShown()) return nothing;
 
     switch (this.promo()) {
       case "steam":
@@ -2081,12 +2102,7 @@ export class WinModal extends LitElement implements Controller {
         this.game.scenario(),
       );
       if (target === null || this.game.myPlayer() === null) return;
-      // Where the button is never shown, the usual promotion stays.
-      const offered =
-        !gamePortal.isOnGamePortal() &&
-        !isIosAppShell() &&
-        !(isDesktopShell() && !isSteamShell());
-      if (offered) this.makeYourOwn = target;
+      this.makeYourOwn = target;
       await loadScenarioVotePanel();
       this.scenarioVote = target;
     } catch (err) {

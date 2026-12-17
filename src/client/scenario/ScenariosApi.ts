@@ -125,6 +125,8 @@ const ScenarioDetailSchema = z.object({
   name: z.string(),
   description: z.string(),
   createdAt: z.string(),
+  /** The author's name; absent from older APIs, and null when unknown. */
+  author: z.string().nullable().optional(),
   versions: z.array(ScenarioVersionSchema).min(1),
   /** Players' votes; absent from older APIs. */
   upvotes: z.int().optional(),

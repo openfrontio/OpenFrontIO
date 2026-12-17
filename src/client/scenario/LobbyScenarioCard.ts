@@ -31,6 +31,8 @@ export class LobbyScenarioCard extends LitElement {
   @state() private name: string | null = null;
   // The name couldn't be fetched: the card goes on without one.
   @state() private nameFailed = false;
+  // The author, from the same response as the name; null for none.
+  @state() private author: string | null = null;
   @state() private status: Status = "loading";
   @state() private brokenThumb = false;
   // The scenario shown, as id:version:hash, so a name for one replaced
@@ -55,13 +57,17 @@ export class LobbyScenarioCard extends LitElement {
     this.shown = key;
     this.name = null;
     this.nameFailed = false;
+    this.author = null;
     this.brokenThumb = false;
     if (scenario === null) return;
     void this.load(scenario, false);
     void getPublishedScenario(scenario.id).then((detail) => {
       if (this.shown !== key) return;
       if (typeof detail === "string") this.nameFailed = true;
-      else this.name = detail.name;
+      else {
+        this.name = detail.name;
+        this.author = detail.author ?? null;
+      }
     });
   }
 
@@ -132,7 +138,12 @@ export class LobbyScenarioCard extends LitElement {
     const scenario = this.scenario;
     if (scenario === null) return nothing;
     return html`<div
-      class="relative flex items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4"
+      class="relative flex items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 ${
+        // Room for the button under the retry and error text.
+        typeof this.status === "object" && "errorKey" in this.status
+          ? "pb-14"
+          : ""
+      }"
       data-lobby-scenario
     >
       ${
@@ -179,7 +190,7 @@ export class LobbyScenarioCard extends LitElement {
         .placement=${this.map ? "lobby_map" : "lobby_scenario"}
         .kind=${this.map ? "map" : "scenario"}
         .scenarioId=${scenario.id}
-        align="right"
+        .author=${this.author}
       ></make-your-own-cta>
       ${
         this.onClear === undefined

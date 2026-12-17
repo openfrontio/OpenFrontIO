@@ -10,9 +10,10 @@ const web: CtaEnv = {
   onPortal: false,
   inMobileApp: false,
   inSteamApp: false,
+  editorAvailable: false,
   promotionsOff: false,
 };
-const steam: CtaEnv = { ...web, inSteamApp: true };
+const steam: CtaEnv = { ...web, inSteamApp: true, editorAvailable: true };
 
 function me(over: {
   scenarioEditor?: boolean;
@@ -48,6 +49,15 @@ describe("ctaVariant", () => {
     expect(ctaVariant({ ...steam, promotionsOff: true }, me({}))).toBe(
       "hidden",
     );
+  });
+
+  it("opens the editor on the web when it is forced on", () => {
+    expect(
+      ctaVariant(
+        { ...web, editorAvailable: true },
+        me({ scenarioEditor: true }),
+      ),
+    ).toBe("open_editor");
   });
 
   it("tells a web player with access the editor is on Steam", () => {

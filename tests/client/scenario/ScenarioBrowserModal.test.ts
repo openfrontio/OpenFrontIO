@@ -507,30 +507,24 @@ describe("<scenario-browser-modal>", () => {
         return el;
       }
 
-      it("is the original markup: the store link and its text, nothing more", async () => {
+      it("is the store link and its text, nothing more", async () => {
         const el = await offerHere();
-        // Lit's marker comments are dropped as nodes, not with a regexp over
-        // the markup.
-        const offer = el.querySelector("[data-dlc-offer]")!.cloneNode(true);
-        const walker = document.createTreeWalker(
-          offer,
-          NodeFilter.SHOW_COMMENT,
+        const offer = el.querySelector("[data-dlc-offer]")!;
+        // The text: the generic early-access sentence, then the lobby one.
+        expect(offer.children).toHaveLength(2);
+        expect(offer.children[0].textContent?.replace(/\s+/g, " ").trim()).toBe(
+          "deluxe_early_access.open_to_owners scenario_browser.lobby_free",
         );
-        const comments: Node[] = [];
-        while (walker.nextNode()) comments.push(walker.currentNode);
-        comments.forEach((c) => c.parentNode!.removeChild(c));
-        const html = (offer as HTMLElement).outerHTML
-          .replace(/\s+/g, " ")
-          .replace(/> </g, "><")
-          .trim();
-        // The template at HEAD (before the purchase check), with its one text
-        // node now the generic early-access sentence plus the lobby sentence.
-        expect(html).toBe(
-          '<div class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3" data-dlc-offer="">' +
-            '<div class="flex-1 text-sm text-amber-100"> deluxe_early_access.open_to_owners scenario_browser.lobby_free </div>' +
-            '<a class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black" target="_blank" rel="noopener" href="https://store.steampowered.com/app/5037540/">scenario_browser.get_dlc</a>' +
-            "</div>",
+        // The one link, to the store, in the shared Steam-green button look
+        // (not the old amber).
+        const link = offer.querySelector("a")!;
+        expect(link.getAttribute("href")).toBe(
+          "https://store.steampowered.com/app/5037540/",
         );
+        expect(link.target).toBe("_blank");
+        expect(link.textContent?.trim()).toBe("scenario_browser.get_dlc");
+        expect(link.className).toContain("#8ec72e");
+        expect(offer.outerHTML).not.toContain("amber");
         expect(el.querySelector("[data-dlc-bought]")).toBeNull();
         expect(el.querySelector("[data-dlc-status]")).toBeNull();
       });

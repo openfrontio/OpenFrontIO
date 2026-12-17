@@ -16,6 +16,8 @@ const scenarioNames = new Map<string, string | null>();
 // detail may not yet). Absent means show no author.
 const scenarioAuthors = new Map<string, string>();
 const SCENARIO_NAME_RETRY_MS = 30_000;
+// Everyone waiting on a fetch in flight, not just the first caller.
+const waiting = new Map<string, Set<() => void>>();
 
 async function fetchScenarioName(id: string): Promise<string | null> {
   try {
@@ -44,15 +46,26 @@ export function publishedScenarioName(
   id: string,
   onLoaded: () => void,
 ): string | undefined {
-  if (scenarioNames.has(id)) return scenarioNames.get(id) ?? undefined;
+  if (scenarioNames.has(id)) {
+    const name = scenarioNames.get(id) ?? undefined;
+    if (name === undefined) {
+      // Still being fetched (or failed lately): tell this caller too.
+      const callbacks = waiting.get(id);
+      if (callbacks !== undefined) callbacks.add(onLoaded);
+    }
+    return name;
+  }
   scenarioNames.set(id, null);
+  waiting.set(id, new Set([onLoaded]));
   void fetchScenarioName(id).then((name) => {
+    const callbacks = waiting.get(id) ?? new Set<() => void>();
+    waiting.delete(id);
     if (name === null) {
       setTimeout(() => scenarioNames.delete(id), SCENARIO_NAME_RETRY_MS);
       return;
     }
     scenarioNames.set(id, name);
-    onLoaded();
+    for (const callback of callbacks) callback();
   });
   return undefined;
 }

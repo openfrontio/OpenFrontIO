@@ -13,13 +13,15 @@ export interface CtaEnv {
   inMobileApp: boolean;
   /** The Steam app. */
   inSteamApp: boolean;
+  /** This client can open the editor (the Steam app, or forced on the web). */
+  editorAvailable: boolean;
   /** The Steam app's "Show store promotions" setting is off. */
   promotionsOff: boolean;
 }
 
 /**
  * - hidden: not shown.
- * - open_editor: in the Steam app, with access: opens the editor.
+ * - open_editor: where the editor runs, with access: opens it.
  * - web_access: on the web, with access: the editor only runs in the Steam
  *   app, so this just says so.
  * - deluxe_store: the player owns the game on Steam: Deluxe's store page.
@@ -38,8 +40,9 @@ export function ctaVariant(
 ): CtaVariant {
   if (env.onPortal || env.inMobileApp) return "hidden";
   const access = canUseScenarioEditor(userMe);
+  if (access && env.editorAvailable) return "open_editor";
   if (env.inSteamApp) {
-    if (access) return "open_editor";
+    if (access) return "web_access";
     // Pointing a player at a purchase is a promotion; opening the editor
     // for one who has it is not, so only this branch honours the setting.
     return env.promotionsOff ? "hidden" : "deluxe_store";

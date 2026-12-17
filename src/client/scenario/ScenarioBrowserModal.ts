@@ -9,6 +9,7 @@ import {
 import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
+import { steamLogo, STEAM_CTA_BUTTON } from "../components/SteamLogo";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "../components/ui/ModalHeader";
 import { broadcastFreshUserMe } from "../Cosmetics";
 import {
@@ -1400,10 +1401,10 @@ export class ScenarioBrowserModal extends BaseModal {
     if (!canUseScenarioEditor(this.userMe)) {
       const shell = isSteamShell();
       return html`<div
-        class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3"
+        class="flex flex-wrap items-center gap-3 rounded-lg bg-white/5 border border-white/10 p-3"
         data-dlc-offer
       >
-        <div class="flex-1 text-sm text-amber-100">
+        <div class="flex-1 text-sm text-white/80">
           ${translateText("deluxe_early_access.open_to_owners", {
             features: translateText(
               "scenario_browser.feature_community_content",
@@ -1413,13 +1414,13 @@ export class ScenarioBrowserModal extends BaseModal {
           ${translateText("scenario_browser.lobby_free")}
         </div>
         <a
-          class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black"
+          class="${STEAM_CTA_BUTTON} px-4 py-2 text-sm uppercase tracking-wider"
           href=${SCENARIO_DLC_URL}
           target="_blank"
           rel="noopener"
           data-get-dlc=${shell ? "" : nothing}
           @click=${shell ? this.onGetDlc : nothing}
-          >${translateText("scenario_browser.get_dlc")}</a
+          >${steamLogo("h-4 w-4")}${translateText("scenario_browser.get_dlc")}</a
         >
         ${shell ? this.renderDlcCheckControls() : nothing}
       </div>`;
