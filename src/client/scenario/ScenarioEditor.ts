@@ -25,6 +25,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { CameraGestures, ReplayCamera } from "../replay/ReplayCamera";
 import { homeHref, translateText } from "../Utils";
 import { DocumentEditor, type Edit } from "./DocumentEditor";
+import { saveDraftThumbnail } from "./DraftThumbnails";
 import {
   endStroke,
   onPointerCancel,
@@ -351,6 +352,14 @@ export class ScenarioEditor extends LitElement {
         ) {
           this.published = true;
           void this.lookUpPublished(id);
+        }
+        // Saved: the start screen's picture of the draft follows it.
+        if (
+          doc !== null &&
+          this.saver?.error === null &&
+          !this.saver.pending()
+        ) {
+          void saveDraftThumbnail(id, doc);
         }
         this.requestUpdate();
       },
