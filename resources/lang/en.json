@@ -1125,7 +1125,7 @@
     "workshop_empty": "No subscribed Workshop maps to show."
   },
   "deluxe_early_access": {
-    "open_to_owners": "{features} {count, plural, one {is} other {are}} in alpha and currently open to Deluxe owners."
+    "open_to_owners": "{features} {count, plural, one {is} other {are}} in early access and currently open to Deluxe owners."
   },
   "desktop_gate": {
     "back_to_game": "Back to Game",
