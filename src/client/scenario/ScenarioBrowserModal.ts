@@ -197,7 +197,12 @@ export class ScenarioBrowserModal extends BaseModal {
 
   connectedCallback(): void {
     super.connectedCallback();
+    const before = this.userMe === false ? false : this.userMe.player.publicId;
     this.userMe = lastUserMeResponse()?.response ?? false;
+    const after = this.userMe === false ? false : this.userMe.player.publicId;
+    // The account may have changed while detached (no listener then): the old
+    // one's trip to the store and cooldown aren't this one's.
+    if (before !== after && isSteamShell()) this.resetDlcState();
     document.addEventListener("userMeResponse", this.onUserMe);
     // Everything about the DLC purchase check is the Steam shell's alone: on
     // the web and in the Android shell the offer is the plain store link.

@@ -931,6 +931,31 @@ describe("<scenario-browser-modal>", () => {
         ).toBe(false);
       });
 
+      it("drops the old account's cooldown when re-attached under another account", async () => {
+        steam.refresh.mockResolvedValue({
+          ok: false,
+          code: "rate_limited",
+          retryAfterSeconds: 3600,
+        });
+        const el = await offer();
+        await click(el, "[data-dlc-bought]");
+        expect(status(el)).toBe("rate_limited");
+        const parent = el.parentElement!;
+        el.remove();
+        // Another account signs in while this is detached: no listener heard.
+        userMe.last = {
+          response: {
+            player: { publicId: "other", scenarioEditor: false, flares: [] },
+          },
+        };
+        parent.append(el);
+        await settle(el);
+        expect(status(el)).toBeUndefined();
+        expect(
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+        ).toBe(false);
+      });
+
       it("offers no check when signed out", async () => {
         userMe.last = null;
         const el = await browser();
