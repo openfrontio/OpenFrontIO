@@ -499,9 +499,17 @@ describe("<scenario-browser-modal>", () => {
 
       it("is the original markup: the store link and its text, nothing more", async () => {
         const el = await offerHere();
-        const html = el
-          .querySelector("[data-dlc-offer]")!
-          .outerHTML.replace(/<!--.*?-->/g, "")
+        // Lit's marker comments are dropped as nodes, not with a regexp over
+        // the markup.
+        const offer = el.querySelector("[data-dlc-offer]")!.cloneNode(true);
+        const walker = document.createTreeWalker(
+          offer,
+          NodeFilter.SHOW_COMMENT,
+        );
+        const comments: Node[] = [];
+        while (walker.nextNode()) comments.push(walker.currentNode);
+        comments.forEach((c) => c.parentNode!.removeChild(c));
+        const html = (offer as HTMLElement).outerHTML
           .replace(/\s+/g, " ")
           .replace(/> </g, "><")
           .trim();
