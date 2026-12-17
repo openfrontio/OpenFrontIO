@@ -12,7 +12,9 @@ import {
 import "../CosmeticInfo";
 import "../CosmeticPreview";
 import "../CosmeticPreviewBubble";
+import { formatCurrencyAmount } from "../CurrencyDisplay";
 import "../PlutoniumIcon";
+import { steamExclusiveBand } from "../SteamExclusiveBand";
 import { type ItemState, unlockLabel } from "./ItemState";
 
 /** The props a tile takes, for both Inventory tabs (the Player card tab
@@ -47,14 +49,36 @@ export const lockIcon = html`<svg
 
 let nextTileId = 0;
 
-/** Rarity is the border colour, plus the rarity word at the top. */
+/**
+ * Rarity reads at a glance without drowning the artwork: a bar along the
+ * tile's top and a hairline border in the rarity's colour, a faint tint of
+ * it, and the rarity word.
+ */
 const RARITY_BORDER: Record<string, string> = {
-  common: "border-white/20",
-  uncommon: "border-green-400/50",
-  rare: "border-sky-400/50",
-  epic: "border-purple-400/60",
-  legendary: "border-orange-400/70",
-  oneofone: "border-orange-400/70",
+  common: "border-white/15",
+  uncommon: "border-green-400/40",
+  rare: "border-sky-400/40",
+  epic: "border-purple-400/40",
+  legendary: "border-orange-400/45",
+  oneofone: "border-orange-400/45",
+};
+
+// Common has no colour of its own: no bar (its word still says Common).
+const RARITY_BAR: Record<string, string> = {
+  uncommon: "bg-green-400",
+  rare: "bg-sky-400",
+  epic: "bg-purple-400",
+  legendary: "bg-orange-400",
+  oneofone: "bg-orange-400",
+};
+
+const RARITY_TINT: Record<string, string> = {
+  common: "rgba(255,255,255,0.03)",
+  uncommon: "rgba(74,222,128,0.08)",
+  rare: "rgba(56,189,248,0.1)",
+  epic: "rgba(192,132,252,0.1)",
+  legendary: "rgba(251,146,60,0.12)",
+  oneofone: "rgba(251,146,60,0.12)",
 };
 
 const RARITY_TEXT: Record<string, string> = {
@@ -81,6 +105,11 @@ export class InventoryItemTile
   @property({ attribute: false }) variants: readonly ResolvedCosmetic[] = [];
   @property({ type: String }) activeVariantKey: string | null = null;
   @property({ type: Boolean }) free = false;
+  /**
+   * Every tile in the grid is owned (the map view): "Owned" and "Free" go
+   * unsaid, kept only for screen readers.
+   */
+  @property({ type: Boolean }) ownedOnly = false;
   /** Changes when shown prices may have (a sale ended); prices are read
    * through shownPrice at render, so this only asks for a re-render. */
   @property({ type: Number }) priceEpoch = 0;
@@ -135,12 +164,12 @@ export class InventoryItemTile
           isHard ? "inventory.price_hard" : "inventory.price_soft",
         )}</span
       >
-      <span>${shown.price.toLocaleString()}</span>
+      <span>${formatCurrencyAmount(shown.price) ?? shown.price}</span>
       ${
         shown.listPrice !== null
           ? html`<s data-tile-list-price class="font-semibold opacity-60"
               ><span class="sr-only">${translateText("store.sale_was")} </span
-              >${shown.listPrice.toLocaleString()}</s
+              >${formatCurrencyAmount(shown.listPrice) ?? shown.listPrice}</s
             >`
           : nothing
       }
@@ -153,7 +182,7 @@ export class InventoryItemTile
       // use reads "✓ In slot 2" in the Equipped style.
       const style =
         this.state === "equipped"
-          ? "bg-blue-600 text-white"
+          ? "text-sky-300"
           : this.state === "unsaved"
             ? "border border-dashed border-white bg-black/30 text-white"
             : "bg-white/10 text-white/80";
@@ -169,12 +198,10 @@ export class InventoryItemTile
     }
     switch (this.state) {
       case "equipped":
-        return html`<span
-          data-tile-footer
-          class="flex min-h-7 items-center justify-center gap-1 rounded-md bg-blue-600 px-2 text-xs font-bold text-white"
-          ><span aria-hidden="true">✓</span>${translateText(
-            "inventory.equipped",
-          )}</span
+        // The outline and corner check show it; the words are for screen
+        // readers.
+        return html`<span data-tile-footer class="sr-only"
+          >${translateText("inventory.equipped")}</span
         >`;
       case "unsaved":
         return html`<span
@@ -183,9 +210,18 @@ export class InventoryItemTile
           >${translateText("inventory.state_unsaved")}</span
         >`;
       case "owned":
+        if (this.ownedOnly) {
+          return html`<span data-tile-footer class="sr-only"
+            >${translateText(
+              this.free ? "inventory.free" : "inventory.state_owned",
+            )}</span
+          >`;
+        }
+        // Plain text, not a pill: the whole tile is the button, and a
+        // button-shaped "Owned" read as something to press.
         return html`<span
           data-tile-footer
-          class="flex min-h-7 items-center justify-center rounded-md bg-white/10 px-2 text-xs font-bold text-white/70"
+          class="flex min-h-7 items-center justify-center px-2 text-xs font-semibold text-white/60"
           >${translateText(
             this.free ? "inventory.free" : "inventory.state_owned",
           )}</span
@@ -233,39 +269,48 @@ export class InventoryItemTile
     );
     if (variants.length < 2) return nothing;
     const activeKey = this.active.key;
+    // Over the artwork's bottom edge, so a tile with colours is no taller
+    // than one without and the grid's rows don't leave empty bands.
     return html`<div
       data-tile-swatches
-      class="-mt-1 flex flex-wrap justify-center pb-1"
+      class="pointer-events-none absolute left-2.5 right-2.5 top-2.5 flex aspect-[4/3] items-end justify-start pb-1 pl-1"
     >
-      ${variants.map((variant) => {
-        const palette = variant.colorPalette;
-        const label = palette
-          ? translateCosmetic("territory_patterns.color_palette", palette.name)
-          : translateText("territory_patterns.pattern.default");
-        const primary = palette?.primaryColor ?? "#ffffff";
-        const secondary = palette?.secondaryColor ?? "#000000";
-        const isActive = variant.key === activeKey;
-        return html`<button
-          type="button"
-          data-variant-key=${variant.key}
-          title=${label}
-          aria-label=${label}
-          aria-pressed=${isActive ? "true" : "false"}
-          class="flex h-11 w-11 items-center justify-center rounded-full"
-          @click=${(event: Event) => {
-            event.stopPropagation();
-            this.onVariantActivate?.(variant);
-          }}
-        >
-          <span
-            aria-hidden="true"
-            class="h-5 w-5 rounded-full border border-white/30 ${
-              isActive ? "ring-2 ring-white" : ""
-            }"
-            style="background:${primary};box-shadow:inset -6px -6px 0 ${secondary}"
-          ></span>
-        </button>`;
-      })}
+      <div
+        class="pointer-events-auto flex flex-wrap justify-center gap-1 rounded-full bg-black/65 px-2.5 py-1.5"
+      >
+        ${variants.map((variant) => {
+          const palette = variant.colorPalette;
+          const label = palette
+            ? translateCosmetic(
+                "territory_patterns.color_palette",
+                palette.name,
+              )
+            : translateText("territory_patterns.pattern.default");
+          const primary = palette?.primaryColor ?? "#ffffff";
+          const secondary = palette?.secondaryColor ?? "#000000";
+          const isActive = variant.key === activeKey;
+          return html`<button
+            type="button"
+            data-variant-key=${variant.key}
+            title=${label}
+            aria-label=${label}
+            aria-pressed=${isActive ? "true" : "false"}
+            class="-m-2 flex h-11 w-11 items-center justify-center rounded-full"
+            @click=${(event: Event) => {
+              event.stopPropagation();
+              this.onVariantActivate?.(variant);
+            }}
+          >
+            <span
+              aria-hidden="true"
+              class="h-4 w-4 rounded-full border border-white/30 ${
+                isActive ? "ring-2 ring-white" : ""
+              }"
+              style="background:${primary};box-shadow:inset -6px -6px 0 ${secondary}"
+            ></span>
+          </button>`;
+        })}
+      </div>
     </div>`;
   }
 
@@ -339,10 +384,23 @@ export class InventoryItemTile
     return html`<div
       data-tile-shell
       data-tile-rarity-tier=${rarity}
-      class="relative flex h-full flex-col rounded-xl border-2 bg-white/[0.03] ${
-        RARITY_BORDER[rarity] ?? RARITY_BORDER.common
+      class="relative flex h-full flex-col overflow-visible rounded-xl border ${
+        isEquipped
+          ? "border-sky-400 ring-1 ring-sky-400"
+          : (RARITY_BORDER[rarity] ?? RARITY_BORDER.common)
       } ${this.state === "unsaved" ? "outline-2 outline-dashed outline-white outline-offset-2" : ""}"
+      style="background: linear-gradient(to bottom, ${
+        RARITY_TINT[rarity] ?? RARITY_TINT.common
+      }, transparent 70%), rgb(17,17,22)"
     >
+      ${
+        RARITY_BAR[rarity]
+          ? html`<span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-x-3 top-0 h-[3px] rounded-b-full ${RARITY_BAR[rarity]}"
+            ></span>`
+          : nothing
+      }
       ${
         isEquipped
           ? html`<span
@@ -363,12 +421,13 @@ export class InventoryItemTile
         @click=${() => this.onActivate?.(active)}
       >
         <div
-          class="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg bg-black/30 p-1"
+          class="@container relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg bg-black/30 p-1"
         >
           ${
             this.artwork ??
             html`<cosmetic-preview .resolved=${active}></cosmetic-preview>`
           }
+          ${steamExclusiveBand(active)}
         </div>
         <span
           data-tile-rarity

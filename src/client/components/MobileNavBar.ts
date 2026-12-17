@@ -1,7 +1,9 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
+import { featureSeen } from "../NewFeatures";
 import { NavNotificationsController } from "./NavNotificationsController";
+import { FeatureSeenController, newBadge } from "./NewBadge";
 
 const MOBILE_ITEM =
   "nav-menu-item block w-full text-left font-bold uppercase tracking-[0.05em] " +
@@ -15,6 +17,7 @@ const MOBILE_ITEM =
 @customElement("mobile-nav-bar")
 export class MobileNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
+  protected featureSeenController = new FeatureSeenController(this);
 
   createRenderRoot() {
     return this;
@@ -114,13 +117,20 @@ export class MobileNavBar extends LitElement {
               : ""
           }
         </div>
-        <button
-          class="${MOBILE_ITEM} ${
-            currentPage === "page-inventory" ? "active" : ""
-          }"
-          data-page="page-inventory"
-          data-i18n="main.inventory"
-        ></button>
+        <div class="flex items-center w-full">
+          <button
+            class="${MOBILE_ITEM} ${
+              currentPage === "page-inventory" ? "active" : ""
+            }"
+            data-page="page-inventory"
+            data-i18n="main.inventory"
+          ></button>
+          ${
+            this._notifications.showInventoryDot()
+              ? this._renderDot("bg-red-500")
+              : ""
+          }
+        </div>
         <button
           class="${MOBILE_ITEM}"
           data-page="page-leaderboard"
@@ -131,6 +141,14 @@ export class MobileNavBar extends LitElement {
           data-page="page-clan"
           data-i18n="main.clans"
         ></button>
+        <div class="no-game-portal flex items-center w-full">
+          <button
+            class="${MOBILE_ITEM}"
+            data-page="page-scenarios"
+            data-i18n="main.scenarios"
+          ></button>
+          ${featureSeen("scenarios") ? "" : newBadge("ml-2")}
+        </div>
         <div
           class="flex flex-col w-full mt-auto [.in-game_&]:hidden items-end justify-end pt-4 border-t border-white/10"
         ></div>

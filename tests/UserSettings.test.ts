@@ -303,6 +303,21 @@ describe("UserSettings cosmetic loadouts", () => {
     expect(s.getLoadout("01")?.crown).toBe("owned_crown");
   });
 
+  it("applyLook puts back a captured look without touching loadouts", () => {
+    const s = new UserSettings();
+    equipSample(s);
+    s.addLoadout();
+    const before = s.captureLoadout("");
+    s.unequipAll();
+    s.applyLook(before);
+    expect(localStorage.getItem(PATTERN_KEY)).toBe("pattern:stripes:red");
+    expect(s.getFlag()).toBe("flag:owned_flag");
+    expect(s.getSelectedCrownName()).toBe("owned_crown");
+    expect(s.getSelectedEffects()).toEqual({ transportShipTrail: "spectrum" });
+    // Undo is not a loadout: the active slot stays as it was.
+    expect(s.getActiveLoadout()).toBe("01");
+  });
+
   it("applying an unknown loadout changes nothing", () => {
     const s = new UserSettings();
     equipSample(s);

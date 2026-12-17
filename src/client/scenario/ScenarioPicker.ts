@@ -21,7 +21,6 @@ import { canUseScenarioEditor } from "./ScenarioEditorRoute";
 import {
   downloadScenarioBundle,
   getPublishedScenario,
-  listMyScenarios,
   MAX_BUNDLE_DOWNLOAD_BYTES,
   type ScenarioApiError,
   type ScenarioDetail,
@@ -55,6 +54,7 @@ const ERROR_KEYS: Record<ScenarioPlayError, string> = {
   nation_not_allowed: "scenario_picker.error.request_failed",
   map_name_not_allowed: "scenario_picker.error.request_failed",
   unpublished: "scenario_picker.error.request_failed",
+  published: "scenario_picker.error.request_failed",
   not_found: "scenario_picker.error.not_found",
   request_failed: "scenario_picker.error.request_failed",
   too_large: "scenario_picker.error.too_large",
@@ -89,53 +89,86 @@ export interface DownloadedScenario {
   nations: PlayableNation[];
 }
 
-function latestVersion(
+export function latestVersion(
   detail: ScenarioDetail,
 ): ScenarioDetail["versions"][number] {
   return detail.versions.reduce((a, b) => (b.version > a.version ? b : a));
 }
 
 /**
- * The scenarios the player subscribes to on the Steam Workshop, as our API
- * has them: its name and latest version (for the thumbnail), never the
- * Workshop item's. One the API no longer has (deleted, taken down) is left
- * out. A lookup that failed is left out too, unless nothing resolved: then
- * the list is "request_failed", so the player gets a Retry rather than being
- * told they subscribe to nothing.
+ * What a version plays as: a map when that is all it is, else a scenario
+ * (a bundle that is both plays as a scenario; one from before kinds, as a
+ * scenario).
  */
-export async function subscribedWorkshopScenarios(
+export function versionKind(
+  version: ScenarioDetail["versions"][number],
+): "scenario" | "map" {
+  const kinds = version.kinds ?? [];
+  return kinds.includes("map") && !kinds.includes("scenario")
+    ? "map"
+    : "scenario";
+}
+
+export interface WorkshopItem {
+  id: string;
+  name: string;
+  description: string;
+  version: number;
+}
+
+type WorkshopList = WorkshopItem[] | "request_failed";
+
+/**
+ * The scenarios and the maps (by what their latest version plays as) the
+ * player subscribes to on the Steam Workshop, as our API has them: its name
+ * and latest version (for the thumbnail), never the Workshop item's. One the
+ * API no longer has (deleted, taken down) is left out. A lookup that failed
+ * is left out too, unless nothing of that kind resolved: then its list is
+ * "request_failed", so the player gets a Retry rather than being told they
+ * subscribe to nothing. Asks the shell once, and looks each one up once.
+ */
+export async function subscribedWorkshopItemsByKind(
   workshop: DesktopWorkshopBridge,
-): Promise<
-  | { id: string; name: string; description: string; version: number }[]
-  | "request_failed"
-> {
+): Promise<Record<"scenario" | "map", WorkshopList>> {
   let subscribed: { scenarioId: string }[];
   try {
     subscribed = await workshop.subscribedScenarios();
   } catch (err) {
-    console.warn("subscribedWorkshopScenarios: the shell failed", err);
-    return "request_failed";
+    console.warn("subscribedWorkshopItems: the shell failed", err);
+    return { scenario: "request_failed", map: "request_failed" };
   }
   const ids = new Set(subscribed.map((s) => s.scenarioId));
   const details = await Promise.all(
     [...ids].map((id) => getPublishedScenario(id)),
   );
-  const found = details.flatMap((d) =>
-    typeof d === "string"
-      ? []
-      : [
-          {
-            id: d.id,
-            name: d.name,
-            description: d.description,
-            version: latestVersion(d).version,
-          },
-        ],
-  );
   const failed = details.some(
     (d) => typeof d === "string" && d !== "not_found",
   );
-  return found.length === 0 && failed ? "request_failed" : found;
+  const ofKind = (kind: "scenario" | "map"): WorkshopList => {
+    const found = details.flatMap((d) => {
+      if (typeof d === "string") return [];
+      const latest = latestVersion(d);
+      if (versionKind(latest) !== kind) return [];
+      return [
+        {
+          id: d.id,
+          name: d.name,
+          description: d.description,
+          version: latest.version,
+        },
+      ];
+    });
+    return found.length === 0 && failed ? "request_failed" : found;
+  };
+  return { scenario: ofKind("scenario"), map: ofKind("map") };
+}
+
+/** subscribedWorkshopItemsByKind's list of `kind`. */
+export async function subscribedWorkshopItems(
+  workshop: DesktopWorkshopBridge,
+  kind: "scenario" | "map",
+): Promise<WorkshopList> {
+  return (await subscribedWorkshopItemsByKind(workshop))[kind];
 }
 
 /**
@@ -170,42 +203,6 @@ export interface CustomMapEntry {
   name: string;
   description: string;
   version: number;
-}
-
-/**
- * The player's own published maps: their published scenarios whose latest
- * version plays as a map. The list of one's own doesn't say what a version
- * plays as, so each is looked up; a failed lookup is left out, as in
- * subscribedWorkshopScenarios.
- */
-export async function myPublishedMaps(): Promise<
-  CustomMapEntry[] | ScenarioApiError
-> {
-  const mine = await listMyScenarios();
-  if (typeof mine === "string") return mine;
-  const details = await Promise.all(
-    mine
-      .filter((s) => s.latestVersion !== null)
-      .map((s) => getPublishedScenario(s.id)),
-  );
-  const found = details.flatMap((d) => {
-    if (typeof d === "string") return [];
-    const latest = latestVersion(d);
-    return latest.kinds?.includes("map") === true
-      ? [
-          {
-            id: d.id,
-            name: d.name,
-            description: d.description,
-            version: latest.version,
-          },
-        ]
-      : [];
-  });
-  const failed = details.some(
-    (d) => typeof d === "string" && d !== "not_found",
-  );
-  return found.length === 0 && failed ? "request_failed" : found;
 }
 
 /** A published map, downloaded and checked, and the version it is. */

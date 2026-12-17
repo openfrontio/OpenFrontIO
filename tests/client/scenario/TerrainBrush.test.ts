@@ -1,7 +1,7 @@
 /**
  * The terrain and territory brushes (docs/ScenarioEditor.md, "Terrain"): the
- * tiles a disc and a drag cover, and a stroke's edits through the
- * DocumentEditor.
+ * tiles a disc and a drag cover, a stroke's edits through the
+ * DocumentEditor, and the area a fill paints.
  */
 
 import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
@@ -15,9 +15,12 @@ import {
 } from "../../../src/client/scenario/ScenarioDocument";
 import {
   discTiles,
+  fillTiles,
   lineTiles,
   TerrainStroke,
+  terrainFill,
   TerritoryStroke,
+  territoryFill,
 } from "../../../src/client/scenario/TerrainBrush";
 
 const W = 100;
@@ -175,6 +178,7 @@ describe("TerritoryStroke", () => {
           troops: 0,
           gold: 0,
           playable: false,
+          team: null,
         },
       });
     }
@@ -270,5 +274,142 @@ describe("TerritoryStroke", () => {
 
     editor.undo();
     expect(doc.owners).toEqual(before);
+  });
+});
+
+describe("fillTiles", () => {
+  test("joins tiles through edges only, and stays on the map", () => {
+    // A 4 x 3 map: # is same.
+    //   # # . #
+    //   . # . #
+    //   # . . #
+    const same = new Set([0, 1, 3, 5, 7, 8, 11]);
+    const tiles = fillTiles(0, 4, 3, (t) => same.has(t));
+    // 8 touches 5 only at a corner; 3 and 7 are across a column of others,
+    // and the left edge doesn't wrap to the row above's right end.
+    expect(sorted(tiles)).toEqual([0, 1, 5]);
+    expect(sorted(fillTiles(11, 4, 3, (t) => same.has(t)))).toEqual([3, 7, 11]);
+    expect(fillTiles(2, 4, 3, (t) => same.has(t))).toEqual([]);
+  });
+});
+
+describe("terrainFill", () => {
+  /**
+   * Water, with an island of mixed elevations at x 10-19, y 10-19, a lake
+   * at x 14-15, y 14-15 inside it, and an impassable tile at (12, 12).
+   */
+  function setup() {
+    const doc = newScenarioDocument("Fill", W, H);
+    for (let t = 0; t < W * H; t++) {
+      const [x, y] = xy(t);
+      if (x < 10 || x >= 20 || y < 10 || y >= 20) continue;
+      const lake = x >= 14 && x < 16 && y >= 14 && y < 16;
+      doc.terrain[t] = lake ? WATER : land(x % 4);
+    }
+    doc.terrain[12 * W + 12] = IMPASSABLE;
+    const sent: EditorCommand[] = [];
+    const editor = new DocumentEditor(doc, (c) => sent.push(c));
+    return { doc, sent, editor };
+  }
+
+  test("paints the land around the click, whatever its elevation", () => {
+    const { doc, editor } = setup();
+    const before = doc.terrain.slice();
+    // In edits of 16 tiles, which undo takes back as one step.
+    const edits = terrainFill(doc, 11 * W + 11, land(9), 16);
+    expect(edits.length).toBe(Math.ceil(95 / 16));
+    for (const edit of edits) editor.apply(edit);
+    editor.commit();
+    for (let t = 0; t < W * H; t++) {
+      const was = before[t];
+      const island = was !== WATER && was !== IMPASSABLE;
+      expect(doc.terrain[t]).toBe(island ? land(9) : was);
+    }
+    editor.undo();
+    expect(doc.terrain).toEqual(before);
+  });
+
+  test("fills a lake without reaching the ocean, and skips tiles that hold the terrain", () => {
+    const { doc } = setup();
+    const [lake] = terrainFill(doc, 14 * W + 14, land(2));
+    expect(lake.type === "set_terrain" && sorted([...lake.tiles])).toEqual(
+      sorted([14 * W + 14, 14 * W + 15, 15 * W + 14, 15 * W + 15]),
+    );
+    // Of the island's 95 land tiles, columns 13 and 17 are already land(1).
+    const [flat] = terrainFill(doc, 11 * W + 11, land(1));
+    expect(flat.type === "set_terrain" && flat.tiles.length).toBe(95 - 20);
+    expect(terrainFill(doc, 12 * W + 12, IMPASSABLE)).toEqual([]);
+    expect(terrainFill(doc, 0, WATER)).toEqual([]);
+  });
+});
+
+describe("territoryFill", () => {
+  /** Land in x 20-79 split by an impassable band at x 45-49; A owns x 30-34. */
+  function setup() {
+    const doc = newScenarioDocument("Fill", W, H);
+    for (let t = 0; t < W * H; t++) {
+      const [x] = xy(t);
+      if (x >= 20 && x < 80) {
+        doc.terrain[t] = x >= 45 && x < 50 ? IMPASSABLE : land(3);
+      }
+    }
+    const editor = new DocumentEditor(doc, () => {});
+    for (const id of ["NATIONAA", "NATIONBB"]) {
+      editor.apply({
+        type: "add_nation",
+        nation: {
+          id,
+          name: id,
+          flag: null,
+          troops: 0,
+          gold: 0,
+          playable: false,
+          team: null,
+        },
+      });
+    }
+    const a = [];
+    for (let t = 0; t < W * H; t++) {
+      const [x] = xy(t);
+      if (x >= 30 && x < 35) a.push(t);
+    }
+    editor.apply({ type: "set_owner", tiles: a, owner: "NATIONAA" });
+    editor.commit();
+    return { doc, editor };
+  }
+
+  const ownerAt = (doc: ScenarioDocument, x: number) =>
+    doc.owners[50 * W + x] === 0
+      ? null
+      : doc.nations[doc.owners[50 * W + x] - 1].id;
+
+  test("takes the land with the clicked tile's owner, up to borders, the coast and impassable land", () => {
+    const { doc, editor } = setup();
+    editor.apply(territoryFill(doc, 50 * W + 40, "NATIONBB")!);
+    editor.commit();
+    expect(ownerAt(doc, 19)).toBeNull();
+    expect(ownerAt(doc, 25)).toBeNull();
+    expect(ownerAt(doc, 32)).toBe("NATIONAA");
+    expect(ownerAt(doc, 35)).toBe("NATIONBB");
+    expect(ownerAt(doc, 44)).toBe("NATIONBB");
+    expect(ownerAt(doc, 47)).toBeNull();
+    expect(ownerAt(doc, 50)).toBeNull();
+    expect(doc.owners.filter((o) => o === 2)).toHaveLength(10 * H);
+
+    // A nation's land goes whole to another, or to nobody.
+    editor.apply(territoryFill(doc, 50 * W + 32, null)!);
+    editor.commit();
+    expect(ownerAt(doc, 32)).toBeNull();
+    expect(ownerAt(doc, 40)).toBe("NATIONBB");
+    editor.undo();
+    expect(ownerAt(doc, 32)).toBe("NATIONAA");
+  });
+
+  test("changes nothing off land or on the nation's own land", () => {
+    const { doc } = setup();
+    expect(territoryFill(doc, 50 * W + 5, "NATIONBB")).toBeNull();
+    expect(territoryFill(doc, 50 * W + 47, "NATIONBB")).toBeNull();
+    expect(territoryFill(doc, 50 * W + 32, "NATIONAA")).toBeNull();
+    expect(territoryFill(doc, 50 * W + 25, null)).toBeNull();
   });
 });
