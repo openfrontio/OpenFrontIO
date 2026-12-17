@@ -17,12 +17,14 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
   translateText: vi.fn((key: string) => key),
 }));
 
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { PaymentsCheckoutResult } from "../../src/client/Api";
 import {
   createPaymentsCheckout,
   finalizeSteamOrder,
   invalidateUserMe,
 } from "../../src/client/Api";
+import { rememberPublicId } from "../../src/client/Auth";
 import {
   classifyPurchaseReturn,
   drainPendingSteamAuthorizations,
@@ -890,7 +892,7 @@ describe("startPurchase — error mapping", () => {
         code: "starter_pack_item_owned",
       });
       await buy();
-      expect(starterPackRefusedAsUsed("starter_pack")).toBe(false);
+      expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(false);
 
       // Someone else is signed in by the time the answer lands.
       sessionSub.mockReturnValue("someone");
@@ -900,12 +902,26 @@ describe("startPurchase — error mapping", () => {
         sentAs: refused,
       });
       await buy();
-      expect(starterPackRefusedAsUsed("starter_pack")).toBe(false);
+      expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(false);
 
       sessionSub.mockReturnValue(refused);
-      expect(starterPackRefusedAsUsed("starter_pack")).toBe(true);
-      expect(starterPackRefusedAsUsed("another_pack")).toBe(false);
+      expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(true);
+      expect(starterPackRefusedAsUsed("another_pack", false)).toBe(false);
     }
+  });
+
+  it("still knows the refused account while its token is missing", async () => {
+    const me = (publicId: string) =>
+      ({ player: { publicId } }) as unknown as UserMeResponse;
+    rememberPublicId("sub-a", "player-a");
+    rememberPublicId("sub-b", "player-b");
+    await failWith({ ok: false, code: "starter_pack_used", sentAs: "sub-a" });
+    sessionSub.mockReturnValue(null);
+    expect(starterPackRefusedAsUsed("starter_pack", me("player-a"))).toBe(true);
+    expect(starterPackRefusedAsUsed("starter_pack", me("player-b"))).toBe(
+      false,
+    );
+    expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(false);
   });
 
   it("explains a starter pack with an item the player already owns", async () => {

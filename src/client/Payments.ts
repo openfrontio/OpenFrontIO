@@ -13,7 +13,7 @@ import {
   type PaymentsCheckoutRequest,
   type PaymentsCheckoutResult,
 } from "./Api";
-import { currentSessionSub } from "./Auth";
+import { currentSessionSub, getCachedPublicId } from "./Auth";
 import {
   checkoutItem,
   endFromPurchaseOutcome,
@@ -407,17 +407,31 @@ function error(message: string, refetchCatalog = false): PurchaseError {
 }
 
 /**
- * Starter packs checkout refused as already used, per account (the session's
- * subject, which is known even before its profile is), for this page's life.
+ * Starter packs checkout refused as already used, each with the accounts it
+ * was refused to, for this page's life. An account is its session's subject,
+ * which is known even before its profile is.
  * The account doesn't say so itself: after a refund the player owns none of the
  * items, yet can't buy the pack again.
  */
-const usedStarterPacks = new Set<string>();
+const usedStarterPacks = new Map<string, Set<string>>();
 
-/** Whether checkout has told this player they already used this starter pack. */
-export function starterPackRefusedAsUsed(packName: string): boolean {
-  if (usedStarterPacks.size === 0) return false;
-  return usedStarterPacks.has(`${currentSessionSub()}:${packName}`);
+/**
+ * Whether checkout has told this player they already used this starter pack.
+ * With no token (a refresh that failed for now drops it but leaves the profile
+ * up), the player is the one shown, `userMe`.
+ */
+export function starterPackRefusedAsUsed(
+  packName: string,
+  userMe: UserMeResponse | false,
+): boolean {
+  const refused = usedStarterPacks.get(packName);
+  if (refused === undefined) return false;
+  const sub = currentSessionSub();
+  if (sub !== null) return refused.has(sub);
+  if (userMe === false) return false;
+  return [...refused].some(
+    (account) => getCachedPublicId(account) === userMe.player.publicId,
+  );
 }
 
 function checkoutError(
@@ -470,7 +484,8 @@ function checkoutError(
     // of its items, somewhere this page hasn't heard about.
     case "starter_pack_used":
       if (request.kind === "currency_pack" && result.sentAs !== null) {
-        usedStarterPacks.add(`${result.sentAs}:${request.packName}`);
+        const refused = usedStarterPacks.get(request.packName) ?? new Set();
+        usedStarterPacks.set(request.packName, refused.add(result.sentAs));
       }
       return {
         ...error(translateText("store.starter_pack_used")),

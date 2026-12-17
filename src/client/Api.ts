@@ -75,13 +75,13 @@ import streamsFallback from "resources/streams.json";
 import { z } from "zod";
 import { getApiBase, getAudience } from "./ApiBase";
 import {
-  currentSessionSub,
   getAuthHeader,
   getPlayToken,
   isOtherSession,
   isSessionActive,
   logOut,
   rememberPublicId,
+  sessionSubOf,
   userAuth,
 } from "./Auth";
 import {
@@ -2125,9 +2125,11 @@ export async function createPaymentsCheckout(
 ): Promise<PaymentsCheckoutResult> {
   try {
     const authorization = await getAuthHeader();
-    // Read with the token: getAuthHeader can refresh into another tab's
-    // sign-in, and the session can change again before the answer.
-    const sentAs = currentSessionSub();
+    // From the token itself: getAuthHeader can refresh into another tab's
+    // sign-in, and the session can have changed again since.
+    const sentAs = authorization.startsWith("Bearer ")
+      ? sessionSubOf(authorization.slice("Bearer ".length))
+      : null;
     const response = await fetch(`${getApiBase()}/payments/checkout`, {
       method: "POST",
       headers: {
