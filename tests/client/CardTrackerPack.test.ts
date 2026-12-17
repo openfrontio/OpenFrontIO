@@ -17,7 +17,13 @@ import {
 
 // The Player bundle: a cosmetic pack of paid trackers, sold through the
 // existing pack system (name == stat for each).
-const STATS = ["nukes_launched", "conquests", "best_elo", "ffa_peak_rating"];
+const STATS = [
+  "nukes_launched",
+  "conquests",
+  "best_elo",
+  "ffa_peak_rating",
+  "peak_elo_1v1",
+];
 const tracker = (stat: string) => ({
   name: stat,
   stat,
@@ -42,7 +48,7 @@ const COSMETICS = {
     player_bundle: {
       name: "player_bundle",
       displayName: "Player bundle",
-      description: "Four more stats for your card",
+      description: "Five more stats for your card",
       priceHard: 500,
       rarity: "epic",
       items: STATS.map((name) => ({ type: "cardTracker", name })),
@@ -91,7 +97,7 @@ describe("a pack of card trackers (the Player bundle)", () => {
     expect(all.some((r) => r.type === "cardBackground")).toBe(false);
   });
 
-  it("its Store tile previews each tracker by name", async () => {
+  it("its Store tile previews four trackers by name and counts the fifth", async () => {
     const preview = document.createElement(
       "cosmetic-preview",
     ) as HTMLElement & {
@@ -103,7 +109,8 @@ describe("a pack of card trackers (the Player bundle)", () => {
     await preview.updateComplete;
     const cells = [...preview.querySelectorAll("[data-cosmetic-pack-item]")];
     expect(cells).toHaveLength(4);
-    for (const [i, stat] of STATS.entries()) {
+    expect(preview.textContent).toContain("cosmetics.pack_more_items");
+    for (const [i, stat] of STATS.slice(0, 4).entries()) {
       const inner = cells[i].querySelector(
         "cosmetic-preview",
       ) as HTMLElement & {
@@ -121,7 +128,7 @@ describe("a pack of card trackers (the Player bundle)", () => {
     }
   });
 
-  it("its contents dialog lists the four trackers, not 'no items'", async () => {
+  it("its contents dialog lists the five trackers, not 'no items'", async () => {
     const dialog = document.createElement(
       "pack-contents-dialog",
     ) as HTMLElement & {
