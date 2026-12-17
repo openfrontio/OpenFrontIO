@@ -163,7 +163,7 @@ export class ScenarioBrowserModal extends BaseModal {
 
   // The player went to the store from the offer: the next time the page is
   // back in view the purchase is checked, once. Set again by the next click on
-  // "Get the DLC"; retries go through the manual button, so tabbing back and
+  // "View on Steam"; retries go through the manual button, so tabbing back and
   // forth can't spend the server's few checks per window.
   private wentToStore = false;
   private dlcCooldownUntil = 0;
