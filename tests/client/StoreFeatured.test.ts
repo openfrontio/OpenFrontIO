@@ -1,6 +1,7 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerCard } from "../../src/client/components/card/PlayerCard";
 import type { CosmeticCard } from "../../src/client/components/CosmeticCard";
 import type { PurchaseButton } from "../../src/client/components/PurchaseButton";
 import {
@@ -14,6 +15,7 @@ import {
 } from "../../src/client/Cosmetics";
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
+import type { StoreTracker } from "../../src/client/StoreTracking";
 
 vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),
@@ -82,6 +84,52 @@ function catalog(
   patterns: Record<string, object> = {},
 ): Cosmetics {
   return { patterns, flags: {}, promotions } as unknown as Cosmetics;
+}
+
+const STARTER = "starter-pack-card";
+const starterPack = {
+  name: "starter_pack",
+  displayName: "Your first OpenFront set",
+  rarity: "common",
+  currency: "hard",
+  amount: 50,
+  bonusAmount: 0,
+  percentOff: 80,
+  product: { productId: "p", priceId: "q", price: "$4.99" },
+  affiliateCode: null,
+  items: [
+    { type: "cardTitle", name: "fresh_title" },
+    { type: "pattern", name: "plain" },
+  ],
+};
+
+/** A catalog with a starter pack: a card title and the "plain" pattern. */
+function starterCatalog(
+  promotions: object[] = [],
+  pack: object = starterPack,
+): Cosmetics {
+  return {
+    ...catalog(promotions),
+    cardTitles: {
+      fresh_title: { name: "fresh_title", text: "Fresh", rarity: "common" },
+    },
+    starterPacks: { starter_pack: pack },
+  } as unknown as Cosmetics;
+}
+
+/** An account holding these flares. */
+function userWith(flares: string[]): UserMeResponse {
+  return {
+    user: {},
+    player: {
+      publicId: "me",
+      username: "Lewis",
+      flares,
+      progress: { level: 4, prestige: 0, legend: false },
+      currency: { hard: 0, soft: 0 },
+      subscription: null,
+    },
+  } as unknown as UserMeResponse;
 }
 
 let resolvedCatalog: ResolvedCosmetic[];
@@ -962,6 +1010,202 @@ describe("store Featured tab", () => {
       expect(internals(modal).placementFor(tabHero)).toEqual({
         kind: "flash",
       });
+    });
+  });
+
+  describe("starter pack", () => {
+    const ALL = ["cardTitle:fresh_title", "pattern:plain"];
+
+    async function openWith(
+      userMe: UserMeResponse | false = false,
+      args?: Record<string, unknown>,
+      cosmetics = starterCatalog(),
+    ): Promise<StoreModal> {
+      vi.mocked(fetchCosmetics).mockResolvedValue(cosmetics);
+      vi.mocked(getCachedCosmetics).mockReturnValue(cosmetics);
+      const modal = await mountStore();
+      internals(modal).userMeResponse = userMe;
+      modal.open(args);
+      await settle(modal);
+      return modal;
+    }
+
+    async function showPacks(modal: StoreModal): Promise<void> {
+      modal.setActiveTab("packs");
+      await modal.updateComplete;
+    }
+
+    const before = (first: Element | null, second: Element | null) =>
+      Boolean(
+        first!.compareDocumentPosition(second!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+
+    it("buyable: first in Featured and first in Packs", async () => {
+      const flash = flashPromotion(hour());
+      resolvedCatalog = [skin("plain"), skin("zap", discounted(flash))];
+      const modal = await openWith(false, undefined, starterCatalog([flash]));
+      expect(
+        before(
+          modal.querySelector(STARTER),
+          modal.querySelector("[data-featured-deal-hero]"),
+        ),
+      ).toBe(true);
+
+      await showPacks(modal);
+      expect(modal.querySelectorAll(STARTER)).toHaveLength(1);
+      expect(
+        before(
+          modal.querySelector(STARTER),
+          modal.querySelector("[data-store-grid]"),
+        ),
+      ).toBe(true);
+      // Its own card only, never an ordinary pack in the grid as well.
+      expect(
+        modal.querySelectorAll('[data-cosmetic-key="pack:starter_pack"]'),
+      ).toHaveLength(1);
+      expect(cardKeys(modal.querySelector("[data-store-grid]")!)).not.toContain(
+        "pack:starter_pack",
+      );
+    });
+
+    it("the only thing to feature: Featured still opens and isn't empty", async () => {
+      const modal = await openWith();
+      expect(tabKeys(modal)).toContain("featured");
+      expect(activeTab(modal)).toBe("featured");
+      expect(modal.querySelector(STARTER)).not.toBeNull();
+      expect(modal.querySelector("[data-featured-empty]")).toBeNull();
+    });
+
+    it("sells at its price, with its own message for an in-page payment", async () => {
+      const modal = await openWith();
+      const button = modal.querySelector<PurchaseButton>(
+        `${STARTER} purchase-button`,
+      )!;
+      expect(button.product?.price).toBe("$4.99");
+      expect(button.inlineCheckout).toMatchObject({
+        request: { kind: "currency_pack", packName: "starter_pack" },
+        amountCents: 499,
+        successMessageKey: "store.starter_pack_purchase_success",
+      });
+      expect(button.inlineCheckout!.placement!()).toEqual({
+        kind: "featured",
+        section: "starter",
+      });
+      // The redirect and Steam path buys the same listing.
+      await button.onPurchaseDollar!();
+      expect(purchaseCosmetic).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "pack:starter_pack" }),
+        "dollar",
+        { kind: "featured", section: "starter" },
+        undefined,
+      );
+    });
+
+    it("still shows a listing with no product", async () => {
+      const modal = await openWith(
+        false,
+        undefined,
+        starterCatalog([], { ...starterPack, product: null }),
+      );
+      expect(modal.querySelector(STARTER)).not.toBeNull();
+    });
+
+    it("blocked: in Packs with 'Already own {items}' and no buy button; not in Featured", async () => {
+      resolvedCatalog = [skin("plain"), skin("fresh", { newUntil: days(3) })];
+      const modal = await openWith(userWith(["pattern:plain"]));
+      expect(activeTab(modal)).toBe("featured");
+      expect(modal.querySelector(STARTER)).toBeNull();
+
+      await showPacks(modal);
+      const card = modal.querySelector(STARTER)!;
+      expect(card.querySelector("[data-store-status]")?.textContent).toContain(
+        "store.pack_partially_owned",
+      );
+      expect(card.querySelector("purchase-button")).toBeNull();
+      expect(
+        modal.querySelectorAll('[data-cosmetic-key="pack:starter_pack"]'),
+      ).toHaveLength(1);
+    });
+
+    it("blocked or owned alone doesn't open Featured", async () => {
+      for (const flares of [["pattern:plain"], ALL]) {
+        const modal = await openWith(userWith(flares));
+        expect(tabKeys(modal)).not.toContain("featured");
+      }
+    });
+
+    it("owned: in neither place", async () => {
+      resolvedCatalog = [skin("plain"), skin("fresh", { newUntil: days(3) })];
+      const modal = await openWith(userWith(ALL));
+      expect(modal.querySelector("[data-featured]")).not.toBeNull();
+      expect(modal.querySelector(STARTER)).toBeNull();
+      await showPacks(modal);
+      expect(modal.querySelector(STARTER)).toBeNull();
+    });
+
+    it("not shown once its window has closed, or in affiliate mode", async () => {
+      const modal = await openWith(
+        false,
+        { tab: "packs" },
+        starterCatalog([], { ...starterPack, availableUntil: days(-1) }),
+      );
+      expect(modal.querySelector(STARTER)).toBeNull();
+      const affiliate = await openWith(false, { affiliateCode: "creator" });
+      expect(affiliate.querySelector(STARTER)).toBeNull();
+    });
+
+    it("after buying, it goes once the refreshed account lists the items", async () => {
+      const modal = await openWith(userWith([]), { tab: "packs" });
+      expect(modal.querySelector(STARTER)).not.toBeNull();
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: userWith(ALL) }),
+      );
+      await settle(modal);
+      expect(modal.querySelector(STARTER)).toBeNull();
+    });
+
+    it("placement is { kind: 'featured', section: 'starter' } in Featured and { kind: 'tab', tab: 'packs' } in Packs", async () => {
+      const modal = await openWith();
+      const placement = () =>
+        internals(modal).placementFor(
+          modal.querySelector(
+            '[data-store-product][data-cosmetic-key="pack:starter_pack"]',
+          )!,
+        );
+      expect(placement()).toEqual({ kind: "featured", section: "starter" });
+      await showPacks(modal);
+      expect(placement()).toEqual({ kind: "tab", tab: "packs" });
+    });
+
+    it("shows the viewer's name and badge on the card", async () => {
+      const modal = await openWith(userWith([]));
+      expect(
+        modal.querySelector<PlayerCard>(`${STARTER} player-card`)!.view,
+      ).toMatchObject({
+        username: "Lewis",
+        badge: { level: 4 },
+        title: { text: "Fresh" },
+      });
+    });
+
+    it("opening an item's preview counts as a click on the pack", async () => {
+      const modal = await openWith();
+      const click = vi.spyOn(
+        (modal as unknown as { tracker: StoreTracker }).tracker,
+        "click",
+      );
+      const tile = modal.querySelector<CosmeticCard>(
+        `${STARTER} cosmetic-card`,
+      )!;
+      tile
+        .querySelector<HTMLButtonElement>("button[data-cosmetic-main]")!
+        .click();
+      await modal.updateComplete;
+      expect(click.mock.calls).toEqual([
+        ["pack:starter_pack", { kind: "featured", section: "starter" }],
+      ]);
+      expect(modal.querySelector("cosmetic-preview-modal")).not.toBeNull();
     });
   });
 });

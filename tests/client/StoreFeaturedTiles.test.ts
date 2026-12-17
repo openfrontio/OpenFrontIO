@@ -456,6 +456,50 @@ describe("store Featured layout test (store_featured_layout)", () => {
     });
   });
 
+  describe("starter pack", () => {
+    const starterPack = {
+      name: "starter_pack",
+      displayName: "Your first OpenFront set",
+      rarity: "common",
+      currency: "hard",
+      amount: 50,
+      bonusAmount: 0,
+      product: { productId: "p", priceId: "q", price: "$4.99" },
+      affiliateCode: null,
+      items: [{ type: "pattern", name: "a" }],
+    };
+
+    beforeEach(() => {
+      vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));
+      vi.mocked(fetchCosmetics).mockResolvedValue({
+        patterns: {},
+        flags: {},
+        promotions: [],
+        starterPacks: { starter_pack: starterPack },
+      } as unknown as Cosmetics);
+    });
+
+    it("buyable: first in the tiled Featured, and not in its Plutonium row", async () => {
+      resolvedCatalog.push(pack("small", "$4.99"));
+      const modal = await openStore();
+      const tiles = modal.querySelector('[data-featured-layout="tiles"]')!;
+      const card = tiles.querySelector("starter-pack-card")!;
+      expect(tiles.firstElementChild).toBe(card);
+      expect(internals(modal).placementFor(card)).toEqual({
+        kind: "featured",
+        section: "starter",
+      });
+      expect(keysIn(section(modal, "packs"))).toEqual(["pack:small"]);
+    });
+
+    it("the only thing to feature: the tiled Featured isn't empty", async () => {
+      resolvedCatalog = [skin("a")];
+      const modal = await openStore();
+      expect(modal.querySelector("[data-featured-empty]")).toBeNull();
+      expect(modal.querySelector("starter-pack-card")).not.toBeNull();
+    });
+  });
+
   describe("tile", () => {
     beforeEach(() => {
       vi.mocked(uiAssignment).mockReturnValue(arm("tiles"));

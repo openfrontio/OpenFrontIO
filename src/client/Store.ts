@@ -53,6 +53,10 @@ import {
   salesPlayerCanBuy,
   visibleBannerSales,
 } from "./components/SaleBanner";
+import {
+  type StarterPackCard,
+  starterPackCardView,
+} from "./components/StarterPackCard";
 import "./components/TribesPanel";
 import { modalHeader } from "./components/ui/ModalHeader";
 import {
@@ -101,6 +105,11 @@ import {
   serverNow,
 } from "./ServerClock";
 import { type PricedItem, shownPrice } from "./ShownPrice";
+import {
+  isStarterPack,
+  starterPackView,
+  type StarterPackView,
+} from "./StarterPack";
 import {
   availableAt,
   catalogInstants,
@@ -738,7 +747,12 @@ export class StoreModal extends BaseModal {
     // A preview from inside a bundle's contents is not a click on a store
     // card: the item has no card on that tab, and counting it would also hide
     // a real click on the item's own card later in the visit.
-    if (!target?.closest?.("pack-contents-dialog")) {
+    const starter = target?.closest?.<StarterPackCard>("starter-pack-card");
+    if (starter) {
+      // Likewise an item in the starter pack, but there the pack is the card
+      // on show, so it is the pack's click.
+      this.trackClick(starter.view.resolved, starter);
+    } else if (!target?.closest?.("pack-contents-dialog")) {
       this.trackClick(customEvent.detail, target);
     }
     this.previewingCosmetic = customEvent.detail;
@@ -924,10 +938,35 @@ export class StoreModal extends BaseModal {
     };
   }
 
+  /**
+   * The starter pack to show, or null. Resolves the whole catalog, so a
+   * render calls it once. An owned one, or one whose window has closed, has
+   * nothing to show.
+   */
+  private starterPack(): StarterPackView | null {
+    const view = starterPackView(
+      this.cosmetics,
+      this.userMeResponse,
+      this.affiliateCode,
+    );
+    return view !== null &&
+      view.state !== "owned" &&
+      availableAt(view.pack, serverNow())
+      ? view
+      : null;
+  }
+
+  /** The starter pack for Featured, which shows it only while it can be bought. */
+  private featuredStarterPack(): StarterPackView | null {
+    const view = this.starterPack();
+    return view?.state === "buyable" ? view : null;
+  }
+
   /** Something to buy on Featured. The owned-deal strip doesn't count. */
   private featuredHasContent(): boolean {
     const sections = this.featuredSections();
     return (
+      this.featuredStarterPack() !== null ||
       sections.deal !== undefined ||
       sections.new.length > 0 ||
       sections.leaving.length > 0 ||
@@ -1549,7 +1588,9 @@ export class StoreModal extends BaseModal {
               packName: priced!.name!,
             },
             amountCents,
-            successMessageKey: "store.currency_pack_purchase_success",
+            successMessageKey: isStarterPack(resolved)
+              ? "store.starter_pack_purchase_success"
+              : "store.currency_pack_purchase_success",
             placement,
           }
         : null;
@@ -1943,6 +1984,39 @@ export class StoreModal extends BaseModal {
     </section>`;
   }
 
+  /** The starter pack's card: `featured` places it in its Featured section. */
+  private renderStarterPack(
+    view: StarterPackView | null,
+    featured: boolean,
+  ): TemplateResult | typeof nothing {
+    if (view === null) return nothing;
+    const player =
+      this.userMeResponse === false ? null : this.userMeResponse.player;
+    return html`<starter-pack-card
+      data-store-product
+      data-cosmetic-key=${view.resolved.key}
+      data-featured-section=${featured ? "starter" : nothing}
+      class="block"
+      .view=${view}
+      .cardView=${starterPackCardView(
+        view,
+        this.cosmetics,
+        player?.username ?? "",
+        this.cardBadge(),
+      )}
+      .actionContent=${
+        view.state === "blocked"
+          ? this.renderStatus(
+              translateText("store.pack_partially_owned", {
+                items: view.ownedItems.map(cosmeticSelectionLabel).join(", "),
+              }),
+              true,
+            )
+          : this.renderPurchaseAction(view.resolved, false)
+      }
+    ></starter-pack-card>`;
+  }
+
   /** The Featured tab: loading, error, empty, or its sections in order. */
   private renderFeatured(): TemplateResult {
     if (this.cosmetics === null) {
@@ -1952,10 +2026,12 @@ export class StoreModal extends BaseModal {
       return failed ? this.renderFeaturedError() : this.renderFeaturedLoading();
     }
     const sections = this.featuredSections();
+    const starter = this.featuredStarterPack();
     const deal = this.renderFeaturedDeal(sections.deal);
     // The swap has passed: New this week holds the placeholder meanwhile.
     const swapEnded = this.swap() !== null && this.swapSurfacesEnded();
     if (
+      starter === null &&
       deal === nothing &&
       !swapEnded &&
       sections.new.length === 0 &&
@@ -1978,9 +2054,12 @@ export class StoreModal extends BaseModal {
         ${translateText("store.featured_empty")}
       </div>`;
     }
-    if (this.showsTiledFeatured()) return this.renderTiledFeatured(sections);
+    const starterCard = this.renderStarterPack(starter, true);
+    if (this.showsTiledFeatured()) {
+      return this.renderTiledFeatured(sections, starterCard);
+    }
     return html`<div data-featured class="pb-3">
-        ${deal} ${this.renderFeaturedNew(sections.new)}
+        ${starterCard} ${deal} ${this.renderFeaturedNew(sections.new)}
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
@@ -2325,11 +2404,15 @@ export class StoreModal extends BaseModal {
   }
 
   /**
-   * The treatment's Featured tab: the deal (or the newest pattern), Daily
-   * picks, New, On sale, then Plutonium packs. Every card is a tile. On phones
-   * Daily picks and New scroll sideways; from lg up they're grids.
+   * The treatment's Featured tab: the starter pack, the deal (or the newest
+   * pattern), Daily picks, New, On sale, then Plutonium packs. Every card but
+   * the starter pack's is a tile. On phones Daily picks and New scroll
+   * sideways; from lg up they're grids.
    */
-  private renderTiledFeatured(sections: FeaturedSections): TemplateResult {
+  private renderTiledFeatured(
+    sections: FeaturedSections,
+    starterCard: TemplateResult | typeof nothing,
+  ): TemplateResult {
     // Every new item, not one row's worth: the New row scrolls on phones.
     const dealKeys = keysIn(sections.deal ? [sections.deal] : []);
     const touches = (group: Group, keys: Set<string>) =>
@@ -2431,7 +2514,7 @@ export class StoreModal extends BaseModal {
         ),
       );
     return html`<div data-featured data-featured-layout="tiles" class="pb-3">
-        ${hero}
+        ${starterCard} ${hero}
         ${
           picks.length > 0
             ? html`<div data-featured-section="picks">
@@ -2613,7 +2696,7 @@ export class StoreModal extends BaseModal {
     // the Android app, though, where Play sells only its fixed packs; there a
     // Play that could not price them says so instead.
     const playOnly = sellsOnlyThroughPlay();
-    return this.renderBrowser(this.visibleGroups, {
+    const grid = this.renderBrowser(this.visibleGroups, {
       emptyTranslationKey: "store.no_packs",
       trailingContent: !playOnly
         ? html`<custom-currency-card
@@ -2637,6 +2720,7 @@ export class StoreModal extends BaseModal {
       emptyClass:
         "w-full py-8 text-center text-sm font-bold uppercase tracking-wider text-white/40",
     });
+    return html`${this.renderStarterPack(this.starterPack(), false)}${grid}`;
   }
 
   private renderBundleGrid(): TemplateResult {

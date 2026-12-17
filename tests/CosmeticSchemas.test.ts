@@ -1501,6 +1501,19 @@ describe("Starter pack schemas", () => {
     expect(parsed.starterPacks?.starter_pack.percentOff).toBe(40);
   });
 
+  it.each([
+    [10, 10],
+    [100, undefined],
+    [10.5, undefined],
+  ])("reads a percentOff of %s as %s", (sent, read) => {
+    const parsed = CosmeticsSchema.parse({
+      ...base,
+      starterPacks: { starter_pack: { ...starterPack, percentOff: sent } },
+    });
+    expect(parsed.starterPacks?.starter_pack).toBeDefined();
+    expect(parsed.starterPacks?.starter_pack.percentOff).toBe(read);
+  });
+
   it("reads a percentOff below 10 as absent without dropping the pack", () => {
     const parsed = CosmeticsSchema.parse({
       ...base,

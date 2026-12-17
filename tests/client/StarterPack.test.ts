@@ -131,7 +131,7 @@ describe("starterPackView", () => {
     expect(view?.pack.name).toBe("starter_pack");
   });
 
-  test("prefers a buyable pack over an owned one", () => {
+  test("prefers a blocked pack over an owned one", () => {
     const other = { ...pack, name: "other", items: [pack.items[0]] };
     const view = starterPackView(
       catalogue({ other, starter_pack: pack }),
@@ -141,6 +141,24 @@ describe("starterPackView", () => {
     // "other" is fully owned; "starter_pack" is blocked, which ranks higher.
     expect(view?.pack.name).toBe("starter_pack");
     expect(view?.state).toBe("blocked");
+  });
+
+  test("prefers a buyable pack over a blocked and an owned one", () => {
+    const owned = { ...pack, name: "owned", items: [pack.items[0]] };
+    const buyable = { ...pack, name: "buyable", items: [pack.items[1]] };
+    const view = starterPackView(
+      catalogue({ owned, starter_pack: pack, buyable }),
+      userWith(["flag:pirate"]),
+      null,
+    );
+    expect(view?.pack.name).toBe("buyable");
+    expect(view?.state).toBe("buyable");
+  });
+
+  test("a wildcard flare counts as owning the item", () => {
+    const view = starterPackView(catalogue(), userWith(["flag:*"]), null);
+    expect(view?.state).toBe("blocked");
+    expect(view?.ownedItems.map((r) => r.key)).toEqual(["flag:pirate"]);
   });
 
   test("null in affiliate mode", () => {
