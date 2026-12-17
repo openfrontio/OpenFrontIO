@@ -37,7 +37,7 @@ const pack = {
   currency: "hard",
   amount: 500,
   bonusAmount: 0,
-  product: null,
+  product: { productId: "p", priceId: "q", price: "$4.99" },
   affiliateCode: null,
   items: [
     { type: "flag", name: "pirate" },
@@ -159,6 +159,19 @@ describe("starterPackView", () => {
     const view = starterPackView(catalogue(), userWith(["flag:*"]), null);
     expect(view?.state).toBe("blocked");
     expect(view?.ownedItems.map((r) => r.key)).toEqual(["flag:pirate"]);
+  });
+
+  test("a pack with no product can't be bought, so the next one shows", () => {
+    const unpriced = { ...pack, name: "unpriced", product: null };
+    expect(
+      starterPackView(catalogue({ unpriced }), userWith([]), null),
+    ).toBeNull();
+    const view = starterPackView(
+      catalogue({ unpriced, starter_pack: pack }),
+      userWith([]),
+      null,
+    );
+    expect(view?.pack.name).toBe("starter_pack");
   });
 
   test("null in affiliate mode", () => {

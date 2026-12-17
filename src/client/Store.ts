@@ -143,6 +143,7 @@ import {
   storeOpenSource,
 } from "./StoreTracking";
 import { lastUserMeResponse } from "./UserMeBroadcast";
+import type { UsernameInput } from "./UsernameInput";
 import { translateText } from "./Utils";
 
 // Matches the API's formatting of `product.price`, so a tier priced from its
@@ -347,6 +348,12 @@ export class StoreModal extends BaseModal {
   private requestedItem: string | null = null;
   private inspected: ResolvedCosmetic | null = null;
   private previewingCosmetic: ResolvedCosmetic | null = null;
+  /**
+   * The open preview came from the starter pack, so it offers no purchase:
+   * buying one of the pack's items on its own would block the pack, which is
+   * sold once and only to a player who owns none of them.
+   */
+  private previewFromStarterPack = false;
   private visibleGroups: readonly (readonly ResolvedCosmetic[])[] = [];
   /** The bundle whose contents dialog is open, if any. */
   private openedPack: ResolvedCosmetic | null = null;
@@ -755,6 +762,7 @@ export class StoreModal extends BaseModal {
     } else if (!target?.closest?.("pack-contents-dialog")) {
       this.trackClick(customEvent.detail, target);
     }
+    this.previewFromStarterPack = Boolean(starter);
     this.previewingCosmetic = customEvent.detail;
     this.requestUpdate();
   };
@@ -1176,7 +1184,10 @@ export class StoreModal extends BaseModal {
   private activate(resolved: ResolvedCosmetic): void {
     this.trackClick(resolved, this.productFor(resolved));
     if (resolved.type === "cosmeticPack") this.openedPack = resolved;
-    if (isPreviewableCosmetic(resolved)) this.previewingCosmetic = resolved;
+    if (isPreviewableCosmetic(resolved)) {
+      this.previewFromStarterPack = false;
+      this.previewingCosmetic = resolved;
+    }
     this.inspect(resolved);
   }
 
@@ -1990,8 +2001,12 @@ export class StoreModal extends BaseModal {
     featured: boolean,
   ): TemplateResult | typeof nothing {
     if (view === null) return nothing;
-    const player =
-      this.userMeResponse === false ? null : this.userMeResponse.player;
+    const account =
+      this.userMeResponse === false
+        ? undefined
+        : this.userMeResponse.player.username;
+    // Without an account name, the one the player typed on the homepage.
+    const typed = document.querySelector<UsernameInput>("username-input");
     return html`<starter-pack-card
       data-store-product
       data-cosmetic-key=${view.resolved.key}
@@ -2001,7 +2016,7 @@ export class StoreModal extends BaseModal {
       .cardView=${starterPackCardView(
         view,
         this.cosmetics,
-        player?.username ?? "",
+        account ?? typed?.getUsername?.() ?? "",
         this.cardBadge(),
       )}
       .actionContent=${
@@ -2959,7 +2974,11 @@ export class StoreModal extends BaseModal {
     const now = serverNow();
     const { redraw, refetch } = catalogInstants(
       affiliate ? null : this.cosmetics.season,
-      this.listedPurchasables().map((resolved) => resolved.cosmetic),
+      [
+        ...this.listedPurchasables().map((resolved) => resolved.cosmetic),
+        // Not a listed purchasable: it has its own catalog section.
+        ...(affiliate ? [] : Object.values(this.cosmetics.starterPacks ?? {})),
+      ],
       affiliate ? undefined : this.cosmetics.nextChangeAt,
     );
     // The swap: its surfaces end, and the catalog moves to the next week.
@@ -3290,7 +3309,11 @@ export class StoreModal extends BaseModal {
       this.previewingCosmetic
         ? html`<cosmetic-preview-modal
             .resolved=${this.previewingCosmetic}
-            .action=${this.renderPreviewAction(this.previewingCosmetic.key)}
+            .action=${
+              this.previewFromStarterPack
+                ? undefined
+                : this.renderPreviewAction(this.previewingCosmetic.key)
+            }
             @close-preview=${() => {
               this.previewingCosmetic = null;
               this.requestUpdate();

@@ -3,6 +3,7 @@ import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerCard } from "../../src/client/components/card/PlayerCard";
 import type { CosmeticCard } from "../../src/client/components/CosmeticCard";
+import type { CosmeticPreviewModal } from "../../src/client/components/CosmeticPreviewModal";
 import type { PurchaseButton } from "../../src/client/components/PurchaseButton";
 import {
   cosmeticsCacheIsStale,
@@ -16,6 +17,7 @@ import {
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
 import type { StoreTracker } from "../../src/client/StoreTracking";
+import { stripeInlineAvailable } from "../../src/client/StripeInline";
 
 vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),
@@ -25,6 +27,12 @@ vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
   purchaseCosmetic: vi.fn(),
   refreshStaleCosmetics: vi.fn(() => false),
   resolveCosmetics: vi.fn(),
+}));
+
+vi.mock("../../src/client/StripeInline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/StripeInline")>()),
+  stripeInlineAvailable: vi.fn(() => false),
+  InlineCheckoutSession: { create: vi.fn(async () => null) },
 }));
 
 // The store's private state, read the way the existing store tests do.
@@ -235,6 +243,7 @@ describe("store Featured tab", () => {
             )
           : resolvedCatalog,
     );
+    vi.mocked(stripeInlineAvailable).mockReturnValue(false);
     vi.mocked(purchaseCosmetic).mockReset();
     vi.mocked(purchaseCosmetic).mockResolvedValue(undefined);
   });
@@ -1102,13 +1111,110 @@ describe("store Featured tab", () => {
       );
     });
 
-    it("still shows a listing with no product", async () => {
+    it("a listing with no product is not shown, since nobody could buy it", async () => {
       const modal = await openWith(
         false,
         undefined,
         starterCatalog([], { ...starterPack, product: null }),
       );
+      expect(tabKeys(modal)).not.toContain("featured");
+      expect(modal.querySelector(STARTER)).toBeNull();
+    });
+
+    it.each([
+      ["in-page payment, beside 'Pay with card'", true, "store.pay_with_card"],
+      ["the redirect, on the button only", false, "$4.99"],
+    ])("shows the price once with %s", async (_, inline, label) => {
+      vi.mocked(stripeInlineAvailable).mockReturnValue(inline);
+      const modal = await openWith();
+      const card = modal.querySelector(STARTER)!;
+      await vi.waitFor(() =>
+        expect(
+          card.querySelector("inline-checkout button")?.textContent,
+        ).toContain(label),
+      );
+      expect(card.textContent!.split("$4.99")).toHaveLength(2);
+    });
+
+    it("a blocked pack shows no price with in-page payment", async () => {
+      vi.mocked(stripeInlineAvailable).mockReturnValue(true);
+      const modal = await openWith(userWith(["pattern:plain"]), {
+        tab: "packs",
+      });
+      expect(modal.querySelector(STARTER)!.textContent).not.toContain("$4.99");
+    });
+
+    it("a preview opened from the pack sells nothing; one from a store card still does", async () => {
+      resolvedCatalog = [skin("plain", { newUntil: days(3) })];
+      const modal = await openWith();
+      const action = () =>
+        modal.querySelector("cosmetic-preview-modal [data-preview-action]");
+      modal
+        .querySelector<HTMLButtonElement>(
+          `${STARTER} [data-starter-items] button`,
+        )!
+        .click();
+      await modal.updateComplete;
+      const preview = modal.querySelector<CosmeticPreviewModal>(
+        "cosmetic-preview-modal",
+      )!;
+      await preview.updateComplete;
+      expect(preview.resolved?.key).toBe("pattern:plain");
+      expect(action()).toBeNull();
+      preview.close();
+      await modal.updateComplete;
+
+      // The same item, from its own card and from that card's eye button.
+      for (const opener of [
+        "button[data-cosmetic-main]",
+        "cosmetic-preview-bubble button",
+      ]) {
+        modal
+          .querySelector<HTMLButtonElement>(
+            `[data-featured-section="new"] ${opener}`,
+          )!
+          .click();
+        await modal.updateComplete;
+        const own = modal.querySelector<CosmeticPreviewModal>(
+          "cosmetic-preview-modal",
+        )!;
+        await own.updateComplete;
+        expect(action()).not.toBeNull();
+        own.close();
+        await modal.updateComplete;
+      }
+    });
+
+    it("leaves an open store when its window closes", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const until = new Date(Date.now() + 60_000).toISOString();
+      const modal = await openWith(
+        false,
+        { tab: "packs" },
+        starterCatalog([], { ...starterPack, availableUntil: until }),
+      );
       expect(modal.querySelector(STARTER)).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await modal.updateComplete;
+      expect(modal.querySelector(STARTER)).toBeNull();
+    });
+
+    it("signed out, the card has the name typed on the homepage", async () => {
+      const input = document.createElement("div");
+      vi.spyOn(document, "querySelector").mockImplementation((selector) =>
+        selector === "username-input"
+          ? Object.assign(input, { getUsername: () => "Typed" })
+          : Document.prototype.querySelector.call(document, selector),
+      );
+      try {
+        const modal = await openWith();
+        expect(
+          modal.querySelector<PlayerCard>(`${STARTER} player-card`)!.view
+            ?.username,
+        ).toBe("Typed");
+      } finally {
+        vi.mocked(document.querySelector).mockRestore();
+      }
     });
 
     it("blocked: in Packs with 'Already own {items}' and no buy button; not in Featured", async () => {
@@ -1195,11 +1301,10 @@ describe("store Featured tab", () => {
         (modal as unknown as { tracker: StoreTracker }).tracker,
         "click",
       );
-      const tile = modal.querySelector<CosmeticCard>(
-        `${STARTER} cosmetic-card`,
-      )!;
-      tile
-        .querySelector<HTMLButtonElement>("button[data-cosmetic-main]")!
+      modal
+        .querySelector<HTMLButtonElement>(
+          `${STARTER} [data-starter-items] button`,
+        )!
         .click();
       await modal.updateComplete;
       expect(click.mock.calls).toEqual([

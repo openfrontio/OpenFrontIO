@@ -3,15 +3,19 @@ import type { LevelBadge } from "@openfront/shared/LevelBadgeWire";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import type { ResolvedCosmetic } from "../Cosmetics";
+import { priceStringToCents } from "../Payments";
 import type { StarterPackView } from "../StarterPack";
+import { stripeInlineAvailable } from "../StripeInline";
 import { translateText } from "../Utils";
 import "./card/PlayerCard";
 import {
   buildPlayerCardView,
   type PlayerCardView,
 } from "./card/PlayerCardModel";
+// For the rarity colours of [data-cosmetic-shell], which the tiles use.
 import "./CosmeticCard";
-import { cosmeticSelectionLabel } from "./CosmeticPresentation";
+import { cosmeticDisplayName, cosmeticRarity } from "./CosmeticPresentation";
+import "./CosmeticPreview";
 import { isPreviewableCosmetic } from "./CosmeticPreviewBubble";
 import "./PlutoniumIcon";
 
@@ -74,52 +78,93 @@ export class StarterPackCard extends LitElement {
     );
   }
 
+  /**
+   * One tile: a square of artwork with the name under it. Not a
+   * cosmetic-card, whose info badge, preview button and sale, New and timer
+   * marks would cover art this small and compete with the pack's own discount.
+   * Every artwork is the same square at the top, so the names line up.
+   */
+  private renderTile(
+    art: TemplateResult,
+    label: string,
+    item?: ResolvedCosmetic,
+  ): TemplateResult {
+    const content = html`<div
+        data-starter-art
+        aria-hidden="true"
+        class="flex aspect-square w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/5 p-1.5"
+      >
+        ${art}
+      </div>
+      <span
+        data-starter-label
+        class="w-full px-1 py-2 text-center text-sm font-bold capitalize leading-tight text-white"
+        >${label}</span
+      >`;
+    const shell =
+      "flex h-full min-w-0 flex-col items-center justify-start rounded-xl border p-2";
+    const rarity = item ? cosmeticRarity(item) : "common";
+    // An item with no in-game preview is a plain tile, not a button that
+    // does nothing.
+    return item && isPreviewableCosmetic(item)
+      ? html`<button
+          type="button"
+          data-starter-tile=${item.key}
+          data-cosmetic-shell
+          data-cosmetic-rarity=${rarity}
+          class="${shell} cursor-pointer outline-none transition-transform duration-200 hover:-translate-y-1 focus-visible:ring-2 focus-visible:ring-white/60"
+          @click=${() => this.openPreview(item)}
+        >
+          ${content}
+        </button>`
+      : html`<div
+          data-starter-tile=${item?.key ?? "plutonium"}
+          data-cosmetic-shell
+          data-cosmetic-rarity=${rarity}
+          class=${shell}
+        >
+          ${content}
+        </div>`;
+  }
+
   private renderItem(item: ResolvedCosmetic): TemplateResult {
-    // The name goes in the action slot, which puts it under the artwork. An
-    // item with no in-game preview is a plain tile, not a button that does
-    // nothing.
-    return html`<cosmetic-card
-      class="block h-full min-w-0"
-      .resolved=${item}
-      .interactive=${isPreviewableCosmetic(item)}
-      .showName=${false}
-      .onActivate=${(active: ResolvedCosmetic) => this.openPreview(active)}
-      .actionContent=${html`<span
-        class="block break-words text-center text-sm font-bold capitalize leading-tight text-white"
-        >${cosmeticSelectionLabel(item)}</span
-      >`}
-    ></cosmetic-card>`;
+    // The name without its colour, which the artwork shows.
+    return this.renderTile(
+      html`<cosmetic-preview .resolved=${item} size="card"></cosmetic-preview>`,
+      cosmeticDisplayName(item),
+      item,
+    );
   }
 
   private renderPlutonium(): TemplateResult {
-    // The same shell as the item tiles beside it.
-    return html`<div
-      data-starter-plutonium
-      data-cosmetic-shell
-      data-cosmetic-rarity="common"
-      class="flex h-full min-w-0 flex-col rounded-xl border"
-    >
-      <div class="w-full flex-1 px-3 pb-3 pt-2">
-        <div
-          aria-hidden="true"
-          class="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-white/5"
-        >
-          <plutonium-icon .size=${56}></plutonium-icon>
-        </div>
-      </div>
-      <span
-        class="px-3 pb-3 pt-2 text-center text-sm font-bold leading-tight text-white"
-        >${translateText("store.starter_pack_plutonium", {
-          amount: this.view.pack.amount.toLocaleString(),
-        })}</span
-      >
-    </div>`;
+    return this.renderTile(
+      html`<plutonium-icon .size=${56}></plutonium-icon>`,
+      translateText("store.starter_pack_plutonium", {
+        amount: this.view.pack.amount.toLocaleString(),
+      }),
+    );
+  }
+
+  /**
+   * The price, where the buy button doesn't carry it: paying in the page, the
+   * button says "Pay with card" instead. A price that can't be read as
+   * dollars is sold by redirect, with the price on the button.
+   */
+  private priceBesideButton(): string | null {
+    const price = this.view.pack.product?.price;
+    return price !== undefined &&
+      this.view.state === "buyable" &&
+      stripeInlineAvailable() &&
+      priceStringToCents(price) !== null
+      ? price
+      : null;
   }
 
   private renderBuyArea(): TemplateResult {
     // A blocked pack has no price, so nothing for a discount to be off.
     const buyable = this.view.state === "buyable";
     const percent = this.view.pack.percentOff;
+    const price = this.priceBesideButton();
     return html`<div
       data-starter-buy
       class="flex min-w-0 flex-col gap-3 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:self-center"
@@ -138,8 +183,18 @@ export class StarterPackCard extends LitElement {
             </p>`
           : nothing
       }
+      ${
+        price !== null
+          ? html`<span
+              data-pack-price
+              class="text-3xl font-black leading-none text-white"
+              >${price}</span
+            >`
+          : nothing
+      }
       <div
-        class="w-full [&_button]:min-h-14 [&_button]:text-2xl [&_.purchase-btn-wrap]:mt-0"
+        data-starter-action
+        class="w-full [&_.purchase-sparkle-btn]:min-h-14 [&_.purchase-sparkle-btn]:text-2xl [&_.purchase-btn-wrap]:mt-0"
       >
         ${this.actionContent}
       </div>

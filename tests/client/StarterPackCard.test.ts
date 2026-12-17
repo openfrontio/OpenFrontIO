@@ -3,7 +3,7 @@ import { html } from "lit";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import en from "../../resources/lang/en.json";
 import type { PlayerCard } from "../../src/client/components/card/PlayerCard";
-import type { CosmeticCard } from "../../src/client/components/CosmeticCard";
+import type { CosmeticPreview } from "../../src/client/components/CosmeticPreview";
 import {
   starterPackCardView,
   type StarterPackCard,
@@ -33,11 +33,26 @@ function item(
   };
 }
 
-const skin = item("skin", {
-  name: "blue_skin",
-  url: "skin.png",
-  rarity: "common",
-});
+// New, on a flash sale and in a colour: everything a store card would badge.
+const skin: ResolvedCosmetic = {
+  ...item("skin", {
+    name: "blue_skin",
+    url: "skin.png",
+    rarity: "common",
+    artist: "Ann",
+    newUntil: "2999-01-01T00:00:00Z",
+    promotion: {
+      percentOff: 50,
+      endsAt: "2999-01-01T00:00:00Z",
+      kind: "flash",
+    },
+  }),
+  colorPalette: {
+    name: "openfront_blue",
+    primaryColor: "#00f",
+    secondaryColor: "#0ff",
+  },
+};
 const flag = item("flag", {
   name: "pirate",
   url: "pirate.png",
@@ -106,8 +121,8 @@ describe("starter-pack-card", () => {
     card.actionContent = html`<button data-test-buy>$4.99</button>`;
     document.body.appendChild(card);
     await card.updateComplete;
-    for (const el of card.querySelectorAll<CosmeticCard | PlayerCard>(
-      "cosmetic-card, player-card",
+    for (const el of card.querySelectorAll<CosmeticPreview | PlayerCard>(
+      "cosmetic-preview, player-card",
     )) {
       await el.updateComplete;
     }
@@ -129,12 +144,12 @@ describe("starter-pack-card", () => {
     });
     // The background and title are on the player card, not tiles as well.
     expect(
-      [...card.querySelectorAll<CosmeticCard>("cosmetic-card")].map(
+      [...card.querySelectorAll<CosmeticPreview>("cosmetic-preview")].map(
         (tile) => tile.resolved.key,
       ),
     ).toEqual(["skin:blue_skin", "flag:pirate"]);
     expect(card.querySelector("plutonium-icon")).not.toBeNull();
-    expect(text(card.querySelector("[data-starter-plutonium]"))).toBe(
+    expect(text(card.querySelector("[data-starter-tile='plutonium']"))).toBe(
       "50 Plutonium",
     );
     expect(card.querySelector("[data-test-buy]")).not.toBeNull();
@@ -174,7 +189,7 @@ describe("starter-pack-card", () => {
   test("shows no player card for a pack with nothing to put on it", async () => {
     await mount({ ...viewOf(), items: [skin] });
     expect(card.querySelector("player-card")).toBeNull();
-    expect(card.querySelectorAll("cosmetic-card")).toHaveLength(1);
+    expect(card.querySelectorAll("cosmetic-preview")).toHaveLength(1);
   });
 
   test("activating an item opens its preview", async () => {
@@ -183,14 +198,48 @@ describe("starter-pack-card", () => {
     card.addEventListener("open-cosmetic-preview", (event) =>
       opened((event as CustomEvent<ResolvedCosmetic>).detail.key),
     );
-    const [skinTile, flagTile] = [...card.querySelectorAll("cosmetic-card")];
-    const button = skinTile.querySelector<HTMLButtonElement>(
-      "button[data-cosmetic-main]",
-    )!;
-    expect(button.getAttribute("aria-label")).toBeTruthy();
-    button.click();
+    // A flag and the Plutonium have no in-game preview, so their tiles are
+    // not dead buttons.
+    const buttons = card.querySelectorAll<HTMLButtonElement>(
+      "[data-starter-items] button",
+    );
+    expect(buttons).toHaveLength(1);
+    // Named by its label; the artwork adds nothing to it.
+    expect(text(buttons[0])).toMatch(/blue.?skin/i);
+    expect(
+      buttons[0].querySelector("[aria-hidden='true'] cosmetic-preview"),
+    ).not.toBeNull();
+    buttons[0].click();
     expect(opened.mock.calls).toEqual([["skin:blue_skin"]]);
-    // A flag has no in-game preview, so its tile is not a dead button.
-    expect(flagTile.querySelector("button")).toBeNull();
+  });
+
+  test("a tile is the artwork and the plain name: no colour, info, ribbon, band or timer", async () => {
+    await mount(viewOf());
+    const tile = card.querySelector("[data-starter-tile='skin:blue_skin']")!;
+    expect(text(tile)).toMatch(/^blue.?skin$/i);
+    expect(
+      tile.querySelector(
+        "cosmetic-info, cosmetic-preview-bubble, sale-countdown, [data-cosmetic-sale], [data-cosmetic-band], [data-cosmetic-flash]",
+      ),
+    ).toBeNull();
+  });
+
+  test("every tile, the Plutonium's too, has the same square box and label", async () => {
+    await mount(viewOf());
+    const tiles = [...card.querySelectorAll("[data-starter-items] > *")];
+    expect(tiles).toHaveLength(3);
+    const classes = (selector: string) =>
+      new Set(tiles.map((t) => t.querySelector(selector)!.className));
+    expect(classes("[data-starter-art]").size).toBe(1);
+    expect([...classes("[data-starter-art]")][0]).toContain("aspect-square");
+    expect(classes("[data-starter-label]").size).toBe(1);
+    expect([...classes("[data-starter-label]")][0]).not.toMatch(/break-/);
+  });
+
+  test("only the main buy button is enlarged, not the small card link", async () => {
+    await mount(viewOf());
+    const buy = card.querySelector("[data-starter-action]")!;
+    expect(buy.className).not.toContain("[&_button]");
+    expect(buy.className).toContain("[&_.purchase-sparkle-btn]:text-2xl");
   });
 });

@@ -33,7 +33,8 @@ const STATE_ORDER: StarterPackView["state"][] = ["buyable", "blocked", "owned"];
  * The starter pack to show, or null to show none. Only the web and Steam
  * rails sell it, and affiliate mode hides it since pack revenue isn't
  * attributed to affiliates. A pack with an item the catalogue no longer has
- * is skipped rather than shown half empty. If several packs are live, a
+ * is skipped rather than shown half empty, and one with no product is skipped
+ * since nobody could buy it. If several packs are live, a
  * buyable one wins, then a blocked one, then an owned one.
  */
 export function starterPackView(
@@ -49,6 +50,7 @@ export function starterPackView(
   const flares = userMe === false ? [] : (userMe.player.flares ?? []);
   const views: StarterPackView[] = [];
   for (const [name, pack] of Object.entries(cosmetics.starterPacks ?? {})) {
+    if (pack.product === null) continue;
     const items = resolvePackItems(pack.items, catalogue, cosmetics, flares);
     if (items.length !== pack.items.length) continue;
 
