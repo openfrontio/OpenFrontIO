@@ -2,7 +2,10 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
+import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { modalHeader } from "../components/ui/ModalHeader";
+import { desktopWorkshop } from "../DesktopShell";
+import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
 import {
@@ -16,11 +19,21 @@ import {
   scenarioEditorHash,
 } from "./ScenarioEditorRoute";
 import { apiErrorText, handOffNewDraft } from "./ScenarioEditorStart";
-import { scenarioThumbnailUrl } from "./ScenarioName";
+import {
+  ENTRY_CARD,
+  ENTRY_GRID,
+  entryAuthor,
+  entryBadges,
+  entryCard,
+  entryFactList,
+  entryThumbnail,
+  type ScenarioEntry,
+} from "./ScenarioEntry";
 import {
   latestVersion,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
+  subscribedWorkshopItemsByKind,
   versionKind,
 } from "./ScenarioPicker";
 import {
@@ -30,7 +43,6 @@ import {
   getPublishedScenario,
   listMyScenarios,
   listPublishedScenarios,
-  ratingPercent,
   reportScenario,
   SCENARIO_REPORT_REASONS,
   saveScenarioDocument,
@@ -49,24 +61,10 @@ const PAGE_SIZE = 24;
 /** How long typing pauses before the search runs. */
 const SEARCH_DELAY_MS = 300;
 
-type Tab = "scenarios" | "maps" | "mine";
+type Tab = "scenarios" | "maps" | "mine" | "workshop";
 
 /** A published entry, from the shared list or the player's own. */
-interface Card {
-  id: string;
-  name: string;
-  description: string;
-  version: number;
-  author?: string | null;
-  kinds?: string[];
-  mapWidth?: number | null;
-  mapHeight?: number | null;
-  nations?: number | null;
-  players?: number;
-  upvotes?: number;
-  downvotes?: number;
-  publishedAt?: string | null;
-}
+type Card = ScenarioEntry;
 
 type Sort = "newest" | "played" | "rated";
 
@@ -98,8 +96,9 @@ type ReportState =
   | "failed";
 
 /**
- * Everyone's published scenarios and maps, and the player's own: search,
- * filter and sort them, then open one to play it solo or host it. Playing
+ * Everyone's published scenarios and maps, the player's own, and in the
+ * Steam app the ones they subscribe to on the Workshop: search, filter and
+ * sort them, then open one to play it solo or host it. Playing
  * needs the scenario editor entitlement (the DLC); without it the detail
  * offers the DLC. Joining a friend's lobby on one stays free. Play solo and
  * Host fire PLAY_SCENARIO_EVENT, and the homepage opens that modal with the
@@ -111,6 +110,10 @@ export class ScenarioBrowserModal extends BaseModal {
   protected routerName?: string = "scenarios";
   // The Solo and Host modals' picker: Select instead of Play solo and Host.
   protected picker = false;
+  // Clears the editor button's "New" once the editor is opened elsewhere.
+  protected featureSeenController = new FeatureSeenController(this);
+  // The Steam shell's Workshop bridge; null hides the Workshop tab.
+  private readonly workshop = desktopWorkshop();
 
   @state() private search = "";
   @state() private size: Size = "";
@@ -135,8 +138,6 @@ export class ScenarioBrowserModal extends BaseModal {
   @state() private remixing = false;
   @state() private remixError: string | null = null;
   @state() private userMe: UserMeResponse | false = false;
-  // Thumbnails that failed to load.
-  @state() private brokenThumbs = new Set<string>();
 
   private nextPage = 1;
   // Bumped on every reload, so a page that lands after one is dropped.
@@ -190,8 +191,20 @@ export class ScenarioBrowserModal extends BaseModal {
         },
         { key: "maps", label: translateText("scenario_browser.tab_maps") },
         { key: "mine", label: translateText("scenario_browser.tab_mine") },
+        ...(this.workshop === null
+          ? []
+          : [
+              {
+                key: "workshop",
+                label: translateText("scenario_browser.tab_workshop"),
+              },
+            ]),
       ],
     };
+  }
+
+  protected onOpen(): void {
+    markFeatureSeen("scenarios");
   }
 
   protected onTabEnter(): void {
@@ -218,7 +231,11 @@ export class ScenarioBrowserModal extends BaseModal {
     this.generation++;
     this.cards = [];
     this.nextPage = 1;
-    void (this.tab === "mine" ? this.loadMine() : this.loadPage());
+    void (this.tab === "mine"
+      ? this.loadMine()
+      : this.tab === "workshop"
+        ? this.loadWorkshop()
+        : this.loadPage());
   }
 
   private query(): ScenarioListQuery {
@@ -273,6 +290,33 @@ export class ScenarioBrowserModal extends BaseModal {
     this.listState = "done";
   }
 
+  /**
+   * The scenarios and maps the player subscribes to on the Workshop. Loaded
+   * on every entry to the tab: subscriptions change in the Steam overlay.
+   */
+  private async loadWorkshop(): Promise<void> {
+    const generation = this.generation;
+    this.listState = "loading";
+    // The tab is only offered with the bridge.
+    const workshop = this.workshop!;
+    const byKind = await subscribedWorkshopItemsByKind(workshop);
+    if (generation !== this.generation) return;
+    const lists = (["scenario", "map"] as const).map((kind) => {
+      const list = byKind[kind];
+      return list === "request_failed"
+        ? list
+        : list.map((e): Card => ({ ...e, kinds: [kind] }));
+    });
+    const found = lists.flatMap((l) => (l === "request_failed" ? [] : l));
+    // As each list does: a Retry rather than "subscribes to nothing".
+    if (found.length === 0 && lists.includes("request_failed")) {
+      this.listState = "request_failed";
+      return;
+    }
+    this.cards = [...new Map(found.map((c) => [c.id, c])).values()];
+    this.listState = "done";
+  }
+
   /** The cards to show: the player's own are searched here, by name. */
   private shown(): Card[] {
     const search = this.search.trim().toLowerCase();
@@ -310,7 +354,12 @@ export class ScenarioBrowserModal extends BaseModal {
     this.detail = {
       card,
       // The list of one's own doesn't say what the latest version plays as.
-      kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
+      kind: mine
+        ? "loading"
+        : this.tab === "maps" ||
+            (this.tab === "workshop" && card.kinds?.includes("map"))
+          ? "map"
+          : "scenario",
       info: null,
     };
     // One's own can't be voted on.
@@ -518,7 +567,26 @@ export class ScenarioBrowserModal extends BaseModal {
       title: translateText("scenario_browser.title"),
       onBack: () => (this.detail === null ? this.close() : this.closeDetail()),
       ariaLabel: translateText("common.back"),
+      rightContent: this.renderEditorButton(),
     });
+  }
+
+  // The way into the editor, for the accounts that have it in this app.
+  private renderEditorButton(): TemplateResult | undefined {
+    if (this.picker || !canOpenScenarioEditor(this.userMe)) return undefined;
+    return html`<button
+      type="button"
+      class="relative px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white"
+      data-open-editor
+      @click=${() => (window.location.hash = "modal=scenario-editor")}
+    >
+      ${translateText("scenario_browser.open_editor")}
+      ${
+        featureSeen("scenario-editor")
+          ? null
+          : newBadge("absolute -top-2 -right-2")
+      }
+    </button>`;
   }
 
   protected renderBody(): TemplateResult {
@@ -528,7 +596,8 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private renderBrowse(): TemplateResult {
-    return html`${this.renderFilters()}
+    // The Workshop list is short and its own: nothing to search or filter.
+    return html`${this.tab === "workshop" ? null : this.renderFilters()}
       <div class="flex flex-col gap-3" data-scenario-list>
         ${this.renderCards()} ${this.renderListFooter()}
       </div>`;
@@ -620,9 +689,7 @@ export class ScenarioBrowserModal extends BaseModal {
   private renderCards(): TemplateResult | null {
     const cards = this.shown();
     if (cards.length > 0) {
-      return html`<ul
-        class="grid gap-3 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]"
-      >
+      return html`<ul class=${ENTRY_GRID}>
         ${cards.map((c) => this.renderCard(c))}
       </ul>`;
     }
@@ -633,7 +700,9 @@ export class ScenarioBrowserModal extends BaseModal {
       return this.message(
         this.tab === "mine" && this.cards.length === 0
           ? "scenario_picker.mine_empty"
-          : "scenario_browser.empty",
+          : this.tab === "workshop"
+            ? "scenario_browser.workshop_empty"
+            : "scenario_browser.empty",
       );
     }
     return null;
@@ -679,121 +748,15 @@ export class ScenarioBrowserModal extends BaseModal {
     }`;
   }
 
-  private thumbnail(card: Card, size: string): TemplateResult {
-    const key = `${card.id}:${card.version}`;
-    if (this.brokenThumbs.has(key)) {
-      return html`<div
-        class="${size} rounded-md bg-white/5 border border-white/10 flex items-center justify-center text-white/30"
-        data-thumbnail-placeholder
-      >
-        <svg
-          class="w-8 h-8"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          aria-hidden="true"
-        >
-          <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14" />
-        </svg>
-      </div>`;
-    }
-    return html`<img
-      class="${size} rounded-md object-cover bg-black/30 border border-white/10"
-      src=${scenarioThumbnailUrl(card.id, card.version)}
-      alt=""
-      loading="lazy"
-      @error=${() => {
-        this.brokenThumbs = new Set(this.brokenThumbs).add(key);
-      }}
-    />`;
-  }
-
-  /** The card's facts that are known, as short labels. */
-  private facts(card: Card): string[] {
-    const facts: string[] = [];
-    if (card.mapWidth && card.mapHeight) {
-      facts.push(`${card.mapWidth}×${card.mapHeight}`);
-    }
-    if (typeof card.nations === "number") {
-      facts.push(
-        translateText("scenario_browser.nation_count", { count: card.nations }),
-      );
-    }
-    if (typeof card.players === "number") {
-      facts.push(
-        translateText("scenario_browser.player_count", { count: card.players }),
-      );
-    }
-    if (
-      typeof card.upvotes === "number" &&
-      typeof card.downvotes === "number"
-    ) {
-      const percent = ratingPercent(card.upvotes, card.downvotes);
-      facts.push(
-        percent === null
-          ? translateText("scenario_browser.not_rated")
-          : translateText("scenario_browser.rating", { percent }),
-      );
-    }
-    if (card.publishedAt) {
-      facts.push(
-        translateText("scenario_browser.published", {
-          date: new Date(card.publishedAt).toLocaleDateString(),
-        }),
-      );
-    }
-    return facts;
-  }
-
-  private badges(card: Card): TemplateResult[] {
-    return (card.kinds ?? [])
-      .filter((k) => k === "scenario" || k === "map")
-      .map(
-        (k) =>
-          html`<span
-            class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-              k === "map"
-                ? "bg-emerald-500/20 text-emerald-300"
-                : "bg-sky-500/20 text-sky-300"
-            }"
-            data-kind=${k}
-            >${translateText(`scenario_browser.badge_${k}`)}</span
-          >`,
-      );
-  }
-
-  private author(card: Card): TemplateResult | null {
-    // The player's own list doesn't name its author: it's them.
-    if (card.author === undefined) return null;
-    return html`<div class="text-xs text-white/60 truncate">
-      ${
-        card.author === null
-          ? translateText("scenario_browser.unknown_author")
-          : translateText("scenario_browser.by_author", { author: card.author })
-      }
-    </div>`;
-  }
-
   private renderCard(card: Card): TemplateResult {
     return html`<li>
       <button
         type="button"
-        class="w-full h-full flex flex-col gap-2 rounded-lg bg-white/5 border border-white/10 p-3 text-left transition-colors hover:bg-white/10"
+        class=${ENTRY_CARD}
         data-scenario-id=${card.id}
         @click=${() => this.openDetail(card)}
       >
-        ${this.thumbnail(card, "w-full aspect-[16/9]")}
-        <div class="flex items-center gap-2 min-w-0">
-          <div class="flex-1 font-semibold text-white truncate">
-            ${card.name}
-          </div>
-          ${this.badges(card)}
-        </div>
-        ${this.author(card)}
-        <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-white/50">
-          ${this.facts(card).map((f) => html`<span>${f}</span>`)}
-        </div>
+        ${entryCard(card)}
       </button>
     </li>`;
   }
@@ -802,15 +765,15 @@ export class ScenarioBrowserModal extends BaseModal {
     const { card, kind, info } = this.detail!;
     return html`<div class="flex flex-col gap-4" data-scenario-detail>
       <div class="flex flex-col lg:flex-row gap-4">
-        ${this.thumbnail(card, "w-full lg:w-96 aspect-[16/9] shrink-0")}
+        ${entryThumbnail(card, "w-full lg:w-96 aspect-[16/9] shrink-0")}
         <div class="flex flex-col gap-2 min-w-0">
           <div class="flex items-center gap-2">
             <h2 class="text-xl font-bold text-white break-words">
               ${card.name}
             </h2>
-            ${this.badges(card)}
+            ${entryBadges(card)}
           </div>
-          ${this.author(card)}
+          ${entryAuthor(card)}
           ${
             info?.remixedFrom
               ? html`<div
@@ -830,9 +793,7 @@ export class ScenarioBrowserModal extends BaseModal {
                   ${card.description}
                 </p>`
           }
-          <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-white/50">
-            ${this.facts(card).map((f) => html`<span>${f}</span>`)}
-          </div>
+          ${entryFactList(card)}
         </div>
       </div>
       ${
@@ -1053,11 +1014,30 @@ export class ScenarioBrowserModal extends BaseModal {
  * page it would close them), with one Select button that fires
  * `browser-pick` and closes. Its own tag, so the modal router's
  * #modal=scenarios still finds the page.
+ *
+ * It renders into a <div> of its own under <body>, like ConfirmDialog: the
+ * page it sits in is a stacking context below the site's nav and footer, so
+ * in there its full-screen overlay had both drawn over its first and last
+ * rows.
  */
 @customElement("scenario-browser-picker")
 export class ScenarioBrowserPicker extends ScenarioBrowserModal {
   protected routerName = undefined;
   protected picker = true;
+
+  createRenderRoot() {
+    return document.createElement("div");
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.body.append(this.renderRoot);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    (this.renderRoot as HTMLElement).remove();
+  }
 }
 
 declare global {

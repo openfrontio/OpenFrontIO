@@ -30,6 +30,7 @@ vi.mock("../../../src/client/UserMeBroadcast", () => ({
   lastUserMeResponse: () => userMe.last,
 }));
 
+import { markFeatureSeen } from "../../../src/client/NewFeatures";
 import type { PlayScenarioRequest } from "../../../src/client/scenario/BrowserPick";
 import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocument";
 import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
@@ -100,7 +101,8 @@ async function browser(): Promise<ScenarioBrowserModal> {
 }
 
 async function click(el: ScenarioBrowserModal, selector: string) {
-  const target = el.querySelector<HTMLElement>(selector);
+  // The picker renders outside its own element.
+  const target = el.renderRoot.querySelector<HTMLElement>(selector);
   expect(target, selector).not.toBeNull();
   target!.click();
   await settle(el);
@@ -340,6 +342,45 @@ describe("<scenario-browser-modal>", () => {
 
     expect(api.listMyScenarios).toHaveBeenCalledTimes(2);
     expect(ids(el)).toEqual([published(2).id]);
+  });
+
+  describe("editor button", () => {
+    afterEach(() => localStorage.removeItem("scenario-editor-seen"));
+
+    const button = (el: Element) =>
+      el.querySelector<HTMLElement>("[data-open-editor]");
+
+    it("opens the editor, marked New until it has been opened", async () => {
+      const el = await browser();
+      expect(button(el)!.querySelector("[data-new-badge]")).not.toBeNull();
+      await click(el, "[data-open-editor]");
+      expect(location.hash).toBe("#modal=scenario-editor");
+
+      // The editor marks itself seen when it opens.
+      markFeatureSeen("scenario-editor");
+      await el.updateComplete;
+      expect(button(el)).not.toBeNull();
+      expect(button(el)!.querySelector("[data-new-badge]")).toBeNull();
+    });
+
+    it("isn't offered on the web, without the DLC, or in the picker", async () => {
+      userMe.last = notEntitled;
+      expect(button(await browser())).toBeNull();
+
+      userMe.last = entitled;
+      const picker = document.createElement("scenario-browser-picker");
+      document.body.replaceChildren(picker);
+      await picker.updateComplete;
+      picker.open();
+      await settle(picker);
+      expect(
+        picker.renderRoot.querySelector("[data-scenario-list]"),
+      ).not.toBeNull();
+      expect(picker.renderRoot.querySelector("[data-open-editor]")).toBeNull();
+
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      expect(button(await browser())).toBeNull();
+    });
   });
 
   describe("detail", () => {
@@ -914,6 +955,155 @@ describe("<scenario-browser-modal>", () => {
       expect(ids(el)).toHaveLength(2);
     });
   });
+
+  describe("Workshop", () => {
+    const workshop = {
+      publish: vi.fn(),
+      subscribedScenarios: vi.fn(),
+      open: vi.fn(),
+    };
+    // The tab row is in <o-modal>'s shadow root.
+    const tabs = (el: ScenarioBrowserModal) =>
+      [
+        ...(el
+          .querySelector("o-modal")
+          ?.shadowRoot?.querySelectorAll('[role="tab"]') ?? []),
+      ].map((t) => t.textContent?.trim());
+
+    beforeEach(() => {
+      workshop.subscribedScenarios.mockResolvedValue([
+        { itemId: "11", scenarioId: published(1).id },
+        { itemId: "12", scenarioId: published(2).id },
+        { itemId: "13", scenarioId: published(1).id },
+        { itemId: "14", scenarioId: published(3).id },
+      ]);
+      // 1 is a scenario, 2 a map; 3 is gone from the API.
+      api.getPublishedScenario.mockImplementation(async (id: string) =>
+        id === published(1).id
+          ? detailOf(1)
+          : id === published(2).id
+            ? detailOf(2, {}, { kinds: ["map"] })
+            : "not_found",
+      );
+      (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+        steam: {},
+        workshop,
+      };
+    });
+
+    async function workshopTab(): Promise<ScenarioBrowserModal> {
+      const el = await browser();
+      el.setActiveTab("workshop");
+      await settle(el);
+      return el;
+    }
+
+    it("isn't offered without the desktop shell's Workshop bridge", async () => {
+      (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+        steam: {},
+      };
+      const el = await browser();
+      expect(tabs(el)).toEqual([
+        "scenario_browser.tab_scenarios",
+        "scenario_browser.tab_maps",
+        "scenario_browser.tab_mine",
+      ]);
+      el.setActiveTab("workshop");
+      await settle(el);
+      expect(workshop.subscribedScenarios).not.toHaveBeenCalled();
+      expect(ids(el)).toEqual([published(1).id, published(2).id]);
+    });
+
+    it("lists subscribed scenarios and maps once each, without filters", async () => {
+      const el = await workshopTab();
+
+      expect(tabs(el)).toContain("scenario_browser.tab_workshop");
+      expect(ids(el)).toEqual([published(1).id, published(2).id]);
+      // Both kinds from one ask of the shell, and one lookup per item.
+      expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(1);
+      expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
+      const [scenario, map] = el.querySelectorAll("[data-scenario-id]");
+      expect(scenario.textContent).toContain("Scenario 1");
+      expect(scenario.querySelector('[data-kind="scenario"]')).not.toBeNull();
+      expect(map.querySelector('[data-kind="map"]')).not.toBeNull();
+      expect(el.querySelector("[data-filters]")).toBeNull();
+      expect(el.querySelector("[data-load-more]")).toBeNull();
+    });
+
+    it("opens one in the detail to play, host, vote on and report", async () => {
+      const requests: PlayScenarioRequest[] = [];
+      const listener = (e: Event) =>
+        requests.push((e as CustomEvent<PlayScenarioRequest>).detail);
+      document.addEventListener("play-scenario", listener);
+      const el = await workshopTab();
+      el.querySelector<HTMLElement>(
+        `[data-scenario-id="${published(2).id}"]`,
+      )!.click();
+      await settle(el);
+      await click(el, "[data-play-solo]");
+      await click(el, "[data-host]");
+      document.removeEventListener("play-scenario", listener);
+
+      const pick = {
+        kind: "map",
+        entry: {
+          id: published(2).id,
+          name: "Scenario 2",
+          description: "About 2",
+          version: 2,
+        },
+      };
+      expect(requests).toEqual([
+        { mode: "solo", pick },
+        { mode: "host", pick },
+      ]);
+      expect(api.getMyScenarioVote).toHaveBeenCalledWith(published(2).id);
+      expect(el.querySelector("[data-votes]")).not.toBeNull();
+      expect(el.querySelector("[data-report]")).not.toBeNull();
+    });
+
+    it("loads the list again every time the tab is entered", async () => {
+      workshop.subscribedScenarios.mockResolvedValue([]);
+      const el = await workshopTab();
+      expect(ids(el)).toEqual([]);
+      expect(el.textContent).toContain("scenario_browser.workshop_empty");
+
+      // Subscribed to one in the Steam overlay meanwhile.
+      workshop.subscribedScenarios.mockResolvedValue([
+        { itemId: "11", scenarioId: published(1).id },
+      ]);
+      el.setActiveTab("scenarios");
+      await settle(el);
+      el.setActiveTab("workshop");
+      await settle(el);
+
+      expect(ids(el)).toEqual([published(1).id]);
+      expect(el.textContent).not.toContain("scenario_browser.workshop_empty");
+    });
+
+    it("offers a Retry when the list fails to load", async () => {
+      workshop.subscribedScenarios.mockRejectedValue(new Error("shell"));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const el = await workshopTab();
+
+      expect(ids(el)).toEqual([]);
+      expect(el.querySelector("[data-scenario-error]")?.textContent).toContain(
+        "scenario_picker.error.request_failed",
+      );
+      expect(el.textContent).not.toContain("scenario_browser.workshop_empty");
+      expect(el.querySelector("[data-load-more]")?.textContent).toContain(
+        "scenario_picker.retry",
+      );
+
+      workshop.subscribedScenarios.mockResolvedValue([
+        { itemId: "11", scenarioId: published(1).id },
+      ]);
+      await click(el, "[data-load-more]");
+
+      expect(ids(el)).toEqual([published(1).id]);
+      expect(el.querySelector("[data-scenario-error]")).toBeNull();
+    });
+  });
 });
 
 describe("<scenario-browser-picker>", () => {
@@ -946,9 +1136,9 @@ describe("<scenario-browser-picker>", () => {
     });
     expect(location.hash).toBe("");
     await click(el, "[data-scenario-id]");
-    expect(el.querySelector("[data-play-solo]")).toBeNull();
-    expect(el.querySelector("[data-host]")).toBeNull();
-    expect(el.querySelector("[data-remix]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-play-solo]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-host]")).toBeNull();
+    expect(el.renderRoot.querySelector("[data-remix]")).toBeNull();
     await click(el, "[data-select]");
 
     expect(picks).toEqual([
@@ -964,5 +1154,28 @@ describe("<scenario-browser-picker>", () => {
     ]);
     expect(el.isOpen()).toBe(false);
     expect(location.hash).toBe("");
+  });
+
+  // Inside the page, its overlay sat under the site's nav and footer: the
+  // page is a stacking context below both.
+  it("renders outside the page that opened it, straight under <body>", async () => {
+    const page = document.createElement("div");
+    page.className = "page-content relative z-50";
+    const el = document.createElement("scenario-browser-picker");
+    page.append(el);
+    document.body.replaceChildren(page);
+    await el.updateComplete;
+    el.open({ tab: "maps" });
+    await settle(el);
+
+    const list = document.querySelector("[data-scenario-list]")!;
+    expect(page.contains(list)).toBe(false);
+    expect(list.closest("body > *")).toBe(el.renderRoot);
+
+    // It leaves with the page, and comes back with it.
+    page.remove();
+    expect(document.querySelector("[data-scenario-list]")).toBeNull();
+    document.body.append(page);
+    expect(document.querySelectorAll("[data-scenario-list]")).toHaveLength(1);
   });
 });

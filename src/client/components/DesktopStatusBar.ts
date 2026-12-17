@@ -212,6 +212,34 @@ export class DesktopStatusBar extends LitElement {
   private readonly barRef: Ref<HTMLElement> = createRef();
   private wiggleTimer: number | undefined;
 
+  // Publishes the bar's height as --status-bar-height on <html>, for an open
+  // page to keep clear (the content area in index.html): it fills the screen on
+  // short windows, and the fixed bar would cover its last rows and buttons.
+  private sizedBar: HTMLElement | undefined;
+  private readonly barSize =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(() => this.publishHeight());
+
+  private publishHeight(): void {
+    const px = this.sizedBar?.offsetHeight ?? 0;
+    const { style } = document.documentElement;
+    if (px > 0) style.setProperty("--status-bar-height", `${px}px`);
+    else style.removeProperty("--status-bar-height");
+  }
+
+  private trackBar(bar: HTMLElement | undefined): void {
+    if (bar === this.sizedBar) return;
+    this.sizedBar = bar;
+    this.barSize?.disconnect();
+    if (bar !== undefined) this.barSize?.observe(bar);
+    this.publishHeight();
+  }
+
+  protected updated(): void {
+    this.trackBar(this.barRef.value);
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     const bridge = desktopUpdate();
@@ -255,6 +283,7 @@ export class DesktopStatusBar extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.trackBar(undefined);
     this.unsubscribe?.();
     this.unsubscribe = null;
     document.removeEventListener("desktop-session-state", this.onSessionState);

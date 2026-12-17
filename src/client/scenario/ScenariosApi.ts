@@ -191,6 +191,15 @@ async function authedFetch(path: string, init?: RequestInit) {
   });
 }
 
+// The text the API's last SCENARIO_TEXT_NOT_ALLOWED refused, when it said:
+// of a scenario's many nation names, the one to change.
+let refused: string | null = null;
+
+/** What the text refusal just returned refused, if the API said. */
+export function refusedText(): string | null {
+  return refused;
+}
+
 /** A 409 means the scenario cap on create, a publish race on publish. */
 async function errorFor(
   res: Response,
@@ -200,6 +209,7 @@ async function errorFor(
     reason?: unknown;
     code?: unknown;
     field?: unknown;
+    text?: unknown;
   } | null;
   console.warn(`scenarios API: ${res.status}`, body?.reason);
   if (res.status === 401) return "unauthorized";
@@ -214,6 +224,7 @@ async function errorFor(
   }
   if (res.status === 409) return conflict;
   if (res.status === 400 && body?.code === "SCENARIO_TEXT_NOT_ALLOWED") {
+    refused = typeof body.text === "string" ? body.text : null;
     switch (body.field) {
       case "name":
         return "name_not_allowed";
@@ -547,6 +558,7 @@ export async function createScenarioDraft(
 export async function renameScenarioDraft(
   scenario: MyScenario,
   name: string,
+  save: typeof saveScenarioDocument = saveScenarioDocument,
 ): Promise<OwnScenario | ScenarioApiError> {
   const loaded = await loadScenarioDocument(scenario.id);
   if (typeof loaded === "string") return loaded;
@@ -558,7 +570,7 @@ export async function renameScenarioDraft(
       meta: { ...blank.meta, description: scenario.description },
     };
     const doc = { ...base, meta: { ...base.meta, name } };
-    const saved = await saveScenarioDocument(scenario.id, doc);
+    const saved = await save(scenario.id, doc);
     // The editor opens it with that document, unless it took it meanwhile:
     // under the new name too.
     if (
@@ -570,7 +582,7 @@ export async function renameScenarioDraft(
     }
     return saved;
   }
-  return saveScenarioDocument(scenario.id, {
+  return save(scenario.id, {
     ...loaded,
     meta: { ...loaded.meta, name },
   });
