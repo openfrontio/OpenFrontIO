@@ -4,6 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { modalHeader } from "../components/ui/ModalHeader";
+import { desktopWorkshop } from "../DesktopShell";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
@@ -23,6 +24,7 @@ import {
   latestVersion,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
+  subscribedWorkshopItemsByKind,
   versionKind,
 } from "./ScenarioPicker";
 import {
@@ -51,7 +53,7 @@ const PAGE_SIZE = 24;
 /** How long typing pauses before the search runs. */
 const SEARCH_DELAY_MS = 300;
 
-type Tab = "scenarios" | "maps" | "mine";
+type Tab = "scenarios" | "maps" | "mine" | "workshop";
 
 /** A published entry, from the shared list or the player's own. */
 interface Card {
@@ -100,8 +102,9 @@ type ReportState =
   | "failed";
 
 /**
- * Everyone's published scenarios and maps, and the player's own: search,
- * filter and sort them, then open one to play it solo or host it. Playing
+ * Everyone's published scenarios and maps, the player's own, and in the
+ * Steam app the ones they subscribe to on the Workshop: search, filter and
+ * sort them, then open one to play it solo or host it. Playing
  * needs the scenario editor entitlement (the DLC); without it the detail
  * offers the DLC. Joining a friend's lobby on one stays free. Play solo and
  * Host fire PLAY_SCENARIO_EVENT, and the homepage opens that modal with the
@@ -115,6 +118,8 @@ export class ScenarioBrowserModal extends BaseModal {
   protected picker = false;
   // Clears the editor button's "New" once the editor is opened elsewhere.
   protected featureSeenController = new FeatureSeenController(this);
+  // The Steam shell's Workshop bridge; null hides the Workshop tab.
+  private readonly workshop = desktopWorkshop();
 
   @state() private search = "";
   @state() private size: Size = "";
@@ -194,6 +199,14 @@ export class ScenarioBrowserModal extends BaseModal {
         },
         { key: "maps", label: translateText("scenario_browser.tab_maps") },
         { key: "mine", label: translateText("scenario_browser.tab_mine") },
+        ...(this.workshop === null
+          ? []
+          : [
+              {
+                key: "workshop",
+                label: translateText("scenario_browser.tab_workshop"),
+              },
+            ]),
       ],
     };
   }
@@ -226,7 +239,11 @@ export class ScenarioBrowserModal extends BaseModal {
     this.generation++;
     this.cards = [];
     this.nextPage = 1;
-    void (this.tab === "mine" ? this.loadMine() : this.loadPage());
+    void (this.tab === "mine"
+      ? this.loadMine()
+      : this.tab === "workshop"
+        ? this.loadWorkshop()
+        : this.loadPage());
   }
 
   private query(): ScenarioListQuery {
@@ -281,6 +298,33 @@ export class ScenarioBrowserModal extends BaseModal {
     this.listState = "done";
   }
 
+  /**
+   * The scenarios and maps the player subscribes to on the Workshop. Loaded
+   * on every entry to the tab: subscriptions change in the Steam overlay.
+   */
+  private async loadWorkshop(): Promise<void> {
+    const generation = this.generation;
+    this.listState = "loading";
+    // The tab is only offered with the bridge.
+    const workshop = this.workshop!;
+    const byKind = await subscribedWorkshopItemsByKind(workshop);
+    if (generation !== this.generation) return;
+    const lists = (["scenario", "map"] as const).map((kind) => {
+      const list = byKind[kind];
+      return list === "request_failed"
+        ? list
+        : list.map((e): Card => ({ ...e, kinds: [kind] }));
+    });
+    const found = lists.flatMap((l) => (l === "request_failed" ? [] : l));
+    // As each list does: a Retry rather than "subscribes to nothing".
+    if (found.length === 0 && lists.includes("request_failed")) {
+      this.listState = "request_failed";
+      return;
+    }
+    this.cards = [...new Map(found.map((c) => [c.id, c])).values()];
+    this.listState = "done";
+  }
+
   /** The cards to show: the player's own are searched here, by name. */
   private shown(): Card[] {
     const search = this.search.trim().toLowerCase();
@@ -318,7 +362,12 @@ export class ScenarioBrowserModal extends BaseModal {
     this.detail = {
       card,
       // The list of one's own doesn't say what the latest version plays as.
-      kind: mine ? "loading" : this.tab === "maps" ? "map" : "scenario",
+      kind: mine
+        ? "loading"
+        : this.tab === "maps" ||
+            (this.tab === "workshop" && card.kinds?.includes("map"))
+          ? "map"
+          : "scenario",
       info: null,
     };
     // One's own can't be voted on.
@@ -555,7 +604,8 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   private renderBrowse(): TemplateResult {
-    return html`${this.renderFilters()}
+    // The Workshop list is short and its own: nothing to search or filter.
+    return html`${this.tab === "workshop" ? null : this.renderFilters()}
       <div class="flex flex-col gap-3" data-scenario-list>
         ${this.renderCards()} ${this.renderListFooter()}
       </div>`;
@@ -660,7 +710,9 @@ export class ScenarioBrowserModal extends BaseModal {
       return this.message(
         this.tab === "mine" && this.cards.length === 0
           ? "scenario_picker.mine_empty"
-          : "scenario_browser.empty",
+          : this.tab === "workshop"
+            ? "scenario_browser.workshop_empty"
+            : "scenario_browser.empty",
       );
     }
     return null;

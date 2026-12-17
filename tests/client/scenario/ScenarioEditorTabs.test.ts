@@ -6,7 +6,7 @@
  * setting the state a session would.
  */
 
-import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import { Structures, UnitType } from "@openfront/engine-api/game/GameTypes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock(
@@ -239,17 +239,22 @@ describe("the scenario editor's tabs", () => {
       el.querySelector('[data-tab="terrain"]')!.getAttribute("aria-selected"),
     ).toBe("true");
     expect(tools(el)).toEqual([
-      "scenario_editor.tool_brush",
+      "scenario_editor.tool_paint",
       "scenario_editor.tool_select",
       "scenario_editor.tool_nations",
     ]);
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
+    // The picked one's highlight, and the key it shows.
+    const paint = button(el, "scenario_editor.tool_paint")!;
+    expect(paint.className).toContain("aria-pressed:bg-malibu-blue");
+    expect(paint.dataset.key).toBe("B");
     expect(button(el, "scenario_editor.settings")).toBeUndefined();
     // The territory brush's eraser is a scenario thing.
     expect(button(el, "scenario_editor.nobody")).toBeUndefined();
     // The map's size is the Terrain tab's settings.
     expect(button(el, "scenario_editor.resize")).toBeUndefined();
-    await click(el, button(el, "scenario_editor.map_size"));
+    expect(text(el)).toContain("scenario_editor.map_size");
+    await click(el, button(el, "scenario_editor.change_size"));
     expect(button(el, "scenario_editor.resize")).toBeDefined();
     await tab(el, "scenario");
     expect(button(el, "scenario_editor.resize")).toBeUndefined();
@@ -264,17 +269,17 @@ describe("the scenario editor's tabs", () => {
     expect(button(el, "scenario_editor.water")).toBeDefined();
     await key("m");
     expect(pressed(el)).toBe("scenario_editor.tool_select");
-    expect(text(el)).toContain("scenario_editor.select_hint");
+    expect(text(el)).toContain("scenario_editor.hint_select");
     await key("N");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
     // Units is the Scenario tab's.
     await key("u");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
     await key("b");
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
 
-    await click(el, button(el, "scenario_editor.tool_brush"));
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    await click(el, button(el, "scenario_editor.tool_paint"));
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
     expect(button(el, "scenario_editor.water")).toBeUndefined();
     await key("b");
     expect(button(el, "scenario_editor.water")).toBeDefined();
@@ -292,12 +297,87 @@ describe("the scenario editor's tabs", () => {
       "scenario_editor.tool_nations",
       "scenario_editor.tool_units",
     ]);
-    expect(button(el, "scenario_editor.map_size")).toBeUndefined();
+    expect(text(el)).not.toContain("scenario_editor.map_size");
     expect(button(el, "scenario_editor.settings")).toBeDefined();
     expect(button(el, "scenario_editor.nobody")).toBeDefined();
     // Play and Publish are on both.
-    expect(button(el, "scenario_editor.play")).toBeDefined();
+    expect(button(el, "scenario_editor.test_play")).toBeDefined();
     expect(button(el, "scenario_editor.publish")).toBeDefined();
+  });
+
+  it("shows the size inputs at the foot of the panel until cancelled", async () => {
+    const el = await open();
+    const panel = el.querySelector<HTMLElement>("#scenario-editor-panel")!;
+    const inputs = () => panel.querySelectorAll('input[type="number"]').length;
+    expect(inputs()).toBe(0);
+    await click(el, button(el, "scenario_editor.change_size"));
+    expect(inputs()).toBe(2);
+    const width = () =>
+      panel.querySelector<HTMLInputElement>('input[type="number"]')!;
+    width().value = "400";
+    width().dispatchEvent(new Event("input"));
+    await click(el, button(el, "common.cancel"));
+    expect(inputs()).toBe(0);
+    // What was typed goes too.
+    await click(el, button(el, "scenario_editor.change_size"));
+    expect(width().value).toBe("100");
+  });
+
+  it("undoes and redoes from the top bar", async () => {
+    const el = await open();
+    const { doc } = el as unknown as Session;
+    const undo = () => button(el, "scenario_editor.undo")!;
+    const redo = () => button(el, "scenario_editor.redo")!;
+    expect(el.querySelector("#scenario-editor-panel")!.contains(undo())).toBe(
+      false,
+    );
+    expect(redo().disabled).toBe(true);
+    await click(el, undo());
+    expect(doc!.nations).toHaveLength(0);
+    expect(undo().disabled).toBe(true);
+    await click(el, redo());
+    expect(doc!.nations).toHaveLength(3);
+  });
+
+  it("shows elevation for land only, and the brush's size unless filling", async () => {
+    const el = await open();
+    const sliders = () => el.querySelectorAll('input[type="range"]').length;
+    expect(sliders()).toBe(2);
+    await click(el, button(el, "scenario_editor.water"));
+    expect(button(el, "scenario_editor.water")!.ariaPressed).toBe("true");
+    expect(sliders()).toBe(1);
+    await click(el, button(el, "scenario_editor.paint_fill"));
+    expect(sliders()).toBe(0);
+  });
+
+  it("says what a click or drag does with the picked tool", async () => {
+    const el = await open();
+    const hint = () =>
+      el.querySelector("#scenario-editor-hint")!.textContent!.trim();
+    expect(hint()).toBe("scenario_editor.hint_brush_terrain");
+    await click(el, button(el, "scenario_editor.paint_fill"));
+    expect(hint()).toBe("scenario_editor.hint_fill_terrain");
+    await click(el, button(el, "scenario_editor.tool_nations"));
+    expect(hint()).toBe("scenario_editor.hint_spawns");
+    await click(el, button(el, "Alpha"));
+    await click(el, button(el, "scenario_editor.spawn_set"));
+    expect(hint()).toBe("scenario_editor.spawn_set_hint");
+    await tab(el, "scenario");
+    expect(hint()).toBe("scenario_editor.hint_fill_clear");
+    await click(el, button(el, "North"));
+    expect(hint()).toBe("scenario_editor.hint_fill_territory");
+    await click(el, button(el, "scenario_editor.tool_units"));
+    expect(hint()).toBe("scenario_editor.structure_hint");
+    const { editor, doc } = el as unknown as Session;
+    editor!.apply({
+      type: "set_config",
+      config: {
+        ...doc!.config,
+        disabledUnits: [...Structures.types, UnitType.Warship],
+      },
+    });
+    await click(el, button(el, "scenario_editor.tool_units"));
+    expect(hint()).toBe("scenario_editor.units_all_disabled");
   });
 
   it("closes the settings with their close button", async () => {
@@ -533,9 +613,14 @@ describe("the scenario editor's tabs", () => {
       editor.onPointerMove(pointer(x1, y1));
       editor.onPointerUp(pointer(x1, y1));
       editor.placeSelection(canvas);
+      // Its size, in the player's language.
+      expect(
+        el.querySelector<HTMLElement>("#scenario-editor-selection")!.dataset
+          .size,
+      ).toBe("scenario_editor.stock_size");
     };
     await click(el, button(el, "scenario_editor.tool_select"));
-    expect(text(el)).toContain("scenario_editor.select_hint");
+    expect(text(el)).toContain("scenario_editor.hint_select");
 
     // South's land at (60..69, 10..19).
     drag(69.5, 19.5, 60.5, 10.5);
@@ -612,7 +697,7 @@ describe("the scenario editor's tabs", () => {
     expect(on("scenario_editor.select_oval")).toBe(true);
     expect(on("scenario_editor.select_rectangle")).toBe(false);
     expect(on("scenario_editor.select_move")).toBe(true);
-    expect(text(el)).toContain("scenario_editor.select_hint_move");
+    expect(text(el)).toContain("scenario_editor.select_note_move");
 
     // South's land at (60..69, 10..19), outlined as an oval.
     drag(60.5, 10.5, 69.5, 19.5);
@@ -669,7 +754,7 @@ describe("the scenario editor's tabs", () => {
     await click(el, button(el, "scenario_editor.select_circle"));
     editor.placeSelection(canvas);
     expect(box().display).toBe("none");
-    expect(text(el)).toContain("scenario_editor.select_hint_turn");
+    expect(text(el)).toContain("scenario_editor.select_note_turn");
 
     // From its centre (65, 47) to 9 tiles away. Land is rows 0..49, so its
     // top is land and its bottom water.
@@ -856,13 +941,13 @@ describe("the scenario editor's tabs", () => {
 
   it("drops a tool the new tab doesn't have to its first, and keeps Nations", async () => {
     const el = await open();
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
     await tab(el, "scenario");
     expect(pressed(el)).toBe("scenario_editor.tool_nations");
 
     await click(el, button(el, "scenario_editor.tool_units"));
     await tab(el, "terrain");
-    expect(pressed(el)).toBe("scenario_editor.tool_brush");
+    expect(pressed(el)).toBe("scenario_editor.tool_paint");
 
     expect(toolOnTab("spawn", "terrain")).toBe("spawn");
     expect(toolOnTab("spawn", "scenario")).toBe("territory");
@@ -965,7 +1050,7 @@ describe("the scenario editor's tabs", () => {
     const joined = vi.fn((e: Event) => e.preventDefault());
     el.addEventListener("join-lobby", joined);
 
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     await vi.waitFor(() => expect(joined).toHaveBeenCalledOnce());
     expect(vi.mocked(exportScenario).mock.calls[0][0]).toBe(editor.doc);
     expect(vi.mocked(exportScenario).mock.calls[0][2]).toMatchObject({
@@ -983,7 +1068,7 @@ describe("the scenario editor's tabs", () => {
 
     // A map needs a name a map can have.
     editor.doc!.meta.name = "No/slashes";
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     expect(showInGameAlert).toHaveBeenCalledWith(
       "scenario_editor.play_map_name_invalid",
     );
@@ -993,7 +1078,7 @@ describe("the scenario editor's tabs", () => {
     editor.doc!.meta.name = "Tabs";
     const terrain = editor.doc!.terrain.slice();
     editor.doc!.terrain.fill(WATER);
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     expect(showInGameAlert).toHaveBeenCalledWith(
       "scenario_editor.play_map_no_land",
     );
@@ -1011,7 +1096,7 @@ describe("the scenario editor's tabs", () => {
         },
       },
     };
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     expect(showInGameAlert).toHaveBeenLastCalledWith(
       "scenario_editor.play_map_no_land",
     );
@@ -1020,7 +1105,7 @@ describe("the scenario editor's tabs", () => {
 
     // The Scenario tab's Play is as before: a nation to play first.
     await tab(el, "scenario");
-    await click(el, button(el, "scenario_editor.play"));
+    await click(el, button(el, "scenario_editor.test_play"));
     await click(el, button(el, "South"));
     await vi.waitFor(() => expect(joined).toHaveBeenCalledTimes(2));
     expect(vi.mocked(exportScenario).mock.calls[1][2]).toMatchObject({
@@ -1071,6 +1156,88 @@ describe("the scenario editor's tabs", () => {
     });
     await editor.publish();
     expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
+  });
+
+  it("publishes no scenario without a playable nation, and a map alone", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & {
+      publishScenario: boolean;
+      publishMap: boolean;
+      publish(): Promise<void>;
+    };
+    editor.session = {
+      abort: new AbortController(),
+      worker: { editorCommand: vi.fn(), cleanup() {} },
+      view: null,
+      canvas: null,
+      rafId: null,
+      passes: null,
+    };
+    editor.draftId = "DRAFT001";
+    editor.saver = { flush: async () => null };
+    for (const id of ["NORTH001", "SOUTH001", "NOWHERE1"]) {
+      editor.editor!.apply({ type: "set_nation", id, playable: false });
+    }
+    vi.mocked(showInGameAlert).mockClear();
+    const exports = vi.mocked(exportScenario).mock.calls.length;
+
+    editor.publishScenario = true;
+    editor.publishMap = false;
+    await editor.publish();
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "scenario_editor.publish_no_playable",
+    );
+    expect(exportScenario).toHaveBeenCalledTimes(exports);
+
+    // A map alone has no nations to play: it goes on to the export.
+    vi.mocked(showInGameAlert).mockClear();
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", latestVersion: null },
+    ] as never);
+    editor.publishScenario = false;
+    editor.publishMap = true;
+    await editor.publish();
+    expect(showInGameAlert).not.toHaveBeenCalledWith(
+      "scenario_editor.publish_no_playable",
+    );
+    expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
+
+    // Both, with the two lists alike (none), is still a scenario.
+    vi.mocked(showInGameAlert).mockClear();
+    for (const id of ["NORTH001", "SOUTH001", "NOWHERE1"]) {
+      editor.editor!.apply({ type: "remove_nation", id });
+    }
+    for (const id of ["ALPHA001", "BETA0001"]) {
+      editor.editor!.apply({ type: "remove_map_nation", id });
+    }
+    editor.publishScenario = true;
+    editor.publishMap = true;
+    await editor.publish();
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "scenario_editor.publish_no_playable",
+    );
+    expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
+
+    // One playable nation lets the scenario through.
+    editor.editor!.apply({
+      type: "add_nation",
+      nation: {
+        id: "NORTH001",
+        name: "North",
+        flag: null,
+        troops: 1000,
+        gold: 0,
+        playable: true,
+        team: null,
+      },
+    });
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", latestVersion: null },
+    ] as never);
+    editor.publishScenario = true;
+    editor.publishMap = false;
+    await editor.publish();
+    expect(exportScenario).toHaveBeenCalledTimes(exports + 2);
   });
 
   it("stores the published version's document, as exported, for remixing", async () => {
