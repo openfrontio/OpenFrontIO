@@ -1215,6 +1215,10 @@ export class JoinLobbyModal extends BaseModal {
 
   private updateFromLobby(lobby: GameInfo | PublicGameInfo) {
     this.players = "clients" in lobby ? (lobby.clients ?? []) : [];
+    const inviteModal = document.querySelector<
+      HTMLElement & { refreshForLobby?: (id: string) => void }
+    >("invite-lobby-modal");
+    inviteModal?.refreshForLobby?.(this.currentLobbyId);
     if ("serverTime" in lobby && typeof lobby.serverTime === "number") {
       this.serverTimeOffset = calculateServerTimeOffset(lobby.serverTime);
     }

@@ -251,6 +251,8 @@ export type FetchLobbyInviteDetailsResult =
   | { status: "gone" }
   | { status: "error" };
 
+const LOBBY_DETAILS_TIMEOUT_MS = 5_000;
+
 /**
  * Fetches live lobby metadata (mode, map, player count) from the lobby's own game server
  * via `GET /api/game/:gameID` using `ClientEnv.gameHttpBase` + `ClientEnv.gameWorkerPath`.
@@ -260,13 +262,26 @@ export async function fetchLobbyInviteDetails(
   gameID: string,
   signal?: AbortSignal,
 ): Promise<FetchLobbyInviteDetailsResult> {
+  if (signal?.aborted) {
+    return { status: "error" };
+  }
+  const timeoutController = new AbortController();
+  const onCallerAbort = () => timeoutController.abort();
+  signal?.addEventListener("abort", onCallerAbort, { once: true });
+  const timer = setTimeout(
+    () => timeoutController.abort(),
+    LOBBY_DETAILS_TIMEOUT_MS,
+  );
   try {
     await ensureServerList().catch(() => {});
+    if (ClientEnv.gameLetterUnknown(gameID)) {
+      return { status: "error" };
+    }
     const workerPath = ClientEnv.gameWorkerPath(gameID);
     const prefix = workerPath ? `/${workerPath}` : "";
     const url = `${ClientEnv.gameHttpBase(gameID)}${prefix}/api/game/${encodeURIComponent(gameID)}`;
     const res = await fetch(url, {
-      signal,
+      signal: timeoutController.signal,
       headers: { Accept: "application/json" },
     });
     if (res.status === 404) {
@@ -323,5 +338,8 @@ export async function fetchLobbyInviteDetails(
   } catch (err) {
     console.warn("fetchLobbyInviteDetails failed:", err);
     return { status: "error" };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onCallerAbort);
   }
 }

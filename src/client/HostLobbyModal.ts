@@ -363,6 +363,10 @@ export class HostLobbyModal extends BaseModal {
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
       this.clients = lobby.clients;
+      const inviteModal = document.querySelector<
+        HTMLElement & { refreshForLobby?: (id: string) => void }
+      >("invite-lobby-modal");
+      inviteModal?.refreshForLobby?.(this.lobbyId);
     }
     this.myFriends = event.myFriends ?? [];
     const wasOverflowBlocked = this.clanOverflowBlocked;

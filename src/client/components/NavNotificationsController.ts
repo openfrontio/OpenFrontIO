@@ -200,20 +200,24 @@ class NavNotificationsStore {
     this.applyBoosters(response);
     const generation = ++this.authGeneration;
     this.stopFriendRequestPolling();
-    this.stopSocialInbox();
     this.friendRequestsEnabled = false;
     this.setFriendRequests([]);
-    this.setLobbyInvites([]);
-    this.dismissedInviteCreatedAt.clear();
-    this.lobbyDetailsCache.clear();
-    this.lobbyDetailsLastAttemptAt.clear();
-    this.lobbyDetailsInFlight.clear();
 
-    if (response !== false && response.player?.publicId) {
-      this.currentPublicId = response.player.publicId;
-      this.startSocialInbox();
-    } else {
-      this.currentPublicId = null;
+    const nextPublicId =
+      response !== false && response.player?.publicId
+        ? response.player.publicId
+        : null;
+    if (nextPublicId !== this.currentPublicId) {
+      this.stopSocialInbox();
+      this.setLobbyInvites([]);
+      this.dismissedInviteCreatedAt.clear();
+      this.lobbyDetailsCache.clear();
+      this.lobbyDetailsLastAttemptAt.clear();
+      this.lobbyDetailsInFlight.clear();
+      this.currentPublicId = nextPublicId;
+      if (nextPublicId !== null) {
+        this.startSocialInbox();
+      }
     }
 
     if (responseHasLinkedIdentity(response)) {
@@ -569,7 +573,15 @@ class NavNotificationsStore {
     if (!this.friendRequestPollingPaused) return;
     this.friendRequestPollingPaused = false;
     if (this.friendRequestsEnabled) this.beginFriendRequestPolling();
-    if (this.currentPublicId) this.startSocialInbox();
+    if (this.currentPublicId) {
+      this.startSocialInbox();
+      if (this._lobbyInvites.length > 0) {
+        this.pruneLobbyInvitesTick();
+        if (this._lobbyInvites.length > 0) {
+          this.ensureLobbyInviteTicker();
+        }
+      }
+    }
   };
 
   private handleVisibilityChange = (): void => {

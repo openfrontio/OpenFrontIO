@@ -187,6 +187,7 @@ describe("LobbyInviteApi (/social v1)", () => {
   });
 
   it("fetchLobbyInviteDetails extracts mode/map/players and flags 404 or started lobbies as gone", async () => {
+    vi.spyOn(ClientEnv, "gameLetterUnknown").mockReturnValue(false);
     vi.spyOn(ClientEnv, "gameHttpBase").mockReturnValue(
       "https://s1.openfront.io",
     );
@@ -250,6 +251,7 @@ describe("LobbyInviteApi (/social v1)", () => {
   });
 
   it("treats started private lobbies as gone even without startsAt", async () => {
+    vi.spyOn(ClientEnv, "gameLetterUnknown").mockReturnValue(false);
     vi.spyOn(ClientEnv, "gameHttpBase").mockReturnValue(
       "https://s1.openfront.io",
     );
@@ -269,5 +271,16 @@ describe("LobbyInviteApi (/social v1)", () => {
     expect(await fetchLobbyInviteDetails("AbCd1234")).toEqual({
       status: "gone",
     });
+  });
+
+  it("returns error without fetching when game letter is unknown", async () => {
+    vi.spyOn(ClientEnv, "gameLetterUnknown").mockReturnValue(true);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    expect(await fetchLobbyInviteDetails("zAbCd123")).toEqual({
+      status: "error",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

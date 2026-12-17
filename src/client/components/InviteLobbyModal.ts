@@ -120,6 +120,12 @@ export class InviteLobbyModal extends BaseModal {
     this.searchQuery = "";
   }
 
+  public refreshForLobby(lobbyId: string): void {
+    if (this.isOpen() && this.lobbyId === lobbyId) {
+      this.requestUpdate();
+    }
+  }
+
   private inviteKey(targetPublicId: string, lobbyId = this.lobbyId): string {
     return `${lobbyId}:${targetPublicId}`;
   }
