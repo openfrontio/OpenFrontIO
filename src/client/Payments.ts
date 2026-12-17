@@ -374,12 +374,15 @@ export type PurchaseOutcome =
   | { outcome: "pending"; message?: string }
   // `message` is ready to display: already translated, or the server's own
   // player-facing text where it had one. `manageBilling` means the fix is in
-  // the billing portal, so callers should offer a way there.
+  // the billing portal, so callers should offer a way there. `refreshAccount`
+  // means the refusal shows our copy of the account is old: once the player
+  // has read the message, callers fetch it again (broadcastFreshUserMe).
   | {
       outcome: "error";
       message: string;
       refetchCatalog: boolean;
       manageBilling?: true;
+      refreshAccount?: true;
     };
 
 export type PurchaseError = Extract<PurchaseOutcome, { outcome: "error" }>;
@@ -447,11 +450,18 @@ function checkoutError(
     case "already_subscribed":
       return error(translateText("store.already_subscribed"));
     // Both are refused before any payment, so each message says nothing was
-    // charged.
+    // charged. The pack was still on sale here, so the player got it, or one
+    // of its items, somewhere this page hasn't heard about.
     case "starter_pack_used":
-      return error(translateText("store.starter_pack_used"));
+      return {
+        ...error(translateText("store.starter_pack_used")),
+        refreshAccount: true,
+      };
     case "starter_pack_item_owned":
-      return error(translateText("store.starter_pack_item_owned"));
+      return {
+        ...error(translateText("store.starter_pack_item_owned")),
+        refreshAccount: true,
+      };
     // The server's text says what to do (cancel in the Steam account, then
     // subscribe again); fall back to a generic line if it sent none.
     case "tier_change_unavailable_on_provider":

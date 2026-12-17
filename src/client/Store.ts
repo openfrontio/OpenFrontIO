@@ -32,6 +32,7 @@ import "./components/ColourSetOfferBadge";
 import "./components/CosmeticCard";
 import type { CosmeticCard } from "./components/CosmeticCard";
 import {
+  cosmeticDisplayName,
   cosmeticRarity,
   cosmeticSelectionLabel,
 } from "./components/CosmeticPresentation";
@@ -70,6 +71,7 @@ import {
   refreshStaleCosmetics,
   findPackItem,
   groupCosmeticVariants,
+  isStarterPack,
   ownedPackItems,
   purchaseCosmetic,
   resolveCosmetics,
@@ -105,11 +107,7 @@ import {
   serverNow,
 } from "./ServerClock";
 import { type PricedItem, shownPrice } from "./ShownPrice";
-import {
-  isStarterPack,
-  starterPackView,
-  type StarterPackView,
-} from "./StarterPack";
+import { starterPackView, type StarterPackView } from "./StarterPack";
 import {
   availableAt,
   catalogInstants,
@@ -2023,7 +2021,11 @@ export class StoreModal extends BaseModal {
         view.state === "blocked"
           ? this.renderStatus(
               translateText("store.pack_partially_owned", {
-                items: view.ownedItems.map(cosmeticSelectionLabel).join(", "),
+                // Without colours, as on the tiles. The set's items can
+                // share a name: say it once.
+                items: [
+                  ...new Set(view.ownedItems.map(cosmeticDisplayName)),
+                ].join(", "),
               }),
               true,
             )

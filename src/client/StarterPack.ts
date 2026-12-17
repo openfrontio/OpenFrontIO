@@ -18,15 +18,6 @@ export type StarterPackView = {
   state: "buyable" | "blocked" | "owned";
 };
 
-/** Whether a store entry is a starter pack, not a plain currency pack. */
-export function isStarterPack(resolved: ResolvedCosmetic): boolean {
-  return (
-    resolved.type === "pack" &&
-    resolved.cosmetic !== null &&
-    "items" in resolved.cosmetic
-  );
-}
-
 const STATE_ORDER: StarterPackView["state"][] = ["buyable", "blocked", "owned"];
 
 /**

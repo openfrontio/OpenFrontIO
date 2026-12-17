@@ -2717,6 +2717,9 @@
     "tps_avg_60s": "Avg:"
   },
   "player_card": {
+    "items": {
+      "openfront_blue": "OpenFront Blue"
+    },
     "members_alive": "Alive",
     "territory": "Territory",
     "the_card": "Player card",

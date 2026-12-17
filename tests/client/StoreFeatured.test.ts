@@ -1234,6 +1234,64 @@ describe("store Featured tab", () => {
       ).toHaveLength(1);
     });
 
+    it("blocked: names each owned item without its colour, and a shared name once", async () => {
+      const translations = {
+        "store.pack_partially_owned": "Already own {items}",
+        "inventory.selected_cosmetic_variant": "{name} ({variant})",
+      };
+      const lang = document.createElement("lang-selector");
+      Object.assign(lang, {
+        translations,
+        defaultTranslations: translations,
+        currentLang: "en",
+      });
+      document.body.appendChild(lang);
+      try {
+        resolvedCatalog = [
+          skin("plain"),
+          {
+            ...skin("blue"),
+            colorPalette: {
+              name: "blue",
+              primaryColor: "#00f",
+              secondaryColor: "#0ff",
+            },
+            key: "pattern:blue:blue",
+          },
+        ];
+        const cosmetics = {
+          ...starterCatalog([], {
+            ...starterPack,
+            items: [
+              { type: "pattern", name: "blue", colorPalette: "blue" },
+              { type: "cardBackground", name: "blue" },
+              { type: "cardTitle", name: "fresh_title" },
+              { type: "pattern", name: "plain" },
+            ],
+          }),
+          cardBackgrounds: {
+            blue: { name: "blue", url: "blue.png", rarity: "common" },
+          },
+        } as unknown as Cosmetics;
+        const modal = await openWith(
+          userWith([
+            "pattern:blue:blue",
+            "cardBackground:blue",
+            "cardTitle:fresh_title",
+          ]),
+          { tab: "packs" },
+          cosmetics,
+        );
+        expect(
+          modal
+            .querySelector(`${STARTER} [data-store-status]`)
+            ?.textContent?.trim(),
+        ).toBe("Already own Blue, Fresh");
+      } finally {
+        lang.remove();
+      }
+    });
+
     it("blocked or owned alone doesn't open Featured", async () => {
       for (const flares of [["pattern:plain"], ALL]) {
         const modal = await openWith(userWith(flares));

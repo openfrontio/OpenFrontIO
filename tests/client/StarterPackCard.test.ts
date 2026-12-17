@@ -3,7 +3,10 @@ import { html } from "lit";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import en from "../../resources/lang/en.json";
 import type { PlayerCard } from "../../src/client/components/card/PlayerCard";
-import { cosmeticSelectionLabel } from "../../src/client/components/CosmeticPresentation";
+import {
+  cosmeticDisplayName,
+  cosmeticSelectionLabel,
+} from "../../src/client/components/CosmeticPresentation";
 import type { CosmeticPreview } from "../../src/client/components/CosmeticPreview";
 import {
   starterPackCardView,
@@ -284,10 +287,16 @@ describe("starter-pack-card", () => {
       "OpenFront Blue Structures",
       "50 Plutonium",
     ]);
-    // With its colour, as the "Already own" message and other cards name it.
+    // With its colour, as other store cards name it.
     expect(cosmeticSelectionLabel(pattern)).toBe(
       "OpenFront Blue (OpenFront Blue)",
     );
+    // The card background, which the "Already own" message can name.
+    expect(
+      cosmeticDisplayName(
+        item("cardBackground", { ...background, name: "openfront_blue" }),
+      ),
+    ).toBe("OpenFront Blue");
   });
 
   test("only the main buy button is enlarged, not the small card link", async () => {

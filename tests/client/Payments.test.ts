@@ -864,6 +864,8 @@ describe("startPurchase — error mapping", () => {
       outcome: "error",
       message: "store.starter_pack_used",
       refetchCatalog: false,
+      // Our copy of the account is out of date.
+      refreshAccount: true,
     });
   });
 
@@ -874,6 +876,7 @@ describe("startPurchase — error mapping", () => {
       outcome: "error",
       message: "store.starter_pack_item_owned",
       refetchCatalog: false,
+      refreshAccount: true,
     });
   });
 

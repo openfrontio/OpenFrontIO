@@ -1190,11 +1190,18 @@ export async function purchaseCosmetic(
       }
       const message = purchaseOutcomeMessage(
         outcome,
-        isPack
-          ? "store.currency_pack_purchase_success"
-          : "store.subscription_purchase_success",
+        isStarterPack(resolved)
+          ? "store.starter_pack_purchase_success"
+          : isPack
+            ? "store.currency_pack_purchase_success"
+            : "store.subscription_purchase_success",
       );
       if (message !== null) await showInGameAlert(message);
+      // After the message, so the store changing under it can't be what the
+      // player sees first.
+      if (outcome.outcome === "error" && outcome.refreshAccount) {
+        await broadcastFreshUserMe();
+      }
       // A top-up for an item from the end screen: open the Store on it.
       if (isPack && outcome.outcome === "completed") {
         // In page: the profile is as known as it will be.
@@ -2202,6 +2209,15 @@ export type ResolvedCosmetic = {
    */
   packItems?: ResolvedCosmetic[];
 };
+
+/** Whether a store entry is a starter pack, not a plain currency pack. */
+export function isStarterPack(resolved: ResolvedCosmetic): boolean {
+  return (
+    resolved.type === "pack" &&
+    resolved.cosmetic !== null &&
+    "items" in resolved.cosmetic
+  );
+}
 
 /** A pack's card item, looked up in its own catalogue group: owned by its
  * flare. Undefined for any other type, or one the catalogue no longer has. */

@@ -272,6 +272,7 @@ export class InlineCheckout extends LitElement {
           return;
         }
         await showInGameAlert(result.message);
+        if (result.refreshAccount) void broadcastFreshUserMe();
         return;
       }
       if (result.kind === "redirecting") {
@@ -361,6 +362,15 @@ export class InlineCheckout extends LitElement {
           this.modalOpen = false;
           this.destroyPaymentElement();
           await this.runFallback();
+          return;
+        }
+        // The refreshed account can take this tile off the page, and the card
+        // form with it: say why in an alert of its own, then refresh.
+        if (result.refreshAccount) {
+          this.modalOpen = false;
+          this.destroyPaymentElement();
+          await showInGameAlert(result.message);
+          void broadcastFreshUserMe();
           return;
         }
         this.modalError = result.message;
