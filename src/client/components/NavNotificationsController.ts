@@ -7,6 +7,7 @@ import type {
 import { ReactiveController, ReactiveControllerHost } from "lit";
 import version from "resources/version.txt?raw";
 import { responseHasLinkedIdentity } from "../AccountIdentity";
+import { peekAuthHeader } from "../Auth";
 import { getCosmeticsHash } from "../Cosmetics";
 import { crazyGamesSDK } from "../CrazyGamesSDK";
 import {
@@ -17,6 +18,7 @@ import {
   publishFriendRequests,
 } from "../FriendsApi";
 import {
+  decodeJwtSub,
   dismissInboxEntry,
   fetchLobbyInviteDetails,
   fetchSocialInbox,
@@ -96,6 +98,8 @@ class NavNotificationsStore {
   private _lobbyInvites: HydratedLobbyInvite[] = [];
 
   private currentPublicId: string | null = null;
+  private currentAccountSub: string | null = null;
+  private _accountGeneration = 0;
   private socialSocket: SocialInboxSocket | null = null;
   private lobbyInviteFallbackPoll: number | null = null;
   private lobbyInviteTicker: number | null = null;
@@ -136,6 +140,10 @@ class NavNotificationsStore {
 
   private notify(): void {
     for (const host of this.hosts) host.requestUpdate();
+  }
+
+  get accountGeneration(): number {
+    return this._accountGeneration;
   }
 
   // Read and attach once per page load; every later subscriber reuses the
@@ -209,6 +217,7 @@ class NavNotificationsStore {
         ? response.player.publicId
         : null;
     if (nextPublicId !== this.currentPublicId) {
+      this._accountGeneration++;
       this.stopSocialInbox();
       this.setLobbyInvites([]);
       this.dismissedInviteCreatedAt.clear();
@@ -216,6 +225,8 @@ class NavNotificationsStore {
       this.lobbyDetailsLastAttemptAt.clear();
       this.lobbyDetailsInFlight.clear();
       this.currentPublicId = nextPublicId;
+      this.currentAccountSub =
+        nextPublicId !== null ? decodeJwtSub(peekAuthHeader()) : null;
       if (nextPublicId !== null) {
         this.startSocialInbox();
       }
@@ -272,6 +283,7 @@ class NavNotificationsStore {
       return;
     }
     this.socialSocket ??= new SocialInboxSocket({
+      getExpectedSub: () => this.currentAccountSub,
       onSnapshot: (entries, serverTime) => {
         this.appliedLobbyInviteSeq = ++this.nextLobbyInviteSeq;
         this.applyInboxSnapshot(entries, serverTime);
@@ -514,7 +526,8 @@ class NavNotificationsStore {
     const pollingGeneration = this.friendRequestPollingGeneration;
     const refreshSeq = ++this.nextLobbyInviteSeq;
     const publicId = this.currentPublicId;
-    const result = await fetchSocialInbox();
+    const expectedSub = this.currentAccountSub;
+    const result = await fetchSocialInbox(expectedSub);
     if (
       authGeneration !== this.authGeneration ||
       pollingGeneration !== this.friendRequestPollingGeneration ||
@@ -543,7 +556,8 @@ class NavNotificationsStore {
     );
     this.setLobbyInvites(this._lobbyInvites.filter((i) => i.id !== inviteId));
     if (this.currentPublicId && isSocialLobbyInvitesEnabled()) {
-      void dismissInboxEntry(inviteId).then((ok) => {
+      const expectedSub = this.currentAccountSub;
+      void dismissInboxEntry(inviteId, expectedSub).then((ok) => {
         if (!ok) {
           console.warn(
             "Failed to dismiss lobby invite on server; keeping local dismissal tombstone",
@@ -817,6 +831,8 @@ class NavNotificationsStore {
     this._friendRequests = [];
     this._lobbyInvites = [];
     this.currentPublicId = null;
+    this.currentAccountSub = null;
+    this._accountGeneration++;
     this.nextLobbyInviteSeq = 0;
     this.appliedLobbyInviteSeq = 0;
     this.lobbyInviteServerOffsetMs = 0;
@@ -871,6 +887,10 @@ export class NavNotificationsController implements ReactiveController {
 
   lobbyInvites(): readonly HydratedLobbyInvite[] {
     return navNotifications.lobbyInvites();
+  }
+
+  get accountGeneration(): number {
+    return navNotifications.accountGeneration;
   }
 
   inviteRemainingSeconds(invite: Pick<LobbyInviteEntry, "expiresAt">): number {

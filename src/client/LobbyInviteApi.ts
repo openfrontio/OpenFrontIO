@@ -12,6 +12,25 @@ import { getAuthHeader } from "./Auth";
 import { ClientEnv } from "./ClientEnv";
 import { ensureServerList } from "./ServerList";
 
+export function decodeJwtSub(authHeader: string): string | null {
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : authHeader;
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      "=",
+    );
+    const payload = JSON.parse(atob(padded)) as { sub?: unknown };
+    return typeof payload.sub === "string" ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Feature flag gating the `/social` lobby invite UI and inbox socket until
  * the backend `/social` API is live.
@@ -30,16 +49,30 @@ export function setSocialLobbyInvitesEnabledForTest(
   socialLobbyInvitesOverride = enabled;
 }
 
+class AccountCredentialMismatchError extends Error {
+  constructor() {
+    super("Social credential does not match active profile");
+  }
+}
+
 async function socialFetch(
   path: string,
   options?: RequestInit,
+  expectedSub?: string | null,
 ): Promise<Response> {
+  const authHeader = await getAuthHeader();
+  if (expectedSub) {
+    const actualSub = decodeJwtSub(authHeader);
+    if (actualSub !== expectedSub) {
+      throw new AccountCredentialMismatchError();
+    }
+  }
   return fetch(`${getApiBase()}${path}`, {
     ...options,
     headers: {
       Accept: "application/json",
       ...options?.headers,
-      Authorization: await getAuthHeader(),
+      Authorization: authHeader,
     },
   });
 }
@@ -164,15 +197,19 @@ export type FetchSocialInboxResult = {
  * Fetches live inbox entries via `GET /social/inbox`.
  * Each entry is parsed individually so unknown future types are skipped without dropping valid ones.
  */
-export async function fetchSocialInbox(): Promise<
-  FetchSocialInboxResult | false
-> {
+export async function fetchSocialInbox(
+  expectedSub?: string | null,
+): Promise<FetchSocialInboxResult | false> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await socialFetch("/social/inbox", {
-      signal: controller.signal,
-    });
+    const res = await socialFetch(
+      "/social/inbox",
+      {
+        signal: controller.signal,
+      },
+      expectedSub,
+    );
     if (!res.ok) return false;
     const raw = SocialInboxRawResponseSchema.safeParse(await res.json());
     if (!raw.success) {
@@ -194,14 +231,21 @@ export async function fetchSocialInbox(): Promise<
 /**
  * Dismisses an inbox entry via `DELETE /social/inbox/:id` (204 idempotent).
  */
-export async function dismissInboxEntry(id: string): Promise<boolean> {
+export async function dismissInboxEntry(
+  id: string,
+  expectedSub?: string | null,
+): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await socialFetch(`/social/inbox/${encodeURIComponent(id)}`, {
-      signal: controller.signal,
-      method: "DELETE",
-    });
+    const res = await socialFetch(
+      `/social/inbox/${encodeURIComponent(id)}`,
+      {
+        signal: controller.signal,
+        method: "DELETE",
+      },
+      expectedSub,
+    );
     return res.status === 204 || res.ok;
   } catch (err) {
     console.warn("dismissInboxEntry failed:", err);
@@ -214,16 +258,20 @@ export async function dismissInboxEntry(id: string): Promise<boolean> {
 /**
  * Requests a single-use 30s WebSocket ticket via `POST /social/socket-ticket`.
  */
-export async function fetchSocialSocketTicket(): Promise<
-  SocialSocketTicketResponse | false
-> {
+export async function fetchSocialSocketTicket(
+  expectedSub?: string | null,
+): Promise<SocialSocketTicketResponse | false> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await socialFetch("/social/socket-ticket", {
-      signal: controller.signal,
-      method: "POST",
-    });
+    const res = await socialFetch(
+      "/social/socket-ticket",
+      {
+        signal: controller.signal,
+        method: "POST",
+      },
+      expectedSub,
+    );
     if (!res.ok) return false;
     const parsed = SocialSocketTicketResponseSchema.safeParse(await res.json());
     if (!parsed.success) {

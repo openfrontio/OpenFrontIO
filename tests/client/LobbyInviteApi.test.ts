@@ -283,4 +283,16 @@ describe("LobbyInviteApi (/social v1)", () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("rejects social inbox and socket ticket requests when credential sub mismatches active profile", async () => {
+    const userBHeader = `Bearer header.${btoa(JSON.stringify({ sub: "user-b" }))}.sig`;
+    getAuthHeaderMock.mockResolvedValueOnce(userBHeader);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    expect(await fetchSocialInbox("user-a")).toBe(false);
+    getAuthHeaderMock.mockResolvedValueOnce(userBHeader);
+    expect(await fetchSocialSocketTicket("user-a")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

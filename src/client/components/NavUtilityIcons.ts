@@ -240,6 +240,9 @@ export class NavUtilityIcons extends LitElement {
   private acceptLobbyInvite = async (
     invite: HydratedLobbyInvite,
   ): Promise<void> => {
+    this.pendingAcceptedInviteId = invite.id;
+    const accountGenAtAccept = this._notifications.accountGeneration;
+    const pageAtAccept = window.currentPageId;
     const visibleModal = document.querySelector(
       ".page-content:not(.hidden)",
     ) as
@@ -255,20 +258,37 @@ export class NavUtilityIcons extends LitElement {
       typeof visibleModal.confirmBeforeClose === "function" &&
       !(await visibleModal.confirmBeforeClose())
     ) {
+      if (this.pendingAcceptedInviteId === invite.id) {
+        this.pendingAcceptedInviteId = null;
+      }
       return;
     }
 
-    this.pendingAcceptedInviteId = invite.id;
-    const pageAtAccept = window.currentPageId;
+    if (
+      this.pendingAcceptedInviteId !== invite.id ||
+      this._notifications.accountGeneration !== accountGenAtAccept ||
+      document.body.classList.contains("in-game") ||
+      window.currentPageId !== pageAtAccept
+    ) {
+      if (this.pendingAcceptedInviteId === invite.id) {
+        this.pendingAcceptedInviteId = null;
+      }
+      return;
+    }
+
     this.closeNotifications();
     closeMobileSidebar();
     if (document.querySelector("join-lobby-modal") !== null) {
       whenModalLoaded("join-lobby-modal", () => {
         if (
           this.pendingAcceptedInviteId !== invite.id ||
+          this._notifications.accountGeneration !== accountGenAtAccept ||
           document.body.classList.contains("in-game") ||
           window.currentPageId !== pageAtAccept
         ) {
+          if (this.pendingAcceptedInviteId === invite.id) {
+            this.pendingAcceptedInviteId = null;
+          }
           return;
         }
         this.pendingAcceptedInviteId = null;

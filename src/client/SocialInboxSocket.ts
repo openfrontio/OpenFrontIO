@@ -14,6 +14,7 @@ export interface SocialInboxSocketCallbacks {
   onEntryAdded: (entry: InboxEntry, serverTime: number) => void;
   onEntryRemoved: (id: string) => void;
   onConnectionChange?: (connected: boolean) => void;
+  getExpectedSub?: () => string | null;
 }
 
 /**
@@ -96,7 +97,9 @@ export class SocialInboxSocket {
   }
 
   private async openWithFreshTicket(gen: number): Promise<void> {
-    const ticketRes = await fetchSocialSocketTicket();
+    const ticketRes = await fetchSocialSocketTicket(
+      this.callbacks.getExpectedSub?.(),
+    );
     if (!this.active || gen !== this.generation) return;
     if (ticketRes === false) {
       this.scheduleReconnect(gen);
