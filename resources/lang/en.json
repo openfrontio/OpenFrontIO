@@ -2743,6 +2743,7 @@
     "tracker_ffa_peak_rating": "FFA peak",
     "tracker_games_played": "Games",
     "tracker_nukes_launched": "Nukes",
+    "tracker_peak_elo_1v1": "1v1 peak",
     "tracker_win_rate": "Win %",
     "tracker_wins": "Wins",
     "winner": "Winner"
