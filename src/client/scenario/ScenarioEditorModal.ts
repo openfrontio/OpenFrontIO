@@ -908,7 +908,7 @@ export class ScenarioEditorModal extends BaseModal {
         }
         <button
           type="button"
-          class=${BUTTON_MAIN}
+          class="${BUTTON_MAIN} max-sm:w-full"
           ?disabled=${!nameOk || !picked.ok || busy}
           data-create
           @click=${() => this.createPicked()}

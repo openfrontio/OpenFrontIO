@@ -1696,8 +1696,8 @@ describe("spawnMarkers", () => {
   it("is each map nation's spawn, and none of the scenario's nations", () => {
     const { doc } = document3();
     expect(spawnMarkers(doc)).toEqual([
-      { id: "ALPHA001", name: "Alpha", tile: 5 * W + 5 },
-      { id: "BETA0001", name: "Beta", tile: 30 * W + 30 },
+      { id: "ALPHA001", name: "Alpha", tile: 5 * W + 5, flag: null },
+      { id: "BETA0001", name: "Beta", tile: 30 * W + 30, flag: "fr" },
     ]);
   });
 });

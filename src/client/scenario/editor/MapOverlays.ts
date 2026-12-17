@@ -19,14 +19,16 @@ export interface SpawnMarker {
   name: string;
   /** Null until Set spawn places it: then it shows only while placing. */
   tile: number | null;
+  flag: string | null;
 }
 
 /** The markers of the map's nations. */
 export function spawnMarkers(doc: ScenarioDocument): SpawnMarker[] {
-  return doc.mapNations.map(({ id, name, spawn }) => ({
+  return doc.mapNations.map(({ id, name, spawn, flag }) => ({
     id,
     name,
     tile: spawn,
+    flag,
   }));
 }
 
@@ -188,7 +190,7 @@ export function renderSpawnMarkers(ed: ScenarioEditor) {
   return html`
     <div
       id="scenario-editor-spawns"
-      class="pointer-events-none absolute inset-0 overflow-hidden"
+      class="pointer-events-none absolute inset-0 isolate overflow-hidden"
     >
       ${currentSpawnMarkers(ed, ed.editor!).map((m) => {
         const picked = m.id === selected;
@@ -203,8 +205,8 @@ export function renderSpawnMarkers(ed: ScenarioEditor) {
             class="absolute size-[var(--spawn-size)] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${ring} ${fill}"
           ></div>
           <span
-            class="absolute top-[calc(var(--spawn-size)/2_+_2px)] -translate-x-1/2 whitespace-nowrap text-xs [text-shadow:0_0_3px_black] ${picked ? "font-semibold text-yellow-300" : "text-white"}"
-            >${m.name}</span
+            class="absolute top-[calc(var(--spawn-size)/2_+_2px)] flex -translate-x-1/2 items-center gap-1 whitespace-nowrap text-xs [text-shadow:0_0_3px_black] ${picked ? "font-semibold text-yellow-300" : "text-white"}"
+            >${m.flag === null ? nothing : nationFlag(m.flag)}${m.name}</span
           >
         </div>`;
       })}
@@ -213,7 +215,7 @@ export function renderSpawnMarkers(ed: ScenarioEditor) {
 }
 
 /** How wide a nation's land is on screen, in CSS px, for its name to show. */
-const NAME_ROOM = 24;
+const NAME_ROOM = 12;
 
 /**
  * The scenario's nations named on their land, the picked one highlighted.
@@ -225,7 +227,10 @@ export function renderNationNames(ed: ScenarioEditor) {
   return html`
     <div
       id="scenario-editor-names"
-      class="pointer-events-none absolute inset-0 overflow-hidden"
+      class="pointer-events-none absolute inset-0 isolate overflow-hidden ${
+        // A unit may stand right under a name.
+        ed.tool === "units" ? "opacity-50" : ""
+      }"
     >
       ${ed.doc!.nations.map((n, i) => {
         const centre = land[i].centre;
