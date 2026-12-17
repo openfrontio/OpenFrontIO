@@ -6,7 +6,7 @@ const getUserMe = vi.fn<() => Promise<UserMeResponse | false>>();
 vi.mock("../../src/client/Api", () => ({
   getUserMe: () => getUserMe(),
   fetchCasualHours: async () => null,
-  fetchCurrentSeason: async () => null,
+  fetchRankedSeason: async () => null,
 }));
 
 const userAuth = vi.fn(async (): Promise<unknown> => false);
