@@ -49,7 +49,7 @@
       "flag": "Louisiana",
       "name": "Raceland"
     },
-        {
+    {
       "coordinates": [47, 64],
       "flag": "Louisiana",
       "name": "Killian"
@@ -59,7 +59,7 @@
       "flag": "Mississippi",
       "name": "Biloxi"
     },
-        {
+    {
       "coordinates": [1105, 74],
       "flag": "Mississippi",
       "name": "Diamondhead"
@@ -69,7 +69,7 @@
       "flag": "Mississippi",
       "name": "Gulfport"
     },
-        {
+    {
       "coordinates": [846, 17],
       "flag": "Mississippi",
       "name": "Picayune"
