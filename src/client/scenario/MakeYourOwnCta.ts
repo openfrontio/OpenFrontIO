@@ -139,7 +139,11 @@ export class MakeYourOwnCta extends LitElement {
           : html`${parts[0]}<span class="font-bold text-white">${author}</span
               >${parts[1]}`
       }
-      ${translateText("make_your_own.early_access")}
+      ${translateText("deluxe_early_access.open_to_owners", {
+        features: translateText("make_your_own.feature_editor"),
+        count: 1,
+      })}
+      ${translateText("make_your_own.soon_everyone")}
     </span>`;
   }
 

@@ -3324,7 +3324,8 @@
     "made_map": "Map made by {author} in the scenario editor.",
     "made_scenario": "Scenario made by {author} in the scenario editor.",
     "made_anon": "Made in the scenario editor.",
-    "early_access": "Deluxe currently has alpha access to the editor, soon to be available to everyone on Steam."
+    "feature_editor": "The scenario editor",
+    "soon_everyone": "Soon to be available to everyone on Steam."
   },
   "scenario_browser": {
     "alpha": "Alpha",
