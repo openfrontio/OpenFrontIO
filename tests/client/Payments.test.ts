@@ -6,12 +6,17 @@ vi.mock("../../src/client/Api", () => ({
   invalidateUserMe: vi.fn(),
 }));
 
+const sessionSub = vi.hoisted(() => vi.fn((): string | null => null));
+vi.mock("../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
+  currentSessionSub: sessionSub,
+}));
+
 vi.mock("../../src/client/Utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Utils")>()),
   translateText: vi.fn((key: string) => key),
 }));
 
-import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { PaymentsCheckoutResult } from "../../src/client/Api";
 import {
   createPaymentsCheckout,
@@ -863,7 +868,9 @@ describe("startPurchase — error mapping", () => {
   });
 
   it("explains a starter pack the player already bought", async () => {
-    expect(await failWith({ ok: false, code: "starter_pack_used" })).toEqual({
+    expect(
+      await failWith({ ok: false, code: "starter_pack_used", sentAs: "me" }),
+    ).toEqual({
       outcome: "error",
       message: "store.starter_pack_used",
       refetchCatalog: false,
@@ -872,39 +879,32 @@ describe("startPurchase — error mapping", () => {
     });
   });
 
-  it("remembers a used starter pack for that account only", async () => {
-    const me = (publicId: string) =>
-      ({ player: { publicId } }) as unknown as UserMeResponse;
-    document.dispatchEvent(
-      new CustomEvent("userMeResponse", { detail: me("buyer") }),
-    );
-    await failWith({ ok: false, code: "starter_pack_item_owned" });
-    expect(starterPackRefusedAsUsed("starter_pack", me("buyer"))).toBe(false);
-    await failWith({ ok: false, code: "starter_pack_used" });
-    expect(starterPackRefusedAsUsed("starter_pack", me("buyer"))).toBe(true);
-    expect(starterPackRefusedAsUsed("another_pack", me("buyer"))).toBe(false);
-    expect(starterPackRefusedAsUsed("starter_pack", me("someone"))).toBe(false);
-  });
-
-  it("a refusal that lands after an account switch is the first account's", async () => {
-    const me = (publicId: string) =>
-      ({ player: { publicId } }) as unknown as UserMeResponse;
-    const broadcast = (publicId: string) =>
-      document.dispatchEvent(
-        new CustomEvent("userMeResponse", { detail: me(publicId) }),
-      );
-    for (const [first, second, buy] of [
-      ["a1", "b1", () => startPurchase(PACK, { navigate })],
-      ["a2", "b2", () => createInlinePaymentIntent(PACK)],
+  it("remembers a used starter pack for the account that was refused", async () => {
+    for (const [refused, buy] of [
+      ["a1", () => startPurchase(PACK, { navigate })],
+      ["a2", () => createInlinePaymentIntent(PACK)],
     ] as const) {
-      broadcast(first);
-      checkoutMock.mockImplementationOnce(async () => {
-        broadcast(second);
-        return { ok: false, code: "starter_pack_used" };
+      sessionSub.mockReturnValue(refused);
+      checkoutMock.mockResolvedValueOnce({
+        ok: false,
+        code: "starter_pack_item_owned",
       });
       await buy();
-      expect(starterPackRefusedAsUsed("starter_pack", me(first))).toBe(true);
-      expect(starterPackRefusedAsUsed("starter_pack", me(second))).toBe(false);
+      expect(starterPackRefusedAsUsed("starter_pack")).toBe(false);
+
+      // Someone else is signed in by the time the answer lands.
+      sessionSub.mockReturnValue("someone");
+      checkoutMock.mockResolvedValueOnce({
+        ok: false,
+        code: "starter_pack_used",
+        sentAs: refused,
+      });
+      await buy();
+      expect(starterPackRefusedAsUsed("starter_pack")).toBe(false);
+
+      sessionSub.mockReturnValue(refused);
+      expect(starterPackRefusedAsUsed("starter_pack")).toBe(true);
+      expect(starterPackRefusedAsUsed("another_pack")).toBe(false);
     }
   });
 

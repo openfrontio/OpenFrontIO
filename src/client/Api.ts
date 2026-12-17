@@ -75,6 +75,7 @@ import streamsFallback from "resources/streams.json";
 import { z } from "zod";
 import { getApiBase, getAudience } from "./ApiBase";
 import {
+  currentSessionSub,
   getAuthHeader,
   getPlayToken,
   isOtherSession,
@@ -2051,8 +2052,11 @@ export type PaymentsCheckoutResult =
   // past_due subscription even though /users/@me does not return it.
   | { ok: false; code: "subscription_past_due" }
   // 409 starter_pack_used: the once-per-player starter pack was already
-  // bought. Refused before any payment, so nothing was charged.
-  | { ok: false; code: "starter_pack_used" }
+  // bought. Refused before any payment, so nothing was charged. `sentAs` is
+  // the session (its subject) whose token the checkout carried: the account
+  // that was refused, which may be neither the one shown nor the one signed
+  // in by now.
+  | { ok: false; code: "starter_pack_used"; sentAs: string | null }
   // 409 starter_pack_item_owned: the player already owns something in the
   // starter pack. Also before any payment. The server's list of owned items
   // is not passed on; the message does not need it.
@@ -2120,11 +2124,15 @@ export async function createPaymentsCheckout(
   request: PaymentsCheckoutRequest,
 ): Promise<PaymentsCheckoutResult> {
   try {
+    const authorization = await getAuthHeader();
+    // Read with the token: getAuthHeader can refresh into another tab's
+    // sign-in, and the session can change again before the answer.
+    const sentAs = currentSessionSub();
     const response = await fetch(`${getApiBase()}/payments/checkout`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: await getAuthHeader(),
+        Authorization: authorization,
       },
       body: JSON.stringify({
         ...request,
@@ -2205,7 +2213,7 @@ export async function createPaymentsCheckout(
           return { ok: false, code: "subscription_past_due" };
         }
         if (reason === "starter_pack_used") {
-          return { ok: false, code: "starter_pack_used" };
+          return { ok: false, code: "starter_pack_used", sentAs };
         }
         if (reason === "starter_pack_item_owned") {
           return { ok: false, code: "starter_pack_item_owned" };

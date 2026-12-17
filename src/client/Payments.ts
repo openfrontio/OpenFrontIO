@@ -13,6 +13,7 @@ import {
   type PaymentsCheckoutRequest,
   type PaymentsCheckoutResult,
 } from "./Api";
+import { currentSessionSub } from "./Auth";
 import {
   checkoutItem,
   endFromPurchaseOutcome,
@@ -23,7 +24,6 @@ import {
   isDesktopShell,
   type PlayBilling,
 } from "./DesktopShell";
-import { lastUserMeResponse } from "./UserMeBroadcast";
 import { showToast, translateText } from "./Utils";
 
 export type { PaymentsProvider };
@@ -407,32 +407,22 @@ function error(message: string, refetchCatalog = false): PurchaseError {
 }
 
 /**
- * Starter packs checkout refused as already used, per account, for this page's
- * life. The account doesn't say so itself: after a refund the player owns none
- * of the items, yet can't buy the pack again.
+ * Starter packs checkout refused as already used, per account (the session's
+ * subject, which is known even before its profile is), for this page's life.
+ * The account doesn't say so itself: after a refund the player owns none of the
+ * items, yet can't buy the pack again.
  */
 const usedStarterPacks = new Set<string>();
 
-function usedStarterPackKey(
-  packName: string,
-  userMe: UserMeResponse | false,
-): string {
-  return `${userMe === false ? "" : userMe.player.publicId}:${packName}`;
-}
-
 /** Whether checkout has told this player they already used this starter pack. */
-export function starterPackRefusedAsUsed(
-  packName: string,
-  userMe: UserMeResponse | false,
-): boolean {
-  return usedStarterPacks.has(usedStarterPackKey(packName, userMe));
+export function starterPackRefusedAsUsed(packName: string): boolean {
+  if (usedStarterPacks.size === 0) return false;
+  return usedStarterPacks.has(`${currentSessionSub()}:${packName}`);
 }
 
 function checkoutError(
   result: Extract<PaymentsCheckoutResult, { ok: false }>,
   request: PurchaseRequest,
-  /** Who was signed in when the checkout was sent: it may differ by now. */
-  buyer: UserMeResponse | false,
 ): PurchaseError {
   switch (result.code) {
     case "listing_stale":
@@ -479,8 +469,8 @@ function checkoutError(
     // charged. The pack was still on sale here, so the player got it, or one
     // of its items, somewhere this page hasn't heard about.
     case "starter_pack_used":
-      if (request.kind === "currency_pack") {
-        usedStarterPacks.add(usedStarterPackKey(request.packName, buyer));
+      if (request.kind === "currency_pack" && result.sentAs !== null) {
+        usedStarterPacks.add(`${result.sentAs}:${request.packName}`);
       }
       return {
         ...error(translateText("store.starter_pack_used")),
@@ -599,13 +589,12 @@ async function runPurchase(
   // approval page instead of a dialog nobody would see.
   const withoutOverlay =
     provider === "steam" && !(await steamOverlayAttached());
-  const buyer = lastUserMeResponse()?.response ?? false;
   const result = await createPaymentsCheckout({
     provider,
     ...request,
     ...(withoutOverlay ? { handoffs: ["redirect"] } : {}),
   } as PaymentsCheckoutRequest);
-  if (!result.ok) return checkoutError(result, request, buyer);
+  if (!result.ok) return checkoutError(result, request);
 
   const { handoff, redirectUrl, orderId } = result.data;
 
@@ -1021,14 +1010,13 @@ export type InlineIntentResult =
 export async function createInlinePaymentIntent(
   request: PurchaseRequest,
 ): Promise<InlineIntentResult> {
-  const buyer = lastUserMeResponse()?.response ?? false;
   const result = await createPaymentsCheckout({
     provider: "stripe",
     handoffs: ["redirect", "client_secret"],
     ...request,
   } as PaymentsCheckoutRequest);
   if (!result.ok) {
-    return { kind: "error", error: checkoutError(result, request, buyer) };
+    return { kind: "error", error: checkoutError(result, request) };
   }
 
   const { handoff, redirectUrl, clientSecret } = result.data;

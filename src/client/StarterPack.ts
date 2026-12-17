@@ -46,7 +46,7 @@ export function starterPackView(
   const views: StarterPackView[] = [];
   for (const [name, pack] of Object.entries(cosmetics.starterPacks ?? {})) {
     if (pack.product === null || !availableAt(pack, now)) continue;
-    if (starterPackRefusedAsUsed(pack.name, userMe)) continue;
+    if (starterPackRefusedAsUsed(pack.name)) continue;
     const items = resolvePackItems(pack.items, catalogue, cosmetics, flares);
     if (items.length !== pack.items.length) continue;
     // A pattern whose colours are gone still resolves, in default colours.

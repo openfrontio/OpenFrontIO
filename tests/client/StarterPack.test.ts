@@ -233,7 +233,7 @@ describe("starterPackView", () => {
     );
     const me = userWith([]);
     expect(starterPackView(catalogue(), me, null)).toBeNull();
-    expect(starterPackRefusedAsUsed).toHaveBeenCalledWith("starter_pack", me);
+    expect(starterPackRefusedAsUsed).toHaveBeenCalledWith("starter_pack");
     const next = { ...pack, name: "next" };
     expect(
       starterPackView(catalogue({ starter_pack: pack, next }), me, null)?.pack

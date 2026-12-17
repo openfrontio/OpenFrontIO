@@ -5,6 +5,7 @@ const logOutMock = vi.fn(async () => true);
 vi.mock("../../src/client/Auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Auth")>()),
   getAuthHeader: vi.fn(async () => "Bearer test"),
+  currentSessionSub: vi.fn(() => "me"),
   logOut: () => logOutMock(),
 }));
 
@@ -12,6 +13,7 @@ import {
   createPaymentsCheckout,
   finalizeSteamOrder,
 } from "../../src/client/Api";
+import { currentSessionSub, getAuthHeader } from "../../src/client/Auth";
 import { ClientEnv } from "../../src/client/ClientEnv";
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -434,7 +436,32 @@ describe("createPaymentsCheckout errors", () => {
 
   it("maps 409 starter_pack_used", async () => {
     respond(409, { reason: "starter_pack_used" });
-    expect(await checkout()).toEqual({ ok: false, code: "starter_pack_used" });
+    expect(await checkout()).toEqual({
+      ok: false,
+      code: "starter_pack_used",
+      sentAs: "me",
+    });
+  });
+
+  it("names the account whose token was sent, not the one before or after", async () => {
+    let session = "shown";
+    vi.mocked(currentSessionSub).mockImplementation(() => session);
+    // The refresh picks up another tab's sign-in...
+    vi.mocked(getAuthHeader).mockImplementationOnce(async () => {
+      session = "sent";
+      return "Bearer sent";
+    });
+    // ...and the session changes again before the answer.
+    fetchMock.mockImplementationOnce(async () => {
+      session = "later";
+      return new Response(JSON.stringify({ reason: "starter_pack_used" }), {
+        status: 409,
+      });
+    });
+    expect(await checkout()).toMatchObject({ sentAs: "sent" });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.headers).toMatchObject({ Authorization: "Bearer sent" });
+    vi.mocked(currentSessionSub).mockImplementation(() => "me");
   });
 
   it("maps 409 starter_pack_item_owned", async () => {
