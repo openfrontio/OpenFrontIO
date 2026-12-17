@@ -211,7 +211,6 @@ export class SpawnExecution implements Execution {
   private outsideSafeZones(pick: TileRef): TileRef {
     const mg = this.mg;
     if (mg.config().gameConfig().gameMode !== GameMode.FFA) return pick;
-    if (!mg.isLand(pick)) return pick;
 
     const zone = mg.config().minDistanceBetweenPlayers();
     // Far enough to step out of one zone and past a neighbouring one.
@@ -237,9 +236,12 @@ export class SpawnExecution implements Execution {
       return pick;
     }
 
-    // Walks the land only, so a moved spawn never crosses water.
+    // Walks the land only, so a moved spawn never crosses water. A pick on
+    // water still spawns on the shore beside it, so it starts from there.
+    const start = mg.isLand(pick) ? pick : getSpawnTiles(mg, pick, false)[0];
+    if (start === undefined) return pick;
     const landmass = mg.bfs(
-      pick,
+      start,
       (_, tile) =>
         mg.isLand(tile) &&
         !mg.isImpassable(tile) &&

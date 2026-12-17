@@ -143,6 +143,23 @@ describe("Spawn safe zone", () => {
     );
   });
 
+  test("picking the water beside someone does not get around their zone", async () => {
+    const game = await spawnPhaseGame();
+    const zone = game.config().minDistanceBetweenPlayers();
+    const home = game.ref(50, 50);
+    pick(game, first, home);
+    // A pond beside the first player, reached by a client that skips the
+    // land check the real one makes before sending a pick.
+    const pond = game.ref(60, 50);
+    const isLand = game.isLand.bind(game);
+    game.isLand = (tile) => tile !== pond && isLand(tile);
+    pick(game, second, pond);
+
+    expect(
+      game.manhattanDist(home, spawnOf(game, second)!),
+    ).toBeGreaterThanOrEqual(zone);
+  });
+
   test("a crowded game runs without zones", async () => {
     // 10,000 land tiles: one human's zone is 18% of it.
     const game = await spawnPhaseGame({}, undefined, "plains");
