@@ -15,6 +15,7 @@ import {
   type ResolvedCosmetic,
 } from "../../src/client/Cosmetics";
 import "../../src/client/Store";
+import { PURCHASE_REFUSED } from "../../src/client/PurchaseRefused";
 import type { StoreModal } from "../../src/client/Store";
 import type { StoreTracker } from "../../src/client/StoreTracking";
 import { stripeInlineAvailable } from "../../src/client/StripeInline";
@@ -1233,6 +1234,47 @@ describe("store Featured tab", () => {
       expect(second?.getAttribute("data-cosmetic-key")).toBe("pack:next_pack");
       expect(second).not.toBe(first);
       expect(first!.isConnected).toBe(false);
+    });
+
+    it.each([
+      [
+        "another account signs in",
+        (store: Internals) => {
+          const me = userWith([]);
+          store.userMeResponse = {
+            ...me,
+            player: { ...me.player, publicId: "someone_else" },
+          };
+        },
+      ],
+      [
+        "the listing under the same key sells another pack",
+        (store: Internals) => {
+          store.cosmetics = {
+            ...starterCatalog(),
+            starterPacks: { starter_pack: { ...starterPack, name: "other" } },
+          } as unknown as Cosmetics;
+        },
+      ],
+    ])("%s: a new card, so an open card form closes", async (_, change) => {
+      const modal = await openWith(userWith([]), { tab: "packs" });
+      const first = modal.querySelector(STARTER);
+      change(modal as unknown as Internals);
+      modal.requestUpdate();
+      await settle(modal);
+      expect(modal.querySelector(STARTER)).not.toBeNull();
+      expect(modal.querySelector(STARTER)).not.toBe(first);
+      expect(first!.isConnected).toBe(false);
+    });
+
+    it("redraws on a refused purchase, without waiting for the account", async () => {
+      const modal = await openWith(userWith([]), { tab: "packs" });
+      expect(modal.querySelector(STARTER)).not.toBeNull();
+      // What the card depends on changes outside the store's own state.
+      (modal as unknown as Internals).cosmetics!.starterPacks = {};
+      document.dispatchEvent(new Event(PURCHASE_REFUSED));
+      await modal.updateComplete;
+      expect(modal.querySelector(STARTER)).toBeNull();
     });
 
     it("signed out, the card has the name typed on the homepage", async () => {

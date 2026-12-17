@@ -26,6 +26,7 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
   setPurchaseAccountRefresh,
+  createInlinePaymentIntent,
   starterPackRefusedAsUsed,
   startPurchase,
   STEAM_OVERLAY_TIMEOUT_MS,
@@ -883,6 +884,28 @@ describe("startPurchase — error mapping", () => {
     expect(starterPackRefusedAsUsed("starter_pack", me("buyer"))).toBe(true);
     expect(starterPackRefusedAsUsed("another_pack", me("buyer"))).toBe(false);
     expect(starterPackRefusedAsUsed("starter_pack", me("someone"))).toBe(false);
+  });
+
+  it("a refusal that lands after an account switch is the first account's", async () => {
+    const me = (publicId: string) =>
+      ({ player: { publicId } }) as unknown as UserMeResponse;
+    const broadcast = (publicId: string) =>
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: me(publicId) }),
+      );
+    for (const [first, second, buy] of [
+      ["a1", "b1", () => startPurchase(PACK, { navigate })],
+      ["a2", "b2", () => createInlinePaymentIntent(PACK)],
+    ] as const) {
+      broadcast(first);
+      checkoutMock.mockImplementationOnce(async () => {
+        broadcast(second);
+        return { ok: false, code: "starter_pack_used" };
+      });
+      await buy();
+      expect(starterPackRefusedAsUsed("starter_pack", me(first))).toBe(true);
+      expect(starterPackRefusedAsUsed("starter_pack", me(second))).toBe(false);
+    }
   });
 
   it("explains a starter pack with an item the player already owns", async () => {

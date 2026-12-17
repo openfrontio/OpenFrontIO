@@ -102,6 +102,7 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
 } from "./Payments";
+import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import {
   serverClockMovedFrom,
   serverClockOffset,
@@ -566,6 +567,7 @@ export class StoreModal extends BaseModal {
   connectedCallback() {
     super.connectedCallback();
     document.addEventListener("userMeResponse", this.onUserMeEvent);
+    document.addEventListener(PURCHASE_REFUSED, this.onPurchaseRefused);
     document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     // The store loads on demand, usually after Main's broadcast went out.
     const last = lastUserMeResponse();
@@ -599,6 +601,7 @@ export class StoreModal extends BaseModal {
 
   disconnectedCallback() {
     document.removeEventListener("userMeResponse", this.onUserMeEvent);
+    document.removeEventListener(PURCHASE_REFUSED, this.onPurchaseRefused);
     document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.removeEventListener(
       "open-cosmetic-preview",
@@ -746,6 +749,9 @@ export class StoreModal extends BaseModal {
     const customEvent = event as CustomEvent<UserMeResponse | false>;
     void this.onUserMe(customEvent.detail);
   };
+
+  /** A starter pack refused as used is hidden from the next render on. */
+  private onPurchaseRefused = () => this.requestUpdate();
 
   private onOpenCosmeticPreview = (event: Event) => {
     const customEvent = event as CustomEvent<ResolvedCosmetic>;
@@ -2001,8 +2007,9 @@ export class StoreModal extends BaseModal {
         : this.userMeResponse.player.username;
     // Without an account name, the one the player typed on the homepage.
     const typed = document.querySelector<UsernameInput>("username-input");
-    // Keyed by pack: if another one takes its place, an open card form closes
-    // with the old card instead of going on to charge for the new pack.
+    // Keyed by what is sold and to whom: if either changes, an open card form
+    // closes with the old card instead of going on to charge for another pack,
+    // or to retry a payment that was started for another account.
     const card = html`<starter-pack-card
       data-store-product
       data-cosmetic-key=${view.resolved.key}
@@ -2030,7 +2037,9 @@ export class StoreModal extends BaseModal {
           : this.renderPurchaseAction(view.resolved, false)
       }
     ></starter-pack-card>`;
-    return html`${keyed(view.resolved.key, card)}`;
+    const buyer =
+      this.userMeResponse === false ? "" : this.userMeResponse.player.publicId;
+    return html`${keyed(`${buyer}:${view.pack.name}`, card)}`;
   }
 
   /** The Featured tab: loading, error, empty, or its sections in order. */

@@ -37,6 +37,7 @@ import {
   invalidateCosmetics,
 } from "../../src/client/Cosmetics";
 import { showInGameAlert } from "../../src/client/InGameModal";
+import { PURCHASE_REFUSED } from "../../src/client/PurchaseRefused";
 import {
   InlineCheckoutSession,
   stripeInlineAvailable,
@@ -366,16 +367,21 @@ describe("inline-checkout refused with refreshAccount", () => {
   }
 
   async function expectMessageThenOneRefresh(dismiss: () => void) {
+    const redraw = vi.fn();
+    document.addEventListener(PURCHASE_REFUSED, redraw, { once: true });
     await vi.waitFor(() =>
       expect(showInGameAlert).toHaveBeenCalledWith(
         "store.starter_pack_item_owned",
       ),
     );
     expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+    expect(redraw).not.toHaveBeenCalled();
     dismiss();
     await vi.waitFor(() =>
       expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1),
     );
+    // The store redraws even if that refresh fails.
+    expect(redraw).toHaveBeenCalledTimes(1);
     expect(showInGameAlert).toHaveBeenCalledTimes(1);
   }
 

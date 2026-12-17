@@ -80,6 +80,7 @@ import {
   startPlayPurchase,
   startPurchase,
 } from "./Payments";
+import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
 import { storePlatform } from "./StoreTracking";
@@ -1200,6 +1201,7 @@ export async function purchaseCosmetic(
       // After the message, so the store changing under it can't be what the
       // player sees first.
       if (outcome.outcome === "error" && outcome.refreshAccount) {
+        document.dispatchEvent(new Event(PURCHASE_REFUSED));
         await broadcastFreshUserMe();
       }
       // A top-up for an item from the end screen: open the Store on it.

@@ -431,6 +431,8 @@ export function starterPackRefusedAsUsed(
 function checkoutError(
   result: Extract<PaymentsCheckoutResult, { ok: false }>,
   request: PurchaseRequest,
+  /** Who was signed in when the checkout was sent: it may differ by now. */
+  buyer: UserMeResponse | false,
 ): PurchaseError {
   switch (result.code) {
     case "listing_stale":
@@ -478,12 +480,7 @@ function checkoutError(
     // of its items, somewhere this page hasn't heard about.
     case "starter_pack_used":
       if (request.kind === "currency_pack") {
-        usedStarterPacks.add(
-          usedStarterPackKey(
-            request.packName,
-            lastUserMeResponse()?.response ?? false,
-          ),
-        );
+        usedStarterPacks.add(usedStarterPackKey(request.packName, buyer));
       }
       return {
         ...error(translateText("store.starter_pack_used")),
@@ -602,12 +599,13 @@ async function runPurchase(
   // approval page instead of a dialog nobody would see.
   const withoutOverlay =
     provider === "steam" && !(await steamOverlayAttached());
+  const buyer = lastUserMeResponse()?.response ?? false;
   const result = await createPaymentsCheckout({
     provider,
     ...request,
     ...(withoutOverlay ? { handoffs: ["redirect"] } : {}),
   } as PaymentsCheckoutRequest);
-  if (!result.ok) return checkoutError(result, request);
+  if (!result.ok) return checkoutError(result, request, buyer);
 
   const { handoff, redirectUrl, orderId } = result.data;
 
@@ -1023,13 +1021,14 @@ export type InlineIntentResult =
 export async function createInlinePaymentIntent(
   request: PurchaseRequest,
 ): Promise<InlineIntentResult> {
+  const buyer = lastUserMeResponse()?.response ?? false;
   const result = await createPaymentsCheckout({
     provider: "stripe",
     handoffs: ["redirect", "client_secret"],
     ...request,
   } as PaymentsCheckoutRequest);
   if (!result.ok) {
-    return { kind: "error", error: checkoutError(result, request) };
+    return { kind: "error", error: checkoutError(result, request, buyer) };
   }
 
   const { handoff, redirectUrl, clientSecret } = result.data;
