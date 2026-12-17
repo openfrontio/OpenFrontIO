@@ -75,6 +75,7 @@ export function landlessNations(
   doc: Pick<ScenarioDocument, "nations" | "owners">,
 ): string[] {
   const owns = new Uint8Array(doc.nations.length + 1);
-  for (const owner of doc.owners) owns[owner] = 1;
+  const { owners } = doc;
+  for (let t = 0; t < owners.length; t++) owns[owners[t]] = 1;
   return doc.nations.filter((_, i) => owns[i + 1] === 0).map((n) => n.id);
 }

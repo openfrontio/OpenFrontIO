@@ -4,7 +4,7 @@
  * never does, so it counts the document instead.
  */
 
-import { isOwnable, type ScenarioDocument } from "../ScenarioDocument";
+import { IMPASSABLE, type ScenarioDocument, WATER } from "../ScenarioDocument";
 
 export interface NationLand {
   tiles: number;
@@ -30,21 +30,13 @@ export function nationLand(
 ): NationLand[] {
   const { width, height, terrain, owners } = doc;
   const n = doc.nations.length;
-  const tiles = new Float64Array(n + 1);
-  const sumX = new Float64Array(n + 1);
-  const sumY = new Float64Array(n + 1);
-  const first = new Int32Array(n + 1).fill(-1);
+  // Every edit counts again, over up to 25M tiles: these loops stay bare.
+  const tiles = new Uint32Array(n + 1);
+  for (let t = 0; t < owners.length; t++) tiles[owners[t]]++;
   let land = 0;
-  for (let y = 0, t = 0; y < height; y++) {
-    for (let x = 0; x < width; x++, t++) {
-      if (isOwnable(terrain[t])) land++;
-      const owner = owners[t];
-      if (owner === 0) continue;
-      if (first[owner] === -1) first[owner] = t;
-      tiles[owner]++;
-      sumX[owner] += x;
-      sumY[owner] += y;
-    }
+  for (let t = 0; t < terrain.length; t++) {
+    const b = terrain[t];
+    if (b !== WATER && b !== IMPASSABLE) land++;
   }
 
   // On a grid coarse enough for any map: how far each sample is from one
@@ -57,8 +49,17 @@ export function nationLand(
   const tileAt = (cx: number, cy: number) =>
     (cy * step + half) * width + cx * step + half;
   const owner = new Uint16Array(w * h);
+  const sampled = new Uint32Array(n + 1);
+  const sumX = new Float64Array(n + 1);
+  const sumY = new Float64Array(n + 1);
   for (let cy = 0, c = 0; cy < h; cy++) {
-    for (let cx = 0; cx < w; cx++, c++) owner[c] = owners[tileAt(cx, cy)];
+    for (let cx = 0; cx < w; cx++, c++) {
+      const o = owners[tileAt(cx, cy)];
+      owner[c] = o;
+      sampled[o]++;
+      sumX[o] += cx;
+      sumY[o] += cy;
+    }
   }
   const distance = new Uint16Array(w * h);
   const from = (c: number, other: number) =>
@@ -95,9 +96,9 @@ export function nationLand(
             from(c, c + w - 1),
           );
       if (back < distance[c]) distance[c] = back;
-      // On a tie, the one nearest the average of all its tiles.
-      const dx = cx * step + half - sumX[o] / tiles[o];
-      const dy = cy * step + half - sumY[o] / tiles[o];
+      // On a tie, the one nearest the average of them all.
+      const dx = cx - sumX[o] / sampled[o];
+      const dy = cy - sumY[o] / sampled[o];
       const off = dx * dx + dy * dy;
       const d = distance[c];
       const was = best[o] === -1 ? 0 : distance[best[o]];
@@ -114,7 +115,7 @@ export function nationLand(
     if (tiles[o] === 0) return { tiles: 0, share, centre: null };
     const c = best[o];
     // So little land that no sample landed on it.
-    const t = c === -1 ? first[o] : tileAt(c % w, Math.floor(c / w));
+    const t = c === -1 ? owners.indexOf(o) : tileAt(c % w, Math.floor(c / w));
     return {
       tiles: tiles[o],
       share,
