@@ -285,8 +285,8 @@ export function ownedCardBackgrounds(flares: readonly string[]): string[] {
     .map((f) => f.slice("cardBackground:".length));
 }
 
-// Of the owned names `known` accepts, the first sorted by name: infra's
-// loadout read picks it the same way. Undefined when none is left.
+// Of the owned names `known` accepts, the first sorted by name. Undefined when
+// none is left.
 export function defaultCardBackground(
   owned: readonly string[],
   known: (name: string) => boolean,
