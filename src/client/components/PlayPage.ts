@@ -102,8 +102,9 @@ export class PlayPage extends LitElement {
                Hidden unless /jinglejam.json says otherwise. -->
           <jj-banner class="block lg:col-span-full min-w-0"></jj-banner>
 
-          <!-- Left column: news banner + identity row, stacked tight. -->
-          <div class="flex flex-col gap-2 min-w-0">
+          <!-- Left column: news banner + identity row, stacked tight. Centered so that
+               with no news the username bar sits mid-height beside Streaming Now. -->
+          <div class="flex flex-col justify-center gap-2 min-w-0">
             <!-- Off on compact screens (see styles.css), like Streaming Now. -->
             <news-box class="compact:hidden"></news-box>
 
@@ -133,7 +134,7 @@ export class PlayPage extends LitElement {
 
           <!-- Right column: Streaming Now (desktop only), stretched to the left column's
                full height. The username bar keeps its own height, so with no news
-               the left column can leave space under it. -->
+               it is centered in the left column. -->
           <streaming-now
             class="hidden lg:flex lg:h-full lg:flex-col w-full min-w-0"
           ></streaming-now>
