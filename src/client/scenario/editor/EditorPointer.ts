@@ -190,7 +190,7 @@ function eraseAreaAt(
   const tile = tileAt(ed, x, y, rect);
   if (doc === null || tile === null) return;
   const edit = territoryFill(doc, tile, null);
-  if (edit !== null) ed.applyEdit(edit);
+  if (edit !== null && ed.applyEdit(edit)) ed.noteTerrainRemoved();
 }
 
 /**
@@ -218,16 +218,13 @@ export function fillAt(
   const t = tile.y * doc.width + tile.x;
   if (ed.tool === "terrain") {
     const edits = terrainFill(doc, t, pickedTerrain(ed));
-    if (edits.length > 0) {
-      ed.applyEdit(edits);
-      ed.noteTerrainRemoved();
-    }
+    if (edits.length > 0 && ed.applyEdit(edits)) ed.noteTerrainRemoved();
     return;
   }
   const nation = ed.selectedNation();
   if (nation === null) return;
   const edit = territoryFill(doc, t, nation.id);
-  if (edit !== null) ed.applyEdit(edit);
+  if (edit !== null && ed.applyEdit(edit)) ed.noteTerrainRemoved();
 }
 
 /** Moves the stroke's brush to the tile under (x, y). */
@@ -351,7 +348,7 @@ export function onPointerUp(ed: ScenarioEditor, e: PointerEvent): void {
     // under the pointer: the release point is the one clicked.
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    if (ed.tool === "units") clickUnit(ed, x, y, rect);
+    if (ed.tool === "units") clickUnit(ed, x, y, rect, e.shiftKey);
     else if (filling(ed)) fillAt(ed, x, y, rect);
     else if (ed.placingNation() !== null) {
       placeSpawn(ed, x, y, rect);
@@ -381,12 +378,17 @@ export function worldTile(
   return { x: Math.floor(world.x), y: Math.floor(world.y) };
 }
 
-/** The units tool's click at (x, y): places or removes a unit. */
+/**
+ * The units tool's click at (x, y): places a unit, or removes the one whose
+ * icon it's on. With `beside`, only one on the very tile clicked goes, so a
+ * unit can stand closer to another than their icons allow.
+ */
 export function clickUnit(
   ed: ScenarioEditor,
   x: number,
   y: number,
   rect: DOMRect,
+  beside = false,
 ): void {
   const doc = ed.doc;
   const camera = ed.camera;
@@ -395,17 +397,19 @@ export function clickUnit(
   const tx = Math.floor(world.x);
   const ty = Math.floor(world.y);
   if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
-  const structure = ed.session?.structure;
+  const structure = ed.session?.structure ?? null;
+  const reach =
+    structure === null
+      ? UNIT_REACH
+      : structureReach(camera.zoom, renderDpr(), structure);
   const result = unitClick(
     doc,
     ty * doc.width + tx,
     placedType(ed, doc),
     ed.structureLevel,
     ed.selectedNation()?.id ?? null,
-    (structure === undefined || structure === null
-      ? UNIT_REACH
-      : structureReach(camera.zoom, renderDpr(), structure)) / camera.zoom,
-    UNIT_REACH / camera.zoom,
+    beside ? 0 : reach / camera.zoom,
+    beside ? 0 : UNIT_REACH / camera.zoom,
   );
   if (typeof result === "string") {
     ed.unitProblem = result;

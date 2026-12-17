@@ -371,7 +371,7 @@ describe("the scenario editor's tabs", () => {
     await click(el, button(el, "scenario_editor.paint_brush"));
     expect(hint()).toBe("scenario_editor.hint_paint_nation");
     await click(el, button(el, "scenario_editor.tool_units"));
-    expect(hint()).toBe("scenario_editor.structure_hint");
+    expect(hint()).toBe("scenario_editor.hint_structure");
     const { editor, doc } = el as unknown as Session;
     editor!.apply({
       type: "set_config",
@@ -1206,6 +1206,15 @@ describe("the scenario editor's tabs", () => {
     const field = () =>
       el.querySelector<HTMLTextAreaElement>("[data-description]")!;
     field().value = "Bring it back";
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    await el.updateComplete;
+    // The warning goes at once, so Publish doesn't move as the field is left.
+    expect(el.querySelector('[data-check="no_description"]')).toBeNull();
+    // A save mid-typing renders again, and keeps what's typed.
+    (el as unknown as { requestUpdate(): void }).requestUpdate();
+    await el.updateComplete;
+    expect(field().value).toBe("Bring it back");
+    expect(doc!.meta.description).toBe("");
     // Keys typed in it are its own, not the tools'.
     const before = pressed(el);
     field().dispatchEvent(
@@ -1221,6 +1230,66 @@ describe("the scenario editor's tabs", () => {
     await click(el, button(el, "scenario_editor.undo"));
     expect(doc!.meta.description).toBe("");
     expect(field().value).toBe("");
+
+    // Escape closes the dialog and keeps what was typed.
+    field().value = "Kept";
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    field().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await el.updateComplete;
+    expect(field()).toBeNull();
+    expect(doc!.meta.description).toBe("Kept");
+  });
+
+  it("closes the publish dialog on a click beside it, not a drag out of it", async () => {
+    const el = await open();
+    await click(el, el.querySelector<HTMLElement>('[aria-haspopup="dialog"]'));
+    const dialog = () => el.querySelector<HTMLElement>('[role="dialog"]');
+    const beside = dialog()!.parentElement!;
+    const press = (on: HTMLElement) =>
+      on.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    press(el.querySelector<HTMLElement>("[data-description]")!);
+    await click(el, beside);
+    expect(dialog()).not.toBeNull();
+    press(beside);
+    await click(el, beside);
+    expect(dialog()).toBeNull();
+  });
+
+  it("places a unit close to another with Shift+click", async () => {
+    const el = await open();
+    const editor = lookAtMap(el);
+    await tab(el, "scenario");
+    await click(el, button(el, "scenario_editor.tool_units"));
+    const tiles = () => editor.doc!.structures.map((s) => s.tile);
+    press(editor, 50.5, 15.5);
+    expect(tiles()).toEqual([tile(50, 15)]);
+    press(editor, 53.5, 15.5, { shiftKey: true });
+    expect(tiles()).toEqual([tile(50, 15), tile(53, 15)]);
+    // Without it, a click that near is on the icon.
+    press(editor, 47.5, 15.5);
+    expect(tiles()).toEqual([tile(53, 15)]);
+  });
+
+  it("counts the land again only for edits that change it", async () => {
+    const el = await open();
+    const { editor } = el as unknown as Session;
+    const counting = el as unknown as { nationLand(): unknown[] };
+    const before = counting.nationLand();
+    editor!.apply({ type: "set_nation", id: "SOUTH001", gold: 5 });
+    expect(counting.nationLand()).toBe(before);
+    editor!.apply({
+      type: "set_owner",
+      tiles: [tile(1, 1)],
+      owner: "NORTH001",
+    });
+    expect(counting.nationLand()).not.toBe(before);
+    expect(counting.nationLand()).toMatchObject([
+      { tiles: 1 },
+      { tiles: 1000 },
+      { tiles: 0 },
+    ]);
   });
 
   it("warns before a test play as a nation with no land", async () => {

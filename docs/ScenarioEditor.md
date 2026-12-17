@@ -354,7 +354,9 @@ it as one undo step, through tiles that share an edge
 
 The units tool places a unit of the picked type, a structure or a warship;
 a click on a unit of any type, anywhere on the icon drawn for it
-(`structureReach`), removes the nearest, and a drag pans.
+(`structureReach`), removes the nearest, and a drag pans. Shift+click removes
+only what is on the very tile, so a unit can go closer to another than their
+icons allow.
 A structure goes, at the picked level, to the nation that owns the clicked
 tile. It keeps the document's rules (one per tile, on its nation's
 land, a port on a shore, no type the config disables, a defense post at

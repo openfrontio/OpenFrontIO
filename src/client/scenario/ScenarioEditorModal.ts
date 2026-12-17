@@ -213,6 +213,12 @@ export class ScenarioEditorModal extends BaseModal {
     );
   }
 
+  /** Moves the focus on, when what had it has just been replaced. */
+  private async focusOn(selector: string): Promise<void> {
+    await this.updateComplete;
+    this.querySelector<HTMLElement>(selector)?.focus();
+  }
+
   protected renderHeaderSlot(): TemplateResult {
     const isNew = this.showsNew();
     return modalHeader({
@@ -220,8 +226,11 @@ export class ScenarioEditorModal extends BaseModal {
         isNew ? "scenario_editor.new_scenario" : "scenario_editor.title",
       ),
       onBack: () => {
-        if (isNew && this.hasList()) this.makingNew = false;
-        else this.close();
+        // Still listing counts: the list is where New scenario came from.
+        if (isNew && (this.hasList() || !this.listed)) {
+          this.makingNew = false;
+          void this.focusOn("[data-new-scenario]");
+        } else this.close();
       },
       ariaLabel: translateText("common.back"),
       rightContent: isNew
@@ -231,7 +240,10 @@ export class ScenarioEditorModal extends BaseModal {
             class=${BUTTON_MAIN}
             data-new-scenario
             ?disabled=${this.leaving}
-            @click=${() => (this.makingNew = true)}
+            @click=${() => {
+              this.makingNew = true;
+              void this.focusOn("[data-source] button[aria-pressed=true]");
+            }}
           >
             <of-icon name="plus" size="16"></of-icon>
             ${translateText("scenario_editor.new_scenario")}
@@ -718,7 +730,10 @@ export class ScenarioEditorModal extends BaseModal {
         aria-label="${rename}: ${name}"
         ?disabled=${busy}
         data-rename-draft
-        @click=${() => (this.renaming = { ...draft, name })}
+        @click=${() => {
+          this.renaming = { ...draft, name };
+          void this.focusOn("[data-rename-draft-input]");
+        }}
       >
         ${RENAME_ICON}
       </button>
@@ -792,28 +807,30 @@ export class ScenarioEditorModal extends BaseModal {
   private renderNew(): TemplateResult {
     return html`<div class="flex min-h-full flex-col text-sm text-white">
       <div class="flex flex-1 flex-col gap-4 p-4 lg:p-6">
-        ${segmentedControl<Source>({
-          ariaLabel: translateText("scenario_editor.start_from"),
-          value: this.source,
-          onChange: (source) => {
-            this.source = source;
-            this.createError = "";
-          },
-          options: [
-            {
-              value: "stock",
-              label: translateText("scenario_editor.from_map"),
+        <div data-source>
+          ${segmentedControl<Source>({
+            ariaLabel: translateText("scenario_editor.start_from"),
+            value: this.source,
+            onChange: (source) => {
+              this.source = source;
+              this.createError = "";
             },
-            {
-              value: "blank",
-              label: translateText("scenario_editor.from_blank"),
-            },
-            {
-              value: "file",
-              label: translateText("scenario_editor.from_file"),
-            },
-          ],
-        })}
+            options: [
+              {
+                value: "stock",
+                label: translateText("scenario_editor.from_map"),
+              },
+              {
+                value: "blank",
+                label: translateText("scenario_editor.from_blank"),
+              },
+              {
+                value: "file",
+                label: translateText("scenario_editor.from_file"),
+              },
+            ],
+          })}
+        </div>
         ${
           this.source === "stock"
             ? this.renderStock()

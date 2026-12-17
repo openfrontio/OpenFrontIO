@@ -4,7 +4,6 @@
 
 import { html, nothing } from "lit";
 import { translateText } from "../../../Utils";
-import { landlessNations } from "../../PublishChecks";
 import type { ScenarioEditor } from "../../ScenarioEditor";
 import { BUTTON, note, POPOVER } from "../EditorControls";
 import { playScenario } from "../EditorPublish";
@@ -12,7 +11,7 @@ import { playScenario } from "../EditorPublish";
 /** The playable nations to test play as, or why there are none. */
 export function renderPlayMenu(ed: ScenarioEditor) {
   const playable = ed.doc!.nations.filter((n) => n.playable);
-  const landless = new Set(landlessNations(ed.doc!));
+  const landless = new Set(ed.landless());
   return html`
     <div class="${POPOVER} w-64">
       ${

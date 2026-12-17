@@ -59,8 +59,8 @@ function hint(ed: ScenarioEditor): string {
       }
       return translateText(
         placedType(ed, ed.doc!) === UnitType.Warship
-          ? "scenario_editor.warship_hint"
-          : "scenario_editor.structure_hint",
+          ? "scenario_editor.hint_warship"
+          : "scenario_editor.hint_structure",
       );
   }
 }

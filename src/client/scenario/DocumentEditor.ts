@@ -121,6 +121,13 @@ const SetMapNationSchema = MapNationSchema.partial().extend({
   id: z.string(),
 });
 
+const LAND_EDITS: readonly Edit["type"][] = [
+  "add_nation",
+  "remove_nation",
+  "set_owner",
+  "set_terrain",
+];
+
 /** One undo step: the edits that undo a step, in order. */
 type Step = Edit[];
 
@@ -133,6 +140,8 @@ export class DocumentEditor {
   private openTerrain = false;
   /** Goes up with each edit run, undo and redo included. */
   revision = 0;
+  /** The same, for edits that change the land, who owns it or the nations. */
+  landRevision = 0;
 
   constructor(
     readonly doc: ScenarioDocument,
@@ -228,6 +237,7 @@ export class DocumentEditor {
   /** Applies one edit and returns the edits that undo it, in order. */
   private applyEdit(edit: Edit): Edit[] {
     const doc = this.doc;
+    if (LAND_EDITS.includes(edit.type)) this.landRevision++;
     switch (edit.type) {
       case "set_name": {
         const name = ScenarioNameSchema.parse(edit.name);

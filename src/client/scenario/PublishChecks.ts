@@ -29,11 +29,13 @@ export type PublishCheck =
 
 /**
  * What to tell the author before publishing the document as `kinds`, what
- * blocks it first. `nations` are ids, in the document's order.
+ * blocks it first. `nations` are ids, in the document's order; `landless`
+ * saves counting the land again.
  */
 export function publishChecks(
   doc: ScenarioDocument,
   kinds: BundleKind[],
+  landless: string[] = landlessNations(doc),
 ): PublishCheck[] {
   const checks: PublishCheck[] = [];
   if (lacksPlayableNation(doc, kinds)) {
@@ -59,7 +61,6 @@ export function publishChecks(
     }
   }
   if (kinds.includes("scenario")) {
-    const landless = landlessNations(doc);
     if (landless.length > 0) {
       checks.push({ type: "no_land", blocks: false, nations: landless });
     }

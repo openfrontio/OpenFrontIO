@@ -25,7 +25,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { CameraGestures, ReplayCamera } from "../replay/ReplayCamera";
 import { homeHref, translateText } from "../Utils";
 import { DocumentEditor, type Edit } from "./DocumentEditor";
-import { saveDraftThumbnail } from "./DraftThumbnails";
+import { removeDraftThumbnail, saveDraftThumbnail } from "./DraftThumbnails";
 import {
   endStroke,
   onPointerCancel,
@@ -67,7 +67,6 @@ import { renderTools } from "./editor/panels/ToolPanel";
 import { renderBar } from "./editor/panels/TopBar";
 import { SelectTool } from "./editor/SelectTool";
 import { terrainColors } from "./editor/TerrainColors";
-import { landlessNations } from "./PublishChecks";
 import {
   MAX_NATIONS,
   type MapNation,
@@ -181,6 +180,13 @@ export class ScenarioEditor extends LitElement {
   @state() publishMap = false;
   /** The dialog that asks what to publish as. */
   @state() publishDialog = false;
+  /**
+   * The description being typed in it, until the field is left: a render
+   * meanwhile, as a save makes, would put the document's back.
+   */
+  @state() typedDescription: string | null = null;
+  /** The press under way began beside the dialog, so its click closes it. */
+  pressedBeside = false;
   /** Whether the version this session last published reached the Workshop. */
   @state() publishedToWorkshop = false;
   /** The name being typed in the bar, while renaming. */
@@ -240,7 +246,7 @@ export class ScenarioEditor extends LitElement {
   spawnsPlacedAt: string | null = null;
   /** The same for the nations' names. */
   namesPlacedAt: string | null = null;
-  /** The nations' land, and the editor and revision it was counted at. */
+  /** The nations' land, and the editor and landRevision it was counted at. */
   private landList: {
     editor: DocumentEditor;
     revision: number;
@@ -355,6 +361,8 @@ export class ScenarioEditor extends LitElement {
   keepName(name: string): void {
     this.published = true;
     this.keptName = name;
+    // The API has a picture of it now.
+    if (this.draftId !== null) void removeDraftThumbnail(this.draftId);
     const doc = this.editor?.doc ?? this.sessionDoc;
     if (doc === null) return;
     const renamed = doc.meta.name !== name;
@@ -383,6 +391,7 @@ export class ScenarioEditor extends LitElement {
         // Saved: the start screen's picture of the draft follows it.
         if (
           doc !== null &&
+          !this.published &&
           this.saver?.error === null &&
           !this.saver.pending()
         ) {
@@ -499,30 +508,60 @@ export class ScenarioEditor extends LitElement {
     });
   }
 
-  /** Each nation's land, counted again only when the document changed. */
+  /**
+   * Each nation's land, counted again only when an edit changed it, and not
+   * until a stroke ends: a save can render mid-stroke.
+   */
   nationLand(): NationLand[] {
     const editor = this.editor!;
     const list = this.landList;
-    if (list?.editor === editor && list.revision === editor.revision) {
+    if (
+      list?.editor === editor &&
+      list.land.length === editor.doc.nations.length &&
+      (list.revision === editor.landRevision || this.stroke !== null)
+    ) {
       return list.land;
     }
     const land = nationLand(editor.doc);
-    this.landList = { editor, revision: editor.revision, land };
+    this.landList = { editor, revision: editor.landRevision, land };
     return land;
   }
 
-  /** Sets the description, as an undo step of its own. */
-  setDescription(description: string): void {
-    if (description === this.doc?.meta.description) return;
+  /** The ids of the nations with no land. */
+  landless(): string[] {
+    const land = this.nationLand();
+    return this.doc!.nations.filter((_, i) => land[i].tiles === 0).map(
+      (n) => n.id,
+    );
+  }
+
+  /** Keeps the description typed, as an undo step of its own. */
+  keepDescription(): void {
+    const description = this.typedDescription;
+    this.typedDescription = null;
+    if (description === null || description === this.doc?.meta.description) {
+      return;
+    }
     this.applyEdit({ type: "set_description", description });
   }
 
-  /** Applies an edit, or edits, as an undo step of its own, and saves. */
-  applyEdit(edit: Edit | Edit[]): void {
+  /** Closes the dialog, with what was typed in it kept. */
+  closePublishDialog(): void {
+    this.keepDescription();
+    this.publishDialog = false;
+  }
+
+  /**
+   * Applies an edit, or edits, as an undo step of its own, and saves. Returns
+   * whether it did.
+   */
+  applyEdit(edit: Edit | Edit[]): boolean {
     const editor = this.editor;
     // While a test play starts, its export reads the document: an edit then
     // could, say, make the nation being played unplayable.
-    if (editor === null || this.status !== "ready" || this.starting) return;
+    if (editor === null || this.status !== "ready" || this.starting) {
+      return false;
+    }
     // A stroke or turn still open ends first, as its own step.
     endStroke(this);
     this.select.endTurn();
@@ -533,6 +572,7 @@ export class ScenarioEditor extends LitElement {
     editor.commit();
     this.saveDraft();
     this.requestUpdate();
+    return true;
   }
 
   /** The map nation picked on the Terrain tab, unless removed since. */
@@ -597,9 +637,7 @@ export class ScenarioEditor extends LitElement {
 
   private onKey(e: KeyboardEvent): void {
     if (this.publishDialog && e.key === "Escape") {
-      // Leaving the description keeps what was typed in it.
-      if (e.target instanceof HTMLTextAreaElement) e.target.blur();
-      this.publishDialog = false;
+      this.closePublishDialog();
       return;
     }
     if (this.placingSpawn && e.key === "Escape") {
@@ -662,10 +700,7 @@ export class ScenarioEditor extends LitElement {
     }
     const playable = this.doc?.nations.filter((n) => n.playable) ?? [];
     // The menu warns about one with no land.
-    if (
-      playable.length === 1 &&
-      !landlessNations(this.doc!).includes(playable[0].id)
-    ) {
+    if (playable.length === 1 && !this.landless().includes(playable[0].id)) {
       playScenario(this, playable[0].id);
     } else this.playMenu = !this.playMenu;
     // The two open in the same place.

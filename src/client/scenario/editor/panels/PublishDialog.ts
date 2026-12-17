@@ -37,14 +37,30 @@ export function renderPublishDialog(ed: ScenarioEditor) {
   `;
   const doc = ed.doc!;
   const kinds = publishKinds(ed);
-  const checks = kinds.length === 0 ? [] : publishChecks(doc, kinds);
+  // The description as typed: the check on it goes as soon as there is one,
+  // not as the field is left, which would move Publish from under the press.
+  const typed = ed.typedDescription ?? doc.meta.description;
+  const checks =
+    kinds.length === 0
+      ? []
+      : publishChecks(
+          { ...doc, meta: { ...doc.meta, description: typed } },
+          kinds,
+          ed.landless(),
+        );
   const blocked = kinds.length === 0 || checks.some((c) => c.blocks);
   const description = translateText("scenario_editor.description");
   return html`
     <div
       class="absolute inset-0 z-10 flex items-center justify-center bg-black/60"
+      @pointerdown=${(e: Event) => {
+        ed.pressedBeside = e.target === e.currentTarget;
+      }}
       @click=${(e: Event) => {
-        if (e.target === e.currentTarget) ed.publishDialog = false;
+        // Not a drag out of the description, whose click lands here too.
+        if (e.target === e.currentTarget && ed.pressedBeside) {
+          ed.closePublishDialog();
+        }
       }}
     >
       <div
@@ -95,9 +111,10 @@ export function renderPublishDialog(ed: ScenarioEditor) {
             placeholder=${translateText("scenario_editor.description_hint")}
             ?disabled=${ed.starting}
             data-description
-            .value=${live(doc.meta.description)}
-            @change=${(e: Event) =>
-              ed.setDescription((e.target as HTMLTextAreaElement).value)}
+            .value=${live(typed)}
+            @input=${(e: Event) =>
+              (ed.typedDescription = (e.target as HTMLTextAreaElement).value)}
+            @change=${() => ed.keepDescription()}
           ></textarea>
         </label>
         ${
@@ -115,10 +132,7 @@ export function renderPublishDialog(ed: ScenarioEditor) {
               </p>`
         }
         <div class="flex justify-end gap-2">
-          <button
-            class=${BAR_BUTTON}
-            @click=${() => (ed.publishDialog = false)}
-          >
+          <button class=${BAR_BUTTON} @click=${() => ed.closePublishDialog()}>
             ${translateText("common.cancel")}
           </button>
           <button
@@ -153,7 +167,8 @@ const MAX_NAMES = 3;
  */
 function renderCheck(ed: ScenarioEditor, check: PublishCheck) {
   const ids = "nations" in check ? check.nations : [];
-  const all = [...ed.doc!.nations, ...ed.doc!.mapNations];
+  // A nation and a map nation can have the same id.
+  const all = check.type === "no_spawn" ? ed.doc!.mapNations : ed.doc!.nations;
   const names = ids
     .slice(0, MAX_NAMES)
     .map((id) => all.find((n) => n.id === id)?.name ?? "")
@@ -197,13 +212,13 @@ function fixFor(ed: ScenarioEditor, check: PublishCheck): (() => void) | null {
       // The bar's name field; a published scenario keeps its name.
       if (ed.published) return null;
       return () => {
-        ed.publishDialog = false;
+        ed.closePublishDialog();
         void ed.startRename();
       };
     case "no_playable":
     case "no_land":
       return () => {
-        ed.publishDialog = false;
+        ed.closePublishDialog();
         ed.showTool("scenario", "territory");
         const id =
           check.type === "no_land" ? check.nations[0] : ed.doc!.nations[0]?.id;
@@ -212,7 +227,7 @@ function fixFor(ed: ScenarioEditor, check: PublishCheck): (() => void) | null {
       };
     case "no_spawn":
       return () => {
-        ed.publishDialog = false;
+        ed.closePublishDialog();
         ed.showTool("terrain", "spawn");
         ed.pickMapNation(check.nations[0]);
         ed.placingSpawn = true;
@@ -220,12 +235,12 @@ function fixFor(ed: ScenarioEditor, check: PublishCheck): (() => void) | null {
       };
     case "nations_differ":
       return () => {
-        ed.publishDialog = false;
+        ed.closePublishDialog();
         ed.showTool("terrain", "spawn");
       };
     case "map_no_land":
       return () => {
-        ed.publishDialog = false;
+        ed.closePublishDialog();
         ed.showTool("terrain", "terrain");
       };
   }

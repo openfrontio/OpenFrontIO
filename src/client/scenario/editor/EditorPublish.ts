@@ -166,11 +166,12 @@ export async function publish(ed: ScenarioEditor): Promise<void> {
   // the map as it publishes.
   endStroke(ed);
   ed.select.endTurn();
+  ed.keepDescription();
   const kinds = publishKinds(ed);
   // The dialog lists them, with Publish off.
   if (
     kinds.length === 0 ||
-    publishChecks(editor.doc, kinds).some((c) => c.blocks)
+    publishChecks(editor.doc, kinds, ed.landless()).some((c) => c.blocks)
   ) {
     ed.requestUpdate();
     return;

@@ -446,6 +446,19 @@ describe("the scenario editor modal's drafts", () => {
     expect(el.isOpen()).toBe(false);
   });
 
+  it("goes Back to the list while it's still loading", async () => {
+    api.listMyScenarios.mockReturnValueOnce(new Promise(() => {}));
+    const el = await mount();
+    el.querySelector<HTMLElement>("[data-new-scenario]")!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLElement>('[aria-label="common.back"]')!.click();
+    await el.updateComplete;
+    expect(el.isOpen()).toBe(true);
+    expect(document.activeElement).toBe(
+      el.querySelector("[data-new-scenario]"),
+    );
+  });
+
   it("starts someone with none on the new scenario, and Back closes", async () => {
     const el = await mount();
     await vi.waitFor(() =>
