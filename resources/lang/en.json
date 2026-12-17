@@ -958,6 +958,7 @@
     "turnstile_failed": "The bot check failed. Please reload the page and try again.",
     "turnstile_pass_required": "Your verification pass expired. Please complete the bot check and try again.",
     "unknown": "The server closed the connection.",
+    "warning_pending": "You have a warning from the moderators. Acknowledge it on the main menu to play again.",
     "wrong_worker": "This connection reached the wrong server process. Please reload the page and try again."
   },
   "common": {
@@ -4314,6 +4315,14 @@
     "verified_use": "Use verified",
     "verified_use_custom": "Switch back to a custom name",
     "verified_use_hint": "Play under your verified account name"
+  },
+  "warning_notice": {
+    "acknowledge": "I understand",
+    "consequence": "Breaking the rules again may get your account banned. You can play again once you acknowledge this warning.",
+    "failed": "That didn't go through. Check your connection and try again.",
+    "map_removed": "Your map or scenario \"{name}\" was removed.",
+    "message_label": "Message from the moderators",
+    "title": "You have received a warning"
   },
   "win_modal": {
     "died": "You died",

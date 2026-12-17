@@ -217,6 +217,7 @@ import {
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import "./components/BannedModal";
+import "./components/WarningModal";
 import "./components/DesktopStatusBar";
 import "./components/MarketingConsentToast";
 import "./components/PurchaseNudgeModal";
@@ -1095,7 +1096,10 @@ class Client {
         const { interrupt, steamSkinDrop } =
           await nextBootInterruptResolvingSkinDrop(
             {
-              cleanHomepage: homepageStillThisProfile(),
+              // A warning has the screen until it is acknowledged.
+              cleanHomepage:
+                homepageStillThisProfile() &&
+                (userMeResponse.pendingWarnings ?? []).length === 0,
               usernameStatus,
               username,
               usernameBase,

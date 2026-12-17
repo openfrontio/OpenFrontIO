@@ -511,6 +511,25 @@ export class MatchmakingModal extends BaseModal {
         this.showMatchmakingError(CloseReason.QueueClosed);
         return;
       }
+      if (event.code === CloseCode.WarningPending) {
+        // Warned since this page loaded: read the account again, so the
+        // warning opens here to be acknowledged. Do not retry.
+        this.connected = false;
+        this.close();
+        this.showMatchmakingError(CloseReason.WarningPending);
+        invalidateUserMe();
+        void getUserMe().then((fresh) => {
+          if (fresh === false) return;
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", {
+              detail: fresh,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        });
+        return;
+      }
       if (event.code === CloseCode.ModeRetired) {
         // The queue this client asked for no longer exists. Do not retry.
         this.connected = false;
