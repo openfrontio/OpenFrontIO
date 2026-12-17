@@ -1073,6 +1073,88 @@ describe("the scenario editor's tabs", () => {
     expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
   });
 
+  it("publishes no scenario without a playable nation, and a map alone", async () => {
+    const el = await open();
+    const editor = el as unknown as Internals & {
+      publishScenario: boolean;
+      publishMap: boolean;
+      publish(): Promise<void>;
+    };
+    editor.session = {
+      abort: new AbortController(),
+      worker: { editorCommand: vi.fn(), cleanup() {} },
+      view: null,
+      canvas: null,
+      rafId: null,
+      passes: null,
+    };
+    editor.draftId = "DRAFT001";
+    editor.saver = { flush: async () => null };
+    for (const id of ["NORTH001", "SOUTH001", "NOWHERE1"]) {
+      editor.editor!.apply({ type: "set_nation", id, playable: false });
+    }
+    vi.mocked(showInGameAlert).mockClear();
+    const exports = vi.mocked(exportScenario).mock.calls.length;
+
+    editor.publishScenario = true;
+    editor.publishMap = false;
+    await editor.publish();
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "scenario_editor.publish_no_playable",
+    );
+    expect(exportScenario).toHaveBeenCalledTimes(exports);
+
+    // A map alone has no nations to play: it goes on to the export.
+    vi.mocked(showInGameAlert).mockClear();
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", latestVersion: null },
+    ] as never);
+    editor.publishScenario = false;
+    editor.publishMap = true;
+    await editor.publish();
+    expect(showInGameAlert).not.toHaveBeenCalledWith(
+      "scenario_editor.publish_no_playable",
+    );
+    expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
+
+    // Both, with the two lists alike (none), is still a scenario.
+    vi.mocked(showInGameAlert).mockClear();
+    for (const id of ["NORTH001", "SOUTH001", "NOWHERE1"]) {
+      editor.editor!.apply({ type: "remove_nation", id });
+    }
+    for (const id of ["ALPHA001", "BETA0001"]) {
+      editor.editor!.apply({ type: "remove_map_nation", id });
+    }
+    editor.publishScenario = true;
+    editor.publishMap = true;
+    await editor.publish();
+    expect(showInGameAlert).toHaveBeenCalledWith(
+      "scenario_editor.publish_no_playable",
+    );
+    expect(exportScenario).toHaveBeenCalledTimes(exports + 1);
+
+    // One playable nation lets the scenario through.
+    editor.editor!.apply({
+      type: "add_nation",
+      nation: {
+        id: "NORTH001",
+        name: "North",
+        flag: null,
+        troops: 1000,
+        gold: 0,
+        playable: true,
+        team: null,
+      },
+    });
+    vi.mocked(listMyScenarios).mockResolvedValueOnce([
+      { id: "DRAFT001", latestVersion: null },
+    ] as never);
+    editor.publishScenario = true;
+    editor.publishMap = false;
+    await editor.publish();
+    expect(exportScenario).toHaveBeenCalledTimes(exports + 2);
+  });
+
   it("stores the published version's document, as exported, for remixing", async () => {
     const el = await open();
     const editor = el as unknown as Internals & { publish(): Promise<void> };

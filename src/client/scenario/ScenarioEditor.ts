@@ -110,6 +110,7 @@ import {
 import {
   exportScenario,
   isMapName,
+  lacksPlayableNation,
   mapNationsMatch,
   renderScenarioThumbnail,
 } from "./ScenarioExport";
@@ -1118,6 +1119,12 @@ export class ScenarioEditor extends LitElement {
     if (kinds.length > 1 && !mapNationsMatch(editor.doc)) {
       void showInGameAlert(
         translateText("scenario_editor.map_nations_mismatch"),
+      );
+      return;
+    }
+    if (lacksPlayableNation(editor.doc, kinds)) {
+      void showInGameAlert(
+        translateText("scenario_editor.publish_no_playable"),
       );
       return;
     }
