@@ -255,6 +255,15 @@ describe("LiveSnapshotStore", () => {
 
     // Different-commit snapshot is preserved for games still running on another build.
     expect((await store.load("game_old_commit", "commit_old"))?.tick).toBe(300);
+    // When allowCommitMismatch is false (desktop), it is skipped without deleting.
+    expect(
+      (
+        await store.listRejoinableMeta("commit_a", {
+          allowCommitMismatch: false,
+        })
+      ).map((m) => m.gameID),
+    ).toEqual(["game_alive_1"]);
+    expect((await store.load("game_old_commit", "commit_old"))?.tick).toBe(300);
     // Dead player's snapshot blob is still preserved for manual /game/<id> reload.
     expect((await store.load("game_dead", "commit_a"))?.tick).toBe(500);
   });

@@ -299,15 +299,18 @@ export class LiveSnapshotStore {
 
   /**
    * Lists metadata for snapshots that are eligible for the homepage rejoin
-   * prompt (matching `expectedGitCommit`, not expired, positive tick, and the
-   * player was still alive when last seen), sorted newest-first by `savedAt`.
-   * Reads only `META_STORE` so snapshot payloads are never deserialized.
-   * Expired or commit-mismatched entries are pruned opportunistically.
+   * prompt (not expired, positive tick, and the player was still alive when
+   * last seen), sorted newest-first by `savedAt`. Reads only `META_STORE` so
+   * snapshot payloads are never deserialized. Expired or zero-tick entries are
+   * pruned opportunistically; commit-mismatched entries are preserved (and
+   * skipped when `allowCommitMismatch` is false, e.g. on desktop).
    */
   async listRejoinableMeta(
     expectedGitCommit: string,
+    options?: { allowCommitMismatch?: boolean },
   ): Promise<RejoinableSnapshotMeta[]> {
     if (!expectedGitCommit) return [];
+    const allowCommitMismatch = options?.allowCommitMismatch ?? true;
     const db = await this.getDb();
     if (db === null) return [];
     try {
@@ -322,6 +325,9 @@ export class LiveSnapshotStore {
         const expired = now - entry.savedAt > LIVE_SNAPSHOT_TTL_MS;
         if (expired || entry.tick <= 0) {
           stale.push(entry);
+          continue;
+        }
+        if (!allowCommitMismatch && entry.gitCommit !== expectedGitCommit) {
           continue;
         }
         if (entry.playerAlive === false) {

@@ -198,6 +198,9 @@ export function joinLobby(
   goldRateTracker.resetAll(); // drop samples from a previous in-page game
 
   const transport = new Transport(lobbyConfig, eventBus);
+  if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
+    setActiveLiveGameID(lobbyConfig.gameID);
+  }
 
   let currentGameRunner: ClientGameRunner | null = null;
   // Set once this lobby has been left, so a load that was still pending
@@ -486,12 +489,24 @@ export function joinLobby(
             r?.stop(false);
             return;
           }
-          if (!r) return;
+          if (!r) {
+            if (
+              !lobbyStopped &&
+              !transport.isLocal &&
+              lobbyConfig.gameRecord === undefined
+            ) {
+              setActiveLiveGameID(null);
+            }
+            return;
+          }
           currentGameRunner = r;
           r.start();
         })
         .catch((e) => {
           if (lobbyStopped) return;
+          if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
+            setActiveLiveGameID(null);
+          }
           console.error("error creating client game", e);
 
           currentGameRunner = null;
@@ -560,6 +575,9 @@ export function joinLobby(
         );
       } else if (message.error === CloseReason.HostClosedLobby) {
         lobbyStopped = true;
+        if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
+          setActiveLiveGameID(null);
+        }
         if (prestarted) tabAttention.release();
         transport.leaveGame();
         void showInGameAlert(translateText(CloseReason.HostClosedLobby)).then(
@@ -577,6 +595,9 @@ export function joinLobby(
         // Handles HostEndedMatch arriving during the async createClientGame()
         // loading window after "start", before ClientGameRunner.start() replaces onmessage.
         lobbyStopped = true;
+        if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
+          setActiveLiveGameID(null);
+        }
         if (prestarted) tabAttention.release();
         transport.leaveGame();
         void showInGameAlert(translateText(CloseReason.HostEndedMatch)).then(
@@ -695,6 +716,9 @@ export function joinLobby(
         // No runner yet to release the flash. Only release if this lobby got
         // as far as asking for one; a handle that never prestarted has none.
         if (prestarted) tabAttention.release();
+        if (!transport.isLocal && lobbyConfig.gameRecord === undefined) {
+          setActiveLiveGameID(null);
+        }
         transport.leaveGame();
       }
       return true;

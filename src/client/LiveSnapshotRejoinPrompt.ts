@@ -256,6 +256,9 @@ export async function checkAndPromptLiveSnapshotRejoin(
     }
 
     const confirmed = await deps.confirmRejoin(candidate.gameID);
+    if (await deps.isGameActiveInOtherTab?.(candidate.gameID)) {
+      return "skipped";
+    }
     if (confirmed) {
       if (!deps.canPrompt()) {
         return "skipped";

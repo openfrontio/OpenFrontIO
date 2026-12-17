@@ -221,4 +221,20 @@ describe("checkAndPromptLiveSnapshotRejoin", () => {
     expect(deps.deleted).toEqual([]);
     expect(deps.prompted).toEqual([]);
   });
+
+  it("aborts rejoin and deletion if another tab claims the game while the prompt is open", async () => {
+    let activeInOtherTab = false;
+    const deps = makeDeps({
+      listRejoinableMeta: vi.fn(async () => [CAND_NEW]),
+      isGameActiveInOtherTab: vi.fn(async () => activeInOtherTab),
+      confirmRejoin: vi.fn(async () => {
+        activeInOtherTab = true;
+        return true;
+      }),
+    });
+
+    expect(await checkAndPromptLiveSnapshotRejoin(deps)).toBe("skipped");
+    expect(deps.rejoined).toEqual([]);
+    expect(deps.deleted).toEqual([]);
+  });
 });

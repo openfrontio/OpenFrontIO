@@ -2041,7 +2041,9 @@ class Client {
       isGameActiveInOtherTab: isLiveGameActiveInAnotherTab,
       ensureServerList,
       listRejoinableMeta: (commit) =>
-        liveSnapshotStore.listRejoinableMeta(commit),
+        liveSnapshotStore.listRejoinableMeta(commit, {
+          allowCommitMismatch: !isDesktopShell(),
+        }),
       deleteSnapshot: (gameID) => liveSnapshotStore.delete(gameID),
       checkGameExists: fetchGameExists,
       confirmRejoin: () =>
