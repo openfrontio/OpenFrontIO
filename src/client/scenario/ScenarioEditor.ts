@@ -393,9 +393,10 @@ export class ScenarioEditor extends LitElement {
           doc !== null &&
           !this.published &&
           this.saver?.error === null &&
-          !this.saver.pending()
+          !this.saver.pending() &&
+          this.saver.savedAt !== null
         ) {
-          void saveDraftThumbnail(id, doc);
+          void saveDraftThumbnail(id, doc, this.saver.savedAt);
         }
         this.requestUpdate();
       },

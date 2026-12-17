@@ -755,6 +755,8 @@ export class ScenarioSaver {
   private dirty = false;
   /** Why the last save failed, until another starts. */
   error: ScenarioApiError | null = null;
+  /** When the API has the last save that landed as made. */
+  savedAt: string | null = null;
 
   constructor(
     private readonly id: string,
@@ -792,7 +794,11 @@ export class ScenarioSaver {
     this.dirty = false;
     this.error = null;
     const run = this.save(this.id, doc).then(
-      (r) => (typeof r === "string" ? r : null),
+      (r) => {
+        if (typeof r === "string") return r;
+        this.savedAt = r.documentUpdatedAt;
+        return null;
+      },
       (err: unknown): ScenarioApiError => {
         console.error("scenario editor: saving the draft failed:", err);
         return "request_failed";

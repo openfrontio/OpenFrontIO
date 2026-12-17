@@ -17,7 +17,11 @@ import {
   terrainMapFileLoader,
 } from "../TerrainMapFileLoader";
 import { translateText } from "../Utils";
-import { loadDraftThumbnails, removeDraftThumbnail } from "./DraftThumbnails";
+import {
+  keepDraftThumbnail,
+  loadDraftThumbnails,
+  removeDraftThumbnail,
+} from "./DraftThumbnails";
 import { icon } from "./editor/EditorIcons";
 import { stockMapStart } from "./EditorEngine";
 import {
@@ -270,9 +274,11 @@ export class ScenarioEditorModal extends BaseModal {
     }
     this.localDrafts = local;
     this.listed = true;
+    // Loading them removes those of drafts not listed, so not on a failure.
+    if (typeof mine === "string") return;
     // A published one has the API's picture.
     const pictures = await loadDraftThumbnails(
-      this.drafts.filter((d) => d.latestVersion === null).map((d) => d.id),
+      mine.filter((d) => d.latestVersion === null),
     );
     if (listing === this.listing) this.pictures = pictures;
   }
@@ -324,6 +330,14 @@ export class ScenarioEditorModal extends BaseModal {
         if (typeof renamed === "string") {
           void showInGameAlert(apiErrorText(renamed));
           return;
+        }
+        const picture = this.pictures.get(renaming.id);
+        if (picture !== undefined && renamed.documentUpdatedAt !== null) {
+          await keepDraftThumbnail(
+            renaming.id,
+            picture,
+            renamed.documentUpdatedAt,
+          );
         }
       }
       this.renaming = null;

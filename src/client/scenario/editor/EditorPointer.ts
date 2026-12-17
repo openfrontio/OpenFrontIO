@@ -2,6 +2,7 @@
  * Pointer and wheel input over the editor's map, by the picked tool.
  */
 
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { MouseMoveEvent } from "../../InputHandler";
 import { type RenderSettings, renderDpr } from "../../render/gl";
 import { IMPASSABLE, WATER, isOwnable, land } from "../ScenarioDocument";
@@ -13,7 +14,7 @@ import {
   terrainFill,
   territoryFill,
 } from "../TerrainBrush";
-import { unitClick } from "../UnitTool";
+import { type StructureType, unitClick, type UnitPick } from "../UnitTool";
 import { TOUCH_SLOP } from "./EditorTools";
 import { placedType } from "./panels/UnitsPanel";
 
@@ -25,9 +26,10 @@ export const UNIT_REACH = 10;
 /**
  * How far from a structure, in CSS px, its icon is drawn, as the structure
  * shader sizes it: a dot far out, growing to its full size and then with the
- * map. `zoom` is CSS px per tile.
+ * map, each type's shape at its own scale. `zoom` is CSS px per tile.
  */
 export function structureReach(
+  type: StructureType,
   zoom: number,
   dpr: number,
   settings: Pick<
@@ -37,6 +39,7 @@ export function structureReach(
     | "dotScale"
     | "iconScaleFactorZoomedOut"
     | "iconGrowZoom"
+    | "shapes"
   >,
 ): number {
   const z = zoom * dpr;
@@ -46,7 +49,8 @@ export function structureReach(
       : z >= settings.iconGrowZoom
         ? z / settings.iconGrowZoom
         : Math.min(1, z / settings.iconScaleFactorZoomedOut);
-  return Math.max(UNIT_REACH, (settings.iconSize * scale) / 2 / dpr);
+  const shape = settings.shapes[type]?.scale ?? 1;
+  return Math.max(UNIT_REACH, (settings.iconSize * scale * shape) / 2 / dpr);
 }
 
 // With a brush tool, the primary button or a single finger paints (on the
@@ -398,18 +402,17 @@ export function clickUnit(
   const ty = Math.floor(world.y);
   if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
   const structure = ed.session?.structure ?? null;
-  const reach =
-    structure === null
+  const reach = (type: UnitPick) =>
+    type === UnitType.Warship || structure === null
       ? UNIT_REACH
-      : structureReach(camera.zoom, renderDpr(), structure);
+      : structureReach(type, camera.zoom, renderDpr(), structure);
   const result = unitClick(
     doc,
     ty * doc.width + tx,
     placedType(ed, doc),
     ed.structureLevel,
     ed.selectedNation()?.id ?? null,
-    beside ? 0 : reach / camera.zoom,
-    beside ? 0 : UNIT_REACH / camera.zoom,
+    (type) => (beside ? 0 : reach(type) / camera.zoom),
   );
   if (typeof result === "string") {
     ed.unitProblem = result;

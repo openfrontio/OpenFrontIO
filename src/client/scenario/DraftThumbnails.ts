@@ -49,11 +49,20 @@ function draw(doc: ScenarioDocument): string {
   return canvas.toDataURL("image/webp", 0.6);
 }
 
+/** A draft's picture, and when the API has the save it shows as made. */
+interface Kept {
+  picture: string;
+  savedAt: string;
+}
+
+const isKept = (v: unknown): v is Kept =>
+  typeof v === "object" && v !== null && "picture" in v && "savedAt" in v;
+
 /** Runs `use` on the store, in a transaction of its own. */
-async function withStore<T>(
+async function withStore(
   mode: IDBTransactionMode,
-  use: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
+  use: (store: IDBObjectStore) => void,
+): Promise<void> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
@@ -61,10 +70,10 @@ async function withStore<T>(
     open.onerror = () => reject(open.error);
   });
   try {
-    return await new Promise<T>((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, mode);
-      const request = use(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(request.result);
+      use(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
@@ -73,32 +82,65 @@ async function withStore<T>(
   }
 }
 
-/** Keeps the draft's picture as the document is now. */
+/** Keeps the draft's picture as the document was saved at `savedAt`. */
 export async function saveDraftThumbnail(
   id: string,
   doc: ScenarioDocument,
+  savedAt: string,
 ): Promise<void> {
   try {
-    const picture = draw(doc);
-    await withStore("readwrite", (s) => s.put(picture, id));
+    await keep(id, { picture: draw(doc), savedAt });
   } catch (e) {
     console.warn("scenario editor: keeping the draft's picture failed:", e);
   }
 }
 
-/** The pictures kept for these drafts, as image URLs by id. */
+const keep = (id: string, kept: Kept) =>
+  withStore("readwrite", (s) => s.put(kept, id));
+
+/** A save at `savedAt` left the map as it was (a rename): so does its picture. */
+export async function keepDraftThumbnail(
+  id: string,
+  picture: string,
+  savedAt: string,
+): Promise<void> {
+  try {
+    await keep(id, { picture, savedAt });
+  } catch (e) {
+    console.warn("scenario editor: keeping the draft's picture failed:", e);
+  }
+}
+
+/**
+ * The pictures kept for the account's drafts, as image URLs by id. One of a
+ * draft saved since from somewhere else is left out, and any of a draft not
+ * among these (deleted or published elsewhere) is removed.
+ */
 export async function loadDraftThumbnails(
-  ids: string[],
+  drafts: readonly { id: string; documentUpdatedAt: string | null }[],
 ): Promise<Map<string, string>> {
   const found = new Map<string, string>();
-  if (ids.length === 0) return found;
+  const updatedAt = new Map(drafts.map((d) => [d.id, d.documentUpdatedAt]));
   try {
-    await Promise.all(
-      ids.map(async (id) => {
-        const picture: unknown = await withStore("readonly", (s) => s.get(id));
-        if (typeof picture === "string") found.set(id, picture);
-      }),
-    );
+    await withStore("readwrite", (s) => {
+      const walk = s.openCursor();
+      walk.onsuccess = () => {
+        const cursor = walk.result;
+        if (cursor === null) return;
+        const id = String(cursor.key);
+        const kept: unknown = cursor.value;
+        const updated = updatedAt.get(id);
+        if (updated === undefined || !isKept(kept)) cursor.delete();
+        // A later one was saved while the drafts were being listed.
+        else if (
+          updated !== null &&
+          Date.parse(kept.savedAt) >= Date.parse(updated)
+        ) {
+          found.set(id, kept.picture);
+        }
+        cursor.continue();
+      };
+    });
   } catch (e) {
     console.warn("scenario editor: reading the drafts' pictures failed:", e);
   }

@@ -32,7 +32,11 @@ export function nationLand(
   const n = doc.nations.length;
   // Every edit counts again, over up to 25M tiles: these loops stay bare.
   const tiles = new Uint32Array(n + 1);
-  for (let t = 0; t < owners.length; t++) tiles[owners[t]]++;
+  const first = new Uint32Array(n + 1);
+  for (let t = 0; t < owners.length; t++) {
+    const o = owners[t];
+    if (tiles[o]++ === 0) first[o] = t;
+  }
   let land = 0;
   for (let t = 0; t < terrain.length; t++) {
     const b = terrain[t];
@@ -115,7 +119,7 @@ export function nationLand(
     if (tiles[o] === 0) return { tiles: 0, share, centre: null };
     const c = best[o];
     // So little land that no sample landed on it.
-    const t = c === -1 ? owners.indexOf(o) : tileAt(c % w, Math.floor(c / w));
+    const t = c === -1 ? first[o] : tileAt(c % w, Math.floor(c / w));
     return {
       tiles: tiles[o],
       share,

@@ -3,19 +3,21 @@
  * fields under them.
  */
 
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, nothing, type TemplateResult } from "lit";
+import { flagUrl } from "../../FlagUrl";
 
-/** A nation's flag; a blank of the same width for one without. */
-export const nationFlag = (flag: string | null): TemplateResult =>
-  flag === null
+/** A nation's flag; a blank of the same width for one without a usable one. */
+export const nationFlag = (flag: string | null): TemplateResult => {
+  const url = flagUrl(flag);
+  return url === null
     ? html`<span class="h-3 w-4.5 shrink-0" aria-hidden="true"></span>`
     : html`<img
         class="h-3 w-4.5 shrink-0 rounded-xs object-cover"
-        src=${assetUrl(`flags/${flag}.svg`)}
+        src=${url}
         alt=""
         loading="lazy"
       />`;
+};
 
 export function nationRow(props: {
   name: string;

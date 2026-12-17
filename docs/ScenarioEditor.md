@@ -258,7 +258,9 @@ this browser. New scenario, which is where someone with none starts, makes one
 from a stock map (picked in the Solo modal's `<map-picker>`), a blank map, a
 heightmap or a file. The API has pictures of published versions only, so the
 editor keeps one of each draft in this browser as it saves
-(`DraftThumbnails`); a draft last edited elsewhere shows an icon. Opening or
+(`DraftThumbnails`), with the API's time of that save; a draft saved since
+elsewhere shows an icon, and listing the drafts removes the pictures of any
+others. Opening or
 creating a draft moves the URL to `#scenario-editor=<draftID>`, and Main loads the element
 with `import()`. A new draft's first document is handed to the editor in
 memory (`ScenarioEditorStart`), which saves it. The old `#scenario-editor`

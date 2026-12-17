@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { nationLand } from "../../../src/client/scenario/editor/NationLand";
 import {
   land,
@@ -69,6 +69,21 @@ describe("nationLand", () => {
     const doc = map((x, y) => x === 3 && y === 7);
     // One sample for every 25x25 tiles.
     expect(nationLand(doc, 16)[0].centre).toEqual({ x: 3, y: 7, reach: 0.5 });
+  });
+
+  it("finds each of many nations the samples miss, without a scan for each", () => {
+    const doc = map(
+      ...Array.from(
+        { length: 90 },
+        (_, i) => (x: number, y: number) => y === 99 && x === i,
+      ),
+    );
+    const scan = vi.spyOn(doc.owners, "indexOf");
+    const found = nationLand(doc, 16).map((n) => n.centre);
+    expect(found).toEqual(
+      Array.from({ length: 90 }, (_, i) => ({ x: i, y: 99, reach: 0.5 })),
+    );
+    expect(scan).not.toHaveBeenCalled();
   });
 
   it("keeps to its own land when it samples a large map", () => {

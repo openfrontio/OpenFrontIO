@@ -1,4 +1,3 @@
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import {
   html,
   LitElement,
@@ -9,6 +8,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
 import { getTranslatedPlayerTeamLabel, translateText } from "../Utils";
 import type { BrowserPickEntry } from "./BrowserPick";
+import { flagUrl } from "./FlagUrl";
 import type { ScenarioBundle } from "./ScenarioBundle";
 import {
   ENTRY_ROW,
@@ -284,11 +284,11 @@ export class ScenarioPickerPanel extends LitElement {
               @click=${() => (this.nationID = n.id)}
             >
               ${
-                n.flag === null
+                flagUrl(n.flag) === null
                   ? null
                   : html`<img
                       class="w-6 h-4 shrink-0 object-cover rounded-sm"
-                      src=${assetUrl(`flags/${n.flag}.svg`)}
+                      src=${flagUrl(n.flag)}
                       alt=""
                     />`
               }

@@ -34,7 +34,7 @@ export type UnitProblem =
  * The edit a click on `tile` makes, or why it makes none. A structure
  * takes `level`; a warship belongs to `nation` (an id, or null for none
  * picked). A unit is drawn larger than its tile, so a click within `reach`
- * tiles of a structure hits it, and within `warshipReach` of a warship.
+ * tiles of one of that type hits it.
  */
 export function unitClick(
   doc: ScenarioDocument,
@@ -42,10 +42,9 @@ export function unitClick(
   type: UnitPick,
   level: number,
   nation: string | null,
-  reach: number,
-  warshipReach: number = reach,
+  reach: (type: UnitPick) => number,
 ): Edit | UnitProblem {
-  const hit = nearestUnit(doc, tile, reach, warshipReach);
+  const hit = nearestUnit(doc, tile, reach);
   if (hit !== null) return hit;
   if (doc.config.disabledUnits?.includes(type)) return "disabled";
   if (type === UnitType.Warship) {
@@ -73,8 +72,7 @@ export function unitClick(
 function nearestUnit(
   doc: ScenarioDocument,
   tile: number,
-  reach: number,
-  warshipReach: number,
+  reach: (type: UnitPick) => number,
 ): Edit | null {
   const x = tile % doc.width;
   const y = Math.floor(tile / doc.width);
@@ -89,10 +87,11 @@ function nearestUnit(
     return true;
   };
   for (const s of doc.structures) {
-    if (near(s.tile, reach)) hit = { type: "remove_structure", tile: s.tile };
+    if (near(s.tile, reach(s.type)))
+      hit = { type: "remove_structure", tile: s.tile };
   }
   for (const w of doc.warships) {
-    if (near(w.tile, warshipReach)) {
+    if (near(w.tile, reach(UnitType.Warship))) {
       hit = { type: "remove_warship", tile: w.tile };
     }
   }

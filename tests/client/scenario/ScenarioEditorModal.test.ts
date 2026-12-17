@@ -43,7 +43,10 @@ vi.mock("../../../src/client/InGameModal", () => dialogs);
 
 const pictures = vi.hoisted(() => ({
   loadDraftThumbnails: vi.fn(
-    async (_ids: string[]) => new Map<string, string>(),
+    async (_drafts: object[]) => new Map<string, string>(),
+  ),
+  keepDraftThumbnail: vi.fn(
+    async (_id: string, _picture: string, _savedAt: string) => {},
   ),
   removeDraftThumbnail: vi.fn(async (_id: string) => {}),
 }));
@@ -470,6 +473,7 @@ describe("the scenario editor modal's drafts", () => {
 
   it("says why they couldn't be listed, rather than that there are none", async () => {
     api.listMyScenarios.mockResolvedValue("unauthorized" as never);
+    pictures.loadDraftThumbnails.mockClear();
     const el = await mount();
     await vi.waitFor(() =>
       expect(el.querySelector("[data-list-error]")!.textContent).toContain(
@@ -478,6 +482,8 @@ describe("the scenario editor modal's drafts", () => {
     );
     expect(el.querySelector("[data-create]")).toBeNull();
     expect(el.querySelector("[data-new-scenario]")).not.toBeNull();
+    // Loading them would remove every draft's picture.
+    expect(pictures.loadDraftThumbnails).not.toHaveBeenCalled();
   });
 
   it("lists published scenarios apart from drafts, each with its picture", async () => {
@@ -514,8 +520,8 @@ describe("the scenario editor modal's drafts", () => {
       card("Pub12345").querySelector("img")!.getAttribute("src"),
     ).toContain("/scenarios/Pub12345/versions/3/thumbnail");
     expect(pictures.loadDraftThumbnails).toHaveBeenLastCalledWith([
-      "Draft123",
-      "Draft456",
+      expect.objectContaining({ id: "Draft123" }),
+      expect.objectContaining({ id: "Draft456" }),
     ]);
   });
 
@@ -664,6 +670,34 @@ describe("the scenario editor modal's draft rename and delete", () => {
     );
     await vi.waitFor(() =>
       expect(el.querySelector("[data-rename-draft-input]")).toBeNull(),
+    );
+  });
+
+  it("keeps the picture of a draft it renames", async () => {
+    const savedAt = "2026-12-17T10:00:00.000Z";
+    pictures.loadDraftThumbnails.mockResolvedValueOnce(
+      new Map([["Draft123", "data:image/webp;base64,AA"]]),
+    );
+    api.renameScenarioDraft.mockResolvedValueOnce({
+      documentUpdatedAt: savedAt,
+    });
+    const el = await mountWith([
+      { id: "Draft123", name: "Draft", latestVersion: null },
+    ]);
+    await vi.waitFor(() =>
+      expect(find(el, "[data-draft]").querySelector("img")).not.toBeNull(),
+    );
+    find(el, "[data-rename-draft]").click();
+    await el.updateComplete;
+    await typeNewName(el, "Renamed");
+    find(el, "[data-save-rename]").click();
+    // The rename is a save too, which would leave the picture out of date.
+    await vi.waitFor(() =>
+      expect(pictures.keepDraftThumbnail).toHaveBeenCalledWith(
+        "Draft123",
+        "data:image/webp;base64,AA",
+        savedAt,
+      ),
     );
   });
 
