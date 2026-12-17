@@ -1,4 +1,5 @@
 import { html, TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 export interface StyledSelectOption {
   value: string;
@@ -15,6 +16,10 @@ export interface StyledSelectProps {
 }
 
 /**
+ * The option with `value` is selected on each one, not by the select's value:
+ * when options are added or removed before it, the value stays the same, and
+ * the select would keep showing whichever option took its place.
+ *
  * The dropdown styling used by the in-game settings selects: `appearance-none`
  * over an explicit dark background plus our own chevron, so the control renders
  * the same in the dark theme instead of inheriting the browser's native
@@ -31,14 +36,13 @@ export const styledSelect = ({
     <select
       class="w-full appearance-none py-1.5 pl-3 pr-9 border border-white/20 rounded-lg bg-black/40 text-white text-xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
       aria-label=${ariaLabel}
-      .value=${value}
       @change=${(e: Event) => onChange((e.target as HTMLSelectElement).value)}
     >
       ${options.map(
         (option) =>
           html`<option
             value=${option.value}
-            ?selected=${option.value === value}
+            .selected=${live(option.value === value)}
             class="bg-surface text-white"
           >
             ${option.label}

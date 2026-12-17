@@ -109,50 +109,66 @@ export function versionKind(
     : "scenario";
 }
 
+export interface WorkshopItem {
+  id: string;
+  name: string;
+  description: string;
+  version: number;
+}
+
+type WorkshopList = WorkshopItem[] | "request_failed";
+
 /**
- * The scenarios or maps (`kind`, by what their latest version plays as) the
+ * The scenarios and the maps (by what their latest version plays as) the
  * player subscribes to on the Steam Workshop, as our API has them: its name
  * and latest version (for the thumbnail), never the Workshop item's. One the
  * API no longer has (deleted, taken down) is left out. A lookup that failed
- * is left out too, unless nothing of `kind` resolved: then the list is
+ * is left out too, unless nothing of that kind resolved: then its list is
  * "request_failed", so the player gets a Retry rather than being told they
- * subscribe to nothing.
+ * subscribe to nothing. Asks the shell once, and looks each one up once.
  */
-export async function subscribedWorkshopItems(
+export async function subscribedWorkshopItemsByKind(
   workshop: DesktopWorkshopBridge,
-  kind: "scenario" | "map",
-): Promise<
-  | { id: string; name: string; description: string; version: number }[]
-  | "request_failed"
-> {
+): Promise<Record<"scenario" | "map", WorkshopList>> {
   let subscribed: { scenarioId: string }[];
   try {
     subscribed = await workshop.subscribedScenarios();
   } catch (err) {
     console.warn("subscribedWorkshopItems: the shell failed", err);
-    return "request_failed";
+    return { scenario: "request_failed", map: "request_failed" };
   }
   const ids = new Set(subscribed.map((s) => s.scenarioId));
   const details = await Promise.all(
     [...ids].map((id) => getPublishedScenario(id)),
   );
-  const found = details.flatMap((d) => {
-    if (typeof d === "string") return [];
-    const latest = latestVersion(d);
-    if (versionKind(latest) !== kind) return [];
-    return [
-      {
-        id: d.id,
-        name: d.name,
-        description: d.description,
-        version: latest.version,
-      },
-    ];
-  });
   const failed = details.some(
     (d) => typeof d === "string" && d !== "not_found",
   );
-  return found.length === 0 && failed ? "request_failed" : found;
+  const ofKind = (kind: "scenario" | "map"): WorkshopList => {
+    const found = details.flatMap((d) => {
+      if (typeof d === "string") return [];
+      const latest = latestVersion(d);
+      if (versionKind(latest) !== kind) return [];
+      return [
+        {
+          id: d.id,
+          name: d.name,
+          description: d.description,
+          version: latest.version,
+        },
+      ];
+    });
+    return found.length === 0 && failed ? "request_failed" : found;
+  };
+  return { scenario: ofKind("scenario"), map: ofKind("map") };
+}
+
+/** subscribedWorkshopItemsByKind's list of `kind`. */
+export async function subscribedWorkshopItems(
+  workshop: DesktopWorkshopBridge,
+  kind: "scenario" | "map",
+): Promise<WorkshopList> {
+  return (await subscribedWorkshopItemsByKind(workshop))[kind];
 }
 
 /**

@@ -24,15 +24,22 @@ describe("Inventory catalog retry", () => {
   });
 
   it("re-requests the real cosmetics cache after the first catalog response fails", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ patterns: {}, flags: {} }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      );
+    // The map view makes requests of its own, at any time: only the catalog's
+    // get these answers, and only they are counted.
+    let catalogCalls = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes("/cosmetics.json")) {
+        return new Response(null, { status: 404 });
+      }
+      catalogCalls++;
+      return catalogCalls === 1
+        ? new Response(null, { status: 503 })
+        : new Response(JSON.stringify({ patterns: {}, flags: {} }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     modal = document.createElement("inventory-modal") as InventoryModal;
@@ -51,6 +58,6 @@ describe("Inventory catalog retry", () => {
     await vi.waitFor(() =>
       expect(modal!.querySelector("inventory-loadout-select")).toBeTruthy(),
     );
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(catalogCalls).toBe(2);
   });
 });

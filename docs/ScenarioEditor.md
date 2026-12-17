@@ -293,18 +293,22 @@ back the API's name if a save was refused for a rename, and undo stops
 renaming; other edits stay, and undo still takes them back.
 
 The editor has two tabs over the same view and engine, split by what a
-published map keeps (see "Maps"); switching throws nothing away. A column
-of icons, top left, holds the tab's tools, with undo and redo below them.
-Each tool has a key (Brush B, Select M, Nations N, Units U), shown in its
-tooltip. The picked tool's options open in a panel beside the column;
-picking the picked tool again hides them. A new tool is one more icon and
-one more case in that panel. A
+published map keeps (see "Maps"); switching throws nothing away. One
+panel on the right holds the tab's tools, as labelled buttons with their
+keys (Paint B, Select M, Nations N, Units U), and the picked tool's options
+under them. It is as tall as what it holds, so the map shows below it, and
+the map opens centred in the room it leaves. Picking the picked tool again
+hides its options. A line at the bottom of the map says what a click or drag
+does (`HintBar`). Undo and redo are in the top bar. The panels are functions
+in `src/client/scenario/editor/panels/`, not elements: the document changes
+in place, so an element given the same one wouldn't render again. A new tool
+is one more button and one more case in `ToolPanel`. A
 tool the new tab doesn't have falls back to its first, except that Nations
 stays Nations. The right and middle buttons, and two fingers, move the camera
 with any tool, and a drag with the units tool, a brush set to Fill or on
 the Terrain tab's Nations moves it too.
 
-- **Terrain**: the Brush, which paints water, land at the picked elevation
+- **Terrain**: Paint, which paints water, land at the picked elevation
   or impassable terrain, Select
   (see "Select and copy"), and Nations, which lists the map's nations (`mapNations`) and edits the picked
   one's name and flag or removes it. Add nation adds one named "Nation n"
@@ -315,20 +319,20 @@ the Terrain tab's Nations moves it too.
   name, the picked one highlighted, and a click on a marker picks it.
   Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
-  like the published map. The bar's Map size button sets the map's width
-  and height.
+  like the published map. The foot of the panel sets the map's width and
+  height.
 - **Scenario**: Nations and the units tool. Nations lists the scenario's
   nations and edits their name, flag, team, troops, gold, playable and
   allies; the
   brush paints the picked one's territory, or erases with Nobody picked. The
   Settings button is on this tab.
 
-Both brushes, the Brush and the Scenario tab's Nations, can be set to Fill
+Both brushes, Paint and the Scenario tab's Nations, can be set to Fill
 instead (one switch for both). A click then paints the connected area under
 it as one undo step, through tiles that share an edge
 (`terrainFill`, `territoryFill` in `TerrainBrush.ts`):
 
-- The Brush fills the water, land or impassable area the click is on with
+- Paint fills the water, land or impassable area the click is on with
   the picked terrain. Land of every elevation is one area, so a fill sets a
   whole island to one elevation, and a lake is an area apart from the
   ocean.
