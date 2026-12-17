@@ -1,4 +1,7 @@
-import { GameMode } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameMode,
+  HumansVsNations,
+} from "@openfront/engine-api/game/GameTypes";
 import { ClientID, GameConfig } from "@openfront/engine-api/Schemas";
 import { simpleHash } from "@openfront/engine-lib/Util";
 import { anonWordName } from "@openfront/shared/AnonNames";
@@ -9,10 +12,10 @@ import { Client } from "./Client";
 //
 // The NameVisibility rules are display-only: they shape the per-viewer wire
 // payloads (the lobby roster and the start message), never the simulation or
-// the archived record, so they cannot desync (see #4426). friendsLookup is
-// the one thing here the simulation does read — start() writes its result
-// into gameStartInfo.players[].friends, which feeds team assignment — which
-// is why it takes no viewer and is identical on every client.
+// the archived record, so they cannot desync (see #4426). friendsLookup maps
+// active friends to clientIDs for server-side team assignment at start() and
+// for per-recipient myFriends in lobby_info; wire payloads never expose one
+// player's friends list on another player's entry.
 
 // What the rules read from the game. Thunks rather than values: the config
 // is edited in the lobby and the roster grows, and both are read at the
@@ -25,12 +28,13 @@ export interface NameVisibilityView {
     | "nameReveals"
     | "nameRevealPublicIds"
     | "gameMode"
+    | "playerTeams"
     | "disableClanTags"
   >;
   // Every client that ever joined, in join order — the order fixes each
   // player's anonymous-name slot.
   clients: () => ReadonlyMap<ClientID, Client>;
-  // The client's pinned matchmade team, or undefined outside one.
+  // The client's matchmade team, or start-time team after start(), or undefined outside one.
   teamIndex: (client: Client) => number | undefined;
 }
 
@@ -42,7 +46,7 @@ export class NameVisibility {
   // anonymizeNames: only players the host granted (nameReveals, or by account via
   // nameRevealPublicIds) see real names. Nobody is exempt by default, not even the
   // host, until he grants them.
-  private viewerSeesAllNames(viewer: ClientID | undefined): boolean {
+  public viewerSeesAllNames(viewer: ClientID | undefined): boolean {
     if (viewer === undefined) return false;
     const config = this.view.config();
     if (config.nameReveals?.includes(viewer) ?? false) return true;
@@ -55,7 +59,10 @@ export class NameVisibility {
     );
   }
 
-  // Same (viewer, target) -> same name in the lobby and in-game.
+  // Same (viewer, target) -> same name in the lobby and in-game for solo, FFA,
+  // and pre-pinned matchmade viewers. For start-resolved Team games, opponent
+  // aliases intentionally switch from per-viewer to a shared team seed at
+  // start() so teammates can call targets without revealing teams pre-game.
   //
   // The target's slot is its join-order position in the client map (an
   // insertion-ordered Map): stable for the whole game, and late-joiners simply
@@ -87,12 +94,11 @@ export class NameVisibility {
       : simpleHash(`${this.view.gameID}:team:${team}`);
   }
 
-  // Teammates in a matchmade game. Anonymizing a player from their own team makes
-  // the team unplayable — you cannot coordinate with someone you cannot identify —
-  // so a pinned team sees itself, exactly as a player already sees themselves.
-  // Only PINNED teams: those are assigned server-side, so the server knows them
-  // here. A team game that groups by clanTag/friends is resolved on the clients,
-  // and the server has no answer to give.
+  // Teammates with a server-known teamIndex (matchmade pins in lobby and
+  // in-game, and start-resolved Team games once start() has run). Anonymizing
+  // a player from their own team makes the team unplayable — you cannot
+  // coordinate with someone you cannot identify — so teammates see each other
+  // once their team is known, without leaking teams during pre-game lobby wait.
   private sameMatchmadeTeam(
     viewer: ClientID | undefined,
     target: ClientID,
@@ -133,19 +139,20 @@ export class NameVisibility {
 
   // Per-viewer start info. `real` is the game's own start info and is never
   // touched, so the archived record keeps real identities; `wire` is the
-  // shared copy clients receive (clan tags already stripped when the lobby
-  // disables them). clanTag and friends feed the deterministic team
-  // assignment (TeamAssignment.ts), so they are blanked for every player
-  // here, identical on every client, never per-viewer, or clients desync.
-  // Only the username of players this viewer can't see is anonymized, and
-  // their cosmetics hidden, neither of which the simulation reads.
+  // shared copy clients receive (friends stripped everywhere; clan tags
+  // stripped when disabled or anonymized). Team assignment is resolved
+  // server-side into `teamIndex` at start(), so stripping `friends` (and
+  // `clanTag` when anonymized) identically for every client keeps simulation
+  // deterministic without exposing third-party friendships. Only the username
+  // of players this viewer can't see is anonymized, and their cosmetics hidden,
+  // neither of which the simulation reads.
   //
   // Exception: admins in FFA get the real clan tags (the display pipeline then
-  // shows them everywhere) so they can spot teaming live. Safe ONLY in FFA —
-  // that mode never runs assignTeams, so clanTag never reaches the simulation,
-  // and the desync hash (Player.hash) excludes names. Gated on FFA, NOT
-  // disableClanTags: a Team game with tags disabled DOES assign teams by
-  // clanTag, so a per-viewer reveal there would desync.
+  // shows them everywhere) so they can spot teaming live. Likewise, once teams
+  // are already server-resolved into `teamIndex` (or in FFA / HumansVsNations
+  // where assignTeams does not cluster by clanTag), revealing `clanTag` to
+  // `nameReveals` / `self` is display-only and matches lobbyClients() without
+  // risking simulation desync (Player.hash excludes names).
   startInfoFor(
     viewer: ClientID,
     isAdmin: boolean,
@@ -155,20 +162,42 @@ export class NameVisibility {
     const config = this.view.config();
     const revealClanTags = isAdmin && config.gameMode === GameMode.FFA;
     if (!config.anonymizeNames) {
-      return revealClanTags ? real : wire;
+      return {
+        ...wire,
+        players: wire.players.map((p, i) => ({
+          ...p,
+          clanTag: revealClanTags ? real.players[i].clanTag : p.clanTag,
+          friends: undefined,
+        })),
+      };
     }
     return {
       ...wire,
       players: wire.players.map((p, i) => {
         const seesReal = this.seesReal(viewer, p.clientID);
+        const seesBeyondTeam = this.seesRealBeyondTeam(viewer, p.clientID);
         // A teammate reveal is narrower (see lobbyClients): the card, but
         // not the publicId that opens the player's whole profile.
-        const teammateOnly =
-          seesReal && !this.seesRealBeyondTeam(viewer, p.clientID);
+        const teammateOnly = seesReal && !seesBeyondTeam;
+        const client = this.view.clients().get(p.clientID);
+        const personalHideClanTag =
+          client !== undefined &&
+          client.anonymized &&
+          (config.gameMode === GameMode.FFA || client.hideClanTagInTeams);
+        const canRevealClanTag =
+          config.gameMode === GameMode.FFA ||
+          config.playerTeams === HumansVsNations ||
+          p.teamIndex !== undefined;
+        const revealPlayerClanTag =
+          revealClanTags ||
+          (seesBeyondTeam &&
+            !config.disableClanTags &&
+            !personalHideClanTag &&
+            canRevealClanTag);
         return {
           ...p,
           username: seesReal ? p.username : this.anonName(viewer, p.clientID),
-          clanTag: revealClanTags ? real.players[i].clanTag : null,
+          clanTag: revealPlayerClanTag ? real.players[i].clanTag : null,
           friends: undefined,
           cosmetics: seesReal ? p.cosmetics : undefined,
           // The card names the player as surely as their name does.
@@ -191,36 +220,42 @@ export class NameVisibility {
   lobbyClients(
     viewer: ClientID | undefined,
     active: readonly Client[],
+    previewTeams?: ReadonlyMap<ClientID, number>,
   ): LobbyClient[] {
-    const friendsFor = friendsLookup(active);
     const config = this.view.config();
     const hideClanTags = config.disableClanTags ?? false;
     return active.map((c) => {
+      const teamIndex =
+        this.view.teamIndex(c) ??
+        (!config.anonymizeNames ? previewTeams?.get(c.clientID) : undefined);
       if (!this.seesReal(viewer, c.clientID)) {
         return {
           username: this.anonName(viewer, c.clientID),
           clanTag: null,
           clientID: c.clientID,
           spectator: c.spectator || undefined,
-          teamIndex: this.view.teamIndex(c),
+          teamIndex,
         };
       }
       // A TEAMMATE reveal is deliberately narrower than the others. Seeing a
-      // teammate's clanTag and friends would hand out more than the identity
-      // needed to coordinate: `friends` in particular names a THIRD party —
-      // the viewer would learn their teammate is friends with a specific
-      // still-anonymized opponent, which the host never granted. The wider
-      // reveals (self, or host-granted nameReveals) keep the full payload.
+      // teammate's clanTag would hand out more than the identity needed to
+      // coordinate. The wider reveals (self, or host-granted nameReveals) keep
+      // the full payload.
       const teammateOnly =
-        config.anonymizeNames && !this.seesRealBeyondTeam(viewer, c.clientID);
+        Boolean(config.anonymizeNames) &&
+        !this.seesRealBeyondTeam(viewer, c.clientID);
+      const hideClientClanTag =
+        teammateOnly ||
+        hideClanTags ||
+        (c.anonymized &&
+          (config.gameMode === GameMode.FFA || c.hideClanTagInTeams));
       return {
         username: c.username,
-        clanTag: teammateOnly || hideClanTags ? null : (c.clanTag ?? null),
+        clanTag: hideClientClanTag ? null : (c.clanTag ?? null),
         clientID: c.clientID,
-        friends: teammateOnly ? undefined : friendsFor(c),
         verified: c.cosmetics?.verified,
         spectator: c.spectator || undefined,
-        teamIndex: this.view.teamIndex(c),
+        teamIndex,
         // Only beside a real name — the anonymized branch above omits it, as a
         // level beside an anonymous name would point out the veterans. Kept on
         // a teammate reveal: it describes the teammate alone, like `verified`.
@@ -229,7 +264,7 @@ export class NameVisibility {
         // resolveCard checked at join, so its background is owned, in the
         // catalogue, and the player owns the card; the join message's
         // cosmetics never reach it.
-        cardBackground: c.card?.background,
+        ...(c.hideCard ? {} : { cardBackground: c.card?.background }),
       };
     });
   }
@@ -253,12 +288,14 @@ export function friendsLookup(
   return (client: Client) => {
     const friendClientIDs = client.friends
       .map((pid) => publicIdToClientID.get(pid))
-      .filter((id): id is ClientID => id !== undefined);
+      .filter(
+        (id): id is ClientID => id !== undefined && id !== client.clientID,
+      );
     return friendClientIDs.length > 0 ? friendClientIDs : undefined;
   };
 }
 
-function withoutPublicId<T extends { publicId?: string }>(
+export function withoutPublicId<T extends { publicId?: string }>(
   card: T | undefined,
 ): Omit<T, "publicId"> | undefined {
   if (card === undefined) return undefined;

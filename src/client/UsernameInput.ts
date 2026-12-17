@@ -3,11 +3,12 @@ import { sanitizeClanTag } from "@openfront/shared/SharedUtil";
 import { html, LitElement } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
-import diceIcon from "../../resources/images/DiceIcon.svg?raw";
+import maskIcon from "../../resources/images/MaskIcon.svg?raw";
 import { translateText } from "../client/Utils";
 import { getUserMe, invalidateUserMe } from "./Api";
 import { checkClanTagOwnership } from "./ClanApi";
 import { verifiedBadge } from "./components/ui/VerifiedBadge";
+import { fetchCosmetics } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import {
@@ -32,7 +33,12 @@ import {
   steamGrantEndedShown,
 } from "./SteamGrantNotices";
 import { steamSDK } from "./SteamSDK";
-import { UserSettings } from "./UserSettings";
+import {
+  ANONYMIZE_TOGGLE_KEY,
+  RANDOM_NAME_STYLE_KEY,
+  USER_SETTINGS_CHANGED_EVENT,
+  UserSettings,
+} from "./UserSettings";
 import {
   MAX_CLAN_TAG_LENGTH,
   MAX_USERNAME_LENGTH,
@@ -63,6 +69,17 @@ const verifiedDefaultAllowedKey: string = "verifiedNameDefaultAllowed";
 // Defined in PlayerName so boot sequencing can read the same key — it has to
 // ask whether a notice is owed before this component writes it.
 const lapseNoticeKey: string = LAPSE_NOTICE_KEY;
+// The at-risk reminder the player closed, as its claimGraceCloseMarker. The
+// at-risk phase has no end date of its own — it lasts until someone takes the
+// name, which can be months — so a close that only held for the session put
+// the banner back over the homepage on every launch, indefinitely.
+const claimGraceDismissedKey: string = "verifiedClaimGraceDismissed";
+// Each lapse has its own usernameClaimExpiresAt, so a close saved for one lapse
+// never hides the next, even when this browser never saw the resubscribe in
+// between — and no account has to clear another account's saved close.
+function claimGraceCloseMarker(grace: ClaimGrace): string {
+  return `${lapseNoticeMarker(grace)}@${grace.expiresAt.getTime()}`;
+}
 // setTimeout stores its delay in a 32-bit signed int. Anything larger does not
 // saturate — Node warns and fires after 1ms.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -137,6 +154,10 @@ export class UsernameInput extends LitElement {
   // Playing under the account's verified bare name (sub-only). The free-form
   // name stays in baseUsername/localStorage so unchecking restores it.
   @state() private verifiedActive: boolean = false;
+  // Per-game random name toggle (anti-sniping). Preserves baseUsername in
+  // localStorage so turning it off restores the player's saved custom name.
+  @state() private anonymizeActive: boolean = false;
+  @state() private anonymizedName: string = "";
   private userMe: UserMeResponse | false | null = null;
   // The raw Steam persona, once it lands. Kept alongside the free-form name so
   // resolution sees the same inputs the seed did (see resolvedName).
@@ -156,9 +177,15 @@ export class UsernameInput extends LitElement {
   // grace value itself only changes on account events, which a sitting client
   // never receives.
   private claimGraceTimer: ReturnType<typeof setTimeout> | null = null;
-  // The reminder the player closed, as its lapseNoticeMarker. Session-only and
-  // keyed on the phase, so it returns next launch or when the name goes at risk.
-  @state() private claimGraceDismissed: string | null = null;
+  // The reminder the player closed, as its claimGraceCloseMarker: keyed on the
+  // phase so closing "reserved until" never silences "can be taken now", and
+  // on the lapse's expiry so a later lapse of the same name shows again.
+  // Closing the 30-day countdown lasts the session, so it returns next launch;
+  // closing the at-risk reminder is remembered (claimGraceDismissedKey),
+  // because that phase never ends on its own.
+  @state() private claimGraceDismissed: string | null = localStorage.getItem(
+    claimGraceDismissedKey,
+  );
 
   // Clans aren't supported on portals — hide the tag input and never submit one.
   private readonly onGamePortal = gamePortal.isOnGamePortal();
@@ -348,9 +375,64 @@ export class UsernameInput extends LitElement {
   // cohort marker records what we observed about the profile; recording an
   // opt-in the player never expressed is a different thing, and it is the
   // value account-level settings sync would later propagate.
+  private rollAnonymizedName(): string {
+    const name = generateRandomPlayerName(
+      new UserSettings().randomNameStyle(),
+      this.anonymizedName || this.baseUsername,
+    );
+    this.anonymizedName = name;
+    return name;
+  }
+
+  private handleAnonymizeSettingChange = () => {
+    const next = new UserSettings().anonymizeToggle();
+    if (next === this.anonymizeActive) return;
+    this.setAnonymizeActive(next);
+  };
+
+  private handleRandomNameStyleChange = () => {
+    if (this.anonymizeActive) {
+      this.rollAnonymizedName();
+    }
+  };
+
+  private restoreStoredUsername() {
+    const stored = this.keepsName ? localStorage.getItem(usernameKey) : null;
+    if (stored !== null && validateUsername(stored.trim()).isValid) {
+      this.baseUsername = stored;
+      this.usernameIsGenerated = this.storedNameIsGenerated();
+      return;
+    }
+    if (!validateUsername(this.baseUsername.trim()).isValid) {
+      const resolved = resolvePlayerName({
+        verifiedName: null,
+        verifiedOptIn: false,
+        storedName: null,
+        persona: this.persona,
+        generatedName: this.generatedName,
+      });
+      this.baseUsername = resolved.name;
+      this.usernameIsGenerated = resolved.source === "generated";
+    }
+  }
+
+  private setAnonymizeActive(active: boolean) {
+    this.anonymizeActive = active;
+    if (active) {
+      this.rollAnonymizedName();
+      this.verifiedActive = false;
+      void fetchCosmetics();
+      this.validateAndStore();
+    } else {
+      this.restoreStoredUsername();
+      this.applyVerifiedPreference();
+    }
+  }
+
   private applyVerifiedPreference() {
     this.verifiedActive =
       !this.onGamePortal &&
+      !this.anonymizeActive &&
       verifiedNameOptIn(
         localStorage.getItem(useVerifiedNameKey),
         localStorage.getItem(verifiedDefaultAllowedKey) === "true",
@@ -493,6 +575,11 @@ export class UsernameInput extends LitElement {
     if (this.verifiedActive || this.verifiedName() !== null) {
       this.verifiedActive = !this.verifiedActive;
       localStorage.setItem(useVerifiedNameKey, String(this.verifiedActive));
+      if (this.verifiedActive && this.anonymizeActive) {
+        this.anonymizeActive = false;
+        this.restoreStoredUsername();
+        new UserSettings().setAnonymizeToggle(false);
+      }
       this.validateAndStore();
       return;
     }
@@ -531,7 +618,7 @@ export class UsernameInput extends LitElement {
       },
     );
     if (goStore) {
-      window.location.hash = "modal=store&tab=subscriptions";
+      window.location.hash = "modal=store&tab=subscriptions&from=username";
     }
   }
 
@@ -544,6 +631,16 @@ export class UsernameInput extends LitElement {
    * (see applyVerifiedPreference), so it is the opt-in the resolver wants.
    */
   public resolvedName(): ResolvedPlayerName {
+    if (this.anonymizeActive) {
+      if (!this.anonymizedName) {
+        this.rollAnonymizedName();
+      }
+      return {
+        name: this.anonymizedName,
+        verified: false,
+        source: "generated",
+      };
+    }
     return resolvePlayerName({
       verifiedName: this.verifiedName(),
       verifiedOptIn: this.verifiedActive,
@@ -551,6 +648,14 @@ export class UsernameInput extends LitElement {
       persona: this.persona,
       generatedName: this.generatedName,
     });
+  }
+
+  /** Rolls a fresh random name for the upcoming game when anonymize is active. */
+  public rerollIfAnonymized(): ResolvedPlayerName {
+    if (this.anonymizeActive) {
+      this.rollAnonymizedName();
+    }
+    return this.resolvedName();
   }
 
   public getUsername(): string {
@@ -637,8 +742,22 @@ export class UsernameInput extends LitElement {
     document.addEventListener("pointerdown", this.handleDocumentPointerDown, {
       capture: true,
     });
+    globalThis.addEventListener(
+      `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
+      this.handleAnonymizeSettingChange,
+    );
+    globalThis.addEventListener(
+      `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
+      this.handleRandomNameStyleChange,
+    );
     for (const type of CLAN_MEMBERSHIP_EVENTS) {
       document.addEventListener(type, this.handleClanMembershipChange);
+    }
+    this.anonymizeActive = new UserSettings().anonymizeToggle();
+    if (this.anonymizeActive) {
+      this.rollAnonymizedName();
+      this.verifiedActive = false;
+      void fetchCosmetics();
     }
     // Refresh unconditionally, before the fetch below can short-circuit.
     // disconnectedCallback clears the timer but leaves userMe set, so a
@@ -731,6 +850,7 @@ export class UsernameInput extends LitElement {
           // Still ours if nothing of the persona survived, so a later launch
           // (or a renamed Steam account) gets another go at it.
           this.usernameIsGenerated = seeded.source === "generated";
+          this.persistBaseUsernameWhileAnonymized();
           this.validateAndStore();
         })
         .catch(() => {
@@ -746,6 +866,14 @@ export class UsernameInput extends LitElement {
       {
         capture: true,
       },
+    );
+    globalThis.removeEventListener(
+      `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
+      this.handleAnonymizeSettingChange,
+    );
+    globalThis.removeEventListener(
+      `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
+      this.handleRandomNameStyleChange,
     );
     for (const type of CLAN_MEMBERSHIP_EVENTS) {
       document.removeEventListener(type, this.handleClanMembershipChange);
@@ -795,7 +923,23 @@ export class UsernameInput extends LitElement {
       return;
     }
     this.usernameIsGenerated = this.keepsName;
+    this.persistBaseUsernameWhileAnonymized();
     this.validateAndStore();
+  }
+
+  private persistBaseUsernameWhileAnonymized() {
+    if (
+      !this.anonymizeActive ||
+      !this.keepsName ||
+      !validateUsername(this.baseUsername.trim()).isValid
+    ) {
+      return;
+    }
+    localStorage.setItem(usernameKey, this.baseUsername.trim());
+    localStorage.setItem(
+      usernameIsGeneratedKey,
+      String(this.usernameIsGenerated),
+    );
   }
 
   private loadStoredUsername() {
@@ -891,7 +1035,8 @@ export class UsernameInput extends LitElement {
   private claimGraceVisible(): boolean {
     const grace = this.claimGrace;
     return (
-      grace !== null && lapseNoticeMarker(grace) !== this.claimGraceDismissed
+      grace !== null &&
+      claimGraceCloseMarker(grace) !== this.claimGraceDismissed
     );
   }
 
@@ -914,7 +1059,11 @@ export class UsernameInput extends LitElement {
         class="shrink-0 px-1 leading-none text-amber-200/70 hover:text-amber-100 cursor-pointer"
         aria-label=${translateText("common.close")}
         @click=${() => {
-          this.claimGraceDismissed = lapseNoticeMarker(grace);
+          const marker = claimGraceCloseMarker(grace);
+          this.claimGraceDismissed = marker;
+          if (grace.atRisk) {
+            localStorage.setItem(claimGraceDismissedKey, marker);
+          }
         }}
       >
         ✕
@@ -1094,14 +1243,18 @@ export class UsernameInput extends LitElement {
     `;
   }
 
-  // Name field. Verified play swaps the free-text input for a badge-led chip so
-  // the state reads as "this is my account name", not "the input broke".
+  // Name field. Verified and anonymized play swap the free-text input for a
+  // non-editable chip so stray keystrokes never clobber the saved custom name.
   private renderNameControl() {
     return html`
       ${
-        this.verifiedActive ? this.renderVerifiedChip() : this.renderNameInput()
+        this.verifiedActive
+          ? this.renderVerifiedChip()
+          : this.anonymizeActive
+            ? this.renderAnonymizedChip()
+            : this.renderNameInput()
       }
-      ${this.verifiedActive ? null : this.renderRandomNameButton()}
+      ${this.renderRandomNameButton()}
       <!-- The buttons differ in width, so this resizes the name field — which
            is transparent and left-aligned, so only its invisible right edge
            moves. -->
@@ -1127,6 +1280,26 @@ export class UsernameInput extends LitElement {
           >${this.verifiedName() ?? ""}</span
         >
         ${verifiedBadge("w-5 h-5 sm:w-6 sm:h-6", "text-aquarius")}
+      </div>
+    `;
+  }
+
+  private renderAnonymizedChip() {
+    return html`
+      <div
+        id="anonymized-name-chip"
+        class="flex items-center gap-1.5 cursor-default select-none ${NAME_BOX}"
+        title=${translateText("username.random_name")}
+      >
+        <span class="min-w-0 truncate text-white/65 ${NAME_TEXT}"
+          >${this.anonymizedName}</span
+        >
+        <span
+          class="w-5 h-5 sm:w-6 sm:h-6 shrink-0 text-aquarius"
+          aria-hidden="true"
+        >
+          ${unsafeSVG(maskIcon)}
+        </span>
       </div>
     `;
   }
@@ -1178,28 +1351,26 @@ export class UsernameInput extends LitElement {
     return html`
       <button
         type="button"
-        class="shrink-0 h-full max-h-[44px] px-2 flex items-center justify-center rounded-lg border border-white/15 bg-black/25 text-white/70 hover:bg-black/40 hover:text-white focus-visible:outline-2 focus-visible:outline-malibu-blue cursor-pointer"
+        id="random-name-toggle"
+        class="shrink-0 h-full max-h-[44px] px-1.5 flex items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-malibu-blue cursor-pointer ${
+          this.anonymizeActive
+            ? "border-malibu-blue/50 bg-malibu-blue/15 text-aquarius hover:border-malibu-blue/80 hover:bg-malibu-blue/25"
+            : "border-white/15 bg-black/25 text-white/70 hover:border-white/25 hover:bg-black/40 hover:text-white"
+        }"
+        aria-pressed=${this.anonymizeActive ? "true" : "false"}
         title=${translateText("username.random_name")}
-        aria-label=${translateText("username.random_name")}
-        @click=${this.handleRandomName}
+        aria-label=${translateText("username.random_name_label")}
+        @click=${this.handleRandomNameToggle}
       >
-        <span class="w-5 h-5" aria-hidden="true"> ${unsafeSVG(diceIcon)} </span>
+        <span class="w-6 h-6" aria-hidden="true"> ${unsafeSVG(maskIcon)} </span>
       </button>
     `;
   }
 
-  private handleRandomName() {
-    this.baseUsername = generateRandomPlayerName(
-      new UserSettings().randomNameStyle(),
-      this.resolvedName().name,
-    );
-    // A button-generated name is an explicit choice: Steam must not reseed it.
-    this.usernameIsGenerated = false;
-    // Account details may still be loading, so clear the preference even when
-    // the verified chip has not appeared yet.
-    this.verifiedActive = false;
-    localStorage.setItem(useVerifiedNameKey, "false");
-    this.validateAndStore();
+  private handleRandomNameToggle() {
+    const next = !this.anonymizeActive;
+    this.setAnonymizeActive(next);
+    new UserSettings().setAnonymizeToggle(next);
   }
 
   private renderUseVerifiedButton() {
@@ -1215,6 +1386,7 @@ export class UsernameInput extends LitElement {
     return html`
       <button
         type="button"
+        id="verified-name-toggle"
         class="group flex h-full w-full items-center justify-center gap-1.5 rounded-lg border px-2 transition-colors cursor-pointer select-none ${
           eligible
             ? "border-malibu-blue/50 bg-malibu-blue/10 hover:border-malibu-blue/80 hover:bg-malibu-blue/20"
@@ -1340,10 +1512,10 @@ export class UsernameInput extends LitElement {
       return;
     }
 
-    // Playing under the verified account name: it's server-issued, so skip
-    // free-form validation and leave the stored free-form name untouched for
-    // when the toggle turns off.
-    if (this.verifiedActive) {
+    // Playing under the verified account name or per-game anonymize mode:
+    // skip free-form validation and leave the stored free-form name untouched
+    // for when the toggle turns off.
+    if (this.verifiedActive || this.anonymizeActive) {
       this._isValid = true;
       this.validationError = "";
       if (!this.onGamePortal) {

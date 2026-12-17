@@ -44,6 +44,7 @@ import {
   translateText,
 } from "../../Utils";
 import { GameView, PlayerView, UnitView } from "../../view";
+import { BarGlide } from "../BarGlide";
 import {
   EMOJI_ICON_KIND,
   getFirstPlacePlayer,
@@ -53,8 +54,8 @@ import {
 import { ShowPlayerChatEvent } from "./ChatModal";
 import { ShowPlayerEmojiMenuEvent } from "./EmojiTable";
 import { ImmunityBarVisibleEvent } from "./ImmunityTimer";
-import { CloseRadialMenuEvent } from "./RadialMenu";
 import "./RelationSmiley";
+import { CloseRadialMenuEvent } from "./RadialMenu";
 import { SpawnBarVisibleEvent } from "./SpawnTimer";
 import { visiblePlayerCard } from "./VisiblePlayerCard";
 const soldierIconAquarius = assetUrl("images/SoldierIconAquarius.svg");
@@ -138,6 +139,9 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
   private immunityBarVisible = false;
 
   private _isActive = false;
+  private readonly troopGlide = new BarGlide();
+  // The player the troop bar was last drawn for.
+  private troopBarPlayer: PlayerView | null = null;
 
   private userSettings = new UserSettings();
 
@@ -678,7 +682,7 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
 
     return html`
       <div
-        class="flex items-start gap-1 lg:gap-2 p-1 lg:p-1.5${
+        class="flex items-start gap-1 lg:gap-2 lg:flex-wrap p-1 lg:p-1.5${
           backdrop === undefined
             ? ""
             : " sm:[background-image:var(--card-backdrop)] bg-cover bg-center"
@@ -711,109 +715,124 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
               </div>`
             : ""
         }
-        <!-- Left: Gold & Troop bar -->
-        <div class="flex flex-col gap-1 shrink-0 w-28 md:w-36">
-          <div class="flex items-center gap-1">
-            <div
-              class="flex items-center justify-center px-1 py-0.5 border rounded-md border-yellow-400 font-bold text-yellow-400 text-sm lg:gap-1"
-              translate="no"
-            >
-              <img src=${goldCoinIcon} width="13" height="13" />
-              <span class="px-0.5">${renderNumber(player.gold())}</span>
-            </div>
-            <div
-              class="flex flex-1 flex-col items-center justify-center text-xs font-bold ${
-                attackingTroops > 0 ? "text-aquarius" : "text-white/40"
-              } drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]"
-              translate="no"
-            >
-              <span class="flex items-center gap-px leading-none text-xs"
-                ><img
-                  class="w-2.5 h-2.5 inline-block ${
-                    attackingTroops > 0 ? "" : "brightness-0 invert opacity-40"
-                  }"
-                  src=${attackingTroops > 0 ? soldierIconAquarius : soldierIcon}
-                  alt=""
-                  aria-hidden="true"
-                />↑</span
-              >
-              <span class="tabular-nums leading-none text-sm mt-0.5"
-                >${renderTroops(attackingTroops)}</span
-              >
-            </div>
-          </div>
-          <div class="w-28 md:w-36" translate="no">
-            ${this.renderTroopBar(totalTroops, attackingTroops, maxTroops)}
-          </div>
-        </div>
-        <!-- Right: Player identity + Units below -->
+        <!-- From lg the top row can squeeze the card (a big HUD size, a wide
+             leaderboard), so it wraps rather than cut: below 460px here (the
+             troops and the six unit counts side by side) the counts drop to
+             a line of their own, then the name goes below the troops, then
+             the side buttons wrap. -->
         <div
-          class="flex flex-col justify-between self-stretch w-[100%] flex-grow-1"
+          class="flex flex-1 items-start self-stretch gap-1 lg:gap-2 lg:flex-wrap lg:@container lg:min-w-[min(9rem,100%)]"
         >
-          <div
-            class="flex items-center gap-1 lg:gap-2 font-bold text-sm lg:text-lg ${this.getPlayerNameColor(
-              isFriendly ?? false,
-            )}"
-          >
-            ${
-              player.cosmetics.flag
-                ? html`<img
-                    class="h-6 object-contain shrink-0"
-                    src=${assetUrl(player.cosmetics.flag!)}
-                  />`
-                : html``
-            }
-            <div class="shrink min-w-0">
-              <span
-                class="font-mono inline-block leading-[1.2] wrap-anywhere"
-                style="font-size: ${fontSize}"
-                >${player.displayName()}</span
+          <!-- Left: Gold & Troop bar -->
+          <div class="flex flex-col gap-1 shrink-0 w-28 md:w-36 max-w-full">
+            <div class="flex items-center gap-1">
+              <div
+                class="flex items-center justify-center px-1 py-0.5 border rounded-md border-yellow-400 font-bold text-yellow-400 text-sm lg:gap-1"
+                translate="no"
               >
+                <img src=${goldCoinIcon} width="13" height="13" />
+                <span class="px-0.5">${renderNumber(player.gold())}</span>
+              </div>
+              <div
+                class="flex flex-1 flex-col items-center justify-center text-xs font-bold ${
+                  attackingTroops > 0 ? "text-aquarius" : "text-white/40"
+                } drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]"
+                translate="no"
+              >
+                <span class="flex items-center gap-px leading-none text-xs"
+                  ><img
+                    class="w-2.5 h-2.5 inline-block ${
+                      attackingTroops > 0
+                        ? ""
+                        : "brightness-0 invert opacity-40"
+                    }"
+                    src=${attackingTroops > 0 ? soldierIconAquarius : soldierIcon}
+                    alt=""
+                    aria-hidden="true"
+                  />↑</span
+                >
+                <span class="tabular-nums leading-none text-sm mt-0.5"
+                  >${renderTroops(attackingTroops)}</span
+                >
+              </div>
             </div>
-            ${this.getRelationSmiley(player, myPlayer)}
-            ${
-              playerTeam !== "" && player.type() !== PlayerType.Bot
-                ? html`<div
-                    class="flex flex-col items-center leading-tight shrink-0"
-                  >
-                    <span
-                      class="text-gray-400 text-xs font-mono font-normal whitespace-nowrap"
-                      >${playerType}</span
-                    >
-                    <span
-                      class="text-xs font-mono font-normal text-gray-400 whitespace-nowrap"
-                      >[<span
-                        style="color: ${themeProvider
-                          .current()
-                          .teamColor(player.team()!)
-                          .toHex()}"
-                        >${clanTag ?? playerTeam}</span
-                      >]</span
-                    >
-                  </div>`
-                : html`<span
-                    class="text-gray-400 text-xs font-mono font-normal shrink-0 whitespace-nowrap"
-                    >${playerType}</span
-                  >`
-            }
-            ${this.renderPlayerNameIcons(playerIcons)} ${betrayalHtml ?? ""}
-            ${allianceHtml ?? ""}
+            <div translate="no">
+              ${this.renderTroopBar(player, totalTroops, attackingTroops, maxTroops)}
+            </div>
           </div>
-          <div class="flex gap-0.5 lg:gap-1 items-center mt-0.5">
-            ${this.displayUnitCount(player, UnitType.City, cityIcon)}
-            ${this.displayUnitCount(player, UnitType.Factory, factoryIcon)}
-            ${this.displayUnitCount(player, UnitType.Port, portIcon)}
-            ${this.displayUnitCount(
-              player,
-              UnitType.MissileSilo,
-              missileSiloIcon,
-            )}
-            ${this.displayUnitCount(
-              player,
-              UnitType.SAMLauncher,
-              samLauncherIcon,
-            )}
-            ${this.displayUnitCount(player, UnitType.Warship, warshipIcon)}
+          <!-- Right: Player identity + Units below -->
+          <div
+            class="flex flex-col flex-1 justify-between self-stretch lg:@max-[460px]:contents"
+          >
+            <div
+              class="flex items-center gap-1 lg:gap-2 lg:@max-[460px]:flex-1 lg:@max-[460px]:flex-wrap lg:@max-[460px]:self-center lg:@max-[460px]:min-w-24 font-bold text-sm lg:text-lg ${this.getPlayerNameColor(
+                isFriendly ?? false,
+              )}"
+            >
+              ${
+                player.cosmetics.flag
+                  ? html`<img
+                      class="h-6 object-contain shrink-0"
+                      src=${assetUrl(player.cosmetics.flag!)}
+                    />`
+                  : html``
+              }
+              <div class="shrink min-w-0">
+                <span
+                  class="font-mono inline-block leading-[1.2] wrap-anywhere"
+                  style="font-size: ${fontSize}"
+                  >${player.displayName()}</span
+                >
+              </div>
+              ${this.getRelationSmiley(player, myPlayer)}
+              ${
+                playerTeam !== "" && player.type() !== PlayerType.Bot
+                  ? html`<div
+                      class="flex flex-col items-center leading-tight shrink-0"
+                    >
+                      <span
+                        class="text-gray-400 text-xs font-mono font-normal whitespace-nowrap"
+                        >${playerType}</span
+                      >
+                      <span
+                        class="text-xs font-mono font-normal text-gray-400 whitespace-nowrap"
+                        >[<span
+                          style="color: ${themeProvider
+                            .current()
+                            .teamColor(player.team()!)
+                            .toHex()}"
+                          >${clanTag ?? playerTeam}</span
+                        >]</span
+                      >
+                    </div>`
+                  : html`<span
+                      class="text-gray-400 text-xs font-mono font-normal shrink-0 whitespace-nowrap"
+                      >${playerType}</span
+                    >`
+              }
+              ${this.renderPlayerNameIcons(playerIcons)} ${betrayalHtml ?? ""}
+              ${allianceHtml ?? ""}
+            </div>
+            <!-- The six counts take 308px in a row; short of that, two rows
+                 of three. -->
+            <div
+              class="flex gap-0.5 lg:gap-1 items-center mt-0.5 lg:@max-[460px]:basis-full lg:@max-[460px]:flex-wrap lg:@max-[308px]:max-w-38"
+            >
+              ${this.displayUnitCount(player, UnitType.City, cityIcon)}
+              ${this.displayUnitCount(player, UnitType.Factory, factoryIcon)}
+              ${this.displayUnitCount(player, UnitType.Port, portIcon)}
+              ${this.displayUnitCount(
+                player,
+                UnitType.MissileSilo,
+                missileSiloIcon,
+              )}
+              ${this.displayUnitCount(
+                player,
+                UnitType.SAMLauncher,
+                samLauncherIcon,
+              )}
+              ${this.displayUnitCount(player, UnitType.Warship, warshipIcon)}
+            </div>
           </div>
         </div>
         ${
@@ -917,13 +936,33 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       );
     }
     return html`<div
-      class="grid grid-rows-2 grid-flow-col auto-cols-max justify-end gap-1 self-center shrink-0 w-14"
+      class="grid grid-rows-2 grid-flow-col auto-cols-max justify-end gap-1 self-center shrink-0 w-14 ms-auto"
     >
       ${buttons}
     </div>`;
   }
 
+  // A troop fill ended its glide: once both have, the bar takes what changed
+  // meanwhile.
+  private onTroopGlideEnd = (event: TransitionEvent) => {
+    if (!(event.target as Element).hasAttribute("data-troop-fill")) return;
+    if (this.troopGlide.check(this.troopFills(), { ended: true })) {
+      this.requestUpdate();
+    }
+  };
+
+  private troopFills() {
+    return this.querySelectorAll("[data-troop-fill]");
+  }
+
+  // The card hid, or shows another player's bar drawn anew: a glide that
+  // can't run any more ends here.
+  updated() {
+    if (this.troopGlide.check(this.troopFills())) this.requestUpdate();
+  }
+
   private renderTroopBar(
+    player: PlayerView,
     totalTroops: number,
     attackingTroops: number,
     maxTroops: number,
@@ -937,21 +976,39 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
       0,
       Math.min(100 - greenPercent, orangePercentRaw),
     );
+    // Another player's bar starts at their troops: gliding there from the
+    // last one, it would lag behind the card's numbers.
+    if (player !== this.troopBarPlayer) {
+      this.troopGlide.forget();
+      this.troopBarPlayer = player;
+    }
+    const {
+      lengths: [green, out],
+      glide,
+    } = this.troopGlide.next([greenPercent, orangePercent]);
+    const fill = `absolute inset-y-0 left-0 w-full origin-left ${
+      glide ? "transition-transform duration-200 ease-out" : ""
+    }`;
 
     return html`
       <div
         class="w-full h-5 lg:h-6 border border-gray-600 rounded-md bg-gray-900/60 overflow-hidden relative"
       >
-        <div class="relative h-full">
+        <div
+          class="relative h-full"
+          ?data-gliding=${glide}
+          @transitionend=${this.onTroopGlideEnd}
+          @transitioncancel=${this.onTroopGlideEnd}
+        >
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left bg-sky-700 transition-transform duration-200 ease-out"
-            style="transform: scaleX(${greenPercent / 100});"
+            data-troop-fill
+            class="${fill} bg-sky-700"
+            style="transform: scaleX(${green / 100});"
           ></div>
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left bg-malibu-blue transition-transform duration-200 ease-out"
-            style="transform: translateX(${greenPercent}%) scaleX(${
-              orangePercent / 100
-            });"
+            data-troop-fill
+            class="${fill} bg-malibu-blue"
+            style="transform: translateX(${green}%) scaleX(${out / 100});"
           ></div>
         </div>
         <div
@@ -1012,6 +1069,7 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
   render() {
     // The onboarding tutorial keeps the screen to its own guide.
     if (!this._isActive || this.game.config().gameConfig().tutorial === true) {
+      this.troopGlide.forget();
       return html``;
     }
 
@@ -1024,7 +1082,7 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
     return html`
       <div
         class="max-lg:fixed max-lg:top-0 max-lg:left-0 max-lg:right-0 sm:max-lg:left-1/2 sm:max-lg:right-auto sm:max-lg:-translate-x-1/2 max-lg:z-[1001]"
-        style="margin-top: calc(${this.barOffset}px + var(--game-health-offset, 0px));"
+        style="margin-top: calc(${this.barOffset}px / var(--hud-zoom, 1) + var(--game-health-offset, 0px));"
         @click=${() => this.hide()}
         @contextmenu=${(e: MouseEvent) => e.preventDefault()}
       >

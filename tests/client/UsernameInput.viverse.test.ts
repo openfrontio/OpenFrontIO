@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gamePortal, type GamePortalName } from "../../src/client/GamePortal";
 import { UsernameInput } from "../../src/client/UsernameInput";
+import { UserSettings } from "../../src/client/UserSettings";
 
 beforeEach(() => {
   localStorage.clear();
+  const statics = UserSettings as unknown as {
+    cache: Map<string, string | null>;
+    playerId: string | null;
+  };
+  statics.cache.clear();
+  statics.playerId = null;
   vi.restoreAllMocks();
 });
 
@@ -105,6 +112,18 @@ describe("UsernameInput on VIVERSE", () => {
     const next = mountOnPortal("viverse", null);
     await flush();
     expect(next.getUsername()).toBe("Countess");
+  });
+
+  it("persists the VIVERSE account name while anonymize is active and restores it on disable", async () => {
+    const settings = new UserSettings();
+    settings.setAnonymizeToggle(true);
+    const el = mountOnPortal("viverse", "Ada");
+    await flush();
+    expect(localStorage.getItem("username")).toBe("Ada");
+
+    settings.setAnonymizeToggle(false);
+    expect(el.getUsername()).toBe("Ada");
+    el.disconnectedCallback();
   });
 });
 

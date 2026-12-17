@@ -4,12 +4,16 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CardBackground } from "../../src/client/components/card/CardBackground";
 import {
+  anyCardFxStopped,
   cardFxStopped,
+  onCardFxSessionStop,
   resetCardFxSession,
   SHIMMER_BAND_WIDTH,
   shimmerBand,
 } from "../../src/client/components/card/CardFx";
 import type { PlayerCardView } from "../../src/client/components/card/PlayerCardModel";
+import { UserSettings } from "../../src/client/UserSettings";
+import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
 
 if (!customElements.get("card-background")) {
   customElements.define("card-background", CardBackground);
@@ -488,6 +492,35 @@ describe("<card-background> effect layers", () => {
     expect(rafCallbacks.size).toBe(1);
   });
 
+  it("tells listeners which surface slow frames stopped, until unsubscribed", async () => {
+    const heard = vi.fn();
+    const unsubscribe = onCardFxSessionStop(heard);
+    await running(NEON, "end");
+    let now = frames(0, 1000, 16);
+    now = frames(now + 70, now + 6000, 70);
+    expect(cardFxStopped("end")).toBe(true);
+    expect(anyCardFxStopped()).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenLastCalledWith("end");
+
+    // After a restart, the next stop is heard again; after unsubscribing,
+    // nothing is.
+    resetCardFxSession();
+    expect(anyCardFxStopped()).toBe(false);
+    await running(STORM, "account");
+    now = frames(now + 16, now + 1000, 16);
+    now = frames(now + 70, now + 6000, 70);
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(heard).toHaveBeenLastCalledWith("account");
+    unsubscribe();
+    resetCardFxSession();
+    await running(NEON, "panel");
+    now = frames(now + 16, now + 1000, 16);
+    frames(now + 70, now + 6000, 70);
+    expect(cardFxStopped("panel")).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
   it("stops a ~40 ms device that also hitches over 250 ms every 1.2 s", async () => {
     const el = await mount(NEON);
     loadBase(el);
@@ -580,6 +613,32 @@ describe("<card-background> effect layers", () => {
     expect(layerEls(el)).toHaveLength(2);
     el.remove();
     expect(motionListeners.size).toBe(0);
+  });
+
+  it("goes still when Reduce motion is turned on, the system unchanged", async () => {
+    const settings = new UserSettings();
+    const el = await mount(NEON);
+    loadBase(el);
+    await el.updateComplete;
+    loadLayers(el);
+    observers[0].report(true);
+    expect(rafCallbacks.size).toBe(1);
+    try {
+      settings.setReduceMotion(true);
+      applyReducedMotion(settings);
+      await el.updateComplete;
+      expect(layerEls(el)).toHaveLength(0);
+      expect(rafCallbacks.size).toBe(0);
+      settings.setReduceMotion(false);
+      applyReducedMotion(settings);
+      await el.updateComplete;
+      expect(layerEls(el)).toHaveLength(2);
+    } finally {
+      settings.setReduceMotion(null);
+      applyReducedMotion(settings);
+      document.documentElement.classList.remove("reduce-motion");
+      el.remove();
+    }
   });
 
   it("restarts when the animation changes under the same name and url", async () => {

@@ -4,6 +4,11 @@ import {
   type Cosmetics,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
+import {
+  FREE_TRACKER_STATS,
+  isFreeTrackerStat,
+  type TrackerStat,
+} from "@openfront/shared/PlayerCardSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { ResolvedCosmetic } from "../../Cosmetics";
@@ -18,6 +23,7 @@ import "../card/PlayerCard";
 import "../PurchaseButton";
 import {
   buildPlayerCardView,
+  formatTrackerValue,
   type PlayerCardView,
 } from "../card/PlayerCardModel";
 import {
@@ -31,8 +37,12 @@ import {
   type CardDraft,
   type CardEditor,
   type CardSlotKind,
+  type CardSingleSlotKind,
   type CardSlotRef,
+  isSingleSlot,
   pickInto,
+  SINGLE_SLOT_SECTION,
+  SINGLE_SLOT_TYPE,
   sameSlot,
   slotItem,
   swapPreview,
@@ -55,9 +65,7 @@ interface PickerEntry {
 }
 
 function slotKey(slot: CardSlotRef): string {
-  return slot.kind === "background"
-    ? "background"
-    : `${slot.kind}:${slot.index}`;
+  return isSingleSlot(slot) ? slot.kind : `${slot.kind}:${slot.index}`;
 }
 
 /**
@@ -72,10 +80,6 @@ export class InventoryCardTab extends LitElement {
   @property({ attribute: false }) editor: CardEditor | null = null;
   @property({ attribute: false }) userMe: UserMeResponse | null = null;
   @property({ attribute: false }) cosmetics: Cosmetics | null = null;
-  /** The in-game flag (its image path) and its name, for the card and the
-   * flag line. */
-  @property({ attribute: false }) flag: string | undefined = undefined;
-  @property({ attribute: false }) flagName: string | null = null;
   /** Bumped when shown prices may have changed (a sale ended). */
   @property({ type: Number }) priceEpoch = 0;
 
@@ -138,6 +142,7 @@ export class InventoryCardTab extends LitElement {
       this.subscribedTo = editor;
       this.unsubscribe = editor?.subscribe(() => this.requestUpdate()) ?? null;
     }
+    editor?.useCatalogue(this.cosmetics);
     editor?.seed(this.userMe);
   }
 
@@ -161,7 +166,6 @@ export class InventoryCardTab extends LitElement {
       {
         username: me?.player.username ?? me?.player.publicId ?? "",
         clanTag: null,
-        flag: this.flag,
         badge: progress
           ? {
               level: progress.level,
@@ -171,13 +175,18 @@ export class InventoryCardTab extends LitElement {
           : null,
         card: {
           background: draft.background ?? undefined,
+          title: draft.title ?? undefined,
           trackers: draft.rows.tracker
             .filter((s): s is string => s !== null)
-            .map((stat) => ({
-              stat: stat as never,
-              // Unknown (not on the saved card): "—", as on its tile.
-              value: values.get(stat) ?? Number.NaN,
-            })),
+            .map((stat) => {
+              const value = values.get(stat);
+              return {
+                stat: stat as never,
+                // Unknown (not on the saved card): "—", as on its tile.
+                // Sent with no value: no line, as other players see it.
+                value: value === null ? undefined : (value ?? Number.NaN),
+              };
+            }),
         },
       },
       this.cosmetics,
@@ -232,27 +241,58 @@ export class InventoryCardTab extends LitElement {
 
   // ---- Rows ----------------------------------------------------------------
 
-  private renderBackgroundRow(): TemplateResult {
-    const editor = this.editor!;
-    const slot: CardSlotRef = { kind: "background" };
-    const name = editor.draft.background;
-    const changed = name !== editor.saved.background;
+  /** The swatch at the start of a single slot's row: the background's art,
+   * or the title's first letter in its accent. */
+  private singleSwatch(
+    kind: CardSingleSlotKind,
+    name: string | null,
+  ): TemplateResult {
+    if (kind === "title") {
+      const title =
+        name !== null ? this.cosmetics?.cardTitles?.[name] : undefined;
+      return html`<span
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-black/40 text-lg font-black"
+        style=${title ? `color: ${title.accent ?? "#fbbf24"}` : ""}
+        aria-hidden="true"
+        >${title ? title.text.slice(0, 1) : ""}</span
+      >`;
+    }
     const url =
       name !== null ? this.cosmetics?.cardBackgrounds?.[name]?.url : undefined;
-    const open = this.openSlot?.kind === "background";
+    return html`<span
+      class="h-10 w-10 shrink-0 overflow-hidden rounded-md bg-black/40 bg-cover bg-center"
+      style=${url ? `background-image:url("${url}")` : ""}
+    ></span>`;
+  }
+
+  /** Whether the Title row shows: when the picker could list a title (owned,
+   * for sale or earned), or one is saved or picked. */
+  private titleRowShown(): boolean {
+    const editor = this.editor!;
+    if (editor.saved.title !== null || editor.draft.title !== null) {
+      return true;
+    }
+    return Object.values(this.cosmetics?.cardTitles ?? {}).some(
+      (t) => itemStateOf(this.resolve("cardTitle", t), false) !== null,
+    );
+  }
+
+  private renderSingleRow(kind: CardSingleSlotKind): TemplateResult {
+    const editor = this.editor!;
+    const slot: CardSlotRef = { kind };
+    const name = editor.draft[kind];
+    const changed = name !== editor.saved[kind];
+    const open = this.openSlot?.kind === kind;
     return html`<button
       type="button"
-      data-card-slot="background"
+      data-card-slot=${kind}
       aria-expanded=${open ? "true" : "false"}
       class="flex min-h-14 w-full items-center gap-3 rounded-xl border p-2 text-left transition-colors ${
         changed ? "border-dashed border-white" : "border-white/10"
       } ${open ? "bg-blue-500/15" : "bg-white/5 hover:bg-white/10"}"
       @click=${() => this.toggleSlot(slot)}
     >
-      <span
-        class="h-10 w-10 shrink-0 overflow-hidden rounded-md bg-black/40 bg-cover bg-center"
-        style=${url ? `background-image:url("${url}")` : ""}
-      ></span>
+      ${this.singleSwatch(kind, name)}
       <span class="flex min-w-0 flex-1 flex-col">
         <span
           class="text-[11px] font-black uppercase tracking-wider text-white/60"
@@ -265,7 +305,7 @@ export class InventoryCardTab extends LitElement {
           changed
             ? html`<span class="text-[11px] text-white/60"
                 >${translateText("inventory_card.was", {
-                  name: this.itemName(slot, editor.saved.background),
+                  name: this.itemName(slot, editor.saved[kind]),
                 })}</span
               >`
             : nothing
@@ -408,10 +448,6 @@ export class InventoryCardTab extends LitElement {
       >
         ${label}
       </button>`;
-    const flagNote =
-      this.flagName !== null
-        ? translateText("inventory_card.flag_note", { flag: this.flagName })
-        : translateText("inventory_card.flag_note_none");
     return html`<div class="flex min-w-0 flex-col gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -433,9 +469,6 @@ export class InventoryCardTab extends LitElement {
           .view=${this.view(showing === "saved" ? editor.saved : editor.draft)}
         ></player-card>
       </div>
-      <p data-card-flag-note class="flex gap-1.5 text-xs text-white/60">
-        <span aria-hidden="true">ⓘ</span><span>${flagNote}</span>
-      </p>
     </div>`;
   }
 
@@ -454,17 +487,33 @@ export class InventoryCardTab extends LitElement {
 
   private pickerEntries(slot: CardSlotRef): PickerEntry[] {
     const editor = this.editor!;
-    const section =
-      slot.kind === "background"
-        ? (this.cosmetics?.cardBackgrounds ?? {})
-        : ((this.cosmetics?.[CARD_SLOT_KINDS[slot.kind].section] ??
-            {}) as Record<string, CardItem>);
-    const type: CardItemType =
-      slot.kind === "background"
-        ? "cardBackground"
-        : CARD_SLOT_KINDS[slot.kind].type;
+    const section = (this.cosmetics?.[
+      isSingleSlot(slot)
+        ? SINGLE_SLOT_SECTION[slot.kind]
+        : CARD_SLOT_KINDS[slot.kind].section
+    ] ?? {}) as Record<string, CardItem>;
+    const type: CardItemType = isSingleSlot(slot)
+      ? SINGLE_SLOT_TYPE[slot.kind]
+      : CARD_SLOT_KINDS[slot.kind].type;
     const entries: PickerEntry[] = [];
+    const free: PickerEntry[] = [];
+    if (type === "cardTracker" && this.matchesFilter("owned")) {
+      // The free three, first and in this order, whether or not the
+      // catalogue lists them: every card owner has them.
+      for (const stat of FREE_TRACKER_STATS) {
+        const item = (section[stat] ?? {
+          name: stat,
+          stat,
+          rarity: "common",
+          product: null,
+        }) as CardItem;
+        free.push(
+          this.entryFor(slot, this.resolve(type, item), "owned", editor),
+        );
+      }
+    }
     for (const item of Object.values(section) as CardItem[]) {
+      if (type === "cardTracker" && isFreeTrackerStat(item.name)) continue;
       // A row holds the item's name, which is also what's saved as the
       // tracker stat. The API names each tracker by its stat (infra's
       // cosmetics.json builds `stat: name`); one that ever differed would
@@ -479,7 +528,7 @@ export class InventoryCardTab extends LitElement {
       if (base === null || !this.matchesFilter(base)) continue;
       entries.push(this.entryFor(slot, resolved, base, editor));
     }
-    return entries.sort(compareTiles);
+    return [...free, ...entries.sort(compareTiles)];
   }
 
   private entryFor(
@@ -489,11 +538,11 @@ export class InventoryCardTab extends LitElement {
     editor: CardEditor,
   ): PickerEntry {
     const name = resolved.cosmetic!.name;
-    if (slot.kind === "background") {
-      if (editor.draft.background === name) {
+    if (isSingleSlot(slot)) {
+      if (editor.draft[slot.kind] === name) {
         return {
           resolved,
-          state: editor.saved.background === name ? "equipped" : "unsaved",
+          state: editor.saved[slot.kind] === name ? "equipped" : "unsaved",
           note: null,
         };
       }
@@ -556,7 +605,7 @@ export class InventoryCardTab extends LitElement {
   }
 
   private artwork(slot: CardSlotRef, item: CardItem): TemplateResult {
-    if (slot.kind === "background") {
+    if (isSingleSlot(slot)) {
       return html`<player-card
         size="thumb"
         .view=${buildPlayerCardView(
@@ -564,7 +613,7 @@ export class InventoryCardTab extends LitElement {
             username: "",
             clanTag: null,
             badge: null,
-            card: { background: item.name, trackers: [] },
+            card: { [slot.kind]: item.name, trackers: [] },
           },
           this.cosmetics,
         )}
@@ -573,7 +622,11 @@ export class InventoryCardTab extends LitElement {
     const value = this.editor?.values.get(item.name);
     return html`<span class="flex flex-col items-center justify-center">
       <span class="text-xl font-black tabular-nums text-white"
-        >${value === undefined ? "—" : value.toLocaleString()}</span
+        >${
+          value === undefined || value === null
+            ? "—"
+            : formatTrackerValue(item.name as TrackerStat, value, false)
+        }</span
       >
       <span class="text-[11px] font-bold uppercase tracking-wider text-white/60"
         >${this.itemName(slot, item.name)}</span
@@ -583,7 +636,7 @@ export class InventoryCardTab extends LitElement {
 
   private hint(slot: CardSlotRef): string {
     const editor = this.editor!;
-    if (slot.kind !== "background" && this.hovered !== null) {
+    if (!isSingleSlot(slot) && this.hovered !== null) {
       const swap = swapPreview(editor.draft, slot, this.hovered);
       if (swap !== null) {
         return swap.displaced === null
@@ -599,9 +652,7 @@ export class InventoryCardTab extends LitElement {
             });
       }
     }
-    return slot.kind === "background"
-      ? ""
-      : translateText("inventory_card.swap_note");
+    return isSingleSlot(slot) ? "" : translateText("inventory_card.swap_note");
   }
 
   private renderStoreTile(slot: CardSlotRef): TemplateResult {
@@ -620,16 +671,14 @@ export class InventoryCardTab extends LitElement {
     const slot = this.openSlot;
     if (slot === null || this.editor === null) return nothing;
     const entries = this.pickerEntries(slot);
-    const heading =
-      slot.kind === "background"
-        ? translateText("inventory_card.pick_background")
-        : translateText(`inventory_card.pick_${slot.kind}`, {
-            slot: slot.index + 1,
-          });
-    const current =
-      slot.kind === "background"
-        ? this.editor.draft.background
-        : (this.editor.draft.rows[slot.kind][slot.index] ?? null);
+    const heading = isSingleSlot(slot)
+      ? translateText(`inventory_card.pick_${slot.kind}`)
+      : translateText(`inventory_card.pick_${slot.kind}`, {
+          slot: slot.index + 1,
+        });
+    const current = isSingleSlot(slot)
+      ? this.editor.draft[slot.kind]
+      : (this.editor.draft.rows[slot.kind][slot.index] ?? null);
     return html`<section
       data-card-picker=${slotKey(slot)}
       aria-label=${heading}
@@ -655,19 +704,25 @@ export class InventoryCardTab extends LitElement {
           ${this.hint(slot)}
         </p>
         ${this.renderFilters()}
-        <button
-          type="button"
-          data-card-clear-slot
-          ?disabled=${current === null}
-          class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
-          @click=${() => this.editor?.pick(slot, null)}
-        >
-          ${translateText(
-            slot.kind === "background"
-              ? "inventory.use_default"
-              : "inventory_card.leave_empty",
-          )}
-        </button>
+        ${
+          // A background is the card: there's no card without one to go
+          // back to.
+          slot.kind === "background"
+            ? nothing
+            : html`<button
+                type="button"
+                data-card-clear-slot
+                ?disabled=${current === null}
+                class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
+                @click=${() => this.editor?.pick(slot, null)}
+              >
+                ${translateText(
+                  slot.kind === "title"
+                    ? "inventory_card.title_none"
+                    : "inventory_card.leave_empty",
+                )}
+              </button>`
+        }
       </div>
       ${
         this.unlockNote !== null
@@ -789,7 +844,11 @@ export class InventoryCardTab extends LitElement {
             >${translateText(`inventory_card.included_${key}`)}</span
           >
           <span class="text-xs text-white/60"
-            >${translateText(`inventory_card.included_${key}_note`)}</span
+            >${translateText(
+              key === "trackers"
+                ? "inventory_card.included_trackers_free_note"
+                : "inventory_card.included_background_note",
+            )}</span
           >
         </span>
       </li>`;
@@ -799,10 +858,10 @@ export class InventoryCardTab extends LitElement {
     >
       <div class="flex flex-col gap-1">
         <h2 class="text-xl font-black uppercase tracking-wider text-white">
-          ${translateText("inventory_card.get_title")}
+          ${translateText("inventory_card.get_background_title")}
         </h2>
         <p class="text-sm text-white/60">
-          ${translateText("inventory_card.get_subtitle")}
+          ${translateText("inventory_card.get_background_subtitle")}
         </p>
       </div>
       <div class="flex w-full flex-col items-center gap-1">
@@ -811,6 +870,7 @@ export class InventoryCardTab extends LitElement {
           class="block w-full"
           .view=${this.view({
             background: this.sampleBackground(),
+            title: null,
             rows: { tracker: [] },
           })}
         ></player-card>
@@ -824,7 +884,15 @@ export class InventoryCardTab extends LitElement {
       </ul>
       ${
         card === undefined
-          ? nothing
+          ? html`<button
+              type="button"
+              data-card-see-store
+              class="min-h-11 rounded-lg bg-sky-500 px-5 text-sm font-bold text-white hover:bg-sky-400"
+              @click=${() => this.openStore()}
+            >
+              ${translateText("inventory_card.see_backgrounds")}
+              <span aria-hidden="true">→</span>
+            </button>`
           : html`<div data-card-get-buy class="w-full max-w-sm">
                 ${this.renderBuy("playerCard", card)}
               </div>
@@ -857,8 +925,9 @@ export class InventoryCardTab extends LitElement {
           class="grid min-w-0 gap-4 @3xl:grid-cols-[17rem_minmax(0,1fr)] @3xl:items-start"
         >
           <div class="order-2 flex min-w-0 flex-col gap-3 @3xl:order-1">
-            ${this.renderBackgroundRow()}
+            ${this.renderSingleRow("background")}
             ${CARD_SLOT_KIND_LIST.map((kind) => this.renderRows(kind))}
+            ${this.titleRowShown() ? this.renderSingleRow("title") : nothing}
           </div>
           <div class="order-1 min-w-0 @3xl:order-2">
             ${this.renderPreview()}

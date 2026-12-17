@@ -17,7 +17,9 @@ import {
   renewalPushedOf,
   renewalPushedStringsReady,
   giftEndingStringsReady,
+  promotionsPromptDueThisLaunch,
   reportThanksDueThisLaunch,
+  resetPromotionsPromptForTest,
   reportThanksStringsReady,
   resetRenewalPushedForTest,
   resetReportThanksForTest,
@@ -29,12 +31,18 @@ import {
   type BootInterruptPorts,
   type ClaimPromptStore,
 } from "../../src/client/BootInterrupts";
+import type { ResolvedCosmetic } from "../../src/client/Cosmetics";
 import type {
   DesktopUpdateState,
   DesktopUpdateStatus,
 } from "../../src/client/DesktopShell";
 import type { SteamGrantStore } from "../../src/client/SteamGrantNotices";
 import { STEAM_PLUS_WELCOME_NOTICE } from "../../src/client/SteamNotices";
+import {
+  resetSteamSkinDropForTest,
+  steamSkinDropDueThisLaunch,
+  type SteamSkinDropAnswer,
+} from "../../src/client/SteamSkinDrop";
 
 const ME = "player-public-id";
 
@@ -59,6 +67,10 @@ function boot(
     claimStringsReady: true,
     reportThanksDue: false,
     reportThanksStringsReady: true,
+    steamSkinDropDue: false,
+    steamSkinDropStringsReady: true,
+    promotionsPromptDue: false,
+    promotionsPromptStringsReady: true,
     giftEndingDue: false,
     giftEndingStringsReady: true,
     renewalPushedDue: false,
@@ -453,6 +465,10 @@ describe("runBootInterrupt", () => {
         calls.grantStored.push(update(context.grantStore)),
       markNoticeSeen: () => {},
       markMessageSeen: () => {},
+      openSteamSkinDrop: async () => "dismiss",
+      equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => now,
       ...overrides,
     };
@@ -464,6 +480,7 @@ describe("runBootInterrupt", () => {
     grantStore: {},
     publicId: ME,
     steamNotice: null,
+    steamSkinDrop: null,
   };
 
   async function run(
@@ -804,6 +821,10 @@ describe("an unready claim prompt yields the boot rather than eating it", () => 
     claimStringsReady: claimPromptStringsReady(unready),
     reportThanksDue: false,
     reportThanksStringsReady: false,
+    steamSkinDropDue: false,
+    steamSkinDropStringsReady: true,
+    promotionsPromptDue: false,
+    promotionsPromptStringsReady: true,
     giftEndingDue: false,
     giftEndingStringsReady: false,
     renewalPushedDue: false,
@@ -824,7 +845,13 @@ describe("an unready claim prompt yields the boot rather than eating it", () => 
     };
     await runBootInterrupt(
       nextBootInterrupt(inputs),
-      { claimStore: {}, grantStore: {}, publicId: ME, steamNotice: null },
+      {
+        claimStore: {},
+        grantStore: {},
+        publicId: ME,
+        steamNotice: null,
+        steamSkinDrop: null,
+      },
       {
         translate: unready,
         confirm: async (body) => {
@@ -839,6 +866,10 @@ describe("an unready claim prompt yields the boot rather than eating it", () => 
         updateSteamGrant: () => {},
         markNoticeSeen: () => {},
         markMessageSeen: () => {},
+        openSteamSkinDrop: async () => "dismiss",
+        equipCosmetic: () => {},
+        markPromotionsPromptSeen: () => {},
+        setHidePromotions: () => {},
         now: () => 1_757_000_000_000,
       },
     );
@@ -960,6 +991,10 @@ describe("running the Steam grant notices", () => {
       updateSteamGrant: (update) => calls.grantStored.push(update(grantStore)),
       markNoticeSeen: () => {},
       markMessageSeen: () => {},
+      openSteamSkinDrop: async () => "dismiss",
+      equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => now,
     };
     return { base, calls };
@@ -969,7 +1004,13 @@ describe("running the Steam grant notices", () => {
     const { base, calls } = ports();
     await runBootInterrupt(
       "grant-welcome",
-      { claimStore: {}, grantStore, publicId: ME, steamNotice: null },
+      {
+        claimStore: {},
+        grantStore,
+        publicId: ME,
+        steamNotice: null,
+        steamSkinDrop: null,
+      },
       base,
     );
     expect(calls.alerted).toEqual([
@@ -993,7 +1034,13 @@ describe("running the Steam grant notices", () => {
     const { base, calls } = ports();
     await runBootInterrupt(
       "grant-welcome",
-      { claimStore: {}, grantStore, publicId: ME, steamNotice: null },
+      {
+        claimStore: {},
+        grantStore,
+        publicId: ME,
+        steamNotice: null,
+        steamSkinDrop: null,
+      },
       base,
     );
     expect(calls.grantStored).toEqual([
@@ -1005,7 +1052,13 @@ describe("running the Steam grant notices", () => {
     const { base, calls } = ports();
     await runBootInterrupt(
       "grant-ended",
-      { claimStore: {}, grantStore, publicId: ME, steamNotice: null },
+      {
+        claimStore: {},
+        grantStore,
+        publicId: ME,
+        steamNotice: null,
+        steamSkinDrop: null,
+      },
       base,
     );
     expect(calls.alerted).toEqual([
@@ -1025,7 +1078,13 @@ describe("running the Steam grant notices", () => {
     for (const interrupt of ["grant-welcome", "grant-ended"] as const) {
       await runBootInterrupt(
         interrupt,
-        { claimStore: {}, grantStore: {}, publicId: ME, steamNotice: null },
+        {
+          claimStore: {},
+          grantStore: {},
+          publicId: ME,
+          steamNotice: null,
+          steamSkinDrop: null,
+        },
         base,
       );
     }
@@ -1040,7 +1099,13 @@ describe("running the Steam grant notices", () => {
     for (const interrupt of ["grant-welcome", "grant-ended"] as const) {
       await runBootInterrupt(
         interrupt,
-        { claimStore: {}, grantStore, publicId: ME, steamNotice: null },
+        {
+          claimStore: {},
+          grantStore,
+          publicId: ME,
+          steamNotice: null,
+          steamSkinDrop: null,
+        },
         base,
       );
     }
@@ -1089,6 +1154,7 @@ describe("an interrupt the player never answered", () => {
     grantStore: { [ME]: grantRecord },
     publicId: ME,
     steamNotice: null,
+    steamSkinDrop: null,
   };
 
   function deferred() {
@@ -1124,6 +1190,10 @@ describe("an interrupt the player never answered", () => {
         calls.grantStored.push(update(context.grantStore)),
       markNoticeSeen: () => {},
       markMessageSeen: () => {},
+      openSteamSkinDrop: async () => "dismiss",
+      equipCosmetic: () => {},
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
       now: () => now,
     };
     return { base, calls, settle: open.settle };
@@ -1148,6 +1218,20 @@ describe("an interrupt the player never answered", () => {
         interrupt,
       ).toBe(1);
     }
+  });
+
+  it("leaves the promotions prompt unseen while its dialog is open", async () => {
+    const { base, calls, settle } = ports();
+    const marked: string[] = [];
+    base.markPromotionsPromptSeen = () => marked.push("seen");
+    base.setHidePromotions = (hide) => marked.push(`hide ${hide}`);
+    const running = runBootInterrupt("promotions-prompt", context, base);
+    await Promise.resolve();
+    expect(calls.opened).toBe(1);
+    expect(marked).toEqual([]);
+    settle();
+    await running;
+    expect(marked).toEqual(["seen", "hide true"]);
   });
 
   // The lapse notice marks the sign-off shown from inside a re-run's dispatch,
@@ -1266,7 +1350,13 @@ describe("running the report thank-you", () => {
     expect(reportThanksDueThisLaunch(["report_thanks"], ME)).toBe(true);
     await runBootInterrupt(
       "report-thanks",
-      { claimStore: {}, grantStore: {}, publicId: ME, steamNotice: null },
+      {
+        claimStore: {},
+        grantStore: {},
+        publicId: ME,
+        steamNotice: null,
+        steamSkinDrop: null,
+      },
       {
         translate: (key) => `t(${key})`,
         confirm: async () => true,
@@ -1278,6 +1368,10 @@ describe("running the report thank-you", () => {
         updateSteamGrant: () => {},
         markNoticeSeen: () => {},
         markMessageSeen: () => {},
+        openSteamSkinDrop: async () => "dismiss",
+        equipCosmetic: () => {},
+        markPromotionsPromptSeen: () => {},
+        setHidePromotions: () => {},
         now: () => 1_757_000_000_000,
       },
     );
@@ -1297,7 +1391,13 @@ describe("running the report thank-you", () => {
     const events: string[] = [];
     await runBootInterrupt(
       "report-thanks",
-      { claimStore: {}, grantStore: {}, publicId: ME, steamNotice: null },
+      {
+        claimStore: {},
+        grantStore: {},
+        publicId: ME,
+        steamNotice: null,
+        steamSkinDrop: null,
+      },
       {
         translate: (key) => `t(${key})`,
         confirm: async () => true,
@@ -1311,6 +1411,10 @@ describe("running the report thank-you", () => {
         updateSteamGrant: () => {},
         markNoticeSeen: () => {},
         markMessageSeen: (kind) => events.push(`seen ${kind}`),
+        openSteamSkinDrop: async () => "dismiss",
+        equipCosmetic: () => {},
+        markPromotionsPromptSeen: () => {},
+        setHidePromotions: () => {},
         now: () => 1_757_000_000_000,
       },
     );
@@ -1318,6 +1422,151 @@ describe("running the report thank-you", () => {
       `alert t(${BOOT_INTERRUPT_KEYS.reportThanksHeading}): t(${BOOT_INTERRUPT_KEYS.reportThanksBody})`,
       "seen report_thanks",
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// steam-skin-drop
+// ---------------------------------------------------------------------------
+
+describe("steam-skin-drop", () => {
+  const resolved: ResolvedCosmetic = {
+    type: "skin",
+    cosmetic: null,
+    colorPalette: null,
+    relationship: "blocked",
+    key: "skin:mountain",
+  };
+  const NOTICE = "steam_skin:mountain";
+  const dropContext = {
+    claimStore: {},
+    grantStore: {},
+    publicId: ME,
+    steamNotice: null,
+    steamSkinDrop: { notice: NOTICE, resolved },
+  };
+
+  function dropPorts(answer: Promise<SteamSkinDropAnswer>) {
+    const events: string[] = [];
+    const base: BootInterruptPorts = {
+      translate: (key) => `t(${key})`,
+      confirm: async () => true,
+      alert: async () => {},
+      tierName: (tier) => tier,
+      navigate: (hash) => events.push(`navigate ${hash}`),
+      openRewards: () => {},
+      storeClaimPrompt: () => {},
+      updateSteamGrant: () => {},
+      markNoticeSeen: (notice) => events.push(`seen ${notice}`),
+      markMessageSeen: () => {},
+      openSteamSkinDrop: (r) => {
+        events.push(`open ${r.key}`);
+        return answer;
+      },
+      equipCosmetic: (r) => events.push(`equip ${r.key}`),
+      markPromotionsPromptSeen: () => {},
+      setHidePromotions: () => {},
+      now: () => 0,
+    };
+    return { base, events };
+  }
+
+  beforeEach(resetSteamSkinDropForTest);
+
+  it("ranks below grant-ended and above rewards", () => {
+    const due = { steamSkinDropDue: true, rewardCount: 2 };
+    expect(nextBootInterrupt(boot(due))).toBe("steam-skin-drop");
+    expect(nextBootInterrupt(boot({ ...due, grantEndedDue: true }))).toBe(
+      "grant-ended",
+    );
+    expect(nextBootInterrupt(boot({ ...due, lapseNoticeDue: true }))).toBe(
+      "lapse-notice",
+    );
+  });
+
+  it("ranks above the promotions prompt, which keeps for the next launch", () => {
+    const due = { steamSkinDropDue: true, promotionsPromptDue: true };
+    expect(nextBootInterrupt(boot(due))).toBe("steam-skin-drop");
+    expect(nextBootInterrupt(boot({ ...due, steamSkinDropDue: false }))).toBe(
+      "promotions-prompt",
+    );
+  });
+
+  it("is not chosen when strings are not ready, and rewards takes the boot", () => {
+    expect(
+      nextBootInterrupt(
+        boot({
+          steamSkinDropDue: true,
+          steamSkinDropStringsReady: false,
+          rewardCount: 1,
+        }),
+      ),
+    ).toBe("rewards");
+  });
+
+  it("is not chosen on an unclean homepage", () => {
+    expect(
+      nextBootInterrupt(boot({ cleanHomepage: false, steamSkinDropDue: true })),
+    ).toBeNull();
+  });
+
+  it("claim marks the notice seen and navigates to modal=inventory", async () => {
+    const { base, events } = dropPorts(Promise.resolve("claim"));
+    await runBootInterrupt("steam-skin-drop", dropContext, base);
+    expect(events).toEqual([
+      "open skin:mountain",
+      `seen ${NOTICE}`,
+      "navigate modal=inventory",
+    ]);
+  });
+
+  it("equip marks seen and equips, with no navigation", async () => {
+    const { base, events } = dropPorts(Promise.resolve("equip"));
+    await runBootInterrupt("steam-skin-drop", dropContext, base);
+    expect(events).toEqual([
+      "open skin:mountain",
+      `seen ${NOTICE}`,
+      "equip skin:mountain",
+    ]);
+  });
+
+  it("dismiss marks seen only", async () => {
+    const { base, events } = dropPorts(Promise.resolve("dismiss"));
+    await runBootInterrupt("steam-skin-drop", dropContext, base);
+    expect(events).toEqual(["open skin:mountain", `seen ${NOTICE}`]);
+  });
+
+  it("abandoned marks nothing seen, and does not navigate or equip", async () => {
+    const { base, events } = dropPorts(Promise.resolve("abandoned"));
+    await runBootInterrupt("steam-skin-drop", dropContext, base);
+    expect(events).toEqual(["open skin:mountain"]);
+  });
+
+  it("nothing is marked seen until the popup answers", async () => {
+    let answer!: (a: SteamSkinDropAnswer) => void;
+    const { base, events } = dropPorts(
+      new Promise<SteamSkinDropAnswer>((resolve) => (answer = resolve)),
+    );
+    const running = runBootInterrupt("steam-skin-drop", dropContext, base);
+    await Promise.resolve();
+    expect(events).toEqual(["open skin:mountain"]);
+    expect(steamSkinDropDueThisLaunch(ME, NOTICE)).toBe(false);
+    answer("dismiss");
+    await running;
+    expect(events).toEqual(["open skin:mountain", `seen ${NOTICE}`]);
+  });
+
+  it("a re-run while the popup is open does not open a second one", async () => {
+    let answer!: (a: SteamSkinDropAnswer) => void;
+    const { base, events } = dropPorts(
+      new Promise<SteamSkinDropAnswer>((resolve) => (answer = resolve)),
+    );
+    const first = runBootInterrupt("steam-skin-drop", dropContext, base);
+    await runBootInterrupt("steam-skin-drop", dropContext, base);
+    expect(events).toEqual(["open skin:mountain"]);
+    answer("claim");
+    await first;
+    expect(events.filter((e) => e.startsWith("open"))).toHaveLength(1);
   });
 });
 
@@ -1348,6 +1597,10 @@ function quietPorts(overrides: Partial<BootInterruptPorts> = {}) {
     updateSteamGrant: () => {},
     markNoticeSeen: () => {},
     markMessageSeen: (kind) => calls.seen.push(kind),
+    openSteamSkinDrop: async () => "abandoned",
+    equipCosmetic: () => {},
+    markPromotionsPromptSeen: () => {},
+    setHidePromotions: () => {},
     now: () => 1_757_000_000_000,
     ...overrides,
   };
@@ -1639,5 +1892,103 @@ describe("the renewal notice", () => {
     expect(calls.alerted[0].body).toBe(
       `t(${BOOT_INTERRUPT_KEYS.renewalPushedGift}) t(${BOOT_INTERRUPT_KEYS.renewalPushedRunsUntil})`,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// "Hide OpenFront promotions?" — the one-time Steam prompt
+// ---------------------------------------------------------------------------
+
+describe("promotions prompt", () => {
+  const steamBoot = (overrides: Partial<BootInterruptInputs> = {}) =>
+    boot({
+      // Nothing else wants this boot.
+      claimPromptDue: false,
+      promotionsPromptDue: true,
+      ...overrides,
+    });
+
+  it("takes a boot nothing else wants", () => {
+    expect(nextBootInterrupt(steamBoot())).toBe("promotions-prompt");
+  });
+
+  it("goes ahead of rewards, which would otherwise starve it", () => {
+    expect(nextBootInterrupt(steamBoot({ rewardCount: 2 }))).toBe(
+      "promotions-prompt",
+    );
+  });
+
+  it("yields to anything with more riding on it", () => {
+    expect(nextBootInterrupt(steamBoot({ lapseNoticeDue: true }))).toBe(
+      "lapse-notice",
+    );
+    expect(
+      nextBootInterrupt(
+        steamBoot({ grantEndedDue: true, grantStringsReady: true }),
+      ),
+    ).toBe("grant-ended");
+  });
+
+  it("never over a deep link, and never without its strings", () => {
+    expect(nextBootInterrupt(steamBoot({ cleanHomepage: false }))).toBeNull();
+    expect(
+      nextBootInterrupt(
+        steamBoot({ promotionsPromptStringsReady: false, rewardCount: 1 }),
+      ),
+    ).toBe("rewards");
+  });
+
+  function promoPorts(answer: boolean) {
+    const events: string[] = [];
+    const { ports } = quietPorts({
+      confirm: async (body, heading, confirmText, cancelText) => {
+        events.push(`confirm ${body}|${heading}|${confirmText}|${cancelText}`);
+        return answer;
+      },
+      markPromotionsPromptSeen: () => events.push("seen"),
+      setHidePromotions: (hide) => events.push(`hide ${hide}`),
+    });
+    return { ports, events };
+  }
+  const context = {
+    claimStore: {},
+    grantStore: {},
+    publicId: "me",
+    steamNotice: null,
+    renewalPushed: null,
+  };
+
+  it("asks, records itself once answered, then hides on yes", async () => {
+    const { ports, events } = promoPorts(true);
+    await runBootInterrupt("promotions-prompt", context, ports);
+    expect(events).toEqual([
+      "confirm t(promotions_prompt.body)|t(promotions_prompt.heading)|" +
+        "t(promotions_prompt.hide)|t(promotions_prompt.keep)",
+      "seen",
+      "hide true",
+    ]);
+  });
+
+  it("waits for the next launch once another interrupt had this one", async () => {
+    resetPromotionsPromptForTest();
+    expect(promotionsPromptDueThisLaunch(true)).toBe(true);
+    // Its own showing doesn't count against it.
+    await runBootInterrupt(
+      "promotions-prompt",
+      context,
+      promoPorts(false).ports,
+    );
+    expect(promotionsPromptDueThisLaunch(true)).toBe(true);
+    // Another dialog does: a later /users/@me re-read must not offer it.
+    await runBootInterrupt("rewards", context, quietPorts().ports);
+    expect(promotionsPromptDueThisLaunch(true)).toBe(false);
+    expect(promotionsPromptDueThisLaunch(false)).toBe(false);
+    resetPromotionsPromptForTest();
+  });
+
+  it("a no is still an answer: recorded, nothing changed", async () => {
+    const { ports, events } = promoPorts(false);
+    await runBootInterrupt("promotions-prompt", context, ports);
+    expect(events).toEqual([expect.stringMatching(/^confirm /), "seen"]);
   });
 });

@@ -22,12 +22,11 @@ describe("control-panel gold gains", () => {
     await panel.updateComplete;
   };
   const pop = () => panel.querySelector("[data-gold-pop]");
-  const allPops = () => [...panel.querySelectorAll("[data-gold-pop]")];
-  // Each pop's text and rank, oldest first.
+  // The text of every pop in the DOM.
   const pops = () =>
-    allPops().map((p) => [p.textContent?.trim(), p.getAttribute("data-rank")]);
-  const popOf = (text: string) =>
-    allPops().find((p) => p.textContent?.trim() === text) ?? null;
+    [...panel.querySelectorAll("[data-gold-pop]")].map((p) =>
+      p.textContent?.trim(),
+    );
   // jsdom runs no CSS animation: end the pop's by hand.
   const endAnimation = async (el: Element | null) => {
     el?.dispatchEvent(new Event("animationend", { bubbles: true }));
@@ -157,56 +156,96 @@ describe("control-panel gold gains", () => {
       ],
     });
 
-    expect(pops()).toEqual([["+300", "0"]]);
+    expect(pops()).toEqual(["+300"]);
   });
 
-  it("adds up a gain 89 ms after the last one, and pops one 90 ms after it", async () => {
+  it("adds gains on the following ticks to the same pop", async () => {
     await tick(bonus(100));
-    await vi.advanceTimersByTimeAsync(89);
-    await tick(bonus(200));
-    expect(pops()).toEqual([["+300", "0"]]);
-
-    await vi.advanceTimersByTimeAsync(90);
-    await tick(bonus(50));
-    expect(pops()).toEqual([
-      ["+300", "1"],
-      ["+50", "0"],
-    ]);
-  });
-
-  it("starts a new pop once the newest is a second old, however close the gains", async () => {
-    // Gains 80 ms apart keep adding up, but only for the pop's first second:
-    // one that joined later would go out with it almost at once.
-    await tick(bonus(1));
-    for (let i = 0; i < 12; i++) {
-      await vi.advanceTimersByTimeAsync(80);
-      await tick(bonus(1));
+    const first = pop();
+    // A tick at normal speed, then a slower trickle.
+    for (const ms of [100, 300, 500]) {
+      await vi.advanceTimersByTimeAsync(ms);
+      await tick(bonus(100));
     }
-    expect(pops()).toEqual([["+13", "0"]]);
 
-    await vi.advanceTimersByTimeAsync(80);
-    await tick(bonus(1));
-    expect(pops()).toEqual([
-      ["+13", "1"],
-      ["+1", "0"],
-    ]);
+    expect(pops()).toEqual(["+400"]);
+    expect(pop()).toBe(first);
   });
 
-  it("bumps the amount of the newest pop on a merge, without a new entrance", async () => {
+  it("takes gains for 1.2 s, then holds the next ones for a new pop once it ends", async () => {
+    await tick(bonus(1));
+    await vi.advanceTimersByTimeAsync(1199);
+    await tick(bonus(2));
+    expect(pops()).toEqual(["+3"]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await tick(bonus(10));
+    await vi.advanceTimersByTimeAsync(300);
+    await tick(bonus(20));
+    // Never a second pop on screen.
+    expect(pops()).toEqual(["+3"]);
+
+    const first = pop();
+    await endAnimation(first);
+    expect(pops()).toEqual(["+30"]);
+    // A new element, so its entrance plays again.
+    expect(pop()).not.toBe(first);
+    expect(pop()?.querySelector("[data-bump]")).toBeNull();
+
+    // The new pop takes gains from when it started.
+    await vi.advanceTimersByTimeAsync(1000);
+    await tick(bonus(5));
+    expect(pops()).toEqual(["+35"]);
+  });
+
+  it("keeps one pop however long the gains go on", async () => {
+    // A steady trade income: a gain every 100 ms for ten seconds, with each
+    // pop ending as its animation would, 1.8 s after it starts.
+    let startedAt = 0;
+    let current: Element | null = null;
+    let shown = 0;
+    for (let t = 0; t <= 10_000; t += 100) {
+      await tick(bonus(1));
+      expect(pops().length).toBe(1);
+      if (pop() !== current) {
+        current = pop();
+        startedAt = t;
+        shown++;
+      }
+      if (t - startedAt >= 1800) await endAnimation(pop());
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    // A new pop about every two seconds, not one per gain.
+    expect(shown).toBeGreaterThanOrEqual(5);
+    expect(shown).toBeLessThanOrEqual(7);
+  });
+
+  it("starts afresh with the next gain once the pop has ended", async () => {
+    await tick(bonus(100));
+    await vi.advanceTimersByTimeAsync(1800);
+    await endAnimation(pop());
+    expect(pop()).toBeNull();
+
+    await tick(bonus(7));
+    expect(pops()).toEqual(["+7"]);
+    expect(pop()?.querySelector("[data-bump]")).toBeNull();
+  });
+
+  it("bumps the amount when a gain joins the pop, without a new entrance", async () => {
     await tick(bonus(100));
     const first = pop()!;
     expect(first.querySelector("[data-bump]")).toBeNull();
 
-    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(400);
     await tick(bonus(200));
     expect(pop()).toBe(first);
     const bumped = first.querySelector("[data-bump]");
     expect(bumped).not.toBeNull();
 
-    // Each merge plays the bump again.
-    await vi.advanceTimersByTimeAsync(50);
+    // Each gain plays the bump again.
+    await vi.advanceTimersByTimeAsync(400);
     await tick(bonus(1));
-    expect(pops()).toEqual([["+301", "0"]]);
+    expect(pops()).toEqual(["+301"]);
     expect(first.querySelector("[data-bump]")).not.toBe(bumped);
 
     // The bump ending does not end the pop.
@@ -214,66 +253,23 @@ describe("control-panel gold gains", () => {
     expect(pop()).toBe(first);
   });
 
-  it("keeps three pops; a fourth pushes the oldest out, which fades until its animation ends", async () => {
-    for (const gold of [1, 2, 3, 4]) {
-      await tick(bonus(gold));
-      await vi.advanceTimersByTimeAsync(200);
-    }
-    expect(pops()).toEqual([
-      ["+1", "3"],
-      ["+2", "2"],
-      ["+3", "1"],
-      ["+4", "0"],
-    ]);
-
-    await endAnimation(popOf("+1"));
-    expect(pops()).toEqual([
-      ["+2", "2"],
-      ["+3", "1"],
-      ["+4", "0"],
-    ]);
-
-    // One still fading goes at once when the next is pushed out.
-    await tick(bonus(5));
-    await vi.advanceTimersByTimeAsync(200);
-    await tick(bonus(6));
-    expect(pops()).toEqual([
-      ["+3", "3"],
-      ["+4", "2"],
-      ["+5", "1"],
-      ["+6", "0"],
-    ]);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("takes each pop away when its own animation ends", async () => {
-    for (const gold of [1, 2, 3]) {
-      await tick(bonus(gold));
-      await vi.advanceTimersByTimeAsync(200);
-    }
-
-    await endAnimation(popOf("+2"));
-
-    expect(pops()).toEqual([
-      ["+1", "1"],
-      ["+3", "0"],
-    ]);
-  });
-
-  it("drops the pops when my player dies", async () => {
+  it("drops the pop and the gains waiting for the next when my player dies", async () => {
     await tick(bonus(25_000));
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(1500);
     await tick(bonus(300));
 
     alive = false;
     await tick();
-
     expect(pop()).toBeNull();
+
+    alive = true;
+    await tick(bonus(5));
+    expect(pops()).toEqual(["+5"]);
   });
 
   it("shows no old pop when the panel is removed and put back", async () => {
     await tick(bonus(25_000));
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(1500);
     await tick(bonus(300));
 
     panel.remove();

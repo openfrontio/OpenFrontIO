@@ -16,6 +16,7 @@ import { PauseGameIntentEvent, SendWinnerEvent } from "../../Transport";
 import { shareGame } from "../../utilities/ShareGame";
 import { exitGame, showToast, translateText } from "../../Utils";
 import { GameView } from "../../view";
+import { LeaderboardVisibleEvent } from "./GameLeftSidebar";
 import { ImmunityBarVisibleEvent } from "./ImmunityTimer";
 import { ShowReplayPanelEvent } from "./ReplayPanel";
 import { ShowSettingsModalEvent } from "./SettingsModal";
@@ -57,6 +58,9 @@ export class GameRightSidebar extends LitElement implements Controller {
 
   @state()
   private timer: number = 0;
+
+  @state()
+  private leaderboardOpen: boolean = false;
 
   // Portals provide their own fullscreen control around the game frame, and the
   // desktop shell owns its window mode from the settings Display tab, so hide
@@ -100,6 +104,10 @@ export class GameRightSidebar extends LitElement implements Controller {
     this.eventBus.on(ImmunityBarVisibleEvent, (e) => {
       this.immunityBarVisible = e.visible;
       this.updateParentOffset();
+    });
+
+    this.eventBus.on(LeaderboardVisibleEvent, (e) => {
+      this.leaderboardOpen = e.visible;
     });
 
     this.eventBus.on(SendWinnerEvent, () => {
@@ -207,7 +215,7 @@ export class GameRightSidebar extends LitElement implements Controller {
       (this.spawnBarVisible ? 7 : 0) + (this.immunityBarVisible ? 7 : 0);
     const parent = this.parentElement as HTMLElement;
     if (parent) {
-      parent.style.marginTop = `calc(${offset}px + var(--game-health-offset, 0px))`;
+      parent.style.marginTop = `calc(${offset}px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))`;
     }
   }
 
@@ -382,91 +390,97 @@ export class GameRightSidebar extends LitElement implements Controller {
         .game-end-timer-sidebar-flash {
           animation: game-end-timer-sidebar-flash 1s ease-in-out infinite;
         }
-        @media (prefers-reduced-motion: reduce) {
-          .game-end-timer-flash {
-            animation: none;
-            color: white;
-          }
-          .game-end-timer-sidebar-flash {
-            animation: none;
-            background-color: rgb(185 28 28 / 0.96);
-          }
+        :where(:root.reduce-motion) .game-end-timer-flash {
+          animation: none;
+          color: white;
+        }
+        :where(:root.reduce-motion) .game-end-timer-sidebar-flash {
+          animation: none;
+          background-color: rgb(185 28 28 / 0.96);
         }
       </style>
-      <aside
-        class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 hud-panel rounded-bl-lg transition-transform duration-300 ease-out transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
-          this._isVisible ? "translate-x-0" : "translate-x-full"
-        }`}
-        @contextmenu=${(e: Event) => e.preventDefault()}
-      >
-        <!-- In-game time -->
-        <div data-game-timer class=${timerClass}>
-          ${this.secondsToHms(this.timer)}
-        </div>
+      <!-- Below lg the timer and the compact Overtime bar share a column the
+           timer box's width, so the bar hangs flush under the timer at its
+           width whatever else the sidebar shows. From lg up the column
+           dissolves (contents) and the panel moves under the doomsday clock. -->
+      <div class="flex flex-col lg:contents">
+        <aside
+          class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 hud-panel rounded-bl-lg transition-transform duration-160 ease-out motion-reduce:transition-none transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
+            this._isVisible ? "translate-x-0" : "translate-x-full"
+          }`}
+          @contextmenu=${(e: Event) => e.preventDefault()}
+        >
+          <!-- In-game time -->
+          <div data-game-timer class=${timerClass}>
+            ${this.secondsToHms(this.timer)}
+          </div>
 
-        <!-- Buttons -->
-        ${this.maybeRenderReplayButtons()}
+          <!-- Buttons -->
+          ${this.maybeRenderReplayButtons()}
 
-        <div class="cursor-pointer" @click=${this.onSettingsButtonClick}>
-          <img src=${settingsIcon} alt="settings" width="20" height="20" />
-        </div>
+          <div class="cursor-pointer" @click=${this.onSettingsButtonClick}>
+            <img src=${settingsIcon} alt="settings" width="20" height="20" />
+          </div>
 
-        ${
-          this.isShareable()
-            ? html`<button
-                type="button"
-                class="cursor-pointer bg-transparent border-0 p-0 flex items-center justify-center text-white"
-                @mousedown=${(e: MouseEvent) => e.preventDefault()}
-                @click=${this.onShareButtonClick}
-                @keydown=${this.onShareButtonKeyDown}
-                @keyup=${this.onShareButtonKeyUp}
-                title=${translateText("game_right_sidebar.share_link")}
-                aria-label=${translateText("game_right_sidebar.share_link")}
-              >
-                <img
-                  src=${shareIcon}
-                  alt=""
-                  aria-hidden="true"
-                  width="20"
-                  height="20"
-                />
-              </button>`
-            : ""
-        }
-        ${
-          document.fullscreenEnabled && !this.hideFullscreenButton
-            ? html`<div
-                class="cursor-pointer"
-                @click=${this.onFullscreenButtonClick}
-              >
-                <img
-                  src=${this.isFullscreen ? exitFullscreenIcon : fullscreenIcon}
-                  alt=${
-                    this.isFullscreen
-                      ? translateText("fullscreen.exit")
-                      : translateText("fullscreen.enter")
-                  }
-                  width="20"
-                  height="20"
-                />
-              </div>`
-            : ""
-        }
+          ${
+            this.isShareable()
+              ? html`<button
+                  type="button"
+                  class="cursor-pointer bg-transparent border-0 p-0 flex items-center justify-center text-white"
+                  @mousedown=${(e: MouseEvent) => e.preventDefault()}
+                  @click=${this.onShareButtonClick}
+                  @keydown=${this.onShareButtonKeyDown}
+                  @keyup=${this.onShareButtonKeyUp}
+                  title=${translateText("game_right_sidebar.share_link")}
+                  aria-label=${translateText("game_right_sidebar.share_link")}
+                >
+                  <img
+                    src=${shareIcon}
+                    alt=""
+                    aria-hidden="true"
+                    width="20"
+                    height="20"
+                  />
+                </button>`
+              : ""
+          }
+          ${
+            document.fullscreenEnabled && !this.hideFullscreenButton
+              ? html`<div
+                  class="cursor-pointer"
+                  @click=${this.onFullscreenButtonClick}
+                >
+                  <img
+                    src=${this.isFullscreen ? exitFullscreenIcon : fullscreenIcon}
+                    alt=${
+                      this.isFullscreen
+                        ? translateText("fullscreen.exit")
+                        : translateText("fullscreen.enter")
+                    }
+                    width="20"
+                    height="20"
+                  />
+                </div>`
+              : ""
+          }
 
-        <div class="cursor-pointer" @click=${this.onExitButtonClick}>
-          <img src=${exitIcon} alt="exit" width="20" height="20" />
-        </div>
-      </aside>
+          <div class="cursor-pointer" @click=${this.onExitButtonClick}>
+            <img src=${exitIcon} alt="exit" width="20" height="20" />
+          </div>
+        </aside>
+        <overtime-panel
+          class="lg:order-1"
+          .game=${this.game}
+          .hasWinner=${this.hasWinner}
+          .refreshKey=${this.timer}
+          .leaderboardOpen=${this.leaderboardOpen}
+        ></overtime-panel>
+      </div>
       <doomsday-clock-panel
         .game=${this.game}
         .hasWinner=${this.hasWinner}
         .refreshKey=${this.timer}
       ></doomsday-clock-panel>
-      <overtime-panel
-        .game=${this.game}
-        .hasWinner=${this.hasWinner}
-        .refreshKey=${this.timer}
-      ></overtime-panel>
     `;
   }
 

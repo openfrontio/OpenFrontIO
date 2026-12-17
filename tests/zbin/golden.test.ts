@@ -123,14 +123,13 @@ describe("golden wire vectors", () => {
     const R = zb.object({ m: z.record(z.string(), zb.uint()) });
     expect(hex(R.serialize({ m: { a: 1 } }))).toBe("01016101");
   });
-  // The lobby roster entry. Its presence header is TWO bytes: clanTag's null
-  // bit, friends, verified (presence + value), spectator (presence + value),
-  // teamIndex and levelBadge fill the first byte; cardBackground's presence
-  // bit is bit 0 of the second. Fields follow in declaration order.
-  it("a roster entry's header is two bytes, cardBackground last", () => {
+  // The lobby roster entry. Its presence header is ONE byte: clanTag's null
+  // bit (bit 0), verified (presence + value), spectator (presence + value),
+  // teamIndex, levelBadge (bit 6), and cardBackground (bit 7). Fields follow
+  // in declaration order.
+  it("a roster entry's header is one byte, cardBackground last", () => {
     const S = zb.object(ClientInfoSchema.shape);
-    // clanTag null -> bit0 (nullBit); levelBadge present -> bit7.
-    // cardBackground absent -> second byte 00.
+    // clanTag null -> bit0 (nullBit); levelBadge present -> bit6; cardBackground absent.
     expect(
       hex(
         S.serialize({
@@ -140,8 +139,8 @@ describe("golden wire vectors", () => {
           levelBadge: 5,
         }),
       ),
-    ).toBe("8100" + "026162" + "02416c" + "05");
-    // cardBackground present -> second byte 01, its string after levelBadge.
+    ).toBe("41" + "026162" + "02416c" + "05");
+    // cardBackground present -> bit7, its string after levelBadge.
     expect(
       hex(
         S.serialize({
@@ -152,6 +151,6 @@ describe("golden wire vectors", () => {
           cardBackground: "bg",
         }),
       ),
-    ).toBe("8101" + "026162" + "02416c" + "05" + "026267");
+    ).toBe("c1" + "026162" + "02416c" + "05" + "026267");
   });
 });

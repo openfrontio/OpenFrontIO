@@ -11,6 +11,7 @@ import type {
   SessionFailureKind,
 } from "./DesktopShell";
 import {
+  desktopDiscordSignIn,
   desktopGoogleSignIn,
   desktopLinkGate,
   isDesktopShell,
@@ -38,6 +39,10 @@ let __inMemoryPublicIdSub: string | null = null;
 let __jwt: string | null = null;
 let __refreshPromise: Promise<void> | null = null;
 let __expiresAt: number = 0;
+// Bumped when a sign-in deliberately replaces the session (a portal account change,
+// the Steam bar's Retry), so a logOut() that started before it leaves the new session
+// alone when its request comes back.
+let __sessionReplacements = 0;
 // "unreachable": the last session exchange (/auth/refresh, a portal or a
 // Steam login) got no answer that settles the session (a 5xx, 429, edge
 // block, timeout or network error): the cookie is kept and the next userAuth() retries. userAuth()
@@ -122,10 +127,56 @@ function startDesktopLinkFlow(): boolean {
   return false;
 }
 
-export function discordLogin() {
+export async function discordLogin(): Promise<void> {
   if (startDesktopLinkFlow()) return;
+  // The Android and iOS apps' native sign-in, where the app has it (see
+  // desktopDiscordSignIn); an app without it keeps the redirect below.
+  const signIn = desktopDiscordSignIn();
+  if (signIn !== null) {
+    const result = await signIn();
+    if (result.status === "ok") {
+      await discordCodeLogin(result.code, result.codeVerifier);
+    } else if (result.status === "error") {
+      void showInGameAlert(
+        translateText("account_modal.discord_sign_in_failed"),
+      );
+    }
+    return;
+  }
   const redirectUri = encodeURIComponent(window.location.href);
   window.location.href = `${getApiBase()}/auth/login/discord?redirect_uri=${redirectUri}`;
+}
+
+async function discordCodeLogin(
+  code: string,
+  codeVerifier: string,
+): Promise<void> {
+  try {
+    const response = await fetch(`${getApiBase()}/auth/discord`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, codeVerifier }),
+      credentials: "include",
+    });
+    if (response.ok) {
+      // The response set the refresh cookie, as for Google's native sheet.
+      window.location.reload();
+      return;
+    }
+    console.error("Discord sign-in failed", response.status);
+    const body = await response.json().catch(() => null);
+    void showInGameAlert(
+      translateText(
+        response.status === 409 &&
+          (body as { reason?: unknown } | null)?.reason === "email_exists"
+          ? "account_modal.login_email_exists"
+          : "account_modal.discord_sign_in_failed",
+      ),
+    );
+  } catch (e) {
+    console.warn("Discord sign-in failed", e);
+    void showInGameAlert(translateText("account_modal.discord_sign_in_failed"));
+  }
 }
 
 export async function googleLogin(): Promise<void> {
@@ -204,6 +255,17 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
   }
 }
 
+// Where Steam's sign-in returns the player: this page. The API returns only
+// to the site's https pages, so the iOS app, whose page is
+// capacitor://openfront.io/..., sends the site's address with the page's
+// hash instead. The app loads that address back in itself, and the hash
+// brings the player back to the modal that started (see LinkResult).
+function steamReturnUrl(): string {
+  const { protocol, href, hash } = window.location;
+  if (protocol === "http:" || protocol === "https:") return href;
+  return `${ClientEnv.shareBase()}${hash}`;
+}
+
 // "Sign in through Steam" (OPE-115). The web-only way into an account whose
 // only identity is Steam, which before this had no way into the website at all.
 //
@@ -213,7 +275,7 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
 // than broken -- the caller hides it on the desktop shell instead. Keeping the
 // guard out of here means the function does exactly one thing.
 export function steamLogin() {
-  const redirectUri = encodeURIComponent(window.location.href);
+  const redirectUri = encodeURIComponent(steamReturnUrl());
   window.location.href = `${getApiBase()}/auth/login/steam?redirect_uri=${redirectUri}`;
 }
 
@@ -342,7 +404,7 @@ async function linkGoogleIdToken(
 export async function linkSteam(): Promise<boolean> {
   const authHeader = await getAuthHeader();
   if (authHeader === "") return false;
-  const redirectUri = encodeURIComponent(window.location.href);
+  const redirectUri = encodeURIComponent(steamReturnUrl());
   try {
     const response = await fetch(
       `${getApiBase()}/auth/link/steam?redirect_uri=${redirectUri}`,
@@ -439,12 +501,14 @@ export function peekAuthHeader(): string {
 }
 
 export async function logOut(allSessions: boolean = false): Promise<boolean> {
+  const replacements = __sessionReplacements;
   try {
     const response = await fetch(
       getApiBase() + (allSessions ? "/auth/revoke" : "/auth/logout"),
       {
         method: "POST",
         credentials: "include",
+        signal: AbortSignal.timeout(10_000),
       },
     );
 
@@ -458,7 +522,9 @@ export async function logOut(allSessions: boolean = false): Promise<boolean> {
     console.warn("Logout failed", e);
     return false;
   } finally {
-    clearLocalSession();
+    // The request carried the old session's cookie, so a session installed while it
+    // was in flight is still good: only the one this logout was for is cleared.
+    if (replacements === __sessionReplacements) clearLocalSession();
   }
 }
 
@@ -948,6 +1014,7 @@ export async function reauthAfterPortalChange(): Promise<UserAuth> {
       if (__refreshPromise) {
         await __refreshPromise.catch(() => {});
       }
+      __sessionReplacements++;
       __jwt = null;
       __expiresAt = 0;
       return await userAuth();
@@ -972,6 +1039,7 @@ export async function retrySteamSignIn(): Promise<UserAuth> {
       if (__refreshPromise) {
         await __refreshPromise.catch(() => {});
       }
+      __sessionReplacements++;
       __jwt = null;
       __expiresAt = 0;
       setSessionState({ status: "retrying" });

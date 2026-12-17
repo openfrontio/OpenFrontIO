@@ -2,10 +2,10 @@ name: 🏷️ Release
 
 on:
   release:
-    # No "created": it fires alongside "published" when a release goes live
-    # (and never for drafts), so listing both runs the whole rollout twice.
+    # Only "published". Publishing also fires "created" (a release published
+    # directly) or "edited" (a draft going live), and listing either runs the
+    # whole rollout twice.
     types:
-      - edited
       - published
 
 permissions: {}
@@ -71,7 +71,7 @@ jobs:
           RELEASE_BODY: ${{ github.event.release.body }}
           RELEASE_NAME: ${{ github.event.release.name }}
           RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
-          ADDITIONAL_VERSION_TAG: ${{ github.event.action == 'published' && 'latest' || '' }}
+          ADDITIONAL_VERSION_TAG: latest
         run: |
           set -euxo pipefail
           cat <<EOF >> $GITHUB_STEP_SUMMARY
@@ -223,7 +223,10 @@ jobs:
           ./deploy.sh prod "${TARGET_HOST}" "${IMAGE_ID}" "${TARGET_SUBDOMAIN}"
       - name: ⏳ Wait for deployment to start
         env:
-          FQDN: ${{ matrix.target.subdomain }}.${{ vars.DOMAIN }}
+          # The name this leg's server answers on: its gameHost when it has one
+          # (blue.falk3.openfront.io), else <subdomain>.<domain>. Polling the
+          # plain name for a machine-scoped leg reads another box's commit.
+          FQDN: ${{ matrix.target.gameHost || format('{0}.{1}', matrix.target.subdomain, vars.DOMAIN) }}
           API_KEY: ${{ secrets.API_KEY }}
         run: |
           echo "::group::Wait for deployment to start"
@@ -317,7 +320,10 @@ jobs:
           ./deploy.sh prod "${TARGET_HOST}" "${IMAGE_ID}" "${TARGET_SUBDOMAIN}"
       - name: ⏳ Wait for deployment to start
         env:
-          FQDN: ${{ matrix.target.subdomain }}.${{ vars.DOMAIN }}
+          # The name this leg's server answers on: its gameHost when it has one
+          # (blue.falk3.openfront.io), else <subdomain>.<domain>. Polling the
+          # plain name for a machine-scoped leg reads another box's commit.
+          FQDN: ${{ matrix.target.gameHost || format('{0}.{1}', matrix.target.subdomain, vars.DOMAIN) }}
           API_KEY: ${{ secrets.API_KEY }}
         run: |
           echo "::group::Wait for deployment to start"
@@ -401,7 +407,10 @@ jobs:
           ./deploy.sh prod "${TARGET_HOST}" "${IMAGE_ID}" "${TARGET_SUBDOMAIN}"
       - name: ⏳ Wait for deployment to start
         env:
-          FQDN: ${{ matrix.target.subdomain }}.${{ vars.DOMAIN }}
+          # The name this leg's server answers on: its gameHost when it has one
+          # (blue.falk3.openfront.io), else <subdomain>.<domain>. Polling the
+          # plain name for a machine-scoped leg reads another box's commit.
+          FQDN: ${{ matrix.target.gameHost || format('{0}.{1}', matrix.target.subdomain, vars.DOMAIN) }}
           API_KEY: ${{ secrets.API_KEY }}
         run: |
           echo "::group::Wait for deployment to start"

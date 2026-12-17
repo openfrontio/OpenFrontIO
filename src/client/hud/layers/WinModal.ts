@@ -6,7 +6,9 @@ import type {
   Winner,
 } from "@openfront/engine-api/Schemas";
 import type {
+  CapsBoosterBonus,
   GameXpEligible,
+  GameXpResponse,
   Progress,
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
@@ -58,6 +60,7 @@ import type { LegendCeremony } from "../../components/LegendCeremony";
 import type { OfIconName } from "../../components/OfIcon";
 import { Controller } from "../../Controller";
 import {
+  broadcastFreshUserMe,
   currentPrice,
   fetchCosmetics,
   getCachedCosmetics,
@@ -67,10 +70,10 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
+import { gamePortal } from "../../GamePortal";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
-import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
@@ -84,7 +87,12 @@ import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import { resolveXpAccount } from "../../ProgressionAccount";
-import { fetchProgressionConfig, pollGameXp } from "../../ProgressionApi";
+import {
+  fetchProgressionConfig,
+  pollCapsBooster,
+  pollGameXp,
+} from "../../ProgressionApi";
+import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
   firstGameXp,
@@ -98,12 +106,18 @@ import {
   provisionalXpRules,
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
-import { requeueModeForRankedType } from "../../RequeueUrl";
+import { requeueModeForGame } from "../../RequeueUrl";
+import {
+  rateableScenario,
+  type RateableScenario,
+} from "../../scenario/RateableScenario";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
+import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
 import { GameView } from "../../view";
+import { activeBooster } from "../../XpBoostersApi";
 import { endScreenStats, type EndScreenStats } from "../EndScreenStats";
 import { HUD_BUTTON_MAIN, HUD_BUTTON_QUIET } from "../HudModal";
 import type { EndCardClan, EndCardMode } from "./EndCardSection";
@@ -156,6 +170,12 @@ function loadGameXpPanel(): void {
 // when the win screen finds the viewer has a rating to show.
 function loadFfaRatingPanel(): Promise<unknown> {
   return import("../../components/ffaRating/FfaRatingPanel");
+}
+
+// The vote panel is fetched only after a game on a published scenario or
+// map.
+function loadScenarioVotePanel(): Promise<unknown> {
+  return import("../../scenario/ScenarioVotePanel");
 }
 
 // The glyphs proprietary/fonts/OpenFront.ttf has. A title with any other
@@ -246,10 +266,24 @@ export class WinModal extends LitElement implements Controller {
   // the /users/@me broadcast.
   @state()
   private signedIn = false;
-  // Items bought from the block this screen: they stay in their row, read
-  // Owned ✓ there, and aren't filtered out as owned.
+  // Items bought from the block this screen, each with the account that
+  // bought it: for that account they stay in their row, read Owned ✓ there,
+  // and aren't filtered out as owned, even after a failed refresh. Another
+  // account never sees them as its own.
   @state()
-  private boughtHere: ReadonlySet<string> = new Set();
+  private boughtHereBy: ReadonlyMap<string, string | null> = new Map();
+  // The account the viewer's profile was last read for; kept across a
+  // failed read, null once signed out.
+  @state()
+  private viewerAccount: string | null = null;
+  /** What the viewer now bought here. */
+  private get boughtHere(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    for (const [key, account] of this.boughtHereBy) {
+      if (account === this.viewerAccount) keys.add(key);
+    }
+    return keys;
+  }
   private onUserMe = (e: Event) =>
     void this.applyUserMe((e as CustomEvent<UserMeResponse | false>).detail);
   private unsubscribeLooks: (() => void) | null = null;
@@ -270,11 +304,21 @@ export class WinModal extends LitElement implements Controller {
   // no progression, a spectator or a replay never see the section at all.
   @state()
   private xpView: GameXpPanelState = { kind: "hidden" };
+  // What a Caps booster added to the win, when it came after the XP.
+  @state()
+  private lateCapsBooster: CapsBoosterBonus | null = null;
+  // The player won this game. Unlike isWin (the screen's gold title), it
+  // stays set if they play on and die.
+  private wonGame = false;
   // The FFA rating this game may have changed; null shows no panel.
   @state()
   private ffaRating: FfaRatingGame | null = null;
   // Decided once per game.
   private ffaRatingChecked = false;
+  // The published scenario or map to rate; null shows no vote panel.
+  @state()
+  private scenarioVote: RateableScenario | null = null;
+  private scenarioVoteChecked = false;
   // Polling starts once, at the end of the game.
   private xpPolling = false;
   private xpAbort: AbortController | null = null;
@@ -346,7 +390,7 @@ export class WinModal extends LitElement implements Controller {
         <div
           role="dialog"
           aria-labelledby="win-modal-title"
-          class="hud-modal pointer-events-auto flex max-h-[calc(100dvh-24px)] w-[min(640px,100%)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
+          class="hud-modal pointer-events-auto flex max-h-[calc(100dvh/var(--hud-zoom,1)-24px)] w-[min(640px,100%)] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
         >
           <div class="px-3 pt-6 pb-4 text-center">
             <div class="flex items-center gap-4">
@@ -373,6 +417,7 @@ export class WinModal extends LitElement implements Controller {
             ></end-card-section>
             <game-xp-panel
               .view=${this.xpView}
+              .lateCapsBooster=${this.lateCapsBooster}
               .onScreen=${this.isVisible}
               @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) =>
                 (this.xpSettled = e.detail)}
@@ -387,6 +432,14 @@ export class WinModal extends LitElement implements Controller {
                     .gameId=${this.ffaRating.gameId}
                     .lobbyHumans=${this.ffaRating.lobbyHumans}
                   ></ffa-rating-panel>`
+            }
+            ${
+              this.scenarioVote === null
+                ? nothing
+                : html`<scenario-vote-panel
+                    class="mt-3 block"
+                    .scenario=${this.scenarioVote}
+                  ></scenario-vote-panel>`
             }
             ${this.innerHtml()}
           </div>
@@ -541,7 +594,7 @@ export class WinModal extends LitElement implements Controller {
       data-title-font=${display ? "display" : "ui"}
       class="m-0 min-w-0 text-balance break-words ${
         display
-          ? "hud-caps font-display uppercase leading-none tracking-wide text-[clamp(1.875rem,9vw,3.5rem)]"
+          ? "hud-caps font-display uppercase leading-none tracking-wide text-[clamp(1.875rem,calc(9vw/var(--hud-zoom,1)),3.5rem)]"
           : "text-2xl font-extrabold leading-tight"
       } ${this.isWin ? "text-cyber-yellow" : "text-white/90"}"
     >
@@ -701,10 +754,21 @@ export class WinModal extends LitElement implements Controller {
             items: this.loadout,
           }
         : null;
-    const saved = visible
-      .filter((look) => look.clientID !== killer?.clientID)
-      .map((look) => ({ ...look, items: this.repriced(look.items) }));
-    return endScreenLookRows(killer ? [killer, ...saved] : saved, flares);
+    const saved = visible.map((look) => ({
+      ...look,
+      items: this.repriced(look.items),
+    }));
+    if (killer !== null) {
+      // The killer's saved look is left out only while their live card
+      // still offers something once what the viewer owns is filtered out:
+      // owning all of it mustn't take the saved offer down with it.
+      const rows = endScreenLookRows(
+        [killer, ...saved.filter((look) => look.clientID !== killer.clientID)],
+        flares,
+      );
+      if (rows[0]?.clientID === killer.clientID) return rows;
+    }
+    return endScreenLookRows(saved, flares);
   }
 
   // A saved look holds its items as the catalogue was when it was saved,
@@ -749,6 +813,7 @@ export class WinModal extends LitElement implements Controller {
       canWishlist: !isDesktopShell(),
       rand: this.rand,
       hasLooks: looks.length > 0,
+      canSell: !promotionsHidden(this.userSettings),
     });
   }
 
@@ -775,8 +840,13 @@ export class WinModal extends LitElement implements Controller {
             new Set([...(this.viewerFlares ?? []), ...this.boughtHere])
           }
           .signedIn=${this.signedIn}
-          @look-owned=${(e: CustomEvent<{ key: string }>) => {
-            this.boughtHere = new Set([...this.boughtHere, e.detail.key]);
+          @look-owned=${(
+            e: CustomEvent<{ key: string; account?: string | null }>,
+          ) => {
+            this.boughtHereBy = new Map([
+              ...this.boughtHereBy,
+              [e.detail.key, e.detail.account ?? this.viewerAccount],
+            ]);
           }}
         ></loadout-row>`;
       }
@@ -915,12 +985,21 @@ export class WinModal extends LitElement implements Controller {
           const hard = pattern ? currentPrice(pattern, "hard") : undefined;
           const soft = pattern ? currentPrice(pattern, "soft") : undefined;
           return html`
-            <div data-win-cosmetic-promo class="flex w-40 flex-col gap-2">
+            <div
+              data-win-cosmetic-promo
+              data-cosmetic-key=${resolved.key}
+              class="flex w-40 flex-col gap-2"
+            >
               <cosmetic-card
                 .resolved=${resolved}
                 .interactive=${false}
               ></cosmetic-card>
               <purchase-button
+                @click=${{
+                  // Capture: the buttons inside stop their clicks bubbling.
+                  capture: true,
+                  handleEvent: () => this.trackOfferClick(resolved.key),
+                }}
                 .priceHard=${hard ?? null}
                 .priceSoft=${soft ?? null}
                 .rarity=${pattern?.rarity ?? "common"}
@@ -1003,12 +1082,11 @@ export class WinModal extends LitElement implements Controller {
   private cardViewFor(clientID: ClientID): PlayerCardView | null {
     const player = this.game.playerByClientID(clientID);
     if (player === null) return null;
-    const { card, flag } = this.game.playerCardOf(clientID);
+    const { card } = this.game.playerCardOf(clientID);
     return buildPlayerCardView(
       {
         username: player.name(),
         clanTag: player.clanTag(),
-        flag,
         badge: lobbyLevelBadge(this.game.gameID(), clientID) ?? null,
         card,
       },
@@ -1148,12 +1226,15 @@ export class WinModal extends LitElement implements Controller {
 
   // Called fire-and-forget from willUpdate(): it never rejects.
   private async loadViewerFlares(): Promise<void> {
+    // A profile broadcast while this read is out is newer: it decides.
+    const call = this.userMeCall;
     let me: UserMeResponse | false = false;
     try {
       me = await getUserMe();
     } catch {
       me = false;
     }
+    if (call !== this.userMeCall) return;
     try {
       await this.applyUserMe(me);
     } catch (error) {
@@ -1179,6 +1260,7 @@ export class WinModal extends LitElement implements Controller {
     const call = ++this.userMeCall;
     if (me !== false) {
       this.signedIn = true;
+      this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
       return;
     }
@@ -1186,6 +1268,7 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.viewerAccount = null;
       this.viewerFlares = [];
       return;
     }
@@ -1200,6 +1283,7 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
+    if (!this.signedIn) this.viewerAccount = null;
     this.viewerFlares = [];
   }
   private userMeCall = 0;
@@ -1213,11 +1297,10 @@ export class WinModal extends LitElement implements Controller {
     void gamePortal.gameplayStop();
     // The onboarding tutorial ends on its own card (OnboardingOverlay).
     if (this.game.config().gameConfig().tutorial === true) return;
-    this.requeueMode = requeueModeForRankedType(
-      this.game.config().gameConfig().rankedType,
-    );
+    this.requeueMode = requeueModeForGame(this.game.config().gameConfig());
     this.stats = stats ? this.statsNow() : null;
     this.isVisible = true;
+    this.beginOfferPageView();
     this.requestUpdate();
     try {
       await this.loadPatternContent();
@@ -1244,7 +1327,52 @@ export class WinModal extends LitElement implements Controller {
 
   hide() {
     this.isVisible = false;
+    this.storeTracker?.flush();
     this.requestUpdate();
+  }
+
+  // Store analytics for the offer: impressions of its cards and presses of
+  // their buy buttons, placed as post_game like its purchases. Made on the
+  // first showing and kept; each showing (show()) is a page view of its own,
+  // begun before the offer loads so a slow load can't carry the last
+  // screen's clicks over.
+  private storeTracker: StoreTracker | null = null;
+
+  private beginOfferPageView(): void {
+    if (typeof IntersectionObserver === "undefined") return;
+    try {
+      this.storeTracker ??= new StoreTracker();
+      this.storeTracker.beginPageView();
+    } catch {
+      // Analytics must never break the end screen.
+    }
+  }
+
+  protected updated(): void {
+    // Not once removed: disconnectedCallback disposed the tracker, and a late
+    // offer load must not leave a new one behind.
+    if (!this.isConnected || !this.isVisible || this.storeTracker === null) {
+      return;
+    }
+    try {
+      this.storeTracker.releaseDetached();
+      for (const el of this.querySelectorAll<HTMLElement>(
+        "[data-win-cosmetic-promo][data-cosmetic-key]",
+      )) {
+        const key = el.dataset.cosmeticKey;
+        if (key) this.storeTracker.observe(el, key, { kind: "post_game" });
+      }
+    } catch {
+      // Analytics must never break the end screen.
+    }
+  }
+
+  private trackOfferClick(key: string): void {
+    try {
+      this.storeTracker?.click(key, { kind: "post_game" });
+    } catch {
+      // Analytics must never break the purchase.
+    }
   }
 
   connectedCallback(): void {
@@ -1264,6 +1392,8 @@ export class WinModal extends LitElement implements Controller {
     this.unsubscribeLooks?.();
     this.unsubscribeLooks = null;
     document.removeEventListener("userMeResponse", this.onUserMe);
+    this.storeTracker?.dispose();
+    this.storeTracker = null;
     super.disconnectedCallback();
   }
 
@@ -1411,6 +1541,23 @@ export class WinModal extends LitElement implements Controller {
       if (result.eligible && (result.flares ?? []).length > 0) {
         invalidateUserMe();
       }
+      // A game a booster boosted (XP, or a Caps booster on a win) used one of
+      // its charges: refresh the profile and broadcast it, so the lobby
+      // badge, the card and the Inventory show what's left (or that the next
+      // queued booster has started).
+      if (
+        result.capsBooster !== undefined ||
+        (result.eligible && result.breakdown.boosterPermille !== undefined)
+      ) {
+        void broadcastFreshUserMe();
+      }
+      if (
+        result.capsBooster === undefined &&
+        this.wonPublicGame(result) &&
+        activeBooster(account.me.player.xpBoosters, "caps") !== null
+      ) {
+        void this.awaitCapsBooster(result);
+      }
       if (provisional === null) {
         this.xpView = { kind: "result", data: result };
         return;
@@ -1443,6 +1590,24 @@ export class WinModal extends LitElement implements Controller {
       console.warn("WinModal: XP section failed", err);
       this.xpView = { kind: "hidden" };
     }
+  }
+
+  // A public win, the only kind that pays Caps: by this client's result, or
+  // by the server's where they differ.
+  private wonPublicGame(result: GameXpResponse): boolean {
+    return (
+      this.game.config().gameConfig().gameType === GameType.Public &&
+      (this.wonGame || (result.eligible && result.breakdown.win > 0))
+    );
+  }
+
+  // The Caps a booster added are written after the XP: shows them once they
+  // are there, then refreshes the profile, since the charge is only used by
+  // then. Refreshed even if they never show, and carries on if the player
+  // leaves the end screen: the homepage card shows the wins left.
+  private async awaitCapsBooster(result: GameXpResponse): Promise<void> {
+    this.lateCapsBooster = await pollCapsBooster(result);
+    await broadcastFreshUserMe();
   }
 
   // Keeps an eligible provisional figure for the account, so the account
@@ -1615,6 +1780,7 @@ export class WinModal extends LitElement implements Controller {
       );
       this.eventBus.emit(new PlaySoundEffectEvent("defeat"));
       void this.updateXp(false);
+      void this.updateScenarioVote();
       void this.show();
     }
     const updates = this.game.updatesSinceLastTick();
@@ -1648,6 +1814,7 @@ export class WinModal extends LitElement implements Controller {
         if (wu.winner[1] === this.game.myPlayer()?.team()) {
           this.setTitle(translateText("win_modal.your_team"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(
@@ -1687,6 +1854,7 @@ export class WinModal extends LitElement implements Controller {
         ) {
           this.setTitle(translateText("win_modal.you_won"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(
@@ -1706,6 +1874,29 @@ export class WinModal extends LitElement implements Controller {
     if (winUpdates.length > 0) {
       void this.updateXp(true);
       void this.updateFfaRating();
+      void this.updateScenarioVote();
+    }
+  }
+
+  /**
+   * Asks the player to rate the published scenario or map they played on.
+   * The panel itself stays empty for a signed-out player or the author.
+   * Decided once per game, at its end or the player's death; spectators and
+   * replays aren't asked. Any failure shows nothing.
+   */
+  private async updateScenarioVote(): Promise<void> {
+    if (this.scenarioVoteChecked) return;
+    this.scenarioVoteChecked = true;
+    try {
+      const target = rateableScenario(
+        this.game.config().gameConfig(),
+        this.game.scenario(),
+      );
+      if (target === null || this.game.myPlayer() === null) return;
+      await loadScenarioVotePanel();
+      this.scenarioVote = target;
+    } catch (err) {
+      console.warn("WinModal: no scenario vote panel", err);
     }
   }
 

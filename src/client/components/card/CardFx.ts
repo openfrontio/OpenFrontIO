@@ -6,6 +6,7 @@ import {
   type LayerAnimation,
   LayerAnimationSchema,
 } from "@openfront/shared/CardBackgroundAnimation";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 
 // Effect layers for animated card backgrounds: the effect maths (pure, so
 // every client draws the same thing) and the controller that mounts and
@@ -168,11 +169,7 @@ export function flickerSchedule(
 }
 
 // Whether a flash is on at `t` (the schedule loops over `length` seconds).
-export function flickerOn(
-  t: number,
-  flashes: Flash[],
-  length: number,
-): boolean {
+function flickerOn(t: number, flashes: Flash[], length: number): boolean {
   const local = t - Math.floor(t / length) * length;
   for (const f of flashes) {
     if (local < f.start) return false;
@@ -225,14 +222,35 @@ export function cardFxStopped(surface = DEFAULT_SURFACE): boolean {
   return stoppedSurfaces.has(surface);
 }
 
-// Tests only: forget every slow-frame stop.
+// Forget every slow-frame stop. The game never does (a stop lasts the
+// session); tests do, and so does the cosmetic-preview package, whose
+// previewer lets an artist restart after one slow moment. Cards already
+// stopped stay still until they are mounted again.
 export function resetCardFxSession(): void {
   stoppedSurfaces.clear();
+}
+
+// Whether slow frames stopped animation on any surface. The game asks per
+// surface; the cosmetic-preview package, which shows one card, asks this.
+export function anyCardFxStopped(): boolean {
+  return stoppedSurfaces.size > 0;
+}
+
+const stopListeners = new Set<(surface: string) => void>();
+
+// Calls `cb` with the surface each time slow frames stop one. Returns the
+// unsubscribe. The game doesn't listen; the cosmetic-preview package does.
+export function onCardFxSessionStop(cb: (surface: string) => void): () => void {
+  stopListeners.add(cb);
+  return () => {
+    stopListeners.delete(cb);
+  };
 }
 
 function stopSurface(surface: string): void {
   stoppedSurfaces.add(surface);
   for (const fx of [...live]) if (fx.surface === surface) fx.destroy();
+  for (const cb of [...stopListeners]) cb(surface);
 }
 
 // A card's surface: the size of the <player-card> it sits in.
@@ -253,36 +271,6 @@ function median(values: number[]): number {
   return sorted.length % 2 === 1
     ? sorted[mid]
     : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
-function prefersReducedMotion(): boolean {
-  return typeof matchMedia === "function" && matchMedia(REDUCED_MOTION).matches;
-}
-
-const motionSubscribers = new Set<() => void>();
-let motionQuery: MediaQueryList | null = null;
-const onMotionChange = (): void => {
-  for (const cb of [...motionSubscribers]) cb();
-};
-
-// Calls `cb` whenever the reduced-motion setting changes. Returns the
-// unsubscribe.
-export function onReducedMotionChange(cb: () => void): () => void {
-  if (typeof matchMedia !== "function") return () => {};
-  motionSubscribers.add(cb);
-  if (motionQuery === null) {
-    motionQuery = matchMedia(REDUCED_MOTION);
-    motionQuery.addEventListener("change", onMotionChange);
-  }
-  return () => {
-    motionSubscribers.delete(cb);
-    if (motionSubscribers.size === 0 && motionQuery !== null) {
-      motionQuery.removeEventListener("change", onMotionChange);
-      motionQuery = null;
-    }
-  };
 }
 
 // The effect layers a card should play, or null for a still image: not an

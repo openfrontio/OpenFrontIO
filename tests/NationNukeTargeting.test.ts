@@ -11,13 +11,20 @@ import {
   NukeMagnitude,
 } from "@openfront/engine-lib/configuration/Config";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
+import { AllianceRequestExecution } from "@openfront/engine/execution/alliance/AllianceRequestExecution";
 import { AttackExecution } from "@openfront/engine/execution/AttackExecution";
 import { MirvExecution } from "@openfront/engine/execution/MIRVExecution";
 import { NationAllianceBehavior } from "@openfront/engine/execution/nation/NationAllianceBehavior";
 import { NationAttackBehavior } from "@openfront/engine/execution/nation/NationAttackBehavior";
 import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEmojiBehavior";
 import { NationNukeBehavior } from "@openfront/engine/execution/nation/NationNukeBehavior";
-import { incomingNukes } from "@openfront/engine/execution/nation/NationNukePlanning";
+import {
+  incomingNukes,
+  isCoveredByEnemySam,
+  isTrajectoryInterceptableBySam,
+  NukeType,
+} from "@openfront/engine/execution/nation/NationNukePlanning";
 import { NationWarshipBehavior } from "@openfront/engine/execution/nation/NationWarshipBehavior";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
 import { setup } from "./util/Setup";
@@ -520,6 +527,46 @@ describe("Nation nuke targets in team games", () => {
   );
 
   // The raider attacks our teammate; "other", its built-up teammate, is the strongest-team pick
+  async function setupRaid(mateTroops: number) {
+    const ids = ["nation", "mate", "raider", "other"];
+    const game = await setup(
+      "big_plains",
+      {
+        difficulty: Difficulty.Hard,
+        gameMode: GameMode.Team,
+        playerTeams: 2,
+      },
+      ids.map(
+        (id, i) =>
+          new PlayerInfo(
+            id,
+            id === "nation" ? PlayerType.Nation : PlayerType.Human,
+            null,
+            id,
+            false,
+            null,
+            [],
+            i < 2 ? 0 : 1,
+          ),
+      ),
+    );
+    const [nation, mate, raider, other] = ids.map((id) => game.player(id));
+    conquerRect(game, nation, 0, 0, 20, 20);
+    conquerRect(game, mate, 0, 140, 60, 200);
+    conquerRect(game, raider, 60, 140, 80, 200);
+    conquerRect(game, other, 120, 0, 200, 120);
+    other.buildUnit(UnitType.City, game.ref(160, 60), {});
+    nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
+    nation.addGold(40_000_000n);
+    nation.setTroops(1_000_000);
+    mate.addTroops(mateTroops);
+    raider.addTroops(100_000);
+    game.addExecution(new AttackExecution(50_000, raider, mate.id()));
+    game.executeNextTick();
+    expect(mate.incomingAttacks()).toHaveLength(1);
+    return { game, nation, mate, raider };
+  }
+
   it.each([
     [2, 0, "raider"],
     [3, 0, "other"],
@@ -527,42 +574,7 @@ describe("Nation nuke targets in team games", () => {
   ])(
     "Hard: with %i atom bombs flying at a teammate's raider and %i at its teammate, nukes the %s",
     async (raiderBombs, otherBombs, expected) => {
-      const ids = ["nation", "mate", "raider", "other"];
-      const game = await setup(
-        "big_plains",
-        {
-          difficulty: Difficulty.Hard,
-          gameMode: GameMode.Team,
-          playerTeams: 2,
-        },
-        ids.map(
-          (id, i) =>
-            new PlayerInfo(
-              id,
-              id === "nation" ? PlayerType.Nation : PlayerType.Human,
-              null,
-              id,
-              false,
-              null,
-              [],
-              i < 2 ? 0 : 1,
-            ),
-        ),
-      );
-      const [nation, mate, raider, other] = ids.map((id) => game.player(id));
-      conquerRect(game, nation, 0, 0, 20, 20);
-      conquerRect(game, mate, 0, 140, 60, 200);
-      conquerRect(game, raider, 60, 140, 80, 200);
-      conquerRect(game, other, 120, 0, 200, 120);
-      other.buildUnit(UnitType.City, game.ref(160, 60), {});
-      nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
-      nation.addGold(40_000_000n);
-      nation.setTroops(1_000_000);
-      mate.addTroops(100_000);
-      raider.addTroops(100_000);
-      game.addExecution(new AttackExecution(50_000, raider, mate.id()));
-      game.executeNextTick();
-      expect(mate.incomingAttacks()).toHaveLength(1);
+      const { game, nation, mate } = await setupRaid(100_000);
 
       const bomb = (target: TileRef) =>
         mate.buildUnit(UnitType.AtomBomb, game.ref(10, 150), {
@@ -575,6 +587,50 @@ describe("Nation nuke targets in team games", () => {
       const nukes = launchNukes(game, nation);
       expect(nukes).toHaveLength(1);
       expect(game.owner(nukes[0].targetTile()!)).toBe(game.player(expected));
+    },
+  );
+
+  it("Hard: backs up a teammate even against a raider with a tenth of its army", async () => {
+    const { game, nation, raider } = await setupRaid(1_000_000);
+
+    expect(nukeBehavior(game, nation).findBestNukeTarget()).toBe(raider);
+  });
+});
+
+describe("Nation nukes for allies", () => {
+  // Stripes: nation | ally | enemy. The ally has marked the enemy as its target.
+  it.each([
+    [50_000, true],
+    [1_000_000, false],
+  ])(
+    "Hard: nukes the target of an ally with %i troops, against 50000: %s",
+    async (allyTroops, nukes) => {
+      const game = await setup("big_plains", { difficulty: Difficulty.Hard }, [
+        new PlayerInfo("nation", PlayerType.Nation, null, "nation_id"),
+        new PlayerInfo("ally", PlayerType.Human, null, "ally_id"),
+        new PlayerInfo("enemy", PlayerType.Human, null, "enemy_id"),
+      ]);
+      const [nation, ally, enemy] = ["nation_id", "ally_id", "enemy_id"].map(
+        (id) => game.player(id),
+      );
+      game.map().forEachTile((tile) => {
+        const x = game.x(tile);
+        (x < 67 ? nation : x < 134 ? ally : enemy).conquer(tile);
+      });
+      nation.setTroops(500_000);
+      ally.setTroops(allyTroops);
+      enemy.setTroops(50_000);
+      game.addExecution(new AllianceRequestExecution(nation, ally.id()));
+      game.executeNextTick();
+      game.addExecution(new AllianceRequestExecution(ally, nation.id()));
+      game.executeNextTick();
+      expect(nation.isAlliedWith(ally)).toBe(true);
+      nation.updateRelation(ally, 100);
+      ally.target(enemy);
+
+      expect(nukeBehavior(game, nation).findBestNukeTarget()).toBe(
+        nukes ? enemy : null,
+      );
     },
   );
 });
@@ -638,6 +694,183 @@ describe("Nuke tile scores around SAMs", () => {
       );
       for (let l = 1; l < level; l++) sam.increaseLevel();
       const value = score(game.ref(130, 150), UnitType.HydrogenBomb);
+      if (valued) {
+        expect(value).toBeGreaterThan(0);
+      } else {
+        expect(value).toBeLessThanOrEqual(0);
+      }
+    },
+  );
+});
+
+describe("SAMs that are stronger by the time a bomb arrives", () => {
+  class RealSamsAndNukesConfig extends RealNukeRadiusConfig {
+    samRange(level: number): number {
+      return Config.prototype.samRange.call(this, level);
+    }
+    nukeSpeed(unitType: UnitType): number {
+      return EngineConfig.prototype.nukeSpeed.call(this, unitType);
+    }
+    defaultNukeTargetableRange(): number {
+      return EngineConfig.prototype.defaultNukeTargetableRange.call(this);
+    }
+  }
+
+  /**
+   * The nation's silo sits in the top-left corner, the defender holds the
+   * bottom-right half. The target is 85 tiles short of the defender's level-1
+   * SAM (range 70) on the far side.
+   */
+  async function setupSam(
+    millions: number,
+    {
+      underConstruction = false,
+      defenderType = PlayerType.Human,
+      difficulty = Difficulty.Impossible,
+    } = {},
+  ) {
+    const game = await setup(
+      "big_plains",
+      { difficulty },
+      [
+        new PlayerInfo("nation", PlayerType.Nation, null, "nation_id"),
+        new PlayerInfo("defender", defenderType, null, "defender_id"),
+      ],
+      undefined,
+      RealSamsAndNukesConfig,
+    );
+    const nation = game.player("nation_id");
+    const defender = game.player("defender_id");
+    conquerRect(game, nation, 0, 0, 15, 15);
+    const silo = nation.buildUnit(UnitType.MissileSilo, game.ref(5, 5), {});
+    conquerRect(game, defender, 100, 100, 200, 200);
+    defender.addGold(BigInt(millions) * 1_000_000n);
+    defender
+      .buildUnit(UnitType.SAMLauncher, game.ref(180, 180), {})
+      .setUnderConstruction(underConstruction);
+    return { game, nation, defender, silo, target: game.ref(120, 120) };
+  }
+
+  // One SAM level costs 3M. The bomb flies about 20 ticks and a new level's
+  // range grows in over 45: 10M's three levels (range 97) reach only about 81
+  // by then, 50M's sixteen (range 128) about 95.
+  it.each<[NukeType, PlayerType, number, Difficulty, boolean]>([
+    [UnitType.HydrogenBomb, PlayerType.Human, 0, Difficulty.Impossible, false],
+    [UnitType.HydrogenBomb, PlayerType.Human, 10, Difficulty.Impossible, false],
+    [UnitType.HydrogenBomb, PlayerType.Human, 50, Difficulty.Impossible, true],
+    [UnitType.HydrogenBomb, PlayerType.Nation, 50, Difficulty.Impossible, true],
+    [UnitType.HydrogenBomb, PlayerType.Human, 50, Difficulty.Hard, false],
+    [UnitType.AtomBomb, PlayerType.Human, 50, Difficulty.Impossible, false],
+  ])(
+    "%s at a %s SAM owner with %iM gold, %s: interceptable %s",
+    async (nukeType, defenderType, millions, difficulty, interceptable) => {
+      const { game, nation, silo, target } = await setupSam(millions, {
+        defenderType,
+        difficulty,
+      });
+      expect(
+        isTrajectoryInterceptableBySam(
+          game,
+          nation,
+          silo.tile(),
+          target,
+          nukeType,
+        ),
+      ).toBe(interceptable);
+    },
+  );
+
+  it("counts a SAM under construction, which finishes before the bomb lands", async () => {
+    const { game, nation, silo } = await setupSam(0, {
+      underConstruction: true,
+    });
+    // 57 tiles from the SAM
+    const target = game.ref(140, 140);
+    expect(
+      isTrajectoryInterceptableBySam(
+        game,
+        nation,
+        silo.tile(),
+        target,
+        UnitType.AtomBomb,
+      ),
+    ).toBe(true);
+  });
+
+  // Nations skip the flight path check for a covered spot, so it must always fail there
+  it.each<[NukeType, Difficulty]>([
+    [UnitType.AtomBomb, Difficulty.Hard],
+    [UnitType.HydrogenBomb, Difficulty.Hard],
+    [UnitType.AtomBomb, Difficulty.Impossible],
+    [UnitType.HydrogenBomb, Difficulty.Impossible],
+  ])(
+    "%s, %s: a spot under a SAM is interceptable from every silo",
+    async (nukeType, difficulty) => {
+      const { game, nation, defender } = await setupSam(10, { difficulty });
+      // Its range is still growing
+      defender.units(UnitType.SAMLauncher)[0].increaseLevel();
+      defender
+        .buildUnit(UnitType.SAMLauncher, game.ref(150, 110), {})
+        .setUnderConstruction(true);
+      const silos = [
+        [5, 5],
+        [5, 195],
+        [195, 5],
+        [100, 100],
+      ].map(([x, y]) => game.ref(x, y));
+      let covered = 0;
+      let open = 0;
+      for (let x = 1; x < 200; x += 6) {
+        for (let y = 1; y < 200; y += 6) {
+          const tile = game.ref(x, y);
+          if (!isCoveredByEnemySam(game, nation, tile, nukeType)) {
+            open++;
+            continue;
+          }
+          covered++;
+          for (const silo of silos) {
+            expect(
+              isTrajectoryInterceptableBySam(
+                game,
+                nation,
+                silo,
+                tile,
+                nukeType,
+              ),
+              `silo ${silo}, target ${x},${y}`,
+            ).toBe(true);
+          }
+        }
+      }
+      expect(covered).toBeGreaterThan(100);
+      expect(open).toBeGreaterThan(100);
+    },
+  );
+
+  it("our own and allied SAMs don't cover a spot", async () => {
+    const { game, nation, defender } = await setupSam(0);
+    nation.buildUnit(UnitType.SAMLauncher, game.ref(10, 10), {});
+    const covered = (x: number, y: number) =>
+      isCoveredByEnemySam(game, nation, game.ref(x, y), UnitType.AtomBomb);
+    expect(covered(12, 12)).toBe(false);
+    expect(covered(180, 180)).toBe(true);
+    nation.createAllianceRequest(defender)?.accept();
+    expect(covered(180, 180)).toBe(false);
+  });
+
+  it.each([
+    [0, true],
+    [10, false],
+  ])(
+    "Impossible values outranging a SAM whose owner has %iM gold: %s",
+    async (millions, valued) => {
+      const { game, nation, defender, target } = await setupSam(millions);
+      const value = nukeBehavior(game, nation)["nukeTileScore"](
+        target,
+        nation.units(UnitType.MissileSilo),
+        defender.units(),
+        UnitType.HydrogenBomb,
+      );
       if (valued) {
         expect(value).toBeGreaterThan(0);
       } else {

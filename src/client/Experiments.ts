@@ -303,18 +303,41 @@ function exposableAssignments(): ExperimentAssignment[] {
 }
 
 /**
- * The player saw the tested deal in their group (the flash card in the store,
- * or the homepage deal banner). Sent once per test per page load, and not
- * again on later loads once the server took it. A failed POST is not
- * retried. Resolves to whether a request went out.
+ * The player's arm in a ui test (infra docs/ui-experiments.md), or null:
+ * show control on null. Null too while another account's groups load, and
+ * always on Steam. Not tied to the catalog: a ui arm prices nothing. A QA
+ * `?experiment=` arm (below) wins over all of that.
+ */
+export function uiAssignment(key: string): ExperimentAssignment | null {
+  const forced = forcedArm(key);
+  if (forced !== null) {
+    return { key, surface: "ui", variant: forced, counted: false, params: {} };
+  }
+  if (published === null || platform() === "steam") return null;
+  if (current === null || current.account !== published.account) return null;
+  return (
+    published.assignments.find((a) => a.key === key && a.surface === "ui") ??
+    null
+  );
+}
+
+/**
+ * The player saw the tested thing in their group: the flash card in the
+ * store or the homepage deal banner for a pricing test, or a ui test's spot
+ * (surface "ui", sent in every arm, control included). Sent once per test per
+ * page load, and not again on later loads once the server took it. A failed
+ * POST is not retried. Resolves to whether a request went out.
  */
 export async function recordExposure(
   key: string,
   surface: ExperimentExposureSurface,
 ): Promise<boolean> {
-  const assignment = exposableAssignments().find((a) => a.key === key);
+  const assignment =
+    surface === "ui"
+      ? uiAssignment(key)
+      : exposableAssignments().find((a) => a.key === key);
   const account = published?.account ?? null;
-  if (assignment === undefined || account === null) return false;
+  if (!assignment?.counted || account === null) return false;
   const dedupeKey = exposureKey(account, key);
   if (sentThisPage.has(dedupeKey) || storedExposure(dedupeKey)) return false;
   const where = platform();
@@ -490,8 +513,67 @@ document.addEventListener("userMeResponse", () => {
   void loadExperiments().catch(() => undefined);
 });
 
+// A portal sign-in (Auth's reauthAfterPortalChange) is replacing the session:
+// no arm until the new account's groups publish, so a lobby opened meanwhile
+// shows control and records nothing. The marker matches no account, so the
+// userMeResponse that follows loads afresh, and a load still out for the old
+// account no longer finds itself current and never publishes. Its promise
+// settles at once as "not known" for a catalog waiting on it.
+const REAUTHING = "\u0000reauthing";
+document.addEventListener("session-reauth", () => {
+  if (current === null) return;
+  const promise = Promise.reject(new Error("session reauth"));
+  promise.catch(() => undefined);
+  current = { account: REAUTHING, promise };
+});
+
+// QA: force a ui test's arm in this tab with `?experiment=lobby_store` (the
+// treatment), `?experiment=lobby_store:off` (control) or
+// `?experiment=lobby_store:<variant>`; comma-separate several, and
+// `?experiment=` clears them. Kept in sessionStorage so it outlives the URL
+// changing (joining a lobby). Client only: the test needn't be running, the arm
+// is uncounted (no exposure is sent), and pricing tests can't be forced, since
+// the server prices those.
+const FORCED_KEY = "experimentsForced";
+
+function rememberForcedArms(): void {
+  try {
+    const param = new URLSearchParams(window.location.search).get("experiment");
+    if (param !== null) sessionStorage.setItem(FORCED_KEY, param);
+  } catch {
+    // Storage blocked: nothing forced.
+  }
+}
+rememberForcedArms();
+
+function forcedArm(key: string): string | null {
+  let value: string | null = null;
+  try {
+    value = sessionStorage.getItem(FORCED_KEY);
+  } catch {
+    return null;
+  }
+  for (const entry of (value ?? "").split(",")) {
+    const [name, arm] = entry.trim().split(":");
+    if (name !== key) continue;
+    if (!arm || arm === "on") return "treatment";
+    return arm === "off" ? "control" : arm;
+  }
+  return null;
+}
+
+/** Tests only: read `?experiment=` from the current URL, as on page load. */
+export function rememberForcedArmsForTest(): void {
+  rememberForcedArms();
+}
+
 /** Tests only. */
 export function resetExperimentsForTest(): void {
+  try {
+    sessionStorage.removeItem(FORCED_KEY);
+  } catch {
+    // Nothing to clear.
+  }
   generation = 0;
   current = null;
   published = null;

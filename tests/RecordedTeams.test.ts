@@ -1,4 +1,6 @@
 import {
+  ColoredTeams,
+  CustomGameMap,
   Duos,
   GameMapSize,
   GameMapType,
@@ -110,7 +112,7 @@ async function playedTeams(info: WireGameStartInfo) {
 }
 
 // What GameServer.archiveGame records for the same start info.
-function recordedTeams(info: WireGameStartInfo) {
+function recordedTeams(info: WireGameStartInfo, customMapNations?: number) {
   const players: PlayerRecord[] = info.players.map((p) => ({
     ...p,
     persistentID: null,
@@ -124,13 +126,24 @@ function recordedTeams(info: WireGameStartInfo) {
     0,
     1000,
     undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    customMapNations,
   );
   return record.info.players.map((p) => p.team);
 }
 
-async function expectRecordMatchesGame(info: WireGameStartInfo) {
+async function expectRecordMatchesGame(
+  info: WireGameStartInfo,
+  customMapNations?: number,
+) {
   const played = await playedTeams(info);
-  expect(recordedTeams(info)).toEqual(played);
+  expect(recordedTeams(info, customMapNations)).toEqual(played);
   return played;
 }
 
@@ -221,6 +234,30 @@ describe("recorded teams (match telemetry)", () => {
     expect(played).toEqual(["Humans", "Humans", "Humans"]);
   });
 
+  it("records teams on a custom map from the lobby's nation count", async () => {
+    // The custom map's manifest is the World one: its nations join teams.
+    const info = startInfo(
+      teamConfig(Duos, {
+        gameMap: CustomGameMap,
+        customMap: { id: "MAPTEST1", version: 1, hash: "ab".repeat(32) },
+      }),
+      [
+        { clan: "AAA" },
+        {},
+        { clan: "AAA" },
+        { friends: [4] },
+        { friends: [3] },
+      ],
+    );
+    const played = await expectRecordMatchesGame(
+      info,
+      worldManifest.nations.length,
+    );
+    expect(played.every((t) => t !== undefined)).toBe(true);
+    // Without the count, the record can't know the teams.
+    expect(recordedTeams(info)).toEqual(played.map(() => undefined));
+  });
+
   it("records matchmade pins as their team", async () => {
     await expectRecordMatchesGame(
       startInfo(teamConfig(2, { nations: "disabled" }), [
@@ -230,6 +267,67 @@ describe("recorded teams (match telemetry)", () => {
         { clan: "BBB", teamIndex: 0 },
       ]),
     );
+  });
+
+  it("places anonymized players by server-assigned teamIndex when clanTag and friends are stripped", async () => {
+    const info = startInfo(
+      teamConfig(3, {
+        gameType: GameType.Public,
+        nations: "disabled",
+        anonymizeNames: true,
+      }),
+      [
+        { teamIndex: 2 },
+        { teamIndex: 0 },
+        { teamIndex: 2 },
+        { teamIndex: 1 },
+        { teamIndex: 0 },
+      ],
+    );
+    expect(
+      info.players.every(
+        (p) =>
+          p.clanTag === null &&
+          p.friends === undefined &&
+          p.teamIndex !== undefined,
+      ),
+    ).toBe(true);
+
+    const played = await expectRecordMatchesGame(info);
+    expect(played).toEqual([
+      ColoredTeams.Yellow,
+      ColoredTeams.Red,
+      ColoredTeams.Yellow,
+      ColoredTeams.Blue,
+      ColoredTeams.Red,
+    ]);
+  });
+
+  it("falls back to clanTag and friends when teamIndex is undefined (pre-#6566 historical replays)", async () => {
+    const info = startInfo(
+      teamConfig(2, { nations: "disabled", anonymizeNames: false }),
+      [
+        { clan: "AAA" },
+        { friends: [4] },
+        { clan: "BBB" },
+        { clan: "AAA" },
+        { friends: [1] },
+        { clan: "BBB" },
+        {},
+        {},
+      ],
+    );
+    expect(info.players.every((p) => p.teamIndex === undefined)).toBe(true);
+    const wire = toWireGameStartInfo(info);
+    expect(wire.players[0].clanTag).toBe("AAA");
+    expect(wire.players[1].friends).toEqual([clientID(4)]);
+
+    const played = await expectRecordMatchesGame(info);
+    expect(played.every((t) => t !== undefined)).toBe(true);
+    expect(played[0]).toBe(played[3]);
+    expect(played[2]).toBe(played[5]);
+    expect(played[0]).not.toBe(played[2]);
+    expect(played[1]).toBe(played[4]);
   });
 
   it("records no team for clan overflow players the game kicks", async () => {

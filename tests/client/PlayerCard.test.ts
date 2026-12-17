@@ -4,6 +4,11 @@ vi.mock("../../src/client/Utils", () => ({
   translateText: (key: string, params?: Record<string, string | number>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
 }));
+// The card and badge components take translateText from Translate.ts.
+vi.mock("../../src/client/Translate", () => ({
+  translateText: (key: string, params?: Record<string, string | number>) =>
+    params ? `${key}:${JSON.stringify(params)}` : key,
+}));
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import { CardBackground } from "../../src/client/components/card/CardBackground";
 import { PlayerCard } from "../../src/client/components/card/PlayerCard";
@@ -40,6 +45,12 @@ const COSMETICS = {
   },
   cardTitles: {
     warmonger: { ...item, name: "warmonger", text: "Warmonger" },
+    bloodied: {
+      ...item,
+      name: "bloodied",
+      text: "Bloodied",
+      accent: "#ef4444",
+    },
   },
   taunts: {
     salute: { ...item, name: "salute", tauntKind: "icon", preset: "salute" },
@@ -50,12 +61,11 @@ const VOLT = buildPlayerCardView(
   {
     username: "Volt",
     clanTag: "UN",
-    flag: "/flags/gb.svg",
     badge: { level: 47, prestige: 2, legend: false },
     card: {
       background: "bg_frontline",
-      // Saved, but held back: never shown.
       title: "warmonger",
+      // Saved, but held back: never shown.
       taunt: "salute",
       trackers: [
         { stat: "wins", value: 1204 },
@@ -113,13 +123,38 @@ describe("buildPlayerCardView", () => {
   });
 
   it("default card has no background or trackers", () => {
-    const view = defaultPlayerCardView("Volt", "UN", "/flags/gb.svg");
+    const view = defaultPlayerCardView("Volt", "UN");
     expect(view).toMatchObject({
       username: "Volt",
       clanTag: "UN",
       background: null,
       trackers: [],
     });
+  });
+
+  it("default card has no title", () => {
+    expect(defaultPlayerCardView("Volt", null).title).toBeNull();
+  });
+
+  it("resolves the equipped title through the catalogue", () => {
+    expect(VOLT.title).toEqual({
+      name: "warmonger",
+      text: "Warmonger",
+      accent: undefined,
+    });
+  });
+
+  it("unknown title or no cardTitles in the catalogue resolves to null", () => {
+    const card = { title: "gone", trackers: [] };
+    const input = { username: "Volt", clanTag: null, badge: null, card };
+    expect(buildPlayerCardView(input, COSMETICS).title).toBeNull();
+    const noTitles = { ...COSMETICS, cardTitles: undefined } as Cosmetics;
+    expect(
+      buildPlayerCardView(
+        { ...input, card: { title: "warmonger", trackers: [] } },
+        noTitles,
+      ).title,
+    ).toBeNull();
   });
 });
 
@@ -150,19 +185,137 @@ describe("<player-card>", () => {
   }
   const text = (sel: string) => card.querySelector(sel)?.textContent ?? "";
 
-  it("a saved title or taunt is never shown (held back)", async () => {
+  it("a saved taunt is never shown (held back)", async () => {
     await render(VOLT);
-    expect(card.querySelector("[data-card-title]")).toBeNull();
     expect(card.querySelector("[data-card-taunt-icon]")).toBeNull();
-    expect(card.textContent).not.toContain("Warmonger");
   });
 
-  it("renders badge, flag, clan tag, name, level line and three trackers", async () => {
+  const titled = (title: string) =>
+    buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: null,
+        badge: null,
+        card: { title, trackers: [] },
+      },
+      COSMETICS,
+    );
+
+  it("renders the equipped title in its accent", async () => {
+    await render(titled("bloodied"));
+    const line = card.querySelector<HTMLElement>("[data-card-title]");
+    expect(line?.textContent?.trim()).toBe("Bloodied");
+    expect(line?.getAttribute("style")).toContain("#ef4444");
+  });
+
+  it("title without accent is gold", async () => {
+    await render(titled("warmonger"));
+    const line = card.querySelector<HTMLElement>("[data-card-title]");
+    expect(line?.textContent?.trim()).toBe("Warmonger");
+    expect(line?.getAttribute("style")).toContain("#fbbf24");
+  });
+
+  it("the title shows on every size, on one truncated line", async () => {
+    for (const size of ["end", "account", "panel", "thumb"] as const) {
+      await render(titled("warmonger"), { size });
+      const line = card.querySelector<HTMLElement>("[data-card-title]");
+      expect(line?.textContent?.trim(), size).toBe("Warmonger");
+      expect(line?.className, size).toContain("truncate");
+      card.remove();
+    }
+  });
+
+  it("unknown title renders no title line", async () => {
+    await render(titled("gone"));
+    expect(card.querySelector("[data-card-title]")).toBeNull();
+    expect(card.textContent).toContain("Volt");
+  });
+
+  it("no cardTitles in the catalogue renders the card", async () => {
+    const noTitles = { ...COSMETICS, cardTitles: undefined } as Cosmetics;
+    await render(
+      buildPlayerCardView(
+        {
+          username: "Volt",
+          clanTag: null,
+          badge: null,
+          card: { title: "warmonger", trackers: [] },
+        },
+        noTitles,
+      ),
+    );
+    expect(card.querySelector("[data-card-title]")).toBeNull();
+    expect(card.textContent).toContain("Volt");
+  });
+
+  it("never shows a flag, in any layout, even if one is passed in", async () => {
+    const view = buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: "UN",
+        flag: "/flags/gb.svg",
+        badge: null,
+        card: null,
+      } as never,
+      COSMETICS,
+    );
+    expect(view).not.toHaveProperty("flag");
+    for (const size of ["end", "account", "panel", "thumb"] as const) {
+      card?.remove();
+      await render({ ...view, flag: "/flags/gb.svg" } as never, { size });
+      expect(card.querySelector("[data-card-flag]")).toBeNull();
+      expect(card.querySelector("img[src*='/flags/']")).toBeNull();
+    }
+  });
+
+  it("win rate shows as a whole percent in every layout", async () => {
+    const view = buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: null,
+        badge: null,
+        card: {
+          trackers: [
+            { stat: "wins", value: 310 },
+            { stat: "games_played", value: 540 },
+            { stat: "win_rate", value: 57 },
+          ],
+        },
+      },
+      COSMETICS,
+    );
+    for (const props of [
+      { size: "end" as const },
+      { size: "end" as const, narrow: true },
+      { size: "panel" as const },
+    ]) {
+      card?.remove();
+      await render(view, props);
+      const rate = card.querySelector("[data-card-tracker='win_rate']")!;
+      expect(rate.textContent).toContain("57%");
+      expect(rate.textContent).toContain("player_card.tracker_win_rate");
+    }
+  });
+
+  it("a tracker with no value (win rate under 10 games) shows no line, never 0%", async () => {
+    const view = buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: null,
+        badge: null,
+        card: { trackers: [{ stat: "wins", value: 0 }, { stat: "win_rate" }] },
+      },
+      COSMETICS,
+    );
+    expect(view.trackers).toEqual([{ stat: "wins", value: 0 }]);
+    await render(view);
+    expect(card.querySelector("[data-card-tracker='win_rate']")).toBeNull();
+    expect(card.textContent).not.toContain("%");
+  });
+
+  it("renders badge, clan tag, name, level line and three trackers", async () => {
     await render(VOLT);
     expect(card.querySelector("level-badge")).not.toBeNull();
-    expect(
-      card.querySelector<HTMLImageElement>("[data-card-flag]")!.src,
-    ).toContain("/flags/gb.svg");
     expect(text("[data-profile-clan]")).toContain("[UN]");
     expect(text("[data-profile-name]")).toContain("Volt");
     expect(text("[data-profile-level-line]")).toContain(

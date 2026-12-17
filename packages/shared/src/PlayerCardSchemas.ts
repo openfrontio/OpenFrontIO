@@ -4,6 +4,8 @@ import { MAX_CARD_TRACKERS, TrackerStatSchema } from "./CardTrackers";
 import { CosmeticNameSchema } from "./CosmeticSchemas";
 
 export {
+  FREE_TRACKER_STATS,
+  isFreeTrackerStat,
   MAX_CARD_TRACKERS,
   TRACKER_STATS,
   TrackerStatSchema,
@@ -15,9 +17,11 @@ export type { TrackerStat } from "./CardTrackers";
 export const NEMESIS_MIN_ELIMINATIONS = 3;
 export const NEMESIS_WINDOW_DAYS = 7;
 
+// No value: the API has none to show (win rate under 10 games), and the card
+// shows no line for that tracker.
 export const CardTrackerValueSchema = z.object({
   stat: TrackerStatSchema,
-  value: zb.uint(),
+  value: zb.uint().optional(),
 });
 export type CardTrackerValue = z.infer<typeof CardTrackerValueSchema>;
 
@@ -46,7 +50,15 @@ export const UserMeCardSchema = z
     const out: PlayerCardRefs = {
       trackers: c.trackers
         .flatMap((t) => {
-          const parsed = CardTrackerValueSchema.safeParse(t);
+          // The API's "no value" is null.
+          const parsed = CardTrackerValueSchema.safeParse(
+            typeof t === "object" &&
+              t !== null &&
+              "value" in t &&
+              t.value === null
+              ? { ...t, value: undefined }
+              : t,
+          );
           return parsed.success ? [parsed.data] : [];
         })
         .slice(0, MAX_CARD_TRACKERS),

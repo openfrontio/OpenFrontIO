@@ -138,6 +138,28 @@ describe("UserSettings lobby start alerts", () => {
   });
 });
 
+describe("UserSettings notifications size", () => {
+  beforeEach(resetUserSettingsState);
+
+  it("defaults to automatic and round-trips a chosen size", () => {
+    const settings = new UserSettings();
+    expect(settings.notificationScale()).toBeNull();
+
+    settings.setNotificationScale(2.5);
+    expect(new UserSettings().notificationScale()).toBe(2.5);
+    expect(localStorage.getItem("settings.notificationScale")).toBe("2.5");
+
+    settings.setNotificationScale(null);
+    expect(new UserSettings().notificationScale()).toBeNull();
+    expect(localStorage.getItem("settings.notificationScale")).toBe("auto");
+  });
+
+  it("falls back to automatic for malformed storage", () => {
+    localStorage.setItem("settings.notificationScale", "big");
+    expect(new UserSettings().notificationScale()).toBeNull();
+  });
+});
+
 describe("UserSettings cosmetic loadouts", () => {
   beforeEach(resetUserSettingsState);
 
@@ -279,6 +301,21 @@ describe("UserSettings cosmetic loadouts", () => {
     expect(s.getSelectedCrownName()).toBeNull();
     expect(s.getSelectedEffects()).toEqual({});
     expect(s.getLoadout("01")?.crown).toBe("owned_crown");
+  });
+
+  it("applyLook puts back a captured look without touching loadouts", () => {
+    const s = new UserSettings();
+    equipSample(s);
+    s.addLoadout();
+    const before = s.captureLoadout("");
+    s.unequipAll();
+    s.applyLook(before);
+    expect(localStorage.getItem(PATTERN_KEY)).toBe("pattern:stripes:red");
+    expect(s.getFlag()).toBe("flag:owned_flag");
+    expect(s.getSelectedCrownName()).toBe("owned_crown");
+    expect(s.getSelectedEffects()).toEqual({ transportShipTrail: "spectrum" });
+    // Undo is not a loadout: the active slot stays as it was.
+    expect(s.getActiveLoadout()).toBe("01");
   });
 
   it("applying an unknown loadout changes nothing", () => {
@@ -794,5 +831,38 @@ describe("UserSettings keybinds with new defaults", () => {
     expect(new UserSettings().keybinds(false).emojiMenuModifier).toBe(
       "AltLeft",
     );
+  });
+});
+
+describe("UserSettings anonymize toggle and privacy options", () => {
+  beforeEach(resetUserSettingsState);
+
+  it("defaults anonymizeToggle to false, cosmetics mode to disable, and hideClanTagInTeams to false", () => {
+    const s = new UserSettings();
+    expect(s.anonymizeToggle()).toBe(false);
+    expect(s.anonymizeCosmeticsMode()).toBe("disable");
+    expect(s.anonymizeHideClanTagInTeams()).toBe(false);
+  });
+
+  it("persists anonymizeToggle, cosmeticsMode (with fallback on unknown), and hideClanTagInTeams", () => {
+    const s = new UserSettings();
+    s.setAnonymizeToggle(true);
+    expect(new UserSettings().anonymizeToggle()).toBe(true);
+
+    for (const mode of [
+      "unchanged",
+      "disable",
+      "random_cosmetics",
+      "random_loadouts",
+    ] as const) {
+      s.setAnonymizeCosmeticsMode(mode);
+      expect(new UserSettings().anonymizeCosmeticsMode()).toBe(mode);
+    }
+    resetUserSettingsState();
+    localStorage.setItem("settings.anonymizeCosmeticsMode", "bogus");
+    expect(new UserSettings().anonymizeCosmeticsMode()).toBe("disable");
+
+    s.setAnonymizeHideClanTagInTeams(true);
+    expect(new UserSettings().anonymizeHideClanTagInTeams()).toBe(true);
   });
 });

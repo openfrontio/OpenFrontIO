@@ -15,7 +15,6 @@
   );
   --secondaryColor: var(--color-malibu-blue);
   --secondaryColorHover: var(--color-aquarius);
-  --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 
   --primaryColorHoverDark: var(--color-malibu-blue);
   --primaryColorDisabledDark: #4b5563;

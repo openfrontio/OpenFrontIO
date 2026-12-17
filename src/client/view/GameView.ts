@@ -23,7 +23,7 @@ import {
   ReadonlyTileSet,
   UnitPredicate,
 } from "@openfront/engine-api/game/ReadViews";
-import { ClientID, GameID } from "@openfront/engine-api/Schemas";
+import { ClientID, GameConfig, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { unpackMotionPlans } from "@openfront/engine-lib/game/MotionPlans";
 import {
@@ -165,6 +165,8 @@ export class GameView implements GameLike {
     private _gameID: GameID,
     humans: WirePlayer[],
     private _resumedFromSave = false,
+    private _startedFromScenario = false,
+    private _scenario: NonNullable<GameConfig["customMap"]> | null = null,
   ) {
     this._map = this._mapData.gameMap;
     this.lastUpdate = null;
@@ -1001,16 +1003,9 @@ export class GameView implements GameLike {
     return this._map.height();
   }
   // A human's player card, undefined when they don't own one (or it was
-  // withheld from this viewer), with the flag they equipped. The flag is the
-  // one they wear, not the one this viewer's cosmetic settings draw.
-  playerCardOf(clientID: ClientID): {
-    card: PlayerCard | undefined;
-    flag: string | undefined;
-  } {
-    return {
-      card: this._cards.get(clientID),
-      flag: this._cosmetics.get(clientID)?.flag,
-    };
+  // withheld from this viewer).
+  playerCardOf(clientID: ClientID): { card: PlayerCard | undefined } {
+    return { card: this._cards.get(clientID) };
   }
 
   numLandTiles(): number {
@@ -1018,6 +1013,9 @@ export class GameView implements GameLike {
   }
   waterVersion(): number {
     return this._map.waterVersion();
+  }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
   }
   /** Map layers defined in the map's info.json, if any. */
   layers(): import("@openfront/engine-api/game/MapFiles").MapLayer[] {
@@ -1126,6 +1124,13 @@ export class GameView implements GameLike {
   euclideanDistSquared(c1: TileRef, c2: TileRef): number {
     return this._map.euclideanDistSquared(c1, c2);
   }
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void {
+    this._map.forEachTileInCircle(tile, radius, fn);
+  }
   circleSearch(
     tile: TileRef,
     radius: number,
@@ -1166,6 +1171,16 @@ export class GameView implements GameLike {
   // never archived, so it earns no XP or achievements.
   resumedFromSave(): boolean {
     return this._resumedFromSave;
+  }
+
+  // A scenario lobby's game, started from the scenario's snapshot.
+  startedFromScenario(): boolean {
+    return this._startedFromScenario;
+  }
+
+  // The published scenario version the game started from, if any.
+  scenario(): NonNullable<GameConfig["customMap"]> | null {
+    return this._scenario;
   }
 
   private _markedPlayers: ReadonlySet<number> | null = null;

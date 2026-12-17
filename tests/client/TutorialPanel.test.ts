@@ -16,7 +16,7 @@ import type { GameView } from "../../src/client/view";
 // Every unit and alliances are off and there are no bots or nations, so the
 // tutorial is its five opening steps: spawn, attack_wilderness, troops,
 // troop_rate, attack_ratio.
-async function mount() {
+async function mount(startedFromScenario = false) {
   const me = { spawned: false };
   const player = {
     hasSpawned: () => me.spawned,
@@ -39,6 +39,7 @@ async function mount() {
     }),
     myPlayer: () => player,
     resumedFromSave: () => false,
+    startedFromScenario: () => startedFromScenario,
     inSpawnPhase: () => false,
     ticks: () => 0,
     playerViews: () => [],
@@ -182,5 +183,27 @@ describe("TutorialPanel card", () => {
     expect(panel.textContent).not.toContain("tutorial.step_counter");
     expect(progress()?.getAttribute("aria-valuenow")).toBe("5");
     expect(button("tutorial.skip")).toBeUndefined();
+  });
+});
+
+describe("TutorialPanel spawn ring", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("rings the player's land while they're asked to attack", async () => {
+    const { panel, tick, button } = await mount();
+    // On to attack_wilderness, which points at the player's land.
+    button("tutorial.skip")!.click();
+    await tick();
+    expect(panel.game.setOwnSpawnRing).toHaveBeenLastCalledWith(true);
+  });
+
+  it("draws no ring in a scenario, whose spawn tile marks nothing", async () => {
+    const { panel, tick, button } = await mount(true);
+    // On to attack_wilderness, which points at the player's land.
+    button("tutorial.skip")!.click();
+    await tick();
+    expect(panel.game.setOwnSpawnRing).toHaveBeenLastCalledWith(false);
   });
 });

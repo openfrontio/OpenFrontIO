@@ -70,6 +70,7 @@ vi.mock("../../src/client/BootInterrupts", () => ({
   claimPromptStringsReady: () => false,
   steamGrantStringsReady: () => false,
   reportThanksStringsReady: () => false,
+  promotionsPromptDueThisLaunch: () => false,
   reportThanksDueThisLaunch: () => false,
   giftEndingStringsReady: () => false,
   renewalPushedStringsReady: () => false,
@@ -85,6 +86,10 @@ vi.mock("../../src/client/BootInterrupts", () => ({
     return false;
   },
   nextBootInterrupt: () => null,
+  nextBootInterruptResolvingSkinDrop: async () => ({
+    interrupt: null,
+    steamSkinDrop: null,
+  }),
   parseClaimPromptStore: () => ({}),
   runBootInterrupt: async () => {},
 }));
@@ -104,6 +109,7 @@ vi.mock("../../src/client/AdGatekeeper", () => ({
     stop: vi.fn(),
     canShowAds: false,
     whenClear: () => () => {},
+    subscribe: () => () => {},
   },
 }));
 

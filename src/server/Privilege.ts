@@ -5,10 +5,12 @@ import {
   Cosmetics,
   findEffectForSlot,
   cardTrackerNamedByStat,
+  effectiveCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import { decodePatternData } from "@openfront/shared/PatternDecoder";
 import {
+  isFreeTrackerStat,
   MAX_CARD_TRACKERS,
   PlayerCard,
   PlayerCardRefs,
@@ -169,14 +171,14 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
     if (!ownsPlayerCard(flares)) return undefined;
     const card: PlayerCard = { trackers: [] };
     const owned = (flare: string) => flares.includes(flare);
-    const background = refs?.background;
-    if (
-      background !== undefined &&
-      this.cosmetics.cardBackgrounds?.[background] !== undefined &&
-      owned(`cardBackground:${background}`)
-    ) {
-      card.background = background;
-    }
+    const inBackgrounds = (name: string) =>
+      this.cosmetics.cardBackgrounds?.[name] !== undefined;
+    const background = effectiveCardBackground(
+      refs?.background,
+      flares,
+      inBackgrounds,
+    );
+    if (background !== undefined) card.background = background;
     const title = refs?.title;
     if (
       title !== undefined &&
@@ -200,8 +202,13 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
       const entry = this.cosmetics.cardTrackers?.[stat];
       return entry !== undefined && cardTrackerNamedByStat(entry);
     };
+    // Free trackers need neither.
     card.trackers = (refs?.trackers ?? [])
-      .filter((t) => inCatalogue(t.stat) && owned(`cardTracker:${t.stat}`))
+      .filter(
+        (t) =>
+          isFreeTrackerStat(t.stat) ||
+          (inCatalogue(t.stat) && owned(`cardTracker:${t.stat}`)),
+      )
       .slice(0, MAX_CARD_TRACKERS);
     if (publicId !== undefined) card.publicId = publicId;
     return card;

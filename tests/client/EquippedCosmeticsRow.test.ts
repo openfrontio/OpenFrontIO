@@ -222,9 +222,9 @@ describe("equipped-cosmetics-row: get the look", () => {
     const [look] = savedLooks("g1");
     expect(look.name).toBe("Volt");
     // The end screen's items, minus what the viewer owns.
+    // Wins is free on every card, so it is never offered.
     expect(look.items.map((i) => `${i.type}:${i.item.name}`)).toEqual([
       "cardBackground:bg_pacific",
-      "cardTracker:wins",
       "cardTracker:best_elo",
     ]);
     const t = lookTile(el)!;

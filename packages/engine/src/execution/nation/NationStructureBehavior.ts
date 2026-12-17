@@ -27,11 +27,18 @@ import type {
 import { ConstructionExecution } from "../ConstructionExecution";
 import { UpgradeStructureExecution } from "../UpgradeStructureExecution";
 import { isMirvWorthSavingFor } from "./NationMIRVBehavior";
+import {
+  affordableSamUpgrades,
+  samInterceptsAfterUpgrade,
+} from "./NationNukePlanning";
 import { NationStructurePlacement } from "./NationStructurePlacement";
 import {
   hasHighStartingGold,
   isSaveUpWithinReach,
+  type NukeFund,
   randTerritoryTileArray,
+  runawayLeaderToNuke,
+  startsInTeamSpawnArea,
 } from "./NationUtils";
 
 /**
@@ -96,6 +103,14 @@ const CITIES_BEFORE_SAVING: Record<Difficulty, number> = {
   [Difficulty.Medium]: 3,
   [Difficulty.Hard]: 4,
   [Difficulty.Impossible]: 5,
+};
+
+/** Share of income set aside for nukes at a runaway leader, up to a hydrogen bomb's price, keyed by difficulty */
+const RUNAWAY_NUKE_FUND_SHARE: Record<Difficulty, number> = {
+  [Difficulty.Easy]: 0,
+  [Difficulty.Medium]: 0.1,
+  [Difficulty.Hard]: 0.2,
+  [Difficulty.Impossible]: 0.3,
 };
 
 /** Scales the perceived cost increase of cities, ports and factories while saving up, keyed by difficulty */
@@ -264,7 +279,19 @@ const DEFENSE_POST_SAMPLE_ATTEMPTS = 150;
 // Reusable neighbor buffer for hot loops; the simulation is single-threaded.
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
 
-export class NationStructureBehavior {
+/**
+ * A SAM's state when it couldn't shoot a bomb down as it was (`unaided`) or
+ * with 1 to `levels` upgrades (0: not known).
+ */
+interface SamMiss {
+  samLevel: number;
+  loading: number;
+  nextReload: number | undefined;
+  unaided: boolean;
+  levels: number;
+}
+
+export class NationStructureBehavior implements NukeFund {
   private placement: NationStructurePlacement;
   private lastStructureTick: number | null = null;
   private placementsCount = 0;
@@ -272,6 +299,11 @@ export class NationStructureBehavior {
   private _hasHighStartingGold: boolean | null = null;
   private _postSaveUpStartTick: number | null = null;
   private mirvWorthSavingMemo: { tick: number; worth: boolean } | null = null;
+  // Per hydrogen bomb: SAMs that can't shoot it down with that many levels
+  private samMisses = new WeakMap<Unit, Map<Unit, SamMiss>>();
+  private _nukeFund: Gold = 0n;
+  // Gold earned as of the last fund update
+  private nukeFundEarned: Gold | null = null;
 
   constructor(
     private random: PseudoRandom,
@@ -283,7 +315,8 @@ export class NationStructureBehavior {
 
   /**
    * The placement only caches what doHandleStructures reads in its own tick.
-   * mirvWorthSavingMemo only holds for the tick it was computed in.
+   * mirvWorthSavingMemo only holds for the tick it was computed in. samMisses
+   * only skips checks whose answer can't have changed.
    */
   snapshot(w: SnapshotWriter): Versioned {
     return w.versioned(NationStructureBehaviorSnapshot, {
@@ -292,6 +325,8 @@ export class NationStructureBehavior {
       builtCrowdedMapFirstStructure: this.builtCrowdedMapFirstStructure,
       hasHighStartingGold: this._hasHighStartingGold,
       postSaveUpStartTick: this._postSaveUpStartTick,
+      nukeFund: this._nukeFund,
+      nukeFundEarned: this.nukeFundEarned,
     });
   }
 
@@ -308,14 +343,174 @@ export class NationStructureBehavior {
     this.player = player;
     this.placement = new NationStructurePlacement(random, r.game, player);
     this.mirvWorthSavingMemo = null;
+    this.samMisses = new WeakMap();
     this.lastStructureTick = s.lastStructureTick;
     this.placementsCount = s.placementsCount;
     this.builtCrowdedMapFirstStructure = s.builtCrowdedMapFirstStructure;
     this._hasHighStartingGold = s.hasHighStartingGold;
     this._postSaveUpStartTick = s.postSaveUpStartTick;
+    this._nukeFund = s.nukeFund;
+    this.nukeFundEarned = s.nukeFundEarned;
+  }
+
+  /**
+   * Impossible: as a hydrogen bomb flies at us, upgrades the SAM needing the
+   * fewest levels to shoot it down, if the bigger range comes in time.
+   */
+  upgradeSamsAgainstHydros(): void {
+    if (
+      this.game.config().gameConfig().difficulty !== Difficulty.Impossible ||
+      this.game.unitCount(UnitType.HydrogenBomb) === 0
+    ) {
+      return;
+    }
+    const samPrice = this.game.unitInfo(UnitType.SAMLauncher).cost;
+    if (samPrice(this.game, this.player) > this.player.gold()) return;
+    let affordable: number | undefined;
+    const sams = this.player
+      .units(UnitType.SAMLauncher)
+      .filter((sam) => !sam.isUnderConstruction());
+    if (sams.length === 0) return;
+    // A SAM shoots a bomb only near where it was launched or where it lands
+    const reachSquared =
+      (this.game.config().maxSamRange() +
+        this.game.config().defaultNukeTargetableRange()) **
+      2;
+    for (const bomb of this.game.units(UnitType.HydrogenBomb)) {
+      const target = bomb.targetTile();
+      const launch = bomb.trajectory()[0];
+      if (
+        target === undefined ||
+        launch === undefined ||
+        bomb.targetedBySAM() ||
+        bomb.owner() === this.player ||
+        this.player.isFriendly(bomb.owner())
+      ) {
+        continue;
+      }
+      const near = sams.filter(
+        (sam) =>
+          this.game.euclideanDistSquared(sam.tile(), target) <= reachSquared ||
+          this.game.euclideanDistSquared(sam.tile(), launch) <= reachSquared,
+      );
+      if (
+        near.length === 0 ||
+        !this.hydroHits(target) ||
+        near.some((sam) => this.samIntercepts(sam, bomb, 0))
+      ) {
+        continue;
+      }
+      affordable ??= affordableSamUpgrades(this.game, this.player);
+      const upgrade = this.cheapestSamUpgradeToIntercept(
+        near,
+        bomb,
+        affordable,
+      );
+      if (upgrade === null) continue;
+      // All or nothing: what we queued last tick may still take its gold first
+      this.game.addExecution(
+        new UpgradeStructureExecution(
+          this.player,
+          upgrade.sam.id(),
+          upgrade.levels,
+          true,
+        ),
+      );
+      // One upgrade a tick, so the next look sees the gold it cost
+      return;
+    }
+  }
+
+  /** Whether a hydrogen bomb landing on tile hits our land or structures. */
+  private hydroHits(tile: TileRef): boolean {
+    if (this.game.owner(tile) === this.player) return true;
+    const outer = this.game
+      .config()
+      .nukeMagnitudes(UnitType.HydrogenBomb).outer;
+    return this.game.anyUnitNearby(
+      tile,
+      outer,
+      Structures.types,
+      () => true,
+      this.player.id(),
+      true,
+    );
+  }
+
+  /** The SAM among sams that shoots bomb down with the fewest of `affordable` levels, and how many. */
+  private cheapestSamUpgradeToIntercept(
+    sams: Unit[],
+    bomb: Unit,
+    affordable: number,
+  ): { sam: Unit; levels: number } | null {
+    let best: { sam: Unit; levels: number } | null = null;
+    for (const sam of sams) {
+      let most: number = best === null ? affordable : best.levels - 1;
+      if (
+        most < 1 ||
+        !this.player.canUpgradeUnit(sam) ||
+        !this.samIntercepts(sam, bomb, most)
+      ) {
+        continue;
+      }
+      // More levels never shrink the range, so search for the fewest
+      let fewest = 1;
+      while (fewest < most) {
+        const mid = Math.floor((fewest + most) / 2);
+        if (this.samIntercepts(sam, bomb, mid)) most = mid;
+        else fewest = mid + 1;
+      }
+      best = { sam, levels: most };
+    }
+    return best;
+  }
+
+  /**
+   * samInterceptsAfterUpgrade, remembering misses: a settled SAM that misses
+   * keeps missing with as many levels until its level or missiles change.
+   */
+  private samIntercepts(sam: Unit, bomb: Unit, levels: number): boolean {
+    const queue = sam.missileTimerQueue();
+    let misses = this.samMisses.get(bomb);
+    let known = misses?.get(sam);
+    if (
+      known !== undefined &&
+      (known.samLevel !== sam.level() ||
+        known.loading !== queue.length ||
+        known.nextReload !== queue[0])
+    ) {
+      known = undefined;
+    }
+    // An upgrade delays the first shot a tick, so no upgrade is its own case
+    if (levels === 0 ? known?.unaided : levels <= (known?.levels ?? 0)) {
+      return false;
+    }
+    if (samInterceptsAfterUpgrade(this.game, sam, bomb, levels)) return true;
+    // Mid-upgrade, a later upgrade starts from a bigger range
+    const config = this.game.config();
+    if (
+      config.dynamicSamRange(sam, this.game.ticks()) !==
+      config.samRange(sam.level())
+    ) {
+      return false;
+    }
+    if (misses === undefined) {
+      misses = new Map();
+      this.samMisses.set(bomb, misses);
+    }
+    misses.set(sam, {
+      samLevel: sam.level(),
+      loading: queue.length,
+      nextReload: queue[0],
+      unaided: levels === 0 || (known?.unaided ?? false),
+      levels: Math.max(levels, known?.levels ?? 0),
+    });
+    return false;
   }
 
   handleStructures(): boolean {
+    this.updateNukeFund();
+
     // Defense posts are handled outside the normal pacing/counter system:
     // they don't increment placementsCount or lastStructureTick, and they
     // are never built as the very first structure.
@@ -423,17 +618,20 @@ export class NationStructureBehavior {
     if (player.gold() < this.cost(UnitType.DefensePost)) return false;
 
     const minTroops = player.troops() * hostileTroopRatio;
-    const threats = new Set<Player>();
-    for (const neighbor of player.nearby()) {
-      if (!neighbor.isPlayer() || neighbor.type() === PlayerType.Bot) continue;
-      if (player.isFriendly(neighbor)) continue;
-      if (
-        player.relation(neighbor) === Relation.Hostile &&
-        neighbor.troops() >= minTroops
-      ) {
-        threats.add(neighbor);
-      }
-    }
+    const hostile = this.game
+      .players()
+      .filter(
+        (p) =>
+          p !== player &&
+          p.type() !== PlayerType.Bot &&
+          player.relation(p) === Relation.Hostile &&
+          p.troops() >= minTroops &&
+          !player.isFriendly(p),
+      );
+    // Finding our neighbors walks the whole border, so only with someone to fear
+    if (hostile.length === 0) return false;
+    const nearby = new Set(player.nearby());
+    const threats = new Set(hostile.filter((p) => nearby.has(p)));
     if (threats.size === 0) return false;
 
     const range = config.defensePostRange();
@@ -629,21 +827,18 @@ export class NationStructureBehavior {
     if (this.game.config().isUnitDisabled(UnitType.MissileSilo)) {
       return false;
     }
-    const saveUpTarget = this.getSaveUpTarget();
     const gold = this.spendableGold();
     if (this._postSaveUpStartTick === null) {
-      if (gold < saveUpTarget) {
+      if (this.withSaveUpTarget((target) => gold < target)) {
         return false;
       }
       this._postSaveUpStartTick = this.game.ticks();
     }
-    if (gold >= saveUpTarget * 2n) {
-      return false;
-    }
     const elapsed = this.game.ticks() - this._postSaveUpStartTick;
     return (
       elapsed % (TEAM_POST_SAVE_UP_PHASE_TICKS * 2) >=
-      TEAM_POST_SAVE_UP_PHASE_TICKS
+        TEAM_POST_SAVE_UP_PHASE_TICKS &&
+      this.withSaveUpTarget((target) => gold < target * 2n)
     );
   }
 
@@ -691,7 +886,8 @@ export class NationStructureBehavior {
       !richStart &&
       !this.builtCrowdedMapFirstStructure &&
       (this.isHighNationDensity() ||
-        (difficulty !== Difficulty.Easy && this.startsInTeamSpawnArea()))
+        (difficulty !== Difficulty.Easy &&
+          startsInTeamSpawnArea(this.game, this.player)))
     ) {
       const preferredFirst =
         hasCoastalTiles && !config.isUnitDisabled(UnitType.Port)
@@ -703,6 +899,20 @@ export class NationStructureBehavior {
         this.builtCrowdedMapFirstStructure = true;
         return true;
       }
+    }
+
+    // Without a coast a factory is our only income structure, so it comes right after the first city (not on Easy)
+    if (
+      difficulty !== Difficulty.Easy &&
+      !hasCoastalTiles &&
+      this.usesStructure(UnitType.Factory, hasCoastalTiles) &&
+      cityCount >= 1 &&
+      this.player.unitsOwned(UnitType.Factory) === 0
+    ) {
+      if (this.spendableGold() < this.getPerceivedCost(UnitType.Factory)) {
+        return false;
+      }
+      if (this.maybeSpawnStructure(UnitType.Factory)) return true;
     }
 
     if (this.maybeBuildProactiveDefensePost()) {
@@ -764,11 +974,6 @@ export class NationStructureBehavior {
       );
     }
     return this.player.unitsOwned(UnitType.City);
-  }
-
-  private startsInTeamSpawnArea(): boolean {
-    const team = this.player.team();
-    return team !== null && this.game.teamSpawnArea(team) !== undefined;
   }
 
   private hasHighStartingGold(): boolean {
@@ -904,24 +1109,21 @@ export class NationStructureBehavior {
   private getPerceivedCost(type: UnitType): Gold {
     const realCost = this.cost(type);
 
-    const saveUpTarget = this.getSaveUpTarget();
-    if (
-      saveUpTarget === 0n ||
-      this.spendableGold() >= saveUpTarget ||
-      !isSaveUpWithinReach(
-        this.game,
-        this.player,
-        saveUpTarget + this.nukeReserve(),
-      )
-    ) {
-      return realCost;
-    }
-
     // Like humans, nations don't save up before their first few cities stand
     const { difficulty, gameMode } = this.game.config().gameConfig();
     if (this.cityCount() < CITIES_BEFORE_SAVING[difficulty]) {
       return realCost;
     }
+
+    const spendable = this.spendableGold();
+    const reserve = this.nukeReserve();
+    const saving = this.withSaveUpTarget(
+      (target) =>
+        target !== 0n &&
+        spendable < target &&
+        isSaveUpWithinReach(this.game, this.player, target + reserve),
+    );
+    if (!saving) return realCost;
 
     const owned = this.player.unitsOwned(type);
 
@@ -949,10 +1151,26 @@ export class NationStructureBehavior {
   }
 
   /**
+   * decide(our save-up target). Whether a MIRV is worth saving for is costly to
+   * find out, so only when decide depends on it.
+   */
+  private withSaveUpTarget<T extends boolean | number>(
+    decide: (target: Gold) => T,
+  ): T {
+    const withoutMirv = decide(this.getSaveUpTarget(false));
+    const withMirv = decide(this.getSaveUpTarget(true));
+    return withMirv === withoutMirv || !this.isMirvWorthSavingFor()
+      ? withoutMirv
+      : withMirv;
+  }
+
+  /**
    * Determines the gold target we want to save up for based on which nukes are enabled.
    * Returns 0 if no saving is needed.
    */
-  private getSaveUpTarget(): Gold {
+  private getSaveUpTarget(
+    mirvWorthSavingFor = this.isMirvWorthSavingFor(),
+  ): Gold {
     const config = this.game.config();
 
     // Just save up for SAMs if missile silos are disabled
@@ -971,7 +1189,7 @@ export class NationStructureBehavior {
     const atomEnabled = !config.isUnitDisabled(UnitType.AtomBomb);
 
     // Not for a MIRV that SAMs would shoot down
-    if (mirvEnabled && this.isMirvWorthSavingFor()) {
+    if (mirvEnabled && mirvWorthSavingFor) {
       // Save up for MIRV + Hydrogen Bomb
       return this.cost(UnitType.MIRV) + this.cost(UnitType.HydrogenBomb);
     }
@@ -1032,11 +1250,59 @@ export class NationStructureBehavior {
     return BigInt(Math.floor(Number(excess) * left));
   }
 
-  /** Gold beyond the nuke reserve and the starting gold not released yet. */
+  /** Gold beyond the nuke reserves and the starting gold not released yet. */
   private spendableGold(): Gold {
-    const reserve = this.nukeReserve();
+    let kept = this.nukeReserve();
     const unreleased = this.unreleasedStartingGold();
-    return this.player.gold() - (reserve > unreleased ? reserve : unreleased);
+    if (unreleased > kept) kept = unreleased;
+    const fund = this.nukeFund();
+    if (fund > kept) kept = fund;
+    return this.player.gold() - kept;
+  }
+
+  /** Gold set aside for nukes at the runaway leader. */
+  nukeFund(): Gold {
+    const gold = this.player.gold();
+    return this._nukeFund > gold ? gold : this._nukeFund;
+  }
+
+  spendNukeFund(cost: Gold): void {
+    this._nukeFund = cost >= this._nukeFund ? 0n : this._nukeFund - cost;
+  }
+
+  /** While there's a runaway leader to nuke, sets a share of the income since the last call aside for it. */
+  private updateNukeFund(): void {
+    const earned = this.player.goldEarned();
+    const income =
+      this.nukeFundEarned === null ? 0n : earned - this.nukeFundEarned;
+    this.nukeFundEarned = earned;
+    const cap = this.nukeFundCap();
+    if (cap === 0n) {
+      this._nukeFund = 0n;
+      return;
+    }
+    const share =
+      RUNAWAY_NUKE_FUND_SHARE[this.game.config().gameConfig().difficulty];
+    let fund = this._nukeFund + BigInt(Math.floor(Number(income) * share));
+    if (fund > cap) fund = cap;
+    const gold = this.player.gold();
+    this._nukeFund = fund > gold ? gold : fund;
+  }
+
+  /** A hydrogen bomb's price once our first cities and a missile silo stand and a runaway leader is far enough ahead to nuke; else 0. */
+  private nukeFundCap(): Gold {
+    const config = this.game.config();
+    const { difficulty } = config.gameConfig();
+    if (
+      RUNAWAY_NUKE_FUND_SHARE[difficulty] === 0 ||
+      config.isUnitDisabled(UnitType.HydrogenBomb) ||
+      this.player.unitCount(UnitType.MissileSilo) === 0 ||
+      this.cityCount() < CITIES_BEFORE_SAVING[difficulty] ||
+      runawayLeaderToNuke(this.game, this.player) === null
+    ) {
+      return 0n;
+    }
+    return this.cost(UnitType.HydrogenBomb);
   }
 
   private isMirvWorthSavingFor(): boolean {
@@ -1166,7 +1432,9 @@ export class NationStructureBehavior {
   private coversLandWithSams(): boolean {
     return (
       this.isHardOrImpossible() &&
-      this.spendableGold() - this.getSaveUpTarget() >= SAM_LAND_COVER_SPARE_GOLD
+      this.withSaveUpTarget(
+        (target) => this.spendableGold() - target >= SAM_LAND_COVER_SPARE_GOLD,
+      )
     );
   }
 
@@ -1183,15 +1451,18 @@ export class NationStructureBehavior {
             this.placement.hasCoastalTiles(),
           );
     const max = Math.min(MAX_UPGRADES_AT_ONCE[difficulty], due);
-    let spare = this.spendableGold() - this.getSaveUpTarget();
-    let amount = 0;
-    while (amount < max) {
-      const cost = this.cost(type, amount);
-      if (cost > spare) break;
-      spare -= cost;
-      amount++;
-    }
-    return Math.max(1, amount);
+    const spendable = this.spendableGold();
+    return this.withSaveUpTarget((target) => {
+      let spare = spendable - target;
+      let amount = 0;
+      while (amount < max) {
+        const cost = this.cost(type, amount);
+        if (cost > spare) break;
+        spare -= cost;
+        amount++;
+      }
+      return Math.max(1, amount);
+    });
   }
 
   /** Whether to upgrade a SAM instead of building one, because SAMs already cover every structure (and, when rich, our land). */
@@ -1362,12 +1633,18 @@ export class NationStructureBehavior {
 
 export const NationStructureBehaviorSnapshot = snapshotType({
   name: "NationStructureBehavior",
-  version: 1,
+  version: 2,
   schema: z.object({
     lastStructureTick: zInt().nullable(),
     placementsCount: zInt(),
     builtCrowdedMapFirstStructure: z.boolean(),
     hasHighStartingGold: z.boolean().nullable(),
     postSaveUpStartTick: zInt().nullable(),
+    nukeFund: z.bigint(),
+    nukeFundEarned: z.bigint().nullable(),
   }),
+  migrations: {
+    // v1 nations set nothing aside for a runaway leader
+    1: (d) => ({ ...d, nukeFund: 0n, nukeFundEarned: null }),
+  },
 });
