@@ -35,6 +35,11 @@ vi.mock("../../src/client/Auth", () => ({
   getPlayToken: async () => "8f1d2c3e-4b5a-4c6d-8e7f-90a1b2c3d4e5",
   getPersistentID: () => "8f1d2c3e-4b5a-4c6d-8e7f-90a1b2c3d4e5",
 }));
+const analyticsMock = vi.hoisted(() => ({ track: vi.fn(), flush: vi.fn() }));
+vi.mock("../../src/client/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  analytics: () => analyticsMock,
+}));
 vi.mock("../../src/client/LocalServer", () => ({
   LocalServer: class {},
 }));
@@ -247,6 +252,9 @@ vi.mock("../../src/client/Transport", async (importOriginal) => {
     leaveGame() {}
     updateCallback() {}
     rejoinGame() {}
+    acceptsIntents() {
+      return true;
+    }
   }
   return { ...actual, Transport: MockTransport };
 });
@@ -1741,5 +1749,89 @@ describe("isClientGameSpectator", () => {
         undefined,
       ),
     ).toBe(true);
+  });
+});
+
+describe("lobby and game analytics", () => {
+  const tracked = () => analyticsMock.track.mock.calls.map((c) => c[0]);
+  const lobbyInfo = {
+    type: "lobby_info",
+    myClientID: "c0000001",
+    lobby: {
+      gameID: "game1234",
+      serverTime: 1_700_000_000_000,
+      clients: [],
+      gameConfig: { gameType: "Private", gameMode: "Team" },
+    },
+  };
+
+  it("tracks the lobby the server let the player into, and a kick", () => {
+    joinLobby(new EventBus(), makeLobbyConfig(false));
+    captured.lobbyOnMessage!(lobbyInfo);
+    captured.lobbyOnMessage!(lobbyInfo);
+    captured.lobbyOnMessage!({
+      type: "error",
+      error: "kick_reason.duplicate_session",
+    });
+    expect(tracked()).toEqual([
+      { event: "lobby_join", kind: "private", mode: "team" },
+      { event: "lobby_exit", seconds: 0, outcome: "kicked" },
+    ]);
+  });
+
+  it("tracks leaving the lobby", () => {
+    const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+    captured.lobbyOnMessage!(lobbyInfo);
+    result.stop();
+    expect(tracked()).toEqual([
+      { event: "lobby_join", kind: "private", mode: "team" },
+      { event: "lobby_exit", seconds: 0, outcome: "left" },
+    ]);
+  });
+
+  it("tracks nothing for a spectator", () => {
+    const result = joinLobby(new EventBus(), {
+      ...makeLobbyConfig(false),
+      spectator: true,
+    });
+    captured.lobbyOnMessage!(lobbyInfo);
+    result.stop();
+    expect(tracked()).toEqual([]);
+  });
+
+  it("tracks a game that failed to start as an error", async () => {
+    vi.mocked(createRenderer).mockImplementationOnce(() => {
+      throw new Error("renderer failed");
+    });
+    joinLobby(new EventBus(), makeLobbyConfig(false));
+    captured.lobbyOnMessage!(lobbyInfo);
+    captured.lobbyOnMessage!({
+      type: "start",
+      myClientID: "c0000001",
+      turns: [],
+      gameStartInfo: {
+        gameID: "game1234",
+        config: { gameMap: "world", gameMapSize: "medium" },
+        players: [],
+      },
+    });
+    await vi.waitFor(() => expect(tracked()).toHaveLength(2));
+    expect(tracked()[1]).toEqual({
+      event: "lobby_exit",
+      seconds: 0,
+      outcome: "error",
+    });
+  });
+
+  it("tells the lobby when the game has a winner", () => {
+    const { runner, workerCallback } = makeStartedRunner(true);
+    const onGameOver = vi.fn();
+    runner.onGameOver = onGameOver;
+    workerCallback({ updates: { [GameUpdateType.Hash]: [] } });
+    expect(onGameOver).not.toHaveBeenCalled();
+    workerCallback({
+      updates: { [GameUpdateType.Hash]: [], [GameUpdateType.Win]: [{}] },
+    });
+    expect(onGameOver).toHaveBeenCalledTimes(1);
   });
 });
