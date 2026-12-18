@@ -1373,6 +1373,8 @@ describe("<scenario-browser-modal>", () => {
         it("arms no cooldown timer for a 429 that lands after detaching", async () => {
           let finish!: (v: unknown) => void;
           steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
+          let now = Date.now();
+          vi.spyOn(Date, "now").mockImplementation(() => now);
           const el = await offer();
           const click1 = click(el, "[data-dlc-bought]");
           el.remove();
@@ -1387,6 +1389,18 @@ describe("<scenario-browser-modal>", () => {
           document.body.appendChild(el);
           await settle(el);
           expect(status(el)).toBe("rate_limited");
+          // And it ends: reattaching armed the timer for what's left of it.
+          const armed = setTimeoutSpy.mock.calls.filter(
+            ([, ms]) => typeof ms === "number" && ms > 3_500_000,
+          );
+          expect(armed).toHaveLength(1);
+          now += 3_600_001;
+          (armed[0][0] as () => void)();
+          await settle(el);
+          expect(status(el)).toBeUndefined();
+          expect(
+            el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+          ).toBe(false);
         });
 
         it("forgets a failed profile read, so the next reader reads it again", async () => {
