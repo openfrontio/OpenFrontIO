@@ -56,7 +56,20 @@ export type AnalyticsEvent =
       currency: "plutonium" | "caps" | "cash";
       provider?: "stripe" | "steam" | "google";
     }
-  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" };
+  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" }
+  | {
+      event: "ad_slot";
+      slot: string;
+      requests: number;
+      filled: number;
+      seconds_visible: number;
+    }
+  | {
+      event: "ad_break";
+      slot: "crazygames_midgame";
+      outcome: "shown" | "no_fill" | "error";
+      seconds: number;
+    };
 
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 

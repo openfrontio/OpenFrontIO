@@ -1,3 +1,5 @@
+import { analytics } from "./Analytics";
+
 export interface CrazyGamesUser {
   username: string;
   profilePictureUrl: string;
@@ -384,14 +386,34 @@ class CrazyGamesSDK {
         return;
       }
 
+      const requested = performance.now();
+      let reported = false;
+      // One ad_break per request, whichever answer comes first.
+      const report = (outcome: AdBreakOutcome | null) => {
+        if (reported || outcome === null) return;
+        reported = true;
+        try {
+          analytics().track({
+            event: "ad_break",
+            slot: "crazygames_midgame",
+            outcome,
+            seconds: Math.round((performance.now() - requested) / 1000),
+          });
+        } catch {
+          // Analytics must never hold up the game.
+        }
+      };
+
       try {
         const callbacks = {
           adFinished: () => {
             console.log("End midgame ad");
+            report("shown");
             resolve();
           },
           adError: (error: any) => {
             console.log("Error midgame ad", error);
+            report(midgameErrorOutcome(error));
             resolve();
           },
           adStarted: () => console.log("Start midgame ad"),
@@ -399,9 +421,30 @@ class CrazyGamesSDK {
         window.CrazyGames!.SDK.ad.requestAd("midgame", callbacks);
       } catch (error) {
         console.warn("Failed to request midgame ad:", error);
+        report("error");
         resolve();
       }
     });
+  }
+}
+
+type AdBreakOutcome = "shown" | "no_fill" | "error";
+
+// The ad_break outcome of a midgame ad's adError, by the SDK's error code.
+// No ad to show (none filled, the SDK's cooldown between ads, ads off for
+// this player) is no_fill; an ad blocker is left out (null), as ad analytics
+// leave out blocked players everywhere.
+export function midgameErrorOutcome(error: unknown): AdBreakOutcome | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  switch (code) {
+    case "adblock":
+      return null;
+    case "unfilled":
+    case "adCooldown":
+    case "adsDisabled":
+      return "no_fill";
+    default:
+      return "error";
   }
 }
 
