@@ -1,0 +1,126 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "Kamelot",
+  "name": "Kamelot",
+  "translation_key": "map.kamelot",
+  "categories": ["fictional", "europe"],
+  "themes": ["fantasy"],
+  "description": "Arthurian Britain: Logres, Carmelide, Caledonie, Orcanie, Armorique, Burgondie and their rival kingdoms. Rivers and the Antonine and Hadrian walls split the island into three fronts.",
+  "nations": [
+    {
+      "coordinates": [738, 146],
+      "name": "Orcanie",
+      "flag": "1_Fortriu"
+    },
+    {
+      "coordinates": [864, 320],
+      "name": "Calédonie",
+      "flag": "1_Dalriata"
+    },
+    {
+      "coordinates": [655, 488],
+      "name": "Carmélide",
+      "flag": "1_Strathclyde"
+    },
+    {
+      "coordinates": [1074, 472],
+      "name": "Icénie",
+      "flag": "1_East Anglia"
+    },
+    {
+      "coordinates": [680, 657],
+      "name": "Silurie",
+      "flag": "1_Gwent"
+    },
+    {
+      "coordinates": [792, 777],
+      "name": "Kamelot",
+      "flag": "1_Munster"
+    },
+    {
+      "coordinates": [1090, 681],
+      "name": "Lindum",
+      "flag": "1_Mercia"
+    },
+    {
+      "coordinates": [1025, 810],
+      "name": "Verulamium",
+      "flag": "1_Essex"
+    },
+    {
+      "coordinates": [1227, 794],
+      "name": "Nemetatum",
+      "flag": "1_Kent"
+    },
+    {
+      "coordinates": [961, 898],
+      "name": "Londinium",
+      "flag": "West Roman Empire"
+    },
+    {
+      "coordinates": [510, 971],
+      "name": "Galles",
+      "flag": "gb-wls"
+    },
+    {
+      "coordinates": [744, 1019],
+      "name": "Glevum",
+      "flag": "West Roman Empire"
+    },
+    {
+      "coordinates": [913, 1075],
+      "name": "Venta",
+      "flag": "West Roman Empire"
+    },
+    {
+      "coordinates": [1058, 1051],
+      "name": "Logres",
+      "flag": "1_Wessex"
+    },
+    {
+      "coordinates": [478, 1228],
+      "name": "Tintagel",
+      "flag": "1_Dumnonia"
+    },
+    {
+      "coordinates": [703, 1260],
+      "name": "Belgarum",
+      "flag": "1_Sussex"
+    },
+    {
+      "coordinates": [188, 600],
+      "name": "Irlande du Nord",
+      "flag": "1_Ulaid"
+    },
+    {
+      "coordinates": [204, 955],
+      "name": "Irlande du Sud",
+      "flag": "1_Connacht"
+    },
+    {
+      "coordinates": [1396, 343],
+      "name": "Burgondie",
+      "flag": "burgundy"
+    },
+    {
+      "coordinates": [1476, 1099],
+      "name": "Armorique",
+      "flag": "brittany"
+    },
+    {
+      "coordinates": [1315, 1341],
+      "name": "Gaunes",
+      "flag": "1_Franks"
+    },
+    {
+      "coordinates": [1090, 1478],
+      "name": "Vannes",
+      "flag": "brittany"
+    },
+    {
+      "coordinates": [752, 1542],
+      "name": "Aquitaine",
+      "flag": "aquitaine"
+    }
+  ]
+}
