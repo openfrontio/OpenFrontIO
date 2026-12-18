@@ -550,6 +550,7 @@ export function joinLobby(
         lobbyStopped = true;
         if (prestarted) tabAttention.release();
         transport.leaveGame();
+        bus.dispose();
         void showInGameAlert(translateText(CloseReason.HostClosedLobby)).then(
           () => {
             document.dispatchEvent(
@@ -567,6 +568,7 @@ export function joinLobby(
         lobbyStopped = true;
         if (prestarted) tabAttention.release();
         transport.leaveGame();
+        bus.dispose();
         void showInGameAlert(translateText(CloseReason.HostEndedMatch)).then(
           () => {
             if (prestarted || currentGameRunner !== null) {
