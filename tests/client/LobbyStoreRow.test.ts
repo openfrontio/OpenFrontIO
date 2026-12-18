@@ -330,6 +330,41 @@ describe("<lobby-store-row>", () => {
     expect(tracker.click).toHaveBeenCalledWith("flag:fresh", PLACEMENT);
   });
 
+  it("places everything as home_store at home, in a live bubble", async () => {
+    const home = { kind: "home_store" } as const;
+    const row = document.createElement("lobby-store-row") as LobbyStoreRow;
+    row.layout = "home";
+    row.placement = home;
+    document.body.appendChild(row);
+    await vi.waitFor(() =>
+      expect(row.querySelectorAll("cosmetic-card")).toHaveLength(picks.length),
+    );
+    await row.updateComplete;
+    // .streaming-live opens the homepage strip's second column.
+    expect(
+      row
+        .querySelector("[data-lobby-store]")!
+        .classList.contains("streaming-live"),
+    ).toBe(true);
+    expect(tracker.observe).toHaveBeenCalledWith(
+      row.querySelector('[data-cosmetic-key="flag:fresh"]'),
+      "flag:fresh",
+      home,
+    );
+    await buyDeal(row);
+    await vi.waitFor(() =>
+      expect(purchaseCosmeticInPlace).toHaveBeenCalledWith(
+        picks[0],
+        "hard",
+        home,
+        undefined,
+        "player-a",
+        60,
+      ),
+    );
+    expect(tracker.click).toHaveBeenCalledWith("pattern:deal", home);
+  });
+
   it("shows five at a time, the arrows cycling a row round", async () => {
     picks = ["a", "b", "c", "d", "e", "f", "g"].map((name) =>
       item("pattern", name),
