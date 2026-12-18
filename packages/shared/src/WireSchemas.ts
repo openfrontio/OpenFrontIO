@@ -281,6 +281,9 @@ export const GameInfoSchema = z.object({
   // Scenario lobbies only: the published version the game starts from. The
   // nations are assigned at start.
   scenario: ScenarioVersionSchema.optional(),
+  // True once the game has started (used by lobby invite polling to detect
+  // started private lobbies even when startsAt was unset).
+  started: z.boolean().optional(),
 });
 
 // Browser-facing lobby info. Master/worker-internal fields (the creator hash

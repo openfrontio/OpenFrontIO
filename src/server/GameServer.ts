@@ -2293,6 +2293,7 @@ export class GameServer {
       accent: this.listing.lobbyAccent(),
       featured: this.listing.isFeatured() ? true : undefined,
       queued: this.listing.isQueued() ? true : undefined,
+      started: this.stage === "started" ? true : undefined,
       boostedBy: this.boostedBy,
       scenario: this.scenario && {
         id: this.scenario.lobby.id,

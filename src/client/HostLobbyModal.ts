@@ -363,6 +363,10 @@ export class HostLobbyModal extends BaseModal {
     this.lobbyCreatorClientID = lobby.lobbyCreatorClientID ?? "";
     if (lobby.clients) {
       this.clients = lobby.clients;
+      const inviteModal = document.querySelector<
+        HTMLElement & { refreshForLobby?: (id: string) => void }
+      >("invite-lobby-modal");
+      inviteModal?.refreshForLobby?.(this.lobbyId);
     }
     this.myFriends = event.myFriends ?? [];
     const wasOverflowBlocked = this.clanOverflowBlocked;
@@ -527,7 +531,20 @@ export class HostLobbyModal extends BaseModal {
         // lands, so without this the button is live during that window with
         // no shadow lobby behind it — the invite would silently no-op. The
         // join modal gets this free from its own !currentLobbyId early return.
-        const invite = this.lobbyId ? inviteFriendsButton() : undefined;
+        const capturedLobbyId = this.lobbyId;
+        const invite = capturedLobbyId
+          ? inviteFriendsButton({
+              lobbyId: capturedLobbyId,
+              isStillInLobby: () =>
+                this.isOpen() && this.lobbyId === capturedLobbyId,
+              getInLobbyUsernames: () =>
+                new Set(
+                  this.clients
+                    .filter((c) => c.verified && c.username)
+                    .map((c) => c.username.toLowerCase()),
+                ),
+            })
+          : undefined;
         return html`<div class="flex flex-wrap items-center gap-2">
           ${presets}${copy}${invite}
         </div>`;
@@ -1320,6 +1337,11 @@ export class HostLobbyModal extends BaseModal {
 
   protected onClose(): void {
     console.log("Closing host lobby modal");
+    (
+      document.querySelector("invite-lobby-modal") as
+        | (HTMLElement & { close?: () => void })
+        | null
+    )?.close?.();
     this.closeCount++;
     this.browserPick = null;
     this.stopLobbyUpdates();
