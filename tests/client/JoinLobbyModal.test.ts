@@ -57,6 +57,7 @@ import {
 import { EventBus } from "@openfront/shared/EventBus";
 import { LobbyInfoEvent } from "@openfront/shared/WireSchemas";
 import { ClientEnv } from "../../src/client/ClientEnv";
+import { gamePortal } from "../../src/client/GamePortal";
 import { JoinLobbyModal } from "../../src/client/JoinLobbyModal";
 import { SendSpectateEvent } from "../../src/client/LobbyEvents";
 import { UserSettings } from "../../src/client/UserSettings";
@@ -803,6 +804,19 @@ describe("JoinLobbyModal lobby_store test", () => {
     m.decideStoreArm();
     expect(storeRow(m)).toBeNull();
     expect(experimentMocks.recordExposure).not.toHaveBeenCalled();
+  });
+
+  it("shows no row and posts nothing on a game portal, even with an arm", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("store_row"));
+    const portal = vi.spyOn(gamePortal, "isOnGamePortal").mockReturnValue(true);
+    try {
+      const m = shownLobby();
+      m.decideStoreArm();
+      expect(storeRow(m)).toBeNull();
+      expect(experimentMocks.recordExposure).not.toHaveBeenCalled();
+    } finally {
+      portal.mockRestore();
+    }
   });
 
   it("waits for the lobby to be on screen", () => {
