@@ -102,6 +102,7 @@ import {
   pollCapsBooster,
   pollGameXp,
 } from "../../ProgressionApi";
+import { XpPanelViews } from "../../ProgressionTracking";
 import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
@@ -1393,6 +1394,9 @@ export class WinModal extends LitElement implements Controller {
     this.requestUpdate();
   }
 
+  // The XP panel's analytics: one xp_panel_view per state it is seen in.
+  private xpPanelViews = new XpPanelViews();
+
   // Store analytics for the offer: impressions of its cards and presses of
   // their buy buttons, placed as post_game like its purchases. Made on the
   // first showing and kept; each showing (show()) is a page view of its own,
@@ -1411,6 +1415,10 @@ export class WinModal extends LitElement implements Controller {
   }
 
   protected updated(): void {
+    // What the XP panel shows while the screen is up.
+    if (this.isVisible && this.game) {
+      this.xpPanelViews.shown(this.game, this.xpView);
+    }
     // Not once removed: disconnectedCallback disposed the tracker, and a late
     // offer load must not leave a new one behind.
     if (!this.isConnected || !this.isVisible || this.storeTracker === null) {

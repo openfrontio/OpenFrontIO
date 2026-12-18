@@ -79,6 +79,7 @@ import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
 import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
+import { trackProgressionView } from "./ProgressionTracking";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
@@ -141,6 +142,12 @@ export class AccountModal extends BaseModal {
   private progressionFor: string | null = null;
   // Bumped on every read and drop, so a superseded read is ignored.
   private progressionLoad = 0;
+  // The Progression tab's progression_view went out: once each time the tab
+  // shows (an opening, or the tab picked again), when its progress is in.
+  private progressionViewSent = false;
+  // This opening's link named the Progression tab: its first view is the
+  // link's.
+  private progressionFromLink = false;
   // The tab a link or caller asked for. BaseModal picks it when the tab is
   // listed at open, but the tabs wait for the account: a modal loaded after
   // the page's /users/@me broadcast doesn't know the player yet, and an
@@ -717,6 +724,29 @@ export class AccountModal extends BaseModal {
   protected updated(changed: PropertyValues<this>): void {
     super.updated(changed);
     this.ensureProgression();
+    this.trackProgressionTab();
+  }
+
+  protected onTabEnter(key: string): void {
+    if (key === "progression") this.progressionViewSent = false;
+  }
+
+  // Sends the Progression tab's view once its progress shows, with the level
+  // shown (counting any XP still waiting to be scored).
+  private trackProgressionTab(): void {
+    if (this.progressionViewSent || this.activeTab !== "progression") return;
+    if (!this.isOpen() || this.isLoadingUser || !this.isLinkedAccount()) return;
+    const publicId = this.userMeResponse?.player?.publicId;
+    if (!publicId || !this.hasProgress() || this.progression === null) return;
+    this.progressionViewSent = true;
+    const { progress } = provisionalProgress(publicId, this.progression);
+    trackProgressionView({
+      source: this.progressionFromLink ? "link" : "account",
+      own: true,
+      level: progress.level,
+      prestige: progress.prestige,
+    });
+    this.progressionFromLink = false;
   }
 
   // Reads the Progression tab's progress once it shows: once per opening
@@ -1203,6 +1233,9 @@ export class AccountModal extends BaseModal {
     const tab = this.requestedTab;
     this.requestedTab = null;
     if (tab !== null && this.isOpen()) this.setActiveTab(tab);
+    // A link to a Progression tab this account doesn't have: a later pick of
+    // the tab is the player's own.
+    if (this.activeTab !== "progression") this.progressionFromLink = false;
     if (this.restoreGamesScrollAfterOpen) {
       this.restoreGamesScrollAfterOpen = false;
       void this.restoreGamesScroll();
@@ -1557,6 +1590,8 @@ export class AccountModal extends BaseModal {
     if (this.cardCosmetics === null) this.cardCosmeticsRequested = false;
     this.isLoadingUser = true;
     this.requestedTab = typeof args?.tab === "string" ? args.tab : null;
+    this.progressionViewSent = false;
+    this.progressionFromLink = this.requestedTab === "progression";
     consumeLinkResult(args);
     this.loginError = consumeLoginResult(args);
     this.prefillCreatorCode = this.consumeCreatorCodeArg(args);
