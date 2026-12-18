@@ -8,7 +8,7 @@ import "./NavAccountMenu";
 import "./NavUtilityIcons";
 import "./NewsBox";
 import "./SteamWishlist";
-import "./StreamingNow";
+import "./HomeStoreSlot";
 
 @customElement("play-page")
 export class PlayPage extends LitElement {
@@ -134,10 +134,12 @@ export class PlayPage extends LitElement {
 
           <!-- Right column: Streaming Now (desktop only), stretched to the left column's
                full height. The username bar keeps its own height, so with no news
-               it is centered in the left column. -->
-          <streaming-now
-            class="hidden lg:flex lg:h-full lg:flex-col w-full min-w-0"
-          ></streaming-now>
+               it is centered in the left column. The home_store test's treatment
+               shows store items there instead. Collapsed, as Streaming Now was, unless
+               what it holds is shown (.streaming-live). -->
+          <home-store-slot
+            class="hidden lg:has-[.streaming-live]:flex lg:h-full lg:flex-col w-full min-w-0"
+          ></home-store-slot>
         </div>
 
         <game-mode-selector></game-mode-selector>

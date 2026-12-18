@@ -2100,6 +2100,9 @@ export const StorePlacementSchema = z.discriminatedUnion("kind", [
   }),
   // The store row in the join lobby modal (the lobby_store ui experiment).
   z.object({ kind: z.literal("join_lobby") }),
+  // The store row in the homepage's Streaming Now slot (the home_store ui
+  // experiment).
+  z.object({ kind: z.literal("home_store") }),
 ]);
 export type StorePlacement = z.infer<typeof StorePlacementSchema>;
 
