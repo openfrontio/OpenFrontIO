@@ -104,6 +104,7 @@ import "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
 import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
+import { applyHudThreat } from "./HudThreat";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
 // The LangSelector class is used as a type; retain this for registration.
@@ -482,6 +483,7 @@ class Client {
     startAnalyticsSession();
     applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
+    applyHudThreat(this.userSettings);
     applyReducedMotion(this.userSettings);
 
     flushReloadToast();

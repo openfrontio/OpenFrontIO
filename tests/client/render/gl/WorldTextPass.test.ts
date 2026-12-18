@@ -31,8 +31,16 @@ describe("WorldTextPass bounds culling", () => {
   it("culls attack troop labels that are completely outside the camera bounds", () => {
     const pass = createWorldTextPass();
     pass.attackTroopLabels = [
-      { x: 50, y: 50, text: "100", colorR: 1, colorG: 1, colorB: 1 },
-      { x: 500, y: 500, text: "999", colorR: 1, colorG: 1, colorB: 1 },
+      { x: 50, y: 50, text: "100", colorR: 1, colorG: 1, colorB: 1, scale: 1 },
+      {
+        x: 500,
+        y: 500,
+        text: "999",
+        colorR: 1,
+        colorG: 1,
+        colorB: 1,
+        scale: 1,
+      },
     ];
 
     // Bounds only covering [0, 100] in both dimensions
@@ -47,7 +55,15 @@ describe("WorldTextPass bounds culling", () => {
     const pass = createWorldTextPass();
     // Label center is at 105, just outside bounds maxX=100, but text extends into viewport
     pass.attackTroopLabels = [
-      { x: 105, y: 50, text: "5000", colorR: 1, colorG: 1, colorB: 1 },
+      {
+        x: 105,
+        y: 50,
+        text: "5000",
+        colorR: 1,
+        colorG: 1,
+        colorB: 1,
+        scale: 1,
+      },
     ];
 
     const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
@@ -60,7 +76,15 @@ describe("WorldTextPass bounds culling", () => {
     const pass = createWorldTextPass();
     // Same text "5000", but placed at x: 250, well past the extent margin for bounds maxX=100
     pass.attackTroopLabels = [
-      { x: 250, y: 50, text: "5000", colorR: 1, colorG: 1, colorB: 1 },
+      {
+        x: 250,
+        y: 50,
+        text: "5000",
+        colorR: 1,
+        colorG: 1,
+        colorB: 1,
+        scale: 1,
+      },
     ];
 
     const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
@@ -77,7 +101,15 @@ describe("WorldTextPass bounds culling", () => {
     // At zoom 1.0, attackScale = 17, halfW = 49.3. Label at x: 160 has left edge at 110.7 > maxX 100 (culled).
     // At zoom 0.5, attackScale = 34, halfW = 98.6. Label at x: 160 has left edge at 61.4 <= maxX 100 (retained).
     pass.attackTroopLabels = [
-      { x: 160, y: 50, text: "5000", colorR: 1, colorG: 1, colorB: 1 },
+      {
+        x: 160,
+        y: 50,
+        text: "5000",
+        colorR: 1,
+        colorG: 1,
+        colorB: 1,
+        scale: 1,
+      },
     ];
 
     const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
@@ -89,6 +121,35 @@ describe("WorldTextPass bounds culling", () => {
     // Retained at zoom 0.5
     pass.tick(0.5, bounds);
     expect(pass.instanceCount).toBe(4);
+  });
+
+  it("draws and culls each attack label at its own scale", () => {
+    const pass = createWorldTextPass();
+    window.devicePixelRatio = 1;
+    // "5000" at x 160: at scale 1 its left edge is at 160 - 2.9 * 17 = 110.7,
+    // past maxX 100; at 1.3 it reaches 160 - 2.9 * 22.1 = 95.9, inside.
+    const label = {
+      x: 160,
+      y: 50,
+      text: "5000",
+      colorR: 1,
+      colorG: 1,
+      colorB: 1,
+      scale: 1,
+    };
+    pass.attackTroopLabels = [label];
+    const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+
+    pass.tick(1.0, bounds);
+    expect(pass.instanceCount).toBe(0);
+
+    label.scale = 1.3;
+    pass.tick(1.0, bounds);
+    expect(pass.instanceCount).toBe(4);
+    // Each glyph's instance carries the label's scale (float 8 of 10).
+    for (let i = 0; i < 4; i++) {
+      expect(pass.instanceData[i * 10 + 8]).toBeCloseTo(17 * 1.3);
+    }
   });
 
   it("culls popups that are completely outside viewport bounds", () => {

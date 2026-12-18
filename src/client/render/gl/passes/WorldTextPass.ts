@@ -78,6 +78,8 @@ export interface AttackTroopLabel {
   colorR: number;
   colorG: number;
   colorB: number;
+  /** On-screen size, as a multiple of the base label size. */
+  scale: number;
 }
 
 function formatGold(gold: number): string {
@@ -471,12 +473,15 @@ export class WorldTextPass {
     // Attack troop labels — persistent, no fade. Controller interpolates
     // positions before pushing. Scale is divided by zoom so the label keeps
     // a constant on-screen size regardless of how zoomed-in the camera is.
+    // Each label scales it by its own factor (incoming ones are larger), for
+    // drawing and culling alike.
     const attackScale =
       (ATTACK_LABEL_SCREEN_SCALE * dpr) / Math.max(zoom, 0.0001);
     for (const label of this.attackTroopLabels) {
+      const labelScale = attackScale * label.scale;
       if (bounds) {
-        const halfW = (label.text.length * 0.6 + 0.5) * attackScale;
-        const halfH = attackScale;
+        const halfW = (label.text.length * 0.6 + 0.5) * labelScale;
+        const halfH = labelScale;
         if (
           label.x + halfW < bounds.minX ||
           label.x - halfW > bounds.maxX ||
@@ -508,7 +513,7 @@ export class WorldTextPass {
         this.instanceData[off + 5] = label.colorR;
         this.instanceData[off + 6] = label.colorG;
         this.instanceData[off + 7] = label.colorB;
-        this.instanceData[off + 8] = attackScale;
+        this.instanceData[off + 8] = labelScale;
         this.instanceData[off + 9] = ATTACK_LABEL_OUTLINE_WIDTH;
         count++;
       }

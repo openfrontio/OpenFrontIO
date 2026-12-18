@@ -37,6 +37,7 @@ export class StatusIconProgram {
   private uTime: WebGLUniformLocation;
   private uLerpSpeed: WebGLUniformLocation;
   private uCullThreshold: WebGLUniformLocation;
+  private uTargetFloor: WebGLUniformLocation;
   private uNameScaleFactor: WebGLUniformLocation;
   private uNameScaleCap: WebGLUniformLocation;
   private uStatusRowOffset: WebGLUniformLocation;
@@ -114,6 +115,7 @@ export class StatusIconProgram {
       this.program,
       "uCullThreshold",
     )!;
+    this.uTargetFloor = gl.getUniformLocation(this.program, "uTargetFloor")!;
     this.uNameScaleFactor = gl.getUniformLocation(
       this.program,
       "uNameScaleFactor",
@@ -164,6 +166,7 @@ export class StatusIconProgram {
     settings: RenderSettings,
     vao: WebGLVertexArrayObject,
     fadeOwnerID: number,
+    targetFloor: number,
   ): void {
     if (!this.atlasReady) return;
 
@@ -175,6 +178,7 @@ export class StatusIconProgram {
     gl.uniform1f(this.uTime, performance.now() / 1000);
     gl.uniform1f(this.uLerpSpeed, ns.lerpSpeed);
     gl.uniform1f(this.uCullThreshold, ns.cullThreshold);
+    gl.uniform1f(this.uTargetFloor, targetFloor);
     gl.uniform1f(this.uNameScaleFactor, ns.nameScaleFactor);
     gl.uniform1f(this.uNameScaleCap, ns.nameScaleCap);
     gl.uniform1f(this.uStatusRowOffset, ns.statusRowOffset);

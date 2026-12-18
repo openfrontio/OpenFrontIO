@@ -188,6 +188,61 @@ describe("PlayerInfoOverlay", () => {
     expect(flatten(overlay.render())).toContain("Carol");
   });
 
+  describe("card width", () => {
+    // The panel's data-card says which width it takes: "unit" is as wide as
+    // its text, "player" the player card's fixed width.
+    function cardKind(out: string): string | undefined {
+      return /data-card=(\w+)/.exec(out)?.[1];
+    }
+
+    function hoverShip(type: UnitType) {
+      const ship = {
+        owner: () => hovered,
+        type: () => type,
+        tile: () => 42,
+        hasHealth: () => false,
+        troops: () => 500,
+      };
+      overlay.game = {
+        ...makeGame(null),
+        owner: () => ({ isPlayer: () => false }),
+        isLand: () => false,
+        units: () => [ship],
+        x: () => 5,
+        y: () => 5,
+      } as never;
+      overlay.maybeShow(10, 10);
+      return flatten(overlay.render());
+    }
+
+    it("sizes a trade ship's card to its text", () => {
+      const out = hoverShip(UnitType.TradeShip);
+      expect(out).toContain("Trade Ship");
+      expect(cardKind(out)).toBe("unit");
+    });
+
+    it("sizes a boat's card, with its troops, to its text", () => {
+      const out = hoverShip(UnitType.TransportShip);
+      expect(out).toContain("Troops:");
+      expect(cardKind(out)).toBe("unit");
+    });
+
+    it("keeps the player card at the player card's width", () => {
+      overlay.game = makeGame(null) as never;
+      overlay.maybeShow(10, 10);
+      const out = flatten(overlay.render());
+      expect(out).toContain("Bob");
+      expect(cardKind(out)).toBe("player");
+    });
+
+    it("goes back to the player card's width after a ship", () => {
+      hoverShip(UnitType.Warship);
+      overlay.game = makeGame(null) as never;
+      overlay.maybeShow(10, 10);
+      expect(cardKind(flatten(overlay.render()))).toBe("player");
+    });
+  });
+
   describe("chat and emoji buttons", () => {
     const realWidth = window.innerWidth;
     const realMatchMedia = window.matchMedia;

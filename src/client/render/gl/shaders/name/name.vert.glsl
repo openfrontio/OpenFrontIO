@@ -24,6 +24,7 @@ const int MAX_CHARS_PER_LINE = MAX_CHARS;
 const int LINES = LINES_PER_PLAYER;
 uniform float uLerpSpeed;
 uniform float uCullThreshold;
+uniform float uTargetFloor;   // smallest line height of a targeted plate (>= uCullThreshold)
 uniform float uNameScaleFactor;
 uniform float uNameScaleCap;
 uniform float uTroopSizeMultiplier;
@@ -115,13 +116,14 @@ void main() {
   // uCamera[0][0] is the x-scale component of the camera matrix
   float cameraScale = length(vec2(uCamera[0][0], uCamera[1][0]));
   float screenSize = nameWorldScale * uBase * cameraScale;
-  // Targeted names bypass the cull, boosted to the smallest size that
-  // survives it, so a mark set from across the map is still visible.
-  if (isTargeted && screenSize < uCullThreshold) {
-    float boost = uCullThreshold / screenSize;
+  // Targeted names bypass the cull, boosted to a floor above it (NamePass
+  // sets it so the target mark is about 12px tall), so a mark set from
+  // across the map is still easy to find.
+  if (isTargeted && screenSize < uTargetFloor) {
+    float boost = uTargetFloor / screenSize;
     nameWorldScale *= boost;
     worldScale *= boost;
-    screenSize = uCullThreshold;
+    screenSize = uTargetFloor;
   }
   if (screenSize < uCullThreshold && !isHighlighted) {
     gl_Position = vec4(0.0);

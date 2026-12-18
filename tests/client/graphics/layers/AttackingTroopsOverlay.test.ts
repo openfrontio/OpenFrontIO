@@ -1,10 +1,15 @@
 import { Cell } from "@openfront/engine-api/game/GameTypes";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   alignClusterOrder,
   AttackingTroopsController,
+  INCOMING_LABEL_SCALE,
   Slot,
 } from "../../../../src/client/controllers/AttackingTroopsController";
+import {
+  GRAPHICS_KEY,
+  USER_SETTINGS_CHANGED_EVENT,
+} from "../../../../src/client/UserSettings";
 
 // Slots only need the `dst` fields populated for `alignClusterOrder` — it
 // compares the new positions against the previous targets to decide whether
@@ -109,5 +114,100 @@ describe("pushLabels buffer reuse", () => {
     ctrl.pushLabels();
     expect(captured.length).toBe(1);
     expect(captured[0]).toBe(firstItem);
+  });
+});
+
+describe("incoming labels", () => {
+  type Label = {
+    colorR: number;
+    colorG: number;
+    colorB: number;
+    scale: number;
+  };
+  let palette: "default" | "colorblind" = "default";
+  let disposers: (() => void)[] = [];
+
+  afterEach(() => {
+    for (const dispose of disposers) dispose();
+    disposers = [];
+    palette = "default";
+    vi.unstubAllGlobals();
+  });
+
+  function controller() {
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    let labels: Label[] = [];
+    const view = { setAttackTroopLabels: (l: Label[]) => (labels = l) };
+    const settings = {
+      graphicsOverrides: vi.fn(() => ({ palette })),
+    };
+    const ctrl = new (AttackingTroopsController as any)(
+      {},
+      { on: () => {} },
+      settings,
+      view,
+    );
+    disposers.push(ctrl.init());
+    const slots = () => [
+      { curX: 0, curY: 0, srcX: 0, srcY: 0, dstX: 0, dstY: 0, startMs: 0 },
+    ];
+    ctrl.attacks.set("in", { text: "1", isIncoming: true, slots: slots() });
+    ctrl.attacks.set("out", { text: "2", isIncoming: false, slots: slots() });
+    return {
+      settings,
+      frame: () => {
+        ctrl.pushLabels();
+        return { incoming: labels[0], outgoing: labels[1] };
+      },
+    };
+  }
+
+  const hex = (l: Label) =>
+    [l.colorR, l.colorG, l.colorB]
+      .map((c) =>
+        Math.round(c * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+
+  test("are drawn 1.3 times the size of mine", () => {
+    const { incoming, outgoing } = controller().frame();
+    expect(INCOMING_LABEL_SCALE).toBe(1.3);
+    expect(incoming.scale).toBe(outgoing.scale * 1.3);
+  });
+
+  test("are red-400 by default and orange with the colourblind palette", () => {
+    expect(hex(controller().frame().incoming)).toBe("f87171");
+
+    palette = "colorblind";
+    const { incoming, outgoing } = controller().frame();
+    expect(hex(incoming)).toBe("d55e00");
+    // Mine stay aquarius.
+    expect(hex(outgoing)).toBe("3fa9f5");
+  });
+
+  test("read the settings once, not every frame, and again when they change", () => {
+    const { settings, frame } = controller();
+    for (let i = 0; i < 5; i++) frame();
+    expect(settings.graphicsOverrides).toHaveBeenCalledTimes(1);
+
+    palette = "colorblind";
+    globalThis.dispatchEvent(
+      new CustomEvent(`${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`),
+    );
+    expect(settings.graphicsOverrides).toHaveBeenCalledTimes(2);
+    expect(hex(frame().incoming)).toBe("d55e00");
+    expect(settings.graphicsOverrides).toHaveBeenCalledTimes(2);
+  });
+
+  test("stop listening for setting changes once disposed", () => {
+    const { settings } = controller();
+    for (const dispose of disposers) dispose();
+    disposers = [];
+    globalThis.dispatchEvent(
+      new CustomEvent(`${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`),
+    );
+    expect(settings.graphicsOverrides).toHaveBeenCalledTimes(1);
   });
 });
