@@ -24,7 +24,6 @@ import {
 import {
   LaunchCandidate,
   pickLaunchSilo,
-  siloLastDeparture,
 } from "@openfront/engine-lib/game/SiloLaunch";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
@@ -204,7 +203,7 @@ function findBestSilo(
     candidates.push({
       silo: u,
       tile: u.tile(),
-      lastDeparture: siloLastDeparture(u.missileTimerQueue()),
+      lastDeparture: u.lastDeparture(),
     });
   }
   return (

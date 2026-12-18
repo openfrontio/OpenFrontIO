@@ -1,26 +1,11 @@
 import {
   pickLaunchSilo,
   planLaunches,
-  siloLastDeparture,
 } from "@openfront/engine-lib/game/SiloLaunch";
 
 // Tiles on a line: distance is the difference of the refs.
 const line = { manhattanDist: (a: number, b: number) => Math.abs(a - b) };
 const TARGET = 1000;
-
-describe("siloLastDeparture", () => {
-  test("is 0 for an empty queue", () => {
-    expect(siloLastDeparture([])).toBe(0);
-  });
-
-  test("spaces launches reserved in the same tick a tick apart", () => {
-    expect(siloLastDeparture([5, 5, 5])).toBe(8);
-  });
-
-  test("restarts from a later reservation", () => {
-    expect(siloLastDeparture([1, 2, 50])).toBe(51);
-  });
-});
 
 describe("pickLaunchSilo", () => {
   test("picks the nearest silo when none has launches queued", () => {
