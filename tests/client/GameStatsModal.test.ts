@@ -104,7 +104,7 @@ describe("public game stats route", () => {
     expect(copyActions).toHaveLength(1);
     expect(copyActions[0].textContent).toContain("public-game");
     expect(copyActions[0].getAttribute("aria-label")).toBe(
-      "common.click_to_copy",
+      "common.click_to_copy_game_id",
     );
     copyActions[0].click();
     await vi.waitFor(() =>

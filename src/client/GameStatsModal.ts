@@ -67,6 +67,7 @@ export class GameStatsModal extends BaseModal {
               class="shrink-0"
               .copyText=${this.gameId}
               .displayText=${this.gameId}
+              .copyLabel=${translateText("common.click_to_copy_game_id")}
               .showVisibilityToggle=${false}
             ></copy-button>
           `
