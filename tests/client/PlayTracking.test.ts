@@ -83,14 +83,17 @@ describe("PlayTracking", () => {
     expect(t.tracked()).toEqual([]);
   });
 
-  it("stops tracking a player who is a spectator when the game starts", () => {
+  it("ends the lobby for a player who is a spectator when the game starts", () => {
     const t = setup();
     t.play.joined(config(), false);
+    t.wait(30);
     t.play.started(true);
     t.play.finished();
     t.play.left();
     window.dispatchEvent(new Event("pagehide"));
-    expect(t.tracked()).toHaveLength(1);
+    expect(t.tracked().slice(1)).toEqual([
+      { event: "lobby_exit", seconds: 30, outcome: "spectating" },
+    ]);
     expect(t.flush).not.toHaveBeenCalled();
   });
 

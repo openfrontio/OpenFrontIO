@@ -20,7 +20,12 @@ export type LobbyKind =
   | "singleplayer"
   | "ranked"
   | "casual";
-export type LobbyExitOutcome = "started" | "left" | "kicked" | "error";
+export type LobbyExitOutcome =
+  | "started"
+  | "left"
+  | "kicked"
+  | "error"
+  | "spectating";
 export type GameLeaveOutcome = "finished" | "quit" | "disconnected";
 
 // As player_games reads the config. casual is an unrated matchmaking match.
@@ -94,13 +99,13 @@ export class PlayTracking {
     });
   }
 
-  // The game is running on this page. A player who ended up a spectator
-  // (switched in the lobby) stops being tracked, without an event.
+  // The game is running on this page. A player who is a spectator by then
+  // (switched in the lobby, or moved by the server) has no game to track.
   started(spectating: boolean): void {
     this.safely(() => {
       if (this.state !== "lobby") return;
       if (spectating) {
-        this.done();
+        this.endLobby("spectating");
         return;
       }
       this.exitLobby("started");

@@ -75,7 +75,7 @@ export type AnalyticsEvent =
   | {
       event: "lobby_exit";
       seconds: number;
-      outcome: "started" | "left" | "kicked" | "error";
+      outcome: "started" | "left" | "kicked" | "error" | "spectating";
     }
   | {
       event: "game_leave";
