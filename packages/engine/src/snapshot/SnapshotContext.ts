@@ -120,6 +120,17 @@ export class SnapshotWriter {
   }
 
   tiles(tiles: Iterable<TileRef>): Uint32Array {
+    if (tiles instanceof Set) {
+      const out = new Uint32Array(tiles.size);
+      let i = 0;
+      for (const t of tiles) out[i++] = t;
+      return out;
+    }
+    if (Array.isArray(tiles)) {
+      const out = new Uint32Array(tiles.length);
+      for (let i = 0; i < tiles.length; i++) out[i] = tiles[i];
+      return out;
+    }
     return Uint32Array.from(tiles);
   }
 
