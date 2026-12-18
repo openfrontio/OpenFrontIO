@@ -336,13 +336,12 @@ export class ScenarioBrowserModal extends BaseModal {
     // starts the one refresh (a check that finds Deluxe settles the flip).
     if (this.dlcCheck === "checking") return;
     if (Date.now() < this.dlcCooldownUntil) return;
-    // A chain of automatic checks already waiting to look again covers this
-    // flip: its next check reads Steam after it.
-    if (this.autoChainPending()) {
-      this.localSettled = true;
-      this.stopLocalPoll();
-      return;
-    }
+    // A chain of automatic checks is waiting to look again, and its next
+    // check reads Steam after this flip. But that retry may not send (the
+    // budget, the offer gone, the modal closed), so the flip isn't settled
+    // and polling goes on: once the chain is over the flip is checked, within
+    // the budget.
+    if (this.autoChainPending()) return;
     // Out of budget: polling goes on (it costs the server nothing), and the
     // flip is checked once the window has room.
     if (!this.autoBudgetLeft()) return;

@@ -1543,6 +1543,38 @@ describe("<scenario-browser-modal>", () => {
           expect(steam.refresh).toHaveBeenLastCalledWith("local");
         });
 
+        it("a flip handed to a pending retry that can't send is checked later", async () => {
+          let now = Date.now();
+          vi.spyOn(Date, "now").mockImplementation(() => now);
+          let local = false;
+          bridge(async () => local);
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          // Two manual checks use up part of the budget.
+          await click(el, "[data-dlc-bought]");
+          await click(el, "[data-dlc-bought]");
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          const retry = timers.length - 1;
+          // The flip lands while that return check's retry waits.
+          local = true;
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          // The retry comes due with no budget left: nothing is sent.
+          await fireTimer(el, retry);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          // The flip wasn't swallowed: once the window has room it is checked.
+          expect(vi.getTimerCount()).toBe(1);
+          now += AUTO_DLC_WINDOW_MS + 1;
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(4);
+          expect(steam.refresh).toHaveBeenLastCalledWith("local");
+        });
+
         it("labels a local chain's retry after a hidden page too", async () => {
           steam.refresh.mockResolvedValue(answer({}));
           bridge(async () => true);
