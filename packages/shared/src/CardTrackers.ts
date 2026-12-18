@@ -14,8 +14,9 @@ export const TRACKER_STATS = [
   "conquests",
   "best_elo",
   "ffa_peak_rating",
-  // 1v1 alone, every season counted; best_elo is the higher of 1v1 and 2v2.
+  // One ladder alone, every season counted; best_elo is the higher of the two.
   "peak_elo_1v1",
+  "peak_elo_2v2",
 ] as const;
 
 export const TrackerStatSchema = z.enum(TRACKER_STATS);
