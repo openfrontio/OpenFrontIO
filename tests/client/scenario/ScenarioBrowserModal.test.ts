@@ -1634,6 +1634,51 @@ describe("<scenario-browser-modal>", () => {
           expect(steam.refresh).toHaveBeenLastCalledWith("local");
         });
 
+        it("a local check that couldn't be sent is owed to the next return, not polled for", async () => {
+          steam.refresh.mockResolvedValueOnce({ ok: false, code: "not_sent" });
+          steam.refresh.mockResolvedValue(answer({}));
+          bridge(async () => true);
+          const el = await offer();
+          expect(steam.refresh.mock.calls).toEqual([["local"]]);
+          expect(status(el)).toBe("failed");
+          // The poll doesn't ask again on its own.
+          await tick(el, 3);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh.mock.calls).toEqual([["local"], ["local"]]);
+          expect(status(el)).toBe("not_yet");
+          // Owed once: another return adds nothing.
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+        });
+
+        it("a flip handed to a retry that couldn't be sent is owed to the next return", async () => {
+          let local = false;
+          bridge(async () => local);
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          steam.refresh.mockResolvedValueOnce({ ok: false, code: "not_sent" });
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          local = true;
+          await tick(el);
+          await fireTimer(el, 0);
+          expect(steam.refresh.mock.calls).toEqual([
+            ["return"],
+            ["return_retry"],
+          ]);
+          expect(status(el)).toBe("failed");
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenLastCalledWith("local");
+        });
+
         it("a probe answered after the page was hidden doesn't spend a check", async () => {
           let release!: (v: boolean) => void;
           bridge(() => new Promise<boolean>((r) => (release = r)));

@@ -220,6 +220,10 @@ export class ScenarioBrowserModal extends BaseModal {
   // shared budget, so tabbing back and forth can't spend the server's few
   // checks per window.
   private wentToStore = false;
+  // The Steam app's ownership hint was owed a check that couldn't be sent (no
+  // session): the next return to the page makes it. Not polled for, which
+  // would loop for as long as there's no session.
+  private owedLocal = false;
   private dlcCooldownUntil = 0;
   private dlcCooldownTimer: ReturnType<typeof setTimeout> | null = null;
   // The pending retry of an automatic check that found nothing yet.
@@ -382,14 +386,17 @@ export class ScenarioBrowserModal extends BaseModal {
     if (!isSteamShell()) return;
     this.syncLocalPoll();
     if (document.visibilityState === "hidden" || !this.isModalOpen) return;
-    if (!this.wentToStore || this.dlcCheck === "checking") return;
+    if (!(this.wentToStore || this.owedLocal)) return;
+    if (this.dlcCheck === "checking") return;
     if (Date.now() < this.dlcCooldownUntil) return;
     if (this.userMe === false || canUseScenarioEditor(this.userMe)) return;
     // A chain already pending covers this return, and without budget there is
     // nothing to spend: the trip stays pending for the next return.
     if (this.autoChainPending() || !this.autoBudgetLeft()) return;
+    const trigger = this.wentToStore ? "return" : "local";
     this.wentToStore = false;
-    void this.checkDlc("return");
+    this.owedLocal = false;
+    void this.checkDlc(trigger);
   };
 
   private clearDlcRetryTimer(): void {
@@ -505,6 +512,7 @@ export class ScenarioBrowserModal extends BaseModal {
   private resetDlcState(): void {
     this.dlcGeneration++;
     this.wentToStore = false;
+    this.owedLocal = false;
     this.localSettled = false;
     this.localFlipPending = false;
     this.dlcCooldownUntil = 0;
@@ -536,7 +544,8 @@ export class ScenarioBrowserModal extends BaseModal {
     const sentAt = Date.now();
     const log = dlcCallTimes();
     log.push(sentAt);
-    if (automatic && this.localFlipPending) {
+    const handledPendingFlip = automatic && this.localFlipPending;
+    if (handledPendingFlip) {
       this.localFlipPending = false;
       this.localSettled = true;
       this.stopLocalPoll();
@@ -549,12 +558,16 @@ export class ScenarioBrowserModal extends BaseModal {
     if (!result.ok && result.code === "not_sent") {
       // No request went out (no usable session): nothing was spent, so it
       // isn't counted, and the trip to the store is still owed: the next
-      // return from the page checks it. The Steam app's hint is not put back:
-      // polling would ask again at once, in a loop, while there's no session;
-      // the button is there for it.
+      // return from the page checks it. The Steam app's hint is owed the same
+      // way, and not by polling, which would ask again at once, in a loop,
+      // for as long as there's no session.
       const at = log.lastIndexOf(sentAt);
       if (at >= 0) log.splice(at, 1);
       if (attempt === 0 && trigger === "return") this.wentToStore = true;
+      // The Steam app's hint, handed to this check or its chain, is owed too.
+      if ((attempt === 0 && trigger === "local") || handledPendingFlip) {
+        this.owedLocal = true;
+      }
       this.dlcCheck = "failed";
       return;
     }
@@ -571,6 +584,7 @@ export class ScenarioBrowserModal extends BaseModal {
     if (result.scenarioEditor) {
       this.localSettled = true;
       this.wentToStore = false;
+      this.owedLocal = false;
       // /users/@me carries both the entitlement and the flares the DLC's
       // cosmetics were just granted as: one re-read, broadcast to everyone.
       // A failed read leaves the offer up: say so, and the button retries.
