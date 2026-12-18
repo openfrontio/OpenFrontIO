@@ -563,11 +563,11 @@ export class ScenarioBrowserModal extends BaseModal {
       // for as long as there's no session.
       const at = log.lastIndexOf(sentAt);
       if (at >= 0) log.splice(at, 1);
-      if (attempt === 0 && trigger === "return") this.wentToStore = true;
+      // A retry that can't be sent loses the rest of its chain, so it is owed
+      // for the whole chain, not only its first check.
+      if (trigger === "return") this.wentToStore = true;
       // The Steam app's hint, handed to this check or its chain, is owed too.
-      if ((attempt === 0 && trigger === "local") || handledPendingFlip) {
-        this.owedLocal = true;
-      }
+      if (trigger === "local" || handledPendingFlip) this.owedLocal = true;
       this.dlcCheck = "failed";
       return;
     }

@@ -1654,6 +1654,45 @@ describe("<scenario-browser-modal>", () => {
           expect(steam.refresh).toHaveBeenCalledTimes(2);
         });
 
+        it("a retry of a local chain that couldn't be sent owes the hint back", async () => {
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          steam.refresh.mockResolvedValueOnce({ ok: false, code: "not_sent" });
+          steam.refresh.mockResolvedValue(answer({}));
+          bridge(async () => true);
+          const el = await offer();
+          expect(steam.refresh.mock.calls).toEqual([["local"]]);
+          await fireTimer(el, 0);
+          expect(steam.refresh.mock.calls).toEqual([
+            ["local"],
+            ["local_retry"],
+          ]);
+          expect(status(el)).toBe("failed");
+          await tick(el, 3);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenLastCalledWith("local");
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+        });
+
+        it("a retry of a return chain that couldn't be sent owes the store trip back", async () => {
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          steam.refresh.mockResolvedValueOnce({ ok: false, code: "not_sent" });
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          await fireTimer(el, 0);
+          expect(status(el)).toBe("failed");
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenLastCalledWith("return");
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+        });
+
         it("a flip handed to a retry that couldn't be sent is owed to the next return", async () => {
           let local = false;
           bridge(async () => local);
@@ -1676,7 +1715,9 @@ describe("<scenario-browser-modal>", () => {
           expect(status(el)).toBe("failed");
           window.dispatchEvent(new Event("focus"));
           await settle(el);
-          expect(steam.refresh).toHaveBeenLastCalledWith("local");
+          // The store trip and the flip are both owed: one check covers both.
+          expect(steam.refresh).toHaveBeenLastCalledWith("return");
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
         });
 
         it("a probe answered after the page was hidden doesn't spend a check", async () => {
