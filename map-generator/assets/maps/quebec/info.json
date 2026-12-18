@@ -1,0 +1,626 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "Quebec",
+  "name": "Quebec",
+  "translation_key": "map.quebec",
+  "display_name": "Québec",
+  "categories": ["north_america"],
+  "location": {
+    "lat": 52,
+    "lon": -68
+  },
+  "author": "Chuuug",
+  "description": "Canada's largest province, with Newfoundland and Labrador, the Maritimes and the islands of the Gulf of St. Lawrence. Its name comes from an Algonquin word meaning \"where the river narrows\", the spot where Champlain founded Quebec City in 1608. Every ship sailing to Montreal and the Great Lakes must pass those narrows: control them and you control the trade.",
+  "themes": ["north_america"],
+  "special_team_count": 2,
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "x": 0,
+        "y": 1227,
+        "width": 859,
+        "height": 1325
+      },
+      {
+        "x": 1023,
+        "y": 736,
+        "width": 1369,
+        "height": 1816
+      }
+    ],
+    "3": [
+      {
+        "x": 0,
+        "y": 1636,
+        "width": 818,
+        "height": 916
+      },
+      {
+        "x": 82,
+        "y": 0,
+        "width": 981,
+        "height": 1227
+      },
+      {
+        "x": 1104,
+        "y": 1063,
+        "width": 1288,
+        "height": 1489
+      }
+    ]
+  },
+  "nations": [
+    {
+      "coordinates": [723, 2055],
+      "name": "Québec",
+      "flag": "Quebec"
+    },
+    {
+      "coordinates": [525, 2238],
+      "name": "Montréal"
+    },
+    {
+      "coordinates": [577, 2267],
+      "name": "Montérégie"
+    },
+    {
+      "coordinates": [419, 2100],
+      "name": "Laurentides"
+    },
+    {
+      "coordinates": [521, 2147],
+      "name": "Lanaudière"
+    },
+    {
+      "coordinates": [313, 2128],
+      "name": "Outaouais"
+    },
+    {
+      "coordinates": [595, 2055],
+      "name": "Mauricie"
+    },
+    {
+      "coordinates": [655, 2181],
+      "name": "Centre-du-Québec"
+    },
+    {
+      "coordinates": [686, 2267],
+      "name": "Estrie"
+    },
+    {
+      "coordinates": [790, 2148],
+      "name": "Chaudière-Appalaches"
+    },
+    {
+      "coordinates": [1000, 1926],
+      "name": "Bas-Saint-Laurent"
+    },
+    {
+      "coordinates": [1237, 1825],
+      "name": "Gaspésie"
+    },
+    {
+      "coordinates": [1451, 1735],
+      "name": "Anticosti"
+    },
+    {
+      "coordinates": [728, 1843],
+      "name": "Saguenay-Lac-Saint-Jean"
+    },
+    {
+      "coordinates": [154, 1843],
+      "name": "Abitibi-Témiscamingue"
+    },
+    {
+      "coordinates": [402, 1680],
+      "name": "Jamésie"
+    },
+    {
+      "coordinates": [1049, 1695],
+      "name": "Côte-Nord"
+    },
+    {
+      "coordinates": [1709, 1509],
+      "name": "Basse-Côte-Nord"
+    },
+    {
+      "coordinates": [311, 1333],
+      "name": "Eeyou Istchee"
+    },
+    {
+      "coordinates": [563, 1127],
+      "name": "Baie-James"
+    },
+    {
+      "coordinates": [964, 669],
+      "name": "Ungava"
+    },
+    {
+      "coordinates": [1138, 1302],
+      "name": "Labrador West"
+    },
+    {
+      "coordinates": [725, 520],
+      "name": "Nunavik",
+      "flag": "Nunavik"
+    },
+    {
+      "coordinates": [1310, 1468],
+      "name": "Innu"
+    },
+    {
+      "coordinates": [1055, 887],
+      "name": "Naskapi"
+    },
+    {
+      "coordinates": [1113, 1065],
+      "name": "Matimekush"
+    },
+    {
+      "coordinates": [394, 541],
+      "name": "Inukjuak"
+    },
+    {
+      "coordinates": [604, 148],
+      "name": "Salluit"
+    },
+    {
+      "coordinates": [1197, 690],
+      "name": "Kangiqsualujjuaq"
+    },
+    {
+      "coordinates": [402, 944],
+      "name": "Kuujjuarapik"
+    },
+    {
+      "coordinates": [256, 1158],
+      "name": "Chisasibi"
+    },
+    {
+      "coordinates": [677, 1520],
+      "name": "Mistissini"
+    },
+    {
+      "coordinates": [1298, 517],
+      "name": "Torngat"
+    },
+    {
+      "coordinates": [31, 1487],
+      "name": "Moose Cree"
+    },
+    {
+      "coordinates": [35, 1877],
+      "name": "Timiskaming"
+    },
+    {
+      "coordinates": [514, 1959],
+      "name": "Atikamekw"
+    },
+    {
+      "coordinates": [230, 1995],
+      "name": "Anishinaabe",
+      "flag": "Anishinaabe"
+    },
+    {
+      "coordinates": [703, 2003],
+      "name": "Wendat"
+    },
+    {
+      "coordinates": [1220, 2076],
+      "name": "Mi'kmaq",
+      "flag": "Mi'kmaq"
+    },
+    {
+      "coordinates": [1057, 2067],
+      "name": "Wolastoqiyik"
+    },
+    {
+      "coordinates": [947, 2145],
+      "name": "Wabanaki"
+    },
+    {
+      "coordinates": [408, 2319],
+      "name": "Haudenosaunee",
+      "flag": "Haudenosaunee"
+    },
+    {
+      "coordinates": [1459, 827],
+      "name": "Nunatsiavut",
+      "flag": "Nunatsiavut"
+    },
+    {
+      "coordinates": [1842, 1258],
+      "name": "NunatuKavut"
+    },
+    {
+      "coordinates": [2077, 1725],
+      "name": "Newfoundland",
+      "flag": "Newfoundland"
+    },
+    {
+      "coordinates": [2307, 1869],
+      "name": "Avalon"
+    },
+    {
+      "coordinates": [1922, 1712],
+      "name": "Western Newfoundland"
+    },
+    {
+      "coordinates": [1612, 1224],
+      "name": "Labrador",
+      "flag": "newfoundlandandlabrador"
+    },
+    {
+      "coordinates": [1153, 2201],
+      "name": "New Brunswick",
+      "flag": "newbrunswick"
+    },
+    {
+      "coordinates": [1286, 1970],
+      "name": "Acadie"
+    },
+    {
+      "coordinates": [1449, 2309],
+      "name": "Nova Scotia",
+      "flag": "novascotia"
+    },
+    {
+      "coordinates": [1698, 2144],
+      "name": "Cape Breton"
+    },
+    {
+      "coordinates": [1464, 2134],
+      "name": "Prince Edward Island",
+      "flag": "princeedwardisland"
+    },
+    {
+      "coordinates": [280, 2261],
+      "name": "Ontario",
+      "flag": "ontario"
+    },
+    {
+      "coordinates": [440, 2432],
+      "name": "New York",
+      "flag": "New_York"
+    },
+    {
+      "coordinates": [152, 2363],
+      "name": "Quinte"
+    },
+    {
+      "coordinates": [222, 2528],
+      "name": "Finger Lakes"
+    },
+    {
+      "coordinates": [602, 2404],
+      "name": "Vermont",
+      "flag": "Vermont"
+    },
+    {
+      "coordinates": [712, 2423],
+      "name": "New Hampshire",
+      "flag": "New_Hampshire"
+    },
+    {
+      "coordinates": [908, 2351],
+      "name": "Maine",
+      "flag": "Maine"
+    },
+    {
+      "coordinates": [979, 0],
+      "name": "Nunavut",
+      "flag": "Nunavut"
+    },
+    {
+      "coordinates": [2303, 0],
+      "name": "Kalaallit Nunaat",
+      "flag": "gl"
+    }
+  ],
+  "custom_tribes": [
+    {
+      "name": "Laval",
+      "coordinates": [516, 2233]
+    },
+    {
+      "name": "Longueuil",
+      "coordinates": [540, 2241]
+    },
+    {
+      "name": "Gatineau",
+      "coordinates": [338, 2230]
+    },
+    {
+      "name": "Sherbrooke",
+      "coordinates": [680, 2266]
+    },
+    {
+      "name": "Trois-Rivières",
+      "coordinates": [630, 2141]
+    },
+    {
+      "name": "Lévis",
+      "coordinates": [754, 2089]
+    },
+    {
+      "name": "Chicoutimi",
+      "coordinates": [771, 1882]
+    },
+    {
+      "name": "Terrebonne",
+      "coordinates": [527, 2213]
+    },
+    {
+      "name": "Saint-Jean-sur-Richelieu",
+      "coordinates": [557, 2272]
+    },
+    {
+      "name": "Repentigny",
+      "coordinates": [540, 2213]
+    },
+    {
+      "name": "Drummondville",
+      "coordinates": [631, 2203]
+    },
+    {
+      "name": "Saint-Jérôme",
+      "coordinates": [495, 2206]
+    },
+    {
+      "name": "Granby",
+      "coordinates": [607, 2262]
+    },
+    {
+      "name": "Saint-Hyacinthe",
+      "coordinates": [587, 2231]
+    },
+    {
+      "name": "Shawinigan",
+      "coordinates": [613, 2112]
+    },
+    {
+      "name": "Joliette",
+      "coordinates": [549, 2178]
+    },
+    {
+      "name": "Victoriaville",
+      "coordinates": [681, 2181]
+    },
+    {
+      "name": "Rimouski",
+      "coordinates": [989, 1881]
+    },
+    {
+      "name": "Rouyn-Noranda",
+      "coordinates": [91, 1842]
+    },
+    {
+      "name": "Val-d'Or",
+      "coordinates": [194, 1874]
+    },
+    {
+      "name": "Sept-Îles",
+      "coordinates": [1166, 1653]
+    },
+    {
+      "name": "Baie-Comeau",
+      "coordinates": [1020, 1782]
+    },
+    {
+      "name": "Alma",
+      "coordinates": [721, 1864]
+    },
+    {
+      "name": "Thetford Mines",
+      "coordinates": [740, 2180]
+    },
+    {
+      "name": "Matane",
+      "coordinates": [1072, 1829]
+    },
+    {
+      "name": "Gaspé",
+      "coordinates": [1332, 1823]
+    },
+    {
+      "name": "Chibougamau",
+      "coordinates": [505, 1674]
+    },
+    {
+      "name": "La Tuque",
+      "coordinates": [618, 2000]
+    },
+    {
+      "name": "Mont-Laurier",
+      "coordinates": [371, 2095]
+    },
+    {
+      "name": "Rivière-du-Loup",
+      "coordinates": [902, 1960]
+    },
+    {
+      "name": "Kuujjuaq",
+      "coordinates": [997, 642]
+    },
+    {
+      "name": "Radisson",
+      "coordinates": [301, 1152]
+    },
+    {
+      "name": "Fermont",
+      "coordinates": [1101, 1323]
+    },
+    {
+      "name": "Havre-Saint-Pierre",
+      "coordinates": [1394, 1636]
+    },
+    {
+      "name": "Sorel-Tracy",
+      "coordinates": [577, 2178]
+    },
+    {
+      "name": "Magog",
+      "coordinates": [658, 2282]
+    },
+    {
+      "name": "Matagami",
+      "coordinates": [234, 1666]
+    },
+    {
+      "name": "Puvirnituq",
+      "coordinates": [425, 358]
+    },
+    {
+      "name": "Wemindji",
+      "coordinates": [195, 1238]
+    },
+    {
+      "name": "Blanc-Sablon",
+      "coordinates": [1898, 1426]
+    },
+    {
+      "name": "Natashquan",
+      "coordinates": [1540, 1632]
+    },
+    {
+      "name": "St. John's",
+      "coordinates": [2355, 1844]
+    },
+    {
+      "name": "Corner Brook",
+      "coordinates": [1880, 1751]
+    },
+    {
+      "name": "Gander",
+      "coordinates": [2158, 1703]
+    },
+    {
+      "name": "Grand Falls-Windsor",
+      "coordinates": [2071, 1719]
+    },
+    {
+      "name": "Happy Valley-Goose Bay",
+      "coordinates": [1617, 1223]
+    },
+    {
+      "name": "Labrador City",
+      "coordinates": [1114, 1303]
+    },
+    {
+      "name": "Nain",
+      "coordinates": [1474, 821]
+    },
+    {
+      "name": "Cartwright",
+      "coordinates": [1860, 1138]
+    },
+    {
+      "name": "Moncton",
+      "coordinates": [1325, 2176]
+    },
+    {
+      "name": "Saint John",
+      "coordinates": [1215, 2286]
+    },
+    {
+      "name": "Fredericton",
+      "coordinates": [1157, 2201]
+    },
+    {
+      "name": "Edmundston",
+      "coordinates": [1006, 2018]
+    },
+    {
+      "name": "Bathurst",
+      "coordinates": [1239, 1983]
+    },
+    {
+      "name": "Miramichi",
+      "coordinates": [1254, 2057]
+    },
+    {
+      "name": "Halifax",
+      "coordinates": [1445, 2355]
+    },
+    {
+      "name": "Sydney",
+      "coordinates": [1734, 2135]
+    },
+    {
+      "name": "Truro",
+      "coordinates": [1466, 2262]
+    },
+    {
+      "name": "Yarmouth",
+      "coordinates": [1214, 2472]
+    },
+    {
+      "name": "Charlottetown",
+      "coordinates": [1470, 2147]
+    },
+    {
+      "name": "Summerside",
+      "coordinates": [1411, 2131]
+    },
+    {
+      "name": "Ottawa",
+      "coordinates": [338, 2238]
+    },
+    {
+      "name": "Cornwall",
+      "coordinates": [421, 2297]
+    },
+    {
+      "name": "Kingston",
+      "coordinates": [248, 2381]
+    },
+    {
+      "name": "Pembroke",
+      "coordinates": [217, 2172]
+    },
+    {
+      "name": "Burlington",
+      "coordinates": [555, 2378]
+    },
+    {
+      "name": "Plattsburgh",
+      "coordinates": [535, 2348]
+    },
+    {
+      "name": "Watertown",
+      "coordinates": [299, 2423]
+    },
+    {
+      "name": "Bangor",
+      "coordinates": [964, 2351]
+    },
+    {
+      "name": "Presque Isle",
+      "coordinates": [1034, 2109]
+    },
+    {
+      "name": "Montpelier",
+      "coordinates": [612, 2409]
+    },
+    {
+      "name": "Lake Placid",
+      "coordinates": [482, 2399]
+    },
+    {
+      "name": "Kimmirut",
+      "coordinates": [909, 27]
+    },
+    {
+      "name": "Sanikiluaq",
+      "coordinates": [233, 787]
+    },
+    {
+      "name": "Îles-de-la-Madeleine",
+      "coordinates": [1571, 1989]
+    },
+    {
+      "name": "Saint-Pierre-et-Miquelon",
+      "coordinates": [2056, 1976]
+    }
+  ]
+}
