@@ -477,7 +477,10 @@ export function joinLobby(
           // A runner whose start() threw still holds the worker and renderer.
           currentGameRunner = null;
           try {
-            runner?.stop();
+            all(
+              () => runner?.stop(),
+              transport.isLocal ? () => transport.leaveGame() : undefined,
+            )();
           } catch (stopError) {
             console.error(stopError);
           }
@@ -549,8 +552,10 @@ export function joinLobby(
       } else if (message.error === CloseReason.HostClosedLobby) {
         lobbyStopped = true;
         if (prestarted) tabAttention.release();
-        transport.leaveGame();
-        bus.dispose();
+        all(
+          () => transport.leaveGame(),
+          () => bus.dispose(),
+        )();
         void showInGameAlert(translateText(CloseReason.HostClosedLobby)).then(
           () => {
             document.dispatchEvent(
@@ -567,8 +572,10 @@ export function joinLobby(
         // loading window after "start", before ClientGameRunner.start() replaces onmessage.
         lobbyStopped = true;
         if (prestarted) tabAttention.release();
-        transport.leaveGame();
-        bus.dispose();
+        all(
+          () => transport.leaveGame(),
+          () => bus.dispose(),
+        )();
         void showInGameAlert(translateText(CloseReason.HostEndedMatch)).then(
           () => {
             if (prestarted || currentGameRunner !== null) {
@@ -1630,7 +1637,7 @@ export class ClientGameRunner {
       }
     };
     this.transport.updateCallback(onconnect, onmessage);
-    this.teardown = all(this.teardown, () => this.transport.leaveGame());
+    this.teardown = all(() => this.transport.leaveGame(), this.teardown);
     console.log("sending join game");
     // Rejoin game from the start so we don't miss any turns.
     void this.transport.rejoinGame(0);
