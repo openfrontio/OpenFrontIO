@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Duos,
   GameMode,
   GameType,
@@ -68,6 +69,9 @@ export function presenceMapKey(
 
 export function getMapName(mapName: string | undefined): string | null {
   if (!mapName) return null;
+  if (mapName === CustomGameMap) {
+    return translateText("custom_maps.lobby_label");
+  }
   const translationKey =
     maps.find((m) => m.type === mapName)?.translationKey ??
     `map.${normaliseMapKey(mapName)}`;
