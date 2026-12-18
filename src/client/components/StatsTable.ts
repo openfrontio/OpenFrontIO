@@ -499,6 +499,10 @@ export abstract class StatsTable extends LitElement {
     document.removeEventListener("pointermove", this.onDocPointerMove);
     window.removeEventListener("blur", this.onWindowBlur);
     this.tip = null;
+    this.sizes?.disconnect();
+    this.sizes = null;
+    this.sizedScroller = null;
+    this.sizedRow = null;
     super.disconnectedCallback();
   }
 
@@ -524,14 +528,6 @@ export abstract class StatsTable extends LitElement {
       this.scrollOffsetPx = 0;
       this.updateStats();
     }
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this.sizes?.disconnect();
-    this.sizes = null;
-    this.sizedScroller = null;
-    this.sizedRow = null;
   }
 
   updated() {
