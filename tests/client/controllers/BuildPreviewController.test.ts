@@ -17,7 +17,10 @@ import {
   TouchGhostPlacementSelectEvent,
   ToggleStructureEvent,
 } from "../../../src/client/InputHandler";
-import { BuildUnitIntentEvent } from "../../../src/client/Transport";
+import {
+  BuildUnitIntentEvent,
+  SendUpgradeStructureIntentEvent,
+} from "../../../src/client/Transport";
 
 describe("BuildPreviewController ghost preservation (locked nuke / Enter confirm)", () => {
   describe("shouldPreserveGhostAfterBuild", () => {
@@ -297,6 +300,26 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
     expect(preview.cost).toBe(2);
     expect(preview.multiplier).toBe(1);
   });
+
+  test.each([1, 5, 50])(
+    "keeps the build selection only after a bulk upgrade (x%s)",
+    (amount) => {
+      const { controller, emitted } = makeController(3, 4);
+      const c = controller as any;
+      c.uiState.upgradeMultiplier = amount;
+      Object.assign(c.ghostUnit.buildableUnit, {
+        canBuild: false,
+        canUpgrade: 7,
+      });
+      c.requestConfirmStructure(new MouseUpEvent(0, 0));
+      const upgrade = emitted.find(
+        (e) => e instanceof SendUpgradeStructureIntentEvent,
+      ) as SendUpgradeStructureIntentEvent | undefined;
+      expect(upgrade).toMatchObject({ unitId: 7, amount });
+      expect(c.uiState.ghostStructure).toBe(amount > 1 ? UnitType.City : null);
+      expect(c.uiState.upgradeMultiplier).toBe(amount);
+    },
+  );
 
   test("a pending confirmation on an invalid held tile keeps the tool", async () => {
     const { controller, emitted } = makeController(3, 4);

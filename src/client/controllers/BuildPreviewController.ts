@@ -1440,14 +1440,13 @@ export class BuildPreviewController implements Controller {
     const unit = this.effectiveBuildableUnit(preventStacking, validatedUnit);
     if (!unit || (unit.canBuild === false && unit.canUpgrade === false)) return;
     if (unit.canUpgrade !== false) {
+      const amount = this.uiState.upgradeMultiplier || 1;
       this.eventBus.emit(
-        new SendUpgradeStructureIntentEvent(
-          unit.canUpgrade,
-          unit.type,
-          this.uiState.upgradeMultiplier || 1,
-        ),
+        new SendUpgradeStructureIntentEvent(unit.canUpgrade, unit.type, amount),
       );
-      this.removeGhostStructure();
+      // Keep the ghost (and its multiplier) after a bulk upgrade so the
+      // player can keep upgrading without cycling the hotkey again.
+      if (endsPlacement || amount === 1) this.removeGhostStructure();
     } else if (unit.canBuild !== false) {
       const unitType = unit.type;
       const resolvedAllowBetrayal =
