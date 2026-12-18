@@ -43,7 +43,7 @@ describe("refreshSteamEntitlements", () => {
     vi.mocked(fetch).mockResolvedValue(
       res(200, { answered: true, gained: true, scenarioEditor: true }),
     );
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: true,
       answered: true,
       gained: true,
@@ -54,16 +54,32 @@ describe("refreshSteamEntitlements", () => {
     expect(init?.method).toBe("POST");
   });
 
+  it.each(["button", "return", "local"] as const)(
+    "sends the %s trigger as a JSON body",
+    async (trigger) => {
+      vi.mocked(fetch).mockResolvedValue(
+        res(200, { answered: true, gained: false, scenarioEditor: false }),
+      );
+      await refreshSteamEntitlements(trigger);
+      const init = vi.mocked(fetch).mock.calls[0][1]!;
+      expect(JSON.parse(init.body as string)).toEqual({ trigger });
+      expect(init.headers).toMatchObject({
+        "Content-Type": "application/json",
+        Authorization: "Bearer t",
+      });
+    },
+  );
+
   it("maps 400 steam_not_linked, and any other 400 to failed", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       res(400, { reason: "steam_not_linked" }),
     );
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "steam_not_linked",
     });
     vi.mocked(fetch).mockResolvedValueOnce(res(400, { reason: "other" }));
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "failed",
     });
@@ -71,7 +87,7 @@ describe("refreshSteamEntitlements", () => {
 
   it("logs out on 401", async () => {
     vi.mocked(fetch).mockResolvedValue(res(401));
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "unauthorized",
     });
@@ -81,7 +97,7 @@ describe("refreshSteamEntitlements", () => {
   it("doesn't log out a session that replaced the request's", async () => {
     auth.isSessionActive.mockReturnValue(false);
     vi.mocked(fetch).mockResolvedValue(res(401));
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "unauthorized",
     });
@@ -91,7 +107,7 @@ describe("refreshSteamEntitlements", () => {
 
   it("makes no request, and logs nothing out, with no session to ask for", async () => {
     auth.header = "";
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "failed",
     });
@@ -102,7 +118,7 @@ describe("refreshSteamEntitlements", () => {
   it("doesn't log out on a 401 for a token whose account can't be read", async () => {
     auth.sessionSubOf.mockReturnValue(null);
     vi.mocked(fetch).mockResolvedValue(res(401));
-    await refreshSteamEntitlements();
+    await refreshSteamEntitlements("button");
     expect(auth.logOut).not.toHaveBeenCalled();
   });
 
@@ -110,7 +126,7 @@ describe("refreshSteamEntitlements", () => {
     vi.mocked(fetch).mockRejectedValue(
       new DOMException("timed out", "TimeoutError"),
     );
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "failed",
     });
@@ -120,17 +136,17 @@ describe("refreshSteamEntitlements", () => {
 
   it("fails on a bad body, a server error and a network error", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(res(200, { answered: "yes" }));
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "failed",
     });
     vi.mocked(fetch).mockResolvedValueOnce(res(500));
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "failed",
     });
     vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
-    expect(await refreshSteamEntitlements()).toEqual({
+    expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
       code: "failed",
     });
@@ -139,7 +155,7 @@ describe("refreshSteamEntitlements", () => {
   describe("429 Retry-After", () => {
     const seconds = async (header?: string) => {
       vi.mocked(fetch).mockResolvedValueOnce(limited(header));
-      const result = await refreshSteamEntitlements();
+      const result = await refreshSteamEntitlements("button");
       expect(result).toMatchObject({ ok: false, code: "rate_limited" });
       return (result as { retryAfterSeconds: number }).retryAfterSeconds;
     };

@@ -2350,6 +2350,13 @@ export async function finalizeSteamOrder(
   }
 }
 
+/**
+ * What started a check, for the server's metrics: the manual button, the
+ * return from the store, or the Steam app's local ownership flip. A retry
+ * keeps the trigger of the check that started it.
+ */
+export type SteamRefreshTrigger = "button" | "return" | "local";
+
 export type SteamRefreshResult =
   // `answered`: Steam replied. `gained`: something new was granted.
   // `scenarioEditor`: the account now holds the Scenario Editor DLC.
@@ -2380,7 +2387,9 @@ const SteamRefreshResponseSchema = z.object({
 // POST /users/@me/steam/refresh — asks the server to re-read the account's
 // Steam entitlements now. Otherwise ownership is only re-read at login, at
 // most once an hour per account (so up to ~75 minutes after a purchase).
-export async function refreshSteamEntitlements(): Promise<SteamRefreshResult> {
+export async function refreshSteamEntitlements(
+  trigger: SteamRefreshTrigger,
+): Promise<SteamRefreshResult> {
   try {
     const auth = await getAuthHeader();
     // No usable session (signed out, or a refresh that failed for now): there
@@ -2392,7 +2401,8 @@ export async function refreshSteamEntitlements(): Promise<SteamRefreshResult> {
     const sub = sessionSubOf(auth.slice("Bearer ".length));
     const response = await fetch(`${getApiBase()}/users/@me/steam/refresh`, {
       method: "POST",
-      headers: { Authorization: auth },
+      headers: { Authorization: auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ trigger }),
       // Covers the body read too, so a stalled server fails the call (a
       // retryable "failed") instead of leaving the check pending for good.
       signal: AbortSignal.timeout(10_000),

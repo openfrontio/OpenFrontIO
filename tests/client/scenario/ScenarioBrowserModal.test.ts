@@ -757,27 +757,25 @@ describe("<scenario-browser-modal>", () => {
         expect(status(el)).toBeUndefined();
       });
 
-      it("a late profile failure doesn't override a newer check's cooldown", async () => {
-        steam.refresh.mockResolvedValueOnce(answer({ scenarioEditor: true }));
-        steam.refresh.mockResolvedValueOnce({
-          ok: false,
-          code: "rate_limited",
-          retryAfterSeconds: 90,
-        });
-        let failRead!: (v: false) => void;
-        steam.broadcast.mockReturnValueOnce(
-          new Promise<false>((r) => (failRead = r)),
-        );
+      it("keeps the button off until the profile re-read finishes", async () => {
+        steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+        let finish!: (v: unknown) => void;
+        steam.broadcast.mockReturnValue(new Promise((r) => (finish = r)));
         const el = await offer();
         await click(el, "[data-dlc-bought]");
-        await click(el, "[data-dlc-bought]");
-        expect(status(el)).toBe("rate_limited");
-        failRead(false);
+        const button = () =>
+          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!;
+        expect(button().disabled).toBe(true);
+        expect(button().textContent).toContain("scenario_browser.dlc_checking");
+        // A second click while the profile is read spends no check.
+        button().click();
         await settle(el);
-        expect(status(el)).toBe("rate_limited");
-        expect(
-          el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
-        ).toBe(true);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
+
+        finish(false);
+        await settle(el);
+        expect(status(el)).toBe("failed");
+        expect(button().disabled).toBe(false);
       });
 
       it("says Deluxe isn't visible when the refreshed profile still lacks it", async () => {
@@ -1016,6 +1014,193 @@ describe("<scenario-browser-modal>", () => {
         ).toBe(false);
       });
 
+      describe("retrying an automatic check", () => {
+        const timers: { id: number; fn: () => void; ms: number }[] = [];
+        const cleared: number[] = [];
+        beforeEach(() => {
+          timers.length = 0;
+          cleared.length = 0;
+          const realSetTimeout = globalThis.setTimeout;
+          const realClearTimeout = globalThis.clearTimeout;
+          let next = 1000;
+          vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+            fn: () => void,
+            ms?: number,
+          ) => {
+            if (ms === 10_000 || ms === 30_000) {
+              const id = ++next;
+              timers.push({ id, fn, ms });
+              return id as never;
+            }
+            return realSetTimeout(fn, ms);
+          }) as typeof setTimeout);
+          vi.spyOn(globalThis, "clearTimeout").mockImplementation(((
+            id?: number,
+          ) => {
+            cleared.push(id as number);
+            return realClearTimeout(id);
+          }) as typeof clearTimeout);
+        });
+        const retryTimers = () => timers.filter((t) => t.ms <= 30_000);
+        const storeTrip = async (el: ScenarioBrowserModal) => {
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          await returnToPage(el);
+        };
+        const fire = async (el: ScenarioBrowserModal, i: number) => {
+          timers[i].fn();
+          await settle(el);
+        };
+
+        it("looks again after +10s, then +30s, then stops: three checks in all", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          expect(retryTimers().map((t) => t.ms)).toEqual([10_000]);
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          expect(retryTimers().map((t) => t.ms)).toEqual([10_000, 30_000]);
+          await fire(el, 1);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          expect(retryTimers()).toHaveLength(2);
+          expect(status(el)).toBe("not_yet");
+          // Every one carried the trigger of the check that started them.
+          expect(steam.refresh.mock.calls).toEqual([
+            ["return"],
+            ["return"],
+            ["return"],
+          ]);
+        });
+
+        it("stops once a retry unlocks", async () => {
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          steam.refresh.mockResolvedValueOnce(answer({ scenarioEditor: true }));
+          steam.broadcast.mockResolvedValue(entitled.response);
+          const el = await offer();
+          await storeTrip(el);
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          expect(steam.broadcast).toHaveBeenCalledTimes(1);
+          expect(retryTimers()).toHaveLength(1);
+        });
+
+        it.each([
+          ["a 429", { ok: false, code: "rate_limited", retryAfterSeconds: 90 }],
+          ["Steam not answering", answer({ answered: false })],
+          ["a failure", { ok: false, code: "failed" }],
+          ["an unlinked account", { ok: false, code: "steam_not_linked" }],
+        ])("doesn't retry after %s", async (_name, result) => {
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          steam.refresh.mockResolvedValueOnce(result);
+          const el = await offer();
+          await storeTrip(el);
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          // The retry timer at hand is the only one ever set.
+          expect(retryTimers()).toHaveLength(1);
+        });
+
+        it("a 429 on a retry leaves the manual button showing the cooldown", async () => {
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          steam.refresh.mockResolvedValueOnce({
+            ok: false,
+            code: "rate_limited",
+            retryAfterSeconds: 90,
+          });
+          const el = await offer();
+          await storeTrip(el);
+          await fire(el, 0);
+          expect(status(el)).toBe("rate_limited");
+          expect(
+            el.querySelector<HTMLButtonElement>("[data-dlc-bought]")!.disabled,
+          ).toBe(true);
+        });
+
+        it("never retries a manual check, and labels it", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await click(el, "[data-dlc-bought]");
+          expect(status(el)).toBe("not_yet");
+          expect(steam.refresh).toHaveBeenCalledWith("button");
+          expect(retryTimers()).toHaveLength(0);
+        });
+
+        it("a manual click replaces a waiting retry", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const waiting = timers[0].id;
+          await click(el, "[data-dlc-bought]");
+          expect(cleared).toContain(waiting);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          expect(retryTimers()).toHaveLength(1);
+        });
+
+        it("is cancelled when the modal closes", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const waiting = timers[0];
+          el.close();
+          await settle(el);
+          expect(cleared).toContain(waiting.id);
+          // Even a timer that slipped through does nothing.
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("is cancelled when the modal is removed", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const waiting = timers[0];
+          el.remove();
+          expect(cleared).toContain(waiting.id);
+          waiting.fn();
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("is cancelled when the account changes", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const waiting = timers[0];
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", {
+              detail: {
+                player: {
+                  publicId: "other",
+                  scenarioEditor: false,
+                  flares: [],
+                },
+              },
+            }),
+          );
+          await settle(el);
+          expect(cleared).toContain(waiting.id);
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("never overlaps a check in flight", async () => {
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          let finish!: (v: unknown) => void;
+          steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
+          await click(el, "[data-dlc-bought]");
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          // The first retry timer fires late, into the manual check.
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          finish(answer({}));
+          await settle(el);
+        });
+      });
+
       describe("local Steam check", () => {
         const owned = vi.fn();
         const bridge = (impl: () => Promise<boolean> = async () => false) => {
@@ -1049,6 +1234,13 @@ describe("<scenario-browser-modal>", () => {
           await tick(el2, 2);
           expect(owned).toHaveBeenCalledTimes(3);
           expect(steam.refresh).not.toHaveBeenCalled();
+        });
+
+        it("labels the check as local", async () => {
+          bridge(async () => true);
+          steam.refresh.mockResolvedValue(answer({}));
+          await offer();
+          expect(steam.refresh).toHaveBeenCalledWith("local");
         });
 
         it("refreshes once when the local answer flips true, then stops asking", async () => {

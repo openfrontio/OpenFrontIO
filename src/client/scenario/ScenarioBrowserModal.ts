@@ -1,7 +1,7 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { refreshSteamEntitlements } from "../Api";
+import { refreshSteamEntitlements, type SteamRefreshTrigger } from "../Api";
 import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
@@ -64,6 +64,14 @@ import { mirrorVoteToWorkshop } from "./WorkshopVote";
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
 export const SCENARIO_DLC_APP_ID = 5037540;
 export const SCENARIO_DLC_URL = `https://store.steampowered.com/app/${SCENARIO_DLC_APP_ID}/`;
+
+/**
+ * How long after an automatic check that answered "not yet" each retry waits
+ * (the first, then the second). Steam's web answer can trail a purchase by
+ * seconds. With the first check these are the server's whole budget (3 checks
+ * per 2 minutes), so a manual click spends from what is left.
+ */
+export const DLC_RETRY_DELAYS_MS = [10_000, 30_000];
 
 /** How often the Steam app is asked whether the DLC is owned locally. */
 export const LOCAL_DLC_POLL_MS = 5000;
@@ -169,6 +177,8 @@ export class ScenarioBrowserModal extends BaseModal {
   private wentToStore = false;
   private dlcCooldownUntil = 0;
   private dlcCooldownTimer: ReturnType<typeof setTimeout> | null = null;
+  // The pending retry of an automatic check that found nothing yet.
+  private dlcRetryTimer: ReturnType<typeof setTimeout> | null = null;
   // Bumped when the account changes, so a check still in flight for the old
   // one is dropped.
   private dlcGeneration = 0;
@@ -222,6 +232,7 @@ export class ScenarioBrowserModal extends BaseModal {
     document.removeEventListener("visibilitychange", this.onReturn);
     window.removeEventListener("focus", this.onReturn);
     this.clearDlcCooldownTimer();
+    this.clearDlcRetryTimer();
     this.stopLocalPoll();
     this.clearSearchTimer();
   }
@@ -291,7 +302,7 @@ export class ScenarioBrowserModal extends BaseModal {
     this.localSettled = true;
     this.wentToStore = false;
     this.stopLocalPoll();
-    void this.checkDlc();
+    void this.checkDlc("local");
   }
 
   // Back from the store (or any other tab): check the purchase if that's
@@ -304,8 +315,35 @@ export class ScenarioBrowserModal extends BaseModal {
     if (Date.now() < this.dlcCooldownUntil) return;
     if (this.userMe === false || canUseScenarioEditor(this.userMe)) return;
     this.wentToStore = false;
-    void this.checkDlc();
+    void this.checkDlc("return");
   };
+
+  private clearDlcRetryTimer(): void {
+    if (this.dlcRetryTimer !== null) clearTimeout(this.dlcRetryTimer);
+    this.dlcRetryTimer = null;
+  }
+
+  // Another look after an automatic check that was answered with no unlock.
+  // `attempt` indexes the delay to wait; past the last there is no retry.
+  private scheduleDlcRetry(
+    trigger: SteamRefreshTrigger,
+    attempt: number,
+  ): void {
+    const delay = DLC_RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) return;
+    const generation = this.dlcGeneration;
+    this.clearDlcRetryTimer();
+    this.dlcRetryTimer = setTimeout(() => {
+      this.dlcRetryTimer = null;
+      // Account changed, modal left or closed, or the offer gone: drop it.
+      if (generation !== this.dlcGeneration) return;
+      if (!this.isConnected || !this.offerShown()) return;
+      // Never over a check in flight, nor inside a server-requested wait.
+      if (this.dlcCheck === "checking") return;
+      if (Date.now() < this.dlcCooldownUntil) return;
+      void this.checkDlc(trigger, attempt + 1);
+    }, delay);
+  }
 
   private clearDlcCooldownTimer(): void {
     if (this.dlcCooldownTimer !== null) clearTimeout(this.dlcCooldownTimer);
@@ -339,17 +377,25 @@ export class ScenarioBrowserModal extends BaseModal {
     this.localSettled = false;
     this.dlcCooldownUntil = 0;
     this.clearDlcCooldownTimer();
+    this.clearDlcRetryTimer();
     this.dlcCheck = "idle";
   }
 
-  private async checkDlc(): Promise<void> {
+  // `attempt` is how many retries of an automatic check have run (0 for the
+  // check itself); the manual button never retries.
+  private async checkDlc(
+    trigger: SteamRefreshTrigger,
+    attempt = 0,
+  ): Promise<void> {
     if (!isSteamShell()) return;
     if (this.dlcCheck === "checking" || this.userMe === false) return;
     // A server-requested wait holds for every trigger, the manual one too.
     if (Date.now() < this.dlcCooldownUntil) return;
     const generation = this.dlcGeneration;
+    // Any check in hand replaces a retry that was waiting.
+    this.clearDlcRetryTimer();
     this.dlcCheck = "checking";
-    const result = await refreshSteamEntitlements();
+    const result = await refreshSteamEntitlements(trigger);
     if (generation !== this.dlcGeneration) return;
     if (!result.ok) {
       if (result.code === "rate_limited") {
@@ -364,7 +410,6 @@ export class ScenarioBrowserModal extends BaseModal {
     if (result.scenarioEditor) {
       this.localSettled = true;
       this.wentToStore = false;
-      this.dlcCheck = "idle";
       // /users/@me carries both the entitlement and the flares the DLC's
       // cosmetics were just granted as: one re-read, broadcast to everyone.
       // A failed read leaves the offer up: say so, and the button retries.
@@ -372,8 +417,9 @@ export class ScenarioBrowserModal extends BaseModal {
       const fresh = await broadcastFreshUserMe();
       // The account changed while the profile was read: not this one's.
       if (generation !== this.dlcGeneration) return;
-      // Another check (or its cooldown) took the status over meanwhile.
-      if (this.dlcCheck !== "idle") return;
+      // Still "checking" until here, so the button stayed off (a second click
+      // would spend another of the server's few checks).
+      this.dlcCheck = "idle";
       // Read again: it may have changed across the awaits above.
       const current = this.userMe as UserMeResponse | false;
       if (fresh === false) {
@@ -410,6 +456,11 @@ export class ScenarioBrowserModal extends BaseModal {
       return;
     }
     this.dlcCheck = result.answered ? "not_yet" : "unreachable";
+    // Answered, but Steam's web side may still trail the purchase by seconds:
+    // an automatic check looks again, twice at most. Not a manual click.
+    if (result.answered && trigger !== "button") {
+      this.scheduleDlcRetry(trigger, attempt);
+    }
   }
 
   private onUserMe = (e: Event) => {
@@ -463,6 +514,7 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.clearDlcRetryTimer();
     this.clearSearchTimer();
     this.closeDetail();
   }
@@ -1128,7 +1180,7 @@ export class ScenarioBrowserModal extends BaseModal {
             ?disabled=${
               this.dlcCheck === "checking" || this.dlcCheck === "rate_limited"
             }
-            @click=${() => void this.checkDlc()}
+            @click=${() => void this.checkDlc("button")}
           >
             ${translateText(
               this.dlcCheck === "checking"
