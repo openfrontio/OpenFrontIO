@@ -238,6 +238,26 @@ describe("InlineCheckoutSession secret caching", () => {
       stage: "checkout",
     });
   });
+
+  it("carries refreshAccount through a minting error", async () => {
+    const { session } = makeSession();
+    mintMock.mockResolvedValueOnce({
+      kind: "error",
+      error: {
+        outcome: "error",
+        message: "store.starter_pack_used",
+        refetchCatalog: false,
+        refreshAccount: true,
+      },
+    });
+    expect(await session.confirm()).toEqual({
+      kind: "error",
+      message: "store.starter_pack_used",
+      refetchCatalog: false,
+      refreshAccount: true,
+      stage: "checkout",
+    });
+  });
 });
 
 describe("InlineCheckoutSession checkout analytics", () => {

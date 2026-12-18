@@ -118,6 +118,7 @@ export type InlineConfirmResult =
   // `message` is ready to display. `refetchCatalog` mirrors PurchaseError's:
   // the server rejected the listing as stale, so the caller must invalidate
   // the cached catalog or every retry re-sends the same dead listing.
+  // `refreshAccount` mirrors PurchaseError's too.
   //
   // `stage` says whether stripe.confirmPayment ran. It matters to the wallet
   // button only: the native wallet sheet dismisses itself once confirmPayment
@@ -133,6 +134,7 @@ export type InlineConfirmResult =
       kind: "error";
       message: string;
       refetchCatalog?: boolean;
+      refreshAccount?: boolean;
       useFallback?: boolean;
       stage: "checkout" | "payment";
     };
@@ -304,6 +306,7 @@ export class InlineCheckoutSession {
           kind: "error",
           message: minted.error.message,
           refetchCatalog: minted.error.refetchCatalog,
+          refreshAccount: minted.error.refreshAccount,
           stage: "checkout",
         };
       }

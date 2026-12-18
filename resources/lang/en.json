@@ -1125,6 +1125,9 @@
     "tab": "Custom",
     "workshop_empty": "No subscribed Workshop maps to show."
   },
+  "deluxe_early_access": {
+    "open_to_owners": "{features} {count, plural, one {is} other {are}} in early access and currently open to Deluxe owners."
+  },
   "desktop_gate": {
     "back_to_game": "Back to Game",
     "browser_fallback": "Couldn't open your browser automatically — use the link above.",
@@ -1274,6 +1277,8 @@
       "hydro": "Hydrogen",
       "mirvWarhead": "MIRV"
     },
+    "openfront_blue_structure": "OpenFront Blue Structures",
+    "openfront_blue_trail": "OpenFront Blue Boat Trail",
     "type": {
       "nukeExplosion": "Nuke Explosion",
       "nukeTrail": "Nuke Trail",
@@ -1962,6 +1967,8 @@
     "leave_empty": "Leave empty",
     "move_down": "Move {name} down",
     "move_up": "Move {name} up",
+    "no_card_body": "Other players won't see a card. Pick a background to show yours again.",
+    "no_card_title": "No card equipped",
     "none_all": "Nothing to pick here yet.",
     "none_notOwned": "You own everything here.",
     "none_owned": "You don't own any of these yet.",
@@ -2736,6 +2743,9 @@
     "tps_avg_60s": "Avg:"
   },
   "player_card": {
+    "items": {
+      "openfront_blue": "OpenFront Blue"
+    },
     "members_alive": "Alive",
     "territory": "Territory",
     "the_card": "Player card",
@@ -2744,6 +2754,7 @@
     "tracker_ffa_peak_rating": "FFA peak",
     "tracker_games_played": "Games",
     "tracker_nukes_launched": "Nukes",
+    "tracker_peak_elo_1v1": "1v1 peak",
     "tracker_win_rate": "Win %",
     "tracker_wins": "Wins",
     "winner": "Winner"
@@ -3289,13 +3300,22 @@
     "unshare": "Unshare"
   },
   "scenario_browser": {
+    "alpha": "Alpha",
     "badge_map": "Map",
     "badge_scenario": "Scenario",
     "by_author": "by {author}",
-    "dlc_needed": "Playing community scenarios and maps needs the Scenario Editor DLC. Joining a friend's lobby is free.",
+    "dlc_bought": "I've bought Deluxe",
+    "dlc_checking": "Checking…",
+    "dlc_failed": "Couldn't check your purchase. Please try again.",
+    "dlc_not_yet": "We can't see Deluxe on your Steam account yet. If you just bought it, try again in a minute.",
+    "dlc_rate_limited": "Too many checks. Please wait a moment, then try again.",
+    "dlc_rate_limited_daily": "You've checked a lot today. Please try again later.",
+    "dlc_unreachable": "Couldn't reach Steam. Please try again shortly.",
     "empty": "Nothing matches. Try another search or filter.",
-    "get_dlc": "Get the DLC",
+    "feature_community_content": "Community scenarios and maps",
+    "get_dlc": "View on Steam",
     "host": "Host",
+    "lobby_free": "Joining a friend's lobby is free.",
     "nation_count": "{count, plural, one {# nation} other {# nations}}",
     "nations_any": "Any nations",
     "nations_few": "Up to 10 nations",
@@ -3863,6 +3883,14 @@
     "season_tab": "Season",
     "season_updating": "Updating the store…",
     "see_all": "See all",
+    "starter_pack": "Starter pack",
+    "starter_pack_compared": "compared with buying each item separately",
+    "starter_pack_item_owned": "You already own something in this pack. Nothing was charged.",
+    "starter_pack_once": "One per player.",
+    "starter_pack_percent_off": "{percent}% off",
+    "starter_pack_plutonium": "{amount} Plutonium",
+    "starter_pack_purchase_success": "Starter pack purchased!",
+    "starter_pack_used": "You can only get the starter pack once. Nothing was charged.",
     "steam_browser_approval": "Steam has opened the purchase in your browser. Approve it there, then come back here. It will show up once Steam confirms it.",
     "steam_licence_required": "This subscription is only for players who own OpenFront on Steam.",
     "steam_overlay_cancelled": "Purchase cancelled. You haven't been charged.",
@@ -3944,8 +3972,12 @@
     "yellow": "Yellow"
   },
   "territory_patterns": {
+    "color_palette": {
+      "openfront_blue": "OpenFront Blue"
+    },
     "pattern": {
-      "default": "Default"
+      "default": "Default",
+      "openfront_blue": "OpenFront Blue"
     },
     "select_skin": "Skin"
   },

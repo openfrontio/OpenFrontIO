@@ -7,6 +7,9 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../../src/client/scenario/ScenariosApi", () => api);
 
+const workshop = vi.hoisted(() => ({ mirrorVoteToWorkshop: vi.fn() }));
+vi.mock("../../../src/client/scenario/WorkshopVote", () => workshop);
+
 vi.mock("../../../src/client/Utils", () => ({
   translateText: (k: string) => k,
 }));
@@ -129,6 +132,11 @@ describe("the scenario vote panel", () => {
     thumb(el, "up").click();
     await vi.waitFor(() => expect(pressed(el)).toEqual([]));
     expect(api.voteOnScenario).toHaveBeenLastCalledWith("Scen1234", null);
+    // Each stored vote goes to the Steam Workshop too.
+    expect(workshop.mirrorVoteToWorkshop.mock.calls).toEqual([
+      ["Scen1234", "up"],
+      ["Scen1234", null],
+    ]);
   });
 
   it("holds the thumbs while a vote is sent", async () => {
@@ -194,5 +202,6 @@ describe("the scenario vote panel", () => {
       el.querySelector("[data-vote-result]")!.getAttribute("data-vote-result"),
     ).toBe("failed");
     expect(pressed(el)).toEqual(["up"]);
+    expect(workshop.mirrorVoteToWorkshop).not.toHaveBeenCalled();
   });
 });
