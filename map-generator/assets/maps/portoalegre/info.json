@@ -1,0 +1,416 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "PortoAlegre",
+  "name": "Porto Alegre",
+  "translation_key": "map.portoalegre",
+  "categories": ["south_america"],
+  "location": {
+    "lat": -30.03,
+    "lon": -51.23
+  },
+  "author": "nelsondarosa",
+  "description": "Capital of Rio Grande do Sul, Porto Alegre sits where the Jacuí, Caí, Sinos, and Gravataí rivers meet in the Jacuí Delta before flowing into Lake Guaíba. Fight across historic neighborhoods, delta islands, neighboring metropolitan cities, and the granite hills from Morro Santana to Morro São Pedro.",
+  "nations": [
+    {
+      "coordinates": [549, 604],
+      "name": "Centro Histórico",
+      "flag": "br"
+    },
+    {
+      "coordinates": [637, 570],
+      "name": "Moinhos de Vento",
+      "flag": "br"
+    },
+    {
+      "coordinates": [572, 699],
+      "name": "Menino Deus",
+      "flag": "br"
+    },
+    {
+      "coordinates": [717, 632],
+      "name": "Petrópolis",
+      "flag": "br"
+    },
+    {
+      "coordinates": [685, 705],
+      "name": "Partenon",
+      "flag": "br"
+    },
+    {
+      "coordinates": [625, 810],
+      "name": "Teresópolis",
+      "flag": "br"
+    },
+    {
+      "coordinates": [703, 387],
+      "name": "Humaitá",
+      "flag": "br"
+    },
+    {
+      "coordinates": [654, 445],
+      "name": "Navegantes",
+      "flag": "br"
+    },
+    {
+      "coordinates": [773, 532],
+      "name": "Passo da Areia",
+      "flag": "br"
+    },
+    {
+      "coordinates": [923, 465],
+      "name": "Sarandi",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1024, 526],
+      "name": "Rubem Berta",
+      "flag": "br"
+    },
+    {
+      "coordinates": [961, 617],
+      "name": "Mário Quintana",
+      "flag": "br"
+    },
+    {
+      "coordinates": [837, 755],
+      "name": "Agronomia",
+      "flag": "br"
+    },
+    {
+      "coordinates": [997, 957],
+      "name": "Lomba do Pinheiro",
+      "flag": "br"
+    },
+    {
+      "coordinates": [516, 837],
+      "name": "Cristal",
+      "flag": "br"
+    },
+    {
+      "coordinates": [455, 923],
+      "name": "Tristeza",
+      "flag": "br"
+    },
+    {
+      "coordinates": [570, 1041],
+      "name": "Ipanema",
+      "flag": "br"
+    },
+    {
+      "coordinates": [730, 944],
+      "name": "Belém Velho",
+      "flag": "br"
+    },
+    {
+      "coordinates": [858, 1094],
+      "name": "Restinga",
+      "flag": "br"
+    },
+    {
+      "coordinates": [585, 1235],
+      "name": "Ponta Grossa",
+      "flag": "br"
+    },
+    {
+      "coordinates": [729, 1335],
+      "name": "Belém Novo",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1068, 1449],
+      "name": "Lami",
+      "flag": "br"
+    },
+    {
+      "coordinates": [437, 592],
+      "name": "Ilha da Pintada",
+      "flag": "br"
+    },
+    {
+      "coordinates": [434, 400],
+      "name": "Ilha das Flores",
+      "flag": "br"
+    },
+    {
+      "coordinates": [536, 316],
+      "name": "Ilha Grande dos Marinheiros",
+      "flag": "br"
+    },
+    {
+      "coordinates": [728, 150],
+      "name": "Canoas",
+      "flag": "br"
+    },
+    {
+      "coordinates": [874, 43],
+      "name": "Guajuviras",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1047, 263],
+      "name": "Cachoeirinha",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1370, 242],
+      "name": "Gravataí",
+      "flag": "br"
+    },
+    {
+      "coordinates": [349, 163],
+      "name": "Morretes",
+      "flag": "br"
+    },
+    {
+      "coordinates": [140, 150],
+      "name": "Triunfo",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1092, 463],
+      "name": "Alvorada",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1261, 475],
+      "name": "Estância Grande",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1273, 806],
+      "name": "Viamão",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1220, 1118],
+      "name": "Espigão",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1293, 1615],
+      "name": "Itapuã",
+      "flag": "br"
+    },
+    {
+      "coordinates": [279, 461],
+      "name": "Eldorado do Sul",
+      "flag": "br"
+    },
+    {
+      "coordinates": [273, 650],
+      "name": "Sans Souci",
+      "flag": "br"
+    },
+    {
+      "coordinates": [197, 934],
+      "name": "Guaíba",
+      "flag": "br"
+    },
+    {
+      "coordinates": [192, 1140],
+      "name": "Florida",
+      "flag": "br"
+    },
+    {
+      "coordinates": [270, 1615],
+      "name": "Barra do Ribeiro",
+      "flag": "br"
+    }
+  ],
+  "additionalNations": [
+    {
+      "coordinates": [579, 636],
+      "name": "Cidade Baixa",
+      "flag": "br"
+    },
+    {
+      "coordinates": [615, 608],
+      "name": "Bom Fim",
+      "flag": "br"
+    },
+    {
+      "coordinates": [622, 533],
+      "name": "Floresta",
+      "flag": "br"
+    },
+    {
+      "coordinates": [549, 654],
+      "name": "Praia de Belas",
+      "flag": "br"
+    },
+    {
+      "coordinates": [555, 751],
+      "name": "Santa Tereza",
+      "flag": "br"
+    },
+    {
+      "coordinates": [639, 671],
+      "name": "Santana",
+      "flag": "br"
+    },
+    {
+      "coordinates": [668, 783],
+      "name": "Glória",
+      "flag": "br"
+    },
+    {
+      "coordinates": [454, 880],
+      "name": "Vila Assunção",
+      "flag": "br"
+    },
+    {
+      "coordinates": [562, 898],
+      "name": "Cavalhada",
+      "flag": "br"
+    },
+    {
+      "coordinates": [503, 996],
+      "name": "Pedra Redonda",
+      "flag": "br"
+    },
+    {
+      "coordinates": [575, 1112],
+      "name": "Guarujá",
+      "flag": "br"
+    },
+    {
+      "coordinates": [571, 1130],
+      "name": "Serraria",
+      "flag": "br"
+    },
+    {
+      "coordinates": [737, 1124],
+      "name": "Hípica",
+      "flag": "br"
+    },
+    {
+      "coordinates": [630, 946],
+      "name": "Vila Nova",
+      "flag": "br"
+    },
+    {
+      "coordinates": [665, 1126],
+      "name": "Aberta dos Morros",
+      "flag": "br"
+    },
+    {
+      "coordinates": [764, 1209],
+      "name": "Chapéu do Sol",
+      "flag": "br"
+    },
+    {
+      "coordinates": [812, 531],
+      "name": "Cristo Redentor",
+      "flag": "br"
+    },
+    {
+      "coordinates": [672, 405],
+      "name": "Farrapos",
+      "flag": "br"
+    },
+    {
+      "coordinates": [746, 371],
+      "name": "Anchieta",
+      "flag": "br"
+    },
+    {
+      "coordinates": [886, 554],
+      "name": "Jardim Itu",
+      "flag": "br"
+    },
+    {
+      "coordinates": [747, 572],
+      "name": "Boa Vista",
+      "flag": "br"
+    },
+    {
+      "coordinates": [598, 476],
+      "name": "Ilha do Pavão",
+      "flag": "br"
+    },
+    {
+      "coordinates": [623, 57],
+      "name": "Mathias Velho",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1074, 857],
+      "name": "Viamópolis",
+      "flag": "br"
+    },
+    {
+      "coordinates": [999, 731],
+      "name": "Passo do Sabão",
+      "flag": "br"
+    },
+    {
+      "coordinates": [202, 846],
+      "name": "Santa Rita",
+      "flag": "br"
+    },
+    {
+      "coordinates": [1138, 1335],
+      "name": "Extrema",
+      "flag": "br"
+    },
+    {
+      "coordinates": [74, 945],
+      "name": "Jardim dos Lagos",
+      "flag": "br"
+    }
+  ],
+  "custom_tribes": [
+    "Usina do Gasômetro",
+    "Cais Mauá",
+    "Mercado Público",
+    "Parque da Redenção",
+    "Parcão",
+    "Parque Marinha do Brasil",
+    "Orla do Guaíba",
+    "Beira-Rio",
+    "Arena do Grêmio",
+    "Morro Santana",
+    "Morro da Polícia",
+    "Morro do Osso",
+    "Morro Santa Teresa",
+    "Morro São Pedro",
+    "Morro da Tapera",
+    "Jardim Botânico",
+    "Praça da Alfândega",
+    "Praça da Matriz",
+    "Casa de Cultura",
+    "Fundação Iberê Camargo",
+    "Ponte do Guaíba",
+    "Salgado Filho",
+    "Parque Saint-Hilaire",
+    "Reserva do Lami",
+    "Lago Guaíba",
+    "Delta do Jacuí",
+    "Ilha do Presídio",
+    "Santuário Mãe de Deus",
+    "Brique da Redenção",
+    "Viaduto da Borges",
+    "Rua da Praia",
+    "Ponta do Arado",
+    "Praia da Alegria",
+    "Avenida Ipiranga",
+    "Avenida Protásio Alves"
+  ],
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "x": 0,
+        "y": 0,
+        "width": 1456,
+        "height": 732
+      },
+      {
+        "x": 0,
+        "y": 732,
+        "width": 1456,
+        "height": 948
+      }
+    ]
+  },
+  "themes": ["south_america"]
+}
