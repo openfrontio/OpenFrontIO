@@ -1,5 +1,5 @@
 import type { StorePlacement } from "@openfront/shared/ApiSchemas";
-import { analytics, type EventTracker } from "./Analytics";
+import { analytics, type BuyClickResult, type EventTracker } from "./Analytics";
 import { CUSTOM_AMOUNT_ITEM_KEY } from "./StoreTracking";
 
 // Checkout analytics (OPE-928): a checkout_start when a purchase is sent, and
@@ -22,6 +22,9 @@ export interface CheckoutStart {
   price?: number;
   currency: "plutonium" | "caps" | "cash";
   provider?: "stripe" | "steam" | "google";
+  // false: the caller sends the cash buy_click itself (inline Stripe, which
+  // holds it back when it hands the press over to the redirect flow).
+  buyClick?: false;
 }
 
 // Tracks the checkout's end, once. No outcome: not settled yet.
@@ -33,6 +36,11 @@ export function trackCheckout(
   start: CheckoutStart,
   events: Events = analytics(),
 ): CheckoutEnd {
+  // A cash buy is sent to its rail on the press itself, so its buy_click
+  // (always "sent") goes out here, just before its checkout_start.
+  if (start.currency === "cash" && start.buyClick !== false) {
+    trackBuyClick({ ...start, result: "sent" }, events);
+  }
   // Analytics must never break a purchase.
   try {
     events.track({
@@ -56,6 +64,45 @@ export function trackCheckout(
     ended = true;
     trackCheckoutEnd(outcome, events);
   };
+}
+
+export interface BuyClick {
+  // A catalog item key, as in CheckoutStart.
+  item: string;
+  placement?: StorePlacement;
+  currency: "plutonium" | "caps" | "cash";
+  // The price the player was shown, when known.
+  price?: number;
+  result: BuyClickResult;
+  // How much currency the player was short, for "insufficient".
+  shortfall?: number;
+}
+
+/**
+ * A buy button press (OPE-1077), once per press: "sent" when the purchase goes
+ * out (a currency purchase's own checkout_start follows), else why it stopped.
+ */
+export function trackBuyClick(
+  click: BuyClick,
+  events: Events = analytics(),
+): void {
+  try {
+    events.track({
+      event: "buy_click",
+      item: click.item,
+      currency: click.currency,
+      result: click.result,
+      ...(click.placement !== undefined ? { placement: click.placement } : {}),
+      ...(isCount(click.price) ? { price: click.price } : {}),
+      ...(isCount(click.shortfall) ? { shortfall: click.shortfall } : {}),
+    });
+  } catch {
+    // Analytics must never break a purchase.
+  }
+}
+
+function isCount(n: number | undefined): n is number {
+  return n !== undefined && Number.isSafeInteger(n) && n >= 0;
 }
 
 /** A checkout_end with no start on this page: a landing back on the site. */

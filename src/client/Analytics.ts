@@ -57,7 +57,24 @@ export type AnalyticsEvent =
       currency: "plutonium" | "caps" | "cash";
       provider?: "stripe" | "steam" | "google";
     }
-  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" };
+  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" }
+  | {
+      event: "buy_click";
+      item: string;
+      placement?: StorePlacement;
+      currency: "plutonium" | "caps" | "cash";
+      price?: number;
+      result: BuyClickResult;
+      shortfall?: number;
+    };
+
+// What a buy button press did: "sent" to the purchase, or stopped before it.
+export type BuyClickResult =
+  | "sent"
+  | "insufficient"
+  | "signed_out"
+  | "unreachable"
+  | "debt";
 
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 
