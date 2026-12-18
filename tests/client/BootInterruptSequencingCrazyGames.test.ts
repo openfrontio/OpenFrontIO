@@ -103,6 +103,8 @@ describe("boot sequencing on CrazyGames", () => {
       updateSteamGrant: () => {},
       markNoticeSeen: () => {},
       markMessageSeen: () => {},
+      openSteamSkinDrop: async () => "dismiss",
+      equipCosmetic: () => {},
       markPromotionsPromptSeen: () => {},
       setHidePromotions: () => {},
       now: () => Date.now(),
@@ -124,6 +126,8 @@ describe("boot sequencing on CrazyGames", () => {
       claimStringsReady: true,
       reportThanksDue: false,
       reportThanksStringsReady: true,
+      steamSkinDropDue: false,
+      steamSkinDropStringsReady: true,
       promotionsPromptDue: false,
       promotionsPromptStringsReady: true,
       giftEndingDue: false,
@@ -133,7 +137,13 @@ describe("boot sequencing on CrazyGames", () => {
     });
     await runBootInterrupt(
       interrupt,
-      { claimStore: {}, grantStore: {}, publicId: "p", steamNotice: null },
+      {
+        claimStore: {},
+        grantStore: {},
+        publicId: "p",
+        steamNotice: null,
+        steamSkinDrop: null,
+      },
       ports,
     );
     return { interrupt, ...calls };

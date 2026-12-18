@@ -17,6 +17,7 @@ import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { TerrainMapData } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { findClosestBy } from "@openfront/engine-lib/Util";
+import { CloseReason } from "@openfront/shared/CloseCodes";
 import { EventBus, type ScopedEventBus } from "@openfront/shared/EventBus";
 import { GameMapLoader } from "@openfront/shared/GameMapLoader";
 import { replacer } from "@openfront/shared/SharedUtil";
@@ -545,6 +546,42 @@ export function joinLobby(
             );
           },
         );
+      } else if (message.error === CloseReason.HostClosedLobby) {
+        lobbyStopped = true;
+        if (prestarted) tabAttention.release();
+        transport.leaveGame();
+        void showInGameAlert(translateText(CloseReason.HostClosedLobby)).then(
+          () => {
+            document.dispatchEvent(
+              new CustomEvent("leave-lobby", {
+                detail: { lobby: lobbyConfig.gameID, cause: "host-closed" },
+                bubbles: true,
+                composed: true,
+              }),
+            );
+          },
+        );
+      } else if (message.error === CloseReason.HostEndedMatch) {
+        // Handles HostEndedMatch arriving during the async createClientGame()
+        // loading window after "start", before ClientGameRunner.start() replaces onmessage.
+        lobbyStopped = true;
+        if (prestarted) tabAttention.release();
+        transport.leaveGame();
+        void showInGameAlert(translateText(CloseReason.HostEndedMatch)).then(
+          () => {
+            if (prestarted || currentGameRunner !== null) {
+              exitGame();
+            } else {
+              document.dispatchEvent(
+                new CustomEvent("leave-lobby", {
+                  detail: { lobby: lobbyConfig.gameID, cause: "host-ended" },
+                  bubbles: true,
+                  composed: true,
+                }),
+              );
+            }
+          },
+        );
       } else if (message.error === "kick_reason.match_cancelled") {
         // A matched player never connected and the server cancelled the game
         // pre-start. Tear down the dead lobby, then put the matchmaking
@@ -964,6 +1001,7 @@ async function createClientGame(
       lobbyConfig.gameStartInfo.players,
       lobbyConfig.snapshot !== undefined,
       scenarioSnapshot !== undefined,
+      lobbyConfig.gameStartInfo.scenario ?? null,
     );
 
     // Transparent fullscreen overlay used purely as the pointer-event /
@@ -1228,6 +1266,7 @@ export class ClientGameRunner {
   private isActive = false;
   private hasStarted = false;
   private isStopped = false;
+  private endedByHost = false;
 
   private turnsSeen = 0;
   // True from a (re)join request until the server's start message answers it.
@@ -1243,6 +1282,7 @@ export class ClientGameRunner {
   private healthPaused = false;
   private healthIndicators: GameHealthIndicators | null = null;
   private teardown: Cleanup;
+  private stopMonitors: Cleanup = () => {};
 
   private updateHealth = (): void => {
     const status = this.health.update(performance.now(), {
@@ -1306,6 +1346,7 @@ export class ClientGameRunner {
    * (when the player is not alive or doesn't exist)
    */
   public shouldPreventWindowClose(): boolean {
+    if (this.isStopped || this.endedByHost) return false;
     // Show confirmation dialog if player is alive in the game
     return !!this.myPlayer?.isAlive();
   }
@@ -1340,18 +1381,21 @@ export class ClientGameRunner {
       );
     }, 20000);
     let goToPlayerTimeout: ReturnType<typeof setTimeout> | undefined;
-    this.teardown = all(
-      () => (this.isActive = false),
+    this.stopMonitors = all(
       () => clearInterval(healthTimer),
       () => clearTimeout(connectionCheckTimeout),
       () => clearInterval(connectionCheckInterval),
-      () => clearTimeout(goToPlayerTimeout),
       stopVisibilityListener,
       () => {
         this.healthIndicators?.remove();
         this.healthIndicators = null;
         this.health.reset(performance.now());
       },
+    );
+    this.teardown = all(
+      () => (this.isActive = false),
+      this.stopMonitors,
+      () => clearTimeout(goToPlayerTimeout),
       () => this.metrics?.stop(),
       () => this.transport.leaveGame(),
       this.teardown,
@@ -1502,15 +1546,27 @@ export class ClientGameRunner {
         );
       }
       if (message.type === "error") {
-        showErrorModal(
-          message.error,
-          message.message,
-          this.lobby.gameID,
-          this.clientID,
-          true,
-          false,
-          "error_modal.connection_error",
-        );
+        if (
+          message.error === CloseReason.HostEndedMatch ||
+          message.error === CloseReason.HostClosedLobby
+        ) {
+          this.endedByHost = true;
+          this.transport.leaveGame();
+          this.stopMonitors();
+          void showInGameAlert(translateText(message.error)).then(() => {
+            exitGame();
+          });
+        } else {
+          showErrorModal(
+            message.error,
+            message.message,
+            this.lobby.gameID,
+            this.clientID,
+            true,
+            false,
+            "error_modal.connection_error",
+          );
+        }
       }
       if (message.type === "pong") {
         const now = performance.now();

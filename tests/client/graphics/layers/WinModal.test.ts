@@ -215,16 +215,18 @@ describe("WinModal Play Again", () => {
     return modal;
   }
 
-  it("offers no Play Again after a ranked FFA game", async () => {
-    const modal = await shownWith(RankedType.FreeForAll);
-    expect(modal.querySelector('[data-win-action="requeue"]')).toBeNull();
-    modal.remove();
-  });
+  it.each([RankedType.FreeForAll, RankedType.ClanWars])(
+    "offers no Play Again after a ranked %s game, whose queue is retired",
+    async (rankedType) => {
+      const modal = await shownWith(rankedType);
+      expect(modal.querySelector('[data-win-action="requeue"]')).toBeNull();
+      modal.remove();
+    },
+  );
 
   it.each([
     [RankedType.OneVOne, "1v1"],
     [RankedType.TwoVTwo, "2v2"],
-    [RankedType.ClanWars, "clanwars"],
   ] as const)("requeues a ranked %s game as %s", async (rankedType, mode) => {
     const modal = await shownWith(rankedType);
     const requeue = vi.fn();

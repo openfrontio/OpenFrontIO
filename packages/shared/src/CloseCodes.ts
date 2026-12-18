@@ -19,6 +19,9 @@ export const CloseCode = {
   ModeRetired: 4104,
   // A casual queue outside its opening hours. Terminal.
   QueueClosed: 4105,
+  // A staff warning waits to be acknowledged. Terminal. Both the matchmaking
+  // service and the game server send it.
+  WarningPending: 4106,
 } as const;
 
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
@@ -50,6 +53,7 @@ export const CloseReason = {
   NotTrusted: "close_reason.not_trusted",
   ModeRetired: "close_reason.mode_retired",
   QueueClosed: "close_reason.queue_closed",
+  WarningPending: "close_reason.warning_pending",
   LobbyFull: "close_reason.lobby_full",
   WrongWorker: "close_reason.wrong_worker",
   InternalError: "close_reason.internal_error",
@@ -57,6 +61,8 @@ export const CloseReason = {
   NoHeartbeat: "close_reason.no_heartbeat",
   GameEnded: "close_reason.game_ended",
   GameStarted: "close_reason.game_started",
+  HostClosedLobby: "close_reason.host_closed_lobby",
+  HostEndedMatch: "close_reason.host_ended_match",
   RankedLimitReached: "close_reason.ranked_limit_reached",
   InvalidClan: "close_reason.invalid_clan",
   ClanVerificationFailed: "close_reason.clan_verification_failed",

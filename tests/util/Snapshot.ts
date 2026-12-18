@@ -175,6 +175,8 @@ const DERIVED_FIELDS = new Set<string>([
   "reachableStationsCache",
   // NationStructureBehavior: only read in the tick it was computed in
   "mirvWorthSavingMemo",
+  // NationStructureBehavior: misses that can't change, so recomputing gives the same
+  "samMisses",
   // AiAttackBehavior: only read in the tick it was written in
   "sentThisTick",
 ]);

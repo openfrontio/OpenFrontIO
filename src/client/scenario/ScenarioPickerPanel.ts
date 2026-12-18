@@ -1,4 +1,3 @@
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import {
   html,
   LitElement,
@@ -9,14 +8,20 @@ import { customElement, property, state } from "lit/decorators.js";
 import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
 import { getTranslatedPlayerTeamLabel, translateText } from "../Utils";
 import type { BrowserPickEntry } from "./BrowserPick";
+import { flagUrl } from "./FlagUrl";
 import type { ScenarioBundle } from "./ScenarioBundle";
-import { scenarioThumbnailUrl } from "./ScenarioName";
+import {
+  ENTRY_ROW,
+  entryRow,
+  entryThumbnail,
+  type ScenarioEntry,
+} from "./ScenarioEntry";
 import {
   type DownloadedScenario,
   downloadPlayableScenario,
   type ScenarioPlayError,
   scenarioPlayErrorKey,
-  subscribedWorkshopScenarios,
+  subscribedWorkshopItems,
 } from "./ScenarioPicker";
 
 /** The scenario and nation to start a game on. */
@@ -33,12 +38,7 @@ export interface PlayScenarioDetail {
 export type ScenarioSelection = PlayScenarioDetail | "pending" | null;
 
 /** A playable entry: published, so it has a version. */
-interface Entry {
-  id: string;
-  name: string;
-  description: string;
-  version: number;
-}
+type Entry = ScenarioEntry;
 
 /**
  * The Solo modal's scenarios, collapsed until opened: a button that opens
@@ -70,8 +70,6 @@ export class ScenarioPickerPanel extends LitElement {
     download: DownloadedScenario | "loading" | ScenarioPlayError;
   } | null = null;
   @state() private nationID: string | null = null;
-  // Thumbnails that failed to load (none yet, or the endpoint missing).
-  @state() private brokenThumbs = new Set<string>();
   // Bumped on every pick and reset, so a download that finishes after its
   // pick was replaced is dropped.
   private pick = 0;
@@ -135,7 +133,7 @@ export class ScenarioPickerPanel extends LitElement {
     const generation = this.generation;
     const load = ++this.workshopLoad;
     this.subscribed = "loading";
-    const list = await subscribedWorkshopScenarios(workshop);
+    const list = await subscribedWorkshopItems(workshop, "scenario");
     if (generation !== this.generation || load !== this.workshopLoad) return;
     this.subscribed = list;
   }
@@ -209,56 +207,16 @@ export class ScenarioPickerPanel extends LitElement {
     return html`<div class="text-sm text-white/50">${translateText(key)}</div>`;
   }
 
-  private thumbnail(entry: Entry, size: string): TemplateResult {
-    const key = `${entry.id}:${entry.version}`;
-    if (this.brokenThumbs.has(key)) {
-      return html`<div
-        class="${size} shrink-0 rounded-md bg-white/5 border border-white/10 flex items-center justify-center text-white/30"
-        data-thumbnail-placeholder
-      >
-        <svg
-          class="w-6 h-6"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          aria-hidden="true"
-        >
-          <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14" />
-        </svg>
-      </div>`;
-    }
-    return html`<img
-      class="${size} shrink-0 rounded-md object-cover bg-black/30 border border-white/10"
-      src=${scenarioThumbnailUrl(entry.id, entry.version)}
-      alt=""
-      loading="lazy"
-      @error=${() => {
-        this.brokenThumbs = new Set(this.brokenThumbs).add(key);
-      }}
-    />`;
-  }
-
   private renderEntry(entry: Entry): TemplateResult {
     return html`<li>
       <button
         type="button"
-        class="w-full flex items-center gap-3 rounded-lg bg-white/5 border border-white/10 p-3 text-left transition-colors hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
+        class=${ENTRY_ROW}
         data-scenario-id=${entry.id}
         ?disabled=${this.busy}
         @click=${() => void this.select(entry)}
       >
-        ${this.thumbnail(entry, "w-20 h-14")}
-        <div class="flex-1 min-w-0">
-          <div class="font-semibold text-white truncate">${entry.name}</div>
-          ${
-            entry.description === ""
-              ? null
-              : html`<div class="text-xs text-white/50 line-clamp-2">
-                  ${entry.description}
-                </div>`
-          }
-        </div>
+        ${entryRow(entry)}
       </button>
     </li>`;
   }
@@ -326,11 +284,11 @@ export class ScenarioPickerPanel extends LitElement {
               @click=${() => (this.nationID = n.id)}
             >
               ${
-                n.flag === null
+                flagUrl(n.flag) === null
                   ? null
                   : html`<img
                       class="w-6 h-4 shrink-0 object-cover rounded-sm"
-                      src=${assetUrl(`flags/${n.flag}.svg`)}
+                      src=${flagUrl(n.flag)}
                       alt=""
                     />`
               }
@@ -390,7 +348,7 @@ export class ScenarioPickerPanel extends LitElement {
       data-selected-scenario
     >
       <div class="flex items-start gap-3">
-        ${this.thumbnail(entry, "w-28 h-20")}
+        ${entryThumbnail(entry, "w-28 h-20")}
         <div class="flex-1 min-w-0">
           <div class="font-semibold text-white">${entry.name}</div>
           <div class="text-xs text-white/60 whitespace-pre-line">

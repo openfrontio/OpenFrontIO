@@ -57,6 +57,7 @@ import {
 import { EventBus } from "@openfront/shared/EventBus";
 import { LobbyInfoEvent } from "@openfront/shared/WireSchemas";
 import { ClientEnv } from "../../src/client/ClientEnv";
+import { gamePortal } from "../../src/client/GamePortal";
 import { JoinLobbyModal } from "../../src/client/JoinLobbyModal";
 import { SendSpectateEvent } from "../../src/client/LobbyEvents";
 import { UserSettings } from "../../src/client/UserSettings";
@@ -476,7 +477,10 @@ describe("JoinLobbyModal boost button", () => {
     render(m.renderHeaderSlot() as never, container);
     const bell = container.querySelector("button[aria-pressed]")!;
     const cluster = bell.parentElement!;
-    expect(cluster.classList).toContain("shrink-0");
+    // With both boosters' pills the cluster can be wider than a phone: it
+    // shrinks to the row and wraps within itself.
+    expect(cluster.classList).not.toContain("shrink-0");
+    expect(cluster.classList).toContain("flex-wrap");
     const row = cluster.parentElement!;
     expect(row.classList).toContain("flex-wrap");
     expect(row.classList).toContain("min-w-0");
@@ -800,6 +804,19 @@ describe("JoinLobbyModal lobby_store test", () => {
     m.decideStoreArm();
     expect(storeRow(m)).toBeNull();
     expect(experimentMocks.recordExposure).not.toHaveBeenCalled();
+  });
+
+  it("shows no row and posts nothing on a game portal, even with an arm", () => {
+    experimentMocks.uiAssignment.mockReturnValue(arm("store_row"));
+    const portal = vi.spyOn(gamePortal, "isOnGamePortal").mockReturnValue(true);
+    try {
+      const m = shownLobby();
+      m.decideStoreArm();
+      expect(storeRow(m)).toBeNull();
+      expect(experimentMocks.recordExposure).not.toHaveBeenCalled();
+    } finally {
+      portal.mockRestore();
+    }
   });
 
   it("waits for the lobby to be on screen", () => {
@@ -1251,5 +1268,59 @@ describe("JoinLobbyModal clan overflow spectate toggle", () => {
     expect(
       showMessageDetails(dispatchSpy).filter((m) => m.color === "green"),
     ).toHaveLength(0);
+  });
+});
+
+describe("JoinLobbyModal XP booster pill", () => {
+  const active = (id: string, kind: string, chargesLeft = 3) => ({
+    id,
+    kind,
+    multiplierPermille: 2000,
+    chargesTotal: 3,
+    chargesLeft,
+    state: "active",
+    source: "steam_dlc",
+    grantedAt: 0,
+    activatedAt: 1,
+  });
+
+  function pills(boosters: unknown[]) {
+    const modal = new JoinLobbyModal();
+    (modal as any).applyUserMe({ player: { xpBoosters: boosters } });
+    (modal as any).scheduledQueue = [];
+    (modal as any).isConnecting = false;
+    const host = document.createElement("div");
+    render((modal as any).renderXpBooster(), host);
+    return host;
+  }
+
+  it("shows a pill for each kind running, Caps counting wins", () => {
+    const host = pills([active("c", "caps", 2), active("a", "xp")]);
+    const xp = host.querySelector("[data-lobby-xp-booster='xp']")!;
+    const caps = host.querySelector("[data-lobby-xp-booster='caps']")!;
+    expect(xp.textContent).toBe("xp_booster.lobby_badge");
+    expect(caps.textContent).toBe("xp_booster.lobby_badge_caps");
+    expect(caps.getAttribute("title")).toBe(
+      translateText("xp_booster.lobby_tooltip_caps"),
+    );
+    expect(caps.className).toContain("text-amber-300");
+    // XP first, whatever order the list came in.
+    expect(host.querySelector("[data-lobby-xp-booster]")).toBe(xp);
+  });
+
+  it("shows no pill for a queued booster or a kind it doesn't know", () => {
+    const host = pills([
+      { ...active("q", "caps"), state: "queued" },
+      active("g", "gold"),
+    ]);
+    expect(host.querySelector("[data-lobby-xp-booster]")).toBeNull();
+  });
+
+  it("uses the brand blues, with no lime", () => {
+    const host = pills([active("a", "xp")]);
+    const pill = host.querySelector("[data-lobby-xp-booster]")!;
+    expect(pill.className).toContain("text-aquarius");
+    expect(pill.className).toContain("border-malibu-blue/40");
+    expect(pill.className).not.toContain("lime");
   });
 });
