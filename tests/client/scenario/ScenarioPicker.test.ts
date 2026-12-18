@@ -16,23 +16,30 @@ vi.mock(
   }),
 );
 
-const bundles = vi.hoisted(() => ({ loadScenarioBundle: vi.fn() }));
+const bundles = vi.hoisted(() => ({
+  loadScenarioBundle: vi.fn(),
+  loadMapBundle: vi.fn(),
+}));
 vi.mock(
   "../../../src/client/scenario/ScenarioBundle",
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
     loadScenarioBundle: bundles.loadScenarioBundle,
+    loadMapBundle: bundles.loadMapBundle,
   }),
 );
 
 import { ScenarioBundleError } from "../../../src/client/scenario/ScenarioBundle";
 import {
+  downloadPlayableMap,
   downloadPlayableScenario,
   playableNations,
   scenarioPickerAllowed,
   scenarioPlayErrorKey,
   type ScenarioPlayError,
-  subscribedWorkshopScenarios,
+  subscribedWorkshopItems,
+  subscribedWorkshopItemsByKind,
+  versionKind,
 } from "../../../src/client/scenario/ScenarioPicker";
 import { MAX_BUNDLE_DOWNLOAD_BYTES } from "../../../src/client/scenario/ScenariosApi";
 
@@ -51,6 +58,7 @@ function header(
 ): ScenarioBundleHeader {
   return {
     format: 1,
+    kinds: ["scenario"],
     scenario: { id: ID, version: 2 },
     engineCommit: "abc",
     nations,
@@ -58,12 +66,37 @@ function header(
   };
 }
 
-const FRANCE = { id: "fr", name: "France", flag: "fr", playable: true };
-const SPAIN = { id: "es", name: "Spain", flag: null, playable: false };
-const ITALY = { id: "it", name: "Italy", flag: "it", playable: true };
+const FRANCE = {
+  id: "fr",
+  name: "France",
+  flag: "fr",
+  playable: true,
+  team: null,
+};
+const SPAIN = {
+  id: "es",
+  name: "Spain",
+  flag: null,
+  playable: false,
+  team: null,
+};
+const ITALY = {
+  id: "it",
+  name: "Italy",
+  flag: "it",
+  playable: true,
+  team: null,
+};
 
-function version(v: number, hash: string, sizeBytes = 1000) {
-  return { version: v, hash, engineCommit: "abc", sizeBytes, createdAt: "" };
+function version(v: number, hash: string, sizeBytes = 1000, kinds?: string[]) {
+  return {
+    version: v,
+    hash,
+    engineCommit: "abc",
+    sizeBytes,
+    createdAt: "",
+    ...(kinds === undefined ? {} : { kinds }),
+  };
 }
 
 describe("scenarioPickerAllowed", () => {
@@ -204,7 +237,18 @@ describe("downloadPlayableScenario", () => {
   });
 });
 
-describe("subscribedWorkshopScenarios", () => {
+describe("versionKind", () => {
+  it("is a map only when the version is just a map", () => {
+    expect(versionKind(version(1, "1", 1000, ["map"]))).toBe("map");
+    expect(versionKind(version(1, "1", 1000, ["scenario", "map"]))).toBe(
+      "scenario",
+    );
+    expect(versionKind(version(1, "1", 1000, ["scenario"]))).toBe("scenario");
+    expect(versionKind(version(1, "1"))).toBe("scenario");
+  });
+});
+
+describe("subscribedWorkshopItems", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("resolves each subscribed scenario through the API, once, skipping ones it doesn't have", async () => {
@@ -234,10 +278,76 @@ describe("subscribedWorkshopScenarios", () => {
           : "request_failed",
     );
 
-    expect(await subscribedWorkshopScenarios(workshop)).toEqual([
+    expect(await subscribedWorkshopItems(workshop, "scenario")).toEqual([
       { id: "kept", name: "Europe", description: "War", version: 2 },
     ]);
     expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
+  });
+
+  it("lists only the kind asked for, by what the latest version plays as", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockResolvedValue([
+        { itemId: "1", scenarioId: "map" },
+        { itemId: "2", scenarioId: "both" },
+        { itemId: "3", scenarioId: "old" },
+        { itemId: "4", scenarioId: "now-a-map" },
+      ]),
+    };
+    const kinds: Record<string, string[][]> = {
+      map: [["map"]],
+      both: [["scenario", "map"]],
+      // From before versions had kinds.
+      old: [],
+      // Its latest version is a map; an older one was a scenario.
+      "now-a-map": [["map"], ["scenario"]],
+    };
+    api.getPublishedScenario.mockImplementation(async (id: string) => ({
+      id,
+      name: id,
+      description: "",
+      createdAt: "",
+      versions:
+        kinds[id].length === 0
+          ? [version(1, "1")]
+          : kinds[id].map((k, i) =>
+              version(kinds[id].length - i, String(i), 1000, k),
+            ),
+    }));
+
+    const ids = async (kind: "scenario" | "map") => {
+      const list = await subscribedWorkshopItems(workshop, kind);
+      return typeof list === "string" ? list : list.map((e) => e.id);
+    };
+    expect(await ids("map")).toEqual(["map", "now-a-map"]);
+    expect(await ids("scenario")).toEqual(["both", "old"]);
+  });
+
+  it("fails when nothing of the kind resolved and a lookup failed", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockResolvedValue([
+        { itemId: "1", scenarioId: "scenario" },
+        { itemId: "2", scenarioId: "offline" },
+      ]),
+    };
+    api.getPublishedScenario.mockImplementation(async (id: string) =>
+      id === "scenario"
+        ? {
+            id,
+            name: id,
+            description: "",
+            createdAt: "",
+            versions: [version(1, "1", 1000, ["scenario"])],
+          }
+        : "request_failed",
+    );
+    // The failed lookup may have been a map.
+    expect(await subscribedWorkshopItems(workshop, "map")).toBe(
+      "request_failed",
+    );
   });
 
   it("fails, rather than listing nothing, when no lookup succeeded", async () => {
@@ -252,7 +362,9 @@ describe("subscribedWorkshopScenarios", () => {
     api.getPublishedScenario.mockImplementation(async (id: string) =>
       id === "a" ? "not_found" : "request_failed",
     );
-    expect(await subscribedWorkshopScenarios(workshop)).toBe("request_failed");
+    expect(await subscribedWorkshopItems(workshop, "scenario")).toBe(
+      "request_failed",
+    );
   });
 
   it("is empty when every subscribed scenario is gone from the API", async () => {
@@ -264,7 +376,7 @@ describe("subscribedWorkshopScenarios", () => {
         .mockResolvedValue([{ itemId: "1", scenarioId: "deleted" }]),
     };
     api.getPublishedScenario.mockResolvedValue("not_found");
-    expect(await subscribedWorkshopScenarios(workshop)).toEqual([]);
+    expect(await subscribedWorkshopItems(workshop, "scenario")).toEqual([]);
   });
 
   it("fails when the shell does", async () => {
@@ -273,7 +385,41 @@ describe("subscribedWorkshopScenarios", () => {
       open: vi.fn(),
       subscribedScenarios: vi.fn().mockRejectedValue(new Error("ipc")),
     };
-    expect(await subscribedWorkshopScenarios(workshop)).toBe("request_failed");
+    expect(await subscribedWorkshopItems(workshop, "scenario")).toBe(
+      "request_failed",
+    );
+  });
+
+  it("resolves both kinds with one shell call and one lookup each", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockResolvedValue([
+        { itemId: "1", scenarioId: "scenario" },
+        { itemId: "2", scenarioId: "map" },
+        { itemId: "3", scenarioId: "offline" },
+      ]),
+    };
+    api.getPublishedScenario.mockImplementation(async (id: string) =>
+      id === "offline"
+        ? "request_failed"
+        : {
+            id,
+            name: id,
+            description: "",
+            createdAt: "",
+            versions: [version(1, "1", 1000, [id])],
+          },
+    );
+
+    expect(await subscribedWorkshopItemsByKind(workshop)).toEqual({
+      scenario: [
+        { id: "scenario", name: "scenario", description: "", version: 1 },
+      ],
+      map: [{ id: "map", name: "map", description: "", version: 1 }],
+    });
+    expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(1);
+    expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
   });
 
   it("is empty with no subscriptions", async () => {
@@ -282,7 +428,69 @@ describe("subscribedWorkshopScenarios", () => {
       open: vi.fn(),
       subscribedScenarios: vi.fn().mockResolvedValue([]),
     };
-    expect(await subscribedWorkshopScenarios(workshop)).toEqual([]);
+    expect(await subscribedWorkshopItems(workshop, "scenario")).toEqual([]);
     expect(api.getPublishedScenario).not.toHaveBeenCalled();
+  });
+});
+
+describe("downloadPlayableMap", () => {
+  const bundle = { header: header([]), files: {}, thumbnail: new Uint8Array() };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    api.getPublishedScenario.mockResolvedValue({
+      id: ID,
+      name: "Islands",
+      description: "",
+      createdAt: "",
+      versions: [
+        version(1, "1".repeat(64), 1000, ["map"]),
+        version(4, "4".repeat(64), 1000, ["map"]),
+      ],
+    });
+    api.downloadScenarioBundle.mockResolvedValue(GZIPPED);
+    bundles.loadMapBundle.mockResolvedValue(bundle);
+  });
+
+  it("downloads the latest version, checks its hash and names it for the game config", async () => {
+    expect(await downloadPlayableMap(ID)).toEqual({
+      customMap: { id: ID, version: 4, hash: "4".repeat(64) },
+      bundle,
+    });
+    expect(api.downloadScenarioBundle).toHaveBeenCalledWith(ID, 4);
+    expect(bundles.loadMapBundle).toHaveBeenCalledWith(GZIPPED, "4".repeat(64));
+    expect(bundles.loadScenarioBundle).not.toHaveBeenCalled();
+  });
+
+  it("passes on why the map or its bundle couldn't be fetched", async () => {
+    api.getPublishedScenario.mockResolvedValueOnce("not_found");
+    expect(await downloadPlayableMap(ID)).toBe("not_found");
+    expect(api.downloadScenarioBundle).not.toHaveBeenCalled();
+
+    api.downloadScenarioBundle.mockResolvedValueOnce("too_large");
+    expect(await downloadPlayableMap(ID)).toBe("too_large");
+    expect(bundles.loadMapBundle).not.toHaveBeenCalled();
+  });
+
+  it("doesn't download a version listed as too large", async () => {
+    api.getPublishedScenario.mockResolvedValueOnce({
+      id: ID,
+      name: "Islands",
+      description: "",
+      createdAt: "",
+      versions: [version(1, "1".repeat(64), MAX_BUNDLE_DOWNLOAD_BYTES + 1)],
+    });
+    expect(await downloadPlayableMap(ID)).toBe("too_large");
+    expect(api.downloadScenarioBundle).not.toHaveBeenCalled();
+  });
+
+  it("says why a bundle doesn't load", async () => {
+    bundles.loadMapBundle.mockRejectedValueOnce(
+      new ScenarioBundleError("hash", "no"),
+    );
+    expect(await downloadPlayableMap(ID)).toBe("hash");
+    bundles.loadMapBundle.mockRejectedValueOnce(new Error("?"));
+    expect(await downloadPlayableMap(ID)).toBe("malformed");
   });
 });

@@ -98,6 +98,11 @@ export class DebugProgram {
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.maxPlayers * 3);
   }
 
+  /** Follow NamePass when it grows its per-player textures. */
+  setMaxPlayers(maxPlayers: number): void {
+    this.maxPlayers = maxPlayers;
+  }
+
   dispose(): void {
     this.gl.deleteProgram(this.program);
   }

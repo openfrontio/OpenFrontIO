@@ -258,6 +258,7 @@ export class LangSelector extends LitElement {
   private applyTranslation() {
     const components = [
       "banned-modal",
+      "warning-modal",
       "single-player-modal",
       "host-lobby-modal",
       "map-picker",
@@ -281,6 +282,8 @@ export class LangSelector extends LitElement {
       "user-setting",
       "o-modal",
       "o-button",
+      "inventory-boosters",
+      "home-xp-booster",
       "inventory-modal",
       "store-modal",
       "sale-banner",
@@ -292,8 +295,9 @@ export class LangSelector extends LitElement {
       "difficulty-info",
       "map-details",
       "atlas-map",
-      "inventory-loadout-bar",
+      "inventory-item-tile",
       "purchase-button",
+      "currency-display",
       "custom-currency-card",
       "fluent-slider",
       "nav-account-menu",

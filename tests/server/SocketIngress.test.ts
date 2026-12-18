@@ -233,6 +233,10 @@ describe("SocketIngress.receive", () => {
         type: "intent" as const,
         intent: { type: "set_lobby_scenario" as const, scenario: null },
       },
+      {
+        type: "intent" as const,
+        intent: { type: "set_lobby_map" as const, customMap: null },
+      },
     ];
 
     for (const msg of allowedMessages) {

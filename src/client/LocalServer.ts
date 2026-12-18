@@ -8,6 +8,7 @@ import { EventBus } from "@openfront/shared/EventBus";
 import {
   createPartialGameRecord,
   decompressGameRecord,
+  keptWhilePaused,
   replacer,
 } from "@openfront/shared/SharedUtil";
 import {
@@ -206,8 +207,12 @@ export class LocalServer {
         }
         return;
       }
-      // Don't process non-pause intents during replays or while paused
-      if (this.lobbyConfig.gameRecord || this.paused) {
+      // Replays take no intents, and a pause drops all but the ones kept for
+      // the resume.
+      if (
+        this.lobbyConfig.gameRecord ||
+        (this.paused && !keptWhilePaused(stampedIntent))
+      ) {
         return;
       }
 
@@ -317,6 +322,11 @@ export class LocalServer {
     }
     if (this.lobbyConfig.gameStartInfo === undefined) {
       throw new Error("missing gameStartInfo");
+    }
+    // Nor is a game on a published custom map: anyone can publish a map
+    // that's won in a minute, so it mustn't award XP or achievements.
+    if (this.lobbyConfig.gameStartInfo.config.customMap !== undefined) {
+      return;
     }
     const startPlayer = this.lobbyConfig.gameStartInfo.players[0];
     const players: PlayerRecord[] = [

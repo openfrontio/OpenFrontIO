@@ -74,6 +74,7 @@ function makeUserMe(
     steamLicenceSince: null,
     noticesSeen: [],
     pendingMessages: [],
+    pendingWarnings: [],
     player: {
       publicId: "test-player",
       adfree: false,
@@ -130,7 +131,7 @@ describe("AccountModal — rendering", () => {
     function withCard(owns: boolean): UserMeResponse {
       const me = makeUserMe({ email: "a@b.c" });
       me.player.username = "iamlewis";
-      me.player.flares = owns ? ["playerCard:standard"] : [];
+      me.player.flares = owns ? ["cardBackground:bg_pacific"] : [];
       me.player.progress = {
         level: 80,
         prestige: 2,
@@ -139,7 +140,7 @@ describe("AccountModal — rendering", () => {
         xpInLevel: 204,
         xpForNext: 690,
       } as unknown as UserMeResponse["player"]["progress"];
-      me.player.card = owns ? { trackers: [] } : null;
+      me.player.card = owns ? { background: "bg_pacific", trackers: [] } : null;
       return me;
     }
 
@@ -198,9 +199,22 @@ describe("AccountModal — rendering", () => {
     it("a background alone is the card: the header is the card", async () => {
       const me = withCard(false);
       me.player.flares = ["cardBackground:bg_pacific"];
+      me.player.card = { background: "bg_pacific", trackers: [] };
       await setLoggedInUser(me);
       expect(modal.querySelector("player-card")).toBeTruthy();
       expect(modal.querySelector("[data-account-get-card]")).toBeNull();
+    });
+
+    it("an owner with no card equipped gets the profile card, and Edit card to equip one", async () => {
+      const me = withCard(true);
+      me.player.card = { trackers: [{ stat: "wins", value: 3 }] };
+      await setLoggedInUser(me);
+      expect(modal.querySelector("player-card")).toBeNull();
+      expect(modal.querySelector("profile-card")).toBeTruthy();
+      expect(modal.querySelector("[data-account-get-card]")).toBeNull();
+      window.location.hash = "";
+      (modal.querySelector("[data-account-edit-card]") as HTMLElement).click();
+      expect(window.location.hash).toBe("#modal=inventory&tab=card");
     });
 
     it("Edit card opens the Inventory's Player card tab", async () => {

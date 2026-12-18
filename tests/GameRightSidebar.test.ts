@@ -188,6 +188,28 @@ describe("GameRightSidebar end timer warnings", () => {
     );
   });
 
+  it("holds the warnings steady with Reduce motion on", async () => {
+    const { sidebar, setRemainingSeconds } = createSidebar();
+    await setRemainingSeconds(10);
+    const timer = sidebar.querySelector("[data-game-timer]")!;
+    const aside = sidebar.querySelector("aside")!;
+    const animation = (el: Element) =>
+      getComputedStyle(el).getPropertyValue("animation");
+    expect(animation(timer)).toContain("game-end-timer-text-flash");
+    expect(animation(aside)).toContain("game-end-timer-sidebar-flash");
+    document.documentElement.classList.add("reduce-motion");
+    try {
+      expect(animation(timer)).toBe("none");
+      expect(getComputedStyle(timer).color).toBe("rgb(255, 255, 255)");
+      expect(animation(aside)).toBe("none");
+      expect(getComputedStyle(aside).backgroundColor).toBe(
+        "rgba(185, 28, 28, 0.96)",
+      );
+    } finally {
+      document.documentElement.classList.remove("reduce-motion");
+    }
+  });
+
   it("does not use end-game warnings for the spawn countdown", async () => {
     const { sidebar, state } = createSidebar({
       inSpawnPhase: true,

@@ -1,4 +1,5 @@
 import {
+  type ExperimentAssignment,
   paidSubscriptionOf,
   StorePlacement,
   StorePlacementFeaturedSection,
@@ -11,22 +12,31 @@ import {
 import {
   CosmeticPack,
   Cosmetics,
+  Pattern,
   Product,
+  type SeasonBlock,
   Subscription,
 } from "@openfront/shared/CosmeticSchemas";
 import type { LevelBadge } from "@openfront/shared/LevelBadgeWire";
-import type { PropertyValues, TemplateResult } from "lit";
+import type { LitElement, PropertyValues, TemplateResult } from "lit";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
+import { CATALOG_END_JITTER_MS, CatalogEndRefetch } from "./CatalogEndRefetch";
 import { BaseModal } from "./components/BaseModal";
 import { isCardItemType } from "./components/card/CardItems";
 import {
   type CardStoreGrid,
   cardStoreItems,
 } from "./components/card/CardStoreGrid";
+import "./components/ColourSetOfferBadge";
 import "./components/CosmeticCard";
 import type { CosmeticCard } from "./components/CosmeticCard";
-import { cosmeticSelectionLabel } from "./components/CosmeticPresentation";
+import {
+  cosmeticDisplayName,
+  cosmeticRarity,
+  cosmeticSelectionLabel,
+} from "./components/CosmeticPresentation";
 import { isPreviewableCosmetic } from "./components/CosmeticPreviewBubble";
 import "./components/CosmeticPreviewModal";
 import "./components/CurrencyDisplay";
@@ -45,10 +55,15 @@ import {
   salesPlayerCanBuy,
   visibleBannerSales,
 } from "./components/SaleBanner";
+import {
+  type StarterPackCard,
+  starterPackCardView,
+} from "./components/StarterPackCard";
 import "./components/TribesPanel";
 import { modalHeader } from "./components/ui/ModalHeader";
 import {
   activeSale,
+  announceCatalog,
   newUntilMs,
   fetchCosmetics,
   cosmeticsCacheIsStale,
@@ -57,13 +72,19 @@ import {
   refreshStaleCosmetics,
   findPackItem,
   groupCosmeticVariants,
+  isStarterPack,
   ownedPackItems,
   purchaseCosmetic,
   resolveCosmetics,
   ResolvedCosmetic,
 } from "./Cosmetics";
 import { matchesStoreItem } from "./EquippedCosmetics";
-import { COSMETICS_CHANGED, exposureWatcher } from "./Experiments";
+import {
+  COSMETICS_CHANGED,
+  exposureWatcher,
+  recordExposure,
+  uiAssignment,
+} from "./Experiments";
 import {
   featuredSections,
   type FeaturedSections,
@@ -72,6 +93,7 @@ import {
   groupIsNew,
   newOrSaleGroups,
   saleFirst,
+  type TodayLists,
 } from "./FeaturedPicks";
 import { modalRouter } from "./ModalRouter";
 import {
@@ -80,7 +102,23 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
 } from "./Payments";
+import { PURCHASE_REFUSED } from "./PurchaseRefused";
+import {
+  serverClockMovedFrom,
+  serverClockOffset,
+  serverNow,
+} from "./ServerClock";
 import { type PricedItem, shownPrice } from "./ShownPrice";
+import { starterPackView, type StarterPackView } from "./StarterPack";
+import {
+  availableAt,
+  catalogInstants,
+  isSeasonItem,
+  lastChanceUntil,
+  seasonEnded,
+  seasonPeriodKey,
+  seasonRunning,
+} from "./StoreAvailability";
 import {
   playPrice,
   playProductIds,
@@ -88,11 +126,24 @@ import {
   storePurchasables,
 } from "./StoreSellable";
 import {
+  inNewView,
+  isFreshNew,
+  leaversMayReturn,
+  leavingGroups,
+  newViewGroups,
+  swapBand,
+  swapEnded,
+  swapOf,
+  swapPeriodKey,
+  swapSignature,
+} from "./StoreSwap";
+import {
   CUSTOM_AMOUNT_ITEM_KEY,
   StoreTracker,
   storeOpenSource,
 } from "./StoreTracking";
 import { lastUserMeResponse } from "./UserMeBroadcast";
+import type { UsernameInput } from "./UsernameInput";
 import { translateText } from "./Utils";
 
 // Matches the API's formatting of `product.price`, so a tier priced from its
@@ -104,6 +155,37 @@ const usdFormatter = new Intl.NumberFormat("en-US", {
 
 function formatUsdCents(cents: number): string {
   return usdFormatter.format(cents / 100);
+}
+
+/** The ui test whose treatment shows Featured as tiles (infra docs/ui-experiments.md). */
+const FEATURED_LAYOUT_TEST = "store_featured_layout";
+/** Daily picks shown on the tiled Featured tab. */
+const DAILY_PICKS = 4;
+/** Columns in the tiled New row from lg up (phones scroll the rest). */
+const NEW_COLUMNS = 3;
+/** The tiled On sale row: one desktop row of four (New's twins aside). */
+const SALE_TILES = 4;
+
+/** The keys of every item in some groups. */
+function keysIn(groups: readonly Group[]): Set<string> {
+  return new Set(groups.flatMap((group) => group.map((item) => item.key)));
+}
+
+/** When the day's picks change: the next UTC midnight. */
+function nextUtcMidnight(): string {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+  ).toISOString();
+}
+
+/** An item's place in a day's picks: FNV-1a of the date and its key. */
+export function dailyRank(day: string, key: string): number {
+  let hash = 2166136261;
+  for (const ch of `${day}:${key}`) {
+    hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  }
+  return hash >>> 0;
 }
 
 // The store's tabs are the placement schema's, plus Featured: a tab the store
@@ -133,6 +215,10 @@ function isFeaturedSection(
 // deal slot's owned strip or rollover placeholder, which show no price.
 const FLASH_EXPOSURE_SELECTOR = "[data-store-flash], [data-featured-deal-hero]";
 
+// The colour-set badge in a flash hero, under its buy button. Hidden while
+// it renders nothing (no open offer), so it adds no gap.
+const HERO_BADGE_CLASS = "block w-full max-w-xs empty:hidden";
+
 // How many cards a Featured row holds: one row at every width, 2 cards on
 // phones, 3 from Tailwind's sm and 4 from its xl. Without matchMedia, 4.
 const FEATURED_ROW_SM = "(min-width: 40rem)";
@@ -152,11 +238,33 @@ function localTime(iso: string): string {
   });
 }
 
+/** A season's or last chance's end, in local time: "Mon, 1 Feb, 01:00". */
+function localDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** The next swap's local day and time, for the swap clock: "Mon 01:00". */
+function localSwapTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 // "new" and "sale" list every new or discounted skin, flag, crown, effect and
-// bundle; each tab shows only while something is new or on sale.
+// bundle; each tab shows only while something is new or on sale. "leaving"
+// lists the swap's announced leavers, and is decided once per open (UX§2.3).
 const COSMETICS_SUB_TABS = [
   "new",
   "sale",
+  "leaving",
   "patterns",
   "flags",
   "crowns",
@@ -183,6 +291,8 @@ interface StoreBrowserOptions {
   cardClass?: string;
   previewSize?: "card" | "detail";
   emptyClass?: string;
+  /** Off where a header already says when the items leave. */
+  leavingFoot?: boolean;
 }
 
 // After a sale ends, how often and how many times the store refetches while
@@ -192,7 +302,7 @@ const SALE_END_RETRIES = 8;
 
 /** Whether the catalog still lists a sale whose end time has passed. */
 function hasEndedSale(cosmetics: Cosmetics | null): boolean {
-  const now = Date.now();
+  const now = serverNow();
   return (cosmetics?.promotions ?? []).some(
     (sale) => new Date(sale.endsAt).getTime() <= now,
   );
@@ -238,6 +348,12 @@ export class StoreModal extends BaseModal {
   private requestedItem: string | null = null;
   private inspected: ResolvedCosmetic | null = null;
   private previewingCosmetic: ResolvedCosmetic | null = null;
+  /**
+   * The open preview came from the starter pack, so it offers no purchase:
+   * buying one of the pack's items on its own would block the pack, which is
+   * sold once and only to a player who owns none of them.
+   */
+  private previewFromStarterPack = false;
   private visibleGroups: readonly (readonly ResolvedCosmetic[])[] = [];
   /** The bundle whose contents dialog is open, if any. */
   private openedPack: ResolvedCosmetic | null = null;
@@ -263,6 +379,87 @@ export class StoreModal extends BaseModal {
   private shownFlashPromotionId: string | null = null;
   /** The New row Featured last selected, to drop items that stop being new. */
   private featuredNewGroups: readonly Group[] = [];
+  /**
+   * The player's arm in the store_featured_layout ui test, read as the store
+   * opens so the layout never changes while it's open. Null (signed out,
+   * Steam, not in the test, groups not loaded yet) shows control and sends no
+   * exposure.
+   */
+  private featuredLayoutArm: ExperimentAssignment | null = null;
+  /** Whether this open already sent the layout test's exposure. */
+  private featuredLayoutExposed = false;
+  /** An exposure request is in flight; don't send another meanwhile. */
+  private featuredLayoutExposing = false;
+  /** Redraws at UTC midnight, when Daily picks change. */
+  private dailyPicksTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Whether this open shows the Season tab, and the Last chance tab; decided
+   * once as the store opens, like Featured (UX§2.3). Never both: from the
+   * season's lastChanceFrom, Last chance takes Season's place.
+   */
+  private seasonVisible = false;
+  private lastChanceVisible = false;
+  /**
+   * Whether this open's Season and Last chance tabs were decided from a
+   * catalog. A cold open (none in hand) decides once its first fetch lands.
+   */
+  private seasonDecided = false;
+  /** A cold open's Season or Last chance link, held until that decision. */
+  private wantedSeasonTab: "season" | "last_chance" | null = null;
+  /** The tab that open landed on; the link moves it only from there. */
+  private wantedSeasonFrom: string | null = null;
+  /** onOpen calls still waiting for their catalog before deciding. */
+  private openSettling = 0;
+  /** The season in hand as this open began, to tell it ended while open. */
+  private seasonAtOpen: SeasonBlock | null = null;
+  /** Fires at the next season, window or catalog change; see scheduleCatalogEnd. */
+  private catalogEndTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When catalogEndTimer is due (server clock). */
+  private catalogEndAt = 0;
+  /** The server clock offset catalogEndTimer was timed with. */
+  private catalogEndOffset = 0;
+  /** The season surface's height as it ended, which its placeholder keeps. */
+  private seasonPlaceholderHeight: number | null = null;
+  /** The swap surface's height as the swap came, which its placeholder keeps. */
+  private swapPlaceholderHeight: number | null = null;
+  /**
+   * Whether this open shows Cosmetics → Leaving soon (UX§2.3): decided once,
+   * from the open's first settled catalog, and kept for the whole open.
+   */
+  private leavingVisible = false;
+  private leavingDecided = false;
+  /**
+   * The swap period this open saw while its swap was still ahead. When that
+   * swap passes, the refetch keeps its jitter even if a render (rather than
+   * the end timer) is first to notice, so open stores don't all ask at
+   * 00:00:00. Cleared on close.
+   */
+  private swapSeenAhead: string | null = null;
+  /** The same for the season's end. */
+  private seasonSeenAhead: string | null = null;
+  /** The refetch once part of the catalog has ended (UX§5.1). */
+  private readonly catalogRefetch = new CatalogEndRefetch({
+    load: async () => {
+      invalidateCosmetics();
+      const before = swapSignature(this.cosmetics);
+      const fresh = await this.loadCatalog();
+      // The lobby row and the banner show the shared catalog too: move them
+      // (and an open bundle dialog) onto the new one. Not for a fetch that
+      // failed or that a newer one overtook, nor for one that still brings
+      // the old catalog (the API's cache): nothing changed for them.
+      if (
+        fresh !== null &&
+        fresh === getCachedCosmetics() &&
+        (this.catalogUpToDate() || swapSignature(fresh) !== before)
+      ) {
+        announceCatalog(fresh);
+      }
+      return fresh;
+    },
+    done: () => this.catalogUpToDate(),
+    redraw: () => this.redrawForCatalogChange(),
+    signature: () => swapSignature(this.cosmetics),
+  });
 
   protected modalConfig() {
     if (this.affiliateCode) {
@@ -277,6 +474,22 @@ export class StoreModal extends BaseModal {
               {
                 key: "featured" as const,
                 label: translateText("store.featured"),
+              },
+            ]
+          : []),
+        ...(this.seasonVisible
+          ? [
+              {
+                key: "season" as const,
+                label: translateText("store.season_tab"),
+              },
+            ]
+          : []),
+        ...(this.lastChanceVisible
+          ? [
+              {
+                key: "last_chance" as const,
+                label: translateText("store.last_chance"),
               },
             ]
           : []),
@@ -300,6 +513,15 @@ export class StoreModal extends BaseModal {
       // nothing updates while the store is closed.
       this.cosmetics = getCachedCosmetics() ?? this.cosmetics;
       this.featuredRowLength = featuredRowLength();
+      // Today's Last chance section follows the Last chance tab.
+      this.decideSeasonTabs();
+      // With no catalog in hand, or a stale one onOpen will replace (a
+      // season that started since it was cached), onOpen decides again once
+      // its fetch lands, as Featured does below.
+      this.seasonDecided = this.cosmetics !== null && !cosmeticsCacheIsStale();
+      this.wantedSeasonTab = null;
+      this.leavingVisible = false;
+      this.leavingDecided = false;
       // Decide only from a catalog onOpen won't replace. With none in hand,
       // or one that is stale or still lists an ended sale (a deal may have
       // rolled over), Featured shows and waits for the refetch.
@@ -309,13 +531,43 @@ export class StoreModal extends BaseModal {
         hasEndedSale(this.cosmetics) ||
         this.featuredHasContent();
       this.firstOnOpen = true;
+      this.featuredLayoutArm = uiAssignment(FEATURED_LAYOUT_TEST);
+      this.featuredLayoutExposed = false;
+    }
+    // A Season link during the season's last chance opens Last chance.
+    if (
+      args?.tab === "season" &&
+      !this.seasonVisible &&
+      this.lastChanceVisible
+    ) {
+      args = { ...args, tab: "last_chance" };
     }
     super.open(args);
+  }
+
+  /**
+   * Season shows while the season runs (from its start to its
+   * lastChanceFrom) and has an item the player can buy or owns. Last chance
+   * shows otherwise, while something purchasable is in its last-chance
+   * window. A cold open (no catalog in hand) shows neither.
+   */
+  private decideSeasonTabs(): void {
+    const season = this.cosmetics?.season ?? null;
+    this.seasonAtOpen = season;
+    this.seasonVisible =
+      this.cosmetics !== null &&
+      seasonRunning(season, serverNow()) &&
+      this.seasonItems().length > 0;
+    this.lastChanceVisible =
+      this.cosmetics !== null &&
+      !this.seasonVisible &&
+      this.lastChanceGroups("all").length > 0;
   }
 
   connectedCallback() {
     super.connectedCallback();
     document.addEventListener("userMeResponse", this.onUserMeEvent);
+    document.addEventListener(PURCHASE_REFUSED, this.onPurchaseRefused);
     document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     // The store loads on demand, usually after Main's broadcast went out.
     const last = lastUserMeResponse();
@@ -349,6 +601,7 @@ export class StoreModal extends BaseModal {
 
   disconnectedCallback() {
     document.removeEventListener("userMeResponse", this.onUserMeEvent);
+    document.removeEventListener(PURCHASE_REFUSED, this.onPurchaseRefused);
     document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.removeEventListener(
       "open-cosmetic-preview",
@@ -367,11 +620,14 @@ export class StoreModal extends BaseModal {
     // timeout hold on to it, or a sale end start a rollover and refetch on
     // the detached element.
     this.clearNewEnd();
+    this.clearDailyPicksRollover();
     if (this.saleEndTimer !== null) clearTimeout(this.saleEndTimer);
     this.saleEndTimer = null;
     if (this.saleRetryTimer !== null) clearTimeout(this.saleRetryTimer);
     this.saleRetryTimer = null;
     this.saleRefetchGeneration++;
+    this.clearCatalogEnd();
+    this.catalogRefetch.reset();
     // With the refetch cancelled nothing would clear the deal placeholder, so
     // a store reattached while open would hold it for good.
     this.dealRollover = null;
@@ -386,6 +642,8 @@ export class StoreModal extends BaseModal {
     super.updated(changed);
     this.observeProducts();
     this.observeFlashExposure();
+    this.recordFeaturedLayoutExposure();
+    this.scheduleDailyPicksRollover();
     // The cards are nested components, so their purchase buttons only exist
     // (and only have positions) after their own updates commit — a frame later.
     alignPurchaseRows(this);
@@ -396,18 +654,75 @@ export class StoreModal extends BaseModal {
     });
   }
 
+  /** Whether this open shows Featured as tiles (the layout test's treatment). */
+  private showsTiledFeatured(): boolean {
+    return (
+      this.featuredLayoutArm !== null &&
+      this.featuredLayoutArm.variant !== "control"
+    );
+  }
+
+  /**
+   * The layout test's exposure, in every arm (control too, or there's nothing
+   * to compare with), once Featured is on screen with something in it. The
+   * server keeps the first; Experiments.ts dedupes per page and account.
+   */
+  private recordFeaturedLayoutExposure(): void {
+    const arm = this.featuredLayoutArm;
+    if (arm === null || this.featuredLayoutExposed) return;
+    if (this.featuredLayoutExposing) return;
+    if (!this.isModalOpen || this.activeTab !== "featured") return;
+    if (this.querySelector("[data-featured]") === null) return;
+    // recordExposure reads the assignment again. After a portal re-auth it can
+    // be another account's arm than the layout on screen: record nothing then.
+    if (uiAssignment(FEATURED_LAYOUT_TEST)?.variant !== arm.variant) return;
+    this.featuredLayoutExposing = true;
+    void recordExposure(FEATURED_LAYOUT_TEST, "ui").then((sent) => {
+      this.featuredLayoutExposing = false;
+      // Not sent (mid re-auth, say): the next update tries again.
+      if (sent && arm === this.featuredLayoutArm) {
+        this.featuredLayoutExposed = true;
+      }
+    });
+  }
+
+  /**
+   * Daily picks change at UTC midnight: redraw then, so a store left open
+   * moves on to the next day's picks and its countdown.
+   */
+  private scheduleDailyPicksRollover(): void {
+    if (this.dailyPicksTimer !== null) return;
+    if (!this.isModalOpen || !this.showsTiledFeatured()) return;
+    const ms = Date.parse(nextUtcMidnight()) - Date.now() + 1000;
+    this.dailyPicksTimer = setTimeout(() => {
+      this.dailyPicksTimer = null;
+      this.requestUpdate();
+    }, ms);
+  }
+
+  private clearDailyPicksRollover(): void {
+    if (this.dailyPicksTimer !== null) clearTimeout(this.dailyPicksTimer);
+    this.dailyPicksTimer = null;
+  }
+
   /**
    * The catalog was refetched (the player's store experiment group landed or
    * changed, or a purchase met a changed price): show it. The open store
    * keeps the object it rendered, so this is what moves it on. Analytics are
    * untouched: no new page view, so no impression is counted twice.
    */
-  private onCosmeticsChanged = () => {
-    void this.loadCatalog().then(() => {
+  private onCosmeticsChanged = (event: Event) => {
+    const apply = () => {
       this.selectVisible(this.groupsForTab(this.activeTab));
       this.refreshOpenedPack();
       this.requestUpdate();
-    });
+    };
+    // The store's own refetch announced the catalog it already shows.
+    if ((event as CustomEvent<Cosmetics>).detail === this.cosmetics) {
+      apply();
+      return;
+    }
+    void this.loadCatalog().then(apply);
   };
 
   /**
@@ -435,15 +750,24 @@ export class StoreModal extends BaseModal {
     void this.onUserMe(customEvent.detail);
   };
 
+  /** A starter pack refused as used is hidden from the next render on. */
+  private onPurchaseRefused = () => this.requestUpdate();
+
   private onOpenCosmeticPreview = (event: Event) => {
     const customEvent = event as CustomEvent<ResolvedCosmetic>;
     const target = event.target as Element | null;
     // A preview from inside a bundle's contents is not a click on a store
     // card: the item has no card on that tab, and counting it would also hide
     // a real click on the item's own card later in the visit.
-    if (!target?.closest?.("pack-contents-dialog")) {
+    const starter = target?.closest?.<StarterPackCard>("starter-pack-card");
+    if (starter) {
+      // Likewise an item in the starter pack, but there the pack is the card
+      // on show, so it is the pack's click.
+      this.trackClick(starter.view.resolved, starter);
+    } else if (!target?.closest?.("pack-contents-dialog")) {
       this.trackClick(customEvent.detail, target);
     }
+    this.previewFromStarterPack = Boolean(starter);
     this.previewingCosmetic = customEvent.detail;
     this.requestUpdate();
   };
@@ -457,6 +781,8 @@ export class StoreModal extends BaseModal {
   private newEndTimer: ReturnType<typeof setTimeout> | null = null;
   /** When newEndTimer is due. */
   private newEndAt = 0;
+  /** The server clock offset newEndTimer was timed with. */
+  private newEndOffset = 0;
   /** Retries that refetch while the API's cached catalog still has the sale. */
   private saleRetryTimer: ReturnType<typeof setTimeout> | null = null;
   /** Bumped on close, so a sale-end refetch still in flight then is dropped. */
@@ -465,6 +791,8 @@ export class StoreModal extends BaseModal {
   private catalogRequest = 0;
   /** The latest catalogRequest that has finished, whatever it got. */
   private settledCatalogRequest = 0;
+  /** The newest catalog fetch, for catalogSettled. */
+  private catalogLoad: Promise<unknown> = Promise.resolve();
   private alignFrame: number | null = null;
 
   async onUserMe(userMeResponse: UserMeResponse | false) {
@@ -502,11 +830,23 @@ export class StoreModal extends BaseModal {
   }
 
   /**
-   * Everything the player can buy here. Cached on its inputs: a render reads
-   * it several times (sub-tabs, grid, New timer), and none of it depends on
-   * the clock (cards judge sales and New against it themselves).
+   * Everything the player can buy here. Cached on its inputs (see
+   * listedPurchasables): a render reads it several times (sub-tabs, grid, New
+   * timer). Only availability depends on the clock; cards judge sales and
+   * New against it themselves.
    */
   private resolvedPurchasables(): ResolvedCosmetic[] {
+    // An item whose window has closed leaves every list at once, whatever
+    // the catalog in hand still says (UX§5.1's item rule).
+    const items = this.listedPurchasables();
+    const now = serverNow();
+    return items.every((resolved) => availableAt(resolved.cosmetic, now))
+      ? items
+      : items.filter((resolved) => availableAt(resolved.cosmetic, now));
+  }
+
+  /** The catalog's purchasables, ended windows included; cached. */
+  private listedPurchasables(): ResolvedCosmetic[] {
     const inputs = [
       this.cosmetics,
       this.userMeResponse,
@@ -548,7 +888,9 @@ export class StoreModal extends BaseModal {
     tab: CosmeticsSubTab,
   ): readonly (readonly ResolvedCosmetic[])[] {
     const items = this.resolvedPurchasables();
-    if (tab === "sale" || tab === "new") return newOrSaleGroups(items, tab);
+    if (tab === "sale") return newOrSaleGroups(items, tab);
+    if (tab === "new") return newViewGroups(items, this.swap(), serverNow());
+    if (tab === "leaving") return leavingGroups(items, this.swap());
     const skins = groupCosmeticVariants(
       items.filter(
         (resolved) => resolved.type === "pattern" || resolved.type === "skin",
@@ -567,20 +909,76 @@ export class StoreModal extends BaseModal {
     );
   }
 
+  /** The weekly swap block in hand, or null (no swap UI at all then). */
+  private swap() {
+    return swapOf(this.cosmetics);
+  }
+
+  /** Whether the swap in hand has passed: its surfaces show the placeholder. */
+  private swapSurfacesEnded(): boolean {
+    return swapEnded(this.swap(), serverNow());
+  }
+
   /** The Featured tab's sections, from the catalog, the player and the clock. */
   private featuredSections(): FeaturedSections {
     return featuredSections(
       this.resolvedPurchasables(),
       this.featuredRowLength,
+      this.todayLists(),
     );
+  }
+
+  /**
+   * Today's swap and Last chance lists (UX§4.1): the merged New view and
+   * the announced leavers while a swap block is in hand (none once it has
+   * passed, while the placeholder shows), and the Last chance items while
+   * that tab shows. Undefined with none of these: Featured as before.
+   */
+  private todayLists(): TodayLists | undefined {
+    const swap = this.swap();
+    if (swap === null && !this.lastChanceVisible) return undefined;
+    const items = this.resolvedPurchasables();
+    const ended = this.swapSurfacesEnded();
+    return {
+      new:
+        swap === null
+          ? newOrSaleGroups(items, "new")
+          : ended
+            ? []
+            : newViewGroups(items, swap, serverNow()),
+      leaving: swap === null || ended ? [] : leavingGroups(items, swap),
+      lastChance: this.lastChanceVisible ? this.lastChanceGroups("all") : [],
+    };
+  }
+
+  /**
+   * The starter pack to show, or null. Resolves the whole catalog, so a
+   * render calls it once. An owned one has nothing to show.
+   */
+  private starterPack(): StarterPackView | null {
+    const view = starterPackView(
+      this.cosmetics,
+      this.userMeResponse,
+      this.affiliateCode,
+    );
+    return view?.state === "owned" ? null : view;
+  }
+
+  /** The starter pack for Featured, which shows it only while it can be bought. */
+  private featuredStarterPack(): StarterPackView | null {
+    const view = this.starterPack();
+    return view?.state === "buyable" ? view : null;
   }
 
   /** Something to buy on Featured. The owned-deal strip doesn't count. */
   private featuredHasContent(): boolean {
     const sections = this.featuredSections();
     return (
+      this.featuredStarterPack() !== null ||
       sections.deal !== undefined ||
       sections.new.length > 0 ||
+      sections.leaving.length > 0 ||
+      sections.lastChance.length > 0 ||
       sections.sale.length > 0
     );
   }
@@ -630,11 +1028,20 @@ export class StoreModal extends BaseModal {
     }
     if (tab === "cosmetics") {
       const groups = this.cosmeticsGroups(this.cosmeticsSubTab);
+      // The swap has passed: New and Leaving soon show the placeholder,
+      // with no cards, until the new week arrives.
+      if (
+        (this.cosmeticsSubTab === "new" ||
+          this.cosmeticsSubTab === "leaving") &&
+        this.swapSurfacesEnded()
+      ) {
+        return [];
+      }
       // The sale ended, the last item stopped being new, or the catalog
       // dropped it, while its tab was open. Not while the latest catalog
       // fetch is pending: a `sub=new` or `sub=sale` link opens the store
       // before it arrives, and a refreshed catalog may have what the cached
-      // one lacked.
+      // one lacked. Leaving soon never falls back: it says it is empty.
       if (
         groups.length === 0 &&
         (this.cosmeticsSubTab === "sale" || this.cosmeticsSubTab === "new") &&
@@ -642,6 +1049,8 @@ export class StoreModal extends BaseModal {
         this.settledCatalogRequest === this.catalogRequest
       ) {
         this.cosmeticsSubTab = "patterns";
+        // Patterns is what's shown now, so a later pick of it isn't a change.
+        this.noteTab();
         return this.cosmeticsGroups("patterns");
       }
       return groups;
@@ -652,9 +1061,15 @@ export class StoreModal extends BaseModal {
       return [
         ...(sections.deal ? [sections.deal] : []),
         ...sections.new,
+        ...sections.leaving,
+        ...sections.lastChance,
         ...sections.sale,
       ];
     }
+    if (tab === "season") {
+      return [...this.lastChanceGroups("limited"), ...this.seasonTabGroups()];
+    }
+    if (tab === "last_chance") return this.lastChanceGroups("all");
     if (tab === "effects") {
       return this.resolvedPurchasables()
         .filter((resolved) => resolved.type === "effect")
@@ -668,6 +1083,8 @@ export class StoreModal extends BaseModal {
     if (tab === "bundles") {
       // Owned and partially owned bundles stay listed (as a status, not a
       // buy button) so the player can see why one isn't for sale to them.
+      // One on sale leaves once its window closes, like every other offer.
+      const now = serverNow();
       return resolveCosmetics(
         this.cosmetics,
         this.userMeResponse,
@@ -676,8 +1093,10 @@ export class StoreModal extends BaseModal {
         .filter(
           (resolved) =>
             resolved.type === "cosmeticPack" &&
-            (resolved.relationship !== "blocked" ||
-              this.ownedPackItemNames(resolved).length > 0),
+            (resolved.relationship === "purchasable"
+              ? availableAt(resolved.cosmetic, now)
+              : resolved.relationship !== "blocked" ||
+                this.ownedPackItemNames(resolved).length > 0),
         )
         .map((resolved) => [resolved]);
     }
@@ -691,12 +1110,68 @@ export class StoreModal extends BaseModal {
           (resolved) =>
             resolved.type === "subscription" &&
             ((resolved.relationship === "purchasable" &&
-              this.sellable(resolved)) ||
+              this.sellable(resolved) &&
+              availableAt(resolved.cosmetic, serverNow())) ||
               resolved.relationship === "owned"),
         )
         .map((resolved) => [resolved]);
     }
     return [];
+  }
+
+  /**
+   * The running season's items the player can buy, then those they own
+   * (UX§7.1: owned items stay listed, marked Owned).
+   */
+  private seasonItems(): ResolvedCosmetic[] {
+    const season = this.cosmetics?.season;
+    if (!season) return [];
+    const buyable = this.resolvedPurchasables().filter((resolved) =>
+      isSeasonItem(resolved.cosmetic, season),
+    );
+    const owned =
+      this.userMeResponse === false
+        ? []
+        : resolveCosmetics(
+            this.cosmetics,
+            this.userMeResponse,
+            this.affiliateCode,
+          ).filter(
+            (resolved) =>
+              resolved.relationship === "owned" &&
+              isSeasonItem(resolved.cosmetic, season),
+          );
+    return [...buyable, ...owned];
+  }
+
+  /** The Season tab's grid: purchasable groups first, then owned ones. */
+  private seasonTabGroups(): Group[] {
+    const groups = groupCosmeticVariants(this.seasonItems());
+    const buyable = (group: readonly ResolvedCosmetic[]) =>
+      group.some((resolved) => resolved.relationship === "purchasable");
+    return [
+      ...groups.filter((group) => buyable(group)),
+      ...groups.filter((group) => !buyable(group)),
+    ];
+  }
+
+  /**
+   * What the player can buy in its last-chance window: season items from
+   * the season's lastChanceFrom, limited items from their own. `limited`
+   * keeps only the limited ones (the Season tab's Last chance section).
+   */
+  private lastChanceGroups(which: "all" | "limited"): Group[] {
+    const season = this.cosmetics?.season;
+    const now = serverNow();
+    return groupCosmeticVariants(
+      this.resolvedPurchasables().filter(
+        (resolved) =>
+          lastChanceUntil(resolved.cosmetic, season, now) !== null &&
+          (which === "all" ||
+            (resolved.cosmetic as { availability?: string } | null)
+              ?.availability === "limited"),
+      ),
+    );
   }
 
   private inspect(resolved: ResolvedCosmetic): void {
@@ -709,7 +1184,10 @@ export class StoreModal extends BaseModal {
   private activate(resolved: ResolvedCosmetic): void {
     this.trackClick(resolved, this.productFor(resolved));
     if (resolved.type === "cosmeticPack") this.openedPack = resolved;
-    if (isPreviewableCosmetic(resolved)) this.previewingCosmetic = resolved;
+    if (isPreviewableCosmetic(resolved)) {
+      this.previewFromStarterPack = false;
+      this.previewingCosmetic = resolved;
+    }
     this.inspect(resolved);
   }
 
@@ -781,6 +1259,10 @@ export class StoreModal extends BaseModal {
 
   /** The tile showing this item, or one of its variants. */
   private productFor(resolved: ResolvedCosmetic): Element | null {
+    // The tiled Featured tab can hold a second copy that only shows at the
+    // other width (a phone-only New tile, its desktop-only On sale twin):
+    // the copy on screen is the one the player used.
+    let first: HTMLElement | null = null;
     for (const el of this.querySelectorAll<HTMLElement>(
       "[data-store-product][data-cosmetic-key]",
     )) {
@@ -790,10 +1272,11 @@ export class StoreModal extends BaseModal {
         card.resolved?.key === resolved.key ||
         card.variants?.some((variant) => variant.key === resolved.key)
       ) {
-        return el;
+        if (el.getClientRects().length > 0) return el;
+        first ??= el;
       }
     }
-    return null;
+    return first;
   }
 
   /** The custom amount card's placement, read when it is bought. */
@@ -850,7 +1333,36 @@ export class StoreModal extends BaseModal {
 
   protected onTabEnter(key: string): void {
     this.selectVisible(this.groupsForTab(key));
+    this.noteTab();
     this.requestUpdate();
+  }
+
+  // Set while the open itself moves to the tab it lands on (see land).
+  private landing = false;
+
+  // The tab shown, for shop_tab (see StoreTracker.tab).
+  private noteTab(): void {
+    const tab = this.activeTab;
+    if (tab === "") return;
+    this.tracker?.tab(
+      tab,
+      tab === "cosmetics" ? this.cosmeticsSubTab : undefined,
+      this.landing,
+    );
+  }
+
+  /**
+   * Runs `move`, the open's own choice of tab once its catalog has settled,
+   * as part of the open: not counted as the player changing tabs. A tab the
+   * player picks while the catalog is still on its way is counted.
+   */
+  private land(move: () => void): void {
+    this.landing = true;
+    try {
+      move();
+    } finally {
+      this.landing = false;
+    }
   }
 
   /**
@@ -861,20 +1373,26 @@ export class StoreModal extends BaseModal {
     const hasNew = this.cosmeticsGroups("new").length > 0;
     const hasSale = this.cosmeticsGroups("sale").length > 0;
     const hasCard = cardStoreItems(this.cosmetics).length > 0;
-    return COSMETICS_SUB_TABS.filter(
-      (tab) =>
-        // The selected one stays while groupsForTab holds it for a pending
-        // catalog fetch, so the bar still shows where the player is.
-        tab === this.cosmeticsSubTab ||
-        ((tab !== "new" || hasNew) &&
-          (tab !== "sale" || hasSale) &&
-          (tab !== "card" || hasCard)),
+    return COSMETICS_SUB_TABS.filter((tab) =>
+      // Leaving soon shows only as this open decided (or while a
+      // `sub=leaving` is held for the open's catalog to settle).
+      tab === "leaving"
+        ? this.leavingVisible ||
+          (!this.leavingDecided && this.cosmeticsSubTab === "leaving")
+        : // The selected one stays while groupsForTab holds it for a
+          // pending catalog fetch, so the bar still shows where the
+          // player is. New stays through the swap's placeholder too.
+          tab === this.cosmeticsSubTab ||
+          ((tab !== "new" || hasNew || this.swapSurfacesEnded()) &&
+            (tab !== "sale" || hasSale) &&
+            (tab !== "card" || hasCard)),
     );
   }
 
   private setCosmeticsSubTab(tab: CosmeticsSubTab): void {
     this.cosmeticsSubTab = tab;
     this.selectVisible(this.cosmeticsGroups(tab));
+    this.noteTab();
     this.requestUpdate();
   }
 
@@ -911,6 +1429,14 @@ export class StoreModal extends BaseModal {
     if (active.type === "subscription" && active.relationship === "owned") {
       return this.renderStatus(translateText("store.subscribed"));
     }
+    // An owned item the Season tab still lists.
+    if (
+      active.relationship === "owned" &&
+      active.type !== "cosmeticPack" &&
+      active.type !== "subscription"
+    ) {
+      return this.renderStatus(translateText("store.pack_owned"));
+    }
     if (active.type === "cosmeticPack") {
       if (active.relationship === "owned") {
         return this.renderStatus(translateText("store.pack_owned"));
@@ -927,18 +1453,38 @@ export class StoreModal extends BaseModal {
     return this.renderPurchaseAction(active, userHasSubscription);
   }
 
+  // A pattern's colour-set offer, while one is open (the badge renders
+  // nothing otherwise).
+  private renderColourSetBadge(
+    active: ResolvedCosmetic,
+    cls = "",
+  ): TemplateResult | typeof nothing {
+    if (active.type !== "pattern" || active.cosmetic === null) return nothing;
+    return html`<colour-set-offer-badge
+      class=${cls}
+      .pattern=${active.cosmetic as Pattern}
+      .palettes=${this.cosmetics?.colorPalettes ?? {}}
+    ></colour-set-offer-badge>`;
+  }
+
   private renderCosmeticCards(
     groups: readonly (readonly ResolvedCosmetic[])[] = this.visibleGroups,
     userHasSubscription = false,
     cardClass = "block h-full min-w-0",
     previewSize: "card" | "detail" = "card",
     withAction = true,
+    tile = false,
+    leavingFoot = true,
   ): TemplateResult {
+    const season = this.cosmetics?.season ?? null;
+    // Once the swap has passed, this week's Back and Classic bands are
+    // stale: none until the new week lands.
+    const swap = this.swapSurfacesEnded() ? null : this.swap();
     return html`${groups.map((group) => {
       const focused = group.find((item) => item.key === this.inspected?.key);
       const active = focused ?? group[0];
       const action = withAction
-        ? this.renderCardAction(active, userHasSubscription)
+        ? html`${this.renderCardAction(active, userHasSubscription)}${this.renderColourSetBadge(active)}`
         : nothing;
       return html`<cosmetic-card
         data-store-product
@@ -946,6 +1492,10 @@ export class StoreModal extends BaseModal {
         class=${cardClass}
         previewSize=${previewSize}
         showNewBadge
+        ?showLeavingFoot=${leavingFoot}
+        .season=${season}
+        .swapBand=${swapBand(swap, group)}
+        ?tile=${tile}
         .resolved=${group[0]}
         .variants=${
           group.length > 1 ||
@@ -1049,7 +1599,9 @@ export class StoreModal extends BaseModal {
               packName: priced!.name!,
             },
             amountCents,
-            successMessageKey: "store.currency_pack_purchase_success",
+            successMessageKey: isStarterPack(resolved)
+              ? "store.starter_pack_purchase_success"
+              : "store.currency_pack_purchase_success",
             placement,
           }
         : null;
@@ -1120,6 +1672,9 @@ export class StoreModal extends BaseModal {
             options.userHasSubscription,
             options.cardClass,
             options.previewSize,
+            true,
+            false,
+            options.leavingFoot ?? true,
           );
     return this.renderBrowserLayout(
       html`${cards}${page.more}${options.trailingContent ?? ""}`,
@@ -1144,7 +1699,9 @@ export class StoreModal extends BaseModal {
             ? "store.no_new_items"
             : this.cosmeticsSubTab === "sale"
               ? "store.no_sale_items"
-              : "store.no_skins";
+              : this.cosmeticsSubTab === "leaving"
+                ? "store.leaving_empty"
+                : "store.no_skins";
     return html`
       <div
         class="flex flex-nowrap items-center gap-6 overflow-x-auto border-b border-white/10 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button:first-of-type]:ms-auto [&>button:last-of-type]:me-auto"
@@ -1172,7 +1729,9 @@ export class StoreModal extends BaseModal {
                 ? "store.on_sale"
                 : tab === "new"
                   ? "store.new_tab"
-                  : `store.${tab}`,
+                  : tab === "leaving"
+                    ? "store.leaving_soon"
+                    : `store.${tab}`,
             )}
           </button>`;
         })}
@@ -1208,12 +1767,121 @@ export class StoreModal extends BaseModal {
                   ? this.renderBrowser(rest, { emptyTranslationKey: emptyKey })
                   : nothing;
               })()}`
-            : this.renderBrowser(this.visibleGroups, {
-                emptyTranslationKey: emptyKey,
-              })
+            : this.swap() !== null &&
+                (this.cosmeticsSubTab === "new" ||
+                  this.cosmeticsSubTab === "leaving")
+              ? this.renderSwapView(this.cosmeticsSubTab, emptyKey)
+              : this.renderBrowser(this.visibleGroups, {
+                  emptyTranslationKey: emptyKey,
+                })
       }
       ${this.renderPackDialog()}
     `;
+  }
+
+  /**
+   * Cosmetics → New or Leaving soon while a swap block is in hand (UX§3,
+   * §7): the header strip with the swap clock, then the cards, or the
+   * placeholder (then the section error) once the swap has passed.
+   * Leaving soon's cards have no foot: the strip says when.
+   */
+  private renderSwapView(
+    view: "new" | "leaving",
+    emptyKey: string,
+  ): TemplateResult {
+    const ended = this.swapSurfacesEnded();
+    return html`${this.renderSwapStrip(view, !ended)}${this.renderSwapBody(() =>
+      this.renderBrowser(this.visibleGroups, {
+        emptyTranslationKey: emptyKey,
+        leavingFoot: view !== "leaving",
+      }),
+    )}`;
+  }
+
+  /**
+   * A swap surface's body: its content, or once the swap in hand has passed,
+   * the placeholder while the refetch for its week runs, then the section
+   * error if that gave up (UX§5.1-5.2). Never the stale cards.
+   */
+  private renderSwapBody(content: () => TemplateResult): TemplateResult {
+    const swap = this.swap();
+    if (swap !== null && this.swapSurfacesEnded()) {
+      const period = swapPeriodKey(swap);
+      return this.catalogRefetch.state(period) === "finished"
+        ? this.renderSurfaceError(() => this.catalogRefetch.retry(period))
+        : this.renderSurfacePlaceholder(
+            translateText("store.swap_loading"),
+            this.swapPlaceholderHeight,
+          );
+    }
+    return html`<div data-store-swap-body>${content()}</div>`;
+  }
+
+  /**
+   * The New or Leaving soon header (UX§3, §7): its title and intro, Leaving
+   * soon's "may come back" line when every leaver listed is rotating, and
+   * the swap clock (none while the placeholder shows).
+   */
+  private renderSwapStrip(
+    view: "new" | "leaving",
+    withClock: boolean,
+  ): TemplateResult {
+    const leaving = view === "leaving";
+    const mayReturn =
+      leaving && leaversMayReturn(this.swap(), this.visibleGroups);
+    return html`<div
+      data-store-surface-strip
+      data-store-swap-strip=${view}
+      tabindex="-1"
+      class="mx-3 mt-3 flex flex-col gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none sm:flex-row sm:items-center sm:gap-3"
+    >
+      <div class="min-w-0 sm:flex-1">
+        <h2 class="break-words text-base font-black text-white">
+          ${translateText(leaving ? "store.leaving_soon" : "store.new_this_week")}
+        </h2>
+        <p class="text-xs font-semibold text-dawn-blue">
+          ${translateText(
+            leaving ? "store.leaving_soon_intro" : "store.new_this_week_intro",
+          )}
+        </p>
+        ${
+          mayReturn
+            ? html`<p
+                data-store-leaving-may-return
+                class="text-xs font-semibold text-dawn-blue"
+              >
+                ${translateText("store.leaving_may_return")}
+              </p>`
+            : nothing
+        }
+      </div>
+      ${withClock ? this.renderSwapClock() : nothing}
+    </div>`;
+  }
+
+  /**
+   * The swap clock (UX§5.4): "Next swap in 2d 4h", then the swap's local day
+   * and time. Nothing without a swap block.
+   */
+  private renderSwapClock(cls = ""): TemplateResult | typeof nothing {
+    const swap = this.swap();
+    if (swap === null) return nothing;
+    return html`<span
+      data-store-swap-clock
+      class="flex flex-wrap items-baseline gap-x-2 text-xs font-bold uppercase tracking-wider text-dawn-blue ${cls}"
+    >
+      ${translateText("store.next_swap_in")}
+      <sale-countdown
+        class="text-base font-black normal-case tracking-normal tabular-nums text-white"
+        format="duration"
+        .endsAt=${swap.nextSwapAt}
+      ></sale-countdown>
+      <span class="font-semibold normal-case"
+        >${translateText("store.next_swap_at", {
+          when: localSwapTime(swap.nextSwapAt),
+        })}</span
+      >
+    </span>`;
   }
 
   /**
@@ -1283,6 +1951,7 @@ export class StoreModal extends BaseModal {
           >
             ${this.renderCardAction(active, false)}
           </div>
+          ${this.renderColourSetBadge(active, HERO_BADGE_CLASS)}
           ${countdown("text-xl sm:text-2xl")}
           <span data-featured-deal-at class="text-xs text-dawn-blue"
             >${translateText("store.featured_next_deal_at", {
@@ -1319,9 +1988,58 @@ export class StoreModal extends BaseModal {
         >
           ${this.renderCardAction(active, false)}
         </div>
+        <!-- Beside the buy button, not on the card, which has no action. -->
+        ${this.renderColourSetBadge(active, HERO_BADGE_CLASS)}
         ${countdown("text-2xl")}
       </div>
     </section>`;
+  }
+
+  /** The starter pack's card: `featured` places it in its Featured section. */
+  private renderStarterPack(
+    view: StarterPackView | null,
+    featured: boolean,
+  ): TemplateResult | typeof nothing {
+    if (view === null) return nothing;
+    const account =
+      this.userMeResponse === false
+        ? undefined
+        : this.userMeResponse.player.username;
+    // Without an account name, the one the player typed on the homepage.
+    const typed = document.querySelector<UsernameInput>("username-input");
+    // Keyed by what is sold and to whom: if either changes, an open card form
+    // closes with the old card instead of going on to charge for another pack,
+    // or to retry a payment that was started for another account.
+    const card = html`<starter-pack-card
+      data-store-product
+      data-cosmetic-key=${view.resolved.key}
+      data-featured-section=${featured ? "starter" : nothing}
+      class="block"
+      .view=${view}
+      .cardView=${starterPackCardView(
+        view,
+        this.cosmetics,
+        account ?? typed?.getUsername?.() ?? "",
+        this.cardBadge(),
+      )}
+      .actionContent=${
+        view.state === "blocked"
+          ? this.renderStatus(
+              translateText("store.pack_partially_owned", {
+                // Without colours, as on the tiles. The set's items can
+                // share a name: say it once.
+                items: [
+                  ...new Set(view.ownedItems.map(cosmeticDisplayName)),
+                ].join(", "),
+              }),
+              true,
+            )
+          : this.renderPurchaseAction(view.resolved, false)
+      }
+    ></starter-pack-card>`;
+    const buyer =
+      this.userMeResponse === false ? "" : this.userMeResponse.player.publicId;
+    return html`${keyed(`${buyer}:${view.pack.name}`, card)}`;
   }
 
   /** The Featured tab: loading, error, empty, or its sections in order. */
@@ -1333,10 +2051,17 @@ export class StoreModal extends BaseModal {
       return failed ? this.renderFeaturedError() : this.renderFeaturedLoading();
     }
     const sections = this.featuredSections();
+    const starter = this.featuredStarterPack();
     const deal = this.renderFeaturedDeal(sections.deal);
+    // The swap has passed: New this week holds the placeholder meanwhile.
+    const swapEnded = this.swap() !== null && this.swapSurfacesEnded();
     if (
+      starter === null &&
       deal === nothing &&
+      !swapEnded &&
       sections.new.length === 0 &&
+      sections.leaving.length === 0 &&
+      sections.lastChance.length === 0 &&
       sections.sale.length === 0
     ) {
       // A stale catalog with nothing to feature: the refetch (or a sale-end
@@ -1354,11 +2079,33 @@ export class StoreModal extends BaseModal {
         ${translateText("store.featured_empty")}
       </div>`;
     }
+    const starterCard = this.renderStarterPack(starter, true);
+    if (this.showsTiledFeatured()) {
+      return this.renderTiledFeatured(sections, starterCard);
+    }
     return html`<div data-featured class="pb-3">
-        ${deal} ${this.renderFeaturedRow("new", sections.new)}
+        ${starterCard} ${deal} ${this.renderFeaturedNew(sections.new)}
+        ${this.renderFeaturedRow("leaving", sections.leaving)}
+        ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
       </div>
       ${this.renderPackDialog()}`;
+  }
+
+  /**
+   * Today's New row: "New this week" while a swap block is in hand (placed
+   * as `arrived`), holding the placeholder once the swap has passed.
+   */
+  private renderFeaturedNew(
+    groups: readonly Group[],
+  ): TemplateResult | typeof nothing {
+    if (this.swap() !== null && this.swapSurfacesEnded()) {
+      return html`<div data-featured-section="arrived">
+        ${this.renderFeaturedHeading("arrived")}
+        ${this.renderSwapBody(() => html``)}
+      </div>`;
+    }
+    return this.renderFeaturedRow("new", groups);
   }
 
   /** The deal slot: the hero, the owned strip, the rollover placeholder or nothing. */
@@ -1429,43 +2176,474 @@ export class StoreModal extends BaseModal {
     return nothing;
   }
 
-  /** A Featured row: a heading, "See all", and one row of cards. */
+  /**
+   * Where Today's New row is placed: `arrived` while a swap block is in hand
+   * (New this week, UX§13), else `new` as before.
+   */
+  private featuredNewSection(): "new" | "arrived" {
+    return this.swap() !== null ? "arrived" : "new";
+  }
+
+  /**
+   * A Today row's heading (UX§4.2): its title, the swap clock on Leaving
+   * soon (its own line below sm), and "See all" where it leads somewhere
+   * this open shows. The swap's sections and Last chance title in an h2.
+   */
+  private renderFeaturedHeading(
+    section: "new" | "arrived" | "leaving" | "last_chance" | "sale",
+  ): TemplateResult {
+    const headingId = `store-featured-${section}-heading`;
+    const title = translateText(
+      section === "new"
+        ? "store.new_tab"
+        : section === "arrived"
+          ? "store.new_this_week"
+          : section === "leaving"
+            ? "store.leaving_soon"
+            : section === "last_chance"
+              ? "store.last_chance"
+              : "store.on_sale",
+    );
+    const titleClass =
+      "text-sm font-black uppercase tracking-wider text-white/70";
+    const seeAll: (() => void) | null =
+      section === "leaving"
+        ? this.leavingVisible
+          ? () => this.openCosmeticsSubTab("leaving")
+          : null
+        : section === "last_chance"
+          ? () => this.setActiveTab("last_chance")
+          : () => this.openCosmeticsSubTab(section === "sale" ? "sale" : "new");
+    // New and On sale keep the heading row they had before the swap.
+    const plain = section === "new" || section === "sale";
+    return html`<div
+      class=${
+        plain
+          ? "mx-3 mt-4 flex items-center justify-between gap-3 border-b border-white/10 pb-2"
+          : "mx-3 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-white/10 pb-2"
+      }
+    >
+      ${
+        // Every Today section title is an h3, as New and On sale always were.
+        // New this week's takes focus when its row turns into the swap
+        // placeholder (UX§12b).
+        html`<h3
+          id=${headingId}
+          tabindex=${section === "arrived" ? "-1" : nothing}
+          class="${titleClass} outline-none"
+        >
+          ${title}
+        </h3>`
+      }
+      ${
+        seeAll !== null
+          ? html`<button
+              data-featured-see-all=${section}
+              aria-describedby=${headingId}
+              class="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors hover:bg-white/10 sm:order-last"
+              @click=${seeAll}
+            >
+              ${translateText("store.see_all")}
+            </button>`
+          : nothing
+      }
+      ${
+        section === "leaving"
+          ? this.renderSwapClock("w-full sm:w-auto sm:flex-1 sm:justify-end")
+          : nothing
+      }
+    </div>`;
+  }
+
+  /**
+   * A Today row: a heading, "See all", and one row of cards. The New row is
+   * New this week while a swap block is in hand. Leaving soon's cards have
+   * no foot (its heading has the clock); Last chance's keep theirs.
+   */
   private renderFeaturedRow(
-    section: "new" | "sale",
+    section: "new" | "leaving" | "last_chance" | "sale",
     groups: readonly Group[],
   ): TemplateResult | typeof nothing {
     if (groups.length === 0) return nothing;
-    const headingId = `store-featured-${section}-heading`;
+    const placed = section === "new" ? this.featuredNewSection() : section;
     // featuredSections keeps only what fits one row at this width.
     const cardClass = "block h-full min-w-0";
-    return html`<div data-featured-section=${section}>
-      <div
-        class="mx-3 mt-4 flex items-center justify-between gap-3 border-b border-white/10 pb-2"
-      >
-        <h3
-          id=${headingId}
-          class="text-sm font-black uppercase tracking-wider text-white/70"
-        >
-          ${translateText(section === "new" ? "store.new_tab" : "store.on_sale")}
-        </h3>
-        <button
-          data-featured-see-all=${section}
-          aria-describedby=${headingId}
-          class="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors hover:bg-white/10"
-          @click=${() => this.openCosmeticsSubTab(section)}
-        >
-          ${translateText("store.see_all")}
-        </button>
-      </div>
-      <div
-        data-featured-grid
-        class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-4"
-      >
-        ${groups.map((group) =>
-          this.renderCosmeticCards([group], false, cardClass),
-        )}
-      </div>
+    const grid = html`<div
+      data-featured-grid
+      class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-4"
+    >
+      ${groups.map((group) =>
+        this.renderCosmeticCards(
+          [group],
+          false,
+          cardClass,
+          "card",
+          true,
+          false,
+          section !== "leaving",
+        ),
+      )}
     </div>`;
+    // New this week is a swap surface: its body is what the placeholder
+    // measures and takes focus from.
+    return html`<div data-featured-section=${placed}>
+      ${this.renderFeaturedHeading(placed)}
+      ${
+        placed === "arrived"
+          ? html`<div data-store-swap-body>${grid}</div>`
+          : grid
+      }
+    </div>`;
+  }
+
+  // ---- The store_featured_layout ui test's treatment: Featured as tiles ----
+
+  /**
+   * The day's picks: skins and flags the player can buy that aren't new and
+   * aren't already on Featured, ordered by a hash of the UTC date so everyone
+   * sees the same ones and they change at midnight UTC. At least one is
+   * priced in Caps when any candidate is, so a player who doesn't spend money
+   * has something to look at too.
+   */
+  private dailyPicks(exclude: Set<string>, count: number): Group[] {
+    const pool = [
+      ...this.cosmeticsGroups("patterns"),
+      ...this.cosmeticsGroups("flags"),
+    ].filter(
+      (group) =>
+        group[0].relationship === "purchasable" &&
+        !groupIsNew(group) &&
+        !group.some((item) => exclude.has(item.key)),
+    );
+    const day = new Date().toISOString().slice(0, 10);
+    const ordered = [...pool].sort(
+      (a, b) => dailyRank(day, a[0].key) - dailyRank(day, b[0].key),
+    );
+    const picks = ordered.slice(0, count);
+    const inCaps = (group: Group) =>
+      group[0].cosmetic !== null &&
+      shownPrice(group[0].cosmetic as PricedItem, "soft") !== null;
+    if (picks.length === count && !picks.some(inCaps)) {
+      const caps = ordered.slice(count).find(inCaps);
+      if (caps !== undefined) picks[count - 1] = caps;
+    }
+    return picks;
+  }
+
+  /** Plutonium packs for sale, cheapest first. */
+  private plutoniumPacks(): Group[] {
+    const cents = (group: Group) => {
+      const price = (group[0].cosmetic as { product?: Product | null } | null)
+        ?.product?.price;
+      return price ? (priceStringToCents(price) ?? 0) : 0;
+    };
+    return [...this.groupsForTab("packs")]
+      .filter((group) => group[0].relationship === "purchasable")
+      .sort((a, b) => cents(a) - cents(b));
+  }
+
+  /** A tiled section's heading, with "See all" or when it next changes. */
+  private renderTiledHeading(
+    label: string,
+    endsAt: string | null,
+    seeAll?: "new" | "sale",
+  ): TemplateResult {
+    return html`<div
+      class="mx-3 mt-5 flex items-center justify-between gap-3 border-b border-white/10 pb-2"
+    >
+      <h3
+        class="flex items-center gap-3 text-base font-black uppercase tracking-wider text-white"
+      >
+        ${label}
+        ${
+          endsAt
+            ? html`<sale-countdown
+                data-featured-picks-countdown
+                class="rounded-full border border-malibu-blue/50 bg-deep-navy px-2.5 py-0.5 text-xs font-bold normal-case tracking-normal text-dawn-blue"
+                format="ends-in"
+                .endsAt=${endsAt}
+              ></sale-countdown>`
+            : nothing
+        }
+      </h3>
+      ${
+        seeAll
+          ? html`<button
+              data-featured-see-all=${seeAll}
+              class="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors hover:bg-white/10"
+              @click=${() => this.openCosmeticsSubTab(seeAll)}
+            >
+              ${translateText("store.see_all")}
+            </button>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  /**
+   * The newest pattern as a banner across the top, for when no flash deal is
+   * running: the same shape as the deal hero, without the clock. Its tile
+   * drops the name and swatches, which the title beside it already carries.
+   */
+  private renderJustAddedHero(group: Group): TemplateResult {
+    const active =
+      group.find((item) => item.key === this.inspected?.key) ?? group[0];
+    const rarity = cosmeticRarity(active);
+    const artist = (active.cosmetic as { artist?: string } | null)?.artist;
+    const card = this.renderCosmeticCards(
+      [group],
+      false,
+      "block h-full min-w-0 [&_[data-cosmetic-tile-label]]:hidden",
+      "card",
+      false,
+      true,
+    );
+    return html`<section
+      data-featured-section=${this.featuredNewSection()}
+      data-featured-just-added
+      class="mx-3 mt-3 flex flex-col gap-4 rounded-xl border border-cyber-yellow/40 bg-gradient-to-br from-deep-navy via-deep-navy to-amber-500/25 p-4 sm:flex-row sm:items-center"
+    >
+      <div class="mx-auto w-48 shrink-0 sm:mx-0 sm:w-60">${card}</div>
+      <div class="flex min-w-0 flex-1 flex-col items-start gap-2 sm:gap-3">
+        <span
+          class="text-xs font-black uppercase tracking-widest text-cyber-yellow sm:text-sm"
+          >${translateText("store.featured_just_added")}</span
+        >
+        <span class="text-2xl font-black leading-tight text-white sm:text-4xl"
+          >${cosmeticSelectionLabel(group[0])}</span
+        >
+        <span class="text-sm text-dawn-blue"
+          >${translateText(`cosmetics.${rarity}`)}${
+            artist
+              ? html` · ${translateText("cosmetics.artist_label")} ${artist}`
+              : nothing
+          }</span
+        >
+        <div
+          class="w-full max-w-xs [&_button]:min-h-12 [&_button]:text-xl sm:[&_button]:min-h-14 sm:[&_button]:text-2xl"
+        >
+          ${this.renderCardAction(active, false)}
+        </div>
+      </div>
+    </section>`;
+  }
+
+  /**
+   * The treatment's Featured tab: the starter pack, the deal (or the newest
+   * pattern), Daily picks, New, On sale, then Plutonium packs. Every card but
+   * the starter pack's is a tile. On phones Daily picks and New scroll
+   * sideways; from lg up they're grids.
+   */
+  private renderTiledFeatured(
+    sections: FeaturedSections,
+    starterCard: TemplateResult | typeof nothing,
+  ): TemplateResult {
+    // Every new item, not one row's worth: the New row scrolls on phones.
+    const dealKeys = keysIn(sections.deal ? [sections.deal] : []);
+    const touches = (group: Group, keys: Set<string>) =>
+      group.some((item) => keys.has(item.key));
+    // Leaving soon as on the control layout. Last chance is picked here, not
+    // taken from the control layout (which leaves out what its own, shorter
+    // New row shows): an item in it is shown there and kept out of this
+    // New, so it shows once at every width.
+    const leavingKeys = keysIn(sections.leaving);
+    const lastChance = (this.todayLists()?.lastChance ?? [])
+      .filter(
+        (group) => !touches(group, dealKeys) && !touches(group, leavingKeys),
+      )
+      .slice(0, this.featuredRowLength);
+    const lastChanceKeys = keysIn(lastChance);
+    // New this week (the merged view) while a swap block is in hand.
+    const allNew = (
+      this.todayLists()?.new ??
+      newOrSaleGroups(this.resolvedPurchasables(), "new")
+    ).filter(
+      (group) => !touches(group, dealKeys) && !touches(group, lastChanceKeys),
+    );
+    const swapRows = [...sections.leaving, ...lastChance];
+    // While an ended deal's placeholder holds the banner slot (until the
+    // refetch brings the next deal), it keeps the slot's height and no new
+    // item is taken out of New to fill it.
+    const rollingOver =
+      sections.deal === undefined && this.dealRollover !== null;
+    // The banner wants strong art: the deal, else the newest pattern.
+    // "Just added" leads only with a genuinely new item, never a Back or
+    // Classic arrival.
+    const now = serverNow();
+    const justAdded = allNew.filter((group) =>
+      isFreshNew(this.swap(), group, now),
+    );
+    const lead = rollingOver
+      ? undefined
+      : (sections.deal ??
+        justAdded.find((group) => group[0].type === "pattern") ??
+        justAdded[0]);
+    const fresh = allNew.filter((group) => group !== lead).slice(0, 6);
+    this.featuredNewGroups = fresh;
+    const hero =
+      sections.deal !== undefined || rollingOver || lead === undefined
+        ? this.renderFeaturedDeal(sections.deal)
+        : this.renderJustAddedHero(lead);
+    // From lg up New is one row of three columns, and a bundle takes two:
+    // the items that fill it, in order. Phones scroll through them all.
+    const onDesktop: Group[] = [];
+    let columns = 0;
+    for (const group of fresh) {
+      columns += group[0].type === "cosmeticPack" ? 2 : 1;
+      if (columns > NEW_COLUMNS) break;
+      onDesktop.push(group);
+    }
+    // On sale is built here, not from sections.sale: featuredSections() takes
+    // the control layout's New row out of it, which isn't this New row. Each
+    // item appears once at each width, and a new item New shows only on
+    // phones stays under On sale from lg up.
+    const shown = keysIn([...(lead ? [lead] : []), ...fresh, ...swapRows]);
+    const shownOnDesktop = keysIn([
+      ...(lead ? [lead] : []),
+      ...onDesktop,
+      ...swapRows,
+    ]);
+    const allSale = newOrSaleGroups(this.resolvedPurchasables(), "sale").filter(
+      (group) => !touches(group, dealKeys),
+    );
+    const sale = allSale
+      .filter((group) => !touches(group, shown))
+      .slice(0, SALE_TILES);
+    const saleOnDesktop = allSale.filter(
+      (group) => touches(group, shown) && !touches(group, shownOnDesktop),
+    );
+    const picks = this.dailyPicks(
+      new Set([...shown, ...keysIn(sale)]),
+      DAILY_PICKS,
+    );
+    const packs = this.plutoniumPacks();
+    // About two and a half tiles in view on phones, so the cut-off one says
+    // there's more; a grid from lg up. scroll-px keeps the gutter when a
+    // snapped row is scrolled.
+    const rowTile =
+      "block h-full min-w-0 w-[42%] shrink-0 snap-start sm:w-[28%] lg:w-auto";
+    // A bundle shows its contents side by side, so it takes two columns.
+    const wideTile =
+      "block h-full min-w-0 w-[84%] shrink-0 snap-start sm:w-[56%] lg:col-span-2 lg:w-auto [&_[data-cosmetic-tile-art]]:aspect-[2/1]";
+    const row = (cols: string) =>
+      `flex snap-x scroll-px-3 gap-2 overflow-x-auto p-3 [scrollbar-width:none] lg:grid ${cols} lg:overflow-visible`;
+    const tiles = (groups: readonly Group[]) =>
+      groups.map((group) =>
+        this.renderCosmeticCards(
+          [group],
+          false,
+          group[0].type === "cosmeticPack" ? wideTile : rowTile,
+          "card",
+          true,
+          true,
+        ),
+      );
+    return html`<div data-featured data-featured-layout="tiles" class="pb-3">
+        ${starterCard} ${hero}
+        ${
+          picks.length > 0
+            ? html`<div data-featured-section="picks">
+                ${this.renderTiledHeading(
+                  translateText("store.featured_daily_picks"),
+                  nextUtcMidnight(),
+                )}
+                <div class=${row("lg:grid-cols-4")}>${tiles(picks)}</div>
+              </div>`
+            : nothing
+        }
+        ${
+          this.swap() !== null && this.swapSurfacesEnded()
+            ? this.renderFeaturedNew([])
+            : nothing
+        }
+        ${
+          fresh.length > 0
+            ? html`<div data-featured-section=${this.featuredNewSection()}>
+                ${this.renderTiledHeading(
+                  translateText(
+                    this.swap() !== null
+                      ? "store.new_this_week"
+                      : "store.new_tab",
+                  ),
+                  null,
+                  "new",
+                )}
+                ${(() => {
+                  const grid = html`<div class=${row("lg:grid-cols-3")}>
+                    ${tiles(onDesktop)}
+                    ${fresh
+                      .slice(onDesktop.length)
+                      .map(
+                        (group) =>
+                          html`<div class="contents lg:hidden">
+                            ${tiles([group])}
+                          </div>`,
+                      )}
+                  </div>`;
+                  // New this week is a swap surface, as on the control
+                  // layout: its body is what the placeholder measures and
+                  // takes focus from.
+                  return this.swap() !== null
+                    ? html`<div data-store-swap-body>${grid}</div>`
+                    : grid;
+                })()}
+              </div>`
+            : nothing
+        }
+        ${this.renderFeaturedRow("leaving", sections.leaving)}
+        ${this.renderFeaturedRow("last_chance", lastChance)}
+        ${
+          sale.length + saleOnDesktop.length > 0
+            ? html`<div
+                data-featured-section="sale"
+                class=${sale.length === 0 ? "hidden lg:block" : ""}
+              >
+                ${this.renderTiledHeading(
+                  translateText("store.on_sale"),
+                  null,
+                  "sale",
+                )}
+                <div class=${row("lg:grid-cols-4")}>
+                  ${tiles(sale)}
+                  ${saleOnDesktop.map(
+                    (group) =>
+                      html`<div
+                        data-featured-desktop-only
+                        class="hidden lg:contents"
+                      >
+                        ${tiles([group])}
+                      </div>`,
+                  )}
+                </div>
+              </div>`
+            : nothing
+        }
+        ${
+          packs.length > 0
+            ? html`<div data-featured-section="packs">
+                ${this.renderTiledHeading(
+                  translateText("store.featured_plutonium"),
+                  null,
+                )}
+                <div
+                  class="flex snap-x scroll-px-3 gap-2 overflow-x-auto p-3 [scrollbar-width:thin]"
+                >
+                  ${packs.map((group) =>
+                    this.renderCosmeticCards(
+                      [group],
+                      false,
+                      "block h-full w-32 min-w-0 shrink-0 snap-start sm:w-36",
+                      "card",
+                      true,
+                      true,
+                    ),
+                  )}
+                </div>
+              </div>`
+            : nothing
+        }
+      </div>
+      ${this.renderPackDialog()}`;
   }
 
   private renderFeaturedLoading(): TemplateResult {
@@ -1524,6 +2702,8 @@ export class StoreModal extends BaseModal {
       .affiliateCode=${this.affiliateCode}
       .focusedKey=${this.inspected?.key ?? null}
       .onPurchaseFocus=${(item: ResolvedCosmetic) => this.activate(item)}
+      .swapBandFor=${(item: ResolvedCosmetic) =>
+        this.swapSurfacesEnded() ? null : swapBand(this.swap(), [item])}
       .renderPurchaseAction=${(item: ResolvedCosmetic) =>
         this.renderPurchaseAction(item, false)}
       .onVisiblePurchaseItemsChange=${(items: readonly ResolvedCosmetic[]) => {
@@ -1541,7 +2721,7 @@ export class StoreModal extends BaseModal {
     // the Android app, though, where Play sells only its fixed packs; there a
     // Play that could not price them says so instead.
     const playOnly = sellsOnlyThroughPlay();
-    return this.renderBrowser(this.visibleGroups, {
+    const grid = this.renderBrowser(this.visibleGroups, {
       emptyTranslationKey: "store.no_packs",
       trailingContent: !playOnly
         ? html`<custom-currency-card
@@ -1565,6 +2745,7 @@ export class StoreModal extends BaseModal {
       emptyClass:
         "w-full py-8 text-center text-sm font-bold uppercase tracking-wider text-white/40",
     });
+    return html`${this.renderStarterPack(this.starterPack(), false)}${grid}`;
   }
 
   private renderBundleGrid(): TemplateResult {
@@ -1635,7 +2816,7 @@ export class StoreModal extends BaseModal {
    * Cosmetics → On sale or New: from the flash sale's banner line, or from a
    * Featured row's "See all".
    */
-  private openCosmeticsSubTab(sub: "sale" | "new"): void {
+  private openCosmeticsSubTab(sub: "sale" | "new" | "leaving"): void {
     this.cosmeticsSubTab = sub;
     if (this.activeTab === "cosmetics") {
       this.setCosmeticsSubTab(sub);
@@ -1650,7 +2831,7 @@ export class StoreModal extends BaseModal {
    * the open store. Rescheduled on every render; cleared on close.
    */
   private scheduleSaleEnd(sales: readonly { endsAt: string }[]): void {
-    const now = Date.now();
+    const now = serverNow();
     // A redraw after the sale ended, before its timer ran (or after the
     // clock jumped), sees no running sale: refetch now rather than lose it.
     const overdue = this.saleEndTimer !== null && this.saleEndAt <= now;
@@ -1678,7 +2859,7 @@ export class StoreModal extends BaseModal {
    */
   private beginDealRollover(): void {
     if (!this.isModalOpen || this.affiliateCode !== null) return;
-    const now = Date.now();
+    const now = serverNow();
     const ended = (this.cosmetics?.promotions ?? []).some(
       (sale) =>
         sale.kind === "flash" &&
@@ -1709,18 +2890,22 @@ export class StoreModal extends BaseModal {
    * when. Rescheduled on every render; cleared on close.
    */
   private scheduleNewEnd(): void {
-    const now = Date.now();
+    const now = serverNow();
     // Something on screen has already stopped being new: the deadline passed
     // before its timer ran (or the clock jumped), or before the first render.
+    // Judged by the merged view's own test (UX§3), so a Back or Classic card,
+    // which isn't new, never counts as overdue: no zero-delay loop.
+    const swap = this.swap();
+    const left = (group: Group) => !inNewView(swap, group, now);
     const overdue =
       (this.newEndTimer !== null && this.newEndAt <= now) ||
       (this.activeTab === "cosmetics" &&
         this.cosmeticsSubTab === "new" &&
         this.affiliateCode === null &&
-        this.visibleGroups.some((group) => !groupIsNew(group))) ||
+        this.visibleGroups.some(left)) ||
       (this.activeTab === "featured" &&
         this.affiliateCode === null &&
-        this.featuredNewGroups.some((group) => !groupIsNew(group)));
+        this.featuredNewGroups.some(left));
     if (!this.isModalOpen) {
       this.clearNewEnd();
       return;
@@ -1739,12 +2924,14 @@ export class StoreModal extends BaseModal {
     if (
       !overdue &&
       this.newEndTimer !== null &&
-      this.newEndAt === now + delay
+      this.newEndAt === now + delay &&
+      !serverClockMovedFrom(this.newEndOffset)
     ) {
       return;
     }
     this.clearNewEnd();
     this.newEndAt = now + delay;
+    this.newEndOffset = serverClockOffset();
     this.newEndTimer = setTimeout(() => {
       this.newEndTimer = null;
       // Only Cosmetics → New and Featured change which cards they list; other
@@ -1769,19 +2956,288 @@ export class StoreModal extends BaseModal {
   }
 
   /**
+   * At the next instant the catalog changes by itself (a season's end or
+   * thresholds, an item's window, nextChangeAt), redraw, and refetch unless
+   * the change only moves what is shown (leavingSoonFrom, lastChanceFrom).
+   * Only future instants are timed, so nothing fires at zero delay; an
+   * armed instant a render finds already passed is handled first.
+   * Rescheduled on every render; cleared on close. The affiliate page has
+   * no season or swap surfaces: it only redraws as its items' windows end.
+   */
+  private scheduleCatalogEnd(): void {
+    if (!this.isModalOpen || this.cosmetics === null) {
+      this.clearCatalogEnd();
+      return;
+    }
+    // The armed instant has already passed (the device slept, or a new
+    // server clock offset moved it behind us) but its timer hasn't run:
+    // handle it now, before re-arming would drop it and leave an ended
+    // item's Buy on screen.
+    if (this.catalogEndTimer !== null && this.catalogEndAt <= serverNow()) {
+      this.clearCatalogEnd();
+      this.onCatalogEnd();
+      // Its own redraw lands mid-render: rebuild once this one commits.
+      this.redrawAfterRender();
+    }
+    const affiliate = this.affiliateCode !== null;
+    if (!affiliate) this.startOverdueRefetch();
+    const now = serverNow();
+    const { redraw, refetch } = catalogInstants(
+      affiliate ? null : this.cosmetics.season,
+      [
+        ...this.listedPurchasables().map((resolved) => resolved.cosmetic),
+        // Not a listed purchasable: it has its own catalog section.
+        ...(affiliate ? [] : Object.values(this.cosmetics.starterPacks ?? {})),
+      ],
+      affiliate ? undefined : this.cosmetics.nextChangeAt,
+    );
+    // The swap: its surfaces end, and the catalog moves to the next week.
+    const nextSwap = affiliate
+      ? NaN
+      : Date.parse(this.swap()?.nextSwapAt ?? "");
+    if (Number.isFinite(nextSwap)) refetch.push(nextSwap);
+    const next = Math.min(...[...redraw, ...refetch].filter((at) => at > now));
+    if (!Number.isFinite(next)) {
+      this.clearCatalogEnd();
+      return;
+    }
+    // Most redraws don't move it: keep the timer already set.
+    // A new server clock offset (a later API response) moves when the same
+    // instant falls on the device's clock: time it again. Within the Date
+    // header's one-second resolution it hasn't really moved.
+    if (
+      this.catalogEndTimer !== null &&
+      this.catalogEndAt === next &&
+      !serverClockMovedFrom(this.catalogEndOffset)
+    ) {
+      return;
+    }
+    this.clearCatalogEnd();
+    this.catalogEndAt = next;
+    this.catalogEndOffset = serverClockOffset();
+    // setTimeout overflows past ~24.8 days; a later render reschedules.
+    const delay = Math.min(next - now, 2 ** 31 - 1);
+    this.catalogEndTimer = setTimeout(() => {
+      this.catalogEndTimer = null;
+      this.onCatalogEnd();
+    }, delay);
+  }
+
+  private clearCatalogEnd(): void {
+    if (this.catalogEndTimer !== null) clearTimeout(this.catalogEndTimer);
+    this.catalogEndTimer = null;
+  }
+
+  /** The catalog-change timer fired: see scheduleCatalogEnd. */
+  private onCatalogEnd(): void {
+    if (!this.isModalOpen) return;
+    if (this.affiliateCode !== null) {
+      this.redrawForCatalogChange();
+      return;
+    }
+    // A timer that ran well after its instant (a throttled tab, a sleeping
+    // device) is overdue: fetch at once, as a render noticing first would.
+    const onTime = serverNow() - this.catalogEndAt < CATALOG_END_JITTER_MS;
+    const season = this.cosmetics?.season;
+    const ended = season && seasonEnded(season, serverNow()) ? season : null;
+    if (ended !== null) this.prepareSeasonPlaceholder();
+    const swap = this.swap();
+    const swapDone = swap !== null && this.swapSurfacesEnded() ? swap : null;
+    if (swapDone !== null) this.prepareSwapPlaceholder();
+    this.redrawForCatalogChange();
+    if (!this.catalogUpToDate()) {
+      this.catalogRefetch.start(
+        [
+          ...(ended !== null ? [seasonPeriodKey(ended)] : []),
+          ...(swapDone !== null ? [swapPeriodKey(swapDone)] : []),
+        ],
+        onTime,
+      );
+    }
+  }
+
+  /**
+   * The swap surface on screen is turning into its placeholder: it keeps
+   * the surface's height, and focus in its cards moves to its strip or
+   * heading (UX§5.2, §12b).
+   */
+  private prepareSwapPlaceholder(): void {
+    const body = this.querySelector("[data-store-swap-body]");
+    if (body !== null) {
+      this.swapPlaceholderHeight = body.getBoundingClientRect().height || null;
+    }
+    // The tiled Today's Just added hero leads New this week, and the swap
+    // takes it too (a deal hero stays): focus in it moves on as well, even
+    // when it held the only new item and New's grid has no body.
+    const hero = this.querySelector("[data-featured-just-added]");
+    const focused = [body, hero].some(
+      (surface) => surface?.contains(document.activeElement) ?? false,
+    );
+    if (!focused) return;
+    // After the render that draws the placeholder, not one already done.
+    this.requestUpdate();
+    void this.updateComplete.then(() =>
+      this.querySelector<HTMLElement>(
+        "[data-store-surface-strip], [data-featured-section='arrived'] h3",
+      )?.focus(),
+    );
+  }
+
+  /**
+   * The season surface is turning into its placeholder (at its end timer,
+   * or overdue): the placeholder keeps the surface's height, so nothing
+   * below jumps, and focus in the cards, lost with them, moves to the strip
+   * (UX§5.2, §12b).
+   */
+  private prepareSeasonPlaceholder(): void {
+    const body = this.querySelector("[data-store-season-body]");
+    if (body === null) return;
+    this.seasonPlaceholderHeight = body.getBoundingClientRect().height || null;
+    if (!body.contains(document.activeElement)) return;
+    // After the render that draws the placeholder, not one already done.
+    this.requestUpdate();
+    void this.updateComplete.then(() =>
+      this.querySelector<HTMLElement>("[data-store-surface-strip]")?.focus(),
+    );
+  }
+
+  /**
+   * An ended season still in hand with no refetch started for its period
+   * (the store opened after it ended, the clock jumped, or a render came
+   * before the end timer): refetch now, with no jitter (UX§5.1, Overdue).
+   */
+  private startOverdueRefetch(): void {
+    if (!this.isModalOpen || this.affiliateCode !== null) return;
+    const season = this.cosmetics?.season;
+    if (season) {
+      const period = seasonPeriodKey(season);
+      const now = serverNow();
+      if (!seasonEnded(season, now)) {
+        this.seasonSeenAhead = period;
+      } else if (this.catalogRefetch.state(period) === "none") {
+        this.prepareSeasonPlaceholder();
+        // As for the swap below: seen coming and only just ended, jitter.
+        const onTime =
+          this.seasonSeenAhead === period &&
+          now - Date.parse(season.endsAt) < CATALOG_END_JITTER_MS;
+        this.catalogRefetch.start([period], onTime);
+        this.redrawAfterRender();
+      }
+    }
+    // Likewise the swap, keyed by its weekKey: a loop that finished for
+    // another period (a sale end, a season) never stands in for it.
+    const swap = this.swap();
+    if (swap === null) return;
+    const period = swapPeriodKey(swap);
+    const now = serverNow();
+    const swapAt = Date.parse(swap.nextSwapAt);
+    if (!swapEnded(swap, now)) {
+      this.swapSeenAhead = period;
+      return;
+    }
+    if (this.catalogRefetch.state(period) === "none") {
+      this.prepareSwapPlaceholder();
+      // Seen coming, and only just passed: the swap's own moment, which
+      // every open store shares, so jitter. Opened after it, or a clock
+      // jump or throttled tab well past it: at once (Overdue).
+      const onTime =
+        this.swapSeenAhead === period && now - swapAt < CATALOG_END_JITTER_MS;
+      this.catalogRefetch.start([period], onTime);
+      this.redrawAfterRender();
+    }
+  }
+
+  /**
+   * A render noticed an end before its timer did: the lists it drew still
+   * hold what ended (a leaver's Buy button on Skins), so rebuild them as the
+   * timer would, once this render has committed. The refetch keeps its
+   * jitter; removing what ended doesn't wait for it.
+   */
+  private redrawAfterRender(): void {
+    void this.updateComplete.then(() => {
+      if (this.isModalOpen) this.redrawForCatalogChange();
+    });
+  }
+
+  /**
+   * The refetch's "done" test: no ended season, no purchasable item past its
+   * availableUntil (a starter pack included), and no nextChangeAt passed in
+   * the catalog in hand.
+   */
+  private catalogUpToDate(): boolean {
+    const cosmetics = this.cosmetics;
+    if (cosmetics === null) return false;
+    const now = serverNow();
+    if (seasonEnded(cosmetics.season, now)) return false;
+    if (swapEnded(swapOf(cosmetics), now)) return false;
+    if (
+      this.listedPurchasables().some(
+        (resolved) => !availableAt(resolved.cosmetic, now),
+      )
+    ) {
+      return false;
+    }
+    if (
+      this.affiliateCode === null &&
+      Object.values(cosmetics.starterPacks ?? {}).some(
+        (pack) => !availableAt(pack, now),
+      )
+    ) {
+      return false;
+    }
+    const next = Date.parse(cosmetics.nextChangeAt ?? "");
+    return !(Number.isFinite(next) && next <= now);
+  }
+
+  /** Shows what a catalog change (or the clock crossing a threshold) changed. */
+  private redrawForCatalogChange(): void {
+    if (this.activeTab !== "effects") {
+      this.selectVisible(this.groupsForTab(this.activeTab));
+    }
+    // The cards' own properties may not have changed: ask them to redraw
+    // (a "Leaving" foot that starts now, say).
+    for (const card of this.querySelectorAll<CosmeticCard>("cosmetic-card")) {
+      card.requestUpdate();
+    }
+    // Effects filters its own list: an item that just closed leaves it too.
+    for (const grid of this.querySelectorAll<LitElement>("effects-grid")) {
+      grid.requestUpdate();
+    }
+    this.requestUpdate();
+  }
+
+  /**
    * Fetches the catalog and shows it, unless a newer fetch started meanwhile
    * (sign-in, reopening, a sale ending): an older answer landing last would
    * otherwise replace a newer catalog. A failed fetch keeps the catalog
    * already shown rather than emptying the store; the purchase endpoint
    * charges the live price either way. Returns what this fetch got.
    */
-  private async loadCatalog(): Promise<Cosmetics | null> {
+  private loadCatalog(): Promise<Cosmetics | null> {
     const request = ++this.catalogRequest;
-    try {
-      return await this.fetchCatalog(request);
-    } finally {
-      // An older fetch landing after a newer one started settles nothing.
-      if (request === this.catalogRequest) this.settledCatalogRequest = request;
+    const load = (async () => {
+      try {
+        return await this.fetchCatalog(request);
+      } finally {
+        // An older fetch landing after a newer one started settles nothing.
+        if (request === this.catalogRequest) {
+          this.settledCatalogRequest = request;
+        }
+      }
+    })();
+    this.catalogLoad = load;
+    return load;
+  }
+
+  /**
+   * Resolves once the newest catalog fetch has settled. An open whose own
+   * fetch was overtaken (a router's second open call starting another)
+   * decides its one-time tabs from the newest answer, not from the catalog
+   * in hand while that one is still on its way.
+   */
+  private async catalogSettled(): Promise<void> {
+    while (this.settledCatalogRequest !== this.catalogRequest) {
+      await this.catalogLoad.catch(() => undefined);
     }
   }
 
@@ -1795,6 +3251,13 @@ export class StoreModal extends BaseModal {
     if (request === this.catalogRequest) {
       this.cosmetics = fresh ?? this.cosmetics;
       this.playPrices = playPrices;
+      // A cold open whose own fetch failed decides its Season and Last
+      // chance tabs on the first one that succeeds (a sign-in's, say).
+      // While onOpen is still settling, it decides itself.
+      if (fresh !== null && !this.seasonDecided && this.openSettling === 0) {
+        this.land(() => this.decideColdSeasonTabs());
+        this.requestUpdate();
+      }
       // The next deal is here: the hero (or the owned strip) comes back.
       if (
         this.dealRollover !== null &&
@@ -1865,7 +3328,11 @@ export class StoreModal extends BaseModal {
       this.previewingCosmetic
         ? html`<cosmetic-preview-modal
             .resolved=${this.previewingCosmetic}
-            .action=${this.renderPreviewAction(this.previewingCosmetic.key)}
+            .action=${
+              this.previewFromStarterPack
+                ? undefined
+                : this.renderPreviewAction(this.previewingCosmetic.key)
+            }
             @close-preview=${() => {
               this.previewingCosmetic = null;
               this.requestUpdate();
@@ -1881,10 +3348,14 @@ export class StoreModal extends BaseModal {
   }
 
   protected renderBody(key: string): TemplateResult {
+    this.scheduleCatalogEnd();
     if (this.affiliateCode) {
       return this.renderAffiliateGrid();
     }
     switch (key as StoreTab) {
+      case "season":
+      case "last_chance":
+        return this.renderSeasonSurface(key as "season" | "last_chance");
       case "featured":
         // Never sat on while hidden (onOpen moves it to Packs); a fallback.
         return this.featuredVisible
@@ -1904,6 +3375,246 @@ export class StoreModal extends BaseModal {
       default:
         return this.renderPackGrid();
     }
+  }
+
+  /**
+   * The Season tab or the Last chance tab (UX§7.1): a header strip, then the
+   * cards. Once the season in hand has ended, a placeholder while the
+   * refetch runs, then the section error if it gave up; once the season is
+   * gone, `store.season_over`.
+   */
+  private renderSeasonSurface(tab: "season" | "last_chance"): TemplateResult {
+    const lastChance = tab === "last_chance";
+    const season = this.cosmetics?.season ?? null;
+    const now = serverNow();
+    if (season !== null && seasonEnded(season, now)) {
+      const period = seasonPeriodKey(season);
+      const body =
+        this.catalogRefetch.state(period) === "finished"
+          ? this.renderSurfaceError(() => this.catalogRefetch.retry(period))
+          : this.renderSurfacePlaceholder(
+              translateText("store.season_updating"),
+              this.seasonPlaceholderHeight,
+            );
+      // Only the season's own content gives way: a limited item still in
+      // its last chance stays on sale above the placeholder (or the error),
+      // each card with its own deadline.
+      const limited = this.lastChanceGroups("limited");
+      return html`${this.renderSeasonStrip(tab, null)}${
+        limited.length > 0
+          ? html`<div data-store-last-chance-limited>
+              ${this.renderSeasonGrid(limited, true)}
+            </div>`
+          : nothing
+      }${body}`;
+    }
+    const opened = this.seasonAtOpen;
+    const over =
+      opened !== null &&
+      season?.slug !== opened.slug &&
+      Date.parse(opened.endsAt) <= now;
+    // Season over: on the Season tab, while no next season has started (a
+    // refetch that brings the next one shows it); on Last chance, only once
+    // nothing is left in it (limited items may still be).
+    const seasonOver = lastChance
+      ? over && this.lastChanceGroups("all").length === 0
+      : season === null || (over && Date.parse(season.startsAt) > now);
+    if (seasonOver) {
+      return html`${this.renderSeasonStrip(tab, null)}${this.renderSurfaceLine(
+        translateText("store.season_over"),
+      )}`;
+    }
+    if (lastChance) {
+      const groups = this.lastChanceGroups("all");
+      // One shared deadline goes in the header; mixed ones on each card.
+      const deadlines = new Set(
+        groups.map((group) => lastChanceUntil(group[0].cosmetic, season, now)),
+      );
+      const shared = deadlines.size === 1 ? [...deadlines][0] : null;
+      return html`${this.renderSeasonStrip(tab, shared, deadlines.size > 1)}
+        <div data-store-season-body>
+          ${
+            groups.length === 0
+              ? this.renderSurfaceLine(translateText("store.last_chance_empty"))
+              : this.renderSeasonGrid(groups, shared === null)
+          }
+        </div>
+        ${this.renderPackDialog()}`;
+    }
+    const limited = this.lastChanceGroups("limited");
+    const seasonGroups = this.seasonTabGroups();
+    const allOwned =
+      seasonGroups.length > 0 &&
+      seasonGroups.every((group) =>
+        group.every((resolved) => resolved.relationship === "owned"),
+      );
+    return html`${this.renderSeasonStrip(tab, season!.endsAt)}
+      <div data-store-season-body>
+        ${
+          limited.length > 0
+            ? html`<div data-store-last-chance-section>
+                <div class="mx-3 mt-4 border-b border-white/10 pb-2">
+                  <h2
+                    class="text-sm font-black uppercase tracking-wider text-white/70"
+                  >
+                    ${translateText("store.last_chance")}
+                  </h2>
+                </div>
+                ${this.renderSeasonGrid(limited, true)}
+              </div>`
+            : nothing
+        }
+        ${
+          allOwned
+            ? this.renderSurfaceLine(translateText("store.season_all_owned"))
+            : nothing
+        }
+        ${
+          seasonGroups.length > 0
+            ? this.renderSeasonGrid(seasonGroups, false)
+            : limited.length === 0
+              ? this.renderSurfaceLine(translateText("store.last_chance_empty"))
+              : nothing
+        }
+      </div>
+      ${this.renderPackDialog()}`;
+  }
+
+  /**
+   * The Season or Last chance header: its title, intro, and when it ends
+   * (an `ends-in` clock and the local time), or the mixed-deadlines line.
+   * `endsAt` null shows no clock (the placeholder, or no single deadline).
+   */
+  private renderSeasonStrip(
+    tab: "season" | "last_chance",
+    endsAt: string | null,
+    mixed = false,
+  ): TemplateResult {
+    const lastChance = tab === "last_chance";
+    const title = lastChance
+      ? translateText("store.last_chance")
+      : (this.cosmetics?.season?.name ?? this.seasonAtOpen?.name ?? "");
+    return html`<div
+      data-store-surface-strip
+      data-store-season-header=${tab}
+      tabindex="-1"
+      class="mx-3 mt-3 flex flex-col gap-1 rounded-xl border ${
+        lastChance ? "border-white/30" : "border-white/10"
+      } bg-white/5 px-3 py-2 text-sm outline-none sm:flex-row sm:items-center sm:gap-3"
+    >
+      <div class="min-w-0 sm:flex-1">
+        <h2 class="break-words text-base font-black text-white">${title}</h2>
+        <p class="font-semibold text-dawn-blue">
+          ${translateText(
+            lastChance ? "store.last_chance_intro" : "store.season_intro",
+          )}
+        </p>
+      </div>
+      ${
+        mixed
+          ? html`<span
+              data-store-last-chance-mixed
+              class="text-xs font-bold uppercase tracking-wider text-dawn-blue"
+              >${translateText("store.last_chance_mixed")}</span
+            >`
+          : endsAt !== null
+            ? html`<span
+                class="flex flex-wrap items-baseline gap-x-2 text-xs font-bold uppercase tracking-wider text-dawn-blue"
+              >
+                <sale-countdown
+                  class="text-base font-black normal-case tracking-normal tabular-nums text-white"
+                  format="ends-in"
+                  .endsAt=${endsAt}
+                ></sale-countdown>
+                <span class="font-semibold normal-case"
+                  >${translateText("store.season_leaves_at", {
+                    date: localDateTime(endsAt),
+                  })}</span
+                >
+              </span>`
+            : nothing
+      }
+    </div>`;
+  }
+
+  /** A Season or Last chance grid; `foot` keeps each card's "Leaving" foot. */
+  private renderSeasonGrid(
+    groups: readonly Group[],
+    foot: boolean,
+  ): TemplateResult {
+    return html`<div
+      data-store-grid
+      class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+    >
+      ${this.renderCosmeticCards(
+        groups,
+        false,
+        "block h-full min-w-0",
+        "card",
+        true,
+        false,
+        foot,
+      )}
+    </div>`;
+  }
+
+  /** A muted line in place of a surface's cards. */
+  private renderSurfaceLine(text: string): TemplateResult {
+    return html`<div
+      data-store-surface-line
+      class="py-8 text-center text-sm font-bold uppercase tracking-wider text-white/40"
+    >
+      ${text}
+    </div>`;
+  }
+
+  /**
+   * An ended surface while its refetch runs (UX§5.2): the pulse block is
+   * busy, and the line beside it (never inside) is the polite status.
+   */
+  private renderSurfacePlaceholder(
+    line: string,
+    height: number | null,
+  ): TemplateResult {
+    return html`<div
+      data-store-surface-placeholder
+      style=${height !== null ? `height: ${height}px` : nothing}
+      class="mx-3 mt-3 flex flex-col items-center justify-center gap-3 rounded-xl bg-white/5 p-4 ${
+        height === null ? "min-h-56" : ""
+      }"
+    >
+      <div
+        aria-busy="true"
+        class="h-28 w-full max-w-md animate-pulse rounded-lg bg-white/5"
+      ></div>
+      <p
+        role="status"
+        class="text-sm font-bold uppercase tracking-wider text-white/40"
+      >
+        ${line}
+      </p>
+    </div>`;
+  }
+
+  /** The refetch gave up with the ended period still in the catalog. */
+  private renderSurfaceError(retry: () => void): TemplateResult {
+    return html`<div
+      data-store-surface-error
+      role="alert"
+      class="flex flex-col items-center gap-4 p-8 text-center text-red-300"
+    >
+      <p>${translateText("store.load_failed")}</p>
+      <button
+        data-store-surface-retry
+        class="rounded-lg bg-blue-600 px-4 py-2 font-bold text-white"
+        @click=${() => {
+          retry();
+          this.requestUpdate();
+        }}
+      >
+        ${translateText("store.retry")}
+      </button>
+    </div>`;
   }
 
   private renderTribeGrid(): TemplateResult {
@@ -1944,26 +3655,142 @@ export class StoreModal extends BaseModal {
     if (args?.sub === "sale" || args?.sub === "new") {
       this.cosmeticsSubTab = args.sub;
     }
+    // `sub=leaving` is held while the open's catalog settles, then kept only
+    // if this open shows Leaving soon (below).
+    const wantsLeaving = args?.sub === "leaving";
+    if (wantsLeaving) this.cosmeticsSubTab = "leaving";
     // `sub=card`: the Inventory's Player card tab ("More … in the Store").
     if (args?.sub === "card") this.cosmeticsSubTab = "card";
-    this.chooseOpeningTab(args, affiliate);
-    // Prices change when a sale starts or ends, so a catalog fetched more than
-    // a minute ago is refetched rather than shown with stale prices. In the
-    // Android app, Play is asked again if it could not price the packs.
+    // The Inventory's "Get more flags in the Store" and the like.
     if (
-      refreshStaleCosmetics() ||
-      this.cosmetics === null ||
-      (sellsOnlyThroughPlay() && this.playPrices === null)
+      args?.sub === "patterns" ||
+      args?.sub === "flags" ||
+      args?.sub === "crowns"
     ) {
-      await this.loadCatalog();
+      this.cosmeticsSubTab = args.sub;
     }
+    // A Season or Last chance link this cold open can't land on yet (the
+    // router's second open call may carry it while the first one's fetch is
+    // still on its way).
+    if (
+      !this.seasonDecided &&
+      (args?.tab === "season" || args?.tab === "last_chance")
+    ) {
+      this.wantedSeasonTab = args.tab;
+    }
+    this.chooseOpeningTab(args, affiliate);
+    this.noteTab();
+    if (this.wantedSeasonTab !== null) this.wantedSeasonFrom = this.activeTab;
+    // Not awaited when there's nothing to wait for: the open stays
+    // synchronous then.
+    const settling = this.settleOpeningCatalog();
+    if (settling !== null) {
+      this.openSettling++;
+      try {
+        await settling;
+      } finally {
+        this.openSettling--;
+      }
+    }
+    // A cold open decides its Season and Last chance tabs now, and a
+    // `tab=season` or `tab=last_chance` link lands on the one it shows.
+    this.land(() => this.decideColdSeasonTabs());
     // A catalog still carrying a sale that has ended (the store was closed
     // while the sale-end refetch was retrying, then reopened within the
     // stale window) would show its prices with no banner: refetch it. Started
     // before the render, so Featured shows loading rather than its empty line.
     if (hasEndedSale(this.cosmetics)) void this.refetchAfterSaleEnd(0);
+    // Likewise a season that ended while the store was closed.
+    this.startOverdueRefetch();
+    this.land(() => this.decideLeavingTab(wantsLeaving));
     this.selectVisible(this.groupsForTab(this.activeTab));
     await this.refresh();
+  }
+
+  /**
+   * The open's catalog. Prices change when a sale starts or ends, so a
+   * catalog fetched more than a minute ago is refetched rather than shown
+   * with stale prices. In the Android app, Play is asked again if it could
+   * not price the packs. Then waits for any newer fetch that overtook this
+   * one (or was on its way while this open didn't fetch). Null when there
+   * is nothing to wait for.
+   */
+  private settleOpeningCatalog(): Promise<void> | null {
+    const load =
+      refreshStaleCosmetics() ||
+      this.cosmetics === null ||
+      (sellsOnlyThroughPlay() && this.playPrices === null)
+        ? this.loadCatalog()
+        : null;
+    if (load === null && this.settledCatalogRequest === this.catalogRequest) {
+      return null;
+    }
+    return (async () => {
+      if (load !== null) await load;
+      if (this.settledCatalogRequest !== this.catalogRequest) {
+        await this.catalogSettled();
+      }
+    })();
+  }
+
+  /**
+   * A cold open (no catalog in hand as it began, or only a stale one) decides
+   * its Season and Last chance tabs from its first settled catalog, once, as decideLeavingTab
+   * does Leaving soon. A Season or Last chance link the open couldn't land on
+   * then goes to whichever of the two it shows.
+   */
+  private decideColdSeasonTabs(): void {
+    if (this.seasonDecided || !this.isModalOpen || this.cosmetics === null) {
+      return;
+    }
+    this.seasonDecided = true;
+    this.decideSeasonTabs();
+    const wanted = this.wantedSeasonTab;
+    this.wantedSeasonTab = null;
+    // Only if the player hasn't moved on from where the open landed.
+    if (
+      this.affiliateCode === null &&
+      wanted !== null &&
+      this.activeTab === this.wantedSeasonFrom
+    ) {
+      if (wanted === "season" && this.seasonVisible) {
+        this.setActiveTab("season");
+      } else if (this.lastChanceVisible) {
+        this.setActiveTab("last_chance");
+      }
+    }
+    // A stale catalog's Season or Last chance tab the fresh one no longer
+    // shows: never sit on it. After the link, so this move isn't mistaken for
+    // the player's.
+    if (
+      (this.activeTab === "season" && !this.seasonVisible) ||
+      (this.activeTab === "last_chance" && !this.lastChanceVisible)
+    ) {
+      this.setActiveTab(this.featuredVisible ? "featured" : "packs");
+    }
+  }
+
+  /**
+   * Leaving soon joins this open only if the open's first settled catalog
+   * has a buyable announced leaver, and then stays for the whole open
+   * (UX§2.3). A `sub=leaving` it doesn't show lands as untargeted (Today).
+   */
+  private decideLeavingTab(wantsLeaving: boolean): void {
+    if (!this.leavingDecided && this.isModalOpen) {
+      this.leavingDecided = true;
+      this.leavingVisible =
+        this.affiliateCode === null &&
+        !this.swapSurfacesEnded() &&
+        leavingGroups(this.resolvedPurchasables(), this.swap()).length > 0;
+    }
+    if (this.cosmeticsSubTab === "leaving" && !this.leavingVisible) {
+      this.cosmeticsSubTab = "patterns";
+      if (wantsLeaving && this.activeTab === "cosmetics") {
+        this.setActiveTab(this.featuredVisible ? "featured" : "packs");
+      }
+      // Patterns is what's shown now, so a later pick of it isn't a change.
+      this.noteTab();
+    }
   }
 
   /**
@@ -1995,6 +3822,13 @@ export class StoreModal extends BaseModal {
     // Never sit on a Featured tab this open doesn't show.
     if (this.activeTab === "featured" && !this.featuredVisible) {
       this.activeTab = "packs";
+    }
+    // Nor on a Season or Last chance tab it doesn't show.
+    if (
+      (this.activeTab === "season" && !this.seasonVisible) ||
+      (this.activeTab === "last_chance" && !this.lastChanceVisible)
+    ) {
+      this.activeTab = this.featuredVisible ? "featured" : "packs";
     }
   }
 
@@ -2042,7 +3876,7 @@ export class StoreModal extends BaseModal {
   protected onClose(): void {
     this.openSource = null;
     this.openCounted = false;
-    this.tracker?.flush();
+    this.tracker?.close();
     // The store hides rather than disconnects: stop the flash card's exposure
     // clock now, before the observer reports it hidden. Reopening re-observes.
     const flash = this.querySelector(FLASH_EXPOSURE_SELECTOR);
@@ -2052,9 +3886,16 @@ export class StoreModal extends BaseModal {
     if (this.saleEndTimer !== null) clearTimeout(this.saleEndTimer);
     this.saleEndTimer = null;
     this.clearNewEnd();
+    this.clearDailyPicksRollover();
     if (this.saleRetryTimer !== null) clearTimeout(this.saleRetryTimer);
     this.saleRetryTimer = null;
     this.saleRefetchGeneration++;
+    this.clearCatalogEnd();
+    this.catalogRefetch.reset();
+    this.seasonPlaceholderHeight = null;
+    this.swapPlaceholderHeight = null;
+    this.swapSeenAhead = null;
+    this.seasonSeenAhead = null;
     // The store hides via CSS (inline modal), so the tiles never disconnect
     // and an open card-payment modal — portaled to <body> — would float over
     // the play page after Escape closes the store. Close it explicitly.

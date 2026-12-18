@@ -117,8 +117,10 @@ export const COLUMN_DEFS: readonly ColumnDef[] = [
     id: "clan",
     labelKey: "leaderboard.clan",
     headerVisual: { kind: "icon", icon: "clan" },
-    // Fits "WWWWW" — the widest 5-character tag — in the row font.
-    width: "80px",
+    // Fits "WWWWW" — the widest 5-character tag — bold at 11px (55px in
+    // Segoe UI), with the cell's padding and rule and some room for wider
+    // system fonts.
+    width: "66px",
     widest: () => [],
     align: "center",
     kinds: ["player"],
@@ -128,7 +130,7 @@ export const COLUMN_DEFS: readonly ColumnDef[] = [
     id: "player",
     labelKey: "leaderboard.player",
     headerVisual: { kind: "icon", icon: "player" },
-    // The table widens it on large windows (--stats-name) and adds the
+    // The table sizes it from the game's names (--stats-name) and adds the
     // colour chip's room (--stats-chip), so names keep theirs. It gives up
     // the room a host leaves at the table's end (--stats-end-track), so the
     // table keeps its width.

@@ -1,6 +1,7 @@
 import {
   PlayerStatsTree,
   PrestigeResponse,
+  Progress,
   PublicProgress,
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
@@ -21,13 +22,17 @@ import {
 import {
   fetchFfaRankPosition,
   fetchPlayerById,
+  fetchUserMeUncached,
   getUserMe,
   invalidateUserMe,
 } from "./Api";
-import { appleLogin, appleServicesId, linkApple } from "./AppleSignIn";
+import { appleLogin, appleSignInAvailable, linkApple } from "./AppleSignIn";
 import {
+  currentPublicId,
+  currentSessionSub,
   discordLogin,
   googleLogin,
+  isOtherSession,
   linkGoogle,
   linkSteam,
   logOut,
@@ -53,10 +58,11 @@ import "./components/CreatorCodePanel";
 import type { RewardsChangedDetail } from "./components/RewardsPanel";
 import "./components/CurrencyDisplay";
 import "./components/Difficulties";
-import { appleButton, appleGlyph } from "./components/ui/AppleButton";
+import { renderSeasonResults } from "./components/SeasonResults";
 import "./components/FriendsList";
-import { googleLinkButton } from "./components/ui/GoogleLinkButton";
+import { appleButton, appleGlyph } from "./components/ui/AppleButton";
 import "./components/ProfileCard";
+import { googleLinkButton } from "./components/ui/GoogleLinkButton";
 import "./components/ProfileProgression";
 import "./components/RewardsPanel";
 import { modalHeader } from "./components/ui/ModalHeader";
@@ -66,9 +72,10 @@ import { fetchCosmetics } from "./Cosmetics";
 import { desktopLinkGate, isSteamShell } from "./DesktopShell";
 import { gamePortal, type PortalUser } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
-import "./GameStatsModal";
 import { consumeLinkResult } from "./LinkResult";
+import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
+import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
 import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
@@ -78,6 +85,7 @@ import {
   scoredGames,
 } from "./ProvisionalProgress";
 import { steamSDK } from "./SteamSDK";
+import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
 import { currentPagePath, translateText } from "./Utils";
 
@@ -117,6 +125,9 @@ export class AccountModal extends BaseModal {
 
   @state() private email: string = "";
   @state() private isLoadingUser: boolean = false;
+  // Counts account loads (adoptUserMe): stats and FFA position that arrive
+  // for an earlier one are dropped.
+  private profileLoad = 0;
   // Counts openings, to key the profile card's and the Progression tab's
   // once-per-open flourish.
   private openCount = 0;
@@ -172,7 +183,7 @@ export class AccountModal extends BaseModal {
     document.addEventListener("userMeResponse", (event: Event) => {
       // A portal sign-in fires userMeResponse (via Main's auth listener);
       // re-fetch the SDK profile so the modal leaves the sign-in screen.
-      this.refreshPortalUser();
+      void this.refreshPortalUser();
       const customEvent = event as CustomEvent;
       if (customEvent.detail) {
         const previousPublicId = this.userMeResponse?.player?.publicId;
@@ -194,9 +205,10 @@ export class AccountModal extends BaseModal {
 
   // Refresh the signed-in portal identity from the SDK. No-op off a
   // portal; drives isLinkedAccount() so the modal shows the profile.
-  private refreshPortalUser() {
-    if (!gamePortal.isOnGamePortal()) return;
-    void gamePortal.getUserProfile().then((user) => {
+  // Resolves once the portal profile is in (at once off a portal).
+  private refreshPortalUser(): Promise<void> {
+    if (!gamePortal.isOnGamePortal()) return Promise.resolve();
+    return gamePortal.getUserProfile().then((user) => {
       this.portalUser = user;
       this.requestUpdate();
     });
@@ -366,6 +378,17 @@ export class AccountModal extends BaseModal {
     window.location.hash = EDIT_CARD_HASH;
   }
 
+  private renderEditCardLink(): TemplateResult {
+    return html`<button
+      type="button"
+      data-account-edit-card
+      class="self-end text-xs font-bold text-sky-300 hover:underline"
+      @click=${() => this.editCard()}
+    >
+      ${translateText("account_modal.edit_card")}
+    </button>`;
+  }
+
   private renderAccountTab(): TemplateResult {
     if (this.portalUser) {
       return this.renderPortalAccount(this.portalUser);
@@ -408,9 +431,9 @@ export class AccountModal extends BaseModal {
     `;
   }
 
-  // The page reads as the player's profile: their card for a card owner, with
-  // the XP bar under it and "Edit card"; otherwise the profile card as before,
-  // with a way to the card.
+  // The page reads as the player's profile: their card when they have one
+  // equipped, with the XP bar under it and "Edit card"; otherwise the profile
+  // card as before, with a way to the card.
   // The catalogue the card header resolves the equipped items from: read
   // once, or once per opening until a read succeeds (the store's cache makes
   // it cheap).
@@ -431,17 +454,32 @@ export class AccountModal extends BaseModal {
 
   private renderAccountHeader(): TemplateResult | typeof nothing {
     const player = this.userMeResponse?.player;
-    if (!player || !ownsPlayerCard(player.flares ?? [])) {
+    const ownsCard = ownsPlayerCard(player?.flares ?? []);
+    const cosmetics = ownsCard ? this.headerCosmetics() : null;
+    // Until the catalogue loads nothing can be checked against it, so the
+    // saved background stands.
+    const background = effectiveCardBackground(
+      player?.card?.background,
+      player?.flares ?? [],
+      (name) =>
+        cosmetics === null || cosmetics.cardBackgrounds?.[name] !== undefined,
+    );
+    // No card, or an owner with none equipped.
+    if (!player || !ownsCard || background === undefined) {
       return html`<div class="flex flex-col gap-1.5">
         ${this.renderProfileCard("compact")}
-        <button
-          type="button"
-          data-account-get-card
-          class="self-end text-xs font-bold text-sky-300 hover:underline"
-          @click=${() => this.editCard()}
-        >
-          ${translateText("account_modal.get_card_background")}
-        </button>
+        ${
+          ownsCard
+            ? this.renderEditCardLink()
+            : html`<button
+                type="button"
+                data-account-get-card
+                class="self-end text-xs font-bold text-sky-300 hover:underline"
+                @click=${() => this.editCard()}
+              >
+                ${translateText("account_modal.get_card_background")}
+              </button>`
+        }
       </div>`;
     }
     // With any XP still waiting to be scored, provisionally, as the profile
@@ -451,16 +489,7 @@ export class AccountModal extends BaseModal {
         ? provisionalProgress(player.publicId, player.progress)
         : null;
     const progress = provisional?.progress ?? player.progress;
-    const cosmetics = this.headerCosmetics();
-    const saved = player.card ?? { trackers: [] };
-    const card = {
-      ...saved,
-      background: effectiveCardBackground(
-        saved.background,
-        player.flares ?? [],
-        (name) => cosmetics?.cardBackgrounds?.[name] !== undefined,
-      ),
-    };
+    const card = { ...(player.card ?? { trackers: [] }), background };
     const view = buildPlayerCardView(
       {
         username: player.username ?? player.publicId ?? "",
@@ -519,14 +548,7 @@ export class AccountModal extends BaseModal {
         </div>`
       : nothing;
     return html`<div data-account-card-header class="flex flex-col gap-2">
-      <button
-        type="button"
-        data-account-edit-card
-        class="self-end text-xs font-bold text-sky-300 hover:underline"
-        @click=${() => this.editCard()}
-      >
-        ${translateText("account_modal.edit_card")}
-      </button>
+      ${this.renderEditCardLink()}
       <player-card size="account" animated .view=${view}></player-card>
       ${bar} ${provisionalLabel}
     </div>`;
@@ -825,14 +847,20 @@ export class AccountModal extends BaseModal {
       meRating?.kind === "rated"
         ? { ...meRating, globalPosition: this.ffaGlobalPosition }
         : meRating;
-    // No level to show (progression off): the full tab still shows the rating.
+    // No level to show (progression off): the full tab still shows the rating
+    // and past seasons.
+    // Past seasons too, which the card would otherwise carry.
     if (player?.publicId && !player.progress) {
-      return variant === "full" && ffaRating !== null
-        ? html`<ffa-rating-summary
-            class="mb-4 block"
-            .rating=${ffaRating}
-          ></ffa-rating-summary>`
-        : nothing;
+      if (variant !== "full") return nothing;
+      return html`${
+        ffaRating === null
+          ? nothing
+          : html`<ffa-rating-summary
+              class="mb-4 block"
+              .rating=${ffaRating}
+            ></ffa-rating-summary>`
+      }
+      ${renderSeasonResults(player.seasonResults ?? [], "mb-4")}`;
     }
     if (!player?.publicId || !player.progress) return nothing;
     // With any XP still waiting to be scored, provisionally: it never offers
@@ -846,6 +874,7 @@ export class AccountModal extends BaseModal {
       .progress=${view.progress}
       .provisional=${view.provisional}
       .ffaRating=${ffaRating}
+      .seasonResults=${player?.seasonResults ?? []}
       .openKey=${`account-${this.openCount}`}
       prestigeable
       @prestige-request=${this.handlePrestigeRequest}
@@ -861,21 +890,32 @@ export class AccountModal extends BaseModal {
     );
   }
 
-  private handlePrestigeRequest = async (): Promise<void> => {
-    if (!this.userMeResponse?.player?.progress) return;
+  private handlePrestigeRequest = (): Promise<void> => this.openPrestigeFlow();
+
+  // Puts the confirmation up for `fresh` (a Prestige link's own read) or else
+  // the page's account as it is by then. `stillWanted` is asked again after
+  // the load: a link's request whose Account page closed meanwhile shows
+  // neither the confirmation nor a load error.
+  private async openPrestigeFlow(
+    fresh?: Progress,
+    stillWanted: () => boolean = () => true,
+  ): Promise<void> {
+    if (!fresh && !this.userMeResponse?.player?.progress) return;
     try {
       // Normally loaded already (see prefetchPrestigeFlow).
       await this.loadPrestigeFlow();
     } catch (err) {
       console.warn("AccountModal: prestige flow failed to load", err);
+      if (!stillWanted()) return;
       await showInGameAlert(translateText("prestige.load_failed"));
       return;
     }
+    if (!stillWanted()) return;
     // The account as it is now: it may have been re-read meanwhile.
-    const progress = this.userMeResponse?.player?.progress;
+    const progress = fresh ?? this.userMeResponse?.player?.progress;
     if (!progress) return;
     this.querySelector<PrestigeFlow>("prestige-flow")?.open(progress);
-  };
+  }
 
   // The server has prestiged the player: show the new rank behind the
   // ceremony, list the rewards it granted, and drop the cached /users/@me.
@@ -1046,7 +1086,8 @@ export class AccountModal extends BaseModal {
   }
 
   // Apple link state: a confirmation line when Apple is linked, otherwise the
-  // button to link it, on the website only (see appleServicesId).
+  // button to link it, on the website and in the iOS app only (see
+  // appleSignInAvailable).
   private renderAppleLink(): TemplateResult {
     if (this.userMeResponse?.user?.apple) {
       return html`
@@ -1056,7 +1097,7 @@ export class AccountModal extends BaseModal {
         </div>
       `;
     }
-    if (appleServicesId() === null) return html``;
+    if (!appleSignInAvailable()) return html``;
     return appleButton(this.handleLinkApple, "account_modal.link_apple");
   }
 
@@ -1169,6 +1210,8 @@ export class AccountModal extends BaseModal {
   }
 
   private resetPlayerData(): void {
+    // Loads still on their way are the previous player's.
+    this.profileLoad++;
     this.statsTree = null;
     this.displayClanTag = null;
     this.dropProgression();
@@ -1293,9 +1336,10 @@ export class AccountModal extends BaseModal {
               >
             </button>
 
-            <!-- Sign in with Apple: on the website only (appleServicesId). -->
+            <!-- Sign in with Apple: on the website and in the iOS app only
+                 (appleSignInAvailable). -->
             ${
-              appleServicesId() === null
+              !appleSignInAvailable()
                 ? nothing
                 : appleButton(
                     this.handleAppleLogin,
@@ -1396,7 +1440,7 @@ export class AccountModal extends BaseModal {
   }
 
   private handleDiscordLogin() {
-    discordLogin();
+    void discordLogin();
   }
 
   private handleGoogleLogin() {
@@ -1441,17 +1485,64 @@ export class AccountModal extends BaseModal {
     // would reject it as too short and the panel would show a spurious
     // "invalid code" error for a player who never actually had one.
     if (!code) return undefined;
-
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    params.delete("creatorCode");
-    const rest = params.toString();
-    history.replaceState(
-      null,
-      "",
-      rest ? `#${rest}` : window.location.pathname + window.location.search,
-    );
-
+    modalRouter.dropArg("creatorCode");
     return code;
+  }
+
+  // Reads the one-shot `prestige=1` router arg (PrestigeLinks.ts: the nav
+  // menu's and the end screen's Prestige) and strips it, so a refresh or a
+  // later opening doesn't put the confirmation up again.
+  private consumePrestigeArg(args?: Record<string, unknown>): boolean {
+    if (args?.prestige === undefined) return false;
+    modalRouter.dropArg("prestige");
+    return args.prestige === "1";
+  }
+
+  // Asked to open with the prestige confirmation up: it opens once a fresh
+  // /users/@me says the player can prestige, from confirmed XP only (as the
+  // card's own Prestige). Otherwise the page shows where they are. The link
+  // was offered from progress this page may not have read yet (another tab's
+  // scored game, say), so the decision is made on a read of its own, which
+  // leaves getUserMe's shared copy alone: a failed one can't sign the rest of
+  // the page out. Each wait can outlast the opening: closed (or opened again)
+  // meanwhile, nothing opens over the page the player went back to.
+  private async openRequestedPrestige(
+    opening: number,
+    portalReady: Promise<void>,
+  ): Promise<void> {
+    const generation = userMeGeneration();
+    // The session's subject when this read starts: the account it's for.
+    const sub = currentSessionSub();
+    const fresh = await fetchUserMeUncached();
+    if (fresh === false) return;
+    const { publicId, progress } = fresh.player;
+    // Another account (or none) took over since: this profile is the old
+    // one's. The same checks as broadcastFreshUserMe, plus what was last
+    // broadcast, which also covers a sign-out.
+    const accountChanged = () => {
+      if (sub !== null && isOtherSession(sub)) return true;
+      const signedInAs = currentPublicId();
+      if (signedInAs !== null && signedInAs !== publicId) return true;
+      if (generation === userMeGeneration()) return false;
+      const last = lastUserMeResponse()?.response;
+      return !last || last.player.publicId !== publicId;
+    };
+    const current = () =>
+      this.isOpen() && opening === this.openCount && !accountChanged();
+    if (!current()) return;
+    // The page's own read may be older (still at level 99) or a cached
+    // failure: this one replaces it here and in the header, as a normal load
+    // would. getUserMe's shared copy is left alone. A newer broadcast owns
+    // the rest of the page: then it's adopted here only.
+    this.adoptUserMe(fresh, generation === userMeGeneration());
+    if (!progress?.canPrestige) return;
+    if (publicId && provisionalProgress(publicId, progress).provisional) return;
+    // A portal player is only signed in here once their profile is in: until
+    // then the page is the portal sign-in, with no prestige flow in it.
+    await portalReady.catch(() => undefined);
+    await this.updateComplete;
+    if (!current() || !this.isLinkedAccount()) return;
+    await this.openPrestigeFlow(progress, current);
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
@@ -1469,20 +1560,17 @@ export class AccountModal extends BaseModal {
     consumeLinkResult(args);
     this.loginError = consumeLoginResult(args);
     this.prefillCreatorCode = this.consumeCreatorCodeArg(args);
+    const wantsPrestige = this.consumePrestigeArg(args);
 
-    this.refreshPortalUser();
+    const portalReady = this.refreshPortalUser();
 
     void getUserMe()
       .then((userMe) => {
-        if (userMe) {
-          this.userMeResponse = userMe;
-          this.prefetchPrestigeFlow();
-          if (this.userMeResponse?.player?.publicId) {
-            void this.loadPlayerProfile(this.userMeResponse.player.publicId);
-            void this.loadFfaGlobalPosition(this.userMeResponse);
-          }
-        }
+        if (userMe) this.adoptUserMe(userMe);
         this.finishLoadingUser(opening);
+        // Whatever the page's read said: the link decides on its own read.
+        if (wantsPrestige)
+          void this.openRequestedPrestige(opening, portalReady);
       })
       .catch((err) => {
         console.warn("Failed to fetch user info in AccountModal.open():", err);
@@ -1491,15 +1579,46 @@ export class AccountModal extends BaseModal {
     this.requestUpdate();
   }
 
+  // Takes a successful /users/@me as the page's account and loads what hangs
+  // off it (stats, clan tag, FFA position, the prestige flow). `broadcast`
+  // tells the rest of the page too (the header's account menu), as
+  // refreshUserMe does; it goes first, since this modal's own listener resets
+  // player data when the account changes.
+  private adoptUserMe(userMe: UserMeResponse, broadcast = false): void {
+    if (broadcast) {
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", {
+          detail: userMe,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+    this.userMeResponse = userMe;
+    this.prefetchPrestigeFlow();
+    const load = ++this.profileLoad;
+    const publicId = userMe.player?.publicId;
+    if (publicId) {
+      void this.loadPlayerProfile(publicId, load);
+      void this.loadFfaGlobalPosition(userMe, load);
+    }
+  }
+
   // Global position only comes from the rank-position endpoint, and only a
   // rated player has one.
-  private async loadFfaGlobalPosition(userMe: UserMeResponse): Promise<void> {
+  private async loadFfaGlobalPosition(
+    userMe: UserMeResponse,
+    load: number,
+  ): Promise<void> {
     this.ffaGlobalPosition = null;
     if (ffaSummaryFromMe(userMe.player.leaderboard?.ffa)?.kind !== "rated") {
       return;
     }
     const result = await fetchFfaRankPosition();
-    if (this.userMeResponse?.player?.publicId !== userMe.player.publicId) {
+    if (
+      load !== this.profileLoad ||
+      this.userMeResponse?.player?.publicId !== userMe.player.publicId
+    ) {
       return;
     }
     this.ffaGlobalPosition = result?.globalPosition ?? null;
@@ -1518,9 +1637,13 @@ export class AccountModal extends BaseModal {
     window.location.reload();
   }
 
-  private async loadPlayerProfile(publicId: string): Promise<void> {
+  private async loadPlayerProfile(
+    publicId: string,
+    load: number,
+  ): Promise<void> {
     try {
       const data = await fetchPlayerById(publicId);
+      if (load !== this.profileLoad) return;
       if (!data) {
         this.requestUpdate();
         return;

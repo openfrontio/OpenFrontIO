@@ -390,15 +390,13 @@ export class GameRightSidebar extends LitElement implements Controller {
         .game-end-timer-sidebar-flash {
           animation: game-end-timer-sidebar-flash 1s ease-in-out infinite;
         }
-        @media (prefers-reduced-motion: reduce) {
-          .game-end-timer-flash {
-            animation: none;
-            color: white;
-          }
-          .game-end-timer-sidebar-flash {
-            animation: none;
-            background-color: rgb(185 28 28 / 0.96);
-          }
+        :where(:root.reduce-motion) .game-end-timer-flash {
+          animation: none;
+          color: white;
+        }
+        :where(:root.reduce-motion) .game-end-timer-sidebar-flash {
+          animation: none;
+          background-color: rgb(185 28 28 / 0.96);
         }
       </style>
       <!-- Below lg the timer and the compact Overtime bar share a column the
@@ -407,7 +405,7 @@ export class GameRightSidebar extends LitElement implements Controller {
            dissolves (contents) and the panel moves under the doomsday clock. -->
       <div class="flex flex-col lg:contents">
         <aside
-          class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 hud-panel rounded-bl-lg transition-transform duration-300 ease-out transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
+          class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 hud-panel rounded-bl-lg transition-transform duration-160 ease-out motion-reduce:transition-none transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
             this._isVisible ? "translate-x-0" : "translate-x-full"
           }`}
           @contextmenu=${(e: Event) => e.preventDefault()}

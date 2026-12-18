@@ -1,4 +1,8 @@
-import { Progress, UserMeResponse } from "@openfront/shared/ApiSchemas";
+import {
+  type FeedbackRound,
+  Progress,
+  UserMeResponse,
+} from "@openfront/shared/ApiSchemas";
 import {
   html,
   LitElement,
@@ -11,6 +15,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { hasLinkedIdentity } from "../AccountIdentity";
 import { logOut } from "../Auth";
+import { FEEDBACK_POLL_RETIRED, openFeedbackPoll } from "../FeedbackPollApi";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
 import {
@@ -23,14 +28,12 @@ import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
 } from "../ProvisionalProgress";
-import {
-  canUseScenarioEditor,
-  scenarioEditorHash,
-} from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { copyToClipboard, showToast, translateText } from "../Utils";
 import { levelBadgeLabel } from "./LevelBadge";
+import { PRESTIGE_HASH } from "./PrestigeLinks";
 import { xpBar, xpProgressText } from "./XpBar";
 
 // The account bar catching up after a game: how long the fill takes to the
@@ -62,20 +65,14 @@ export function navCatchUp(
     : "level_up";
 }
 
-function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
-
 type MenuItem = {
   key: string;
   labelKey: string;
   icon: TemplateResult;
   onSelect: () => void;
   danger?: boolean;
+  // Gold text: something waiting on the player (Prestige).
+  highlight?: boolean;
 };
 
 /**
@@ -140,6 +137,10 @@ export class NavAccountMenu extends LitElement {
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
     );
+    document.addEventListener(
+      FEEDBACK_POLL_RETIRED,
+      this.handleFeedbackRetired,
+    );
     document.addEventListener("click", this.handleDocumentClick);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("showPage", this.closeMenu);
@@ -169,6 +170,10 @@ export class NavAccountMenu extends LitElement {
     document.removeEventListener(
       PROVISIONAL_PROGRESS_CHANGED,
       this.handleProvisionalChanged,
+    );
+    document.removeEventListener(
+      FEEDBACK_POLL_RETIRED,
+      this.handleFeedbackRetired,
     );
     document.removeEventListener("click", this.handleDocumentClick);
     window.removeEventListener("keydown", this.handleKeyDown);
@@ -397,6 +402,30 @@ export class NavAccountMenu extends LitElement {
 
     const items: MenuItem[] = [];
 
+    // At level 100 with ranks left, Prestige heads the menu: otherwise it is
+    // only on the Account page's card, and players at 100 miss it.
+    if (this.canPrestige()) {
+      items.push({
+        key: "prestige",
+        labelKey: "nav_account_menu.prestige",
+        icon: iconRankUp,
+        onSelect: () => {
+          window.location.hash = PRESTIGE_HASH;
+        },
+        highlight: true,
+      });
+    }
+
+    const round = this.feedbackRound();
+    if (round !== null) {
+      items.push({
+        key: "feedback",
+        labelKey: "nav_account_menu.feedback",
+        icon: iconFeedback,
+        onSelect: () => void this.openFeedback(round, publicId),
+      });
+    }
+
     // Nothing to share without a publicId (older backend, or a session whose
     // player record hasn't resolved). Not on Poki: the link leads players off
     // Poki.
@@ -437,18 +466,6 @@ export class NavAccountMenu extends LitElement {
       onSelect: () => this.openModal("change-username"),
     });
 
-    // Only for the accounts the API lets create scenarios; it checks again.
-    if (canUseScenarioEditor(this.userMeResponse)) {
-      items.push({
-        key: "scenario-editor",
-        labelKey: "nav_account_menu.scenario_editor",
-        icon: iconMap,
-        onSelect: () => {
-          window.location.hash = scenarioEditorHash(null);
-        },
-      });
-    }
-
     if (subscribed) {
       items.push({
         key: "subscription",
@@ -472,6 +489,42 @@ export class NavAccountMenu extends LitElement {
     }
 
     return items;
+  }
+
+  private handleFeedbackRetired = () => this.requestUpdate();
+
+  // The feedback round still to answer, also after "Not now" on the end
+  // screen: the menu is where to come back to it.
+  private feedbackRound(): FeedbackRound | null {
+    return this.isSignedIn() ? openFeedbackPoll(this.userMeResponse) : null;
+  }
+
+  private async openFeedback(
+    round: FeedbackRound,
+    publicId: string,
+  ): Promise<void> {
+    // Where focus returns when the dialog closes: the menu is gone by then.
+    this.querySelector<HTMLElement>("[data-account-trigger]")?.focus();
+    // Never over a match that starts while the dialog loads.
+    let gameStarted = false;
+    const onGameStart = () => {
+      gameStarted = true;
+    };
+    document.addEventListener("game-starting", onGameStart);
+    try {
+      const { showFeedbackPollDialog } = await import("./FeedbackPollCard");
+      // Signed out, switched account or answered elsewhere meanwhile.
+      const me = this.userMeResponse;
+      const stillOpen =
+        me !== false &&
+        me.player.publicId === publicId &&
+        this.feedbackRound()?.id === round.id;
+      if (stillOpen && !gameStarted) showFeedbackPollDialog(round, publicId);
+    } catch (error) {
+      console.warn("Feedback poll failed to load", error);
+    } finally {
+      document.removeEventListener("game-starting", onGameStart);
+    }
   }
 
   // Portal players sign in through the SDK prompt; everyone else through
@@ -557,7 +610,9 @@ export class NavAccountMenu extends LitElement {
               class="w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium normal-case tracking-normal cursor-pointer transition-colors ${
                 item.danger
                   ? "text-red-400 hover:bg-red-500/10 border-t border-white/10"
-                  : "text-white/80 hover:bg-white/10 hover:text-white"
+                  : item.highlight
+                    ? "text-yellow-300 hover:bg-white/10 hover:text-yellow-200"
+                    : "text-white/80 hover:bg-white/10 hover:text-white"
               }"
             >
               <span class="w-4 h-4 shrink-0">${item.icon}</span>
@@ -624,6 +679,27 @@ export class NavAccountMenu extends LitElement {
     `;
   }
 
+  /** At level 100 with ranks left, on confirmed XP (as the card offers it). */
+  private canPrestige(): boolean {
+    const view = this.progressView();
+    return view !== null && !view.provisional && view.progress.canPrestige;
+  }
+
+  // One dot on the trigger for whatever waits in the menu: gold for Prestige,
+  // which wins, blue for a feedback poll.
+  private renderDot(): TemplateResult | typeof nothing {
+    const prestige = this.canPrestige();
+    if (!prestige && this.feedbackRound() === null) return nothing;
+    return html`<span
+      ?data-account-prestige-dot=${prestige}
+      ?data-account-feedback-dot=${!prestige}
+      class="pointer-events-none absolute top-0.5 right-0.5 z-10 h-2 w-2 rounded-full ring-2 ring-zinc-900 ${
+        prestige ? "bg-yellow-400" : "bg-malibu-blue"
+      }"
+      aria-hidden="true"
+    ></span>`;
+  }
+
   private progressView(): { progress: Progress; provisional: boolean } | null {
     if (!this.isSignedIn() || this.userMeResponse === false) return null;
     const { publicId, progress } = this.userMeResponse.player;
@@ -634,6 +710,13 @@ export class NavAccountMenu extends LitElement {
   // The trigger's accessible name. Its aria-label would otherwise hide the
   // level badge inside it from screen readers, so the level is in it too.
   private triggerLabel(): string {
+    const label = this.accountLabel();
+    return this.feedbackRound() === null
+      ? label
+      : `${label} · ${translateText("nav_account_menu.feedback_waiting")}`;
+  }
+
+  private accountLabel(): string {
     const view = this.progressView();
     if (view === null) return translateText("main.account");
     const { progress } = view;
@@ -644,8 +727,11 @@ export class NavAccountMenu extends LitElement {
         progress.legend,
       ),
     });
-    return view.provisional
-      ? `${label} · ${translateText("progression.provisional_label")}`
+    if (view.provisional) {
+      return `${label} · ${translateText("progression.provisional_label")}`;
+    }
+    return this.canPrestige()
+      ? `${label} · ${translateText("nav_account_menu.prestige_ready")}`
       : label;
   }
 
@@ -692,10 +778,8 @@ export class NavAccountMenu extends LitElement {
                 animation: nav-level-pop ${NAV_LEVEL_POP_MS}ms
                   cubic-bezier(0.2, 0.9, 0.3, 1.3);
               }
-              @media (prefers-reduced-motion: reduce) {
-                .nav-level-pop level-badge {
-                  animation: none;
-                }
+              :where(:root.reduce-motion) .nav-level-pop level-badge {
+                animation: none;
               }
             </style>`
           : nothing
@@ -858,7 +942,7 @@ export class NavAccountMenu extends LitElement {
           data-i18n="main.sign_in"
         >
         </span>
-        ${this.renderChevron()}
+        ${this.renderChevron()} ${this.renderDot()}
       </button>
     `;
   }
@@ -871,7 +955,7 @@ export class NavAccountMenu extends LitElement {
         aria-haspopup="menu"
         aria-expanded=${this.menuOpen ? "true" : "false"}
         @click=${this.handleTriggerClick}
-        class="nav-menu-item h-10 flex items-center justify-center gap-1 pl-1 pr-1.5 rounded-full text-white/90 cursor-pointer transition-colors"
+        class="nav-menu-item relative h-10 flex items-center justify-center gap-1 pl-1 pr-1.5 rounded-full text-white/90 cursor-pointer transition-colors"
         data-page="page-account"
         aria-label=${this.triggerLabel()}
         data-i18n-title="main.account"
@@ -888,11 +972,25 @@ export class NavAccountMenu extends LitElement {
              the affordance, so keep the element (the shared updater toggles it)
              but never show text. -->
         <span data-account-signin-text class="hidden"></span>
-        ${this.renderChevron()}
+        ${this.renderChevron()} ${this.renderDot()}
       </button>
     `;
   }
 }
+
+const iconFeedback = html`<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  class="w-full h-full"
+  aria-hidden="true"
+>
+  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+</svg>`;
 
 const iconShare = html`<svg
   xmlns="http://www.w3.org/2000/svg"
@@ -961,7 +1059,8 @@ const iconTag = html`<svg
   <line x1="7" y1="7" x2="7.01" y2="7" />
 </svg>`;
 
-const iconMap = html`<svg
+// Rank chevrons: Prestige moves the player up a rank.
+const iconRankUp = html`<svg
   xmlns="http://www.w3.org/2000/svg"
   viewBox="0 0 24 24"
   fill="none"
@@ -972,9 +1071,8 @@ const iconMap = html`<svg
   class="w-full h-full"
   aria-hidden="true"
 >
-  <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
-  <line x1="9" y1="3" x2="9" y2="18" />
-  <line x1="15" y1="6" x2="15" y2="21" />
+  <path d="m17 11-5-5-5 5" />
+  <path d="m17 18-5-5-5 5" />
 </svg>`;
 
 const iconCard = html`<svg

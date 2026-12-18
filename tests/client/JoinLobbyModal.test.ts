@@ -467,6 +467,25 @@ describe("JoinLobbyModal boost button", () => {
     expect(container.children).toHaveLength(0);
   });
 
+  it("lets the queue position, boost and bell wrap under the title", () => {
+    // jsdom has no layout, so check the classes that let the row wrap.
+    // Without them the cluster stayed on the title's line and pushed the
+    // bell off the right edge of a phone screen.
+    const m = boostableModal();
+    const container = document.createElement("div");
+    render(m.renderHeaderSlot() as never, container);
+    const bell = container.querySelector("button[aria-pressed]")!;
+    const cluster = bell.parentElement!;
+    // With both boosters' pills the cluster can be wider than a phone: it
+    // shrinks to the row and wraps within itself.
+    expect(cluster.classList).not.toContain("shrink-0");
+    expect(cluster.classList).toContain("flex-wrap");
+    const row = cluster.parentElement!;
+    expect(row.classList).toContain("flex-wrap");
+    expect(row.classList).toContain("min-w-0");
+    expect(row.querySelector("span")?.parentElement).toBe(row);
+  });
+
   it("offers the boost with its price in a waiting public lobby", () => {
     const button = renderBoost(boostableModal()).querySelector("button");
     expect(button?.textContent).toContain("3");
@@ -843,6 +862,117 @@ describe("JoinLobbyModal lobby_store test", () => {
   });
 });
 
+describe("JoinLobbyModal opened from a lobby card", () => {
+  const PREVIEW = "[data-test-map-preview]";
+  const SPINNER = ".animate-spin";
+  const LOBBY = "ABCD1234";
+
+  // What a public lobby card hands over: the config and a head count, but no
+  // roster of names.
+  const cardInfo = (numClients: number) => ({
+    gameID: LOBBY,
+    numClients,
+    startsAt: Date.now() + 30_000,
+    gameConfig: {
+      gameMap: GameMapType.Africa,
+      gameType: GameType.Public,
+      gameMode: GameMode.FFA,
+      difficulty: Difficulty.Easy,
+      maxPlayers: 20,
+      disabledUnits: [],
+      infiniteGold: true,
+    },
+  });
+
+  function openedModal(info?: ReturnType<typeof cardInfo>) {
+    const modal = new JoinLobbyModal();
+    const m = modal as any;
+    m.startLobbyUpdates = vi.fn();
+    m.loadNationCount = vi.fn();
+    m.startTrackingLobby(LOBBY, info);
+    return m;
+  }
+
+  function renderBody(m: any): HTMLElement {
+    const container = document.createElement("div");
+    render(m.renderBody() as never, container);
+    return container;
+  }
+
+  it("shows the map and settings straight away, with a spinner for the players", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.querySelector(`${PREVIEW} img`)?.getAttribute("src")).toContain(
+      "maps/africa/thumbnail.webp",
+    );
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("shows the card's player count instead of 0", () => {
+    const body = renderBody(openedModal(cardInfo(7)));
+
+    expect(body.textContent).toContain("7/20");
+  });
+
+  it("keeps the full spinner when there is no card, as in a URL join", () => {
+    const body = renderBody(openedModal());
+
+    expect(body.querySelector(PREVIEW)).toBeNull();
+    expect(body.querySelector(SPINNER)).not.toBeNull();
+  });
+
+  it("counts seats from the roster, not the card, once the roster arrives", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.isConnecting = false;
+    m.updateFromLobby({
+      ...cardInfo(7),
+      clients: [
+        { clientID: "c1", username: "Alice" },
+        { clientID: "c2", username: "Bob" },
+        { clientID: "c3", username: "Watcher", spectator: true },
+      ],
+    });
+    const body = renderBody(m);
+
+    expect(body.textContent).toContain("2/20");
+    expect(body.querySelector(SPINNER)).toBeNull();
+  });
+
+  // A host-set numeric nation count is only "non-default" relative to the map's
+  // nation list. Until that loads, no Nations tag may be shown.
+  it("shows no false Nations tag while the map's nation count is unknown", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    expect(m.nationCount).toBeNull();
+    expect(renderBody(m).textContent).not.toContain(
+      translateText("game_settings.nations"),
+    );
+  });
+
+  it("shows the Nations tag once the count is known and differs", () => {
+    const info = cardInfo(7);
+    (info.gameConfig as any).nations = 5;
+    const m = openedModal(info);
+
+    m.nationCount = 40;
+
+    expect(renderBody(m).textContent).toContain(
+      translateText("game_settings.nations"),
+    );
+  });
+
+  it("does not carry a card's count into the next lobby", () => {
+    const m = openedModal(cardInfo(7));
+
+    m.startTrackingLobby("EFGH5678");
+
+    expect(m.previewPlayerCount).toBeNull();
+  });
+});
+
 describe("JoinLobbyModal clan overflow spectate toggle", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -1124,5 +1254,59 @@ describe("JoinLobbyModal clan overflow spectate toggle", () => {
     expect(
       showMessageDetails(dispatchSpy).filter((m) => m.color === "green"),
     ).toHaveLength(0);
+  });
+});
+
+describe("JoinLobbyModal XP booster pill", () => {
+  const active = (id: string, kind: string, chargesLeft = 3) => ({
+    id,
+    kind,
+    multiplierPermille: 2000,
+    chargesTotal: 3,
+    chargesLeft,
+    state: "active",
+    source: "steam_dlc",
+    grantedAt: 0,
+    activatedAt: 1,
+  });
+
+  function pills(boosters: unknown[]) {
+    const modal = new JoinLobbyModal();
+    (modal as any).applyUserMe({ player: { xpBoosters: boosters } });
+    (modal as any).scheduledQueue = [];
+    (modal as any).isConnecting = false;
+    const host = document.createElement("div");
+    render((modal as any).renderXpBooster(), host);
+    return host;
+  }
+
+  it("shows a pill for each kind running, Caps counting wins", () => {
+    const host = pills([active("c", "caps", 2), active("a", "xp")]);
+    const xp = host.querySelector("[data-lobby-xp-booster='xp']")!;
+    const caps = host.querySelector("[data-lobby-xp-booster='caps']")!;
+    expect(xp.textContent).toBe("xp_booster.lobby_badge");
+    expect(caps.textContent).toBe("xp_booster.lobby_badge_caps");
+    expect(caps.getAttribute("title")).toBe(
+      translateText("xp_booster.lobby_tooltip_caps"),
+    );
+    expect(caps.className).toContain("text-amber-300");
+    // XP first, whatever order the list came in.
+    expect(host.querySelector("[data-lobby-xp-booster]")).toBe(xp);
+  });
+
+  it("shows no pill for a queued booster or a kind it doesn't know", () => {
+    const host = pills([
+      { ...active("q", "caps"), state: "queued" },
+      active("g", "gold"),
+    ]);
+    expect(host.querySelector("[data-lobby-xp-booster]")).toBeNull();
+  });
+
+  it("uses the brand blues, with no lime", () => {
+    const host = pills([active("a", "xp")]);
+    const pill = host.querySelector("[data-lobby-xp-booster]")!;
+    expect(pill.className).toContain("text-aquarius");
+    expect(pill.className).toContain("border-malibu-blue/40");
+    expect(pill.className).not.toContain("lime");
   });
 });

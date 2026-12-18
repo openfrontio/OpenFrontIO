@@ -682,8 +682,8 @@ profile-progression [data-next-milestone] level-badge {
   0%, 100% { outline-color: rgba(250, 204, 21, 0.25); }
   50% { outline-color: rgba(250, 204, 21, 0.85); }
 }
-@media (prefers-reduced-motion: reduce) {
-  profile-progression.pp-anim [data-pp],
-  profile-progression [data-next-milestone] level-badge { animation: none; }
+:where(:root.reduce-motion) profile-progression.pp-anim [data-pp],
+:where(:root.reduce-motion) profile-progression [data-next-milestone] level-badge {
+  animation: none;
 }
 `;
