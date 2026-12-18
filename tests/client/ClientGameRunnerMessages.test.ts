@@ -1799,11 +1799,24 @@ describe("lobby and game analytics", () => {
     expect(tracked()).toEqual([]);
   });
 
-  it("tracks a game that failed to start as an error", async () => {
+  it("goes by the role the server gave the player", () => {
+    const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+    captured.lobbyOnMessage!({
+      ...lobbyInfo,
+      lobby: {
+        ...lobbyInfo.lobby,
+        clients: [{ clientID: "c0000001", spectator: true }],
+      },
+    });
+    result.stop();
+    expect(tracked()).toEqual([]);
+  });
+
+  it("tracks a game that failed to start as an error when the player leaves", async () => {
     vi.mocked(createRenderer).mockImplementationOnce(() => {
       throw new Error("renderer failed");
     });
-    joinLobby(new EventBus(), makeLobbyConfig(false));
+    const result = joinLobby(new EventBus(), makeLobbyConfig(false));
     captured.lobbyOnMessage!(lobbyInfo);
     captured.lobbyOnMessage!({
       type: "start",
@@ -1815,7 +1828,11 @@ describe("lobby and game analytics", () => {
         players: [],
       },
     });
-    await vi.waitFor(() => expect(tracked()).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect(document.querySelector("#error-modal")).not.toBeNull(),
+    );
+    expect(tracked()).toHaveLength(1);
+    result.stop();
     expect(tracked()[1]).toEqual({
       event: "lobby_exit",
       seconds: 0,
@@ -1829,8 +1846,16 @@ describe("lobby and game analytics", () => {
     runner.onGameOver = onGameOver;
     workerCallback({ updates: { [GameUpdateType.Hash]: [] } });
     expect(onGameOver).not.toHaveBeenCalled();
+    // A cancelled match has no winner.
     workerCallback({
       updates: { [GameUpdateType.Hash]: [], [GameUpdateType.Win]: [{}] },
+    });
+    expect(onGameOver).not.toHaveBeenCalled();
+    workerCallback({
+      updates: {
+        [GameUpdateType.Hash]: [],
+        [GameUpdateType.Win]: [{ winner: ["player", "c0000001"] }],
+      },
     });
     expect(onGameOver).toHaveBeenCalledTimes(1);
   });

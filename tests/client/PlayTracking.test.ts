@@ -49,11 +49,11 @@ describe("lobbyKind", () => {
 describe("PlayTracking", () => {
   it("tracks a lobby that starts and a game that finishes, once each", () => {
     const t = setup();
-    t.play.joined(config({ gameMode: GameMode.Team }));
-    t.play.joined(config());
+    t.play.joined(config({ gameMode: GameMode.Team }), false);
+    t.play.joined(config(), false);
     t.wait(42);
-    t.play.started();
-    t.play.started();
+    t.play.started(false);
+    t.play.started(false);
     t.wait(600);
     t.play.finished();
     // The end screen left open, then closed.
@@ -74,7 +74,8 @@ describe("PlayTracking", () => {
 
   it("sends nothing for a join the server never admitted", () => {
     const t = setup();
-    t.play.joined(undefined);
+    t.play.joined(undefined, false);
+    t.play.joined(config(), true);
     t.play.refused("full-lobby");
     t.play.failed();
     t.play.left();
@@ -82,10 +83,21 @@ describe("PlayTracking", () => {
     expect(t.tracked()).toEqual([]);
   });
 
-  it("sends nothing for a spectator or a replay", () => {
+  it("stops tracking a player who is a spectator when the game starts", () => {
+    const t = setup();
+    t.play.joined(config(), false);
+    t.play.started(true);
+    t.play.finished();
+    t.play.left();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(t.tracked()).toHaveLength(1);
+    expect(t.flush).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing for a replay", () => {
     const t = setup({ skip: true });
-    t.play.joined(config());
-    t.play.started();
+    t.play.joined(config(), false);
+    t.play.started(false);
     t.play.left();
     expect(t.tracked()).toEqual([]);
   });
@@ -99,7 +111,7 @@ describe("PlayTracking", () => {
     ["something else", "error"],
   ])("counts a lobby that got %s as %s", (error, outcome) => {
     const t = setup();
-    t.play.joined(config());
+    t.play.joined(config(), false);
     t.wait(5);
     t.play.refused(error);
     t.play.left();
@@ -108,19 +120,33 @@ describe("PlayTracking", () => {
     ]);
   });
 
-  it("counts a game that failed to start as an error", () => {
+  it("counts a game that failed to start as an error once the player leaves", () => {
     const t = setup();
-    t.play.joined(config());
+    t.play.joined(config(), false);
     t.play.failed();
-    t.play.started();
+    expect(t.tracked()).toHaveLength(1);
+    t.wait(8);
+    t.play.left();
     expect(t.tracked().slice(1)).toEqual([
-      { event: "lobby_exit", seconds: 0, outcome: "error" },
+      { event: "lobby_exit", seconds: 8, outcome: "error" },
+    ]);
+  });
+
+  it("still tracks a game whose start failed and then recovered", () => {
+    const t = setup();
+    t.play.joined(config(), false);
+    t.play.failed();
+    t.play.started(false);
+    t.play.left();
+    expect(t.tracked().slice(1)).toEqual([
+      { event: "lobby_exit", seconds: 0, outcome: "started" },
+      { event: "game_leave", seconds: 0, outcome: "quit", game_id: GAME_ID },
     ]);
   });
 
   it("counts leaving the lobby as left, or error once disconnected", () => {
     const left = setup();
-    left.play.joined(config());
+    left.play.joined(config(), false);
     left.wait(3);
     left.play.left();
     expect(left.tracked().slice(1)).toEqual([
@@ -128,7 +154,7 @@ describe("PlayTracking", () => {
     ]);
 
     const lost = setup();
-    lost.play.joined(config());
+    lost.play.joined(config(), false);
     lost.disconnect();
     lost.play.left();
     expect(lost.tracked().slice(1)).toEqual([
@@ -138,8 +164,8 @@ describe("PlayTracking", () => {
 
   it("counts leaving a running game as quit, or disconnected once the connection is gone", () => {
     const quit = setup();
-    quit.play.joined(config());
-    quit.play.started();
+    quit.play.joined(config(), false);
+    quit.play.started(false);
     quit.wait(90);
     quit.play.left();
     quit.play.finished();
@@ -148,8 +174,8 @@ describe("PlayTracking", () => {
     ]);
 
     const lost = setup();
-    lost.play.joined(config());
-    lost.play.started();
+    lost.play.joined(config(), false);
+    lost.play.started(false);
     lost.disconnect();
     lost.play.left();
     expect(lost.tracked().slice(2)).toEqual([
@@ -164,8 +190,8 @@ describe("PlayTracking", () => {
 
   it("counts closing the page as leaving, and flushes", () => {
     const t = setup();
-    t.play.joined(config({ gameType: GameType.Singleplayer }));
-    t.play.started();
+    t.play.joined(config({ gameType: GameType.Singleplayer }), false);
+    t.play.started(false);
     t.wait(12);
     window.dispatchEvent(new Event("pagehide"));
     window.dispatchEvent(new Event("pagehide"));
@@ -177,7 +203,7 @@ describe("PlayTracking", () => {
 
   it("doesn't count hiding the tab as leaving", () => {
     const t = setup();
-    t.play.joined(config());
+    t.play.joined(config(), false);
     Object.defineProperty(document, "visibilityState", {
       value: "hidden",
       configurable: true,
@@ -201,10 +227,10 @@ describe("PlayTracking", () => {
       { events: { track, flush: track } },
     );
     expect(() => {
-      play.joined(config());
+      play.joined(config(), false);
       play.refused("x");
       play.failed();
-      play.started();
+      play.started(false);
       play.finished();
       play.left();
       window.dispatchEvent(new Event("pagehide"));

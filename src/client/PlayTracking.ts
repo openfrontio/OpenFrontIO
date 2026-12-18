@@ -46,7 +46,7 @@ type Events = Pick<EventTracker, "track" | "flush">;
 export interface PlayTrackingDeps {
   events?: Events;
   now?: () => number;
-  // A spectator or a replay: track nothing.
+  // A replay: track nothing.
   skip?: boolean;
 }
 
@@ -54,6 +54,9 @@ export class PlayTracking {
   private state: "waiting" | "lobby" | "game" | "done";
   private since = 0;
   private stopListening: Cleanup = () => {};
+  // A load failed. Another start can still recover it, so this only decides
+  // the outcome if the player leaves the lobby.
+  private loadFailed = false;
   private readonly injected: Events | undefined;
   private readonly now: () => number;
 
@@ -64,14 +67,17 @@ export class PlayTracking {
     deps: PlayTrackingDeps = {},
   ) {
     this.injected = deps.events;
-    this.now = deps.now ?? Date.now;
+    // Monotonic, so a clock change can't skew the seconds.
+    this.now = deps.now ?? (() => performance.now());
     this.state = deps.skip === true ? "done" : "waiting";
   }
 
-  // The server let the player in. The first message with a config counts.
-  joined(config: GameConfig | undefined): void {
+  // The server let the player in. The first message with a config counts,
+  // unless the server seated them as a spectator.
+  joined(config: GameConfig | undefined, spectating: boolean): void {
     this.safely(() => {
-      if (this.state !== "waiting" || config === undefined) return;
+      if (this.state !== "waiting" || config === undefined || spectating)
+        return;
       this.state = "lobby";
       this.since = this.now();
       this.events().track({
@@ -88,10 +94,15 @@ export class PlayTracking {
     });
   }
 
-  // The game is running on this page.
-  started(): void {
+  // The game is running on this page. A player who ended up a spectator
+  // (switched in the lobby) stops being tracked, without an event.
+  started(spectating: boolean): void {
     this.safely(() => {
       if (this.state !== "lobby") return;
+      if (spectating) {
+        this.done();
+        return;
+      }
       this.exitLobby("started");
       this.state = "game";
       this.since = this.now();
@@ -108,9 +119,7 @@ export class PlayTracking {
 
   // The game failed to load or start.
   failed(): void {
-    this.safely(() => {
-      if (this.state === "lobby") this.endLobby("error");
-    });
+    this.loadFailed = true;
   }
 
   // The game ended with a winner. An end screen left open is not leaving.
@@ -124,7 +133,8 @@ export class PlayTracking {
   left(): void {
     this.safely(() => {
       const lost = this.disconnected();
-      if (this.state === "lobby") this.endLobby(lost ? "error" : "left");
+      if (this.state === "lobby")
+        this.endLobby(lost || this.loadFailed ? "error" : "left");
       else if (this.state === "game")
         this.endGame(lost ? "disconnected" : "quit");
     });

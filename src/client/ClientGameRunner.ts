@@ -193,10 +193,7 @@ export function joinLobby(
   const play = new PlayTracking(
     lobbyConfig.gameID,
     () => !transport.acceptsIntents(),
-    {
-      skip:
-        lobbyConfig.spectator === true || lobbyConfig.gameRecord !== undefined,
-    },
+    { skip: lobbyConfig.gameRecord !== undefined },
   );
 
   let currentGameRunner: ClientGameRunner | null = null;
@@ -298,7 +295,16 @@ export function joinLobby(
       clientID = message.myClientID;
       rememberAdmitted(message.lobby.gameID);
       notifyTurnstileTokenAdmitted();
-      play.joined(message.lobby.gameConfig);
+      // The roster has the role the server gave the player.
+      const me = message.lobby.clients?.find(
+        (c) => c.clientID === message.myClientID,
+      );
+      play.joined(
+        message.lobby.gameConfig,
+        me === undefined
+          ? lobbyConfig.spectator === true
+          : me.spectator === true,
+      );
       bus.emit(
         new LobbyInfoEvent(
           message.lobby,
@@ -391,8 +397,6 @@ export function joinLobby(
       clientID = message.myClientID;
       rememberAdmitted(lobbyConfig.gameID);
       notifyTurnstileTokenAdmitted();
-      // A start the lobby never sent a config for (singleplayer, a late join).
-      play.joined(message.gameStartInfo?.config);
       resolveJoin();
       // A reconnect can repeat start mid-load, and two loads raced. The runner
       // rejoins from turn 0, so one load is enough; a failed one retries with
@@ -405,6 +409,12 @@ export function joinLobby(
       skippedStart = null;
       // For multiplayer games, GameStartInfo is not known until game starts.
       lobbyConfig.gameStartInfo = message.gameStartInfo;
+      // A start the lobby never sent a config for (singleplayer, a late join).
+      // The server may have seated a late arrival as a spectator.
+      play.joined(
+        message.gameStartInfo?.config,
+        isClientGameSpectator(lobbyConfig, clientID),
+      );
       // A scenario lobby's game restores the scenario's snapshot, from the
       // bundle the lobby downloaded. A singleplayer scenario brings its own.
       // (A start without gameStartInfo fails in createClientGame.)
@@ -489,7 +499,7 @@ export function joinLobby(
           currentGameRunner = runner = r;
           r.onGameOver = () => play.finished();
           r.start();
-          play.started();
+          play.started(isClientGameSpectator(lobbyConfig, clientID));
         })
         .catch((e) => {
           if (lobbyStopped) return;
@@ -1323,7 +1333,7 @@ export class ClientGameRunner {
   private healthIndicators: GameHealthIndicators | null = null;
   private teardown: Cleanup;
   private stopMonitors: Cleanup = () => {};
-  // Called on each Win update, once the game has a winner.
+  // Called on each Win update that has a winner.
   public onGameOver: () => void = () => {};
 
   private updateHealth = (): void => {
@@ -1486,7 +1496,9 @@ export class ClientGameRunner {
         this.eventBus.emit(new SendHashEvent(hu.tick, hu.hash));
       });
       this.gameView.update(gu);
-      if (gu.updates[GameUpdateType.Win]?.length) this.onGameOver();
+      // A Win update with no winner is a cancelled match.
+      if (gu.updates[GameUpdateType.Win]?.some((w) => w.winner !== undefined))
+        this.onGameOver();
       const pauseUpdates = gu.updates[GameUpdateType.GamePaused];
       if (pauseUpdates?.length) {
         this.healthPaused = pauseUpdates[pauseUpdates.length - 1].paused;
