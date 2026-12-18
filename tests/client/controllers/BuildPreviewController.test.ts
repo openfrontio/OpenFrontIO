@@ -321,6 +321,35 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
     },
   );
 
+  test("a queued bulk upgrade sends the multiplier captured at click time", async () => {
+    const { controller, emitted } = makeController(3, 4);
+    const c = controller as any;
+    const buildables = vi
+      .fn()
+      .mockResolvedValue([
+        { type: UnitType.City, canBuild: false, canUpgrade: 7 },
+      ]);
+    c.game.myPlayer = () => ({
+      buildables,
+      isAlive: () => true,
+      units: () => [],
+    });
+    c.ghostResolved = false;
+    c.uiState.upgradeMultiplier = 5;
+    Object.assign(c.ghostUnit.buildableUnit, {
+      canBuild: false,
+      canUpgrade: 7,
+    });
+    c.requestConfirmStructure(new MouseUpEvent(0, 0));
+    c.uiState.upgradeMultiplier = 50;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const upgrade = emitted.find(
+      (e) => e instanceof SendUpgradeStructureIntentEvent,
+    ) as SendUpgradeStructureIntentEvent | undefined;
+    expect(upgrade?.amount).toBe(5);
+    expect(c.uiState.ghostStructure).toBe(UnitType.City);
+  });
+
   test("a pending confirmation on an invalid held tile keeps the tool", async () => {
     const { controller, emitted } = makeController(3, 4);
     const c = controller as any;
@@ -376,6 +405,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       preventStacking: false,
       ghostGeneration: c.ghostGeneration,
       endsPlacement: false,
+      upgradeMultiplier: 1,
     });
     expect(buildables).toHaveBeenNthCalledWith(1, 43, [UnitType.City], false);
     expect(buildables).toHaveBeenNthCalledWith(2, 45, [UnitType.City], false);
@@ -2686,6 +2716,7 @@ describe("BuildPreviewController touch preview", () => {
       preventStacking: false,
       ghostGeneration: c.ghostGeneration,
       endsPlacement: false,
+      upgradeMultiplier: 1,
     });
     Object.assign(c.ghostUnit.buildableUnit, {
       canBuild: 101,
@@ -3844,8 +3875,26 @@ describe("BuildPreviewController synchronous rangeWarning, allowBetrayal, and Nu
       ghostGeneration: 0,
       endsPlacement: false,
       allowBetrayal: false,
+      upgradeMultiplier: 1,
     };
     const second = { ...first, allowBetrayal: true };
+    c.pendingConfirmations.push(first, second);
+    expect(c.confirmationBatchSize(first)).toBe(1);
+  });
+
+  test("confirmationBatchSize splits queued confirmations with differing upgradeMultiplier", () => {
+    const f = createNukeBetrayalFixture(UnitType.AtomBomb, 5, 5);
+    const c = f.controller as any;
+    const first = {
+      tile: 105,
+      ghostType: UnitType.AtomBomb,
+      preventStacking: false,
+      ghostGeneration: 0,
+      endsPlacement: false,
+      allowBetrayal: false,
+      upgradeMultiplier: 5,
+    };
+    const second = { ...first, upgradeMultiplier: 10 };
     c.pendingConfirmations.push(first, second);
     expect(c.confirmationBatchSize(first)).toBe(1);
   });
