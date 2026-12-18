@@ -7,6 +7,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { EventBus, GameEvent } from "@openfront/shared/EventBus";
 import { favoriteSlotForKey } from "./EmojiKeys";
+import { all, type Cleanup } from "./Lifecycle";
 import { Platform } from "./Platform";
 import { UIState } from "./UIState";
 import {
@@ -439,16 +440,12 @@ export class InputHandler {
       this.onKeybindsChanged,
     );
 
-    // Listen for warship selection to change cursor. Held in a field so
-    // destroy() can release it: the EventBus is created once per page in
-    // Main.ts and handed to every joinLobby(), so a subscription left behind
-    // keeps this handler -- and the GameView, uiState and overlay it closes
-    // over -- alive for the rest of the session, and runs against the next
-    // game's events. off() first so a second initialize() cannot double it.
-    this.eventBus.off(UnitSelectionEvent, this.onUnitSelection);
-    this.eventBus.on(UnitSelectionEvent, this.onUnitSelection);
-    this.eventBus.off(EmojiTableVisibleEvent, this.onEmojiTableVisible);
-    this.eventBus.on(EmojiTableVisibleEvent, this.onEmojiTableVisible);
+    // Listen for warship selection to change cursor.
+    this.stopListening?.();
+    this.stopListening = all(
+      this.eventBus.on(UnitSelectionEvent, this.onUnitSelection),
+      this.eventBus.on(EmojiTableVisibleEvent, this.onEmojiTableVisible),
+    );
 
     this.initializePointerAndKeyboardEvents();
   }
@@ -496,6 +493,8 @@ export class InputHandler {
       }
     }
   };
+
+  private stopListening: Cleanup | null = null;
 
   private onKeybindsChanged = () => {
     this.buildKeybindTable();
@@ -2012,8 +2011,8 @@ export class InputHandler {
     );
     this.listenerAbort?.abort();
     this.listenerAbort = null;
-    this.eventBus.off(EmojiTableVisibleEvent, this.onEmojiTableVisible);
-    this.eventBus.off(UnitSelectionEvent, this.onUnitSelection);
+    this.stopListening?.();
+    this.stopListening = null;
     // Includes the 800ms long-press timer a touch pointerdown arms: aborting
     // the listeners does not cancel it, so without this it can still fire
     // after teardown, emitting TouchLongPressStartEvent on the page-global

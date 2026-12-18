@@ -386,9 +386,10 @@ export class BuildPreviewController implements Controller {
 
     const rafLoop = () => {
       this.cursorLoop();
-      requestAnimationFrame(rafLoop);
+      frame = requestAnimationFrame(rafLoop);
     };
-    requestAnimationFrame(rafLoop);
+    let frame = requestAnimationFrame(rafLoop);
+    return () => cancelAnimationFrame(frame);
   }
 
   private resetRangeWarningCache(): void {
