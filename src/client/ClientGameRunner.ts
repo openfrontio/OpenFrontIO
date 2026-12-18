@@ -28,6 +28,7 @@ import {
   LobbyInfoEvent,
   PlayerCosmeticRefs,
   ServerMessage,
+  ServerStartGameMessage,
   WireGameStartInfo,
 } from "@openfront/shared/WireSchemas";
 import { html, render as litRender } from "lit";
@@ -198,6 +199,7 @@ export function joinLobby(
   // release (e.g. a join that was superseded while it waited for its token).
   let prestarted = false;
   let gameLoading = false;
+  let skippedStart: ServerStartGameMessage | null = null;
   let turnstileTokenAdmittedNotified = false;
   const notifyTurnstileTokenAdmitted = () => {
     if (
@@ -381,9 +383,14 @@ export function joinLobby(
       notifyTurnstileTokenAdmitted();
       resolveJoin();
       // A reconnect can repeat start mid-load, and two loads raced. The runner
-      // rejoins from turn 0, so one load is enough.
-      if (gameLoading) return;
+      // rejoins from turn 0, so one load is enough; a failed one retries with
+      // the start it skipped.
+      if (gameLoading) {
+        skippedStart = message;
+        return;
+      }
       gameLoading = true;
+      skippedStart = null;
       // For multiplayer games, GameStartInfo is not known until game starts.
       lobbyConfig.gameStartInfo = message.gameStartInfo;
       // A scenario lobby's game restores the scenario's snapshot, from the
@@ -486,6 +493,12 @@ export function joinLobby(
           }
           // A failed load (e.g. a terrain blip) retries on the next start.
           gameLoading = false;
+          if (skippedStart !== null) {
+            const retry = skippedStart;
+            skippedStart = null;
+            onmessage(retry);
+            return;
+          }
           // The game never started, so stop the "starting" tab flash, unless
           // the lobby was already left and the flash may be a newer lobby's.
           if (!lobbyStopped) tabAttention.release();
