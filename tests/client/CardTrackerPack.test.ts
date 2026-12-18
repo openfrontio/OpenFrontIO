@@ -23,6 +23,7 @@ const STATS = [
   "best_elo",
   "ffa_peak_rating",
   "peak_elo_1v1",
+  "peak_elo_2v2",
 ];
 const tracker = (stat: string) => ({
   name: stat,
@@ -48,7 +49,7 @@ const COSMETICS = {
     player_bundle: {
       name: "player_bundle",
       displayName: "Player bundle",
-      description: "Five more stats for your card",
+      description: "Six more stats for your card",
       priceHard: 500,
       rarity: "epic",
       items: STATS.map((name) => ({ type: "cardTracker", name })),
@@ -97,7 +98,7 @@ describe("a pack of card trackers (the Player bundle)", () => {
     expect(all.some((r) => r.type === "cardBackground")).toBe(false);
   });
 
-  it("its Store tile previews four trackers by name and counts the fifth", async () => {
+  it("its Store tile previews four trackers by name and counts the rest", async () => {
     const preview = document.createElement(
       "cosmetic-preview",
     ) as HTMLElement & {
@@ -128,7 +129,7 @@ describe("a pack of card trackers (the Player bundle)", () => {
     }
   });
 
-  it("its contents dialog lists the five trackers, not 'no items'", async () => {
+  it("its contents dialog lists the six trackers, not 'no items'", async () => {
     const dialog = document.createElement(
       "pack-contents-dialog",
     ) as HTMLElement & {

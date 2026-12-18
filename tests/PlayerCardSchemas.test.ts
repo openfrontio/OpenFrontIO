@@ -76,11 +76,13 @@ describe("PlayerCard wire schema", () => {
       "best_elo",
       "ffa_peak_rating",
       "peak_elo_1v1",
+      "peak_elo_2v2",
     ]);
     expect(FREE_TRACKER_STATS).toEqual(["wins", "games_played", "win_rate"]);
     expect(isFreeTrackerStat("win_rate")).toBe(true);
     expect(isFreeTrackerStat("best_elo")).toBe(false);
     expect(isFreeTrackerStat("peak_elo_1v1")).toBe(false);
+    expect(isFreeTrackerStat("peak_elo_2v2")).toBe(false);
   });
 
   it("a tracker with no value (win rate under 10 games) round-trips with none", () => {
