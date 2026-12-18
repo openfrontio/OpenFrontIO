@@ -25,12 +25,14 @@ vi.mock("../../../src/client/scenario/WorkshopVote", () => workshop);
 const steam = vi.hoisted(() => ({
   refresh: vi.fn(),
   broadcast: vi.fn(),
+  invalidate: vi.fn(),
   // The signed-in player's id as Auth knows it; null once signed out.
   session: { publicId: "first" as string | null },
 }));
 vi.mock("../../../src/client/Api", () => ({
   getApiBase: vi.fn(() => "https://api.test"),
   refreshSteamEntitlements: steam.refresh,
+  invalidateUserMe: steam.invalidate,
 }));
 vi.mock("../../../src/client/Cosmetics", () => ({
   broadcastFreshUserMe: steam.broadcast,
@@ -61,6 +63,7 @@ import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
 // A value import, so the module loads and the custom element registers.
 import {
   AUTO_DLC_WINDOW_MS,
+  resetDlcCallLog,
   LOCAL_DLC_POLL_MS,
   SCENARIO_DLC_APP_ID,
   SCENARIO_DLC_URL,
@@ -549,6 +552,8 @@ describe("<scenario-browser-modal>", () => {
     });
 
     describe("DLC purchase check", () => {
+      beforeEach(() => resetDlcCallLog());
+
       async function offer() {
         userMe.last = notEntitled;
         const el = await browser();
@@ -1323,6 +1328,76 @@ describe("<scenario-browser-modal>", () => {
           expect(steam.refresh).toHaveBeenLastCalledWith("return");
         });
 
+        it("counts the checks of every browser and picker for the account", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          await fire(el, 0);
+          await fire(el, 1);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          // Another element (the Solo picker) has its own state, not the count.
+          const other = await offer();
+          await storeTrip(other);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+        });
+
+        it("puts a store trip back when no request could be sent", async () => {
+          steam.refresh.mockResolvedValueOnce({ ok: false, code: "not_sent" });
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          expect(status(el)).toBe("failed");
+          // Not counted, and the next return checks it.
+          await returnToPage(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          expect(status(el)).toBe("not_yet");
+          await fire(el, 0);
+          await fire(el, 1);
+          // Three that went out in all (the unsent one wasn't counted).
+          expect(steam.refresh).toHaveBeenCalledTimes(4);
+        });
+
+        it("arms no retry for an answer that lands after the modal closed", async () => {
+          let finish!: (v: unknown) => void;
+          steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
+          const el = await offer();
+          await storeTrip(el);
+          el.close();
+          await settle(el);
+          finish(answer({}));
+          await settle(el);
+          expect(retryTimers()).toHaveLength(0);
+        });
+
+        it("arms no cooldown timer for a 429 that lands after detaching", async () => {
+          let finish!: (v: unknown) => void;
+          steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
+          const el = await offer();
+          const click1 = click(el, "[data-dlc-bought]");
+          el.remove();
+          const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+          finish({ ok: false, code: "rate_limited", retryAfterSeconds: 3600 });
+          await click1;
+          await settle(el);
+          expect(
+            setTimeoutSpy.mock.calls.some(([, ms]) => ms === 3_600_000),
+          ).toBe(false);
+          // The deadline is kept: reattached, the wait resumes.
+          document.body.appendChild(el);
+          await settle(el);
+          expect(status(el)).toBe("rate_limited");
+        });
+
+        it("forgets a failed profile read, so the next reader reads it again", async () => {
+          steam.refresh.mockResolvedValue(answer({ scenarioEditor: true }));
+          steam.broadcast.mockResolvedValue(false);
+          const el = await offer();
+          await click(el, "[data-dlc-bought]");
+          expect(status(el)).toBe("failed");
+          expect(steam.invalidate).toHaveBeenCalledTimes(1);
+        });
+
         it("spends no more than 3 automatic checks in a window", async () => {
           steam.refresh.mockResolvedValue(answer({}));
           const el = await offer();
@@ -1559,6 +1634,26 @@ describe("<scenario-browser-modal>", () => {
           expect(steam.refresh).toHaveBeenLastCalledWith("local");
         });
 
+        it("a probe answered after the page was hidden doesn't spend a check", async () => {
+          let release!: (v: boolean) => void;
+          bridge(() => new Promise<boolean>((r) => (release = r)));
+          const el = await offer();
+          const hidden = vi
+            .spyOn(document, "visibilityState", "get")
+            .mockReturnValue("hidden");
+          document.dispatchEvent(new Event("visibilitychange"));
+          release(true);
+          await settle(el);
+          expect(steam.refresh).not.toHaveBeenCalled();
+          // The hint isn't used up: the next poll once visible asks again.
+          owned.mockImplementation(async () => true);
+          hidden.mockReturnValue("visible");
+          document.dispatchEvent(new Event("visibilitychange"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          expect(steam.refresh).toHaveBeenCalledWith("local");
+        });
+
         it("a flip handed to a pending retry that can't send is checked later", async () => {
           let now = Date.now();
           vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -1771,7 +1866,6 @@ describe("<scenario-browser-modal>", () => {
         await click(el, "[data-dlc-bought]");
         expect(status(el)).toBe("rate_limited");
         expect(timers.map((t) => t.ms)).toEqual([7_000]);
-        vi.unstubAllGlobals();
       });
 
       it("treats an unlinked Steam account as a plain failure, with no link action", async () => {

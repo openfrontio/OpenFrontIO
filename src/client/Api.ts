@@ -2376,6 +2376,9 @@ export type SteamRefreshResult =
   // `retryAfterSeconds`: the server's Retry-After, or 120 when it's missing.
   | { ok: false; code: "rate_limited"; retryAfterSeconds: number }
   | { ok: false; code: "unauthorized" }
+  // No request went out (no usable session): nothing was spent, and the
+  // caller may owe the same check again.
+  | { ok: false; code: "not_sent" }
   | { ok: false; code: "failed" };
 
 const STEAM_REFRESH_DEFAULT_RETRY_SECONDS = 120;
@@ -2400,7 +2403,7 @@ export async function refreshSteamEntitlements(
     // No usable session (signed out, or a refresh that failed for now): there
     // is nothing to check for, and a 401 must not end a session that may well
     // still be valid. A retryable failure, as requestUserMe treats it.
-    if (auth === "") return { ok: false, code: "failed" };
+    if (auth === "") return { ok: false, code: "not_sent" };
     // The account this request is for, so a late 401 can be told from one for
     // the current session (the same guard requestUserMe applies).
     const sub = sessionSubOf(auth.slice("Bearer ".length));

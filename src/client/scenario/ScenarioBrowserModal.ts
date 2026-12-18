@@ -1,7 +1,11 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { refreshSteamEntitlements, type SteamRefreshTrigger } from "../Api";
+import {
+  invalidateUserMe,
+  refreshSteamEntitlements,
+  type SteamRefreshTrigger,
+} from "../Api";
 import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
@@ -91,6 +95,18 @@ export const DLC_REARM_MS = 2_500;
 const DLC_REARM_MAX = 12;
 /** A Retry-After above this is the daily cap, not "wait a moment". */
 export const DLC_DAILY_CAP_SECONDS = 300;
+
+// When checks were last sent, per account, for the shared budget: the
+// browser and both pickers are separate elements asking the same server.
+const dlcCallLog = new Map<string, number[]>();
+const dlcCallTimes = (): number[] => {
+  const key = currentPublicId() ?? "";
+  let times = dlcCallLog.get(key);
+  if (times === undefined) dlcCallLog.set(key, (times = []));
+  return times;
+};
+/** For tests: forget every check counted so far. */
+export const resetDlcCallLog = (): void => dlcCallLog.clear();
 
 /** What started a check; its retries are sent as "<trigger>_retry". */
 type DlcTrigger = "button" | "return" | "local";
@@ -213,8 +229,6 @@ export class ScenarioBrowserModal extends BaseModal {
   private dlcRetryWaiting: DlcRetry | null = null;
   // An automatic check is on the wire (until Steam's answer is in).
   private autoInFlight = false;
-  // When this modal last sent a check, for the shared budget.
-  private dlcCallTimes: number[] = [];
   // The wait the server asked for is the daily cap's, not a short one.
   private dlcCooldownDaily = false;
   // Bumped when the account changes, so a check still in flight for the old
@@ -334,6 +348,9 @@ export class ScenarioBrowserModal extends BaseModal {
     }
     if (!owned || generation !== this.dlcGeneration) return;
     if (this.localSettled || !this.offerShown()) return;
+    // Hidden while Steam was asked: the hint is not used up, the next poll
+    // once the page is back in view asks again.
+    if (document.visibilityState === "hidden") return;
     // A check already running may have read Steam before this flip, so it
     // doesn't cover it: keep polling, and the next probe after it settles
     // starts the one refresh (a check that finds Deluxe settles the flip).
@@ -393,8 +410,10 @@ export class ScenarioBrowserModal extends BaseModal {
 
   private autoBudgetLeft(): boolean {
     const from = Date.now() - AUTO_DLC_WINDOW_MS;
-    this.dlcCallTimes = this.dlcCallTimes.filter((t) => t > from);
-    return this.dlcCallTimes.length < AUTO_DLC_CHECKS_PER_WINDOW;
+    const times = dlcCallTimes();
+    const fresh = times.filter((t) => t > from);
+    times.splice(0, times.length, ...fresh);
+    return fresh.length < AUTO_DLC_CHECKS_PER_WINDOW;
   }
 
   private onRetryVisible = () => {
@@ -468,6 +487,9 @@ export class ScenarioBrowserModal extends BaseModal {
     this.dlcCooldownUntil = Date.now() + waitMs;
     this.dlcCooldownDaily = waitMs > DLC_DAILY_CAP_SECONDS * 1000;
     this.dlcCheck = "rate_limited";
+    // A detached modal holds only the deadline: connectedCallback arms the
+    // timer again, and a timer now would keep the element alive until then.
+    if (!this.isConnected) return;
     this.dlcCooldownTimer = setTimeout(() => {
       this.dlcCooldownTimer = null;
       this.dlcCooldownUntil = 0;
@@ -489,7 +511,6 @@ export class ScenarioBrowserModal extends BaseModal {
     this.clearDlcCooldownTimer();
     this.clearDlcRetryTimer();
     this.autoInFlight = false;
-    this.dlcCallTimes = [];
     this.dlcCooldownDaily = false;
     this.dlcCheck = "idle";
   }
@@ -512,7 +533,9 @@ export class ScenarioBrowserModal extends BaseModal {
     this.clearDlcRetryTimer();
     this.dlcCheck = "checking";
     this.autoInFlight = automatic;
-    this.dlcCallTimes.push(Date.now());
+    const sentAt = Date.now();
+    const log = dlcCallTimes();
+    log.push(sentAt);
     if (automatic && this.localFlipPending) {
       this.localFlipPending = false;
       this.localSettled = true;
@@ -523,6 +546,18 @@ export class ScenarioBrowserModal extends BaseModal {
     );
     if (generation !== this.dlcGeneration) return;
     this.autoInFlight = false;
+    if (!result.ok && result.code === "not_sent") {
+      // No request went out (no usable session): nothing was spent, so it
+      // isn't counted, and the trip to the store is still owed: the next
+      // return from the page checks it. The Steam app's hint is not put back:
+      // polling would ask again at once, in a loop, while there's no session;
+      // the button is there for it.
+      const at = log.lastIndexOf(sentAt);
+      if (at >= 0) log.splice(at, 1);
+      if (attempt === 0 && trigger === "return") this.wentToStore = true;
+      this.dlcCheck = "failed";
+      return;
+    }
     if (!result.ok) {
       if (result.code === "rate_limited") {
         this.startDlcCooldown(result.retryAfterSeconds * 1000);
@@ -549,6 +584,10 @@ export class ScenarioBrowserModal extends BaseModal {
       // Read again: it may have changed across the awaits above.
       const current = this.userMe as UserMeResponse | false;
       if (fresh === false) {
+        // The read failed, and Api remembers a failed read: the next reader
+        // (the lobby's public-listing check among them) would get it too.
+        // Forget it, so it is read again.
+        invalidateUserMe();
         this.dlcCheck = "failed";
       } else if (typeof fresh === "object") {
         // The helper doesn't publish when a newer read owns the broadcast
@@ -584,7 +623,14 @@ export class ScenarioBrowserModal extends BaseModal {
     this.dlcCheck = result.answered ? "not_yet" : "unreachable";
     // Answered, but Steam's web side may still trail the purchase by seconds:
     // an automatic check looks again, twice at most. Not a manual click.
-    if (result.answered && trigger !== "button") {
+    // Not when the modal was closed or detached meanwhile: an answer that
+    // lands after that must not arm a retry for a later opening.
+    if (
+      result.answered &&
+      trigger !== "button" &&
+      this.isConnected &&
+      this.isModalOpen
+    ) {
       this.scheduleDlcRetry(trigger, attempt);
     }
   }

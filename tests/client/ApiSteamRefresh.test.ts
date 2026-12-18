@@ -109,7 +109,7 @@ describe("refreshSteamEntitlements", () => {
     auth.header = "";
     expect(await refreshSteamEntitlements("button")).toEqual({
       ok: false,
-      code: "failed",
+      code: "not_sent",
     });
     expect(fetch).not.toHaveBeenCalled();
     expect(auth.logOut).not.toHaveBeenCalled();
@@ -123,15 +123,31 @@ describe("refreshSteamEntitlements", () => {
   });
 
   it("gives up on a stalled server, returning a retryable failure", async () => {
-    vi.mocked(fetch).mockRejectedValue(
-      new DOMException("timed out", "TimeoutError"),
+    // The deadline is the signal handed to fetch; the stalled server answers
+    // nothing until that signal aborts.
+    const deadline = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(deadline.signal);
+    vi.mocked(fetch).mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener("abort", () =>
+            reject(new DOMException("timed out", "TimeoutError")),
+          );
+        }),
     );
-    expect(await refreshSteamEntitlements("button")).toEqual({
-      ok: false,
-      code: "failed",
+    let settled = false;
+    const pending = refreshSteamEntitlements("button").then((r) => {
+      settled = true;
+      return r;
     });
-    const init = vi.mocked(fetch).mock.calls[0][1]!;
-    expect(init.signal).toBeInstanceOf(AbortSignal);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(settled).toBe(false);
+    deadline.abort();
+    expect(await pending).toEqual({ ok: false, code: "failed" });
+    timeout.mockRestore();
   });
 
   it("fails on a bad body, a server error and a network error", async () => {
