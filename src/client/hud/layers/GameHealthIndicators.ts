@@ -26,7 +26,6 @@ export class GameHealthIndicators extends LitElement {
   private pinned: Warning | null = null;
   private spaceDownOnControl = false;
   private topHudPanels: HTMLElement[] = [];
-  private leftSidebar: HTMLElement | null = null;
   private bottomHud: HTMLElement | null = null;
   private hudObserver: MutationObserver | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -38,7 +37,6 @@ export class GameHealthIndicators extends LitElement {
         "player-info-overlay, #game-right-hud",
       ),
     );
-    this.leftSidebar = document.querySelector<HTMLElement>("game-left-sidebar");
     this.bottomHud = document.getElementById("game-bottom-hud");
     this.hudObserver = new MutationObserver(this.positionBelowTopHud);
     if (typeof ResizeObserver !== "undefined") {
@@ -69,9 +67,7 @@ export class GameHealthIndicators extends LitElement {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.style.removeProperty("--game-health-top");
-    this.leftSidebar?.style.removeProperty("--game-health-offset");
     this.bottomHud?.style.removeProperty("--game-health-offset");
-    this.leftSidebar = null;
     this.bottomHud = null;
     this.topHudPanels = [];
   }
@@ -82,12 +78,11 @@ export class GameHealthIndicators extends LitElement {
 
   // Position warning icons below any visible overlapping top HUD menus so
   // warnings never push the player card or right HUD down when they appear.
-  // Reserve room below the warnings on #game-bottom-hud and on the portrait
-  // game-left-sidebar aside so neither is covered by the badge or tooltip.
+  // Reserve room below the warnings only on #game-bottom-hud so the
+  // leaderboard stays in its normal position (overlapping like main).
   private positionBelowTopHud = (): void => {
     if (!Object.values(this.status).some(Boolean)) {
       this.style.removeProperty("--game-health-top");
-      this.leftSidebar?.style.removeProperty("--game-health-offset");
       this.bottomHud?.style.removeProperty("--game-health-offset");
       return;
     }
@@ -123,9 +118,8 @@ export class GameHealthIndicators extends LitElement {
       this.getBoundingClientRect().bottom,
       tooltip?.getBoundingClientRect().bottom ?? 0,
     );
-    // Measured on screen; the target panels' `zoom` scales their own pixels.
+    // Measured on screen; #game-bottom-hud's `zoom` scales its own pixels.
     const offset = `calc(${Math.ceil(bottom) + 8}px / var(--hud-zoom, 1))`;
-    this.leftSidebar?.style.setProperty("--game-health-offset", offset);
     this.bottomHud?.style.setProperty("--game-health-offset", offset);
   };
 
