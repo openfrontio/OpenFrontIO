@@ -15,6 +15,7 @@ import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
 import { stripVersionPrefix } from "@openfront/shared/ServerList";
 import { ClientEnv } from "./ClientEnv";
 import type { KeyboardLayoutMap } from "./KeyboardLayout";
+import { recordIntentionalGameExit } from "./LiveSnapshotRejoinPrompt";
 import { pagePin } from "./PagePin";
 import { isRTL, translateText } from "./Translate";
 
@@ -934,7 +935,10 @@ export function returnFromGameTo(hash: string | null): void {
  * has no in-place teardown (MenuChrome.ts). A href that differs only in its
  * hash wouldn't reload, so the return sets the URL and reloads.
  */
-export function exitGame(): void {
+export function exitGame(options?: { intentional?: boolean }): void {
+  if (options?.intentional) {
+    recordIntentionalGameExit();
+  }
   if (gameReturnHash === null) {
     window.location.href = homeHref();
     return;

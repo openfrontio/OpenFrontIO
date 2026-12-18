@@ -1775,7 +1775,7 @@ export class WinModal extends LitElement implements Controller {
 
   private _handleExit() {
     this.hide();
-    exitGame();
+    exitGame({ intentional: true });
   }
 
   private _handleRequeue() {

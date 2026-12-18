@@ -45,6 +45,7 @@ import {
   claimPromptDue,
   claimPromptStringsReady,
   giftEndingStringsReady,
+  isBootDialogOpen,
   joinOwnsInFlightFlag,
   lapseShownAfterDispatch,
   nextBootInterruptResolvingSkinDrop,
@@ -57,6 +58,7 @@ import {
   reportThanksStringsReady,
   runBootInterrupt,
   steamGrantStringsReady,
+  whileBootDialogOpen,
 } from "./BootInterrupts";
 import type { JoinLobbyResult } from "./ClientGameRunner";
 import {
@@ -112,6 +114,16 @@ import "./LangSelector";
 import { LangSelector } from "./LangSelector";
 import { initLayout } from "./Layout";
 import { loadModal, prefetchModals, whenModalLoaded } from "./LazyModals";
+import {
+  checkAndPromptLiveSnapshotRejoin,
+  clearIntentionalGameExit,
+  fetchGameExists,
+  getActiveLiveGameID,
+  isLiveGameActiveInAnotherTab,
+  peekIntentionalGameExit,
+  recordIntentionalGameExit,
+} from "./LiveSnapshotRejoinPrompt";
+import { liveSnapshotStore } from "./LiveSnapshotStore";
 import {
   SendKickPlayerIntentEvent,
   SendToggleGameStartTimer,
@@ -391,6 +403,7 @@ class Client {
   private joinModal: JoinLobbyModal;
   private readonly gamePortal = gamePortal;
   private activeJoinAbortController: AbortController | null = null;
+  private rejoinSnapshotChecked = false;
 
   private get joinLobbyModal(): JoinLobbyModal {
     const modal = this.loadedJoinModal();
@@ -1441,7 +1454,7 @@ class Client {
     const leaveGame = () => {
       void gamePortal.gameplayStop().then(() => {
         // redirect to the home page
-        exitGame();
+        exitGame({ intentional: true });
       });
     };
 
@@ -1470,6 +1483,7 @@ class Client {
       }
       if (this.currentUrl !== null && this.lobbyHandle !== null) {
         console.info("Game is active");
+        const activeGameID = getActiveLiveGameID();
 
         if (!this.lobbyHandle.stop()) {
           console.info("Player is active, ask before leaving game");
@@ -1486,6 +1500,9 @@ class Client {
         }
 
         console.info("Player is not active, leave the game immediately");
+        if (activeGameID !== null) {
+          recordIntentionalGameExit(`/game/${activeGameID}`);
+        }
 
         leaveGame();
       } else {
@@ -1969,7 +1986,9 @@ class Client {
     if (modalRouter.routeFromHash()) {
       return;
     }
+    let handledHomepageAction = false;
     if (decodedHash.startsWith("#affiliate=")) {
+      handledHomepageAction = true;
       const affiliateCode = decodedHash.replace("#affiliate=", "");
       strip();
       if (affiliateCode) {
@@ -1980,10 +1999,12 @@ class Client {
       }
     }
     if (decodedHash.startsWith("#refresh")) {
+      handledHomepageAction = true;
       window.location.href = homeHref();
     }
 
     if (this.consumeUrlFlag("solo_guide")) {
+      handledHomepageAction = true;
       document.dispatchEvent(new CustomEvent("start-solo-guide"));
     }
 
@@ -1991,12 +2012,63 @@ class Client {
       history.replaceState(null, "", url),
     );
     if (requeueMode !== null) {
+      handledHomepageAction = true;
       document.dispatchEvent(
         new CustomEvent("open-matchmaking", {
           detail: { mode: requeueMode },
         }),
       );
     }
+
+    if (!handledHomepageAction && !this.rejoinSnapshotChecked) {
+      this.rejoinSnapshotChecked = true;
+      void this.maybePromptRejoinLiveSnapshot();
+    }
+  }
+
+  private async maybePromptRejoinLiveSnapshot(): Promise<void> {
+    const canPrompt = (): boolean =>
+      bootInterruptsAllowed(
+        window.location,
+        isDesktopShell(),
+        { joinInFlight: this.joinInFlight, lobbyHandle: this.lobbyHandle },
+        getDesktopUpdateState(),
+      ) &&
+      !isBootDialogOpen() &&
+      document.querySelector("confirm-dialog") === null;
+
+    await checkAndPromptLiveSnapshotRejoin({
+      gitCommit: ClientEnv.gitCommit(),
+      canPrompt,
+      peekIntentionalExit: peekIntentionalGameExit,
+      clearIntentionalExit: clearIntentionalGameExit,
+      isGameActiveInOtherTab: isLiveGameActiveInAnotherTab,
+      ensureServerList,
+      listRejoinableMeta: (commit) =>
+        liveSnapshotStore.listRejoinableMeta(commit, {
+          allowCommitMismatch: !isDesktopShell(),
+        }),
+      deleteSnapshot: (gameID) => liveSnapshotStore.delete(gameID),
+      checkGameExists: fetchGameExists,
+      confirmRejoin: () =>
+        whileBootDialogOpen(() =>
+          showInGameConfirm(translateText("rejoin_snapshot_prompt.body"), {
+            heading: translateText("rejoin_snapshot_prompt.heading"),
+            variant: "warning",
+            confirmText: translateText("rejoin_snapshot_prompt.rejoin"),
+            cancelText: translateText("rejoin_snapshot_prompt.dismiss"),
+          }),
+        ),
+      rejoinGame: (lobbyId) => {
+        if (this.redirectUnknownLetterToApex(lobbyId)) return;
+        if (redirectToGameVersion(lobbyId)) return;
+        whenModalLoaded("join-lobby-modal", () => {
+          if (!canPrompt()) return;
+          window.showPage?.("page-join-lobby");
+          this.joinModal.open({ lobbyId });
+        });
+      },
+    });
   }
 
   // The lobby modals load on demand (see LazyModals); until one has, it

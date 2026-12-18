@@ -613,8 +613,10 @@ export async function startWorker() {
 
   app.get("/api/game/:id/exists", async (req, res) => {
     const lobbyId = req.params.id;
+    const game = gm.game(lobbyId);
     res.json({
-      exists: gm.game(lobbyId) !== null,
+      exists: game !== null,
+      ...(game !== null ? { ended: game.isOver() } : {}),
     });
   });
 

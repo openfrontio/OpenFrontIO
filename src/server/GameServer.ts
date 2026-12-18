@@ -2261,6 +2261,10 @@ export class GameServer {
     return this.ended;
   }
 
+  isOver(): boolean {
+    return this.ended;
+  }
+
   isPaused(): boolean {
     return this.paused;
   }
