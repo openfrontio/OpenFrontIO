@@ -15,6 +15,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/Difficulties";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import type { JoinLobbyEvent } from "./Main";
 import {
@@ -509,6 +510,15 @@ export class MatchmakingModal extends BaseModal {
         this.connected = false;
         this.close();
         this.showMatchmakingError(CloseReason.QueueClosed);
+        return;
+      }
+      if (event.code === CloseCode.WarningPending) {
+        // Warned since this page loaded: read the account again, so the
+        // warning opens here to be acknowledged. Do not retry.
+        this.connected = false;
+        this.close();
+        this.showMatchmakingError(CloseReason.WarningPending);
+        void broadcastFreshUserMe();
         return;
       }
       if (event.code === CloseCode.ModeRetired) {

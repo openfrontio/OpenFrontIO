@@ -2590,6 +2590,36 @@ export async function markNoticeSeen(notice: string): Promise<boolean> {
   }
 }
 
+/**
+ * Acknowledges a staff warning. True also when the API no longer knows it:
+ * there is nothing left to acknowledge.
+ */
+export async function acknowledgeWarning(id: string): Promise<boolean> {
+  try {
+    const response = await fetch(
+      `${getApiBase()}/users/@me/warnings/${encodeURIComponent(id)}/acknowledge`,
+      {
+        method: "POST",
+        headers: { Authorization: await getAuthHeader() },
+        // The button is off while this runs, and it's the only way on.
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!response.ok && response.status !== 404) {
+      console.error(
+        "acknowledgeWarning: request failed",
+        response.status,
+        response.statusText,
+      );
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("acknowledgeWarning: request failed", e);
+    return false;
+  }
+}
+
 export async function markMessageSeen(kind: string): Promise<boolean> {
   try {
     const response = await fetch(`${getApiBase()}/users/@me/messages/seen`, {

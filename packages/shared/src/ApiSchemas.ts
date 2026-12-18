@@ -735,6 +735,18 @@ export type SeasonStandingsResponse = z.infer<
   typeof SeasonStandingsResponseSchema
 >;
 
+/** A staff warning the player has to acknowledge before they can play. */
+export const PendingWarningSchema = z.object({
+  id: z.string(),
+  // A ban category, kept as a string for the same reason as `ban` below.
+  category: z.string(),
+  message: z.string().nullable(),
+  // The player's map or scenario that was deleted with the warning, if any.
+  scenarioName: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type PendingWarning = z.infer<typeof PendingWarningSchema>;
+
 export const UserMeResponseSchema = z.object({
   user: z.object({
     discord: DiscordUserSchema.optional(),
@@ -756,6 +768,10 @@ export const UserMeResponseSchema = z.object({
     })
     .nullable()
     .optional(),
+  // Warnings not yet acknowledged, oldest first. The game server refuses a
+  // join while there is one (POST /users/@me/warnings/:id/acknowledge clears
+  // it). Defaulted so an API that predates the field reads as none.
+  pendingWarnings: z.array(PendingWarningSchema).optional().default([]),
   // Owns OpenFront on Steam. A licence is not a subscription: it confers
   // custom lobbies and the verified name with `subscription` null, so a
   // licence holder with no subscription has not lapsed.
