@@ -13,10 +13,12 @@ vi.mock("../../src/client/GamePortal", () => ({
 
 import {
   forgetLoginTrigger,
+  loginBody,
   loginFailReason,
   noteEmailLoginSucceeded,
   noteLoginSucceeded,
   noteLoginTrigger,
+  openSignIn,
   resetLoginPromptsForTest,
   resolveLoginReturn,
   trackEmailLoginFail,
@@ -97,6 +99,19 @@ describe("trackLoginStart", () => {
     ]);
   });
 
+  it("keeps the trigger when opening closes an open account page", () => {
+    const ev = fakeEvents();
+    // showPage closes the visible account page, whose onClose forgets it.
+    window.showPage = () => forgetLoginTrigger();
+    try {
+      openSignIn("top_bar");
+    } finally {
+      delete (window as { showPage?: unknown }).showPage;
+    }
+    trackLoginStart("google", ev);
+    expect(ev.tracked()[0]).toMatchObject({ trigger: "top_bar" });
+  });
+
   it("starts each attempt with a fresh id", () => {
     const ev = fakeEvents();
     trackLoginStart("google", ev);
@@ -109,11 +124,22 @@ describe("trackLoginStart", () => {
 });
 
 describe("resolveLoginReturn", () => {
+  it("strips the hash at once, and sends the end only when asked", () => {
+    const ev = fakeEvents();
+    trackLoginStart("google", ev);
+    setHash("#modal=account&new_account=true");
+    const send = resolveLoginReturn(ev);
+    expect(window.location.hash).toBe("#modal=account");
+    expect(ev.tracked()).toHaveLength(1);
+    send();
+    expect(ev.tracked()[1]).toMatchObject({ event: "login_complete" });
+  });
+
   it("ends a cancelled redirect as cancelled", () => {
     const ev = fakeEvents();
     trackLoginStart("discord", ev);
     setHash("#modal=account&login=cancel");
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()[1]).toEqual({
       event: "login_fail",
       method: "discord",
@@ -134,7 +160,7 @@ describe("resolveLoginReturn", () => {
       const ev = fakeEvents();
       trackLoginStart("google", ev);
       setHash(`#login=${login}`);
-      resolveLoginReturn(ev);
+      resolveLoginReturn(ev)();
       expect(ev.tracked()[1]).toMatchObject({ event: "login_fail", reason });
     }
   });
@@ -144,7 +170,7 @@ describe("resolveLoginReturn", () => {
     auth.publicId = "Abc_123-xyz";
     trackLoginStart("steam", ev);
     setHash("#modal=account&new_account=true");
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()[1]).toEqual({
       event: "login_complete",
       method: "steam",
@@ -159,7 +185,7 @@ describe("resolveLoginReturn", () => {
     const ev = fakeEvents();
     trackLoginStart("google", ev);
     setHash("#new_account=false");
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()[1]).toMatchObject({
       event: "login_complete",
       new_account: false,
@@ -172,7 +198,7 @@ describe("resolveLoginReturn", () => {
     const ev = fakeEvents();
     trackLoginStart("apple", ev);
     noteLoginSucceeded({ jwt: "x", new_account: false });
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()[1]).toEqual({
       event: "login_complete",
       method: "apple",
@@ -185,7 +211,7 @@ describe("resolveLoginReturn", () => {
     const ev = fakeEvents();
     trackLoginStart("google", ev);
     noteLoginSucceeded({ jwt: "x" });
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()[1]).toEqual({
       event: "login_complete",
       method: "google",
@@ -196,9 +222,9 @@ describe("resolveLoginReturn", () => {
   it("lets an abandoned attempt's start stand alone, and ends it only once", () => {
     const ev = fakeEvents();
     trackLoginStart("discord", ev);
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     setHash("#new_account=true");
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()).toHaveLength(1);
   });
 
@@ -208,7 +234,7 @@ describe("resolveLoginReturn", () => {
     trackLoginStart("discord", ev);
     vi.advanceTimersByTime(31 * 60_000);
     setHash("#new_account=true");
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()).toHaveLength(1);
   });
 
@@ -219,9 +245,9 @@ describe("resolveLoginReturn", () => {
       JSON.stringify({ attempt_id: "has spaces", method: "discord", at: 1 }),
     );
     setHash("#new_account=true");
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     sessionStorage.setItem("login-attempt", "{not json");
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()).toEqual([]);
   });
 });
@@ -250,7 +276,7 @@ describe("email sign-in", () => {
     // The link opens in a new tab: its sessionStorage is empty.
     sessionStorage.clear();
     noteEmailLoginSucceeded({ jwt: "x", new_account: true });
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()[1]).toEqual({
       event: "login_complete",
       method: "email",
@@ -263,22 +289,57 @@ describe("email sign-in", () => {
   it("completes a link with no attempt here, without an id", () => {
     const ev = fakeEvents();
     noteEmailLoginSucceeded({ jwt: "x", new_account: false });
-    resolveLoginReturn(ev);
+    resolveLoginReturn(ev)();
     expect(ev.tracked()).toEqual([
       { event: "login_complete", method: "email", new_account: false },
     ]);
   });
 
+  it("ends only its own send's attempt when sending fails", () => {
+    const ev = fakeEvents();
+    const first = trackLoginStart("email", ev);
+    const second = trackLoginStart("email", ev);
+    trackEmailLoginFail(first, ev);
+    expect(ev.tracked()[2]).toEqual({
+      event: "login_fail",
+      method: "email",
+      reason: "error",
+      attempt_id: first,
+    });
+    // The second send's link still completes under its own attempt.
+    noteEmailLoginSucceeded({ new_account: false });
+    resolveLoginReturn(ev)();
+    expect(ev.tracked()[3]).toMatchObject({
+      event: "login_complete",
+      attempt_id: second,
+    });
+  });
+
   it("fails a refused link", () => {
     const ev = fakeEvents();
     trackLoginStart("email", ev);
-    trackEmailLoginFail(ev);
+    trackEmailLoginFail(undefined, ev);
     expect(ev.tracked()[1]).toEqual({
       event: "login_fail",
       method: "email",
       reason: "error",
       attempt_id: startedId(ev.tracked()),
     });
+  });
+});
+
+describe("loginBody", () => {
+  it("reads the body, and gives up on one that stalls", async () => {
+    await expect(
+      loginBody(new Response(JSON.stringify({ new_account: true }))),
+    ).resolves.toEqual({ new_account: true });
+    await expect(loginBody(new Response("not json"))).resolves.toBeNull();
+    vi.useFakeTimers();
+    // Headers in, body never: json() never settles.
+    const stalled = { json: () => new Promise(() => {}) } as Response;
+    const read = loginBody(stalled);
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(read).resolves.toBeNull();
   });
 });
 
@@ -310,8 +371,8 @@ describe("never breaks a sign-in", () => {
       expect(() => trackLoginFail("error", { track })).not.toThrow();
       expect(() => noteLoginSucceeded({})).not.toThrow();
       expect(() => noteEmailLoginSucceeded({})).not.toThrow();
-      expect(() => trackEmailLoginFail({ track })).not.toThrow();
-      expect(() => resolveLoginReturn({ track })).not.toThrow();
+      expect(() => trackEmailLoginFail(undefined, { track })).not.toThrow();
+      expect(() => resolveLoginReturn({ track })()).not.toThrow();
     } finally {
       getItem.mockRestore();
     }

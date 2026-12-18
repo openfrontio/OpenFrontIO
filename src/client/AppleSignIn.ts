@@ -5,6 +5,7 @@ import { ClientEnv } from "./ClientEnv";
 import { desktopAppleSignIn, isDesktopShell } from "./DesktopShell";
 import { showInGameAlert } from "./InGameModal";
 import {
+  loginBody,
   loginFailReason,
   noteLoginSucceeded,
   trackLoginFail,
@@ -202,7 +203,7 @@ export async function appleLogin(): Promise<void> {
       credentials: "include",
     });
     if (response.ok) {
-      noteLoginSucceeded(await response.json().catch(() => null));
+      noteLoginSucceeded(await loginBody(response));
       // A hidden email never matches an existing account, so a first sign-in
       // with one always made a new account. Say so before the page reloads
       // into it, with the way back to an account the player already has.

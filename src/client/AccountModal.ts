@@ -1459,9 +1459,9 @@ export class AccountModal extends BaseModal {
       return;
     }
 
-    trackLoginStart("email");
+    const attemptId = trackLoginStart("email");
     const success = await sendMagicLink(this.email);
-    if (!success) trackEmailLoginFail();
+    if (!success) trackEmailLoginFail(attemptId);
     await showInGameAlert(
       success
         ? translateText("account_modal.recovery_email_sent", {

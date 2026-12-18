@@ -104,8 +104,9 @@ export function trackLoginPrompt(trigger: LoginTrigger, events?: Events): void {
 
 /** Opens the account page to sign in, remembering what sent the player. */
 export function openSignIn(trigger: LoginTrigger): void {
-  noteLoginTrigger(trigger);
+  // After: showPage closes an open account page, which forgets the trigger.
   window.showPage?.("page-account");
+  noteLoginTrigger(trigger);
 }
 
 /**
@@ -132,10 +133,13 @@ export function forgetLoginTrigger(): void {
   }
 }
 
-/** The player picked a provider. */
-export function trackLoginStart(method: LoginMethod, events?: Events): void {
+/** The player picked a provider. Returns the attempt's id, if it has one. */
+export function trackLoginStart(
+  method: LoginMethod,
+  events?: Events,
+): string | undefined {
   try {
-    if (!tracked()) return;
+    if (!tracked()) return undefined;
     const attemptId = generateCryptoRandomUUID();
     const attempt: Attempt = { attempt_id: attemptId, method, at: Date.now() };
     const previous = currentPublicId();
@@ -153,8 +157,9 @@ export function trackLoginStart(method: LoginMethod, events?: Events): void {
     } else {
       sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify(attempt));
     }
+    return attemptId;
   } catch {
-    // Nothing to do.
+    return undefined;
   }
 }
 
@@ -198,13 +203,21 @@ export function noteEmailLoginSucceeded(body: unknown): void {
   }
 }
 
-/** The magic link was refused (expired, used, invalid, or never answered). */
-export function trackEmailLoginFail(events?: Events): void {
+/**
+ * The magic link could not be sent (`attemptId`: that send's attempt), or was
+ * refused (expired, used, invalid, or never answered). A send's failure ends
+ * only its own attempt, never a later send's.
+ */
+export function trackEmailLoginFail(attemptId?: string, events?: Events): void {
   try {
     if (!tracked()) return;
-    const attempt = take(localStorage, EMAIL_ATTEMPT_KEY) ?? {
+    const stored = read(localStorage, EMAIL_ATTEMPT_KEY);
+    const mine = attemptId === undefined || stored?.attempt_id === attemptId;
+    if (mine) localStorage.removeItem(EMAIL_ATTEMPT_KEY);
+    const attempt: Attempt = (mine ? stored : null) ?? {
       method: "email",
       at: Date.now(),
+      ...(attemptId !== undefined ? { attempt_id: attemptId } : {}),
     };
     fail(attempt, "error", events);
   } catch {
@@ -218,10 +231,15 @@ export function trackEmailLoginFail(events?: Events): void {
  * or what an in-place sign-in noted before it reloaded. Strips `new_account`,
  * which the page has no other use for, before anything reads the hash.
  *
+ * Returns the function that sends the attempt's end. Call it once the first
+ * auth check has settled: the tracker sends the bearer it holds at flush
+ * time, and login_complete must go out as the new account.
+ *
  * An attempt with neither is one the player walked away from (Back from the
  * provider's page): its start stands alone.
  */
-export function resolveLoginReturn(events?: Events): void {
+export function resolveLoginReturn(events?: Events): () => void {
+  const nothing = () => {};
   try {
     const params = new URLSearchParams(window.location.hash.slice(1));
     const login = params.get("login");
@@ -236,17 +254,41 @@ export function resolveLoginReturn(events?: Events): void {
       );
     }
     const attempt = take(sessionStorage, ATTEMPT_KEY);
-    if (attempt === null) return;
+    if (attempt === null) return nothing;
+    const send = (end: () => void) => () => {
+      try {
+        end();
+      } catch {
+        // Nothing to do.
+      }
+    };
     if (login !== null) {
-      fail(attempt, returnedFailReason(login), events);
-    } else if (newAccount === "true" || newAccount === "false") {
-      complete(attempt, newAccount === "true", events);
-    } else if (attempt.done !== undefined) {
-      complete(attempt, attempt.done.new_account, events);
+      const reason = returnedFailReason(login);
+      return send(() => fail(attempt, reason, events));
+    }
+    if (newAccount === "true" || newAccount === "false") {
+      return send(() => complete(attempt, newAccount === "true", events));
+    }
+    const done = attempt.done;
+    if (done !== undefined) {
+      return send(() => complete(attempt, done.new_account, events));
     }
   } catch {
     // Nothing to do.
   }
+  return nothing;
+}
+
+/**
+ * A login route's success body, for its new_account. Bounded: the page
+ * reloads into the new session once this settles, and must not wait on a
+ * body that stalls.
+ */
+export function loginBody(response: Response): Promise<unknown> {
+  return Promise.race([
+    response.json().catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+  ]);
 }
 
 /** The reason a JSON login route's refusal means (infra lib/LoginResult.ts). */

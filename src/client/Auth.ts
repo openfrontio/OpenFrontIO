@@ -20,6 +20,7 @@ import {
 import { gamePortal, type GamePortalName } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
 import {
+  loginBody,
   loginFailReason,
   noteEmailLoginSucceeded,
   noteLoginSucceeded,
@@ -170,7 +171,7 @@ async function discordCodeLogin(
       credentials: "include",
     });
     if (response.ok) {
-      noteLoginSucceeded(await response.json().catch(() => null));
+      noteLoginSucceeded(await loginBody(response));
       // The response set the refresh cookie, as for Google's native sheet.
       window.location.reload();
       return;
@@ -251,7 +252,7 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
       credentials: "include",
     });
     if (response.ok) {
-      noteLoginSucceeded(await response.json().catch(() => null));
+      noteLoginSucceeded(await loginBody(response));
       // The response set the refresh cookie, so the page now boots signed in
       // exactly as it does on return from the web redirect (and as the
       // magic-link login does after its exchange).
