@@ -595,9 +595,11 @@ describe("<scenario-browser-modal>", () => {
         await settle(el);
         expect(steam.refresh).toHaveBeenCalledTimes(1);
 
+        // A second trip while the first check's retries are waiting is
+        // covered by them: no second chain.
         link.click();
         await returnToPage(el);
-        expect(steam.refresh).toHaveBeenCalledTimes(2);
+        expect(steam.refresh).toHaveBeenCalledTimes(1);
       });
 
       it("checks when the tab becomes visible again", async () => {
@@ -1014,33 +1016,40 @@ describe("<scenario-browser-modal>", () => {
         ).toBe(false);
       });
 
+      // The 10s / 30s retry timers are captured, not run: a test fires them.
+      const timers: { id: number; fn: () => void; ms: number }[] = [];
+      const cleared: number[] = [];
+      const captureRetryTimers = () => {
+        timers.length = 0;
+        cleared.length = 0;
+        const realSetTimeout = globalThis.setTimeout;
+        const realClearTimeout = globalThis.clearTimeout;
+        let next = 1000;
+        vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+          fn: () => void,
+          ms?: number,
+        ) => {
+          if (ms === 10_000 || ms === 30_000) {
+            const id = ++next;
+            timers.push({ id, fn, ms });
+            return id as never;
+          }
+          return realSetTimeout(fn, ms);
+        }) as typeof setTimeout);
+        vi.spyOn(globalThis, "clearTimeout").mockImplementation(((
+          id?: number,
+        ) => {
+          cleared.push(id as number);
+          return realClearTimeout(id);
+        }) as typeof clearTimeout);
+      };
+      const fireTimer = async (el: ScenarioBrowserModal, i: number) => {
+        timers[i].fn();
+        await settle(el);
+      };
+
       describe("retrying an automatic check", () => {
-        const timers: { id: number; fn: () => void; ms: number }[] = [];
-        const cleared: number[] = [];
-        beforeEach(() => {
-          timers.length = 0;
-          cleared.length = 0;
-          const realSetTimeout = globalThis.setTimeout;
-          const realClearTimeout = globalThis.clearTimeout;
-          let next = 1000;
-          vi.spyOn(globalThis, "setTimeout").mockImplementation(((
-            fn: () => void,
-            ms?: number,
-          ) => {
-            if (ms === 10_000 || ms === 30_000) {
-              const id = ++next;
-              timers.push({ id, fn, ms });
-              return id as never;
-            }
-            return realSetTimeout(fn, ms);
-          }) as typeof setTimeout);
-          vi.spyOn(globalThis, "clearTimeout").mockImplementation(((
-            id?: number,
-          ) => {
-            cleared.push(id as number);
-            return realClearTimeout(id);
-          }) as typeof clearTimeout);
-        });
+        beforeEach(captureRetryTimers);
         const retryTimers = () => timers.filter((t) => t.ms <= 30_000);
         const storeTrip = async (el: ScenarioBrowserModal) => {
           const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
@@ -1066,11 +1075,11 @@ describe("<scenario-browser-modal>", () => {
           expect(steam.refresh).toHaveBeenCalledTimes(3);
           expect(retryTimers()).toHaveLength(2);
           expect(status(el)).toBe("not_yet");
-          // Every one carried the trigger of the check that started them.
+          // The first carries the trigger; its retries add "_retry".
           expect(steam.refresh.mock.calls).toEqual([
             ["return"],
-            ["return"],
-            ["return"],
+            ["return_retry"],
+            ["return_retry"],
           ]);
         });
 
@@ -1189,16 +1198,113 @@ describe("<scenario-browser-modal>", () => {
           steam.refresh.mockResolvedValueOnce(answer({}));
           const el = await offer();
           await storeTrip(el);
+          // The retry is on the wire, unanswered.
           let finish!: (v: unknown) => void;
           steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
-          await click(el, "[data-dlc-bought]");
+          await fire(el, 0);
           expect(steam.refresh).toHaveBeenCalledTimes(2);
-          // The first retry timer fires late, into the manual check.
+          // The same timer fires again, a late duplicate, into that check.
           await fire(el, 0);
           expect(steam.refresh).toHaveBeenCalledTimes(2);
           finish(answer({}));
           await settle(el);
         });
+
+        it("waits for the page to be visible before spending a retry", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const hidden = vi
+            .spyOn(document, "visibilityState", "get")
+            .mockReturnValue("hidden");
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          hidden.mockReturnValue("visible");
+          document.dispatchEvent(new Event("visibilitychange"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          expect(steam.refresh).toHaveBeenLastCalledWith("return_retry");
+          // Its own retry follows the chain as usual.
+          expect(retryTimers()).toHaveLength(2);
+          // And the page coming back again spends nothing more.
+          document.dispatchEvent(new Event("visibilitychange"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+        });
+
+        it("a retry waiting for visibility is dropped when the modal closes", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const hidden = vi
+            .spyOn(document, "visibilityState", "get")
+            .mockReturnValue("hidden");
+          await fire(el, 0);
+          el.close();
+          await settle(el);
+          hidden.mockReturnValue("visible");
+          document.dispatchEvent(new Event("visibilitychange"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("a retry waiting for visibility is dropped on an account change", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const hidden = vi
+            .spyOn(document, "visibilityState", "get")
+            .mockReturnValue("hidden");
+          await fire(el, 0);
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", { detail: false }),
+          );
+          await settle(el);
+          hidden.mockReturnValue("visible");
+          document.dispatchEvent(new Event("visibilitychange"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("spends no more than 3 automatic checks in a window", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          await fire(el, 0);
+          await fire(el, 1);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          // The chain is over, the window isn't: a new trip waits.
+          await storeTrip(el);
+          await storeTrip(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          expect(status(el)).toBe("not_yet");
+          // The manual button is not held to it.
+          steam.refresh.mockResolvedValueOnce(answer({}));
+          await click(el, "[data-dlc-bought]");
+          expect(steam.refresh).toHaveBeenCalledTimes(4);
+          expect(steam.refresh).toHaveBeenLastCalledWith("button");
+        });
+
+        it.each([
+          [300, "scenario_browser.dlc_rate_limited"],
+          [86_400, "scenario_browser.dlc_rate_limited_daily"],
+        ])(
+          "tells a daily cap from a short wait (Retry-After %i)",
+          async (retryAfterSeconds, key) => {
+            steam.refresh.mockResolvedValueOnce({
+              ok: false,
+              code: "rate_limited",
+              retryAfterSeconds,
+            });
+            const el = await offer();
+            await click(el, "[data-dlc-bought]");
+            expect(status(el)).toBe("rate_limited");
+            const text = el.querySelector("[data-dlc-status]")!.textContent!;
+            expect(text).toContain(key);
+            // The short message is a prefix of the daily one's key.
+            expect(text.includes("_daily")).toBe(key.endsWith("_daily"));
+          },
+        );
       });
 
       describe("local Steam check", () => {
@@ -1219,6 +1325,68 @@ describe("<scenario-browser-modal>", () => {
         };
         beforeEach(() => {
           vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+          captureRetryTimers();
+        });
+
+        it("a local flip a few seconds after the return check adds no chain: 3 checks at most, no 429", async () => {
+          // The server's own budget: a 4th check inside the window is a 429.
+          let calls = 0;
+          steam.refresh.mockImplementation(async () =>
+            ++calls > 3
+              ? { ok: false, code: "rate_limited", retryAfterSeconds: 90 }
+              : answer({}),
+          );
+          let local = false;
+          bridge(async () => local);
+          const el = await offer();
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          expect(steam.refresh.mock.calls).toEqual([["return"]]);
+          // Steam's own answer flips seconds later.
+          local = true;
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          // Run the chain: the return check's own two retries.
+          await fireTimer(el, 0);
+          await fireTimer(el, 1);
+          await tick(el, 3);
+          expect(steam.refresh.mock.calls).toEqual([
+            ["return"],
+            ["return_retry"],
+            ["return_retry"],
+          ]);
+          expect(status(el)).toBe("not_yet");
+        });
+
+        it("a store trip after a modal that opened with the local flip adds no chain", async () => {
+          let calls = 0;
+          steam.refresh.mockImplementation(async () =>
+            ++calls > 3
+              ? { ok: false, code: "rate_limited", retryAfterSeconds: 90 }
+              : answer({}),
+          );
+          bridge(async () => true);
+          const el = await offer();
+          expect(steam.refresh.mock.calls).toEqual([["local"]]);
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          await fireTimer(el, 0);
+          await fireTimer(el, 1);
+          await tick(el, 3);
+          expect(steam.refresh.mock.calls).toEqual([
+            ["local"],
+            ["local_retry"],
+            ["local_retry"],
+          ]);
+          expect(status(el)).toBe("not_yet");
         });
 
         it("asks about the DLC id when the offer shows, and not without a bridge", async () => {
@@ -1280,7 +1448,8 @@ describe("<scenario-browser-modal>", () => {
 
         it("a new store trip allows the next flip one more refresh", async () => {
           bridge(async () => true);
-          steam.refresh.mockResolvedValue(answer({}));
+          // Not answered: no retries, so the chain is over.
+          steam.refresh.mockResolvedValue(answer({ answered: false }));
           const el = await offer();
           expect(steam.refresh).toHaveBeenCalledTimes(1);
           const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
@@ -1367,7 +1536,8 @@ describe("<scenario-browser-modal>", () => {
           local = true;
           await tick(el);
           expect(steam.refresh).toHaveBeenCalledTimes(1);
-          finish(answer({}));
+          // Not answered: no retries follow, so the flip is still unchecked.
+          finish(answer({ answered: false }));
           await settle(el);
           await tick(el);
           expect(steam.refresh).toHaveBeenCalledTimes(2);

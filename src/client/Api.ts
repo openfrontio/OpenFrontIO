@@ -2353,9 +2353,14 @@ export async function finalizeSteamOrder(
 /**
  * What started a check, for the server's metrics: the manual button, the
  * return from the store, or the Steam app's local ownership flip. A retry
- * keeps the trigger of the check that started it.
+ * is labelled "<trigger>_retry", so it doesn't inflate the main counts.
  */
-export type SteamRefreshTrigger = "button" | "return" | "local";
+export type SteamRefreshTrigger =
+  | "button"
+  | "return"
+  | "local"
+  | "return_retry"
+  | "local_retry";
 
 export type SteamRefreshResult =
   // `answered`: Steam replied. `gained`: something new was granted.
@@ -2375,8 +2380,8 @@ export type SteamRefreshResult =
 
 const STEAM_REFRESH_DEFAULT_RETRY_SECONDS = 120;
 // A bound on what the header may ask for: setTimeout fires at once past
-// 2^31 ms, and a day-long lockout would be as bad.
-const STEAM_REFRESH_MAX_RETRY_SECONDS = 3600;
+// 2^31 ms (24 days); the server's daily cap asks for up to a day.
+const STEAM_REFRESH_MAX_RETRY_SECONDS = 86_400;
 
 const SteamRefreshResponseSchema = z.object({
   answered: z.boolean(),

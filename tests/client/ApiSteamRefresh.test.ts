@@ -182,7 +182,7 @@ describe("refreshSteamEntitlements", () => {
     });
 
     it("caps an enormous value, which setTimeout couldn't hold", async () => {
-      expect(await seconds("99999999999")).toBe(3600);
+      expect(await seconds("99999999999")).toBe(86400);
     });
   });
 });

@@ -76,6 +76,19 @@ export const DLC_RETRY_DELAYS_MS = [10_000, 30_000];
 /** How often the Steam app is asked whether the DLC is owned locally. */
 export const LOCAL_DLC_POLL_MS = 5000;
 
+/**
+ * The server answers a player 3 checks per 2 minutes. Automatic checks (the
+ * return, the local flip and their retries) share this one budget, counted
+ * over every check this modal sent, so they can never provoke a 429.
+ */
+export const AUTO_DLC_CHECKS_PER_WINDOW = 3;
+export const AUTO_DLC_WINDOW_MS = 120_000;
+/** A Retry-After above this is the daily cap, not "wait a moment". */
+export const DLC_DAILY_CAP_SECONDS = 300;
+
+/** What started a check; its retries are sent as "<trigger>_retry". */
+type DlcTrigger = "button" | "return" | "local";
+
 /** Where the "did the DLC land" check stands. */
 type DlcCheck =
   | "idle"
@@ -179,6 +192,19 @@ export class ScenarioBrowserModal extends BaseModal {
   private dlcCooldownTimer: ReturnType<typeof setTimeout> | null = null;
   // The pending retry of an automatic check that found nothing yet.
   private dlcRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  // A retry whose time came while the page was hidden: it runs once the page
+  // is visible again.
+  private dlcRetryWaiting: {
+    generation: number;
+    trigger: DlcTrigger;
+    attempt: number;
+  } | null = null;
+  // An automatic check is on the wire (until Steam's answer is in).
+  private autoInFlight = false;
+  // When this modal last sent a check, for the shared budget.
+  private dlcCallTimes: number[] = [];
+  // The wait the server asked for is the daily cap's, not a short one.
+  private dlcCooldownDaily = false;
   // Bumped when the account changes, so a check still in flight for the old
   // one is dropped.
   private dlcGeneration = 0;
@@ -298,6 +324,16 @@ export class ScenarioBrowserModal extends BaseModal {
     // starts the one refresh (a check that finds Deluxe settles the flip).
     if (this.dlcCheck === "checking") return;
     if (Date.now() < this.dlcCooldownUntil) return;
+    // A chain of automatic checks already waiting to look again covers this
+    // flip: its next check reads Steam after it.
+    if (this.autoChainPending()) {
+      this.localSettled = true;
+      this.stopLocalPoll();
+      return;
+    }
+    // Out of budget: polling goes on (it costs the server nothing), and the
+    // flip is checked once the window has room.
+    if (!this.autoBudgetLeft()) return;
     // The one automatic refresh for this flip, whatever it answers.
     this.localSettled = true;
     this.wentToStore = false;
@@ -314,6 +350,9 @@ export class ScenarioBrowserModal extends BaseModal {
     if (!this.wentToStore || this.dlcCheck === "checking") return;
     if (Date.now() < this.dlcCooldownUntil) return;
     if (this.userMe === false || canUseScenarioEditor(this.userMe)) return;
+    // A chain already pending covers this return, and without budget there is
+    // nothing to spend: the trip stays pending for the next return.
+    if (this.autoChainPending() || !this.autoBudgetLeft()) return;
     this.wentToStore = false;
     void this.checkDlc("return");
   };
@@ -321,27 +360,62 @@ export class ScenarioBrowserModal extends BaseModal {
   private clearDlcRetryTimer(): void {
     if (this.dlcRetryTimer !== null) clearTimeout(this.dlcRetryTimer);
     this.dlcRetryTimer = null;
+    this.dlcRetryWaiting = null;
+    document.removeEventListener("visibilitychange", this.onRetryVisible);
+  }
+
+  // An automatic chain is in flight or waiting for its next retry.
+  private autoChainPending(): boolean {
+    return (
+      this.autoInFlight ||
+      this.dlcRetryTimer !== null ||
+      this.dlcRetryWaiting !== null
+    );
+  }
+
+  private autoBudgetLeft(): boolean {
+    const from = Date.now() - AUTO_DLC_WINDOW_MS;
+    this.dlcCallTimes = this.dlcCallTimes.filter((t) => t > from);
+    return this.dlcCallTimes.length < AUTO_DLC_CHECKS_PER_WINDOW;
+  }
+
+  private onRetryVisible = () => {
+    if (document.visibilityState === "hidden") return;
+    const waiting = this.dlcRetryWaiting;
+    this.clearDlcRetryTimer();
+    if (waiting !== null) this.fireDlcRetry(waiting);
+  };
+
+  private fireDlcRetry(retry: {
+    generation: number;
+    trigger: DlcTrigger;
+    attempt: number;
+  }): void {
+    // Account changed, modal left or closed, or the offer gone: drop it.
+    if (retry.generation !== this.dlcGeneration) return;
+    if (!this.isConnected || !this.offerShown()) return;
+    // A hidden page spends nothing: wait until it is in view.
+    if (document.visibilityState === "hidden") {
+      this.dlcRetryWaiting = retry;
+      document.addEventListener("visibilitychange", this.onRetryVisible);
+      return;
+    }
+    // Never over a check in flight, nor inside a server-requested wait.
+    if (this.dlcCheck === "checking") return;
+    if (Date.now() < this.dlcCooldownUntil) return;
+    void this.checkDlc(retry.trigger, retry.attempt + 1);
   }
 
   // Another look after an automatic check that was answered with no unlock.
   // `attempt` indexes the delay to wait; past the last there is no retry.
-  private scheduleDlcRetry(
-    trigger: SteamRefreshTrigger,
-    attempt: number,
-  ): void {
+  private scheduleDlcRetry(trigger: DlcTrigger, attempt: number): void {
     const delay = DLC_RETRY_DELAYS_MS[attempt];
     if (delay === undefined) return;
     const generation = this.dlcGeneration;
     this.clearDlcRetryTimer();
     this.dlcRetryTimer = setTimeout(() => {
       this.dlcRetryTimer = null;
-      // Account changed, modal left or closed, or the offer gone: drop it.
-      if (generation !== this.dlcGeneration) return;
-      if (!this.isConnected || !this.offerShown()) return;
-      // Never over a check in flight, nor inside a server-requested wait.
-      if (this.dlcCheck === "checking") return;
-      if (Date.now() < this.dlcCooldownUntil) return;
-      void this.checkDlc(trigger, attempt + 1);
+      this.fireDlcRetry({ generation, trigger, attempt });
     }, delay);
   }
 
@@ -358,6 +432,7 @@ export class ScenarioBrowserModal extends BaseModal {
       return;
     }
     this.dlcCooldownUntil = Date.now() + waitMs;
+    this.dlcCooldownDaily = waitMs > DLC_DAILY_CAP_SECONDS * 1000;
     this.dlcCheck = "rate_limited";
     this.dlcCooldownTimer = setTimeout(() => {
       this.dlcCooldownTimer = null;
@@ -378,25 +453,36 @@ export class ScenarioBrowserModal extends BaseModal {
     this.dlcCooldownUntil = 0;
     this.clearDlcCooldownTimer();
     this.clearDlcRetryTimer();
+    this.autoInFlight = false;
+    this.dlcCallTimes = [];
+    this.dlcCooldownDaily = false;
     this.dlcCheck = "idle";
   }
 
   // `attempt` is how many retries of an automatic check have run (0 for the
   // check itself); the manual button never retries.
-  private async checkDlc(
-    trigger: SteamRefreshTrigger,
-    attempt = 0,
-  ): Promise<void> {
+  private async checkDlc(trigger: DlcTrigger, attempt = 0): Promise<void> {
     if (!isSteamShell()) return;
     if (this.dlcCheck === "checking" || this.userMe === false) return;
     // A server-requested wait holds for every trigger, the manual one too.
     if (Date.now() < this.dlcCooldownUntil) return;
+    const automatic = trigger !== "button";
+    if (automatic) {
+      // One chain at a time (a retry is its chain's own), within the budget.
+      if (attempt === 0 && this.autoChainPending()) return;
+      if (!this.autoBudgetLeft()) return;
+    }
     const generation = this.dlcGeneration;
     // Any check in hand replaces a retry that was waiting.
     this.clearDlcRetryTimer();
     this.dlcCheck = "checking";
-    const result = await refreshSteamEntitlements(trigger);
+    this.autoInFlight = automatic;
+    this.dlcCallTimes.push(Date.now());
+    const result = await refreshSteamEntitlements(
+      attempt > 0 ? (`${trigger}_retry` as SteamRefreshTrigger) : trigger,
+    );
     if (generation !== this.dlcGeneration) return;
+    this.autoInFlight = false;
     if (!result.ok) {
       if (result.code === "rate_limited") {
         this.startDlcCooldown(result.retryAfterSeconds * 1000);
@@ -1146,7 +1232,9 @@ export class ScenarioBrowserModal extends BaseModal {
       checking: null,
       not_yet: "scenario_browser.dlc_not_yet",
       unreachable: "scenario_browser.dlc_unreachable",
-      rate_limited: "scenario_browser.dlc_rate_limited",
+      rate_limited: this.dlcCooldownDaily
+        ? "scenario_browser.dlc_rate_limited_daily"
+        : "scenario_browser.dlc_rate_limited",
       failed: "scenario_browser.dlc_failed",
     }[this.dlcCheck];
     if (key === null) return null;
