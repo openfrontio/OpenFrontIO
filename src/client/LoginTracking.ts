@@ -52,7 +52,8 @@ export type LoginFailReason =
 
 // Tests pass their own; analytics() is called inside each try, as building
 // the tracker can throw too.
-type Events = Pick<EventTracker, "track">;
+type Events = Pick<EventTracker, "track"> &
+  Partial<Pick<EventTracker, "onHide">>;
 
 interface Attempt {
   // Absent on a magic link opened where its attempt wasn't started.
@@ -233,7 +234,8 @@ export function trackEmailLoginFail(attemptId?: string, events?: Events): void {
  *
  * Returns the function that sends the attempt's end. Call it once the first
  * auth check has settled: the tracker sends the bearer it holds at flush
- * time, and login_complete must go out as the new account.
+ * time, and login_complete must go out as the new account. A page closed
+ * before then sends it with that last flush instead, without the bearer.
  *
  * An attempt with neither is one the player walked away from (Back from the
  * provider's page): its start stands alone.
@@ -255,23 +257,33 @@ export function resolveLoginReturn(events?: Events): () => void {
     }
     const attempt = take(sessionStorage, ATTEMPT_KEY);
     if (attempt === null) return nothing;
-    const send = (end: () => void) => () => {
-      try {
-        end();
-      } catch {
-        // Nothing to do.
-      }
+    const tracker = events ?? analytics();
+    const send = (end: () => void) => {
+      let sent = false;
+      const once = () => {
+        if (sent) return;
+        sent = true;
+        try {
+          end();
+        } catch {
+          // Nothing to do.
+        }
+      };
+      // Left registered once sent (a no-op then): removing it while the
+      // tracker runs its hide listeners would skip the next one.
+      tracker.onHide?.(once);
+      return once;
     };
     if (login !== null) {
       const reason = returnedFailReason(login);
-      return send(() => fail(attempt, reason, events));
+      return send(() => fail(attempt, reason, tracker));
     }
     if (newAccount === "true" || newAccount === "false") {
-      return send(() => complete(attempt, newAccount === "true", events));
+      return send(() => complete(attempt, newAccount === "true", tracker));
     }
     const done = attempt.done;
     if (done !== undefined) {
-      return send(() => complete(attempt, done.new_account, events));
+      return send(() => complete(attempt, done.new_account, tracker));
     }
   } catch {
     // Nothing to do.

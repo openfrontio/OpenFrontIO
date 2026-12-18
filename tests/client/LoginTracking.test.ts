@@ -124,6 +124,29 @@ describe("trackLoginStart", () => {
 });
 
 describe("resolveLoginReturn", () => {
+  it("sends the end once, with the hide flush if the page closes first", () => {
+    const ev = fakeEvents();
+    const hide: (() => void)[] = [];
+    const tracker = {
+      track: ev.track,
+      onHide: (fn: () => void) => {
+        hide.push(fn);
+        return () => {};
+      },
+    };
+    trackLoginStart("discord", ev);
+    setHash("#login=cancel");
+    const send = resolveLoginReturn(tracker);
+    expect(hide).toHaveLength(1);
+    hide[0]();
+    send();
+    expect(ev.tracked().slice(1)).toEqual([
+      expect.objectContaining({ event: "login_fail", reason: "cancelled" }),
+    ]);
+    hide[0]();
+    expect(ev.tracked()).toHaveLength(2);
+  });
+
   it("strips the hash at once, and sends the end only when asked", () => {
     const ev = fakeEvents();
     trackLoginStart("google", ev);
