@@ -7,14 +7,14 @@ import { analytics, type EventTracker } from "./Analytics";
 // slots with something to report, never one per ad refresh.
 //
 // The counters, per slot:
-// - requests: ad requests made. Google Publisher Tag's slotRequested for the
-//   display units; for the corner video, which plays through Google IMA in
-//   its own frame and so never reaches GPT, the answers Playwire's ramp.js
-//   reports (an impression or a blank), so a request that never got an answer
-//   isn't counted there.
-// - filled: requests answered with an ad. GPT's slotRenderEnded with
-//   isEmpty false; for the corner video, ramp.js's
-//   videoAdImpressionTriggered.
+// - requests: ad requests answered, with an ad or empty. Google Publisher
+//   Tag's slotRenderEnded for the display units; for the corner video, which
+//   plays through Google IMA in its own frame and so never reaches GPT, the
+//   answers Playwire's ramp.js reports (an impression or a blank). Counting
+//   the answer rather than the request keeps each fill in the same event as
+//   its request; a request that never got an answer isn't counted.
+// - filled: requests answered with an ad. slotRenderEnded with isEmpty
+//   false; for the corner video, ramp.js's videoAdImpressionTriggered.
 // - seconds_visible: seconds a filled unit had at least half its area inside
 //   the viewport, not hidden by CSS, with the tab visible. The three in-game
 //   units are one slot, so their time is counted once, not three times.
@@ -103,13 +103,11 @@ export class AdSlotTracker {
     return c;
   }
 
-  requested(slot: AdSlot): void {
-    this.slotCounts(slot).requests++;
-  }
-
   answered(unitId: string, slot: AdSlot, filled: boolean): void {
+    const c = this.slotCounts(slot);
+    c.requests++;
     if (filled) {
-      this.slotCounts(slot).filled++;
+      c.filled++;
       this.filledUnits.set(unitId, slot);
     } else {
       this.filledUnits.delete(unitId);
@@ -134,20 +132,17 @@ export class AdSlotTracker {
       return;
     }
     for (const [slot, c] of this.counts) {
-      // A render can land in the window after its request's: it waits for
-      // the next one, as the API refuses more fills than requests.
-      const filled = Math.min(c.filled, c.requests);
       const seconds = Math.floor(c.visibleMs / 1000);
       if (c.requests === 0 && seconds === 0) continue;
       this.tracker.track({
         event: "ad_slot",
         slot,
         requests: c.requests,
-        filled,
+        filled: c.filled,
         seconds_visible: seconds,
       });
       c.requests = 0;
-      c.filled -= filled;
+      c.filled = 0;
       c.visibleMs -= seconds * 1000;
     }
   }
@@ -174,13 +169,18 @@ function inView(el: Element): boolean {
 }
 
 // A display unit's creative is its GPT iframe; the corner video's is the
-// whole player. Playwire removes a destroyed unit's element.
+// whole player: #corner_ad_video on the live site, or the pw-oop- name
+// Playwire gives other no-selector units, which HomepagePromos.close() also
+// allows for. Playwire removes a destroyed unit's element.
 function unitOnScreen(unitId: string): boolean {
-  const el = document.getElementById(unitId);
-  if (el === null) return false;
-  if (unitId === CORNER_VIDEO) return inView(el);
-  const frame = el.querySelector("iframe");
-  return frame !== null && inView(frame);
+  if (unitId === CORNER_VIDEO) {
+    const player =
+      document.getElementById(CORNER_VIDEO) ??
+      document.getElementById(`pw-oop-${CORNER_VIDEO}`);
+    return player !== null && inView(player);
+  }
+  const frame = document.getElementById(unitId)?.querySelector("iframe");
+  return frame !== null && frame !== undefined && inView(frame);
 }
 
 // Counts each call of ramp.js's `name`, then runs it as before.
@@ -217,24 +217,17 @@ export function startAdSlotTracking(): void {
 
     window.googletag ??= { cmd: [] };
     window.googletag.cmd.push(() => {
-      const pubads = window.googletag?.pubads?.();
-      pubads?.addEventListener("slotRequested", (event) => {
-        try {
-          const slot = gptSlot(event.slot.getSlotElementId());
-          if (slot !== null) tracker.requested(slot);
-        } catch {
-          // Analytics must never break an ad.
-        }
-      });
-      pubads?.addEventListener("slotRenderEnded", (event) => {
-        try {
-          const unitId = event.slot.getSlotElementId();
-          const slot = gptSlot(unitId);
-          if (slot !== null) tracker.answered(unitId, slot, !event.isEmpty);
-        } catch {
-          // Analytics must never break an ad.
-        }
-      });
+      window.googletag
+        ?.pubads?.()
+        .addEventListener("slotRenderEnded", (event) => {
+          try {
+            const unitId = event.slot.getSlotElementId();
+            const slot = gptSlot(unitId);
+            if (slot !== null) tracker.answered(unitId, slot, !event.isEmpty);
+          } catch {
+            // Analytics must never break an ad.
+          }
+        });
     });
 
     // Runs once ramp.js has loaded.
@@ -242,11 +235,9 @@ export function startAdSlotTracking(): void {
       const ramp = window.ramp as unknown as Record<string, unknown>;
       countCalls(ramp, "videoAdImpressionTriggered", (args) => {
         if (args[0] !== CORNER_VIDEO) return;
-        tracker.requested(CORNER_VIDEO);
         tracker.answered(CORNER_VIDEO, CORNER_VIDEO, true);
       });
       countCalls(ramp, "handleBlankCornerVideoAd", () => {
-        tracker.requested(CORNER_VIDEO);
         tracker.answered(CORNER_VIDEO, CORNER_VIDEO, false);
       });
     });

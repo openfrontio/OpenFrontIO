@@ -18,16 +18,8 @@ export interface SlotRenderEndedEvent {
   sourceAgnosticLineItemId?: number | null;
 }
 
-export interface SlotRequestedEvent {
-  slot: GptSlot;
-}
-
 export interface PubAdsService {
   setTargeting(key: string, value: string): void;
-  addEventListener(
-    type: "slotRequested",
-    listener: (event: SlotRequestedEvent) => void,
-  ): void;
   addEventListener(
     type: "slotRenderEnded",
     listener: (event: SlotRenderEndedEvent) => void,

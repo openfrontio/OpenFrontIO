@@ -58,10 +58,8 @@ describe("AdSlotTracker", () => {
   it("sums a slot's refreshes into one event per flush", () => {
     const t = setup();
     for (let i = 0; i < 3; i++) {
-      t.tracker.requested("left_rail");
       t.tracker.answered("pw-oop-left_rail", "left_rail", i !== 1);
     }
-    t.tracker.requested("right_rail");
     t.tracker.answered("pw-oop-right_rail", "right_rail", false);
     t.hide();
     expect(t.tracked()).toEqual([
@@ -84,11 +82,10 @@ describe("AdSlotTracker", () => {
 
   it("starts each flush from zero and skips a slot with nothing new", () => {
     const t = setup();
-    t.tracker.requested("flex");
     t.tracker.answered("pw-oop-flex", "flex", true);
     t.tracker.flush();
     t.tracker.flush();
-    t.tracker.requested("flex");
+    t.tracker.answered("pw-oop-flex", "flex", false);
     t.tracker.flush();
     expect(t.tracked()).toEqual([
       {
@@ -111,7 +108,6 @@ describe("AdSlotTracker", () => {
   it("counts time only while a filled unit is on screen and the tab is visible", () => {
     const t = setup();
     t.advance(1000); // nothing filled yet
-    t.tracker.requested("left_rail");
     t.tracker.answered("pw-oop-left_rail", "left_rail", true);
     t.advance(1000); // filled but off screen
     t.shown.add("pw-oop-left_rail");
@@ -122,7 +118,6 @@ describe("AdSlotTracker", () => {
     t.setPageVisible(true);
     t.advance(1000);
     // An empty answer: the unit no longer shows an ad.
-    t.tracker.requested("left_rail");
     t.tracker.answered("pw-oop-left_rail", "left_rail", false);
     t.advance(1000);
     t.tracker.flush();
@@ -139,7 +134,6 @@ describe("AdSlotTracker", () => {
 
   it("caps a late tick and keeps the part of a second for the next flush", () => {
     const t = setup();
-    t.tracker.requested("right_rail");
     t.tracker.answered("pw-oop-right_rail", "right_rail", true);
     t.shown.add("pw-oop-right_rail");
     t.advance(60_000); // a throttled tab: 2 s at most
@@ -168,11 +162,9 @@ describe("AdSlotTracker", () => {
   it("counts the in-game units as one slot: summed requests, time once", () => {
     const t = setup();
     for (const unit of ["standard_iab_left1", "standard_iab_left3"]) {
-      t.tracker.requested("in_game_banner");
       t.tracker.answered(unit, "in_game_banner", true);
       t.shown.add(unit);
     }
-    t.tracker.requested("in_game_banner");
     t.tracker.answered("standard_iab_left4", "in_game_banner", false);
     t.advance(1000);
     t.advance(1000);
@@ -188,29 +180,9 @@ describe("AdSlotTracker", () => {
     ]);
   });
 
-  it("holds a fill whose request went out in the previous flush", () => {
-    const t = setup();
-    t.tracker.requested("left_rail");
-    t.tracker.flush();
-    t.tracker.answered("pw-oop-left_rail", "left_rail", true);
-    t.tracker.flush();
-    t.tracker.requested("left_rail");
-    t.tracker.answered("pw-oop-left_rail", "left_rail", true);
-    t.tracker.flush();
-    const events = t.tracked() as Array<{ requests: number; filled: number }>;
-    expect(events.map((e) => [e.requests, e.filled])).toEqual([
-      [1, 0],
-      [1, 1],
-    ]);
-    t.tracker.requested("left_rail");
-    t.tracker.flush();
-    expect(t.tracked()[2]).toMatchObject({ requests: 1, filled: 1 });
-  });
-
   it("drops what it counted while ads can't be shown", () => {
     const t = setup();
     t.setCanSend(false);
-    t.tracker.requested("left_rail");
     t.tracker.answered("pw-oop-left_rail", "left_rail", true);
     t.hide();
     t.setCanSend(true);
@@ -275,12 +247,14 @@ describe("startAdSlotTracking", () => {
     startAdSlotTracking(); // once only
 
     const slot = (id: string) => ({ getSlotElementId: () => id });
-    listeners.slotRequested({ slot: slot("pw-oop-left_rail") });
     listeners.slotRenderEnded({
       slot: slot("pw-oop-left_rail"),
       isEmpty: false,
     });
-    listeners.slotRequested({ slot: slot("someone-elses-unit") });
+    listeners.slotRenderEnded({
+      slot: slot("someone-elses-unit"),
+      isEmpty: false,
+    });
 
     // A rail on screen: the GPT iframe inside Playwire's element.
     const rail = document.createElement("div");
@@ -298,9 +272,23 @@ describe("startAdSlotTracking", () => {
     rail.appendChild(frame);
     document.body.appendChild(rail);
 
+    // The corner player, under the id Playwire gives other no-selector units.
+    const corner = document.createElement("div");
+    corner.id = "pw-oop-corner_ad_video";
+    corner.getBoundingClientRect = () =>
+      ({
+        left: 700,
+        top: 500,
+        right: 1000,
+        bottom: 669,
+        width: 300,
+        height: 169,
+      }) as DOMRect;
+    document.body.appendChild(corner);
+
+    ramp.handleBlankCornerVideoAd();
     ramp.videoAdImpressionTriggered("corner_ad_video", { creativeId: 1 });
     ramp.videoAdImpressionTriggered("some_other_unit", {});
-    ramp.handleBlankCornerVideoAd();
     expect(impression).toHaveBeenCalledTimes(2);
     expect(blank).toHaveBeenCalledTimes(1);
 
@@ -319,7 +307,7 @@ describe("startAdSlotTracking", () => {
         slot: "corner_ad_video",
         requests: 2,
         filled: 1,
-        seconds_visible: 0,
+        seconds_visible: 3,
       },
     ]);
     vi.unstubAllGlobals();
