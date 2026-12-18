@@ -79,15 +79,30 @@ export const LOCAL_DLC_POLL_MS = 5000;
 /**
  * The server answers a player 3 checks per 2 minutes. Automatic checks (the
  * return, the local flip and their retries) share this one budget, counted
- * over every check this modal sent, so they can never provoke a 429.
+ * over every check this modal sent, so that in the usual flows they don't
+ * provoke a 429. It can't see other tabs or devices, and a check is stamped
+ * before the server handles it (a token refresh, latency), so the window
+ * carries a margin over the server's 120s. A 429 is still handled.
  */
 export const AUTO_DLC_CHECKS_PER_WINDOW = 3;
-export const AUTO_DLC_WINDOW_MS = 120_000;
+export const AUTO_DLC_WINDOW_MS = 125_000;
+/** A retry due while another card's detail loads looks again this soon. */
+export const DLC_REARM_MS = 2_500;
+const DLC_REARM_MAX = 12;
 /** A Retry-After above this is the daily cap, not "wait a moment". */
 export const DLC_DAILY_CAP_SECONDS = 300;
 
 /** What started a check; its retries are sent as "<trigger>_retry". */
 type DlcTrigger = "button" | "return" | "local";
+
+/** A retry that is due: which chain it belongs to and how far along. */
+type DlcRetry = {
+  generation: number;
+  trigger: DlcTrigger;
+  attempt: number;
+  // Times it has been put off while another card's detail loaded.
+  rearms?: number;
+};
 
 /** Where the "did the DLC land" check stands. */
 type DlcCheck =
@@ -185,8 +200,9 @@ export class ScenarioBrowserModal extends BaseModal {
 
   // The player went to the store from the offer: the next time the page is
   // back in view the purchase is checked, once. Set again by the next click on
-  // "View on Steam"; retries go through the manual button, so tabbing back and
-  // forth can't spend the server's few checks per window.
+  // "View on Steam"; an automatic check also retries on its own, within the
+  // shared budget, so tabbing back and forth can't spend the server's few
+  // checks per window.
   private wentToStore = false;
   private dlcCooldownUntil = 0;
   private dlcCooldownTimer: ReturnType<typeof setTimeout> | null = null;
@@ -194,11 +210,7 @@ export class ScenarioBrowserModal extends BaseModal {
   private dlcRetryTimer: ReturnType<typeof setTimeout> | null = null;
   // A retry whose time came while the page was hidden: it runs once the page
   // is visible again.
-  private dlcRetryWaiting: {
-    generation: number;
-    trigger: DlcTrigger;
-    attempt: number;
-  } | null = null;
+  private dlcRetryWaiting: DlcRetry | null = null;
   // An automatic check is on the wire (until Steam's answer is in).
   private autoInFlight = false;
   // When this modal last sent a check, for the shared budget.
@@ -386,14 +398,30 @@ export class ScenarioBrowserModal extends BaseModal {
     if (waiting !== null) this.fireDlcRetry(waiting);
   };
 
-  private fireDlcRetry(retry: {
-    generation: number;
-    trigger: DlcTrigger;
-    attempt: number;
-  }): void {
-    // Account changed, modal left or closed, or the offer gone: drop it.
+  private fireDlcRetry(retry: DlcRetry): void {
+    // Account changed or the modal left: drop it.
     if (retry.generation !== this.dlcGeneration) return;
-    if (!this.isConnected || !this.offerShown()) return;
+    if (!this.isConnected) return;
+    // Another card's detail is loading: the offer is only out of sight for a
+    // moment, so look again shortly (a bounded number of times) rather than
+    // lose the chain.
+    const rearms = retry.rearms ?? 0;
+    if (
+      !this.offerShown() &&
+      this.isModalOpen &&
+      this.userMe !== false &&
+      !canUseScenarioEditor(this.userMe) &&
+      this.detail?.kind === "loading" &&
+      rearms < DLC_REARM_MAX
+    ) {
+      this.dlcRetryTimer = setTimeout(() => {
+        this.dlcRetryTimer = null;
+        this.fireDlcRetry({ ...retry, rearms: rearms + 1 });
+      }, DLC_REARM_MS);
+      return;
+    }
+    // Modal closed, signed out, unlocked or the offer left: drop it.
+    if (!this.offerShown()) return;
     // A hidden page spends nothing: wait until it is in view.
     if (document.visibilityState === "hidden") {
       this.dlcRetryWaiting = retry;

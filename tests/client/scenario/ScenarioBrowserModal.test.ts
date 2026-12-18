@@ -60,6 +60,7 @@ import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocume
 import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
 // A value import, so the module loads and the custom element registers.
 import {
+  AUTO_DLC_WINDOW_MS,
   LOCAL_DLC_POLL_MS,
   SCENARIO_DLC_APP_ID,
   SCENARIO_DLC_URL,
@@ -1029,7 +1030,7 @@ describe("<scenario-browser-modal>", () => {
           fn: () => void,
           ms?: number,
         ) => {
-          if (ms === 10_000 || ms === 30_000) {
+          if (ms === 10_000 || ms === 30_000 || ms === 2_500) {
             const id = ++next;
             timers.push({ id, fn, ms });
             return id as never;
@@ -1266,6 +1267,62 @@ describe("<scenario-browser-modal>", () => {
           expect(steam.refresh).toHaveBeenCalledTimes(1);
         });
 
+        it("keeps the chain through a moment of another card's detail loading", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const priv = el as unknown as {
+            detail: { kind: string } | null;
+          };
+          const shown = priv.detail!.kind;
+          priv.detail!.kind = "loading";
+          await fire(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          // Put off, not dropped: a short timer stands in for the retry.
+          expect(timers[timers.length - 1].ms).toBe(2_500);
+          priv.detail!.kind = shown;
+          await fire(el, timers.length - 1);
+          expect(steam.refresh).toHaveBeenCalledTimes(2);
+          expect(steam.refresh).toHaveBeenLastCalledWith("return_retry");
+        });
+
+        it("drops a retry put off for loading once the modal closes", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          const priv = el as unknown as { detail: { kind: string } };
+          priv.detail.kind = "loading";
+          await fire(el, 0);
+          const waiting = timers[timers.length - 1];
+          el.close();
+          await settle(el);
+          expect(cleared).toContain(waiting.id);
+          await fire(el, timers.length - 1);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        it("frees the budget once the window has passed", async () => {
+          let now = Date.now();
+          vi.spyOn(Date, "now").mockImplementation(() => now);
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          await storeTrip(el);
+          await fire(el, 0);
+          await fire(el, 1);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          // Past the server's 120s, still inside the client's margin.
+          now += 121_000;
+          await storeTrip(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          now += AUTO_DLC_WINDOW_MS - 121_000 - 1;
+          await storeTrip(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          now += 2;
+          await returnToPage(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(4);
+          expect(steam.refresh).toHaveBeenLastCalledWith("return");
+        });
+
         it("spends no more than 3 automatic checks in a window", async () => {
           steam.refresh.mockResolvedValue(answer({}));
           const el = await offer();
@@ -1458,6 +1515,48 @@ describe("<scenario-browser-modal>", () => {
           await settle(el);
           await tick(el);
           expect(steam.refresh).toHaveBeenCalledTimes(2);
+        });
+
+        it("a flip after the chain used the budget is held, then checked once the window frees", async () => {
+          let now = Date.now();
+          vi.spyOn(Date, "now").mockImplementation(() => now);
+          let local = false;
+          bridge(async () => local);
+          steam.refresh.mockResolvedValue(answer({}));
+          const el = await offer();
+          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          await settle(el);
+          await fireTimer(el, 0);
+          await fireTimer(el, 1);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          local = true;
+          await tick(el, 2);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          // Still polling: nothing was spent, and nothing was settled.
+          expect(vi.getTimerCount()).toBe(1);
+          now += AUTO_DLC_WINDOW_MS + 1;
+          await tick(el);
+          expect(steam.refresh).toHaveBeenCalledTimes(4);
+          expect(steam.refresh).toHaveBeenLastCalledWith("local");
+        });
+
+        it("labels a local chain's retry after a hidden page too", async () => {
+          steam.refresh.mockResolvedValue(answer({}));
+          bridge(async () => true);
+          const el = await offer();
+          expect(steam.refresh.mock.calls).toEqual([["local"]]);
+          const hidden = vi
+            .spyOn(document, "visibilityState", "get")
+            .mockReturnValue("hidden");
+          await fireTimer(el, 0);
+          expect(steam.refresh).toHaveBeenCalledTimes(1);
+          hidden.mockReturnValue("visible");
+          document.dispatchEvent(new Event("visibilitychange"));
+          await settle(el);
+          expect(steam.refresh).toHaveBeenLastCalledWith("local_retry");
         });
 
         it("stops when the modal closes, and when the page is hidden", async () => {
