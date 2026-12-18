@@ -13,6 +13,7 @@ import {
   type PackTierId,
   startPackRelay,
 } from "./JingleJamRelay";
+import { all, type Cleanup, on } from "./Lifecycle";
 import { translateText } from "./Utils";
 
 type Status = { kind: "loading" } | MyPackRewardsResult;
@@ -55,6 +56,7 @@ export class JingleJamPackModal extends BaseModal {
   // across one is dropped and its tab closed: nothing on screen would say which
   // account that link credits.
   private session = 0;
+  private stopListening: Cleanup | null = null;
 
   protected modalConfig() {
     return { maxWidth: "520px" };
@@ -74,26 +76,21 @@ export class JingleJamPackModal extends BaseModal {
       (a, b) => TIER_ORDER.indexOf(a.id) - TIER_ORDER.indexOf(b.id),
     );
     this.reset();
-    // Back from the Tiltify tab: check again, so a donation that has gone through
-    // shows as pending or received without reopening.
-    window.addEventListener("focus", this.onFocus);
-    // Capture on window: session-reauth is dispatched on document and doesn't bubble.
-    window.addEventListener("session-reauth", this.onSessionChange, {
-      capture: true,
-    });
-    window.addEventListener("session-cleared", this.onSessionChange, {
-      capture: true,
-    });
+    this.stopListening?.();
+    this.stopListening = all(
+      // Back from the Tiltify tab: check again, so a donation that has gone
+      // through shows as pending or received without reopening.
+      on(window, "focus", this.onFocus),
+      // Capture on window: session-reauth is dispatched on document and
+      // doesn't bubble.
+      on(window, "session-reauth", this.onSessionChange, { capture: true }),
+      on(window, "session-cleared", this.onSessionChange, { capture: true }),
+    );
   }
 
   protected onClose(): void {
-    window.removeEventListener("focus", this.onFocus);
-    window.removeEventListener("session-reauth", this.onSessionChange, {
-      capture: true,
-    });
-    window.removeEventListener("session-cleared", this.onSessionChange, {
-      capture: true,
-    });
+    this.stopListening?.();
+    this.stopListening = null;
     this.request++;
     this.session++;
     this.stopWaiting();

@@ -8,6 +8,7 @@ import {
 } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { ResolvedCosmetic } from "../Cosmetics";
+import { on, whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
 import "./CosmeticCard";
 import { cosmeticTypeLabel } from "./CosmeticPresentation";
@@ -33,15 +34,18 @@ export class PackContentsDialog extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "keydown", this.onKeyDown));
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.portal = document.createElement("div");
     document.body.appendChild(this.portal);
-    window.addEventListener("keydown", this.onKeyDown);
   }
 
   disconnectedCallback() {
-    window.removeEventListener("keydown", this.onKeyDown);
     if (this.portal) {
       litRender(html``, this.portal);
       this.portal.remove();

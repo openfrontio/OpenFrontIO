@@ -82,6 +82,7 @@ import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
 import { gamePortal } from "../../GamePortal";
+import { all, on, whileConnected } from "../../Lifecycle";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
@@ -391,6 +392,12 @@ export class WinModal extends LitElement implements Controller {
 
   constructor() {
     super();
+    whileConnected(this, () =>
+      all(
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(document, "userMeResponse", this.onUserMe),
+      ),
+    );
   }
 
   render() {
@@ -1432,9 +1439,7 @@ export class WinModal extends LitElement implements Controller {
 
   connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.unsubscribeLooks ??= onSavedLooksChanged(() => this.requestUpdate());
-    document.addEventListener("userMeResponse", this.onUserMe);
     if (this.xpPollAborted) {
       this.xpPollAborted = false;
       void this.updateXp(true);
@@ -1442,11 +1447,9 @@ export class WinModal extends LitElement implements Controller {
   }
 
   disconnectedCallback(): void {
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.xpAbort?.abort();
     this.unsubscribeLooks?.();
     this.unsubscribeLooks = null;
-    document.removeEventListener("userMeResponse", this.onUserMe);
     this.storeTracker?.dispose();
     this.storeTracker = null;
     super.disconnectedCallback();
@@ -1531,8 +1534,12 @@ export class WinModal extends LitElement implements Controller {
         // Its own signal, so a server that answers first stops the leftover
         // worker calls; a detach stops them too.
         const loadAbort = new AbortController();
-        const stopLoad = () => loadAbort.abort();
-        abort.signal.addEventListener("abort", stopLoad, { once: true });
+        const stopForwardingAbort = on(
+          abort.signal,
+          "abort",
+          () => loadAbort.abort(),
+          { once: true },
+        );
         const loaded = await Promise.race([
           this.loadProvisionalXp(progress, end, loadAbort.signal).catch(
             (err: unknown) => {
@@ -1549,7 +1556,7 @@ export class WinModal extends LitElement implements Controller {
         ]);
         clearTimeout(slow);
         loadAbort.abort();
-        abort.signal.removeEventListener("abort", stopLoad);
+        stopForwardingAbort();
         if (loaded !== null && !abort.signal.aborted) {
           provisional = loaded.provisional;
           this.provisionalXp = provisional;

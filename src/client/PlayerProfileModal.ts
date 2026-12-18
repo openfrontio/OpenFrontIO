@@ -38,6 +38,7 @@ import { verifiedBadge } from "./components/ui/VerifiedBadge";
 import { fetchCosmetics } from "./Cosmetics";
 import "./GameStatsModal";
 import "./LeaderboardModal";
+import { on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
 import {
@@ -97,20 +98,11 @@ export class PlayerProfileModal extends BaseModal {
   // Counts fresh openings, to key the profile card's once-per-open flourish.
   private openCount = 0;
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, PROVISIONAL_PROGRESS_CHANGED, this.handleProvisionalChanged),
     );
-  }
-
-  disconnectedCallback(): void {
-    document.removeEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
-    );
-    super.disconnectedCallback();
   }
 
   // Bumped by every read of the progress, so the last one started wins.

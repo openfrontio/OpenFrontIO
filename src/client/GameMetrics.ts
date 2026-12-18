@@ -1,3 +1,4 @@
+import { type Cleanup, on } from "./Lifecycle";
 import { reportMeasurement } from "./Telemetry";
 
 /**
@@ -56,6 +57,7 @@ export class GameMetrics {
   private roundTrip: number[] = [];
   private lastFrameAt: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopListening: Cleanup | null = null;
   gpuMB: (() => number) | null = null;
 
   constructor(
@@ -67,7 +69,11 @@ export class GameMetrics {
   start(): void {
     if (this.timer !== null) return;
     this.timer = setInterval(() => this.flush(), this.flushIntervalMs);
-    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopListening = on(
+      document,
+      "visibilitychange",
+      this.onVisibilityChange,
+    );
   }
 
   /** Stops sampling and reports whatever the last partial window holds. */
@@ -75,7 +81,8 @@ export class GameMetrics {
     if (this.timer === null) return;
     clearInterval(this.timer);
     this.timer = null;
-    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopListening?.();
+    this.stopListening = null;
     this.flush();
   }
 

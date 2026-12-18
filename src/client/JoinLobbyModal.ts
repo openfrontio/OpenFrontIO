@@ -53,6 +53,7 @@ import {
   uiAssignment,
 } from "./Experiments";
 import { gamePortal } from "./GamePortal";
+import { all, on, whileConnected } from "./Lifecycle";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
@@ -1049,22 +1050,21 @@ export class JoinLobbyModal extends BaseModal {
     this.requestUpdate();
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("session-reauth", this.onSessionReauth);
-    document.addEventListener(EXPERIMENTS_CHANGED, this.onExperimentsChanged);
-    document.addEventListener("userMeResponse", this.onUserMe);
-    const last = lastUserMeResponse();
-    if (last !== null) this.applyUserMe(last.response);
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      const stop = all(
+        on(document, "session-reauth", this.onSessionReauth),
+        on(document, EXPERIMENTS_CHANGED, this.onExperimentsChanged),
+        on(document, "userMeResponse", this.onUserMe),
+      );
+      const last = lastUserMeResponse();
+      if (last !== null) this.applyUserMe(last.response);
+      return stop;
+    });
   }
 
   disconnectedCallback() {
-    document.removeEventListener("session-reauth", this.onSessionReauth);
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener(
-      EXPERIMENTS_CHANGED,
-      this.onExperimentsChanged,
-    );
     this.hostedLobbySocket.stop();
     this.clearCountdownTimer();
     this.stopLobbyUpdates();

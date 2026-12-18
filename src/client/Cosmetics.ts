@@ -72,6 +72,7 @@ import {
   waitForExperiments,
 } from "./Experiments";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
+import { on } from "./Lifecycle";
 import {
   classifyPurchaseReturn,
   paymentsProvider,
@@ -348,11 +349,11 @@ export async function resumePendingPurchase({
       done();
       resolve(false);
     }, RESUME_WAIT_MS);
+    const stopListening = on(document, "userMeResponse", onUserMe);
     const done = () => {
       clearTimeout(timer);
-      document.removeEventListener("userMeResponse", onUserMe);
+      stopListening();
     };
-    document.addEventListener("userMeResponse", onUserMe);
   });
 }
 
@@ -381,7 +382,7 @@ async function resumePendingPurchaseFor(me: UserMeResponse): Promise<boolean> {
   const onHashChange = () => {
     if (window.location.hash !== startHash) abort.abort();
   };
-  window.addEventListener("hashchange", onHashChange);
+  const stopWatching = on(window, "hashchange", onHashChange);
   try {
     // The Plutonium can lag the redirect (the rail's webhook credits it):
     // say so, and re-check for a while before opening the item to buy.
@@ -407,7 +408,7 @@ async function resumePendingPurchaseFor(me: UserMeResponse): Promise<boolean> {
     const signedInAs = currentPublicId();
     if (signedInAs !== null && signedInAs !== player) return false;
   } finally {
-    window.removeEventListener("hashchange", onHashChange);
+    stopWatching();
     if (resumeAbort === abort) resumeAbort = null;
   }
   window.location.hash = `modal=store&tab=cosmetics&item=${encodeURIComponent(key)}&from=resume_purchase`;

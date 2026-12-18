@@ -12,6 +12,7 @@ import {
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { ResolvedCosmetic } from "../../Cosmetics";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 import {
   type CardItem,
@@ -102,9 +103,11 @@ export class InventoryCardTab extends LitElement {
     return this;
   }
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener("keydown", this.onKeyDown, { capture: true });
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, "keydown", this.onKeyDown, { capture: true }),
+    );
   }
 
   /**
@@ -123,7 +126,6 @@ export class InventoryCardTab extends LitElement {
   };
 
   disconnectedCallback(): void {
-    window.removeEventListener("keydown", this.onKeyDown, { capture: true });
     super.disconnectedCallback();
     this.unsubscribe?.();
     this.unsubscribe = null;
