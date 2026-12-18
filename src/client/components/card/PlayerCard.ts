@@ -114,11 +114,11 @@ export class PlayerCard extends LitElement {
     className: string,
     wrapperClass = "",
   ): TemplateResult {
-    return html`<span class="relative inline-block ${wrapperClass}">
+    return html`<span class="relative inline-flex ${wrapperClass}">
       <span
         aria-hidden="true"
-        style="-webkit-text-stroke: ${strokePx}px rgba(15, 23, 42, 0.55)"
-        class="pointer-events-none absolute inset-0 select-none text-transparent ${className}"
+        style="color: transparent; -webkit-text-stroke: ${strokePx}px rgba(15, 23, 42, 0.55); text-shadow: none;"
+        class="pointer-events-none absolute inset-0 select-none ${className}"
         >${text}</span
       >
       <span class="relative ${className}">${text}</span>
