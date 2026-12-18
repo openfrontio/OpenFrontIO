@@ -550,6 +550,7 @@ export function joinLobby(
         lobbyStopped = true;
         if (prestarted) tabAttention.release();
         transport.leaveGame();
+        bus.dispose();
         void showInGameAlert(translateText(CloseReason.HostClosedLobby)).then(
           () => {
             document.dispatchEvent(
@@ -567,6 +568,7 @@ export function joinLobby(
         lobbyStopped = true;
         if (prestarted) tabAttention.release();
         transport.leaveGame();
+        bus.dispose();
         void showInGameAlert(translateText(CloseReason.HostEndedMatch)).then(
           () => {
             if (prestarted || currentGameRunner !== null) {
@@ -1397,7 +1399,6 @@ export class ClientGameRunner {
       this.stopMonitors,
       () => clearTimeout(goToPlayerTimeout),
       () => this.metrics?.stop(),
-      () => this.transport.leaveGame(),
       this.teardown,
     );
     this.updateHealth();
@@ -1629,6 +1630,7 @@ export class ClientGameRunner {
       }
     };
     this.transport.updateCallback(onconnect, onmessage);
+    this.teardown = all(this.teardown, () => this.transport.leaveGame());
     console.log("sending join game");
     // Rejoin game from the start so we don't miss any turns.
     void this.transport.rejoinGame(0);
