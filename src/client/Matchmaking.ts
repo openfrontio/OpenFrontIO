@@ -15,6 +15,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/Difficulties";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import type { JoinLobbyEvent } from "./Main";
 import {
@@ -517,17 +518,7 @@ export class MatchmakingModal extends BaseModal {
         this.connected = false;
         this.close();
         this.showMatchmakingError(CloseReason.WarningPending);
-        invalidateUserMe();
-        void getUserMe().then((fresh) => {
-          if (fresh === false) return;
-          document.dispatchEvent(
-            new CustomEvent("userMeResponse", {
-              detail: fresh,
-              bubbles: true,
-              cancelable: true,
-            }),
-          );
-        });
+        void broadcastFreshUserMe();
         return;
       }
       if (event.code === CloseCode.ModeRetired) {

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const apiMocks = vi.hoisted(() => ({
   getUserMe: vi.fn(),
   invalidateUserMe: vi.fn(),
+  broadcastFreshUserMe: vi.fn(async () => false),
 }));
 
 const alertMocks = vi.hoisted(() => ({
@@ -44,6 +45,11 @@ const envMocks = vi.hoisted(() => ({
 vi.mock("../../src/client/Api", () => ({
   getUserMe: apiMocks.getUserMe,
   invalidateUserMe: apiMocks.invalidateUserMe,
+}));
+
+vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),
+  broadcastFreshUserMe: apiMocks.broadcastFreshUserMe,
 }));
 
 vi.mock("../../src/client/Auth", () => ({
@@ -394,10 +400,7 @@ describe("MatchmakingModal clan-aware joins", () => {
     window.addEventListener("show-message", showMessage);
     const { modal, socket } = await openAndJoin("1v1");
 
-    const warned = { ...userMe(), pendingWarnings: [{ id: "1" }] };
-    apiMocks.getUserMe.mockResolvedValue(warned);
-    const broadcast = vi.fn();
-    document.addEventListener("userMeResponse", broadcast);
+    apiMocks.broadcastFreshUserMe.mockClear();
     socket.serverClose(CloseCode.WarningPending, CloseReason.WarningPending);
     await vi.runAllTimersAsync();
 
@@ -405,9 +408,8 @@ describe("MatchmakingModal clan-aware joins", () => {
     const { translateText } = await import("../../src/client/Utils");
     const shown = (showMessage.mock.calls[0][0] as CustomEvent).detail.message;
     expect(shown).toBe(translateText(CloseReason.WarningPending));
-    expect((broadcast.mock.calls[0][0] as CustomEvent).detail).toBe(warned);
+    expect(apiMocks.broadcastFreshUserMe).toHaveBeenCalledOnce();
     expect(sockets).toHaveLength(1);
-    document.removeEventListener("userMeResponse", broadcast);
     window.removeEventListener("show-message", showMessage);
   });
 

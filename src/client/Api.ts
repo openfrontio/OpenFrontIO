@@ -2462,6 +2462,8 @@ export async function acknowledgeWarning(id: string): Promise<boolean> {
       {
         method: "POST",
         headers: { Authorization: await getAuthHeader() },
+        // The button is off while this runs, and it's the only way on.
+        signal: AbortSignal.timeout(10_000),
       },
     );
     if (!response.ok && response.status !== 404) {

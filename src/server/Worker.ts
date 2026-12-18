@@ -929,6 +929,7 @@ export async function startWorker() {
         let friends: string[] = [];
         let ownedClanTags: string[] = [];
         let trusted = false;
+        let warned = false;
         let scenarioEditor = false;
         let levelBadge: LevelBadge | undefined;
         let cardRefs: PlayerCardRefs | null | undefined;
@@ -979,18 +980,7 @@ export async function startWorker() {
           if (isSocketClosed(ws)) {
             return;
           }
-          // Here rather than in the token, which can be 15 minutes old: the
-          // lookup is live, so acknowledging lets the player straight in.
-          // A player reconnecting to a game they are in never gets this far.
-          if (result.response.pendingWarnings.length > 0) {
-            log.info("Join refused: warning not acknowledged", {
-              persistentID: persistentId,
-              gameID: clientMsg.gameID,
-            });
-            admissionGuard.rollback();
-            ws.close(CloseCode.WarningPending, CloseReason.WarningPending);
-            return;
-          }
+          warned = result.response.pendingWarnings.length > 0;
           flares = result.response.player.flares;
           publicId = result.response.player.publicId;
           friends = result.response.player.friends;
@@ -1040,6 +1030,19 @@ export async function startWorker() {
             clanTag: resolvedClanTag,
           })
         ) {
+          return;
+        }
+
+        // After the last rejoin: a player reconnecting to a game they are in
+        // keeps their seat. From the lookup rather than the token, which can
+        // be 15 minutes old, so acknowledging lets the player straight in.
+        if (warned) {
+          log.info("Join refused: warning not acknowledged", {
+            persistentID: persistentId,
+            gameID: clientMsg.gameID,
+          });
+          admissionGuard.rollback();
+          ws.close(CloseCode.WarningPending, CloseReason.WarningPending);
           return;
         }
 
