@@ -923,6 +923,10 @@ export const AnalyticsRecordSchema = PartialAnalyticsRecordSchema.extend({
   // short leeway after this, so a game opened on the idle blue/green colour
   // earns nothing. Absent on client-archived singleplayer and older records.
   lastActiveAt: z.number().optional(),
+  // The deployment was not the live one at some point between the lobby
+  // becoming visible and the game starting, so tabs on the live build could
+  // not see it. The API refunds a paid lobby that ran solo only with this set.
+  idleBeforeStart: z.boolean().optional(),
 });
 
 export type AnalyticsRecord = z.infer<typeof AnalyticsRecordSchema>;
