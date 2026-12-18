@@ -388,13 +388,21 @@ export class PlayerProfileModal extends BaseModal {
     ></profile-progression>`;
   }
 
-  // The header's player card, or null for a player without one: their saved
-  // items looked up in the catalogue (one it no longer has shows the slot's
-  // default), with their name, clan tag and level badge.
+  // The header's player card, or null for a player without one or with none
+  // equipped (no background, or one the catalogue no longer has, as the game
+  // server decides it): their saved items looked up in the catalogue, with
+  // their name, clan tag and level badge.
   private cardView(
     progress: { level: number; prestige: number; legend: boolean } | null,
   ): PlayerCardView | null {
-    if (this.card === null) return null;
+    const background = this.card?.background;
+    if (this.card === null || background === undefined) return null;
+    if (
+      this.cardCosmetics !== null &&
+      this.cardCosmetics.cardBackgrounds?.[background] === undefined
+    ) {
+      return null;
+    }
     return buildPlayerCardView(
       {
         username: this.username ?? this.publicId ?? "",

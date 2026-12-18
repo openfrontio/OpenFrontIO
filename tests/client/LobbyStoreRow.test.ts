@@ -116,6 +116,21 @@ describe("lobbyStorePicks", () => {
     ]);
   });
 
+  it("leaves out an item whose window has closed, as the store does", () => {
+    const picks = lobbyStorePicks([
+      item("pattern", "plain"),
+      item("pattern", "gone", {
+        availability: "limited",
+        availableUntil: new Date(Date.now() - 1000).toISOString(),
+      }),
+      item("pattern", "open", {
+        availability: "limited",
+        availableUntil: days(1),
+      }),
+    ]);
+    expect(names(picks)).toEqual(["plain", "open"]);
+  });
+
   it("shows a skin's palettes as one item", () => {
     const red = item("pattern", "stripes");
     const blue = { ...item("pattern", "stripes"), key: "pattern:stripes:blue" };

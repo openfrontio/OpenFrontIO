@@ -507,7 +507,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   render(): TemplateResult {
-    // Outside the inline o-modal, so its overlay covers the whole screen.
+    // The picker renders its overlay under <body>, so it covers the whole screen.
     return html`${super.render()}
       <scenario-browser-picker
         @browser-pick=${this.handleBrowserPick}

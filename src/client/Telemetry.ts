@@ -42,11 +42,11 @@ function sessionSamplingRate(env: GameEnv): number {
 
 // Fraction of sessions that send their errors: exceptions and console.error.
 // About one prod session in ten hits one, so at 100% nearly every error
-// would be its own billed session; at 10% a common error still shows up
-// hundreds of times a day. Both rates cut the same hash (isSessionSampled),
+// would be its own billed session; at 5% a common error still shows up
+// over a hundred times a day. Both rates cut the same hash (isSessionSampled),
 // so the 1% sessions are among these and send their errors too.
 function errorSamplingRate(env: GameEnv): number {
-  return env === GameEnv.Prod ? 0.1 : 1;
+  return env === GameEnv.Prod ? 0.05 : 1;
 }
 
 /**
@@ -163,13 +163,13 @@ const DROPPED_EVENTS = new Set(["securitypolicyviolation"]);
 
 // Sent from this fraction of prod sessions, whatever their sampling: the ad
 // partner is sent our ad reports. Ad frames turn up in thousands of games a
-// day, so a tenth of sessions is enough to see each format's rate.
+// day, so one session in twenty is enough to see each format's rate.
 //
 // gl_context_restored runs at the error rate so it lands in the same sessions
 // as the context-loss errors it answers (both cut the same hash).
 const EVENT_RATES = new Map([
-  ["ad_frame_in_game", 0.1],
-  ["gl_context_restored", 0.1],
+  ["ad_frame_in_game", 0.05],
+  ["gl_context_restored", 0.05],
 ]);
 // These skip isRepeated, so each gets a page-wide cap of its own against an
 // ad script stuck re-adding what we remove.

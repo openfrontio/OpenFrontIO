@@ -23,6 +23,10 @@ export class MapDisplay extends LitElement {
   @property({ type: Boolean }) favorite = false;
   @property({ attribute: false }) wins: Set<Difficulty> = new Set();
   @property({ attribute: false }) onToggleFavorite?: () => void;
+  /** Why the map can't be picked, from its size; null when it can. */
+  @property({ attribute: false }) unavailable?: (
+    stats: MapStats,
+  ) => string | null;
   @state() private mapWebpPath: string | null = null;
   @state() private mapName: string | null = null;
   @state() private isLoading = true;
@@ -133,6 +137,10 @@ export class MapDisplay extends LitElement {
   }
 
   render() {
+    const unavailable =
+      this.stats === undefined
+        ? null
+        : (this.unavailable?.(this.stats) ?? null);
     return html`
       <div
         role="button"
@@ -144,7 +152,7 @@ export class MapDisplay extends LitElement {
           this.selected
             ? "bg-malibu-blue/20 border-malibu-blue/50 shadow-[var(--shadow-malibu-blue-strong)]"
             : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20 hover:scale-105"
-        }"
+        } ${unavailable === null ? "" : "opacity-50"}"
       >
         ${
           this.isLoading
@@ -186,6 +194,16 @@ export class MapDisplay extends LitElement {
         >
           ${this.translation || this.mapName}
         </div>
+        ${
+          unavailable === null
+            ? null
+            : html`<div
+                class="text-xs text-white text-center"
+                data-map-unavailable
+              >
+                ${unavailable}
+              </div>`
+        }
         <map-details
           class="contents"
           .map=${maps.find((m) => m.id === this.mapKey)}

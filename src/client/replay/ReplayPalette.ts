@@ -79,15 +79,13 @@ export function buildReplayPalette(
       type: () => playerTypeFromEnum(p.playerType),
       team: () => p.team,
     } as unknown as PlayerView);
-    const { territory: fill, border } = resolvePlayerColors(
-      theme,
-      themed,
-      own,
-      p.team,
-      false,
-    );
+    const {
+      territory: fill,
+      border,
+      pattern,
+    } = resolvePlayerColors(theme, themed, own, p.team, false);
     writePaletteEntry(palette, p.smallID, fill, border);
-    writePatternEntry(patternMeta, patternData, p.smallID, own.pattern);
+    writePatternEntry(patternMeta, patternData, p.smallID, pattern);
     if (own.skin?.url !== undefined) {
       skins.set(p.smallID, assetUrl(own.skin.url));
     }

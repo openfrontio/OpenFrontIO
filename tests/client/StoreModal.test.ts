@@ -1068,6 +1068,19 @@ describe("StoreModal cosmetic browser", () => {
       expect(keys(store)).toEqual([newFlag.key]);
     });
 
+    it("opens on the category an Inventory link names", async () => {
+      resolvedCatalog = [red, flag];
+      store = document.createElement("store-modal") as StoreModal;
+      store.inline = true;
+      document.body.appendChild(store);
+      await store.updateComplete;
+      store.open({ tab: "cosmetics", sub: "flags" });
+      await vi.waitFor(() => expect(keys(store!)).toEqual([flag.key]));
+      store.close();
+      store.open({ tab: "cosmetics", sub: "patterns" });
+      await vi.waitFor(() => expect(keys(store!)).toEqual([red.key]));
+    });
+
     it("keeps sub=new while the catalog is still loading", async () => {
       const newFlag = withNew(flag, soon());
       resolvedCatalog = [red, newFlag];
@@ -1310,10 +1323,13 @@ describe("StoreModal cosmetic browser", () => {
     saleEndsIn(at((2 * 24 + 5) * 3_600_000), now);
     saleEndsIn(at(3 * 3_600_000 + 12 * 60_000), now);
     saleEndsIn(at(7 * 60_000 + 30_000), now);
+    // Never rounded down: 2d 5h 10m reads as 2d 6h.
+    saleEndsIn(at((2 * 24 + 5) * 3_600_000 + 10 * 60_000), now);
     expect(vi.mocked(translateText).mock.calls).toEqual([
       ["store.sale_ends_in_days", { days: 2, hours: 5 }],
       ["store.sale_ends_in_hours", { hours: 3, minutes: 12 }],
       ["store.sale_ends_in_minutes", { minutes: 8 }],
+      ["store.sale_ends_in_days", { days: 2, hours: 6 }],
     ]);
   });
 
@@ -1949,6 +1965,25 @@ describe("StoreModal cosmetic browser", () => {
     expect(lone.previewSize).toBe("detail");
   });
 
+  it("drops a subscription offer past its availableUntil, keeping an owned tier", async () => {
+    resolvedCatalog = [
+      goldSubscription,
+      {
+        ...platinumSubscription,
+        cosmetic: {
+          ...(platinumSubscription.cosmetic as object),
+          availability: "limited",
+          availableUntil: new Date(Date.now() - 60_000).toISOString(),
+        } as never,
+      },
+    ];
+    const modal = await openStoreOnTab("subscriptions");
+    await modal.onUserMe({ player: { subscription: null } } as never);
+    await modal.updateComplete;
+    expect(card(modal, goldSubscription.key)).toBeTruthy();
+    expect(card(modal, platinumSubscription.key)).toBeFalsy();
+  });
+
   it("keeps several subscription cards at tile size", async () => {
     resolvedCatalog = [goldSubscription, platinumSubscription];
     const modal = await openStoreOnTab("subscriptions");
@@ -2544,7 +2579,9 @@ describe("store analytics", () => {
   }
   // Impressions and clicks.
   function sent() {
-    return events().filter((e) => e.event !== "shop_open");
+    return events().filter(
+      (e) => e.event === "item_impression" || e.event === "item_click",
+    );
   }
   function opensSent() {
     return events().filter((e) => e.event === "shop_open");
@@ -2709,6 +2746,52 @@ describe("store analytics", () => {
     expect(sent()).toEqual([]);
     modal.close();
     expect(sent()).toHaveLength(1);
+  });
+
+  it("tracks the visit's tab changes and its close", async () => {
+    const modal = await openStoreOnCosmetic("flags");
+    modal.setActiveTab("packs");
+    await modal.updateComplete;
+    modal.close();
+    expect(events().filter((e) => e.event !== "item_impression")).toEqual([
+      // Opened with a tab and no entry point, as a store URL is.
+      { event: "shop_open", source: "link" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "flags" },
+      { event: "shop_tab", tab: "packs" },
+      { event: "shop_close", seconds: expect.any(Number), items_seen: 0 },
+    ]);
+  });
+
+  it("tracks New's fallback to Patterns as the sub-tab shown", async () => {
+    const until = new Date(Date.now() + 60_000).toISOString();
+    resolvedCatalog = [
+      red,
+      { ...flag, cosmetic: { ...(flag.cosmetic as object), newUntil: until } },
+    ] as ResolvedCosmetic[];
+    const modal = await openStoreOnCosmetic("patterns");
+    const subTab = (name: string) =>
+      modal.querySelector<HTMLButtonElement>(`[data-store-subtab="${name}"]`)!;
+    subTab("new").click();
+    await modal.updateComplete;
+    vi.useFakeTimers({ now: Date.now() });
+    try {
+      // Drop the real timer; the redraw re-arms it on the fake clock.
+      (modal as unknown as { clearNewEnd(): void }).clearNewEnd();
+      modal.requestUpdate();
+      await modal.updateComplete;
+      vi.advanceTimersByTime(61_000);
+      await modal.updateComplete;
+    } finally {
+      vi.useRealTimers();
+    }
+    // New ended while shown: the store moved to Patterns by itself, and
+    // that is the sub-tab shown now (so a later pick of New is a change).
+    expect(modal.querySelector('[data-store-subtab="new"]')).toBeNull();
+    modal.close();
+    expect(events().filter((e) => e.event === "shop_tab")).toEqual([
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "new" },
+      { event: "shop_tab", tab: "cosmetics", sub_tab: "patterns" },
+    ]);
   });
 
   it("takes the entry point out of the URL once the open is counted", async () => {

@@ -45,6 +45,7 @@ import {
   WATER,
 } from "../../../src/client/scenario/ScenarioDocument";
 import { replayDocument } from "../../../src/client/scenario/ScenarioReplay";
+import { copySelection } from "../../../src/client/scenario/SelectionCopy";
 import { TerrainStroke } from "../../../src/client/scenario/TerrainBrush";
 import { scriptedGameStart } from "../../util/ScriptedGame";
 
@@ -420,6 +421,44 @@ test("undo takes every edit back, and redo does it again", async () => {
   expect(engineState(live.runner)).toEqual(editedEngine);
 }, 30_000);
 
+test("copying a selection keeps the engine in step, and undo takes it back", async () => {
+  const doc = built();
+  const original = copy(doc);
+  const live = await replayed(doc);
+  const editor = new DocumentEditor(doc, live.send);
+  // West's land, onto the continent.
+  const box = { x: 5, y: 55, width: 45, height: 35 };
+  expect(copySelection(editor, box, 30, -10)).toBe(true);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const copied = x >= 35 && x < 80 && y >= 45 && y < 80;
+      const from = copied ? tile(x - 30, y + 10) : tile(x, y);
+      expect(doc.terrain[tile(x, y)]).toBe(original.terrain[from]);
+    }
+  }
+  // West's city and warship stay where they were. Its defense post, under
+  // the copy, was on land that became water.
+  expect(doc.structures).toContainEqual({
+    type: UnitType.City,
+    tile: tile(30, 65),
+    nation: "WESTNAT1",
+    level: 2,
+  });
+  expect(doc.structures.map((s) => s.tile)).not.toContain(tile(40, 62));
+  expect(doc.terrain[tile(40, 62)]).toBe(WATER);
+  expect(doc.warships.filter((w) => w.nation === "WESTNAT1")).toEqual(
+    original.warships.filter((w) => w.nation === "WESTNAT1"),
+  );
+  expectEngineHolds(live.runner, doc);
+  expect(engineState(live.runner)).toEqual(
+    engineState((await replayed(doc)).runner),
+  );
+
+  editor.undo();
+  expect(doc).toEqual(original);
+  expectEngineHolds(live.runner, doc);
+}, 30_000);
+
 test("undoing remove_nation brings back its land, troops, gold, structures, warships and alliances", async () => {
   const doc = built();
   const original = copy(doc);
@@ -533,6 +572,49 @@ test("a stroke is one undo, with one full terrain pass", async () => {
     1,
   );
   expect(editor.canUndo()).toBe(false);
+  expectEngineHolds(live.runner, doc);
+});
+
+test("reverting the open step puts back what it cleared, and keeps no edits", async () => {
+  const doc = built();
+  const original = copy(doc);
+  const live = await replayed(doc);
+  const editor = new DocumentEditor(doc, live.send);
+  // West's port and city go under, then a drag's next frame takes it back.
+  const sea = rect(20, 60, 15, 10);
+  editor.apply({
+    type: "set_terrain",
+    tiles: sea,
+    terrain: sea.map(() => WATER),
+  });
+  expect(doc.structures).not.toEqual(original.structures);
+  editor.revertOpen();
+  expect(doc).toEqual(original);
+  expect(editor.canUndo()).toBe(false);
+
+  // A step taken back whole still ends with its terrain pass.
+  live.sent.length = 0;
+  editor.commit();
+  expect(live.sent.map((c) => c.type)).toEqual(["end_terrain_edit"]);
+  expect(editor.canUndo()).toBe(false);
+  expectEngineHolds(live.runner, doc);
+
+  // The next frame's edit is the step's only one.
+  const strip = rect(40, 30, 1, 10);
+  editor.apply({
+    type: "set_terrain",
+    tiles: strip,
+    terrain: strip.map(() => WATER),
+  });
+  editor.revertOpen();
+  editor.apply({
+    type: "set_terrain",
+    tiles: strip,
+    terrain: strip.map(() => IMPASSABLE),
+  });
+  editor.commit();
+  editor.undo();
+  expect(doc).toEqual(original);
   expectEngineHolds(live.runner, doc);
 });
 
@@ -996,6 +1078,38 @@ describe("the name", () => {
     ).toThrow();
     expect(doc.meta.name).toBe("After");
     expect(send).not.toHaveBeenCalled();
+  });
+
+  test("a kept name is out of undo, which still takes back the rest", () => {
+    const doc = newScenarioDocument("Before", 100, 100);
+    const editor = new DocumentEditor(doc, vi.fn());
+    const nation = (id: string) => ({
+      id,
+      name: id,
+      flag: null,
+      troops: 1000,
+      gold: 0,
+      playable: true,
+      team: null,
+    });
+    editor.apply({ type: "set_name", name: "After" });
+    editor.commit();
+    editor.apply({ type: "add_nation", nation: nation("NATION01") });
+    editor.commit();
+    editor.apply({ type: "set_name", name: "Later" });
+    editor.commit();
+    editor.undo();
+
+    editor.keepName("Kept");
+    expect(doc.meta.name).toBe("Kept");
+    expect(editor.canRedo()).toBe(false);
+    editor.undo();
+    expect(doc.nations).toEqual([]);
+    expect(editor.canUndo()).toBe(false);
+    editor.redo();
+    expect(doc.nations.map((n) => n.id)).toEqual(["NATION01"]);
+    expect(editor.canRedo()).toBe(false);
+    expect(doc.meta.name).toBe("Kept");
   });
 });
 

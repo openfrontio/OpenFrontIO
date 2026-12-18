@@ -242,4 +242,7 @@ export class UnitView implements UnitLike {
   missileTimerQueue(): number[] {
     return this.state.missileTimerQueue;
   }
+  lastDeparture(): Tick {
+    return this.state.lastDeparture;
+  }
 }

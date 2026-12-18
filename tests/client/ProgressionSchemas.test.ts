@@ -54,6 +54,40 @@ const eligible = {
   levelsReached: [{ prestige: 0, level: 5 }],
 };
 
+describe("UserMeResponseSchema xpBoosters", () => {
+  const booster = {
+    id: "1",
+    kind: "xp",
+    multiplierPermille: 2000,
+    chargesTotal: 5,
+    chargesLeft: 3,
+    state: "active",
+    source: "steam_dlc",
+    grantedAt: 1,
+    activatedAt: 2,
+  };
+
+  it("is absent on an API without boosters", () => {
+    const parsed = UserMeResponseSchema.parse(userMe());
+    expect(parsed.player.xpBoosters).toBeUndefined();
+  });
+
+  it("parses the list when present", () => {
+    const parsed = UserMeResponseSchema.parse(
+      userMe({ xpBoosters: [booster] }),
+    );
+    expect(parsed.player.xpBoosters).toEqual([booster]);
+  });
+
+  it("drops a malformed list but still parses the profile", () => {
+    const parsed = UserMeResponseSchema.safeParse(
+      userMe({ xpBoosters: [{ ...booster, state: "weird" }] }),
+    );
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.player.xpBoosters).toBeUndefined();
+  });
+});
+
 describe("UserMeResponseSchema progress", () => {
   it("parses a response from an API that predates progression", () => {
     const parsed = UserMeResponseSchema.safeParse(userMe());
@@ -83,6 +117,36 @@ describe("UserMeResponseSchema progress", () => {
 });
 
 describe("GameXpResponseSchema", () => {
+  it("parses what a Caps booster added to the win", () => {
+    const parsed = GameXpResponseSchema.parse({
+      ...eligible,
+      capsBooster: { baseCaps: "250", bonusCaps: "250" },
+    });
+    if (!parsed.eligible) throw new Error("expected eligible");
+    expect(parsed.capsBooster).toEqual({ baseCaps: "250", bonusCaps: "250" });
+  });
+
+  it("keeps a Caps booster's bonus on a win that earned no XP", () => {
+    const caps = { baseCaps: "250", bonusCaps: "250" };
+    const base = { gameId: "g1", eligible: false, reason: "too_short" };
+    expect(
+      GameXpResponseSchema.parse({ ...base, capsBooster: caps }).capsBooster,
+    ).toEqual(caps);
+    // Malformed reads as absent here too.
+    expect(
+      GameXpResponseSchema.parse({ ...base, capsBooster: 1 }).capsBooster,
+    ).toBeUndefined();
+  });
+
+  it("reads a malformed capsBooster as absent", () => {
+    const parsed = GameXpResponseSchema.parse({
+      ...eligible,
+      capsBooster: { baseCaps: 250 },
+    });
+    if (!parsed.eligible) throw new Error("expected eligible");
+    expect(parsed.capsBooster).toBeUndefined();
+  });
+
   it("parses an eligible result", () => {
     const parsed = GameXpResponseSchema.parse(eligible);
     expect(parsed.eligible).toBe(true);

@@ -176,6 +176,9 @@ export interface GameServerOptions {
   // casual match has no ranked type, so this is what marks it: it is
   // cancelled short-handed and never seats clan overflow, like ranked.
   matchmade?: boolean;
+  // Created via the admin-bot HTTP API (create_game / create_pool). Only
+  // admin-bot-created games may be ended via POST /api/adminbot/game/:id/end.
+  adminBotCreated?: boolean;
 }
 
 // Everything a GameServer reaches outside itself for. Production takes the
@@ -258,6 +261,7 @@ export class GameServer {
   // Set when the delayed start found an empty roster (see deferStart).
   private startDeferred = false;
   private ended = false;
+  private endCalled = false;
   private paused = false;
   private _startTime: number | null = null;
   private hasReachedMaxPlayerCount: boolean = false;
@@ -364,6 +368,7 @@ export class GameServer {
   private matchmakingTeams?: string[][];
   private matchmakingClanTags?: string[];
   private readonly matchmade: boolean;
+  private readonly adminBotCreated: boolean;
   // Team indices resolved at start() for non-matchmade Team games; kept
   // separate from matchmakingTeams so lobby views never reveal teams early.
   private startTeamIndices?: Map<ClientID, number>;
@@ -382,6 +387,7 @@ export class GameServer {
     this.matchmakingTeams = opts.matchmakingTeams;
     this.matchmakingClanTags = opts.matchmakingClanTags;
     this.matchmade = opts.matchmade ?? false;
+    this.adminBotCreated = opts.adminBotCreated ?? false;
     this.deps = { ...defaultGameServerDeps(), ...deps };
     this.groupToken = this.deps.mintGroupToken();
     this.gatekeeper = this.deps.gatekeeper.matchOpened({ gameID: opts.id });
@@ -558,6 +564,10 @@ export class GameServer {
       }
       return outcome;
     };
+
+    if (this.ended) {
+      return finish({ status: 409, error: "game ended" });
+    }
 
     const denied = authorizeIntent(intent, actor, {
       isPublic: this.isPublic(),
@@ -1036,7 +1046,7 @@ export class GameServer {
     // handshake, and the prune only calls it on an OPEN socket at all — so
     // without this a kicked player could still land intents and votes, and a
     // ghost's pings could hold the empty-game reap off forever.
-    if (!this.clients.isConnected(client)) {
+    if (this.ended || !this.clients.isConnected(client)) {
       return;
     }
     switch (clientMsg.type) {
@@ -1215,7 +1225,7 @@ export class GameServer {
   // closes that socket with 1002, and the client treats 1002 as terminal
   // rather than retrying. So hold the start instead of cancelling it.
   public deferStart(): void {
-    if (this.stage !== "prestart") {
+    if (this.ended || this.stage !== "prestart") {
       return;
     }
     this.log.info("deferring start, no clients connected", {
@@ -2026,7 +2036,56 @@ export class GameServer {
     });
   }
 
+  // Ends a live admin-bot game immediately without banning anyone from the
+  // roster (Roster.kicked is untouched) and while preserving Roster.everyone
+  // so GameManager's next tick -> end() still archives a started match.
+  // Returns true if this call transitioned the game to ended, false if it was
+  // already ended.
+  public closeByAdminBot(): boolean {
+    if (this.ended) {
+      return false;
+    }
+    this.ended = true;
+    if (this.endTurnIntervalID) {
+      clearInterval(this.endTurnIntervalID);
+      this.endTurnIntervalID = undefined;
+    }
+    this.stopLobbyInfoBroadcast();
+    // Use stage === "started" (not hasStarted()) so cancelling during prestart
+    // tells clients the lobby was closed rather than that a match ended.
+    const reasonKey =
+      this.stage === "started"
+        ? CloseReason.HostEndedMatch
+        : CloseReason.HostClosedLobby;
+    const msg = encodeServerMessage(
+      {
+        type: "error",
+        error: reasonKey,
+      } satisfies ServerErrorMessage,
+      this.zbinCtx,
+    );
+    for (const c of [...this.clients.active()]) {
+      if (c.ws.readyState === WebSocket.OPEN) {
+        try {
+          c.ws.send(msg);
+          c.ws.close(CloseCode.Normal, reasonKey);
+        } catch (error) {
+          this.log.warn("failed to close client on admin bot end", {
+            gameID: this.id,
+            clientID: c.clientID,
+            error,
+          });
+        }
+      }
+    }
+    return true;
+  }
+
   async end() {
+    if (this.endCalled) {
+      return;
+    }
+    this.endCalled = true;
     this.ended = true;
     // Close all WebSocket connections
     if (this.endTurnIntervalID) {
@@ -2245,6 +2304,10 @@ export class GameServer {
 
   public isPublic(): boolean {
     return this.gameConfig.gameType === GameType.Public;
+  }
+
+  public isAdminBotCreated(): boolean {
+    return this.adminBotCreated;
   }
 
   public isListed(): boolean {

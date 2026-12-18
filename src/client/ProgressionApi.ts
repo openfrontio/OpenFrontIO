@@ -1,4 +1,5 @@
 import {
+  type CapsBoosterBonus,
   type GameXpResponse,
   GameXpResponseSchema,
   type PrestigeResponse,
@@ -145,6 +146,32 @@ export function pollGameXp(
   return pollUntilSettled(
     (signal) => (opts.fetcher ?? fetchMyGameXp)(gameId, signal),
     opts,
+  );
+}
+
+/**
+ * What a Caps booster added to a win: the server writes it just after the
+ * game's XP, so `read` (the XP answer already in hand) can lack it. Asks again
+ * a few times; null if it never shows up.
+ */
+export async function pollCapsBooster(
+  read: GameXpResponse,
+): Promise<CapsBoosterBonus | null> {
+  let inHand: GameXpResponse | null = read;
+  return pollUntilSettled<CapsBoosterBonus>(
+    async () => {
+      const answer: GameXpFetchResult =
+        inHand !== null
+          ? { status: "ok", data: inHand }
+          : await fetchMyGameXp(read.gameId);
+      inHand = null;
+      if (answer.status !== "ok") return answer;
+      const caps = answer.data.capsBooster;
+      return caps === undefined
+        ? { status: "pending" }
+        : { status: "ok", data: caps };
+    },
+    { intervalMs: 2_500, timeoutMs: 15_000 },
   );
 }
 

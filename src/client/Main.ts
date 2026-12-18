@@ -47,7 +47,7 @@ import {
   giftEndingStringsReady,
   joinOwnsInFlightFlag,
   lapseShownAfterDispatch,
-  nextBootInterrupt,
+  nextBootInterruptResolvingSkinDrop,
   parseClaimPromptStore,
   renewalPushedDueThisLaunch,
   renewalPushedOf,
@@ -64,6 +64,8 @@ import {
   fetchCosmetics,
   getPlayerCosmeticsRefs,
   handlePurchaseReturn,
+  resolveCosmetics,
+  selectedPatternNameFor,
   subscriptionTier,
   translateCosmetic,
 } from "./Cosmetics";
@@ -165,6 +167,15 @@ import {
 import type { SteamLinkModal } from "./SteamLinkModal";
 import { steamNoticeDue, steamNoticeStringsReady } from "./SteamNotices";
 import { steamSDK } from "./SteamSDK";
+import {
+  showSteamSkinDrop,
+  steamSkinDropDueThisLaunch,
+  steamSkinDropWhenClean,
+  steamSkinDropStringsReady,
+  stillSignedInAs,
+  unseenSteamSkinDrop,
+} from "./SteamSkinDrop";
+import type { SteamSkinDropModal } from "./SteamSkinDropModal";
 import type { StoreModal } from "./Store";
 import { initTelemetry } from "./Telemetry";
 import type { TokenLoginModal } from "./TokenLoginModal";
@@ -183,7 +194,6 @@ import {
   type TurnstileToken,
 } from "./TurnstileToken";
 // Before the first userMeResponse, for the modals that load after it.
-import "./UserMeBroadcast";
 import { loadExperiments } from "./Experiments";
 import { classicReplayHref } from "./replay/ReplayEntry";
 import {
@@ -191,8 +201,12 @@ import {
   parseReplayViewerHash,
 } from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
-import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
+import {
+  parseScenarioEditorHash,
+  scenarioEditorAvailable,
+} from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
+import "./UserMeBroadcast";
 // The UsernameInput class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./UsernameInput";
@@ -203,6 +217,7 @@ import {
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import "./components/BannedModal";
+import "./components/WarningModal";
 import "./components/DesktopStatusBar";
 import "./components/MarketingConsentToast";
 import "./components/PurchaseNudgeModal";
@@ -563,10 +578,14 @@ class Client {
       tag: "scenario-browser-modal",
       pageId: "page-scenarios",
     });
-    modalRouter.register("scenario-editor", {
-      tag: "scenario-editor-modal",
-      pageId: "page-scenario-editor",
-    });
+    // Only the Steam app offers the editor; elsewhere its links are
+    // unknown modals, which the router strips.
+    if (scenarioEditorAvailable()) {
+      modalRouter.register("scenario-editor", {
+        tag: "scenario-editor-modal",
+        pageId: "page-scenario-editor",
+      });
+    }
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
       tag: "account-modal",
@@ -920,7 +939,10 @@ class Client {
     // Before the first userMeResponse below, which starts the first drain.
     watchPlayPurchases();
 
+    // Counts onUserMe runs: a later one makes its own choice of interrupt.
+    let userMeRuns = 0;
     const onUserMe = async (userMeResponse: UserMeResponse | false) => {
+      const run = ++userMeRuns;
       if (gamePortal.isOnGamePortal()) {
         void updatePortalNavButton();
       } else {
@@ -1038,12 +1060,13 @@ class Client {
         // still sees a pristine URL — the join only rewrites it once
         // lobbyHandle.join resolves — so without it the confirm opens on top
         // of a game that is starting.
-        const cleanHomepage = bootInterruptsAllowed(
-          window.location,
-          isDesktopShell(),
-          { joinInFlight: this.joinInFlight, lobbyHandle: this.lobbyHandle },
-          getDesktopUpdateState(),
-        );
+        const homepageIsClean = () =>
+          bootInterruptsAllowed(
+            window.location,
+            isDesktopShell(),
+            { joinInFlight: this.joinInFlight, lobbyHandle: this.lobbyHandle },
+            getDesktopUpdateState(),
+          );
 
         // One interrupt per boot, chosen by the ordering in BootInterrupts —
         // not by which branch happens to be written first here.
@@ -1058,51 +1081,83 @@ class Client {
           isSteamShell(),
           Date.now(),
         );
+        // The skin popup needs the catalog, which is read only when that
+        // popup is the one to show, so every other player and every notice
+        // that outranks it skips the request. The page is checked again once
+        // it lands: a join can start during the fetch, and a later run (a lost
+        // session, a new sign-in) or another account makes this one stale.
+        const homepageStillThisProfile = () =>
+          homepageIsClean() && userMeRuns === run && stillSignedInAs(publicId);
+        const unseenDrop = unseenSteamSkinDrop(
+          userMeResponse.steamSkinDrop,
+          userMeResponse.noticesSeen ?? [],
+        );
         const paid = paidFactsOf(userMeResponse);
-        const interrupt = nextBootInterrupt({
-          cleanHomepage,
-          usernameStatus,
-          username,
-          usernameBase,
-          lapseNoticeDue: lapseShown,
-          grantWelcomeDue: steamGrantWelcomeDue(
-            grantStoreAfterDispatch,
-            userMeResponse,
-            Date.now(),
-          ),
-          grantEndedDue: steamGrantEndedDue(
-            grantStoreAfterDispatch,
-            userMeResponse,
-            Date.now(),
-          ),
-          grantStringsReady: steamGrantStringsReady(translateText),
-          giftEndingDue: giftEndingDue(
-            grantStoreAfterDispatch,
-            userMeResponse,
-            Date.now(),
-          ),
-          giftEndingStringsReady: giftEndingStringsReady(translateText),
-          renewalPushedDue: renewalPushedDueThisLaunch(userMeResponse),
-          renewalPushedStringsReady: renewalPushedStringsReady(translateText),
-          steamNotice,
-          steamNoticeStringsReady: steamNoticeStringsReady(translateText),
-          // Held rewards can't be claimed yet: on their own they'd open the
-          // popup every boot with nothing to do.
-          rewardCount: rewards.filter(isRewardClaimable).length,
-          claimPromptDue: claimPromptDue(claimStore, Date.now(), publicId),
-          claimStringsReady: claimPromptStringsReady(translateText),
-          // Not every caller's response went through the schema default.
-          reportThanksDue: reportThanksDueThisLaunch(
-            userMeResponse.pendingMessages ?? [],
-            publicId,
-          ),
-          reportThanksStringsReady: reportThanksStringsReady(translateText),
-          promotionsPromptDue: promotionsPromptDueThisLaunch(
-            promotionsPromptDue(this.userSettings, isSteamShell()),
-          ),
-          promotionsPromptStringsReady:
-            promotionsPromptStringsReady(translateText),
-        });
+        const { interrupt, steamSkinDrop } =
+          await nextBootInterruptResolvingSkinDrop(
+            {
+              // A warning has the screen until it is acknowledged.
+              cleanHomepage:
+                homepageStillThisProfile() &&
+                (userMeResponse.pendingWarnings ?? []).length === 0,
+              usernameStatus,
+              username,
+              usernameBase,
+              lapseNoticeDue: lapseShown,
+              grantWelcomeDue: steamGrantWelcomeDue(
+                grantStoreAfterDispatch,
+                userMeResponse,
+                Date.now(),
+              ),
+              grantEndedDue: steamGrantEndedDue(
+                grantStoreAfterDispatch,
+                userMeResponse,
+                Date.now(),
+              ),
+              grantStringsReady: steamGrantStringsReady(translateText),
+              giftEndingDue: giftEndingDue(
+                grantStoreAfterDispatch,
+                userMeResponse,
+                Date.now(),
+              ),
+              giftEndingStringsReady: giftEndingStringsReady(translateText),
+              renewalPushedDue: renewalPushedDueThisLaunch(userMeResponse),
+              renewalPushedStringsReady:
+                renewalPushedStringsReady(translateText),
+              steamNotice,
+              steamNoticeStringsReady: steamNoticeStringsReady(translateText),
+              // Held rewards can't be claimed yet: on their own they'd open the
+              // popup every boot with nothing to do.
+              rewardCount: rewards.filter(isRewardClaimable).length,
+              claimPromptDue: claimPromptDue(claimStore, Date.now(), publicId),
+              claimStringsReady: claimPromptStringsReady(translateText),
+              // Not every caller's response went through the schema default.
+              reportThanksDue: reportThanksDueThisLaunch(
+                userMeResponse.pendingMessages ?? [],
+                publicId,
+              ),
+              reportThanksStringsReady: reportThanksStringsReady(translateText),
+              steamSkinDropDue:
+                unseenDrop !== null &&
+                steamSkinDropDueThisLaunch(publicId, unseenDrop.notice),
+              steamSkinDropStringsReady:
+                steamSkinDropStringsReady(translateText),
+              promotionsPromptDue: promotionsPromptDueThisLaunch(
+                promotionsPromptDue(this.userSettings, isSteamShell()),
+              ),
+              promotionsPromptStringsReady:
+                promotionsPromptStringsReady(translateText),
+            },
+            () =>
+              steamSkinDropWhenClean(
+                publicId,
+                unseenDrop,
+                homepageStillThisProfile,
+                fetchCosmetics,
+                (cosmetics) =>
+                  resolveCosmetics(cosmetics, userMeResponse, null),
+              ),
+          );
         // Only the payer's welcome names a daily amount, so only it waits on
         // the catalog.
         const catalog =
@@ -1129,6 +1184,7 @@ class Client {
             grantStore: grantStoreAfterDispatch,
             publicId,
             steamNotice,
+            steamSkinDrop,
             paid,
             renewalPushed: renewalPushedOf(userMeResponse),
           },
@@ -1180,6 +1236,20 @@ class Client {
               ),
             markNoticeSeen: (notice) => void markNoticeSeen(notice),
             markMessageSeen: (kind) => void markMessageSeen(kind),
+            openSteamSkinDrop: (resolved) =>
+              showSteamSkinDrop(
+                resolved,
+                () => loadModal("steam-skin-drop-modal"),
+                () =>
+                  document.querySelector<SteamSkinDropModal>(
+                    "steam-skin-drop-modal",
+                  ),
+                homepageStillThisProfile,
+              ),
+            equipCosmetic: (resolved) =>
+              this.userSettings.setSelectedPatternName(
+                selectedPatternNameFor(resolved),
+              ),
             markPromotionsPromptSeen: () =>
               this.userSettings.markPromotionsPromptSeen(),
             setHidePromotions: (hide) =>
@@ -1331,6 +1401,16 @@ class Client {
             "",
             this.currentUrl ??
               window.location.pathname + window.location.search,
+          );
+          return;
+        }
+        // Only the Steam app opens the editor's links. Elsewhere drop the
+        // hash, leaving a lobby being waited in alone.
+        if (scenarioEditor !== null && !scenarioEditorAvailable()) {
+          history.replaceState(
+            null,
+            "",
+            window.location.pathname + window.location.search,
           );
           return;
         }
@@ -1717,9 +1797,14 @@ class Client {
       await this.openReplayViewer(replayViewerID);
       return;
     }
-    // So does the scenario editor.
+    // So does the scenario editor, in the Steam app only; elsewhere its
+    // link is dropped.
     const scenarioEditor = parseScenarioEditorHash(hash);
     if (scenarioEditor !== null) {
+      if (!scenarioEditorAvailable()) {
+        strip();
+        return;
+      }
       if (scenarioEditor.draft === null) this.openScenarioEditorModal();
       else await this.openScenarioEditor(scenarioEditor.draft);
       return;
@@ -2100,6 +2185,12 @@ class Client {
     // handle being assigned) and by handleLeaveLobby, which runs its reset
     // above its own lobbyHandle guard precisely because this window exists.
     this.joinInFlight = true;
+    // Lazy, so the tag is a plain element until its chunk has loaded.
+    if (customElements.get("steam-skin-drop-modal")) {
+      document
+        .querySelector<SteamSkinDropModal>("steam-skin-drop-modal")
+        ?.abandon();
+    }
 
     console.log(`joining lobby ${lobby.gameID}`);
     // Entering a lobby. Singleplayer, public lobbies and replays know their

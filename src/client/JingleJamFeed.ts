@@ -6,6 +6,7 @@ import { getJingleJam } from "./Api";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { FeedPoller } from "./FeedPoller";
 import { gamePortal } from "./GamePortal";
+import { JINGLE_JAM_ENABLED } from "./JingleJamFlag";
 
 export const JINGLE_JAM_OFF: JingleJamFeed = {
   mode: "off",
@@ -58,11 +59,12 @@ export const jingleJamFeed = new FeedPoller<ReceivedJingleJamFeed>({
   accept: acceptJingleJam,
 });
 
-// Where the event is shown: the web and the Steam shell, whose window-open policy
+// Where the event is shown, while JINGLE_JAM_ENABLED is on: the web and the Steam shell, whose window-open policy
 // sends Donate to the system browser. Not on a portal, which doesn't allow outside
 // links, nor in the Android app. Neither component subscribes where it's hidden, so
 // no request is made either.
 export function jingleJamAllowedHere(): boolean {
+  if (!JINGLE_JAM_ENABLED) return false;
   if (gamePortal.isOnGamePortal()) return false;
   return !isDesktopShell() || isSteamShell();
 }

@@ -1,11 +1,16 @@
 /**
  * The terrain and territory brushes (docs/ScenarioEditor.md, "Terrain"):
- * which tiles a round brush covers, and a stroke that paints them through
- * the DocumentEditor in batches.
+ * which tiles a round brush covers, a stroke that paints them through the
+ * DocumentEditor in batches, and the fill that paints a connected area.
  */
 
+import { MAX_TERRAIN_BATCH } from "@openfront/engine-api/EditorCommands";
 import type { DocumentEditor, Edit } from "./DocumentEditor";
-import { isOwnable } from "./ScenarioDocument";
+import {
+  isOwnable,
+  type ScenarioDocument,
+  terrainKind,
+} from "./ScenarioDocument";
 
 /**
  * The tiles within `radius` of tile (cx, cy), clipped to a `width` x
@@ -178,4 +183,90 @@ export class TerritoryStroke extends BrushStroke {
       (tiles) => ({ type: "set_owner", tiles, owner }),
     );
   }
+}
+
+/**
+ * The tiles joined to `start` through tiles that share an edge, all of them
+ * `same`: the area a fill paints. Empty unless `start` is `same`.
+ */
+export function fillTiles(
+  start: number,
+  width: number,
+  height: number,
+  same: (tile: number) => boolean,
+): number[] {
+  if (!same(start)) return [];
+  const seen = new Uint8Array(width * height);
+  const tiles = [start];
+  seen[start] = 1;
+  const visit = (t: number) => {
+    if (seen[t] === 0 && same(t)) {
+      seen[t] = 1;
+      tiles.push(t);
+    }
+  };
+  // The list is the queue: each tile is pushed once and read once.
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    const x = t % width;
+    if (x > 0) visit(t - 1);
+    if (x < width - 1) visit(t + 1);
+    if (t >= width) visit(t - width);
+    if (t < width * (height - 1)) visit(t + width);
+  }
+  return tiles;
+}
+
+/**
+ * Paints `terrain` over the area of water, land or impassable terrain that
+ * holds `start`, whatever the land's elevations: edits of at most `batch`
+ * tiles, to apply as one step. A whole large map is more tiles than the
+ * DocumentEditor can index in one edit. None if it changes nothing.
+ */
+export function terrainFill(
+  doc: ScenarioDocument,
+  start: number,
+  terrain: number,
+  batch: number = MAX_TERRAIN_BATCH,
+): Edit[] {
+  const kind = terrainKind(doc.terrain[start]);
+  const tiles = fillTiles(
+    start,
+    doc.width,
+    doc.height,
+    (t) => terrainKind(doc.terrain[t]) === kind,
+  ).filter((t) => doc.terrain[t] !== terrain);
+  const edits: Edit[] = [];
+  for (let i = 0; i < tiles.length; i += batch) {
+    const part = tiles.slice(i, i + batch);
+    edits.push({
+      type: "set_terrain",
+      tiles: part,
+      terrain: part.map(() => terrain),
+    });
+  }
+  return edits;
+}
+
+/**
+ * Gives the nation with id `owner`, or nobody when it's null, the land that
+ * holds `start` and has its owner: up to the coast and to other owners'
+ * borders. Null if `start` isn't land or the fill changes nothing.
+ */
+export function territoryFill(
+  doc: ScenarioDocument,
+  start: number,
+  owner: string | null,
+): Edit | null {
+  const index =
+    owner === null ? 0 : doc.nations.findIndex((n) => n.id === owner) + 1;
+  const from = doc.owners[start];
+  if (!isOwnable(doc.terrain[start]) || from === index) return null;
+  const tiles = fillTiles(
+    start,
+    doc.width,
+    doc.height,
+    (t) => doc.owners[t] === from && isOwnable(doc.terrain[t]),
+  );
+  return { type: "set_owner", tiles, owner };
 }
