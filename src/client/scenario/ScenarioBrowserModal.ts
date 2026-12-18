@@ -226,6 +226,9 @@ export class ScenarioBrowserModal extends BaseModal {
   // The local answer has had its one automatic refresh (or an in-flight check
   // covered it): polling stops until the next store trip or account.
   private localSettled = false;
+  // The flip was seen while a chain of automatic checks was pending: the next
+  // automatic check to send reads Steam after it and settles it.
+  private localFlipPending = false;
   // Counts the profiles applied (userMeResponse), so a profile read that
   // started before one landed can tell it's no longer the latest.
   private profileSeq = 0;
@@ -339,9 +342,13 @@ export class ScenarioBrowserModal extends BaseModal {
     // A chain of automatic checks is waiting to look again, and its next
     // check reads Steam after this flip. But that retry may not send (the
     // budget, the offer gone, the modal closed), so the flip isn't settled
-    // and polling goes on: once the chain is over the flip is checked, within
+    // yet: it is once an automatic check really sends after it, and until
+    // then polling goes on, so a flip left unchecked is checked later, within
     // the budget.
-    if (this.autoChainPending()) return;
+    if (this.autoChainPending()) {
+      this.localFlipPending = true;
+      return;
+    }
     // Out of budget: polling goes on (it costs the server nothing), and the
     // flip is checked once the window has room.
     if (!this.autoBudgetLeft()) return;
@@ -477,6 +484,7 @@ export class ScenarioBrowserModal extends BaseModal {
     this.dlcGeneration++;
     this.wentToStore = false;
     this.localSettled = false;
+    this.localFlipPending = false;
     this.dlcCooldownUntil = 0;
     this.clearDlcCooldownTimer();
     this.clearDlcRetryTimer();
@@ -505,6 +513,11 @@ export class ScenarioBrowserModal extends BaseModal {
     this.dlcCheck = "checking";
     this.autoInFlight = automatic;
     this.dlcCallTimes.push(Date.now());
+    if (automatic && this.localFlipPending) {
+      this.localFlipPending = false;
+      this.localSettled = true;
+      this.stopLocalPoll();
+    }
     const result = await refreshSteamEntitlements(
       attempt > 0 ? (`${trigger}_retry` as SteamRefreshTrigger) : trigger,
     );
@@ -1279,6 +1292,7 @@ export class ScenarioBrowserModal extends BaseModal {
     this.wentToStore = true;
     // A new store trip: the local answer may flip again.
     this.localSettled = false;
+    this.localFlipPending = false;
     this.syncLocalPoll();
   };
 

@@ -1386,6 +1386,8 @@ describe("<scenario-browser-modal>", () => {
         });
 
         it("a local flip a few seconds after the return check adds no chain: 3 checks at most, no 429", async () => {
+          let now = Date.now();
+          vi.spyOn(Date, "now").mockImplementation(() => now);
           // The server's own budget: a 4th check inside the window is a 429.
           let calls = 0;
           steam.refresh.mockImplementation(async () =>
@@ -1416,9 +1418,17 @@ describe("<scenario-browser-modal>", () => {
             ["return_retry"],
           ]);
           expect(status(el)).toBe("not_yet");
+          // Well past the window: the flip was checked by the chain, so the
+          // poll has stopped and no second run follows.
+          now += AUTO_DLC_WINDOW_MS + 1;
+          await tick(el, 3);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
+          expect(status(el)).toBe("not_yet");
         });
 
         it("a store trip after a modal that opened with the local flip adds no chain", async () => {
+          let now = Date.now();
+          vi.spyOn(Date, "now").mockImplementation(() => now);
           let calls = 0;
           steam.refresh.mockImplementation(async () =>
             ++calls > 3
@@ -1443,6 +1453,12 @@ describe("<scenario-browser-modal>", () => {
             ["local_retry"],
             ["local_retry"],
           ]);
+          expect(status(el)).toBe("not_yet");
+          // Well past the window: the flip was checked by the chain, so the
+          // poll has stopped and no second run follows.
+          now += AUTO_DLC_WINDOW_MS + 1;
+          await tick(el, 3);
+          expect(steam.refresh).toHaveBeenCalledTimes(3);
           expect(status(el)).toBe("not_yet");
         });
 
