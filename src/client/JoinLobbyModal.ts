@@ -451,15 +451,20 @@ export class JoinLobbyModal extends BaseModal {
   /**
    * The lobby_store ui test (infra docs/ui-experiments.md), decided once the
    * lobby is on screen: the treatment shows the store row, control doesn't,
-   * and every arm posts its exposure. No arm (signed out, Steam, not in the
-   * test, groups not loaded yet) is control with no exposure.
+   * and every arm posts its exposure. No arm (signed out, Steam, a game
+   * portal, not in the test, groups not loaded yet) is control with no
+   * exposure.
    */
   private decideStoreArm(): void {
     if (!this.isModalOpen || !this.currentLobbyId || this.isConnecting) return;
     if (this.storeArmAwaitsAccount) return;
     if (this.storeArmDecidedFor === this.currentLobbyId) return;
     this.storeArmDecidedFor = this.currentLobbyId;
-    const arm = uiAssignment(LOBBY_STORE_TEST);
+    // Never on a game portal (CrazyGames, Poki, Viverse): no row and no
+    // exposure, so portal players stay out of the test whatever its audience.
+    const arm = gamePortal.isOnGamePortal()
+      ? null
+      : uiAssignment(LOBBY_STORE_TEST);
     this.showStoreRow = arm !== null && arm.variant !== "control";
     if (arm !== null) void recordExposure(LOBBY_STORE_TEST, "ui");
   }
