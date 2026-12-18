@@ -4,6 +4,7 @@ import {
   checkoutItem,
   endFromCurrencyResult,
   endFromPurchaseOutcome,
+  trackBuyClick,
   trackCheckout,
   trackCheckoutEnd,
 } from "../../src/client/CheckoutTracking";
@@ -14,7 +15,7 @@ function fakeEvents() {
 }
 
 describe("trackCheckout", () => {
-  it("tracks the start, then its end once", () => {
+  it("tracks a cash buy's press, its start, then its end once", () => {
     const ev = fakeEvents();
     const end = trackCheckout(
       {
@@ -29,6 +30,14 @@ describe("trackCheckout", () => {
     end("paid");
     end("failed");
     expect(ev.tracked()).toEqual([
+      {
+        event: "buy_click",
+        item: "pack:starter",
+        placement: { kind: "tab", tab: "packs" },
+        price: 499,
+        currency: "cash",
+        result: "sent",
+      },
       {
         event: "checkout_start",
         item: "pack:starter",
@@ -59,6 +68,70 @@ describe("trackCheckout", () => {
     const end = trackCheckout({ item: "flag:a", currency: "caps" }, { track });
     expect(() => end("paid")).not.toThrow();
     expect(() => trackCheckoutEnd("paid", { track })).not.toThrow();
+  });
+});
+
+describe("trackBuyClick", () => {
+  it("tracks a press with what stopped it", () => {
+    const ev = fakeEvents();
+    trackBuyClick(
+      {
+        item: "flag:a",
+        placement: { kind: "join_lobby" },
+        price: 500,
+        currency: "plutonium",
+        result: "insufficient",
+        shortfall: 120,
+      },
+      ev,
+    );
+    expect(ev.tracked()).toEqual([
+      {
+        event: "buy_click",
+        item: "flag:a",
+        placement: { kind: "join_lobby" },
+        price: 500,
+        currency: "plutonium",
+        result: "insufficient",
+        shortfall: 120,
+      },
+    ]);
+  });
+
+  it("leaves out what it wasn't given, and numbers that aren't counts", () => {
+    for (const n of [undefined, -1, 1.5, Number.NaN]) {
+      const ev = fakeEvents();
+      trackBuyClick(
+        {
+          item: "flag:a",
+          price: n,
+          shortfall: n,
+          currency: "caps",
+          result: "signed_out",
+        },
+        ev,
+      );
+      expect(ev.tracked()).toEqual([
+        {
+          event: "buy_click",
+          item: "flag:a",
+          currency: "caps",
+          result: "signed_out",
+        },
+      ]);
+    }
+  });
+
+  it("never throws into the purchase", () => {
+    const track = vi.fn(() => {
+      throw new Error("boom");
+    });
+    expect(() =>
+      trackBuyClick(
+        { item: "flag:a", currency: "caps", result: "sent" },
+        { track },
+      ),
+    ).not.toThrow();
   });
 });
 

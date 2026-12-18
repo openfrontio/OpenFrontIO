@@ -268,6 +268,14 @@ describe("InlineCheckoutSession checkout analytics", () => {
     currency: "cash",
     provider: "stripe",
   };
+  // Each Pay press that passes validation is a buy button press.
+  const click = {
+    event: "buy_click",
+    item: "pack:starter_pack",
+    price: 499,
+    currency: "cash",
+    result: "sent",
+  };
 
   it("starts when the details pass validation, ends with the result", async () => {
     const { session, stripe, elements } = makeSession();
@@ -284,8 +292,10 @@ describe("InlineCheckoutSession checkout analytics", () => {
     await session.confirm();
     await session.confirm();
     expect(tracked).toEqual([
+      click,
       start,
       { event: "checkout_end", outcome: "failed" },
+      click,
       start,
       { event: "checkout_end", outcome: "paid" },
     ]);
@@ -298,7 +308,7 @@ describe("InlineCheckoutSession checkout analytics", () => {
     });
     mintSecret("pi_1_secret_1");
     await session.confirm();
-    expect(tracked).toEqual([start, { event: "checkout_end" }]);
+    expect(tracked).toEqual([click, start, { event: "checkout_end" }]);
   });
 
   it("leaves a redirect handoff to its landing", async () => {
@@ -307,6 +317,6 @@ describe("InlineCheckoutSession checkout analytics", () => {
     mintMock.mockResolvedValueOnce({ kind: "redirect", redirectUrl: "#rail" });
     expect(await session.confirm()).toEqual({ kind: "redirecting" });
     window.location.hash = "";
-    expect(tracked).toEqual([start]);
+    expect(tracked).toEqual([click, start]);
   });
 });

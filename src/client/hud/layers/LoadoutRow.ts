@@ -245,7 +245,11 @@ export class LoadoutRow extends LitElement {
 
   // The tap check: a profile that can't be read is never a dead tap.
   private async check(entry: LoadoutItem, method: "hard" | "soft") {
-    const result = await checkInPlacePurchase(this.resolved(entry), method);
+    const result = await checkInPlacePurchase(
+      this.resolved(entry),
+      method,
+      PLACEMENT,
+    );
     // The confirm opens now: remember who it was opened as, the account the
     // balance was read from (the session can change during the read); the
     // session's when that's unknown.
