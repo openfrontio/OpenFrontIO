@@ -588,6 +588,30 @@ describe("AccountModal — Progression tab", () => {
     );
   });
 
+  it("doesn't credit the link with a tab picked again after leaving it", async () => {
+    let resolve!: (value: PublicProgress) => void;
+    fetchPublicPlayerProgressMock.mockReturnValueOnce(
+      new Promise((r) => (resolve = r)),
+    );
+    modal.open({ tab: "progression" });
+    await settle(() => {
+      expect(fetchPublicPlayerProgressMock).toHaveBeenCalled();
+    });
+    // Left while the linked tab still loads.
+    modal.setActiveTab("stats");
+    resolve(PUBLIC);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(trackProgressionViewMock).not.toHaveBeenCalled();
+
+    modal.setActiveTab("progression");
+    await settle(() => {
+      expect(trackProgressionViewMock).toHaveBeenCalledTimes(1);
+    });
+    expect(trackProgressionViewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "account" }),
+    );
+  });
+
   it("sends no progression_view for a player without a level", async () => {
     me = userMe(undefined);
     modal.open({ tab: "progression" });

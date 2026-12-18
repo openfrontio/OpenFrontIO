@@ -1415,8 +1415,14 @@ export class WinModal extends LitElement implements Controller {
   }
 
   protected updated(): void {
-    // What the XP panel shows while the screen is up.
-    if (this.isVisible && this.game) {
+    // What the XP panel shows while the screen is up. Not before its chunk
+    // defines the panel: until then nothing shows.
+    if (
+      this.isVisible &&
+      this.isConnected &&
+      this.game &&
+      customElements.get("game-xp-panel") !== undefined
+    ) {
       this.xpPanelViews.shown(this.game, this.xpView);
     }
     // Not once removed: disconnectedCallback disposed the tracker, and a late
@@ -1448,6 +1454,10 @@ export class WinModal extends LitElement implements Controller {
   connectedCallback(): void {
     super.connectedCallback();
     this.unsubscribeLooks ??= onSavedLooksChanged(() => this.requestUpdate());
+    // The XP panel's view counts once its chunk lands (see updated()).
+    void customElements
+      .whenDefined("game-xp-panel")
+      .then(() => this.requestUpdate());
     if (this.xpPollAborted) {
       this.xpPollAborted = false;
       void this.updateXp(true);

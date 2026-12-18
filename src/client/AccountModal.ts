@@ -728,7 +728,13 @@ export class AccountModal extends BaseModal {
   }
 
   protected onTabEnter(key: string): void {
-    if (key === "progression") this.progressionViewSent = false;
+    if (key === "progression") {
+      this.progressionViewSent = false;
+    } else if (this.requestedTab === null) {
+      // Left before the linked tab's progress came: a later pick is the
+      // player's own. Not while the opening still waits on the account.
+      this.progressionFromLink = false;
+    }
   }
 
   // Sends the Progression tab's view once its progress shows, with the level

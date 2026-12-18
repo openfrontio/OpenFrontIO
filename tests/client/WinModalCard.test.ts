@@ -1134,9 +1134,19 @@ describe("WinModal xp_panel_view", () => {
       Object.assign(modal, state);
       await modal.updateComplete;
     };
+    // The panel's chunk hasn't landed: nothing shows yet. Loaded here, not
+    // up top, so the file's other tests keep an undefined panel.
     await show({ xpView: { kind: "awaiting_end" } });
+    expect(customElements.get("game-xp-panel")).toBeUndefined();
+    expect(track).not.toHaveBeenCalled();
+    await import("../../src/client/components/GameXpPanel");
+    await vi.waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+
     await show({ xpView: { kind: "awaiting_end" } });
     await show({ isVisible: false, xpView: { kind: "calculating" } });
+    expect(track.mock.calls.map((c) => c[0])).toEqual([
+      { event: "xp_panel_view", state: "awaiting_end" },
+    ]);
     await show({ isVisible: true });
     await show({ isVisible: true, _title: "You won" });
 
