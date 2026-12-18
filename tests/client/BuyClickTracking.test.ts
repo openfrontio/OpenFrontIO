@@ -11,13 +11,18 @@ vi.mock("../../src/client/Api", async (importOriginal) => ({
   purchaseWithCurrency: vi.fn(),
   purchaseCosmeticPack: vi.fn(),
 }));
-const auth = vi.hoisted(() => ({ session: true, signedOut: false }));
+const auth = vi.hoisted(() => ({
+  session: true,
+  signedOut: false,
+  publicId: null as string | null,
+}));
 vi.mock("../../src/client/Auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Auth")>()),
   userAuth: vi.fn(async () =>
     auth.session ? { jwt: "j", claims: {} } : false,
   ),
   knownSignedOut: vi.fn(() => auth.signedOut),
+  currentPublicId: vi.fn(() => auth.publicId),
 }));
 vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn().mockResolvedValue(true),
@@ -35,6 +40,8 @@ const { getUserMe, purchaseCosmeticPack, purchaseWithCurrency } =
   await import("../../src/client/Api");
 const { checkInPlacePurchase, purchaseCosmetic, purchaseCosmeticInPlace } =
   await import("../../src/client/Cosmetics");
+const { checkCardPurchase } =
+  await import("../../src/client/components/inventory/CardPurchase");
 
 const STORM = {
   type: "cardBackground",
@@ -76,6 +83,7 @@ beforeEach(() => {
   tracked.length = 0;
   auth.session = true;
   auth.signedOut = false;
+  auth.publicId = null;
   vi.mocked(getUserMe).mockReset();
   vi.mocked(purchaseWithCurrency).mockReset();
   vi.mocked(purchaseCosmeticPack).mockReset();
@@ -173,6 +181,27 @@ describe("buy_click from the tap check", () => {
         shortfall: 220,
       },
       expect.objectContaining({ result: "signed_out" }),
+    ]);
+  });
+});
+
+describe("buy_click from the Player card tab", () => {
+  it("both reads another account's: one unreachable press", async () => {
+    // The session is p2, but each profile read answers as p1.
+    auth.publicId = "p2";
+    vi.mocked(getUserMe).mockResolvedValue(me(500));
+    expect(await checkCardPurchase(STORM, "hard", () => {})).toEqual({
+      ok: false,
+    });
+    expect(clicks()).toEqual([
+      {
+        event: "buy_click",
+        item: "cardBackground:bg_storm_front",
+        placement: { kind: "inventory", subTab: "card" },
+        currency: "plutonium",
+        price: 320,
+        result: "unreachable",
+      },
     ]);
   });
 });

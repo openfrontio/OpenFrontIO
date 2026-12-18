@@ -22,6 +22,9 @@ export interface CheckoutStart {
   price?: number;
   currency: "plutonium" | "caps" | "cash";
   provider?: "stripe" | "steam" | "google";
+  // false: the caller sends the cash buy_click itself (inline Stripe, which
+  // holds it back when it hands the press over to the redirect flow).
+  buyClick?: false;
 }
 
 // Tracks the checkout's end, once. No outcome: not settled yet.
@@ -35,7 +38,7 @@ export function trackCheckout(
 ): CheckoutEnd {
   // A cash buy is sent to its rail on the press itself, so its buy_click
   // (always "sent") goes out here, just before its checkout_start.
-  if (start.currency === "cash") {
+  if (start.currency === "cash" && start.buyClick !== false) {
     trackBuyClick({ ...start, result: "sent" }, events);
   }
   // Analytics must never break a purchase.

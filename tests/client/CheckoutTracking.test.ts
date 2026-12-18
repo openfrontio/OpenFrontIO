@@ -50,6 +50,17 @@ describe("trackCheckout", () => {
     ]);
   });
 
+  it("leaves a cash press to a caller that sends its own", () => {
+    const ev = fakeEvents();
+    trackCheckout(
+      { item: "pack:starter", currency: "cash", buyClick: false },
+      ev,
+    );
+    expect(ev.tracked()).toEqual([
+      { event: "checkout_start", item: "pack:starter", currency: "cash" },
+    ]);
+  });
+
   it("leaves out what it wasn't given, and a price that isn't a count", () => {
     for (const price of [undefined, -1, 1.5, Number.NaN]) {
       const ev = fakeEvents();

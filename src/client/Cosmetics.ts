@@ -1600,6 +1600,21 @@ function trackCurrencyBuyClick(
   });
 }
 
+/**
+ * buy_click for a tap the caller stops after checkInPlacePurchase let it
+ * through (the Player card tab's re-check, CardPurchase).
+ */
+export function trackStoppedTap(
+  resolved: ResolvedCosmetic,
+  method: "hard" | "soft",
+  placement: StorePlacement | undefined,
+  result: BuyClickResult,
+): void {
+  const c = resolved.cosmetic as Pattern | Flag | undefined;
+  const price = c ? (currentPrice(c, method) ?? 0) : 0;
+  trackCurrencyBuyClick(resolved.key, placement, method, price, result);
+}
+
 // For a press that couldn't read the profile and asks no session (the
 // Store's): no session at all is signed out, anything else the network.
 function signedOutOrUnreachable(): "signed_out" | "unreachable" {
