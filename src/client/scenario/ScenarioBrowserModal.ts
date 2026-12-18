@@ -1,10 +1,21 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
-import { html, type TemplateResult } from "lit";
+import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import {
+  invalidateUserMe,
+  refreshSteamEntitlements,
+  type SteamRefreshTrigger,
+} from "../Api";
+import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "../components/ui/ModalHeader";
-import { desktopWorkshop } from "../DesktopShell";
+import { broadcastFreshUserMe } from "../Cosmetics";
+import {
+  desktopSteamOwnership,
+  desktopWorkshop,
+  isSteamShell,
+} from "../DesktopShell";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
@@ -55,7 +66,69 @@ import {
 import { mirrorVoteToWorkshop } from "./WorkshopVote";
 
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
-export const SCENARIO_DLC_URL = "https://store.steampowered.com/app/5037540/";
+export const SCENARIO_DLC_APP_ID = 5037540;
+export const SCENARIO_DLC_URL = `https://store.steampowered.com/app/${SCENARIO_DLC_APP_ID}/`;
+
+/**
+ * How long after an automatic check that answered "not yet" each retry waits
+ * (the first, then the second). Steam's web answer can trail a purchase by
+ * seconds. With the first check these are the server's whole budget (3 checks
+ * per 2 minutes), so a manual click spends from what is left.
+ */
+export const DLC_RETRY_DELAYS_MS = [10_000, 30_000];
+
+/** How often the Steam app is asked whether the DLC is owned locally. */
+export const LOCAL_DLC_POLL_MS = 5000;
+
+/**
+ * The server answers a player 3 checks per 2 minutes. Automatic checks (the
+ * return, the local flip and their retries) share this one budget, counted
+ * over every check this modal sent, so that in the usual flows they don't
+ * provoke a 429. It can't see other tabs or devices, and a check is stamped
+ * before the server handles it (a token refresh, latency), so the window
+ * carries a margin over the server's 120s. A 429 is still handled.
+ */
+export const AUTO_DLC_CHECKS_PER_WINDOW = 3;
+export const AUTO_DLC_WINDOW_MS = 125_000;
+/** A retry due while another card's detail loads looks again this soon. */
+export const DLC_REARM_MS = 2_500;
+const DLC_REARM_MAX = 12;
+/** A Retry-After above this is the daily cap, not "wait a moment". */
+export const DLC_DAILY_CAP_SECONDS = 300;
+
+// When checks were last sent, per account, for the shared budget: the
+// browser and both pickers are separate elements asking the same server.
+const dlcCallLog = new Map<string, number[]>();
+const dlcCallTimes = (): number[] => {
+  const key = currentPublicId() ?? "";
+  let times = dlcCallLog.get(key);
+  if (times === undefined) dlcCallLog.set(key, (times = []));
+  return times;
+};
+/** For tests: forget every check counted so far. */
+export const resetDlcCallLog = (): void => dlcCallLog.clear();
+
+/** What started a check; its retries are sent as "<trigger>_retry". */
+type DlcTrigger = "button" | "return" | "local";
+
+/** A retry that is due: which chain it belongs to and how far along. */
+type DlcRetry = {
+  generation: number;
+  trigger: DlcTrigger;
+  attempt: number;
+  // Times it has been put off while another card's detail loaded.
+  rearms?: number;
+};
+
+/** Where the "did the DLC land" check stands. */
+type DlcCheck =
+  | "idle"
+  | "checking"
+  // Steam answered, but hasn't registered the purchase yet.
+  | "not_yet"
+  | "unreachable"
+  | "rate_limited"
+  | "failed";
 
 /** How many a page loads (the API takes up to 50). */
 const PAGE_SIZE = 24;
@@ -139,6 +212,44 @@ export class ScenarioBrowserModal extends BaseModal {
   @state() private remixing = false;
   @state() private remixError: string | null = null;
   @state() private userMe: UserMeResponse | false = false;
+  @state() private dlcCheck: DlcCheck = "idle";
+
+  // The player went to the store from the offer: the next time the page is
+  // back in view the purchase is checked, once. Set again by the next click on
+  // "View on Steam"; an automatic check also retries on its own, within the
+  // shared budget, so tabbing back and forth can't spend the server's few
+  // checks per window.
+  private wentToStore = false;
+  // The Steam app's ownership hint was owed a check that couldn't be sent (no
+  // session): the next return to the page makes it. Not polled for, which
+  // would loop for as long as there's no session.
+  private owedLocal = false;
+  private dlcCooldownUntil = 0;
+  private dlcCooldownTimer: ReturnType<typeof setTimeout> | null = null;
+  // The pending retry of an automatic check that found nothing yet.
+  private dlcRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  // A retry whose time came while the page was hidden: it runs once the page
+  // is visible again.
+  private dlcRetryWaiting: DlcRetry | null = null;
+  // An automatic check is on the wire (until Steam's answer is in).
+  private autoInFlight = false;
+  // The wait the server asked for is the daily cap's, not a short one.
+  private dlcCooldownDaily = false;
+  // Bumped when the account changes, so a check still in flight for the old
+  // one is dropped.
+  private dlcGeneration = 0;
+  // The Steam app's own answer (a hint only) is polled while the offer shows.
+  private localPollTimer: ReturnType<typeof setInterval> | null = null;
+  private localProbing = false;
+  // The local answer has had its one automatic refresh (or an in-flight check
+  // covered it): polling stops until the next store trip or account.
+  private localSettled = false;
+  // The flip was seen while a chain of automatic checks was pending: the next
+  // automatic check to send reads Steam after it and settles it.
+  private localFlipPending = false;
+  // Counts the profiles applied (userMeResponse), so a profile read that
+  // started before one landed can tell it's no longer the latest.
+  private profileSeq = 0;
 
   private nextPage = 1;
   // Bumped on every reload, so a page that lands after one is dropped.
@@ -155,20 +266,395 @@ export class ScenarioBrowserModal extends BaseModal {
 
   connectedCallback(): void {
     super.connectedCallback();
+    const before = this.userMe === false ? false : this.userMe.player.publicId;
     this.userMe = lastUserMeResponse()?.response ?? false;
+    const after = this.userMe === false ? false : this.userMe.player.publicId;
+    // The account may have changed while detached (no listener then): the old
+    // one's trip to the store and cooldown aren't this one's.
+    if (before !== after && isSteamShell()) this.resetDlcState();
     document.addEventListener("userMeResponse", this.onUserMe);
+    // Everything about the DLC purchase check is the Steam shell's alone: on
+    // the web and in the Android shell the offer is the plain store link.
+    if (isSteamShell()) {
+      document.addEventListener("visibilitychange", this.onReturn);
+      window.addEventListener("focus", this.onReturn);
+    }
+    // A cooldown whose timer was cleared at disconnect: resume it, or lift it.
+    if (this.dlcCheck === "rate_limited") {
+      this.startDlcCooldown(this.dlcCooldownUntil - Date.now());
+    }
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     document.removeEventListener("userMeResponse", this.onUserMe);
+    document.removeEventListener("visibilitychange", this.onReturn);
+    window.removeEventListener("focus", this.onReturn);
+    this.clearDlcCooldownTimer();
+    this.clearDlcRetryTimer();
+    this.stopLocalPoll();
     this.clearSearchTimer();
   }
 
+  protected updated(changed: PropertyValues): void {
+    super.updated(changed);
+    this.syncLocalPoll();
+  }
+
+  // Whether the DLC offer is on screen for a signed-in player without it.
+  private offerShown(): boolean {
+    return (
+      this.isModalOpen &&
+      this.userMe !== false &&
+      !canUseScenarioEditor(this.userMe) &&
+      this.detail !== null &&
+      (this.detail.kind === "scenario" || this.detail.kind === "map")
+    );
+  }
+
+  private syncLocalPoll(): void {
+    const want =
+      isSteamShell() &&
+      !this.localSettled &&
+      this.offerShown() &&
+      document.visibilityState !== "hidden" &&
+      desktopSteamOwnership() !== null;
+    if (!want) {
+      this.stopLocalPoll();
+    } else if (this.localPollTimer === null) {
+      this.localPollTimer = setInterval(
+        () => void this.probeLocalDlc(),
+        LOCAL_DLC_POLL_MS,
+      );
+      void this.probeLocalDlc();
+    }
+  }
+
+  private stopLocalPoll(): void {
+    if (this.localPollTimer !== null) clearInterval(this.localPollTimer);
+    this.localPollTimer = null;
+  }
+
+  // Asks the Steam app whether the DLC is owned. A rejection or a throw reads
+  // as "no" and never reaches the player.
+  private async probeLocalDlc(): Promise<void> {
+    const bridge = desktopSteamOwnership();
+    if (bridge === null || this.localProbing) return;
+    this.localProbing = true;
+    const generation = this.dlcGeneration;
+    let owned = false;
+    try {
+      owned = (await bridge.isSubscribedApp(SCENARIO_DLC_APP_ID)) === true;
+    } catch {
+      owned = false;
+    } finally {
+      this.localProbing = false;
+    }
+    if (!owned || generation !== this.dlcGeneration) return;
+    if (this.localSettled || !this.offerShown()) return;
+    // Hidden while Steam was asked: the hint is not used up, the next poll
+    // once the page is back in view asks again.
+    if (document.visibilityState === "hidden") return;
+    // A check already running may have read Steam before this flip, so it
+    // doesn't cover it: keep polling, and the next probe after it settles
+    // starts the one refresh (a check that finds Deluxe settles the flip).
+    if (this.dlcCheck === "checking") return;
+    if (Date.now() < this.dlcCooldownUntil) return;
+    // A chain of automatic checks is waiting to look again, and its next
+    // check reads Steam after this flip. But that retry may not send (the
+    // budget, the offer gone, the modal closed), so the flip isn't settled
+    // yet: it is once an automatic check really sends after it, and until
+    // then polling goes on, so a flip left unchecked is checked later, within
+    // the budget.
+    if (this.autoChainPending()) {
+      this.localFlipPending = true;
+      return;
+    }
+    // Out of budget: polling goes on (it costs the server nothing), and the
+    // flip is checked once the window has room.
+    if (!this.autoBudgetLeft()) return;
+    // The one automatic refresh for this flip, whatever it answers.
+    this.localSettled = true;
+    this.wentToStore = false;
+    this.stopLocalPoll();
+    void this.checkDlc("local");
+  }
+
+  // Back from the store (or any other tab): check the purchase if that's
+  // where the player went.
+  private onReturn = () => {
+    if (!isSteamShell()) return;
+    this.syncLocalPoll();
+    if (document.visibilityState === "hidden" || !this.isModalOpen) return;
+    if (!(this.wentToStore || this.owedLocal)) return;
+    if (this.dlcCheck === "checking") return;
+    if (Date.now() < this.dlcCooldownUntil) return;
+    if (this.userMe === false || canUseScenarioEditor(this.userMe)) return;
+    // A chain already pending covers this return, and without budget there is
+    // nothing to spend: the trip stays pending for the next return.
+    if (this.autoChainPending() || !this.autoBudgetLeft()) return;
+    const trigger = this.wentToStore ? "return" : "local";
+    this.wentToStore = false;
+    this.owedLocal = false;
+    void this.checkDlc(trigger);
+  };
+
+  private clearDlcRetryTimer(): void {
+    if (this.dlcRetryTimer !== null) clearTimeout(this.dlcRetryTimer);
+    this.dlcRetryTimer = null;
+    this.dlcRetryWaiting = null;
+    document.removeEventListener("visibilitychange", this.onRetryVisible);
+  }
+
+  // An automatic chain is in flight or waiting for its next retry.
+  private autoChainPending(): boolean {
+    return (
+      this.autoInFlight ||
+      this.dlcRetryTimer !== null ||
+      this.dlcRetryWaiting !== null
+    );
+  }
+
+  private autoBudgetLeft(): boolean {
+    const from = Date.now() - AUTO_DLC_WINDOW_MS;
+    const times = dlcCallTimes();
+    const fresh = times.filter((t) => t > from);
+    times.splice(0, times.length, ...fresh);
+    return fresh.length < AUTO_DLC_CHECKS_PER_WINDOW;
+  }
+
+  private onRetryVisible = () => {
+    if (document.visibilityState === "hidden") return;
+    const waiting = this.dlcRetryWaiting;
+    this.clearDlcRetryTimer();
+    if (waiting !== null) this.fireDlcRetry(waiting);
+  };
+
+  private fireDlcRetry(retry: DlcRetry): void {
+    // Account changed or the modal left: drop it.
+    if (retry.generation !== this.dlcGeneration) return;
+    if (!this.isConnected) return;
+    // Another card's detail is loading: the offer is only out of sight for a
+    // moment, so look again shortly (a bounded number of times) rather than
+    // lose the chain.
+    const rearms = retry.rearms ?? 0;
+    if (
+      !this.offerShown() &&
+      this.isModalOpen &&
+      this.userMe !== false &&
+      !canUseScenarioEditor(this.userMe) &&
+      this.detail?.kind === "loading" &&
+      rearms < DLC_REARM_MAX
+    ) {
+      this.dlcRetryTimer = setTimeout(() => {
+        this.dlcRetryTimer = null;
+        this.fireDlcRetry({ ...retry, rearms: rearms + 1 });
+      }, DLC_REARM_MS);
+      return;
+    }
+    // Modal closed, signed out, unlocked or the offer left: drop it.
+    if (!this.offerShown()) return;
+    // A hidden page spends nothing: wait until it is in view.
+    if (document.visibilityState === "hidden") {
+      this.dlcRetryWaiting = retry;
+      document.addEventListener("visibilitychange", this.onRetryVisible);
+      return;
+    }
+    // Never over a check in flight, nor inside a server-requested wait.
+    if (this.dlcCheck === "checking") return;
+    if (Date.now() < this.dlcCooldownUntil) return;
+    void this.checkDlc(retry.trigger, retry.attempt + 1);
+  }
+
+  // Another look after an automatic check that was answered with no unlock.
+  // `attempt` indexes the delay to wait; past the last there is no retry.
+  private scheduleDlcRetry(trigger: DlcTrigger, attempt: number): void {
+    const delay = DLC_RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) return;
+    const generation = this.dlcGeneration;
+    this.clearDlcRetryTimer();
+    this.dlcRetryTimer = setTimeout(() => {
+      this.dlcRetryTimer = null;
+      this.fireDlcRetry({ generation, trigger, attempt });
+    }, delay);
+  }
+
+  private clearDlcCooldownTimer(): void {
+    if (this.dlcCooldownTimer !== null) clearTimeout(this.dlcCooldownTimer);
+    this.dlcCooldownTimer = null;
+  }
+
+  private startDlcCooldown(waitMs: number): void {
+    this.clearDlcCooldownTimer();
+    if (waitMs <= 0) {
+      this.dlcCooldownUntil = 0;
+      this.dlcCheck = "idle";
+      return;
+    }
+    this.dlcCooldownUntil = Date.now() + waitMs;
+    this.dlcCooldownDaily = waitMs > DLC_DAILY_CAP_SECONDS * 1000;
+    this.dlcCheck = "rate_limited";
+    // A detached modal holds only the deadline: connectedCallback arms the
+    // timer again, and a timer now would keep the element alive until then.
+    if (!this.isConnected) return;
+    this.dlcCooldownTimer = setTimeout(() => {
+      this.dlcCooldownTimer = null;
+      this.dlcCooldownUntil = 0;
+      if (this.dlcCheck === "rate_limited") this.dlcCheck = "idle";
+      // A return from the store during the cooldown was held back: check it
+      // now, under the same guards as any return (one automatic check a trip).
+      this.onReturn();
+    }, waitMs);
+  }
+
+  // Another account (or none): the old one's trip to the store, cooldown and
+  // answer don't carry over.
+  private resetDlcState(): void {
+    this.dlcGeneration++;
+    this.wentToStore = false;
+    this.owedLocal = false;
+    this.localSettled = false;
+    this.localFlipPending = false;
+    this.dlcCooldownUntil = 0;
+    this.clearDlcCooldownTimer();
+    this.clearDlcRetryTimer();
+    this.autoInFlight = false;
+    this.dlcCooldownDaily = false;
+    this.dlcCheck = "idle";
+  }
+
+  // `attempt` is how many retries of an automatic check have run (0 for the
+  // check itself); the manual button never retries.
+  private async checkDlc(trigger: DlcTrigger, attempt = 0): Promise<void> {
+    if (!isSteamShell()) return;
+    if (this.dlcCheck === "checking" || this.userMe === false) return;
+    // A server-requested wait holds for every trigger, the manual one too.
+    if (Date.now() < this.dlcCooldownUntil) return;
+    const automatic = trigger !== "button";
+    if (automatic) {
+      // One chain at a time (a retry is its chain's own), within the budget.
+      if (attempt === 0 && this.autoChainPending()) return;
+      if (!this.autoBudgetLeft()) return;
+    }
+    const generation = this.dlcGeneration;
+    // Any check in hand replaces a retry that was waiting.
+    this.clearDlcRetryTimer();
+    this.dlcCheck = "checking";
+    this.autoInFlight = automatic;
+    const sentAt = Date.now();
+    const log = dlcCallTimes();
+    log.push(sentAt);
+    const handledPendingFlip = automatic && this.localFlipPending;
+    if (handledPendingFlip) {
+      this.localFlipPending = false;
+      this.localSettled = true;
+      this.stopLocalPoll();
+    }
+    const result = await refreshSteamEntitlements(
+      attempt > 0 ? (`${trigger}_retry` as SteamRefreshTrigger) : trigger,
+    );
+    if (generation !== this.dlcGeneration) return;
+    this.autoInFlight = false;
+    if (!result.ok && result.code === "not_sent") {
+      // No request went out (no usable session): nothing was spent, so it
+      // isn't counted, and the trip to the store is still owed: the next
+      // return from the page checks it. The Steam app's hint is owed the same
+      // way, and not by polling, which would ask again at once, in a loop,
+      // for as long as there's no session.
+      const at = log.lastIndexOf(sentAt);
+      if (at >= 0) log.splice(at, 1);
+      // A retry that can't be sent loses the rest of its chain, so it is owed
+      // for the whole chain, not only its first check.
+      if (trigger === "return") this.wentToStore = true;
+      // The Steam app's hint, handed to this check or its chain, is owed too.
+      if (trigger === "local" || handledPendingFlip) this.owedLocal = true;
+      this.dlcCheck = "failed";
+      return;
+    }
+    if (!result.ok) {
+      if (result.code === "rate_limited") {
+        this.startDlcCooldown(result.retryAfterSeconds * 1000);
+      } else {
+        // Any other refusal, a Steam account that isn't linked included (the
+        // Steam app's player always has one): a retryable failure.
+        this.dlcCheck = "failed";
+      }
+      return;
+    }
+    if (result.scenarioEditor) {
+      this.localSettled = true;
+      this.wentToStore = false;
+      this.owedLocal = false;
+      // /users/@me carries both the entitlement and the flares the DLC's
+      // cosmetics were just granted as: one re-read, broadcast to everyone.
+      // A failed read leaves the offer up: say so, and the button retries.
+      const seq = this.profileSeq;
+      const fresh = await broadcastFreshUserMe();
+      // The account changed while the profile was read: not this one's.
+      if (generation !== this.dlcGeneration) return;
+      // Still "checking" until here, so the button stayed off (a second click
+      // would spend another of the server's few checks).
+      this.dlcCheck = "idle";
+      // Read again: it may have changed across the awaits above.
+      const current = this.userMe as UserMeResponse | false;
+      if (fresh === false) {
+        // The read failed, and Api remembers a failed read: the next reader
+        // (the lobby's public-listing check among them) would get it too.
+        // Forget it, so it is read again.
+        invalidateUserMe();
+        this.dlcCheck = "failed";
+      } else if (typeof fresh === "object") {
+        // The helper doesn't publish when a newer read owns the broadcast
+        // (which may then fail), so the offer, and the other screens holding
+        // a profile, would stay as they were. Publish this account's verified
+        // profile ourselves, unless a profile landed since this read began (it
+        // is newer, and this one may be the older).
+        // Only while this modal is still on the page and the session it read
+        // under is still the signed-in one: a profile read across a sign-out
+        // is the helper's to refuse (this modal, detached, never heard of it).
+        if (
+          this.isConnected &&
+          seq === this.profileSeq &&
+          current !== false &&
+          fresh.player.publicId === current.player.publicId &&
+          currentPublicId() === fresh.player.publicId
+        ) {
+          document.dispatchEvent(
+            new CustomEvent("userMeResponse", {
+              detail: fresh,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+        const now = this.userMe as UserMeResponse | false;
+        if (now !== false && !canUseScenarioEditor(now)) {
+          this.dlcCheck = "not_yet";
+        }
+      }
+      return;
+    }
+    this.dlcCheck = result.answered ? "not_yet" : "unreachable";
+    // Answered, but Steam's web side may still trail the purchase by seconds:
+    // an automatic check looks again, twice at most. Not a manual click.
+    // Not when the modal was closed or detached meanwhile: an answer that
+    // lands after that must not arm a retry for a later opening.
+    if (
+      result.answered &&
+      trigger !== "button" &&
+      this.isConnected &&
+      this.isModalOpen
+    ) {
+      this.scheduleDlcRetry(trigger, attempt);
+    }
+  }
+
   private onUserMe = (e: Event) => {
+    this.profileSeq++;
     const before = this.userMe === false ? false : this.userMe.player.publicId;
     this.userMe = (e as CustomEvent<UserMeResponse | false>).detail;
     const after = this.userMe === false ? false : this.userMe.player.publicId;
+    if (before !== after && isSteamShell()) this.resetDlcState();
     // Another account (or none): the list of one's own was the old one's.
     if (before !== after && this.isModalOpen && this.tab === "mine") {
       this.closeDetail();
@@ -214,6 +700,7 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.clearDlcRetryTimer();
     this.clearSearchTimer();
     this.closeDetail();
   }
@@ -839,22 +1326,87 @@ export class ScenarioBrowserModal extends BaseModal {
     </div>`;
   }
 
+  private renderDlcCheck(): TemplateResult | null {
+    const key = {
+      idle: null,
+      checking: null,
+      not_yet: "scenario_browser.dlc_not_yet",
+      unreachable: "scenario_browser.dlc_unreachable",
+      rate_limited: this.dlcCooldownDaily
+        ? "scenario_browser.dlc_rate_limited_daily"
+        : "scenario_browser.dlc_rate_limited",
+      failed: "scenario_browser.dlc_failed",
+    }[this.dlcCheck];
+    if (key === null) return null;
+    return html`<div
+      class="basis-full text-sm text-amber-100"
+      data-dlc-status=${this.dlcCheck}
+    >
+      ${translateText(key)}
+    </div>`;
+  }
+
+  // The player went to the store: check the purchase when they come back.
+  private onGetDlc = () => {
+    if (!isSteamShell()) return;
+    this.wentToStore = true;
+    // A new store trip: the local answer may flip again.
+    this.localSettled = false;
+    this.localFlipPending = false;
+    this.syncLocalPoll();
+  };
+
+  // The manual "I've bought it" retry and the result of a check: Steam shell
+  // only.
+  private renderDlcCheckControls(): TemplateResult {
+    return html`${
+      this.userMe === false
+        ? nothing
+        : html`<button
+            type="button"
+            class="px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider bg-white/5 hover:bg-white/10 text-white/80 border border-white/10 disabled:opacity-50"
+            data-dlc-bought
+            ?disabled=${
+              this.dlcCheck === "checking" || this.dlcCheck === "rate_limited"
+            }
+            @click=${() => void this.checkDlc("button")}
+          >
+            ${translateText(
+              this.dlcCheck === "checking"
+                ? "scenario_browser.dlc_checking"
+                : "scenario_browser.dlc_bought",
+            )}
+          </button>`
+    }
+    ${this.renderDlcCheck()}`;
+  }
+
   private renderPlay(card: Card, kind: BrowserPick["kind"]): TemplateResult {
     if (!canUseScenarioEditor(this.userMe)) {
+      const shell = isSteamShell();
       return html`<div
         class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3"
         data-dlc-offer
       >
         <div class="flex-1 text-sm text-amber-100">
-          ${translateText("scenario_browser.dlc_needed")}
+          ${translateText("deluxe_early_access.open_to_owners", {
+            features: translateText(
+              "scenario_browser.feature_community_content",
+            ),
+            count: 2,
+          })}
+          ${translateText("scenario_browser.lobby_free")}
         </div>
         <a
           class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black"
           href=${SCENARIO_DLC_URL}
           target="_blank"
           rel="noopener"
+          data-get-dlc=${shell ? "" : nothing}
+          @click=${shell ? this.onGetDlc : nothing}
           >${translateText("scenario_browser.get_dlc")}</a
         >
+        ${shell ? this.renderDlcCheckControls() : nothing}
       </div>`;
     }
     const pick: BrowserPick = {
