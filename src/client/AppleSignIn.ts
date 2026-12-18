@@ -4,6 +4,11 @@ import { getAuthHeader } from "./Auth";
 import { ClientEnv } from "./ClientEnv";
 import { desktopAppleSignIn, isDesktopShell } from "./DesktopShell";
 import { showInGameAlert } from "./InGameModal";
+import {
+  loginFailReason,
+  noteLoginSucceeded,
+  trackLoginFail,
+} from "./LoginTracking";
 import { translateText } from "./Utils";
 
 // Sign in with Apple, on the website (OPE-852) and in the iOS app (OPE-838).
@@ -180,8 +185,12 @@ export async function appleLogin(): Promise<void> {
   const source = appleSource();
   if (source === null) return;
   const result = await source.signIn();
-  if (result.status === "cancelled") return;
+  if (result.status === "cancelled") {
+    trackLoginFail("cancelled");
+    return;
+  }
   if (result.status === "failed") {
+    trackLoginFail("error");
     void showInGameAlert(translateText("account_modal.apple_sign_in_failed"));
     return;
   }
@@ -193,6 +202,7 @@ export async function appleLogin(): Promise<void> {
       credentials: "include",
     });
     if (response.ok) {
+      noteLoginSucceeded(await response.json().catch(() => null));
       // A hidden email never matches an existing account, so a first sign-in
       // with one always made a new account. Say so before the page reloads
       // into it, with the way back to an account the player already has.
@@ -206,17 +216,21 @@ export async function appleLogin(): Promise<void> {
       return;
     }
     console.error("Apple sign-in failed", response.status);
-    const emailExists =
-      response.status === 409 && (await reasonOf(response)) === "email_exists";
+    const reason = loginFailReason(
+      response.status,
+      await response.json().catch(() => null),
+    );
+    trackLoginFail(reason);
     void showInGameAlert(
       translateText(
-        emailExists
+        reason === "email_exists"
           ? "account_modal.login_email_exists"
           : "account_modal.apple_sign_in_failed",
       ),
     );
   } catch (e) {
     console.warn("Apple sign-in failed", e);
+    trackLoginFail("error");
     void showInGameAlert(translateText("account_modal.apple_sign_in_failed"));
   }
 }

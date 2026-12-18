@@ -83,6 +83,7 @@ import {
   toOptionalNumber,
 } from "./utilities/GameConfigHelpers";
 
+import { openSignIn } from "./LoginTracking";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 
 /**
@@ -380,7 +381,7 @@ export class SinglePlayerModal extends BaseModal {
       class="px-3 py-2 text-xs font-bold uppercase tracking-wider transition-colors duration-200 rounded-lg bg-yellow-500/20 text-yellow-400 border border-yellow-500/30 whitespace-nowrap shrink-0 cursor-pointer hover:bg-yellow-500/30"
       @click=${() => {
         this.close();
-        window.showPage?.("page-account");
+        openSignIn("singleplayer");
       }}
     >
       ${translateText("single_modal.sign_in_for_achievements")}

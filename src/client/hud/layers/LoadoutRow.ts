@@ -24,6 +24,7 @@ import { HUD_LABEL } from "../HudModal";
 
 import type { LoadoutItem } from "../../components/card/LoadoutItems";
 import type { LookRow } from "../../components/card/SavedLooks";
+import { noteLoginTrigger } from "../../LoginTracking";
 
 export {
   type LoadoutItem,
@@ -275,7 +276,9 @@ export class LoadoutRow extends LitElement {
         confirmText: translateText("win_modal.sign_in_to_buy"),
       },
     );
-    if (go) window.location.href = "/#modal=account";
+    if (!go) return;
+    noteLoginTrigger("end_game");
+    window.location.href = "/#modal=account";
   }
 
   private renderBuy(entry: LoadoutItem, key: string): TemplateResult {

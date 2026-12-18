@@ -19,6 +19,12 @@ import {
 } from "./DesktopShell";
 import { gamePortal, type GamePortalName } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
+import {
+  loginFailReason,
+  noteEmailLoginSucceeded,
+  noteLoginSucceeded,
+  trackLoginFail,
+} from "./LoginTracking";
 import type { SteamTicketResult } from "./SteamSDK";
 import { steamSDK } from "./SteamSDK";
 import { generateCryptoRandomUUID, translateText } from "./Utils";
@@ -137,14 +143,19 @@ export async function discordLogin(): Promise<void> {
     if (result.status === "ok") {
       await discordCodeLogin(result.code, result.codeVerifier);
     } else if (result.status === "error") {
+      trackLoginFail("error");
       void showInGameAlert(
         translateText("account_modal.discord_sign_in_failed"),
       );
+    } else {
+      trackLoginFail("cancelled");
     }
     return;
   }
   const redirectUri = encodeURIComponent(window.location.href);
-  window.location.href = `${getApiBase()}/auth/login/discord?redirect_uri=${redirectUri}`;
+  // report_new_account: the callback adds new_account to the hash, which
+  // resolveLoginReturn reads and strips at page load.
+  window.location.href = `${getApiBase()}/auth/login/discord?redirect_uri=${redirectUri}&report_new_account=1`;
 }
 
 async function discordCodeLogin(
@@ -159,12 +170,14 @@ async function discordCodeLogin(
       credentials: "include",
     });
     if (response.ok) {
+      noteLoginSucceeded(await response.json().catch(() => null));
       // The response set the refresh cookie, as for Google's native sheet.
       window.location.reload();
       return;
     }
     console.error("Discord sign-in failed", response.status);
     const body = await response.json().catch(() => null);
+    trackLoginFail(loginFailReason(response.status, body));
     void showInGameAlert(
       translateText(
         response.status === 409 &&
@@ -175,6 +188,7 @@ async function discordCodeLogin(
     );
   } catch (e) {
     console.warn("Discord sign-in failed", e);
+    trackLoginFail("error");
     void showInGameAlert(translateText("account_modal.discord_sign_in_failed"));
   }
 }
@@ -188,7 +202,7 @@ export async function googleLogin(): Promise<void> {
     return;
   }
   const redirectUri = encodeURIComponent(window.location.href);
-  window.location.href = `${getApiBase()}/auth/login/google?redirect_uri=${redirectUri}`;
+  window.location.href = `${getApiBase()}/auth/login/google?redirect_uri=${redirectUri}&report_new_account=1`;
 }
 
 const GOOGLE_SIGN_IN_ERROR_KEYS: Record<
@@ -211,6 +225,7 @@ const GOOGLE_SIGN_IN_ERROR_KEYS: Record<
 async function androidGoogleIdToken(): Promise<string | null> {
   const signIn = desktopGoogleSignIn();
   if (signIn === null) {
+    trackLoginFail("error");
     void showInGameAlert(
       translateText("account_modal.google_sign_in_needs_update"),
     );
@@ -219,7 +234,10 @@ async function androidGoogleIdToken(): Promise<string | null> {
   const result = await signIn();
   if (result.status === "ok") return result.idToken;
   if (result.status === "error") {
+    trackLoginFail("error");
     void showInGameAlert(translateText(GOOGLE_SIGN_IN_ERROR_KEYS[result.code]));
+  } else {
+    trackLoginFail("cancelled");
   }
   return null;
 }
@@ -233,6 +251,7 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
       credentials: "include",
     });
     if (response.ok) {
+      noteLoginSucceeded(await response.json().catch(() => null));
       // The response set the refresh cookie, so the page now boots signed in
       // exactly as it does on return from the web redirect (and as the
       // magic-link login does after its exchange).
@@ -241,6 +260,7 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
     }
     console.error("Google sign-in failed", response.status);
     const body = await response.json().catch(() => null);
+    trackLoginFail(loginFailReason(response.status, body));
     void showInGameAlert(
       translateText(
         response.status === 409 &&
@@ -251,6 +271,7 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
     );
   } catch (e) {
     console.warn("Google sign-in failed", e);
+    trackLoginFail("error");
     void showInGameAlert(translateText("account_modal.google_sign_in_failed"));
   }
 }
@@ -276,7 +297,7 @@ function steamReturnUrl(): string {
 // guard out of here means the function does exactly one thing.
 export function steamLogin() {
   const redirectUri = encodeURIComponent(steamReturnUrl());
-  window.location.href = `${getApiBase()}/auth/login/steam?redirect_uri=${redirectUri}`;
+  window.location.href = `${getApiBase()}/auth/login/steam?redirect_uri=${redirectUri}&report_new_account=1`;
 }
 
 // The website's account-settings page, for the desktop shell to open in the
@@ -479,6 +500,7 @@ export async function tempTokenLogin(token: string): Promise<TokenLoginResult> {
     console.error("Token login succeeded but response had no email", body);
     return { status: "retry" };
   }
+  noteEmailLoginSucceeded(body);
   return { status: "success", email };
 }
 
