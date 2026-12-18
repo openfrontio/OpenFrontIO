@@ -99,15 +99,18 @@ export class PlayTracking {
     });
   }
 
-  // The game is running on this page. A player who is a spectator by then
-  // (switched in the lobby, or moved by the server) has no game to track.
-  started(spectating: boolean): void {
+  // The game starts with the player as a spectator (switched in the lobby,
+  // or moved by the server): there is no game to track.
+  spectating(): void {
+    this.safely(() => {
+      if (this.state === "lobby") this.endLobby("spectating");
+    });
+  }
+
+  // The game is running on this page.
+  started(): void {
     this.safely(() => {
       if (this.state !== "lobby") return;
-      if (spectating) {
-        this.endLobby("spectating");
-        return;
-      }
       this.exitLobby("started");
       this.state = "game";
       this.since = this.now();

@@ -1812,6 +1812,28 @@ describe("lobby and game analytics", () => {
     expect(tracked()).toEqual([]);
   });
 
+  it("ends the lobby as spectating when the start leaves the player out", () => {
+    const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+    captured.lobbyOnMessage!(lobbyInfo);
+    captured.lobbyOnMessage!({
+      type: "start",
+      myClientID: "c0000001",
+      turns: [],
+      gameStartInfo: {
+        gameID: "game1234",
+        config: { gameMap: "world", gameMapSize: "medium" },
+        players: [],
+      },
+    });
+    expect(tracked()[1]).toEqual({
+      event: "lobby_exit",
+      seconds: 0,
+      outcome: "spectating",
+    });
+    result.stop();
+    expect(tracked()).toHaveLength(2);
+  });
+
   it("tracks a game that failed to start as an error when the player leaves", async () => {
     vi.mocked(createRenderer).mockImplementationOnce(() => {
       throw new Error("renderer failed");
@@ -1825,7 +1847,7 @@ describe("lobby and game analytics", () => {
       gameStartInfo: {
         gameID: "game1234",
         config: { gameMap: "world", gameMapSize: "medium" },
-        players: [],
+        players: [{ clientID: "c0000001" }],
       },
     });
     await vi.waitFor(() =>

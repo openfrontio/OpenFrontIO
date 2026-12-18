@@ -52,8 +52,8 @@ describe("PlayTracking", () => {
     t.play.joined(config({ gameMode: GameMode.Team }), false);
     t.play.joined(config(), false);
     t.wait(42);
-    t.play.started(false);
-    t.play.started(false);
+    t.play.started();
+    t.play.started();
     t.wait(600);
     t.play.finished();
     // The end screen left open, then closed.
@@ -87,7 +87,8 @@ describe("PlayTracking", () => {
     const t = setup();
     t.play.joined(config(), false);
     t.wait(30);
-    t.play.started(true);
+    t.play.spectating();
+    t.play.started();
     t.play.finished();
     t.play.left();
     window.dispatchEvent(new Event("pagehide"));
@@ -100,7 +101,7 @@ describe("PlayTracking", () => {
   it("sends nothing for a replay", () => {
     const t = setup({ skip: true });
     t.play.joined(config(), false);
-    t.play.started(false);
+    t.play.started();
     t.play.left();
     expect(t.tracked()).toEqual([]);
   });
@@ -139,7 +140,7 @@ describe("PlayTracking", () => {
     const t = setup();
     t.play.joined(config(), false);
     t.play.failed();
-    t.play.started(false);
+    t.play.started();
     t.play.left();
     expect(t.tracked().slice(1)).toEqual([
       { event: "lobby_exit", seconds: 0, outcome: "started" },
@@ -168,7 +169,7 @@ describe("PlayTracking", () => {
   it("counts leaving a running game as quit, or disconnected once the connection is gone", () => {
     const quit = setup();
     quit.play.joined(config(), false);
-    quit.play.started(false);
+    quit.play.started();
     quit.wait(90);
     quit.play.left();
     quit.play.finished();
@@ -178,7 +179,7 @@ describe("PlayTracking", () => {
 
     const lost = setup();
     lost.play.joined(config(), false);
-    lost.play.started(false);
+    lost.play.started();
     lost.disconnect();
     lost.play.left();
     expect(lost.tracked().slice(2)).toEqual([
@@ -194,7 +195,7 @@ describe("PlayTracking", () => {
   it("counts closing the page as leaving, and flushes", () => {
     const t = setup();
     t.play.joined(config({ gameType: GameType.Singleplayer }), false);
-    t.play.started(false);
+    t.play.started();
     t.wait(12);
     window.dispatchEvent(new Event("pagehide"));
     window.dispatchEvent(new Event("pagehide"));
@@ -233,7 +234,7 @@ describe("PlayTracking", () => {
       play.joined(config(), false);
       play.refused("x");
       play.failed();
-      play.started(false);
+      play.started();
       play.finished();
       play.left();
       window.dispatchEvent(new Event("pagehide"));

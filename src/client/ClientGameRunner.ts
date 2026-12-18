@@ -410,11 +410,11 @@ export function joinLobby(
       // For multiplayer games, GameStartInfo is not known until game starts.
       lobbyConfig.gameStartInfo = message.gameStartInfo;
       // A start the lobby never sent a config for (singleplayer, a late join).
-      // The server may have seated a late arrival as a spectator.
-      play.joined(
-        message.gameStartInfo?.config,
-        isClientGameSpectator(lobbyConfig, clientID),
-      );
+      // The server may have seated a late arrival as a spectator, or moved a
+      // player there at the start.
+      const spectating = isClientGameSpectator(lobbyConfig, clientID);
+      play.joined(message.gameStartInfo?.config, spectating);
+      if (spectating) play.spectating();
       // A scenario lobby's game restores the scenario's snapshot, from the
       // bundle the lobby downloaded. A singleplayer scenario brings its own.
       // (A start without gameStartInfo fails in createClientGame.)
@@ -499,7 +499,7 @@ export function joinLobby(
           currentGameRunner = runner = r;
           r.onGameOver = () => play.finished();
           r.start();
-          play.started(isClientGameSpectator(lobbyConfig, clientID));
+          play.started();
         })
         .catch((e) => {
           if (lobbyStopped) return;
@@ -515,6 +515,7 @@ export function joinLobby(
           } catch (stopError) {
             console.error(stopError);
           }
+          play.failed();
           // A failed load (e.g. a terrain blip) retries on the next start.
           gameLoading = false;
           if (skippedStart !== null) {
@@ -523,7 +524,6 @@ export function joinLobby(
             onmessage(retry);
             return;
           }
-          play.failed();
           // The game never started, so stop the "starting" tab flash, unless
           // the lobby was already left and the flash may be a newer lobby's.
           if (!lobbyStopped) tabAttention.release();
