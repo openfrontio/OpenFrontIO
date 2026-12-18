@@ -1,0 +1,235 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "PowerhouseOfTheCell",
+  "name": "Powerhouse of the Cell",
+  "translation_key": "map.powerhouseofthecell",
+  "categories": ["arcade", "new"],
+  "author": "Bembe (uploaded by crunchybbb)",
+  "description": "Map depiction of a generalized animal cell, with organelles as nations. Can you become the one and only 'Powerhouse of the Cell'?",
+  "nations": [
+    {
+      "coordinates": [900, 790],
+      "name": "Nucleolus"
+    },
+    {
+      "coordinates": [690, 700],
+      "name": "Chromatin"
+    },
+    {
+      "coordinates": [800, 525],
+      "name": "Nuclear Pore"
+    },
+    {
+      "coordinates": [760, 880],
+      "name": "Nucleoplasm"
+    },
+    {
+      "coordinates": [1113, 574],
+      "name": "Rough ER North"
+    },
+    {
+      "coordinates": [1209, 869],
+      "name": "Rough ER East"
+    },
+    {
+      "coordinates": [1064, 942],
+      "name": "Rough ER South"
+    },
+    {
+      "coordinates": [1332, 1037],
+      "name": "Smooth Endoplasmic Reticulum"
+    },
+    {
+      "coordinates": [491, 433],
+      "name": "Golgi Apparatus"
+    },
+    {
+      "coordinates": [536, 501],
+      "name": "Golgi Vesicle"
+    },
+    {
+      "coordinates": [1440, 430],
+      "name": "Mitochondrion Alpha"
+    },
+    {
+      "coordinates": [1640, 820],
+      "name": "Mitochondrion Beta"
+    },
+    {
+      "coordinates": [1130, 1230],
+      "name": "Mitochondrion Gamma"
+    },
+    {
+      "coordinates": [560, 1120],
+      "name": "Mitochondrion Delta"
+    },
+    {
+      "coordinates": [870, 1215],
+      "name": "Mitochondrion Epsilon"
+    },
+    {
+      "coordinates": [1690, 1098],
+      "name": "Lysosome East"
+    },
+    {
+      "coordinates": [470, 918],
+      "name": "Lysosome West"
+    },
+    {
+      "coordinates": [1692, 560],
+      "name": "Peroxisome East"
+    },
+    {
+      "coordinates": [982, 210],
+      "name": "Peroxisome North"
+    },
+    {
+      "coordinates": [1330, 310],
+      "name": "Vacuole"
+    },
+    {
+      "coordinates": [1100, 330],
+      "name": "Centrosome"
+    },
+    {
+      "coordinates": [70, 1403],
+      "name": "Flagellum Tip"
+    },
+    {
+      "coordinates": [288, 1178],
+      "name": "Flagellum Base"
+    },
+    {
+      "coordinates": [1004, 88],
+      "name": "Membrane North"
+    },
+    {
+      "coordinates": [1529, 261],
+      "name": "Membrane Northeast"
+    },
+    {
+      "coordinates": [1953, 887],
+      "name": "Cell Cortex"
+    },
+    {
+      "coordinates": [1454, 1293],
+      "name": "Membrane Southeast"
+    },
+    {
+      "coordinates": [954, 1331],
+      "name": "Membrane South"
+    },
+    {
+      "coordinates": [601, 1278],
+      "name": "Membrane Southwest"
+    },
+    {
+      "coordinates": [284, 662],
+      "name": "Membrane West"
+    },
+    {
+      "coordinates": [613, 198],
+      "name": "Membrane Northwest"
+    }
+  ],
+  "custom_tribes": [
+    "Water",
+    "ATP",
+    "ADP",
+    "AMP",
+    "Glucose",
+    "Fructose",
+    "Galactose",
+    "Ribose",
+    "Deoxyribose",
+    "Pyruvate",
+    "Lactate",
+    "Citrate",
+    "Isocitrate",
+    "Succinate",
+    "Fumarate",
+    "Malate",
+    "Oxaloacetate",
+    "Acetyl-CoA",
+    "NADH",
+    "NAD+",
+    "NADPH",
+    "NADP+",
+    "FADH2",
+    "FAD",
+    "Coenzyme A",
+    "Glycine",
+    "Alanine",
+    "Valine",
+    "Leucine",
+    "Isoleucine",
+    "Methionine",
+    "Proline",
+    "Phenylalanine",
+    "Tyrosine",
+    "Tryptophan",
+    "Serine",
+    "Threonine",
+    "Cysteine",
+    "Asparagine",
+    "Glutamine",
+    "Lysine",
+    "Arginine",
+    "Histidine",
+    "Aspartate",
+    "Glutamate",
+    "Cholesterol",
+    "Palmitate",
+    "Stearate",
+    "Oleate",
+    "Linoleate",
+    "Phosphatidylcholine",
+    "Phosphatidylethanolamine",
+    "Sphingomyelin",
+    "Ceramide",
+    "Triacylglycerol",
+    "Glycerol",
+    "Inositol",
+    "Choline",
+    "Ethanolamine",
+    "Urea",
+    "Uric acid",
+    "Creatine",
+    "Creatine phosphate",
+    "Glutathione",
+    "S-Adenosylmethionine",
+    "UDP-glucose",
+    "Glycogen",
+    "Starch",
+    "Thiamine pyrophosphate",
+    "Pyridoxal phosphate",
+    "Biotin",
+    "Folic acid",
+    "Cobalamin",
+    "Ascorbic acid",
+    "Retinol",
+    "Alpha-tocopherol",
+    "Vitamin D3",
+    "Melatonin",
+    "Serotonin",
+    "Dopamine",
+    "Epinephrine",
+    "Norepinephrine",
+    "Histamine",
+    "Acetylcholine",
+    "GABA",
+    "Nitric oxide",
+    "Carbon dioxide",
+    "Oxygen",
+    "Hydrogen peroxide",
+    "Superoxide",
+    "Calcium ion",
+    "Sodium ion",
+    "Potassium ion",
+    "Chloride ion",
+    "Magnesium ion",
+    "Zinc ion",
+    "Iron"
+  ],
+  "themes": ["weird"]
+}
