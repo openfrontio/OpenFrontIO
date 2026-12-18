@@ -96,4 +96,26 @@ describe("StatsTable column tooltip dismissal", () => {
     await table.updateComplete;
     expect(document.querySelector("[data-column-tooltip]")).not.toBeNull();
   });
+
+  it("removes its document and window listeners and clears the tooltip when disconnected", async () => {
+    const table = await mountTable();
+    const header = table.querySelector<HTMLElement>(
+      '[role="columnheader"][data-column="gold"]',
+    )!;
+    header.dispatchEvent(mousePointerEvent("pointerenter"));
+    await table.updateComplete;
+    expect(document.querySelector("[data-column-tooltip]")).not.toBeNull();
+
+    const docRemove = vi.spyOn(document, "removeEventListener");
+    const winRemove = vi.spyOn(window, "removeEventListener");
+    table.remove();
+
+    expect(docRemove).toHaveBeenCalledWith("pointermove", expect.any(Function));
+    expect(winRemove).toHaveBeenCalledWith("blur", expect.any(Function));
+    await table.updateComplete;
+    expect(document.querySelector("[data-column-tooltip]")).toBeNull();
+    expect((table as unknown as { tip: unknown }).tip).toBeNull();
+    docRemove.mockRestore();
+    winRemove.mockRestore();
+  });
 });
