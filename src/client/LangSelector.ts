@@ -258,6 +258,7 @@ export class LangSelector extends LitElement {
   private applyTranslation() {
     const components = [
       "banned-modal",
+      "warning-modal",
       "single-player-modal",
       "host-lobby-modal",
       "map-picker",

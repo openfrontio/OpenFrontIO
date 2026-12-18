@@ -73,6 +73,7 @@ function makeUserMe(
     steamLicenceSince: null,
     noticesSeen: [],
     pendingMessages: [],
+    pendingWarnings: [],
     player: {
       publicId: "p1",
       adfree: false,
