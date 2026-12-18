@@ -7,6 +7,7 @@ import {
   type PurchaseResult,
   purchaseCosmeticInPlace,
   type ResolvedCosmetic,
+  trackStoppedTap,
 } from "../../Cosmetics";
 import { showInGameAlert } from "../../InGameModal";
 import { translateText } from "../../Utils";
@@ -64,14 +65,15 @@ export async function checkCardPurchase(
   method: "hard" | "soft",
   signIn: () => void = toAccount,
 ): Promise<PurchasePreflight> {
-  let result = await checkInPlacePurchase(resolved, method);
+  let result = await checkInPlacePurchase(resolved, method, CARD_TAB_PLACEMENT);
   // The balance read is another account's than the session's (a profile
   // that answered after a switch): read once more, as the session's.
   if (result.ok && readAsOther(result)) {
-    result = await checkInPlacePurchase(resolved, method);
+    result = await checkInPlacePurchase(resolved, method, CARD_TAB_PLACEMENT);
   }
   if (result.ok && readAsOther(result)) {
     confirmedAs.delete(resolved.key);
+    trackStoppedTap(resolved, method, CARD_TAB_PLACEMENT, "unreachable");
     void showInGameAlert(translateText("inventory_card.server_unreachable"));
     return { ok: false };
   }
