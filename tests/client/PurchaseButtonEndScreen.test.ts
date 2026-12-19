@@ -25,7 +25,7 @@ const { clearPendingPurchase, peekPendingPurchase } =
 void PurchaseButton;
 
 type Button = InstanceType<typeof PurchaseButton>;
-type ConfirmLike = HTMLElement & { message: string };
+type ConfirmLike = HTMLElement & { message: string; confirmDisabled: boolean };
 
 async function mountButton(props: Partial<Button>) {
   const button = document.createElement("purchase-button") as Button;
@@ -495,5 +495,39 @@ describe("end-screen shortfall box: focus", () => {
       "insufficient-currency-dialog",
     ) as unknown as { returnFocus: HTMLElement | null };
     expect(dialog.returnFocus).toBe(hardButton(b));
+  });
+
+  // A double click, or a second press aimed at the screen behind the box,
+  // must not buy the item: the confirm waits a moment after it opens.
+  it("the end-screen confirm holds its button for a moment after it opens", async () => {
+    vi.useFakeTimers();
+    try {
+      const b = await mountButton({
+        preflight: async () => ({ ok: true as const, balance: 500 }),
+        onPurchaseHard: vi.fn(async () => undefined),
+      });
+      hardButton(b).click();
+      await vi.advanceTimersByTimeAsync(0);
+      await b.updateComplete;
+      expect(confirmBox(b)!.confirmDisabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(999);
+      await b.updateComplete;
+      expect(confirmBox(b)!.confirmDisabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      await b.updateComplete;
+      expect(confirmBox(b)!.confirmDisabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the Store's confirm is never held", async () => {
+    const b = await mountButton({
+      onPurchaseHard: vi.fn(async () => undefined),
+    });
+    hardButton(b).click();
+    await new Promise((r) => setTimeout(r, 0));
+    await b.updateComplete;
+    expect(confirmBox(b)!.confirmDisabled).toBe(false);
   });
 });

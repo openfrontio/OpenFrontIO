@@ -273,6 +273,11 @@ function setItemBusy(key: string, busy: boolean) {
   window.dispatchEvent(new CustomEvent(BUSY_CHANGED_EVENT));
 }
 
+// On the end screen, a purchase's confirm button takes no click until this
+// long after its box opens. A double click, or a second press meant for the
+// screen behind the box, can't buy the item by accident.
+const END_SCREEN_CONFIRM_ARM_MS = 1000;
+
 @customElement("purchase-button")
 export class PurchaseButton extends LitElement {
   @property({ type: Object })
@@ -386,6 +391,10 @@ export class PurchaseButton extends LitElement {
     balance?: number;
   } | null = null;
   @state() private ownBusy = false;
+  // Whether the open end-screen confirm may be confirmed yet (see
+  // END_SCREEN_CONFIRM_ARM_MS). Always true in the Store.
+  @state() private confirmArmed = true;
+  private confirmArmTimer: ReturnType<typeof setTimeout> | null = null;
   /** The currency last tapped, so the shortfall box can give focus back to
    * that button. */
   private lastMethod: "hard" | "soft" = "hard";
@@ -446,6 +455,7 @@ export class PurchaseButton extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this.clearSaleEndTimer();
+    this.clearConfirmArmTimer();
   }
 
   protected updated(changed: Map<PropertyKey, unknown>) {
@@ -498,6 +508,8 @@ export class PurchaseButton extends LitElement {
     const busyKey = this.busyKey;
     const preflight = this.preflight;
     if (preflight === null) {
+      this.clearConfirmArmTimer();
+      this.confirmArmed = true;
       this.confirmingPurchase = { method, itemName, item, handler, busyKey };
       return;
     }
@@ -514,6 +526,7 @@ export class PurchaseButton extends LitElement {
             busyKey,
             balance: check.balance,
           };
+          this.armConfirm();
         } else if (check.info) {
           this.insufficient = check.info;
           this.insufficientKey = busyKey;
@@ -525,6 +538,21 @@ export class PurchaseButton extends LitElement {
       .finally(() => {
         this.ownBusy = false;
       });
+  }
+
+  /** Holds the confirm button of a just-opened end-screen confirm box. */
+  private armConfirm(): void {
+    this.clearConfirmArmTimer();
+    this.confirmArmed = false;
+    this.confirmArmTimer = setTimeout(() => {
+      this.confirmArmTimer = null;
+      this.confirmArmed = true;
+    }, END_SCREEN_CONFIRM_ARM_MS);
+  }
+
+  private clearConfirmArmTimer(): void {
+    if (this.confirmArmTimer !== null) clearTimeout(this.confirmArmTimer);
+    this.confirmArmTimer = null;
   }
 
   /** The confirm box's question, with the balance after when known. The
@@ -763,8 +791,10 @@ export class PurchaseButton extends LitElement {
               .heading=${translateText("store.confirm_purchase_title")}
               .message=${this.confirmMessage(this.confirmingPurchase)}
               variant="warning"
+              .confirmDisabled=${!this.confirmArmed}
               @confirm=${() => {
                 const pending = this.confirmingPurchase;
+                this.clearConfirmArmTimer();
                 this.confirmingPurchase = null;
                 if (pending) {
                   // The amount the box showed, from the item it captured:
@@ -776,7 +806,10 @@ export class PurchaseButton extends LitElement {
                   );
                 }
               }}
-              @cancel=${() => (this.confirmingPurchase = null)}
+              @cancel=${() => {
+                this.clearConfirmArmTimer();
+                this.confirmingPurchase = null;
+              }}
             ></confirm-dialog>`
           : nothing
       }

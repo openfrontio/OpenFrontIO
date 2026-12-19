@@ -57,6 +57,9 @@ export class ConfirmDialog extends LitElement {
   @property() confirmText = "";
   @property() cancelText = "";
   @property({ type: Boolean }) disabled = false;
+  // Holds only the confirm button (Cancel stays usable), e.g. while a paid
+  // confirm is still too new to trust a click on it.
+  @property({ type: Boolean }) confirmDisabled = false;
   @property({ type: Boolean }) showClose = false;
   @property({ type: Boolean }) wide = false;
   @property({ type: Boolean }) trapFocus = false;
@@ -176,7 +179,7 @@ export class ConfirmDialog extends LitElement {
                   <button
                     data-confirm-button
                     @click=${() => this.handleConfirm()}
-                    ?disabled=${this.disabled}
+                    ?disabled=${this.disabled || this.confirmDisabled}
                     class="flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl ${btnClass} transition-all disabled:opacity-50 disabled:pointer-events-none border-0"
                   >
                     ${this.confirmText || translateText("common.confirm")}
