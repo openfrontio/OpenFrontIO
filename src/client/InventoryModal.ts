@@ -55,6 +55,7 @@ import {
 } from "./Cosmetics";
 import { COSMETICS_CHANGED } from "./Experiments";
 import { all, on, whileConnected } from "./Lifecycle";
+import { openSignIn } from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { type PricedItem, saleEndsAt } from "./ShownPrice";
 import {
@@ -1002,7 +1003,7 @@ export class InventoryModal extends BaseModal {
               if (isLoggedIn) {
                 this.openStore();
               } else {
-                window.showPage?.("page-account");
+                openSignIn("inventory");
               }
             }}
           ></o-button>`,
@@ -1059,7 +1060,7 @@ export class InventoryModal extends BaseModal {
   private renderSignIn(): TemplateResult {
     return html`<div data-inventory-sign-in>
       ${signedOutNotice(
-        () => window.showPage?.("page-account"),
+        () => openSignIn("inventory"),
         translateText("inventory.sign_in_for_cosmetics"),
       )}
     </div>`;
@@ -1105,8 +1106,7 @@ export class InventoryModal extends BaseModal {
           this.openStore(event.detail.item ?? "card")}
         @top-up=${(event: CustomEvent<{ remember: () => void }>) =>
           this.topUp(event)}
-        @sign-in=${() =>
-          this.leaveThen(() => window.showPage?.("page-account"))}
+        @sign-in=${() => this.leaveThen(() => openSignIn("store"))}
       ></inventory-card-tab>`;
     }
     const category = (

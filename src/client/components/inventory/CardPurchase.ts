@@ -10,6 +10,7 @@ import {
   trackStoppedTap,
 } from "../../Cosmetics";
 import { showInGameAlert } from "../../InGameModal";
+import { openSignIn } from "../../LoginTracking";
 import { translateText } from "../../Utils";
 import type { CardItem, CardItemType } from "../card/CardItems";
 
@@ -50,7 +51,7 @@ const CARD_TAB_PLACEMENT: StorePlacement = {
 
 /** Signed out: the Account page, unless the caller routes it (the
  * Inventory asks about unsaved card changes first). */
-const toAccount = () => window.showPage?.("page-account");
+const toAccount = () => openSignIn("store");
 
 // The account whose balance each item's confirm box showed (by item key),
 // so the buy is only sent as that account: a sign-in in another tab can

@@ -8,6 +8,11 @@ import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
 import { all, type Cleanup, on } from "./Lifecycle";
+import type {
+  LoginFailReason,
+  LoginMethod,
+  LoginTrigger,
+} from "./LoginTracking";
 import { Platform } from "./Platform";
 import type {
   ProgressionViewSource,
@@ -88,6 +93,13 @@ export type AnalyticsEvent =
       game_id: string;
     }
   | {
+      event: "ad_slot";
+      slot: string;
+      requests: number;
+      filled: number;
+      seconds_visible: number;
+    }
+  | {
       event: "progression_view";
       source: ProgressionViewSource;
       own: boolean;
@@ -99,6 +111,26 @@ export type AnalyticsEvent =
       state: XpPanelViewState;
       xp?: number;
       levels_gained?: number;
+    }
+  | { event: "login_prompt_shown"; trigger: LoginTrigger }
+  | {
+      event: "login_start";
+      method: LoginMethod;
+      trigger: LoginTrigger;
+      attempt_id: string;
+    }
+  | {
+      event: "login_fail";
+      method: LoginMethod;
+      reason: LoginFailReason;
+      attempt_id?: string;
+    }
+  | {
+      event: "login_complete";
+      method: LoginMethod;
+      new_account?: boolean;
+      previous_public_id?: string;
+      attempt_id?: string;
     };
 
 // What a buy button press did: "sent" to the purchase, or stopped before it.
