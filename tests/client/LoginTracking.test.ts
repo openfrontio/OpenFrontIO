@@ -15,6 +15,7 @@ import {
   forgetLoginTrigger,
   loginBody,
   loginFailReason,
+  noteEmailBind,
   noteEmailLoginSucceeded,
   noteLoginSucceeded,
   noteLoginTrigger,
@@ -336,6 +337,18 @@ describe("email sign-in", () => {
       event: "login_complete",
       attempt_id: second,
     });
+  });
+
+  it("sends nothing for a link that adds an email to the account", () => {
+    const ev = fakeEvents();
+    auth.publicId = "Abc123";
+    noteEmailBind();
+    noteEmailLoginSucceeded({ jwt: "x", new_account: false });
+    resolveLoginReturn(ev)();
+    noteEmailBind();
+    trackEmailLoginFail(undefined, ev);
+    expect(ev.tracked()).toEqual([]);
+    expect(localStorage.getItem("login-attempt-email")).toBeNull();
   });
 
   it("fails a refused link", () => {

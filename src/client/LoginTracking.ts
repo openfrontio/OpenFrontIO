@@ -189,10 +189,27 @@ export function noteLoginSucceeded(body: unknown): void {
   }
 }
 
+/**
+ * Account settings sent a magic link to add an email to the signed-in
+ * account. Its link signs in too, but nobody is signing in: it takes the
+ * email attempt's place, and its success or refusal sends nothing.
+ */
+export function noteEmailBind(): void {
+  try {
+    if (!tracked()) return;
+    localStorage.setItem(
+      EMAIL_ATTEMPT_KEY,
+      JSON.stringify({ bind: true, at: Date.now() }),
+    );
+  } catch {
+    // Storage unavailable: the link counts as a sign-in.
+  }
+}
+
 /** The magic link signed in here, and the page is about to reload. */
 export function noteEmailLoginSucceeded(body: unknown): void {
   try {
-    if (!tracked()) return;
+    if (!tracked() || takeBind()) return;
     const attempt = take(localStorage, EMAIL_ATTEMPT_KEY) ?? {
       method: "email",
       at: Date.now(),
@@ -211,7 +228,7 @@ export function noteEmailLoginSucceeded(body: unknown): void {
  */
 export function trackEmailLoginFail(attemptId?: string, events?: Events): void {
   try {
-    if (!tracked()) return;
+    if (!tracked() || (attemptId === undefined && takeBind())) return;
     const stored = read(localStorage, EMAIL_ATTEMPT_KEY);
     const mine = attemptId === undefined || stored?.attempt_id === attemptId;
     if (mine) localStorage.removeItem(EMAIL_ATTEMPT_KEY);
@@ -424,6 +441,28 @@ function take(storage: Storage, key: string): Attempt | null {
   const attempt = read(storage, key);
   storage.removeItem(key);
   return attempt;
+}
+
+// Removes a recent bind marker (noteEmailBind) and says whether there was one.
+function takeBind(): boolean {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(localStorage.getItem(EMAIL_ATTEMPT_KEY) ?? "null");
+  } catch {
+    return false;
+  }
+  const marker = raw as { bind?: unknown; at?: unknown } | null;
+  if (
+    marker === null ||
+    typeof marker !== "object" ||
+    marker.bind !== true ||
+    typeof marker.at !== "number" ||
+    Date.now() - marker.at >= MAX_AGE_MS
+  ) {
+    return false;
+  }
+  localStorage.removeItem(EMAIL_ATTEMPT_KEY);
+  return true;
 }
 
 /** Tests only: forget the prompts reported on this page view. */
