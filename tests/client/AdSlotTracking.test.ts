@@ -150,6 +150,26 @@ describe("AdSlotTracker", () => {
     ).toEqual([1, 1]);
   });
 
+  it("doesn't count the first interval when it starts in a hidden tab", () => {
+    let visible = false;
+    const t = setup({ pageVisible: () => visible });
+    t.tracker.answered("pw-oop-left_rail", "left_rail", true);
+    t.shown.add("pw-oop-left_rail");
+    visible = true;
+    t.advance(1000); // started hidden: not counted
+    t.advance(1000);
+    t.tracker.flush();
+    expect(t.tracked()).toEqual([
+      {
+        event: "ad_slot",
+        slot: "left_rail",
+        requests: 1,
+        filled: 1,
+        seconds_visible: 1,
+      },
+    ]);
+  });
+
   it("caps a late tick and keeps the part of a second for the next flush", () => {
     const t = setup();
     t.tracker.answered("pw-oop-right_rail", "right_rail", true);

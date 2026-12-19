@@ -87,7 +87,7 @@ export class AdSlotTracker {
   // Units whose latest answer was an ad, by element id.
   private readonly filledUnits = new Map<string, AdSlot>();
   private lastTick: number;
-  private wasVisible = true;
+  private wasVisible: boolean;
 
   constructor(deps: AdSlotTrackerDeps) {
     this.tracker = deps.tracker;
@@ -95,6 +95,7 @@ export class AdSlotTracker {
     this.onScreen = deps.onScreen ?? unitOnScreen;
     this.pageVisible =
       deps.pageVisible ?? (() => document.visibilityState === "visible");
+    this.wasVisible = this.pageVisible();
     this.now = deps.now ?? (() => performance.now());
     this.lastTick = this.now();
     this.tracker.onHide(() => {
