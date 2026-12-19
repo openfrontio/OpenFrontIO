@@ -1,12 +1,10 @@
 import { ReactiveController, ReactiveControllerHost } from "lit";
+import { type Cleanup, on } from "./Lifecycle";
 
 export type KeyboardLayoutMap = Map<string, string>;
 
-type KeyboardApi = {
+type KeyboardApi = Partial<EventTarget> & {
   getLayoutMap(): Promise<KeyboardLayoutMap>;
-  // Some browsers expose getLayoutMap() on a Keyboard that isn't an EventTarget.
-  addEventListener?(event: string, callback: () => void): void;
-  removeEventListener?(event: string, callback: () => void): void;
 };
 
 function getKeyboardApi(): KeyboardApi | undefined {
@@ -16,7 +14,7 @@ function getKeyboardApi(): KeyboardApi | undefined {
 }
 
 let globalLayoutMap: KeyboardLayoutMap | null = null;
-let listeningKeyboard: KeyboardApi | null = null;
+let stopLayoutChange: Cleanup | null = null;
 const listeners = new Set<() => void>();
 let initialized = false;
 let refreshId = 0;
@@ -51,10 +49,13 @@ export class KeyboardLayoutController implements ReactiveController {
     if (!initialized) {
       initialized = true;
       const keyboard = getKeyboardApi();
-      if (keyboard) {
-        listeningKeyboard = keyboard;
-        keyboard.addEventListener?.("layoutchange", refreshGlobalLayoutMap);
-      }
+      // Some browsers expose getLayoutMap() on a Keyboard that isn't an
+      // EventTarget.
+      stopLayoutChange = on(
+        keyboard?.addEventListener ? (keyboard as EventTarget) : undefined,
+        "layoutchange",
+        refreshGlobalLayoutMap,
+      );
     }
     listeners.add(this.onUpdate);
     void refreshGlobalLayoutMap();
@@ -70,11 +71,8 @@ export class KeyboardLayoutController implements ReactiveController {
 }
 
 export function resetKeyboardLayoutForTests() {
-  listeningKeyboard?.removeEventListener?.(
-    "layoutchange",
-    refreshGlobalLayoutMap,
-  );
-  listeningKeyboard = null;
+  stopLayoutChange?.();
+  stopLayoutChange = null;
   initialized = false;
   globalLayoutMap = null;
   listeners.clear();

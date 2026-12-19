@@ -28,8 +28,13 @@ import type { HostLobbyModal } from "./HostLobbyModal";
 import { showInGameAlert } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
 import { whenModalLoaded } from "./LazyModals";
+import { all, on, whileConnected } from "./Lifecycle";
 import { PublicLobbySocket } from "./LobbySocket";
 import type { JoinLobbyEvent } from "./Main";
+import {
+  PLAY_SCENARIO_EVENT,
+  type PlayScenarioRequest,
+} from "./scenario/BrowserPick";
 import {
   publishedScenarioName,
   scenarioThumbnailUrl,
@@ -59,13 +64,13 @@ import {
 import { isReplayShellHost } from "./VersionedReplay";
 
 const PRIMARY_ACTION =
-  "bg-malibu-blue hover:bg-aquarius active:bg-malibu-blue/80 hover:scale-y-105 hover:scale-x-[1.01]";
+  "bg-malibu-blue hover:bg-aquarius active:bg-malibu-blue/80 text-white hover:scale-y-105 hover:scale-x-[1.01]";
 const SECONDARY_ACTION =
-  "bg-surface hover:brightness-[1.08] active:brightness-[0.95] hover:scale-105 hover:shadow-[var(--shadow-action-card-hover)]";
+  "bg-surface hover:brightness-[1.08] active:brightness-[0.95] text-white hover:scale-105 hover:shadow-[var(--shadow-action-card-hover)]";
 const DISABLED = "opacity-50 cursor-not-allowed pointer-events-none";
 /** Tutorial card: the panel's gold, dark text for contrast. */
 const TUTORIAL_ACTION =
-  "bg-cyber-yellow hover:bg-yellow-300 active:bg-cyber-yellow/80 !text-gray-900 hover:scale-y-105 hover:scale-x-[1.01]";
+  "bg-cyber-yellow hover:bg-yellow-300 active:bg-cyber-yellow/80 text-gray-900 hover:scale-y-105 hover:scale-x-[1.01]";
 
 /** The Tutorial card shows beside Solo until the player has played this many games. */
 const TUTORIAL_CARD_MAX_GAMES = 5;
@@ -395,18 +400,26 @@ export class GameModeSelector extends LitElement {
     return usernameInput ? usernameInput.canPlay() : true;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "username-validity-change", this.handleValidityChange),
+        on(document, "desktop-update-state", this.onDesktopUpdateState),
+        on(document, "userMeResponse", this.onUserMe),
+        on(document, PLAY_SCENARIO_EVENT, this.onPlayScenario),
+        on(document, "desktop-session-state", this.onDesktopSessionState),
+        on(document, "backend-reachability", this.onBackendReachability),
+        on(document, "join-lobby", this.onJoinLobby),
+        on(document, "leave-lobby", this.onLeaveLobby),
+        on(document, "menu-restored", this.onLeaveLobby),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.defaultLobbyTime = ClientEnv.gameCreationRate() / 1000;
-    window.addEventListener(
-      "username-validity-change",
-      this.handleValidityChange,
-    );
-    document.addEventListener(
-      "desktop-update-state",
-      this.onDesktopUpdateState,
-    );
-    document.addEventListener("userMeResponse", this.onUserMe);
     // play-page renders this after Main may already have broadcast.
     const last = lastUserMeResponse();
     if (last !== null) this.applyUserMe(last.response);
@@ -420,22 +433,11 @@ export class GameModeSelector extends LitElement {
     // After the session seed above: a shell that already knows it has no
     // session must not open a feed it will close on the next tick.
     this.start();
-    document.addEventListener(
-      "desktop-session-state",
-      this.onDesktopSessionState,
-    );
     // Seeded unconditionally, unlike the two above: the backend is just as
     // unreachable on the web, and the heartbeat's first attempts often settle
     // before this element exists (it is started in Main's initialize, we are
     // rendered by <play-page> later), so the event alone would miss them.
     this.backendOutage = backendUnreachableConfirmed();
-    document.addEventListener(
-      "backend-reachability",
-      this.onBackendReachability,
-    );
-    document.addEventListener("join-lobby", this.onJoinLobby);
-    document.addEventListener("leave-lobby", this.onLeaveLobby);
-    document.addEventListener("menu-restored", this.onLeaveLobby);
     // Pick up the current value in case username-input validated before us.
     const usernameInput = document.querySelector(
       "username-input",
@@ -451,26 +453,6 @@ export class GameModeSelector extends LitElement {
     this.joiningLobbyId = null;
     window.clearTimeout(this.retryCooldownTimer);
     this.retryCoolingDown = false;
-    window.removeEventListener(
-      "username-validity-change",
-      this.handleValidityChange,
-    );
-    document.removeEventListener(
-      "desktop-update-state",
-      this.onDesktopUpdateState,
-    );
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener(
-      "desktop-session-state",
-      this.onDesktopSessionState,
-    );
-    document.removeEventListener(
-      "backend-reachability",
-      this.onBackendReachability,
-    );
-    document.removeEventListener("join-lobby", this.onJoinLobby);
-    document.removeEventListener("leave-lobby", this.onLeaveLobby);
-    document.removeEventListener("menu-restored", this.onLeaveLobby);
     super.disconnectedCallback();
   }
 
@@ -709,6 +691,7 @@ export class GameModeSelector extends LitElement {
         >
           <div class="flex-[2]">
             ${this.renderSmallActionCard(
+              "solo",
               translateText("main.solo"),
               this.openSinglePlayerModal,
               PRIMARY_ACTION,
@@ -718,6 +701,7 @@ export class GameModeSelector extends LitElement {
             getGamesPlayed() < TUTORIAL_CARD_MAX_GAMES
               ? html`<div class="flex-1">
                   ${this.renderSmallActionCard(
+                    "tutorial",
                     translateText("main.tutorial"),
                     this.startTutorial,
                     TUTORIAL_ACTION,
@@ -730,6 +714,7 @@ export class GameModeSelector extends LitElement {
           class="grid grid-cols-3 gap-4 sm:compact:gap-3 h-14 sm:col-span-2 sm:row-start-3"
         >
           ${this.renderSmallActionCard(
+            "create-lobby",
             translateText("main.create"),
             this.openHostLobby,
             SECONDARY_ACTION,
@@ -737,6 +722,7 @@ export class GameModeSelector extends LitElement {
             true,
           )}
           ${this.renderSmallActionCard(
+            "ranked",
             translateText("mode_selector.ranked_title"),
             this.openRankedMenu,
             SECONDARY_ACTION,
@@ -757,6 +743,7 @@ export class GameModeSelector extends LitElement {
               : nothing,
           )}
           ${this.renderSmallActionCard(
+            "join-lobby",
             translateText("main.join"),
             this.openJoinLobby,
             SECONDARY_ACTION,
@@ -886,16 +873,18 @@ export class GameModeSelector extends LitElement {
     window.showPage?.("page-detailed-view");
   };
 
-  private openSinglePlayerModal = () => {
+  private openSinglePlayerModal = () => this.openSinglePlayer();
+
+  private openSinglePlayer(args?: Record<string, unknown>) {
     if (this.inLobby) return;
     if (!this.validateUsername()) return;
     whenModalLoaded("single-player-modal", () => {
       if (this.inLobby) return;
       (
         document.querySelector("single-player-modal") as SinglePlayerModal
-      )?.open();
+      )?.open(args);
     });
-  };
+  }
 
   // Handled in Main, which also serves the help page's tutorial button.
   private startTutorial = () => {
@@ -904,14 +893,35 @@ export class GameModeSelector extends LitElement {
     document.dispatchEvent(new CustomEvent("start-tutorial"));
   };
 
-  private openHostLobby = () => {
+  private openHostLobby = () => this.openHost();
+
+  private openHost(args?: Record<string, unknown>) {
     if (this.inLobby) return;
     if (this.blockedFromApiAction()) return;
     if (!this.validateUsername()) return;
     whenModalLoaded("host-lobby-modal", () => {
       if (this.inLobby) return;
-      (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open();
+      (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open(
+        args,
+      );
     });
+  }
+
+  // The scenario browser's Play solo and Host: the same doors as the
+  // buttons here, with the pick already made.
+  private onPlayScenario = (e: Event) => {
+    const { mode, pick } = (e as CustomEvent<PlayScenarioRequest>).detail;
+    // The browser's buttons aren't disabled for a bad name, and the error
+    // shows under the name on the homepage: go there.
+    if (!this.validateUsername()) {
+      window.showPage?.("page-play");
+      return;
+    }
+    if (mode === "solo") {
+      this.openSinglePlayer({ pick });
+    } else {
+      this.openHost({ pick });
+    }
   };
 
   private openJoinLobby = () => {
@@ -990,6 +1000,7 @@ export class GameModeSelector extends LitElement {
   }
 
   private renderSmallActionCard(
+    action: "solo" | "tutorial" | "create-lobby" | "ranked" | "join-lobby",
     title: string,
     onClick: () => void,
     bgClass: string = SECONDARY_ACTION,
@@ -1010,10 +1021,11 @@ export class GameModeSelector extends LitElement {
     const disabled = !this.inputValid || this.inLobby;
     return html`
       <button
+        data-action=${action}
         @click=${onClick}
         ?disabled=${disabled}
         aria-disabled=${blocked || this.inLobby}
-        class="relative flex items-center justify-center w-full h-full rounded-lg ${bgClass} transition-all duration-200 text-sm lg:text-base font-medium text-white uppercase tracking-wider text-center ${
+        class="relative flex items-center justify-center w-full h-full rounded-lg ${bgClass} transition-all duration-200 text-sm lg:text-base font-medium uppercase tracking-wider text-center ${
           disabled ? DISABLED : blocked ? "opacity-50 cursor-not-allowed" : ""
         }"
       >
@@ -1021,6 +1033,7 @@ export class GameModeSelector extends LitElement {
         ${
           badge
             ? html`<span
+                data-lobby-badge
                 class="absolute -top-2 -right-2 min-w-[1.375rem] h-[1.375rem] px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold tracking-normal"
                 >${badge}</span
               >`
@@ -1101,6 +1114,16 @@ export class GameModeSelector extends LitElement {
         thumbnailUrl: scenarioThumbnailUrl(
           lobby.scenario.id,
           lobby.scenario.version,
+        ),
+      },
+      customMap: lobby.gameConfig?.customMap && {
+        name:
+          publishedScenarioName(lobby.gameConfig.customMap.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("custom_maps.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.gameConfig.customMap.id,
+          lobby.gameConfig.customMap.version,
         ),
       },
     });

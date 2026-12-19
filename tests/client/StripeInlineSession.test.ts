@@ -10,6 +10,12 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
   translateText: vi.fn((key: string) => key),
 }));
 
+const tracked = vi.hoisted(() => [] as unknown[]);
+vi.mock("../../src/client/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Analytics")>()),
+  analytics: () => ({ track: (e: unknown) => tracked.push(e) }),
+}));
+
 import { createInlinePaymentIntent } from "../../src/client/Payments";
 import { InlineCheckoutSession } from "../../src/client/StripeInline";
 
@@ -61,6 +67,7 @@ function mintSecret(secret: string) {
 
 beforeEach(() => {
   mintMock.mockReset();
+  tracked.length = 0;
 });
 
 describe("InlineCheckoutSession secret caching", () => {
@@ -230,5 +237,127 @@ describe("InlineCheckoutSession secret caching", () => {
       // confirmPayment never ran; the wallet caller must release the sheet.
       stage: "checkout",
     });
+  });
+
+  it("carries refreshAccount through a minting error", async () => {
+    const { session } = makeSession();
+    mintMock.mockResolvedValueOnce({
+      kind: "error",
+      error: {
+        outcome: "error",
+        message: "store.starter_pack_used",
+        refetchCatalog: false,
+        refreshAccount: true,
+      },
+    });
+    expect(await session.confirm()).toEqual({
+      kind: "error",
+      message: "store.starter_pack_used",
+      refetchCatalog: false,
+      refreshAccount: true,
+      stage: "checkout",
+    });
+  });
+});
+
+describe("InlineCheckoutSession checkout analytics", () => {
+  const start = {
+    event: "checkout_start",
+    item: "pack:starter_pack",
+    price: 499,
+    currency: "cash",
+    provider: "stripe",
+  };
+  // Each Pay press that passes validation is a buy button press, sent once
+  // the intent is known to be this one's (after checkout_start).
+  const click = {
+    event: "buy_click",
+    item: "pack:starter_pack",
+    price: 499,
+    currency: "cash",
+    result: "sent",
+  };
+
+  it("starts when the details pass validation, ends with the result", async () => {
+    const { session, stripe, elements } = makeSession();
+    elements.submit.mockResolvedValueOnce({
+      error: { message: "Incomplete card number." },
+    } as never);
+    await session.confirm();
+    expect(tracked).toEqual([]);
+
+    stripe.confirmPayment.mockResolvedValueOnce({
+      error: { message: "Your card was declined." },
+    });
+    mintSecret("pi_1_secret_1");
+    await session.confirm();
+    await session.confirm();
+    expect(tracked).toEqual([
+      start,
+      click,
+      { event: "checkout_end", outcome: "failed" },
+      start,
+      click,
+      { event: "checkout_end", outcome: "paid" },
+    ]);
+  });
+
+  it("ends a processing payment with no outcome", async () => {
+    const { session, stripe } = makeSession();
+    stripe.confirmPayment.mockResolvedValueOnce({
+      paymentIntent: { status: "processing" },
+    });
+    mintSecret("pi_1_secret_1");
+    await session.confirm();
+    expect(tracked).toEqual([start, click, { event: "checkout_end" }]);
+  });
+
+  it("leaves a redirect handoff to its landing", async () => {
+    const { session } = makeSession();
+    // Same-document, so jsdom can follow it.
+    mintMock.mockResolvedValueOnce({ kind: "redirect", redirectUrl: "#rail" });
+    expect(await session.confirm()).toEqual({ kind: "redirecting" });
+    window.location.hash = "";
+    expect(tracked).toEqual([start, click]);
+  });
+
+  it("a mint refusal is still a press", async () => {
+    const { session } = makeSession();
+    mintMock.mockResolvedValueOnce({
+      kind: "error",
+      error: { message: "nope", refetchCatalog: false, refreshAccount: false },
+    });
+    await session.confirm();
+    expect(tracked).toEqual([
+      start,
+      click,
+      { event: "checkout_end", outcome: "failed" },
+    ]);
+  });
+
+  it("an amount-guard handover leaves the press to the redirect flow", async () => {
+    // The fallback's startPurchase sends this press's buy_click, so the
+    // session must not send one too.
+    const { session, stripe } = makeSession();
+    mintSecret("pi_1_secret_1");
+    stripe.retrievePaymentIntent.mockResolvedValueOnce({
+      paymentIntent: { amount: 750 },
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await session.confirm();
+    errorSpy.mockRestore();
+    expect(tracked).toEqual([
+      start,
+      { event: "checkout_end", outcome: "failed" },
+    ]);
+
+    // The next press is its own.
+    mintSecret("pi_2_secret_2");
+    await session.confirm();
+    expect(tracked.slice(2)).toEqual([
+      start,
+      click,
+      { event: "checkout_end", outcome: "paid" },
+    ]);
   });
 });

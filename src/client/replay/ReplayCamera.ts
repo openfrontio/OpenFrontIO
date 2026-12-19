@@ -21,6 +21,7 @@ export class ReplayCamera {
   constructor(
     private readonly mapWidth: number,
     private readonly mapHeight: number,
+    private readonly minZoom: number = MIN_ZOOM,
   ) {
     this.x = mapWidth / 2;
     this.y = mapHeight / 2;
@@ -31,7 +32,7 @@ export class ReplayCamera {
     this.target = null;
     this.x = this.mapWidth / 2;
     this.y = this.mapHeight / 2;
-    this.zoom = clamp(
+    this.zoom = this.clamp(
       Math.min(viewWidth / this.mapWidth, viewHeight / this.mapHeight) * 0.9,
     );
   }
@@ -92,9 +93,13 @@ export class ReplayCamera {
     const oy = sy - viewHeight / 2;
     const wx = this.x + ox / this.zoom;
     const wy = this.y + oy / this.zoom;
-    this.zoom = clamp(this.zoom * factor);
+    this.zoom = this.clamp(this.zoom * factor);
     this.x = wx - ox / this.zoom;
     this.y = wy - oy / this.zoom;
+  }
+
+  private clamp(zoom: number): number {
+    return Math.max(this.minZoom, Math.min(MAX_ZOOM, zoom));
   }
 }
 
@@ -148,8 +153,4 @@ function midpoint(
   b: { x: number; y: number },
 ): { x: number; y: number } {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-}
-
-function clamp(zoom: number): number {
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
 }

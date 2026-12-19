@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import "../../../src/client/components/baseComponents/Modal";
 import type { OModal } from "../../../src/client/components/baseComponents/Modal";
 import { BaseModal } from "../../../src/client/components/BaseModal";
+import { UserSettings } from "../../../src/client/UserSettings";
+import { applyReducedMotion } from "../../../src/client/utilities/ReducedMotion";
 
 const tabs = ["stats", "games", "clans", "progression"].map((key) => ({
   key,
@@ -114,6 +116,25 @@ describe("o-modal tab row", () => {
     modal.activeTab = "progression";
     await modal.updateComplete;
     expect(row.scrollLeft).toBe(0);
+  });
+
+  it("exposes Shadow DOM parts on tabs and the active indicator for cross-browser theming", async () => {
+    const modal = await render("stats");
+    const row = tabRow(modal);
+    const tabEls = [...row.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(tabEls[0].getAttribute("part")).toBe("tab tab-active");
+    expect(tabEls[0].querySelector('[part="tab-indicator"]')).not.toBeNull();
+    for (const inactive of tabEls.slice(1)) {
+      expect(inactive.getAttribute("part")).toBe("tab");
+      expect(inactive.querySelector('[part="tab-indicator"]')).toBeNull();
+    }
+
+    modal.activeTab = "clans";
+    await modal.updateComplete;
+    expect(tabEls[0].getAttribute("part")).toBe("tab");
+    expect(tabEls[0].querySelector('[part="tab-indicator"]')).toBeNull();
+    expect(tabEls[2].getAttribute("part")).toBe("tab tab-active");
+    expect(tabEls[2].querySelector('[part="tab-indicator"]')).not.toBeNull();
   });
 });
 
@@ -291,5 +312,71 @@ describe("o-modal backdrop click", () => {
     await modal.updateComplete;
 
     expect(modal.isModalOpen).toBe(false);
+  });
+});
+
+describe("o-modal under Reduce motion", () => {
+  const settings = new UserSettings();
+
+  function setReduceMotion(value: boolean | null) {
+    settings.setReduceMotion(value);
+    applyReducedMotion(settings);
+  }
+
+  afterEach(() => {
+    setReduceMotion(null);
+    document.documentElement.classList.remove("reduce-motion");
+  });
+
+  const marked = (modal: OModal) =>
+    modal
+      .shadowRoot!.querySelector("aside")!
+      .classList.contains("reduce-motion");
+
+  it("marks its shadow root, which <html>'s mark doesn't reach, and follows a change", async () => {
+    setReduceMotion(true);
+    const modal = await render("stats");
+    expect(marked(modal)).toBe(true);
+    setReduceMotion(false);
+    await modal.updateComplete;
+    expect(marked(modal)).toBe(false);
+    setReduceMotion(true);
+    await modal.updateComplete;
+    expect(marked(modal)).toBe(true);
+  });
+
+  it("picks the setting up again when it is put back in the page", async () => {
+    const modal = await render("stats");
+    modal.remove();
+    setReduceMotion(true);
+    document.body.appendChild(modal);
+    await modal.updateComplete;
+    expect(marked(modal)).toBe(true);
+  });
+
+  it("scrolls to the top at once", async () => {
+    const modal = await render("stats");
+    modal.showScrollToTop = true;
+    const scrollEl = modal.shadowRoot!.querySelector<HTMLElement>(
+      "[data-modal-scroll]",
+    )!;
+    Object.defineProperty(scrollEl, "scrollTop", { value: 300 });
+    const behaviors: (ScrollBehavior | undefined)[] = [];
+    scrollEl.scrollTo = ((options: ScrollToOptions) => {
+      behaviors.push(options.behavior);
+    }) as typeof scrollEl.scrollTo;
+    const clickScrollToTop = async () => {
+      scrollEl.dispatchEvent(new Event("scrollend"));
+      await modal.updateComplete;
+      modal
+        .shadowRoot!.querySelector<HTMLButtonElement>("button[aria-label]")!
+        .click();
+    };
+
+    await clickScrollToTop();
+    expect(behaviors).toEqual(["smooth"]);
+    setReduceMotion(true);
+    await clickScrollToTop();
+    expect(behaviors).toEqual(["smooth", "auto"]);
   });
 });

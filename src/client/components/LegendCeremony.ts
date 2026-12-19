@@ -7,6 +7,7 @@ import {
   TemplateResult,
 } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { type Cleanup, on } from "../Lifecycle";
 import { momentShareText, momentShareUrl } from "../MomentShare";
 import { MAX_PRESTIGE } from "../Progression";
 import { translateText } from "../Utils";
@@ -126,6 +127,7 @@ export class LegendCeremony extends LitElement {
   private small = false;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private portal: HTMLDivElement | null = null;
+  private stopKeys: Cleanup | null = null;
 
   createRenderRoot() {
     return this;
@@ -150,7 +152,7 @@ export class LegendCeremony extends LitElement {
     if (this.moment !== null) return;
     this.portal = document.createElement("div");
     document.body.appendChild(this.portal);
-    window.addEventListener("keydown", this.onKeyDown, true);
+    this.stopKeys = on(window, "keydown", this.onKeyDown, true);
     this.small = window.innerWidth < 640;
     this.moment = moment;
     this.landed = false;
@@ -210,7 +212,8 @@ export class LegendCeremony extends LitElement {
 
   private teardown(): void {
     this.clearTimers();
-    window.removeEventListener("keydown", this.onKeyDown, true);
+    this.stopKeys?.();
+    this.stopKeys = null;
     this.moment = null;
     if (this.portal) {
       litRender(nothing, this.portal);
@@ -1057,19 +1060,17 @@ const LEGEND_STYLES = html`<style>
       letter-spacing: 0.03em;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .lc-root,
-    .lc-root * {
-      animation: none !important;
-    }
-    .lc-root {
-      animation: ceremony-fade-in 400ms ease-out both !important;
-    }
-    .lc-backdrop {
-      filter: brightness(0.32) saturate(0.8);
-    }
-    .lc-hx-idle .hx {
-      opacity: 0.2;
-    }
+  :where(:root.reduce-motion) .lc-root,
+  :where(:root.reduce-motion) .lc-root * {
+    animation: none !important;
+  }
+  :where(:root.reduce-motion) .lc-root {
+    animation: ceremony-fade-in 400ms ease-out both !important;
+  }
+  :where(:root.reduce-motion) .lc-backdrop {
+    filter: brightness(0.32) saturate(0.8);
+  }
+  :where(:root.reduce-motion) .lc-hx-idle .hx {
+    opacity: 0.2;
   }
 </style>`;

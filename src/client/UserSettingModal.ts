@@ -9,6 +9,7 @@ import {
 // This type is erased at runtime; retain the import to register the setting.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingKeybind";
+import "./components/CrowdControlSettings";
 import { SettingKeybind } from "./components/baseComponents/setting/SettingKeybind";
 import "./components/baseComponents/setting/SettingNumber";
 // This type is erased at runtime; retain the import to register the setting.
@@ -23,8 +24,12 @@ import "./components/GraphicsPresetTools";
 import "./components/GraphicsSettingsModal";
 import type { GraphicsSettingsModal } from "./components/GraphicsSettingsModal";
 import { hudOpacitySetting } from "./components/ui/HudOpacitySetting";
-import { hudScaleSetting } from "./components/ui/HudScaleSetting";
+import {
+  hudScaleSetting,
+  notificationScaleSetting,
+} from "./components/ui/HudScaleSetting";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { reduceMotionSetting } from "./components/ui/ReduceMotionSetting";
 import {
   desktopDisplay,
   DISPLAY_SETTLE_TIMEOUT_MS,
@@ -38,6 +43,7 @@ import {
 } from "./DesktopDisplay";
 import { isDesktopShell } from "./DesktopShell";
 import { KeyboardLayoutController } from "./KeyboardLayout";
+import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
 import type { AudioControls } from "./sound/CuePlayer";
@@ -166,6 +172,7 @@ export class UserSettingModal extends BaseModal {
   // The bridge's own unsubscribe. Called on close, on leaving the tab, and
   // before every subscribe — so repeated opens cannot stack listeners.
   private displayUnsubscribe: (() => void) | null = null;
+  private stopEasterEggKey: Cleanup | null = null;
 
   // Bumped on every write and on every leave. A bridge response carrying a
   // stale id is dropped, so a slow first patch cannot overwrite what a later
@@ -179,6 +186,30 @@ export class UserSettingModal extends BaseModal {
     this.requestUpdate();
   };
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
+          this.onGraphicsChanged,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
+          this.onGraphicsChanged,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
+          this.onPerformanceOverlayChanged,
+        ),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     // Only the inline page instance owns the #modal=settings URL state. The
@@ -188,42 +219,11 @@ export class UserSettingModal extends BaseModal {
       this.routerName = undefined;
     }
     this.loadKeybindsFromStorage();
-    window.addEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
-      this.onPerformanceOverlayChanged,
-    );
   }
 
   disconnectedCallback() {
-    window.removeEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
-      this.onPerformanceOverlayChanged,
-    );
-    window.removeEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = null;
     // An element torn down without close() being called (the in-game instance
     // when the match ends) would otherwise leave the bridge holding a
     // callback into a dead component.
@@ -422,7 +422,7 @@ export class UserSettingModal extends BaseModal {
     this.showEasterEggSettings = true;
     const popup = document.createElement("div");
     popup.className =
-      "fixed top-10 left-1/2 p-4 px-6 bg-black/80 text-white text-xl rounded-xl animate-fadePop z-[9999]";
+      "fixed top-10 left-1/2 p-4 px-6 bg-black/80 text-white text-xl rounded-xl z-[9999]";
     popup.textContent = "🎉 You found a secret setting!";
     document.body.appendChild(popup);
 
@@ -603,12 +603,24 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private syncSeasonalThemeClasses() {
+    const halloweenActive =
+      isHalloweenSeason() && this.userSettings.halloweenTheme();
+    document.body.classList.toggle("halloween-theme", halloweenActive);
+    document.body.classList.toggle(
+      "christmas-theme",
+      !halloweenActive && this.userSettings.christmasTheme(),
+    );
+  }
+
   private toggleHalloweenTheme() {
     this.userSettings.toggleHalloweenTheme();
-    document.body.classList.toggle(
-      "halloween-theme",
-      isHalloweenSeason() && this.userSettings.halloweenTheme(),
-    );
+    this.syncSeasonalThemeClasses();
+  }
+
+  private toggleChristmasTheme() {
+    this.userSettings.toggleChristmasTheme();
+    this.syncSeasonalThemeClasses();
   }
 
   private togglePerformanceOverlay() {
@@ -858,6 +870,10 @@ export class UserSettingModal extends BaseModal {
                 label: translateText("user_setting.tab_keybinds"),
               },
             ]),
+        {
+          key: "crowd_control",
+          label: translateText("user_setting.tab_crowd_control"),
+        },
       ],
     };
   }
@@ -933,6 +949,9 @@ export class UserSettingModal extends BaseModal {
       case "display":
         body = this.renderDisplaySettings();
         break;
+      case "crowd_control":
+        body = html`<crowd-control-settings></crowd-control-settings>`;
+        break;
       default:
         body = this.renderGameplaySettings();
     }
@@ -965,7 +984,8 @@ export class UserSettingModal extends BaseModal {
       },
     );
     this.leaveDisplayTab();
-    window.removeEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = null;
     // Fire once: a caller that reopens us on return would otherwise inherit
     // the previous caller's callback.
     const onReturn = this.onReturn;
@@ -1947,8 +1967,10 @@ export class UserSettingModal extends BaseModal {
    */
   private renderGraphicsSettings() {
     return html`
+      ${reduceMotionSetting(this.userSettings)}
       ${hudOpacitySetting(this.userSettings)}
       ${hudScaleSetting(this.userSettings)}
+      ${notificationScaleSetting(this.userSettings)}
       <!-- 🎨 Graphics preset -->
       <div
         class="flex flex-col w-full p-4 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-all gap-3"
@@ -2229,6 +2251,14 @@ export class UserSettingModal extends BaseModal {
           : null
       }
 
+      <setting-toggle
+        label="${translateText("user_setting.christmas_theme_label")}"
+        description="${translateText("user_setting.christmas_theme_desc")}"
+        id="christmas-theme-toggle"
+        .checked=${this.userSettings.christmasTheme()}
+        @change=${this.toggleChristmasTheme}
+      ></setting-toggle>
+
       <!-- Help messages (moved here from the in-game menu) -->
       <setting-toggle
         label="${translateText("user_setting.help_messages_label")}"
@@ -2340,7 +2370,8 @@ export class UserSettingModal extends BaseModal {
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
-    window.addEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = on(window, "keydown", this.handleEasterEggKey);
     // Keybinds are editable from either instance and were only read in
     // connectedCallback, so re-read them or the other one renders stale.
     this.loadKeybindsFromStorage();

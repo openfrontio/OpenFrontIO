@@ -11,6 +11,7 @@ import { verifiedBadge } from "./components/ui/VerifiedBadge";
 import { fetchCosmetics } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
+import { all, on, whileConnected } from "./Lifecycle";
 import {
   accountNameHeld,
   accountVerifiedName,
@@ -69,6 +70,17 @@ const verifiedDefaultAllowedKey: string = "verifiedNameDefaultAllowed";
 // Defined in PlayerName so boot sequencing can read the same key — it has to
 // ask whether a notice is owed before this component writes it.
 const lapseNoticeKey: string = LAPSE_NOTICE_KEY;
+// The at-risk reminder the player closed, as its claimGraceCloseMarker. The
+// at-risk phase has no end date of its own — it lasts until someone takes the
+// name, which can be months — so a close that only held for the session put
+// the banner back over the homepage on every launch, indefinitely.
+const claimGraceDismissedKey: string = "verifiedClaimGraceDismissed";
+// Each lapse has its own usernameClaimExpiresAt, so a close saved for one lapse
+// never hides the next, even when this browser never saw the resubscribe in
+// between — and no account has to clear another account's saved close.
+function claimGraceCloseMarker(grace: ClaimGrace): string {
+  return `${lapseNoticeMarker(grace)}@${grace.expiresAt.getTime()}`;
+}
 // setTimeout stores its delay in a 32-bit signed int. Anything larger does not
 // saturate — Node warns and fires after 1ms.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -166,9 +178,15 @@ export class UsernameInput extends LitElement {
   // grace value itself only changes on account events, which a sitting client
   // never receives.
   private claimGraceTimer: ReturnType<typeof setTimeout> | null = null;
-  // The reminder the player closed, as its lapseNoticeMarker. Session-only and
-  // keyed on the phase, so it returns next launch or when the name goes at risk.
-  @state() private claimGraceDismissed: string | null = null;
+  // The reminder the player closed, as its claimGraceCloseMarker: keyed on the
+  // phase so closing "reserved until" never silences "can be taken now", and
+  // on the lapse's expiry so a later lapse of the same name shows again.
+  // Closing the 30-day countdown lasts the session, so it returns next launch;
+  // closing the at-risk reminder is remembered (claimGraceDismissedKey),
+  // because that phase never ends on its own.
+  @state() private claimGraceDismissed: string | null = localStorage.getItem(
+    claimGraceDismissedKey,
+  );
 
   // Clans aren't supported on portals — hide the tag input and never submit one.
   private readonly onGamePortal = gamePortal.isOnGamePortal();
@@ -232,6 +250,26 @@ export class UsernameInput extends LitElement {
       this.userMe = (event as CustomEvent).detail as UserMeResponse | false;
       this.applyVerifiedPreference();
     });
+    whileConnected(this, () =>
+      all(
+        ...CLAN_MEMBERSHIP_EVENTS.map((type) =>
+          on(document, type, this.handleClanMembershipChange),
+        ),
+        on(document, "pointerdown", this.handleDocumentPointerDown, {
+          capture: true,
+        }),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
+          this.handleAnonymizeSettingChange,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
+          this.handleRandomNameStyleChange,
+        ),
+      ),
+    );
   }
 
   // The clans this player belongs to, for the tag picker. Empty when signed
@@ -722,20 +760,6 @@ export class UsernameInput extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("pointerdown", this.handleDocumentPointerDown, {
-      capture: true,
-    });
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
-      this.handleAnonymizeSettingChange,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
-      this.handleRandomNameStyleChange,
-    );
-    for (const type of CLAN_MEMBERSHIP_EVENTS) {
-      document.addEventListener(type, this.handleClanMembershipChange);
-    }
     this.anonymizeActive = new UserSettings().anonymizeToggle();
     if (this.anonymizeActive) {
       this.rollAnonymizedName();
@@ -843,24 +867,6 @@ export class UsernameInput extends LitElement {
   }
 
   disconnectedCallback() {
-    document.removeEventListener(
-      "pointerdown",
-      this.handleDocumentPointerDown,
-      {
-        capture: true,
-      },
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
-      this.handleAnonymizeSettingChange,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
-      this.handleRandomNameStyleChange,
-    );
-    for (const type of CLAN_MEMBERSHIP_EVENTS) {
-      document.removeEventListener(type, this.handleClanMembershipChange);
-    }
     this.clanMenuOpen = false;
     if (this.claimGraceTimer !== null) {
       clearTimeout(this.claimGraceTimer);
@@ -1018,7 +1024,8 @@ export class UsernameInput extends LitElement {
   private claimGraceVisible(): boolean {
     const grace = this.claimGrace;
     return (
-      grace !== null && lapseNoticeMarker(grace) !== this.claimGraceDismissed
+      grace !== null &&
+      claimGraceCloseMarker(grace) !== this.claimGraceDismissed
     );
   }
 
@@ -1041,7 +1048,11 @@ export class UsernameInput extends LitElement {
         class="shrink-0 px-1 leading-none text-amber-200/70 hover:text-amber-100 cursor-pointer"
         aria-label=${translateText("common.close")}
         @click=${() => {
-          this.claimGraceDismissed = lapseNoticeMarker(grace);
+          const marker = claimGraceCloseMarker(grace);
+          this.claimGraceDismissed = marker;
+          if (grace.atRisk) {
+            localStorage.setItem(claimGraceDismissedKey, marker);
+          }
         }}
       >
         ✕

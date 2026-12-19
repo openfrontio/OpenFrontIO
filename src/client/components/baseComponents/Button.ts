@@ -33,7 +33,7 @@ export class OButton extends LitElement {
 
   private readonly BASE =
     "font-bold tracking-wider rounded-xl border border-transparent " +
-    "transition-all duration-300 transform hover:-translate-y-px " +
+    "transition-all transform hover:-translate-y-px " +
     "outline-none text-center whitespace-normal break-words leading-tight overflow-hidden relative " +
     "disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:opacity-70";
 

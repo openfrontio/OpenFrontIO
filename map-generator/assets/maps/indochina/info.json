@@ -3,7 +3,7 @@
   "id": "Indochina",
   "name": "Indochina",
   "translation_key": "map.indochina",
-  "categories": ["new", "asia"],
+  "categories": ["asia"],
   "location": { "lat": 15, "lon": 100 },
   "description": "The mainland region of Southeast Asia located south of China and east of India, which includes Cambodia, Laos, Myanmar, Thailand, and Vietnam, along with Peninsular Malaysia (and sometimes Singapore). The name reflects the historical blending of Indian and Chinese cultural influences across the area.",
   "themes": ["asia"],

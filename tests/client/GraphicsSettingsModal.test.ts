@@ -5,6 +5,7 @@ import type { GraphicsSettingsModal } from "../../src/client/components/Graphics
 import { initNavigation } from "../../src/client/Navigation";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
 import { UserSettings } from "../../src/client/UserSettings";
+import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
 
 async function mount(inline = false) {
   const settings = document.createElement("user-setting") as UserSettingModal;
@@ -24,8 +25,13 @@ async function mount(inline = false) {
 }
 
 afterEach(() => {
-  new UserSettings().setHudOpacity(1);
+  const userSettings = new UserSettings();
+  userSettings.setHudOpacity(1);
+  userSettings.setReduceMotion(null);
+  applyReducedMotion(userSettings);
   document.documentElement.style.removeProperty("--hud-opacity");
+  document.documentElement.classList.remove("reduce-motion");
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -46,7 +52,7 @@ describe("graphics preview panel", () => {
     expect(OModal.openCount).toBe(0);
   });
 
-  it("dismisses on the unobscured backdrop and returns once", async () => {
+  it("lets pointer events pass through the backdrop and returns once on close", async () => {
     const { settings, panel } = await mount();
     const onReturn = vi.fn();
     settings.openGraphicsPanel(onReturn);
@@ -54,8 +60,16 @@ describe("graphics preview panel", () => {
     const shell = panel.querySelector<OModal>("o-modal")!;
     await shell.updateComplete;
     const aside = shell.shadowRoot!.querySelector("aside")!;
+    const wrapper = aside.firstElementChild as HTMLElement;
+    expect(aside.classList.contains("pointer-events-none")).toBe(true);
+    expect(wrapper.classList.contains("pointer-events-auto")).toBe(true);
     aside.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     aside.click();
+    await Promise.resolve();
+    expect(panel.isOpen()).toBe(true);
+    expect(onReturn).not.toHaveBeenCalled();
+
+    panel.querySelector<HTMLButtonElement>("button[aria-label]")!.click();
     await Promise.resolve();
     expect(panel.isOpen()).toBe(false);
     expect(onReturn).toHaveBeenCalledOnce();
@@ -145,6 +159,27 @@ describe("graphics preview panel", () => {
     expect(
       shell.shadowRoot!.querySelector(".graphics-panel-surface"),
     ).not.toBeNull();
+    panel.close();
+  });
+
+  it("puts Reduce motion first, from the system, and applies a click at once", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+    }));
+    const { settings, panel } = await mount();
+    settings.openGraphicsPanel();
+    await panel.updateComplete;
+    const toggle = panel.querySelector("setting-toggle#reduce-motion-toggle")!;
+    expect(toggle.parentElement!.firstElementChild).toBe(toggle);
+    const input = toggle.querySelector("input")!;
+    expect(input.checked).toBe(true);
+    // Turning motion back on wins over the system.
+    input.click();
+    expect(new UserSettings().reduceMotion()).toBe(false);
+    expect(document.documentElement.classList).not.toContain("reduce-motion");
+    input.click();
+    expect(new UserSettings().reduceMotion()).toBe(true);
+    expect(document.documentElement.classList).toContain("reduce-motion");
     panel.close();
   });
 

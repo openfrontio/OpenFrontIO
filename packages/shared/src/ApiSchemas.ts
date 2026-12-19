@@ -199,6 +199,59 @@ export const ProgressSchema = z.object({
 });
 export type Progress = z.infer<typeof ProgressSchema>;
 
+// A booster the player holds (GET /users/@me/boosters, /users/@me
+// `xpBoosters`, which lists Caps boosters too). `kind` "xp" multiplies the XP
+// of its next `chargesLeft` qualifying matches; "caps" multiplies the Caps of
+// its next `chargesLeft` public wins. One of each kind can be active.
+// `active` is in force now; `queued` starts when the active one of its kind
+// runs out; `unused` is owned and never activated.
+export const XpBoosterSchema = z.object({
+  id: z.string(),
+  // Open-ended, so a kind this client doesn't know yet still parses: the
+  // booster UI skips it (XpBoostersApi.boosterKind).
+  kind: z.string(),
+  // 2000 = 2x.
+  multiplierPermille: z.number(),
+  chargesTotal: z.number(),
+  chargesLeft: z.number(),
+  state: z.enum(["active", "queued", "unused"]),
+  source: z.string(),
+  grantedAt: z.number(),
+  activatedAt: z.number().nullable(),
+});
+export type XpBooster = z.infer<typeof XpBoosterSchema>;
+
+// POST /users/@me/boosters/:boosterId/activate.
+export const ActivateXpBoosterResponseSchema = z.object({
+  outcome: z.enum(["active", "queued"]),
+  boosters: z.array(XpBoosterSchema),
+});
+export type ActivateXpBoosterResponse = z.infer<
+  typeof ActivateXpBoosterResponseSchema
+>;
+
+// The feedback round open now (/users/@me `feedbackPoll`): answering it pays an
+// XP booster lasting `rewardGames` matches.
+export const FeedbackRoundSchema = z.object({
+  id: z.string(),
+  // Written by staff, shown as it is.
+  extraQuestion: z.string().nullable(),
+  rewardGames: z.number(),
+});
+export type FeedbackRound = z.infer<typeof FeedbackRoundSchema>;
+
+export const FeedbackPollSchema = z.object({
+  round: FeedbackRoundSchema.nullable(),
+  answered: z.boolean(),
+  dismissed: z.boolean(),
+});
+
+// POST /users/@me/feedback_poll/answer.
+export const FeedbackAnswerResponseSchema = z.object({
+  booster: z.enum(["active", "queued"]),
+  games: z.number(),
+});
+
 // POST /users/@me/prestige — the player's progress after prestiging, and the
 // rewards it granted (unclaimed, like every reward; a Caps bonus at least).
 export const PrestigeResponseSchema = z.object({
@@ -233,6 +286,10 @@ export const XpBreakdownSchema = z.object({
   // Multipliers in permille: 1000 is 1x.
   gamePermille: z.number(),
   subscriberPermille: z.number(),
+  // Set only on a game an XP booster boosted: its multiplier (2000 = 2x) and
+  // the XP it added, which `total` includes. Absent on every other game.
+  boosterPermille: z.number().optional().catch(undefined),
+  boosterXp: z.number().optional().catch(undefined),
   // XP actually awarded.
   total: z.number(),
 });
@@ -266,6 +323,18 @@ export const GameXpFlareSchema = z.object({
 });
 export type GameXpFlare = z.infer<typeof GameXpFlareSchema>;
 
+// Set when a Caps booster doubled a game's win: the Caps the win paid before
+// it and what it added, as decimal strings. The win reward lands after the XP,
+// so an early read can miss it; never set for a loss. A malformed value reads
+// as absent.
+const CapsBoosterBonusSchema = z
+  .object({ baseCaps: z.string(), bonusCaps: z.string() })
+  .optional()
+  .catch(undefined);
+export type CapsBoosterBonus = NonNullable<
+  z.infer<typeof CapsBoosterBonusSchema>
+>;
+
 // GET /users/@me/xp/:gameId — the XP a finished game awarded the caller. 404
 // until the game has been processed. `reason` is open-ended server-side, so it
 // stays a string: an unknown reason shows a generic line, never a parse error.
@@ -280,6 +349,7 @@ export const GameXpEligibleSchema = z.object({
     .array(z.object({ prestige: z.number(), level: z.number() }))
     .optional()
     .default([]),
+  capsBooster: CapsBoosterBonusSchema,
   // What the levels this game crossed paid: one entry per grant, in level
   // order, Caps before Plutonium. `id` is the reward to claim while
   // `claimed` is false. Optional (an API without it still parses), and a
@@ -293,6 +363,8 @@ export const GameXpIneligibleSchema = z.object({
   gameId: z.string(),
   eligible: z.literal(false),
   reason: z.string(),
+  // A win can pay Caps (and use a booster's charge) without earning XP.
+  capsBooster: CapsBoosterBonusSchema,
 });
 export const GameXpResponseSchema = z.discriminatedUnion("eligible", [
   GameXpEligibleSchema,
@@ -581,6 +653,15 @@ export const IdentityTokenResponseSchema = z.object({
 });
 export type IdentityTokenResponse = z.infer<typeof IdentityTokenResponseSchema>;
 
+export const SteamSkinDropSchema = z.object({
+  type: z.enum(["skin", "pattern"]),
+  name: z.string(),
+  colorPalette: z.string().nullable(),
+  // Notice key the player's dismissal is recorded under.
+  notice: z.string(),
+});
+export type SteamSkinDrop = z.infer<typeof SteamSkinDropSchema>;
+
 const UserSubscriptionSchema = z.object({
   tier: z.string(),
   status: z.string(),
@@ -624,6 +705,48 @@ const UserSubscriptionSchema = z.object({
   renewalPushedBy: z.string().nullable().optional(),
 });
 
+// A player's place in one past season's frozen standings (the API freezes each
+// ladder's top 250 when a season ends, and their titles come from it).
+export const SeasonResultSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  rank: z.number().int(),
+  // Null for a result staff added by hand: it has a rank but no rating.
+  rating: z.number().nullable(),
+});
+export type SeasonResult = z.infer<typeof SeasonResultSchema>;
+
+// GET /leaderboard/ranked/season/:season?ladder= — a past season's frozen top
+// 250 on one ladder.
+export const SeasonStandingsResponseSchema = z.object({
+  season: z.number().int(),
+  ladder: z.enum(["ffa", "1v1", "2v2"]),
+  entries: z.array(
+    z.object({
+      rank: z.number().int(),
+      publicId: z.string(),
+      username: z.string(),
+      rating: z.number(),
+      games: z.number().int(),
+    }),
+  ),
+});
+export type SeasonStandingsResponse = z.infer<
+  typeof SeasonStandingsResponseSchema
+>;
+
+/** A staff warning the player has to acknowledge before they can play. */
+export const PendingWarningSchema = z.object({
+  id: z.string(),
+  // A ban category, kept as a string for the same reason as `ban` below.
+  category: z.string(),
+  message: z.string().nullable(),
+  // The player's map or scenario that was deleted with the warning, if any.
+  scenarioName: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type PendingWarning = z.infer<typeof PendingWarningSchema>;
+
 export const UserMeResponseSchema = z.object({
   user: z.object({
     discord: DiscordUserSchema.optional(),
@@ -645,6 +768,10 @@ export const UserMeResponseSchema = z.object({
     })
     .nullable()
     .optional(),
+  // Warnings not yet acknowledged, oldest first. The game server refuses a
+  // join while there is one (POST /users/@me/warnings/:id/acknowledge clears
+  // it). Defaulted so an API that predates the field reads as none.
+  pendingWarnings: z.array(PendingWarningSchema).optional().default([]),
   // Owns OpenFront on Steam. A licence is not a subscription: it confers
   // custom lobbies and the verified name with `subscription` null, so a
   // licence holder with no subscription has not lapsed.
@@ -657,6 +784,10 @@ export const UserMeResponseSchema = z.object({
   // Server-raised messages due for this player and not yet shown
   // (POST /users/@me/messages/seen once shown), e.g. "report_thanks".
   pendingMessages: z.array(z.string()).optional().default([]),
+  // This month's Steam exclusive skin or pattern, announced once on the
+  // homepage to Steam owners. A bad value reads as no drop, never a failed
+  // response.
+  steamSkinDrop: SteamSkinDropSchema.nullable().optional().catch(null),
   // The player's most recent automatic tier conversion, if any.
   tierConversion: z
     .object({
@@ -703,6 +834,9 @@ export const UserMeResponseSchema = z.object({
     // on. Absent on an API that predates it; a malformed value reads as
     // absent, since the game server parses this response at join.
     scenarioEditor: z.boolean().optional().catch(undefined),
+    // Past seasons' results, newest first. Absent on an API that predates
+    // seasons; a malformed value reads as absent.
+    seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
     achievements: z.object({
       singleplayerMap: z.array(SingleplayerMapAchievementSchema),
       // Optional with a default rather than required: prod and staging deploy
@@ -754,6 +888,13 @@ export const UserMeResponseSchema = z.object({
     // reads as absent: drift in this cosmetic field must never fail the whole
     // /users/@me parse, which would make the player look signed out.
     progress: ProgressSchema.optional().catch(undefined),
+    // Boosters still held (XP and Caps), active first. Absent while boosters are off
+    // (or on an API that predates them): then every booster UI hides itself.
+    // A malformed list reads as absent, never failing /users/@me.
+    xpBoosters: z.array(XpBoosterSchema).optional().catch(undefined),
+    // The open feedback round and what the player did about it. Absent while
+    // boosters are off; a malformed one reads as absent.
+    feedbackPoll: FeedbackPollSchema.optional().catch(undefined),
     // The player card loadout. Null without the card; a malformed one reads
     // as absent (the game server parses this at join, so it must never fail
     // the whole parse).
@@ -1128,6 +1269,50 @@ export const PurchasePackResponseSchema = z.object({
 });
 export type PurchasePackResponse = z.infer<typeof PurchasePackResponseSchema>;
 
+// Why a shop purchase was refused as not available (409 not_available).
+// Loose: a code this client doesn't know still parses, and is told as "has
+// left the store".
+export const NotAvailableCodeSchema = z
+  .enum([
+    "rotated_out",
+    "retired",
+    "season_over",
+    "not_yet_available",
+    "window_closed",
+  ])
+  .or(z.string());
+export type NotAvailableCode = z.infer<typeof NotAvailableCodeSchema>;
+
+// The 409 body of POST /shop/purchase, /shop/purchase/pack and
+// /shop/purchase/colour-set for an item that can't be bought right now (out
+// of the weekly swap, retired, past its season or limited window, or before
+// it): `{ error: "Conflict", reason: "not_available", code, availability }`.
+// Nothing was charged.
+export const NotAvailableRefusalSchema = z.object({
+  reason: z.literal("not_available"),
+  // Lenient: a code this client can't read (`null`, a number) is dropped,
+  // so the refusal is still told as not available ("has left the store"),
+  // never as another 409.
+  code: NotAvailableCodeSchema.optional().catch(undefined),
+  availability: z.string().optional().catch(undefined),
+});
+
+// GET /shop/colour-set-offers: the player's open colour-set offers. After a
+// player buys their first colour of a pattern, its other colours are 40% off
+// each, or 60% off all together, for 24 hours, in the currency they paid.
+export const ColourSetOfferSchema = z.object({
+  patternName: z.string(),
+  currencyType: z.enum(["hard", "soft"]),
+  // ISO time the offer ends.
+  expiresAt: z.string(),
+  // Colours (palette names) still unowned, sorted.
+  remaining: z.array(z.string()),
+});
+export type ColourSetOffer = z.infer<typeof ColourSetOfferSchema>;
+export const ColourSetOffersResponseSchema = z.object({
+  offers: z.array(ColourSetOfferSchema),
+});
+
 // GET /leaderboard/tribes?page=N — public, ranked by rolling 30-day player
 // reach. Pages are 1-based, 50 per page, capped at page 2 (top 100); the
 // response carries no total or hasMore, so a full page is the only signal
@@ -1333,6 +1518,14 @@ export const PlayerProfileSchema = z.object({
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   ffaRating: PublicFfaRatingSchema.nullable().optional().catch(undefined),
+  // The player's saved card, as /users/@me sends it; null when they own no
+  // card. Read as leniently as there: an unknown stat drops only that
+  // tracker, a null value (win rate under 10 games) keeps it with none, and a
+  // malformed card reads as absent. Optional so responses from an API without
+  // the field still parse (→ the header without a card).
+  card: UserMeCardSchema.nullable().optional().catch(undefined),
+  // Past seasons' results, newest first; absent on an older API.
+  seasonResults: z.array(SeasonResultSchema).optional().catch(undefined),
 });
 export type PlayerProfile = z.infer<typeof PlayerProfileSchema>;
 
@@ -1448,6 +1641,15 @@ export type RankedLeaderboardEntry = z.infer<
   typeof RankedLeaderboardEntrySchema
 >;
 
+// A ladder's season, for its board's label.
+const LeaderboardSeasonSchema = z.object({
+  number: z.number().int().positive(),
+  startDate: z.iso.date(),
+  // Null until the next season is scheduled; absent on an older API.
+  endDate: z.iso.date().nullable().optional(),
+});
+export type LeaderboardSeason = z.infer<typeof LeaderboardSeasonSchema>;
+
 export const RankedLeaderboardResponseSchema = z.object({
   [RankedType.OneVOne]: RankedLeaderboardEntrySchema.array(),
   // Each ranked type is its own ladder, ranked independently: a player can
@@ -1456,17 +1658,13 @@ export const RankedLeaderboardResponseSchema = z.object({
   [RankedType.TwoVTwo]: RankedLeaderboardEntrySchema.array().default([]),
   // Defaulted for the same reason: older APIs have no FFA ladder.
   [RankedType.FreeForAll]: RankedLeaderboardEntrySchema.array().default([]),
-  // The season today falls in, for the FFA board's label. Absent before the
-  // first season and until the API serves the rating; malformed reads as absent.
-  ffaSeason: z
-    .object({
-      number: z.number().int().positive(),
-      startDate: z.iso.date(),
-      // Null until the next season is scheduled; absent on an older API.
-      endDate: z.iso.date().nullable().optional(),
-    })
-    .optional()
-    .catch(undefined),
+  // The FFA season today falls in. Absent between seasons and until the API
+  // serves the rating; malformed reads as absent.
+  ffaSeason: LeaderboardSeasonSchema.optional().catch(undefined),
+  // The 1v1/2v2 season today falls in: those ladders' seasons have their own
+  // numbers and dates. Absent between seasons and on an older API; malformed
+  // reads as absent.
+  rankedSeason: LeaderboardSeasonSchema.optional().catch(undefined),
 });
 export type RankedLeaderboardResponse = z.infer<
   typeof RankedLeaderboardResponseSchema
@@ -1828,6 +2026,10 @@ export const StorePlacementTabSchema = z.enum([
   "packs",
   "subscriptions",
   "tribes",
+  // The store season's tab, and Last chance in its final days or for a
+  // limited item's (cosmetics.json v8).
+  "season",
+  "last_chance",
 ]);
 export type StorePlacementTab = z.infer<typeof StorePlacementTabSchema>;
 export const StorePlacementSubTabSchema = z.enum([
@@ -1838,6 +2040,8 @@ export const StorePlacementSubTabSchema = z.enum([
   "crowns",
   // Player card items.
   "card",
+  // Swap items announced as leaving at the next swap.
+  "leaving",
 ]);
 export type StorePlacementSubTab = z.infer<typeof StorePlacementSubTabSchema>;
 // The Inventory's tabs: its In game categories, and its Player card tab.
@@ -1859,6 +2063,16 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   "starter",
   "new",
   "sale",
+  // The tiled layout's Daily picks and Plutonium rows (the
+  // store_featured_layout ui test). The API takes them once infra ships them;
+  // before that the placement is dropped and the purchase goes through.
+  "picks",
+  "packs",
+  // The weekly swap's arrivals and announced leavers, and the season or
+  // limited items in their last chance.
+  "arrived",
+  "leaving",
+  "last_chance",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema
@@ -1911,27 +2125,6 @@ export const StoreOpenSourceSchema = z.enum([
   "other",
 ]);
 export type StoreOpenSource = z.infer<typeof StoreOpenSourceSchema>;
-
-export const StoreEventsBodySchema = z.object({
-  platform: z.enum(["web", "steam", "crazygames"]),
-  events: z
-    .array(
-      z.union([
-        // One store opening. StoreTracker sends these in requests of their
-        // own, so an API that predates them rejects only those.
-        z.object({ type: z.literal("open"), source: StoreOpenSourceSchema }),
-        z.object({
-          type: z.enum(["impression", "click"]),
-          item: z.string().min(1).max(120),
-          placement: StorePlacementSchema,
-        }),
-      ]),
-    )
-    .min(1)
-    // The API's limit per request; StoreTracker splits its queue to fit.
-    .max(50),
-});
-export type StoreEventsBody = z.infer<typeof StoreEventsBodySchema>;
 
 // Store experiments (infra lib/Experiments.ts). GET /users/@me/experiments:
 // the signed-in player's test groups, and the catalog cohort to fetch

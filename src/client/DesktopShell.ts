@@ -35,6 +35,17 @@ export function isSteamShell(): boolean {
   return desktop?.steam !== undefined;
 }
 
+// The iOS app is a Capacitor WebView served at capacitor://<host>. Whether or not it
+// also defines the desktop-shell global, the scheme (or Capacitor's own global) gives
+// it away.
+export function isIosAppShell(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.location.protocol === "capacitor:" ||
+    (window as { Capacitor?: unknown }).Capacitor !== undefined
+  );
+}
+
 // The shell's own version, distinct from the game version this client was
 // built from. Narrowed locally rather than re-declaring the global -- see
 // SteamSDK.ts for why (TS2717).
@@ -556,6 +567,62 @@ export function desktopAppleSignIn():
   };
 }
 
+export type DiscordSignInResult =
+  // An OAuth authorization code and the PKCE verifier it was requested with,
+  // for the API to exchange.
+  | { status: "ok"; code: string; codeVerifier: string }
+  | { status: "cancelled" } // the player backed out
+  | { status: "error"; code: "failed" };
+
+/**
+ * The Android and iOS apps' native Discord sign-in, or null where there is
+ * none: the web and the Steam shell (which use the redirect), and an app older
+ * than the bridge.
+ *
+ * Inside the WebView Discord's web OAuth has no Discord session to use, so the
+ * player gets a bare password page (and on iOS it fails outright). The shell
+ * opens Discord outside the WebView instead and hands back the code.
+ *
+ * Never rejects, and checks what the shell hands back like
+ * desktopGoogleSignIn: anything malformed becomes `failed`.
+ */
+export function desktopDiscordSignIn():
+  | (() => Promise<DiscordSignInResult>)
+  | null {
+  if (typeof window === "undefined") return null;
+  const discord = (
+    window.openfrontDesktop as { discord?: { signIn?: unknown } } | undefined
+  )?.discord;
+  const signIn = discord?.signIn;
+  if (typeof signIn !== "function") return null;
+  return async () => {
+    try {
+      const result = (await signIn.call(discord)) as {
+        status?: unknown;
+        code?: unknown;
+        codeVerifier?: unknown;
+      } | null;
+      if (
+        result?.status === "ok" &&
+        typeof result.code === "string" &&
+        result.code !== "" &&
+        typeof result.codeVerifier === "string" &&
+        result.codeVerifier !== ""
+      ) {
+        return {
+          status: "ok",
+          code: result.code,
+          codeVerifier: result.codeVerifier,
+        };
+      }
+      if (result?.status === "cancelled") return { status: "cancelled" };
+    } catch {
+      // Treated as a failure below, like a malformed result.
+    }
+    return { status: "error", code: "failed" };
+  };
+}
+
 export interface PlayProduct {
   productId: string;
   /** Play's formatted local price, e.g. "€1,99". Shown as is. */
@@ -802,6 +869,11 @@ export interface DesktopWorkshopBridge {
   subscribedScenarios: () => Promise<{ itemId: string; scenarioId: string }[]>;
   /** Opens the item's page, or the Workshop home, in the Steam overlay. */
   open: (itemId?: string) => Promise<boolean>;
+  /**
+   * Sets the player's vote on an item (shell api 9, OPE-1035); absent from
+   * older shells. Steam can't clear a vote. Resolves whether Steam took it.
+   */
+  vote?: (itemId: string, up: boolean) => Promise<boolean>;
 }
 
 export function desktopWorkshop(): DesktopWorkshopBridge | null {
@@ -811,5 +883,31 @@ export function desktopWorkshop(): DesktopWorkshopBridge | null {
     | undefined;
   return typeof desktop?.workshop?.publish === "function"
     ? (desktop.workshop as DesktopWorkshopBridge)
+    : null;
+}
+
+/**
+ * The Steam shell's local ownership check (`shell.api` 10): whether the Steam
+ * client says this account owns an app id. The shell answers only for this
+ * product's own ids (the app and its DLC); any other id is false.
+ *
+ * A HINT ONLY. It is the local Steam client's word, which also says yes for a
+ * free weekend or a trial that the server ignores. Nothing may be unlocked or
+ * granted from it: it only says when it is worth asking the server.
+ *
+ * Null on the web, in the Android shell and in a Steam shell older than api 10.
+ * FEATURE DETECTION ON THE METHOD, not on `shell.api`, like the rest.
+ */
+export interface DesktopSteamOwnershipBridge {
+  isSubscribedApp: (appId: number) => Promise<boolean>;
+}
+
+export function desktopSteamOwnership(): DesktopSteamOwnershipBridge | null {
+  if (typeof window === "undefined") return null;
+  const desktop = window.openfrontDesktop as
+    | { steam?: { isSubscribedApp?: unknown } }
+    | undefined;
+  return typeof desktop?.steam?.isSubscribedApp === "function"
+    ? (desktop.steam as DesktopSteamOwnershipBridge)
     : null;
 }

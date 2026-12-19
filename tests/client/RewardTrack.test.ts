@@ -1260,7 +1260,7 @@ describe("<profile-progression> with the track", () => {
     });
 
     it("uses one keyframe that fills both ways, with nothing !important", async () => {
-      await mount();
+      const el = await mount();
       const css =
         document.getElementById("profile-progression-styles")?.textContent ??
         "";
@@ -1269,7 +1269,18 @@ describe("<profile-progression> with the track", () => {
       );
       expect(css.match(/@keyframes pp-pop/g)).toHaveLength(1);
       expect(css).not.toContain("!important");
-      expect(css).toMatch(/prefers-reduced-motion: reduce/);
+      // Reduce motion stills the pop.
+      const item = el.querySelector("[data-pp]")!;
+      const animation = () =>
+        getComputedStyle(item).getPropertyValue("animation");
+      expect(el.classList.contains("pp-anim")).toBe(true);
+      expect(animation()).toContain("pp-pop");
+      document.documentElement.classList.add("reduce-motion");
+      try {
+        expect(animation()).toBe("none");
+      } finally {
+        document.documentElement.classList.remove("reduce-motion");
+      }
     });
 
     it("pops in once per key: shown again, it's at rest", async () => {

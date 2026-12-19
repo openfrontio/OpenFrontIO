@@ -1,5 +1,7 @@
 import { clientPlatform } from "./ClientPlatform";
+import { on } from "./Lifecycle";
 import { Platform } from "./Platform";
+import { followParam } from "./replay/ReplayFollow";
 import type { UserSettings } from "./UserSettings";
 
 const STEAM_APP_ID = 3560670;
@@ -26,8 +28,7 @@ export function launchSteamJoin(gameId: string): () => void {
     go();
     return () => {};
   }
-  window.addEventListener("load", go, { once: true });
-  return () => window.removeEventListener("load", go);
+  return on(window, "load", go, { once: true });
 }
 
 export function canHandOffToSteam(): boolean {
@@ -45,6 +46,9 @@ export function steamHandoffMode(
   // by casters; neither has a desktop equivalent.
   const params = new URLSearchParams(search);
   if (params.has("host") || params.has("spectate")) return "none";
+  // A link naming a player to follow (a case's game link) stays in the
+  // browser: the Steam launch carries only the game id, so it would be lost.
+  if (followParam(search) !== null) return "none";
 
   const preference = settings.steamLobbyLinks();
   if (preference === "steam") return "steam";
