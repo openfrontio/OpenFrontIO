@@ -65,6 +65,13 @@ export type AnalyticsEvent =
       price?: number;
       result: BuyClickResult;
       shortfall?: number;
+    }
+  | {
+      event: "ad_slot";
+      slot: string;
+      requests: number;
+      filled: number;
+      seconds_visible: number;
     };
 
 // What a buy button press did: "sent" to the purchase, or stopped before it.
