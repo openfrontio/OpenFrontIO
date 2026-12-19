@@ -65,6 +65,22 @@ export type AnalyticsEvent =
       price?: number;
       result: BuyClickResult;
       shortfall?: number;
+    }
+  | {
+      event: "lobby_join";
+      kind: "public" | "private" | "singleplayer" | "ranked" | "casual";
+      mode: "ffa" | "team";
+    }
+  | {
+      event: "lobby_exit";
+      seconds: number;
+      outcome: "started" | "left" | "kicked" | "error" | "spectating";
+    }
+  | {
+      event: "game_leave";
+      seconds: number;
+      outcome: "finished" | "quit" | "disconnected";
+      game_id: string;
     };
 
 // What a buy button press did: "sent" to the purchase, or stopped before it.
