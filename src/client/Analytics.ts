@@ -8,6 +8,10 @@ import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
 import { Platform } from "./Platform";
+import type {
+  ProgressionViewSource,
+  XpPanelViewState,
+} from "./ProgressionTracking";
 import { generateCryptoRandomUUID } from "./Utils";
 
 // Player analytics: every client event goes through one tracker, which sends
@@ -72,6 +76,19 @@ export type AnalyticsEvent =
       requests: number;
       filled: number;
       seconds_visible: number;
+    }
+  | {
+      event: "progression_view";
+      source: ProgressionViewSource;
+      own: boolean;
+      level?: number;
+      prestige?: number;
+    }
+  | {
+      event: "xp_panel_view";
+      state: XpPanelViewState;
+      xp?: number;
+      levels_gained?: number;
     };
 
 // What a buy button press did: "sent" to the purchase, or stopped before it.
