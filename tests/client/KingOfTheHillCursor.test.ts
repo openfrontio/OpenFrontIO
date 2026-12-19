@@ -321,6 +321,38 @@ describe("Automatic throne cursor", () => {
     },
   );
 
+  it.each([false, true])(
+    "leaving the zone keeps a pending placement unless Escape is pressed (%s)",
+    async (pressEscape) => {
+      const c = await setup();
+      c.move();
+      await flush();
+      let resolve!: (units: BuildableUnit[]) => void;
+      c.player.buildables.mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolve = r;
+          }),
+      );
+
+      const click = new PlaceHoveredThroneEvent(c.x, c.y);
+      c.bus.emit(click);
+      expect(click.handled).toBe(true);
+      c.move(0, 0);
+      if (pressEscape) cancelThrone(c, "Escape");
+      resolve([c.throne]);
+      await flush();
+
+      if (pressEscape) {
+        expect(c.build).not.toHaveBeenCalled();
+      } else {
+        expect(c.build).toHaveBeenCalledExactlyOnceWith(
+          new BuildUnitIntentEvent(UnitType.Throne, c.game.ref(c.x, c.y)),
+        );
+      }
+    },
+  );
+
   it("hides the hover preview in the radial menu and warns on other structures", async () => {
     const c = await setup();
     const lang = document.createElement("lang-selector");

@@ -739,6 +739,8 @@ export class BuildPreviewController implements Controller {
         if (
           generation === this.ghostGeneration &&
           !this.thronePreviewDismissed &&
+          this.uiState.ghostStructure === null &&
+          this.canPreviewThrone(tile) &&
           throne &&
           throne.canBuild !== false &&
           player.gold() >= throne.cost
@@ -754,6 +756,8 @@ export class BuildPreviewController implements Controller {
   };
 
   private dismissHoveredThrone = (event: DismissHoveredThroneEvent): void => {
+    // Also cancel clicks that are still being checked after the cursor left.
+    this.ghostGeneration++;
     if (
       this.thronePreviewDismissed ||
       !this.mouseMoved ||
@@ -859,7 +863,10 @@ export class BuildPreviewController implements Controller {
     }
     if (this.ghostUnit) {
       if (target === null) {
-        this.removeGhostStructure();
+        // Leaving the zone hides the preview while the clicked tile is checked.
+        const keepHoveredThronePlacement =
+          this.ghostUnit.buildableUnit.type === UnitType.Throne;
+        this.removeGhostStructure(keepHoveredThronePlacement);
         return true;
       } else if (target !== this.ghostUnit.buildableUnit.type) {
         const touchPreviewTile = this.touchPlacementMode
@@ -1923,9 +1930,9 @@ export class BuildPreviewController implements Controller {
     };
   }
 
-  private clearGhostStructure(): void {
+  private clearGhostStructure(keepHoveredThronePlacement = false): void {
     this.querySeq++;
-    this.ghostGeneration++;
+    if (!keepHoveredThronePlacement) this.ghostGeneration++;
     this.isQueryInFlight = false;
     this.lastQueriedTileRef = undefined;
     this.pendingTileRef = null;
@@ -1942,11 +1949,11 @@ export class BuildPreviewController implements Controller {
     this.clearNukeTrajectory();
   }
 
-  private removeGhostStructure() {
+  private removeGhostStructure(keepHoveredThronePlacement = false) {
     const hadGhost =
       this.ghostUnit !== null || this.uiState.ghostStructure !== null;
     this.touchPlacementMode = false;
-    this.clearGhostStructure();
+    this.clearGhostStructure(keepHoveredThronePlacement);
     this.uiState.ghostStructure = null;
     if (hadGhost) this.eventBus.emit(new ToggleStructureEvent(null));
   }
