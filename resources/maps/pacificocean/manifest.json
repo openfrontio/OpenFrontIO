@@ -1,0 +1,667 @@
+{
+  "$schema": "../../../info.schema.json",
+  "author": "Gurvb",
+  "categories": [
+    "north_america",
+    "south_america",
+    "asia",
+    "oceania"
+  ],
+  "description": "The Pacific Ocean is the largest body of water on Earth, larger than every single landmass on Earth combined and taking up around 32% of its surface area.",
+  "display_name": "Pacific",
+  "id": "PacificOcean",
+  "location": {
+    "lat": 160,
+    "lon": 0
+  },
+  "map": {
+    "height": 4012,
+    "num_land_tiles": 2963868,
+    "width": 4964
+  },
+  "map16x": {
+    "height": 1003,
+    "num_land_tiles": 164986,
+    "width": 1241
+  },
+  "map4x": {
+    "height": 2006,
+    "num_land_tiles": 709927,
+    "width": 2482
+  },
+  "multiplayer_frequency": 30,
+  "name": "Pacific Ocean",
+  "nations": [
+    {
+      "coordinates": [
+        3985,
+        1275
+      ],
+      "flag": "mx",
+      "name": "Mexico"
+    },
+    {
+      "coordinates": [
+        3455,
+        922
+      ],
+      "flag": "California",
+      "name": "California"
+    },
+    {
+      "coordinates": [
+        3913,
+        972
+      ],
+      "flag": "Texas",
+      "name": "Texas"
+    },
+    {
+      "coordinates": [
+        4185,
+        1375
+      ],
+      "flag": "gt",
+      "name": "Guatemala"
+    },
+    {
+      "coordinates": [
+        4357,
+        1104
+      ],
+      "flag": "cu",
+      "name": "Cuba"
+    },
+    {
+      "coordinates": [
+        1496,
+        842
+      ],
+      "flag": "jp",
+      "name": "Japan"
+    },
+    {
+      "coordinates": [
+        3997,
+        3342
+      ],
+      "flag": "Kingdom of Araucania and Patagonia",
+      "name": "Patagonia"
+    },
+    {
+      "coordinates": [
+        1000,
+        1022
+      ],
+      "flag": "tw",
+      "name": "Taiwan"
+    },
+    {
+      "coordinates": [
+        848,
+        1063
+      ],
+      "flag": "hk",
+      "name": "Hong Kong"
+    },
+    {
+      "coordinates": [
+        3726,
+        774
+      ],
+      "flag": "us",
+      "name": "United States"
+    },
+    {
+      "coordinates": [
+        2705,
+        1325
+      ],
+      "flag": "Hawaii",
+      "name": "Hawaii"
+    },
+    {
+      "coordinates": [
+        4561,
+        1580
+      ],
+      "flag": "co",
+      "name": "Colombia"
+    },
+    {
+      "coordinates": [
+        4776,
+        1438
+      ],
+      "flag": "ve",
+      "name": "Venezuela"
+    },
+    {
+      "coordinates": [
+        4512,
+        1881
+      ],
+      "flag": "ec",
+      "name": "Ecuador"
+    },
+    {
+      "coordinates": [
+        437,
+        1835
+      ],
+      "flag": "id",
+      "name": "Sumatra"
+    },
+    {
+      "coordinates": [
+        1626,
+        2808
+      ],
+      "flag": "aus_vic",
+      "name": "Victoria"
+    },
+    {
+      "coordinates": [
+        1681,
+        2653
+      ],
+      "flag": "aus_nsw",
+      "name": "New South Wales"
+    },
+    {
+      "coordinates": [
+        1513,
+        2365
+      ],
+      "flag": "aus_quelan",
+      "name": "Queensland"
+    },
+    {
+      "coordinates": [
+        1699,
+        2891
+      ],
+      "flag": "aus_tas",
+      "name": "Tasmania"
+    },
+    {
+      "coordinates": [
+        1392,
+        2676
+      ],
+      "flag": "aus_souaus",
+      "name": "Southern Australia"
+    },
+    {
+      "coordinates": [
+        960,
+        2720
+      ],
+      "flag": "aus_wesaus",
+      "name": "Western Australia"
+    },
+    {
+      "coordinates": [
+        1204,
+        2265
+      ],
+      "flag": "aus_norter",
+      "name": "Northern Territory"
+    },
+    {
+      "coordinates": [
+        4328,
+        2958
+      ],
+      "flag": "cl",
+      "name": "Chile"
+    },
+    {
+      "coordinates": [
+        4421,
+        3165
+      ],
+      "flag": "ar",
+      "name": "Argentina"
+    },
+    {
+      "coordinates": [
+        4543,
+        3154
+      ],
+      "flag": "uy",
+      "name": "Uruguay"
+    },
+    {
+      "coordinates": [
+        4751,
+        2486
+      ],
+      "flag": "bo",
+      "name": "Bolivia"
+    },
+    {
+      "coordinates": [
+        4774,
+        2039
+      ],
+      "flag": "amazonas",
+      "name": "Amazonas"
+    },
+    {
+      "coordinates": [
+        4535,
+        2273
+      ],
+      "flag": "pe",
+      "name": "Peru"
+    },
+    {
+      "coordinates": [
+        4552,
+        1159
+      ],
+      "flag": "ht",
+      "name": "Haiti"
+    },
+    {
+      "coordinates": [
+        4460,
+        1218
+      ],
+      "flag": "jm",
+      "name": "Jamaica"
+    },
+    {
+      "coordinates": [
+        2517,
+        3854
+      ],
+      "flag": "aq",
+      "name": "Antarctica"
+    },
+    {
+      "coordinates": [
+        4626,
+        1129
+      ],
+      "flag": "do",
+      "name": "Dominican Republic"
+    },
+    {
+      "coordinates": [
+        1235,
+        1929
+      ],
+      "flag": "West Papua",
+      "name": "West Papua"
+    },
+    {
+      "coordinates": [
+        692,
+        1826
+      ],
+      "flag": "id",
+      "name": "Kalimantan"
+    },
+    {
+      "coordinates": [
+        470,
+        1757
+      ],
+      "flag": "sg",
+      "name": "Singapore"
+    },
+    {
+      "coordinates": [
+        572,
+        2046
+      ],
+      "flag": "id",
+      "name": "Java"
+    },
+    {
+      "coordinates": [
+        1479,
+        2028
+      ],
+      "flag": "pg",
+      "name": "Papua New Guinea"
+    },
+    {
+      "coordinates": [
+        452,
+        1654
+      ],
+      "flag": "my",
+      "name": "Malaysia"
+    },
+    {
+      "coordinates": [
+        640,
+        1209
+      ],
+      "flag": "vn",
+      "name": "Vietnam"
+    },
+    {
+      "coordinates": [
+        588,
+        1103
+      ],
+      "flag": "la",
+      "name": "Laos"
+    },
+    {
+      "coordinates": [
+        535,
+        1356
+      ],
+      "flag": "kh",
+      "name": "Cambodia"
+    },
+    {
+      "coordinates": [
+        464,
+        1272
+      ],
+      "flag": "th",
+      "name": "Thailand"
+    },
+    {
+      "coordinates": [
+        971,
+        762
+      ],
+      "flag": "cn",
+      "name": "China"
+    },
+    {
+      "coordinates": [
+        442,
+        1090
+      ],
+      "flag": "mm",
+      "name": "Myanmar"
+    },
+    {
+      "coordinates": [
+        486,
+        818
+      ],
+      "flag": "in",
+      "name": "India"
+    },
+    {
+      "coordinates": [
+        414,
+        923
+      ],
+      "flag": "bd",
+      "name": "Bangladesh"
+    },
+    {
+      "coordinates": [
+        736,
+        1651
+      ],
+      "flag": "bn",
+      "name": "Brunei"
+    },
+    {
+      "coordinates": [
+        1773,
+        2045
+      ],
+      "flag": "sb",
+      "name": "Solomon Islands"
+    },
+    {
+      "coordinates": [
+        2184,
+        2771
+      ],
+      "flag": "nz",
+      "name": "New Zealand"
+    },
+    {
+      "coordinates": [
+        1952,
+        2197
+      ],
+      "flag": "vu",
+      "name": "Vanuatu"
+    },
+    {
+      "coordinates": [
+        1430,
+        1452
+      ],
+      "flag": "gu",
+      "name": "guam"
+    },
+    {
+      "coordinates": [
+        985,
+        2080
+      ],
+      "flag": "tl",
+      "name": "Timor-Leste"
+    },
+    {
+      "coordinates": [
+        2182,
+        2212
+      ],
+      "flag": "fj",
+      "name": "Fiji"
+    },
+    {
+      "coordinates": [
+        2389,
+        2124
+      ],
+      "flag": "ws",
+      "name": "Samoa"
+    },
+    {
+      "coordinates": [
+        2870,
+        2214
+      ],
+      "flag": "pf",
+      "name": "Tahiti"
+    },
+    {
+      "coordinates": [
+        2794,
+        409
+      ],
+      "flag": "Alaska",
+      "name": "Alaska"
+    },
+    {
+      "coordinates": [
+        2722,
+        1768
+      ],
+      "flag": "ki",
+      "name": "Kiribati"
+    },
+    {
+      "coordinates": [
+        3232,
+        549
+      ],
+      "flag": "ca",
+      "name": "Canada"
+    },
+    {
+      "coordinates": [
+        970,
+        1423
+      ],
+      "flag": "ph",
+      "name": "Phillipines"
+    },
+    {
+      "coordinates": [
+        2448,
+        267
+      ],
+      "flag": "RU-CHU",
+      "name": "Chukotka"
+    },
+    {
+      "coordinates": [
+        1325,
+        663
+      ],
+      "flag": "kp",
+      "name": "North Korea"
+    },
+    {
+      "coordinates": [
+        1299,
+        755
+      ],
+      "flag": "kr",
+      "name": "South Korea"
+    },
+    {
+      "coordinates": [
+        4233,
+        1301
+      ],
+      "flag": "bz",
+      "name": "Belize"
+    },
+    {
+      "coordinates": [
+        4242,
+        1407
+      ],
+      "flag": "sv",
+      "name": "El Salvador"
+    },
+    {
+      "coordinates": [
+        4286,
+        1390
+      ],
+      "flag": "hn",
+      "name": "Honduras"
+    },
+    {
+      "coordinates": [
+        4322,
+        1461
+      ],
+      "flag": "ni",
+      "name": "Nicaragua"
+    },
+    {
+      "coordinates": [
+        4377,
+        1519
+      ],
+      "flag": "cr",
+      "name": "Costa Rica"
+    },
+    {
+      "coordinates": [
+        4473,
+        1524
+      ],
+      "flag": "pa",
+      "name": "Panama"
+    },
+    {
+      "coordinates": [
+        1916,
+        2326
+      ],
+      "flag": "nc",
+      "name": "New Caledonia"
+    },
+    {
+      "coordinates": [
+        2646,
+        3610
+      ],
+      "flag": "aq",
+      "name": "Eastern Ice Sheet"
+    },
+    {
+      "coordinates": [
+        3051,
+        3823
+      ],
+      "flag": "aq",
+      "name": "Western Ice Sheet"
+    },
+    {
+      "coordinates": [
+        2008,
+        3738
+      ],
+      "flag": "aq",
+      "name": "Eastern Antarctica"
+    },
+    {
+      "coordinates": [
+        2926,
+        3709
+      ],
+      "flag": "aq",
+      "name": "Western Antarctica"
+    },
+    {
+      "coordinates": [
+        2058,
+        466
+      ],
+      "flag": "RU-KAM",
+      "name": "Kamchatka"
+    },
+    {
+      "coordinates": [
+        1751,
+        520
+      ],
+      "flag": "RU-SAK",
+      "name": "Sakhalin"
+    },
+    {
+      "coordinates": [
+        1868,
+        167
+      ],
+      "flag": "RU-SA",
+      "name": "Yakutia"
+    },
+    {
+      "coordinates": [
+        4386,
+        1034
+      ],
+      "flag": "bs",
+      "name": "Bahamas"
+    },
+    {
+      "coordinates": [
+        852,
+        1870
+      ],
+      "flag": "id",
+      "name": "Sulawesi"
+    }
+  ],
+  "themes": [
+    "north_america",
+    "south_america",
+    "asia",
+    "oceania"
+  ],
+  "translation_key": "map.pacificocean"
+}
