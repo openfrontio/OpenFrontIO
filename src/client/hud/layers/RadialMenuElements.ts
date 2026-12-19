@@ -434,21 +434,25 @@ function createMenuElements(
           : !BuildableAttacks.has(item.unitType)),
     )
     .map((item: BuildItemDisplay) => {
-      const disabledReason =
-        item.unitType !== UnitType.Throne && Structures.has(item.unitType)
-          ? (p: MenuElementParams) => {
-              const warning = thronePlacementWarning(
-                p.game,
-                item.unitType,
-                p.tile,
-              );
-              if (!warning || p.uiState?.preventStacking) return warning;
-              const unit = p.playerActions.buildableUnits.find(
-                (buildable) => buildable.type === item.unitType,
-              );
-              return unit && unit.canUpgrade !== false ? undefined : warning;
-            }
-          : undefined;
+      const disabledReason = Structures.has(item.unitType)
+        ? (p: MenuElementParams) => {
+            const warning = thronePlacementWarning(
+              p.game,
+              item.unitType,
+              p.tile,
+            );
+            if (
+              !warning ||
+              item.unitType === UnitType.Throne ||
+              p.uiState?.preventStacking
+            )
+              return warning;
+            const unit = p.playerActions.buildableUnits.find(
+              (buildable) => buildable.type === item.unitType,
+            );
+            return unit && unit.canUpgrade !== false ? undefined : warning;
+          }
+        : undefined;
       return {
         id: `${elementIdPrefix}_${item.unitType}`,
         name: item.key

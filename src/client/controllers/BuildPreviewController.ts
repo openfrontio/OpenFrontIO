@@ -758,11 +758,14 @@ export class BuildPreviewController implements Controller {
       this.thronePreviewDismissed ||
       !this.mouseMoved ||
       this.touchPlacementMode ||
-      this.uiState.ghostStructure !== null ||
-      !this.canPreviewThrone(this.getTileForCoordinates(event.x, event.y))
+      this.uiState.ghostStructure !== null
     ) {
       return;
     }
+    const tile = event.point
+      ? this.getTileForCoordinates(event.point.x, event.point.y)
+      : this.getHoveredTile();
+    if (!this.canPreviewThrone(tile)) return;
 
     this.thronePreviewDismissed = true;
     this.clearGhostStructure();

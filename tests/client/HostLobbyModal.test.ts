@@ -598,6 +598,7 @@ describe("HostLobbyModal stock and custom map picks", () => {
     lobbyId: string;
     selectedMap: GameMapType;
     compactMap: boolean;
+    randomSpawn: boolean;
     nations: number;
     defaultNationCount: number;
     mapLoader: unknown;
@@ -610,6 +611,8 @@ describe("HostLobbyModal stock and custom map picks", () => {
     handleCompactMapChange(value: boolean): void;
     handleRandomSpawnChange(value: boolean): void;
     handleNationsChange(event: Event): void;
+    exportPresetConfig(): LobbyPresetConfig;
+    importPresetConfig(config: LobbyPresetConfig): Promise<void>;
   };
   const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
 
@@ -749,6 +752,49 @@ describe("HostLobbyModal stock and custom map picks", () => {
     expect(modal.nations).toBe(5);
     expect(sent[4].nations).toBe(5);
   });
+
+  it.each([
+    { choice: "disabled", value: 0, initialRandomSpawn: true },
+    { choice: 2, value: 2, initialRandomSpawn: false },
+  ] as const)(
+    "preserves the Throne Nations choice $choice when it matches a new map default",
+    async ({ choice, value, initialRandomSpawn }) => {
+      const { modal, sent } = hostModal();
+      modal.selectedMap = GameMapType.Sierpinski;
+      modal.compactMap = true;
+      modal.randomSpawn = initialRandomSpawn;
+      modal.handleConfigOptionToggleChanged(
+        new CustomEvent("option-toggle-changed", {
+          detail: { labelKey: "king_of_the_hill.name", checked: true },
+        }),
+      );
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0].nations).toBe("default");
+      expect(modal.defaultNationCount).not.toBe(value);
+
+      modal.handleNationsChange(
+        new CustomEvent("nations-changed", { detail: { value } }),
+      );
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].nations).toBe(choice);
+
+      modal.handleRandomSpawnChange(!initialRandomSpawn);
+      await vi.waitFor(() => expect(sent).toHaveLength(3));
+      expect(modal.defaultNationCount).toBe(value);
+      expect(sent[2].nations).toBe(choice);
+      const preset = modal.exportPresetConfig();
+      expect(preset.nations).toBe(choice);
+
+      const restored = hostModal();
+      await restored.modal.importPresetConfig(preset);
+      expect(restored.sent[0].nations).toBe(choice);
+      restored.modal.handleRandomSpawnChange(initialRandomSpawn);
+      await vi.waitFor(() => expect(restored.sent).toHaveLength(2));
+      expect(restored.modal.defaultNationCount).not.toBe(value);
+      expect(restored.modal.nations).toBe(value);
+      expect(restored.sent[1].nations).toBe(choice);
+    },
+  );
 
   // A scenario still downloading would otherwise replace the map on landing.
   it("drops a scenario picked in the panel when a custom map is picked", async () => {

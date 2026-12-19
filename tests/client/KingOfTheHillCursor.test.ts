@@ -31,6 +31,7 @@ import {
   BuildUnitIntentEvent,
   SendUpgradeStructureIntentEvent,
 } from "../../src/client/Transport";
+import { UserSettings } from "../../src/client/UserSettings";
 import { kothFiles } from "../util/kothMaps";
 
 const cleanups: Array<() => void> = [];
@@ -80,7 +81,7 @@ async function setup(owner = 1, size = GameMapSize.Normal) {
     }),
     inSpawnPhase: () => false,
     gameOver: () => false,
-    isSpawnImmunityActive: () => false,
+    isSpawnImmunityActive: (): boolean => false,
     myPlayer: () => player,
     ownerID: () => owner,
     unit: () => undefined,
@@ -136,6 +137,19 @@ async function setup(owner = 1, size = GameMapSize.Normal) {
       if (frameCallbacks.delete(frameID)) callback(0);
     }
   };
+  const leftClick = () => {
+    const pointer = {
+      button: 0,
+      pointerType: "mouse",
+      pointerId: 1,
+      clientX: x,
+      clientY: y,
+    };
+    canvas.dispatchEvent(
+      new PointerEvent("pointerdown", { ...pointer, buttons: 1 }),
+    );
+    window.dispatchEvent(new PointerEvent("pointerup", pointer));
+  };
   const rightClick = () =>
     canvas.dispatchEvent(
       new MouseEvent("contextmenu", {
@@ -160,6 +174,7 @@ async function setup(owner = 1, size = GameMapSize.Normal) {
     y,
     move,
     frame,
+    leftClick,
     rightClick,
   };
 }
@@ -222,6 +237,14 @@ function openBuildRadial(
 }
 
 describe("Automatic throne cursor", () => {
+  function cancelThrone(
+    c: Awaited<ReturnType<typeof setup>>,
+    input: "right-click" | "Escape",
+  ) {
+    if (input === "right-click") c.rightClick();
+    else window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape" }));
+  }
+
   it.each([false, true])(
     "allows a radial upgrade from inside the zone unless stacking is prevented (%s)",
     async (preventStacking) => {
@@ -360,6 +383,61 @@ describe("Automatic throne cursor", () => {
     expect(label.hidden).toBe(false);
   });
 
+  it("shows the PvP immunity warning when clicking the Throne wedge", async () => {
+    const c = await setup();
+    c.game.isSpawnImmunityActive = () => true;
+    c.throne.canBuild = false;
+    const warning = "You can't place a throne during PvP immunity.";
+    const lang = document.createElement("lang-selector");
+    Object.assign(lang, {
+      currentLang: "en",
+      translations: { "king_of_the_hill.immunity_blocked": warning },
+    });
+    document.body.append(lang);
+    const messages = vi.fn();
+    window.addEventListener("show-message", messages);
+    cleanups.push(() => {
+      window.removeEventListener("show-message", messages);
+      lang.remove();
+    });
+
+    const { menu, click } = openBuildRadial(c, false);
+    click(UnitType.Throne);
+    expect(messages).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        detail: expect.objectContaining({ message: warning, color: "red" }),
+      }),
+    );
+    expect(c.build).not.toHaveBeenCalled();
+    expect(menu.isMenuVisible()).toBe(true);
+  });
+
+  it.each([false, true])(
+    "respects the left-click radial menu setting on an owned throne site (%s)",
+    async (leftClickOpensMenu) => {
+      const setting = vi
+        .spyOn(UserSettings.prototype, "leftClickOpensMenu")
+        .mockReturnValue(leftClickOpensMenu);
+      cleanups.push(() => setting.mockRestore());
+      const c = await setup();
+      c.move();
+      await flush();
+      c.leftClick();
+      await flush();
+      if (leftClickOpensMenu) {
+        expect(c.contextMenu).toHaveBeenCalledExactlyOnceWith(
+          new ContextMenuEvent(c.x, c.y),
+        );
+        expect(c.build).not.toHaveBeenCalled();
+      } else {
+        expect(c.build).toHaveBeenCalledExactlyOnceWith(
+          new BuildUnitIntentEvent(UnitType.Throne, c.game.ref(c.x, c.y)),
+        );
+        expect(c.contextMenu).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it.each([
     [0, "neutral"],
     [2, "enemy"],
@@ -383,32 +461,35 @@ describe("Automatic throne cursor", () => {
     },
   );
 
-  it("right-click dismisses until leaving and re-entering the site", async () => {
-    const c = await setup();
-    c.move();
-    await flush();
-    c.frame();
-    c.rightClick();
-    expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
-    expect(c.contextMenu).not.toHaveBeenCalled();
-    c.move(c.x + 1, c.y);
-    c.controller.tick();
-    await flush();
-    c.frame();
-    expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
-    const click = new PlaceHoveredThroneEvent(c.x, c.y);
-    c.bus.emit(click);
-    await flush();
-    expect(click.handled).toBe(false);
-    expect(c.build).not.toHaveBeenCalled();
-    c.move(0, 0);
-    c.move();
-    await flush();
-    c.frame();
-    expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ghostType: UnitType.Throne }),
-    );
-  });
+  it.each(["right-click", "Escape"] as const)(
+    "%s dismisses until leaving and re-entering the site",
+    async (input) => {
+      const c = await setup();
+      c.move();
+      await flush();
+      c.frame();
+      cancelThrone(c, input);
+      expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
+      expect(c.contextMenu).not.toHaveBeenCalled();
+      c.move(c.x + 1, c.y);
+      c.controller.tick();
+      await flush();
+      c.frame();
+      expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
+      const click = new PlaceHoveredThroneEvent(c.x, c.y);
+      c.bus.emit(click);
+      await flush();
+      expect(click.handled).toBe(false);
+      expect(c.build).not.toHaveBeenCalled();
+      c.move(0, 0);
+      c.move();
+      await flush();
+      c.frame();
+      expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ghostType: UnitType.Throne }),
+      );
+    },
+  );
 
   it("a pending preview query cannot resurrect a cancelled throne", async () => {
     const c = await setup();
@@ -428,40 +509,46 @@ describe("Automatic throne cursor", () => {
     expect(c.build).not.toHaveBeenCalled();
   });
 
-  it("right-click cancels a throne placement while its validation is pending", async () => {
-    const c = await setup();
-    c.move();
-    await flush();
-    let resolve!: (units: BuildableUnit[]) => void;
-    c.player.buildables.mockImplementationOnce(
-      () =>
-        new Promise((r) => {
-          resolve = r;
-        }),
-    );
-    const click = new PlaceHoveredThroneEvent(c.x, c.y);
-    c.bus.emit(click);
-    expect(click.handled).toBe(true);
-    c.rightClick();
-    resolve([c.throne]);
-    await flush();
-    expect(c.build).not.toHaveBeenCalled();
-    expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
-  });
+  it.each(["right-click", "Escape"] as const)(
+    "%s cancels a throne placement while its validation is pending",
+    async (input) => {
+      const c = await setup();
+      c.move();
+      await flush();
+      let resolve!: (units: BuildableUnit[]) => void;
+      c.player.buildables.mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolve = r;
+          }),
+      );
+      const click = new PlaceHoveredThroneEvent(c.x, c.y);
+      c.bus.emit(click);
+      expect(click.handled).toBe(true);
+      cancelThrone(c, input);
+      resolve([c.throne]);
+      await flush();
+      expect(c.build).not.toHaveBeenCalled();
+      expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
+    },
+  );
 
-  it("right-click also suppresses automatic reacquisition after selecting a throne explicitly", async () => {
-    const c = await setup();
-    c.uiState.ghostStructure = UnitType.Throne;
-    c.move();
-    await flush();
-    c.rightClick();
-    c.controller.tick();
-    await flush();
-    c.frame();
-    expect(c.uiState.ghostStructure).toBeNull();
-    expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
-    expect(c.contextMenu).not.toHaveBeenCalled();
-  });
+  it.each(["right-click", "Escape"] as const)(
+    "%s suppresses automatic reacquisition after selecting a throne explicitly",
+    async (input) => {
+      const c = await setup();
+      c.uiState.ghostStructure = UnitType.Throne;
+      c.move();
+      await flush();
+      cancelThrone(c, input);
+      c.controller.tick();
+      await flush();
+      c.frame();
+      expect(c.uiState.ghostStructure).toBeNull();
+      expect(c.view.updateGhostPreview).toHaveBeenLastCalledWith(null);
+      expect(c.contextMenu).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps normal structure cancellation, warship cancellation and the ordinary context menu", async () => {
     const c = await setup();

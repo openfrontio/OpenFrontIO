@@ -11,6 +11,7 @@ import {
 import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   ClientID,
+  type GameConfig,
   GameConfigPatch,
   isValidGameID,
   MAX_BOTS,
@@ -117,6 +118,7 @@ export class HostLobbyModal extends BaseModal {
   @state() private selectedMap: GameMapType = GameMapType.World;
   @state() private selectedDifficulty: Difficulty = Difficulty.Easy;
   @state() private nations: number = 0;
+  @state() private throneNations: GameConfig["nations"] = "default";
   @state() private defaultNationCount: number = 0;
   @state() private gameMode: GameMode = GameMode.FFA;
   @state() private teamCount: TeamCountConfig = 2;
@@ -332,8 +334,8 @@ export class HostLobbyModal extends BaseModal {
         this.selectedMap = gameMap;
         this.compactMap = gameMapSize === GameMapSize.Compact;
         this.randomSpawn = randomSpawn;
+        this.throneNations = nations;
         this.updateThroneNationDefault();
-        this.nations = nationsConfigToSlider(nations, this.defaultNationCount);
       }
     }
     if (lobby.gameConfig && this.gameModeLoadedFor !== this.lobbyId) {
@@ -998,7 +1000,10 @@ export class HostLobbyModal extends BaseModal {
                 },
                 nations: {
                   value: this.nations,
-                  defaultValue: this.defaultNationCount,
+                  defaultValue:
+                    this.kingOfTheHill && this.throneNations !== "default"
+                      ? undefined
+                      : this.defaultNationCount,
                   labelKey: "game_settings.nations",
                   disabledKey: "common.disabled",
                 },
@@ -1395,6 +1400,7 @@ export class HostLobbyModal extends BaseModal {
     this.selectedMap = GameMapType.World;
     this.selectedDifficulty = Difficulty.Easy;
     this.nations = 0;
+    this.throneNations = "default";
     this.defaultNationCount = 0;
     this.gameMode = GameMode.FFA;
     this.teamCount = 2;
@@ -1795,6 +1801,7 @@ export class HostLobbyModal extends BaseModal {
         }
         this.kothLoadedFor = this.lobbyId;
         this.kingOfTheHill = checked;
+        this.throneNations = "default";
         if (!checked) {
           void this.handleMapSelection(GameMapType.World);
           return;
@@ -2248,6 +2255,12 @@ export class HostLobbyModal extends BaseModal {
       return;
     }
     this.nations = value;
+    if (this.kingOfTheHill) {
+      this.throneNations = sliderToNationsConfig(
+        value,
+        this.defaultNationCount,
+      );
+    }
 
     if (this.nationsUpdateTimer !== null) {
       clearTimeout(this.nationsUpdateTimer);
@@ -2374,7 +2387,7 @@ export class HostLobbyModal extends BaseModal {
       gameMode: this.gameMode,
       teamCount: this.teamCount,
       bots: this.bots,
-      nations: sliderToNationsConfig(this.nations, this.defaultNationCount),
+      nations: this.nationsSetting,
       infiniteGold: this.infiniteGold,
       donateGold: this.donateGold,
       infiniteTroops: this.infiniteTroops,
@@ -2421,6 +2434,8 @@ export class HostLobbyModal extends BaseModal {
     this.kothLoadedFor = this.lobbyId;
     this.useRandomMap = config.useRandomMap ?? false;
     this.kingOfTheHill = config.kingOfTheHill ?? false;
+    this.throneNations =
+      config.nations === 0 ? "disabled" : (config.nations ?? "default");
     this.selectedMap = config.gameMap;
     if (this.useRandomMap) {
       this.selectedMap = this.kingOfTheHill
@@ -2510,7 +2525,7 @@ export class HostLobbyModal extends BaseModal {
     }
 
     await this.loadNationCount();
-    if (config.nations !== undefined) {
+    if (!this.kingOfTheHill && config.nations !== undefined) {
       this.nations = nationsConfigToSlider(
         config.nations,
         this.defaultNationCount,
@@ -2610,10 +2625,7 @@ export class HostLobbyModal extends BaseModal {
               ? spawnImmunityTicks
               : null,
             playerTeams: this.teamCount,
-            nations: sliderToNationsConfig(
-              this.nations,
-              this.defaultNationCount,
-            ),
+            nations: this.nationsSetting,
             maxTimerValue: this.maxTimer === true ? this.maxTimerValue : null,
             winThresholdTenths:
               this.winThreshold === true && this.winThresholdValue !== undefined
@@ -2723,8 +2735,13 @@ export class HostLobbyModal extends BaseModal {
     );
   }
 
+  private get nationsSetting(): GameConfig["nations"] {
+    return this.kingOfTheHill
+      ? this.throneNations
+      : sliderToNationsConfig(this.nations, this.defaultNationCount);
+  }
+
   private updateThroneNationDefault() {
-    const wasDefault = this.nations === this.defaultNationCount;
     const map = maps.find(({ type }) => type === this.selectedMap);
     this.defaultNationCount = nationCountForGame(
       {
@@ -2739,13 +2756,15 @@ export class HostLobbyModal extends BaseModal {
       map?.defaultNationCount ?? 0,
       0,
     );
-    if (wasDefault) this.nations = this.defaultNationCount;
+    this.nations = nationsConfigToSlider(
+      this.throneNations,
+      this.defaultNationCount,
+    );
   }
 
   private async loadNationCount() {
     if (this.kingOfTheHill) {
       this.updateThroneNationDefault();
-      this.nations = this.defaultNationCount;
       return;
     }
     const currentMap = this.selectedMap;
