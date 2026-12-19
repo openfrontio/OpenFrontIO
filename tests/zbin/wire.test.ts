@@ -370,6 +370,25 @@ describe("zbin wire: server messages", () => {
     );
   });
 
+  it("preserves King of the Hill in the binary start message", () => {
+    const [sctx] = ctxPair();
+    const start = SERVER_MESSAGES.find((m) => m.type === "start")!;
+    const msg = {
+      ...start,
+      gameStartInfo: {
+        ...start.gameStartInfo,
+        config: {
+          ...start.gameStartInfo.config,
+          gameMap: GameMapType.Luna,
+          kingOfTheHill: true,
+        },
+      },
+    };
+    expect(
+      decodeServerMessage(encodeServerMessage(msg, sctx), undefined),
+    ).toEqual(viaJson(ServerMessageSchema, msg));
+  });
+
   it("keeps an empty turn under 8 bytes", () => {
     const [sctx] = ctxPair();
     const bytes = encodeServerMessage(

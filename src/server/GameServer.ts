@@ -84,6 +84,7 @@ import {
   IntentActor,
   IntentOutcome,
 } from "./IntentAuthorization";
+import { constrainKingOfTheHillConfig } from "./KingOfTheHillConfig";
 import { ListingState } from "./ListingState";
 import { BOOST_HOLD_MS } from "./LobbyBoost";
 import { nationCountForConfig, resolveTeamIndices } from "./LobbyTeams";
@@ -381,6 +382,7 @@ export class GameServer {
     this.id = opts.id;
     this.createdAt = opts.createdAt;
     this.gameConfig = opts.gameConfig;
+    constrainKingOfTheHillConfig(this.gameConfig);
     this.creatorPersistentID = opts.creatorPersistentID;
     this.startsAt = opts.startsAt;
     this.publicGameType = opts.publicGameType;
@@ -482,6 +484,7 @@ export class GameServer {
     this.gameConfig.gameMap = CustomGameMap;
     this.gameConfig.gameMapSize = GameMapSize.Normal;
     this.gameConfig.maxPlayers = scenario.nations.length;
+    constrainKingOfTheHillConfig(this.gameConfig);
     return { status: 200 };
   }
 
@@ -513,6 +516,7 @@ export class GameServer {
     this.gameConfig.gameMap = CustomGameMap;
     this.gameConfig.customMap = version;
     this.customMapNations = nationCount;
+    constrainKingOfTheHillConfig(this.gameConfig);
     return { status: 200 };
   }
 

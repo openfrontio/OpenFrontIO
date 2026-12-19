@@ -121,6 +121,8 @@ export interface UnitParamsMap {
   [UnitType.SAMLauncher]: Record<string, never>;
 
   [UnitType.City]: Record<string, never>;
+
+  [UnitType.Throne]: Record<string, never>;
 }
 
 // Type helper to get params type for a specific unit type
@@ -301,7 +303,11 @@ export interface Unit extends UnitLike {
 
   // Construction phase on structures
   isUnderConstruction(): boolean;
-  setUnderConstruction(underConstruction: boolean): void;
+  constructionEndsAt(): Tick | undefined;
+  setUnderConstruction(
+    underConstruction: boolean,
+    constructionEndsAt?: Tick,
+  ): void;
 
   // Upgradable Structures
   level(): number;

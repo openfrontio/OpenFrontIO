@@ -1,6 +1,7 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   MAX_UPGRADE_AMOUNT,
+  Structures,
   Tick,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -92,7 +93,7 @@ export class ConstructionExecution implements Execution {
     if (this.structure === null) {
       const info = this.mg.unitInfo(this.constructionType);
       // For non-structure units (nukes/warship), charge once and delegate to specialized executions.
-      const isStructure = this.isStructure(this.constructionType);
+      const isStructure = Structures.has(this.constructionType);
       if (!isStructure) {
         // Defer validation and gold deduction to the specific execution
         this.completeConstruction();
@@ -113,6 +114,12 @@ export class ConstructionExecution implements Execution {
         {},
       );
       const duration = info.constructionDuration ?? 0;
+      if (this.constructionType === UnitType.Throne) {
+        // Resolve throne progress with the holder after this tick's combat.
+        this.structure.setUnderConstruction(true, ticks + duration);
+        this.active = false;
+        return;
+      }
       if (duration > 0) {
         this.structure.setUnderConstruction(true);
         this.ticksUntilComplete = duration;
@@ -124,7 +131,11 @@ export class ConstructionExecution implements Execution {
       return;
     }
 
-    if (!this.structure.isActive()) {
+    // Older snapshots can still have a pending throne construction here.
+    if (
+      this.constructionType === UnitType.Throne ||
+      !this.structure.isActive()
+    ) {
       this.active = false;
       return;
     }
@@ -229,20 +240,6 @@ export class ConstructionExecution implements Execution {
           `unit type ${this.constructionType} cannot be constructed`,
         );
         break;
-    }
-  }
-
-  private isStructure(type: UnitType): boolean {
-    switch (type) {
-      case UnitType.Port:
-      case UnitType.MissileSilo:
-      case UnitType.DefensePost:
-      case UnitType.SAMLauncher:
-      case UnitType.City:
-      case UnitType.Factory:
-        return true;
-      default:
-        return false;
     }
   }
 

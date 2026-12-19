@@ -2,7 +2,10 @@
  * The units tool's options.
  */
 
-import { Structures, UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  StandardStructures,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import "../../../components/OfIcon";
@@ -51,7 +54,7 @@ export function unitTypes(
   doc: ScenarioDocument,
 ): UnitPick[] {
   const disabled = doc.config.disabledUnits ?? [];
-  const types: UnitPick[] = [...Structures.types, UnitType.Warship];
+  const types: UnitPick[] = [...StandardStructures.types, UnitType.Warship];
   return types.filter((t) => !disabled.includes(t));
 }
 

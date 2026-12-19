@@ -26,6 +26,21 @@ export class MouseUpEvent implements GameEvent {
   ) {}
 }
 
+export class PlaceHoveredThroneEvent implements GameEvent {
+  handled = false;
+
+  constructor(
+    public readonly x: number,
+    public readonly y: number,
+  ) {}
+}
+
+export class DismissHoveredThroneEvent implements GameEvent {
+  handled = false;
+
+  constructor(public readonly point?: { x: number; y: number }) {}
+}
+
 export class MouseOverEvent implements GameEvent {
   constructor(
     public readonly x: number,
@@ -949,9 +964,16 @@ export class InputHandler {
           e.preventDefault();
           let closedUI = false;
 
-          if (this.uiState.ghostStructure !== null) {
+          const selectedStructure = this.uiState.ghostStructure;
+          if (selectedStructure !== null) {
             this.setGhostStructure(null);
             closedUI = true;
+          }
+          if (
+            selectedStructure === null ||
+            selectedStructure === UnitType.Throne
+          ) {
+            this.eventBus.emit(new DismissHoveredThroneEvent());
           }
 
           if (this.selectionBoxActive) {
@@ -1440,6 +1462,14 @@ export class InputHandler {
         this.uiState.ghostStructure !== null || // Block radial menu on left click if building
         this.gameView.config().gameConfig().tutorial === true // The tutorial teaches the click that attacks
       ) {
+        if (
+          this.uiState.ghostStructure === null &&
+          this.gameView.config().isKingOfTheHill()
+        ) {
+          const placement = new PlaceHoveredThroneEvent(event.x, event.y);
+          this.eventBus.emit(placement);
+          if (placement.handled) return;
+        }
         this.eventBus.emit(new MouseUpEvent(event.x, event.y));
       } else {
         this.eventBus.emit(new ContextMenuEvent(event.clientX, event.clientY));
@@ -1643,8 +1673,14 @@ export class InputHandler {
     if (this.gameView.inSpawnPhase()) {
       return;
     }
-    if (this.uiState.ghostStructure !== null) {
+    const selectedStructure = this.uiState.ghostStructure;
+    if (selectedStructure !== null) {
       this.setGhostStructure(null);
+      if (selectedStructure === UnitType.Throne) {
+        this.eventBus.emit(
+          new DismissHoveredThroneEvent({ x: event.clientX, y: event.clientY }),
+        );
+      }
       return;
     }
     // If a warship/boat is selected, right-click cancels the selection rather
@@ -1652,6 +1688,14 @@ export class InputHandler {
     if (this.unitSelectionActive) {
       this.eventBus.emit(new UnitSelectionEvent(null, false));
       return;
+    }
+    if (this.gameView.config().isKingOfTheHill()) {
+      const dismissThrone = new DismissHoveredThroneEvent({
+        x: event.clientX,
+        y: event.clientY,
+      });
+      this.eventBus.emit(dismissThrone);
+      if (dismissThrone.handled) return;
     }
     this.eventBus.emit(new ContextMenuEvent(event.clientX, event.clientY));
   }

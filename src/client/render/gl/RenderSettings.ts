@@ -411,6 +411,10 @@ export interface RenderSettings {
     screenScale: number; // screen-relative em scale; divided by zoom each frame for fixed on-screen size
     screenYOffset: number; // screen-relative downward offset from icon center; divided by zoom each frame for fixed on-screen gap
   };
+  throneZone: {
+    color: [number, number, number];
+    opacity: number;
+  };
   spawnOverlay: {
     highlightRadius: number; // tile highlight radius (squared internally)
     highlightAlpha: number; // tile highlight opacity (0–1)

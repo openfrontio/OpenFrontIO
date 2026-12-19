@@ -11,7 +11,7 @@ import { type Cleanup, on } from "../../Lifecycle";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { clickAt, ClickAt, isSecondClick } from "../../utilities/DoubleClick";
 import { prefersReducedMotion } from "../../utilities/ReducedMotion";
-import { getSvgAspectRatio, translateText } from "../../Utils";
+import { getSvgAspectRatio, showToast, translateText } from "../../Utils";
 import {
   CenterButtonElement,
   MenuElement,
@@ -29,6 +29,8 @@ function resolveColor(
   }
   return item.color;
 }
+
+export class OpenRadialMenuEvent implements GameEvent {}
 
 export class CloseRadialMenuEvent implements GameEvent {
   constructor() {}
@@ -193,7 +195,10 @@ export class RadialMenu implements Controller {
     this.stopResize?.();
     this.stopResize = null;
     this.eventBus.off(CloseViewEvent, this.onCloseView);
-    this.isVisible = false;
+    if (this.isVisible) {
+      this.isVisible = false;
+      this.eventBus.emit(new CloseRadialMenuEvent());
+    }
     this.menuElement?.remove();
     this.tooltipElement?.remove();
     this.tooltipStyleElement?.remove();
@@ -602,15 +607,19 @@ export class RadialMenu implements Controller {
 
     const onClick = (d: d3.PieArcDatum<MenuElement>, event: Event) => {
       event.stopPropagation();
-      // Taps count during a transition, but only on the current ring: not on
-      // the parent shrinking behind a submenu, nor on a submenu on its way out.
+      // Accept clicks only on the currently active ring.
       if (
         this.params === null ||
-        d.data.disabled(this.params) ||
         level !== this.currentLevel ||
         this.isSecondClickOfOpening(level, event)
-      )
+      ) {
         return;
+      }
+      if (d.data.disabled(this.params)) {
+        const reason = d.data.disabledReason?.(this.params);
+        if (reason) showToast(reason, "red");
+        return;
+      }
       this.eventBus.emit(new PlaySoundEffectEvent("click"));
 
       const subMenu = d.data.subMenu?.(this.params);
@@ -730,20 +739,21 @@ export class RadialMenu implements Controller {
             .style("opacity", disabled ? 0.5 : 1)
             .text(d.data.text);
         } else {
+          const iconSize = this.config.iconSize * (d.data.iconScale ?? 1);
           const imgSel = content
             .append("image")
             .attr("xlink:href", d.data.icon!)
-            .attr("width", this.config.iconSize)
-            .attr("height", this.config.iconSize)
-            .attr("x", arc.centroid(d)[0] - this.config.iconSize / 2)
-            .attr("y", arc.centroid(d)[1] - this.config.iconSize / 2)
+            .attr("width", iconSize)
+            .attr("height", iconSize)
+            .attr("x", arc.centroid(d)[0] - iconSize / 2)
+            .attr("y", arc.centroid(d)[1] - iconSize / 2)
             .attr("opacity", disabled ? 0.5 : 1);
 
           void getSvgAspectRatio(d.data.icon!).then((aspect) => {
             if (!aspect || aspect === 1) return;
 
-            let width = this.config.iconSize;
-            let height = this.config.iconSize;
+            let width = iconSize;
+            let height = iconSize;
             const biggerLength = Math.round(width * aspect);
             if (aspect > 1) {
               width = biggerLength;
@@ -1000,6 +1010,7 @@ export class RadialMenu implements Controller {
     this.onCenterButtonHover(true, false);
     this.stopResize?.();
     this.stopResize = on(window, "resize", this.handleResize);
+    this.eventBus.emit(new OpenRadialMenuEvent());
   }
 
   public hideRadialMenu() {

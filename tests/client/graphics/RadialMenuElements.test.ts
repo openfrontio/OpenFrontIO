@@ -104,6 +104,7 @@ describe("RadialMenuElements", () => {
       owner: vi.fn(() => mockPlayer),
       isLand: vi.fn(() => true),
       config: vi.fn(() => ({
+        isKingOfTheHill: () => false,
         theme: () => ({
           territoryColor: () => ({
             lighten: () => ({ alpha: () => ({ toRgbString: () => "#fff" }) }),

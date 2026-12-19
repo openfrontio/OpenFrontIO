@@ -16,6 +16,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig, TeamCountConfig } from "@openfront/engine-api/Schemas";
 import { SAM_CONSTRUCTION_TICKS } from "@openfront/engine-lib/configuration/Config";
+import { KING_OF_THE_HILL_MAPS } from "@openfront/engine-lib/game/KingOfTheHill";
 import { namedTeamSize } from "@openfront/engine-lib/game/TeamAssignment";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { mapPlayerCounts } from "@openfront/shared/MapPlayerCounts";
@@ -80,7 +81,11 @@ type ModifierKey =
   | "isSAMsDisabled"
   | "isPeaceTime"
   | "isWaterNukes"
-  | "isDoomsdayClock";
+  | "isDoomsdayClock"
+  | "isKingOfTheHill";
+
+const WATER_NUKES_WEIGHT = 4;
+const KING_OF_THE_HILL_WEIGHT = 3;
 
 // Each entry represents one "ticket" in the pool. More tickets = higher chance of selection.
 // Weights are roughly informed by the community "favorite modifier" poll.
@@ -97,8 +102,9 @@ const SPECIAL_MODIFIER_POOL: ModifierKey[] = [
   ...Array<ModifierKey>(1).fill("isNukesDisabled"),
   ...Array<ModifierKey>(1).fill("isSAMsDisabled"),
   ...Array<ModifierKey>(1).fill("isPeaceTime"),
-  ...Array<ModifierKey>(4).fill("isWaterNukes"),
+  ...Array<ModifierKey>(WATER_NUKES_WEIGHT).fill("isWaterNukes"),
   ...Array<ModifierKey>(4).fill("isDoomsdayClock"),
+  ...Array<ModifierKey>(KING_OF_THE_HILL_WEIGHT).fill("isKingOfTheHill"),
 ];
 
 // Speeds the Doomsday Clock can roll at when it lands in the rotation. Picked
@@ -181,7 +187,7 @@ export class MapPlaylist {
     }
 
     const mode = type === "ffa" ? GameMode.FFA : GameMode.Team;
-    const map = this.getNextMap(type);
+    const map = this.getPlaylist(type).shift()!;
 
     let playerTeams =
       mode === GameMode.Team ? this.getTeamCount(map) : undefined;
@@ -242,17 +248,40 @@ export class MapPlaylist {
     } satisfies GameConfig;
   }
 
-  private async getSpecialConfig(trusted: boolean): Promise<GameConfig> {
-    const mode = Math.random() < 0.5 ? GameMode.FFA : GameMode.Team;
-    const map = this.getNextMap("special", mode);
+  private async getSpecialConfig(
+    trusted: boolean,
+    kingOfTheHill = false,
+    mode = Math.random() < 0.5 ? GameMode.FFA : GameMode.Team,
+  ): Promise<GameConfig> {
+    const throneMaps = KING_OF_THE_HILL_MAPS.filter(
+      (map) => this.weights[map]?.specialWeight !== 0,
+    );
+    kingOfTheHill = kingOfTheHill && throneMaps.length > 0;
+    const playlist = kingOfTheHill
+      ? undefined
+      : this.getPlaylist("special", mode);
+    const map = playlist
+      ? playlist[0]
+      : throneMaps[Math.floor(Math.random() * throneMaps.length)];
     let playerTeams =
-      mode === GameMode.Team ? this.getTeamCount(map) : undefined;
+      mode === GameMode.Team
+        ? this.getTeamCount(map, kingOfTheHill)
+        : undefined;
 
-    const excludedModifiers: ModifierKey[] = [];
+    const excludedModifiers: ModifierKey[] = kingOfTheHill
+      ? [
+          "isKingOfTheHill",
+          "isNukesDisabled",
+          "isWaterNukes",
+          "startingGold25M",
+          "isDoomsdayClock",
+        ]
+      : [];
+    if (throneMaps.length === 0) excludedModifiers.push("isKingOfTheHill");
 
-    // Crowded raises the count to 60/125, which the trusted cap would undo
-    // anyway; keep its modifier slot for one that still has an effect.
-    if (trusted) {
+    // Crowded overrides the map's player tiers. KOTH uses those tiers, and
+    // trusted lobbies have their own stricter cap.
+    if (trusted || kingOfTheHill) {
       excludedModifiers.push("isCrowded");
     }
 
@@ -336,6 +365,11 @@ export class MapPlaylist {
       undefined,
       appliedForced.size,
     );
+    if (poolResult.isKingOfTheHill) {
+      // KOTH is the mode. Its bonuses use this same ordinary modifier pipeline,
+      // excluding incompatible choices, without consuming a bonus slot.
+      return this.getSpecialConfig(trusted, true);
+    }
     let {
       isCrowded,
       startingGold,
@@ -389,7 +423,7 @@ export class MapPlaylist {
           !isWaterNukes &&
           !isDoomsdayClock
         ) {
-          excludedModifiers.push("isCrowded");
+          excludedModifiers.push("isCrowded", "isKingOfTheHill");
           const fallback = this.getRandomSpecialGameModifiers(
             excludedModifiers,
             1,
@@ -412,7 +446,8 @@ export class MapPlaylist {
     }
 
     let unadjustedMaxPlayers =
-      crowdedMaxPlayers ?? (await this.lobbyMaxPlayers(map, mode, isCompact));
+      crowdedMaxPlayers ??
+      (await this.lobbyMaxPlayers(map, mode, isCompact, kingOfTheHill));
     if (trusted) {
       unadjustedMaxPlayers = Math.min(
         unadjustedMaxPlayers,
@@ -453,6 +488,21 @@ export class MapPlaylist {
     // 4min peace = 240s = 2400 ticks
     const peaceTimeDuration = isPeaceTime ? 240 * 10 : undefined;
 
+    // Only take a map from the ordinary queue when that lobby is ready.
+    if (playlist) {
+      // Overlapping rolls or weight changes can move the queue during a lookup.
+      if (
+        playlist !== this.playlists[this.playlistKey("special", mode)] ||
+        playlist[0] !== map
+      ) {
+        return this.getSpecialConfig(trusted, false, mode);
+      }
+      playlist.shift();
+    } else if (this.weights[map]?.specialWeight === 0) {
+      // An override may have arrived during the map metadata lookup.
+      return this.getSpecialConfig(trusted, true, mode);
+    }
+
     return {
       donateGold: mode === GameMode.Team,
       donateTroops: mode === GameMode.Team,
@@ -460,6 +510,7 @@ export class MapPlaylist {
       maxPlayers,
       gameType: GameType.Public,
       gameMapSize: isCompact ? GameMapSize.Compact : GameMapSize.Normal,
+      ...(kingOfTheHill ? { kingOfTheHill: true } : {}),
       publicGameModifiers: {
         isCompact,
         isRandomSpawn,
@@ -624,10 +675,10 @@ export class MapPlaylist {
     } satisfies GameConfig;
   }
 
-  private getNextMap(
+  private getPlaylist(
     type: ScheduledPublicGameType,
     mode?: GameMode,
-  ): GameMapType {
+  ): GameMapType[] {
     const key = this.playlistKey(type, mode);
     const playlist = this.playlists[key];
     if (playlist.length === 0) {
@@ -638,7 +689,7 @@ export class MapPlaylist {
       log.warn(`Map weights empty the ${key} playlist, ignoring them`);
       playlist.push(...this.generateNewPlaylist(type, {}));
     }
-    return playlist.shift()!;
+    return playlist;
   }
 
   private playlistKey(
@@ -727,9 +778,14 @@ export class MapPlaylist {
     return maps;
   }
 
-  private getTeamCount(map: GameMapType): TeamCountConfig {
-    // Override team count for specific maps
-    const forcedTeamCount = SPECIAL_TEAM_MAPS.get(map);
+  private getTeamCount(
+    map: GameMapType,
+    kingOfTheHill = false,
+  ): TeamCountConfig {
+    // Ordinary lobbies can prefer a fixed team count on certain maps.
+    const forcedTeamCount = kingOfTheHill
+      ? undefined
+      : SPECIAL_TEAM_MAPS.get(map);
     if (
       forcedTeamCount !== undefined &&
       Math.random() < SPECIAL_TEAM_FORCE_CHANCE
@@ -737,34 +793,41 @@ export class MapPlaylist {
       return forcedTeamCount;
     }
 
-    const totalWeight = TEAM_WEIGHTS.reduce((sum, w) => sum + w.weight, 0);
+    const weights = kingOfTheHill
+      ? TEAM_WEIGHTS.filter(({ config }) => config !== HumansVsNations)
+      : TEAM_WEIGHTS;
+    const totalWeight = weights.reduce((sum, w) => sum + w.weight, 0);
     const roll = Math.random() * totalWeight;
 
     let cumulativeWeight = 0;
-    for (const { config, weight } of TEAM_WEIGHTS) {
+    for (const { config, weight } of weights) {
       cumulativeWeight += weight;
       if (roll < cumulativeWeight) {
         return config;
       }
     }
-    return TEAM_WEIGHTS[0].config;
+    return weights[0].config;
   }
 
   private getRandomSpecialGameModifiers(
     excludedModifiers: ModifierKey[] = [],
     count?: number,
     countReduction: number = 0,
-  ): PublicGameModifiers {
+  ): PublicGameModifiers & { isKingOfTheHill?: boolean } {
     // Roll how many modifiers to pick: 30% → 1, 50% → 2, 20% → 3
     const modifierCounts = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3];
     const rolled =
       modifierCounts[Math.floor(Math.random() * modifierCounts.length)];
     const k = Math.max(0, (count ?? rolled) - countReduction);
 
-    // Shuffle the pool, then pick the first k unique modifier keys.
+    // Give each eligible ticket an equal chance at every position.
     const pool = SPECIAL_MODIFIER_POOL.filter(
       (key) => !excludedModifiers.includes(key),
-    ).sort(() => Math.random() - 0.5);
+    );
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
 
     const selected = new Set<ModifierKey>();
     for (const key of pool) {
@@ -796,6 +859,7 @@ export class MapPlaylist {
       isPeaceTime: selected.has("isPeaceTime") || undefined,
       isWaterNukes: selected.has("isWaterNukes") || undefined,
       isDoomsdayClock: selected.has("isDoomsdayClock") || undefined,
+      isKingOfTheHill: selected.has("isKingOfTheHill") || undefined,
     };
   }
 
@@ -895,9 +959,12 @@ export class MapPlaylist {
     map: GameMapType,
     mode: GameMode,
     isCompactMap?: boolean,
+    kingOfTheHill = false,
   ): Promise<number> {
     const landTiles = await getMapLandTiles(map);
     const [l, m, s] = mapPlayerCounts(landTiles);
+    if (kingOfTheHill && !isCompactMap) return s;
+
     const r = Math.random();
     const base = r < 0.3 ? l : r < 0.6 ? m : s;
     let p = Math.min(mode === GameMode.Team ? Math.ceil(base * 1.5) : base, l);

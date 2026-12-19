@@ -1,3 +1,4 @@
+import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
   BuildMenus,
@@ -6,6 +7,11 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { renderNumber } from "@openfront/engine-lib/Format";
+import {
+  isThronePlacementTile,
+  THRONE_COST,
+  throneSiteBounds,
+} from "@openfront/engine-lib/game/KingOfTheHill";
 import { EventBus } from "@openfront/shared/EventBus";
 import { html, LitElement, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
@@ -177,7 +183,9 @@ export class UnitDisplay extends LitElement implements Controller {
   private _defensePost = 0;
   private _samLauncher = 0;
   private allDisabled = false;
-  private enabledUnitCount = 0;
+  private showThrone = false;
+  private throneOwnerID: number | null = null;
+  private ownedThroneTiles = new Set<TileRef>();
   private tutorialMode = false;
   private _hoveredUnitTooltip: {
     unitType: PlayerBuildableUnitType;
@@ -253,10 +261,12 @@ export class UnitDisplay extends LitElement implements Controller {
     // the onboarding tutorial fires its atom bomb from here on every screen.
     if (this.tutorialMode) this.classList.remove("hidden");
 
-    this.enabledUnitCount = BuildMenus.types.filter((unitType) =>
-      this.isUnitDisplayed(unitType),
-    ).length;
-    this.allDisabled = this.enabledUnitCount === 0;
+    this.showThrone = this.isUnitDisplayed(UnitType.Throne);
+    this.throneOwnerID = null;
+    this.ownedThroneTiles.clear();
+    this.allDisabled =
+      !this.showThrone &&
+      !BuildMenus.types.some((unitType) => this.isUnitDisplayed(unitType));
 
     const highlightUnits: Partial<
       Record<TutorialHighlight, PlayerBuildableUnitType>
@@ -682,6 +692,7 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   private cost(item: UnitType): Gold {
+    if (item === UnitType.Throne) return THRONE_COST;
     for (const bu of this.playerBuildables ?? []) {
       if (bu.type === item) {
         return bu.cost;
@@ -705,6 +716,9 @@ export class UnitDisplay extends LitElement implements Controller {
   private buildState(item: UnitType, needs = this.buildNeeds()): BuildState {
     if (this.game?.config().isUnitDisabled(item)) return "locked";
     switch (item) {
+      case UnitType.Throne:
+        if (this.ownedThroneTiles.size === 0) return "locked";
+        break;
       case UnitType.AtomBomb:
       case UnitType.HydrogenBomb:
       case UnitType.MIRV:
@@ -727,6 +741,9 @@ export class UnitDisplay extends LitElement implements Controller {
     state: Exclude<BuildState, "ready">,
   ): string {
     if (state === "poor") return translateText("build_menu.not_enough_money");
+    if (item === UnitType.Throne) {
+      return translateText("king_of_the_hill.own_land_required");
+    }
     return translateText("build_menu.requires", {
       unit: translateText(
         item === UnitType.Warship ? "unit_type.port" : "unit_type.missile_silo",
@@ -741,9 +758,42 @@ export class UnitDisplay extends LitElement implements Controller {
     );
   }
 
+  private updateThroneOwnership(ownerID: number) {
+    const { gameMap, gameMapSize } = this.game.config().gameConfig();
+    const isOwnedSite = (tile: TileRef) =>
+      this.game.ownerID(tile) === ownerID &&
+      isThronePlacementTile(this.game, gameMap, tile, gameMapSize);
+
+    // Seed from the current map once, then process ownership changes per tick.
+    if (ownerID !== this.throneOwnerID) {
+      this.throneOwnerID = ownerID;
+      this.ownedThroneTiles.clear();
+      for (const [left, top, right, bottom] of throneSiteBounds(
+        gameMap,
+        gameMapSize,
+      )) {
+        for (let y = top; y < bottom; y++) {
+          for (let x = left; x < right; x++) {
+            const tile = this.game.ref(x, y);
+            if (isOwnedSite(tile)) this.ownedThroneTiles.add(tile);
+          }
+        }
+      }
+      return;
+    }
+
+    for (const tile of this.game.recentlyUpdatedTiles()) {
+      if (isOwnedSite(tile)) this.ownedThroneTiles.add(tile);
+      else this.ownedThroneTiles.delete(tile);
+    }
+  }
+
   tick() {
     const player = this.game?.myPlayer();
     if (!player) return;
+    if (this.showThrone && !this.game.inSpawnPhase()) {
+      this.updateThroneOwnership(player.smallID());
+    }
     player
       .buildables(undefined, BuildMenus.types)
       .then((buildables) => {
@@ -790,6 +840,7 @@ export class UnitDisplay extends LitElement implements Controller {
       this._samLauncher,
       this._warships,
       ...BuildMenus.types.map((type) => this.buildState(type, needs)),
+      this.showThrone ? this.buildState(UnitType.Throne, needs) : null,
     ].join();
   }
 
@@ -832,7 +883,7 @@ export class UnitDisplay extends LitElement implements Controller {
           @scroll=${this.onScroll}
         >
           <div
-            class="unit-display-grid grid gap-0.5 lg:gap-1 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
+            class="unit-display-grid grid gap-0.5 lg:gap-1 grid-rows-1 grid-flow-col auto-cols-fr lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1 ${this.showThrone ? "" : "lg:auto-cols-max"}"
           >
             ${this.renderUnitItem(
               "city",
@@ -914,6 +965,18 @@ export class UnitDisplay extends LitElement implements Controller {
               this.getHotkey("buildMIRV", "Digit0"),
               needs,
             )}
+            ${
+              this.showThrone
+                ? this.renderUnitItem(
+                    "throne",
+                    null,
+                    UnitType.Throne,
+                    "throne",
+                    "",
+                    needs,
+                  )
+                : nothing
+            }
           </div>
         </div>
         ${this.renderUnitTooltip(needs)}
@@ -986,8 +1049,7 @@ export class UnitDisplay extends LitElement implements Controller {
           aria-pressed=${selected}
           aria-disabled=${!selected && state !== "ready"}
           data-build-state=${state}
-          @click=${(event: Event) =>
-            this.onUnitClick(event, unitType, selected)}
+          @click=${(event: Event) => this.onUnitClick(event, unitType)}
           @pointerenter=${(event: PointerEvent) =>
             this.onUnitPointerEnter(event, unitType)}
           @pointerleave=${(event: PointerEvent) =>
@@ -1006,6 +1068,10 @@ export class UnitDisplay extends LitElement implements Controller {
               name=${icon}
               size="20"
               class="${ICON} ${ICON_STATE[state]} ${
+                unitType === UnitType.Throne
+                  ? "scale-[1.35] side-bar:scale-110"
+                  : ""
+              } ${
                 hotkey
                   ? `${ICON_KEYED} ${state === "locked" ? ICON_CROWDED : ""}`
                   : KEYLESS[state === "locked" ? "locked" : "open"]
@@ -1048,11 +1114,7 @@ export class UnitDisplay extends LitElement implements Controller {
     `;
   }
 
-  private onUnitClick(
-    event: Event,
-    unitType: PlayerBuildableUnitType,
-    selected: boolean,
-  ) {
+  private onUnitClick(event: Event, unitType: PlayerBuildableUnitType) {
     const item = (event.currentTarget as HTMLElement).closest(
       ".unit-display-grid > div",
     );
@@ -1064,7 +1126,7 @@ export class UnitDisplay extends LitElement implements Controller {
       this.suppressReleaseClick = false;
       return;
     }
-    if (selected) {
+    if (this.uiState.ghostStructure === unitType) {
       this.inputHandler.setGhostStructure(null, "GUIclick");
     } else if (this.canBuild(unitType)) {
       this.inputHandler.setGhostStructure(unitType, "GUIclick");
@@ -1155,7 +1217,11 @@ export class UnitDisplay extends LitElement implements Controller {
           }
         </div>
         <div class="p-2">
-          ${translateText("build_menu.desc." + tooltip.structureKey)}
+          ${translateText(
+            tooltip.unitType === UnitType.Throne
+              ? "king_of_the_hill.build_description"
+              : "build_menu.desc." + tooltip.structureKey,
+          )}
         </div>
         ${
           tooltip.unitType === UnitType.Warship && Platform.hasKeyboard
