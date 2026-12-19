@@ -17,6 +17,7 @@ import { GameStartAlertController } from "./components/GameStartAlertController"
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { broadcastFreshUserMe } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
+import { openSignIn } from "./LoginTracking";
 import type { JoinLobbyEvent } from "./Main";
 import {
   ensureServerList,
@@ -588,7 +589,7 @@ export class MatchmakingModal extends BaseModal {
         }),
       );
       this.close();
-      window.showPage?.("page-account");
+      openSignIn("matchmaking");
       return;
     }
 

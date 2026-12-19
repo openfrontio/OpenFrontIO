@@ -2,6 +2,7 @@ import { html, LitElement } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { getAudience } from "../../Api";
 import { userAuth } from "../../Auth";
+import { on, whileConnected } from "../../Lifecycle";
 import {
   getCurrentLanguage,
   isRTL,
@@ -39,14 +40,9 @@ export class ClanMapView extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener("message", this.onMessage);
-  }
-
-  disconnectedCallback() {
-    window.removeEventListener("message", this.onMessage);
-    super.disconnectedCallback();
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "message", this.onMessage));
   }
 
   private onMessage = async (ev: MessageEvent) => {

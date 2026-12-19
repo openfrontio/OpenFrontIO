@@ -6,6 +6,7 @@ import {
   type LayerAnimation,
   LayerAnimationSchema,
 } from "@openfront/shared/CardBackgroundAnimation";
+import { type Cleanup, on } from "../../Lifecycle";
 import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 
 // Effect layers for animated card backgrounds: the effect maths (pure, so
@@ -312,6 +313,7 @@ export class CardFx {
   private destroyed = false;
   private onScreen = true;
   private observer: IntersectionObserver | null = null;
+  private stopListening: Cleanup | null = null;
   private raf: number | null = null;
   private last: number | null = null;
   private t = 0;
@@ -358,7 +360,7 @@ export class CardFx {
       // The container: the <card-background> host itself has no box.
       this.observer.observe(this.container);
     }
-    document.addEventListener("visibilitychange", this.update);
+    this.stopListening = on(document, "visibilitychange", this.update);
   }
 
   destroy(): void {
@@ -368,7 +370,8 @@ export class CardFx {
     this.update();
     this.observer?.disconnect();
     this.observer = null;
-    document.removeEventListener("visibilitychange", this.update);
+    this.stopListening?.();
+    this.stopListening = null;
     this.container.replaceChildren();
     this.container.style.visibility = "";
     this.mounted = [];

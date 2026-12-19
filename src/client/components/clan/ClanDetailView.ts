@@ -18,11 +18,13 @@ import {
   fetchCosmetics,
   refreshStaleCosmetics,
 } from "../../Cosmetics";
-import { translateText } from "../../Utils";
+import { on, whileConnected } from "../../Lifecycle";
+import { openSignIn } from "../../LoginTracking";
 import "../ConfirmDialog";
 import "../CopyButton";
 import "./ClanBoostDialog";
 import "./ClanDonateDialog";
+import { translateText } from "../../Utils";
 import {
   type ClanRole,
   defaultOrderForSort,
@@ -93,9 +95,15 @@ export class ClanDetailView extends LitElement {
     void this.loadAffiliateCode(this.clanTag, this.asyncGeneration);
   };
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.onUserMeEvent),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMeEvent);
     this.boostTicker = setInterval(() => {
       if (this.selectedClan?.boostEndsAt) this.requestUpdate();
     }, 60_000);
@@ -164,7 +172,6 @@ export class ClanDetailView extends LitElement {
   }
 
   disconnectedCallback() {
-    document.removeEventListener("userMeResponse", this.onUserMeEvent);
     if (this.boostTicker) clearInterval(this.boostTicker);
     this.boostTicker = null;
     if (this.memberSearchDebounce) clearTimeout(this.memberSearchDebounce);
@@ -355,7 +362,7 @@ export class ClanDetailView extends LitElement {
       const result = await joinClan(this.selectedClan.tag, this.joinSource);
       if ("error" in result) {
         if (result.error === "clan_modal.sign_in_for_clans") {
-          window.showPage?.("page-account");
+          openSignIn("clan");
         }
         showToast(
           result.reason
@@ -925,7 +932,7 @@ export class ClanDetailView extends LitElement {
       // would only come back 401.
       buttons.push(html`
         <button
-          @click=${() => window.showPage?.("page-account")}
+          @click=${() => openSignIn("clan")}
           class="w-full px-4 py-3 text-sm font-bold text-white uppercase tracking-wider bg-malibu-blue hover:bg-aquarius active:bg-malibu-blue/80 rounded-xl transition-all"
         >
           ${translateText("clan_modal.sign_in_to_join")}

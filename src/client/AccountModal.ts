@@ -75,10 +75,17 @@ import { showInGameAlert } from "./InGameModal";
 import { consumeLinkResult } from "./LinkResult";
 import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
+import {
+  forgetLoginTrigger,
+  trackEmailLoginFail,
+  trackLoginPrompt,
+  trackLoginStart,
+} from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
 import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
+import { trackProgressionView } from "./ProgressionTracking";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
@@ -141,6 +148,12 @@ export class AccountModal extends BaseModal {
   private progressionFor: string | null = null;
   // Bumped on every read and drop, so a superseded read is ignored.
   private progressionLoad = 0;
+  // The Progression tab's progression_view went out: once each time the tab
+  // shows (an opening, or the tab picked again), when its progress is in.
+  private progressionViewSent = false;
+  // This opening's link named the Progression tab: its first view is the
+  // link's.
+  private progressionFromLink = false;
   // The tab a link or caller asked for. BaseModal picks it when the tab is
   // listed at open, but the tabs wait for the account: a modal loaded after
   // the page's /users/@me broadcast doesn't know the player yet, and an
@@ -717,6 +730,35 @@ export class AccountModal extends BaseModal {
   protected updated(changed: PropertyValues<this>): void {
     super.updated(changed);
     this.ensureProgression();
+    this.trackProgressionTab();
+  }
+
+  protected onTabEnter(key: string): void {
+    if (key === "progression") {
+      this.progressionViewSent = false;
+    } else if (this.requestedTab === null) {
+      // Left before the linked tab's progress came: a later pick is the
+      // player's own. Not while the opening still waits on the account.
+      this.progressionFromLink = false;
+    }
+  }
+
+  // Sends the Progression tab's view once its progress shows, with the level
+  // shown (counting any XP still waiting to be scored).
+  private trackProgressionTab(): void {
+    if (this.progressionViewSent || this.activeTab !== "progression") return;
+    if (!this.isOpen() || this.isLoadingUser || !this.isLinkedAccount()) return;
+    const publicId = this.userMeResponse?.player?.publicId;
+    if (!publicId || !this.hasProgress() || this.progression === null) return;
+    this.progressionViewSent = true;
+    const { progress } = provisionalProgress(publicId, this.progression);
+    trackProgressionView({
+      source: this.progressionFromLink ? "link" : "account",
+      own: true,
+      level: progress.level,
+      prestige: progress.prestige,
+    });
+    this.progressionFromLink = false;
   }
 
   // Reads the Progression tab's progress once it shows: once per opening
@@ -1203,6 +1245,9 @@ export class AccountModal extends BaseModal {
     const tab = this.requestedTab;
     this.requestedTab = null;
     if (tab !== null && this.isOpen()) this.setActiveTab(tab);
+    // A link to a Progression tab this account doesn't have: a later pick of
+    // the tab is the player's own.
+    if (this.activeTab !== "progression") this.progressionFromLink = false;
     if (this.restoreGamesScrollAfterOpen) {
       this.restoreGamesScrollAfterOpen = false;
       void this.restoreGamesScroll();
@@ -1256,6 +1301,8 @@ export class AccountModal extends BaseModal {
     // of them. The Android shell keeps the web captions: Google signs in
     // there in place, through the shell's native sheet.
     const viaBrowser = isSteamShell();
+    // Rendered while closed too (the page is mounted inline).
+    if (this.isOpen()) trackLoginPrompt("account");
     return html`
       <div class="flex items-center justify-center p-6 min-h-full">
         <div
@@ -1412,7 +1459,9 @@ export class AccountModal extends BaseModal {
       return;
     }
 
+    const attemptId = trackLoginStart("email");
     const success = await sendMagicLink(this.email);
+    if (!success) trackEmailLoginFail(attemptId);
     await showInGameAlert(
       success
         ? translateText("account_modal.recovery_email_sent", {
@@ -1440,18 +1489,22 @@ export class AccountModal extends BaseModal {
   }
 
   private handleDiscordLogin() {
+    trackLoginStart("discord");
     void discordLogin();
   }
 
   private handleGoogleLogin() {
+    trackLoginStart("google");
     void googleLogin();
   }
 
   private handleSteamLogin() {
+    trackLoginStart("steam");
     steamLogin();
   }
 
   private handleAppleLogin() {
+    trackLoginStart("apple");
     void appleLogin();
   }
 
@@ -1557,6 +1610,8 @@ export class AccountModal extends BaseModal {
     if (this.cardCosmetics === null) this.cardCosmeticsRequested = false;
     this.isLoadingUser = true;
     this.requestedTab = typeof args?.tab === "string" ? args.tab : null;
+    this.progressionViewSent = false;
+    this.progressionFromLink = this.requestedTab === "progression";
     consumeLinkResult(args);
     this.loginError = consumeLoginResult(args);
     this.prefillCreatorCode = this.consumeCreatorCodeArg(args);
@@ -1625,6 +1680,7 @@ export class AccountModal extends BaseModal {
   }
 
   protected onClose(): void {
+    forgetLoginTrigger();
     this.dispatchEvent(
       new CustomEvent("close", { bubbles: true, composed: true }),
     );
