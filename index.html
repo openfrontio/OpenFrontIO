@@ -376,6 +376,18 @@
           }
         }
       })();
+      // Christmas theme (src/client/christmas.css), active by default unless
+      // toggled off in Settings (settings.christmasTheme) or Halloween is active.
+      // Storage can be blocked or null (see UserSettings), so a failed read
+      // keeps the default (on).
+      (() => {
+        if (document.body.classList.contains("halloween-theme")) return;
+        let stored = null;
+        try {
+          stored = localStorage.getItem("settings.christmasTheme");
+        } catch {}
+        if (stored !== "false") document.body.classList.add("christmas-theme");
+      })();
     </script>
     <div id="hex-grid" class="fixed inset-0 -z-50 pointer-events-none">
       <div
@@ -396,6 +408,34 @@
       ></div>
     </div>
 
+    <div id="christmas-snowflakes" aria-hidden="true">
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <div class="christmas-sleigh" aria-hidden="true"></div>
+    </div>
+
     <!-- LEFT SIDEBAR MENU -->
 
     <div
@@ -413,9 +453,10 @@
     ></mobile-nav-bar>
 
     <!-- MAIN CONTENT AREA (shrink-0 while a page is open: ad creatives inject
-         in-flow siblings into <body>, which would squeeze the page otherwise) -->
+         in-flow siblings into <body>, which would squeeze the page otherwise;
+         padded above the Steam app's status bar while that shows) -->
     <div
-      class="in-[.in-game]:hidden flex-1 basis-full min-w-0 min-h-dvh in-[.page-open]:min-h-0 in-[.page-open]:shrink-0 in-[.page-open]:overflow-hidden relative pt-[var(--top-ad-pad,0px)] in-[.page-open]:pt-[var(--top-ad-height,0px)] flex flex-col"
+      class="in-[.in-game]:hidden flex-1 basis-full min-w-0 min-h-dvh in-[.page-open]:min-h-0 in-[.page-open]:shrink-0 in-[.page-open]:overflow-hidden relative pt-[var(--top-ad-pad,0px)] in-[.page-open]:pt-[var(--top-ad-height,0px)] in-[.page-open]:pb-[var(--status-bar-height,0px)] flex flex-col"
     >
       <!-- Desktop Top Bar (sticky so it stays visible while the page scrolls,
            offset below the header ad when one is showing; static while an
@@ -434,6 +475,9 @@
       <banned-modal></banned-modal>
       <marketing-consent-toast></marketing-consent-toast>
       <purchase-nudge-modal></purchase-nudge-modal>
+      <steam-skin-drop-modal></steam-skin-drop-modal>
+      <!-- After the other notices, so it opens on top of them. -->
+      <warning-modal></warning-modal>
 
       <!-- Main container with responsive padding -->
       <main-layout class="contents">
@@ -478,6 +522,11 @@
           inline
           class="hidden w-full h-full page-content relative z-50"
         ></scenario-browser-modal>
+        <scenario-editor-modal
+          id="page-scenario-editor"
+          inline
+          class="hidden w-full h-full page-content relative z-50"
+        ></scenario-editor-modal>
         <troubleshooting-modal
           id="page-troubleshooting"
           inline
@@ -532,8 +581,16 @@
       </main-layout>
 
       <div
-        class="[.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
+        class="relative [.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
       >
+        <button
+          id="christmas-gift-egg"
+          type="button"
+          aria-label="Holiday surprise"
+          data-i18n-aria-label="main.christmas_gift_aria"
+          title="Holiday surprise"
+          data-i18n-title="main.christmas_gift_aria"
+        ></button>
         <page-footer></page-footer>
       </div>
 
@@ -786,6 +843,40 @@
           }
         }
       });
+    </script>
+
+    <div
+      id="christmas-gift-toast"
+      role="status"
+      aria-live="polite"
+      aria-hidden="true"
+      data-i18n="main.christmas_gift_toast"
+    >
+      Merry Christmas from the Openfront Team
+    </div>
+    <script>
+      (() => {
+        const gift = document.getElementById("christmas-gift-egg");
+        const toast = document.getElementById("christmas-gift-toast");
+        if (!gift || !toast) return;
+        let timer = null;
+        gift.addEventListener("click", () => {
+          if (
+            !document.body.classList.contains("christmas-theme") ||
+            document.body.classList.contains("in-game")
+          ) {
+            return;
+          }
+          toast.classList.add("is-visible");
+          toast.setAttribute("aria-hidden", "false");
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            toast.classList.remove("is-visible");
+            toast.setAttribute("aria-hidden", "true");
+            timer = null;
+          }, 2500);
+        });
+      })();
     </script>
 
     <!-- Analytics -->

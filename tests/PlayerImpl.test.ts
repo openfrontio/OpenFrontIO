@@ -3,6 +3,7 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { Game, Player } from "@openfront/engine/game/Game";
 import { PlayerImpl } from "@openfront/engine/game/PlayerImpl";
 import { setup } from "./util/Setup";
@@ -269,5 +270,49 @@ describe("PlayerImpl", () => {
     test("returns false when targeting own tile", () => {
       expect(player.canAttack(game.ref(0, 0))).toBe(false);
     });
+  });
+
+  // Small blobs of land: some players touch, some don't, with unequal border lengths
+  test("sharesBorderWith finds the same neighbors from either side", () => {
+    const random = new PseudoRandom(7);
+    const players: Player[] = [player, other];
+    for (let i = 0; i < 6; i++) {
+      players.push(
+        game.addPlayer(
+          new PlayerInfo(`p${i}`, PlayerType.Human, null, `p${i}`),
+        ),
+      );
+    }
+    players.forEach((p, i) => {
+      for (let blob = 0; blob <= i % 3; blob++) {
+        const [x0, y0] = [random.nextInt(0, 80), random.nextInt(0, 80)];
+        const size = 5 + i * 2;
+        for (let x = x0; x < Math.min(100, x0 + size); x++) {
+          for (let y = y0; y < Math.min(100, y0 + size); y++) {
+            p.conquer(game.ref(x, y));
+          }
+        }
+      }
+    });
+
+    const touching = new Set<string>();
+    game.map().forEachTile((tile) => {
+      game.forEachNeighbor(tile, (n) => {
+        touching.add(`${game.ownerID(tile)}-${game.ownerID(n)}`);
+      });
+    });
+    const seen = new Set<boolean>();
+    for (const a of players) {
+      for (const b of players) {
+        if (a === b) continue;
+        const expected = touching.has(`${a.smallID()}-${b.smallID()}`);
+        expect(a.sharesBorderWith(b), `${a.id()}, ${b.id()}`).toBe(expected);
+        seen.add(expected);
+      }
+      expect(a.sharesBorderWith(game.terraNullius())).toBe(
+        touching.has(`${a.smallID()}-0`),
+      );
+    }
+    expect(seen).toEqual(new Set([true, false]));
   });
 });

@@ -288,6 +288,11 @@ export interface Unit extends UnitLike {
   reloadMissile(): void;
   isInCooldown(): boolean;
   missileTimerQueue(): number[];
+  /**
+   * Missile silos: the tick the last nuke reserved on this silo leaves (0 if
+   * none ever was). Upgrades are booked like launches (nextSiloDeparture).
+   */
+  lastDeparture(): Tick;
   samLauncherState(): SamLauncherState | undefined;
 
   // Trade Ships
@@ -454,6 +459,8 @@ export interface Player extends PlayerLike {
   // Either allied or on same team.
   isFriendly(other: Player, treatAFKFriendly?: boolean): boolean;
   team(): Team | null;
+  /** Scenario editor: puts the nation on a team, or on none. */
+  setTeam(team: Team | null): void;
   incomingAllianceRequests(): AllianceRequest[];
   outgoingAllianceRequests(): AllianceRequest[];
   alliances(): MutableAlliance[];

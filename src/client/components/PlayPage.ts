@@ -2,6 +2,7 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
 import "./CosmeticBackground";
+import "./HomeXpBooster";
 import "./JingleJamBanner";
 import "./NavAccountMenu";
 import "./NavUtilityIcons";
@@ -76,6 +77,14 @@ export class PlayPage extends LitElement {
               <nav-account-menu variant="mobile"></nav-account-menu>
             </div>
           </div>
+          <div
+            class="lg:hidden absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none z-20"
+            aria-hidden="true"
+          >
+            <div
+              class="christmas-icicles-strip relative w-full h-0 overflow-visible"
+            ></div>
+          </div>
         </div>
 
         <!-- Top strip: news + identity on the left, Streaming Now on the right. The 2fr/1fr
@@ -93,37 +102,51 @@ export class PlayPage extends LitElement {
                Hidden unless /jinglejam.json says otherwise. -->
           <jj-banner class="block lg:col-span-full min-w-0"></jj-banner>
 
-          <!-- Left column: news banner + identity row, stacked tight. -->
-          <div class="flex flex-col gap-2 min-w-0">
+          <!-- Left column: news banner + identity row, stacked tight. Centered so that
+               with no news the username bar sits mid-height beside Streaming Now. -->
+          <div class="flex flex-col justify-center gap-2 min-w-0">
             <!-- Off on compact screens (see styles.css), like Streaming Now. -->
             <news-box class="compact:hidden"></news-box>
 
             <!-- Identity row: username over the currently selected cosmetic background. -->
             <div
-              class="relative bg-surface border-y border-white/10 overflow-visible flex items-center sm:min-h-[60px] sm:compact:min-h-[45px] sm:flex-1 sm:z-20 sm:border-y-0 sm:rounded-xl"
+              class="relative bg-surface border-y border-white/10 overflow-visible flex items-center sm:min-h-[60px] sm:compact:min-h-[45px] sm:z-20 sm:border-y-0 sm:rounded-xl"
             >
               <!-- Selected skin/pattern fills the bubble like the player's territory in game. -->
               <cosmetic-background
                 class="absolute inset-0 z-0 overflow-hidden sm:rounded-xl pointer-events-none"
               ></cosmetic-background>
               <div
-                class="relative z-10 flex h-full w-full min-w-0 items-center bg-surface/80 p-1 sm:rounded-xl"
+                class="relative z-10 flex self-stretch w-full min-w-0 items-center bg-surface/80 p-1 sm:rounded-xl"
               >
                 <username-input
                   class="flex-1 min-w-0 h-10 sm:h-[50px] sm:compact:h-[38px]"
                 ></username-input>
               </div>
             </div>
+            <!-- XP booster: in the window's bottom-right corner on wider
+                 screens (anywhere the player drags it), its own row under the
+                 name on phones. -->
+            <home-xp-booster
+              class="block empty:hidden px-2 sm:px-0 sm:fixed sm:right-4 sm:bottom-20 sm:z-40 sm:cursor-grab sm:touch-none sm:select-none"
+            ></home-xp-booster>
           </div>
 
           <!-- Right column: Streaming Now (desktop only), stretched to the left column's
-               full height so the top strip has no dead space. -->
+               full height. The username bar keeps its own height, so with no news
+               it is centered in the left column. -->
           <streaming-now
             class="hidden lg:flex lg:h-full lg:flex-col w-full min-w-0"
           ></streaming-now>
         </div>
 
         <game-mode-selector></game-mode-selector>
+        <!-- The XP booster's stand-in, under Join Lobby: shown only while an
+             ad covers the corner the booster sits in. -->
+        <home-xp-booster
+          variant="column"
+          class="hidden sm:flex sm:empty:hidden justify-end"
+        ></home-xp-booster>
 
         <!-- Desktop gets the compact footer button instead. -->
         <steam-wishlist

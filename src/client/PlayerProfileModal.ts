@@ -3,33 +3,45 @@ import {
   type PlayerProfile,
   type PlayerStatsTree,
   type PublicProgress,
+  type SeasonResult,
 } from "@openfront/shared/ApiSchemas";
-import { html, nothing } from "lit";
+import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
+import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
+import { html, nothing, type PropertyValues } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import { fetchPublicPlayerProfile } from "./Api";
+import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
 import "./ClanModal";
 import "./components/baseComponents/Button";
 import "./components/baseComponents/stats/PlayerGameHistoryView";
-import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
-import "./components/baseComponents/stats/PlayerStatsTree";
 import { BaseModal } from "./components/BaseModal";
+import "./components/baseComponents/stats/PlayerStatsTree";
+import {
+  buildPlayerCardView,
+  type PlayerCardView,
+} from "./components/card/PlayerCardModel";
 import "./components/clan/ClanCard";
 import {
   ffaSummaryFromProfile,
   type FfaRatingSummaryData,
 } from "./components/ffaRating/FfaRatingSummary";
 import "./components/PlayerName";
+import { renderSeasonResults } from "./components/SeasonResults";
+import "./components/card/PlayerCard";
 import "./components/ProfileCard";
+import { modalHeader } from "./components/ui/ModalHeader";
 import "./components/ProfileProgression";
 import "./components/ProfileShare";
-import { modalHeader } from "./components/ui/ModalHeader";
 import { usernameText } from "./components/ui/UsernameText";
 import { verifiedBadge } from "./components/ui/VerifiedBadge";
+import { fetchCosmetics } from "./Cosmetics";
 import "./GameStatsModal";
 import "./LeaderboardModal";
+import { on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
+import { trackProgressionView } from "./ProgressionTracking";
 import {
   isOwnAccount,
   PROVISIONAL_PROGRESS_CHANGED,
@@ -60,6 +72,11 @@ export class PlayerProfileModal extends BaseModal {
   @state() private clans: NonNullable<PlayerProfile["clans"]> = [];
   @state() private displayClanTag: string | null = null;
   @state() private ffaRating: FfaRatingSummaryData | null = null;
+  // The player's saved card (null without one), and the catalogue its items
+  // are looked up in (null until it loads: the card then shows without art).
+  @state() private card: PlayerCardRefs | null = null;
+  @state() private cardCosmetics: Cosmetics | null = null;
+  @state() private seasonResults: SeasonResult[] = [];
   // Level / XP, when progression is on and the player has any.
   @state() private progress: PublicProgress | null = null;
   @state() private loading = false;
@@ -79,23 +96,20 @@ export class PlayerProfileModal extends BaseModal {
   // last left on) before this player's progress arrived. The tab only exists
   // for a player with progress, so it's selected once that lands.
   private wantsProgressionTab = false;
+  // The Progression tab's progression_view went out: once each time the tab
+  // shows (an opening, or the tab picked again), when the progress is in.
+  private progressionViewSent = false;
+  // This opening's link named the Progression tab: its first view is the
+  // link's.
+  private progressionFromLink = false;
   // Counts fresh openings, to key the profile card's once-per-open flourish.
   private openCount = 0;
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, PROVISIONAL_PROGRESS_CHANGED, this.handleProvisionalChanged),
     );
-  }
-
-  disconnectedCallback(): void {
-    document.removeEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
-    );
-    super.disconnectedCallback();
   }
 
   // Bumped by every read of the progress, so the last one started wins.
@@ -123,6 +137,32 @@ export class PlayerProfileModal extends BaseModal {
       if (progress === null || this.publicId !== publicId) return;
       this.progress = progress;
     });
+  }
+
+  protected onTabEnter(key: string): void {
+    if (key === "progression") this.progressionViewSent = false;
+  }
+
+  protected updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    this.trackProgressionTab();
+  }
+
+  // Sends the Progression tab's view once the progress shows. Another
+  // player's level and prestige, but never who they are.
+  private trackProgressionTab(): void {
+    if (this.progressionViewSent || this.activeTab !== "progression") return;
+    if (!this.isOpen()) return;
+    const view = this.progressView();
+    if (view === null) return;
+    this.progressionViewSent = true;
+    trackProgressionView({
+      source: this.progressionFromLink ? "link" : "profile",
+      own: isOwnAccount(this.publicId),
+      level: view.progress.level,
+      prestige: view.progress.prestige,
+    });
+    this.progressionFromLink = false;
   }
 
   private progressView() {
@@ -319,15 +359,29 @@ export class PlayerProfileModal extends BaseModal {
     // The card heads the stats; games and wins stay in the stats below it,
     // and the ways to share the profile follow it.
     const view = this.progressView();
+    const card = this.cardView(view?.progress ?? null);
     return html`
       ${
         view === null
-          ? this.ffaRating === null
-            ? nothing
-            : html`<ffa-rating-summary
-                class="mb-4 block"
-                .rating=${this.ffaRating}
-              ></ffa-rating-summary>`
+          ? html`${
+              card === null
+                ? nothing
+                : html`<player-card
+                    class="mb-4 block"
+                    size="account"
+                    animated
+                    .view=${card}
+                  ></player-card>`
+            }
+            ${
+              this.ffaRating === null
+                ? nothing
+                : html`<ffa-rating-summary
+                    class="mb-4 block"
+                    .rating=${this.ffaRating}
+                  ></ffa-rating-summary>`
+            }
+            ${renderSeasonResults(this.seasonResults, "mb-4")}`
           : html`<profile-card
               class="mb-4 block"
               .username=${this.username ?? this.publicId ?? ""}
@@ -335,6 +389,8 @@ export class PlayerProfileModal extends BaseModal {
               .progress=${view.progress}
               .provisional=${view.provisional}
               .ffaRating=${this.ffaRating}
+              .card=${card}
+              .seasonResults=${this.seasonResults}
               .openKey=${`profile-${this.openCount}`}
             ></profile-card>`
       }
@@ -363,6 +419,39 @@ export class PlayerProfileModal extends BaseModal {
       .publicId=${this.publicId}
       .popKey=${`profile-${this.openCount}`}
     ></profile-progression>`;
+  }
+
+  // The header's player card, or null for a player without one or with none
+  // equipped (no background, or one the catalogue no longer has, as the game
+  // server decides it): their saved items looked up in the catalogue, with
+  // their name, clan tag and level badge.
+  private cardView(
+    progress: { level: number; prestige: number; legend: boolean } | null,
+  ): PlayerCardView | null {
+    const background = this.card?.background;
+    if (this.card === null || background === undefined) return null;
+    if (
+      this.cardCosmetics !== null &&
+      this.cardCosmetics.cardBackgrounds?.[background] === undefined
+    ) {
+      return null;
+    }
+    return buildPlayerCardView(
+      {
+        username: this.username ?? this.publicId ?? "",
+        clanTag: this.displayClanTag,
+        badge:
+          progress === null
+            ? null
+            : {
+                level: progress.level,
+                prestige: progress.prestige,
+                legend: progress.legend,
+              },
+        card: this.card,
+      },
+      this.cardCosmetics,
+    );
   }
 
   // False when the fetch failed (missing player, network, bad schema).
@@ -497,6 +586,8 @@ export class PlayerProfileModal extends BaseModal {
       typeof args?.tab === "string"
         ? args.tab === "progression"
         : this.activeTab === "progression";
+    this.progressionViewSent = false;
+    this.progressionFromLink = args?.tab === "progression";
     if (this.wantsProgressionTab || this.activeTab === "progression") {
       this.activeTab = "stats";
     }
@@ -514,6 +605,8 @@ export class PlayerProfileModal extends BaseModal {
     this.clans = [];
     this.displayClanTag = null;
     this.ffaRating = null;
+    this.card = null;
+    this.seasonResults = [];
     this.progress = null;
     this.gameHistoryCache = null;
     this.gamesScrollTop = 0;
@@ -558,6 +651,9 @@ export class PlayerProfileModal extends BaseModal {
         this.isOpen()
       ) {
         this.setActiveTab("progression");
+      } else {
+        // The link's tab never showed: a later pick of it is the viewer's.
+        this.progressionFromLink = false;
       }
     });
     const profile = await fetchPublicPlayerProfile(publicId);
@@ -570,6 +666,17 @@ export class PlayerProfileModal extends BaseModal {
       profile === false ? null : (profile.displayClanTag ?? null);
     this.ffaRating =
       profile === false ? null : ffaSummaryFromProfile(profile.ffaRating);
+    this.card = profile === false ? null : (profile.card ?? null);
+    // The catalogue the card's items are named in: cached after the first
+    // read, so only the first card waits for it.
+    if (this.card !== null && this.cardCosmetics === null) {
+      void fetchCosmetics()
+        .then((cosmetics) => {
+          if (cosmetics) this.cardCosmetics = cosmetics;
+        })
+        .catch(() => {});
+    }
+    this.seasonResults = profile === false ? [] : (profile.seasonResults ?? []);
   }
 
   // Intentionally preserves publicId/statsTree/history cache/scroll: the page

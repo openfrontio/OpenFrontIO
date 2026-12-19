@@ -15,6 +15,9 @@ import {
   ResolvedCosmetic,
   translateCosmetic,
 } from "../Cosmetics";
+import { on, whileConnected } from "../Lifecycle";
+import { serverNow } from "../ServerClock";
+import { availableAt } from "../StoreAvailability";
 import {
   EFFECTS_KEY,
   USER_SETTINGS_CHANGED_EVENT,
@@ -57,6 +60,10 @@ export class EffectsGrid extends LitElement {
   @property({ type: Boolean }) tabbed = false;
   @property({ attribute: false })
   onActiveSlotChange?: (selection: EffectSlotSelection) => void;
+  /** The Store's Back or Classic band for an effect this week (UX§3). */
+  @property({ attribute: false })
+  swapBandFor?: (item: ResolvedCosmetic) => "back" | "classic" | null;
+
   @property({ attribute: false })
   onPurchaseFocus?: (resolved: ResolvedCosmetic) => void;
   @property({ attribute: false })
@@ -82,19 +89,14 @@ export class EffectsGrid extends LitElement {
     | undefined;
   private _onChange = () => this.requestUpdate();
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${EFFECTS_KEY}`,
-      this._onChange,
-    );
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${EFFECTS_KEY}`,
-      this._onChange,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(
+        window,
+        `${USER_SETTINGS_CHANGED_EVENT}:${EFFECTS_KEY}`,
+        this._onChange,
+      ),
     );
   }
 
@@ -222,7 +224,11 @@ export class EffectsGrid extends LitElement {
         this.matchesSearch(r),
     );
     if (this.mode === "purchase") {
-      return ofType.filter((r) => r.relationship === "purchasable");
+      // An item whose window has closed leaves the list at once (UX§5.1).
+      const now = serverNow();
+      return ofType.filter(
+        (r) => r.relationship === "purchasable" && availableAt(r.cosmetic, now),
+      );
     }
     return ofType.filter((r) => r.relationship === "owned");
   }
@@ -268,6 +274,9 @@ export class EffectsGrid extends LitElement {
         data-cosmetic-key=${r.key}
         class="block h-full min-w-0"
         showNewBadge
+        showLeavingFoot
+        .season=${this.cosmetics?.season ?? null}
+        .swapBand=${this.swapBandFor?.(r) ?? null}
         .resolved=${r}
         state=${r.key === this.focusedKey ? "focused" : "idle"}
         .onActivate=${() => this.onPurchaseFocus?.(r)}

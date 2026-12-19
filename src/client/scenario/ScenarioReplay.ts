@@ -51,6 +51,7 @@ export function replayDocument(
       troops: n.troops,
       gold: n.gold,
       playable: n.playable,
+      team: n.team,
     });
     if (owned[i].length > 0) {
       send({ type: "set_owner", tiles: owned[i], owner: n.id });

@@ -6,6 +6,7 @@ import {
   stableStringify,
 } from "../GraphicsPresets";
 import { showInGameConfirm } from "../InGameModal";
+import { all, on, whileConnected } from "../Lifecycle";
 import { type GraphicsOverrides } from "../render/gl";
 import {
   GRAPHICS_KEY,
@@ -42,24 +43,19 @@ export class GraphicsPresetSelector extends LitElement {
 
   private readonly onSettingsChanged = () => this.requestUpdate();
 
-  connectedCallback() {
-    super.connectedCallback();
-    for (const key of [GRAPHICS_KEY, GRAPHICS_PRESETS_KEY]) {
-      globalThis.addEventListener(
-        `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
-        this.onSettingsChanged,
-      );
-    }
-  }
-
-  disconnectedCallback() {
-    for (const key of [GRAPHICS_KEY, GRAPHICS_PRESETS_KEY]) {
-      globalThis.removeEventListener(
-        `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
-        this.onSettingsChanged,
-      );
-    }
-    super.disconnectedCallback();
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        ...[GRAPHICS_KEY, GRAPHICS_PRESETS_KEY].map((key) =>
+          on(
+            globalThis,
+            `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
+            this.onSettingsChanged,
+          ),
+        ),
+      ),
+    );
   }
 
   private isActive(overrides: GraphicsOverrides): boolean {

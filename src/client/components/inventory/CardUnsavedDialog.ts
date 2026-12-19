@@ -1,5 +1,6 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 
 export type CardGuardChoice = "save" | "discard" | "keep";
@@ -26,16 +27,21 @@ export class CardUnsavedDialog extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, "keydown", this.onKeyDown, { capture: true }),
+    );
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     const active = document.activeElement;
     this.returnFocusTo =
       active instanceof HTMLElement && active !== document.body ? active : null;
-    window.addEventListener("keydown", this.onKeyDown, { capture: true });
   }
 
   disconnectedCallback(): void {
-    window.removeEventListener("keydown", this.onKeyDown, { capture: true });
     super.disconnectedCallback();
     if (this.returnFocusTo?.isConnected) this.returnFocusTo.focus();
     this.returnFocusTo = null;

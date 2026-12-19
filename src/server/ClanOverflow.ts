@@ -25,14 +25,19 @@ export interface SeatEntry<T> {
   spectatorReason: SpectatorReason;
 }
 
-/** Returns true when clan-overflow seating rules apply to the game config. */
+/**
+ * Returns true when clan-overflow seating rules apply to the game config. Never
+ * for a matchmade game (ranked or casual): the matcher pinned its teams.
+ */
 export function clanOverflowApplies(
   gameConfig: Pick<
     GameConfig,
     "gameMode" | "playerTeams" | "disableClanTags"
   > & { rankedType?: GameConfig["rankedType"] },
+  { matchmade = false }: { matchmade?: boolean } = {},
 ): boolean {
   return (
+    !matchmade &&
     gameConfig.gameMode === GameMode.Team &&
     gameConfig.playerTeams !== undefined &&
     gameConfig.playerTeams !== HumansVsNations &&

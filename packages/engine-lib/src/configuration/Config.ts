@@ -431,6 +431,19 @@ export class Config {
     throw new Error(`Unknown nuke type: ${unitType}`);
   }
 
+  nukeSpeed(unitType: UnitType): number {
+    switch (unitType) {
+      case UnitType.AtomBomb:
+      case UnitType.HydrogenBomb:
+        return 10;
+      case UnitType.MIRV:
+        return 15;
+      case UnitType.MIRVWarhead:
+        return 22;
+    }
+    throw new Error(`Unknown nuke type: ${unitType}`);
+  }
+
   // Weighted tiles of a player's territory (inner circle 1, outer ring 0.5)
   // a nuke must cover before it breaks the alliance.
   nukeAllianceBreakThreshold(unitType: UnitType): number {

@@ -24,6 +24,7 @@ import { HUD_LABEL } from "../HudModal";
 
 import type { LoadoutItem } from "../../components/card/LoadoutItems";
 import type { LookRow } from "../../components/card/SavedLooks";
+import { noteLoginTrigger, trackLoginPrompt } from "../../LoginTracking";
 
 export {
   type LoadoutItem,
@@ -245,7 +246,11 @@ export class LoadoutRow extends LitElement {
 
   // The tap check: a profile that can't be read is never a dead tap.
   private async check(entry: LoadoutItem, method: "hard" | "soft") {
-    const result = await checkInPlacePurchase(this.resolved(entry), method);
+    const result = await checkInPlacePurchase(
+      this.resolved(entry),
+      method,
+      PLACEMENT,
+    );
     // The confirm opens now: remember who it was opened as, the account the
     // balance was read from (the session can change during the read); the
     // session's when that's unknown.
@@ -271,7 +276,9 @@ export class LoadoutRow extends LitElement {
         confirmText: translateText("win_modal.sign_in_to_buy"),
       },
     );
-    if (go) window.location.href = "/#modal=account";
+    if (!go) return;
+    noteLoginTrigger("end_game");
+    window.location.href = "/#modal=account";
   }
 
   private renderBuy(entry: LoadoutItem, key: string): TemplateResult {
@@ -369,7 +376,11 @@ export class LoadoutRow extends LitElement {
         type="button"
         data-look-fold
         class="flex min-h-11 w-full items-center justify-between text-sm font-bold text-white sm:hidden"
-        @click=${() => (this.open = !this.open)}
+        @click=${() => {
+          this.open = !this.open;
+          // Its items' "Sign in to buy" buttons are now on screen.
+          if (this.open && !this.signedIn) trackLoginPrompt("end_game");
+        }}
       >
         <span>${translateText("win_modal.get_the_look")}</span>
         <span class="text-white/60"

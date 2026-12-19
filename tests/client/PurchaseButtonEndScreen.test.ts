@@ -21,7 +21,7 @@ const { PurchaseButton } =
 const { InsufficientCurrencyDialog } =
   await import("../../src/client/components/InsufficientCurrencyDialog");
 const { clearPendingPurchase, peekPendingPurchase } =
-  await import("../../src/client/components/inventory/PendingEquip");
+  await import("../../src/client/components/inventory/PendingPurchase");
 void PurchaseButton;
 
 type Button = InstanceType<typeof PurchaseButton>;

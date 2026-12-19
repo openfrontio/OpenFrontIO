@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, svg, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { GameHealthState } from "../../GameHealth";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 
 type Warning = keyof GameHealthState;
@@ -27,6 +28,11 @@ export class GameHealthIndicators extends LitElement {
   private spaceDownOnControl = false;
   private topHudPanels: HTMLElement[] = [];
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "resize", this.reserveTopHudSpace));
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     this.topHudPanels = Array.from(
@@ -34,13 +40,11 @@ export class GameHealthIndicators extends LitElement {
         "player-info-overlay, game-left-sidebar, #game-right-hud, #game-bottom-hud",
       ),
     );
-    window.addEventListener("resize", this.reserveTopHudSpace);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.spaceDownOnControl = false;
-    window.removeEventListener("resize", this.reserveTopHudSpace);
     for (const panel of this.topHudPanels) {
       panel.style.removeProperty("--game-health-offset");
     }

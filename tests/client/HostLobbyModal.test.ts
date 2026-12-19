@@ -537,6 +537,23 @@ describe("HostLobbyModal stock and custom map picks", () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0].gameMap).toBeUndefined();
   });
+
+  // A scenario still downloading would otherwise replace the map on landing.
+  it("drops a scenario picked in the panel when a custom map is picked", async () => {
+    const el = new HostLobbyModal();
+    const panel = document.createElement("scenario-picker-panel");
+    const reset = vi.spyOn(panel, "reset");
+    el.appendChild(panel);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(null, { status: 404 }),
+    );
+
+    await (
+      el as unknown as { pickCustomMap(e: unknown): Promise<void> }
+    ).pickCustomMap({ id: MAP.id, name: "M", description: "", version: 2 });
+
+    expect(reset).toHaveBeenCalled();
+  });
 });
 
 describe("HostLobbyModal nation counts", () => {

@@ -11,6 +11,7 @@ import { verifiedBadge } from "./components/ui/VerifiedBadge";
 import { fetchCosmetics } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
+import { all, on, whileConnected } from "./Lifecycle";
 import {
   accountNameHeld,
   accountVerifiedName,
@@ -249,6 +250,26 @@ export class UsernameInput extends LitElement {
       this.userMe = (event as CustomEvent).detail as UserMeResponse | false;
       this.applyVerifiedPreference();
     });
+    whileConnected(this, () =>
+      all(
+        ...CLAN_MEMBERSHIP_EVENTS.map((type) =>
+          on(document, type, this.handleClanMembershipChange),
+        ),
+        on(document, "pointerdown", this.handleDocumentPointerDown, {
+          capture: true,
+        }),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
+          this.handleAnonymizeSettingChange,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
+          this.handleRandomNameStyleChange,
+        ),
+      ),
+    );
   }
 
   // The clans this player belongs to, for the tag picker. Empty when signed
@@ -739,20 +760,6 @@ export class UsernameInput extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("pointerdown", this.handleDocumentPointerDown, {
-      capture: true,
-    });
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
-      this.handleAnonymizeSettingChange,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
-      this.handleRandomNameStyleChange,
-    );
-    for (const type of CLAN_MEMBERSHIP_EVENTS) {
-      document.addEventListener(type, this.handleClanMembershipChange);
-    }
     this.anonymizeActive = new UserSettings().anonymizeToggle();
     if (this.anonymizeActive) {
       this.rollAnonymizedName();
@@ -860,24 +867,6 @@ export class UsernameInput extends LitElement {
   }
 
   disconnectedCallback() {
-    document.removeEventListener(
-      "pointerdown",
-      this.handleDocumentPointerDown,
-      {
-        capture: true,
-      },
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${ANONYMIZE_TOGGLE_KEY}`,
-      this.handleAnonymizeSettingChange,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${RANDOM_NAME_STYLE_KEY}`,
-      this.handleRandomNameStyleChange,
-    );
-    for (const type of CLAN_MEMBERSHIP_EVENTS) {
-      document.removeEventListener(type, this.handleClanMembershipChange);
-    }
     this.clanMenuOpen = false;
     if (this.claimGraceTimer !== null) {
       clearTimeout(this.claimGraceTimer);
