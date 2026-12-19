@@ -13,6 +13,7 @@ import { clearLocalSession, linkGoogle, sendMagicLink } from "../Auth";
 import { isSteamShell } from "../DesktopShell";
 import { gamePortal } from "../GamePortal";
 import { showInGameAlert } from "../InGameModal";
+import { noteEmailBind } from "../LoginTracking";
 import { refreshOwnHiddenLevelBadge } from "../OwnLevelBadge";
 import { steamSDK } from "../SteamSDK";
 import { UserSettings } from "../UserSettings";
@@ -547,6 +548,7 @@ export class AccountSettingsPanel extends LitElement {
     }
 
     const success = await sendMagicLink(this.email);
+    if (success) noteEmailBind();
     await showInGameAlert(
       success
         ? translateText("account_modal.recovery_email_sent", {
