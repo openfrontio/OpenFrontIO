@@ -1829,7 +1829,7 @@ export class ClientGameRunner {
         if (!boat.isActive() || boat.transportShipState().isRetreating) {
           continue;
         }
-        if (this.gameView.manhattanDist(boat.tile(), tile) <= 6) {
+        if (this.gameView.manhattanDist(boat.tile(), tile) <= 12) {
           this.eventBus.emit(new CancelBoatIntentEvent(boat.id()));
         }
       }
