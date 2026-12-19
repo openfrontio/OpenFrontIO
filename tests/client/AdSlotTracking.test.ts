@@ -50,6 +50,9 @@ describe("gptSlot", () => {
     expect(gptSlot("standard_iab_left1")).toBe("in_game_banner");
     expect(gptSlot("standard_iab_left3")).toBe("in_game_banner");
     expect(gptSlot("standard_iab_left4")).toBe("in_game_banner");
+    expect(gptSlot("in-game-bottom-left-ad")).toBe("in_game_banner");
+    expect(gptSlot("in-game-bottom-left-ad3")).toBe("in_game_banner");
+    expect(gptSlot("in-game-bottom-left-ad4")).toBe("in_game_banner");
     expect(gptSlot("div-gpt-ad-123")).toBeNull();
   });
 });
@@ -116,6 +119,7 @@ describe("AdSlotTracker", () => {
     t.setPageVisible(false);
     t.advance(1000);
     t.setPageVisible(true);
+    t.advance(1000); // part of this was hidden: not counted
     t.advance(1000);
     // An empty answer: the unit no longer shows an ad.
     t.tracker.answered("pw-oop-left_rail", "left_rail", false);

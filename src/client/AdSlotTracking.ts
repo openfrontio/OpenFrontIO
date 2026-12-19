@@ -36,8 +36,10 @@ const MAX_TICK_MS = 2_000;
 const MIN_IN_VIEW = 0.5;
 const CORNER_VIDEO = "corner_ad_video";
 
-// The slot a GPT unit belongs to, by its element id. The in-game ids are
-// InGamePromo's unit types, which Playwire uses as the element id.
+// The slot a GPT unit belongs to, by its element id. The in-game units are
+// matched by InGamePromo's unit types and by their container ids, since the
+// repo doesn't show which one Playwire gives GPT. Either way the GPT iframe
+// sits inside that element.
 export function gptSlot(elementId: string): AdSlot | null {
   switch (elementId) {
     case "pw-oop-left_rail":
@@ -49,6 +51,9 @@ export function gptSlot(elementId: string): AdSlot | null {
     case "standard_iab_left1":
     case "standard_iab_left3":
     case "standard_iab_left4":
+    case "in-game-bottom-left-ad":
+    case "in-game-bottom-left-ad3":
+    case "in-game-bottom-left-ad4":
       return "in_game_banner";
     default:
       return null;
@@ -82,6 +87,7 @@ export class AdSlotTracker {
   // Units whose latest answer was an ad, by element id.
   private readonly filledUnits = new Map<string, AdSlot>();
   private lastTick: number;
+  private wasVisible = true;
 
   constructor(deps: AdSlotTrackerDeps) {
     this.tracker = deps.tracker;
@@ -118,7 +124,13 @@ export class AdSlotTracker {
     const now = this.now();
     const elapsed = Math.min(Math.max(0, now - this.lastTick), MAX_TICK_MS);
     this.lastTick = now;
-    if (this.filledUnits.size === 0 || !this.pageVisible()) return;
+    // The tab must be visible at both ends of the interval. The first tick
+    // after a hidden one doesn't know when the tab came back, so it counts
+    // nothing rather than the hidden part.
+    const pageVisible = this.pageVisible();
+    const counted = pageVisible && this.wasVisible;
+    this.wasVisible = pageVisible;
+    if (this.filledUnits.size === 0 || !counted) return;
     const visible = new Set<AdSlot>();
     for (const [unitId, slot] of this.filledUnits) {
       if (this.onScreen(unitId)) visible.add(slot);
