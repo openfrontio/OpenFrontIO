@@ -109,6 +109,7 @@ export enum GameMapType {
   Ommatrypta = "Ommatrypta", // map-generator/assets/maps/ommatrypta/info.json
   Onion = "Onion", // map-generator/assets/maps/onion/info.json
   OttomanEmpire = "Ottoman Empire", // map-generator/assets/maps/ottomanempire/info.json
+  PacificOcean = "Pacific", // map-generator/assets/maps/pacificocean/info.json
   Pangaea = "Pangaea", // map-generator/assets/maps/pangaea/info.json
   Paris = "Paris", // map-generator/assets/maps/paris/info.json
   Passage = "Passage", // map-generator/assets/maps/passage/info.json
@@ -2289,6 +2290,16 @@ export const maps: readonly MapInfo[] = [
     author: "halil1054",
     descriptionKey: "map_description.ottomanempire",
     location: { lat: 39, lon: 29 },
+  },
+  {
+    id: "PacificOcean",
+    type: GameMapType.PacificOcean,
+    translationKey: "map.pacificocean",
+    categories: ["north_america", "south_america", "asia", "oceania"],
+    defaultNationCount: 78,
+    author: "Gurvb",
+    location: { lat: 160, lon: 0 },
+    themes: ["north_america", "south_america", "asia", "oceania"],
   },
   {
     id: "Pangaea",
