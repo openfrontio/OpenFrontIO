@@ -86,7 +86,6 @@ import { gamePortal } from "../../GamePortal";
 import { all, on, whileConnected } from "../../Lifecycle";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
-import { trackLoginPrompt } from "../../LoginTracking";
 import type { MatchmakingMode } from "../../Matchmaking";
 import {
   gameShareMoment,
@@ -96,17 +95,16 @@ import {
 } from "../../MomentShare";
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
-import "../../components/FeedbackPollCard";
 import "../../components/PrestigeReasonCard";
 import { prestigeReasonPrompt } from "../../PrestigeReasonApi";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
+import "../../components/FeedbackPollCard";
 import { resolveXpAccount } from "../../ProgressionAccount";
 import {
   fetchProgressionConfig,
   pollCapsBooster,
   pollGameXp,
 } from "../../ProgressionApi";
-import { XpPanelViews } from "../../ProgressionTracking";
 import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
@@ -136,7 +134,9 @@ import {
   prepareOffer,
   starterOfferDeps,
 } from "../../StarterPackOfferTrigger";
-import { StoreTracker } from "../../StoreTracking";
+import { trackLoginPrompt } from "../../tracking/LoginTracking";
+import { XpPanelViews } from "../../tracking/ProgressionTracking";
+import { StoreTracker } from "../../tracking/StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { UserSettings } from "../../UserSettings";

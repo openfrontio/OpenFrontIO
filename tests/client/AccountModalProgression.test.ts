@@ -38,12 +38,15 @@ vi.mock("../../src/client/ProgressionApi", () => ({
   fetchProgressionConfig: vi.fn(async () => config()),
 }));
 
-vi.mock("../../src/client/ProgressionTracking", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../src/client/ProgressionTracking")
-  >()),
-  trackProgressionView: trackProgressionViewMock,
-}));
+vi.mock(
+  "../../src/client/tracking/ProgressionTracking",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../src/client/tracking/ProgressionTracking")
+    >()),
+    trackProgressionView: trackProgressionViewMock,
+  }),
+);
 
 vi.mock("../../src/client/Auth", () => ({
   discordLogin: vi.fn(),

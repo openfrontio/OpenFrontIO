@@ -32,9 +32,9 @@ import {
   DiscordInviteResponseSchema,
   JoinClanResponseSchema,
 } from "@openfront/shared/ClanApiSchemas";
-import { withClientPlatform } from "./Analytics";
 import { getApiBase, getUserMe } from "./Api";
 import { getAuthHeader } from "./Auth";
+import { withClientPlatform } from "./tracking/Analytics";
 
 const CLAN_EXISTS_FETCH_TIMEOUT_MS = 3000;
 export type {

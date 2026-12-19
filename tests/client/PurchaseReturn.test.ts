@@ -9,12 +9,15 @@ vi.mock("../../src/client/Api", () => ({
   purchaseWithCurrency: vi.fn(),
 }));
 
-vi.mock("../../src/client/CheckoutTracking", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../src/client/CheckoutTracking")
-  >()),
-  trackCheckoutEnd: vi.fn(),
-}));
+vi.mock(
+  "../../src/client/tracking/CheckoutTracking",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../src/client/tracking/CheckoutTracking")
+    >()),
+    trackCheckoutEnd: vi.fn(),
+  }),
+);
 
 vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(async () => true),
@@ -27,8 +30,8 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
 }));
 
 import { invalidateUserMe } from "../../src/client/Api";
-import { trackCheckoutEnd } from "../../src/client/CheckoutTracking";
 import { handlePurchaseReturn } from "../../src/client/Cosmetics";
+import { trackCheckoutEnd } from "../../src/client/tracking/CheckoutTracking";
 
 const actions = {
   strip: vi.fn(),

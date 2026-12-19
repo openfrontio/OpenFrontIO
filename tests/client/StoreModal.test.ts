@@ -25,7 +25,7 @@ import {
 import { modalRouter } from "../../src/client/ModalRouter";
 import { initNavigation } from "../../src/client/Navigation";
 import { saleCoversEverything, type StoreModal } from "../../src/client/Store";
-import type { StoreTracker } from "../../src/client/StoreTracking";
+import type { StoreTracker } from "../../src/client/tracking/StoreTracking";
 import {
   EFFECTS_KEY,
   PATTERN_KEY,

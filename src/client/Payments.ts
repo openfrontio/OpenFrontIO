@@ -15,15 +15,15 @@ import {
 } from "./Api";
 import { currentSessionSub, getCachedPublicId } from "./Auth";
 import {
-  checkoutItem,
-  endFromPurchaseOutcome,
-  trackCheckout,
-} from "./CheckoutTracking";
-import {
   desktopPlayBilling,
   isDesktopShell,
   type PlayBilling,
 } from "./DesktopShell";
+import {
+  checkoutItem,
+  endFromPurchaseOutcome,
+  trackCheckout,
+} from "./tracking/CheckoutTracking";
 import { showToast, translateText } from "./Utils";
 
 export type { PaymentsProvider };
