@@ -1,13 +1,13 @@
 import type { GameXpResponse } from "@openfront/shared/ApiSchemas";
 import { describe, expect, it, vi } from "vitest";
-import type { AnalyticsEvent } from "../../src/client/Analytics";
-import type { GameXpPanelState } from "../../src/client/components/GameXpPanel";
+import type { GameXpPanelState } from "../../../src/client/components/GameXpPanel";
+import type { ProvisionalXp } from "../../../src/client/ProvisionalXpAtDeath";
+import type { AnalyticsEvent } from "../../../src/client/tracking/Analytics";
 import {
   trackProgressionView,
   xpPanelView,
   XpPanelViews,
-} from "../../src/client/ProgressionTracking";
-import type { ProvisionalXp } from "../../src/client/ProvisionalXpAtDeath";
+} from "../../../src/client/tracking/ProgressionTracking";
 
 function fakeEvents() {
   const track = vi.fn<(e: AnalyticsEvent) => void>();

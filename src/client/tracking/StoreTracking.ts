@@ -2,10 +2,10 @@ import type {
   StoreOpenSource,
   StorePlacement,
 } from "@openfront/shared/ApiSchemas";
+import { crazyGamesSDK } from "../CrazyGamesSDK";
+import { isSteamShell } from "../DesktopShell";
+import { type Cleanup, on } from "../Lifecycle";
 import { analytics, type EventTracker } from "./Analytics";
-import { crazyGamesSDK } from "./CrazyGamesSDK";
-import { isSteamShell } from "./DesktopShell";
-import { type Cleanup, on } from "./Lifecycle";
 
 // Store analytics. An impression is a card at least half visible for a full
 // second, counted once per item per page view; a click is counted once per

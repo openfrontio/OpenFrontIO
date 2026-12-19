@@ -2,23 +2,23 @@ import type {
   StoreOpenSource,
   StorePlacement,
 } from "@openfront/shared/ApiSchemas";
-import { getApiBase } from "./ApiBase";
-import { peekAuthHeader } from "./Auth";
-import { crazyGamesSDK } from "./CrazyGamesSDK";
-import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
-import { currentGameVersion } from "./GameVersion";
-import { all, type Cleanup, on } from "./Lifecycle";
+import { getApiBase } from "../ApiBase";
+import { peekAuthHeader } from "../Auth";
+import { crazyGamesSDK } from "../CrazyGamesSDK";
+import { isDesktopShell, isIosAppShell, isSteamShell } from "../DesktopShell";
+import { currentGameVersion } from "../GameVersion";
+import { all, type Cleanup, on } from "../Lifecycle";
+import { Platform } from "../Platform";
+import { generateCryptoRandomUUID } from "../Utils";
 import type {
   LoginFailReason,
   LoginMethod,
   LoginTrigger,
 } from "./LoginTracking";
-import { Platform } from "./Platform";
 import type {
   ProgressionViewSource,
   XpPanelViewState,
 } from "./ProgressionTracking";
-import { generateCryptoRandomUUID } from "./Utils";
 
 // Player analytics: every client event goes through one tracker, which sends
 // them to the API's POST /events (infra lib/ClientEvents.ts) every 30 s and

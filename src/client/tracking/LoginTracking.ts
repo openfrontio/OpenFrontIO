@@ -1,8 +1,8 @@
+import { currentPublicId } from "../Auth";
+import { isSteamShell } from "../DesktopShell";
+import { gamePortal } from "../GamePortal";
+import { generateCryptoRandomUUID } from "../Utils";
 import { analytics, type EventTracker } from "./Analytics";
-import { currentPublicId } from "./Auth";
-import { isSteamShell } from "./DesktopShell";
-import { gamePortal } from "./GamePortal";
-import { generateCryptoRandomUUID } from "./Utils";
 
 // Sign-in funnel analytics (OPE-944). Sign-up and sign-in share the buttons,
 // so one funnel covers both: login_prompt_shown when a sign-in prompt is on

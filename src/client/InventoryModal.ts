@@ -55,9 +55,9 @@ import {
 } from "./Cosmetics";
 import { COSMETICS_CHANGED } from "./Experiments";
 import { all, on, whileConnected } from "./Lifecycle";
-import { openSignIn } from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { type PricedItem, saleEndsAt } from "./ShownPrice";
+import { openSignIn } from "./tracking/LoginTracking";
 import {
   type CosmeticLoadout,
   CROWN_KEY,

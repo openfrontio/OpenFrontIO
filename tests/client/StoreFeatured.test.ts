@@ -17,8 +17,8 @@ import {
 import "../../src/client/Store";
 import { PURCHASE_REFUSED } from "../../src/client/PurchaseRefused";
 import type { StoreModal } from "../../src/client/Store";
-import type { StoreTracker } from "../../src/client/StoreTracking";
 import { stripeInlineAvailable } from "../../src/client/StripeInline";
+import type { StoreTracker } from "../../src/client/tracking/StoreTracking";
 
 vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),

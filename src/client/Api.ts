@@ -84,15 +84,15 @@ import {
   sessionSubOf,
   userAuth,
 } from "./Auth";
+import { ClientEnv } from "./ClientEnv";
+import type { CardItemType } from "./components/card/CardItems";
+import { ensureServerList } from "./ServerList";
 import {
   currencyOf,
   endFromCurrencyResult,
   trackCheckout,
-} from "./CheckoutTracking";
-import { ClientEnv } from "./ClientEnv";
-import type { CardItemType } from "./components/card/CardItems";
-import { ensureServerList } from "./ServerList";
-import { storeItemKey } from "./StoreTracking";
+} from "./tracking/CheckoutTracking";
+import { storeItemKey } from "./tracking/StoreTracking";
 import { UserSettings } from "./UserSettings";
 
 export async function fetchPlayerById(

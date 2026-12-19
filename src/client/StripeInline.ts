@@ -10,19 +10,19 @@ import type {
 // loadStripe() call, i.e. to the first time a priced store tile renders.
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import { loadStripe } from "@stripe/stripe-js/pure";
-import {
-  type BuyClick,
-  type CheckoutEnd,
-  checkoutItem,
-  trackBuyClick,
-  trackCheckout,
-} from "./CheckoutTracking";
 import { ClientEnv } from "./ClientEnv";
 import {
   createInlinePaymentIntent,
   paymentsProvider,
   type PurchaseRequest,
 } from "./Payments";
+import {
+  type BuyClick,
+  type CheckoutEnd,
+  checkoutItem,
+  trackBuyClick,
+  trackCheckout,
+} from "./tracking/CheckoutTracking";
 import { translateText } from "./Utils";
 
 /**
