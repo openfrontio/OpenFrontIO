@@ -393,4 +393,195 @@ describe("<player-card>", () => {
     expect(card.querySelector("level-badge")).toBeNull();
     expect(card.querySelector("[data-profile-level-line]")).toBeNull();
   });
+
+  it("adapts account card sizing between narrow and wide layouts", async () => {
+    await render(VOLT, { size: "account", narrow: true });
+    const narrowSection = card.querySelector("[data-player-card='account']")!;
+    expect(narrowSection.className).toContain("min-h-[108px]");
+    expect(narrowSection.children[1].className).toContain("px-3.5");
+    expect(
+      (card.querySelector("level-badge") as unknown as { size: number }).size,
+    ).toBe(64);
+    expect(card.querySelector("[data-profile-clan]")!.className).toContain(
+      "text-xs",
+    );
+    expect(
+      card.querySelector("[data-profile-level-line]")!.className,
+    ).toContain("text-xs");
+    expect(card.querySelector("[data-card-title]")!.className).toContain(
+      "text-xs",
+    );
+    expect(card.querySelector("[data-profile-name]")!.className).toContain(
+      "text-xl",
+    );
+
+    card.remove();
+    await render(VOLT, { size: "account", narrow: false });
+    const wideSection = card.querySelector("[data-player-card='account']")!;
+    expect(wideSection.className).toContain("min-h-[140px]");
+    expect(wideSection.children[1].className).toContain("px-6");
+    expect(
+      (card.querySelector("level-badge") as unknown as { size: number }).size,
+    ).toBe(96);
+    expect(card.querySelector("[data-profile-clan]")!.className).toContain(
+      "text-sm",
+    );
+    expect(
+      card.querySelector("[data-profile-level-line]")!.className,
+    ).toContain("text-sm");
+    expect(card.querySelector("[data-card-title]")!.className).toContain(
+      "text-sm",
+    );
+    expect(card.querySelector("[data-profile-name]")!.className).toContain(
+      "text-3xl",
+    );
+  });
+
+  it("adapts end card sizing between narrow and wide layouts", async () => {
+    await render(VOLT, { size: "end", narrow: true });
+    expect(
+      (card.querySelector("level-badge") as unknown as { size: number }).size,
+    ).toBe(52);
+    expect(card.querySelector("[data-profile-name]")!.className).toContain(
+      "text-lg",
+    );
+
+    card.remove();
+    await render(VOLT, { size: "end", narrow: false });
+    expect(
+      (card.querySelector("level-badge") as unknown as { size: number }).size,
+    ).toBe(64);
+    expect(card.querySelector("[data-profile-name]")!.className).toContain(
+      "text-2xl",
+    );
+  });
+
+  it("switches narrow mode at the 480px ResizeObserver threshold", async () => {
+    let observerCallback: ResizeObserverCallback | null = null;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    try {
+      await render(VOLT, { size: "account" });
+      expect(card.narrow).toBe(false);
+
+      const fireWidth = (width: number) => {
+        observerCallback?.(
+          [
+            {
+              contentRect: { width },
+            } as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver,
+        );
+      };
+
+      fireWidth(360);
+      await card.updateComplete;
+      expect(card.narrow).toBe(true);
+
+      fireWidth(479);
+      await card.updateComplete;
+      expect(card.narrow).toBe(true);
+
+      fireWidth(480);
+      await card.updateComplete;
+      expect(card.narrow).toBe(false);
+
+      fireWidth(600);
+      await card.updateComplete;
+      expect(card.narrow).toBe(false);
+    } finally {
+      vi.stubGlobal("ResizeObserver", originalResizeObserver);
+    }
+  });
+
+  it("scales overflowing names down proportionally, respects the narrow/wide floors, and resets when widened", async () => {
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
+    try {
+      await render(
+        { ...VOLT, username: "NOBODYiran" },
+        { size: "account", narrow: true },
+      );
+      const nameEl = card.querySelector<HTMLElement>("[data-profile-name]")!;
+      let available = 140;
+      let chars = 10;
+      let baseFontPx = 20;
+      const fontPx = () =>
+        parseFloat(nameEl.style.fontSize || String(baseFontPx));
+      Object.defineProperty(nameEl, "clientWidth", {
+        configurable: true,
+        get: () => available,
+      });
+      Object.defineProperty(nameEl, "scrollWidth", {
+        configurable: true,
+        get: () => Math.ceil(chars * fontPx() * 0.8),
+      });
+      getComputedStyleSpy.mockImplementation((el, pseudo) => {
+        const style = realGetComputedStyle(el, pseudo);
+        if (el === nameEl) {
+          return new Proxy(style, {
+            get(target, prop) {
+              if (prop === "fontSize") return `${fontPx()}px`;
+              const value = Reflect.get(target, prop, target);
+              return typeof value === "function" ? value.bind(target) : value;
+            },
+          });
+        }
+        return style;
+      });
+
+      // Trigger re-fit via property update.
+      card.view = { ...VOLT, username: "NOBODYiran" };
+      await card.updateComplete;
+      expect(nameEl.style.fontSize).toBe("17px");
+      expect(nameEl.className).toContain("truncate");
+
+      // Extremely long name on narrow card clamps at 13px and keeps truncate as fallback.
+      chars = 30;
+      card.view = { ...VOLT, username: "A".repeat(30) };
+      await card.updateComplete;
+      expect(nameEl.style.fontSize).toBe("13px");
+      expect(nameEl.className).toContain("truncate");
+
+      // Extremely long name on wide card clamps at 18px (above the 14px level line).
+      baseFontPx = 30;
+      card.narrow = false;
+      await card.updateComplete;
+      expect(nameEl.style.fontSize).toBe("18px");
+      expect(nameEl.className).toContain("truncate");
+
+      // Shorter name or wider card resets inline fontSize back to stylesheet size.
+      available = 400;
+      chars = 10;
+      card.view = { ...VOLT, username: "NOBODYiran" };
+      await card.updateComplete;
+      expect(nameEl.style.fontSize).toBe("");
+    } finally {
+      getComputedStyleSpy.mockRestore();
+    }
+  });
+
+  it("never adjusts inline fontSize on panel cards even when overflowing", async () => {
+    await render(VOLT, { size: "panel" });
+    const nameEl = card.querySelector<HTMLElement>("[data-profile-name]")!;
+    Object.defineProperty(nameEl, "clientWidth", {
+      configurable: true,
+      get: () => 50,
+    });
+    Object.defineProperty(nameEl, "scrollWidth", {
+      configurable: true,
+      get: () => 250,
+    });
+    card.view = { ...VOLT, username: "VeryLongPanelUsername" };
+    await card.updateComplete;
+    expect(nameEl.style.fontSize).toBe("");
+  });
 });

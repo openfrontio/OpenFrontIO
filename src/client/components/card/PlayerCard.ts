@@ -1,4 +1,4 @@
-import { html, LitElement, nothing, TemplateResult } from "lit";
+import { html, LitElement, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { translateText } from "../../Translate";
 import { levelBadgeAccent } from "../LevelBadge";
@@ -32,8 +32,9 @@ import {
 // The title is one line in its accent (gold by default), truncated, so a
 // long title never changes the card's layout.
 //
-// Below 400 px wide (`narrow`, set from the strip's own width) the trackers
-// move under the name as one line with short numbers.
+// Below 480 px wide (`narrow`, set from the strip's own width) the badge,
+// spacing and typography tighten and the trackers move under the name as one
+// line with short numbers. Long usernames scale down to fit before truncating.
 
 function titleTemplate(
   view: PlayerCardView,
@@ -51,7 +52,11 @@ function titleTemplate(
 
 export type PlayerCardSize = "end" | "account" | "thumb" | "panel";
 
-const NARROW_BELOW_PX = 400;
+const NARROW_BELOW_PX = 480;
+// Keep the name strictly larger than the clan tag and level line
+// (12 px on narrow cards, 14 px on wide cards).
+const MIN_NARROW_NAME_FONT_PX = 13;
+const MIN_WIDE_NAME_FONT_PX = 18;
 
 @customElement("player-card")
 export class PlayerCard extends LitElement {
@@ -64,6 +69,7 @@ export class PlayerCard extends LitElement {
   @property({ type: Boolean }) animated = false;
 
   private resizeObserver: ResizeObserver | null = null;
+  private lastObservedWidth = 0;
 
   createRenderRoot() {
     return this;
@@ -75,27 +81,70 @@ export class PlayerCard extends LitElement {
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver((entries) => {
         const width = entries[0]?.contentRect.width ?? 0;
-        if (width > 0) this.narrow = width < NARROW_BELOW_PX;
+        if (width <= 0 || width === this.lastObservedWidth) return;
+        this.lastObservedWidth = width;
+        const nextNarrow = width < NARROW_BELOW_PX;
+        const narrowChanged = nextNarrow !== this.narrow;
+        this.narrow = nextNarrow;
+        if (!narrowChanged) this.fitName();
       });
       this.resizeObserver.observe(this);
     }
+    void document.fonts?.ready?.then(() => {
+      if (this.isConnected) this.fitName();
+    });
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.lastObservedWidth = 0;
+  }
+
+  protected updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    if (changed.has("view") || changed.has("size") || changed.has("narrow")) {
+      this.fitName();
+    }
+  }
+
+  private nameSizeClass(): string {
+    if (this.size === "account") {
+      return this.narrow ? "min-w-0 text-xl" : "min-w-0 text-3xl";
+    }
+    return this.narrow ? "min-w-0 text-lg" : "min-w-0 text-2xl";
+  }
+
+  private fitName(): void {
+    if (this.size !== "account" && this.size !== "end") return;
+    const nameEl = this.querySelector<HTMLElement>("[data-profile-name]");
+    if (nameEl === null) return;
+    nameEl.style.fontSize = "";
+    const available = nameEl.clientWidth;
+    const natural = nameEl.scrollWidth;
+    if (available <= 0 || natural <= available) return;
+    const basePx = parseFloat(getComputedStyle(nameEl).fontSize);
+    const minPx = this.narrow ? MIN_NARROW_NAME_FONT_PX : MIN_WIDE_NAME_FONT_PX;
+    if (!Number.isFinite(basePx) || basePx <= minPx) return;
+    let fitted = Math.max(minPx, Math.floor((basePx * available) / natural));
+    nameEl.style.fontSize = `${fitted}px`;
+    while (fitted > minPx && nameEl.scrollWidth > nameEl.clientWidth) {
+      fitted -= 1;
+      nameEl.style.fontSize = `${fitted}px`;
+    }
   }
 
   private renderBadge(view: PlayerCardView): TemplateResult | typeof nothing {
     const badge = view.badge;
     if (badge === null) return nothing;
-    const px = this.size === "account" ? 96 : 64;
+    const px =
+      this.size === "account" ? (this.narrow ? 64 : 96) : this.narrow ? 52 : 64;
     const accent = levelBadgeAccent(badge.prestige, badge.legend);
     return html`<div class="relative grid shrink-0 place-items-center">
       <div
         aria-hidden="true"
-        class="absolute -inset-3 rounded-full"
+        class="absolute rounded-full ${this.narrow ? "-inset-2" : "-inset-3"}"
         style="background: radial-gradient(circle, ${accent}55 0%, transparent 70%)"
       ></div>
       <level-badge
@@ -234,7 +283,9 @@ export class PlayerCard extends LitElement {
       this.size === "thumb"
         ? "h-16 w-40"
         : this.size === "account"
-          ? "min-h-[140px] w-full"
+          ? this.narrow
+            ? "min-h-[108px] w-full"
+            : "min-h-[140px] w-full"
           : "min-h-[92px] w-full";
     if (this.size === "panel") return this.renderPanel(view, rarity);
     if (this.size === "thumb") {
@@ -265,21 +316,38 @@ export class PlayerCard extends LitElement {
         .animated=${this.animated}
       ></card-background>
       <div
-        class="relative flex h-full items-center gap-4 ${
-          this.size === "account" ? "px-6 py-5" : "px-4 py-3"
+        class="relative flex h-full items-center ${
+          this.size === "account"
+            ? this.narrow
+              ? "gap-3 px-3.5 py-3"
+              : "gap-4 px-6 py-5"
+            : this.narrow
+              ? "gap-2.5 px-3 py-2.5"
+              : "gap-4 px-4 py-3"
         }"
       >
         ${this.renderBadge(view)}
         <div class="min-w-0 flex-1">
-          <div class="flex min-w-0 items-center gap-2">
-            ${clanTemplate(view.clanTag, true)}
-            ${nameTemplate(
-              view.username,
-              this.size === "account" ? "text-3xl" : "text-2xl",
+          <div
+            class="flex min-w-0 items-center ${this.narrow ? "gap-1.5" : "gap-2"}"
+          >
+            ${clanTemplate(
+              view.clanTag,
+              true,
+              this.narrow ? "text-xs" : "text-sm",
             )}
+            ${nameTemplate(view.username, this.nameSizeClass())}
           </div>
-          ${view.badge === null ? nothing : levelLineTemplate(view.badge, true)}
-          ${titleTemplate(view, "text-sm")}
+          ${
+            view.badge === null
+              ? nothing
+              : levelLineTemplate(
+                  view.badge,
+                  true,
+                  this.narrow ? "text-xs tracking-wide" : undefined,
+                )
+          }
+          ${titleTemplate(view, this.narrow ? "text-xs" : "text-sm")}
           ${this.narrow ? this.renderTrackers(view) : nothing}
         </div>
         ${this.narrow ? nothing : this.renderTrackers(view)}
