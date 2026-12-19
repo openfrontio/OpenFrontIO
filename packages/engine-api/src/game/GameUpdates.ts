@@ -217,6 +217,7 @@ export interface UnitUpdate {
   targetTile?: TileRef; // Only for nukes
   health?: number;
   underConstruction?: boolean;
+  constructionEndsAt?: Tick;
   missileTimerQueue: number[];
   lastDeparture?: Tick; // Only for missile silos: Unit.lastDeparture
   level: number;

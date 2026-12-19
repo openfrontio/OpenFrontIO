@@ -6,7 +6,10 @@
  * holds what a fresh replay of the document gives.
  */
 
-import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
+import {
+  type EditorCommand,
+  PlaceStructureCommandSchema,
+} from "@openfront/engine-api/EditorCommands";
 import {
   CustomGameMap,
   Difficulty,
@@ -967,10 +970,12 @@ test("a terrain write over the batch limit goes in several batches", () => {
   expect(doc.terrain.every((b) => b === WATER)).toBe(true);
 });
 
-test("a defense post is the one structure without levels, as the document checks", async () => {
+test("only defense posts lack levels among structures allowed in scenarios", async () => {
   const { runner } = await engine(newScenarioDocument("Levels", W, H));
+  const placeableTypes = PlaceStructureCommandSchema.shape.unit.options;
+  expect(placeableTypes).not.toContain(UnitType.Throne);
   expect(
-    Structures.types.filter((t) => !runner.game.unitInfo(t).upgradable),
+    placeableTypes.filter((t) => !runner.game.unitInfo(t).upgradable),
   ).toEqual([UnitType.DefensePost]);
 });
 

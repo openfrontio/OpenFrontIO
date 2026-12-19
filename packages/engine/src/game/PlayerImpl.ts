@@ -34,6 +34,7 @@ import {
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { andFN, manhattanDistFN } from "@openfront/engine-lib/game/GameMapImpl";
+import { isThronePlacementTile } from "@openfront/engine-lib/game/KingOfTheHill";
 import {
   LaunchCandidate,
   pickLaunchSilo,
@@ -63,6 +64,7 @@ import {
   within,
 } from "@openfront/engine-lib/Util";
 import { z } from "zod";
+import { isThroneTimeLimitReached } from "../execution/WinCheckExecution";
 import {
   newPlayerInfo,
   playerInfoData,
@@ -99,6 +101,10 @@ import { UnitImpl } from "./UnitImpl";
 
 // Rot re-stamps every second, so a little slack keeps the cue from strobing.
 const DECAY_CUE_GRACE_TICKS = 30;
+const KOTH_BUILDABLE_UNITS = [
+  ...PlayerBuildable.types,
+  UnitType.Throne,
+] as const;
 
 interface Target {
   tick: Tick;
@@ -1545,11 +1551,14 @@ export class PlayerImpl implements Player {
 
   public buildableUnits(
     tile: TileRef | null,
-    units: readonly PlayerBuildableUnitType[] = PlayerBuildable.types,
+    units?: readonly PlayerBuildableUnitType[],
     includeBuildPreview = false,
   ): BuildableUnit[] {
     const mg = this.mg;
     const config = mg.config();
+    units ??= config.isKingOfTheHill()
+      ? KOTH_BUILDABLE_UNITS
+      : PlayerBuildable.types;
     const rail = mg.railNetwork();
     const inSpawnPhase = mg.inSpawnPhase();
 
@@ -1635,6 +1644,32 @@ export class PlayerImpl implements Player {
     targetTile: TileRef,
     validTiles: TileRef[] | null,
   ): TileRef | false {
+    const config = this.mg.config();
+    if (Structures.has(unitType) && config.isKingOfTheHill()) {
+      const { gameMap, gameMapSize } = config.gameConfig();
+      const map = this.mg.map();
+      const inThroneSite = (tile: TileRef) =>
+        isThronePlacementTile(map, gameMap, tile, gameMapSize);
+      const targetInThroneSite = inThroneSite(targetTile);
+      if (unitType === UnitType.Throne) {
+        if (
+          this.type() !== PlayerType.Human ||
+          !targetInThroneSite ||
+          this.mg.inSpawnPhase() ||
+          this.mg.isSpawnImmunityActive() ||
+          this.mg.getWinner() !== null ||
+          isThroneTimeLimitReached(this.mg)
+        ) {
+          return false;
+        }
+        const tiles = validTiles ?? this.validStructureSpawnTiles(targetTile);
+        return tiles.find(inThroneSite) ?? false;
+      }
+      if (targetInThroneSite) return false;
+      validTiles = (
+        validTiles ?? this.validStructureSpawnTiles(targetTile)
+      ).filter((tile) => !inThroneSite(tile));
+    }
     switch (unitType) {
       case UnitType.MIRV:
         if (!this.mg.hasOwner(targetTile)) {
@@ -1665,6 +1700,8 @@ export class PlayerImpl implements Player {
       case UnitType.City:
       case UnitType.Factory:
         return this.landBasedStructureSpawn(targetTile, validTiles);
+      case UnitType.Throne:
+        return false;
       default:
         assertNever(unitType);
     }

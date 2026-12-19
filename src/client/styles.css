@@ -27,6 +27,11 @@
    right edge. UnitDisplay.isSideBar() asks the same query. */
 @custom-variant side-bar (@media (width < 64rem) and (orientation: portrait));
 
+:root {
+  --koth-player-info-bottom: 5.5rem;
+  --koth-hud-gap: 0.5rem;
+}
+
 @theme {
   --default-ring-width: 3px;
   --default-ring-color: var(--color-malibu-blue);
@@ -73,6 +78,17 @@
   --animate-pulse: none;
   --animate-ping: none;
   --animate-bounce: none;
+}
+
+heads-up-message [data-koth-spawn-warning-slot] {
+  min-block-size: max(
+    0px,
+    calc(clamp(0.5rem, 10dvh - 2.5rem, 3.25rem) - var(--koth-hud-gap))
+  );
+}
+
+heads-up-message [data-koth-spawn-warning-slot] + [data-collusion-warning] {
+  margin-top: 0;
 }
 
 /* Match the in-game HUD surface; opacity affects the surface, not the controls. */

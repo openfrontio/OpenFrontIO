@@ -12,6 +12,8 @@ import {
   BuildableUnit,
   bulkCost,
   Cell,
+  GameMapSize,
+  GameMapId,
   PlayerBuildableUnitType,
   Structures,
   UnitType,
@@ -22,22 +24,35 @@ import {
   listNukeBreakAlliance,
 } from "@openfront/engine-lib/execution/NukeAlliance";
 import {
+  isThronePlacementTile,
+  THRONE_COST,
+} from "@openfront/engine-lib/game/KingOfTheHill";
+import {
   LaunchCandidate,
   pickLaunchSilo,
 } from "@openfront/engine-lib/game/SiloLaunch";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
 import {
+  CloseRadialMenuEvent,
+  OpenRadialMenuEvent,
+} from "../hud/layers/RadialMenu";
+import {
   ConfirmGhostStructureEvent,
+  DismissHoveredThroneEvent,
   MouseMoveEvent,
   MouseUpEvent,
+  PlaceHoveredThroneEvent,
   TouchGhostPlacementDragStartEvent,
   TouchGhostPlacementEvent,
   TouchGhostPlacementMoveEvent,
   TouchGhostPlacementSelectEvent,
   ToggleStructureEvent,
 } from "../InputHandler";
+import { all, type Cleanup } from "../Lifecycle";
 import type { MapRenderer } from "../render/gl";
+import { structureIconSizePx } from "../render/gl/utils/BuildPreviewGeometry";
+import { renderDpr } from "../render/gl/utils/Dpr";
 import {
   buildNukeTrajectory,
   type SAMInfo,
@@ -50,6 +65,8 @@ import {
 } from "../Transport";
 import { UIState } from "../UIState";
 import { UserSettings } from "../UserSettings";
+import { thronePlacementWarning } from "../utilities/ThronePlacementWarning";
+import { showToast, translateText } from "../Utils";
 import { GameView } from "../view";
 
 /** True for nuke types (AtomBomb, HydrogenBomb): ghost is preserved after placement so user can place multiple or keep selection (Enter/key confirm). */
@@ -300,6 +317,10 @@ export class BuildPreviewController implements Controller {
   // shows nothing valid until its own tile is checked.
   private touchPreviewDragged = false;
   private touchPlacementMode = false;
+  private mouseMoved = false;
+  private radialMenuOpen = false;
+  private thronePreviewDismissed = false;
+  private throneLabel?: HTMLDivElement;
   // At the last sync: whether the player was alive, and whether it held a
   // nuke ghost with a silo to fire it. Losing either drops the ghost.
   private wasAlive = false;
@@ -343,11 +364,34 @@ export class BuildPreviewController implements Controller {
     private transformHandler: TransformHandler,
     private view: MapRenderer,
     private userSettings: UserSettings,
+    private throneMap?: GameMapId,
+    private throneMapSize = GameMapSize.Normal,
   ) {}
 
   init() {
     this.eventBus.on(MouseMoveEvent, (e) => this.moveGhost(e));
     this.eventBus.on(MouseUpEvent, (e) => this.requestConfirmStructure(e));
+    let stopThronePreview: Cleanup | undefined;
+    if (this.throneMap !== undefined) {
+      const label = document.createElement("div");
+      label.className =
+        "hud-panel fixed z-[798] pointer-events-none -translate-x-1/2 -translate-y-full rounded px-2 py-1 font-sans text-xs font-medium normal-case tracking-normal text-white whitespace-nowrap";
+      label.setAttribute("role", "tooltip");
+      label.textContent = translateText("king_of_the_hill.place_throne");
+      label.hidden = true;
+      document.body.append(label);
+      this.throneLabel = label;
+      stopThronePreview = all(
+        this.eventBus.on(OpenRadialMenuEvent, this.pauseHoveredThrone),
+        this.eventBus.on(CloseRadialMenuEvent, this.resumeHoveredThrone),
+        this.eventBus.on(PlaceHoveredThroneEvent, this.placeHoveredThrone),
+        this.eventBus.on(DismissHoveredThroneEvent, this.dismissHoveredThrone),
+        () => {
+          label.remove();
+          this.throneLabel = undefined;
+        },
+      );
+    }
     this.eventBus.on(TouchGhostPlacementEvent, (e) =>
       this.handleTouchPlacement(e),
     );
@@ -389,7 +433,7 @@ export class BuildPreviewController implements Controller {
       frame = requestAnimationFrame(rafLoop);
     };
     let frame = requestAnimationFrame(rafLoop);
-    return () => cancelAnimationFrame(frame);
+    return all(() => cancelAnimationFrame(frame), stopThronePreview);
   }
 
   private resetRangeWarningCache(): void {
@@ -516,6 +560,15 @@ export class BuildPreviewController implements Controller {
   private cursorLoop(): void {
     const ghost = this.lastGhostData;
     const traj = this.nukeTrajectoryStatic;
+    if (this.throneLabel) {
+      const visible =
+        ghost?.ghostType === UnitType.Throne && !this.touchPlacementMode;
+      this.throneLabel.hidden = !visible;
+      if (visible) {
+        this.throneLabel.style.left = `${this.mousePos.x}px`;
+        this.throneLabel.style.top = `${this.mousePos.y - this.throneLabelOffset()}px`;
+      }
+    }
     if (ghost === null && traj === null) {
       this.resetCursorCaches();
       return;
@@ -549,6 +602,18 @@ export class BuildPreviewController implements Controller {
     this.updateTrajectoryFrame(traj, w, posChanged);
     this.lastWorldX = w.x;
     this.lastWorldY = w.y;
+  }
+
+  private throneLabelOffset(): number {
+    const settings = this.view.getSettings?.().structure;
+    if (!settings) return 52;
+    const dpr = renderDpr();
+    const iconSize = structureIconSizePx(
+      settings,
+      this.transformHandler.scale * dpr,
+    );
+    const frameScale = settings.shapes[UnitType.Throne]?.scale ?? 1;
+    return (iconSize * frameScale) / (2 * dpr) + 5;
   }
 
   private updateGhostFrame(
@@ -621,8 +686,104 @@ export class BuildPreviewController implements Controller {
     return this.getTileForCoordinates(this.mousePos.x, this.mousePos.y);
   }
 
-  private getTileForEvent(e: MouseUpEvent): TileRef | undefined {
-    return this.getTileForCoordinates(e.x, e.y);
+  private canPreviewThrone(tile: TileRef | undefined): tile is TileRef {
+    if (
+      tile === undefined ||
+      this.throneMap === undefined ||
+      this.game.inSpawnPhase() ||
+      this.game.gameOver()
+    ) {
+      return false;
+    }
+    const player = this.game.myPlayer();
+    return (
+      player !== null &&
+      player.isAlive() &&
+      this.game.ownerID(tile) === player.smallID() &&
+      isThronePlacementTile(this.game, this.throneMap, tile, this.throneMapSize)
+    );
+  }
+
+  private pauseHoveredThrone = (): void => {
+    this.radialMenuOpen = true;
+    if (this.uiState.ghostStructure !== null) return;
+    this.clearGhostStructure();
+    if (this.throneLabel) this.throneLabel.hidden = true;
+  };
+
+  private resumeHoveredThrone = (): void => {
+    this.radialMenuOpen = false;
+  };
+
+  private placeHoveredThrone = (event: PlaceHoveredThroneEvent): void => {
+    if (
+      this.radialMenuOpen ||
+      this.uiState.ghostStructure !== null ||
+      this.thronePreviewDismissed
+    )
+      return;
+    const tile = this.getTileForCoordinates(event.x, event.y);
+    if (!this.canPreviewThrone(tile)) return;
+    const player = this.game.myPlayer();
+    if (!player) return;
+    event.handled = true;
+    const warning = thronePlacementWarning(this.game, UnitType.Throne, tile);
+    if (warning) {
+      showToast(warning, "red", 5000);
+      return;
+    }
+    const generation = this.ghostGeneration;
+    void player
+      .buildables(tile, [UnitType.Throne])
+      .then(([throne]) => {
+        if (
+          generation === this.ghostGeneration &&
+          !this.thronePreviewDismissed &&
+          throne &&
+          throne.canBuild !== false &&
+          player.gold() >= throne.cost
+        ) {
+          this.eventBus.emit(
+            new BuildUnitIntentEvent(UnitType.Throne, throne.canBuild),
+          );
+        }
+      })
+      .catch((error) =>
+        console.warn("Failed to check throne placement:", error),
+      );
+  };
+
+  private dismissHoveredThrone = (event: DismissHoveredThroneEvent): void => {
+    if (
+      this.thronePreviewDismissed ||
+      !this.mouseMoved ||
+      this.touchPlacementMode ||
+      this.uiState.ghostStructure !== null ||
+      !this.canPreviewThrone(this.getTileForCoordinates(event.x, event.y))
+    ) {
+      return;
+    }
+
+    this.thronePreviewDismissed = true;
+    this.clearGhostStructure();
+    if (this.throneLabel) this.throneLabel.hidden = true;
+    event.handled = true;
+  };
+
+  private ghostTargetType(): PlayerBuildableUnitType | null {
+    if (this.uiState.ghostStructure !== null)
+      return this.uiState.ghostStructure;
+    if (
+      this.throneLabel &&
+      !this.radialMenuOpen &&
+      !this.thronePreviewDismissed &&
+      this.mouseMoved &&
+      !this.touchPlacementMode &&
+      this.canPreviewThrone(this.getHoveredTile())
+    ) {
+      return UnitType.Throne;
+    }
+    return null;
   }
 
   private handleNukeLaunchBlockedUpdates(): void {
@@ -658,6 +819,21 @@ export class BuildPreviewController implements Controller {
    * @returns true when synchronization clears a ghost selection.
    */
   private syncGhostState(): boolean {
+    if (this.thronePreviewDismissed) {
+      const tile = this.getHoveredTile();
+      if (
+        tile === undefined ||
+        this.throneMap === undefined ||
+        !isThronePlacementTile(
+          this.game,
+          this.throneMap,
+          tile,
+          this.throneMapSize,
+        )
+      ) {
+        this.thronePreviewDismissed = false;
+      }
+    }
     // Dying, or losing the last silo while aiming a nuke, drops the ghost
     // held at that moment. It would stay forever otherwise: on touch every
     // map tap is routed to it and a nuke never cancels on an invalid tap, so
@@ -668,7 +844,7 @@ export class BuildPreviewController implements Controller {
     const alive = myPlayer?.isAlive() === true;
     const died = this.wasAlive && !alive;
     this.wasAlive = alive;
-    const target = this.uiState.ghostStructure;
+    const target = this.ghostTargetType();
     const ghostType = target ?? this.ghostUnit?.buildableUnit.type;
     const needsSilo = requiresMissileSilo(ghostType);
     const hasSilo = (myPlayer?.units(UnitType.MissileSilo).length ?? 0) > 0;
@@ -844,7 +1020,7 @@ export class BuildPreviewController implements Controller {
         if (this.ghostUnit !== ghost || seq !== this.querySeq) {
           return;
         }
-        if (this.uiState.ghostStructure !== ghost.buildableUnit.type) {
+        if (this.ghostTargetType() !== ghost.buildableUnit.type) {
           this.syncGhostState();
           return;
         }
@@ -1192,11 +1368,22 @@ export class BuildPreviewController implements Controller {
       : buildableUnit;
   }
 
-  private isGhostReadyForConfirm(
-    preventStacking = this.uiState.preventStacking,
+  private warnOnThronePlacement(
+    type: PlayerBuildableUnitType,
+    tile: TileRef,
+    unit: BuildableUnit | null | undefined,
+    preventStacking: boolean,
   ): boolean {
-    const unit = this.effectiveBuildableUnit(preventStacking);
-    return unit !== null && this.isBuildableUnitReady(unit, !!preventStacking);
+    if (
+      this.throneMap === undefined ||
+      (!preventStacking && unit && unit.canUpgrade !== false)
+    ) {
+      return false;
+    }
+    const warning = thronePlacementWarning(this.game, type, tile);
+    if (!warning) return false;
+    showToast(warning, "red", type === UnitType.Throne ? 5000 : 3500);
+    return true;
   }
 
   private requestConfirmStructure(
@@ -1204,6 +1391,8 @@ export class BuildPreviewController implements Controller {
     endsPlacement = false,
     overrideTile?: TileRef,
   ): void {
+    if (this.throneMap !== undefined && this.uiState.ghostStructure === null)
+      return;
     this.syncGhostState();
     if (!this.ghostUnit) return;
     const ghostType = this.ghostUnit.buildableUnit.type;
@@ -1238,17 +1427,21 @@ export class BuildPreviewController implements Controller {
       this.resolvedGhostTile === tile
     ) {
       const unit = this.effectiveBuildableUnit(preventStacking);
-      if (unit && this.isGhostReadyForConfirm(preventStacking)) {
-        this.createStructure(
-          tile,
-          preventStacking,
-          unit,
-          endsPlacement,
-          allowBetrayal,
-        );
-      } else if (endsPlacement) {
-        this.removeGhostStructure();
+      if (
+        this.warnOnThronePlacement(ghostType, tile, unit, preventStacking) ||
+        !unit ||
+        !this.isBuildableUnitReady(unit, preventStacking)
+      ) {
+        if (endsPlacement) this.removeGhostStructure();
+        return;
       }
+      this.createStructure(
+        tile,
+        preventStacking,
+        unit,
+        endsPlacement,
+        allowBetrayal,
+      );
       return;
     }
     this.pendingConfirmations.push({
@@ -1311,6 +1504,12 @@ export class BuildPreviewController implements Controller {
         );
         const batchSize = this.confirmationBatchSize(confirmation);
         if (
+          this.warnOnThronePlacement(
+            confirmation.ghostType,
+            confirmation.tile,
+            unit,
+            confirmation.preventStacking,
+          ) ||
           !unit ||
           !this.isBuildableUnitReady(unit, confirmation.preventStacking)
         ) {
@@ -1554,6 +1753,7 @@ export class BuildPreviewController implements Controller {
   }
 
   private moveGhost(e: MouseMoveEvent): void {
+    this.mouseMoved = true;
     this.touchPlacementMode = false;
     this.touchPreviewTile = null;
     this.mousePos.x = e.x;
@@ -1713,7 +1913,7 @@ export class BuildPreviewController implements Controller {
         type,
         canBuild: false,
         canUpgrade: false,
-        cost: 0n,
+        cost: type === UnitType.Throne ? THRONE_COST : 0n,
         overlappingRailroads: [],
         ghostRailPaths: [],
       },

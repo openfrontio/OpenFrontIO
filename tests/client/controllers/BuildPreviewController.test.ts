@@ -17,7 +17,10 @@ import {
   TouchGhostPlacementSelectEvent,
   ToggleStructureEvent,
 } from "../../../src/client/InputHandler";
-import { BuildUnitIntentEvent } from "../../../src/client/Transport";
+import {
+  BuildUnitIntentEvent,
+  SendUpgradeStructureIntentEvent,
+} from "../../../src/client/Transport";
 
 describe("BuildPreviewController ghost preservation (locked nuke / Enter confirm)", () => {
   describe("shouldPreserveGhostAfterBuild", () => {
@@ -102,6 +105,7 @@ describe("BuildPreviewController nuke range warning", () => {
     const game = {
       myPlayer: () => ({ smallID: () => 1, allies: () => allyPlayers }),
       config: () => ({
+        isKingOfTheHill: () => false,
         nukeMagnitudes: () => ({ inner: 1, outer: 2 }),
         nukeAllianceBreakThreshold: () => 0,
       }),
@@ -156,6 +160,7 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
     const width = 10;
     const height = 10;
     const game = {
+      config: () => ({ isKingOfTheHill: () => false }),
       isImpassable: () => false,
       isValidCoord: (x: number, y: number) =>
         x >= 0 && y >= 0 && x < width && y < height,
@@ -261,7 +266,6 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
       canBuild: false,
       canUpgrade: 7,
     });
-    expect(c.isGhostReadyForConfirm()).toBe(false);
     c.requestConfirmStructure(new MouseUpEvent(0, 0));
     expect(emitted).toEqual([]);
     expect(c.uiState.ghostStructure).toBe(UnitType.City);
@@ -270,7 +274,11 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
     c.createStructure(43);
     expect(c.ghostUnit).not.toBeNull();
     c.uiState.preventStacking = false;
-    expect(c.isGhostReadyForConfirm()).toBe(true);
+    c.requestConfirmStructure(new MouseUpEvent(0, 0));
+    expect(emitted).toEqual([
+      new SendUpgradeStructureIntentEvent(7, UnitType.City, 1),
+      new ToggleStructureEvent(null),
+    ]);
   });
 
   test("valid spawn tile zero builds while upgrading is prevented", () => {
@@ -579,6 +587,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
         return [];
       },
       config: () => ({
+        isKingOfTheHill: () => false,
         samRange: (_lvl: number) => 10,
         nukeSpeed: (_type: UnitType) => 10,
         nukeMagnitudes: (_type: UnitType) => ({ inner: 5, outer: 10 }),
@@ -1111,6 +1120,7 @@ describe("BuildPreviewController 0-allocation mutable render buffer", () => {
       players: () => [],
       units: () => [],
       config: () => ({
+        isKingOfTheHill: () => false,
         samRange: () => 10,
         nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
@@ -1382,6 +1392,7 @@ describe("BuildPreviewController Single-Flight Coalescing Guard with Tile-Change
       players: () => [mockMyPlayer],
       units: () => [],
       config: () => ({
+        isKingOfTheHill: () => false,
         samRange: () => 10,
         nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
@@ -1859,6 +1870,7 @@ describe("BuildPreviewController touch preview", () => {
           Math.abs((a % 100) - (b % 100)),
         ticks: () => 0,
         config: () => ({
+          isKingOfTheHill: () => false,
           nukeSpeed: () => 10,
           nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
           nukeAllianceBreakThreshold: () => 100,

@@ -1,6 +1,7 @@
 import {
   ColoredTeams,
   GameMode,
+  GameType,
   PlayerType,
   RankedType,
   Team,
@@ -11,16 +12,26 @@ import { Execution, Game } from "../game/Game";
 import { execSnapshotType } from "../snapshot/ExecutionSnapshot";
 import type { ExecRecord, SnapshotReader } from "../snapshot/SnapshotContext";
 
+// Finish before the server's three-hour hard kill.
+const HARD_TIME_LIMIT_SECONDS = 170 * 60;
+
+export function isThroneTimeLimitReached(game: Game): boolean {
+  const { gameType, maxTimerValue } = game.config().gameConfig();
+  const elapsed = game.elapsedGameSeconds();
+  return (
+    elapsed >= HARD_TIME_LIMIT_SECONDS ||
+    (gameType === GameType.Private &&
+      !!maxTimerValue &&
+      elapsed >= maxTimerValue * 60)
+  );
+}
+
 export class WinCheckExecution implements Execution {
   private active = true;
 
   private mg: Game | null = null;
 
   private checkedRankedSpawns = false;
-
-  // Hard time limit (in seconds) to force a winner before the server's
-  // maxGameDuration hard kill. 170mins (10 mins before 3hrs)
-  private static readonly HARD_TIME_LIMIT_SECONDS = 170 * 60;
 
   constructor() {}
 
@@ -29,16 +40,46 @@ export class WinCheckExecution implements Execution {
   }
 
   tick(ticks: number) {
-    if (ticks % 10 !== 0) {
-      return;
-    }
     if (this.mg === null) throw new Error("Not initialized");
+
+    const config = this.mg.config();
+    const isThroneMode = config.isKingOfTheHill();
+    if (isThroneMode) {
+      if (this.mg.getWinner() !== null) {
+        this.active = false;
+        return;
+      }
+      // Check every tick, before the game advances throne construction.
+      // Both time limits settle the game without inventing a land victory.
+      if (isThroneTimeLimitReached(this.mg)) {
+        this.mg.setWinner(null, this.mg.stats().stats());
+        this.active = false;
+        return;
+      }
+    }
+    if (ticks % 10 !== 0) return;
+
+    if (isThroneMode) {
+      const { gameType, winThresholdTenths } = config.gameConfig();
+      // Public rotation is won by completing a throne. A hosted lobby
+      // can opt in to land victory even when it is publicly listed.
+      if (gameType !== GameType.Private) return;
+
+      const elapsed = this.mg.elapsedGameSeconds();
+      const overtime = config.overtimeConfig();
+      if (
+        typeof winThresholdTenths !== "number" &&
+        (!overtime.enabled || elapsed < overtime.startMinutes * 60)
+      ) {
+        return;
+      }
+    }
 
     if (this.checkRankedTeamCancelled()) {
       return;
     }
 
-    if (this.mg.config().gameConfig().gameMode === GameMode.FFA) {
+    if (config.gameConfig().gameMode === GameMode.FFA) {
       this.checkWinnerFFA();
     } else {
       this.checkWinnerTeam();
@@ -147,7 +188,10 @@ export class WinCheckExecution implements Execution {
     ) {
       return true;
     }
-    if (timeElapsed >= WinCheckExecution.HARD_TIME_LIMIT_SECONDS) {
+    if (
+      timeElapsed >= HARD_TIME_LIMIT_SECONDS &&
+      !this.mg.config().isKingOfTheHill()
+    ) {
       return true;
     }
     const numTilesWithoutFallout =

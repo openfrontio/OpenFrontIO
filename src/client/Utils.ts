@@ -102,6 +102,9 @@ function presetTeamsLabel(
  * split shows only the team count.
  */
 export function getGameModeLabel(gameConfig: GameConfig): string {
+  if (gameConfig.kingOfTheHill) {
+    return `${translateText("king_of_the_hill.name")} · ${getGameModeLabel({ ...gameConfig, kingOfTheHill: false })}`;
+  }
   const { gameMode, gameType, nations, playerTeams, maxPlayers } = gameConfig;
 
   if (gameMode !== GameMode.Team) {
@@ -788,10 +791,11 @@ export function showToast(
   message: string,
   color: "red" | "green",
   duration = 3500,
+  placement?: "throne-spawn",
 ): void {
   window.dispatchEvent(
     new CustomEvent("show-message", {
-      detail: { message, color, duration },
+      detail: { message, color, duration, ...(placement && { placement }) },
     }),
   );
 }

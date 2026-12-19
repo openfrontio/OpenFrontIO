@@ -41,6 +41,7 @@ import {
 import { ATTACK_INDEX_SENT } from "@openfront/engine-api/StatsSchemas";
 import { renderNumber } from "@openfront/engine-lib/Format";
 import { GameMapImpl } from "@openfront/engine-lib/game/GameMapImpl";
+import { THRONE_BUILD_TICKS } from "@openfront/engine-lib/game/KingOfTheHill";
 import {
   MotionPlanRecord,
   packMotionPlans,
@@ -70,6 +71,7 @@ import {
 import { NationExecution } from "../execution/NationExecution";
 import { SpawnTimerExecution } from "../execution/SpawnTimerExecution";
 import { TribeExecution } from "../execution/TribeExecution";
+import { isThroneTimeLimitReached } from "../execution/WinCheckExecution";
 import { AbstractGraph } from "../pathfinding/algorithms/AbstractGraph";
 import { WaterPathFinder } from "../pathfinding/PathFinder";
 import { PathFinder } from "../pathfinding/types";
@@ -660,6 +662,13 @@ export class GameImpl implements Game {
         e.tick(this._ticks);
       }
     });
+    if (
+      this._config.isKingOfTheHill() &&
+      this._winner === null &&
+      !isThroneTimeLimitReached(this)
+    ) {
+      this.advanceThrones();
+    }
     if (this.unInitExecs.length > 0) {
       const inited: Execution[] = [];
       const unInited: Execution[] = [];
@@ -711,6 +720,37 @@ export class GameImpl implements Game {
     if (waterChangedTiles.length > 0) this._structureVersion++;
     this._ticks++;
     return this.updates;
+  }
+
+  private advanceThrones(): void {
+    // Thrones finishing on the same tick are awarded in placement order.
+    const thrones = this.units(UnitType.Throne).sort((a, b) => a.id() - b.id());
+    let winner: Player | null = null;
+    for (const throne of thrones) {
+      const endsAt = throne.constructionEndsAt();
+      if (endsAt === undefined || !throne.isUnderConstruction()) continue;
+      const holder = this.owner(throne.tile());
+      if (holder.isPlayer() && throne.owner() !== holder) {
+        holder.captureUnit(throne);
+      }
+      if (holder.isPlayer() && holder.type() !== PlayerType.Human) {
+        // One tick passes and one tick of progress is lost.
+        const decayedDeadline = endsAt + 2;
+        const remaining = decayedDeadline - (this._ticks + 1);
+        if (remaining >= THRONE_BUILD_TICKS) {
+          throne.delete(false);
+        } else {
+          throne.setUnderConstruction(true, decayedDeadline);
+        }
+      } else if (this._ticks >= endsAt) {
+        throne.setUnderConstruction(false);
+        if (holder.isPlayer()) winner ??= holder;
+      }
+    }
+    if (winner !== null) {
+      // A throne victory has no land-share requirement for team win credit.
+      this.setWinner(winner.team() ?? winner, this.stats().stats(), 0);
+    }
   }
 
   /**
@@ -1313,8 +1353,14 @@ export class GameImpl implements Game {
   setWinner(
     winner: Player | Team | null,
     allPlayersStats: AllPlayersStats,
+    teamWinThreshold?: number,
   ): void {
     this._winner = winner;
+    if (this._config.isKingOfTheHill()) {
+      for (const throne of this.units(UnitType.Throne)) {
+        if (throne.isUnderConstruction()) throne.delete(false);
+      }
+    }
     // OFM: snapshot final tiles for standings (bots skipped in recordFinalTiles).
     for (const player of this.players()) {
       this.stats().recordFinalTiles(player, player.numTilesOwned());
@@ -1328,7 +1374,8 @@ export class GameImpl implements Game {
     }
     this.addUpdate({
       type: GameUpdateType.Win,
-      winner: winner === null ? undefined : this.makeWinner(winner),
+      winner:
+        winner === null ? undefined : this.makeWinner(winner, teamWinThreshold),
       allPlayersStats,
     });
   }
@@ -1353,9 +1400,13 @@ export class GameImpl implements Game {
     );
   }
 
-  makeWinner(winner: string | Player): Winner | undefined {
+  makeWinner(
+    winner: string | Player,
+    teamWinThreshold?: number,
+  ): Winner | undefined {
     if (typeof winner === "string") {
-      const threshold = this._config.teamLandShareWinThresholdTenths();
+      const threshold =
+        teamWinThreshold ?? this._config.teamLandShareWinThresholdTenths();
       return [
         "team",
         winner,

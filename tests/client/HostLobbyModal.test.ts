@@ -9,6 +9,7 @@ import type {
   GameConfig,
   GameConfigPatch,
 } from "@openfront/engine-api/Schemas";
+import { KING_OF_THE_HILL_MAPS } from "@openfront/engine-lib/game/KingOfTheHill";
 import { EventBus } from "@openfront/shared/EventBus";
 import { LobbyInfoEvent } from "@openfront/shared/WireSchemas";
 import { render } from "lit";
@@ -37,6 +38,8 @@ import type {
   GameConfigSettings,
   ToggleOptionConfig,
 } from "../../src/client/components/GameConfigSettings";
+import type { MapDisplay } from "../../src/client/components/map/MapDisplay";
+import { MapPicker } from "../../src/client/components/map/MapPicker";
 import { HostLobbyModal } from "../../src/client/HostLobbyModal";
 import { SendSpectateEvent } from "../../src/client/LobbyEvents";
 import {
@@ -115,6 +118,63 @@ describe("HostLobbyModal Steam invite button", () => {
     button?.click();
 
     expect(presenceMocks.openInviteDialog).toHaveBeenCalledOnce();
+  });
+});
+
+describe("HostLobbyModal KOTH map selection", () => {
+  it("returns to World in the regular picker after turning KOTH off", async () => {
+    const modal = new HostLobbyModal();
+    const state = modal as unknown as {
+      selectedMap: GameMapType;
+      useRandomMap: boolean;
+      handleConfigOptionToggleChanged(event: Event): void;
+      handleMapSelection(map: GameMapType): Promise<void>;
+      loadNationCount(): Promise<void>;
+      constructUrl(): Promise<string>;
+      updateLobbyHistory(url: string): void;
+    };
+    state.selectedMap = GameMapType.Europe;
+    vi.spyOn(state, "loadNationCount").mockResolvedValue(undefined);
+    vi.spyOn(state, "constructUrl").mockResolvedValue("http://localhost/");
+    vi.spyOn(state, "updateLobbyHistory").mockImplementation(() => {});
+    let lastConfig: GameConfigPatch | undefined;
+    modal.addEventListener("update-game-config", (event) => {
+      lastConfig = (event as CustomEvent<{ config: GameConfigPatch }>).detail
+        .config;
+    });
+    const toggleKoth = (checked: boolean) => {
+      state.handleConfigOptionToggleChanged(
+        new CustomEvent("option-toggle-changed", {
+          detail: { labelKey: "king_of_the_hill.name", checked },
+        }),
+      );
+    };
+
+    toggleKoth(true);
+    await state.handleMapSelection(GameMapType.IrishSea);
+    await vi.waitFor(() => {
+      expect(lastConfig).toMatchObject({
+        kingOfTheHill: true,
+        gameMap: GameMapType.IrishSea,
+      });
+    });
+
+    toggleKoth(false);
+    await vi.waitFor(() => {
+      expect(lastConfig).toMatchObject({
+        kingOfTheHill: false,
+        gameMap: GameMapType.World,
+      });
+    });
+
+    const picker = new MapPicker();
+    picker.selectedMap = state.selectedMap;
+    picker.useRandomMap = state.useRandomMap;
+    const container = document.createElement("div");
+    render(picker.render(), container);
+    const cards = [...container.querySelectorAll<MapDisplay>("map-display")];
+    expect(cards.find((card) => card.selected)?.mapKey).toBe("World");
+    expect(cards.some((card) => card.mapKey === "IrishSea")).toBe(false);
   });
 });
 
@@ -250,6 +310,54 @@ describe("HostLobbyModal disableClanTags", () => {
 
     access(target).onClose();
     expect(access(target).disableClanTags).toBe(false);
+  });
+
+  it("keeps the preset's map and Throne toggle when the first lobby update arrives", async () => {
+    const el = new HostLobbyModal();
+    const modal = access(el);
+    modal.lobbyId = "ABCD1234";
+    const sent: GameConfigPatch[] = [];
+    el.addEventListener("update-game-config", (event: Event) => {
+      sent.push(
+        (event as CustomEvent<{ config: GameConfigPatch }>).detail.config,
+      );
+    });
+    let finishLoading!: () => void;
+    const loading = new Promise<void>((resolve) => {
+      finishLoading = resolve;
+    });
+    vi.spyOn(modal, "loadNationCount").mockReturnValue(loading);
+    const preset = modal.importPresetConfig({
+      ...modal.exportPresetConfig(),
+      gameMap: GameMapType.Europe,
+      kingOfTheHill: false,
+      gameMode: GameMode.FFA,
+      disableClanTags: undefined,
+    });
+    modal.handleLobbyInfo(
+      new LobbyInfoEvent(
+        {
+          gameID: modal.lobbyId,
+          serverTime: 0,
+          gameConfig: makeGameConfig({
+            gameMap: GameMapType.Luna,
+            kingOfTheHill: true,
+          }),
+        },
+        "host0000",
+      ),
+    );
+    finishLoading();
+    await preset;
+
+    expect(modal.gameMode).toBe(GameMode.FFA);
+    expect(sent).toEqual([
+      expect.objectContaining({
+        gameMap: GameMapType.Europe,
+        kingOfTheHill: false,
+        gameMode: GameMode.FFA,
+      }),
+    ]);
   });
 
   it("surfaces disable_clan_tags in notableLobbySettings only when Team mode and enabled", () => {
@@ -488,11 +596,20 @@ describe("HostLobbyModal disableClanTags", () => {
 describe("HostLobbyModal stock and custom map picks", () => {
   type Access = {
     lobbyId: string;
+    selectedMap: GameMapType;
+    compactMap: boolean;
+    nations: number;
+    defaultNationCount: number;
+    mapLoader: unknown;
     customMap: unknown;
     pendingCustomMap: unknown;
     customMapPicks: number;
     loadNationCount(): Promise<void>;
     handleMapSelection(map: GameMapType): Promise<void>;
+    handleConfigOptionToggleChanged(event: Event): void;
+    handleCompactMapChange(value: boolean): void;
+    handleRandomSpawnChange(value: boolean): void;
+    handleNationsChange(event: Event): void;
   };
   const MAP = { id: "MAP00001", version: 2, hash: "cd".repeat(32) };
 
@@ -500,6 +617,11 @@ describe("HostLobbyModal stock and custom map picks", () => {
     const el = new HostLobbyModal();
     const modal = el as unknown as Access;
     modal.lobbyId = "ABCD1234";
+    modal.mapLoader = {
+      getMapData: () => ({
+        manifest: async () => ({ nations: new Array(16).fill({}) }),
+      }),
+    };
     const sent: GameConfigPatch[] = [];
     el.addEventListener("update-game-config", (e: Event) => {
       sent.push((e as CustomEvent<{ config: GameConfigPatch }>).detail.config);
@@ -536,6 +658,96 @@ describe("HostLobbyModal stock and custom map picks", () => {
     await modal.handleMapSelection(GameMapType.Africa);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0].gameMap).toBeUndefined();
+  });
+
+  it("switches a custom map lobby to a supported map when enabling Throne Mode", async () => {
+    const { modal, sent } = hostModal();
+    modal.customMap = MAP;
+
+    modal.handleConfigOptionToggleChanged(
+      new CustomEvent("option-toggle-changed", {
+        detail: { labelKey: "king_of_the_hill.name", checked: true },
+      }),
+    );
+
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      gameMap: KING_OF_THE_HILL_MAPS[0],
+      kingOfTheHill: true,
+      nations: "default",
+    });
+  });
+
+  it.each([
+    { compactMap: false, sliderValue: 18 },
+    { compactMap: true, sliderValue: 4 },
+  ] as const)(
+    "shows the eligible map default and accepts overrides in Throne Mode (compact: $compactMap)",
+    async ({ compactMap, sliderValue }) => {
+      const { modal, sent } = hostModal();
+      modal.selectedMap = GameMapType.IrishSea;
+      modal.compactMap = compactMap;
+      modal.nations = 0;
+
+      modal.handleConfigOptionToggleChanged(
+        new CustomEvent("option-toggle-changed", {
+          detail: { labelKey: "king_of_the_hill.name", checked: true },
+        }),
+      );
+
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      expect(modal.nations).toBe(sliderValue);
+      expect(modal.defaultNationCount).toBe(sliderValue);
+      expect(sent[0]).toMatchObject({
+        gameMap: GameMapType.IrishSea,
+        kingOfTheHill: true,
+        nations: "default",
+      });
+
+      modal.handleNationsChange(
+        new CustomEvent("nations-changed", { detail: { value: 2 } }),
+      );
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].nations).toBe(2);
+      expect(modal.defaultNationCount).toBe(sliderValue);
+    },
+  );
+
+  it("recalculates the Throne default when Random Spawn or Compact changes", async () => {
+    const { modal, sent } = hostModal();
+    modal.selectedMap = GameMapType.Sierpinski;
+    modal.handleConfigOptionToggleChanged(
+      new CustomEvent("option-toggle-changed", {
+        detail: { labelKey: "king_of_the_hill.name", checked: true },
+      }),
+    );
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(modal.defaultNationCount).toBe(1);
+
+    modal.handleRandomSpawnChange(true);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(modal.nations).toBe(9);
+    expect(modal.defaultNationCount).toBe(9);
+
+    modal.handleCompactMapChange(true);
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(modal.nations).toBe(2);
+    expect(modal.defaultNationCount).toBe(2);
+    expect(sent[2]).toMatchObject({
+      gameMapSize: GameMapSize.Compact,
+      randomSpawn: true,
+      nations: "default",
+    });
+
+    modal.handleNationsChange(
+      new CustomEvent("nations-changed", { detail: { value: 5 } }),
+    );
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    modal.handleRandomSpawnChange(false);
+    await vi.waitFor(() => expect(sent).toHaveLength(5));
+    expect(modal.defaultNationCount).toBe(0);
+    expect(modal.nations).toBe(5);
+    expect(sent[4].nations).toBe(5);
   });
 
   // A scenario still downloading would otherwise replace the map on landing.

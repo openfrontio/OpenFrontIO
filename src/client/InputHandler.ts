@@ -26,6 +26,24 @@ export class MouseUpEvent implements GameEvent {
   ) {}
 }
 
+export class PlaceHoveredThroneEvent implements GameEvent {
+  handled = false;
+
+  constructor(
+    public readonly x: number,
+    public readonly y: number,
+  ) {}
+}
+
+export class DismissHoveredThroneEvent implements GameEvent {
+  handled = false;
+
+  constructor(
+    public readonly x: number,
+    public readonly y: number,
+  ) {}
+}
+
 export class MouseOverEvent implements GameEvent {
   constructor(
     public readonly x: number,
@@ -1434,6 +1452,15 @@ export class InputHandler {
       }
 
       if (
+        this.uiState.ghostStructure === null &&
+        this.gameView.config().isKingOfTheHill()
+      ) {
+        const placement = new PlaceHoveredThroneEvent(event.x, event.y);
+        this.eventBus.emit(placement);
+        if (placement.handled) return;
+      }
+
+      if (
         !this.userSettings.leftClickOpensMenu() ||
         event.shiftKey ||
         this.gameView.inSpawnPhase() || // No Radial Menu during spawn phase, only spawn point selection
@@ -1643,8 +1670,14 @@ export class InputHandler {
     if (this.gameView.inSpawnPhase()) {
       return;
     }
-    if (this.uiState.ghostStructure !== null) {
+    const selectedStructure = this.uiState.ghostStructure;
+    if (selectedStructure !== null) {
       this.setGhostStructure(null);
+      if (selectedStructure === UnitType.Throne) {
+        this.eventBus.emit(
+          new DismissHoveredThroneEvent(event.clientX, event.clientY),
+        );
+      }
       return;
     }
     // If a warship/boat is selected, right-click cancels the selection rather
@@ -1652,6 +1685,14 @@ export class InputHandler {
     if (this.unitSelectionActive) {
       this.eventBus.emit(new UnitSelectionEvent(null, false));
       return;
+    }
+    if (this.gameView.config().isKingOfTheHill()) {
+      const dismissThrone = new DismissHoveredThroneEvent(
+        event.clientX,
+        event.clientY,
+      );
+      this.eventBus.emit(dismissThrone);
+      if (dismissThrone.handled) return;
     }
     this.eventBus.emit(new ContextMenuEvent(event.clientX, event.clientY));
   }

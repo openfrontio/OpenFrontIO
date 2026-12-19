@@ -134,6 +134,7 @@ function makeOverlay(
     myClientID: () => "me",
     inSpawnPhase: () => false,
     config: () => ({
+      isKingOfTheHill: () => false,
       isUnitDisabled: () => true,
       maxTroops: () => 1000,
       isReplay: () => false,

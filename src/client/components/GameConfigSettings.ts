@@ -23,7 +23,7 @@ import {
   svg,
 } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { translateText } from "../Utils";
+import { showToast, translateText } from "../Utils";
 import "./Difficulties";
 import "./DifficultyInfo";
 import "./FluentSlider";
@@ -182,6 +182,7 @@ export interface ToggleOptionConfig {
   labelKey: string;
   checked: boolean;
   hidden?: boolean;
+  disabledReason?: string;
   // When set, this toggle's card expands to a pace dropdown while it is checked.
   doomsdayClockSpeed?: DoomsdayClockSpeed;
 }
@@ -189,6 +190,8 @@ export interface ToggleOptionConfig {
 export interface GameConfigSettingsData {
   map: {
     selected: GameMapId;
+    titleKey?: string;
+    allowedMaps?: readonly GameMapType[];
     useRandom: boolean;
     randomMapDivider?: boolean;
     showMedals?: boolean;
@@ -205,6 +208,7 @@ export interface GameConfigSettingsData {
   };
   teamCount: {
     selected: TeamCountConfig;
+    humansVsNationsDisabledReason?: string;
   };
   options: {
     bots: {
@@ -327,10 +331,22 @@ export class GameConfigSettings extends LitElement {
   };
 
   private handleTeamCountSelect = (count: TeamCountConfig) => {
+    const reason =
+      count === HumansVsNations
+        ? this.settings?.teamCount.humansVsNationsDisabledReason
+        : undefined;
+    if (reason) {
+      showToast(reason, "red");
+      return;
+    }
     this.emit("team-count-selected", { count });
   };
 
   private handleOptionToggle = (toggle: ToggleOptionConfig) => {
+    if (toggle.disabledReason) {
+      showToast(toggle.disabledReason, "red");
+      return;
+    }
     this.emit("option-toggle-changed", {
       labelKey: toggle.labelKey,
       checked: !toggle.checked,
@@ -360,6 +376,19 @@ export class GameConfigSettings extends LitElement {
 
   private renderOptionToggle(toggle: ToggleOptionConfig): TemplateResult {
     if (toggle.hidden) return html``;
+
+    if (toggle.disabledReason) {
+      return html`<button
+        type="button"
+        aria-disabled="true"
+        class="${DISABLED_CARD} p-4 text-center"
+        @click=${() => this.handleOptionToggle(toggle)}
+      >
+        <span class="${CARD_LABEL_CLASS} text-white/60"
+          >${translateText(toggle.labelKey)}</span
+        >
+      </button>`;
+    }
 
     if (toggle.doomsdayClockSpeed !== undefined) {
       return this.renderDoomsdayClockToggle(toggle);
@@ -483,9 +512,10 @@ export class GameConfigSettings extends LitElement {
             MAP_ICON,
             "text-aquarius",
             "bg-malibu-blue/20",
-            "map.map",
+            settings.map.titleKey ?? "map.map",
             html`<map-picker
               .selectedMap=${settings.map.selected}
+              .allowedMaps=${settings.map.allowedMaps}
               .useRandomMap=${settings.map.useRandom}
               .randomMapDivider=${settings.map.randomMapDivider ?? false}
               .showMedals=${settings.map.showMedals ?? false}
@@ -588,12 +618,17 @@ export class GameConfigSettings extends LitElement {
                     <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
                       ${TEAM_COUNT_OPTIONS.map((o) => {
                         const isSelected = settings.teamCount.selected === o;
+                        const blocked =
+                          o === HumansVsNations &&
+                          settings.teamCount.humansVsNationsDisabledReason;
                         return html`
                           <button
-                            class="${cardClass(
-                              isSelected,
-                              "px-4 py-3 text-center",
-                            )}"
+                            class="${
+                              blocked
+                                ? `${DISABLED_CARD} px-4 py-3 text-center`
+                                : cardClass(isSelected, "px-4 py-3 text-center")
+                            }"
+                            aria-disabled=${!!blocked}
                             @click=${() => this.handleTeamCountSelect(o)}
                           >
                             <span class="${CARD_LABEL_CLASS} text-white">

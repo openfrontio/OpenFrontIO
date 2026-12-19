@@ -18,6 +18,7 @@ import { nextSiloDeparture } from "@openfront/engine-lib/game/SiloLaunch";
 import { maxHealthWithVeterancy } from "@openfront/engine-lib/game/Veterancy";
 import {
   snapshotType,
+  type Migration,
   zFinite,
   zInt,
   zNum,
@@ -52,6 +53,7 @@ export class UnitImpl implements Unit {
   private _destroyer: Player | undefined = undefined;
   private _lastSetSafeFromPirates: number; // Only for trade ships
   private _underConstruction: boolean = false;
+  private _constructionEndsAt?: Tick;
   private _lastOwner: PlayerImpl | null = null;
   private _troops: number;
   // Number of missiles in cooldown, if empty all missiles are ready.
@@ -206,6 +208,9 @@ export class UnitImpl implements Unit {
       trainType: this._trainType,
       loaded: this._loaded,
     };
+    if (this._constructionEndsAt !== undefined) {
+      update.constructionEndsAt = this._constructionEndsAt;
+    }
     return update;
   }
 
@@ -549,15 +554,30 @@ export class UnitImpl implements Unit {
     return this._underConstruction;
   }
 
-  setUnderConstruction(underConstruction: boolean): void {
-    if (this._underConstruction !== underConstruction) {
+  constructionEndsAt(): Tick | undefined {
+    return this._constructionEndsAt;
+  }
+
+  setUnderConstruction(
+    underConstruction: boolean,
+    constructionEndsAt?: Tick,
+  ): void {
+    const stateChanged = this._underConstruction !== underConstruction;
+    const deadlineChanged =
+      underConstruction &&
+      constructionEndsAt !== undefined &&
+      constructionEndsAt !== this._constructionEndsAt;
+    if (!stateChanged && !deadlineChanged) return;
+
+    if (underConstruction) this._constructionEndsAt = constructionEndsAt;
+    if (stateChanged) {
       this._underConstruction = underConstruction;
       // nearbyUnits skips structures under construction, so this flip changes
       // what a rail plan sees.
       this.mg.noteStructureChange(this);
       this._owner._myUnitsVersion++; // unitsOwned() weighs under-construction units differently
-      this.mg.addUpdate(this.toUpdate());
     }
+    this.mg.addUpdate(this.toUpdate());
   }
 
   hash(): number {
@@ -878,6 +898,9 @@ export class UnitImpl implements Unit {
       destroyer: w.playerOrNull(this._destroyer),
       lastSetSafeFromPirates: this._lastSetSafeFromPirates,
       underConstruction: this._underConstruction,
+      ...(this._constructionEndsAt === undefined
+        ? {}
+        : { constructionEndsAt: this._constructionEndsAt }),
       lastOwner: w.playerOrNull(this._lastOwner),
       troops: this._troops,
       missileTimerQueue: [...this._missileTimerQueue],
@@ -931,6 +954,7 @@ export class UnitImpl implements Unit {
     this._destroyer = r.playerOrNull(s.destroyer) ?? undefined;
     this._lastSetSafeFromPirates = s.lastSetSafeFromPirates;
     this._underConstruction = s.underConstruction;
+    this._constructionEndsAt = s.constructionEndsAt;
     this._lastOwner = r.playerOrNull(s.lastOwner) as PlayerImpl | null;
     this._troops = s.troops;
     this._missileTimerQueue = [...s.missileTimerQueue];
@@ -947,19 +971,22 @@ export class UnitImpl implements Unit {
   }
 }
 
-export const UnitSnapshot = snapshotType({
+const restoreSiloDeparture: Migration = (data) => ({
+  ...data,
+  lastDeparture:
+    data.lastDeparture ??
+    (data.type === UnitType.MissileSilo
+      ? (data.missileTimerQueue as Tick[]).reduce(nextSiloDeparture, 0)
+      : 0),
+});
+
+const standardUnitSnapshot = {
   name: "Unit",
   version: 2,
   migrations: {
     // v1 rebuilt a silo's departure schedule from its cooldown queue at each
     // launch; rebuild it once from the saved queue the same way.
-    1: (d) => ({
-      ...d,
-      lastDeparture:
-        d.type === UnitType.MissileSilo
-          ? (d.missileTimerQueue as Tick[]).reduce(nextSiloDeparture, 0)
-          : 0,
-    }),
+    1: restoreSiloDeparture,
   },
   schema: z.object({
     id: zInt(),
@@ -1017,6 +1044,18 @@ export const UnitSnapshot = snapshotType({
         duration: zInt(),
       })
       .nullable(),
+  }),
+};
+
+export const StandardUnitSnapshot = snapshotType(standardUnitSnapshot);
+
+/** Reads both earlier v2 layouts: upstream silos and Throne Mode previews. */
+export const UnitSnapshot = snapshotType({
+  name: "Unit",
+  version: 3,
+  migrations: { ...standardUnitSnapshot.migrations, 2: restoreSiloDeparture },
+  schema: standardUnitSnapshot.schema.extend({
+    constructionEndsAt: zInt().optional(),
   }),
 });
 export type UnitState = z.infer<typeof UnitSnapshot.schema>;

@@ -89,6 +89,7 @@ describe("createRenderer", () => {
       owner: () => ({}),
       myPlayer: () => ({}),
       config: () => ({
+        isKingOfTheHill: () => false,
         gameConfig: () => ({}),
         isReplay: () => false,
       }),
@@ -215,6 +216,7 @@ describe("createRenderer", () => {
       owner: () => ({}),
       myPlayer: () => ({}),
       config: () => ({
+        isKingOfTheHill: () => false,
         gameConfig: () => ({}),
         isReplay: () => false,
       }),

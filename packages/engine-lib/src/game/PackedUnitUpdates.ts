@@ -28,6 +28,8 @@ export const OFFSET_PACKED_A = 18;
 export const OFFSET_PACKED_B = 19;
 export const OFFSET_LEVEL = 20;
 export const OFFSET_SILO_LAST_DEPARTURE = 21;
+// Thrones never carry warship state, so their timer fits in an existing slot.
+const OFFSET_THRONE_CONSTRUCTION_ENDS_AT = OFFSET_WARSHIP_PATROL_TILE;
 
 // unitType mapping
 export const PACKED_UNIT_TYPES: readonly UnitType[] = [
@@ -47,6 +49,7 @@ export const PACKED_UNIT_TYPES: readonly UnitType[] = [
   UnitType.MIRVWarhead, // 14
   UnitType.Train, // 15
   UnitType.Factory, // 16
+  UnitType.Throne, // 17
 ] as const;
 
 const UNIT_TYPE_TO_INT = new Map<UnitType, number>(
@@ -394,7 +397,7 @@ export class PackedUnitUpdateDecoder {
       };
     }
 
-    return {
+    const update: UnitUpdate = {
       type: GameUpdateType.Unit,
       unitType: this.unitType,
       troops: this.troops,
@@ -422,6 +425,11 @@ export class PackedUnitUpdateDecoder {
       missileTimerQueue: [],
       lastDeparture: this.lastDeparture,
     };
+    if (update.unitType === UnitType.Throne) {
+      const end = this.buffer[this.offset + OFFSET_THRONE_CONSTRUCTION_ENDS_AT];
+      if (!Number.isNaN(end)) update.constructionEndsAt = end;
+    }
+    return update;
   }
 }
 
@@ -503,6 +511,10 @@ export function packUnitUpdates(units: UnitUpdate[]): {
     packedUnitUpdates[offset + OFFSET_LEVEL] = update.level;
     packedUnitUpdates[offset + OFFSET_SILO_LAST_DEPARTURE] =
       update.lastDeparture ?? NaN;
+    if (update.unitType === UnitType.Throne) {
+      packedUnitUpdates[offset + OFFSET_THRONE_CONSTRUCTION_ENDS_AT] =
+        update.constructionEndsAt ?? NaN;
+    }
 
     if (update.missileTimerQueue && update.missileTimerQueue.length > 0) {
       packedMissileTimers[timerOffset++] = update.id;

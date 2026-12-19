@@ -58,6 +58,8 @@ export type GLContextEvent =
 
 export class MapRenderer {
   private renderer: GPURenderer | null = null;
+  private throneZones: readonly TerrainRect[] = [];
+  private throneZoneVisible = false;
   private resizeObs: ResizeObserver | null = null;
   private readonly stopListening: Cleanup;
   // Stored layer data for context-restore re-creation.
@@ -134,6 +136,10 @@ export class MapRenderer {
     this.lastGpu = this.renderer.gpu;
     this.rendererStartedAt = performance.now();
 
+    if (this.throneZones.length > 0) {
+      this.renderer.setThroneZones(this.throneZones);
+      this.renderer.setThroneZoneVisible(this.throneZoneVisible);
+    }
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width > 0) this.renderer.resize(rect.width, rect.height);
   };
@@ -492,6 +498,15 @@ export class MapRenderer {
   setLocalRailColor(r: number, g: number, b: number): void {
     this.renderer?.setLocalRailColor(r, g, b);
   }
+  setThroneZones(rects: readonly TerrainRect[]): void {
+    this.throneZones = rects;
+    this.renderer?.setThroneZones(rects);
+  }
+  setThroneZoneVisible(visible: boolean): void {
+    this.throneZoneVisible = visible;
+    this.renderer?.setThroneZoneVisible(visible);
+  }
+
   setAltView(active: boolean): void {
     this.renderer?.setAltView(active);
   }
