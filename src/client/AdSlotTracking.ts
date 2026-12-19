@@ -97,7 +97,11 @@ export class AdSlotTracker {
       deps.pageVisible ?? (() => document.visibilityState === "visible");
     this.now = deps.now ?? (() => performance.now());
     this.lastTick = this.now();
-    this.tracker.onHide(() => this.flush());
+    this.tracker.onHide(() => {
+      // A hide between two ticks must also void the interval it falls in.
+      this.wasVisible = false;
+      this.flush();
+    });
   }
 
   private slotCounts(slot: AdSlot): Counts {

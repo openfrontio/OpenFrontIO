@@ -136,6 +136,20 @@ describe("AdSlotTracker", () => {
     ]);
   });
 
+  it("doesn't count an interval the tab was hidden in between two ticks", () => {
+    const t = setup();
+    t.tracker.answered("pw-oop-left_rail", "left_rail", true);
+    t.shown.add("pw-oop-left_rail");
+    t.advance(1000);
+    t.hide(); // sends the second so far
+    t.advance(1000); // back before this tick: not counted
+    t.advance(1000);
+    t.tracker.flush();
+    expect(
+      t.tracked().map((e) => "seconds_visible" in e && e.seconds_visible),
+    ).toEqual([1, 1]);
+  });
+
   it("caps a late tick and keeps the part of a second for the next flush", () => {
     const t = setup();
     t.tracker.answered("pw-oop-right_rail", "right_rail", true);
