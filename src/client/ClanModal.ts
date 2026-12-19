@@ -26,8 +26,9 @@ import "./components/CurrencyDisplay";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { signedOutNotice } from "./components/ui/SignedOutNotice";
 import "./GameStatsModal";
-import { modalRouter } from "./ModalRouter";
+import { openSignIn } from "./LoginTracking";
 import "./PlayerProfileModal";
+import { modalRouter } from "./ModalRouter";
 import type { ProfileOrigin } from "./PlayerProfileModal";
 import { translateText } from "./Utils";
 
@@ -862,7 +863,7 @@ export class ClanModal extends BaseModal {
     if (this.signedOut) {
       return signedOutNotice(() => {
         this.close();
-        window.showPage?.("page-account");
+        openSignIn("clan");
       }, translateText("clan_modal.sign_in_for_clans"));
     }
     const hasClans = this.myClans.length > 0;
