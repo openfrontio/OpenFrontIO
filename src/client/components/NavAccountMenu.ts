@@ -18,6 +18,7 @@ import { logOut } from "../Auth";
 import { FEEDBACK_POLL_RETIRED, openFeedbackPoll } from "../FeedbackPollApi";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
+import { openSignIn, trackLoginPrompt } from "../LoginTracking";
 import {
   latestUserMeResponse,
   updateAccountNavButton,
@@ -377,6 +378,8 @@ export class NavAccountMenu extends LitElement {
     // Signed out there is only the sign-in route for this platform: settings
     // are reached from the navbar, in every signed-in state and out of it.
     if (!this.isSignedIn()) {
+      // Only built while the menu is open.
+      trackLoginPrompt("top_bar");
       return [
         {
           key: "sign-in",
@@ -534,7 +537,7 @@ export class NavAccountMenu extends LitElement {
       void gamePortal.showAuthPrompt();
       return;
     }
-    window.showPage?.("page-account");
+    openSignIn("top_bar");
   }
 
   // Same copy + toast the account modal's share button gives.

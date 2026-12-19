@@ -84,6 +84,7 @@ import "../../components/SteamWishlist";
 import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
+import { trackLoginPrompt } from "../../LoginTracking";
 import type { MatchmakingMode } from "../../Matchmaking";
 import {
   gameShareMoment,
@@ -93,8 +94,8 @@ import {
 } from "../../MomentShare";
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
-import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import "../../components/FeedbackPollCard";
+import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import { resolveXpAccount } from "../../ProgressionAccount";
 import {
   fetchProgressionConfig,
@@ -860,6 +861,15 @@ export class WinModal extends LitElement implements Controller {
         return nothing;
       case "loadout": {
         const looks = this.lookRows();
+        // Its buy buttons say "Sign in to buy" while signed out. On a phone
+        // they show once the row is opened, which the row reports itself.
+        if (
+          this.isVisible &&
+          !this.signedIn &&
+          window.matchMedia?.("(min-width: 640px)").matches
+        ) {
+          trackLoginPrompt("end_game");
+        }
         return html`<loadout-row
           .looks=${looks === "pending" ? [] : looks}
           .owned=${
