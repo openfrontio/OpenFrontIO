@@ -74,6 +74,7 @@ import { all, type Cleanup, on } from "./Lifecycle";
 import { rememberLobbyPublicGameType } from "./LobbyPublicGameType";
 import { rememberLobbyRoster } from "./LobbyRosterLevels";
 import { pagePin } from "./PagePin";
+import { PlayTracking } from "./PlayTracking";
 import { groupTokenOf, loggableStartMessage } from "./PresenceGroup";
 import {
   applyGraphicsOverrides,
@@ -189,6 +190,11 @@ export function joinLobby(
 
   const bus = eventBus.scope();
   const transport = new Transport(lobbyConfig, bus);
+  const play = new PlayTracking(
+    lobbyConfig.gameID,
+    () => !transport.acceptsIntents(),
+    { skip: lobbyConfig.gameRecord !== undefined },
+  );
 
   let currentGameRunner: ClientGameRunner | null = null;
   // Set once this lobby has been left, so a load that was still pending
@@ -289,6 +295,16 @@ export function joinLobby(
       clientID = message.myClientID;
       rememberAdmitted(message.lobby.gameID);
       notifyTurnstileTokenAdmitted();
+      // The roster has the role the server gave the player.
+      const me = message.lobby.clients?.find(
+        (c) => c.clientID === message.myClientID,
+      );
+      play.joined(
+        message.lobby.gameConfig,
+        me === undefined
+          ? lobbyConfig.spectator === true
+          : me.spectator === true,
+      );
       bus.emit(
         new LobbyInfoEvent(
           message.lobby,
@@ -393,6 +409,12 @@ export function joinLobby(
       skippedStart = null;
       // For multiplayer games, GameStartInfo is not known until game starts.
       lobbyConfig.gameStartInfo = message.gameStartInfo;
+      // A start the lobby never sent a config for (singleplayer, a late join).
+      // The server may have seated a late arrival as a spectator, or moved a
+      // player there at the start.
+      const spectating = isClientGameSpectator(lobbyConfig, clientID);
+      play.joined(message.gameStartInfo?.config, spectating);
+      if (spectating) play.spectating();
       // A scenario lobby's game restores the scenario's snapshot, from the
       // bundle the lobby downloaded. A singleplayer scenario brings its own.
       // (A start without gameStartInfo fails in createClientGame.)
@@ -475,7 +497,9 @@ export function joinLobby(
           }
           if (!r) return;
           currentGameRunner = runner = r;
+          r.onGameOver = () => play.finished();
           r.start();
+          play.started();
         })
         .catch((e) => {
           if (lobbyStopped) return;
@@ -491,6 +515,7 @@ export function joinLobby(
           } catch (stopError) {
             console.error(stopError);
           }
+          play.failed();
           // A failed load (e.g. a terrain blip) retries on the next start.
           gameLoading = false;
           if (skippedStart !== null) {
@@ -542,6 +567,7 @@ export function joinLobby(
         });
     }
     if (message.type === "error") {
+      play.refused(message.error);
       if (message.error === "full-lobby" || message.error === "game-started") {
         document.dispatchEvent(
           new CustomEvent("leave-lobby", {
@@ -703,6 +729,8 @@ export function joinLobby(
         return false;
       }
       console.log("leaving game");
+      // Before the teardown, which drops the connection.
+      play.left();
       lobbyStopped = true;
       try {
         if (currentGameRunner) {
@@ -1305,6 +1333,8 @@ export class ClientGameRunner {
   private healthIndicators: GameHealthIndicators | null = null;
   private teardown: Cleanup;
   private stopMonitors: Cleanup = () => {};
+  // Called on each Win update that has a winner.
+  public onGameOver: () => void = () => {};
 
   private updateHealth = (): void => {
     const status = this.health.update(performance.now(), {
@@ -1466,6 +1496,9 @@ export class ClientGameRunner {
         this.eventBus.emit(new SendHashEvent(hu.tick, hu.hash));
       });
       this.gameView.update(gu);
+      // A Win update with no winner is a cancelled match.
+      if (gu.updates[GameUpdateType.Win]?.some((w) => w.winner !== undefined))
+        this.onGameOver();
       const pauseUpdates = gu.updates[GameUpdateType.GamePaused];
       if (pauseUpdates?.length) {
         this.healthPaused = pauseUpdates[pauseUpdates.length - 1].paused;
