@@ -88,6 +88,8 @@ export class NavUtilityIcons extends LitElement {
     panel.style.top = `${rect.bottom + 8}px`;
     panel.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
     render(this.renderNotificationsMenu(), panel);
+    const maxRight = Math.max(8, window.innerWidth - panel.offsetWidth - 8);
+    panel.style.right = `${Math.min(Math.max(8, window.innerWidth - rect.right), maxRight)}px`;
     if (createdPanel) {
       panel.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     }

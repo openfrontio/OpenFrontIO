@@ -684,7 +684,7 @@ export class OnboardingOverlay extends LitElement implements Controller {
           animation: none;
         }
       </style>
-      <div class="fixed inset-0 pointer-events-none z-[900]">
+      <div class="fixed inset-0 pointer-events-none z-[960]">
         ${
           spot === null
             ? nothing
