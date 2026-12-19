@@ -570,6 +570,14 @@ export class ReplayViewer extends LitElement {
       appearance.attach(view);
       void playback.refresh();
     };
+    view.onContextEvent = (event) => {
+      if (
+        event.kind === "restore_failed" &&
+        event.error instanceof GLUnavailableError
+      ) {
+        showGLGate(event.error.glStatus);
+      }
+    };
     await playback.seek(0);
     // disconnectedCallback has disposed the renderer by now.
     if (this.abort.signal.aborted) return;
