@@ -74,7 +74,6 @@ import { all, type Cleanup, on } from "./Lifecycle";
 import { rememberLobbyPublicGameType } from "./LobbyPublicGameType";
 import { rememberLobbyRoster } from "./LobbyRosterLevels";
 import { pagePin } from "./PagePin";
-import { PlayTracking } from "./PlayTracking";
 import { groupTokenOf, loggableStartMessage } from "./PresenceGroup";
 import {
   applyGraphicsOverrides,
@@ -106,6 +105,7 @@ import {
   terrainMapFileLoader,
 } from "./TerrainMapFileLoader";
 import { themeProvider } from "./theme/ThemeProvider";
+import { PlayTracking } from "./tracking/PlayTracking";
 import { GoToPlayerEvent } from "./TransformHandler";
 import {
   counterAttackTroops,
