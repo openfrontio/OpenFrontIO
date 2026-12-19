@@ -88,6 +88,13 @@ export type AnalyticsEvent =
       game_id: string;
     }
   | {
+      event: "ad_slot";
+      slot: string;
+      requests: number;
+      filled: number;
+      seconds_visible: number;
+    }
+  | {
       event: "progression_view";
       source: ProgressionViewSource;
       own: boolean;
