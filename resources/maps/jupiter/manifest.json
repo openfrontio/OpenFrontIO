@@ -1,0 +1,198 @@
+{
+  "additionalNations": [
+    {
+      "name": "SL-9 A"
+    },
+    {
+      "name": "SL-9 B"
+    },
+    {
+      "name": "SL-9 C"
+    },
+    {
+      "name": "SL-9 D"
+    },
+    {
+      "name": "SL-9 E"
+    },
+    {
+      "name": "SL-9 F"
+    },
+    {
+      "name": "SL-9 G"
+    },
+    {
+      "name": "SL-9 H"
+    },
+    {
+      "name": "SL-9 J"
+    },
+    {
+      "name": "SL-9 K"
+    },
+    {
+      "name": "SL-9 L"
+    },
+    {
+      "name": "SL-9 M"
+    },
+    {
+      "name": "SL-9 N"
+    },
+    {
+      "name": "SL-9 P"
+    },
+    {
+      "name": "SL-9 Q"
+    },
+    {
+      "name": "SL-9 R"
+    },
+    {
+      "name": "SL-9 S"
+    },
+    {
+      "name": "SL-9 T"
+    },
+    {
+      "name": "SL-9 U"
+    },
+    {
+      "name": "SL-9 V"
+    },
+    {
+      "name": "SL-9 W"
+    }
+  ],
+  "categories": ["cosmic"],
+  "id": "Jupiter",
+  "layers": [
+    {
+      "alpha": 0.8,
+      "id": "jupiterland",
+      "nukeable": true,
+      "placement": "land"
+    },
+    {
+      "alpha": 0.4,
+      "id": "jupiterwater",
+      "nukeable": false,
+      "placement": "water"
+    }
+  ],
+  "map": {
+    "height": 2000,
+    "num_land_tiles": 3776295,
+    "width": 4000
+  },
+  "map16x": {
+    "height": 500,
+    "num_land_tiles": 220226,
+    "width": 1000
+  },
+  "map4x": {
+    "height": 1000,
+    "num_land_tiles": 917893,
+    "width": 2000
+  },
+  "name": "Jupiter",
+  "nations": [
+    {
+      "coordinates": [2000, 200],
+      "flag": "",
+      "name": "North Polar Region"
+    },
+    {
+      "coordinates": [1000, 225],
+      "flag": "",
+      "name": "North Temperate Zone"
+    },
+    {
+      "coordinates": [2000, 640],
+      "flag": "",
+      "name": "North Temperate Belt"
+    },
+    {
+      "coordinates": [3000, 750],
+      "flag": "",
+      "name": "North Tropical Zone"
+    },
+    {
+      "coordinates": [1000, 850],
+      "flag": "",
+      "name": "North Equatorial Belt"
+    },
+    {
+      "coordinates": [2000, 1000],
+      "flag": "",
+      "name": "Equatorial Zone"
+    },
+    {
+      "coordinates": [3000, 1200],
+      "flag": "",
+      "name": "South Equatorial Belt"
+    },
+    {
+      "coordinates": [1400, 1255],
+      "flag": "",
+      "name": "Great Red Spot"
+    },
+    {
+      "coordinates": [2000, 1350],
+      "flag": "",
+      "name": "South Tropical Zone"
+    },
+    {
+      "coordinates": [3000, 1465],
+      "flag": "",
+      "name": "South Temperate Belt"
+    },
+    {
+      "coordinates": [1000, 1700],
+      "flag": "",
+      "name": "South Temperate Zone"
+    },
+    {
+      "coordinates": [2000, 1800],
+      "flag": "",
+      "name": "South Polar Region"
+    },
+    {
+      "flag": "us",
+      "name": "Pioneer 10"
+    },
+    {
+      "flag": "us",
+      "name": "Pioneer 11"
+    },
+    {
+      "flag": "us",
+      "name": "Voyager 1"
+    },
+    {
+      "flag": "us",
+      "name": "Voyager 2"
+    },
+    {
+      "name": "Ulysses"
+    },
+    {
+      "flag": "it",
+      "name": "Cassini-Huygens"
+    },
+    {
+      "flag": "us",
+      "name": "New Horizons"
+    },
+    {
+      "flag": "us",
+      "name": "Galileo"
+    },
+    {
+      "flag": "us",
+      "name": "Juno"
+    }
+  ],
+  "themes": ["space"],
+  "translation_key": "map.jupiter"
+}
