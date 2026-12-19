@@ -13,6 +13,7 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import { all, type Cleanup, on } from "../../Lifecycle";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
   AttackRingInput,
@@ -58,6 +59,7 @@ export type GLContextEvent =
 export class MapRenderer {
   private renderer: GPURenderer | null = null;
   private resizeObs: ResizeObserver | null = null;
+  private readonly stopListening: Cleanup;
   // Stored layer data for context-restore re-creation.
   private storedLayers: MapLayer[] = [];
   private storedLayerImages: Map<string, ImageBitmap> = new Map();
@@ -108,11 +110,9 @@ export class MapRenderer {
     });
     this.resizeObs.observe(canvas);
 
-    canvas.addEventListener("webglcontextlost", this.handleContextLost, false);
-    canvas.addEventListener(
-      "webglcontextrestored",
-      this.handleContextRestored,
-      false,
+    this.stopListening = all(
+      on(canvas, "webglcontextlost", this.handleContextLost),
+      on(canvas, "webglcontextrestored", this.handleContextRestored),
     );
   }
 
@@ -519,10 +519,6 @@ export class MapRenderer {
     this.onContextRestored = null;
     this.onContextEvent = null;
     this.renderer?.dispose();
-    this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
-    this.canvas.removeEventListener(
-      "webglcontextrestored",
-      this.handleContextRestored,
-    );
+    this.stopListening();
   }
 }

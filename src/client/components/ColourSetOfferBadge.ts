@@ -7,6 +7,7 @@ import {
   loadColourSetOffers,
   openColourSetOffer,
 } from "../ColourSetOffer";
+import { on, whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
 
 const HOUR = 3_600_000;
@@ -32,9 +33,13 @@ export class ColourSetOfferBadge extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(document, "userMeResponse", this.reload));
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("userMeResponse", this.reload);
     this.reload();
     // Attached again with the same offers: the hours left, and whether the
     // offer has ended, are worked out afresh.
@@ -43,7 +48,6 @@ export class ColourSetOfferBadge extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.reload);
     this.clearTick();
   }
 

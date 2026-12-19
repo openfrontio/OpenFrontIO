@@ -18,6 +18,7 @@ import {
   fetchCosmetics,
   refreshStaleCosmetics,
 } from "../../Cosmetics";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 import "../ConfirmDialog";
 import "../CopyButton";
@@ -93,9 +94,15 @@ export class ClanDetailView extends LitElement {
     void this.loadAffiliateCode(this.clanTag, this.asyncGeneration);
   };
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.onUserMeEvent),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMeEvent);
     this.boostTicker = setInterval(() => {
       if (this.selectedClan?.boostEndsAt) this.requestUpdate();
     }, 60_000);
@@ -164,7 +171,6 @@ export class ClanDetailView extends LitElement {
   }
 
   disconnectedCallback() {
-    document.removeEventListener("userMeResponse", this.onUserMeEvent);
     if (this.boostTicker) clearInterval(this.boostTicker);
     this.boostTicker = null;
     if (this.memberSearchDebounce) clearTimeout(this.memberSearchDebounce);

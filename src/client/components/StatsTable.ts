@@ -9,6 +9,7 @@ import {
   type ColumnDef,
   columnsFor,
 } from "../hud/layers/lib/StatsColumns";
+import { all, on, whileConnected } from "../Lifecycle";
 import "./OfIcon";
 import { type ColumnId, type StatsTableKind } from "../StatsConstants";
 import { UserSettings } from "../UserSettings";
@@ -489,15 +490,17 @@ export abstract class StatsTable extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("pointermove", this.onDocPointerMove);
-    window.addEventListener("blur", this.onWindowBlur);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "pointermove", this.onDocPointerMove),
+        on(window, "blur", this.onWindowBlur),
+      ),
+    );
   }
 
   disconnectedCallback() {
-    document.removeEventListener("pointermove", this.onDocPointerMove);
-    window.removeEventListener("blur", this.onWindowBlur);
     this.tip = null;
     this.sizes?.disconnect();
     this.sizes = null;

@@ -110,8 +110,16 @@ describe("StatsTable column tooltip dismissal", () => {
     const winRemove = vi.spyOn(window, "removeEventListener");
     table.remove();
 
-    expect(docRemove).toHaveBeenCalledWith("pointermove", expect.any(Function));
-    expect(winRemove).toHaveBeenCalledWith("blur", expect.any(Function));
+    expect(docRemove).toHaveBeenCalledWith(
+      "pointermove",
+      expect.any(Function),
+      undefined,
+    );
+    expect(winRemove).toHaveBeenCalledWith(
+      "blur",
+      expect.any(Function),
+      undefined,
+    );
     await table.updateComplete;
     expect(document.querySelector("[data-column-tooltip]")).toBeNull();
     expect((table as unknown as { tip: unknown }).tip).toBeNull();

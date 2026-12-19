@@ -54,6 +54,7 @@ import {
   selectedPatternNameFor,
 } from "./Cosmetics";
 import { COSMETICS_CHANGED } from "./Experiments";
+import { all, on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import { type PricedItem, saleEndsAt } from "./ShownPrice";
 import {
@@ -265,51 +266,38 @@ export class InventoryModal extends BaseModal {
     this.priceEpoch++;
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("userMeResponse", this._onUserMe);
-    // Capture on window: heard before any listener on document, so a load
-    // the change itself starts (Main re-broadcasts the signed-out profile
-    // from its own session-cleared listener) comes after the bump below and
-    // is never discarded by it.
-    window.addEventListener("session-reauth", this.onSessionChange, {
-      capture: true,
-    });
-    window.addEventListener("session-cleared", this.onSessionChange, {
-      capture: true,
-    });
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    this.addEventListener("open-cosmetic-preview", this.onOpenCosmeticPreview);
-    for (const key of [PATTERN_KEY, FLAG_KEY, CROWN_KEY, EFFECTS_KEY]) {
-      window.addEventListener(
-        `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
-        this._onCosmeticSelected,
-      );
-    }
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this._onUserMe),
+        // Capture on window: heard before any listener on document, so a load
+        // the change itself starts (Main re-broadcasts the signed-out profile
+        // from its own session-cleared listener) comes after the bump below and
+        // is never discarded by it.
+        on(window, "session-reauth", this.onSessionChange, {
+          capture: true,
+        }),
+        on(window, "session-cleared", this.onSessionChange, {
+          capture: true,
+        }),
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(this, "open-cosmetic-preview", this.onOpenCosmeticPreview),
+        ...[PATTERN_KEY, FLAG_KEY, CROWN_KEY, EFFECTS_KEY].map((key) =>
+          on(
+            window,
+            `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
+            this._onCosmeticSelected,
+          ),
+        ),
+      ),
+    );
   }
 
   disconnectedCallback() {
     this.clearSaleEndTimer();
     this.clearStatus();
-    this.removeEventListener(
-      "open-cosmetic-preview",
-      this.onOpenCosmeticPreview,
-    );
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this._onUserMe);
-    window.removeEventListener("session-reauth", this.onSessionChange, {
-      capture: true,
-    });
-    window.removeEventListener("session-cleared", this.onSessionChange, {
-      capture: true,
-    });
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    for (const key of [PATTERN_KEY, FLAG_KEY, CROWN_KEY, EFFECTS_KEY]) {
-      window.removeEventListener(
-        `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
-        this._onCosmeticSelected,
-      );
-    }
   }
 
   private updateFromSettings(): void {

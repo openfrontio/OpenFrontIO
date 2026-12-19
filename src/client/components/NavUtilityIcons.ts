@@ -1,6 +1,7 @@
 import { html, LitElement, nothing, render, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { desktopQuit, requestDesktopQuit } from "../DesktopShell";
+import { all, on, whileConnected } from "../Lifecycle";
 import { closeMobileSidebar } from "../Navigation";
 import { getCurrentLanguage, translateText } from "../Utils";
 import { NavNotificationsController } from "./NavNotificationsController";
@@ -40,23 +41,22 @@ export class NavUtilityIcons extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
-    document.addEventListener("click", this.handleDocumentClick);
-    // The panel hangs off document.body, so the in-game rule that hides the
-    // nav never reaches it: close it when a game starts.
-    document.addEventListener("game-starting", this.closeNotifications);
-    window.addEventListener("keydown", this.handleKeyDown);
-    window.addEventListener("resize", this.closeNotifications);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "showPage", this._onShowPage),
+        on(document, "click", this.handleDocumentClick),
+        // The panel hangs off document.body, so the in-game rule that hides the
+        // nav never reaches it: close it when a game starts.
+        on(document, "game-starting", this.closeNotifications),
+        on(window, "keydown", this.handleKeyDown),
+        on(window, "resize", this.closeNotifications),
+      ),
+    );
   }
 
   disconnectedCallback() {
-    window.removeEventListener("showPage", this._onShowPage);
-    document.removeEventListener("click", this.handleDocumentClick);
-    document.removeEventListener("game-starting", this.closeNotifications);
-    window.removeEventListener("keydown", this.handleKeyDown);
-    window.removeEventListener("resize", this.closeNotifications);
     this.removeNotificationsPanel();
     super.disconnectedCallback();
   }

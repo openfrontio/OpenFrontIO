@@ -16,6 +16,7 @@ import {
   desktopWorkshop,
   isSteamShell,
 } from "../DesktopShell";
+import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
@@ -231,6 +232,7 @@ export class ScenarioBrowserModal extends BaseModal {
   // A retry whose time came while the page was hidden: it runs once the page
   // is visible again.
   private dlcRetryWaiting: DlcRetry | null = null;
+  private stopRetryVisible: Cleanup | null = null;
   // An automatic check is on the wire (until Steam's answer is in).
   private autoInFlight = false;
   // The wait the server asked for is the daily cap's, not a short one.
@@ -264,6 +266,24 @@ export class ScenarioBrowserModal extends BaseModal {
   private votesInFlight = new Map<string, number>();
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.onUserMe),
+        // Everything about the DLC purchase check is the Steam shell's
+        // alone: on the web and in the Android shell the offer is the plain
+        // store link.
+        ...(isSteamShell()
+          ? [
+              on(document, "visibilitychange", this.onReturn),
+              on(window, "focus", this.onReturn),
+            ]
+          : []),
+      ),
+    );
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     const before = this.userMe === false ? false : this.userMe.player.publicId;
@@ -272,13 +292,6 @@ export class ScenarioBrowserModal extends BaseModal {
     // The account may have changed while detached (no listener then): the old
     // one's trip to the store and cooldown aren't this one's.
     if (before !== after && isSteamShell()) this.resetDlcState();
-    document.addEventListener("userMeResponse", this.onUserMe);
-    // Everything about the DLC purchase check is the Steam shell's alone: on
-    // the web and in the Android shell the offer is the plain store link.
-    if (isSteamShell()) {
-      document.addEventListener("visibilitychange", this.onReturn);
-      window.addEventListener("focus", this.onReturn);
-    }
     // A cooldown whose timer was cleared at disconnect: resume it, or lift it.
     if (this.dlcCheck === "rate_limited") {
       this.startDlcCooldown(this.dlcCooldownUntil - Date.now());
@@ -287,9 +300,6 @@ export class ScenarioBrowserModal extends BaseModal {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener("visibilitychange", this.onReturn);
-    window.removeEventListener("focus", this.onReturn);
     this.clearDlcCooldownTimer();
     this.clearDlcRetryTimer();
     this.stopLocalPoll();
@@ -403,7 +413,8 @@ export class ScenarioBrowserModal extends BaseModal {
     if (this.dlcRetryTimer !== null) clearTimeout(this.dlcRetryTimer);
     this.dlcRetryTimer = null;
     this.dlcRetryWaiting = null;
-    document.removeEventListener("visibilitychange", this.onRetryVisible);
+    this.stopRetryVisible?.();
+    this.stopRetryVisible = null;
   }
 
   // An automatic chain is in flight or waiting for its next retry.
@@ -457,7 +468,11 @@ export class ScenarioBrowserModal extends BaseModal {
     // A hidden page spends nothing: wait until it is in view.
     if (document.visibilityState === "hidden") {
       this.dlcRetryWaiting = retry;
-      document.addEventListener("visibilitychange", this.onRetryVisible);
+      this.stopRetryVisible ??= on(
+        document,
+        "visibilitychange",
+        this.onRetryVisible,
+      );
       return;
     }
     // Never over a check in flight, nor inside a server-requested wait.

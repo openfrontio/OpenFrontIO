@@ -11,6 +11,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/Difficulties";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { KeyboardLayoutController } from "./KeyboardLayout";
+import { on, whileConnected } from "./Lifecycle";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
 import { TroubleshootingModal } from "./TroubleshootingModal";
 import { UserSettings } from "./UserSettings";
@@ -28,20 +29,11 @@ export class HelpModal extends BaseModal {
     this.requestUpdate();
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
     );
-  }
-
-  disconnectedCallback() {
-    window.removeEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    super.disconnectedCallback();
   }
 
   private getKeybinds(): Record<string, string> {

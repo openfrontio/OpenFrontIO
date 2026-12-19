@@ -9,6 +9,7 @@ import {
   TemplateResult,
 } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { type Cleanup, on } from "../Lifecycle";
 import { levelFraction } from "../Progression";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import "./ffaRating/FfaRatingSummary";
@@ -128,6 +129,7 @@ export class ProfileCard extends LitElement {
   @state() private pulse: Pulse | null = null;
   private introDecided = false;
   private pulseMeasured = false;
+  private stopVisibility: Cleanup | null = null;
 
   createRenderRoot() {
     return this;
@@ -203,7 +205,12 @@ export class ProfileCard extends LitElement {
       cy: Math.round(cy),
       reach: Math.round(far + (kind === "gold" ? GOLD_BAND : BLUE_BAND)),
     };
-    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopVisibility?.();
+    this.stopVisibility = on(
+      document,
+      "visibilitychange",
+      this.onVisibilityChange,
+    );
   }
 
   // A hidden page drops the pulse: it would only play on, unseen.
@@ -212,7 +219,8 @@ export class ProfileCard extends LitElement {
   };
 
   private stopPulse(): void {
-    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopVisibility?.();
+    this.stopVisibility = null;
     this.pulse = null;
   }
 

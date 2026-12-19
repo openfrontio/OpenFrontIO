@@ -1,6 +1,7 @@
 import type { AdblockState } from "./AdGatekeeper";
 import { analytics, type EventTracker } from "./Analytics";
 import { gamePortal, type GamePortalName } from "./GamePortal";
+import { all, type Cleanup, on } from "./Lifecycle";
 
 // Session events (OPE-927): one session_start per page load, once the first
 // /users/@me answer says who the player is, and a session_end each time the
@@ -110,7 +111,7 @@ export class AnalyticsSession {
   private readonly entry: SessionEntry;
   private readonly firstSession: boolean | undefined;
   private readonly startedAt: number;
-  private readonly offHide: () => void;
+  private readonly stopListening: Cleanup;
   private playerSeen = false;
   private adFree: boolean | undefined;
   private started = false;
@@ -126,8 +127,10 @@ export class AnalyticsSession {
     this.entry = deps.entry;
     this.firstSession = deps.firstSession;
     this.startedAt = deps.startedAt;
-    this.offHide = this.tracker.onHide(() => this.hidden());
-    document.addEventListener("visibilitychange", this.onVisibility);
+    this.stopListening = all(
+      this.tracker.onHide(() => this.hidden()),
+      on(document, "visibilitychange", this.onVisibility),
+    );
   }
 
   private readonly onVisibility = () => {
@@ -192,8 +195,7 @@ export class AnalyticsSession {
 
   dispose(): void {
     this.stopWaiting();
-    this.offHide();
-    document.removeEventListener("visibilitychange", this.onVisibility);
+    this.stopListening();
   }
 }
 

@@ -2,6 +2,7 @@ import type { LiveStream } from "@openfront/shared/ApiSchemas";
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { compactViewportQuery } from "../CompactViewport";
+import { on, whileConnected } from "../Lifecycle";
 import { streamsFeed, watchUrl } from "../StreamsFeed";
 import { translateText } from "../Utils";
 
@@ -33,23 +34,27 @@ export class StreamingNow extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    this.style.display = "none"; // hidden until the feed reports a live stream (no flash)
-    // Not on compact screens (below lg, where the host is also `hidden`, or short
-    // ones such as Poki's frame): don't even subscribe. Followed live, so toggling
-    // fullscreen drops or brings back the strip.
-    this.compactQuery = compactViewportQuery();
-    this.compactQuery?.addEventListener("change", this.syncSubscription);
-    this.syncSubscription();
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this.compactQuery?.removeEventListener("change", this.syncSubscription);
-    this.compactQuery = null;
-    this.unsubscribe?.();
-    this.unsubscribe = null;
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      this.style.display = "none"; // hidden until the feed reports a live stream (no flash)
+      // Not on compact screens (below lg, where the host is also `hidden`, or short
+      // ones such as Poki's frame): don't even subscribe. Followed live, so toggling
+      // fullscreen drops or brings back the strip.
+      this.compactQuery = compactViewportQuery();
+      const stopListening = on(
+        this.compactQuery,
+        "change",
+        this.syncSubscription,
+      );
+      this.syncSubscription();
+      return () => {
+        stopListening();
+        this.compactQuery = null;
+        this.unsubscribe?.();
+        this.unsubscribe = null;
+      };
+    });
   }
 
   private syncSubscription = () => {

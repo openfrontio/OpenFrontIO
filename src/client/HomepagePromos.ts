@@ -9,6 +9,7 @@ import {
 } from "./AdForensics";
 import { adGatekeeper } from "./AdGatekeeper";
 import { startAdSlotTracking } from "./AdSlotTracking";
+import { all, on, whileConnected } from "./Lifecycle";
 import { menuChromeIsTornDown } from "./MenuChrome";
 import { reportEvent } from "./Telemetry";
 import { getGamesPlayed } from "./Utils";
@@ -92,11 +93,19 @@ export class HomepagePromos extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.onUserMeResponse),
+        on(document, "join-lobby", this.onJoinLobby),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     trackAdCreatives();
-    document.addEventListener("userMeResponse", this.onUserMeResponse);
-    document.addEventListener("join-lobby", this.onJoinLobby);
     // Fires on every DOM change in the page, so it must not measure: it only
     // notices the banner element arriving or leaving, and the observers
     // syncTopAd attaches to the banner itself track its size and position.
@@ -129,8 +138,6 @@ export class HomepagePromos extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMeResponse);
-    document.removeEventListener("join-lobby", this.onJoinLobby);
     this.topAdMutation?.disconnect();
     this.bodyClass?.disconnect();
     this.stopStrayFrameScan();

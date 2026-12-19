@@ -672,6 +672,7 @@ describe("<loadout-row> buying", () => {
     expect(checkInPlacePurchase).toHaveBeenCalledWith(
       expect.objectContaining({ key: "cardBackground:bg_frontline" }),
       "hard",
+      { kind: "card_loadout" },
     );
     // One purchase in flight per item, across every button for it.
     expect(button().busyKey).toBe("cardBackground:bg_frontline");

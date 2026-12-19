@@ -7,6 +7,7 @@ import { peekAuthHeader } from "./Auth";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
+import { all, type Cleanup, on } from "./Lifecycle";
 import { Platform } from "./Platform";
 import { generateCryptoRandomUUID } from "./Utils";
 
@@ -58,12 +59,29 @@ export type AnalyticsEvent =
     }
   | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" }
   | {
+      event: "buy_click";
+      item: string;
+      placement?: StorePlacement;
+      currency: "plutonium" | "caps" | "cash";
+      price?: number;
+      result: BuyClickResult;
+      shortfall?: number;
+    }
+  | {
       event: "ad_slot";
       slot: string;
       requests: number;
       filled: number;
       seconds_visible: number;
     };
+
+// What a buy button press did: "sent" to the purchase, or stopped before it.
+export type BuyClickResult =
+  | "sent"
+  | "insufficient"
+  | "signed_out"
+  | "unreachable"
+  | "debt";
 
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 
@@ -142,13 +160,16 @@ export class EventTracker {
   // dropped if that fails too.
   private retrying: QueuedEvent[] = [];
   private readonly interval: ReturnType<typeof setInterval>;
+  private readonly stopListening: Cleanup;
   private readonly hideListeners: (() => void)[] = [];
 
   constructor(deps: EventTrackerDeps = {}) {
     this.send = deps.send ?? sendEvents;
     this.interval = setInterval(() => this.flush(), FLUSH_MS);
-    window.addEventListener("pagehide", this.onPageHide);
-    document.addEventListener("visibilitychange", this.onVisibility);
+    this.stopListening = all(
+      on(window, "pagehide", this.onPageHide),
+      on(document, "visibilitychange", this.onVisibility),
+    );
   }
 
   private readonly onPageHide = () => this.hidden();
@@ -205,8 +226,7 @@ export class EventTracker {
   dispose(): void {
     this.flush();
     clearInterval(this.interval);
-    window.removeEventListener("pagehide", this.onPageHide);
-    document.removeEventListener("visibilitychange", this.onVisibility);
+    this.stopListening();
   }
 }
 

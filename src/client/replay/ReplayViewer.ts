@@ -37,6 +37,7 @@ import {
   type SettingsModal,
 } from "../hud/layers/SettingsModal";
 import { MouseMoveEvent } from "../InputHandler";
+import { all, on, whileConnected } from "../Lifecycle";
 import type { JoinLobbyEvent } from "../Main";
 import { buildTerrainRowSpans } from "../render/frame/derive/TerrainRowSpans";
 import { uploadFrameData } from "../render/frame/Upload";
@@ -204,6 +205,7 @@ export class ReplayViewer extends LitElement {
   private adapter: ReplayGameView | null = null;
   /** Draws players an append brought in. Set once the replay is open. */
   private addAppendedPlayers: (() => void) | null = null;
+  private restyle: (() => void) | null = null;
   private hudTimer: number | null = null;
   /** Sends pointer moves to the HUD (InputHandler does this in game). */
   private readonly hudBus = new EventBus();
@@ -224,15 +226,24 @@ export class ReplayViewer extends LitElement {
   private rafId: number | null = null;
   private readonly abort = new AbortController();
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "keydown", (e) => this.onKey(e)),
+        on(globalThis, `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`, () =>
+          this.restyle?.(),
+        ),
+      ),
+    );
+  }
+
   createRenderRoot() {
     return this;
   }
 
   connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener("keydown", (e) => this.onKey(e), {
-      signal: this.abort.signal,
-    });
     void this.open();
   }
 
@@ -247,6 +258,7 @@ export class ReplayViewer extends LitElement {
     if (this.hudTimer !== null) clearInterval(this.hudTimer);
     this.playback?.pause();
     this.view?.dispose();
+    this.restyle = null;
   }
 
   /**
@@ -534,15 +546,11 @@ export class ReplayViewer extends LitElement {
     // Redraw the players when the graphics settings change (theme, or
     // which cosmetics are shown), like ClientGameRunner's
     // onGraphicsChanged.
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      () => {
-        deepAssign(view.getSettings(), renderSettings(userSettings));
-        view.rebuildTerrain();
-        appearance.restyle(adapter);
-      },
-      { signal: this.abort.signal },
-    );
+    this.restyle = () => {
+      deepAssign(view.getSettings(), renderSettings(userSettings));
+      view.rebuildTerrain();
+      appearance.restyle(adapter);
+    };
 
     const camera = new ReplayCamera(header.mapWidth, header.mapHeight);
     camera.fit(canvas.clientWidth, canvas.clientHeight);
@@ -933,8 +941,12 @@ export class ReplayViewer extends LitElement {
     this.exporting = true;
     const exportAbort = new AbortController();
     this.exportAbort = exportAbort;
-    const onParentAbort = () => exportAbort.abort();
-    this.abort.signal.addEventListener("abort", onParentAbort, { once: true });
+    const stopParentAbort = on(
+      this.abort.signal,
+      "abort",
+      () => exportAbort.abort(),
+      { once: true },
+    );
 
     if (format === "mp4" || format === "webm") {
       showToast(
@@ -1020,7 +1032,7 @@ export class ReplayViewer extends LitElement {
       console.error("replay viewer: export failed:", err);
       showToast(translateText("replay_viewer.export_failed"), "red");
     } finally {
-      this.abort.signal.removeEventListener("abort", onParentAbort);
+      stopParentAbort();
       if (this.exportAbort === exportAbort) {
         this.exportAbort = null;
       }

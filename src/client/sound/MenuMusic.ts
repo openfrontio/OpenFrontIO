@@ -1,5 +1,6 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { Howl } from "howler";
+import { all, type Cleanup, on } from "../Lifecycle";
 import { AudioMixer, streamsMusic } from "./AudioMixer";
 
 // Long enough not to sound like a cut, short enough that the lobby is not
@@ -243,12 +244,15 @@ export function startMenuMusic(
     start();
   };
 
+  let stopGesture: Cleanup | null = null;
   // Removing first keeps arm() idempotent, so a second "menu-restored" -- or
   // one arriving while the listeners are still up -- cannot stack a duplicate.
   const arm = () => {
     disarm();
-    document.addEventListener("pointerdown", onGesture, { once: true });
-    document.addEventListener("keydown", onGesture, { once: true });
+    stopGesture = all(
+      on(document, "pointerdown", onGesture, { once: true }),
+      on(document, "keydown", onGesture, { once: true }),
+    );
     armed = true;
   };
 
@@ -257,8 +261,8 @@ export function startMenuMusic(
   // start the menu theme over the top of a game.
   const disarm = () => {
     armed = false;
-    document.removeEventListener("pointerdown", onGesture);
-    document.removeEventListener("keydown", onGesture);
+    stopGesture?.();
+    stopGesture = null;
   };
 
   if (options?.gameInProgress !== true) arm();

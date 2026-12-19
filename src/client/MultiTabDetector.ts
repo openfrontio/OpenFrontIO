@@ -1,3 +1,5 @@
+import { all, type Cleanup, on } from "./Lifecycle";
+
 export class MultiTabDetector {
   private readonly tabId = `${Date.now()}-${Math.random()}`;
   private readonly lockKey = "multi-tab-lock";
@@ -8,13 +10,10 @@ export class MultiTabDetector {
   private isPunished = false;
   private punishmentCount = 0;
   private startPenaltyCallback: (duration: number) => void = () => {};
-  private readonly storageListener = this.onStorageEvent.bind(this);
-  private readonly beforeUnloadListener = this.onBeforeUnload.bind(this);
-
-  constructor() {
-    window.addEventListener("storage", this.storageListener);
-    window.addEventListener("beforeunload", this.beforeUnloadListener);
-  }
+  private readonly stopListening: Cleanup = all(
+    on(window, "storage", (e) => this.onStorageEvent(e)),
+    on(window, "beforeunload", () => this.onBeforeUnload()),
+  );
 
   public startMonitoring(startPenalty: (duration: number) => void): void {
     this.startPenaltyCallback = startPenalty;
@@ -35,8 +34,7 @@ export class MultiTabDetector {
     if (lock?.owner === this.tabId) {
       localStorage.removeItem(this.lockKey);
     }
-    window.removeEventListener("storage", this.storageListener);
-    window.removeEventListener("beforeunload", this.beforeUnloadListener);
+    this.stopListening();
   }
 
   private heartbeat(): void {
