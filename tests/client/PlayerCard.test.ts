@@ -569,6 +569,77 @@ describe("<player-card>", () => {
     }
   });
 
+  it("refits the name when hidden, updated, and shown again at the same width", async () => {
+    let observerCallback: ResizeObserverCallback | null = null;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    try {
+      await render(VOLT, { size: "account" });
+      const nameEl = card.querySelector<HTMLElement>("[data-profile-name]")!;
+      let available = 140;
+      const chars = 10;
+      const fontPx = () => parseFloat(nameEl.style.fontSize || "20");
+      Object.defineProperty(nameEl, "clientWidth", {
+        configurable: true,
+        get: () => available,
+      });
+      Object.defineProperty(nameEl, "scrollWidth", {
+        configurable: true,
+        get: () => Math.ceil(chars * fontPx() * 0.8),
+      });
+      getComputedStyleSpy.mockImplementation((el, pseudo) => {
+        const style = realGetComputedStyle(el, pseudo);
+        if (el === nameEl) {
+          return new Proxy(style, {
+            get(target, prop) {
+              if (prop === "fontSize") return `${fontPx()}px`;
+              const value = Reflect.get(target, prop, target);
+              return typeof value === "function" ? value.bind(target) : value;
+            },
+          });
+        }
+        return style;
+      });
+      const fireWidth = (width: number) => {
+        observerCallback?.(
+          [{ contentRect: { width } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        );
+      };
+
+      // Initially shown at 360px -> narrow layout and scaled name.
+      fireWidth(360);
+      await card.updateComplete;
+      expect(card.narrow).toBe(true);
+      expect(nameEl.style.fontSize).toBe("17px");
+
+      // Hidden: observer emits 0, and a view update clears inline fontSize.
+      available = 0;
+      fireWidth(0);
+      card.view = { ...VOLT, username: "NOBODYiran" };
+      await card.updateComplete;
+      expect(nameEl.style.fontSize).toBe("");
+
+      // Shown again at the same 360px width: must refit instead of deduping.
+      available = 140;
+      fireWidth(360);
+      await card.updateComplete;
+      expect(nameEl.style.fontSize).toBe("17px");
+    } finally {
+      getComputedStyleSpy.mockRestore();
+      vi.stubGlobal("ResizeObserver", originalResizeObserver);
+    }
+  });
+
   it("never adjusts inline fontSize on panel cards even when overflowing", async () => {
     await render(VOLT, { size: "panel" });
     const nameEl = card.querySelector<HTMLElement>("[data-profile-name]")!;

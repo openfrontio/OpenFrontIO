@@ -81,7 +81,11 @@ export class PlayerCard extends LitElement {
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver((entries) => {
         const width = entries[0]?.contentRect.width ?? 0;
-        if (width <= 0 || width === this.lastObservedWidth) return;
+        if (width <= 0) {
+          this.lastObservedWidth = 0;
+          return;
+        }
+        if (width === this.lastObservedWidth) return;
         this.lastObservedWidth = width;
         const nextNarrow = width < NARROW_BELOW_PX;
         const narrowChanged = nextNarrow !== this.narrow;
