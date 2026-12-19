@@ -4,17 +4,17 @@
   "id": "FourIslands",
   "map": {
     "height": 1500,
-    "num_land_tiles": 517506,
+    "num_land_tiles": 517028,
     "width": 1500
   },
   "map16x": {
     "height": 375,
-    "num_land_tiles": 31175,
+    "num_land_tiles": 31146,
     "width": 375
   },
   "map4x": {
     "height": 750,
-    "num_land_tiles": 127769,
+    "num_land_tiles": 127656,
     "width": 750
   },
   "name": "Four Islands",
