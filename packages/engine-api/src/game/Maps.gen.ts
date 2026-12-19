@@ -2449,12 +2449,8 @@ export const maps: readonly MapInfo[] = [
     type: GameMapType.Seattle,
     translationKey: "map.seattle",
     categories: ["north_america"],
-    defaultNationCount: 51,
+    defaultNationCount: 57,
     themes: ["north_america", "western"],
-    layers: [
-      { id: "seattleland", placement: "land" },
-      { id: "seattlewater", placement: "water" },
-    ],
     author: "aj",
     descriptionKey: "map_description.seattle",
     location: { lat: 47.61, lon: -122.33 },
