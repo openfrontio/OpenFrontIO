@@ -92,7 +92,7 @@ in two places:
     `view.updateNukeTrajectory`
   - `WarshipSelectionController` → `view.setSelectedUnits`
   - `HoverHighlightController` → `view.setHighlightOwner`,
-    `view.setAllianceView`
+    `view.setAllies`
 
 If a renderer feature isn't appearing in game, the usual cause is "the pass
 is wired but no one's pushing data to it" — check `WebGLFrameBuilder` first,

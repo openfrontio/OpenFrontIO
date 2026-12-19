@@ -51,13 +51,10 @@ export class HoverHighlightController implements Controller {
   private updateAllianceView(): void {
     const hovered = this.game.playerBySmallID(this.lastOwnerID);
     if (!this.allianceViewHeld || !hovered.isPlayer()) {
-      this.view.setAllianceView(0, []);
+      this.view.setAllies([]);
       return;
     }
-    this.view.setAllianceView(
-      hovered.smallID(),
-      hovered.allies().map((ally) => ally.smallID()),
-    );
+    this.view.setAllies(hovered.allies().map((ally) => ally.smallID()));
   }
 
   private setHighlightOwner(ownerID: number): void {

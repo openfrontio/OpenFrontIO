@@ -4002,7 +4002,7 @@
   "user_setting": {
     "alert_frame_desc": "Toggle the alert frame. When enabled, the frame will be displayed when you are betrayed or attacked over land.",
     "alert_frame_label": "Alert Frame",
-    "alliance_view_desc": "Hold while hovering a player to highlight their allies in green.",
+    "alliance_view_desc": "Hold while hovering a player to outline their allies in green.",
     "alliance_view_label": "Alliance View",
     "ally_keybinds": "Ally Keybinds",
     "anonymize_cosmetics_disable": "Disable all",

@@ -29,9 +29,6 @@ uniform float uSaturation;         // 1 = full color, 0 = grayscale
 uniform float uTerritoryAlpha;     // absolute fill opacity; 1 = fully opaque
 uniform sampler2D uAffiliation;    // RGBA8 — alt-view relation colors (row 0)
 uniform float uAltFillAlpha;       // alt-view translucent fill opacity
-uniform int uAllianceView;         // 1 = alliance view is showing a player's allies
-uniform usampler2D uAllianceRole;  // R8UI — 1D buffer, 1 px per owner. 0=other, 1=ally, 2=viewed player
-uniform vec3 uAllyColor;           // alliance-view fill for the viewed player's allies
 
 in vec2 vWorldPos;
 out vec4 fragColor;
@@ -122,17 +119,6 @@ void main() {
   if (uHighlightOwner != 0u && owner == uHighlightOwner && uHighlightBrighten > 0.0) {
     float contrast = 1.0 + uHighlightBrighten;
     color.rgb = clamp((color.rgb - 0.5) * contrast + 0.5, 0.0, 1.0);
-  }
-
-  // Alliance view: allies turn green and everyone else goes gray, so green
-  // can only mean "ally". The viewed player keeps their own color.
-  if (uAllianceView != 0) {
-    uint role = texelFetch(uAllianceRole, ivec2(int(owner), 0), 0).r;
-    if (role == uint(ALLIANCE_ROLE_ALLY)) {
-      color.rgb = uAllyColor;
-    } else if (role == uint(ALLIANCE_ROLE_OTHER)) {
-      color.rgb = vec3(dot(color.rgb, vec3(0.299, 0.587, 0.114)));
-    }
   }
 
   // Defense bonus: darken the fill on interior tiles defended by a same-owner

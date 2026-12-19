@@ -36,7 +36,7 @@ describe("HoverHighlightController", () => {
     view = {
       setMouseWorldPos: vi.fn(),
       setHighlightOwner: vi.fn(),
-      setAllianceView: vi.fn(),
+      setAllies: vi.fn(),
     };
   });
 
@@ -69,37 +69,33 @@ describe("HoverHighlightController", () => {
     it("shows the hovered player's allies while the key is held", () => {
       ally(player1, player2);
       moveMouse(new MouseMoveEvent(200, 200));
-      expect(view.setAllianceView).not.toHaveBeenCalled();
+      expect(view.setAllies).not.toHaveBeenCalled();
 
       setAllianceViewHeld(new AllianceViewEvent(true));
-      expect(view.setAllianceView).toHaveBeenLastCalledWith(player1.smallID(), [
-        player2.smallID(),
-      ]);
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
 
       setAllianceViewHeld(new AllianceViewEvent(false));
-      expect(view.setAllianceView).toHaveBeenLastCalledWith(0, []);
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
     });
 
     it("follows the cursor to another player", () => {
+      const player3 = game.addPlayer(
+        new PlayerInfo("player3", PlayerType.Human, null, "player3_id"),
+      );
+      ally(player1, player3);
       setAllianceViewHeld(new AllianceViewEvent(true));
       moveMouse(new MouseMoveEvent(200, 200));
-      expect(view.setAllianceView).toHaveBeenLastCalledWith(
-        player1.smallID(),
-        [],
-      );
+      expect(view.setAllies).toHaveBeenLastCalledWith([player3.smallID()]);
 
       moveMouse(new MouseMoveEvent(210, 200));
-      expect(view.setAllianceView).toHaveBeenLastCalledWith(
-        player2.smallID(),
-        [],
-      );
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
     });
 
     it("turns off over unowned land", () => {
       setAllianceViewHeld(new AllianceViewEvent(true));
       moveMouse(new MouseMoveEvent(200, 200));
       moveMouse(new MouseMoveEvent(205, 200));
-      expect(view.setAllianceView).toHaveBeenLastCalledWith(0, []);
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
     });
 
     it("picks up an alliance formed while the key is held", () => {
@@ -108,9 +104,7 @@ describe("HoverHighlightController", () => {
       ally(player1, player2);
 
       ui.tick();
-      expect(view.setAllianceView).toHaveBeenLastCalledWith(player1.smallID(), [
-        player2.smallID(),
-      ]);
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
     });
   });
 

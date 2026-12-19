@@ -14,22 +14,12 @@
 
 import type { RenderSettings } from "../RenderSettings";
 import { getPaletteSize } from "../utils/ColorUtils";
-import {
-  createMapQuad,
-  createProgram,
-  createTexture2D,
-  shaderSrc,
-} from "../utils/GlUtils";
+import { createMapQuad, createProgram, shaderSrc } from "../utils/GlUtils";
 import { FALLOUT_BIT, OWNER_MASK, TILE_DEFINES } from "../utils/TileCodec";
 
 import overlayVertSrc from "../shaders/map-overlay/overlay.vert.glsl?raw";
 import territoryFragSrc from "../shaders/map-overlay/territory.frag.glsl?raw";
 import { TileScatterPass } from "./TileScatterPass";
-
-// What a player is to the one whose alliances are shown (allianceRoleTex).
-const ALLIANCE_ROLE_OTHER = 0;
-const ALLIANCE_ROLE_ALLY = 1;
-const ALLIANCE_ROLE_VIEWED = 2;
 
 export class TerritoryPass {
   private gl: WebGL2RenderingContext;
@@ -53,8 +43,6 @@ export class TerritoryPass {
   private uSaturation: WebGLUniformLocation;
   private uTerritoryAlpha: WebGLUniformLocation;
   private uAltFillAlpha: WebGLUniformLocation;
-  private uAllianceView: WebGLUniformLocation;
-  private uAllyColor: WebGLUniformLocation;
   private highlightOwner = 0;
   private isTeamMode = false;
 
@@ -69,12 +57,8 @@ export class TerritoryPass {
   private defenseCoverageTex: WebGLTexture | null = null;
   private borderTex: WebGLTexture | null = null;
   private affiliationTex: WebGLTexture | null = null;
-  private allianceRoleTex: WebGLTexture;
-  /** CPU-side mirror of allianceRoleTex, indexed by owner smallID. */
-  private allianceRoleCpu = new Uint8Array(getPaletteSize());
 
   private altView = false;
-  private allianceView = false;
 
   /** CPU-side tile state — what is currently on the GPU (display state). */
   private cpuTileState: Uint16Array;
@@ -156,8 +140,6 @@ export class TerritoryPass {
       overlayVertSrc,
       shaderSrc(territoryFragSrc, {
         PALETTE_SIZE: getPaletteSize(),
-        ALLIANCE_ROLE_OTHER,
-        ALLIANCE_ROLE_ALLY,
         ...TILE_DEFINES,
       }),
       "TerritoryPass",
@@ -201,8 +183,6 @@ export class TerritoryPass {
       "uTerritoryAlpha",
     )!;
     this.uAltFillAlpha = gl.getUniformLocation(this.program, "uAltFillAlpha")!;
-    this.uAllianceView = gl.getUniformLocation(this.program, "uAllianceView")!;
-    this.uAllyColor = gl.getUniformLocation(this.program, "uAllyColor")!;
 
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uTileTex"), 0);
@@ -215,17 +195,6 @@ export class TerritoryPass {
     gl.uniform1i(gl.getUniformLocation(this.program, "uDefenseCoverageTex"), 7);
     gl.uniform1i(gl.getUniformLocation(this.program, "uBorderTex"), 8);
     gl.uniform1i(gl.getUniformLocation(this.program, "uAffiliation"), 9);
-    gl.uniform1i(gl.getUniformLocation(this.program, "uAllianceRole"), 10);
-
-    this.allianceRoleTex = createTexture2D(gl, {
-      width: this.allianceRoleCpu.length,
-      height: 1,
-      internalFormat: gl.R8UI,
-      format: gl.RED_INTEGER,
-      type: gl.UNSIGNED_BYTE,
-      data: this.allianceRoleCpu,
-      filter: gl.NEAREST,
-    });
 
     this.vao = createMapQuad(gl, mapW, mapH);
 
@@ -433,35 +402,6 @@ export class TerritoryPass {
     this.highlightOwner = ownerID;
   }
 
-  /**
-   * Show the alliances of the player with smallID `ownerID`: their allies are
-   * filled green and every other player is grayed out. 0 turns the view off.
-   */
-  setAllianceView(ownerID: number, allyIDs: readonly number[]): void {
-    this.allianceView = ownerID !== 0;
-    if (!this.allianceView) return;
-
-    this.allianceRoleCpu.fill(ALLIANCE_ROLE_OTHER);
-    for (const allyID of allyIDs) {
-      this.allianceRoleCpu[allyID] = ALLIANCE_ROLE_ALLY;
-    }
-    this.allianceRoleCpu[ownerID] = ALLIANCE_ROLE_VIEWED;
-
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.allianceRoleTex);
-    gl.texSubImage2D(
-      gl.TEXTURE_2D,
-      0,
-      0,
-      0,
-      this.allianceRoleCpu.length,
-      1,
-      gl.RED_INTEGER,
-      gl.UNSIGNED_BYTE,
-      this.allianceRoleCpu,
-    );
-  }
-
   /** Defense-coverage texture (R8) — darkens the fill on defended tiles. */
   setDefenseCoverageTex(tex: WebGLTexture): void {
     this.defenseCoverageTex = tex;
@@ -508,13 +448,6 @@ export class TerritoryPass {
     gl.uniform1f(this.uSaturation, mo.territorySaturation);
     gl.uniform1f(this.uTerritoryAlpha, mo.territoryAlpha);
     gl.uniform1f(this.uAltFillAlpha, this.settings.altView.fillAlpha);
-    gl.uniform1i(this.uAllianceView, this.allianceView ? 1 : 0);
-    gl.uniform3f(
-      this.uAllyColor,
-      mo.friendlyTintR,
-      mo.friendlyTintG,
-      mo.friendlyTintB,
-    );
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tileTex);
@@ -542,8 +475,6 @@ export class TerritoryPass {
       gl.activeTexture(gl.TEXTURE9);
       gl.bindTexture(gl.TEXTURE_2D, this.affiliationTex);
     }
-    gl.activeTexture(gl.TEXTURE10);
-    gl.bindTexture(gl.TEXTURE_2D, this.allianceRoleTex);
 
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -554,7 +485,6 @@ export class TerritoryPass {
     gl.deleteProgram(this.program);
     gl.deleteVertexArray(this.vao);
     this.scatter.dispose();
-    gl.deleteTexture(this.allianceRoleTex);
     // tileTex, paletteTex, patternMetaTex, patternDataTex owned by GPUResources / renderer
   }
 }
