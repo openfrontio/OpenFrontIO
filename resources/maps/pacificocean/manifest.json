@@ -656,6 +656,22 @@
       "name": "Sulawesi"
     }
   ],
+      "teamGameSpawnAreas": {
+    "2": [
+      {
+        "height": 4012,
+        "width": 2563,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "height": 4012,
+        "width": 2402,
+        "x": 2563,
+        "y": 0
+      },
+    ]
+  },
   "themes": [
     "north_america",
     "south_america",
