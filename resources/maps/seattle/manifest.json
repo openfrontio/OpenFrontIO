@@ -3,17 +3,17 @@
   "id": "Seattle",
   "map": {
     "height": 1512,
-    "num_land_tiles": 2835621,
+    "num_land_tiles": 2833987,
     "width": 2476
   },
   "map16x": {
     "height": 378,
-    "num_land_tiles": 174164,
+    "num_land_tiles": 174098,
     "width": 619
   },
   "map4x": {
     "height": 756,
-    "num_land_tiles": 704853,
+    "num_land_tiles": 704492,
     "width": 1238
   },
   "name": "Seattle",

@@ -9,7 +9,7 @@
     "lat": 47.61,
     "lon": -122.33
   },
-  "description": "Seattle and the central Puget Sound, from Hood Canal to the Issaquah Alps. The Sound splits the map in two: the Kitsap Peninsula, Bainbridge and Vashon to the west, Seattle and the Eastside to the east. The Ship Canal lets fleets sail from the Sound through Lake Union to the north end of Lake Washington and on to Lake Sammamish. The 520 and I-90 bridges are land, so armies can cross the lake to Medina, Mercer Island and Bellevue, but ships cannot get past them.",
+  "description": "Seattle and the central Puget Sound. The Sound splits the map in two, with the Kitsap Peninsula, Bainbridge and Vashon on the west side and Seattle and the Eastside on the east. Ships can sail from the Sound through the Ship Canal and Lake Union into Lake Washington and Lake Sammamish.",
   "themes": ["north_america", "western"],
   "nations": [
     {
