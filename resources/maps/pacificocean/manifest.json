@@ -11,8 +11,8 @@
   "display_name": "Pacific",
   "id": "PacificOcean",
   "location": {
-    "lat": 160,
-    "lon": 0
+    "lat": 0,
+    "lon": 160
   },
   "map": {
     "height": 4012,
@@ -29,7 +29,6 @@
     "num_land_tiles": 709927,
     "width": 2482
   },
-  "multiplayer_frequency": 30,
   "name": "Pacific Ocean",
   "nations": [
     {
@@ -190,7 +189,7 @@
         2676
       ],
       "flag": "aus_souaus",
-      "name": "Southern Australia"
+      "name": "South Australia"
     },
     {
       "coordinates": [
@@ -502,7 +501,7 @@
         1423
       ],
       "flag": "ph",
-      "name": "Phillipines"
+      "name": "Philippines"
     },
     {
       "coordinates": [
