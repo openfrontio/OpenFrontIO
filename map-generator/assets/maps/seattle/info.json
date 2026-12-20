@@ -3,7 +3,7 @@
   "id": "Seattle",
   "name": "Seattle",
   "translation_key": "map.seattle",
-  "categories": ["north_america"],
+  "categories": ["north_america", "new"],
   "author": "aj",
   "location": {
     "lat": 47.61,

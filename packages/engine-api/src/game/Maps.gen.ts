@@ -2448,7 +2448,7 @@ export const maps: readonly MapInfo[] = [
     id: "Seattle",
     type: GameMapType.Seattle,
     translationKey: "map.seattle",
-    categories: ["north_america"],
+    categories: ["north_america", "new"],
     defaultNationCount: 57,
     themes: ["north_america", "western"],
     author: "aj",

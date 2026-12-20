@@ -180,7 +180,7 @@ Public Domain
 
 ### Seattle Map
 
-Coastline, lakes, waterways, bridges and place names: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)  
+Coastline, lakes, waterways and place names: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)  
 Licensed under ODbL
 
 Elevation: Copernicus GLO-30 Digital Elevation Model distributed by [OpenTopography](https://opentopography.org/).  
