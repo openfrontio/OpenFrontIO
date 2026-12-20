@@ -2,6 +2,7 @@ import type { UserMeResponse, XpBooster } from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { isDesktopShell } from "../DesktopShell";
+import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
@@ -200,6 +201,7 @@ export class HomeXpBooster extends LitElement {
   };
 
   private stopPlacement: (() => void) | null = null;
+  private stopFollowingPointer: Cleanup | null = null;
 
   private readonly onPlacement = (next: Placement) => {
     this.placement = next;
@@ -326,9 +328,12 @@ export class HomeXpBooster extends LitElement {
     };
     // Followed on the window: a quick flick leaves the card before the
     // drag has started, and it would hear nothing after that.
-    window.addEventListener("pointermove", this.onPointerMove);
-    window.addEventListener("pointerup", this.onPointerUp);
-    window.addEventListener("pointercancel", this.onPointerUp);
+    this.stopFollowing();
+    this.stopFollowingPointer = all(
+      on(window, "pointermove", this.onPointerMove),
+      on(window, "pointerup", this.onPointerUp),
+      on(window, "pointercancel", this.onPointerUp),
+    );
   };
 
   private readonly onPointerMove = (e: PointerEvent) => {
@@ -392,9 +397,8 @@ export class HomeXpBooster extends LitElement {
   };
 
   private stopFollowing(): void {
-    window.removeEventListener("pointermove", this.onPointerMove);
-    window.removeEventListener("pointerup", this.onPointerUp);
-    window.removeEventListener("pointercancel", this.onPointerUp);
+    this.stopFollowingPointer?.();
+    this.stopFollowingPointer = null;
   }
 
   private readonly onClickCapture = (e: MouseEvent) => {
@@ -403,18 +407,30 @@ export class HomeXpBooster extends LitElement {
     e.stopPropagation();
     e.preventDefault();
   };
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.onUserMe),
+        ...(this.variant === "floating"
+          ? [
+              on(window, "resize", this.onResize),
+              on(window, "scroll", this.onFooterMoved, { passive: true }),
+              on(this, "pointerdown", this.onPointerDown),
+              on(this, "click", this.onClickCapture, true),
+            ]
+          : []),
+      ),
+    );
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMe);
     this.stopPlacement = onPlacement(this.onPlacement);
     this.placement = currentPlacement();
     if (this.variant === "floating") {
-      window.addEventListener("resize", this.onResize);
-      window.addEventListener("scroll", this.onFooterMoved, { passive: true });
       this.pageSize?.observe(document.body);
       this.bodyClass.observe(document.body, { attributeFilter: ["class"] });
-      this.addEventListener("pointerdown", this.onPointerDown);
-      this.addEventListener("click", this.onClickCapture, true);
       if (!isDesktopShell()) {
         this.adTimer = setInterval(this.checkAds, AD_CHECK_MS);
       }
@@ -425,18 +441,13 @@ export class HomeXpBooster extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMe);
     this.stopPlacement?.();
     this.stopPlacement = null;
-    window.removeEventListener("resize", this.onResize);
-    window.removeEventListener("scroll", this.onFooterMoved);
     this.pageSize?.disconnect();
     this.bodyClass.disconnect();
     if (this.adTimer !== null) clearInterval(this.adTimer);
     this.adTimer = null;
-    this.removeEventListener("pointerdown", this.onPointerDown);
     this.stopFollowing();
-    this.removeEventListener("click", this.onClickCapture, true);
   }
 
   // Opening or closing the card changes its size: keep it on screen.

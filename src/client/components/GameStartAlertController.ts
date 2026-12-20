@@ -1,11 +1,7 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { Howl } from "howler";
-import {
-  html,
-  ReactiveController,
-  ReactiveControllerHost,
-  TemplateResult,
-} from "lit";
+import { html, ReactiveControllerHost, TemplateResult } from "lit";
+import { on, whileConnected } from "../Lifecycle";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 
@@ -15,7 +11,7 @@ import { translateText } from "../Utils";
  * entry paths cannot drift: the bell, toast, audio priming, chime and desktop
  * notification are identical.
  */
-export class GameStartAlertController implements ReactiveController {
+export class GameStartAlertController {
   private armed = false;
   // SoundManager exists only after the game is running. Keep an independent
   // Howl at full volume so an alert the player explicitly armed is available
@@ -27,15 +23,9 @@ export class GameStartAlertController implements ReactiveController {
     private readonly host: ReactiveControllerHost,
     private readonly isWaitingForGame: () => boolean,
   ) {
-    host.addController(this);
-  }
-
-  hostConnected(): void {
-    document.addEventListener("game-starting", this.handleGameStarting);
-  }
-
-  hostDisconnected(): void {
-    document.removeEventListener("game-starting", this.handleGameStarting);
+    whileConnected(host, () =>
+      on(document, "game-starting", this.handleGameStarting),
+    );
   }
 
   renderBell(): TemplateResult {

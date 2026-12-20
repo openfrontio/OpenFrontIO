@@ -493,7 +493,6 @@ export class Transport {
       return;
     }
     this.isSessionReady = false;
-    this.startPing();
     this.killExistingSocket();
     // WS origin comes from ClientEnv, resolved per game: the id's letter
     // names the hosting deployment, so a shared lobby link or rejoin works
@@ -517,6 +516,7 @@ export class Transport {
       `${ClientEnv.gameWsBase(this.lobbyConfig.gameID)}/${workerPath}`,
     );
     this.socket = socket;
+    this.startPing();
     let openedAt: number | null = null;
     // Every frame is a zbin payload; without this they would arrive as Blobs.
     this.socket.binaryType = "arraybuffer";

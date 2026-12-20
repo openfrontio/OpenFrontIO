@@ -288,6 +288,11 @@ export interface Unit extends UnitLike {
   reloadMissile(): void;
   isInCooldown(): boolean;
   missileTimerQueue(): number[];
+  /**
+   * Missile silos: the tick the last nuke reserved on this silo leaves (0 if
+   * none ever was). Upgrades are booked like launches (nextSiloDeparture).
+   */
+  lastDeparture(): Tick;
   samLauncherState(): SamLauncherState | undefined;
 
   // Trade Ships

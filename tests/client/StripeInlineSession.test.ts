@@ -268,6 +268,15 @@ describe("InlineCheckoutSession checkout analytics", () => {
     currency: "cash",
     provider: "stripe",
   };
+  // Each Pay press that passes validation is a buy button press, sent once
+  // the intent is known to be this one's (after checkout_start).
+  const click = {
+    event: "buy_click",
+    item: "pack:starter_pack",
+    price: 499,
+    currency: "cash",
+    result: "sent",
+  };
 
   it("starts when the details pass validation, ends with the result", async () => {
     const { session, stripe, elements } = makeSession();
@@ -285,8 +294,10 @@ describe("InlineCheckoutSession checkout analytics", () => {
     await session.confirm();
     expect(tracked).toEqual([
       start,
+      click,
       { event: "checkout_end", outcome: "failed" },
       start,
+      click,
       { event: "checkout_end", outcome: "paid" },
     ]);
   });
@@ -298,7 +309,7 @@ describe("InlineCheckoutSession checkout analytics", () => {
     });
     mintSecret("pi_1_secret_1");
     await session.confirm();
-    expect(tracked).toEqual([start, { event: "checkout_end" }]);
+    expect(tracked).toEqual([start, click, { event: "checkout_end" }]);
   });
 
   it("leaves a redirect handoff to its landing", async () => {
@@ -307,6 +318,46 @@ describe("InlineCheckoutSession checkout analytics", () => {
     mintMock.mockResolvedValueOnce({ kind: "redirect", redirectUrl: "#rail" });
     expect(await session.confirm()).toEqual({ kind: "redirecting" });
     window.location.hash = "";
-    expect(tracked).toEqual([start]);
+    expect(tracked).toEqual([start, click]);
+  });
+
+  it("a mint refusal is still a press", async () => {
+    const { session } = makeSession();
+    mintMock.mockResolvedValueOnce({
+      kind: "error",
+      error: { message: "nope", refetchCatalog: false, refreshAccount: false },
+    });
+    await session.confirm();
+    expect(tracked).toEqual([
+      start,
+      click,
+      { event: "checkout_end", outcome: "failed" },
+    ]);
+  });
+
+  it("an amount-guard handover leaves the press to the redirect flow", async () => {
+    // The fallback's startPurchase sends this press's buy_click, so the
+    // session must not send one too.
+    const { session, stripe } = makeSession();
+    mintSecret("pi_1_secret_1");
+    stripe.retrievePaymentIntent.mockResolvedValueOnce({
+      paymentIntent: { amount: 750 },
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await session.confirm();
+    errorSpy.mockRestore();
+    expect(tracked).toEqual([
+      start,
+      { event: "checkout_end", outcome: "failed" },
+    ]);
+
+    // The next press is its own.
+    mintSecret("pi_2_secret_2");
+    await session.confirm();
+    expect(tracked.slice(2)).toEqual([
+      start,
+      click,
+      { event: "checkout_end", outcome: "paid" },
+    ]);
   });
 });

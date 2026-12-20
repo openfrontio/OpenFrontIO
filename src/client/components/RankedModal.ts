@@ -10,6 +10,8 @@ import {
 } from "../Api";
 import { userAuth } from "../Auth";
 import { gamePortal } from "../GamePortal";
+import { on, whileConnected } from "../Lifecycle";
+import { openSignIn } from "../LoginTracking";
 import type { MatchmakingMode } from "../Matchmaking";
 import { translateText } from "../Utils";
 import { BaseModal } from "./BaseModal";
@@ -54,22 +56,13 @@ export class RankedModal extends BaseModal {
   constructor() {
     super();
     this.id = "page-ranked";
-  }
-
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.handleUserMeResponse),
     );
   }
 
   disconnectedCallback() {
     this.stopCasualTimer();
-    document.removeEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
     super.disconnectedCallback();
   }
 
@@ -311,7 +304,7 @@ export class RankedModal extends BaseModal {
     }
     if ((await userAuth()) === false) {
       this.close();
-      window.showPage?.("page-account");
+      openSignIn("ranked");
       return;
     }
 

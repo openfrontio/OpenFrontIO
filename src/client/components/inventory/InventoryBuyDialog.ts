@@ -1,6 +1,7 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import type { PurchaseResult, ResolvedCosmetic } from "../../Cosmetics";
+import { on, whileConnected } from "../../Lifecycle";
 import { type PricedItem, shownPrice } from "../../ShownPrice";
 import { translateText } from "../../Utils";
 import {
@@ -40,16 +41,21 @@ export class InventoryBuyDialog extends LitElement {
    * when the dialog closes. */
   private returnFocusTo: HTMLElement | null = null;
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, "keydown", this.onKeyDown, { capture: true }),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     const active = document.activeElement;
     this.returnFocusTo =
       active instanceof HTMLElement && active !== document.body ? active : null;
-    window.addEventListener("keydown", this.onKeyDown, { capture: true });
   }
 
   disconnectedCallback() {
-    window.removeEventListener("keydown", this.onKeyDown, { capture: true });
     super.disconnectedCallback();
     if (this.returnFocusTo?.isConnected) this.returnFocusTo.focus();
     this.returnFocusTo = null;

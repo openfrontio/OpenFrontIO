@@ -7,7 +7,17 @@ import { peekAuthHeader } from "./Auth";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
+import { all, type Cleanup, on } from "./Lifecycle";
+import type {
+  LoginFailReason,
+  LoginMethod,
+  LoginTrigger,
+} from "./LoginTracking";
 import { Platform } from "./Platform";
+import type {
+  ProgressionViewSource,
+  XpPanelViewState,
+} from "./ProgressionTracking";
 import { generateCryptoRandomUUID } from "./Utils";
 
 // Player analytics: every client event goes through one tracker, which sends
@@ -56,7 +66,80 @@ export type AnalyticsEvent =
       currency: "plutonium" | "caps" | "cash";
       provider?: "stripe" | "steam" | "google";
     }
-  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" };
+  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" }
+  | {
+      event: "buy_click";
+      item: string;
+      placement?: StorePlacement;
+      currency: "plutonium" | "caps" | "cash";
+      price?: number;
+      result: BuyClickResult;
+      shortfall?: number;
+    }
+  | {
+      event: "lobby_join";
+      kind: "public" | "private" | "singleplayer" | "ranked" | "casual";
+      mode: "ffa" | "team";
+    }
+  | {
+      event: "lobby_exit";
+      seconds: number;
+      outcome: "started" | "left" | "kicked" | "error" | "spectating";
+    }
+  | {
+      event: "game_leave";
+      seconds: number;
+      outcome: "finished" | "quit" | "disconnected";
+      game_id: string;
+    }
+  | {
+      event: "ad_slot";
+      slot: string;
+      requests: number;
+      filled: number;
+      seconds_visible: number;
+    }
+  | {
+      event: "progression_view";
+      source: ProgressionViewSource;
+      own: boolean;
+      level?: number;
+      prestige?: number;
+    }
+  | {
+      event: "xp_panel_view";
+      state: XpPanelViewState;
+      xp?: number;
+      levels_gained?: number;
+    }
+  | { event: "login_prompt_shown"; trigger: LoginTrigger }
+  | {
+      event: "login_start";
+      method: LoginMethod;
+      trigger: LoginTrigger;
+      attempt_id: string;
+    }
+  | {
+      event: "login_fail";
+      method: LoginMethod;
+      reason: LoginFailReason;
+      attempt_id?: string;
+    }
+  | {
+      event: "login_complete";
+      method: LoginMethod;
+      new_account?: boolean;
+      previous_public_id?: string;
+      attempt_id?: string;
+    };
+
+// What a buy button press did: "sent" to the purchase, or stopped before it.
+export type BuyClickResult =
+  | "sent"
+  | "insufficient"
+  | "signed_out"
+  | "unreachable"
+  | "debt";
 
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 
@@ -135,13 +218,16 @@ export class EventTracker {
   // dropped if that fails too.
   private retrying: QueuedEvent[] = [];
   private readonly interval: ReturnType<typeof setInterval>;
+  private readonly stopListening: Cleanup;
   private readonly hideListeners: (() => void)[] = [];
 
   constructor(deps: EventTrackerDeps = {}) {
     this.send = deps.send ?? sendEvents;
     this.interval = setInterval(() => this.flush(), FLUSH_MS);
-    window.addEventListener("pagehide", this.onPageHide);
-    document.addEventListener("visibilitychange", this.onVisibility);
+    this.stopListening = all(
+      on(window, "pagehide", this.onPageHide),
+      on(document, "visibilitychange", this.onVisibility),
+    );
   }
 
   private readonly onPageHide = () => this.hidden();
@@ -198,8 +284,7 @@ export class EventTracker {
   dispose(): void {
     this.flush();
     clearInterval(this.interval);
-    window.removeEventListener("pagehide", this.onPageHide);
-    document.removeEventListener("visibilitychange", this.onVisibility);
+    this.stopListening();
   }
 }
 

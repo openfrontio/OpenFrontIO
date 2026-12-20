@@ -22,6 +22,7 @@ import { unsafeHTML, UnsafeHTMLDirective } from "lit/directives/unsafe-html.js";
 import "../../components/OfIcon";
 import type { OfIconName } from "../../components/OfIcon";
 import { Controller } from "../../Controller";
+import type { Cleanup } from "../../Lifecycle";
 import { SendAllianceRequestIntentEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
 import { prefersReducedMotion } from "../../utilities/ReducedMotion";
@@ -415,30 +416,15 @@ export class EventsDisplay extends LitElement implements Controller {
   }
 
   private initGeneration = 0;
-  private allianceConfirmationUnsub: (() => void) | null = null;
-  private onAllianceRequestSentConfirmationBound =
-    this.onAllianceRequestSentConfirmation.bind(this);
-
-  private unsubscribeBus(): void {
-    this.allianceConfirmationUnsub?.();
-    this.allianceConfirmationUnsub = null;
-  }
+  private stopListening: Cleanup | null = null;
 
   init(): () => void {
-    this.unsubscribeBus();
+    this.stopListening?.();
     const gen = ++this.initGeneration;
-    const bus = this.eventBus;
-    if (bus) {
-      bus.on(
-        SendAllianceRequestIntentEvent,
-        this.onAllianceRequestSentConfirmationBound,
-      );
-      this.allianceConfirmationUnsub = () =>
-        bus.off?.(
-          SendAllianceRequestIntentEvent,
-          this.onAllianceRequestSentConfirmationBound,
-        );
-    }
+    this.stopListening =
+      this.eventBus?.on(SendAllianceRequestIntentEvent, (e) =>
+        this.onAllianceRequestSentConfirmation(e),
+      ) ?? null;
     return () => {
       if (gen === this.initGeneration) {
         this.dispose();
@@ -448,7 +434,8 @@ export class EventsDisplay extends LitElement implements Controller {
 
   dispose(): void {
     this.initGeneration++;
-    this.unsubscribeBus();
+    this.stopListening?.();
+    this.stopListening = null;
     this.events = [];
     // The element outlives the game: a row still folding would come back
     // in the next one.

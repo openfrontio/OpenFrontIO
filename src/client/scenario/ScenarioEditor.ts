@@ -22,6 +22,7 @@ import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
+import { all, on, whileConnected } from "../Lifecycle";
 import { CameraGestures, ReplayCamera } from "../replay/ReplayCamera";
 import { homeHref, translateText } from "../Utils";
 import { DocumentEditor, type Edit } from "./DocumentEditor";
@@ -260,23 +261,26 @@ export class ScenarioEditor extends LitElement {
   hudBus = new EventBus();
   readonly abort = new AbortController();
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "keydown", (e) => this.onKey(e)),
+        // Saves wait a few seconds after an edit: leaving before one asks
+        // first.
+        on(window, "beforeunload", (e) => {
+          if (this.saver?.pending()) e.preventDefault();
+        }),
+      ),
+    );
+  }
+
   createRenderRoot() {
     return this;
   }
 
   connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener("keydown", (e) => this.onKey(e), {
-      signal: this.abort.signal,
-    });
-    // Saves wait a few seconds after an edit: leaving before one asks first.
-    window.addEventListener(
-      "beforeunload",
-      (e) => {
-        if (this.saver?.pending()) e.preventDefault();
-      },
-      { signal: this.abort.signal },
-    );
     if (this.draftId !== null) void this.openDraft(this.draftId);
   }
 

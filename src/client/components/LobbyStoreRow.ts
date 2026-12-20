@@ -14,6 +14,7 @@ import {
 import { COSMETICS_CHANGED } from "../Experiments";
 import { featuredSections } from "../FeaturedPicks";
 import { showInGameAlert } from "../InGameModal";
+import { all, on, whileConnected } from "../Lifecycle";
 import { serverNow } from "../ServerClock";
 import { type PricedItem, shownPrice } from "../ShownPrice";
 import { availableAt } from "../StoreAvailability";
@@ -105,17 +106,23 @@ export class LobbyStoreRow extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, COSMETICS_CHANGED, this.onChanged),
+        on(document, "userMeResponse", this.onChanged),
+      ),
+    );
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     this.tracker = new StoreTracker();
-    document.addEventListener(COSMETICS_CHANGED, this.onChanged);
-    document.addEventListener("userMeResponse", this.onChanged);
     void this.load();
   }
 
   disconnectedCallback(): void {
-    document.removeEventListener(COSMETICS_CHANGED, this.onChanged);
-    document.removeEventListener("userMeResponse", this.onChanged);
     this.tracker?.flush();
     this.tracker?.dispose();
     this.tracker = null;

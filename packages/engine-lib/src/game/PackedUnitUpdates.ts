@@ -4,7 +4,7 @@ import {
   UnitUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
 
-export const UNIT_UPDATE_STRIDE = 21;
+export const UNIT_UPDATE_STRIDE = 22;
 
 export const OFFSET_ID = 0;
 export const OFFSET_POS = 1;
@@ -27,6 +27,7 @@ export const OFFSET_NUKE_WAIT_TICKS = 17;
 export const OFFSET_PACKED_A = 18;
 export const OFFSET_PACKED_B = 19;
 export const OFFSET_LEVEL = 20;
+export const OFFSET_SILO_LAST_DEPARTURE = 21;
 
 // unitType mapping
 export const PACKED_UNIT_TYPES: readonly UnitType[] = [
@@ -348,6 +349,11 @@ export class PackedUnitUpdateDecoder {
     return this.buffer[this.offset + OFFSET_SAM_UPGRADE_TARGET_LEVEL];
   }
 
+  get lastDeparture(): number | undefined {
+    const v = this.buffer[this.offset + OFFSET_SILO_LAST_DEPARTURE];
+    return Number.isNaN(v) ? undefined : v;
+  }
+
   toUnitUpdate(): UnitUpdate {
     let warshipState;
     if (this.hasWarshipState) {
@@ -414,6 +420,7 @@ export class PackedUnitUpdateDecoder {
       loaded: this.loaded,
       samUpgrade,
       missileTimerQueue: [],
+      lastDeparture: this.lastDeparture,
     };
   }
 }
@@ -494,6 +501,8 @@ export function packUnitUpdates(units: UnitUpdate[]): {
     );
     packedUnitUpdates[offset + OFFSET_PACKED_B] = packB(update);
     packedUnitUpdates[offset + OFFSET_LEVEL] = update.level;
+    packedUnitUpdates[offset + OFFSET_SILO_LAST_DEPARTURE] =
+      update.lastDeparture ?? NaN;
 
     if (update.missileTimerQueue && update.missileTimerQueue.length > 0) {
       packedMissileTimers[timerOffset++] = update.id;

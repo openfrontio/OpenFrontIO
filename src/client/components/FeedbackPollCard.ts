@@ -14,6 +14,7 @@ import {
   submitFeedbackAnswer,
 } from "../FeedbackPollApi";
 import { keepPressKeysFromGame } from "../hud/HudKeys";
+import { all, on, whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
 
 const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -51,14 +52,9 @@ export class FeedbackPollCard extends LitElement {
   // Score keys held down here, whose release is ours too.
   private readonly held = new Set<string>();
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener("blur", this.forgetHeld);
-  }
-
-  disconnectedCallback() {
-    window.removeEventListener("blur", this.forgetHeld);
-    super.disconnectedCallback();
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "blur", this.forgetHeld));
   }
 
   // Once focus is elsewhere, so is the release: one still counted as ours
@@ -323,20 +319,16 @@ export class FeedbackPollDialog extends LitElement {
     return this.querySelector("dialog");
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("game-starting", this.close);
-    document.addEventListener("session-cleared", this.close);
-    document.addEventListener("userMeResponse", this.onUserMe);
-    window.addEventListener("keydown", this.onEscape, true);
-  }
-
-  disconnectedCallback() {
-    document.removeEventListener("game-starting", this.close);
-    document.removeEventListener("session-cleared", this.close);
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    window.removeEventListener("keydown", this.onEscape, true);
-    super.disconnectedCallback();
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "game-starting", this.close),
+        on(document, "session-cleared", this.close),
+        on(document, "userMeResponse", this.onUserMe),
+        on(window, "keydown", this.onEscape, true),
+      ),
+    );
   }
 
   protected async firstUpdated(): Promise<void> {
