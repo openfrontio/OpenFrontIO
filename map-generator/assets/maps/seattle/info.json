@@ -4,7 +4,7 @@
   "name": "Seattle",
   "translation_key": "map.seattle",
   "categories": ["north_america", "new"],
-  "author": "aj_7819",
+  "author": "aj",
   "location": {
     "lat": 47.61,
     "lon": -122.33

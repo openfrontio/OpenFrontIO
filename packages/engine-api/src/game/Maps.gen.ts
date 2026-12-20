@@ -2451,7 +2451,7 @@ export const maps: readonly MapInfo[] = [
     categories: ["north_america", "new"],
     defaultNationCount: 57,
     themes: ["north_america", "western"],
-    author: "aj_7819",
+    author: "aj",
     descriptionKey: "map_description.seattle",
     location: { lat: 47.61, lon: -122.33 },
   },
