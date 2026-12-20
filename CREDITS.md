@@ -178,6 +178,15 @@ Public Domain
 
 1683 borders approximated from modern provinces.
 
+### The Philippines Map
+Country and region borders from [geoBoundaries](https://www.geoboundaries.org) (CGAZ), used for the The Philippines map.  
+Licensed under CC BY 4.0 / ODbL  
+Runfola, D. et al. (2020) geoBoundaries: A global database of political administrative boundaries. PLoS ONE 15(4): e0231866. https://doi.org/10.1371/journal.pone.0231866
+
+Lakes and Rivers: [Natural Earth](https://www.naturalearthdata.com/)  
+Public Domain
+
+Parts of the map description: [Philippines - Wikipedia](https://en.wikipedia.org/wiki/Philippines) - © Wikipedia Contributors - Licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 ## FFA Rating
 
 ### OFstats
