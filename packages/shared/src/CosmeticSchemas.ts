@@ -11,6 +11,8 @@ export type Flag = z.infer<typeof FlagSchema>;
 export type Crown = z.infer<typeof CrownSchema>;
 export type Skin = z.infer<typeof SkinSchema>;
 export type Pack = z.infer<typeof PackSchema>;
+// A real-money currency pack that also carries cosmetics (the starter pack).
+export type StarterPack = z.infer<typeof StarterPackSchema>;
 // A cosmetic pack: a bundle of cosmetics sold for one hard-currency price
 // (distinct from Pack, which is a currency bundle).
 export type CosmeticPack = z.infer<typeof CosmeticPackSchema>;
@@ -276,27 +278,13 @@ export function ownsPlayerCard(flares: readonly string[]): boolean {
   );
 }
 
-// The names of the card backgrounds the player owns, in flare order.
-export function ownedCardBackgrounds(flares: readonly string[]): string[] {
-  return flares
-    .filter((f) => f.startsWith("cardBackground:"))
-    .map((f) => f.slice("cardBackground:".length));
-}
-
-// Of the owned names `known` accepts, the first sorted by name: infra's
-// loadout read picks it the same way. Undefined when none is left.
-export function defaultCardBackground(
-  owned: readonly string[],
-  known: (name: string) => boolean,
-): string | undefined {
-  return owned.filter(known).sort()[0];
-}
-
 // The background a card shows: the saved one while it's owned and `known`
-// (in the catalogue), else the default. The game server, the Account page
-// and the Inventory all go through this so they show the same background;
-// `known` is required because skipping the catalogue check is how they
-// drifted apart.
+// (in the catalogue), else undefined. A background is the card, so undefined
+// means the player has no card equipped and none is shown, whatever title and
+// trackers are saved. A player who never saved a card gets a first background
+// from the API, not here. The game server, the Account page and the Inventory
+// all go through this so they agree; `known` is required because skipping the
+// catalogue check is how they drifted apart.
 export function effectiveCardBackground(
   saved: string | null | undefined,
   flares: readonly string[],
@@ -310,7 +298,7 @@ export function effectiveCardBackground(
   ) {
     return saved;
   }
-  return defaultCardBackground(ownedCardBackgrounds(flares), known);
+  return undefined;
 }
 
 // The one tracker rule: the API names every tracker by its stat, the shop
@@ -719,6 +707,14 @@ export const CosmeticPackSchema = z.object({
   items: CosmeticPackItemSchema.array(),
 });
 
+// The starter pack: a currency pack that also grants cosmetics, sold once per
+// player. `percentOff` is sent only when it is worth advertising (10 or more);
+// anything else reads as absent instead of failing the pack.
+export const StarterPackSchema = PackSchema.extend({
+  items: CosmeticPackItemSchema.array().min(1),
+  percentOff: z.number().int().min(10).max(99).optional().catch(undefined),
+});
+
 export const SubscriptionSchema = CosmeticSchema.extend({
   description: z.string(),
   priceMonthly: z.number(),
@@ -773,6 +769,8 @@ export const CosmeticsSchema = z.object({
   // Cosmetic packs keyed by slug. Lenient so a pack whose items use a type
   // this client doesn't know is dropped alone, not the whole catalog.
   packs: lenientRecord(CosmeticPackSchema).optional(),
+  // Starter packs keyed by slug; an unreadable one is dropped alone.
+  starterPacks: lenientRecord(StarterPackSchema).optional(),
   subscriptions: z.record(z.string(), SubscriptionSchema).optional(),
   // Tiers this rail does not list but a player may hold. Display only: a
   // player's own tier renders from here, and nothing here is ever for sale.

@@ -114,6 +114,8 @@ export interface UnitState {
   targetTile: number | null;
   troops: number;
   missileTimerQueue: number[];
+  /** Missile silos: Unit.lastDeparture. 0 for other units. */
+  lastDeparture: number;
   level: number;
   veterancy: number;
   hasTrainStation: boolean;

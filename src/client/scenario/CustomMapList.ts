@@ -2,7 +2,7 @@ import { html, LitElement, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { type DesktopWorkshopBridge, desktopWorkshop } from "../DesktopShell";
 import { translateText } from "../Utils";
-import { scenarioThumbnailUrl } from "./ScenarioName";
+import { ENTRY_ROW, entryRow } from "./ScenarioEntry";
 import {
   type CustomMapEntry,
   type DownloadedMap,
@@ -121,24 +121,7 @@ export class CustomMapList extends LitElement {
       class="flex flex-col gap-2 rounded-lg border border-malibu-blue/50 bg-malibu-blue/20 p-3"
       data-custom-map-id=${entry.id}
     >
-      <div class="flex items-center gap-3">
-        <img
-          class="w-20 h-14 shrink-0 rounded-md object-cover bg-black/30 border border-white/10"
-          src=${scenarioThumbnailUrl(entry.id, entry.version)}
-          alt=""
-          loading="lazy"
-        />
-        <div class="flex-1 min-w-0">
-          <div class="font-semibold text-white truncate">${entry.name}</div>
-          ${
-            entry.description === ""
-              ? null
-              : html`<div class="text-xs text-white/50 line-clamp-2">
-                  ${entry.description}
-                </div>`
-          }
-        </div>
-      </div>
+      <div class="flex items-center gap-3">${entryRow(entry)}</div>
       ${this.renderStatus(selected)}
     </div>`;
   }
@@ -151,27 +134,12 @@ export class CustomMapList extends LitElement {
     return html`<li>
       <button
         type="button"
-        class="w-full flex items-center gap-3 rounded-lg bg-white/5 border border-white/10 p-3 text-left transition-colors hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
+        class=${ENTRY_ROW}
         data-workshop-map-id=${entry.id}
         ?disabled=${this.busy}
         @click=${() => this.pick(entry)}
       >
-        <img
-          class="w-20 h-14 shrink-0 rounded-md object-cover bg-black/30 border border-white/10"
-          src=${scenarioThumbnailUrl(entry.id, entry.version)}
-          alt=""
-          loading="lazy"
-        />
-        <div class="flex-1 min-w-0">
-          <div class="font-semibold text-white truncate">${entry.name}</div>
-          ${
-            entry.description === ""
-              ? null
-              : html`<div class="text-xs text-white/50 line-clamp-2">
-                  ${entry.description}
-                </div>`
-          }
-        </div>
+        ${entryRow(entry)}
       </button>
     </li>`;
   }

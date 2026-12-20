@@ -4,6 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { isCompactViewport } from "./CompactViewport";
 import { isDesktopShell } from "./DesktopShell";
 import { gamePortal } from "./GamePortal";
+import { all, on, whileConnected } from "./Lifecycle";
 import { broadcastKey, streamsFeed, watchUrl } from "./StreamsFeed";
 import { translateText } from "./Utils";
 
@@ -160,6 +161,18 @@ export class FeaturedStream extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        // Stay up through the lobby/queue wait; hide only once the game
+        // actually starts.
+        on(document, "game-starting", this.onGameStart),
+        on(document, "leave-lobby", this.onLeave),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     const saved = localStorage.getItem(CORNER_KEY);
@@ -170,15 +183,10 @@ export class FeaturedStream extends LitElement {
     const expandedDay = localStorage.getItem(EXPANDED_KEY);
     this.minimized = expandedDay !== todayKey();
     if (expandedDay && this.minimized) localStorage.removeItem(EXPANDED_KEY);
-    // Stay up through the lobby/queue wait; hide only once the game actually starts.
-    document.addEventListener("game-starting", this.onGameStart);
-    document.addEventListener("leave-lobby", this.onLeave);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    document.removeEventListener("game-starting", this.onGameStart);
-    document.removeEventListener("leave-lobby", this.onLeave);
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.teardownPlayer();

@@ -50,6 +50,7 @@ import { ClientEnv, NoServerError } from "src/client/ClientEnv";
 import { getPlayToken } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
 import { clientDevice, clientPlatform } from "./ClientPlatform";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import { isDesktopShell } from "./DesktopShell";
 import { showInGameConfirm } from "./InGameModal";
 import {
@@ -492,7 +493,6 @@ export class Transport {
       return;
     }
     this.isSessionReady = false;
-    this.startPing();
     this.killExistingSocket();
     // WS origin comes from ClientEnv, resolved per game: the id's letter
     // names the hosting deployment, so a shared lobby link or rejoin works
@@ -516,6 +516,7 @@ export class Transport {
       `${ClientEnv.gameWsBase(this.lobbyConfig.gameID)}/${workerPath}`,
     );
     this.socket = socket;
+    this.startPing();
     let openedAt: number | null = null;
     // Every frame is a zbin payload; without this they would arrive as Blobs.
     this.socket.binaryType = "arraybuffer";
@@ -749,6 +750,9 @@ export class Transport {
         return;
       }
     }
+    // Warned since this page loaded its profile: read it again, so the warning
+    // opens for the player to acknowledge.
+    if (reason === CloseReason.WarningPending) void broadcastFreshUserMe();
     // The reason is a close_reason.* key the server chose. Anything else (a
     // proxy closing on its own, an empty reason) gets the generic text
     // rather than a bare key.

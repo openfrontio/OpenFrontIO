@@ -716,3 +716,66 @@ describe("a staged update when a gated session signs in", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 });
+
+// An open page fills the screen on short windows (the Steam Deck's), so the
+// fixed bar would cover its last rows and buttons: index.html keeps this much
+// clear under the page.
+describe("<desktop-status-bar> height", () => {
+  let resized: () => void;
+  const height = () =>
+    document.documentElement.style.getPropertyValue("--status-bar-height");
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(61);
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+  });
+
+  it("is published while the bar shows, and cleared when it goes", async () => {
+    let update: (state: object) => void = () => {};
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+      update: {
+        subscribe: (cb: (state: object) => void) => {
+          update = cb;
+          return () => {};
+        },
+      },
+    };
+    const bar = document.createElement("desktop-status-bar") as HTMLElement & {
+      updateComplete: Promise<boolean>;
+    };
+    document.body.append(bar);
+    await bar.updateComplete;
+    expect(height()).toBe("");
+
+    update({ status: "staged", bytes: 1, total: 1 });
+    await bar.updateComplete;
+    resized();
+    expect(height()).toBe("61px");
+
+    update({ status: "current", bytes: 0, total: 0 });
+    await bar.updateComplete;
+    expect(height()).toBe("");
+
+    update({ status: "staged", bytes: 1, total: 1 });
+    await bar.updateComplete;
+    resized();
+    bar.remove();
+    expect(height()).toBe("");
+  });
+});

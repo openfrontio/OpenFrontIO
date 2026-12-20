@@ -38,6 +38,7 @@ import {
   scenarioPlayErrorKey,
   type ScenarioPlayError,
   subscribedWorkshopItems,
+  subscribedWorkshopItemsByKind,
   versionKind,
 } from "../../../src/client/scenario/ScenarioPicker";
 import { MAX_BUNDLE_DOWNLOAD_BYTES } from "../../../src/client/scenario/ScenariosApi";
@@ -387,6 +388,38 @@ describe("subscribedWorkshopItems", () => {
     expect(await subscribedWorkshopItems(workshop, "scenario")).toBe(
       "request_failed",
     );
+  });
+
+  it("resolves both kinds with one shell call and one lookup each", async () => {
+    const workshop = {
+      publish: vi.fn(),
+      open: vi.fn(),
+      subscribedScenarios: vi.fn().mockResolvedValue([
+        { itemId: "1", scenarioId: "scenario" },
+        { itemId: "2", scenarioId: "map" },
+        { itemId: "3", scenarioId: "offline" },
+      ]),
+    };
+    api.getPublishedScenario.mockImplementation(async (id: string) =>
+      id === "offline"
+        ? "request_failed"
+        : {
+            id,
+            name: id,
+            description: "",
+            createdAt: "",
+            versions: [version(1, "1", 1000, [id])],
+          },
+    );
+
+    expect(await subscribedWorkshopItemsByKind(workshop)).toEqual({
+      scenario: [
+        { id: "scenario", name: "scenario", description: "", version: 1 },
+      ],
+      map: [{ id: "map", name: "map", description: "", version: 1 }],
+    });
+    expect(workshop.subscribedScenarios).toHaveBeenCalledTimes(1);
+    expect(api.getPublishedScenario).toHaveBeenCalledTimes(3);
   });
 
   it("is empty with no subscriptions", async () => {

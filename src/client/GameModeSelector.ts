@@ -28,6 +28,7 @@ import type { HostLobbyModal } from "./HostLobbyModal";
 import { showInGameAlert } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
 import { whenModalLoaded } from "./LazyModals";
+import { all, on, whileConnected } from "./Lifecycle";
 import { PublicLobbySocket } from "./LobbySocket";
 import type { JoinLobbyEvent } from "./Main";
 import {
@@ -399,19 +400,26 @@ export class GameModeSelector extends LitElement {
     return usernameInput ? usernameInput.canPlay() : true;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "username-validity-change", this.handleValidityChange),
+        on(document, "desktop-update-state", this.onDesktopUpdateState),
+        on(document, "userMeResponse", this.onUserMe),
+        on(document, PLAY_SCENARIO_EVENT, this.onPlayScenario),
+        on(document, "desktop-session-state", this.onDesktopSessionState),
+        on(document, "backend-reachability", this.onBackendReachability),
+        on(document, "join-lobby", this.onJoinLobby),
+        on(document, "leave-lobby", this.onLeaveLobby),
+        on(document, "menu-restored", this.onLeaveLobby),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.defaultLobbyTime = ClientEnv.gameCreationRate() / 1000;
-    window.addEventListener(
-      "username-validity-change",
-      this.handleValidityChange,
-    );
-    document.addEventListener(
-      "desktop-update-state",
-      this.onDesktopUpdateState,
-    );
-    document.addEventListener("userMeResponse", this.onUserMe);
-    document.addEventListener(PLAY_SCENARIO_EVENT, this.onPlayScenario);
     // play-page renders this after Main may already have broadcast.
     const last = lastUserMeResponse();
     if (last !== null) this.applyUserMe(last.response);
@@ -425,22 +433,11 @@ export class GameModeSelector extends LitElement {
     // After the session seed above: a shell that already knows it has no
     // session must not open a feed it will close on the next tick.
     this.start();
-    document.addEventListener(
-      "desktop-session-state",
-      this.onDesktopSessionState,
-    );
     // Seeded unconditionally, unlike the two above: the backend is just as
     // unreachable on the web, and the heartbeat's first attempts often settle
     // before this element exists (it is started in Main's initialize, we are
     // rendered by <play-page> later), so the event alone would miss them.
     this.backendOutage = backendUnreachableConfirmed();
-    document.addEventListener(
-      "backend-reachability",
-      this.onBackendReachability,
-    );
-    document.addEventListener("join-lobby", this.onJoinLobby);
-    document.addEventListener("leave-lobby", this.onLeaveLobby);
-    document.addEventListener("menu-restored", this.onLeaveLobby);
     // Pick up the current value in case username-input validated before us.
     const usernameInput = document.querySelector(
       "username-input",
@@ -456,27 +453,6 @@ export class GameModeSelector extends LitElement {
     this.joiningLobbyId = null;
     window.clearTimeout(this.retryCooldownTimer);
     this.retryCoolingDown = false;
-    window.removeEventListener(
-      "username-validity-change",
-      this.handleValidityChange,
-    );
-    document.removeEventListener(
-      "desktop-update-state",
-      this.onDesktopUpdateState,
-    );
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener(PLAY_SCENARIO_EVENT, this.onPlayScenario);
-    document.removeEventListener(
-      "desktop-session-state",
-      this.onDesktopSessionState,
-    );
-    document.removeEventListener(
-      "backend-reachability",
-      this.onBackendReachability,
-    );
-    document.removeEventListener("join-lobby", this.onJoinLobby);
-    document.removeEventListener("leave-lobby", this.onLeaveLobby);
-    document.removeEventListener("menu-restored", this.onLeaveLobby);
     super.disconnectedCallback();
   }
 

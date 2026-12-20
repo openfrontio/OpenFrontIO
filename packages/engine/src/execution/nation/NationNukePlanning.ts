@@ -6,10 +6,7 @@ import {
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import {
-  planLaunches,
-  siloLastDeparture,
-} from "@openfront/engine-lib/game/SiloLaunch";
+import { planLaunches } from "@openfront/engine-lib/game/SiloLaunch";
 import { Game, Player, Unit } from "../../game/Game";
 import { UniversalPathFinding } from "../../pathfinding/PathFinder";
 import { MirvExecution } from "../MIRVExecution";
@@ -545,7 +542,7 @@ export function planSamSalvo(
       allAvailableSilos.map((entry) => ({
         ...entry,
         tile: entry.silo.tile(),
-        lastDeparture: siloLastDeparture(entry.silo.missileTimerQueue()),
+        lastDeparture: entry.silo.lastDeparture(),
         tubes: entry.slots,
       })),
       targetTile,

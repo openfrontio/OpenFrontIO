@@ -1,4 +1,8 @@
-import { Progress, UserMeResponse } from "@openfront/shared/ApiSchemas";
+import {
+  type FeedbackRound,
+  Progress,
+  UserMeResponse,
+} from "@openfront/shared/ApiSchemas";
 import {
   html,
   LitElement,
@@ -11,8 +15,11 @@ import { customElement, property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { hasLinkedIdentity } from "../AccountIdentity";
 import { logOut } from "../Auth";
+import { FEEDBACK_POLL_RETIRED, openFeedbackPoll } from "../FeedbackPollApi";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
+import { all, on, whileConnected } from "../Lifecycle";
+import { openSignIn, trackLoginPrompt } from "../LoginTracking";
 import {
   latestUserMeResponse,
   updateAccountNavButton,
@@ -23,7 +30,6 @@ import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
 } from "../ProvisionalProgress";
-import { canOpenScenarioEditor } from "../scenario/ScenarioEditorRoute";
 import { steamSDK } from "../SteamSDK";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
@@ -123,22 +129,29 @@ export class NavAccountMenu extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.handleUserMeResponse),
+        on(
+          document,
+          PROVISIONAL_PROGRESS_CHANGED,
+          this.handleProvisionalChanged,
+        ),
+        on(document, FEEDBACK_POLL_RETIRED, this.handleFeedbackRetired),
+        on(document, "click", this.handleDocumentClick),
+        on(window, "keydown", this.handleKeyDown),
+        on(window, "showPage", this.closeMenu),
+        // The panel is positioned from the trigger's box, so a resize would
+        // leave it stranded — close instead of tracking.
+        on(window, "resize", this.closeMenu),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
-    document.addEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
-    );
-    document.addEventListener("click", this.handleDocumentClick);
-    window.addEventListener("keydown", this.handleKeyDown);
-    window.addEventListener("showPage", this.closeMenu);
-    // The panel is positioned from the trigger's box, so a resize would leave
-    // it stranded — close instead of tracking.
-    window.addEventListener("resize", this.closeMenu);
 
     // Auth resolves once, early. A menu created after that (a re-rendered play
     // page, a reconnected element) would otherwise sit on its initial
@@ -155,18 +168,6 @@ export class NavAccountMenu extends LitElement {
   }
 
   disconnectedCallback() {
-    document.removeEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
-    document.removeEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
-    );
-    document.removeEventListener("click", this.handleDocumentClick);
-    window.removeEventListener("keydown", this.handleKeyDown);
-    window.removeEventListener("showPage", this.closeMenu);
-    window.removeEventListener("resize", this.closeMenu);
     this.removePanel();
     this.stopCatchUp();
     super.disconnectedCallback();
@@ -365,6 +366,8 @@ export class NavAccountMenu extends LitElement {
     // Signed out there is only the sign-in route for this platform: settings
     // are reached from the navbar, in every signed-in state and out of it.
     if (!this.isSignedIn()) {
+      // Only built while the menu is open.
+      trackLoginPrompt("top_bar");
       return [
         {
           key: "sign-in",
@@ -401,6 +404,16 @@ export class NavAccountMenu extends LitElement {
           window.location.hash = PRESTIGE_HASH;
         },
         highlight: true,
+      });
+    }
+
+    const round = this.feedbackRound();
+    if (round !== null) {
+      items.push({
+        key: "feedback",
+        labelKey: "nav_account_menu.feedback",
+        icon: iconFeedback,
+        onSelect: () => void this.openFeedback(round, publicId),
       });
     }
 
@@ -444,28 +457,6 @@ export class NavAccountMenu extends LitElement {
       onSelect: () => this.openModal("change-username"),
     });
 
-    // Only in the Steam app, for the accounts the API lets create
-    // scenarios; it checks again.
-    if (canOpenScenarioEditor(this.userMeResponse)) {
-      items.push({
-        key: "scenario-editor",
-        labelKey: "nav_account_menu.scenario_editor",
-        icon: iconMap,
-        onSelect: () => this.openModal("scenario-editor"),
-      });
-    }
-
-    // For everyone signed in: browsing is free, and the browser offers the
-    // DLC where playing one needs it.
-    items.push({
-      key: "scenarios",
-      labelKey: "nav_account_menu.scenarios",
-      icon: iconGrid,
-      onSelect: () => {
-        window.showPage?.("page-scenarios");
-      },
-    });
-
     if (subscribed) {
       items.push({
         key: "subscription",
@@ -491,6 +482,42 @@ export class NavAccountMenu extends LitElement {
     return items;
   }
 
+  private handleFeedbackRetired = () => this.requestUpdate();
+
+  // The feedback round still to answer, also after "Not now" on the end
+  // screen: the menu is where to come back to it.
+  private feedbackRound(): FeedbackRound | null {
+    return this.isSignedIn() ? openFeedbackPoll(this.userMeResponse) : null;
+  }
+
+  private async openFeedback(
+    round: FeedbackRound,
+    publicId: string,
+  ): Promise<void> {
+    // Where focus returns when the dialog closes: the menu is gone by then.
+    this.querySelector<HTMLElement>("[data-account-trigger]")?.focus();
+    // Never over a match that starts while the dialog loads.
+    let gameStarted = false;
+    const onGameStart = () => {
+      gameStarted = true;
+    };
+    const stopWatching = on(document, "game-starting", onGameStart);
+    try {
+      const { showFeedbackPollDialog } = await import("./FeedbackPollCard");
+      // Signed out, switched account or answered elsewhere meanwhile.
+      const me = this.userMeResponse;
+      const stillOpen =
+        me !== false &&
+        me.player.publicId === publicId &&
+        this.feedbackRound()?.id === round.id;
+      if (stillOpen && !gameStarted) showFeedbackPollDialog(round, publicId);
+    } catch (error) {
+      console.warn("Feedback poll failed to load", error);
+    } finally {
+      stopWatching();
+    }
+  }
+
   // Portal players sign in through the SDK prompt; everyone else through
   // the account modal's login options.
   private signIn(): void {
@@ -498,7 +525,7 @@ export class NavAccountMenu extends LitElement {
       void gamePortal.showAuthPrompt();
       return;
     }
-    window.showPage?.("page-account");
+    openSignIn("top_bar");
   }
 
   // Same copy + toast the account modal's share button gives.
@@ -649,12 +676,17 @@ export class NavAccountMenu extends LitElement {
     return view !== null && !view.provisional && view.progress.canPrestige;
   }
 
-  // A gold dot on the trigger while Prestige waits in the menu.
-  private renderPrestigeDot(): TemplateResult | typeof nothing {
-    if (!this.canPrestige()) return nothing;
+  // One dot on the trigger for whatever waits in the menu: gold for Prestige,
+  // which wins, blue for a feedback poll.
+  private renderDot(): TemplateResult | typeof nothing {
+    const prestige = this.canPrestige();
+    if (!prestige && this.feedbackRound() === null) return nothing;
     return html`<span
-      data-account-prestige-dot
-      class="pointer-events-none absolute -top-0.5 -right-0.5 z-10 h-2 w-2 rounded-full bg-yellow-400 ring-2 ring-zinc-900"
+      ?data-account-prestige-dot=${prestige}
+      ?data-account-feedback-dot=${!prestige}
+      class="pointer-events-none absolute top-0.5 right-0.5 z-10 h-2 w-2 rounded-full ring-2 ring-zinc-900 ${
+        prestige ? "bg-yellow-400" : "bg-malibu-blue"
+      }"
       aria-hidden="true"
     ></span>`;
   }
@@ -669,6 +701,13 @@ export class NavAccountMenu extends LitElement {
   // The trigger's accessible name. Its aria-label would otherwise hide the
   // level badge inside it from screen readers, so the level is in it too.
   private triggerLabel(): string {
+    const label = this.accountLabel();
+    return this.feedbackRound() === null
+      ? label
+      : `${label} · ${translateText("nav_account_menu.feedback_waiting")}`;
+  }
+
+  private accountLabel(): string {
     const view = this.progressView();
     if (view === null) return translateText("main.account");
     const { progress } = view;
@@ -894,7 +933,7 @@ export class NavAccountMenu extends LitElement {
           data-i18n="main.sign_in"
         >
         </span>
-        ${this.renderChevron()} ${this.renderPrestigeDot()}
+        ${this.renderChevron()} ${this.renderDot()}
       </button>
     `;
   }
@@ -924,11 +963,25 @@ export class NavAccountMenu extends LitElement {
              the affordance, so keep the element (the shared updater toggles it)
              but never show text. -->
         <span data-account-signin-text class="hidden"></span>
-        ${this.renderChevron()} ${this.renderPrestigeDot()}
+        ${this.renderChevron()} ${this.renderDot()}
       </button>
     `;
   }
 }
+
+const iconFeedback = html`<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  class="w-full h-full"
+  aria-hidden="true"
+>
+  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+</svg>`;
 
 const iconShare = html`<svg
   xmlns="http://www.w3.org/2000/svg"
@@ -995,39 +1048,6 @@ const iconTag = html`<svg
     d="M20.59 13.41 13.42 20.6a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"
   />
   <line x1="7" y1="7" x2="7.01" y2="7" />
-</svg>`;
-
-const iconMap = html`<svg
-  xmlns="http://www.w3.org/2000/svg"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="1.8"
-  stroke-linecap="round"
-  stroke-linejoin="round"
-  class="w-full h-full"
-  aria-hidden="true"
->
-  <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
-  <line x1="9" y1="3" x2="9" y2="18" />
-  <line x1="15" y1="6" x2="15" y2="21" />
-</svg>`;
-
-const iconGrid = html`<svg
-  xmlns="http://www.w3.org/2000/svg"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="1.8"
-  stroke-linecap="round"
-  stroke-linejoin="round"
-  class="w-full h-full"
-  aria-hidden="true"
->
-  <rect x="3" y="3" width="7" height="7" rx="1" />
-  <rect x="14" y="3" width="7" height="7" rx="1" />
-  <rect x="3" y="14" width="7" height="7" rx="1" />
-  <rect x="14" y="14" width="7" height="7" rx="1" />
 </svg>`;
 
 // Rank chevrons: Prestige moves the player up a rank.

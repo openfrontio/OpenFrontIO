@@ -1,4 +1,5 @@
 import { Controller } from "../Controller";
+import { on } from "../Lifecycle";
 
 /**
  * Keeps the bottom HUD, and so the events column, under the top HUD pieces
@@ -87,14 +88,14 @@ export class BottomHudTop implements Controller {
       moved.observe(rightHud, style);
     }
     moved.observe(document.documentElement, style);
-    window.addEventListener("resize", relayout);
+    const stopResize = on(window, "resize", relayout);
     findCard();
     measure();
 
     return () => {
       resized.disconnect();
       moved.disconnect();
-      window.removeEventListener("resize", relayout);
+      stopResize();
       bottomHud.style.removeProperty("--top-hud-bottom");
     };
   }

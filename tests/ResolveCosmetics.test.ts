@@ -25,6 +25,7 @@ function makeUserMe(flares: string[] = []): UserMeResponse {
     steamLicenceSince: null,
     noticesSeen: [],
     pendingMessages: [],
+    pendingWarnings: [],
     player: {
       publicId: "test",
       adfree: false,

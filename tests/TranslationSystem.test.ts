@@ -33,6 +33,9 @@ const DYNAMIC_KEY_PATTERNS: RegExp[] = [
   /^territory_patterns\.pattern\.[^.]+$/,
   /^territory_patterns\.pattern_owned\.[^.]+$/,
   /^territory_patterns\.color_palette\.[^.]+$/,
+  // Effect names (translateCosmetic). One level only: effects.type.* and
+  // effects.nukeType.* are still checked against their own lookups.
+  /^effects\.[^.]+$/,
   /^build_menu\.desc\.[^.]+$/,
   /^unit_type\.[^.]+$/,
   /^news_box\.(tournament|tutorial|news|warning|firefox_warning)$/,

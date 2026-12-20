@@ -53,6 +53,7 @@ import {
   uiAssignment,
 } from "./Experiments";
 import { gamePortal } from "./GamePortal";
+import { all, on, whileConnected } from "./Lifecycle";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
@@ -451,15 +452,20 @@ export class JoinLobbyModal extends BaseModal {
   /**
    * The lobby_store ui test (infra docs/ui-experiments.md), decided once the
    * lobby is on screen: the treatment shows the store row, control doesn't,
-   * and every arm posts its exposure. No arm (signed out, Steam, not in the
-   * test, groups not loaded yet) is control with no exposure.
+   * and every arm posts its exposure. No arm (signed out, Steam, a game
+   * portal, not in the test, groups not loaded yet) is control with no
+   * exposure.
    */
   private decideStoreArm(): void {
     if (!this.isModalOpen || !this.currentLobbyId || this.isConnecting) return;
     if (this.storeArmAwaitsAccount) return;
     if (this.storeArmDecidedFor === this.currentLobbyId) return;
     this.storeArmDecidedFor = this.currentLobbyId;
-    const arm = uiAssignment(LOBBY_STORE_TEST);
+    // Never on a game portal (CrazyGames, Poki, Viverse): no row and no
+    // exposure, so portal players stay out of the test whatever its audience.
+    const arm = gamePortal.isOnGamePortal()
+      ? null
+      : uiAssignment(LOBBY_STORE_TEST);
     this.showStoreRow = arm !== null && arm.variant !== "control";
     if (arm !== null) void recordExposure(LOBBY_STORE_TEST, "ui");
   }
@@ -1044,22 +1050,21 @@ export class JoinLobbyModal extends BaseModal {
     this.requestUpdate();
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("session-reauth", this.onSessionReauth);
-    document.addEventListener(EXPERIMENTS_CHANGED, this.onExperimentsChanged);
-    document.addEventListener("userMeResponse", this.onUserMe);
-    const last = lastUserMeResponse();
-    if (last !== null) this.applyUserMe(last.response);
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      const stop = all(
+        on(document, "session-reauth", this.onSessionReauth),
+        on(document, EXPERIMENTS_CHANGED, this.onExperimentsChanged),
+        on(document, "userMeResponse", this.onUserMe),
+      );
+      const last = lastUserMeResponse();
+      if (last !== null) this.applyUserMe(last.response);
+      return stop;
+    });
   }
 
   disconnectedCallback() {
-    document.removeEventListener("session-reauth", this.onSessionReauth);
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener(
-      EXPERIMENTS_CHANGED,
-      this.onExperimentsChanged,
-    );
     this.hostedLobbySocket.stop();
     this.clearCountdownTimer();
     this.stopLobbyUpdates();

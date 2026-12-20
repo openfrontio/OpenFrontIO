@@ -64,6 +64,7 @@ export function unitStateFromUpdate(u: UnitUpdate): UnitState {
     targetTile: u.targetTile ?? null,
     troops: u.troops,
     missileTimerQueue: u.missileTimerQueue,
+    lastDeparture: u.lastDeparture ?? 0,
     level: u.level,
     veterancy: u.warshipState?.veterancy ?? 0,
     hasTrainStation: u.hasTrainStation,
@@ -98,6 +99,7 @@ export function applyUnitUpdateInPlace(target: UnitState, u: UnitUpdate): void {
   target.targetTile = u.targetTile ?? null;
   target.troops = u.troops;
   target.missileTimerQueue = u.missileTimerQueue;
+  target.lastDeparture = u.lastDeparture ?? 0;
   target.level = u.level;
   target.veterancy = u.warshipState?.veterancy ?? 0;
   target.hasTrainStation = u.hasTrainStation;

@@ -12,7 +12,8 @@ import { GameView } from "../../view";
 export class MultiTabModal extends LitElement implements Controller {
   public game: GameView;
 
-  private detector: MultiTabDetector;
+  private detector: MultiTabDetector | null = null;
+  private initGeneration = 0;
 
   @property({ type: Number }) duration: number = 5000;
   @state() private countdown: number = 5;
@@ -30,6 +31,7 @@ export class MultiTabModal extends LitElement implements Controller {
 
   tick() {
     if (
+      !this.isConnected ||
       this.game.inSpawnPhase() ||
       this.game.config().gameConfig().gameType === GameType.Singleplayer ||
       ClientEnv.env() === GameEnv.Dev ||
@@ -46,9 +48,27 @@ export class MultiTabModal extends LitElement implements Controller {
   }
 
   init() {
+    this.stop();
+    const gen = ++this.initGeneration;
     this.fakeIp = this.generateFakeIp();
     this.deviceFingerprint = this.generateDeviceFingerprint();
     this.reported = true;
+    return () => {
+      if (gen === this.initGeneration) this.dispose();
+    };
+  }
+
+  dispose() {
+    this.initGeneration++;
+    this.stop();
+  }
+
+  private stop() {
+    this.detector?.stopMonitoring();
+    this.detector = null;
+    window.clearInterval(this.intervalId);
+    this.intervalId = undefined;
+    this.isVisible = false;
   }
 
   // Generate fake IP in format xxx.xxx.xxx.xxx
@@ -75,6 +95,7 @@ export class MultiTabModal extends LitElement implements Controller {
     this.isVisible = true;
 
     // Start countdown timer
+    window.clearInterval(this.intervalId);
     this.intervalId = window.setInterval(() => {
       this.countdown--;
 
@@ -108,9 +129,7 @@ export class MultiTabModal extends LitElement implements Controller {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    if (this.intervalId) {
-      window.clearInterval(this.intervalId);
-    }
+    this.stop();
   }
 
   render() {
