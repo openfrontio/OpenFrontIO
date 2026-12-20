@@ -2,13 +2,12 @@
   "$schema": "../../../info.schema.json",
   "id": "PacificOcean",
   "name": "Pacific Ocean",
-  "display_name": "Pacific",
-  "location": { "lat": 160, "lon": 0 },
+  "display_name": "PacificOcean",
+  "location": { "lat": 0, "lon": 160 },
   "translation_key": "map.pacificocean",
   "description": "The Pacific Ocean is the largest body of water on Earth, larger than every single landmass on Earth combined and taking up around 32% of its surface area.",
   "author": "Gurvb",
   "categories": ["north_america", "south_america", "asia", "oceania"],
-  "multiplayer_frequency": 30,
   "nations": [
     {
       "coordinates": [3985, 1275],
@@ -107,7 +106,7 @@
     },
     {
       "coordinates": [1392, 2676],
-      "name": "Southern Australia",
+      "name": "South Australia",
       "flag": "aus_souaus"
     },
     {
@@ -302,7 +301,7 @@
     },
     {
       "coordinates": [970, 1423],
-      "name": "Phillipines",
+      "name": "Philippines",
       "flag": "ph"
     },
     {
