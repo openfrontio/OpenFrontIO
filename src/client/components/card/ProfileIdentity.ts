@@ -17,10 +17,11 @@ interface LevelLineProgress {
 export function levelLineTemplate(
   progress: LevelLineProgress,
   compact: boolean,
+  sizeClass?: string,
 ): TemplateResult {
-  const size = compact
-    ? "text-sm tracking-wider"
-    : "text-lg tracking-widest sm:text-xl";
+  const size =
+    sizeClass ??
+    (compact ? "text-sm tracking-wider" : "text-lg tracking-widest sm:text-xl");
   const prestige = clampPrestige(progress.prestige);
   if (progress.legend) {
     return html`<div
@@ -83,12 +84,13 @@ export function xpBarTemplate(fill: number, compact: boolean): TemplateResult {
 export function clanTemplate(
   clanTag: string | null,
   compact: boolean,
+  sizeClass = "text-sm",
 ): TemplateResult | typeof nothing {
   if (clanTag === null) return nothing;
   return html`<span
     data-profile-clan
     class="font-black tracking-wider text-aquarius ${
-      compact ? "shrink-0 text-sm" : "block text-sm"
+      compact ? `shrink-0 ${sizeClass}` : `block ${sizeClass}`
     }"
     >[${clanTag}]</span
   >`;
