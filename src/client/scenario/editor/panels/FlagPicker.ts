@@ -119,6 +119,8 @@ export class FlagPicker extends LitElement {
   }
 
   private onKeyDown(e: KeyboardEvent) {
+    // Keys that confirm or move within IME input belong to the IME.
+    if (e.isComposing) return;
     const matches = this.results();
     const move = (to: number) => {
       e.preventDefault();

@@ -123,6 +123,20 @@ describe("<flag-picker>", () => {
     expect(onPick).toHaveBeenLastCalledWith(null);
   });
 
+  it("leaves keys to the IME while it is composing", async () => {
+    const { picker, onPick, open } = await mount("fr");
+    const input = await open();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", isComposing: true }),
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", isComposing: true }),
+    );
+    await picker.updateComplete;
+    expect(onPick).not.toHaveBeenCalled();
+    expect(picker.querySelector('[role="listbox"]')).not.toBeNull();
+  });
+
   it("closes on Escape without the editor seeing it, and on a click outside", async () => {
     const { picker, onPick, open } = await mount("fr");
     const onWindowKey = vi.fn();
