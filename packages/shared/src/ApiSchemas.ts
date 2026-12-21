@@ -2121,6 +2121,8 @@ export const StoreOpenSourceSchema = z.enum([
   "matchmaking",
   "clan",
   "affiliate_link",
+  "starter_offer_win",
+  "starter_offer_home",
   "link",
   "other",
 ]);
