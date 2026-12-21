@@ -210,6 +210,27 @@ describe("<player-card>", () => {
     expect(text("[data-profile-clan]")).toBe("[UN]");
   });
 
+  it("shows the Cases tracker with its count", async () => {
+    const en = (await import("../../resources/lang/en.json")).default as any;
+    expect(en.player_card.tracker_cases_reviewed).toBe("Cases");
+    await render(
+      buildPlayerCardView(
+        {
+          username: "bob",
+          clanTag: null,
+          badge: null,
+          card: {
+            background: "bg_frontline",
+            trackers: [{ stat: "cases_reviewed", value: 42 }],
+          },
+        },
+        COSMETICS,
+      ),
+    );
+    expect(card.textContent).toContain("player_card.tracker_cases_reviewed");
+    expect(card.textContent).toContain("42");
+  });
+
   it("a saved taunt is never shown (held back)", async () => {
     await render(VOLT);
     expect(card.querySelector("[data-card-taunt-icon]")).toBeNull();
