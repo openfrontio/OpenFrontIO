@@ -93,7 +93,7 @@ describe("Store NEW rule", () => {
     resolved = [skin("fresh", { newUntil: days(2) })];
     const cosmetics = catalog();
     expect(storeNewBadgeShown(cosmetics, false)).toBe(true);
-    markStoreNewSeen(cosmetics, false);
+    markStoreNewSeen(cosmetics);
     expect(storeNewBadgeShown(cosmetics, false)).toBe(false);
   });
 
@@ -105,12 +105,35 @@ describe("Store NEW rule", () => {
 
   it("comes back when something new arrives, and prunes what's gone", () => {
     resolved = [skin("a", { newUntil: days(2) })];
-    markStoreNewSeen(catalog(), false);
+    markStoreNewSeen(catalog());
     resolved = [skin("b", { newUntil: days(2) })];
     expect(storeNewBadgeShown(catalog(), false)).toBe(true);
-    markStoreNewSeen(catalog(), false);
+    markStoreNewSeen(catalog());
     // Only what is current is kept.
     expect(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).toEqual([
+      "pattern:b",
+    ]);
+  });
+
+  it("a signed-in open also covers what the player sees signed out", () => {
+    // Signed in: the new item is owned, so it never showed NEW.
+    resolved = [skin("fresh", { newUntil: days(2) }, "owned"), skin("snowman")];
+    markStoreNewSeen(catalog(["pattern:snowman"]));
+    // Signed out, the same items read as purchasable: still seen.
+    resolved = [skin("fresh", { newUntil: days(2) }), skin("snowman")];
+    expect(storeNewBadgeShown(catalog(["pattern:snowman"]), false)).toBe(false);
+  });
+
+  it("keeps earlier marks that are still current", () => {
+    resolved = [skin("a", { newUntil: days(2) })];
+    markStoreNewSeen(catalog());
+    resolved = [
+      skin("a", { newUntil: days(2) }),
+      skin("b", { newUntil: days(2) }),
+    ];
+    markStoreNewSeen(catalog());
+    expect(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).toEqual([
+      "pattern:a",
       "pattern:b",
     ]);
   });
@@ -123,7 +146,7 @@ describe("Store NEW rule", () => {
         throw new Error("full");
       });
     try {
-      markStoreNewSeen(catalog(), false);
+      markStoreNewSeen(catalog());
       expect(storeNewBadgeShown(catalog(), false)).toBe(false);
     } finally {
       setItem.mockRestore();
@@ -161,13 +184,13 @@ for (const tag of ["desktop-nav-bar", "mobile-nav-bar"]) {
     it("shows while a seasonal item is unseen and goes when the store opens", async () => {
       const bar = await mount();
       expect(storeBadge(bar)).not.toBeNull();
-      markStoreNewSeen(catalog(["pattern:snowman"]), false);
+      markStoreNewSeen(catalog(["pattern:snowman"]));
       await bar.updateComplete;
       expect(storeBadge(bar)).toBeNull();
     });
 
     it("comes back when a new catalog brings something new", async () => {
-      markStoreNewSeen(catalog(["pattern:snowman"]), false);
+      markStoreNewSeen(catalog(["pattern:snowman"]));
       const bar = await mount();
       expect(storeBadge(bar)).toBeNull();
       resolved = [skin("snowman"), skin("fresh", { newUntil: days(2) })];
@@ -178,6 +201,26 @@ for (const tag of ["desktop-nav-bar", "mobile-nav-bar"]) {
       );
       await bar.updateComplete;
       expect(storeBadge(bar)).not.toBeNull();
+    });
+
+    it("follows the catalog the store marked, not the one it connected with", async () => {
+      // The nav connected with catalog A, where "old" is new. The store
+      // refetched B on open (no COSMETICS_CHANGED), where "old" has
+      // stopped being new and "fresh" is, and marked B.
+      const a = catalog();
+      const b = catalog();
+      vi.mocked(fetchCosmetics).mockResolvedValue(a);
+      vi.mocked(resolveCosmetics).mockImplementation((cosmetics) =>
+        cosmetics === a
+          ? [skin("old", { newUntil: days(2) })]
+          : [skin("old"), skin("fresh", { newUntil: days(2) })],
+      );
+      const bar = await mount();
+      expect(storeBadge(bar)).not.toBeNull();
+      markStoreNewSeen(b);
+      await bar.updateComplete;
+      // Read against A, "old" would be unseen and NEW would come back.
+      expect(storeBadge(bar)).toBeNull();
     });
 
     it("clears when another tab opens the store", async () => {

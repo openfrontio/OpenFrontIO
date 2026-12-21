@@ -14,6 +14,7 @@ import {
   Cosmetics,
   Pattern,
   Product,
+  type SeasonalSeason,
   type SeasonBlock,
   Subscription,
 } from "@openfront/shared/CosmeticSchemas";
@@ -174,6 +175,12 @@ const NEW_COLUMNS = 3;
 const SALE_TILES = 4;
 
 /** The keys of every item in some groups. */
+/** Featured's sections as the store draws them: with the running season. */
+type StoreFeaturedSections = FeaturedSections & {
+  season: SeasonalSeason | null;
+  seasonalAll: Group[];
+};
+
 function keysIn(groups: readonly Group[]): Set<string> {
   return new Set(groups.flatMap((group) => group.map((item) => item.key)));
 }
@@ -919,15 +926,25 @@ export class StoreModal extends BaseModal {
     return swapEnded(this.swap(), serverNow());
   }
 
-  /** The Featured tab's sections, from the catalog, the player and the clock. */
-  private featuredSections(): FeaturedSections {
+  /**
+   * The Featured tab's sections, from the catalog, the player and the clock,
+   * with the running calendar season (its row's title) and every one of its
+   * cards (New skips them all, the tiled layout's included).
+   */
+  private featuredSections(): StoreFeaturedSections {
     const items = this.resolvedPurchasables();
-    return featuredSections(
-      items,
-      this.featuredRowLength,
-      this.todayLists(),
-      seasonalGroups(items, this.seasonal()),
-    );
+    const block = this.seasonal();
+    const seasonalAll = seasonalGroups(items, block);
+    return {
+      ...featuredSections(
+        items,
+        this.featuredRowLength,
+        this.todayLists(),
+        seasonalAll,
+      ),
+      season: block?.season ?? null,
+      seasonalAll,
+    };
   }
 
   /** The calendar season's block while it runs, or null (no row). */
@@ -2095,7 +2112,11 @@ export class StoreModal extends BaseModal {
     }
     return html`<div data-featured class="pb-3">
         ${starterCard} ${deal} ${this.renderFeaturedNew(sections.new)}
-        ${this.renderFeaturedRow("seasonal", sections.seasonal)}
+        ${this.renderFeaturedRow(
+          "seasonal",
+          sections.seasonal,
+          sections.season,
+        )}
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
@@ -2208,9 +2229,9 @@ export class StoreModal extends BaseModal {
       | "leaving"
       | "last_chance"
       | "sale",
+    season: SeasonalSeason | null = null,
   ): TemplateResult {
     const headingId = `store-featured-${section}-heading`;
-    const season = section === "seasonal" ? this.seasonal()?.season : null;
     const title = translateText(
       season
         ? seasonalHeadingKey(season)
@@ -2287,6 +2308,7 @@ export class StoreModal extends BaseModal {
   private renderFeaturedRow(
     section: "new" | "seasonal" | "leaving" | "last_chance" | "sale",
     groups: readonly Group[],
+    season: SeasonalSeason | null = null,
   ): TemplateResult | typeof nothing {
     if (groups.length === 0) return nothing;
     const placed = section === "new" ? this.featuredNewSection() : section;
@@ -2311,7 +2333,7 @@ export class StoreModal extends BaseModal {
     // New this week is a swap surface: its body is what the placeholder
     // measures and takes focus from.
     return html`<div data-featured-section=${placed}>
-      ${this.renderFeaturedHeading(placed)}
+      ${this.renderFeaturedHeading(placed, season)}
       ${
         placed === "arrived"
           ? html`<div data-store-swap-body>${grid}</div>`
@@ -2459,7 +2481,7 @@ export class StoreModal extends BaseModal {
    * sideways; from lg up they're grids.
    */
   private renderTiledFeatured(
-    sections: FeaturedSections,
+    sections: StoreFeaturedSections,
     starterCard: TemplateResult | typeof nothing,
   ): TemplateResult {
     // Every new item, not one row's worth: the New row scrolls on phones.
@@ -2473,9 +2495,7 @@ export class StoreModal extends BaseModal {
     // The season's row as on the control layout. It keeps an item that is
     // new too: New below skips every seasonal item, shown in the row or not.
     const seasonalKeys = keysIn(sections.seasonal);
-    const allSeasonalKeys = keysIn(
-      seasonalGroups(this.resolvedPurchasables(), this.seasonal()),
-    );
+    const allSeasonalKeys = keysIn(sections.seasonalAll);
     const leavingKeys = keysIn(sections.leaving);
     const lastChance = (this.todayLists()?.lastChance ?? [])
       .filter(
@@ -2626,7 +2646,11 @@ export class StoreModal extends BaseModal {
               </div>`
             : nothing
         }
-        ${this.renderFeaturedRow("seasonal", sections.seasonal)}
+        ${this.renderFeaturedRow(
+          "seasonal",
+          sections.seasonal,
+          sections.season,
+        )}
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", lastChance)}
         ${
@@ -3290,7 +3314,7 @@ export class StoreModal extends BaseModal {
       this.playPrices = playPrices;
       // A catalog that lands while the store is up is seen as it shows.
       if (fresh !== null && this.isOpen()) {
-        markStoreNewSeen(fresh, this.userMeResponse);
+        markStoreNewSeen(fresh);
       }
       // A cold open whose own fetch failed decides its Season and Last
       // chance tabs on the first one that succeeds (a sign-in's, say).
@@ -3745,8 +3769,9 @@ export class StoreModal extends BaseModal {
     this.startOverdueRefetch();
     this.land(() => this.decideLeavingTab(wantsLeaving));
     this.selectVisible(this.groupsForTab(this.activeTab));
-    // What is new or seasonal now has been seen: the nav's NEW goes.
-    markStoreNewSeen(this.cosmetics, this.userMeResponse);
+    // What is new or seasonal now has been seen: the nav's NEW goes. Not if
+    // the store was closed while its catalog settled.
+    if (this.isOpen()) markStoreNewSeen(this.cosmetics);
     await this.refresh();
   }
 

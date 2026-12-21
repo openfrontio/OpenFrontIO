@@ -94,11 +94,23 @@ describe("cosmetics.json seasonal block", () => {
   it("drops a season it doesn't know alone, keeping the catalog", () => {
     const parsed = CosmeticsSchema.safeParse({
       ...base,
-      patterns: {},
+      patterns: {
+        snowman: {
+          name: "snowman",
+          pattern: "AAAAAA",
+          product: null,
+          rarity: "common",
+          priceHard: 100,
+        },
+      },
       seasonal: { season: "easter", until: days(3), keys: ["pattern:a"] },
     });
     expect(parsed.success).toBe(true);
     expect(parsed.data?.seasonal).toBeUndefined();
+    expect(parsed.data?.patterns.snowman).toMatchObject({
+      name: "snowman",
+      priceHard: 100,
+    });
   });
 
   it("drops a malformed block alone", () => {
