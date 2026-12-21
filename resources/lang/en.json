@@ -3713,6 +3713,12 @@
     "buy_cta": "Buy on Steam",
     "buy_on_steam": "Buy OpenFront on Steam"
   },
+  "starter_offer": {
+    "title": "A one-time offer for new commanders",
+    "buy": "Get it for {price}",
+    "not_now": "Not now",
+    "close": "Close"
+  },
   "store": {
     "account_changed": "You're now signed in to another account, so nothing was bought. The store has been refreshed for that account.",
     "already_owned": "You already own this item. Nothing was charged.",
