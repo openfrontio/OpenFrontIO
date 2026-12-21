@@ -57,7 +57,7 @@ export class StarterPackOffer extends LitElement {
     const price = this.view.pack.product?.price ?? "";
     return html`<div
       data-offer-backdrop
-      class="fixed inset-0 z-[10000] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm"
+      class="fixed inset-0 z-[10020] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm"
       @click=${(e: Event) => {
         if (e.target === e.currentTarget) this.close();
       }}
