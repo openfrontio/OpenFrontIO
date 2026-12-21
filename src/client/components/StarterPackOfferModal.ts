@@ -85,6 +85,7 @@ export class StarterPackOffer extends LitElement {
           class="block"
           .view=${this.view}
           .cardView=${this.cardView}
+          .previewable=${false}
           .actionContent=${html`<div class="flex flex-col gap-2">
             <button
               type="button"

@@ -1189,15 +1189,23 @@ class Client {
         // Nothing else to say this launch: the starter pack offer may take it
         // (OPE-1091). Leaving a finished game reloads the page, so this is
         // also the "back on the homepage" moment.
-        if (interrupt === null) {
+        // A pending warning or a ban leaves no interrupt chosen too (it makes
+        // the homepage "unclean" for them), and must keep the screen to itself.
+        const offerBlocked =
+          (userMeResponse.pendingWarnings ?? []).length > 0 ||
+          Boolean(userMeResponse.ban);
+        if (interrupt === null && !offerBlocked) {
           void maybeOfferStarterPack(
             "home",
             {},
             {
               ...starterOfferDeps(),
               userMe: () => userMeResponse,
+              // homepageStillThisProfile, not homepageIsClean: a later profile
+              // run (a sign-out mid-load) cancels this one, so the offer never
+              // shows another account's name or ownership.
               stillWanted: () =>
-                homepageIsClean() &&
+                homepageStillThisProfile() &&
                 !document.body.classList.contains("page-open"),
             },
           );
@@ -2657,9 +2665,13 @@ class Client {
         {},
         {
           ...starterOfferDeps(),
+          // Popup modals (News, account settings) set #modal= but not
+          // page-open, and a join sets joinInFlight before any of that.
           stillWanted: () =>
             !menuChromeIsTornDown() &&
             this.lobbyHandle === null &&
+            !this.joinInFlight &&
+            !new URLSearchParams(window.location.hash.slice(1)).has("modal") &&
             !document.body.classList.contains("page-open"),
         },
       );

@@ -127,7 +127,7 @@ import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { WIN_OFFER_DELAY_MS } from "../../StarterPackOffer";
 import {
   maybeOfferStarterPack,
-  openOffer,
+  prepareOffer,
   starterOfferDeps,
 } from "../../StarterPackOfferTrigger";
 import { StoreTracker } from "../../StoreTracking";
@@ -1414,16 +1414,18 @@ export class WinModal extends LitElement implements Controller {
     if (this.starterOfferTimer !== null) return;
     const singleplayer =
       this.game.config().gameConfig().gameType === GameType.Singleplayer;
-    if (!singleplayer || !this.wonGame) return;
+    // isWin, not wonGame: wonGame stays set after a win if the player plays
+    // on and dies, and the defeat screen must not get the win offer.
+    if (!singleplayer || !this.isWin) return;
     this.starterOfferTimer = setTimeout(() => {
       void maybeOfferStarterPack(
         "win",
         { isSingleplayerWin: true },
         {
           ...starterOfferDeps(),
-          stillWanted: () => this.isVisible,
-          open: (view, cosmetics, userMe, source) =>
-            openOffer(view, cosmetics, userMe, source, (hash) => {
+          stillWanted: () => this.isVisible && this.isWin,
+          prepare: () =>
+            prepareOffer((hash) => {
               window.location.href = `/#${hash}`;
             }),
         },

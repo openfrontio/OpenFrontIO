@@ -12,7 +12,12 @@ import {
   starterOfferEligible,
 } from "../../src/client/StarterPackOffer";
 
-const NEVER: OfferMemory = { winShown: false, homeShows: 0, lastHomeAt: 0 };
+const NEVER: OfferMemory = {
+  winShown: false,
+  homeShows: 0,
+  lastHomeAt: 0,
+  lastShownAt: 0,
+};
 const NOW = 1_800_000_000_000;
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -48,6 +53,7 @@ describe("readOfferMemory", () => {
       winShown: true,
       homeShows: 0,
       lastHomeAt: 5,
+      lastShownAt: 0,
     });
   });
 
@@ -65,7 +71,11 @@ describe("recordOfferShown", () => {
   test("a win show sets winShown and keeps the home count", () => {
     const s = memoryStorage();
     recordOfferShown("win", NOW, s);
-    expect(readOfferMemory(s)).toEqual({ ...NEVER, winShown: true });
+    expect(readOfferMemory(s)).toEqual({
+      ...NEVER,
+      winShown: true,
+      lastShownAt: NOW,
+    });
   });
 
   test("a home show counts up and stamps the time", () => {
@@ -76,6 +86,7 @@ describe("recordOfferShown", () => {
       winShown: false,
       homeShows: 2,
       lastHomeAt: NOW + 1,
+      lastShownAt: NOW + 1,
     });
   });
 
@@ -129,6 +140,16 @@ describe("starterOfferDue", () => {
     expect(win(NEVER, true)).toBe(true);
     expect(win(NEVER, false)).toBe(false);
     expect(win({ ...NEVER, winShown: true }, true)).toBe(false);
+  });
+
+  test("after a win offer, a reload doesn't bring the home offer for a day", () => {
+    const s = memoryStorage();
+    recordOfferShown("win", NOW, s);
+    // Leaving the finished game reloads the page: a new session.
+    resetOfferSessionForTest();
+    const memory = readOfferMemory(s);
+    expect(home(memory, 3, NOW + 5000)).toBe(false);
+    expect(home(memory, 3, NOW + HOME_OFFER_INTERVAL_MS)).toBe(true);
   });
 
   test("one offer a session, whichever comes first", () => {

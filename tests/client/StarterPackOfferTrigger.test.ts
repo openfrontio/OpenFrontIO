@@ -8,7 +8,7 @@ vi.mock("../../src/client/StarterPack", () => ({
 }));
 
 const { starterPackView } = await import("../../src/client/StarterPack");
-const { maybeOfferStarterPack } =
+const { maybeOfferStarterPack, resetOfferAttemptForTest } =
   await import("../../src/client/StarterPackOfferTrigger");
 const { STARTER_OFFER_KEY, readOfferMemory, resetOfferSessionForTest } =
   await import("../../src/client/StarterPackOffer");
@@ -16,6 +16,7 @@ type Deps = Parameters<typeof maybeOfferStarterPack>[2] & object;
 
 const catalogue = {} as Cosmetics;
 const buyable = { state: "buyable" } as unknown as StarterPackView;
+let show = vi.fn();
 
 function deps(over: Partial<Deps> = {}): Deps {
   return {
@@ -27,7 +28,7 @@ function deps(over: Partial<Deps> = {}): Deps {
     inIframe: () => false,
     onGamePortal: () => false,
     stillWanted: () => true,
-    open: vi.fn(async () => {}),
+    prepare: async () => show,
     ...over,
   };
 }
@@ -35,6 +36,8 @@ function deps(over: Partial<Deps> = {}): Deps {
 beforeEach(() => {
   localStorage.clear();
   resetOfferSessionForTest();
+  resetOfferAttemptForTest();
+  show = vi.fn();
   vi.mocked(starterPackView).mockReturnValue(buyable);
 });
 
@@ -42,7 +45,7 @@ describe("maybeOfferStarterPack", () => {
   test("home: opens from the homepage source and records the show", async () => {
     const d = deps();
     expect(await maybeOfferStarterPack("home", {}, d)).toBe(true);
-    expect(d.open).toHaveBeenCalledWith(
+    expect(show).toHaveBeenCalledWith(
       buyable,
       catalogue,
       false,
@@ -57,7 +60,7 @@ describe("maybeOfferStarterPack", () => {
     expect(
       await maybeOfferStarterPack("win", { isSingleplayerWin: true }, d),
     ).toBe(true);
-    expect(d.open).toHaveBeenCalledWith(
+    expect(show).toHaveBeenCalledWith(
       buyable,
       catalogue,
       false,
@@ -70,20 +73,20 @@ describe("maybeOfferStarterPack", () => {
     const d = deps();
     await maybeOfferStarterPack("win", { isSingleplayerWin: true }, d);
     expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
-    expect(d.open).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledTimes(1);
   });
 
   test("no catalogue: nothing opens and nothing is recorded", async () => {
     const d = deps({ cosmetics: async () => null });
     expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
-    expect(d.open).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
     expect(localStorage.getItem(STARTER_OFFER_KEY)).toBeNull();
   });
 
   test("the moment passed while the catalogue loaded: nothing opens", async () => {
     const d = deps({ stillWanted: () => false });
     expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
-    expect(d.open).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
   });
 
   test.each(["blocked", "owned"] as const)(
@@ -94,7 +97,7 @@ describe("maybeOfferStarterPack", () => {
       } as unknown as StarterPackView);
       const d = deps();
       expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
-      expect(d.open).not.toHaveBeenCalled();
+      expect(show).not.toHaveBeenCalled();
     },
   );
 
@@ -125,5 +128,68 @@ describe("maybeOfferStarterPack", () => {
   test("first game: not yet", async () => {
     const d = deps({ gamesPlayed: () => 1 });
     expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+  });
+  test("a win, then a reload back to the homepage: no second offer", async () => {
+    await maybeOfferStarterPack("win", { isSingleplayerWin: true }, deps());
+    // Leaving the finished game reloads the page: a new session.
+    resetOfferSessionForTest();
+    expect(await maybeOfferStarterPack("home", {}, deps())).toBe(false);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  test("the moment passed while the pop-out loaded: nothing shows or is recorded", async () => {
+    let wanted = true;
+    const d = deps({
+      stillWanted: () => wanted,
+      prepare: async () => {
+        wanted = false; // e.g. Keep playing pressed during the load
+        return show;
+      },
+    });
+    expect(
+      await maybeOfferStarterPack("win", { isSingleplayerWin: true }, d),
+    ).toBe(false);
+    expect(show).not.toHaveBeenCalled();
+    expect(readOfferMemory().winShown).toBe(false);
+  });
+
+  test("the pop-out failing to load records nothing", async () => {
+    const d = deps({
+      prepare: async () => {
+        throw new Error("chunk failed");
+      },
+    });
+    expect(
+      await maybeOfferStarterPack("win", { isSingleplayerWin: true }, d),
+    ).toBe(false);
+    expect(readOfferMemory().winShown).toBe(false);
+    // And the next chance can still show it.
+    expect(
+      await maybeOfferStarterPack("win", { isSingleplayerWin: true }, deps()),
+    ).toBe(true);
+  });
+
+  test("a second attempt while one is loading gives up", async () => {
+    let release: (s: typeof show) => void = () => {};
+    const slow = deps({
+      prepare: () => new Promise((resolve) => (release = resolve)),
+    });
+    const first = maybeOfferStarterPack("home", {}, slow);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await maybeOfferStarterPack("home", {}, deps())).toBe(false);
+    release(show);
+    expect(await first).toBe(true);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["a pending warning", { pendingWarnings: [{ id: "w" }], ban: null }],
+    ["a ban", { pendingWarnings: [], ban: { category: "c" } }],
+  ])("%s keeps the screen to itself", async (_name, me) => {
+    const d = deps({
+      userMe: () => ({ player: {}, ...me }) as never,
+    });
+    expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+    expect(show).not.toHaveBeenCalled();
   });
 });

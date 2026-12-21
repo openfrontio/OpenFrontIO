@@ -8,7 +8,10 @@ import type { StarterPackView } from "./StarterPack";
 // Storage is per device, so a player on a new device can see it again; the
 // pack itself still refuses anyone who owns an item (starterPackView), which
 // is the check that matters. A session that showed one never shows another,
-// even when storage can't be written.
+// even when storage can't be written. Leaving a finished game reloads the
+// page, which ends the session, so the home offer also waits a day after
+// either offer last showed (lastShownAt): a player who closes the win offer
+// and exits isn't offered the same pack again seconds later.
 
 export type OfferTrigger = "win" | "home";
 
@@ -16,6 +19,8 @@ export interface OfferMemory {
   winShown: boolean;
   homeShows: number;
   lastHomeAt: number;
+  /** When either offer last showed. */
+  lastShownAt: number;
 }
 
 export const STARTER_OFFER_KEY = "starterPackOffer";
@@ -29,7 +34,12 @@ export const HOME_OFFER_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** How long the win screen shows on its own before the offer opens. */
 export const WIN_OFFER_DELAY_MS = 1500;
 
-const NEVER: OfferMemory = { winShown: false, homeShows: 0, lastHomeAt: 0 };
+const NEVER: OfferMemory = {
+  winShown: false,
+  homeShows: 0,
+  lastHomeAt: 0,
+  lastShownAt: 0,
+};
 
 let shownThisSession = false;
 
@@ -64,6 +74,7 @@ export function readOfferMemory(
     winShown: r.winShown === true,
     homeShows: count(r.homeShows),
     lastHomeAt: count(r.lastHomeAt),
+    lastShownAt: count(r.lastShownAt),
   };
 }
 
@@ -77,8 +88,13 @@ export function recordOfferShown(
   const memory = readOfferMemory(storage);
   const next: OfferMemory =
     trigger === "win"
-      ? { ...memory, winShown: true }
-      : { ...memory, homeShows: memory.homeShows + 1, lastHomeAt: now };
+      ? { ...memory, winShown: true, lastShownAt: now }
+      : {
+          ...memory,
+          homeShows: memory.homeShows + 1,
+          lastHomeAt: now,
+          lastShownAt: now,
+        };
   try {
     storage?.setItem(STARTER_OFFER_KEY, JSON.stringify(next));
   } catch {
@@ -110,7 +126,8 @@ export function starterOfferDue(
     p.gamesPlayed >= HOME_OFFER_MIN_GAMES &&
     p.gamesPlayed <= HOME_OFFER_MAX_GAMES &&
     p.memory.homeShows < HOME_OFFER_MAX_SHOWS &&
-    p.now - p.memory.lastHomeAt >= HOME_OFFER_INTERVAL_MS
+    p.now - Math.max(p.memory.lastHomeAt, p.memory.lastShownAt) >=
+      HOME_OFFER_INTERVAL_MS
   );
 }
 

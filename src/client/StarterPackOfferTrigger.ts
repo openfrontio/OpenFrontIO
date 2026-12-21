@@ -17,6 +17,14 @@ import type { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import { getGamesPlayed, isInIframe } from "./Utils";
 
+/** Puts the loaded pop-out on the page, synchronously. */
+export type ShowOffer = (
+  view: StarterPackView,
+  cosmetics: Cosmetics,
+  userMe: UserMeResponse | false,
+  source: StarterOfferSource,
+) => void;
+
 export interface OfferDeps {
   now: () => number;
   gamesPlayed: () => number;
@@ -25,13 +33,8 @@ export interface OfferDeps {
   promotionsHidden: () => boolean;
   inIframe: () => boolean;
   onGamePortal: () => boolean;
-  /** Puts the pop-out on the page. */
-  open: (
-    view: StarterPackView,
-    cosmetics: Cosmetics,
-    userMe: UserMeResponse | false,
-    source: StarterOfferSource,
-  ) => Promise<void>;
+  /** Loads the pop-out's code and resolves to what shows it. */
+  prepare: () => Promise<ShowOffer>;
   /** Whether the moment has passed (the win screen closed, a page opened). */
   stillWanted: () => boolean;
 }
@@ -41,16 +44,31 @@ const SOURCE: Record<OfferTrigger, StarterOfferSource> = {
   home: "starter_offer_home",
 };
 
+// One attempt at a time: a second trigger while one is loading gives up. It
+// is not a show: an attempt that fails or is no longer wanted records nothing.
+let attemptInFlight = false;
+
+export function resetOfferAttemptForTest(): void {
+  attemptInFlight = false;
+}
+
 /**
  * Open the offer for this trigger if it is owed and the player can buy the
  * pack. Resolves true when it opened. Never throws: the offer is a
  * decoration, and nothing around it may fail because of it.
+ *
+ * Everything slow (the catalogue, the pop-out's code) happens first. Then the
+ * moment is checked once more, and the pop-out is shown and recorded in one
+ * synchronous step, so it can't land after the player has moved on, and a
+ * show is recorded only when the player saw it.
  */
 export async function maybeOfferStarterPack(
   trigger: OfferTrigger,
   opts: { isSingleplayerWin?: boolean },
   deps: OfferDeps = starterOfferDeps(),
 ): Promise<boolean> {
+  if (attemptInFlight) return false;
+  attemptInFlight = true;
   try {
     const due = starterOfferDue(trigger, {
       memory: readOfferMemory(),
@@ -62,6 +80,13 @@ export async function maybeOfferStarterPack(
     const cosmetics = await deps.cosmetics();
     if (cosmetics === null || !deps.stillWanted()) return false;
     const userMe = deps.userMe();
+    // A pending warning or a ban has the screen to itself.
+    if (
+      userMe !== false &&
+      ((userMe.pendingWarnings ?? []).length > 0 || Boolean(userMe.ban))
+    ) {
+      return false;
+    }
     // Outside the store there is no affiliate mode.
     const view = starterPackView(cosmetics, userMe, null);
     const ok = starterOfferEligible({
@@ -71,13 +96,16 @@ export async function maybeOfferStarterPack(
       onGamePortal: deps.onGamePortal(),
     });
     if (!ok || view === null) return false;
-    // Recorded before it opens, so a second trigger racing this one stops.
+    const show = await deps.prepare();
+    if (!deps.stillWanted()) return false;
+    show(view, cosmetics, userMe, SOURCE[trigger]);
     recordOfferShown(trigger, deps.now());
-    await deps.open(view, cosmetics, userMe, SOURCE[trigger]);
     return true;
   } catch (error) {
     console.warn("Starter pack offer left out:", error);
     return false;
+  } finally {
+    attemptInFlight = false;
   }
 }
 
@@ -92,41 +120,42 @@ export function starterOfferDeps(): OfferDeps {
     inIframe: isInIframe,
     onGamePortal: () => gamePortal.isOnGamePortal(),
     stillWanted: () => true,
-    open: openOffer,
+    prepare: () => prepareOffer(),
   };
 }
 
-/** Loads the pop-out on first use, so the homepage doesn't carry it. */
-export async function openOffer(
-  view: StarterPackView,
-  cosmetics: Cosmetics,
-  userMe: UserMeResponse | false,
-  source: StarterOfferSource,
+/**
+ * Loads the pop-out's code (on first use, so the homepage doesn't carry it)
+ * and resolves to a function that shows it at once.
+ */
+export async function prepareOffer(
   onBuy?: (hash: string) => void,
-): Promise<void> {
+): Promise<ShowOffer> {
   const [{ openStarterPackOffer }, { starterPackCardView }] = await Promise.all(
     [
       import("./components/StarterPackOfferModal"),
       import("./components/StarterPackCard"),
     ],
   );
-  const typed = document.querySelector<UsernameInput>("username-input");
-  const username =
-    (userMe === false ? undefined : userMe.player.username) ??
-    typed?.getUsername?.() ??
-    "";
-  const progress = userMe === false ? null : userMe.player.progress;
-  const badge = progress
-    ? {
-        level: progress.level,
-        prestige: progress.prestige,
-        legend: progress.legend,
-      }
-    : null;
-  openStarterPackOffer({
-    view,
-    cardView: starterPackCardView(view, cosmetics, username, badge),
-    source,
-    onBuy,
-  });
+  return (view, cosmetics, userMe, source) => {
+    const typed = document.querySelector<UsernameInput>("username-input");
+    const username =
+      (userMe === false ? undefined : userMe.player.username) ??
+      typed?.getUsername?.() ??
+      "";
+    const progress = userMe === false ? null : userMe.player.progress;
+    const badge = progress
+      ? {
+          level: progress.level,
+          prestige: progress.prestige,
+          legend: progress.legend,
+        }
+      : null;
+    openStarterPackOffer({
+      view,
+      cardView: starterPackCardView(view, cosmetics, username, badge),
+      source,
+      onBuy,
+    });
+  };
 }
