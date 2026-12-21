@@ -224,6 +224,18 @@ export class ControlPanel extends LitElement implements Controller {
           `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
           this.onAttackRatioSettingChanged,
         ),
+        on(document, "wheel", (e) => {
+          if (e.shiftKey) {
+            this._mouse = { x: e.x, y: e.y };
+
+            if (this._tipVisible) {
+              this._tipX = e.x;
+              this._tipY = e.y;
+            }
+
+            e.preventDefault();
+          }
+        }),
         on(document, "pointerdown", this.closeRatioPopupOutside, {
           capture: true,
         }),
@@ -971,10 +983,12 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   private showTroopTooltip() {
-    if (this._mouse === null || !this.isConnected) return;
-    this._tipX = this._mouse.x;
-    this._tipY = this._mouse.y;
+    if (!this.isConnected) return;
+
+    this._tipX = this._mouse?.x ?? window.innerWidth / 2;
+    this._tipY = this._mouse?.y ?? window.innerHeight / 2;
     this._tipVisible = true;
+
     window.clearTimeout(this._tipTimer);
     this._tipTimer = window.setTimeout(() => (this._tipVisible = false), 800);
   }
