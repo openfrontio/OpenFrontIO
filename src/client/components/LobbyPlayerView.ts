@@ -260,7 +260,7 @@ export class LobbyTeamView extends LitElement {
         ? html`<span class="ml-2 text-[11px] text-green-300"
             >(${translateText("host_modal.host_badge")})</span
           >`
-        : this.onKickPlayer
+        : this.onKickPlayer && client.clientID !== this.currentClientID
           ? html`<button
               class="remove-player-btn ml-2"
               @click=${() => this.onKickPlayer?.(client.clientID)}
@@ -426,7 +426,7 @@ export class LobbyTeamView extends LitElement {
           ? html`<span class="host-badge"
               >(${translateText("host_modal.host_badge")})</span
             >`
-          : this.onKickPlayer
+          : this.onKickPlayer && client.clientID !== this.currentClientID
             ? html`<button
                 class="remove-player-btn"
                 @click=${() => this.onKickPlayer?.(client.clientID)}
