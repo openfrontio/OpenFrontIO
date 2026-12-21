@@ -2073,6 +2073,8 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   "arrived",
   "leaving",
   "last_chance",
+  // The calendar season's row (Christmas, Halloween, Valentine's Day).
+  "seasonal",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema
