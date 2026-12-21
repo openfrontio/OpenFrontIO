@@ -210,7 +210,7 @@ export class NameVisibility {
           card: !seesReal
             ? undefined
             : teammateOnly
-              ? withoutPublicId(p.card)
+              ? withoutPublicId(withoutStaffTrackers(p.card))
               : p.card,
         };
       }),
@@ -322,4 +322,19 @@ export function withoutStaff<T extends { staff?: unknown }>(
   const rest = { ...cosmetics };
   delete rest.staff;
   return rest;
+}
+
+// Card trackers only staff have (the Cases count): they say the player is
+// staff as plainly as the tag does, so they go wherever the tag goes.
+const STAFF_TRACKER_STATS: ReadonlySet<string> = new Set(["cases_reviewed"]);
+
+export function withoutStaffTrackers<
+  T extends { trackers: readonly { stat: string }[] },
+>(card: T | undefined): T | undefined {
+  if (card === undefined) return undefined;
+  if (!card.trackers.some((t) => STAFF_TRACKER_STATS.has(t.stat))) return card;
+  return {
+    ...card,
+    trackers: card.trackers.filter((t) => !STAFF_TRACKER_STATS.has(t.stat)),
+  };
 }

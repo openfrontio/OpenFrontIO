@@ -75,6 +75,27 @@ describe("setStaffTagVisibility", () => {
     expect(logOut).toHaveBeenCalled();
   });
 
+  it("sends nothing once the account it was for is gone", async () => {
+    expect(await setStaffTagVisibility(false, () => false)).toEqual({
+      ok: false,
+      code: "cancelled",
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("doesn't sign out an account that replaced the one the 401 was for", async () => {
+    fetchSpy.mockResolvedValue(response(401, {}));
+    let calls = 0;
+    // Still the account when the PUT goes out; another one by the answer.
+    const stillWanted = () => ++calls === 1;
+    expect(await setStaffTagVisibility(false, stillWanted)).toEqual({
+      ok: false,
+      code: "cancelled",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(logOut).not.toHaveBeenCalled();
+  });
+
   it("maps a malformed answer to failed", async () => {
     fetchSpy.mockResolvedValue(response(200, { hidden: true }));
     expect(await setStaffTagVisibility(true)).toEqual({

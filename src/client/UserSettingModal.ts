@@ -18,6 +18,7 @@ import "./components/baseComponents/setting/SettingNumber";
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingSelect";
 import { setStaffTagVisibility } from "./Api";
+import { currentPublicId } from "./Auth";
 import { SettingSelect } from "./components/baseComponents/setting/SettingSelect";
 import "./components/baseComponents/setting/SettingSlider";
 import "./components/baseComponents/setting/SettingToggle";
@@ -56,7 +57,7 @@ import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
-import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
+import { lastUserMeResponse } from "./UserMeBroadcast";
 import {
   type AnonymizeCosmeticsMode,
   AudioCategory,
@@ -159,10 +160,11 @@ export class UserSettingModal extends BaseModal {
   @state() private showEasterEggSettings = false;
   // "Show staff tag": the signed-in player's staff role and their choice,
   // from /users/@me (null role: not staff, so no switch).
-  @state() private staffTag: { role: StaffRole | null; show: boolean } = {
-    role: null,
-    show: true,
-  };
+  @state() private staffTag: {
+    publicId: string | null;
+    role: StaffRole | null;
+    show: boolean;
+  } = { publicId: null, role: null, show: true };
   @state() private staffTagBusy = false;
 
   @state() private userKeybinds: Record<
@@ -499,26 +501,35 @@ export class UserSettingModal extends BaseModal {
   private readStaffTag(userMe: UserMeResponse | false): void {
     const player = userMe === false ? null : userMe.player;
     this.staffTag = {
+      publicId: player?.publicId ?? null,
       role: player?.staffRole ?? null,
       show: player?.showStaffTag !== false,
     };
   }
 
   // Saves the choice; the switch goes back if the save fails. It takes
-  // effect from the next game joined. A /users/@me broadcast that lands
-  // while the request is out (a sign-out, an account switch) wins over this
-  // request's answer.
+  // effect from the next game joined.
   private async toggleShowStaffTag(e: Event) {
     const show = (e.target as HTMLInputElement).checked;
-    const generation = userMeGeneration();
+    // The account the choice is for. A refresh of the same account's profile
+    // while the save is out doesn't change it; a sign-out or another
+    // account's sign-in does, and then neither gets this choice.
+    const account = this.staffTag.publicId;
     const before = this.staffTag.show;
+    const forAccount = () =>
+      account !== null && this.staffTag.publicId === account;
     this.staffTag = { ...this.staffTag, show };
     this.staffTagBusy = true;
-    const result = await setStaffTagVisibility(show);
+    // Rendered before the request: a broadcast that sets the switch back
+    // while it's out then reaches the box too.
+    await this.updateComplete;
+    const result = await setStaffTagVisibility(
+      show,
+      () => forAccount() && currentPublicId() === account,
+    );
     this.staffTagBusy = false;
-    const current = userMeGeneration() === generation;
     if (result.ok) {
-      if (current) {
+      if (forAccount()) {
         this.staffTag = { ...this.staffTag, show: result.showStaffTag };
       }
       // Everything else holding /users/@me (the other settings instance,
@@ -526,10 +537,13 @@ export class UserSettingModal extends BaseModal {
       void broadcastFreshUserMe().catch(() => false);
       return;
     }
-    // Signed out: the sign-out's broadcast has already hidden the switch.
-    if (result.code === "logged_out") return;
-    if (current) this.staffTag = { ...this.staffTag, show: before };
-    void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
+    // Signed out, or another account now: their own broadcast sets the
+    // switch.
+    if (result.code === "logged_out" || !forAccount()) return;
+    this.staffTag = { ...this.staffTag, show: before };
+    if (result.code === "failed") {
+      void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
+    }
   }
 
   // Staff only: hide the staff tag and show the clan tag instead.

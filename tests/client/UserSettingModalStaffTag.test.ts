@@ -84,7 +84,10 @@ describe("settings: Show staff tag", () => {
     const el = await mount();
     toggle(el)!.querySelector("input")!.click();
     await vi.waitFor(() =>
-      expect(setStaffTagVisibility).toHaveBeenCalledWith(false),
+      expect(setStaffTagVisibility).toHaveBeenCalledWith(
+        false,
+        expect.any(Function),
+      ),
     );
     await el.updateComplete;
     expect(toggle(el)?.checked).toBe(false);
@@ -109,6 +112,44 @@ describe("settings: Show staff tag", () => {
     await new Promise((r) => setTimeout(r, 0));
     await el.updateComplete;
     expect(toggle(el)!.querySelector("input")!.disabled).toBe(false);
+  });
+
+  it("keeps a saved choice when a refresh of the same account lands first", async () => {
+    setStaffTagVisibility.mockImplementationOnce(async () => {
+      // An older profile read for the same account, still saying on.
+      broadcast({ staffRole: "mod", showStaffTag: true });
+      return { ok: true, showStaffTag: false };
+    });
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(false);
+  });
+
+  it("leaves another account's switch alone when the account changed mid-save", async () => {
+    setStaffTagVisibility.mockImplementationOnce(async () => {
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", {
+          detail: {
+            player: {
+              publicId: "other",
+              staffRole: "jr_mod",
+              showStaffTag: true,
+            },
+          },
+        }),
+      );
+      return { ok: false, code: "cancelled" } as any;
+    });
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(true);
+    expect(document.querySelector("[role=dialog], dialog")).toBeNull();
   });
 
   it("stays hidden when the save finds the player signed out", async () => {

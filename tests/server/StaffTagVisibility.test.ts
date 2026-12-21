@@ -1,7 +1,10 @@
 import { GameMode, GameType } from "@openfront/engine-api/game/GameTypes";
 import { GameStartInfo } from "@openfront/engine-api/Schemas";
 import { GameServer } from "../../src/server/GameServer";
-import { NameVisibility } from "../../src/server/NameVisibility";
+import {
+  NameVisibility,
+  withoutStaffTrackers,
+} from "../../src/server/NameVisibility";
 import { staffRoleForJoin } from "../../src/server/Privilege";
 import { makeClient, mockLogger } from "../util/GameServerHarness";
 import { testGameConfig } from "../util/Wire";
@@ -129,6 +132,18 @@ describe("staff tag in the in-game start payload", () => {
         username: c.username,
         clanTag: c.clanTag,
         cosmetics: c.cosmetics,
+        ...(c.clientID === "bob"
+          ? {
+              card: {
+                background: "bg",
+                publicId: "bob-pub",
+                trackers: [
+                  { stat: "cases_reviewed", value: 42 },
+                  { stat: "wins", value: 3 },
+                ],
+              },
+            }
+          : {}),
       })),
     } as unknown as GameStartInfo;
     const wire = JSON.parse(JSON.stringify(real)) as GameStartInfo;
@@ -156,6 +171,23 @@ describe("staff tag in the in-game start payload", () => {
   it("keeps it for the player themselves", () => {
     const player = startInfoFor("bob", { anonymizeNames: true }, TEAMS);
     expect(player("bob").cosmetics?.staff).toBe("mod");
+    expect(player("bob").card.trackers).toHaveLength(2);
+  });
+
+  it("drops the staff-only Cases tracker from the card on a teammate-only reveal", () => {
+    const player = startInfoFor("alice", { anonymizeNames: true }, TEAMS);
+    expect(player("bob").card).toEqual({
+      background: "bg",
+      trackers: [{ stat: "wins", value: 3 }],
+    });
+  });
+
+  it("keeps the Cases tracker where the tag shows", () => {
+    const player = startInfoFor("alice", {});
+    expect(player("bob").card.trackers.map((t: any) => t.stat)).toEqual([
+      "cases_reviewed",
+      "wins",
+    ]);
   });
 });
 
@@ -177,5 +209,19 @@ describe("staffRoleForJoin", () => {
     expect(staffRoleForJoin({ staffRole: null })).toBeNull();
     expect(staffRoleForJoin({})).toBeNull();
     expect(staffRoleForJoin(null)).toBeNull();
+  });
+});
+
+describe("withoutStaffTrackers", () => {
+  it("takes out only staff trackers, and hands back an unchanged card as is", () => {
+    const plain = { trackers: [{ stat: "wins", value: 1 }] };
+    expect(withoutStaffTrackers(plain)).toBe(plain);
+    expect(
+      withoutStaffTrackers({
+        background: "bg",
+        trackers: [{ stat: "cases_reviewed", value: 9 }, { stat: "wins" }],
+      }),
+    ).toEqual({ background: "bg", trackers: [{ stat: "wins" }] });
+    expect(withoutStaffTrackers(undefined)).toBeUndefined();
   });
 });

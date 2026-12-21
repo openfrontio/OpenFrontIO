@@ -554,25 +554,36 @@ async function putVisibility(
 export type SetStaffTagResult =
   | { ok: true; showStaffTag: boolean }
   | { ok: false; code: "logged_out" }
+  // The account changed before the request went out (stillWanted false).
+  | { ok: false; code: "cancelled" }
   | { ok: false; code: "failed" };
 
 // PUT /users/@me/staff_tag { show }: "Show staff tag", staff only (403 for
 // anyone else). Idempotent: the body is the desired state. Invalidates the
 // cached /users/@me on success; the game server reads the new value at the
 // next join.
+//
+// `stillWanted` is asked once the bearer token is in hand, just before the
+// PUT, and again on a 401, as saveCardLoadout does: reading the token can
+// wait on a refresh, and a sign-out or another account's sign-in meanwhile
+// must neither get this choice nor be signed out by this request's 401.
 export async function setStaffTagVisibility(
   show: boolean,
+  stillWanted: () => boolean = () => true,
 ): Promise<SetStaffTagResult> {
   try {
+    const authorization = await getAuthHeader();
+    if (!stillWanted()) return { ok: false, code: "cancelled" };
     const response = await fetch(`${getApiBase()}/users/@me/staff_tag`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
-        Authorization: await getAuthHeader(),
+        Authorization: authorization,
       },
       body: JSON.stringify({ show }),
     });
     if (response.status === 401) {
+      if (!stillWanted()) return { ok: false, code: "cancelled" };
       await logOut();
       return { ok: false, code: "logged_out" };
     }

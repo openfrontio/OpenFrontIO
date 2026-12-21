@@ -1,7 +1,10 @@
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 
-import { PlayerType } from "@openfront/engine-api/game/GameTypes";
+import {
+  formatPlayerDisplayName,
+  PlayerType,
+} from "@openfront/engine-api/game/GameTypes";
 import { GameView, PlayerView } from "../../view";
 
 import { EventBus, GameEvent } from "@openfront/shared/EventBus";
@@ -373,8 +376,9 @@ export class ChatModal extends LitElement {
           p.isAlive() &&
           p.type() !== PlayerType.Bot &&
           // displayName() shows a staff tag in place of the clan tag, so
-          // the real clan (null behind anonymous names) is searched too.
-          `${p.displayName()} ${p.clanTag() ?? ""}`
+          // the real clan (null behind anonymous names) is searched too, as
+          // "[CLAN] name".
+          `${p.displayName()}\n${formatPlayerDisplayName(p.name(), p.clanTag())}`
             .toLowerCase()
             .includes(query),
       )

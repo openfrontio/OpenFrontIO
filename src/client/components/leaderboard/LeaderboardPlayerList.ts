@@ -4,6 +4,7 @@ import {
   PlayerLeaderboardEntry,
   RankedLeaderboardEntry,
   SeasonStandingsResponse,
+  type UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { shownStaffRole, type StaffRole } from "@openfront/shared/StaffTag";
@@ -18,6 +19,7 @@ import {
   getUserMe,
 } from "../../Api";
 import { loadModal } from "../../LazyModals";
+import { on, whileConnected } from "../../Lifecycle";
 import { isRealAccount } from "../../ProgressionAccount";
 import { translateText } from "../../Utils";
 import "../ffaRating/FfaTierBadge";
@@ -171,6 +173,49 @@ export class LeaderboardPlayerList extends LitElement {
   private ffaRankGeneration = 0;
 
   @query(".scroll-container") private scrollContainer?: HTMLElement;
+
+  constructor() {
+    super();
+    // Your own rows follow "Show staff tag" when Settings saves it (it
+    // broadcasts the fresh profile); other players' rows wait for the API.
+    whileConnected(this, () =>
+      on(document, "userMeResponse", (event: Event) => {
+        const me = (event as CustomEvent<UserMeResponse | false>).detail;
+        if (me === false) return;
+        this.applyOwnStaffRole(me.player.publicId, shownStaffRole(me.player));
+      }),
+    );
+  }
+
+  // Set the staff tag on every loaded row of `publicId`.
+  private applyOwnStaffRole(publicId: string, role: StaffRole | null): void {
+    const row = <T extends LadderRow | null>(r: T): T =>
+      r !== null && r.playerId === publicId ? { ...r, staffRole: role } : r;
+    const rows = (rs: LadderRow[]) => rs.map((r) => row(r));
+    const ladder = <T extends LadderState>(l: T): T => ({
+      ...l,
+      entries: rows(l.entries),
+      userEntry: row(l.userEntry),
+    });
+    this.ladders = {
+      [RankedType.OneVOne]: ladder(this.ladders[RankedType.OneVOne]),
+      [RankedType.TwoVTwo]: ladder(this.ladders[RankedType.TwoVTwo]),
+      [RankedType.FreeForAll]: ladder(this.ladders[RankedType.FreeForAll]),
+    };
+    this.ffaRankLadders = Object.fromEntries(
+      Object.entries(this.ffaRankLadders).map(([rank, l]) => [
+        rank,
+        l === undefined ? l : ladder(l),
+      ]),
+    ) as typeof this.ffaRankLadders;
+    this.ffaAllRows = rows(this.ffaAllRows);
+    this.ffaHidden = row(this.ffaHidden);
+    this.ffaOwnRow = row(this.ffaOwnRow);
+    this.ffaPositionRow = row(this.ffaPositionRow);
+    if (this.ffaCalibration?.publicId === publicId) {
+      this.ffaCalibration = { ...this.ffaCalibration, staffRole: role };
+    }
+  }
 
   // The FFA board is split by rank once the API serves ratings.
   private get ffaRankActive(): boolean {

@@ -63,6 +63,7 @@ import {
   queueListedLobby,
 } from "./LobbyQueuePayment";
 import { logger } from "./Logger";
+import { withoutStaffTrackers } from "./NameVisibility";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
 import { resolveVerifiedJoin, staffRoleForJoin } from "./Privilege";
 
@@ -1095,9 +1096,13 @@ export async function startWorker() {
           if (cosmeticResult.cosmetics.verified) {
             delete cosmeticResult.cosmetics.verified;
           }
-          // Nothing staff-related beside an anonymous name.
+          // Nothing staff-related beside an anonymous name: neither the tag
+          // nor a staff-only card tracker.
           delete cosmeticResult.cosmetics.staff;
         }
+        const resolvedCard = privilegeRefresher
+          .get()
+          .resolveCard(flares ?? [], cardRefs, publicId);
 
         // Create client and add to game
         const client = new Client(
@@ -1118,9 +1123,7 @@ export async function startWorker() {
           clientMsg.platform,
           clientMsg.device,
           levelBadge,
-          privilegeRefresher
-            .get()
-            .resolveCard(flares ?? [], cardRefs, publicId),
+          anonymized ? withoutStaffTrackers(resolvedCard) : resolvedCard,
           scenarioEditor,
           anonymized,
           hideClanTagInTeams,
