@@ -978,7 +978,7 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   private showTroopTooltip() {
-    if (this._mouse == null) return;
+    if (this._mouse == null || !this.isConnected) return;
     this._tipX = this._mouse.x;
     this._tipY = this._mouse.y;
     this._tipVisible = true;
