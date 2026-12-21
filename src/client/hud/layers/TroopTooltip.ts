@@ -35,7 +35,7 @@ export class TroopTooltip extends LitElement {
   }
 
   protected updated() {
-    if (!this.visible) {
+    if (!this.visible || !this.isConnected) {
       this.removePortal();
       return;
     }
