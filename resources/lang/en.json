@@ -3626,6 +3626,12 @@
   "spawn_timer": {
     "team_percent_tooltip": "{team}: {percent}"
   },
+  "staff_tag": {
+    "admin": "CM",
+    "jr_mod": "JR MOD",
+    "lead_mod": "LEAD MOD",
+    "mod": "MOD"
+  },
   "starter_offer": {
     "buy": "Get it for {price}",
     "close": "Close",

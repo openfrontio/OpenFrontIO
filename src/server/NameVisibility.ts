@@ -199,7 +199,13 @@ export class NameVisibility {
           username: seesReal ? p.username : this.anonName(viewer, p.clientID),
           clanTag: revealPlayerClanTag ? real.players[i].clanTag : null,
           friends: undefined,
-          cosmetics: seesReal ? p.cosmetics : undefined,
+          // The staff tag stands where the clan tag would, so a teammate-only
+          // reveal drops it like the clan tag; disableClanTags doesn't.
+          cosmetics: !seesReal
+            ? undefined
+            : teammateOnly
+              ? withoutStaff(p.cosmetics)
+              : p.cosmetics,
           // The card names the player as surely as their name does.
           card: !seesReal
             ? undefined
@@ -254,6 +260,10 @@ export class NameVisibility {
         clanTag: hideClientClanTag ? null : (c.clanTag ?? null),
         clientID: c.clientID,
         verified: c.cosmetics?.verified,
+        // Hidden with the clan tag on a teammate-only reveal (anonymity), but
+        // not by disableClanTags: the staff tag isn't a team marker. A player
+        // who anonymizes themselves has none (dropped at join).
+        staff: teammateOnly ? undefined : c.cosmetics?.staff,
         spectator: c.spectator || undefined,
         teamIndex,
         // Only beside a real name — the anonymized branch above omits it, as a
@@ -301,5 +311,15 @@ export function withoutPublicId<T extends { publicId?: string }>(
   if (card === undefined) return undefined;
   const rest = { ...card };
   delete rest.publicId;
+  return rest;
+}
+
+// Cosmetics without the staff tag, for a teammate-only reveal.
+export function withoutStaff<T extends { staff?: unknown }>(
+  cosmetics: T | undefined,
+): T | undefined {
+  if (cosmetics?.staff === undefined) return cosmetics;
+  const rest = { ...cosmetics };
+  delete rest.staff;
   return rest;
 }

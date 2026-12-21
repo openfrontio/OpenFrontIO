@@ -17,6 +17,7 @@ import {
   LEVEL_BADGE_MAX_PRESTIGE,
 } from "./LevelBadgeWire";
 import { UserMeCardSchema } from "./PlayerCardSchemas";
+import { StaffRoleSchema } from "./StaffTag";
 
 const RequiredClanTagSchema = ClanTagSchema.unwrap();
 
@@ -829,6 +830,14 @@ export const UserMeResponseSchema = z.object({
     // null both mean a rename is allowed.
     nextUsernameChangeAt: z.iso.datetime().nullable().optional(),
     flares: z.string().array().optional(),
+    // The player's staff role, the shown one ("mod" is a panel reviewer), or
+    // null when not staff. Always the real role, even when the player hides
+    // the tag (showStaffTag false), so the client can offer the switch.
+    // Absent on an API that predates it; an unknown role reads as absent,
+    // since the game server parses this response at join.
+    staffRole: StaffRoleSchema.nullish().catch(undefined),
+    // The game server sets cosmetics.staff only while this isn't false.
+    showStaffTag: z.boolean().nullish().catch(undefined),
     // The scenario editor entitlement (docs/ScenarioEditor.md, "Entitlement"),
     // computed live by the API with the same rule it gates create and publish
     // on. Absent on an API that predates it; a malformed value reads as
