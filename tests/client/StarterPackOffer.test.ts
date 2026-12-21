@@ -120,7 +120,12 @@ describe("starterOfferDue", () => {
 
   test("win is due on a single-player win until it has shown", () => {
     const win = (memory: OfferMemory, isSingleplayerWin: boolean) =>
-      starterOfferDue("win", { memory, now: NOW, gamesPlayed: 9, isSingleplayerWin });
+      starterOfferDue("win", {
+        memory,
+        now: NOW,
+        gamesPlayed: 9,
+        isSingleplayerWin,
+      });
     expect(win(NEVER, true)).toBe(true);
     expect(win(NEVER, false)).toBe(false);
     expect(win({ ...NEVER, winShown: true }, true)).toBe(false);
@@ -145,10 +150,16 @@ describe("starterOfferDue", () => {
 describe("starterOfferEligible", () => {
   const view = (state: StarterPackView["state"]) =>
     ({ state }) as unknown as StarterPackView;
-  const clear = { promotionsHidden: false, inIframe: false, onGamePortal: false };
+  const clear = {
+    promotionsHidden: false,
+    inIframe: false,
+    onGamePortal: false,
+  };
 
   test("a buyable pack with nothing in the way", () => {
-    expect(starterOfferEligible({ view: view("buyable"), ...clear })).toBe(true);
+    expect(starterOfferEligible({ view: view("buyable"), ...clear })).toBe(
+      true,
+    );
   });
 
   test.each(["blocked", "owned"] as const)("not when the pack is %s", (s) => {

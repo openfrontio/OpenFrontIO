@@ -79,14 +79,26 @@ describe("starter-pack-offer", () => {
   });
 
   test.each([
-    ["the close button", (el: HTMLElement) =>
-      el.querySelector<HTMLButtonElement>("[data-offer-close]")!.click()],
-    ["Not now", (el: HTMLElement) =>
-      el.querySelector<HTMLButtonElement>("[data-offer-dismiss]")!.click()],
-    ["the backdrop", (el: HTMLElement) =>
-      el.querySelector<HTMLElement>("[data-offer-backdrop]")!.click()],
-    ["Escape", () =>
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+    [
+      "the close button",
+      (el: HTMLElement) =>
+        el.querySelector<HTMLButtonElement>("[data-offer-close]")!.click(),
+    ],
+    [
+      "Not now",
+      (el: HTMLElement) =>
+        el.querySelector<HTMLButtonElement>("[data-offer-dismiss]")!.click(),
+    ],
+    [
+      "the backdrop",
+      (el: HTMLElement) =>
+        el.querySelector<HTMLElement>("[data-offer-backdrop]")!.click(),
+    ],
+    [
+      "Escape",
+      () =>
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
+    ],
   ])("%s closes it and buys nothing", async (_name, close) => {
     const { el, onBuy } = await open("starter_offer_home");
     close(el);

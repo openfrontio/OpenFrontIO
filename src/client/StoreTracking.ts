@@ -45,6 +45,8 @@ const OPEN_SOURCES: ReadonlySet<string> = new Set<StoreOpenSource>([
   "matchmaking",
   "clan",
   "affiliate_link",
+  "starter_offer_win",
+  "starter_offer_home",
   "link",
   "other",
 ]);

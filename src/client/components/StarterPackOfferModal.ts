@@ -1,5 +1,6 @@
 import { html, LitElement } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { type Cleanup, on } from "../Lifecycle";
 import type { StarterPackView } from "../StarterPack";
 import { translateText } from "../Utils";
 import type { PlayerCardView } from "./card/PlayerCardModel";
@@ -28,17 +29,18 @@ export class StarterPackOffer extends LitElement {
     return this;
   }
 
-  private onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") this.close();
-  };
+  private stopListening: Cleanup | null = null;
 
   connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener("keydown", this.onKeyDown);
+    this.stopListening = on(document, "keydown", (e) => {
+      if (e.key === "Escape") this.close();
+    });
   }
 
   disconnectedCallback(): void {
-    document.removeEventListener("keydown", this.onKeyDown);
+    this.stopListening?.();
+    this.stopListening = null;
     super.disconnectedCallback();
   }
 

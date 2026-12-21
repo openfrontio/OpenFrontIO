@@ -124,6 +124,12 @@ import {
   type RateableScenario,
 } from "../../scenario/RateableScenario";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
+import { WIN_OFFER_DELAY_MS } from "../../StarterPackOffer";
+import {
+  maybeOfferStarterPack,
+  openOffer,
+  starterOfferDeps,
+} from "../../StarterPackOfferTrigger";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
@@ -1375,6 +1381,7 @@ export class WinModal extends LitElement implements Controller {
     this.isVisible = true;
     this.beginOfferPageView();
     this.requestUpdate();
+    this.scheduleStarterOffer();
     try {
       await this.loadPatternContent();
     } catch (error) {
@@ -1398,8 +1405,38 @@ export class WinModal extends LitElement implements Controller {
     };
   }
 
+  // The starter pack offer after a first single-player win (OPE-1091). It
+  // waits a moment so the result is seen first, and is dropped if the screen
+  // closes before then. Buying leaves the finished game for the store.
+  private starterOfferTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private scheduleStarterOffer(): void {
+    if (this.starterOfferTimer !== null) return;
+    const singleplayer =
+      this.game.config().gameConfig().gameType === GameType.Singleplayer;
+    if (!singleplayer || !this.wonGame) return;
+    this.starterOfferTimer = setTimeout(() => {
+      void maybeOfferStarterPack(
+        "win",
+        { isSingleplayerWin: true },
+        {
+          ...starterOfferDeps(),
+          stillWanted: () => this.isVisible,
+          open: (view, cosmetics, userMe, source) =>
+            openOffer(view, cosmetics, userMe, source, (hash) => {
+              window.location.href = `/#${hash}`;
+            }),
+        },
+      );
+    }, WIN_OFFER_DELAY_MS);
+  }
+
   hide() {
     this.isVisible = false;
+    if (this.starterOfferTimer !== null) {
+      clearTimeout(this.starterOfferTimer);
+      this.starterOfferTimer = null;
+    }
     this.storeTracker?.flush();
     this.requestUpdate();
   }
