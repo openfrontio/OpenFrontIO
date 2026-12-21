@@ -92,6 +92,7 @@ The game server only serves `index.html` and the WebSocket. All other assets (JS
 | `docs/Auth.md`                         | JWT/auth flow                              |
 | `docs/API.md`                          | Public API endpoints                       |
 | `vite.config.ts`                       | Build config, CDN handling                 |
+| `src/client/render/CLAUDE.md`          | Renderer guide; read before changing it    |
 
 ## UI Text / i18n
 
