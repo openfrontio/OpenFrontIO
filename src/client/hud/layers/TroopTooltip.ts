@@ -2,6 +2,7 @@ import { renderTroops } from "@openfront/engine-lib/Format";
 import { html, LitElement, render as litRender } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { translateText } from "../../Utils";
+import { matchHudZoom } from "../../HudScale";
 import "../../components/OfIcon";
 
 const TOOLTIP =
@@ -69,23 +70,24 @@ export class TroopTooltip extends LitElement {
       this.portal,
     );
 
+    const zoom = matchHudZoom(this.portal, this);
     const box = this.portal.firstElementChild as HTMLElement;
+
+    const width = box.offsetWidth * zoom;
+    const height = box.offsetHeight * zoom;
 
     const left = Math.max(
       EDGE_PX,
-      Math.min(this.x + GAP_PX, window.innerWidth - EDGE_PX - box.offsetWidth),
+      Math.min(this.x + GAP_PX, window.innerWidth - EDGE_PX - width),
     );
 
     const top = Math.max(
       EDGE_PX,
-      Math.min(
-        this.y + GAP_PX,
-        window.innerHeight - EDGE_PX - box.offsetHeight,
-      ),
+      Math.min(this.y + GAP_PX, window.innerHeight - EDGE_PX - height),
     );
 
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
+    box.style.left = `${left / zoom}px`;
+    box.style.top = `${top / zoom}px`;
   }
 
   private removePortal() {
