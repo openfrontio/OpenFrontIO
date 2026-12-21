@@ -119,8 +119,12 @@ export class FlagPicker extends LitElement {
   }
 
   private onKeyDown(e: KeyboardEvent) {
-    // Keys that confirm or move within IME input belong to the IME.
-    if (e.isComposing) return;
+    // Keys that confirm or move within IME input belong to the IME. Its
+    // Escape still stops here, so the editor doesn't clear its selection.
+    if (e.isComposing) {
+      if (e.key === "Escape") e.stopPropagation();
+      return;
+    }
     const matches = this.results();
     const move = (to: number) => {
       e.preventDefault();

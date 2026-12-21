@@ -125,14 +125,30 @@ describe("<flag-picker>", () => {
 
   it("leaves keys to the IME while it is composing", async () => {
     const { picker, onPick, open } = await mount("fr");
+    const onWindowKey = vi.fn();
+    window.addEventListener("keydown", onWindowKey);
     const input = await open();
     input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", isComposing: true }),
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", isComposing: true }),
-    );
+    // The IME's Escape keeps its default, but the editor doesn't see it.
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(escape);
     await picker.updateComplete;
+    window.removeEventListener("keydown", onWindowKey);
+    expect(escape.defaultPrevented).toBe(false);
+    expect(onWindowKey).toHaveBeenCalledTimes(1);
+    expect(onWindowKey.mock.calls[0][0].key).toBe("Enter");
     expect(onPick).not.toHaveBeenCalled();
     expect(picker.querySelector('[role="listbox"]')).not.toBeNull();
   });
