@@ -1,16 +1,16 @@
 import { renderTroops } from "@openfront/engine-lib/Format";
 import { html, LitElement, render as litRender } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { translateText } from "../../Utils";
 import { matchHudZoom } from "../../HudScale";
+import { translateText } from "../../Utils";
 import "../../components/OfIcon";
 
 const TOOLTIP =
   "fixed z-9400 flex items-center gap-2 p-2 hud-modal rounded-md pointer-events-none text-xs text-white animate-hud-rise motion-reduce:animate-none";
 
 const TITLE = "text-[11px] leading-3.5 font-medium text-white/50";
-const COUNT = "text-[11px] leading-3.5 tabular-nums text-white/70 lg:text-xs";
-const PERCENTAGE = "font-bold tabular-nums leading-3.5 lg:text-[13px]";
+const PERCENTAGE = "text-xs leading-3.5 lg:text-[13px] lg:hud-caps";
+const COUNT = "text-[11px] leading-3.5 text-white/70 lg:text-xs lg:hud-caps";
 
 const GAP_PX = 12;
 const EDGE_PX = 8;
@@ -56,13 +56,8 @@ export class TroopTooltip extends LitElement {
             <span
               class="flex items-center gap-1 whitespace-nowrap font-bold tabular-nums text-white"
             >
-              <span class="text-xs leading-3.5 lg:text-[13px] lg:hud-caps"
-                >${this.percentage}%</span
-              >
-              <span
-                class="text-[11px] leading-3.5 text-white/70 lg:text-xs lg:hud-caps"
-                >${renderTroops(this.troops)}</span
-              >
+              <span class=${PERCENTAGE}>${this.percentage}%</span>
+              <span class=${COUNT}>${renderTroops(this.troops)}</span>
             </span>
           </div>
         </div>
