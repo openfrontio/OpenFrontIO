@@ -21,9 +21,10 @@ export interface FeaturedSections {
    */
   new: Group[];
   /**
-   * The calendar season's row (Christmas, say), shown after New: its new
-   * items first, newest first, then the rest in the API's order. It keeps
-   * an item that is both new and seasonal: New skips every seasonal item.
+   * The calendar season's row (Christmas, say), shown after New: first
+   * what New would show (a swap's Back and Classic arrivals included), in
+   * New's order, then the rest in the API's order. It keeps an item that
+   * is both new and seasonal: New skips every seasonal item.
    */
   seasonal: Group[];
   /** The swap's announced leavers (the store's Today tab only). */
@@ -166,22 +167,35 @@ export function featuredSections(
     for (const group of shown) for (const item of group) taken.add(item.key);
     return shown;
   };
-  // The season's row leads with its new items, newest first, then the rest
-  // in the API's order. New skips every seasonal item, shown in the row or
-  // not: the season's row keeps them (and leads with the new ones, so a
-  // new seasonal item still shows).
-  // Split once: the clock is read per group, so two filters could both
-  // keep a group whose newUntil passes between them.
-  const newSeasonal = new Set(seasonal.filter((group) => groupIsNew(group)));
+  // What New would show: the merged New view while a swap runs (new items
+  // plus the week's Back and Classic arrivals), else the new items. Read
+  // once, so the row and New agree and no group is split twice.
+  const newList = today?.new ?? newOrSaleGroups(items, "new");
+  // The season's row leads with what New would show, in New's order, then
+  // the rest in the API's order. New skips every seasonal item, shown in
+  // the row or not: the season's row keeps them, and leads with them, so a
+  // seasonal item New would have shown still shows.
+  const newRank = new Map<string, number>();
+  newList.forEach((group, index) => {
+    for (const item of group)
+      if (!newRank.has(item.key)) newRank.set(item.key, index);
+  });
+  const ranked = seasonal.map((group) => ({
+    group,
+    rank: Math.min(...group.map((item) => newRank.get(item.key) ?? Infinity)),
+  }));
   const season = row([
-    ...newestFirst([...newSeasonal]),
-    ...seasonal.filter((group) => !newSeasonal.has(group)),
+    ...ranked
+      .filter(({ rank }) => rank !== Infinity)
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ group }) => group),
+    ...ranked.filter(({ rank }) => rank === Infinity).map(({ group }) => group),
   ]);
   const seasonalKeys = new Set(
     seasonal.flatMap((group) => group.map((item) => item.key)),
   );
   const fresh = row(
-    (today?.new ?? newOrSaleGroups(items, "new")).filter(
+    newList.filter(
       (group) => !group.some((item) => seasonalKeys.has(item.key)),
     ),
   );

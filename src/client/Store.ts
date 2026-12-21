@@ -25,11 +25,9 @@ import { customElement, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import { CATALOG_END_JITTER_MS, CatalogEndRefetch } from "./CatalogEndRefetch";
 import { BaseModal } from "./components/BaseModal";
-import { isCardItemType } from "./components/card/CardItems";
-import {
-  type CardStoreGrid,
-  cardStoreItems,
-} from "./components/card/CardStoreGrid";
+import { cardStoreItems, isCardItemType } from "./components/card/CardItems";
+import "./components/card/CardStoreGrid";
+import type { CardStoreGrid } from "./components/card/CardStoreGrid";
 import "./components/ColourSetOfferBadge";
 import "./components/CosmeticCard";
 import type { CosmeticCard } from "./components/CosmeticCard";
@@ -3319,7 +3317,7 @@ export class StoreModal extends BaseModal {
       this.cosmetics = fresh ?? this.cosmetics;
       this.playPrices = playPrices;
       // A catalog that lands while the store is up is seen as it shows.
-      if (fresh !== null && this.isOpen()) {
+      if (fresh !== null && this.isOpen() && this.affiliateCode === null) {
         markStoreNewSeen(fresh);
       }
       // A cold open whose own fetch failed decides its Season and Last
@@ -3776,8 +3774,11 @@ export class StoreModal extends BaseModal {
     this.land(() => this.decideLeavingTab(wantsLeaving));
     this.selectVisible(this.groupsForTab(this.activeTab));
     // What is new or seasonal now has been seen: the nav's NEW goes. Not if
-    // the store was closed while its catalog settled.
-    if (this.isOpen()) markStoreNewSeen(this.cosmetics);
+    // the store was closed while its catalog settled, nor on an affiliate
+    // page, which shows only that creator's items.
+    if (this.isOpen() && this.affiliateCode === null) {
+      markStoreNewSeen(this.cosmetics);
+    }
     await this.refresh();
   }
 

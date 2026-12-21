@@ -1,3 +1,4 @@
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../src/client/components/DesktopNavBar";
@@ -205,6 +206,36 @@ describe("Store NEW rule", () => {
     expect(
       Object.keys(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).sort(),
     ).toEqual([`pattern:a@${days(2)}`, `pattern:b@${days(2)}`]);
+  });
+
+  it("counts new card items the Card tab sells, and marks them", () => {
+    const withCard = {
+      ...catalog(),
+      cardBackgrounds: {
+        snow: {
+          name: "snow",
+          priceHard: 100,
+          rarity: "common",
+          newUntil: days(2),
+        },
+        earned: {
+          name: "earned",
+          rarity: "common",
+          newUntil: days(2),
+        },
+      },
+    } as unknown as Cosmetics;
+    expect(storeNewKeys(withCard, false, BASE)).toEqual([
+      "cardBackground:snow",
+    ]);
+    expect(storeNewBadgeShown(withCard, false)).toBe(true);
+    // Held: not for sale to this player.
+    const holder = {
+      player: { flares: ["cardBackground:snow"] },
+    } as unknown as UserMeResponse;
+    expect(storeNewBadgeShown(withCard, holder)).toBe(false);
+    markStoreNewSeen(withCard);
+    expect(storeNewBadgeShown(withCard, false)).toBe(false);
   });
 
   it("hides for the rest of the page when storage won't keep it", () => {

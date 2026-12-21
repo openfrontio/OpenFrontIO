@@ -240,6 +240,33 @@ describe("seasonal row picks", () => {
     ]);
   });
 
+  it("leads with a swap's Back or Classic arrival past the row's length", () => {
+    // Not new by newUntil: back this week, so New this week would show it.
+    const back = skin("back");
+    const classic = skin("classic", { classic: true });
+    const items = [skin("a"), skin("b"), back, classic];
+    const sections = featuredSections(
+      items,
+      2,
+      { new: [[classic], [back]], leaving: [], lastChance: [] },
+      seasonalGroups(
+        items,
+        christmas([
+          "pattern:a",
+          "pattern:b",
+          "pattern:back",
+          "pattern:classic",
+        ]),
+      ),
+    );
+    // Both would be cut off by key order; they lead, in New's order.
+    expect(keysOf(sections.seasonal)).toEqual([
+      "pattern:classic",
+      "pattern:back",
+    ]);
+    expect(sections.new).toEqual([]);
+  });
+
   it("shows each item once: a leaver in the season's row isn't repeated", () => {
     const leaver = skin("leaver");
     const items = [leaver, skin("other")];
@@ -266,14 +293,17 @@ describe("store Featured seasonal row", () => {
   let resolvedCatalog: ResolvedCosmetic[];
   const stores: StoreModal[] = [];
 
-  async function openStore(cosmetics: Cosmetics): Promise<StoreModal> {
+  async function openStore(
+    cosmetics: Cosmetics,
+    args?: Record<string, unknown>,
+  ): Promise<StoreModal> {
     vi.mocked(fetchCosmetics).mockResolvedValue(cosmetics);
     const store = document.createElement("store-modal") as StoreModal;
     store.inline = true;
     document.body.appendChild(store);
     stores.push(store);
     await store.updateComplete;
-    store.open();
+    store.open(args);
     const state = store as unknown as {
       catalogRequest: number;
       settledCatalogRequest: number;
@@ -367,5 +397,16 @@ describe("store Featured seasonal row", () => {
     expect(
       Object.keys(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)),
     ).toEqual([`pattern:fresh@${freshUntil}`]);
+  });
+
+  it("doesn't mark anything seen from an affiliate page", async () => {
+    resolvedCatalog = [
+      skin("fresh", { newUntil: days(3) }),
+      skin("mine", { affiliateCode: "creator" }),
+    ];
+    await openStore({ patterns: {}, flags: {} } as unknown as Cosmetics, {
+      affiliateCode: "creator",
+    });
+    expect(localStorage.getItem(STORE_NEW_SEEN_KEY)).toBeNull();
   });
 });

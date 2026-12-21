@@ -1,6 +1,7 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { ReactiveControllerHost } from "lit";
+import { type CardItem, cardStoreItems } from "./components/card/CardItems";
 import {
   fetchCosmetics,
   newUntilMs,
@@ -46,28 +47,45 @@ interface Appearance {
   until: number;
 }
 
+/** The card items the Card tab sells that are on sale now, by store key. */
+function cardItemsOnSale(
+  cosmetics: Cosmetics,
+  now: number,
+): { key: string; item: CardItem }[] {
+  return cardStoreItems(cosmetics)
+    .filter(({ item }) => availableAt(item, now))
+    .map(({ type, item }) => ({ key: `${type}:${item.name}`, item }));
+}
+
 /**
- * The appearances among `items`: each new item's run as new, and each of
- * the running season's keys among them. Only the item types the store's New
- * list shows count as new (a currency pack or a subscription never shows as
- * new there).
+ * The appearances among `items` and the card items the Card tab sells
+ * (less `ownedCards`): each new item's run as new, and each of the running
+ * season's keys among them. Only the item types the store lists as new
+ * count (New's skins, flags, crowns, effects and bundles, and the Card
+ * tab's items); a currency pack or a subscription never shows as new.
  */
 function appearances(
   cosmetics: Cosmetics,
   items: readonly ResolvedCosmetic[],
+  ownedCards: ReadonlySet<string>,
   now: number,
 ): Appearance[] {
   const out: Appearance[] = [];
   const listed = new Set<string>();
+  const add = (key: string, cosmetic: unknown) => {
+    listed.add(key);
+    const until = newUntilMs(cosmetic);
+    if (until === null || until <= now) return;
+    const newUntil = (cosmetic as { newUntil: string }).newUntil;
+    out.push({ mark: `${key}@${newUntil}`, until });
+  };
   for (const group of storeGroups(items)) {
     for (const resolved of group) {
-      const key = storeItemKey(resolved.key);
-      listed.add(key);
-      const until = newUntilMs(resolved.cosmetic);
-      if (until === null || until <= now) continue;
-      const newUntil = (resolved.cosmetic as { newUntil: string }).newUntil;
-      out.push({ mark: `${key}@${newUntil}`, until });
+      add(storeItemKey(resolved.key), resolved.cosmetic);
     }
+  }
+  for (const { key, item } of cardItemsOnSale(cosmetics, now)) {
+    if (!ownedCards.has(key)) add(key, item);
   }
   const seasonal = seasonalOf(cosmetics, now);
   if (seasonal !== null) {
@@ -82,8 +100,8 @@ function appearances(
 
 /**
  * The rule, in one place: what earns the NEW. Every item the player can buy
- * that the store's New list shows (`newUntil` still ahead), and every key of
- * the running seasonal block the player can buy.
+ * that the store lists as new (`newUntil` still ahead), card items
+ * included, and every key of the running seasonal block the player can buy.
  */
 function shownAppearances(
   cosmetics: Cosmetics,
@@ -93,16 +111,25 @@ function shownAppearances(
   const items = storePurchasables(cosmetics, userMe, null, null).filter(
     (resolved) => availableAt(resolved.cosmetic, now),
   );
+  // A card item the player holds (its flare) isn't for sale to them.
+  const ownedCards = new Set(
+    userMe === false ? [] : (userMe.player.flares ?? []),
+  );
   // When an item leaves the store, what counts changes too.
-  const windowEnds = items
-    .map((resolved) =>
+  const windowEnds = [
+    ...items.map((resolved) => resolved.cosmetic),
+    ...cardItemsOnSale(cosmetics, now).map(({ item }) => item),
+  ]
+    .map((cosmetic) =>
       Date.parse(
-        (resolved.cosmetic as { availableUntil?: string } | null)
-          ?.availableUntil ?? "",
+        (cosmetic as { availableUntil?: string } | null)?.availableUntil ?? "",
       ),
     )
     .filter((at) => Number.isFinite(at) && at > now);
-  return { appearances: appearances(cosmetics, items, now), windowEnds };
+  return {
+    appearances: appearances(cosmetics, items, ownedCards, now),
+    windowEnds,
+  };
 }
 
 /** The store keys that earn NEW now, seen or not. Sorted. */
@@ -257,6 +284,7 @@ export function markStoreNewSeen(
   const marks = appearances(
     cosmetics,
     resolveCosmetics(cosmetics, false, null),
+    new Set(),
     now,
   );
   const stored = seenUnsaved !== null ? new Map(seenUnsaved) : loadSeen();
