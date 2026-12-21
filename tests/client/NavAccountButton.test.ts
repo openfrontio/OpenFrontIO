@@ -55,6 +55,7 @@ function userMe(user: UserMeResponse["user"]): UserMeResponse {
     steamLicenceSince: null,
     noticesSeen: [],
     pendingMessages: [],
+    pendingWarnings: [],
     player: {} as UserMeResponse["player"],
   };
 }

@@ -15,7 +15,9 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/Difficulties";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
+import { openSignIn } from "./LoginTracking";
 import type { JoinLobbyEvent } from "./Main";
 import {
   ensureServerList,
@@ -26,9 +28,15 @@ import { describeSocketClose } from "./SocketClose";
 import type { UsernameInput } from "./UsernameInput";
 import { translateText } from "./Utils";
 
-// The ranked queues. Same strings as RankedType, the API's `mode` param and
-// the `/?requeue=` value.
-export type MatchmakingMode = "1v1" | "2v2" | "clanwars";
+// The matchmaking queues: the ranked ones (same strings as RankedType) and the
+// casual, unrated 1v1/2v2, open only at peak hours. Same strings as the API's
+// `mode` param and the `/?requeue=` value.
+export type MatchmakingMode =
+  | "1v1"
+  | "2v2"
+  | "clanwars"
+  | "casual1v1"
+  | "casual2v2";
 
 type MatchmakingJoin = {
   type: "join";
@@ -85,7 +93,11 @@ export class MatchmakingModal extends BaseModal {
         ? "matchmaking_modal.title_2v2"
         : this.mode === "clanwars"
           ? "matchmaking_modal.title_clanwars"
-          : "matchmaking_modal.title",
+          : this.mode === "casual1v1"
+            ? "matchmaking_modal.title_casual_1v1"
+            : this.mode === "casual2v2"
+              ? "matchmaking_modal.title_casual_2v2"
+              : "matchmaking_modal.title",
     );
     return modalHeader({
       titleContent: html`<span class="${DEFAULT_TITLE_CLASS}">${title}</span>
@@ -104,7 +116,9 @@ export class MatchmakingModal extends BaseModal {
             ? translateText("matchmaking_modal.clanwars_clan", {
                 clan: this.selectedClanTag ?? "",
               })
-            : translateText("matchmaking_modal.elo", { elo: this.elo })
+            : this.mode === "casual1v1" || this.mode === "casual2v2"
+              ? translateText("matchmaking_modal.casual_unrated")
+              : translateText("matchmaking_modal.elo", { elo: this.elo })
         }
       </p>
     `;
@@ -234,7 +248,7 @@ export class MatchmakingModal extends BaseModal {
     // The matchmaking modal isn't registered with the modal router, so it
     // won't be closed by the store opening from the hash change.
     this.close();
-    window.location.hash = "modal=store&tab=subscriptions";
+    window.location.hash = "modal=store&tab=subscriptions&from=matchmaking";
   };
 
   // The lobby writes to every queued socket every ~3s (queue-size), so
@@ -268,7 +282,12 @@ export class MatchmakingModal extends BaseModal {
   }
 
   private selectedClanFrom(userMe: UserMeResponse): string | null {
-    if (this.mode !== "2v2" && this.mode !== "clanwars") {
+    // A 2v2 tag (ranked or casual) keeps clanmates together.
+    if (
+      this.mode !== "2v2" &&
+      this.mode !== "casual2v2" &&
+      this.mode !== "clanwars"
+    ) {
       return null;
     }
     const selectedTag = document
@@ -486,6 +505,23 @@ export class MatchmakingModal extends BaseModal {
         this.close();
         return;
       }
+      if (event.code === CloseCode.QueueClosed) {
+        // A casual queue outside its hours; the ranked menu says when it
+        // opens. Do not retry.
+        this.connected = false;
+        this.close();
+        this.showMatchmakingError(CloseReason.QueueClosed);
+        return;
+      }
+      if (event.code === CloseCode.WarningPending) {
+        // Warned since this page loaded: read the account again, so the
+        // warning opens here to be acknowledged. Do not retry.
+        this.connected = false;
+        this.close();
+        this.showMatchmakingError(CloseReason.WarningPending);
+        void broadcastFreshUserMe();
+        return;
+      }
       if (event.code === CloseCode.ModeRetired) {
         // The queue this client asked for no longer exists. Do not retry.
         this.connected = false;
@@ -553,7 +589,7 @@ export class MatchmakingModal extends BaseModal {
         }),
       );
       this.close();
-      window.showPage?.("page-account");
+      openSignIn("matchmaking");
       return;
     }
 

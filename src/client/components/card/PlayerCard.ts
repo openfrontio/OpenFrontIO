@@ -1,18 +1,17 @@
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing, TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { translateText } from "../../Translate";
 import { levelBadgeAccent } from "../LevelBadge";
 import "./CardBackground";
-import { formatTracker, type PlayerCardView } from "./PlayerCardModel";
+import { formatTrackerValue, type PlayerCardView } from "./PlayerCardModel";
 import {
   clanTemplate,
   levelLineTemplate,
   nameTemplate,
 } from "./ProfileIdentity";
 
-// The player card: a thin banner strip with the player's level badge, flag,
-// clan tag and name, prestige · level line, equipped title and up to three
+// The player card: a thin banner strip with the player's level badge, clan
+// tag and name, prestige · level line, equipped title and up to three
 // tracked stats, over their card background. (Taunts are held back: a saved
 // one is kept on the loadout but never shown.) Shown on the end screens (the
 // player who eliminated you, the winner), as the Account page's header, and
@@ -23,7 +22,7 @@ import {
 //   size "thumb"    160 × 64 store / customiser preview: the background and
 //                   the title, if any
 //   size "panel"    the in-game player panel: one strip, 28 px badge, then
-//                   flag, clan tag and name over a small prestige · level
+//                   clan tag and name over a small prestige · level
 //                   line, then short trackers (value over label). The level
 //                   line is never cut: when the row is tight the tracker
 //                   labels truncate, then the name. Always still (never
@@ -122,7 +121,7 @@ export class PlayerCard extends LitElement {
           (t) =>
             html`<span data-card-tracker=${t.stat}
               ><span class="font-black text-white tabular-nums"
-                >${formatTracker(t.value, true)}</span
+                >${formatTrackerValue(t.stat, t.value, true)}</span
               >
               ${translateText(`player_card.tracker_${t.stat}`)}</span
             >`,
@@ -142,7 +141,7 @@ export class PlayerCard extends LitElement {
               class="font-black tabular-nums leading-none text-white ${
                 this.size === "account" ? "text-2xl" : "text-xl"
               }"
-              >${formatTracker(t.value, false)}</span
+              >${formatTrackerValue(t.stat, t.value, false)}</span
             >
             <span
               class="mt-1 text-[10px] font-bold uppercase tracking-wider text-white/55"
@@ -182,16 +181,6 @@ export class PlayerCard extends LitElement {
         }
         <div class="min-w-fit flex-1">
           <div class="flex w-0 min-w-full items-center gap-1.5">
-            ${
-              view.flag === undefined
-                ? nothing
-                : html`<img
-                    data-card-flag
-                    class="h-4 w-auto shrink-0 rounded-[2px]"
-                    src=${assetUrl(view.flag)}
-                    alt=""
-                  />`
-            }
             ${clanTemplate(view.clanTag, true)}
             ${nameTemplate(view.username, "min-w-0 text-base")}
           </div>
@@ -223,7 +212,7 @@ export class PlayerCard extends LitElement {
                     >
                       <span
                         class="text-sm font-black leading-none text-white tabular-nums"
-                        >${formatTracker(t.value, true)}</span
+                        >${formatTrackerValue(t.stat, t.value, true)}</span
                       >
                       <span
                         class="mt-0.5 max-w-full truncate text-[11px] leading-tight text-white/60"
@@ -283,16 +272,6 @@ export class PlayerCard extends LitElement {
         ${this.renderBadge(view)}
         <div class="min-w-0 flex-1">
           <div class="flex min-w-0 items-center gap-2">
-            ${
-              view.flag === undefined
-                ? nothing
-                : html`<img
-                    data-card-flag
-                    class="h-4 w-auto shrink-0 rounded-[2px]"
-                    src=${assetUrl(view.flag)}
-                    alt=""
-                  />`
-            }
             ${clanTemplate(view.clanTag, true)}
             ${nameTemplate(
               view.username,

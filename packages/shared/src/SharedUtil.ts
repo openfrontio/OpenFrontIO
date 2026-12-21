@@ -9,7 +9,9 @@ import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   GameConfig,
   GameID,
+  Intent,
   Player,
+  ScenarioStart,
   Tribe,
   Turn,
   Winner,
@@ -78,19 +80,24 @@ function simulatedPlayers<P extends Player>(
 // exact inputs: `players` must be the game's humans in start order (the
 // start info's players), with the clan tags and friends the clients
 // simulated with, plus the nation count the game creates. Those are all
-// fixed when the game starts, so the result is the in-game team. Leaves
-// `team` unset for a player the game kicks, and for everyone when the inputs
-// can't be known (unknown map) or the team config is invalid (the game
-// itself fails to start then).
+// fixed when the game starts, so the result is the in-game team. A custom
+// map isn't in Maps.gen: `customMapNations` is its nation count as the host's
+// lobby reported it (unchecked, as for the lobby's teams and clan overflow).
+// Leaves `team` unset for a player the game kicks, and for everyone when the
+// inputs can't be known (no nation count for the map) or the team config is
+// invalid (the game itself fails to start then).
 function withRecordedTeams(
   config: GameConfig,
   players: PlayerRecord[],
+  customMapNations?: number,
 ): PlayerRecord[] {
   if (config.gameMode !== GameMode.Team) {
     return players;
   }
-  const map = maps.find((m) => m.type === config.gameMap);
-  if (map === undefined) {
+  const manifestNations =
+    maps.find((m) => m.type === config.gameMap)?.defaultNationCount ??
+    customMapNations;
+  if (manifestNations === undefined) {
     return players;
   }
   const humans = simulatedPlayers(config, players).map(
@@ -111,7 +118,7 @@ function withRecordedTeams(
     teams = humanTeams(
       humans,
       config.playerTeams ?? 0,
-      nationCountForGame(config, map.defaultNationCount, humans.length),
+      nationCountForGame(config, manifestNations, humans.length),
     );
   } catch {
     return players;
@@ -147,6 +154,12 @@ export function createPartialGameRecord(
   publicGameType?: PublicGameType,
   // Game servers only (see GameEndInfoSchema.statsAgreed).
   statsAgreed?: boolean,
+  // A game started from a scenario bundle: which version, and the nation
+  // each player took. Its config's map is Custom.
+  scenario?: ScenarioStart,
+  // A game on a custom map: its nation count as the host's lobby reported
+  // it, for the teams (withRecordedTeams).
+  customMapNations?: number,
 ): PartialGameRecord {
   const duration = Math.floor((end - start) / 1000);
   const num_turns = allTurns.length;
@@ -168,7 +181,7 @@ export function createPartialGameRecord(
       visibleAt,
       lobbyFillTime,
       config,
-      players: withRecordedTeams(config, players),
+      players: withRecordedTeams(config, players, customMapNations),
       start,
       end,
       duration,
@@ -178,6 +191,7 @@ export function createPartialGameRecord(
       reports,
       publicGameType,
       statsAgreed,
+      scenario,
     },
     version: "v0.0.2",
     turns,
@@ -311,4 +325,10 @@ export function sanitizeLobbyLabel(raw: string): string {
   return Array.from(kept.join("").replace(/\s+/g, " ").trim())
     .slice(0, LOBBY_LABEL_MAX)
     .join("");
+}
+
+// A pause drops gameplay intents, but a Crowd Control effect has been paid
+// for by then, so it waits for the resume instead.
+export function keptWhilePaused(intent: Intent): boolean {
+  return intent.type === "crowd_control";
 }

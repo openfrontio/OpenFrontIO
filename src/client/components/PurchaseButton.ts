@@ -7,10 +7,12 @@ import type {
   PurchaseResult,
 } from "../Cosmetics";
 import { showInGameAlert } from "../InGameModal";
+import { on, whileConnected } from "../Lifecycle";
 import { type PricedItem, saleEndsAt, shownPrice } from "../ShownPrice";
 import { translateText } from "../Utils";
 import "./CapIcon";
 import "./ConfirmDialog";
+import { formatCurrencyAmount } from "./CurrencyDisplay";
 import "./InlineCheckout";
 import type { InlineCheckoutConfig } from "./InlineCheckout";
 import "./InsufficientCurrencyDialog";
@@ -240,7 +242,7 @@ export function renderPrice(
     style="width:${iconSize}px"
   ></span>`;
   if (!isOnSale(price, listPrice)) {
-    return html`${icon}<span>${price.toLocaleString()}</span>${balance}`;
+    return html`${icon}<span>${formatCurrencyAmount(price) ?? price}</span>${balance}`;
   }
   // <s> isn't announced by screen readers, so the prices say "now"/"was".
   return html`${icon}<span
@@ -248,13 +250,13 @@ export function renderPrice(
     >
       <span class="font-black text-white"
         ><span class="sr-only">${translateText("store.sale_now")} </span
-        >${price.toLocaleString()}</span
+        >${formatCurrencyAmount(price) ?? price}</span
       >
       <s
         data-sale-tag
         class="text-xs font-semibold text-white/55 decoration-aquarius decoration-2"
         ><span class="sr-only">${translateText("store.sale_was")} </span
-        >${listPrice!.toLocaleString()}</s
+        >${formatCurrencyAmount(listPrice!) ?? listPrice!}</s
       > </span
     >${balance}`;
 }
@@ -364,6 +366,9 @@ export class PurchaseButton extends LitElement {
 
   /** Set when a purchase fails for lack of funds; drives the dialog. */
   @state() private insufficient: InsufficientCurrency | null = null;
+  // The busy key of the item the shortfall is for: "Buy for caps" acts on
+  // the live props, which a grid rendered by position may have moved on.
+  private insufficientKey = "";
   /** Currency purchase awaiting confirmation, if any. The item's prices
    * are taken when it opens: a grid rendered by position can hand this
    * element another item meanwhile. The amount is worked out from them when
@@ -405,12 +410,14 @@ export class PurchaseButton extends LitElement {
     return Boolean((this.product ?? this.dollarPrice) && this.onPurchaseDollar);
   }
 
+  // By the price shown, not the raw prop: once a sale ends the price is its
+  // list price, even where the catalogue in hand has no sale price.
   get offersHard(): boolean {
-    return this.priceHard !== null && this.onPurchaseHard !== undefined;
+    return this.shown("hard") !== null && this.onPurchaseHard !== undefined;
   }
 
   get offersSoft(): boolean {
-    return this.priceSoft !== null && this.onPurchaseSoft !== undefined;
+    return this.shown("soft") !== null && this.onPurchaseSoft !== undefined;
   }
 
   /** The props as a catalogue item, for shownPrice. */
@@ -429,14 +436,15 @@ export class PurchaseButton extends LitElement {
     return shownPrice(this.pricedItem, currency);
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener(BUSY_CHANGED_EVENT, this.onBusyChanged);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, BUSY_CHANGED_EVENT, this.onBusyChanged),
+    );
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    window.removeEventListener(BUSY_CHANGED_EVENT, this.onBusyChanged);
     this.clearSaleEndTimer();
   }
 
@@ -508,6 +516,7 @@ export class PurchaseButton extends LitElement {
           };
         } else if (check.info) {
           this.insufficient = check.info;
+          this.insufficientKey = busyKey;
         }
       })
       .catch((error: unknown) => {
@@ -560,7 +569,10 @@ export class PurchaseButton extends LitElement {
     void Promise.resolve()
       .then(() => handler())
       .then((result) => {
-        if (result) this.insufficient = result;
+        if (result) {
+          this.insufficient = result;
+          this.insufficientKey = key;
+        }
       })
       .catch((error: unknown) => {
         console.error("Purchase callback failed", error);
@@ -574,6 +586,7 @@ export class PurchaseButton extends LitElement {
 
   showInsufficient(result: InsufficientCurrency) {
     this.insufficient = result;
+    this.insufficientKey = this.busyKey;
   }
 
   private renderDollarButton() {
@@ -777,6 +790,7 @@ export class PurchaseButton extends LitElement {
         @close=${() => (this.insufficient = null)}
         @buy-caps=${() => {
           this.insufficient = null;
+          if (this.insufficientKey !== this.busyKey) return;
           this.requestCurrencyPurchase("soft");
         }}
       ></insufficient-currency-dialog>
@@ -796,6 +810,8 @@ export function alignPurchaseRows(root: ParentNode): void {
   for (const button of root.querySelectorAll<PurchaseButton>(
     "purchase-button",
   )) {
+    // The preview's button sits alone over the grid, in no row.
+    if (button.closest("cosmetic-preview-modal")) continue;
     const card =
       button.closest<HTMLElement>("cosmetic-card, custom-currency-card") ??
       button;

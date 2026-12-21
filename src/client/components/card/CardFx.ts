@@ -6,6 +6,8 @@ import {
   type LayerAnimation,
   LayerAnimationSchema,
 } from "@openfront/shared/CardBackgroundAnimation";
+import { type Cleanup, on } from "../../Lifecycle";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 
 // Effect layers for animated card backgrounds: the effect maths (pure, so
 // every client draws the same thing) and the controller that mounts and
@@ -272,36 +274,6 @@ function median(values: number[]): number {
     : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
-function prefersReducedMotion(): boolean {
-  return typeof matchMedia === "function" && matchMedia(REDUCED_MOTION).matches;
-}
-
-const motionSubscribers = new Set<() => void>();
-let motionQuery: MediaQueryList | null = null;
-const onMotionChange = (): void => {
-  for (const cb of [...motionSubscribers]) cb();
-};
-
-// Calls `cb` whenever the reduced-motion setting changes. Returns the
-// unsubscribe.
-export function onReducedMotionChange(cb: () => void): () => void {
-  if (typeof matchMedia !== "function") return () => {};
-  motionSubscribers.add(cb);
-  if (motionQuery === null) {
-    motionQuery = matchMedia(REDUCED_MOTION);
-    motionQuery.addEventListener("change", onMotionChange);
-  }
-  return () => {
-    motionSubscribers.delete(cb);
-    if (motionSubscribers.size === 0 && motionQuery !== null) {
-      motionQuery.removeEventListener("change", onMotionChange);
-      motionQuery = null;
-    }
-  };
-}
-
 // The effect layers a card should play, or null for a still image: not an
 // animated surface, reduced motion, a mask (no shader yet), an animation
 // this client can't read, or slow frames stopped this surface.
@@ -341,6 +313,7 @@ export class CardFx {
   private destroyed = false;
   private onScreen = true;
   private observer: IntersectionObserver | null = null;
+  private stopListening: Cleanup | null = null;
   private raf: number | null = null;
   private last: number | null = null;
   private t = 0;
@@ -387,7 +360,7 @@ export class CardFx {
       // The container: the <card-background> host itself has no box.
       this.observer.observe(this.container);
     }
-    document.addEventListener("visibilitychange", this.update);
+    this.stopListening = on(document, "visibilitychange", this.update);
   }
 
   destroy(): void {
@@ -397,7 +370,8 @@ export class CardFx {
     this.update();
     this.observer?.disconnect();
     this.observer = null;
-    document.removeEventListener("visibilitychange", this.update);
+    this.stopListening?.();
+    this.stopListening = null;
     this.container.replaceChildren();
     this.container.style.visibility = "";
     this.mounted = [];

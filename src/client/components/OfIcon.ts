@@ -17,6 +17,7 @@ export const OF_ICONS = {
   focus: { file: "FocusIconWhite.svg" },
   "chevron-right": { file: "ChevronRightIconWhite.svg" },
   plus: { file: "PlusIconWhite.svg" },
+  minus: { file: "MinusIconWhite.svg" },
   hourglass: { file: "HourglassIconWhite.svg" },
   settings: { file: "SettingIconWhite.svg" },
   graphics: { file: "MonitorIconWhite.svg" },

@@ -5,6 +5,7 @@ const logOutMock = vi.fn(async () => true);
 vi.mock("../../src/client/Auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Auth")>()),
   getAuthHeader: vi.fn(async () => "Bearer test"),
+  currentSessionSub: vi.fn(() => null),
   logOut: () => logOutMock(),
 }));
 
@@ -12,7 +13,19 @@ import {
   createPaymentsCheckout,
   finalizeSteamOrder,
 } from "../../src/client/Api";
+import { currentSessionSub, getAuthHeader } from "../../src/client/Auth";
 import { ClientEnv } from "../../src/client/ClientEnv";
+
+const SUB_A = "0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b";
+const SUB_B = "0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2c";
+
+/** An unsigned token whose subject is `uuid`, encoded as the API does. */
+function tokenFor(uuid: string): string {
+  const encode = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const sub = Buffer.from(uuid.replace(/-/g, ""), "hex").toString("base64url");
+  return `${encode({ alg: "none" })}.${encode({ sub })}.x`;
+}
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -430,6 +443,43 @@ describe("createPaymentsCheckout errors", () => {
       code: "already_subscribed",
       existingTier: "supporter",
     });
+  });
+
+  it("maps 409 starter_pack_used", async () => {
+    respond(409, { reason: "starter_pack_used" });
+    expect(await checkout()).toEqual({
+      ok: false,
+      code: "starter_pack_used",
+      sentAs: null,
+    });
+  });
+
+  it("names the account whose token was sent, not the session's", async () => {
+    // Another sign-in lands between the token being read and it being sent.
+    vi.mocked(currentSessionSub).mockReturnValue(SUB_B);
+    vi.mocked(getAuthHeader).mockResolvedValueOnce(`Bearer ${tokenFor(SUB_A)}`);
+    respond(409, { reason: "starter_pack_used" });
+    expect(await checkout()).toMatchObject({ sentAs: SUB_A });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.headers).toMatchObject({
+      Authorization: `Bearer ${tokenFor(SUB_A)}`,
+    });
+  });
+
+  it("maps 409 starter_pack_item_owned", async () => {
+    respond(409, {
+      reason: "starter_pack_item_owned",
+      ownedFlareNames: ["flare:a"],
+    });
+    expect(await checkout()).toEqual({
+      ok: false,
+      code: "starter_pack_item_owned",
+    });
+  });
+
+  it("keeps a 409 with an unknown reason as a plain failure", async () => {
+    respond(409, { reason: "something_new" });
+    expect(await checkout()).toEqual({ ok: false, code: "failed" });
   });
 
   it("maps 409 subscription_past_due", async () => {

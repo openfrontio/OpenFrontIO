@@ -1,7 +1,9 @@
 import { html, LitElement, nothing, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { gamePortal } from "../GamePortal";
+import { type Cleanup, on } from "../Lifecycle";
 import { Platform } from "../Platform";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { copyToClipboard, showToast, translateText } from "../Utils";
 
 // Ways to pass a profile on: copy the link, post it to X, or copy a ready
@@ -78,7 +80,7 @@ function shareRingEnabled(): boolean {
     return false;
   return (
     window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
-    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    !prefersReducedMotion()
   );
 }
 
@@ -191,6 +193,7 @@ export class ProfileShare extends LitElement {
   // a live region.
   @state() private announcement = "";
   @state() private menuOpen = false;
+  private stopOutside: Cleanup | null = null;
   // The animation each ring last played, to leave it alone while it plays.
   private rings = new WeakMap<Element, Animation>();
 
@@ -350,9 +353,11 @@ export class ProfileShare extends LitElement {
     else this.openMenu();
   }
 
-  private listenOutside(on: boolean): void {
-    if (on) document.addEventListener("pointerdown", this.onOutside, true);
-    else document.removeEventListener("pointerdown", this.onOutside, true);
+  private listenOutside(listen: boolean): void {
+    this.stopOutside?.();
+    this.stopOutside = listen
+      ? on(document, "pointerdown", this.onOutside, true)
+      : null;
   }
 
   // A press anywhere else closes the menu.

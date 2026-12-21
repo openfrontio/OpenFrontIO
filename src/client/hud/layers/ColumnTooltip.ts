@@ -1,5 +1,6 @@
 import { html, LitElement, nothing, render as litRender } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { matchHudZoom } from "../../HudScale";
 import type { ColumnId } from "../../StatsConstants";
 import { translateText } from "../../Utils";
 import type { ColumnDef } from "./lib/StatsColumns";
@@ -21,7 +22,7 @@ export const COLUMN_MEANING: Partial<Record<ColumnId, string>> = {
 // Look. Opaque at any HUD opacity, since it is read. Above the replay viewer
 // (z 9000), which hosts the table too, and under the column menu.
 const TOOLTIP =
-  "fixed z-9400 hud-modal rounded-lg max-w-62 px-2.5 py-1.5 pointer-events-none text-white animate-hud-rise motion-reduce:animate-none";
+  "fixed z-9400 hud-modal rounded-lg max-w-62 px-2.5 py-1.5 pointer-events-none text-white";
 const NAME = "text-[13px] font-bold";
 const MEANING = "text-xs text-white/70";
 const HINT = "mt-1 border-t border-white/12 pt-1 text-[11px] text-white/55";
@@ -91,23 +92,27 @@ export class ColumnTooltip extends LitElement {
     );
 
     // Centred under the header, inside the window; above it when there is
-    // no room below. offsetWidth, not the rectangle: the entrance moves it.
+    // no room below. Worked out on screen, then put in the zoomed pixels of
+    // the table's HUD.
+    const zoom = matchHudZoom(this.portal, anchor);
     const box = this.portal.firstElementChild as HTMLElement;
     const rect = anchor.getBoundingClientRect();
+    const width = box.offsetWidth * zoom;
+    const height = box.offsetHeight * zoom;
     const left = Math.max(
       EDGE_PX,
       Math.min(
-        rect.left + (rect.width - box.offsetWidth) / 2,
-        window.innerWidth - EDGE_PX - box.offsetWidth,
+        rect.left + (rect.width - width) / 2,
+        window.innerWidth - EDGE_PX - width,
       ),
     );
     const below = rect.bottom + GAP_PX;
     const top =
-      below + box.offsetHeight + EDGE_PX <= window.innerHeight
+      below + height + EDGE_PX <= window.innerHeight
         ? below
-        : rect.top - GAP_PX - box.offsetHeight;
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
+        : rect.top - GAP_PX - height;
+    box.style.left = `${left / zoom}px`;
+    box.style.top = `${top / zoom}px`;
   }
 
   private removePortal() {

@@ -1,7 +1,11 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
+import { on, whileConnected } from "../Lifecycle";
+import { featureSeen } from "../NewFeatures";
+import { StoreNewBadgeController } from "../StoreNewBadge";
 import { NavNotificationsController } from "./NavNotificationsController";
+import { FeatureSeenController, newBadge } from "./NewBadge";
 
 const MOBILE_ITEM =
   "nav-menu-item block w-full text-left font-bold uppercase tracking-[0.05em] " +
@@ -15,14 +19,22 @@ const MOBILE_ITEM =
 @customElement("mobile-nav-bar")
 export class MobileNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
+  protected featureSeenController = new FeatureSeenController(this);
+  // NEW over the Store link while it has something unseen; it replaces
+  // the Store dot meanwhile.
+  private storeNewBadge = new StoreNewBadgeController(this);
 
   createRenderRoot() {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "showPage", this._onShowPage));
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
 
     const current = window.currentPageId;
     if (current) {
@@ -30,11 +42,6 @@ export class MobileNavBar extends LitElement {
         this._updateActiveState(current);
       });
     }
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener("showPage", this._onShowPage);
   }
 
   private _onShowPage = (e: Event) => {
@@ -109,18 +116,27 @@ export class MobileNavBar extends LitElement {
         >
           <button class="${MOBILE_ITEM}" data-i18n="main.store"></button>
           ${
-            this._notifications.showStoreDot()
+            this.storeNewBadge.shown()
+              ? newBadge("ml-2")
+              : this._notifications.showStoreDot()
+                ? this._renderDot("bg-red-500")
+                : ""
+          }
+        </div>
+        <div class="flex items-center w-full">
+          <button
+            class="${MOBILE_ITEM} ${
+              currentPage === "page-inventory" ? "active" : ""
+            }"
+            data-page="page-inventory"
+            data-i18n="main.inventory"
+          ></button>
+          ${
+            this._notifications.showInventoryDot()
               ? this._renderDot("bg-red-500")
               : ""
           }
         </div>
-        <button
-          class="${MOBILE_ITEM} ${
-            currentPage === "page-inventory" ? "active" : ""
-          }"
-          data-page="page-inventory"
-          data-i18n="main.inventory"
-        ></button>
         <button
           class="${MOBILE_ITEM}"
           data-page="page-leaderboard"
@@ -131,6 +147,14 @@ export class MobileNavBar extends LitElement {
           data-page="page-clan"
           data-i18n="main.clans"
         ></button>
+        <div class="no-game-portal flex items-center w-full">
+          <button
+            class="${MOBILE_ITEM}"
+            data-page="page-scenarios"
+            data-i18n="main.scenarios"
+          ></button>
+          ${featureSeen("scenarios") ? "" : newBadge("ml-2")}
+        </div>
         <div
           class="flex flex-col w-full mt-auto [.in-game_&]:hidden items-end justify-end pt-4 border-t border-white/10"
         ></div>

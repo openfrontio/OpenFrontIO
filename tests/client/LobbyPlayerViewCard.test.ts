@@ -158,7 +158,7 @@ describe("lobby name tag: card background", () => {
     );
   });
 
-  it("the current player's carded tag keeps a blue tint over the art", async () => {
+  it("the current player's carded tag gets a blue border, not a tint over the art", async () => {
     const view = await mount(
       [
         client("me", { cardBackground: "bg_pacific" }),
@@ -167,10 +167,12 @@ describe("lobby name tag: card background", () => {
       { currentClientID: "me" },
     );
     const mine = tagOf(view, "me");
+    const style = mine.getAttribute("style") ?? "";
     expect(mine.classList.contains("current-player")).toBe(true);
-    expect(mine.getAttribute("style")).toContain("rgba(14,165,233,");
+    expect(style).toContain("border-color: rgb(56,189,248)");
+    expect(style).not.toContain("rgba(14,165,233,");
     expect(tagOf(view, "other").getAttribute("style")).not.toContain(
-      "rgba(14,165,233,",
+      "border-color",
     );
   });
 
@@ -339,7 +341,7 @@ describe("team-mode lobby rows: card background", () => {
     }
   });
 
-  it("the current player's rows keep a blue tint over the art", async () => {
+  it("the current player's rows get a blue border, not a tint over the art", async () => {
     const view = await mount(
       [
         client("me", { cardBackground: "bg_pacific" }),
@@ -348,11 +350,12 @@ describe("team-mode lobby rows: card background", () => {
       { ...team, currentClientID: "me" },
     );
     for (const row of rowsOf(view, "me")) {
-      expect(row.className).toContain("bg-malibu-blue/20");
-      expect(row.getAttribute("style")).toContain("rgba(14,165,233,");
+      const style = row.getAttribute("style") ?? "";
+      expect(style).toContain("border-color: rgb(56,189,248)");
+      expect(style).not.toContain("rgba(14,165,233,");
     }
     for (const row of rowsOf(view, "other")) {
-      expect(row.getAttribute("style")).not.toContain("rgba(14,165,233,");
+      expect(row.getAttribute("style")).not.toContain("border-color");
     }
   });
 
@@ -380,5 +383,87 @@ describe("team-mode lobby rows: card background", () => {
       view.querySelectorAll<HTMLElement>("div.rounded-sm"),
     ).filter((r) => r.hasAttribute("style"));
     expect(styled).toHaveLength(0);
+  });
+});
+
+describe("spectator chip controls", () => {
+  beforeEach(() => {
+    catalogue.cached = COSMETICS;
+    catalogue.fetched = COSMETICS;
+    catalogue.fetches = 0;
+    resetCardBackdropLoadsForTests();
+    vi.spyOn(UserSettings.prototype, "anonymousNames").mockReturnValue(false);
+  });
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("renders reveal toggle (👁) and invokes onToggleNameReveal for a spectator", async () => {
+    const onToggleNameReveal = vi.fn();
+    const view = await mount(
+      [client("host"), client("caster", { spectator: true })],
+      {
+        lobbyCreatorClientID: "host",
+        currentClientID: "host",
+        anonymizeNames: true,
+        onToggleNameReveal,
+      },
+    );
+    const tag = tagOf(view, "caster");
+    const revealBtn = Array.from(tag.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("👁"),
+    );
+    expect(revealBtn).toBeDefined();
+    revealBtn!.click();
+    expect(onToggleNameReveal).toHaveBeenCalledWith("caster");
+  });
+
+  it("renders kick button (✕) and invokes onKickPlayer for a non-host spectator", async () => {
+    const onKickPlayer = vi.fn();
+    const view = await mount(
+      [client("host"), client("caster", { spectator: true })],
+      {
+        lobbyCreatorClientID: "host",
+        currentClientID: "host",
+        onKickPlayer,
+      },
+    );
+    const tag = tagOf(view, "caster");
+    const kickBtn = tag.querySelector<HTMLButtonElement>(".remove-player-btn");
+    expect(kickBtn).not.toBeNull();
+    kickBtn!.click();
+    expect(onKickPlayer).toHaveBeenCalledWith("caster");
+  });
+
+  it("renders friend badge on a friend spectator", async () => {
+    const view = await mount(
+      [client("host"), client("buddy", { spectator: true })],
+      {
+        lobbyCreatorClientID: "host",
+        currentClientID: "host",
+        myFriends: ["buddy"],
+      },
+    );
+    const tag = tagOf(view, "buddy");
+    expect(tag.querySelector(".lobby-friend-badge")).not.toBeNull();
+  });
+
+  it("renders (Host) badge without kick button when the creator is spectating", async () => {
+    const onKickPlayer = vi.fn();
+    const view = await mount(
+      [client("host", { spectator: true }), client("player")],
+      {
+        lobbyCreatorClientID: "host",
+        currentClientID: "host",
+        onKickPlayer,
+      },
+    );
+    const hostTag = tagOf(view, "host");
+    const hostBadge = hostTag.querySelector(".host-badge");
+    expect(hostBadge).not.toBeNull();
+    expect(hostBadge!.textContent).toMatch(/^\(.+\)$/);
+    expect(hostTag.querySelector(".remove-player-btn")).toBeNull();
   });
 });

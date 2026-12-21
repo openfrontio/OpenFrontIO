@@ -24,6 +24,7 @@ import { HUD_LABEL } from "../HudModal";
 
 import type { LoadoutItem } from "../../components/card/LoadoutItems";
 import type { LookRow } from "../../components/card/SavedLooks";
+import { noteLoginTrigger, trackLoginPrompt } from "../../LoginTracking";
 
 export {
   type LoadoutItem,
@@ -187,21 +188,25 @@ export class LoadoutRow extends LitElement {
   ): Promise<PurchaseResult> {
     const key = `${entry.type}:${entry.item.name}`;
     this.tracker?.click(key, PLACEMENT);
-    // Before the fresh profile's broadcast (purchaseCosmeticInPlace), so the
-    // end screen never renders it owned but not bought here.
-    let told = false;
-    const tellOwned = () => {
-      if (told) return;
-      told = true;
-      this.dispatchEvent(
-        new CustomEvent("look-owned", { detail: { key }, bubbles: true }),
-      );
-    };
     // No tap check (never the case here): the account signed in now.
     const confirmed = this.confirmedAs.get(key);
     const signedInAs =
       confirmed === undefined ? currentPublicId() : confirmed.publicId;
     this.confirmedAs.delete(key);
+    // Before the fresh profile's broadcast (purchaseCosmeticInPlace), so the
+    // end screen never renders it owned but not bought here. With the account
+    // charged: the session can change while the buy is out.
+    let told = false;
+    const tellOwned = () => {
+      if (told) return;
+      told = true;
+      this.dispatchEvent(
+        new CustomEvent("look-owned", {
+          detail: { key, account: signedInAs },
+          bubbles: true,
+        }),
+      );
+    };
     const outcome = await purchaseCosmeticInPlace(
       this.resolved(entry),
       method,
@@ -241,10 +246,20 @@ export class LoadoutRow extends LitElement {
 
   // The tap check: a profile that can't be read is never a dead tap.
   private async check(entry: LoadoutItem, method: "hard" | "soft") {
-    const result = await checkInPlacePurchase(this.resolved(entry), method);
-    // The confirm opens now: remember who it was opened as.
+    const result = await checkInPlacePurchase(
+      this.resolved(entry),
+      method,
+      PLACEMENT,
+    );
+    // The confirm opens now: remember who it was opened as, the account the
+    // balance was read from (the session can change during the read); the
+    // session's when that's unknown.
     const key = `${entry.type}:${entry.item.name}`;
-    if (result.ok) this.confirmedAs.set(key, { publicId: currentPublicId() });
+    if (result.ok) {
+      this.confirmedAs.set(key, {
+        publicId: result.publicId ?? currentPublicId(),
+      });
+    }
     if (!result.ok && result.reason === "signed_out") void this.signIn();
     if (!result.ok && result.reason === "unreachable") {
       void showInGameAlert(translateText("win_modal.server_unreachable"));
@@ -261,7 +276,9 @@ export class LoadoutRow extends LitElement {
         confirmText: translateText("win_modal.sign_in_to_buy"),
       },
     );
-    if (go) window.location.href = "/#modal=account";
+    if (!go) return;
+    noteLoginTrigger("end_game");
+    window.location.href = "/#modal=account";
   }
 
   private renderBuy(entry: LoadoutItem, key: string): TemplateResult {
@@ -359,7 +376,11 @@ export class LoadoutRow extends LitElement {
         type="button"
         data-look-fold
         class="flex min-h-11 w-full items-center justify-between text-sm font-bold text-white sm:hidden"
-        @click=${() => (this.open = !this.open)}
+        @click=${() => {
+          this.open = !this.open;
+          // Its items' "Sign in to buy" buttons are now on screen.
+          if (this.open && !this.signedIn) trackLoginPrompt("end_game");
+        }}
       >
         <span>${translateText("win_modal.get_the_look")}</span>
         <span class="text-white/60"

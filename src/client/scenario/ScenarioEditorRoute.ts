@@ -1,17 +1,64 @@
 /**
- * The scenario editor's URL hash: `#scenario-editor` for its start screen,
- * `#scenario-editor=<draftID>` for a draft, the API's id for it. Kept out of
+ * The scenario editor's URL hash: `#scenario-editor=<draftID>` for a draft,
+ * the API's id for it. `#scenario-editor`, its start screen before that was
+ * a modal (`#modal=scenario-editor`), still opens the modal. Kept out of
  * ScenarioEditor so Main and the menu can use it without loading the editor.
  */
 
 import { GAME_ID_REGEX } from "@openfront/engine-api/Schemas";
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import { isSteamShell } from "../DesktopShell";
 
 /**
- * The account flare that lets a player create and publish scenarios
- * (docs/ScenarioEditor.md, "Entitlement"). The API checks it; the client
- * only shows the editor's menu entry for it.
+ * The admin-granted account flare that, like owning the Deluxe DLC on Steam,
+ * confers the scenario editor entitlement (docs/ScenarioEditor.md,
+ * "Entitlement"). Only read here, for an API that predates
+ * `player.scenarioEditor`.
  */
-export const SCENARIO_EDITOR_FLARE = "scenario_editor";
+const SCENARIO_EDITOR_FLARE = "scenario_editor";
+
+/**
+ * Whether the API reports the scenario editor entitlement. It checks again
+ * on create and publish; the client uses this for the menu entry and the
+ * Solo modal's scenario picker.
+ */
+export function canUseScenarioEditor(userMe: UserMeResponse | false): boolean {
+  if (userMe === false) return false;
+  const { scenarioEditor, flares } = userMe.player;
+  return scenarioEditor ?? (flares ?? []).includes(SCENARIO_EDITOR_FLARE);
+}
+
+/**
+ * Offers the editor outside the Steam app, for testing on the web:
+ * `?scenario-editor=1` turns it on and `?scenario-editor=0` off, remembered
+ * in localStorage under the same key.
+ */
+export const FORCE_SCENARIO_EDITOR_KEY = "scenario-editor";
+
+/**
+ * Whether this client offers the editor at all: only the Steam app does,
+ * unless forced (FORCE_SCENARIO_EDITOR_KEY). On the web it stays hidden even
+ * for an entitled account.
+ */
+export function scenarioEditorAvailable(): boolean {
+  if (isSteamShell()) return true;
+  const param = new URLSearchParams(window.location.search).get(
+    FORCE_SCENARIO_EDITOR_KEY,
+  );
+  try {
+    if (param === "1") localStorage.setItem(FORCE_SCENARIO_EDITOR_KEY, "1");
+    else if (param === "0") localStorage.removeItem(FORCE_SCENARIO_EDITOR_KEY);
+    return localStorage.getItem(FORCE_SCENARIO_EDITOR_KEY) === "1";
+  } catch {
+    // Storage blocked (a sandboxed portal frame): the param alone decides.
+    return param === "1";
+  }
+}
+
+/** Whether to offer the editor: in the Steam app, to an entitled account. */
+export function canOpenScenarioEditor(userMe: UserMeResponse | false): boolean {
+  return scenarioEditorAvailable() && canUseScenarioEditor(userMe);
+}
 
 const HASH = "#scenario-editor";
 

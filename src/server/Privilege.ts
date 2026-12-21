@@ -5,10 +5,12 @@ import {
   Cosmetics,
   findEffectForSlot,
   cardTrackerNamedByStat,
+  effectiveCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
 import { decodePatternData } from "@openfront/shared/PatternDecoder";
 import {
+  isFreeTrackerStat,
   MAX_CARD_TRACKERS,
   PlayerCard,
   PlayerCardRefs,
@@ -59,8 +61,9 @@ export interface PrivilegeChecker {
   isAllowed(flares: string[], refs: PlayerCosmeticRefs): CosmeticResult;
   /**
    * The player's card as other players get it, or undefined when they don't
-   * own the card. Each equipped item must be owned and still in the catalogue;
-   * one that isn't is dropped on its own, never the whole card.
+   * own the card or have none equipped (no background: see
+   * effectiveCardBackground). Each other item must be owned and still in the
+   * catalogue; one that isn't is dropped on its own, never the whole card.
    */
   resolveCard(
     flares: string[],
@@ -167,16 +170,16 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
     publicId: string | undefined,
   ): PlayerCard | undefined {
     if (!ownsPlayerCard(flares)) return undefined;
-    const card: PlayerCard = { trackers: [] };
     const owned = (flare: string) => flares.includes(flare);
-    const background = refs?.background;
-    if (
-      background !== undefined &&
-      this.cosmetics.cardBackgrounds?.[background] !== undefined &&
-      owned(`cardBackground:${background}`)
-    ) {
-      card.background = background;
-    }
+    const inBackgrounds = (name: string) =>
+      this.cosmetics.cardBackgrounds?.[name] !== undefined;
+    const background = effectiveCardBackground(
+      refs?.background,
+      flares,
+      inBackgrounds,
+    );
+    if (background === undefined) return undefined;
+    const card: PlayerCard = { background, trackers: [] };
     const title = refs?.title;
     if (
       title !== undefined &&
@@ -200,8 +203,13 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
       const entry = this.cosmetics.cardTrackers?.[stat];
       return entry !== undefined && cardTrackerNamedByStat(entry);
     };
+    // Free trackers need neither.
     card.trackers = (refs?.trackers ?? [])
-      .filter((t) => inCatalogue(t.stat) && owned(`cardTracker:${t.stat}`))
+      .filter(
+        (t) =>
+          isFreeTrackerStat(t.stat) ||
+          (inCatalogue(t.stat) && owned(`cardTracker:${t.stat}`)),
+      )
       .slice(0, MAX_CARD_TRACKERS);
     if (publicId !== undefined) card.publicId = publicId;
     return card;
@@ -321,13 +329,20 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
 
 export class FailOpenPrivilegeChecker implements PrivilegeChecker {
   // Without the catalogue no equipped item can be checked, so an owner's card
-  // shows bare (name, flag and badge) rather than unverified items.
+  // shows bare (name and badge) rather than unverified items. With no card
+  // equipped there is still none to show.
   resolveCard(
     flares: string[],
-    _refs: PlayerCardRefs | null | undefined,
+    refs: PlayerCardRefs | null | undefined,
     publicId: string | undefined,
   ): PlayerCard | undefined {
     if (!ownsPlayerCard(flares)) return undefined;
+    if (
+      effectiveCardBackground(refs?.background, flares, () => true) ===
+      undefined
+    ) {
+      return undefined;
+    }
     return publicId === undefined
       ? { trackers: [] }
       : { trackers: [], publicId };

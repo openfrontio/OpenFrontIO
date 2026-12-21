@@ -2,13 +2,20 @@ import { decodeJwt } from "jose";
 import { getApiBase } from "./Api";
 import { getAuthHeader } from "./Auth";
 import { ClientEnv } from "./ClientEnv";
-import { isDesktopShell } from "./DesktopShell";
+import { desktopAppleSignIn, isDesktopShell } from "./DesktopShell";
 import { showInGameAlert } from "./InGameModal";
+import {
+  loginBody,
+  loginFailReason,
+  noteLoginSucceeded,
+  trackLoginFail,
+} from "./LoginTracking";
 import { translateText } from "./Utils";
 
-// Sign in with Apple on the website (OPE-852). Apple's JS library runs in
-// popup mode and hands the page an authorization code, which goes to the same
-// API routes the iOS app uses. Design: infra's docs/ios-auth-payments.md §2.
+// Sign in with Apple, on the website (OPE-852) and in the iOS app (OPE-838).
+// On the website Apple's JS library runs in popup mode; in the iOS app the
+// app's native sheet does the same job. Either hands the page an authorization
+// code for the API. Design: infra's docs/ios-auth-payments.md §2.
 
 const APPLE_SCRIPT_URL =
   "https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js";
@@ -50,7 +57,8 @@ declare global {
  * Only on the website, and only at the site's own origin: Apple returns the
  * popup's result to the registered return URL's origin, so a branch preview,
  * localhost, the Steam shell (`app://openfront`) and the Android WebView would
- * all get a popup that never answers. The iOS app uses its native sheet.
+ * all get a popup that never answers. The iOS app uses its native sheet (see
+ * appleSource).
  */
 export function appleServicesId(): string | null {
   if (isDesktopShell()) return null;
@@ -82,7 +90,7 @@ function loadAppleScript(): Promise<void> {
   return scriptPromise;
 }
 
-type PopupResult =
+type SignInResult =
   | { status: "ok"; code: string; hiddenEmail: boolean; firstTime: boolean }
   | { status: "cancelled" }
   | { status: "failed" };
@@ -90,7 +98,7 @@ type PopupResult =
 // The player closing the popup or pressing Cancel is not an error.
 const CANCELLED = new Set(["popup_closed_by_user", "user_cancelled_authorize"]);
 
-async function applePopup(servicesId: string): Promise<PopupResult> {
+async function applePopup(servicesId: string): Promise<SignInResult> {
   try {
     await loadAppleScript();
     const appleId = window.AppleID;
@@ -130,17 +138,60 @@ function isPrivateEmail(idToken: string): boolean {
   }
 }
 
+/**
+ * How to sign in with Apple here, or null when the Apple buttons must not
+ * show: the iOS app's native sheet, else the website's popup.
+ */
+function appleSource(): {
+  client: "ios" | "web";
+  signIn: () => Promise<SignInResult>;
+} | null {
+  const native = desktopAppleSignIn();
+  if (native !== null) {
+    return {
+      client: "ios",
+      signIn: async () => {
+        const result = await native();
+        if (result.status !== "ok") {
+          return result.status === "cancelled"
+            ? { status: "cancelled" }
+            : { status: "failed" };
+        }
+        return {
+          status: "ok",
+          code: result.authorizationCode,
+          hiddenEmail:
+            result.idToken !== undefined && isPrivateEmail(result.idToken),
+          firstTime: result.firstTime,
+        };
+      },
+    };
+  }
+  const servicesId = appleServicesId();
+  if (servicesId === null) return null;
+  return { client: "web", signIn: () => applePopup(servicesId) };
+}
+
+/** Whether to show the Apple sign-in and link buttons. */
+export function appleSignInAvailable(): boolean {
+  return appleSource() !== null;
+}
+
 async function reasonOf(response: Response): Promise<unknown> {
   const body = await response.json().catch(() => null);
   return (body as { reason?: unknown } | null)?.reason;
 }
 
 export async function appleLogin(): Promise<void> {
-  const servicesId = appleServicesId();
-  if (servicesId === null) return;
-  const result = await applePopup(servicesId);
-  if (result.status === "cancelled") return;
+  const source = appleSource();
+  if (source === null) return;
+  const result = await source.signIn();
+  if (result.status === "cancelled") {
+    trackLoginFail("cancelled");
+    return;
+  }
   if (result.status === "failed") {
+    trackLoginFail("error");
     void showInGameAlert(translateText("account_modal.apple_sign_in_failed"));
     return;
   }
@@ -148,10 +199,11 @@ export async function appleLogin(): Promise<void> {
     const response = await fetch(`${getApiBase()}/auth/apple`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: result.code, client: "web" }),
+      body: JSON.stringify({ code: result.code, client: source.client }),
       credentials: "include",
     });
     if (response.ok) {
+      noteLoginSucceeded(await loginBody(response));
       // A hidden email never matches an existing account, so a first sign-in
       // with one always made a new account. Say so before the page reloads
       // into it, with the way back to an account the player already has.
@@ -165,17 +217,21 @@ export async function appleLogin(): Promise<void> {
       return;
     }
     console.error("Apple sign-in failed", response.status);
-    const emailExists =
-      response.status === 409 && (await reasonOf(response)) === "email_exists";
+    const reason = loginFailReason(
+      response.status,
+      await response.json().catch(() => null),
+    );
+    trackLoginFail(reason);
     void showInGameAlert(
       translateText(
-        emailExists
+        reason === "email_exists"
           ? "account_modal.login_email_exists"
           : "account_modal.apple_sign_in_failed",
       ),
     );
   } catch (e) {
     console.warn("Apple sign-in failed", e);
+    trackLoginFail("error");
     void showInGameAlert(translateText("account_modal.apple_sign_in_failed"));
   }
 }
@@ -183,11 +239,11 @@ export async function appleLogin(): Promise<void> {
 // Link Apple to the signed-in player. Returns false only when the player is
 // not signed in; every other outcome is reported here.
 export async function linkApple(): Promise<boolean> {
-  const servicesId = appleServicesId();
-  if (servicesId === null) return false;
+  const source = appleSource();
+  if (source === null) return false;
   const authHeader = await getAuthHeader();
   if (authHeader === "") return false;
-  const result = await applePopup(servicesId);
+  const result = await source.signIn();
   if (result.status === "cancelled") return true;
   if (result.status === "failed") {
     void showInGameAlert(translateText("account_modal.link_apple_error"));
@@ -200,7 +256,7 @@ export async function linkApple(): Promise<boolean> {
         Authorization: authHeader,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ code: result.code, client: "web" }),
+      body: JSON.stringify({ code: result.code, client: source.client }),
     });
     if (response.ok) {
       // Come back the way the other link flows do: a fresh page carrying

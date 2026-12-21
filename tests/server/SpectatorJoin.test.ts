@@ -4,7 +4,7 @@ import { GameType, RankedType } from "@openfront/engine-api/game/GameTypes";
 import { ClientMessage } from "@openfront/shared/WireSchemas";
 import { createGameWireContext } from "@openfront/shared/ZbinWire";
 import { Client } from "../../src/server/Client";
-import { GameServer } from "../../src/server/GameServer";
+import { GamePhase, GameServer } from "../../src/server/GameServer";
 import {
   cid,
   makeClient as harnessClient,
@@ -258,7 +258,18 @@ describe("GameServer - spectators", () => {
     game.joinClient(player);
     game.joinClient(makeClient("p2"));
     const seen = game.gameInfo().clients?.find((c) => c.clientID === cid("p1"));
-    expect(seen?.friends).toEqual([cid("p2")]);
+    expect(seen).toBeDefined();
+    if (!seen) return;
+    expect("friends" in seen).toBe(false);
+
+    vi.advanceTimersByTime(1000);
+    const lobbyInfos = mockWsOf(player)
+      .sent()
+      .filter((m) => m.type === "lobby_info");
+    const lastLobbyInfo = lobbyInfos[lobbyInfos.length - 1];
+    expect(lastLobbyInfo?.type).toBe("lobby_info");
+    if (lastLobbyInfo?.type !== "lobby_info") return;
+    expect(lastLobbyInfo.myFriends).toEqual([cid("p2")]);
   });
 
   it("does not make the winner vote unreachable", async () => {
@@ -356,6 +367,29 @@ describe("GameServer - spectators", () => {
       startGame(game);
       await setSpectator(game, c, false);
       expect(c.spectator).toBe(true);
+    });
+
+    it("cannot switch to spectating once the game has started", async () => {
+      const game = makeGame();
+      const p = makeClient("p1");
+      game.joinClient(p);
+      startGame(game);
+      await setSpectator(game, p, true);
+      expect(p.spectator).toBe(false);
+    });
+
+    it("starts an auto-starting lobby when a spectator takes the last seat", async () => {
+      const game = harnessGame({
+        log: logger,
+        startsAt: Date.now() + 60_000,
+        config: { maxPlayers: 2 },
+      });
+      game.joinClient(makeClient("p1"));
+      const c = makeClient("cast", true);
+      game.joinClient(c);
+      expect(game.phase()).toBe(GamePhase.Lobby);
+      await setSpectator(game, c, false);
+      expect(game.phase()).toBe(GamePhase.Active);
     });
 
     it("shows a spectator the same lobby a player sees", () => {

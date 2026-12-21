@@ -66,15 +66,40 @@ describe("resolveCard", () => {
     });
   });
 
-  it("no card flare gives undefined even with a loadout", () => {
-    const flares = ALL.filter((f) => !f.startsWith("playerCard:"));
+  it("no card and no background gives undefined even with a loadout", () => {
+    const flares = ALL.filter(
+      (f) => !f.startsWith("playerCard:") && !f.startsWith("cardBackground:"),
+    );
     expect(checker.resolveCard(flares, refs, "pub1")).toBeUndefined();
   });
 
-  it("drops an unowned tracker, keeps owned ones", () => {
-    const flares = ALL.filter((f) => f !== "cardTracker:wins");
+  it("a background alone is the card: the loadout is kept", () => {
+    const flares = ALL.filter((f) => !f.startsWith("playerCard:"));
+    expect(checker.resolveCard(flares, refs, "pub1")).toEqual({
+      ...refs,
+      publicId: "pub1",
+    });
+  });
+
+  it("an owner with no background equipped has no card, whatever else is saved", () => {
+    expect(
+      checker.resolveCard(ALL, { ...refs, background: undefined }, "pub1"),
+    ).toBeUndefined();
+    expect(checker.resolveCard(ALL, null, "pub1")).toBeUndefined();
+    // One saved that they no longer own is no card either.
+    expect(
+      checker.resolveCard(
+        ["cardBackground:bg_pacific"],
+        { background: "bg_alps", trackers: [] },
+        "pub1",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("drops an unowned paid tracker, keeps the rest", () => {
+    const flares = ALL.filter((f) => f !== "cardTracker:best_elo");
     expect(checker.resolveCard(flares, refs, "pub1")?.trackers).toEqual([
-      { stat: "best_elo", value: 1840 },
+      { stat: "wins", value: 1204 },
     ]);
   });
 
@@ -85,21 +110,14 @@ describe("resolveCard", () => {
     expect(card?.title).toBeUndefined();
   });
 
-  it("unknown background name is dropped", () => {
-    const card = checker.resolveCard(
-      [...ALL, "cardBackground:bg_gone"],
-      { ...refs, background: "bg_gone" },
-      "pub1",
-    );
-    expect(card).toBeDefined();
-    expect(card?.background).toBeUndefined();
-  });
-
-  it("no refs gives the empty card for an owner", () => {
-    expect(checker.resolveCard(["playerCard:standard"], null, "pub1")).toEqual({
-      trackers: [],
-      publicId: "pub1",
-    });
+  it("a background that has left the catalogue is no card", () => {
+    expect(
+      checker.resolveCard(
+        ["cardBackground:bg_gone", ...ALL],
+        { ...refs, background: "bg_gone" },
+        "pub1",
+      ),
+    ).toBeUndefined();
   });
 
   it("no refs and no card gives undefined", () => {
@@ -111,7 +129,10 @@ describe("resolveCard", () => {
       { ...cosmetics, cardTrackers: {} } as unknown as Cosmetics,
       () => new Uint8Array(),
     );
-    expect(noTrackers.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([]);
+    // Wins is free, so it needs no catalogue entry.
+    expect(noTrackers.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
+      { stat: "wins", value: 1204 },
+    ]);
     const winsGone = new PrivilegeCheckerImpl(
       {
         ...cosmetics,
@@ -119,9 +140,41 @@ describe("resolveCard", () => {
       } as unknown as Cosmetics,
       () => new Uint8Array(),
     );
-    expect(winsGone.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
-      { stat: "best_elo", value: 1840 },
+    expect(winsGone.resolveCard(ALL, refs, "pub1")?.trackers).toEqual(
+      refs.trackers,
+    );
+    const eloGone = new PrivilegeCheckerImpl(
+      {
+        ...cosmetics,
+        cardTrackers: { wins: cosmetics.cardTrackers!.wins },
+      } as unknown as Cosmetics,
+      () => new Uint8Array(),
+    );
+    expect(eloGone.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
+      { stat: "wins", value: 1204 },
     ]);
+  });
+
+  it("free trackers need no flare and no catalogue entry; paid ones still do", () => {
+    const free = {
+      background: "bg_pacific",
+      trackers: [
+        { stat: "win_rate" as const },
+        { stat: "games_played" as const, value: 40 },
+        { stat: "best_elo" as const, value: 1840 },
+      ],
+    };
+    expect(
+      checker.resolveCard(["cardBackground:bg_pacific"], free, "pub1")
+        ?.trackers,
+    ).toEqual([{ stat: "win_rate" }, { stat: "games_played", value: 40 }]);
+    expect(
+      checker.resolveCard(
+        ["cardBackground:bg_pacific", "cardTracker:best_elo"],
+        free,
+        "pub1",
+      )?.trackers,
+    ).toEqual(free.trackers);
   });
 
   it("drops a tracker whose catalogue entry isn't named by its stat", () => {
@@ -129,24 +182,28 @@ describe("resolveCard", () => {
       {
         ...cosmetics,
         cardTrackers: {
-          wins: { ...item, name: "wins", stat: "best_elo" },
-          best_elo: cosmetics.cardTrackers!.best_elo,
+          wins: cosmetics.cardTrackers!.wins,
+          best_elo: { ...item, name: "best_elo", stat: "wins" },
         },
       } as unknown as Cosmetics,
       () => new Uint8Array(),
     );
     expect(renamed.resolveCard(ALL, refs, "pub1")?.trackers).toEqual([
-      { stat: "best_elo", value: 1840 },
+      { stat: "wins", value: 1204 },
     ]);
   });
 
   it("fail-open checker still requires the card flare", () => {
     const open = new FailOpenPrivilegeChecker();
     expect(open.resolveCard([], refs, "pub1")).toBeUndefined();
-    expect(open.resolveCard(["playerCard:standard"], refs, "pub1")).toEqual({
+    expect(open.resolveCard(ALL, refs, "pub1")).toEqual({
       trackers: [],
       publicId: "pub1",
     });
+    // None equipped is none, with or without the catalogue.
+    expect(
+      open.resolveCard(ALL, { ...refs, background: undefined }, "pub1"),
+    ).toBeUndefined();
   });
 });
 
@@ -219,10 +276,17 @@ describe("lobby roster: the card background", () => {
         }),
       );
     join("owner001", ALL);
-    // Owns the background but not the card.
+    // Owns the background but not the card flare: the background is the card.
+    join(
+      "bgonly01",
+      ALL.filter((f) => !f.startsWith("playerCard:")),
+    );
+    // Owns neither the card nor a background.
     join(
       "nocard01",
-      ALL.filter((f) => !f.startsWith("playerCard:")),
+      ALL.filter(
+        (f) => !f.startsWith("playerCard:") && !f.startsWith("cardBackground:"),
+      ),
     );
     // Owns the card but not the background.
     join(
@@ -244,6 +308,7 @@ describe("lobby roster: the card background", () => {
   it("stamps only a card owner who owns the background", () => {
     const info = lobby().gameInfo("guest001");
     expect(byId(info, "owner001").cardBackground).toBe("bg_pacific");
+    expect(byId(info, "bgonly01").cardBackground).toBe("bg_pacific");
     for (const id of ["nocard01", "nobg0001", "bare0001", "guest001"]) {
       expect(byId(info, id).cardBackground).toBeUndefined();
     }

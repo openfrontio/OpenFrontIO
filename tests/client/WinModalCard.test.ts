@@ -16,6 +16,12 @@ vi.mock("../../src/client/Cosmetics", async (orig) => ({
   fetchCosmetics: async () => catalogue.fetched,
 }));
 
+// The real getUserMe, but a test can hold one read back.
+vi.mock("../../src/client/Api", async (orig) => {
+  const real = await orig<typeof import("../../src/client/Api")>();
+  return { ...real, getUserMe: vi.fn(real.getUserMe) };
+});
+
 // The session as Auth.userAuth sees it. Like the real one (Auth.ts), a
 // token expired or within 3 minutes of expiry is refreshed only when asked
 // to (shouldRefresh, the default); userAuth(false) answers false for it.
@@ -26,6 +32,8 @@ const auth = vi.hoisted(() => ({
   expired: false,
   throws: false,
   real: false,
+  // currentPublicId(), when set: the account a refreshed token names.
+  publicId: undefined as string | undefined,
 }));
 vi.mock("../../src/client/Auth", async (orig) => {
   const real = await orig<typeof import("../../src/client/Auth")>();
@@ -34,6 +42,7 @@ vi.mock("../../src/client/Auth", async (orig) => {
     // The mocked session is never settled "signed out" ahead of time, so
     // those tests go through userAuth() as before.
     knownSignedOut: () => (auth.real ? real.knownSignedOut() : false),
+    currentPublicId: () => auth.publicId ?? real.currentPublicId(),
     userAuth: async (shouldRefresh = true) => {
       if (auth.real) return real.userAuth(shouldRefresh);
       if (auth.throws) throw new Error("auth broke");
@@ -47,6 +56,7 @@ vi.mock("../../src/client/Auth", async (orig) => {
   };
 });
 
+import { getUserMe } from "../../src/client/Api";
 import {
   clearLocalSession,
   knownSignedOut,
@@ -60,6 +70,7 @@ import {
 } from "../../src/client/components/card/SavedLooks";
 import { COSMETICS_CHANGED } from "../../src/client/Experiments";
 import { WinModal } from "../../src/client/hud/layers/WinModal";
+import { XpPanelViews } from "../../src/client/ProgressionTracking";
 import { UserSettings } from "../../src/client/UserSettings";
 
 if (!customElements.get("win-modal")) {
@@ -475,6 +486,19 @@ describe("WinModal Get the look block", () => {
     expect(names(modal)).toEqual(["Volt"]);
   });
 
+  it("the killer's saved look still shows when the viewer owns all of their live card", async () => {
+    saveLook("g1", look("killer", "Volt", [bg("bg_k")]));
+    const modal = await renderModal({
+      ...base,
+      ...killed,
+      // The live card's only item is one the viewer owns.
+      loadout: [bg("bg_live")],
+      viewerFlares: ["cardBackground:bg_live"],
+    });
+    expect(names(modal)).toEqual(["Volt"]);
+    expect(items(modal, "Volt")).toEqual(["bg_k"]);
+  });
+
   it("the player card is offered under the first name only", async () => {
     saveLook("g1", look("a", "Ada", [CARD, bg("bg_a")]));
     const modal = await renderModal({
@@ -660,11 +684,16 @@ describe("WinModal Get the look buying", () => {
   };
   const block = (modal: HTMLElement) =>
     modal.querySelector("loadout-row") as Block;
-  const broadcast = (flares: string[], hard: number, soft: number) =>
+  const broadcast = (
+    flares: string[],
+    hard: number,
+    soft: number,
+    publicId = "p1",
+  ) =>
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
         detail: {
-          player: { publicId: "p1", flares, currency: { hard, soft } },
+          player: { publicId, flares, currency: { hard, soft } },
         },
       }),
     );
@@ -723,6 +752,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     expect(block(modal).signedIn).toBe(true);
@@ -756,6 +786,7 @@ describe("WinModal Get the look buying", () => {
       lastEndCard: { kind: "eliminatedBy", clientID: "killer" },
       loadout: [SALUTE],
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     // A buy's order (purchaseCosmeticInPlace's onOwned, then its
@@ -785,6 +816,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     const before = block(modal);
@@ -813,6 +845,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     block(modal).dispatchEvent(
@@ -830,6 +863,70 @@ describe("WinModal Get the look buying", () => {
     ]);
   });
 
+  it("bought here is that account's: another account signing in doesn't own it", async () => {
+    const modal = await renderModal({
+      game,
+      endCardMode: "eliminatedBy",
+      endCardView: defaultPlayerCardView("Volt", "UN"),
+      lastEndCard: { kind: "eliminatedBy", clientID: "killer" },
+      loadout: [SALUTE],
+      viewerFlares: [],
+      viewerAccount: "p1",
+      signedIn: true,
+    });
+    block(modal).dispatchEvent(
+      new CustomEvent("look-owned", {
+        detail: { key: "taunt:salute" },
+        bubbles: true,
+      }),
+    );
+    await settle(modal);
+    expect(block(modal).owned.has("taunt:salute")).toBe(true);
+    // Another tab signs in to p2, who doesn't own it.
+    broadcast([], 0, 0, "p2");
+    await settle(modal);
+    expect(block(modal).owned.has("taunt:salute")).toBe(false);
+    expect(block(modal).looks[0].items.map((i) => i.item.name)).toEqual([
+      "salute",
+    ]);
+    // Back to p1: theirs again, even before p1's profile shows it.
+    broadcast([], 0, 0, "p1");
+    await settle(modal);
+    expect(block(modal).owned.has("taunt:salute")).toBe(true);
+  });
+
+  it("bought here is the account charged, even if the session changed while the buy was out", async () => {
+    const modal = await renderModal({
+      game,
+      endCardMode: "eliminatedBy",
+      endCardView: defaultPlayerCardView("Volt", "UN"),
+      lastEndCard: { kind: "eliminatedBy", clientID: "killer" },
+      loadout: [SALUTE],
+      viewerFlares: [],
+      viewerAccount: "p1",
+      signedIn: true,
+    });
+    // p1's buy is out when another tab signs in to p2 and a refresh here
+    // picks it up; the server still charges p1.
+    auth.publicId = "p2";
+    try {
+      block(modal).dispatchEvent(
+        new CustomEvent("look-owned", {
+          detail: { key: "taunt:salute", account: "p1" },
+          bubbles: true,
+        }),
+      );
+      broadcast([], 0, 0, "p2");
+      await settle(modal);
+      expect(block(modal).owned.has("taunt:salute")).toBe(false);
+      broadcast([], 0, 0, "p1");
+      await settle(modal);
+      expect(block(modal).owned.has("taunt:salute")).toBe(true);
+    } finally {
+      auth.publicId = undefined;
+    }
+  });
+
   it("owned elsewhere (not bought here): it drops out", async () => {
     saveLook("g1", {
       clientID: "a",
@@ -840,6 +937,7 @@ describe("WinModal Get the look buying", () => {
       game,
       endCardMode: "none",
       viewerFlares: [],
+      viewerAccount: "p1",
       signedIn: true,
     });
     broadcast(["cardBackground:bg_a"], 500, 0);
@@ -975,6 +1073,28 @@ describe("WinModal: signed in is the session, not the profile read", () => {
     expect(modal.viewerFlares).toEqual(["taunt:salute"]);
   });
 
+  it("a slow profile read doesn't overwrite a newer account's broadcast", async () => {
+    let answer!: (me: unknown) => void;
+    vi.mocked(getUserMe).mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)) as never,
+    );
+    const modal = (await renderModal({ endCardMode: "none" })) as Modal & {
+      loadViewerFlares(): Promise<void>;
+    };
+    // The screen's read goes out for account A...
+    const loading = modal.loadViewerFlares();
+    // ...B's profile is broadcast before it answers...
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: { player: { publicId: "b", flares: ["taunt:salute"] } },
+      }),
+    );
+    // ...and A's answer lands late.
+    answer({ player: { publicId: "a", flares: [] } });
+    await loading;
+    expect(modal.viewerFlares).toEqual(["taunt:salute"]);
+  });
+
   it("an older answer landing late doesn't overwrite a newer one", async () => {
     auth.session = false;
     const modal = (await renderModal({ endCardMode: "none" })) as Modal;
@@ -984,5 +1104,55 @@ describe("WinModal: signed in is the session, not the profile read", () => {
     await modal.applyUserMe({ player: { flares: [] } });
     await first;
     expect(modal.signedIn).toBe(true);
+  });
+});
+
+// The end screen's XP panel analytics (OPE-942): one xp_panel_view per state
+// the panel is seen in, never for the reveal's steps or while hidden.
+describe("WinModal xp_panel_view", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("sends each XP panel state once, and only while the screen is up", async () => {
+    const track = vi.fn();
+    const modal = (await renderModal({
+      xpPanelViews: new XpPanelViews({ track }),
+    })) as unknown as Record<string, unknown> & {
+      updateComplete: Promise<unknown>;
+    };
+    // No game yet: nothing to send.
+    expect(track).not.toHaveBeenCalled();
+
+    modal.game = {
+      myPlayer: () => null,
+      gameID: () => "g1",
+      config: () => ({ gameConfig: () => ({}) }),
+      resumedFromSave: () => false,
+    };
+    const show = async (state: Record<string, unknown>) => {
+      Object.assign(modal, state);
+      await modal.updateComplete;
+    };
+    // The panel's chunk hasn't landed: nothing shows yet. Loaded here, not
+    // up top, so the file's other tests keep an undefined panel.
+    await show({ xpView: { kind: "awaiting_end" } });
+    expect(customElements.get("game-xp-panel")).toBeUndefined();
+    expect(track).not.toHaveBeenCalled();
+    await import("../../src/client/components/GameXpPanel");
+    await vi.waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+
+    await show({ xpView: { kind: "awaiting_end" } });
+    await show({ isVisible: false, xpView: { kind: "calculating" } });
+    expect(track.mock.calls.map((c) => c[0])).toEqual([
+      { event: "xp_panel_view", state: "awaiting_end" },
+    ]);
+    await show({ isVisible: true });
+    await show({ isVisible: true, _title: "You won" });
+
+    expect(track.mock.calls.map((c) => c[0])).toEqual([
+      { event: "xp_panel_view", state: "awaiting_end" },
+      { event: "xp_panel_view", state: "calculating" },
+    ]);
   });
 });

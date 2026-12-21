@@ -3,7 +3,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { InsufficientCurrency } from "../Cosmetics";
 import { translateText } from "../Utils";
 import "./ConfirmDialog";
-import { rememberPendingPurchase } from "./inventory/PendingEquip";
+import { rememberPendingPurchase } from "./inventory/PendingPurchase";
 
 /**
  * Shown when the player can't afford a cosmetic. Set `.info` to display it and
@@ -14,7 +14,7 @@ import { rememberPendingPurchase } from "./inventory/PendingEquip";
  * player mid-game needs:
  *   - Plutonium short: "Get Plutonium", and "or buy for N caps" when the caps
  *     price is affordable (`buy-caps`). "Get Plutonium" first warns that it
- *     leaves the game; going on remembers the item (PendingEquip.ts) so the
+ *     leaves the game; going on remembers the item (PendingPurchase.ts) so the
  *     Store opens on it after the top-up.
  *   - Caps short: how many more and how to earn them. Close only.
  *
@@ -120,7 +120,8 @@ export class InsufficientCurrencyDialog extends LitElement {
     const go = () => {
       remember();
       // Home path (not just hash) so it also works from in-game (win modal).
-      window.location.href = "/#modal=store&tab=packs";
+      window.location.href =
+        "/#modal=store&tab=packs&from=insufficient_currency";
     };
     const event = new CustomEvent("top-up", {
       detail: { go, remember },

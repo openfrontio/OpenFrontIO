@@ -1,15 +1,19 @@
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import {
   AttackIntentSchema,
   BoatAttackIntentSchema,
   BuildUnitIntentSchema,
   CancelBoatIntentSchema,
+  CLIENT_ID_MAPPING,
   DeleteUnitIntentSchema,
   DonateGoldIntentSchema,
   DonateTroopIntentSchema,
   MoveWarshipIntentSchema,
   SpawnIntentSchema,
+  StampedIntentSchema,
   UpgradeStructureIntentSchema,
 } from "@openfront/engine-api/Schemas";
+import { zb } from "@openfront/zbin";
 import { describe, expect, it } from "vitest";
 
 const RECIPIENT = "aaaaaaaa";
@@ -119,5 +123,77 @@ describe("intent schemas: troop and gold amounts stay fractional", () => {
       const intent = { type: "attack", targetID: null, troops };
       expect(AttackIntentSchema.safeParse(intent).success).toBe(false);
     }
+  });
+});
+
+describe("BuildUnitIntentSchema allowBetrayal", () => {
+  it("accepts allowBetrayal true, false, and omitted", () => {
+    const base = { type: "build_unit", unit: UnitType.AtomBomb, tile: 42 };
+    expect(BuildUnitIntentSchema.safeParse(base).success).toBe(true);
+    expect(
+      BuildUnitIntentSchema.safeParse({ ...base, allowBetrayal: true }).success,
+    ).toBe(true);
+    expect(
+      BuildUnitIntentSchema.safeParse({ ...base, allowBetrayal: false })
+        .success,
+    ).toBe(true);
+    expect(
+      BuildUnitIntentSchema.safeParse({ ...base, allowBetrayal: "no" }).success,
+    ).toBe(false);
+  });
+
+  it("round-trips allowBetrayal through zbin StampedIntentSchema", () => {
+    const makeCtx = () => {
+      const ctx = zb.context();
+      ctx.mapping(CLIENT_ID_MAPPING, { max: 250 });
+      ctx.assignAll(CLIENT_ID_MAPPING, [RECIPIENT]);
+      return ctx;
+    };
+
+    for (const allowBetrayal of [undefined, true, false] as const) {
+      const intent = {
+        type: "build_unit" as const,
+        clientID: RECIPIENT,
+        unit: UnitType.AtomBomb,
+        tile: 42,
+        ...(allowBetrayal !== undefined ? { allowBetrayal } : {}),
+      };
+      const bytes = StampedIntentSchema.serialize(intent, makeCtx());
+      expect(StampedIntentSchema.parseBytes(bytes, makeCtx())).toEqual(intent);
+    }
+  });
+
+  it("round-trips all optional build_unit fields simultaneously through zbin and JSON", () => {
+    const makeCtx = () => {
+      const ctx = zb.context();
+      ctx.mapping(CLIENT_ID_MAPPING, { max: 250 });
+      ctx.assignAll(CLIENT_ID_MAPPING, [RECIPIENT]);
+      return ctx;
+    };
+
+    const unstampedFull = {
+      type: "build_unit" as const,
+      unit: UnitType.AtomBomb,
+      tile: 42,
+      rocketDirectionUp: false,
+      amount: 5,
+      allowBetrayal: false,
+    };
+    const fullIntent = { ...unstampedFull, clientID: RECIPIENT };
+    const bytes = StampedIntentSchema.serialize(fullIntent, makeCtx());
+    expect(StampedIntentSchema.parseBytes(bytes, makeCtx())).toEqual(
+      fullIntent,
+    );
+    expect(BuildUnitIntentSchema.parse(unstampedFull)).toEqual(unstampedFull);
+
+    // Backwards compatibility: old replay JSON without allowBetrayal still parses.
+    const legacyJson = {
+      type: "build_unit",
+      unit: UnitType.AtomBomb,
+      tile: 42,
+      rocketDirectionUp: true,
+      amount: 2,
+    };
+    expect(BuildUnitIntentSchema.parse(legacyJson)).toEqual(legacyJson);
   });
 });

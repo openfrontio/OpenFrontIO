@@ -13,6 +13,12 @@ import {
   type PaymentsCheckoutRequest,
   type PaymentsCheckoutResult,
 } from "./Api";
+import { currentSessionSub, getCachedPublicId } from "./Auth";
+import {
+  checkoutItem,
+  endFromPurchaseOutcome,
+  trackCheckout,
+} from "./CheckoutTracking";
 import {
   desktopPlayBilling,
   isDesktopShell,
@@ -369,12 +375,15 @@ export type PurchaseOutcome =
   | { outcome: "pending"; message?: string }
   // `message` is ready to display: already translated, or the server's own
   // player-facing text where it had one. `manageBilling` means the fix is in
-  // the billing portal, so callers should offer a way there.
+  // the billing portal, so callers should offer a way there. `refreshAccount`
+  // means the refusal shows our copy of the account is old: once the player
+  // has read the message, callers fetch it again (broadcastFreshUserMe).
   | {
       outcome: "error";
       message: string;
       refetchCatalog: boolean;
       manageBilling?: true;
+      refreshAccount?: true;
     };
 
 export type PurchaseError = Extract<PurchaseOutcome, { outcome: "error" }>;
@@ -397,8 +406,37 @@ function error(message: string, refetchCatalog = false): PurchaseError {
   return { outcome: "error", message, refetchCatalog };
 }
 
+/**
+ * Starter packs checkout refused as already used, each with the accounts it
+ * was refused to, for this page's life. An account is its session's subject,
+ * which is known even before its profile is.
+ * The account doesn't say so itself: after a refund the player owns none of the
+ * items, yet can't buy the pack again.
+ */
+const usedStarterPacks = new Map<string, Set<string>>();
+
+/**
+ * Whether checkout has told this player they already used this starter pack.
+ * With no token (a refresh that failed for now drops it but leaves the profile
+ * up), the player is the one shown, `userMe`.
+ */
+export function starterPackRefusedAsUsed(
+  packName: string,
+  userMe: UserMeResponse | false,
+): boolean {
+  const refused = usedStarterPacks.get(packName);
+  if (refused === undefined) return false;
+  const sub = currentSessionSub();
+  if (sub !== null) return refused.has(sub);
+  if (userMe === false) return false;
+  return [...refused].some(
+    (account) => getCachedPublicId(account) === userMe.player.publicId,
+  );
+}
+
 function checkoutError(
   result: Extract<PaymentsCheckoutResult, { ok: false }>,
+  request: PurchaseRequest,
 ): PurchaseError {
   switch (result.code) {
     case "listing_stale":
@@ -441,6 +479,23 @@ function checkoutError(
     // Nothing was charged; the store's own copy for "you have this already".
     case "already_subscribed":
       return error(translateText("store.already_subscribed"));
+    // Both are refused before any payment, so each message says nothing was
+    // charged. The pack was still on sale here, so the player got it, or one
+    // of its items, somewhere this page hasn't heard about.
+    case "starter_pack_used":
+      if (request.kind === "currency_pack" && result.sentAs !== null) {
+        const refused = usedStarterPacks.get(request.packName) ?? new Set();
+        usedStarterPacks.set(request.packName, refused.add(result.sentAs));
+      }
+      return {
+        ...error(translateText("store.starter_pack_used")),
+        refreshAccount: true,
+      };
+    case "starter_pack_item_owned":
+      return {
+        ...error(translateText("store.starter_pack_item_owned")),
+        refreshAccount: true,
+      };
     // The server's text says what to do (cancel in the Steam account, then
     // subscribe again); fall back to a generic line if it sent none.
     case "tier_change_unavailable_on_provider":
@@ -526,7 +581,15 @@ export async function startPurchase(
   const reserved = provider === "steam";
   if (reserved) steamPurchaseInFlight = true;
   try {
-    return await runPurchase(provider, request, navigate);
+    const end = trackCheckout({
+      item: checkoutItem(request),
+      placement: request.placement,
+      currency: "cash",
+      provider,
+    });
+    const outcome = await runPurchase(provider, request, navigate);
+    endFromPurchaseOutcome(end, outcome);
+    return outcome;
   } finally {
     if (reserved) steamPurchaseInFlight = false;
   }
@@ -546,7 +609,7 @@ async function runPurchase(
     ...request,
     ...(withoutOverlay ? { handoffs: ["redirect"] } : {}),
   } as PaymentsCheckoutRequest);
-  if (!result.ok) return checkoutError(result);
+  if (!result.ok) return checkoutError(result, request);
 
   const { handoff, redirectUrl, orderId } = result.data;
 
@@ -653,7 +716,8 @@ interface PlayDrainPass {
 let playDrain: PlayDrainPass | null = null;
 
 /**
- * Buys one Play product. `productId` is the pack's googleProductId.
+ * Buys one Play product. `productId` is the pack's googleProductId; `checkout`
+ * is the catalog item and placement it is tracked under.
  *
  * "pending" carries its own message: a purchase Play has not finished, and one
  * the server could not credit yet, are both credited later without the player
@@ -661,6 +725,7 @@ let playDrain: PlayDrainPass | null = null;
  */
 export async function startPlayPurchase(
   productId: string | undefined,
+  checkout?: { item: string; placement?: StorePlacement },
 ): Promise<PurchaseOutcome> {
   const billing = desktopPlayBilling();
   if (billing === null || productId === undefined) {
@@ -673,11 +738,17 @@ export async function startPlayPurchase(
     const userMe = await getUserMe();
     if (userMe === false) return error(translateText("store.login_required"));
 
-    return await buyOnPlay(
+    const end =
+      checkout === undefined
+        ? null
+        : trackCheckout({ ...checkout, currency: "cash", provider: "google" });
+    const outcome = await buyOnPlay(
       billing,
       { productId, accountId: userMe.player.publicId },
       false,
     );
+    if (end !== null) endFromPurchaseOutcome(end, outcome);
+    return outcome;
   } finally {
     playPurchaseInFlight = false;
     drainAfterPurchase();
@@ -959,7 +1030,9 @@ export async function createInlinePaymentIntent(
     handoffs: ["redirect", "client_secret"],
     ...request,
   } as PaymentsCheckoutRequest);
-  if (!result.ok) return { kind: "error", error: checkoutError(result) };
+  if (!result.ok) {
+    return { kind: "error", error: checkoutError(result, request) };
+  }
 
   const { handoff, redirectUrl, clientSecret } = result.data;
   if (handoff === "client_secret") {

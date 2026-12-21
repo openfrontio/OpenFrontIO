@@ -25,7 +25,8 @@ export const HUD_BUTTON_QUIET = `${BUTTON} border-white/15 bg-white/5 hover:bg-w
 export function hudModalHeader(props: {
   title: string;
   titleId: string;
-  onClose: () => void;
+  /** Omit for a dialog the player can't dismiss. */
+  onClose?: () => void;
   /** Shown after the title, e.g. who a message goes to. */
   subtitle?: string;
   /** Controls between the title and the close button. */
@@ -57,15 +58,21 @@ export function hudModalHeader(props: {
       }
       <span class="ms-auto flex shrink-0 items-center gap-1">
         ${props.actions}
-        <button
-          type="button"
-          class=${HUD_ICON_BUTTON}
-          aria-label=${close}
-          title=${close}
-          @click=${props.onClose}
-        >
-          <of-icon name="close" size="16"></of-icon>
-        </button>
+        ${
+          props.onClose
+            ? html`
+                <button
+                  type="button"
+                  class=${HUD_ICON_BUTTON}
+                  aria-label=${close}
+                  title=${close}
+                  @click=${props.onClose}
+                >
+                  <of-icon name="close" size="16"></of-icon>
+                </button>
+              `
+            : ""
+        }
       </span>
     </div>
   `;

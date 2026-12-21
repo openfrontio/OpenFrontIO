@@ -1,0 +1,85 @@
+{
+  "categories": ["south_america"],
+  "display_name": "Valdés Peninsula",
+  "id": "ValdesPeninsula",
+  "map": {
+    "height": 1000,
+    "num_land_tiles": 495722,
+    "width": 1000
+  },
+  "map16x": {
+    "height": 250,
+    "num_land_tiles": 30324,
+    "width": 250
+  },
+  "map4x": {
+    "height": 500,
+    "num_land_tiles": 122997,
+    "width": 500
+  },
+  "name": "Valdes Peninsula",
+  "nations": [
+    {
+      "coordinates": [603, 402],
+      "flag": "ar",
+      "name": "Puerto Pirámides"
+    },
+    {
+      "coordinates": [172, 549],
+      "flag": "ar",
+      "name": "Puerto Madryn"
+    },
+    {
+      "coordinates": [163, 937],
+      "flag": "ar",
+      "name": "Rawson"
+    },
+    {
+      "coordinates": [46, 917],
+      "flag": "ar",
+      "name": "Trelew"
+    },
+    {
+      "coordinates": [553, 690],
+      "flag": "ar",
+      "name": "Punta Ninfas"
+    },
+    {
+      "coordinates": [553, 153],
+      "flag": "ar",
+      "name": "Punta Buenos Aires"
+    },
+    {
+      "coordinates": [475, 168],
+      "flag": "ar",
+      "name": "Punta Quiroga"
+    },
+    {
+      "coordinates": [927, 534],
+      "flag": "ar",
+      "name": "Punta Delgada"
+    },
+    {
+      "coordinates": [843, 42],
+      "flag": "ar",
+      "name": "Punta Norte"
+    },
+    {
+      "coordinates": [471, 320],
+      "flag": "ar",
+      "name": "Istmo Ameghino"
+    },
+    {
+      "coordinates": [679, 613],
+      "flag": "ar",
+      "name": "Morro Nuevo"
+    },
+    {
+      "coordinates": [925, 327],
+      "flag": "an_pe",
+      "name": "Penguins"
+    }
+  ],
+  "themes": ["south_america"],
+  "translation_key": "map.valdespeninsula"
+}

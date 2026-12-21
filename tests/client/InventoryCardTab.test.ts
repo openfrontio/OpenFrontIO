@@ -125,8 +125,6 @@ async function render(
   tab.editor = editor;
   tab.userMe = me;
   tab.cosmetics = cosmetics;
-  tab.flag = "/flags/gb.svg";
-  tab.flagName = "United Kingdom";
   document.body.appendChild(tab);
   await settle();
 }
@@ -331,6 +329,60 @@ describe("<inventory-card-tab> owner layout and picker", () => {
     expect(values.some((v) => v.includes("—"))).toBe(true);
   });
 
+  it("the tracker picker always offers the free three first, owned with no flare or catalogue entry", async () => {
+    const noFree = structuredClone(COSMETICS) as Cosmetics;
+    const trackers = noFree.cardTrackers as Record<string, unknown>;
+    delete trackers.wins;
+    delete trackers.games_played;
+    await render(
+      userMe(["cardBackground:bg_pacific", "cardTracker:best_elo"], {
+        background: "bg_pacific",
+        trackers: [],
+      }),
+      noFree,
+    );
+    await click(row(0).querySelector("[data-card-row-open]"));
+    const keys = qa("[data-card-pick]").map((e) => e.dataset.cardPick);
+    expect(keys).toEqual([
+      "cardTracker:wins",
+      "cardTracker:games_played",
+      "cardTracker:win_rate",
+      "cardTracker:best_elo",
+    ]);
+    expect(pick("cardTracker:win_rate").textContent).toContain(
+      "player_card.tracker_win_rate",
+    );
+    await pickTile("cardTracker:win_rate");
+    expect(editor.draft.rows.tracker[0]).toBe("win_rate");
+    expect(editor.unownedInChanges()).toEqual([]);
+    expect(q<HTMLButtonElement>("[data-card-save]")!.disabled).toBe(false);
+  });
+
+  it("a saved win rate shows as a percent; with no value (under 10 games) it shows no line", async () => {
+    const card = (rate: number | null) => ({
+      background: "bg_pacific",
+      trackers: [
+        { stat: "wins", value: 312 },
+        { stat: "win_rate", value: rate },
+      ],
+    });
+    const lines = () =>
+      [
+        ...q("[data-card-preview] player-card")!.querySelectorAll(
+          "[data-card-tracker]",
+        ),
+      ].map((t) => t.getAttribute("data-card-tracker"));
+    await render(userMe(["cardBackground:bg_pacific"], card(57)));
+    expect(lines()).toEqual(["wins", "win_rate"]);
+    expect(
+      q("[data-card-preview] [data-card-tracker='win_rate']")!.textContent,
+    ).toContain("57%");
+    tab.remove();
+    await render(userMe(["cardBackground:bg_pacific"], card(null)));
+    expect(lines()).toEqual(["wins"]);
+    expect(editor.saved.rows.tracker).toEqual(["wins", "win_rate", null]);
+  });
+
   it("a tracker whose name isn't its stat is never offered (rows save names as stats)", async () => {
     const odd = structuredClone(COSMETICS) as Cosmetics;
     (odd.cardTrackers as Record<string, object>).renamed = {
@@ -374,11 +426,10 @@ describe("<inventory-card-tab> owner layout and picker", () => {
     }
   });
 
-  it("the flag line names the in-game flag", async () => {
+  it("the card has no flag, and no flag line under it", async () => {
     await render(userMe(OWNER));
-    expect(q("[data-card-flag-note]")!.textContent).toContain(
-      'inventory_card.flag_note:{"flag":"United Kingdom"}',
-    );
+    expect(q("[data-card-flag-note]")).toBeNull();
+    expect(q("[data-card-flag]")).toBeNull();
   });
 
   it("a catalogue that failed to load still renders the tab (no card art)", async () => {
@@ -646,8 +697,93 @@ describe("<inventory-card-tab> save bar", () => {
   });
 });
 
+describe("<inventory-card-tab> with only a background", () => {
+  it("a background owner with no saved background opens with None selected and nothing to save", async () => {
+    await render(userMe(["cardBackground:bg_neon"], null));
+    expect(q("[data-card-get-card]")).toBeNull();
+    expect(q("[data-card-slot='background']")!.textContent).toContain(
+      "inventory_card.background_none",
+    );
+    expect(editor.draft.background).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+    expect(q("[data-card-save-bar]")).toBeNull();
+    expect(q("[data-card-preview] player-card")).toBeNull();
+    expect(q("[data-card-none]")).not.toBeNull();
+  });
+
+  it("None previews as no card, and picking a background brings the rest back", async () => {
+    await render(userMe(OWNER));
+    expect(q("[data-card-none]")).toBeNull();
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    expect(q("[data-card-none]")).not.toBeNull();
+    expect(q("[data-card-preview] player-card")).toBeNull();
+    // Only the background changes: the title and trackers stay saved.
+    expect(editor.changeCount()).toBe(1);
+    expect(editor.draft.title).toBe("warmonger");
+    expect(editor.draft.rows.tracker).toEqual([
+      "wins",
+      "nukes_launched",
+      "best_elo",
+    ]);
+    // The Saved view still shows the card.
+    await click(q("[data-card-view='saved']"));
+    expect(q("[data-card-preview] player-card")).not.toBeNull();
+    await pickTile("cardBackground:bg_pacific");
+    expect(q("[data-card-none]")).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+  });
+
+  it("None shows the changes, even from the Saved view", async () => {
+    await render(userMe(OWNER));
+    await click(row(0).querySelector("[data-card-row-down]"));
+    await click(q("[data-card-view='saved']"));
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    expect(q("[data-card-preview]")!.dataset.showing).toBe("changes");
+    expect(q("[data-card-none]")).not.toBeNull();
+  });
+
+  it("saving None sends no background with the title and trackers kept, and it stays None", async () => {
+    api.save.mockImplementation(async (body: unknown) => ({
+      ok: true,
+      loadout: body,
+    }));
+    await render(userMe(OWNER));
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    await click(q("[data-card-save]"));
+    expect(api.save.mock.calls[0][0]).toEqual({
+      background: null,
+      title: "warmonger",
+      taunt: "salute",
+      trackers: ["wins", "nukes_launched", "best_elo"],
+    });
+    expect(editor.saved.background).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+    expect(q("[data-card-none]")).not.toBeNull();
+  });
+
+  it("the background picker lets an owner with only 1 background unequip it", async () => {
+    await render(
+      userMe(["cardBackground:bg_neon"], {
+        background: "bg_neon",
+        trackers: [],
+      }),
+    );
+    await click(q("[data-card-slot='background']"));
+    expect(q("[data-card-picker='background']")).not.toBeNull();
+    const clear = q<HTMLButtonElement>("[data-card-clear-slot]")!;
+    expect(clear).not.toBeNull();
+    expect(clear.disabled).toBe(false);
+    await click(clear);
+    expect(editor.draft.background).toBeNull();
+    expect(clear.disabled).toBe(true);
+  });
+});
+
 describe("<inventory-card-tab> without the card", () => {
-  const NO_CARD = ["cardBackground:bg_pacific"];
+  const NO_CARD: string[] = [];
   const getCard = () => q("[data-card-get-card]")!;
   const buyButton = () =>
     getCard().querySelector("purchase-button") as unknown as {
@@ -659,12 +795,30 @@ describe("<inventory-card-tab> without the card", () => {
       onPurchaseSoft: () => Promise<unknown>;
     };
 
-  it("shows the Get the player card screen, not the editor", async () => {
+  it("shows the Get a card background screen, not the editor", async () => {
     await render(userMe(NO_CARD, null));
     expect(getCard()).not.toBeNull();
     expect(q("[data-card-slot='background']")).toBeNull();
     expect(q("[data-card-save-bar]")).toBeNull();
-    expect(getCard().textContent).toContain("inventory_card.get_title");
+    expect(getCard().textContent).toContain(
+      "inventory_card.get_background_title",
+    );
+    expect(getCard().textContent).not.toContain("inventory_card.get_title");
+  });
+
+  it("with no card item for sale, it sends the player to the Store's backgrounds", async () => {
+    const noCardItem = structuredClone(COSMETICS) as Cosmetics;
+    noCardItem.playerCards = {};
+    await render(userMe(NO_CARD, null), noCardItem);
+    expect(getCard().querySelector("purchase-button")).toBeNull();
+    const seen: unknown[] = [];
+    tab.addEventListener("open-store", (e) =>
+      seen.push((e as CustomEvent).detail),
+    );
+    const link = q("[data-card-see-store]")!;
+    expect(link.textContent).toContain("inventory_card.see_backgrounds");
+    await click(link);
+    expect(seen).toEqual([{}]);
   });
 
   it("the sample card uses the player's own name and badge", async () => {

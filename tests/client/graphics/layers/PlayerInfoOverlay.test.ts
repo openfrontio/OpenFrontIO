@@ -484,8 +484,8 @@ describe("PlayerInfoOverlay", () => {
     it("ignores stale disposer from Runner A after Runner B re-initializes", () => {
       const busA = new EventBus();
       const busB = new EventBus();
-      const offASpy = vi.spyOn(busA, "off");
-      const offBSpy = vi.spyOn(busB, "off");
+      const subscribers = (bus: EventBus) =>
+        [...bus["listeners"].values()].flat().length;
 
       overlay.game = makeGame(null) as never;
       overlay.eventBus = busA;
@@ -493,20 +493,20 @@ describe("PlayerInfoOverlay", () => {
 
       overlay.eventBus = busB;
       const disposerB = overlay.init();
-      expect(offASpy).toHaveBeenCalledTimes(9);
-      expect(offBSpy).not.toHaveBeenCalled();
+      expect(subscribers(busA)).toBe(0);
+      expect(subscribers(busB)).toBe(9);
 
       disposerA();
       expect(overlay["_isActive"]).toBe(true);
-      expect(offBSpy).not.toHaveBeenCalled();
+      expect(subscribers(busB)).toBe(9);
 
       busB.emit(new SpawnBarVisibleEvent(true));
       expect(flatten(overlay.render())).toContain(
-        "calc(7px + var(--game-health-offset, 0px))",
+        "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
 
       disposerB();
-      expect(offBSpy).toHaveBeenCalledTimes(9);
+      expect(subscribers(busB)).toBe(0);
       expect(overlay["_isActive"]).toBe(false);
       expect(flatten(overlay.render())).toBe("");
     });
@@ -522,7 +522,7 @@ describe("PlayerInfoOverlay", () => {
       expect(overlay["spawnBarVisible"]).toBe(true);
       expect(overlay["immunityBarVisible"]).toBe(true);
       expect(flatten(overlay.render())).toContain(
-        "calc(14px + var(--game-health-offset, 0px))",
+        "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
 
       overlay.dispose();
@@ -531,15 +531,15 @@ describe("PlayerInfoOverlay", () => {
 
       overlay.init();
       expect(flatten(overlay.render())).toContain(
-        "calc(0px + var(--game-health-offset, 0px))",
+        "calc(0px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
       bus.emit(new SpawnBarVisibleEvent(true));
       expect(flatten(overlay.render())).toContain(
-        "calc(7px + var(--game-health-offset, 0px))",
+        "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
       bus.emit(new ImmunityBarVisibleEvent(true));
       expect(flatten(overlay.render())).toContain(
-        "calc(14px + var(--game-health-offset, 0px))",
+        "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
       );
     });
   });

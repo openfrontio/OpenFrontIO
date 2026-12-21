@@ -72,11 +72,11 @@ const COSMETICS = {
     standard: { ...item, rarity: "common", name: "standard", priceHard: 300 },
   },
   cardTrackers: {
-    wins: {
+    conquests: {
       ...item,
       rarity: "common",
-      name: "wins",
-      stat: "wins",
+      name: "conquests",
+      stat: "conquests",
       priceSoft: 400,
     },
     best_elo: {
@@ -133,7 +133,7 @@ const VOLT: PlayerCardView = buildPlayerCardView(
       background: "bg_frontline",
       taunt: "salute",
       trackers: [
-        { stat: "wins", value: 1204 },
+        { stat: "conquests", value: 1204 },
         { stat: "best_elo", value: 1840 },
       ],
     },
@@ -158,6 +158,40 @@ const onSale = (name: string, endsAt: string) => ({
 });
 
 describe("loadoutItems", () => {
+  it("a free tracker on the killer's card is never offered, even if listed", () => {
+    const listed = {
+      ...COSMETICS,
+      cardTrackers: {
+        ...COSMETICS.cardTrackers,
+        wins: {
+          product: null,
+          rarity: "common",
+          name: "wins",
+          stat: "wins",
+          priceSoft: 400,
+        },
+      },
+    } as unknown as Cosmetics;
+    const view = buildPlayerCardView(
+      {
+        username: "Volt",
+        clanTag: null,
+        badge: null,
+        card: {
+          trackers: [
+            { stat: "wins", value: 3 },
+            { stat: "conquests", value: 9 },
+          ],
+        },
+      },
+      listed,
+    );
+    const items = loadoutItems(view, listed, ["cardBackground:bg_any"]);
+    expect(items.map((i) => `${i.type}:${i.item.name}`)).toEqual([
+      "cardTracker:conquests",
+    ]);
+  });
+
   it("the killer's taunt is never offered (held back)", () => {
     const items = loadoutItems(VOLT, COSMETICS, [
       "playerCard:standard",
@@ -175,7 +209,7 @@ describe("loadoutItems", () => {
         card: {
           background: "bg_frontline",
           title,
-          trackers: [{ stat: "wins", value: 3 }],
+          trackers: [{ stat: "conquests", value: 3 }],
         },
       },
       COSMETICS,
@@ -187,7 +221,7 @@ describe("loadoutItems", () => {
       "playerCard:standard",
       "cardBackground:bg_frontline",
       "cardTitle:veteran",
-      "cardTracker:wins",
+      "cardTracker:conquests",
     ]);
     expect(items[2]).toMatchObject({ state: "buy" });
   });
@@ -217,7 +251,7 @@ describe("loadoutItems", () => {
     expect(items.map((i) => `${i.type}:${i.item.name}`).slice(0, 3)).toEqual([
       "playerCard:standard",
       "cardBackground:bg_frontline",
-      "cardTracker:wins",
+      "cardTracker:conquests",
     ]);
   });
 
@@ -228,7 +262,7 @@ describe("loadoutItems", () => {
     expect(items.map((i) => `${i.type}:${i.item.name}`)).toEqual([
       "playerCard:standard",
       "cardBackground:bg_frontline",
-      "cardTracker:wins",
+      "cardTracker:conquests",
       "cardTracker:best_elo",
     ]);
   });
@@ -239,7 +273,7 @@ describe("loadoutItems", () => {
       "cardBackground:bg_frontline",
     ]);
     expect(items.map((i) => `${i.type}:${i.item.name}`)).toEqual([
-      "cardTracker:wins",
+      "cardTracker:conquests",
       "cardTracker:best_elo",
     ]);
   });
@@ -254,7 +288,7 @@ describe("loadoutItems", () => {
       state: "earned",
       unlockLabel: "FFA Diamond",
     });
-    const paid = items.find((i) => i.item.name === "wins")!;
+    const paid = items.find((i) => i.item.name === "conquests")!;
     expect(paid).toMatchObject({ state: "buy" });
     // Priced where it's shown, never from a snapshot on the item.
     expect(paid).not.toHaveProperty("priceHard");
@@ -311,10 +345,10 @@ describe("loadoutItems", () => {
     const cosmetics = {
       ...COSMETICS,
       cardTrackers: {
-        wins: {
+        conquests: {
           product: null,
           rarity: "common",
-          name: "wins",
+          name: "conquests",
           stat: "games_played",
           priceSoft: 400,
         },
@@ -332,7 +366,7 @@ describe("loadoutItems", () => {
       "playerCard:standard",
       "cardBackground:bg_frontline",
     ]);
-    const wins = items.find((i) => i.item.name === "wins")!;
+    const wins = items.find((i) => i.item.name === "conquests")!;
     expect(shownPrices(wins)).toMatchObject({
       priceHard: null,
       priceSoft: 400,
@@ -462,7 +496,7 @@ describe("<loadout-row>", () => {
     expect(shown()).toEqual([
       "playerCard:standard",
       "cardBackground:bg_frontline",
-      "cardTracker:wins",
+      "cardTracker:conquests",
     ]);
     (q("[data-look-chip='ada']") as HTMLButtonElement).click();
     await row.updateComplete;
@@ -472,7 +506,7 @@ describe("<loadout-row>", () => {
     ]);
     expect(shown()).toEqual([
       "cardBackground:bg_frontline",
-      "cardTracker:wins",
+      "cardTracker:conquests",
       "cardTracker:best_elo",
     ]);
   });
@@ -638,6 +672,7 @@ describe("<loadout-row> buying", () => {
     expect(checkInPlacePurchase).toHaveBeenCalledWith(
       expect.objectContaining({ key: "cardBackground:bg_frontline" }),
       "hard",
+      { kind: "card_loadout" },
     );
     // One purchase in flight per item, across every button for it.
     expect(button().busyKey).toBe("cardBackground:bg_frontline");
@@ -662,8 +697,33 @@ describe("<loadout-row> buying", () => {
       "p1",
       undefined,
     );
-    expect(heard).toHaveBeenCalledWith({ key: "cardBackground:bg_frontline" });
+    expect(heard).toHaveBeenCalledWith({
+      key: "cardBackground:bg_frontline",
+      account: "p1",
+    });
     expect(showInGameAlert).not.toHaveBeenCalled();
+  });
+
+  it("reports it owned for the account charged, not one signed in while the buy was out", async () => {
+    vi.mocked(purchaseCosmeticInPlace).mockImplementation(async () => {
+      account.publicId = "p2";
+      return { kind: "owned", fresh: false };
+    });
+    await render({});
+    const heard = vi.fn();
+    (row as unknown as Element).addEventListener("look-owned", (e) =>
+      heard((e as CustomEvent).detail),
+    );
+    try {
+      await button().preflight!("hard");
+      await button().onPurchaseHard();
+    } finally {
+      account.publicId = "p1";
+    }
+    expect(heard).toHaveBeenCalledWith({
+      key: "cardBackground:bg_frontline",
+      account: "p1",
+    });
   });
 
   it("reports it owned when the buy says so, before the fresh profile lands", async () => {
@@ -762,6 +822,26 @@ describe("<loadout-row> buying", () => {
       "win_modal.sign_in_leaves_game",
       expect.anything(),
     );
+  });
+
+  it("the buy is bound to the account the balance was read from, not the one signed in after the read", async () => {
+    vi.mocked(purchaseCosmeticInPlace).mockResolvedValue({
+      kind: "signed_out",
+    });
+    // The profile answers as p1, then another tab signs in as p2 before
+    // the tap check resumes.
+    vi.mocked(checkInPlacePurchase).mockImplementationOnce(async () => {
+      account.publicId = "p2";
+      return { ok: true, balance: 3000, publicId: "p1" };
+    });
+    await render({});
+    try {
+      await button().preflight!("hard");
+      await button().onPurchaseHard();
+    } finally {
+      account.publicId = "p1";
+    }
+    expect(vi.mocked(purchaseCosmeticInPlace).mock.calls[0][4]).toBe("p1");
   });
 
   it("a tap check with no known account binds the buy to none, not to whoever signs in next", async () => {

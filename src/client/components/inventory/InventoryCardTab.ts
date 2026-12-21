@@ -4,9 +4,15 @@ import {
   type Cosmetics,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
+import {
+  FREE_TRACKER_STATS,
+  isFreeTrackerStat,
+  type TrackerStat,
+} from "@openfront/shared/PlayerCardSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { ResolvedCosmetic } from "../../Cosmetics";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 import {
   type CardItem,
@@ -18,6 +24,7 @@ import "../card/PlayerCard";
 import "../PurchaseButton";
 import {
   buildPlayerCardView,
+  formatTrackerValue,
   type PlayerCardView,
 } from "../card/PlayerCardModel";
 import {
@@ -74,10 +81,6 @@ export class InventoryCardTab extends LitElement {
   @property({ attribute: false }) editor: CardEditor | null = null;
   @property({ attribute: false }) userMe: UserMeResponse | null = null;
   @property({ attribute: false }) cosmetics: Cosmetics | null = null;
-  /** The in-game flag (its image path) and its name, for the card and the
-   * flag line. */
-  @property({ attribute: false }) flag: string | undefined = undefined;
-  @property({ attribute: false }) flagName: string | null = null;
   /** Bumped when shown prices may have changed (a sale ended). */
   @property({ type: Number }) priceEpoch = 0;
 
@@ -100,9 +103,11 @@ export class InventoryCardTab extends LitElement {
     return this;
   }
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener("keydown", this.onKeyDown, { capture: true });
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, "keydown", this.onKeyDown, { capture: true }),
+    );
   }
 
   /**
@@ -121,7 +126,6 @@ export class InventoryCardTab extends LitElement {
   };
 
   disconnectedCallback(): void {
-    window.removeEventListener("keydown", this.onKeyDown, { capture: true });
     super.disconnectedCallback();
     this.unsubscribe?.();
     this.unsubscribe = null;
@@ -140,6 +144,7 @@ export class InventoryCardTab extends LitElement {
       this.subscribedTo = editor;
       this.unsubscribe = editor?.subscribe(() => this.requestUpdate()) ?? null;
     }
+    editor?.useCatalogue(this.cosmetics);
     editor?.seed(this.userMe);
   }
 
@@ -163,7 +168,6 @@ export class InventoryCardTab extends LitElement {
       {
         username: me?.player.username ?? me?.player.publicId ?? "",
         clanTag: null,
-        flag: this.flag,
         badge: progress
           ? {
               level: progress.level,
@@ -176,11 +180,15 @@ export class InventoryCardTab extends LitElement {
           title: draft.title ?? undefined,
           trackers: draft.rows.tracker
             .filter((s): s is string => s !== null)
-            .map((stat) => ({
-              stat: stat as never,
-              // Unknown (not on the saved card): "—", as on its tile.
-              value: values.get(stat) ?? Number.NaN,
-            })),
+            .map((stat) => {
+              const value = values.get(stat);
+              return {
+                stat: stat as never,
+                // Unknown (not on the saved card): "—", as on its tile.
+                // Sent with no value: no line, as other players see it.
+                value: value === null ? undefined : (value ?? Number.NaN),
+              };
+            }),
         },
       },
       this.cosmetics,
@@ -427,6 +435,7 @@ export class InventoryCardTab extends LitElement {
     const editor = this.editor!;
     const hasChanges = editor.changeCount() > 0;
     const showing = hasChanges ? this.showing : "saved";
+    const shown = showing === "saved" ? editor.saved : editor.draft;
     const switchButton = (key: "saved" | "changes", label: string) =>
       html`<button
         type="button"
@@ -442,10 +451,6 @@ export class InventoryCardTab extends LitElement {
       >
         ${label}
       </button>`;
-    const flagNote =
-      this.flagName !== null
-        ? translateText("inventory_card.flag_note", { flag: this.flagName })
-        : translateText("inventory_card.flag_note_none");
     return html`<div class="flex min-w-0 flex-col gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -461,15 +466,27 @@ export class InventoryCardTab extends LitElement {
         >
       </div>
       <div data-card-preview data-showing=${showing} class="min-w-0">
-        <player-card
-          size="account"
-          animated
-          .view=${this.view(showing === "saved" ? editor.saved : editor.draft)}
-        ></player-card>
+        ${
+          // A background is the card: without one nothing shows anywhere.
+          shown.background === null
+            ? html`<div
+                data-card-none
+                class="flex min-h-28 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-white/20 p-4 text-center"
+              >
+                <span class="text-sm font-bold text-white"
+                  >${translateText("inventory_card.no_card_title")}</span
+                >
+                <span class="text-xs text-white/60"
+                  >${translateText("inventory_card.no_card_body")}</span
+                >
+              </div>`
+            : html`<player-card
+                size="account"
+                animated
+                .view=${this.view(shown)}
+              ></player-card>`
+        }
       </div>
-      <p data-card-flag-note class="flex gap-1.5 text-xs text-white/60">
-        <span aria-hidden="true">ⓘ</span><span>${flagNote}</span>
-      </p>
     </div>`;
   }
 
@@ -497,7 +514,24 @@ export class InventoryCardTab extends LitElement {
       ? SINGLE_SLOT_TYPE[slot.kind]
       : CARD_SLOT_KINDS[slot.kind].type;
     const entries: PickerEntry[] = [];
+    const free: PickerEntry[] = [];
+    if (type === "cardTracker" && this.matchesFilter("owned")) {
+      // The free three, first and in this order, whether or not the
+      // catalogue lists them: every card owner has them.
+      for (const stat of FREE_TRACKER_STATS) {
+        const item = (section[stat] ?? {
+          name: stat,
+          stat,
+          rarity: "common",
+          product: null,
+        }) as CardItem;
+        free.push(
+          this.entryFor(slot, this.resolve(type, item), "owned", editor),
+        );
+      }
+    }
     for (const item of Object.values(section) as CardItem[]) {
+      if (type === "cardTracker" && isFreeTrackerStat(item.name)) continue;
       // A row holds the item's name, which is also what's saved as the
       // tracker stat. The API names each tracker by its stat (infra's
       // cosmetics.json builds `stat: name`); one that ever differed would
@@ -512,7 +546,7 @@ export class InventoryCardTab extends LitElement {
       if (base === null || !this.matchesFilter(base)) continue;
       entries.push(this.entryFor(slot, resolved, base, editor));
     }
-    return entries.sort(compareTiles);
+    return [...free, ...entries.sort(compareTiles)];
   }
 
   private entryFor(
@@ -606,7 +640,11 @@ export class InventoryCardTab extends LitElement {
     const value = this.editor?.values.get(item.name);
     return html`<span class="flex flex-col items-center justify-center">
       <span class="text-xl font-black tabular-nums text-white"
-        >${value === undefined ? "—" : value.toLocaleString()}</span
+        >${
+          value === undefined || value === null
+            ? "—"
+            : formatTrackerValue(item.name as TrackerStat, value, false)
+        }</span
       >
       <span class="text-[11px] font-bold uppercase tracking-wider text-white/60"
         >${this.itemName(slot, item.name)}</span
@@ -689,11 +727,14 @@ export class InventoryCardTab extends LitElement {
           data-card-clear-slot
           ?disabled=${current === null}
           class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 md:min-h-8"
-          @click=${() => this.editor?.pick(slot, null)}
+          @click=${() => {
+            this.editor?.pick(slot, null);
+            this.showing = "changes";
+          }}
         >
           ${translateText(
             slot.kind === "background"
-              ? "inventory.use_default"
+              ? "inventory_card.background_none"
               : slot.kind === "title"
                 ? "inventory_card.title_none"
                 : "inventory_card.leave_empty",
@@ -820,7 +861,11 @@ export class InventoryCardTab extends LitElement {
             >${translateText(`inventory_card.included_${key}`)}</span
           >
           <span class="text-xs text-white/60"
-            >${translateText(`inventory_card.included_${key}_note`)}</span
+            >${translateText(
+              key === "trackers"
+                ? "inventory_card.included_trackers_free_note"
+                : "inventory_card.included_background_note",
+            )}</span
           >
         </span>
       </li>`;
@@ -830,10 +875,10 @@ export class InventoryCardTab extends LitElement {
     >
       <div class="flex flex-col gap-1">
         <h2 class="text-xl font-black uppercase tracking-wider text-white">
-          ${translateText("inventory_card.get_title")}
+          ${translateText("inventory_card.get_background_title")}
         </h2>
         <p class="text-sm text-white/60">
-          ${translateText("inventory_card.get_subtitle")}
+          ${translateText("inventory_card.get_background_subtitle")}
         </p>
       </div>
       <div class="flex w-full flex-col items-center gap-1">
@@ -856,7 +901,15 @@ export class InventoryCardTab extends LitElement {
       </ul>
       ${
         card === undefined
-          ? nothing
+          ? html`<button
+              type="button"
+              data-card-see-store
+              class="min-h-11 rounded-lg bg-sky-500 px-5 text-sm font-bold text-white hover:bg-sky-400"
+              @click=${() => this.openStore()}
+            >
+              ${translateText("inventory_card.see_backgrounds")}
+              <span aria-hidden="true">→</span>
+            </button>`
           : html`<div data-card-get-buy class="w-full max-w-sm">
                 ${this.renderBuy("playerCard", card)}
               </div>

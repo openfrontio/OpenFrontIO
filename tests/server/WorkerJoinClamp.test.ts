@@ -6,6 +6,7 @@ import {
   clampApprovedUsername,
   createAdmissionGuard,
   isSocketClosed,
+  needsPreStartClanOwnershipCheck,
   resolveJoinVerdict,
 } from "../../src/server/Worker";
 import { cid, makeClient, makeGame } from "../util/GameServerHarness";
@@ -319,5 +320,74 @@ describe("createAdmissionGuard", () => {
     guard.rollback();
     expect(target.wasAdmitted(pid)).toBe(false);
     expect(guard.wasAdmittedThisAttempt()).toBe(false);
+  });
+});
+
+describe("needsPreStartClanOwnershipCheck", () => {
+  it("requires ownership check when a pre-start reconnect introduces a new non-null clanTag", () => {
+    expect(
+      needsPreStartClanOwnershipCheck({
+        verifySkipped: false,
+        gameStarted: false,
+        stored: { username: "alice", clanTag: null },
+        incomingClanTag: "CLAN",
+      }),
+    ).toBe(true);
+
+    expect(
+      needsPreStartClanOwnershipCheck({
+        verifySkipped: false,
+        gameStarted: false,
+        stored: { username: "alice", clanTag: "OLD" },
+        incomingClanTag: "NEW",
+      }),
+    ).toBe(true);
+  });
+
+  it("skips ownership check for unchanged tags, cleared tags, skipped verify, fresh joins, or started games", () => {
+    expect(
+      needsPreStartClanOwnershipCheck({
+        verifySkipped: false,
+        gameStarted: false,
+        stored: { username: "alice", clanTag: "CLAN" },
+        incomingClanTag: "CLAN",
+      }),
+    ).toBe(false);
+
+    expect(
+      needsPreStartClanOwnershipCheck({
+        verifySkipped: false,
+        gameStarted: false,
+        stored: { username: "alice", clanTag: "CLAN" },
+        incomingClanTag: null,
+      }),
+    ).toBe(false);
+
+    expect(
+      needsPreStartClanOwnershipCheck({
+        verifySkipped: true,
+        gameStarted: false,
+        stored: { username: "alice", clanTag: null },
+        incomingClanTag: "CLAN",
+      }),
+    ).toBe(false);
+
+    expect(
+      needsPreStartClanOwnershipCheck({
+        verifySkipped: false,
+        gameStarted: true,
+        stored: { username: "alice", clanTag: null },
+        incomingClanTag: "CLAN",
+      }),
+    ).toBe(false);
+
+    expect(
+      needsPreStartClanOwnershipCheck({
+        verifySkipped: false,
+        gameStarted: false,
+        stored: null,
+        incomingClanTag: "CLAN",
+      }),
+    ).toBe(false);
   });
 });

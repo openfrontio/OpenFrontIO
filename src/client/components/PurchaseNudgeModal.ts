@@ -3,6 +3,7 @@ import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { isDesktopShell } from "../DesktopShell";
 import { gamePortal } from "../GamePortal";
+import { on, whileConnected } from "../Lifecycle";
 import { getGamesPlayed, translateText } from "../Utils";
 
 const SHOWN_KEY = "purchaseNudgeShown";
@@ -49,18 +50,15 @@ export class PurchaseNudgeModal extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMeResponse);
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMeResponse);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.onUserMeResponse),
+    );
   }
 
   private visitStore() {
-    window.location.hash = "modal=store";
+    window.location.hash = "modal=store&from=purchase_nudge";
     this.dismiss();
   }
 
