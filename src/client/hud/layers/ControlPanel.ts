@@ -633,6 +633,9 @@ export class ControlPanel extends LitElement implements Controller {
     this._borderRefreshCounter = 0;
     this._borderGeneration++;
     this._borderTilesPromise = null;
+    this._mouse = null;
+    this._tipVisible = false;
+    window.clearTimeout(this._tipTimer);
     this.setVisible(false);
   }
 
