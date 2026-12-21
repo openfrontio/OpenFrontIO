@@ -4,6 +4,7 @@ import { customElement } from "lit/decorators.js";
 import { on, whileConnected } from "../Lifecycle";
 import { featureSeen } from "../NewFeatures";
 import "./NavAccountMenu";
+import { StoreNewBadgeController } from "../StoreNewBadge";
 import { NavNotificationsController } from "./NavNotificationsController";
 import { FeatureSeenController, newBadge } from "./NewBadge";
 import "./NavUtilityIcons";
@@ -12,6 +13,9 @@ import "./NavUtilityIcons";
 export class DesktopNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
   protected featureSeenController = new FeatureSeenController(this);
+  // NEW over the Store link while it has something unseen; it replaces
+  // the Store dot meanwhile.
+  private storeNewBadge = new StoreNewBadgeController(this);
 
   createRenderRoot() {
     return this;
@@ -90,16 +94,18 @@ export class DesktopNavBar extends LitElement {
             @click=${this._notifications.onStoreClick}
           ></button>
           ${
-            this._notifications.showStoreDot()
-              ? html`
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
-                  ></span>
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
-                  ></span>
-                `
-              : ""
+            this.storeNewBadge.shown()
+              ? newBadge("absolute -top-3.5 -right-6")
+              : this._notifications.showStoreDot()
+                ? html`
+                    <span
+                      class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
+                    ></span>
+                    <span
+                      class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
+                    ></span>
+                  `
+                : ""
           }
         </div>
         <div class="relative">

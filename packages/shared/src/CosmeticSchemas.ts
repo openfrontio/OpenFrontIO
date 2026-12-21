@@ -190,6 +190,23 @@ export const SeasonBlockSchema = z.object({
 });
 export type SeasonBlock = z.infer<typeof SeasonBlockSchema>;
 
+// The calendar season's display row (cosmetics.json `seasonal`): Halloween,
+// Christmas or Valentine's Day, present only while one runs. Display only:
+// nothing about what sells changes with it. Keys are store keys, like the
+// swap's. A season this client doesn't know fails the enum and drops the
+// block alone (no row), never the catalog.
+export const SeasonalBlockSchema = z.object({
+  season: z.enum(["halloween", "christmas", "valentines"]),
+  // The first instant after the season (exclusive end, ISO). An unreadable
+  // one fails the block, which is then dropped alone.
+  until: z
+    .string()
+    .refine((value) => Number.isFinite(Date.parse(value)), "unreadable date"),
+  keys: z.array(z.string()),
+});
+export type SeasonalBlock = z.infer<typeof SeasonalBlockSchema>;
+export type SeasonalSeason = SeasonalBlock["season"];
+
 const CosmeticSchema = ItemAvailabilitySchema.extend({
   name: CosmeticNameSchema,
   affiliateCode: z.string().nullable().optional(),
@@ -800,6 +817,9 @@ export const CosmeticsSchema = z.object({
   catalog: CatalogBlockSchema.optional().catch(undefined),
   // The store season running now, if any. Dropped alone like `catalog`.
   season: SeasonBlockSchema.optional().catch(undefined),
+  // The calendar season's Featured row, if one runs. Dropped alone like
+  // `catalog`, an unknown season included.
+  seasonal: SeasonalBlockSchema.optional().catch(undefined),
   // When this catalog next changes by itself (the next store day at the
   // latest). Absent on an older API; a value this client can't read is
   // dropped alone, like `catalog`.

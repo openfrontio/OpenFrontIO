@@ -72,3 +72,30 @@ export function isOfferedCardItem(type: CardItemType, item: CardItem): boolean {
   const tracker = item as CardTracker;
   return cardTrackerNamedByStat(tracker) && !isFreeTrackerStat(tracker.stat);
 }
+
+// Whether a card item is sold: priced, and not earned.
+function isSold(item: CardItem): boolean {
+  if ("unlockSource" in item && item.unlockSource) return false;
+  return (item.priceHard ?? 0) > 0 || (item.priceSoft ?? 0) > 0;
+}
+
+// The sold card items, in the Store's Card tab order: the card, trackers,
+// backgrounds, titles. Pure, so homepage code (the Store's NEW badge) reads
+// the same list as the Card tab without loading its component.
+export function cardStoreItems(
+  cosmetics: Cosmetics | null,
+): { type: CardItemType; item: CardItem }[] {
+  const out: { type: CardItemType; item: CardItem }[] = [];
+  for (const type of CARD_ITEM_TYPES) {
+    const section = (cosmetics?.[CARD_ITEM_GROUP[type]] ?? {}) as Record<
+      string,
+      CardItem
+    >;
+    for (const item of Object.values(section)) {
+      if (isSold(item) && isOfferedCardItem(type, item)) {
+        out.push({ type, item });
+      }
+    }
+  }
+  return out;
+}

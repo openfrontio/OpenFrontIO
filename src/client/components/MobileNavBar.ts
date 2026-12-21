@@ -3,6 +3,7 @@ import { html, LitElement, TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
 import { on, whileConnected } from "../Lifecycle";
 import { featureSeen } from "../NewFeatures";
+import { StoreNewBadgeController } from "../StoreNewBadge";
 import { NavNotificationsController } from "./NavNotificationsController";
 import { FeatureSeenController, newBadge } from "./NewBadge";
 
@@ -19,6 +20,9 @@ const MOBILE_ITEM =
 export class MobileNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
   protected featureSeenController = new FeatureSeenController(this);
+  // NEW over the Store link while it has something unseen; it replaces
+  // the Store dot meanwhile.
+  private storeNewBadge = new StoreNewBadgeController(this);
 
   createRenderRoot() {
     return this;
@@ -112,9 +116,11 @@ export class MobileNavBar extends LitElement {
         >
           <button class="${MOBILE_ITEM}" data-i18n="main.store"></button>
           ${
-            this._notifications.showStoreDot()
-              ? this._renderDot("bg-red-500")
-              : ""
+            this.storeNewBadge.shown()
+              ? newBadge("ml-2")
+              : this._notifications.showStoreDot()
+                ? this._renderDot("bg-red-500")
+                : ""
           }
         </div>
         <div class="flex items-center w-full">
