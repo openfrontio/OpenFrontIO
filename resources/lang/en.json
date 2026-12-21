@@ -3622,6 +3622,12 @@
   "spawn_timer": {
     "team_percent_tooltip": "{team}: {percent}"
   },
+  "starter_offer": {
+    "buy": "Get it for {price}",
+    "close": "Close",
+    "not_now": "Not now",
+    "title": "A one-time offer for new commanders"
+  },
   "steam_awards": {
     "cta": "Nominate",
     "desc": "Nominate OpenFront for the Just 5 More Minutes award. It takes ten seconds. Nominations close 30 November.",

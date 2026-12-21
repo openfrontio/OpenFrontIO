@@ -64,6 +64,13 @@ export class StarterPackCard extends LitElement {
   @property({ attribute: false })
   actionContent: TemplateResult | typeof nothing = nothing;
 
+  /**
+   * Whether a tile opens its preview. The store listens for the preview event;
+   * the pop-out offer (StarterPackOfferModal) has no preview to open, so it
+   * shows plain tiles rather than buttons that do nothing.
+   */
+  @property({ attribute: false }) previewable = true;
+
   createRenderRoot() {
     return this;
   }
@@ -106,7 +113,7 @@ export class StarterPackCard extends LitElement {
     const rarity = item ? cosmeticRarity(item) : "common";
     // An item with no in-game preview is a plain tile, not a button that
     // does nothing.
-    return item && isPreviewableCosmetic(item)
+    return item && this.previewable && isPreviewableCosmetic(item)
       ? html`<button
           type="button"
           data-starter-tile=${item.key}
