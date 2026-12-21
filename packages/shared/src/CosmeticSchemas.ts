@@ -197,8 +197,11 @@ export type SeasonBlock = z.infer<typeof SeasonBlockSchema>;
 // block alone (no row), never the catalog.
 export const SeasonalBlockSchema = z.object({
   season: z.enum(["halloween", "christmas", "valentines"]),
-  // The first instant after the season (exclusive end, ISO).
-  until: z.string(),
+  // The first instant after the season (exclusive end, ISO). An unreadable
+  // one fails the block, which is then dropped alone.
+  until: z
+    .string()
+    .refine((value) => Number.isFinite(Date.parse(value)), "unreadable date"),
   keys: z.array(z.string()),
 });
 export type SeasonalBlock = z.infer<typeof SeasonalBlockSchema>;

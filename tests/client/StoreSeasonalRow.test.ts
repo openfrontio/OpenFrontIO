@@ -113,6 +113,19 @@ describe("cosmetics.json seasonal block", () => {
     });
   });
 
+  it("drops a block whose end it can't read", () => {
+    const parsed = CosmeticsSchema.safeParse({
+      ...base,
+      seasonal: {
+        season: "christmas",
+        until: "not-a-date",
+        keys: ["pattern:a"],
+      },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.seasonal).toBeUndefined();
+  });
+
   it("drops a malformed block alone", () => {
     const parsed = CosmeticsSchema.safeParse({
       ...base,
@@ -199,6 +212,32 @@ describe("seasonal row picks", () => {
     // c leads the season's row as its newest item; d is New's.
     expect(keysOf(sections.seasonal)).toEqual(["pattern:c"]);
     expect(keysOf(sections.new)).toEqual(["pattern:d"]);
+  });
+
+  it("never puts a group in the row twice when its newUntil passes mid-pick", () => {
+    // Reads as new the first time it's asked, then as ended.
+    let reads = 0;
+    const cosmetic = {
+      name: "flip",
+      pattern: "AAAAAA",
+      product: null,
+      priceHard: 120,
+      rarity: "rare",
+      get newUntil() {
+        reads++;
+        return reads === 1 ? days(3) : days(-1);
+      },
+    };
+    const flip = { ...skin("flip"), cosmetic: cosmetic as never };
+    const items = [flip, skin("other")];
+    const sections = featuredSections(items, 4, undefined, [
+      [flip],
+      [skin("other")],
+    ]);
+    expect(keysOf(sections.seasonal)).toEqual([
+      "pattern:flip",
+      "pattern:other",
+    ]);
   });
 
   it("shows each item once: a leaver in the season's row isn't repeated", () => {
@@ -313,7 +352,11 @@ describe("store Featured seasonal row", () => {
   });
 
   it("has no row out of season, and marks what it shows as seen", async () => {
-    resolvedCatalog = [skin("fresh", { newUntil: days(3) }), skin("snowman")];
+    const freshUntil = days(3);
+    resolvedCatalog = [
+      skin("fresh", { newUntil: freshUntil }),
+      skin("snowman"),
+    ];
     const modal = await openStore({
       patterns: {},
       flags: {},
@@ -321,8 +364,8 @@ describe("store Featured seasonal row", () => {
     expect(
       modal.querySelector('[data-featured-section="seasonal"]'),
     ).toBeNull();
-    expect(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).toEqual([
-      "pattern:fresh",
-    ]);
+    expect(
+      Object.keys(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)),
+    ).toEqual([`pattern:fresh@${freshUntil}`]);
   });
 });

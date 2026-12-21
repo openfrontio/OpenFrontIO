@@ -19,9 +19,10 @@ export function seasonalOf(
 ): SeasonalBlock | null {
   const block = cosmetics?.seasonal;
   if (!block) return null;
+  // The schema drops a block whose end it can't read; a hand-built one
+  // with no readable end is treated as over.
   const until = Date.parse(block.until);
-  // An unreadable end is trusted to the API, which drops the block itself.
-  return Number.isFinite(until) && until <= now ? null : block;
+  return Number.isFinite(until) && until > now ? block : null;
 }
 
 /**

@@ -3057,6 +3057,12 @@ export class StoreModal extends BaseModal {
       ? NaN
       : Date.parse(this.swap()?.nextSwapAt ?? "");
     if (Number.isFinite(nextSwap)) refetch.push(nextSwap);
+    // The calendar season's row goes when its season ends: display only, so
+    // a redraw is enough.
+    const seasonalUntil = affiliate
+      ? NaN
+      : Date.parse(this.cosmetics.seasonal?.until ?? "");
+    if (Number.isFinite(seasonalUntil)) redraw.push(seasonalUntil);
     const next = Math.min(...[...redraw, ...refetch].filter((at) => at > now));
     if (!Number.isFinite(next)) {
       this.clearCatalogEnd();

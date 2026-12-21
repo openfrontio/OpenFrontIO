@@ -13,6 +13,7 @@ import {
   resetStoreNewSeenForTest,
   STORE_NEW_SEEN_KEY,
   storeNewBadgeShown,
+  storeNewBadgeState,
   storeNewKeys,
 } from "../../src/client/StoreNewBadge";
 
@@ -29,7 +30,10 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
-const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+// Fixed instants: a mark names its appearance's end, so the same item must
+// read the same end across calls.
+const BASE = Date.now();
+const days = (n: number) => new Date(BASE + n * 86_400_000).toISOString();
 
 function skin(
   name: string,
@@ -45,7 +49,7 @@ function skin(
   };
 }
 
-const catalog = (seasonalKeys?: string[]) =>
+const catalog = (seasonalKeys?: string[], until = days(10)) =>
   ({
     patterns: {},
     flags: {},
@@ -53,7 +57,7 @@ const catalog = (seasonalKeys?: string[]) =>
       ? {
           seasonal: {
             season: "christmas",
-            until: days(10),
+            until,
             keys: seasonalKeys,
           },
         }
@@ -103,16 +107,82 @@ describe("Store NEW rule", () => {
     expect(storeNewBadgeShown(catalog(["pattern:snowman"]), false)).toBe(true);
   });
 
-  it("comes back when something new arrives, and prunes what's gone", () => {
+  it("comes back when something new arrives", () => {
     resolved = [skin("a", { newUntil: days(2) })];
     markStoreNewSeen(catalog());
     resolved = [skin("b", { newUntil: days(2) })];
     expect(storeNewBadgeShown(catalog(), false)).toBe(true);
     markStoreNewSeen(catalog());
-    // Only what is current is kept.
-    expect(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).toEqual([
-      "pattern:b",
-    ]);
+    expect(storeNewBadgeShown(catalog(), false)).toBe(false);
+  });
+
+  it("records each appearance with its end, and drops ended ones by time", () => {
+    resolved = [skin("a", { newUntil: days(2) }), skin("snowman")];
+    markStoreNewSeen(catalog(["pattern:snowman"]));
+    expect(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).toEqual({
+      [`pattern:a@${days(2)}`]: Date.parse(days(2)),
+      [`pattern:snowman@${days(10)}`]: Date.parse(days(10)),
+    });
+    // Three days on, a's run as new has ended: its mark goes, with no
+    // catalog needed to tell.
+    resolved = [];
+    markStoreNewSeen(catalog(), BASE + 3 * 86_400_000);
+    expect(
+      Object.keys(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)),
+    ).toEqual([`pattern:snowman@${days(10)}`]);
+  });
+
+  it("shows NEW again for the same item in a later season", () => {
+    resolved = [skin("snowman")];
+    markStoreNewSeen(catalog(["pattern:snowman"], days(10)));
+    expect(
+      storeNewBadgeShown(catalog(["pattern:snowman"], days(10)), false),
+    ).toBe(false);
+    // Next year's Christmas lists it again.
+    const nextSeason = catalog(["pattern:snowman"], days(375));
+    expect(storeNewBadgeShown(nextSeason, false, BASE + 365 * 86_400_000)).toBe(
+      true,
+    );
+  });
+
+  it("a tab with an older catalog can't erase a newer tab's marks", () => {
+    // The newer tab saw b; the older tab's catalog only has a.
+    const newer = { [`pattern:b@${days(2)}`]: Date.parse(days(2)) };
+    localStorage.setItem(STORE_NEW_SEEN_KEY, JSON.stringify(newer));
+    resolved = [skin("a", { newUntil: days(3) })];
+    markStoreNewSeen(catalog());
+    expect(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).toEqual({
+      ...newer,
+      [`pattern:a@${days(3)}`]: Date.parse(days(3)),
+    });
+    resolved = [skin("b", { newUntil: days(2) })];
+    expect(storeNewBadgeShown(catalog(), false)).toBe(false);
+  });
+
+  it("reads the first format's bare keys as ended", () => {
+    localStorage.setItem(STORE_NEW_SEEN_KEY, JSON.stringify(["pattern:a"]));
+    resolved = [skin("a", { newUntil: days(2) })];
+    expect(storeNewBadgeShown(catalog(), false)).toBe(true);
+  });
+
+  it("knows when its answer next changes by itself", () => {
+    resolved = [
+      skin("a", { newUntil: days(2) }),
+      skin("b", { availableUntil: days(1) }),
+      skin("snowman"),
+    ];
+    const state = storeNewBadgeState(catalog(["pattern:snowman"]), false, BASE);
+    expect(state).toEqual({ shown: true, nextChange: Date.parse(days(1)) });
+  });
+
+  it("doesn't reuse an answer past the instant it changes", () => {
+    resolved = [skin("a", { newUntil: days(2) })];
+    const cosmetics = catalog();
+    expect(storeNewBadgeShown(cosmetics, false, BASE)).toBe(true);
+    // Same catalog, account and record, a moment after a stops being new.
+    expect(storeNewBadgeShown(cosmetics, false, Date.parse(days(2)) + 1)).toBe(
+      false,
+    );
   });
 
   it("a signed-in open also covers what the player sees signed out", () => {
@@ -132,10 +202,9 @@ describe("Store NEW rule", () => {
       skin("b", { newUntil: days(2) }),
     ];
     markStoreNewSeen(catalog());
-    expect(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).toEqual([
-      "pattern:a",
-      "pattern:b",
-    ]);
+    expect(
+      Object.keys(JSON.parse(localStorage.getItem(STORE_NEW_SEEN_KEY)!)).sort(),
+    ).toEqual([`pattern:a@${days(2)}`, `pattern:b@${days(2)}`]);
   });
 
   it("hides for the rest of the page when storage won't keep it", () => {
@@ -227,13 +296,28 @@ for (const tag of ["desktop-nav-bar", "mobile-nav-bar"]) {
       const bar = await mount();
       localStorage.setItem(
         STORE_NEW_SEEN_KEY,
-        JSON.stringify(["pattern:snowman"]),
+        JSON.stringify({
+          [`pattern:snowman@${days(10)}`]: Date.parse(days(10)),
+        }),
       );
       window.dispatchEvent(
         new StorageEvent("storage", { key: STORE_NEW_SEEN_KEY }),
       );
       await bar.updateComplete;
       expect(storeBadge(bar)).toBeNull();
+    });
+
+    it("goes by itself when the last unseen item stops being new", async () => {
+      vi.mocked(fetchCosmetics).mockResolvedValue(catalog());
+      resolved = [
+        skin("soon", { newUntil: new Date(Date.now() + 400).toISOString() }),
+      ];
+      const bar = await mount();
+      expect(storeBadge(bar)).not.toBeNull();
+      // No event: the controller's own timer re-renders it.
+      await vi.waitFor(() => expect(storeBadge(bar)).toBeNull(), {
+        timeout: 3000,
+      });
     });
   });
 }

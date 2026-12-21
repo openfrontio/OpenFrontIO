@@ -170,9 +170,12 @@ export function featuredSections(
   // in the API's order. New skips every seasonal item, shown in the row or
   // not: the season's row keeps them (and leads with the new ones, so a
   // new seasonal item still shows).
+  // Split once: the clock is read per group, so two filters could both
+  // keep a group whose newUntil passes between them.
+  const newSeasonal = new Set(seasonal.filter((group) => groupIsNew(group)));
   const season = row([
-    ...newestFirst(seasonal.filter(groupIsNew)),
-    ...seasonal.filter((group) => !groupIsNew(group)),
+    ...newestFirst([...newSeasonal]),
+    ...seasonal.filter((group) => !newSeasonal.has(group)),
   ]);
   const seasonalKeys = new Set(
     seasonal.flatMap((group) => group.map((item) => item.key)),
