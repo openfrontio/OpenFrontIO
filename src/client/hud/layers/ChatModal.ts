@@ -372,7 +372,11 @@ export class ChatModal extends LitElement {
         (p) =>
           p.isAlive() &&
           p.type() !== PlayerType.Bot &&
-          p.displayName().toLowerCase().includes(query),
+          // displayName() shows a staff tag in place of the clan tag, so
+          // the real clan (null behind anonymous names) is searched too.
+          `${p.displayName()} ${p.clanTag() ?? ""}`
+            .toLowerCase()
+            .includes(query),
       )
       .sort(
         (a, b) =>

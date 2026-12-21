@@ -153,6 +153,7 @@ describe("WinModal card section", () => {
       playerByClientID: () => ({
         name: () => "Volt",
         clanTag: () => null,
+        staffRole: () => null,
         territoryColor: () => ({ toHex: () => "#123456" }),
       }),
       playerCardOf: () => ({
@@ -196,6 +197,7 @@ describe("WinModal card section", () => {
       playerByClientID: () => ({
         name: () => "Volt",
         clanTag: () => null,
+        staffRole: () => null,
         territoryColor: () => ({ toHex: () => "#123456" }),
       }),
       playerCardOf: () => ({
@@ -245,6 +247,7 @@ describe("WinModal card section", () => {
       playerByClientID: () => ({
         name: () => "Volt",
         clanTag: () => null,
+        staffRole: () => null,
         territoryColor: () => ({ toHex: () => "#123456" }),
       }),
       playerCardOf: () => ({
