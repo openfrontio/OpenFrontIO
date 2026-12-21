@@ -4411,6 +4411,8 @@
     "title": "You have received a warning"
   },
   "win_modal": {
+    "deluxe_description": "New alpha features 30 days before everyone else, starting with the map and scenario editors. Plus XP and Caps boosters.",
+    "deluxe_title": "OpenFront Deluxe Edition",
     "died": "You died",
     "discord_description": "Connect with players, discover new features, and win prizes!",
     "edit_card": "Edit my card",

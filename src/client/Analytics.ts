@@ -58,9 +58,10 @@ export type AnalyticsEvent =
       placement: StorePlacement;
     }
   | {
-      // The "Want to make your own?" button (scenario/MakeYourOwnCta).
+      // The "Want to make your own?" button (scenario/MakeYourOwnCta), and
+      // the end screen's Deluxe promo (end_promo).
       event: "editor_cta_impression" | "editor_cta_click";
-      placement: "lobby_map" | "lobby_scenario" | "end_screen";
+      placement: "lobby_map" | "lobby_scenario" | "end_screen" | "end_promo";
       variant: Exclude<CtaVariant, "hidden">;
     }
   | { event: "shop_tab"; tab: string; sub_tab?: string }

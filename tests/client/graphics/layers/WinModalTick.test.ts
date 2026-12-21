@@ -23,6 +23,11 @@ vi.mock("../../../../src/client/Utils", () => ({
   TUTORIAL_VIDEO_URL: "https://example.com/tutorial",
 }));
 
+const track = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/client/Analytics", () => ({
+  analytics: () => ({ track }),
+}));
+
 vi.mock("../../../../src/client/Api", () => ({
   getUserMe: vi.fn(async () => null),
 }));
@@ -41,6 +46,8 @@ vi.mock("../../../../src/client/GamePortal", () => ({
     gameplayStop: vi.fn(),
     // Read by the win modal's <steam-wishlist> and <profile-share>.
     name: () => null,
+    // Read for the Deluxe promo (MakeYourOwnEnv).
+    isOnGamePortal: () => false,
   },
 }));
 
@@ -517,5 +524,32 @@ describe("WinModal title and stats", () => {
 
     expect(modal!.querySelector("[data-win-promo]")).toBeNull();
     expect(modal!.textContent).not.toContain("steam_wishlist.buy_on_steam");
+  });
+
+  it("sells Deluxe, not the game, in the Steam turn to a player who owns the game", async () => {
+    const broadcast = (detail: unknown) =>
+      document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+    broadcast({
+      player: { scenarioEditor: false, flares: [] },
+      steamLicence: true,
+    });
+    try {
+      await open(makeGame({ winner: ["team", "Red"] }), 0.1);
+
+      const promo = modal!.querySelector('[data-win-promo="deluxe"]');
+      expect(promo).not.toBeNull();
+      expect(promo!.querySelector("a")!.href).toContain("/app/5037540/");
+      expect(modal!.querySelector('[data-win-promo="steam"]')).toBeNull();
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_impression",
+        placement: "end_promo",
+        variant: "deluxe_store",
+      });
+    } finally {
+      // Gone first: signed out, the turn is the Steam widget, which jsdom
+      // can't run.
+      modal?.remove();
+      broadcast(false);
+    }
   });
 });

@@ -28,6 +28,7 @@ import {
   translateText,
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
+import { analytics } from "../../Analytics";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
 import {
   currentPublicId,
@@ -64,6 +65,8 @@ import {
 import type { GameXpPanelState } from "../../components/GameXpPanel";
 import type { LegendCeremony } from "../../components/LegendCeremony";
 import type { OfIconName } from "../../components/OfIcon";
+import { STEAM_CTA_BUTTON, steamLogo } from "../../components/SteamLogo";
+import { steamDeluxeUrl } from "../../components/SteamWishlist";
 import { Controller } from "../../Controller";
 import {
   broadcastFreshUserMe,
@@ -80,7 +83,6 @@ import { promptPlace } from "../../FeedbackPlacement";
 import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
-import "../../components/SteamWishlist";
 import { gamePortal } from "../../GamePortal";
 import { all, on, whileConnected } from "../../Lifecycle";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
@@ -898,10 +900,28 @@ export class WinModal extends LitElement implements Controller {
       // must not send the player to another store — fall through to the
       // other promos so the box is never empty.
       canWishlist: !isDesktopShell(),
+      deluxe: this.sellsDeluxe(),
       rand: this.rand,
       hasLooks: looks.length > 0,
       canSell: !promotionsHidden(this.userSettings),
     });
+  }
+
+  // Who owns the game but not Deluxe gets Deluxe in the Steam slot: the base
+  // game is no use to them. The same rule as the "make your own" button. A
+  // decoration like the looks: on any failure, the promo is as before.
+  private sellsDeluxe(): boolean {
+    try {
+      return (
+        currentCtaVariant(
+          lastUserMeResponse()?.response ?? false,
+          this.userSettings,
+        ) === "deluxe_store"
+      );
+    } catch (error) {
+      console.warn("Deluxe promo left off the end screen:", error);
+      return false;
+    }
   }
 
   // The "make your own" row is on this end screen: a custom map or scenario
@@ -945,6 +965,8 @@ export class WinModal extends LitElement implements Controller {
     switch (this.promo()) {
       case "steam":
         return this.steamWishlist();
+      case "deluxe":
+        return this.deluxePromo();
       case "discord":
         return this.discordDisplay();
       case "tutorial":
@@ -1139,6 +1161,51 @@ export class WinModal extends LitElement implements Controller {
             </div>
           `;
         })}
+      </div>
+    `;
+  }
+
+  // Counted once a game, when the slot is first on screen with it.
+  private deluxeSeen = false;
+
+  deluxePromo(): TemplateResult {
+    const track = (event: "editor_cta_impression" | "editor_cta_click") =>
+      analytics().track({
+        event,
+        placement: "end_promo",
+        variant: "deluxe_store",
+      });
+    if (this.isVisible && !this.deluxeSeen) {
+      this.deluxeSeen = true;
+      track("editor_cta_impression");
+    }
+    return html`
+      <div
+        data-win-promo="deluxe"
+        class="flex flex-wrap items-center gap-3 rounded-lg bg-white/6 p-3"
+      >
+        <span
+          class="grid size-10 shrink-0 place-items-center rounded-xl bg-[linear-gradient(to_bottom,#8ec72e,#4c7a17)] text-white"
+        >
+          ${steamLogo("h-5 w-5")}
+        </span>
+        <div class="flex min-w-0 flex-[1_1_14rem] flex-col">
+          <h3 class="m-0 text-sm font-bold text-white">
+            ${translateText("win_modal.deluxe_title")}
+          </h3>
+          <p class="m-0 text-xs text-white/70">
+            ${translateText("win_modal.deluxe_description")}
+          </p>
+        </div>
+        <a
+          href=${steamDeluxeUrl("win_modal_deluxe")}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="${STEAM_CTA_BUTTON} inline-flex min-h-10 shrink-0 px-4 text-sm uppercase tracking-widest no-underline max-sm:basis-full"
+          @click=${() => track("editor_cta_click")}
+        >
+          ${translateText("make_your_own.view_on_steam")}
+        </a>
       </div>
     `;
   }
