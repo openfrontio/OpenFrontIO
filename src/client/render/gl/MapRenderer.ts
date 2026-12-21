@@ -24,6 +24,7 @@ import type {
   NameEntry,
   NukeTelegraphData,
   NukeTrajectoryData,
+  PlayerNameStatic,
   PlayerState,
   PlayerStatic,
   PlayerStatusData,
@@ -344,7 +345,7 @@ export class MapRenderer {
   ): void {
     this.renderer?.updateNames(names, players, snap, statusData);
   }
-  refreshNames(displayNames: Map<string, string>): void {
+  refreshNames(displayNames: Map<string, PlayerNameStatic>): void {
     this.renderer?.refreshNames(displayNames);
   }
   updateRelations(data: Uint8Array, size: number): void {
