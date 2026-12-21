@@ -5,11 +5,11 @@ import { translateText } from "../../Utils";
 import "../../components/OfIcon";
 
 const TOOLTIP =
-  "fixed z-9400 hud-modal rounded-lg px-3 py-2 pointer-events-none text-white animate-hud-rise motion-reduce:animate-none";
+  "fixed z-9400 flex items-center gap-2 p-2 hud-modal rounded-md pointer-events-none text-xs text-white animate-hud-rise motion-reduce:animate-none";
 
-const TITLE = "text-xs font-medium text-white/70";
-const COUNT = "text-lg font-bold tabular-nums";
-const PERCENTAGE = "text-xs text-white/60";
+const TITLE = "text-[11px] leading-3.5 font-medium text-white/50";
+const COUNT = "text-[11px] leading-3.5 tabular-nums text-white/70 lg:text-xs";
+const PERCENTAGE = "font-bold tabular-nums leading-3.5 lg:text-[13px]";
 
 const GAP_PX = 12;
 const EDGE_PX = 8;
@@ -47,14 +47,23 @@ export class TroopTooltip extends LitElement {
     litRender(
       html`
         <div class=${TOOLTIP} role="tooltip">
-          <div class=${TITLE}>
-            ${translateText("control_panel.troops_to_send")}
+          <of-icon name="sword" size="14"></of-icon>
+          <div class="flex flex-col gap-1.5">
+            <span class=${TITLE}
+              >${translateText("control_panel.troops_to_send")}</span
+            >
+            <span
+              class="flex items-center gap-1 whitespace-nowrap font-bold tabular-nums text-white"
+            >
+              <span class="text-xs leading-3.5 lg:text-[13px] lg:hud-caps"
+                >${this.percentage}%</span
+              >
+              <span
+                class="text-[11px] leading-3.5 text-white/70 lg:text-xs lg:hud-caps"
+                >${renderTroops(this.troops)}</span
+              >
+            </span>
           </div>
-          <div class=${COUNT}>
-            <of-icon name="sword" size="16"></of-icon>
-            ${renderTroops(this.troops)}
-          </div>
-          <div class=${PERCENTAGE}>${this.percentage}%</div>
         </div>
       `,
       this.portal,
