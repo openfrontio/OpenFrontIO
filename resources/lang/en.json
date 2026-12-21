@@ -3620,6 +3620,12 @@
   "spawn_timer": {
     "team_percent_tooltip": "{team}: {percent}"
   },
+  "starter_offer": {
+    "buy": "Get it for {price}",
+    "close": "Close",
+    "not_now": "Not now",
+    "title": "A one-time offer for new commanders"
+  },
   "steam_awards": {
     "cta": "Nominate",
     "desc": "Nominate OpenFront for the Just 5 More Minutes award. It takes ten seconds. Nominations close 30 November.",
@@ -3712,12 +3718,6 @@
   "steam_wishlist": {
     "buy_cta": "Buy on Steam",
     "buy_on_steam": "Buy OpenFront on Steam"
-  },
-  "starter_offer": {
-    "title": "A one-time offer for new commanders",
-    "buy": "Get it for {price}",
-    "not_now": "Not now",
-    "close": "Close"
   },
   "store": {
     "account_changed": "You're now signed in to another account, so nothing was bought. The store has been refreshed for that account.",
