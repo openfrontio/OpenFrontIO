@@ -21,17 +21,19 @@ function staffTagStyle(role: StaffRole): string {
 /**
  * The staff tag, drawn where the clan tag goes (see clanTemplate): bracketed,
  * in the role's colour or gradient. The name beside it keeps its own colour.
- * `compact` keeps it on the name's line.
+ * `compact` keeps it on the name's line. `sizeClass` sets the type size; ""
+ * takes the surrounding text's (a lobby row).
  */
 export function staffTagTemplate(
   role: StaffRole,
   compact: boolean,
+  sizeClass = "text-sm",
 ): TemplateResult {
   return html`<span
     data-staff-tag=${role}
     class="font-black tracking-wider ${
-      compact ? "shrink-0 text-sm" : "block w-fit text-sm"
-    }"
+      compact ? "shrink-0" : "block w-fit"
+    } ${sizeClass}"
     style=${staffTagStyle(role)}
     >${staffTagText(role)}</span
   >`;

@@ -24,3 +24,20 @@ export const STAFF_TAG_STYLE: Record<StaffRole, StaffTagStyle> = {
   lead_mod: { textKey: "staff_tag.lead_mod", colors: ["#ffba26", "#ff0044"] },
   admin: { textKey: "staff_tag.admin", colors: ["#00f1ff", "#8d00ff"] },
 };
+
+/**
+ * The staff tag an account shows: its role (from /users/@me), unless the
+ * player turned the tag off (showStaffTag false).
+ */
+export function shownStaffRole(
+  player:
+    | {
+        staffRole?: StaffRole | null;
+        showStaffTag?: boolean | null;
+      }
+    | null
+    | undefined,
+): StaffRole | null {
+  if (!player || player.showStaffTag === false) return null;
+  return player.staffRole ?? null;
+}

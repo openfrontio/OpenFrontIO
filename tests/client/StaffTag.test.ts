@@ -51,3 +51,22 @@ describe("staffTagTemplate", () => {
     expect(mount("admin", false).classList.contains("w-fit")).toBe(true);
   });
 });
+
+describe("<player-name> staff tag (leaderboards)", () => {
+  it("draws the staff tag before the name, and nothing without a role", async () => {
+    await import("../../src/client/components/PlayerName");
+    const el = document.createElement("player-name") as any;
+    el.username = "bob";
+    el.publicId = "pub-bob";
+    el.staffRole = "lead_mod";
+    document.body.append(el);
+    await el.updateComplete;
+    expect(el.querySelector("[data-staff-tag]")?.textContent).toBe(
+      "[LEAD MOD]",
+    );
+    el.staffRole = null;
+    await el.updateComplete;
+    expect(el.querySelector("[data-staff-tag]")).toBeNull();
+    el.remove();
+  });
+});

@@ -15,7 +15,7 @@ import {
   PlayerCard,
   PlayerCardRefs,
 } from "@openfront/shared/PlayerCardSchemas";
-import type { StaffRole } from "@openfront/shared/StaffTag";
+import { shownStaffRole, type StaffRole } from "@openfront/shared/StaffTag";
 import {
   PlayerColor,
   PlayerCosmeticRefs,
@@ -456,6 +456,5 @@ export function staffRoleForJoin(
     showStaffTag?: boolean | null;
   } | null,
 ): StaffRole | null {
-  if (player === null || player.showStaffTag === false) return null;
-  return player.staffRole ?? null;
+  return shownStaffRole(player);
 }

@@ -1523,6 +1523,10 @@ export const PlayerProfileSchema = z.object({
   // games has one. Optional so responses from an API without the field still
   // parse (→ no tag shown).
   displayClanTag: z.string().nullable().optional(),
+  // The staff tag shown in place of displayClanTag (the shown role); null
+  // when not staff, hidden by the player, or while banned. Absent on an older
+  // API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   // null = unrated (calibrating or never played FFA).
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
@@ -1610,6 +1614,9 @@ export const PlayerLeaderboardEntrySchema = z.object({
   // Account username (null = never set). The leaderboard displays this or
   // the playerId.
   accountUsername: z.string().nullable(),
+  // The staff tag (shown role), null when not staff or hidden by the player.
+  // Absent on an older API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   flag: z.string().optional(),
   elo: z.number(),
   games: z.number(),
@@ -1640,6 +1647,9 @@ export const RankedLeaderboardEntrySchema = z.object({
   // Account username (null = never set). The client displays
   // `accountUsername ?? public_id`.
   accountUsername: z.string().nullable(),
+  // The staff tag (shown role), null when not staff or hidden by the player.
+  // Absent on an older API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   uncertainty: z.number().optional().catch(undefined),
