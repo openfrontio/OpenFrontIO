@@ -122,7 +122,11 @@ describe("RankedModal casual queues", () => {
     await vi.waitFor(async () => {
       await modal.updateComplete;
       expect(modal.querySelector("[data-season-line]")?.textContent).toContain(
-        'ranked_modal.season_days_left:{"n":2,"days":89}',
+        // The API's season 2 is the first after the Beta season.
+        `ranked_modal.season_time_left:${JSON.stringify({
+          season: 'season_names.season:{"n":1}',
+          days: 89,
+        })}`,
       );
     });
   });
