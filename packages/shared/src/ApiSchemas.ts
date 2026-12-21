@@ -1004,6 +1004,10 @@ export type UserMeResponse = z.infer<typeof UserMeResponseSchema>;
 export const VisibilityResponseSchema = z.object({
   hidden: z.boolean(),
 });
+// PUT /users/@me/staff_tag's answer.
+export const StaffTagResponseSchema = z.object({
+  showStaffTag: z.boolean(),
+});
 export type UserSubscription = NonNullable<
   NonNullable<UserMeResponse["player"]["subscription"]>
 >;

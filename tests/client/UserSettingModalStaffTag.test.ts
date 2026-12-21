@@ -1,0 +1,143 @@
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const setStaffTagVisibility = vi.hoisted(() =>
+  vi.fn(async (show: boolean) => ({ ok: true as const, showStaffTag: show })),
+);
+const broadcastFreshUserMe = vi.hoisted(() =>
+  vi.fn(async () => false as const),
+);
+vi.mock("../../src/client/Cosmetics", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/Cosmetics")>()),
+  broadcastFreshUserMe,
+}));
+vi.mock("../../src/client/Api", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/Api")>()),
+  setStaffTagVisibility,
+}));
+
+import "../../src/client/UserSettingModal";
+import type { UserSettingModal } from "../../src/client/UserSettingModal";
+
+type TestModal = UserSettingModal & { updateComplete: Promise<unknown> };
+
+function broadcast(player: Partial<UserMeResponse["player"]> | null) {
+  document.dispatchEvent(
+    new CustomEvent("userMeResponse", {
+      detail:
+        player === null
+          ? false
+          : ({ player: { publicId: "pub", ...player } } as UserMeResponse),
+    }),
+  );
+}
+
+async function mount(): Promise<TestModal> {
+  const el = document.createElement("user-setting") as TestModal;
+  document.body.appendChild(el);
+  await el.updateComplete;
+  el.open({ tab: "gameplay" });
+  await el.updateComplete;
+  return el;
+}
+
+const toggle = (el: HTMLElement) =>
+  el.querySelector<HTMLElement & { checked: boolean }>(
+    "setting-toggle#show-staff-tag-toggle",
+  );
+
+describe("settings: Show staff tag", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    localStorage.clear();
+    setStaffTagVisibility.mockClear();
+    broadcastFreshUserMe.mockClear();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is only offered to staff", async () => {
+    broadcast({ staffRole: null });
+    expect(toggle(await mount())).toBeNull();
+    document.body.innerHTML = "";
+    broadcast(null);
+    expect(toggle(await mount())).toBeNull();
+  });
+
+  it("is on unless the player turned it off", async () => {
+    broadcast({ staffRole: "mod" });
+    expect(toggle(await mount())?.checked).toBe(true);
+    document.body.innerHTML = "";
+    broadcast({ staffRole: "mod", showStaffTag: false });
+    expect(toggle(await mount())?.checked).toBe(false);
+  });
+
+  it("follows a later /users/@me broadcast", async () => {
+    broadcast(null);
+    const el = await mount();
+    broadcast({ staffRole: "lead_mod", showStaffTag: true });
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(true);
+  });
+
+  it("turning it off saves { show: false }", async () => {
+    broadcast({ staffRole: "jr_mod", showStaffTag: true });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() =>
+      expect(setStaffTagVisibility).toHaveBeenCalledWith(false),
+    );
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(false);
+    // Everything else holding /users/@me hears the new choice.
+    expect(broadcastFreshUserMe).toHaveBeenCalled();
+  });
+
+  it("is disabled while the save is out", async () => {
+    let finish!: () => void;
+    setStaffTagVisibility.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          finish = () => r({ ok: true, showStaffTag: false });
+        }),
+    );
+    broadcast({ staffRole: "mod" });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await el.updateComplete;
+    expect(toggle(el)!.querySelector("input")!.disabled).toBe(true);
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(toggle(el)!.querySelector("input")!.disabled).toBe(false);
+  });
+
+  it("stays hidden when the save finds the player signed out", async () => {
+    setStaffTagVisibility.mockImplementationOnce(async () => {
+      // logOut() broadcasts the signed-out profile before the answer.
+      broadcast(null);
+      return { ok: false, code: "logged_out" } as any;
+    });
+    broadcast({ staffRole: "mod" });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(toggle(el)).toBeNull();
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+  });
+
+  it("goes back if the save fails", async () => {
+    setStaffTagVisibility.mockResolvedValueOnce({
+      ok: false,
+      code: "failed",
+    } as any);
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() => expect(setStaffTagVisibility).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(true);
+    expect(toggle(el)!.querySelector("input")!.checked).toBe(true);
+  });
+});

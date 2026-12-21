@@ -62,6 +62,7 @@ import {
   TribeStatsResponseSchema,
   UserMeResponse,
   UserMeResponseSchema,
+  StaffTagResponseSchema,
   VisibilityResponseSchema,
 } from "@openfront/shared/ApiSchemas";
 import {
@@ -546,6 +547,52 @@ async function putVisibility(
     return { ok: true, hidden: parsed.data.hidden };
   } catch (e) {
     console.error(`PUT ${setting}: request failed`, e);
+    return { ok: false, code: "failed" };
+  }
+}
+
+export type SetStaffTagResult =
+  | { ok: true; showStaffTag: boolean }
+  | { ok: false; code: "logged_out" }
+  | { ok: false; code: "failed" };
+
+// PUT /users/@me/staff_tag { show }: "Show staff tag", staff only (403 for
+// anyone else). Idempotent: the body is the desired state. Invalidates the
+// cached /users/@me on success; the game server reads the new value at the
+// next join.
+export async function setStaffTagVisibility(
+  show: boolean,
+): Promise<SetStaffTagResult> {
+  try {
+    const response = await fetch(`${getApiBase()}/users/@me/staff_tag`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: await getAuthHeader(),
+      },
+      body: JSON.stringify({ show }),
+    });
+    if (response.status === 401) {
+      await logOut();
+      return { ok: false, code: "logged_out" };
+    }
+    if (!response.ok) {
+      console.error(
+        "PUT staff_tag: request failed",
+        response.status,
+        response.statusText,
+      );
+      return { ok: false, code: "failed" };
+    }
+    const parsed = StaffTagResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      console.error("PUT staff_tag: Zod validation failed", parsed.error);
+      return { ok: false, code: "failed" };
+    }
+    invalidateUserMe();
+    return { ok: true, showStaffTag: parsed.data.showStaffTag };
+  } catch (e) {
+    console.error("PUT staff_tag: request failed", e);
     return { ok: false, code: "failed" };
   }
 }

@@ -1,4 +1,6 @@
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
@@ -15,6 +17,7 @@ import "./components/baseComponents/setting/SettingNumber";
 // This type is erased at runtime; retain the import to register the setting.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingSelect";
+import { setStaffTagVisibility } from "./Api";
 import { SettingSelect } from "./components/baseComponents/setting/SettingSelect";
 import "./components/baseComponents/setting/SettingSlider";
 import "./components/baseComponents/setting/SettingToggle";
@@ -30,6 +33,7 @@ import {
 } from "./components/ui/HudScaleSetting";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { reduceMotionSetting } from "./components/ui/ReduceMotionSetting";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import {
   desktopDisplay,
   DISPLAY_SETTLE_TIMEOUT_MS,
@@ -42,6 +46,7 @@ import {
   type DesktopDisplaySnapshot,
 } from "./DesktopDisplay";
 import { isDesktopShell } from "./DesktopShell";
+import { showInGameAlert } from "./InGameModal";
 import { KeyboardLayoutController } from "./KeyboardLayout";
 import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
@@ -51,6 +56,7 @@ import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
+import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import {
   type AnonymizeCosmeticsMode,
   AudioCategory,
@@ -151,6 +157,13 @@ export class UserSettingModal extends BaseModal {
   @state() private keySequence: string[] = [];
   @state() private graphicsAdvancedOpen = false;
   @state() private showEasterEggSettings = false;
+  // "Show staff tag": the signed-in player's staff role and their choice,
+  // from /users/@me (null role: not staff, so no switch).
+  @state() private staffTag: { role: StaffRole | null; show: boolean } = {
+    role: null,
+    show: true,
+  };
+  @state() private staffTagBusy = false;
 
   @state() private userKeybinds: Record<
     string,
@@ -191,6 +204,7 @@ export class UserSettingModal extends BaseModal {
     whileConnected(this, () =>
       all(
         on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
+        on(document, "userMeResponse", this.onUserMeResponse),
         on(
           globalThis,
           `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
@@ -212,6 +226,8 @@ export class UserSettingModal extends BaseModal {
 
   connectedCallback() {
     super.connectedCallback();
+    // Settings loads after Main's first userMeResponse broadcast.
+    this.readStaffTag(lastUserMeResponse()?.response ?? false);
     // Only the inline page instance owns the #modal=settings URL state. The
     // in-game instance must not touch the hash: Main's popstate handler treats
     // a hash change during a match as a request to leave the game.
@@ -474,6 +490,59 @@ export class UserSettingModal extends BaseModal {
     if (!this.userSettings.buildMultiplierCycle() && this.uiState) {
       this.uiState.upgradeMultiplier = 1;
     }
+  }
+
+  private onUserMeResponse = (event: Event) => {
+    this.readStaffTag((event as CustomEvent<UserMeResponse | false>).detail);
+  };
+
+  private readStaffTag(userMe: UserMeResponse | false): void {
+    const player = userMe === false ? null : userMe.player;
+    this.staffTag = {
+      role: player?.staffRole ?? null,
+      show: player?.showStaffTag !== false,
+    };
+  }
+
+  // Saves the choice; the switch goes back if the save fails. It takes
+  // effect from the next game joined. A /users/@me broadcast that lands
+  // while the request is out (a sign-out, an account switch) wins over this
+  // request's answer.
+  private async toggleShowStaffTag(e: Event) {
+    const show = (e.target as HTMLInputElement).checked;
+    const generation = userMeGeneration();
+    const before = this.staffTag.show;
+    this.staffTag = { ...this.staffTag, show };
+    this.staffTagBusy = true;
+    const result = await setStaffTagVisibility(show);
+    this.staffTagBusy = false;
+    const current = userMeGeneration() === generation;
+    if (result.ok) {
+      if (current) {
+        this.staffTag = { ...this.staffTag, show: result.showStaffTag };
+      }
+      // Everything else holding /users/@me (the other settings instance,
+      // the account card, the leaderboard's own row) reads the new choice.
+      void broadcastFreshUserMe().catch(() => false);
+      return;
+    }
+    // Signed out: the sign-out's broadcast has already hidden the switch.
+    if (result.code === "logged_out") return;
+    if (current) this.staffTag = { ...this.staffTag, show: before };
+    void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
+  }
+
+  // Staff only: hide the staff tag and show the clan tag instead.
+  private renderStaffTagSetting() {
+    if (this.staffTag.role === null) return nothing;
+    return html`<setting-toggle
+      label="${translateText("user_setting.show_staff_tag_label")}"
+      description="${translateText("user_setting.show_staff_tag_desc")}"
+      id="show-staff-tag-toggle"
+      .checked=${this.staffTag.show}
+      ?disabled=${this.staffTagBusy}
+      @change=${this.toggleShowStaffTag}
+    ></setting-toggle>`;
   }
 
   private toggleAnonymousNames() {
@@ -2170,6 +2239,8 @@ export class UserSettingModal extends BaseModal {
           this.requestUpdate();
         }}
       ></setting-toggle>
+
+      ${this.renderStaffTagSetting()}
 
       <!-- 🙈 Anonymous Names -->
       <setting-toggle

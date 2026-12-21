@@ -1,0 +1,85 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../src/client/Auth", () => ({
+  getAuthHeader: async () => "Bearer t",
+  logOut: vi.fn(),
+}));
+vi.mock("../../src/client/ClientEnv", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/ClientEnv")>()),
+}));
+
+import { setStaffTagVisibility } from "../../src/client/Api";
+import { logOut } from "../../src/client/Auth";
+import { ClientEnv } from "../../src/client/ClientEnv";
+
+function response(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("setStaffTagVisibility", () => {
+  const fetchSpy = vi.fn();
+  beforeEach(() => {
+    fetchSpy.mockReset();
+    vi.mocked(logOut).mockClear();
+    vi.stubGlobal("fetch", fetchSpy);
+    (window as any).BOOTSTRAP_CONFIG = {
+      gameEnv: "prod",
+      numWorkers: 1,
+      turnstileSiteKey: "x",
+      jwtAudience: "localhost",
+      instanceId: "test",
+      gitCommit: "test",
+    };
+    ClientEnv.reset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete (window as any).BOOTSTRAP_CONFIG;
+    ClientEnv.reset();
+  });
+
+  it("PUTs { show } with the auth header and returns the echo", async () => {
+    fetchSpy.mockResolvedValue(response(200, { showStaffTag: false }));
+
+    expect(await setStaffTagVisibility(false)).toEqual({
+      ok: true,
+      showStaffTag: false,
+    });
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toMatch(/\/users\/@me\/staff_tag$/);
+    expect(init.method).toBe("PUT");
+    expect(init.headers.Authorization).toBe("Bearer t");
+    expect(JSON.parse(init.body)).toEqual({ show: false });
+  });
+
+  it("maps 403 (not staff) to failed", async () => {
+    fetchSpy.mockResolvedValue(response(403, { error: "Forbidden" }));
+    expect(await setStaffTagVisibility(true)).toEqual({
+      ok: false,
+      code: "failed",
+    });
+    expect(logOut).not.toHaveBeenCalled();
+  });
+
+  it("maps 401 to logged_out", async () => {
+    fetchSpy.mockResolvedValue(response(401, {}));
+    expect(await setStaffTagVisibility(true)).toEqual({
+      ok: false,
+      code: "logged_out",
+    });
+    expect(logOut).toHaveBeenCalled();
+  });
+
+  it("maps a malformed answer to failed", async () => {
+    fetchSpy.mockResolvedValue(response(200, { hidden: true }));
+    expect(await setStaffTagVisibility(true)).toEqual({
+      ok: false,
+      code: "failed",
+    });
+  });
+});
