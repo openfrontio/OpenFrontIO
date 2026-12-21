@@ -120,6 +120,12 @@ import {
   seasonPeriodKey,
   seasonRunning,
 } from "./StoreAvailability";
+import { markStoreNewSeen } from "./StoreNewBadge";
+import {
+  seasonalGroups,
+  seasonalHeadingKey,
+  seasonalOf,
+} from "./StoreSeasonal";
 import {
   playPrice,
   playProductIds,
@@ -915,11 +921,18 @@ export class StoreModal extends BaseModal {
 
   /** The Featured tab's sections, from the catalog, the player and the clock. */
   private featuredSections(): FeaturedSections {
+    const items = this.resolvedPurchasables();
     return featuredSections(
-      this.resolvedPurchasables(),
+      items,
       this.featuredRowLength,
       this.todayLists(),
+      seasonalGroups(items, this.seasonal()),
     );
+  }
+
+  /** The calendar season's block while it runs, or null (no row). */
+  private seasonal() {
+    return seasonalOf(this.cosmetics, serverNow());
   }
 
   /**
@@ -971,6 +984,7 @@ export class StoreModal extends BaseModal {
       this.featuredStarterPack() !== null ||
       sections.deal !== undefined ||
       sections.new.length > 0 ||
+      sections.seasonal.length > 0 ||
       sections.leaving.length > 0 ||
       sections.lastChance.length > 0 ||
       sections.sale.length > 0
@@ -1055,6 +1069,7 @@ export class StoreModal extends BaseModal {
       return [
         ...(sections.deal ? [sections.deal] : []),
         ...sections.new,
+        ...sections.seasonal,
         ...sections.leaving,
         ...sections.lastChance,
         ...sections.sale,
@@ -2054,6 +2069,7 @@ export class StoreModal extends BaseModal {
       deal === nothing &&
       !swapEnded &&
       sections.new.length === 0 &&
+      sections.seasonal.length === 0 &&
       sections.leaving.length === 0 &&
       sections.lastChance.length === 0 &&
       sections.sale.length === 0
@@ -2079,6 +2095,7 @@ export class StoreModal extends BaseModal {
     }
     return html`<div data-featured class="pb-3">
         ${starterCard} ${deal} ${this.renderFeaturedNew(sections.new)}
+        ${this.renderFeaturedRow("seasonal", sections.seasonal)}
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
@@ -2184,30 +2201,43 @@ export class StoreModal extends BaseModal {
    * this open shows. The swap's sections and Last chance title in an h2.
    */
   private renderFeaturedHeading(
-    section: "new" | "arrived" | "leaving" | "last_chance" | "sale",
+    section:
+      | "new"
+      | "arrived"
+      | "seasonal"
+      | "leaving"
+      | "last_chance"
+      | "sale",
   ): TemplateResult {
     const headingId = `store-featured-${section}-heading`;
+    const season = section === "seasonal" ? this.seasonal()?.season : null;
     const title = translateText(
-      section === "new"
-        ? "store.new_tab"
-        : section === "arrived"
-          ? "store.new_this_week"
-          : section === "leaving"
-            ? "store.leaving_soon"
-            : section === "last_chance"
-              ? "store.last_chance"
-              : "store.on_sale",
+      season
+        ? seasonalHeadingKey(season)
+        : section === "new"
+          ? "store.new_tab"
+          : section === "arrived"
+            ? "store.new_this_week"
+            : section === "leaving"
+              ? "store.leaving_soon"
+              : section === "last_chance"
+                ? "store.last_chance"
+                : "store.on_sale",
     );
     const titleClass =
       "text-sm font-black uppercase tracking-wider text-white/70";
+    // The season's row has no list of its own to lead to.
     const seeAll: (() => void) | null =
-      section === "leaving"
-        ? this.leavingVisible
-          ? () => this.openCosmeticsSubTab("leaving")
-          : null
-        : section === "last_chance"
-          ? () => this.setActiveTab("last_chance")
-          : () => this.openCosmeticsSubTab(section === "sale" ? "sale" : "new");
+      section === "seasonal"
+        ? null
+        : section === "leaving"
+          ? this.leavingVisible
+            ? () => this.openCosmeticsSubTab("leaving")
+            : null
+          : section === "last_chance"
+            ? () => this.setActiveTab("last_chance")
+            : () =>
+                this.openCosmeticsSubTab(section === "sale" ? "sale" : "new");
     // New and On sale keep the heading row they had before the swap.
     const plain = section === "new" || section === "sale";
     return html`<div
@@ -2255,7 +2285,7 @@ export class StoreModal extends BaseModal {
    * no foot (its heading has the clock); Last chance's keep theirs.
    */
   private renderFeaturedRow(
-    section: "new" | "leaving" | "last_chance" | "sale",
+    section: "new" | "seasonal" | "leaving" | "last_chance" | "sale",
     groups: readonly Group[],
   ): TemplateResult | typeof nothing {
     if (groups.length === 0) return nothing;
@@ -2440,10 +2470,19 @@ export class StoreModal extends BaseModal {
     // taken from the control layout (which leaves out what its own, shorter
     // New row shows): an item in it is shown there and kept out of this
     // New, so it shows once at every width.
+    // The season's row as on the control layout. It keeps an item that is
+    // new too: New below skips every seasonal item, shown in the row or not.
+    const seasonalKeys = keysIn(sections.seasonal);
+    const allSeasonalKeys = keysIn(
+      seasonalGroups(this.resolvedPurchasables(), this.seasonal()),
+    );
     const leavingKeys = keysIn(sections.leaving);
     const lastChance = (this.todayLists()?.lastChance ?? [])
       .filter(
-        (group) => !touches(group, dealKeys) && !touches(group, leavingKeys),
+        (group) =>
+          !touches(group, dealKeys) &&
+          !touches(group, seasonalKeys) &&
+          !touches(group, leavingKeys),
       )
       .slice(0, this.featuredRowLength);
     const lastChanceKeys = keysIn(lastChance);
@@ -2452,9 +2491,12 @@ export class StoreModal extends BaseModal {
       this.todayLists()?.new ??
       newOrSaleGroups(this.resolvedPurchasables(), "new")
     ).filter(
-      (group) => !touches(group, dealKeys) && !touches(group, lastChanceKeys),
+      (group) =>
+        !touches(group, dealKeys) &&
+        !touches(group, allSeasonalKeys) &&
+        !touches(group, lastChanceKeys),
     );
-    const swapRows = [...sections.leaving, ...lastChance];
+    const swapRows = [...sections.seasonal, ...sections.leaving, ...lastChance];
     // While an ended deal's placeholder holds the banner slot (until the
     // refetch brings the next deal), it keeps the slot's height and no new
     // item is taken out of New to fill it.
@@ -2584,6 +2626,7 @@ export class StoreModal extends BaseModal {
               </div>`
             : nothing
         }
+        ${this.renderFeaturedRow("seasonal", sections.seasonal)}
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", lastChance)}
         ${
@@ -3245,6 +3288,10 @@ export class StoreModal extends BaseModal {
     if (request === this.catalogRequest) {
       this.cosmetics = fresh ?? this.cosmetics;
       this.playPrices = playPrices;
+      // A catalog that lands while the store is up is seen as it shows.
+      if (fresh !== null && this.isOpen()) {
+        markStoreNewSeen(fresh, this.userMeResponse);
+      }
       // A cold open whose own fetch failed decides its Season and Last
       // chance tabs on the first one that succeeds (a sign-in's, say).
       // While onOpen is still settling, it decides itself.
@@ -3698,6 +3745,8 @@ export class StoreModal extends BaseModal {
     this.startOverdueRefetch();
     this.land(() => this.decideLeavingTab(wantsLeaving));
     this.selectVisible(this.groupsForTab(this.activeTab));
+    // What is new or seasonal now has been seen: the nav's NEW goes.
+    markStoreNewSeen(this.cosmetics, this.userMeResponse);
     await this.refresh();
   }
 
