@@ -203,8 +203,7 @@ export class ControlPanel extends LitElement implements Controller {
   private _tipY = 0;
   private _tipTimer?: number;
 
-  private _mouseX = 0;
-  private _mouseY = 0;
+  private _mouse: { x: number; y: number } | null = null;
 
   // Border detection cache
   private _nearbyPlayerIDs: Set<number> = new Set();
@@ -266,12 +265,10 @@ export class ControlPanel extends LitElement implements Controller {
       this._lowTroopsAlert = e.low;
     });
     this.onBus(MouseMoveEvent, (e) => {
-      this._mouseX = e.x;
-      this._mouseY = e.y;
-
+      this._mouse = { x: e.x, y: e.y };
       if (this._tipVisible) {
-        this._tipX = this._mouseX;
-        this._tipY = this._mouseY;
+        this._tipX = e.x;
+        this._tipY = e.y;
       }
     });
     this.onBus(AttackRatioEvent, (event) => {
@@ -981,8 +978,9 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   private showTroopTooltip() {
-    this._tipX = this._mouseX;
-    this._tipY = this._mouseY;
+    if (this._mouse == null) return;
+    this._tipX = this._mouse.x;
+    this._tipY = this._mouse.y;
     this._tipVisible = true;
     window.clearTimeout(this._tipTimer);
     this._tipTimer = window.setTimeout(() => (this._tipVisible = false), 800);
