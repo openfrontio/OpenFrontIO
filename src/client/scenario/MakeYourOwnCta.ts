@@ -400,12 +400,10 @@ export class MakeYourOwnCta extends LitElement {
           ? html`<div class="font-bold text-white">
               ${translateText("make_your_own.open_on_steam")}
             </div>`
-          : html`<div>
-              ${translateText("deluxe_early_access.open_to_owners", {
-                features: translateText("make_your_own.feature_editor"),
-                count: 1,
-              })}
-              ${translateText("make_your_own.soon_everyone")}
+          : // The made-by line has named the editor: what Deluxe gives, in
+            // general, follows.
+            html`<div>
+              ${translateText("deluxe_early_access.thirty_days")}
             </div>`;
     return html`<div class="flex flex-col gap-1.5">
       ${this.renderMade()} ${detail}

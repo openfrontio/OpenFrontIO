@@ -1406,12 +1406,13 @@ export class ScenarioBrowserModal extends BaseModal {
         data-dlc-offer
       >
         <div class="flex-1 text-sm text-white/80">
-          ${translateText("deluxe_early_access.open_to_owners", {
+          ${translateText("deluxe_early_access.in_alpha", {
             features: translateText(
               "scenario_browser.feature_community_content",
             ),
             count: 2,
           })}
+          ${translateText("deluxe_early_access.thirty_days")}
           ${translateText("scenario_browser.lobby_free")}
         </div>
         <a

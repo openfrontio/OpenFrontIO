@@ -510,10 +510,10 @@ describe("<scenario-browser-modal>", () => {
       it("is the store link and its text, nothing more", async () => {
         const el = await offerHere();
         const offer = el.querySelector("[data-dlc-offer]")!;
-        // The text: the generic early-access sentence, then the lobby one.
+        // The text: what is in alpha, what Deluxe gives, then the lobby sentence.
         expect(offer.children).toHaveLength(2);
         expect(offer.children[0].textContent?.replace(/\s+/g, " ").trim()).toBe(
-          "deluxe_early_access.open_to_owners scenario_browser.lobby_free",
+          "deluxe_early_access.in_alpha deluxe_early_access.thirty_days scenario_browser.lobby_free",
         );
         // The one link, to the store, in the shared Steam-green button look
         // (not the old amber).
