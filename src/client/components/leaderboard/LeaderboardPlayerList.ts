@@ -31,6 +31,7 @@ import {
 import "../ffaRating/OfstatsCredit";
 import { isPrestigedOrLegend, levelBadgeSlot } from "../LevelBadgeSlot";
 import "../PlayerName";
+import { seasonName } from "../SeasonName";
 
 /**
  * A ladder row. `uncertainty` and `tier` are present only once the API serves
@@ -337,8 +338,8 @@ export class LeaderboardPlayerList extends LitElement {
         data-past-season-title
         class="px-4 py-3 text-sm font-bold uppercase tracking-wider text-orange-300"
       >
-        ${translateText("leaderboard_modal.past_season_title", {
-          n: this.pastSeason.season,
+        ${translateText("leaderboard_modal.past_season_standings", {
+          season: seasonName(this.ladderKey(), this.pastSeason.season),
         })}
       </h3>
       <table class="w-full text-sm border-collapse">
@@ -1114,7 +1115,7 @@ export class LeaderboardPlayerList extends LitElement {
             <h2
               class="text-2xl font-black uppercase italic leading-none tracking-wide sm:text-4xl"
             >
-              ${translateText("ffa_rating.season", { n: number })}
+              ${seasonName(this.ladderKey(), number)}
             </h2>
             ${
               number >= 2
@@ -1126,9 +1127,12 @@ export class LeaderboardPlayerList extends LitElement {
                     ${
                       this.pastSeasonOpen
                         ? translateText("leaderboard_modal.current_season")
-                        : translateText("leaderboard_modal.past_season", {
-                            n: number - 1,
-                          })
+                        : translateText(
+                            "leaderboard_modal.past_season_results",
+                            {
+                              season: seasonName(this.ladderKey(), number - 1),
+                            },
+                          )
                     }
                   </button>`
                 : nothing

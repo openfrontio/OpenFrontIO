@@ -21,6 +21,7 @@ import {
   trustRequiredDialog,
   viewerIsTrusted,
 } from "./LobbyCard";
+import { seasonName } from "./SeasonName";
 import { modalHeader } from "./ui/ModalHeader";
 
 @customElement("ranked-modal")
@@ -198,15 +199,17 @@ export class RankedModal extends BaseModal {
   private renderSeasonLine() {
     if (this.season === null) return nothing;
     const { number, startDate, endDate } = this.season;
+    // Both ladders share one schedule, so either names it.
+    const name = seasonName("1v1", number);
     return html`<p
       data-season-line
       class="mb-4 text-center text-sm font-bold uppercase tracking-wider text-aquarius"
     >
       ${
         endDate === null
-          ? translateText("ranked_modal.season_running", { n: number })
-          : translateText("ranked_modal.season_days_left", {
-              n: number,
+          ? name
+          : translateText("ranked_modal.season_time_left", {
+              season: name,
               days: seasonTiming(startDate, endDate, new Date()).daysLeft,
             })
       }
