@@ -10,6 +10,7 @@ import {
 } from "../components/SteamLogo";
 import { steamDeluxeUrl, steamStoreUrl } from "../components/SteamWishlist";
 import { showInGameConfirm } from "../InGameModal";
+import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
@@ -87,6 +88,8 @@ export class MakeYourOwnCta extends LitElement {
   // Opened by a click (web_access): leaving the button doesn't close it.
   private pinned = false;
   private raf = 0;
+  // The page listeners an open card holds.
+  private whileOpen: Cleanup | null = null;
   private impressionKey: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private cardId = `cta-card-${nextCardId++}`;
@@ -108,20 +111,18 @@ export class MakeYourOwnCta extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMe);
-    const last = lastUserMeResponse();
-    if (last !== null) {
-      this.userMe = last.response;
-      this.resolved = true;
-    }
-  }
-
-  disconnectedCallback() {
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    this.setOpen(false);
-    super.disconnectedCallback();
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      const last = lastUserMeResponse();
+      if (last !== null) {
+        this.userMe = last.response;
+        this.resolved = true;
+      }
+      return all(on(document, "userMeResponse", this.onUserMe), () =>
+        this.setOpen(false),
+      );
+    });
   }
 
   private onUserMe = (e: Event) => {
@@ -186,17 +187,15 @@ export class MakeYourOwnCta extends LitElement {
     if (open && !this.popoverOk) return;
     if (this.open === open) return;
     this.open = open;
-    if (open) {
-      window.addEventListener("keydown", this.onKeyDown, true);
-      document.addEventListener("pointerdown", this.onOutsideTap, true);
-      window.addEventListener("scroll", this.onReflow, true);
-      window.addEventListener("resize", this.onReflow);
-    } else {
-      window.removeEventListener("keydown", this.onKeyDown, true);
-      document.removeEventListener("pointerdown", this.onOutsideTap, true);
-      window.removeEventListener("scroll", this.onReflow, true);
-      window.removeEventListener("resize", this.onReflow);
-    }
+    this.whileOpen?.();
+    this.whileOpen = open
+      ? all(
+          on(window, "keydown", this.onKeyDown, true),
+          on(document, "pointerdown", this.onOutsideTap, true),
+          on(window, "scroll", this.onReflow, true),
+          on(window, "resize", this.onReflow),
+        )
+      : null;
   }
 
   // The page or a dialog scrolled, or the window changed: the card follows
