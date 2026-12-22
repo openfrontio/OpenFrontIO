@@ -2480,6 +2480,22 @@ describe("StoreModal on the Play rail", () => {
     expect(modal.querySelector("[data-store-play-unavailable]")).toBeTruthy();
   });
 
+  it("says iOS, not Google Play, in the iOS app", async () => {
+    (window as any).openfrontDesktop = { shell: { platform: "ios" } };
+    (window as any).Capacitor = {};
+    try {
+      const modal = await openPacks();
+
+      expect(modal.querySelector("cosmetic-card")).toBeNull();
+      expect(modal.querySelector("custom-currency-card")).toBeNull();
+      expect(
+        modal.querySelector("[data-store-play-unavailable]")?.textContent,
+      ).toContain("store.ios_unavailable");
+    } finally {
+      delete (window as any).Capacitor;
+    }
+  });
+
   // A purchase updates the balance by sending the account afresh, and every
   // account the store receives also reloads the catalog, which asks Play for
   // prices again. The header must not wait on Play.
