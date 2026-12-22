@@ -181,7 +181,7 @@ export class PlayerCard extends LitElement {
         }
         <div class="min-w-fit flex-1">
           <div class="flex w-0 min-w-full items-center gap-1.5">
-            ${clanTemplate(view.clanTag, true)}
+            ${clanTemplate(view.clanTag, true, view.staff)}
             ${nameTemplate(view.username, "min-w-0 text-base")}
           </div>
           ${titleTemplate(view, "w-0 min-w-full text-xs")}
@@ -272,7 +272,7 @@ export class PlayerCard extends LitElement {
         ${this.renderBadge(view)}
         <div class="min-w-0 flex-1">
           <div class="flex min-w-0 items-center gap-2">
-            ${clanTemplate(view.clanTag, true)}
+            ${clanTemplate(view.clanTag, true, view.staff)}
             ${nameTemplate(
               view.username,
               this.size === "account" ? "text-3xl" : "text-2xl",

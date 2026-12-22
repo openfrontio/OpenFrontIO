@@ -4,8 +4,10 @@ import {
   PlayerLeaderboardEntry,
   RankedLeaderboardEntry,
   SeasonStandingsResponse,
+  type UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
+import { shownStaffRole, type StaffRole } from "@openfront/shared/StaffTag";
 import { html, LitElement, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import {
@@ -47,6 +49,8 @@ type LadderRow = PlayerLeaderboardEntry & {
 interface FfaCalibration {
   publicId: string;
   username: string | null;
+  // The staff tag the player shows (null for none or hidden).
+  staffRole: StaffRole | null;
   calibrationGames: number;
   games: number;
   wins: number;
@@ -91,6 +95,7 @@ const toPlayerEntry = (entry: RankedLeaderboardEntry): LadderRow => ({
   rank: entry.rank,
   playerId: entry.public_id,
   accountUsername: entry.accountUsername,
+  staffRole: entry.staffRole,
   elo: entry.elo,
   games: entry.total,
   wins: entry.wins,
@@ -167,6 +172,54 @@ export class LeaderboardPlayerList extends LitElement {
   private ffaRankGeneration = 0;
 
   @query(".scroll-container") private scrollContainer?: HTMLElement;
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("userMeResponse", this.onUserMeResponse);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("userMeResponse", this.onUserMeResponse);
+    super.disconnectedCallback();
+  }
+
+  // Your own rows follow "Show staff tag" when Settings saves it (it
+  // broadcasts the fresh profile); other players' rows wait for the API.
+  private onUserMeResponse = (event: Event) => {
+    const me = (event as CustomEvent<UserMeResponse | false>).detail;
+    if (me === false) return;
+    this.applyOwnStaffRole(me.player.publicId, shownStaffRole(me.player));
+  };
+
+  // Set the staff tag on every loaded row of `publicId`.
+  private applyOwnStaffRole(publicId: string, role: StaffRole | null): void {
+    const row = <T extends LadderRow | null>(r: T): T =>
+      r !== null && r.playerId === publicId ? { ...r, staffRole: role } : r;
+    const rows = (rs: LadderRow[]) => rs.map((r) => row(r));
+    const ladder = <T extends LadderState>(l: T): T => ({
+      ...l,
+      entries: rows(l.entries),
+      userEntry: row(l.userEntry),
+    });
+    this.ladders = {
+      [RankedType.OneVOne]: ladder(this.ladders[RankedType.OneVOne]),
+      [RankedType.TwoVTwo]: ladder(this.ladders[RankedType.TwoVTwo]),
+      [RankedType.FreeForAll]: ladder(this.ladders[RankedType.FreeForAll]),
+    };
+    this.ffaRankLadders = Object.fromEntries(
+      Object.entries(this.ffaRankLadders).map(([rank, l]) => [
+        rank,
+        l === undefined ? l : ladder(l),
+      ]),
+    ) as typeof this.ffaRankLadders;
+    this.ffaAllRows = rows(this.ffaAllRows);
+    this.ffaHidden = row(this.ffaHidden);
+    this.ffaOwnRow = row(this.ffaOwnRow);
+    this.ffaPositionRow = row(this.ffaPositionRow);
+    if (this.ffaCalibration?.publicId === publicId) {
+      this.ffaCalibration = { ...this.ffaCalibration, staffRole: role };
+    }
+  }
 
   // The FFA board is split by rank once the API serves ratings.
   private get ffaRankActive(): boolean {
@@ -500,6 +553,7 @@ export class LeaderboardPlayerList extends LitElement {
             ? {
                 publicId: userMe.player.publicId,
                 username: userMe.player.username ?? null,
+                staffRole: shownStaffRole(userMe.player),
                 calibrationGames: ffa.calibrationGames,
                 games: ffa.games ?? 0,
                 wins: ffa.wins ?? 0,
@@ -518,6 +572,7 @@ export class LeaderboardPlayerList extends LitElement {
             rank: 0,
             playerId: userMe.player.publicId,
             accountUsername: userMe.player.username ?? null,
+            staffRole: shownStaffRole(userMe.player),
             elo: ffa.elo,
             games,
             wins,
@@ -537,6 +592,7 @@ export class LeaderboardPlayerList extends LitElement {
                 rank: 0,
                 playerId: userMe.player.publicId,
                 accountUsername: userMe.player.username ?? null,
+                staffRole: shownStaffRole(userMe.player),
                 elo: ffa.elo,
                 games: ffa.games ?? 0,
                 wins: ffa.wins ?? 0,
@@ -921,6 +977,7 @@ export class LeaderboardPlayerList extends LitElement {
                   class="min-w-0 flex-1"
                   .username=${entry.accountUsername}
                   .publicId=${entry.playerId}
+                  .staffRole=${entry.staffRole ?? null}
                   .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                   .onNameClick=${() => this.openProfile(entry.playerId)}
                 ></player-name>
@@ -992,6 +1049,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.username}
                 .publicId=${me.publicId}
+                .staffRole=${me.staffRole}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.publicId)}
               ></player-name>
@@ -1043,6 +1101,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.accountUsername}
                 .publicId=${me.playerId}
+                .staffRole=${me.staffRole ?? null}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.playerId)}
               ></player-name>
@@ -1382,6 +1441,7 @@ export class LeaderboardPlayerList extends LitElement {
               class="min-w-0 flex-1"
               .username=${player.accountUsername}
               .publicId=${player.playerId}
+              .staffRole=${player.staffRole ?? null}
               .nameClass=${"font-bold text-blue-300 truncate text-base hover:underline"}
               .onNameClick=${() => this.openProfile(player.playerId)}
             ></player-name>

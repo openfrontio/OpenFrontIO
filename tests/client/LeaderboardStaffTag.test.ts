@@ -1,0 +1,102 @@
+import { RankedType } from "@openfront/engine-api/game/GameTypes";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../src/client/Utils", () => ({
+  translateText: vi.fn((key: string) => key),
+}));
+vi.mock("../../src/client/LazyModals", () => ({
+  loadModal: vi.fn(async () => {}),
+}));
+vi.mock("../../src/client/ProgressionAccount", () => ({
+  isRealAccount: vi.fn(async () => true),
+}));
+vi.mock("../../src/client/Api", () => ({
+  fetchPlayerLeaderboard: vi.fn(),
+  fetchFfaRankLeaderboard: vi.fn(),
+  fetchFfaAllRanksLeaderboard: vi.fn(),
+  fetchFfaRankPosition: vi.fn(),
+  getUserMe: vi.fn(async () => false),
+}));
+
+import { fetchPlayerLeaderboard } from "../../src/client/Api";
+import "../../src/client/components/leaderboard/LeaderboardPlayerList";
+import type { LeaderboardPlayerList } from "../../src/client/components/leaderboard/LeaderboardPlayerList";
+
+// The leaderboard shows a staff tag beside staff names (staffRole on each
+// row). Your own rows follow "Show staff tag" as soon as Settings saves it.
+
+const row = (rank: number, id: string, staffRole: string | null) => ({
+  rank,
+  elo: 2000 - rank,
+  peakElo: 2000,
+  wins: 1,
+  losses: 1,
+  total: 2,
+  public_id: id,
+  accountUsername: id,
+  staffRole,
+});
+
+let list: LeaderboardPlayerList;
+const settle = async () => {
+  for (let i = 0; i < 6; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await list.updateComplete;
+  }
+};
+const tagOf = (id: string) =>
+  list
+    .querySelector(`tr[data-player-id="${id}"]`)
+    ?.querySelector("[data-staff-tag]")
+    ?.getAttribute("data-staff-tag") ?? null;
+
+describe("leaderboard staff tags", () => {
+  beforeEach(async () => {
+    document.body.innerHTML = "";
+    vi.mocked(fetchPlayerLeaderboard).mockResolvedValue({
+      "1v1": [
+        row(1, "me", "mod"),
+        row(2, "kestrel", "lead_mod"),
+        row(3, "amy", null),
+      ],
+      "2v2": [],
+      ffa: [],
+    } as any);
+    list = document.createElement(
+      "leaderboard-player-list",
+    ) as LeaderboardPlayerList;
+    list.rankedType = RankedType.OneVOne as LeaderboardPlayerList["rankedType"];
+    document.body.appendChild(list);
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+  });
+
+  it("shows each row's tag, and none for a player who isn't staff", () => {
+    expect(tagOf("me")).toBe("mod");
+    expect(tagOf("kestrel")).toBe("lead_mod");
+    expect(tagOf("amy")).toBeNull();
+  });
+
+  it("takes your own tag off when you hide it, leaving everyone else's", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    expect(tagOf("kestrel")).toBe("lead_mod");
+
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: true },
+        },
+      }),
+    );
+    await settle();
+    expect(tagOf("me")).toBe("mod");
+  });
+});

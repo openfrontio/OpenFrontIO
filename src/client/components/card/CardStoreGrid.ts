@@ -26,6 +26,7 @@ import {
   type CardItemType,
   cardItemName,
   isOfferedCardItem,
+  isSold,
 } from "./CardItems";
 import "./CardItemPreview";
 import "./PlayerCard";
@@ -57,11 +58,6 @@ interface CardStoreTracker {
   observe(el: Element, key: string, placement: StorePlacement): void;
   click(key: string, placement: StorePlacement): void;
   releaseDetached(): void;
-}
-
-function isSold(item: CardItem): boolean {
-  if ("unlockSource" in item && item.unlockSource) return false;
-  return (item.priceHard ?? 0) > 0 || (item.priceSoft ?? 0) > 0;
 }
 
 // The sold card items, in the tab's order.
