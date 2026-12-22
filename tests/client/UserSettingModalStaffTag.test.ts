@@ -113,6 +113,68 @@ describe("settings: Show staff tag", () => {
     expect(broadcastFreshUserMe).toHaveBeenCalled();
   });
 
+  // Other screens (the other settings instance, the account card, your own
+  // leaderboard rows) hear /users/@me broadcasts only.
+  function heardBroadcasts() {
+    const heard: (UserMeResponse | false)[] = [];
+    const listen = (e: Event) =>
+      heard.push((e as CustomEvent<UserMeResponse | false>).detail);
+    document.addEventListener("userMeResponse", listen);
+    return {
+      heard,
+      stop: () => document.removeEventListener("userMeResponse", listen),
+    };
+  }
+
+  it("tells other screens the saved choice when the profile re-read fails", async () => {
+    broadcastFreshUserMe.mockResolvedValueOnce(false);
+    broadcast({ staffRole: "mod", showStaffTag: true, username: "Quill" });
+    const el = await mount();
+    const { heard, stop } = heardBroadcasts();
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    stop();
+    const sent = heard[0] as UserMeResponse;
+    // The last profile, with the confirmed choice: nothing else changed.
+    expect(sent.player).toMatchObject({
+      publicId: "pub",
+      username: "Quill",
+      staffRole: "mod",
+      showStaffTag: false,
+    });
+  });
+
+  it("adds no broadcast of its own when the profile re-read worked", async () => {
+    broadcastFreshUserMe.mockResolvedValueOnce({ player: {} } as any);
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    const { heard, stop } = heardBroadcasts();
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    stop();
+    expect(heard).toEqual([]);
+  });
+
+  it("never hands the saved choice to another account", async () => {
+    let finishRead!: (v: false) => void;
+    broadcastFreshUserMe.mockImplementationOnce(
+      () => new Promise((r) => (finishRead = r)),
+    );
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
+    // Another account signs in while the re-read is out, then it fails.
+    session.publicId = "other";
+    broadcast({ publicId: "other", staffRole: "jr_mod", showStaffTag: true });
+    const { heard, stop } = heardBroadcasts();
+    finishRead(false);
+    await new Promise((r) => setTimeout(r, 0));
+    stop();
+    expect(heard).toEqual([]);
+  });
+
   it("is disabled while the save is out", async () => {
     let finish!: () => void;
     setStaffTagVisibility.mockImplementationOnce(

@@ -532,9 +532,9 @@ export class UserSettingModal extends BaseModal {
       if (forAccount()) {
         this.staffTag = { ...this.staffTag, show: result.showStaffTag };
       }
-      // Everything else holding /users/@me (the other settings instance,
-      // the account card, the leaderboard's own row) reads the new choice.
-      void broadcastFreshUserMe().catch(() => false);
+      if (account !== null) {
+        void this.shareSavedStaffTag(account, result.showStaffTag);
+      }
       return;
     }
     // Signed out, or another account now: their own broadcast sets the
@@ -546,6 +546,34 @@ export class UserSettingModal extends BaseModal {
     // The answer may be lost after the API stored the choice: re-read the
     // profile, whose broadcast sets the switch to what is stored.
     void broadcastFreshUserMe().catch(() => false);
+  }
+
+  // Everything else holding /users/@me (the other settings instance, the
+  // account card, your own leaderboard rows) hears the saved choice: from a
+  // fresh profile, or, when that read fails, from the last profile with the
+  // choice the API confirmed. Never for another account than the one that
+  // saved it.
+  private async shareSavedStaffTag(
+    account: string,
+    showStaffTag: boolean,
+  ): Promise<void> {
+    const fresh = await broadcastFreshUserMe().catch(() => false as const);
+    if (fresh !== false) return;
+    const last = lastUserMeResponse()?.response;
+    if (
+      !last ||
+      last.player.publicId !== account ||
+      currentPublicId() !== account
+    ) {
+      return;
+    }
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: { ...last, player: { ...last.player, showStaffTag } },
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   }
 
   // Staff only: hide the staff tag and show the clan tag instead.
