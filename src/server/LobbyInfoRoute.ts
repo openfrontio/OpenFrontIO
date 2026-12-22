@@ -13,8 +13,10 @@ import { ServerEnv } from "./ServerEnv";
  * Two callers read it, and the route answers only them:
  *  - the site Worker, building a link preview, which sends the shared
  *    LOBBY_PREVIEW_KEY (see ServerEnv.lobbyPreviewKey);
- *  - a player already in the game (the in-game host panel asks whether the
- *    lobby is listed), who sends their play token and must be seated in it.
+ *  - someone already in the game, player or spectator (the in-game host panel
+ *    asks whether the lobby is listed), who sends their play token and must
+ *    have joined this game. The answer has no roster, so this is not a seat
+ *    check.
  *
  * Anyone else gets 401. While LOBBY_PREVIEW_KEY is unset the check is off and
  * every caller gets the same trimmed answer, so a deployment can ship this
@@ -38,7 +40,7 @@ export function registerLobbyInfoRoute(opts: {
 
       const key = ServerEnv.lobbyPreviewKey();
       if (key !== undefined && !hasPreviewKey(req, key)) {
-        const persistentId = await seatedPersistentId(req);
+        const persistentId = await persistentIdFromToken(req);
         if (
           persistentId === null ||
           game.storedIdentity(persistentId) === null
@@ -58,7 +60,7 @@ function hasPreviewKey(req: Request, key: string): boolean {
 }
 
 // The persistentId behind a valid play token, or null.
-async function seatedPersistentId(req: Request): Promise<string | null> {
+async function persistentIdFromToken(req: Request): Promise<string | null> {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) return null;
   const auth = await verifyClientToken(authHeader.substring("Bearer ".length));

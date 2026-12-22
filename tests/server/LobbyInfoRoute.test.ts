@@ -143,6 +143,19 @@ describe("GET /api/game/:id", () => {
       expect((await get(game)).statusCode).toBe(200);
     });
 
+    it("treats an empty key, as an unset deploy secret leaves it, as unset", async () => {
+      process.env.LOBBY_PREVIEW_KEY = "";
+      const game = makeGame();
+      seat(game);
+      const res = await get(game);
+      expect(res.statusCode).toBe(200);
+      expect(res.body.clients).toBeUndefined();
+      // And an empty header does not match an empty key either way.
+      expect((await get(game, { "x-lobby-preview-key": "" })).statusCode).toBe(
+        200,
+      );
+    });
+
     describe("with a preview key configured", () => {
       beforeEach(() => {
         process.env.LOBBY_PREVIEW_KEY = KEY;
@@ -170,7 +183,22 @@ describe("GET /api/game/:id", () => {
         expect(res.body.gameID).toBe("lobby-info-game");
       });
 
-      it("answers a player seated in the game", async () => {
+      it("answers a spectator in the game, which is deliberate: the answer has no roster", async () => {
+        const game = makeGame();
+        seat(game);
+        const spectator = makeClient({ spectator: true });
+        game.joinClient(spectator);
+        vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({
+          type: "success",
+          persistentId: spectator.persistentID,
+          claims: null,
+        });
+        const res = await get(game, { authorization: "Bearer play-token" });
+        expect(res.statusCode).toBe(200);
+        expect(res.body.clients).toBeUndefined();
+      });
+
+      it("answers a player in the game", async () => {
         const game = makeGame();
         const { player } = seat(game);
         vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({
@@ -182,7 +210,7 @@ describe("GET /api/game/:id", () => {
         expect(res.statusCode).toBe(200);
       });
 
-      it("401s a valid token that is not seated in the game", async () => {
+      it("401s a valid token that is not in the game", async () => {
         const game = makeGame();
         seat(game);
         vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({

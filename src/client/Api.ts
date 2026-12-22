@@ -2784,8 +2784,8 @@ export async function openSubscriptionPortal(): Promise<string | false> {
 // host powers that the server blocks in listed games anyway, so the safe
 // default is to change nothing.
 //
-// The play token proves the caller is seated in the game: the server answers
-// only the site Worker and players in the game.
+// The play token proves the caller is in the game: the server answers
+// only the site Worker and people in the game.
 export async function fetchLobbyListed(gameID: string): Promise<boolean> {
   try {
     await ensureServerList();
