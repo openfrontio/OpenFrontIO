@@ -668,4 +668,21 @@ describe("AccountModal — rendering", () => {
     expect((held().player as any).showStaffTag).toBe(false);
     expect(held().player.username).toBe("Quill");
   });
+
+  it("applies a save confirmed while its profile read was out", async () => {
+    const me = makeUserMe({ email: "a@b.c" });
+    (me.player as any).staffRole = "mod";
+    (me.player as any).showStaffTag = true;
+    // Saved (off) before this older read lands.
+    announceStaffTagSaved({
+      publicId: me.player.publicId,
+      showStaffTag: false,
+    });
+    (modal as unknown as { adoptUserMe(u: UserMeResponse): void }).adoptUserMe(
+      me,
+    );
+    const held = (modal as unknown as { userMeResponse: UserMeResponse })
+      .userMeResponse;
+    expect((held.player as any).showStaffTag).toBe(false);
+  });
 });
