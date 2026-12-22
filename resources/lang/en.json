@@ -2939,6 +2939,17 @@
     "title": "Enter Prestige {rank}",
     "unlocks": "Unlocks"
   },
+  "prestige_reason": {
+    "failed": "Couldn't send your answer. Try again.",
+    "later": "I'll do it later",
+    "other": "Something else",
+    "reset": "I don't want to go back to level 1",
+    "rewards": "The rewards aren't worth it",
+    "signed_out": "You're signed out. Sign in again to send your answer.",
+    "thanks": "Thanks for telling us.",
+    "title": "You can prestige now. What's stopping you?",
+    "unclear": "I don't know what it does"
+  },
   "private_lobby": {
     "clan_team_full": "Your clan team is full. You will join automatically if a slot opens.",
     "clan_team_promoted": "A spot opened up — you are now playing!",
