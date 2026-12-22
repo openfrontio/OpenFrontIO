@@ -57,7 +57,7 @@ import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
-import { lastUserMeResponse } from "./UserMeBroadcast";
+import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import {
   type AnonymizeCosmeticsMode,
   AudioCategory,
@@ -82,6 +82,10 @@ import {
 function warnDisplayBridgeFailure(): void {
   console.warn("[display] bridge call failed");
 }
+
+// "Show staff tag" saves started, across both settings instances (the page
+// and the in-game one): only the latest save's fallback broadcast may run.
+let staffTagSaves = 0;
 
 /** Mixer channels in the order the Audio tab shows them. */
 const AUDIO_TAB_ORDER: readonly AudioCategory[] = [
@@ -511,6 +515,7 @@ export class UserSettingModal extends BaseModal {
   // effect from the next game joined.
   private async toggleShowStaffTag(e: Event) {
     const show = (e.target as HTMLInputElement).checked;
+    const save = ++staffTagSaves;
     // The account the choice is for. A refresh of the same account's profile
     // while the save is out doesn't change it; a sign-out or another
     // account's sign-in does, and then neither gets this choice.
@@ -533,13 +538,20 @@ export class UserSettingModal extends BaseModal {
         this.staffTag = { ...this.staffTag, show: result.showStaffTag };
       }
       if (account !== null) {
-        void this.shareSavedStaffTag(account, result.showStaffTag);
+        void this.shareSavedStaffTag(account, result.showStaffTag, save);
       }
       return;
     }
-    // Signed out, or another account now: their own broadcast sets the
-    // switch.
-    if (result.code === "logged_out" || !forAccount()) return;
+    // Signed out, or another account now (its broadcast may not have come
+    // yet): their own broadcast sets the switch.
+    const signedInAs = currentPublicId();
+    if (
+      result.code === "logged_out" ||
+      !forAccount() ||
+      (signedInAs !== null && signedInAs !== account)
+    ) {
+      return;
+    }
     // Same account, not saved (an error, or the token couldn't be read).
     this.staffTag = { ...this.staffTag, show: before };
     void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
@@ -549,27 +561,31 @@ export class UserSettingModal extends BaseModal {
   }
 
   // Everything else holding /users/@me (the other settings instance, the
-  // account card, your own leaderboard rows) hears the saved choice: from a
-  // fresh profile, or, when that read fails, from the last profile with the
-  // choice the API confirmed. Never for another account than the one that
-  // saved it.
+  // account card, your own leaderboard rows) hears the saved choice: from the
+  // fresh profile's broadcast, or, when nothing was broadcast (the read
+  // failed, or a newer read that owned the broadcast failed), from that
+  // profile or the last one with the choice the API confirmed. Never for
+  // another account than the one that saved it, and never after a newer
+  // save or any later broadcast, which know better.
   private async shareSavedStaffTag(
     account: string,
     showStaffTag: boolean,
+    save: number,
   ): Promise<void> {
+    const generation = userMeGeneration();
     const fresh = await broadcastFreshUserMe().catch(() => false as const);
-    if (fresh !== false) return;
-    const last = lastUserMeResponse()?.response;
+    if (userMeGeneration() !== generation || save !== staffTagSaves) return;
+    const base = fresh !== false ? fresh : lastUserMeResponse()?.response;
     if (
-      !last ||
-      last.player.publicId !== account ||
+      !base ||
+      base.player.publicId !== account ||
       currentPublicId() !== account
     ) {
       return;
     }
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
-        detail: { ...last, player: { ...last.player, showStaffTag } },
+        detail: { ...base, player: { ...base.player, showStaffTag } },
         bubbles: true,
         cancelable: true,
       }),

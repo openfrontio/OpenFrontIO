@@ -114,4 +114,42 @@ describe("leaderboard staff tags", () => {
     expect(tagOf("me")).toBeNull();
     expect(tagOf("kestrel")).toBe("lead_mod");
   });
+
+  it("never shows a tag the API leaves off (a banned staff member's own row)", async () => {
+    vi.mocked(fetchPlayerLeaderboard).mockResolvedValue({
+      "1v1": [row(1, "me", null)],
+      "2v2": [],
+      ffa: [],
+    } as any);
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    // /users/@me always sends the real role; the board's null wins.
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: true },
+        },
+      }),
+    );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+  });
+
+  it("forgets your hidden tag once you sign out", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: false }),
+    );
+    await settle();
+    // Back to what the board says.
+    expect(tagOf("me")).toBe("mod");
+  });
 });

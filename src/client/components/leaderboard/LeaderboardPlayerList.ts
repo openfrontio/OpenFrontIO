@@ -176,36 +176,31 @@ export class LeaderboardPlayerList extends LitElement {
 
   constructor() {
     super();
-    // Your own rows follow "Show staff tag" when Settings saves it (it
-    // broadcasts the fresh profile); other players' rows wait for the API.
+    // Your own rows drop the tag as soon as you hide it (Settings
+    // broadcasts the saved choice); the board's cached rows can lag behind.
     whileConnected(this, () =>
       on(document, "userMeResponse", (event: Event) => {
         const me = (event as CustomEvent<UserMeResponse | false>).detail;
-        if (me === false) return;
-        this.applyOwnStaffRole(me.player.publicId, shownStaffRole(me.player));
+        this.ownTagHiddenFor =
+          me !== false && shownStaffRole(me.player) === null
+            ? me.player.publicId
+            : null;
       }),
     );
   }
 
-  // The signed-in player's own staff tag as Settings last saved it. Applied
-  // when rows are drawn, so a page that was loading when it changed can't
-  // bring the old tag back.
-  @state() private ownStaffRole: {
-    publicId: string;
-    role: StaffRole | null;
-  } | null = null;
-
-  private applyOwnStaffRole(publicId: string, role: StaffRole | null): void {
-    this.ownStaffRole = { publicId, role };
-  }
+  // The signed-in player's publicId while they hide their own staff tag.
+  // Checked when rows are drawn, so a page that was loading when they hid it
+  // can't bring the tag back. It only ever hides: a tag the board leaves off
+  // (e.g. while banned) stays off. Cleared on sign-out or another account.
+  @state() private ownTagHiddenFor: string | null = null;
 
   // The staff tag to draw for a row of `publicId`.
   private staffRoleOf(
     publicId: string,
     staffRole: StaffRole | null | undefined,
   ): StaffRole | null {
-    const own = this.ownStaffRole;
-    if (own !== null && own.publicId === publicId) return own.role;
+    if (publicId === this.ownTagHiddenFor) return null;
     return staffRole ?? null;
   }
 

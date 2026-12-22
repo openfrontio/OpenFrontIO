@@ -175,6 +175,64 @@ describe("settings: Show staff tag", () => {
     expect(heard).toEqual([]);
   });
 
+  it("uses a fresh read that wasn't broadcast (a newer read owns it)", async () => {
+    // The read worked but another refresh owns the broadcast, which then
+    // fails: nobody has told the other screens yet.
+    broadcastFreshUserMe.mockResolvedValueOnce({
+      user: {},
+      player: { publicId: "pub", staffRole: "mod", showStaffTag: true },
+    } as any);
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    const { heard, stop } = heardBroadcasts();
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    stop();
+    expect((heard[0] as UserMeResponse).player.showStaffTag).toBe(false);
+  });
+
+  it("doesn't let an older save's fallback undo a newer save", async () => {
+    // Save A (off): its re-read hangs, then fails.
+    let failReadA!: () => void;
+    broadcastFreshUserMe.mockImplementationOnce(
+      () => new Promise((r) => (failReadA = () => r(false))),
+    );
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() =>
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1),
+    );
+    await el.updateComplete;
+    // Save B (on): its re-read works and is broadcast.
+    broadcastFreshUserMe.mockImplementationOnce(async () => {
+      broadcast({ staffRole: "mod", showStaffTag: true });
+      return { player: { publicId: "pub" } } as any;
+    });
+    toggle(el)!.querySelector("input")!.click();
+    await vi.waitFor(() =>
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(2),
+    );
+    const { heard, stop } = heardBroadcasts();
+    failReadA();
+    await new Promise((r) => setTimeout(r, 0));
+    stop();
+    expect(heard).toEqual([]);
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(true);
+  });
+
+  it("raises no alert when the save was dropped for another account", async () => {
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    // The token already holds another account; its broadcast hasn't come.
+    session.publicId = "other";
+    toggle(el)!.querySelector("input")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(alerts).not.toHaveBeenCalled();
+  });
+
   it("is disabled while the save is out", async () => {
     let finish!: () => void;
     setStaffTagVisibility.mockImplementationOnce(
