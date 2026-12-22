@@ -1697,12 +1697,12 @@ describe("events-display", () => {
       };
       Object.assign(langSelector, {
         currentLang: "fr",
-        translations: Object.fromEntries(
-          Object.entries(fr.events_display).map(([key, text]) => [
-            `events_display.${key}`,
-            text,
-          ]),
-        ),
+        // Only the old key, copied here so that new French translations in
+        // fr.json don't change what this test sees.
+        translations: {
+          "events_display.mirv_inbound":
+            "\u26a0\ufe0f\u26a0\ufe0f\u26a0\ufe0f {name} - MIRV IMMINENTE \u26a0\ufe0f\u26a0\ufe0f\u26a0\ufe0f",
+        },
         defaultTranslations: english,
       });
       updates = {
