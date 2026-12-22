@@ -138,7 +138,7 @@ export class LobbyScenarioCard extends LitElement {
     const scenario = this.scenario;
     if (scenario === null) return nothing;
     return html`<div
-      class="flex flex-wrap items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4"
+      class="flex items-start gap-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4"
       data-lobby-scenario
     >
       ${
@@ -151,7 +151,7 @@ export class LobbyScenarioCard extends LitElement {
               @error=${() => (this.brokenThumb = true)}
             />`
       }
-      <div class="flex-1 basis-32 min-w-0 flex flex-col gap-1">
+      <div class="flex-1 min-w-0 flex flex-col gap-1">
         <div
           class="text-[11px] font-bold uppercase tracking-wider text-blue-300/80"
         >
@@ -177,32 +177,32 @@ export class LobbyScenarioCard extends LitElement {
                 </div>`
         }
         ${this.renderStatus()}
-      </div>
-      <!-- Remove on top, the button under it, in the order they read: beside
-           the name, or on a row of their own where there is no room. -->
-      <div
-        class="ml-auto flex flex-col items-end gap-2 self-stretch max-sm:w-full max-sm:flex-row max-sm:items-center max-sm:justify-end [&:not(:has(button,[data-cta-trigger]))]:hidden"
-      >
         ${
-          this.onClear === undefined
+          // With the name, which brings the author: not a nameless credit
+          // first and the name a moment later.
+          this.name === null && !this.nameFailed
             ? nothing
-            : html`<button
-                type="button"
-                class="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
-                data-scenario-clear
-                @click=${() => this.onClear?.()}
-              >
-                ${translateText("scenario_picker.remove")}
-              </button>`
+            : html`<make-your-own-cta
+                class="mt-1 block empty:hidden"
+                .placement=${this.map ? "lobby_map" : "lobby_scenario"}
+                .kind=${this.map ? "map" : "scenario"}
+                .scenarioId=${scenario.id}
+                .author=${this.author}
+              ></make-your-own-cta>`
         }
-        <make-your-own-cta
-          class="sm:mt-auto [&:not(:has([data-cta-trigger]))]:hidden"
-          .placement=${this.map ? "lobby_map" : "lobby_scenario"}
-          .kind=${this.map ? "map" : "scenario"}
-          .scenarioId=${scenario.id}
-          .author=${this.author}
-        ></make-your-own-cta>
       </div>
+      ${
+        this.onClear === undefined
+          ? nothing
+          : html`<button
+              type="button"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+              data-scenario-clear
+              @click=${() => this.onClear?.()}
+            >
+              ${translateText("scenario_picker.remove")}
+            </button>`
+      }
     </div>`;
   }
 }

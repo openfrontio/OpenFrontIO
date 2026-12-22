@@ -343,8 +343,8 @@ export class WinModal extends LitElement implements Controller {
   @state()
   private scenarioVote: RateableScenario | null = null;
   private scenarioVoteChecked = false;
-  // The published scenario or map just played, for the "Want to make your
-  // own?" row; set for anyone who played it, signed in or not.
+  // The published scenario or map just played, for its credit and the
+  // "make your own" promo; set for anyone who played it, signed in or not.
   @state()
   private makeYourOwn: RateableScenario | null = null;
   // Polling starts once, at the end of the game.
@@ -368,11 +368,6 @@ export class WinModal extends LitElement implements Controller {
   private prestigeReasonFor: string | null = null;
   // Asked at most once per game.
   private feedbackChecked = false;
-  // The "make your own" row is let in (see xpRevealDone): once per game.
-  private ctaReleased = false;
-  // updateXp calls in flight: "hidden" is where the XP section starts as well
-  // as where it ends up with nothing to show, and only the second is done.
-  private xpRuns = 0;
   // The provisional figure shown at death (or, for a player still in the
   // game, at its end), if any: the server's figure is compared with it.
   private provisionalXp: ProvisionalXp | null = null;
@@ -514,23 +509,6 @@ export class WinModal extends LitElement implements Controller {
             }
             ${this.innerHtml()}
           </div>
-          ${
-            // Pinned between the scrolling body and the buttons so the XP
-            // reveal can't push it out of sight, and held back until the
-            // reveal has settled so it doesn't compete with it.
-            !this.isVisible || !this.ctaShown() || !this.xpRevealDone()
-              ? nothing
-              : html`<div
-                  data-win-make-your-own
-                  class="flex justify-end px-3 pt-2"
-                >
-                  <make-your-own-cta
-                    .placement=${"end_screen"}
-                    .kind=${this.makeYourOwn?.kind ?? "map"}
-                    .scenarioId=${this.makeYourOwn?.id ?? ""}
-                  ></make-your-own-cta>
-                </div>`
-          }
           <!-- Leaving is the quieter action, on the left; staying in the game
                is the main one, on the right. Sharing a milestone sits between
                them, or on its own row above where three don't fit. -->
@@ -923,8 +901,8 @@ export class WinModal extends LitElement implements Controller {
     }
   }
 
-  // The "make your own" row is on this end screen: a custom map or scenario
-  // game, and a player the button is for (not a portal, a mobile app, or a
+  // The "make your own" promo is on this end screen: a custom map or
+  // scenario game, and a player it is for (not a portal, a mobile app, or a
   // Steam player with promotions off). Where it isn't, the usual promotion
   // stays.
   private ctaShown(): boolean {
@@ -937,29 +915,12 @@ export class WinModal extends LitElement implements Controller {
     );
   }
 
-  // The XP reveal has played out, or there is none to wait for: the states
-  // that never reveal anything never report back.
-  private xpRevealDone(): boolean {
-    // Once released it stays: the figure is replaced by the server's (a new
-    // object that settles a moment later), and the button mustn't be torn
-    // down and counted again for it.
-    if (this.ctaReleased) return true;
-    const kind = this.xpView.kind;
-    this.ctaReleased =
-      (kind === "hidden" && this.xpRuns === 0) ||
-      kind === "signed_out" ||
-      kind === "awaiting_end" ||
-      this.xpSettled === this.xpView;
-    return this.ctaReleased;
-  }
-
   innerHtml() {
     // Poki doesn't allow promoting other platforms (see SteamWishlist), and
     // an outbound Discord link is the same kind of thing.
     if (gamePortal.name() === "poki") return nothing;
-    // On a custom map or scenario game the "make your own" row below is the
-    // promotion: two would stack.
-    if (this.ctaShown()) return nothing;
+    // A game on a map or scenario a player made: the slot is theirs.
+    if (this.ctaShown()) return this.makeYourOwnPromo();
 
     switch (this.promo()) {
       case "steam":
@@ -1162,6 +1123,36 @@ export class WinModal extends LitElement implements Controller {
         })}
       </div>
     `;
+  }
+
+  // Who made the map, and the Deluxe offer to make one, every time: the
+  // moment the offer makes the most sense. A player who already has the
+  // editor gets the credit's own link to it instead.
+  makeYourOwnPromo(): TemplateResult {
+    const variant = currentCtaVariant(
+      lastUserMeResponse()?.response ?? false,
+      this.userSettings,
+    );
+    const store = variant === "deluxe_store" || variant === "game_store";
+    return html`<div data-win-promo="make_your_own" class="flex flex-col gap-2">
+      <make-your-own-cta
+        class="block text-center"
+        .placement=${"end_screen"}
+        .kind=${this.makeYourOwn?.kind ?? "map"}
+        .scenarioId=${this.makeYourOwn?.id ?? ""}
+        .link=${!store}
+      ></make-your-own-cta>
+      ${
+        store
+          ? html`<deluxe-offer
+              variant="compact"
+              campaign="make_your_own_end_screen"
+              placement="end_screen"
+              audience=${variant}
+            ></deluxe-offer>`
+          : nothing
+      }
+    </div>`;
   }
 
   // The Deluxe offer, in the slot the base game's widget would take. It
@@ -1660,7 +1651,6 @@ export class WinModal extends LitElement implements Controller {
     // Normally here since the game started; tried again should that fetch
     // have failed.
     loadGameXpPanel();
-    this.xpRuns++;
     try {
       const game = this.game;
       // Spectators and replay viewers have no XP of their own, and a game
@@ -1844,10 +1834,6 @@ export class WinModal extends LitElement implements Controller {
     } catch (err) {
       console.warn("WinModal: XP section failed", err);
       this.xpView = { kind: "hidden" };
-    } finally {
-      this.xpRuns--;
-      // Nothing may have changed but this: the row waits on it.
-      this.requestUpdate();
     }
   }
 

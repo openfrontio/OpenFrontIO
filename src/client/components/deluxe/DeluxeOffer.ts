@@ -46,11 +46,15 @@ export const DELUXE_TERMS = {
 /** card: the scenario detail. drawer: under a modal's header. compact: the end screen. */
 export type DeluxeOfferVariant = "card" | "drawer" | "compact";
 
-/** Where an offer is, for analytics. */
+/**
+ * Where an offer is, for analytics. end_promo: the end screen's promo turn;
+ * end_screen: the end screen of a map or scenario a player made.
+ */
 export type DeluxePlacement =
   | "scenario_offer"
   | "scenario_header"
-  | "end_promo";
+  | "end_promo"
+  | "end_screen";
 
 /** Who sees it: a player who owns the game, or one who may not. */
 export type DeluxeAudience = "deluxe_store" | "game_store";

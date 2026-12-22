@@ -1183,7 +1183,7 @@ export class JoinLobbyModal extends BaseModal {
     );
     const mapInfo = maps.find((m) => m.type === c.gameMap);
     const showDetails = hasMapDetails(mapInfo);
-    // The button takes the column's last row; with it hidden (a portal, the
+    // The credit takes the column's last row; with it hidden (a portal, the
     // mobile apps) a custom map has no column.
     const showCta =
       customMap !== undefined &&

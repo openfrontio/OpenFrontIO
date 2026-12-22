@@ -32,6 +32,3 @@ export const CTA_BUTTON_SIZE = "inline-flex px-3 py-1.5 text-xs";
 
 /** The Steam-green call-to-action button look, shared by every store button. */
 export const STEAM_CTA_BUTTON = `${CTA_BUTTON_BASE} bg-linear-to-b from-steam-green to-steam-green-dark`;
-
-/** The same button for something that isn't a store link: the editor itself. */
-export const EDITOR_CTA_BUTTON = `${CTA_BUTTON_BASE} bg-malibu-blue`;

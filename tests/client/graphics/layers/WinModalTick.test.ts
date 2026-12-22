@@ -526,6 +526,69 @@ describe("WinModal title and stats", () => {
     expect(modal!.textContent).not.toContain("steam_wishlist.buy_on_steam");
   });
 
+  it("gives the end screen of a custom map its credit and the Deluxe offer, whatever the turn", async () => {
+    const broadcast = (detail: unknown) =>
+      document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+    broadcast({
+      player: { scenarioEditor: false, flares: [] },
+      steamLicence: true,
+    });
+    // The credit asks for the author: none here.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 404 })),
+    );
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly seen: IntersectionObserverCallback) {}
+        observe() {
+          queueMicrotask(() =>
+            this.seen(
+              [{ intersectionRatio: 1 } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      modal = document.createElement("win-modal") as WinModal;
+      modal.game = makeGame({ winner: ["team", "Red"] });
+      modal.eventBus = new EventBus();
+      Object.assign(modal as unknown as Record<string, unknown>, {
+        // The patterns turn, which a custom map's end screen doesn't take.
+        rand: 0.9,
+        makeYourOwn: { id: "abc", kind: "map" },
+      });
+      document.body.appendChild(modal);
+      modal.tick();
+      await modal.updateComplete;
+
+      const promo = modal.querySelector('[data-win-promo="make_your_own"]');
+      expect(promo).not.toBeNull();
+      expect(promo!.querySelector("[data-cta-made]")).not.toBeNull();
+      // One way to the store: the offer's.
+      expect(promo!.querySelector("[data-cta-trigger]")).toBeNull();
+      const offer = promo!.querySelector("deluxe-offer")!;
+      await offer.updateComplete;
+      expect(offer.querySelector("a")!.href).toContain(
+        "utm_campaign=make_your_own_end_screen",
+      );
+      await Promise.resolve();
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_impression",
+        placement: "end_screen",
+        variant: "deluxe_store",
+      });
+    } finally {
+      modal?.remove();
+      broadcast(false);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("sells Deluxe, not the game, in the Steam turn to a player who owns the game", async () => {
     const broadcast = (detail: unknown) =>
       document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
