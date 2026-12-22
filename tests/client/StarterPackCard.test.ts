@@ -227,6 +227,18 @@ describe("starter-pack-card", () => {
     expect(opened.mock.calls).toEqual([["skin:blue_skin"]]);
   });
 
+  test("with previews off, no tile is a button", async () => {
+    await mount(viewOf());
+    card.previewable = false;
+    await card.updateComplete;
+    expect(card.querySelectorAll("[data-starter-items] button")).toHaveLength(
+      0,
+    );
+    expect(
+      card.querySelector("[data-starter-tile='skin:blue_skin']"),
+    ).not.toBeNull();
+  });
+
   test("a tile is the artwork and the plain name: no colour, info, ribbon, band or timer", async () => {
     await mount(viewOf());
     const tile = card.querySelector("[data-starter-tile='skin:blue_skin']")!;
