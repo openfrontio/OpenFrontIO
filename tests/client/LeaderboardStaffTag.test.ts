@@ -19,8 +19,9 @@ vi.mock("../../src/client/Api", () => ({
 }));
 
 import { fetchPlayerLeaderboard } from "../../src/client/Api";
-import "../../src/client/components/leaderboard/LeaderboardPlayerList";
 import type { LeaderboardPlayerList } from "../../src/client/components/leaderboard/LeaderboardPlayerList";
+import "../../src/client/components/leaderboard/LeaderboardPlayerList";
+import { announceStaffTagSaved } from "../../src/client/StaffTagEvents";
 
 // The leaderboard shows a staff tag beside staff names (staffRole on each
 // row). Your own rows follow "Show staff tag" as soon as Settings saves it.
@@ -53,6 +54,10 @@ const tagOf = (id: string) =>
 describe("leaderboard staff tags", () => {
   beforeEach(async () => {
     document.body.innerHTML = "";
+    // Each test starts signed out: the last profile is module state.
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: false }),
+    );
     vi.mocked(fetchPlayerLeaderboard).mockResolvedValue({
       "1v1": [
         row(1, "me", "mod"),
@@ -97,6 +102,139 @@ describe("leaderboard staff tags", () => {
       }),
     );
     await settle();
+    // Rows already loaded keep the tag off; showing waits for the board.
+    expect(tagOf("me")).toBeNull();
+    await list.loadPlayerLeaderboard(true);
+    await settle();
     expect(tagOf("me")).toBe("mod");
+  });
+
+  it("doesn't let rows loaded later bring a hidden tag back", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    // A reload that answers with the API's cached rows, still tagged.
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    expect(tagOf("kestrel")).toBe("lead_mod");
+  });
+
+  it("never shows a tag the API leaves off (a banned staff member's own row)", async () => {
+    vi.mocked(fetchPlayerLeaderboard).mockResolvedValue({
+      "1v1": [row(1, "me", null)],
+      "2v2": [],
+      ffa: [],
+    } as any);
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    // /users/@me always sends the real role; the board's null wins.
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: true },
+        },
+      }),
+    );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+  });
+
+  it("knows a tag hidden before it connected (it loads after Main's broadcast)", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    list.remove();
+    list = document.createElement(
+      "leaderboard-player-list",
+    ) as LeaderboardPlayerList;
+    list.rankedType = RankedType.OneVOne as LeaderboardPlayerList["rankedType"];
+    document.body.appendChild(list);
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    expect(tagOf("kestrel")).toBe("lead_mod");
+  });
+
+  it("follows a save Settings confirms, without a profile broadcast", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: true },
+        },
+      }),
+    );
+    await settle();
+    expect(tagOf("me")).toBe("mod");
+    announceStaffTagSaved({ publicId: "me", showStaffTag: false });
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    // Someone else's save is not ours.
+    announceStaffTagSaved({ publicId: "kestrel", showStaffTag: false });
+    await settle();
+    expect(tagOf("kestrel")).toBe("lead_mod");
+  });
+
+  it("keeps a hidden tag hidden after signing out", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    await settle();
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: false }),
+    );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+  });
+
+  it("keeps the tag off rows loaded while it was hidden, even after signing out", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    // The board's cached rows still carry the tag.
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: false }),
+    );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+  });
+
+  it("knows a save confirmed before it connected, when the re-read failed", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: true },
+        },
+      }),
+    );
+    announceStaffTagSaved({ publicId: "me", showStaffTag: false });
+    list.remove();
+    list = document.createElement(
+      "leaderboard-player-list",
+    ) as LeaderboardPlayerList;
+    list.rankedType = RankedType.OneVOne as LeaderboardPlayerList["rankedType"];
+    document.body.appendChild(list);
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    expect(tagOf("me")).toBeNull();
   });
 });

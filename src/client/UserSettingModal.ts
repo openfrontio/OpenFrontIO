@@ -54,6 +54,13 @@ import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
 import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
+import {
+  announceStaffTagSaved,
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  staffTagConfirmations,
+  withLatestStaffTag,
+} from "./StaffTagEvents";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
 import { lastUserMeResponse } from "./UserMeBroadcast";
@@ -202,7 +209,9 @@ export class UserSettingModal extends BaseModal {
   connectedCallback() {
     super.connectedCallback();
     // Settings loads after Main's first userMeResponse broadcast.
-    this.readStaffTag(lastUserMeResponse()?.response ?? false);
+    this.readStaffTag(
+      withLatestStaffTag(lastUserMeResponse()?.response ?? false),
+    );
     // Only the inline page instance owns the #modal=settings URL state. The
     // in-game instance must not touch the hash: Main's popstate handler treats
     // a hash change during a match as a request to leave the game.
@@ -215,6 +224,7 @@ export class UserSettingModal extends BaseModal {
       this.handleKeyboardDetected,
     );
     document.addEventListener("userMeResponse", this.onUserMeResponse);
+    document.addEventListener(STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved);
     globalThis.addEventListener(
       `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
       this.onGraphicsChanged,
@@ -235,6 +245,7 @@ export class UserSettingModal extends BaseModal {
       this.handleKeyboardDetected,
     );
     document.removeEventListener("userMeResponse", this.onUserMeResponse);
+    document.removeEventListener(STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved);
     globalThis.removeEventListener(
       `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
       this.onGraphicsChanged,
@@ -500,6 +511,13 @@ export class UserSettingModal extends BaseModal {
     }
   }
 
+  // A save confirmed here or in the other settings instance.
+  private onStaffTagSaved = (event: Event) => {
+    const saved = (event as CustomEvent<StaffTagSaved>).detail;
+    if (saved.publicId !== this.staffTag.publicId) return;
+    this.staffTag = { ...this.staffTag, show: saved.showStaffTag };
+  };
+
   private onUserMeResponse = (event: Event) => {
     this.readStaffTag((event as CustomEvent<UserMeResponse | false>).detail);
   };
@@ -517,6 +535,7 @@ export class UserSettingModal extends BaseModal {
   // effect from the next game joined.
   private async toggleShowStaffTag(e: Event) {
     const show = (e.target as HTMLInputElement).checked;
+    const confirmedBefore = staffTagConfirmations();
     // The account the choice is for. A refresh of the same account's profile
     // while the save is out doesn't change it; a sign-out or another
     // account's sign-in does, and then neither gets this choice.
@@ -538,18 +557,37 @@ export class UserSettingModal extends BaseModal {
       if (forAccount()) {
         this.staffTag = { ...this.staffTag, show: result.showStaffTag };
       }
-      // Everything else holding /users/@me (the other settings instance,
-      // the account card, the leaderboard's own row) reads the new choice.
+      // Every screen that shows the choice applies it now, whether or not
+      // the profile re-read below works; that read refreshes the rest.
+      if (account !== null && currentPublicId() === account) {
+        announceStaffTagSaved({
+          publicId: account,
+          showStaffTag: result.showStaffTag,
+        });
+      }
       void broadcastFreshUserMe().catch(() => false);
       return;
     }
-    // Signed out, or another account now: their own broadcast sets the
-    // switch.
-    if (result.code === "logged_out" || !forAccount()) return;
-    this.staffTag = { ...this.staffTag, show: before };
-    if (result.code === "failed") {
-      void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
+    // Signed out, or another account now (its broadcast may not have come
+    // yet): their own broadcast sets the switch.
+    const signedInAs = currentPublicId();
+    if (
+      result.code === "logged_out" ||
+      !forAccount() ||
+      (signedInAs !== null && signedInAs !== account)
+    ) {
+      return;
     }
+    // Same account, not saved (an error, or the token couldn't be read). A
+    // newer save confirmed meanwhile (the other settings instance) has set
+    // the switch already.
+    if (staffTagConfirmations() === confirmedBefore) {
+      this.staffTag = { ...this.staffTag, show: before };
+    }
+    void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
+    // The answer may be lost after the API stored the choice: re-read the
+    // profile, whose broadcast sets the switch to what is stored.
+    void broadcastFreshUserMe().catch(() => false);
   }
 
   // Staff only: hide the staff tag and show the clan tag instead.

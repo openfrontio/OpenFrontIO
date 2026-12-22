@@ -20,6 +20,12 @@ import {
 } from "../../Api";
 import { loadModal } from "../../LazyModals";
 import { isRealAccount } from "../../ProgressionAccount";
+import {
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  withLatestStaffTag,
+} from "../../StaffTagEvents";
+import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { translateText } from "../../Utils";
 import "../ffaRating/FfaTierBadge";
 import { formatSeasonDate, seasonTiming } from "../ffaRating/FfaSeason";
@@ -175,50 +181,116 @@ export class LeaderboardPlayerList extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    // Your own rows follow "Show staff tag": from the profile already known
+    // when the list connects (it loads after Main's first broadcast), each
+    // later one, and each save Settings confirms.
+    const last = lastUserMeResponse();
+    if (last) this.followProfile(withLatestStaffTag(last.response));
     document.addEventListener("userMeResponse", this.onUserMeResponse);
+    document.addEventListener(STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved);
   }
 
   disconnectedCallback() {
     document.removeEventListener("userMeResponse", this.onUserMeResponse);
+    document.removeEventListener(STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved);
     super.disconnectedCallback();
   }
 
-  // Your own rows follow "Show staff tag" when Settings saves it (it
-  // broadcasts the fresh profile); other players' rows wait for the API.
-  private onUserMeResponse = (event: Event) => {
-    const me = (event as CustomEvent<UserMeResponse | false>).detail;
-    if (me === false) return;
-    this.applyOwnStaffRole(me.player.publicId, shownStaffRole(me.player));
+  private onUserMeResponse = (event: Event) =>
+    this.followProfile((event as CustomEvent<UserMeResponse | false>).detail);
+
+  private onStaffTagSaved = (event: Event) => {
+    const saved = (event as CustomEvent<StaffTagSaved>).detail;
+    const own = this.ownProfile;
+    if (own === null || own.publicId !== saved.publicId) return;
+    this.ownProfile = { ...own, show: saved.showStaffTag };
+    this.applyOwnStaffTag();
   };
 
-  // Set the staff tag on every loaded row of `publicId`.
-  private applyOwnStaffRole(publicId: string, role: StaffRole | null): void {
-    const row = <T extends LadderRow | null>(r: T): T =>
-      r !== null && r.playerId === publicId ? { ...r, staffRole: role } : r;
-    const rows = (rs: LadderRow[]) => rs.map((r) => row(r));
+  // The signed-in player as their own rows need them: the real role and
+  // whether it may show (not hidden by the switch, not banned).
+  @state() private ownProfile: {
+    publicId: string;
+    role: StaffRole | null;
+    show: boolean;
+    banned: boolean;
+  } | null = null;
+
+  // Accounts that hid their tag while this list was open, until they show
+  // it again. Checked when rows are drawn, so a page that was loading, or
+  // the board's cached rows, can't bring the tag back, even after signing
+  // out. It only ever hides: a tag the board leaves off stays off.
+  @state() private tagHiddenFor: ReadonlySet<string> = new Set();
+
+  private followProfile(me: UserMeResponse | false): void {
+    this.ownProfile =
+      me === false
+        ? null
+        : {
+            publicId: me.player.publicId,
+            role: me.player.staffRole ?? null,
+            show: me.player.showStaffTag !== false,
+            banned: me.ban !== null && me.ban !== undefined,
+          };
+    this.applyOwnStaffTag();
+  }
+
+  private applyOwnStaffTag(): void {
+    const own = this.ownProfile;
+    // Signed out: an account that hid its tag stays hidden here.
+    if (own === null) return;
+    const shown = own.show && !own.banned ? own.role : null;
+    const hidden = new Set(this.tagHiddenFor);
+    if (shown === null) hidden.add(own.publicId);
+    else hidden.delete(own.publicId);
+    this.tagHiddenFor = hidden;
+    // Rows taken from the board: hiding clears their tag, so it can't come
+    // back once the mask lifts; showing waits for the board. Rows built from
+    // your own profile take the shown tag either way.
+    const fromBoard = <T extends LadderRow | null>(r: T): T =>
+      shown === null && r !== null && r.playerId === own.publicId
+        ? { ...r, staffRole: null }
+        : r;
+    const fromProfile = <T extends LadderRow | null>(r: T): T =>
+      r !== null && r.playerId === own.publicId
+        ? { ...r, staffRole: shown }
+        : r;
     const ladder = <T extends LadderState>(l: T): T => ({
       ...l,
-      entries: rows(l.entries),
-      userEntry: row(l.userEntry),
+      entries: l.entries.map((r) => fromBoard(r)),
+      userEntry: fromBoard(l.userEntry),
     });
-    this.ladders = {
-      [RankedType.OneVOne]: ladder(this.ladders[RankedType.OneVOne]),
-      [RankedType.TwoVTwo]: ladder(this.ladders[RankedType.TwoVTwo]),
-      [RankedType.FreeForAll]: ladder(this.ladders[RankedType.FreeForAll]),
-    };
-    this.ffaRankLadders = Object.fromEntries(
-      Object.entries(this.ffaRankLadders).map(([rank, l]) => [
-        rank,
-        l === undefined ? l : ladder(l),
-      ]),
-    ) as typeof this.ffaRankLadders;
-    this.ffaAllRows = rows(this.ffaAllRows);
-    this.ffaHidden = row(this.ffaHidden);
-    this.ffaOwnRow = row(this.ffaOwnRow);
-    this.ffaPositionRow = row(this.ffaPositionRow);
-    if (this.ffaCalibration?.publicId === publicId) {
-      this.ffaCalibration = { ...this.ffaCalibration, staffRole: role };
+    if (shown === null) {
+      this.ladders = {
+        [RankedType.OneVOne]: ladder(this.ladders[RankedType.OneVOne]),
+        [RankedType.TwoVTwo]: ladder(this.ladders[RankedType.TwoVTwo]),
+        [RankedType.FreeForAll]: ladder(this.ladders[RankedType.FreeForAll]),
+      };
+      this.ffaRankLadders = Object.fromEntries(
+        Object.entries(this.ffaRankLadders).map(([rank, l]) => [
+          rank,
+          l === undefined ? l : ladder(l),
+        ]),
+      ) as typeof this.ffaRankLadders;
+      this.ffaAllRows = this.ffaAllRows.map((r) => fromBoard(r));
     }
+    this.ffaHidden = fromProfile(this.ffaHidden);
+    this.ffaOwnRow = fromProfile(this.ffaOwnRow);
+    this.ffaPositionRow = fromProfile(this.ffaPositionRow);
+    if (this.ffaCalibration?.publicId === own.publicId) {
+      this.ffaCalibration = { ...this.ffaCalibration, staffRole: shown };
+    }
+    // ffaOwnRow is a plain field; the FFA board can draw from it directly.
+    this.requestUpdate();
+  }
+
+  // The staff tag to draw for a row of `publicId`.
+  private staffRoleOf(
+    publicId: string,
+    staffRole: StaffRole | null | undefined,
+  ): StaffRole | null {
+    if (this.tagHiddenFor.has(publicId)) return null;
+    return staffRole ?? null;
   }
 
   // The FFA board is split by rank once the API serves ratings.
@@ -977,7 +1049,7 @@ export class LeaderboardPlayerList extends LitElement {
                   class="min-w-0 flex-1"
                   .username=${entry.accountUsername}
                   .publicId=${entry.playerId}
-                  .staffRole=${entry.staffRole ?? null}
+                  .staffRole=${this.staffRoleOf(entry.playerId, entry.staffRole)}
                   .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                   .onNameClick=${() => this.openProfile(entry.playerId)}
                 ></player-name>
@@ -1049,7 +1121,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.username}
                 .publicId=${me.publicId}
-                .staffRole=${me.staffRole}
+                .staffRole=${this.staffRoleOf(me.publicId, me.staffRole)}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.publicId)}
               ></player-name>
@@ -1101,7 +1173,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.accountUsername}
                 .publicId=${me.playerId}
-                .staffRole=${me.staffRole ?? null}
+                .staffRole=${this.staffRoleOf(me.playerId, me.staffRole)}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.playerId)}
               ></player-name>
@@ -1441,7 +1513,7 @@ export class LeaderboardPlayerList extends LitElement {
               class="min-w-0 flex-1"
               .username=${player.accountUsername}
               .publicId=${player.playerId}
-              .staffRole=${player.staffRole ?? null}
+              .staffRole=${this.staffRoleOf(player.playerId, player.staffRole)}
               .nameClass=${"font-bold text-blue-300 truncate text-base hover:underline"}
               .onNameClick=${() => this.openProfile(player.playerId)}
             ></player-name>
