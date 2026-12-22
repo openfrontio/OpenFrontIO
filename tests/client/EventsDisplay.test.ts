@@ -12,7 +12,6 @@ import {
 } from "@openfront/engine-api/game/GameUpdates";
 import { EventBus } from "@openfront/shared/EventBus";
 import en from "../../resources/lang/en.json";
-import fr from "../../resources/lang/fr.json";
 import { OF_ICONS } from "../../src/client/components/OfIcon";
 // Side-effect import: the @customElement decorator registers <events-display>.
 import "../../src/client/hud/layers/EventsDisplay";
