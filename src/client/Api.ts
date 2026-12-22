@@ -62,6 +62,7 @@ import {
   TribeStatsResponseSchema,
   UserMeResponse,
   UserMeResponseSchema,
+  StaffTagResponseSchema,
   VisibilityResponseSchema,
 } from "@openfront/shared/ApiSchemas";
 import {
@@ -546,6 +547,63 @@ async function putVisibility(
     return { ok: true, hidden: parsed.data.hidden };
   } catch (e) {
     console.error(`PUT ${setting}: request failed`, e);
+    return { ok: false, code: "failed" };
+  }
+}
+
+export type SetStaffTagResult =
+  | { ok: true; showStaffTag: boolean }
+  | { ok: false; code: "logged_out" }
+  // The account changed before the request went out (stillWanted false).
+  | { ok: false; code: "cancelled" }
+  | { ok: false; code: "failed" };
+
+// PUT /users/@me/staff_tag { show }: "Show staff tag", staff only (403 for
+// anyone else). Idempotent: the body is the desired state. Invalidates the
+// cached /users/@me on success; the game server reads the new value at the
+// next join.
+//
+// `stillWanted` is asked once the bearer token is in hand, just before the
+// PUT, and again on a 401, as saveCardLoadout does: reading the token can
+// wait on a refresh, and a sign-out or another account's sign-in meanwhile
+// must neither get this choice nor be signed out by this request's 401.
+export async function setStaffTagVisibility(
+  show: boolean,
+  stillWanted: () => boolean = () => true,
+): Promise<SetStaffTagResult> {
+  try {
+    const authorization = await getAuthHeader();
+    if (!stillWanted()) return { ok: false, code: "cancelled" };
+    const response = await fetch(`${getApiBase()}/users/@me/staff_tag`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: authorization,
+      },
+      body: JSON.stringify({ show }),
+    });
+    if (response.status === 401) {
+      if (!stillWanted()) return { ok: false, code: "cancelled" };
+      await logOut();
+      return { ok: false, code: "logged_out" };
+    }
+    if (!response.ok) {
+      console.error(
+        "PUT staff_tag: request failed",
+        response.status,
+        response.statusText,
+      );
+      return { ok: false, code: "failed" };
+    }
+    const parsed = StaffTagResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      console.error("PUT staff_tag: Zod validation failed", parsed.error);
+      return { ok: false, code: "failed" };
+    }
+    invalidateUserMe();
+    return { ok: true, showStaffTag: parsed.data.showStaffTag };
+  } catch (e) {
+    console.error("PUT staff_tag: request failed", e);
     return { ok: false, code: "failed" };
   }
 }

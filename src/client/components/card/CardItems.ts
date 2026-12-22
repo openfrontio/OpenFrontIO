@@ -72,3 +72,9 @@ export function isOfferedCardItem(type: CardItemType, item: CardItem): boolean {
   const tracker = item as CardTracker;
   return cardTrackerNamedByStat(tracker) && !isFreeTrackerStat(tracker.stat);
 }
+
+// Whether a card item is sold: priced, and not earned.
+export function isSold(item: CardItem): boolean {
+  if ("unlockSource" in item && item.unlockSource) return false;
+  return (item.priceHard ?? 0) > 0 || (item.priceSoft ?? 0) > 0;
+}

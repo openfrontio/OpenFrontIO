@@ -773,3 +773,42 @@ describe("FailOpenPrivilegeChecker#resolveClanTag", () => {
     expect(result).toEqual({ tag: "ABC", dropped: false });
   });
 });
+
+describe("isAllowed: the staff role", () => {
+  // The role comes from the account lookup at join (/users/@me), never from
+  // the join message's refs, and it is kept even without any flares.
+  it("sets cosmetics.staff from the account's role", () => {
+    const result = checker.isAllowed([], {}, "mod");
+    expect(result).toEqual({ type: "allowed", cosmetics: { staff: "mod" } });
+  });
+
+  it("sets nothing for a player who isn't staff, flares or not", () => {
+    const result = checker.isAllowed(["*"], {}, null);
+    expect(result.type).toBe("allowed");
+    if (result.type !== "allowed") return;
+    expect(result.cosmetics.staff).toBeUndefined();
+    const noRole = checker.isAllowed([], {});
+    expect(noRole.type === "allowed" && noRole.cosmetics.staff).toBeFalsy();
+  });
+
+  it("ignores a role the client claims in its refs", () => {
+    const result = checker.isAllowed([], { staff: "admin" } as any);
+    expect(result.type).toBe("allowed");
+    if (result.type !== "allowed") return;
+    expect(result.cosmetics.staff).toBeUndefined();
+  });
+
+  it("keeps the role when the checker fails open", () => {
+    const failOpen = new FailOpenPrivilegeChecker();
+    expect(failOpen.isAllowed([], {}, "lead_mod")).toEqual({
+      type: "allowed",
+      cosmetics: { staff: "lead_mod" },
+    });
+    expect(failOpen.isAllowed([], { verified: true }, "jr_mod")).toEqual({
+      type: "allowed",
+      cosmetics: { verified: true, staff: "jr_mod" },
+    });
+    const claimed = failOpen.isAllowed([], { staff: "admin" } as any, null);
+    expect(claimed).toEqual({ type: "allowed", cosmetics: {} });
+  });
+});

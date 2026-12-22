@@ -11,6 +11,7 @@ import {
   effectiveCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
+import { shownStaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import "./components/card/PlayerCard";
@@ -494,6 +495,7 @@ export class AccountModal extends BaseModal {
       {
         username: player.username ?? player.publicId ?? "",
         clanTag: this.displayClanTag,
+        staff: shownStaffRole(player) ?? undefined,
         badge: progress
           ? {
               level: progress.level,
@@ -871,6 +873,7 @@ export class AccountModal extends BaseModal {
       .variant=${variant}
       .username=${player.username ?? player.publicId}
       .clanTag=${this.displayClanTag}
+      .staffRole=${shownStaffRole(player)}
       .progress=${view.progress}
       .provisional=${view.provisional}
       .ffaRating=${ffaRating}

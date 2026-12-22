@@ -31,6 +31,7 @@ import {
 import "../../components/EquippedCosmeticsRow";
 import "../../components/LevelBadge";
 import type { OfIconName } from "../../components/OfIcon";
+import { staffTagTemplate } from "../../components/StaffTag";
 import { actionButton } from "../../components/ui/ActionButton";
 import "../../components/ui/Divider";
 import { Controller } from "../../Controller";
@@ -705,6 +706,14 @@ export class PlayerPanel extends LitElement implements Controller {
   // or null: no card, bots and nations, withheld by the server (anonymised)
   // or by the viewer's anonymous names, or the catalogue isn't loaded yet
   // (fetched, then shown on the next render).
+  // The name as shown: a staff member's tag in its role colour, in place of
+  // the clan tag; otherwise displayName().
+  private renderPanelName(other: PlayerView) {
+    const staff = other.staffRole();
+    if (staff === null) return other.displayName();
+    return html`${staffTagTemplate(staff, true, "")} ${other.name()}`;
+  }
+
   private cardViewFor(other: PlayerView): PlayerCardView | null {
     const visible = visiblePlayerCard(
       this.g,
@@ -720,13 +729,19 @@ export class PlayerPanel extends LitElement implements Controller {
     const input = {
       username: other.name(),
       clanTag: other.clanTag(),
+      staff: other.staffRole() ?? undefined,
       badge: this.levelBadgeFor(other) ?? null,
       card: visible.card,
     };
     // The panel re-renders every tick and asks twice per render: hand back the
     // same view while nothing it is built from changed, so <player-card>,
     // its background and the cosmetics row don't re-render with it.
-    const key = JSON.stringify([input.username, input.clanTag, input.badge]);
+    const key = JSON.stringify([
+      input.username,
+      input.clanTag,
+      input.staff,
+      input.badge,
+    ]);
     const cached = this.cardViews.get(visible.clientID);
     if (
       cached !== undefined &&
@@ -839,7 +854,7 @@ export class PlayerPanel extends LitElement implements Controller {
             class="min-w-0 text-lg font-bold truncate"
             title=${other.displayName()}
           >
-            ${other.displayName()}
+            ${this.renderPanelName(other)}
           </h2>
         </div>
         ${
