@@ -2084,7 +2084,7 @@
     "watch": "Watch {name}"
   },
   "kick_reason": {
-    "admin": "Kicked by an admin",
+    "admin": "Kicked by a moderator",
     "duplicate_session": "Kicked from game (you may have been playing on another tab)",
     "host_left": "The host has left the lobby.",
     "lobby_creator": "Kicked by lobby creator",
@@ -2780,6 +2780,7 @@
     "gold": "Gold",
     "kick": "Kick player",
     "kick_confirm": "Kick {name}?\n\nThey won't be able to rejoin this game.",
+    "kick_refused": "You can't kick an admin.",
     "kicked": "Already kicked",
     "look_saved": "Saved",
     "look_saved_hint": "{name}'s look is saved for after the game. Click to remove it",

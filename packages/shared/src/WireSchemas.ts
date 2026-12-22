@@ -55,7 +55,8 @@ export type ServerMessage =
   | ServerLobbyInfoMessage
   | ServerNewLobbyMessage
   | ServerPongMessage
-  | ServerRedirectMessage;
+  | ServerRedirectMessage
+  | ServerKickRefusedMessage;
 
 export type ServerTurnMessage = z.infer<typeof ServerTurnMessageSchema>;
 
@@ -79,6 +80,9 @@ export type ServerLobbyInfoMessage = z.infer<
 
 export type ServerNewLobbyMessage = z.infer<typeof ServerNewLobbyMessageSchema>;
 
+export type ServerKickRefusedMessage = z.infer<
+  typeof ServerKickRefusedMessageSchema
+>;
 export type ServerRedirectMessage = z.infer<typeof ServerRedirectMessageSchema>;
 
 export type ClientSendWinnerMessage = z.infer<typeof ClientSendWinnerSchema>;
@@ -674,6 +678,13 @@ export const ServerRedirectMessageSchema = z.object({
   gameID: ID,
 });
 
+// Sent only to a lead mod whose kick was refused because the target outranks
+// them. Not an "error" message: those end the session.
+export const ServerKickRefusedMessageSchema = z.object({
+  type: z.literal("kick_refused"),
+  target: ID,
+});
+
 export const ServerMessageSchema = zb.compile(
   zb.discriminatedUnion("type", [
     ServerTurnMessageSchema,
@@ -687,6 +698,7 @@ export const ServerMessageSchema = zb.compile(
     ServerPongMessageSchema,
     // Appended, never inserted: variant order is the wire tag (zbin/README.md).
     ServerRedirectMessageSchema,
+    ServerKickRefusedMessageSchema,
   ]),
 );
 
