@@ -17,6 +17,7 @@ const NEVER: OfferMemory = {
   homeShows: 0,
   lastHomeAt: 0,
   lastShownAt: 0,
+  shownTo: null,
 };
 const NOW = 1_800_000_000_000;
 
@@ -54,6 +55,7 @@ describe("readOfferMemory", () => {
       homeShows: 0,
       lastHomeAt: 5,
       lastShownAt: 0,
+      shownTo: null,
     });
   });
 
@@ -70,23 +72,25 @@ describe("readOfferMemory", () => {
 describe("recordOfferShown", () => {
   test("a win show sets winShown and keeps the home count", () => {
     const s = memoryStorage();
-    recordOfferShown("win", NOW, s);
+    recordOfferShown("win", NOW, "alice", s);
     expect(readOfferMemory(s)).toEqual({
       ...NEVER,
       winShown: true,
       lastShownAt: NOW,
+      shownTo: "alice",
     });
   });
 
   test("a home show counts up and stamps the time", () => {
     const s = memoryStorage();
-    recordOfferShown("home", NOW, s);
-    recordOfferShown("home", NOW + 1, s);
+    recordOfferShown("home", NOW, "alice", s);
+    recordOfferShown("home", NOW + 1, "alice", s);
     expect(readOfferMemory(s)).toEqual({
       winShown: false,
       homeShows: 2,
       lastHomeAt: NOW + 1,
       lastShownAt: NOW + 1,
+      shownTo: "alice",
     });
   });
 
@@ -97,7 +101,7 @@ describe("recordOfferShown", () => {
         throw new Error("full");
       },
     };
-    expect(() => recordOfferShown("home", NOW, s)).not.toThrow();
+    expect(() => recordOfferShown("home", NOW, "alice", s)).not.toThrow();
   });
 });
 
@@ -144,7 +148,7 @@ describe("starterOfferDue", () => {
 
   test("after a win offer, a reload doesn't bring the home offer for a day", () => {
     const s = memoryStorage();
-    recordOfferShown("win", NOW, s);
+    recordOfferShown("win", NOW, "alice", s);
     // Leaving the finished game reloads the page: a new session.
     resetOfferSessionForTest();
     const memory = readOfferMemory(s);
@@ -153,12 +157,12 @@ describe("starterOfferDue", () => {
   });
 
   test("one offer a session, whichever comes first", () => {
-    recordOfferShown("win", NOW, memoryStorage());
+    recordOfferShown("win", NOW, "alice", memoryStorage());
     expect(home(NEVER, 3)).toBe(false);
   });
 
   test("a session that showed one still blocks when storage failed", () => {
-    recordOfferShown("home", NOW, {
+    recordOfferShown("home", NOW, "alice", {
       getItem: () => null,
       setItem: () => {
         throw new Error("full");

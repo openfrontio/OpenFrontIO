@@ -19,15 +19,23 @@ const buyable = { state: "buyable" } as unknown as StarterPackView;
 let show = vi.fn();
 
 function deps(over: Partial<Deps> = {}): Deps {
+  const userMe = over.userMe ?? (() => false as const);
   return {
     now: () => 1_800_000_000_000,
     gamesPlayed: () => 3,
     cosmetics: async () => catalogue,
-    userMe: () => false,
+    userMe,
+    // The session is the profile's own unless a test says otherwise.
+    sessionPublicId: () => {
+      const me = userMe();
+      return me === false ? null : (me.player.publicId ?? null);
+    },
     promotionsHidden: () => false,
     inIframe: () => false,
     onGamePortal: () => false,
     stillWanted: () => true,
+    arm: async () => "treatment",
+    expose: vi.fn(),
     prepare: async () => show,
     ...over,
   };
@@ -191,5 +199,186 @@ describe("maybeOfferStarterPack", () => {
     });
     expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
     expect(show).not.toHaveBeenCalled();
+  });
+
+  describe("as a test", () => {
+    test("treatment: shows, records the show, and counts the player", async () => {
+      const d = deps();
+      expect(await maybeOfferStarterPack("home", {}, d)).toBe(true);
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(d.expose).toHaveBeenCalledTimes(1);
+    });
+
+    test("control: counted at the same moment, shown nothing, records nothing", async () => {
+      const d = deps({ arm: async () => "control" });
+      expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+      expect(show).not.toHaveBeenCalled();
+      expect(d.expose).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(STARTER_OFFER_KEY)).toBeNull();
+    });
+
+    test("not in the test (none running, or Steam): nothing shows, nobody is counted", async () => {
+      const d = deps({ arm: async () => null });
+      expect(
+        await maybeOfferStarterPack("win", { isSingleplayerWin: true }, d),
+      ).toBe(false);
+      expect(show).not.toHaveBeenCalled();
+      expect(d.expose).not.toHaveBeenCalled();
+    });
+
+    test.each(["treatment", "control"])(
+      "%s isn't counted when the moment passes or the offer isn't due",
+      async (arm) => {
+        const gone = deps({ arm: async () => arm, stillWanted: () => false });
+        await maybeOfferStarterPack("home", {}, gone);
+        expect(gone.expose).not.toHaveBeenCalled();
+
+        const early = deps({ arm: async () => arm, gamesPlayed: () => 1 });
+        await maybeOfferStarterPack("home", {}, early);
+        expect(early.expose).not.toHaveBeenCalled();
+      },
+    );
+
+    test.each(["treatment", "control"])(
+      "%s isn't counted when the pop-out fails to load",
+      async (arm) => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const d = deps({
+          arm: async () => arm,
+          prepare: async () => {
+            throw new Error("chunk failed");
+          },
+        });
+        await maybeOfferStarterPack("home", {}, d);
+        expect(d.expose).not.toHaveBeenCalled();
+      },
+    );
+
+    const alice = { player: { publicId: "alice" } } as never;
+    const bob = { player: { publicId: "bob" } } as never;
+
+    test.each(["treatment", "control"])(
+      "%s: the moment passing while the pop-out loads counts and shows nothing",
+      async (arm) => {
+        let wanted = true;
+        const d = deps({
+          arm: async () => arm,
+          stillWanted: () => wanted,
+          prepare: async () => {
+            wanted = false;
+            return show;
+          },
+        });
+        expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+        expect(d.expose).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+        expect(localStorage.getItem(STARTER_OFFER_KEY)).toBeNull();
+      },
+    );
+
+    test.each(["treatment", "control"])(
+      "%s: a sign-out while the pop-out loads counts and shows nothing",
+      async (arm) => {
+        // The session has gone, but no userMeResponse has said so yet.
+        let current: string | null = arm;
+        const d = deps({
+          arm: async () => current,
+          userMe: () => alice,
+          prepare: async () => {
+            current = null;
+            return show;
+          },
+        });
+        const win = { isSingleplayerWin: true };
+        expect(await maybeOfferStarterPack("win", win, d)).toBe(false);
+        expect(d.expose).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+        expect(localStorage.getItem(STARTER_OFFER_KEY)).toBeNull();
+      },
+    );
+
+    test("a switch to another account in the same arm shows nothing", async () => {
+      let me = alice;
+      const d = deps({
+        userMe: () => me,
+        prepare: async () => {
+          me = bob;
+          return show;
+        },
+      });
+      expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+      expect(show).not.toHaveBeenCalled();
+      expect(d.expose).not.toHaveBeenCalled();
+    });
+
+    test.each(["treatment", "control"])(
+      "%s: a token refreshed into another account during the load counts and shows nothing",
+      async (arm) => {
+        // Signed in as bob in another tab: no userMeResponse here, same arm.
+        let session = "alice";
+        const d = deps({
+          arm: async () => arm,
+          userMe: () => alice,
+          sessionPublicId: () => session,
+          prepare: async () => {
+            session = "bob";
+            return show;
+          },
+        });
+        expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+        expect(show).not.toHaveBeenCalled();
+        expect(d.expose).not.toHaveBeenCalled();
+        expect(localStorage.getItem(STARTER_OFFER_KEY)).toBeNull();
+      },
+    );
+
+    describe("after a show on an earlier page", () => {
+      beforeEach(async () => {
+        const d = deps({ userMe: () => alice });
+        await maybeOfferStarterPack("win", { isSingleplayerWin: true }, d);
+        expect(readOfferMemory().shownTo).toBe("alice");
+        resetOfferSessionForTest();
+        show.mockClear();
+      });
+
+      test("the player is counted again without a second offer", async () => {
+        // Past the home window too: nothing else would ever reach expose.
+        const d = deps({ userMe: () => alice, gamesPlayed: () => 50 });
+        expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+        expect(d.expose).toHaveBeenCalledTimes(1);
+        expect(show).not.toHaveBeenCalled();
+      });
+
+      test("a session that is now another account isn't counted for it", async () => {
+        const d = deps({ userMe: () => alice, sessionPublicId: () => "bob" });
+        await maybeOfferStarterPack("home", {}, d);
+        expect(d.expose).not.toHaveBeenCalled();
+      });
+
+      test("nor is one that changes account while the arm loads", async () => {
+        let session = "alice";
+        const d = deps({
+          userMe: () => alice,
+          sessionPublicId: () => session,
+          arm: async () => {
+            session = "bob";
+            return "treatment";
+          },
+        });
+        await maybeOfferStarterPack("home", {}, d);
+        expect(d.expose).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        ["another account", { userMe: () => bob }],
+        ["signed out", { userMe: () => false as const }],
+        ["no test running", { arm: async () => null }],
+        ["the control arm", { arm: async () => "control" }],
+      ])("%s isn't counted for it", async (_name, over) => {
+        const d = deps({ userMe: () => alice, ...over });
+        await maybeOfferStarterPack("home", {}, d);
+        expect(d.expose).not.toHaveBeenCalled();
+      });
+    });
   });
 });

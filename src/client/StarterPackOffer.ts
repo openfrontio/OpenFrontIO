@@ -21,6 +21,8 @@ export interface OfferMemory {
   lastHomeAt: number;
   /** When either offer last showed. */
   lastShownAt: number;
+  /** The public id of the player it last showed to, or null if signed out. */
+  shownTo: string | null;
 }
 
 export const STARTER_OFFER_KEY = "starterPackOffer";
@@ -39,6 +41,7 @@ const NEVER: OfferMemory = {
   homeShows: 0,
   lastHomeAt: 0,
   lastShownAt: 0,
+  shownTo: null,
 };
 
 let shownThisSession = false;
@@ -75,25 +78,28 @@ export function readOfferMemory(
     homeShows: count(r.homeShows),
     lastHomeAt: count(r.lastHomeAt),
     lastShownAt: count(r.lastShownAt),
+    shownTo: typeof r.shownTo === "string" ? r.shownTo : null,
   };
 }
 
-/** Note that the offer opened. Never throws. */
+/** Note that the offer opened for this player. Never throws. */
 export function recordOfferShown(
   trigger: OfferTrigger,
   now: number,
+  shownTo: string | null,
   storage: ReadWriter | null = defaultStorage(),
 ): void {
   shownThisSession = true;
   const memory = readOfferMemory(storage);
   const next: OfferMemory =
     trigger === "win"
-      ? { ...memory, winShown: true, lastShownAt: now }
+      ? { ...memory, winShown: true, lastShownAt: now, shownTo }
       : {
           ...memory,
           homeShows: memory.homeShows + 1,
           lastHomeAt: now,
           lastShownAt: now,
+          shownTo,
         };
   try {
     storage?.setItem(STARTER_OFFER_KEY, JSON.stringify(next));
