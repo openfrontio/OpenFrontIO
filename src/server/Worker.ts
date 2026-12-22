@@ -75,7 +75,10 @@ import { startRankedCheckinLoops } from "./RankedCheckin";
 import { rejoinOrClose } from "./Rejoin";
 import { ServerEnv } from "./ServerEnv";
 import { SingleplayerPresence } from "./SingleplayerPresence";
-import { reattachThenRecheckStaff } from "./StaffRecheck";
+import {
+  needsPreStartStaffRecheck,
+  reattachThenRecheckStaff,
+} from "./StaffRecheck";
 import { applyStaticAssetCacheControl } from "./StaticAssetCache";
 import { WorkerLobbyService } from "./WorkerLobbyService";
 import { initWorkerMetrics } from "./WorkerMetrics";
@@ -753,7 +756,8 @@ export async function startWorker() {
             gameID: clientMsg.gameID,
             persistentID: persistentId,
           });
-          rejoinOrClose(
+          // Same staff recheck as a reconnecting join (reattachThenRecheckStaff).
+          void rejoinOrClose(
             gm,
             log,
             workerId,
@@ -761,6 +765,7 @@ export async function startWorker() {
             persistentId,
             clientMsg.gameID,
             clientMsg.lastTurn,
+            { token: claims === null ? null : clientMsg.token },
           );
           return;
         }
@@ -1320,16 +1325,6 @@ export function getListingEligibilityError(
 // Returns true when a pre-start reconnect introduces a new non-null clanTag
 // that must be checked against ownedClanTags via resolveClanTag() before
 // rejoinClient() can apply it.
-// A pre-start reconnect of a player whose stored client shows them as staff
-// (the tag, or a staff-only card tracker) looks the account up again, so a
-// "Show staff tag" turned off since the first join takes effect.
-export function needsPreStartStaffRecheck(opts: {
-  startMessageBuilt: boolean;
-  storedWearsStaff: boolean;
-}): boolean {
-  return !opts.startMessageBuilt && opts.storedWearsStaff;
-}
-
 export function needsPreStartClanOwnershipCheck(opts: {
   verifySkipped: boolean;
   gameStarted: boolean;

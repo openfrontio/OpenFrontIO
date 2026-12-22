@@ -1,13 +1,13 @@
 import { MAX_USERNAME_LENGTH } from "@openfront/engine-api/Schemas";
 import { describe, expect, it } from "vitest";
 import type { JoinVerifyResponse } from "../../src/server/JoinVerify";
+import { needsPreStartStaffRecheck } from "../../src/server/StaffRecheck";
 import {
   AdmissionTarget,
   clampApprovedUsername,
   createAdmissionGuard,
   isSocketClosed,
   needsPreStartClanOwnershipCheck,
-  needsPreStartStaffRecheck,
   resolveJoinVerdict,
 } from "../../src/server/Worker";
 import { cid, makeClient, makeGame } from "../util/GameServerHarness";

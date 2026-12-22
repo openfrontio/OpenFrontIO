@@ -4,6 +4,17 @@ import { staffRoleForJoin } from "./Privilege";
 
 export type StaffLookup = (token: string) => ReturnType<typeof getUserMe>;
 
+// A pre-start reconnect of a player whose stored client shows them as staff
+// (the tag, or a staff-only card tracker) looks the account up again, so a
+// "Show staff tag" turned off since the first join takes effect. Applies
+// until the start message is built, which includes prestart.
+export function needsPreStartStaffRecheck(opts: {
+  startMessageBuilt: boolean;
+  storedWearsStaff: boolean;
+}): boolean {
+  return !opts.startMessageBuilt && opts.storedWearsStaff;
+}
+
 // What the recheck needs from the game (GameServer).
 export interface StaffRecheckTarget {
   clientRecord(persistentID: string): Client | undefined;
