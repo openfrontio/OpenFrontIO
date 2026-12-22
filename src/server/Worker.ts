@@ -1123,7 +1123,11 @@ export async function startWorker() {
           clientMsg.platform,
           clientMsg.device,
           levelBadge,
-          anonymized ? withoutStaffTrackers(resolvedCard) : resolvedCard,
+          // The Cases tracker goes wherever the tag goes: hidden when the
+          // player plays anonymised or has turned "Show staff tag" off.
+          anonymized || staffRole === null
+            ? withoutStaffTrackers(resolvedCard)
+            : resolvedCard,
           scenarioEditor,
           anonymized,
           hideClanTagInTeams,
