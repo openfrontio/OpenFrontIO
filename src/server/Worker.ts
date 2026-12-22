@@ -75,6 +75,10 @@ import { startRankedCheckinLoops } from "./RankedCheckin";
 import { rejoinOrClose } from "./Rejoin";
 import { ServerEnv } from "./ServerEnv";
 import { SingleplayerPresence } from "./SingleplayerPresence";
+import {
+  needsPreStartStaffRecheck,
+  reattachThenRecheckStaff,
+} from "./StaffRecheck";
 import { applyStaticAssetCacheControl } from "./StaticAssetCache";
 import { WorkerLobbyService } from "./WorkerLobbyService";
 import { initWorkerMetrics } from "./WorkerMetrics";
@@ -752,7 +756,8 @@ export async function startWorker() {
             gameID: clientMsg.gameID,
             persistentID: persistentId,
           });
-          rejoinOrClose(
+          // Same staff recheck as a reconnecting join (reattachThenRecheckStaff).
+          void rejoinOrClose(
             gm,
             log,
             workerId,
@@ -760,6 +765,7 @@ export async function startWorker() {
             persistentId,
             clientMsg.gameID,
             clientMsg.lastTurn,
+            { token: claims === null ? null : clientMsg.token },
           );
           return;
         }
@@ -913,17 +919,40 @@ export async function startWorker() {
           stored: currentGame?.storedIdentity(persistentId) ?? null,
           incomingClanTag: clanTag,
         });
-        if (
-          !needsClanOwnershipCheck &&
-          gm.rejoinClient(
-            ws,
-            persistentId,
-            clientMsg.gameID,
-            0,
-            verifySkipped ? undefined : { username, clanTag },
-          )
-        ) {
-          return;
+        // A staff player's pre-start reconnect also looks the account up, so
+        // turning "Show staff tag" off and refreshing hides the tag and the
+        // staff trackers. Only staff pay the API call, and it never holds the
+        // reconnect: the socket is handed over first, then the lookup runs
+        // in the background (reattachThenRecheckStaff).
+        const needsStaffRecheck = needsPreStartStaffRecheck({
+          startMessageBuilt: currentGame?.startMessageBuilt() ?? false,
+          storedWearsStaff:
+            currentGame?.storedWearsStaff(persistentId) ?? false,
+        });
+        if (!needsClanOwnershipCheck) {
+          const { reattached } = reattachThenRecheckStaff({
+            rejoin: () =>
+              gm.rejoinClient(
+                ws,
+                persistentId,
+                clientMsg.gameID,
+                0,
+                verifySkipped ? undefined : { username, clanTag },
+              ),
+            game: currentGame,
+            persistentID: persistentId,
+            needsStaffRecheck,
+            token: claims === null ? null : clientMsg.token,
+            onError: (error) =>
+              log.warn("Staff recheck after reconnect failed", {
+                persistentID: persistentId,
+                gameID: clientMsg.gameID,
+                error: String(error),
+              }),
+          });
+          if (reattached) {
+            return;
+          }
         }
 
         let flares: string[] | undefined;
@@ -958,11 +987,19 @@ export async function startWorker() {
           const result = await getUserMe(clientMsg.token);
           if (result.type === "error") {
             const { code, reason } = userMeFailureClose(result);
+            // Without the account, the staff tag can't be confirmed: hide it.
             if (
               needsClanOwnershipCheck &&
               code !== CloseCode.Unauthorized &&
               !isSocketClosed(ws) &&
-              gm.rejoinClient(ws, persistentId, clientMsg.gameID, 0)
+              gm.rejoinClient(
+                ws,
+                persistentId,
+                clientMsg.gameID,
+                0,
+                undefined,
+                needsStaffRecheck,
+              )
             ) {
               log.warn(
                 "Account lookup failed on pre-start clan change; reattached with stored identity",
@@ -1030,10 +1067,14 @@ export async function startWorker() {
 
         if (
           needsClanOwnershipCheck &&
-          gm.rejoinClient(ws, persistentId, clientMsg.gameID, 0, {
-            username,
-            clanTag: resolvedClanTag,
-          })
+          gm.rejoinClient(
+            ws,
+            persistentId,
+            clientMsg.gameID,
+            0,
+            { username, clanTag: resolvedClanTag },
+            needsStaffRecheck && staffRole === null,
+          )
         ) {
           return;
         }

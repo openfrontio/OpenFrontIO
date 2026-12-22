@@ -89,8 +89,10 @@ import { BOOST_HOLD_MS } from "./LobbyBoost";
 import { nationCountForConfig, resolveTeamIndices } from "./LobbyTeams";
 import {
   friendsLookup,
+  hasStaffTrackers,
   NameVisibility,
   withoutPublicId,
+  withoutStaffTrackers,
 } from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
@@ -740,6 +742,40 @@ export class GameServer {
     return { username: client.username, clanTag: client.clanTag };
   }
 
+  // The client record a reconnect for this persistentID attaches to, or
+  // undefined if there is none (never joined, left before the start, kicked).
+  public clientRecord(persistentID: string): Client | undefined {
+    if (this.clients.isKicked(persistentID)) return undefined;
+    return this.clients.byPersistentId(persistentID);
+  }
+
+  // Whether this player's client record shows them as staff: the tag, or a
+  // staff-only card tracker. A pre-start reconnect of such a player looks the
+  // account up again, so turning "Show staff tag" off and refreshing hides
+  // both (hideStaffFor, or rejoinClient's hideStaff).
+  public storedWearsStaff(persistentID: string): boolean {
+    const client = this.clientRecord(persistentID);
+    return client !== undefined && wearsStaff(client);
+  }
+
+  // Whether the start message has been built (start()). Until then every
+  // player's tag and card can still change; prestart has not built it yet.
+  public startMessageBuilt(): boolean {
+    return this.stage === "started";
+  }
+
+  // Takes the staff tag and the staff-only trackers off this exact client
+  // record, after a background account lookup, and re-sends the lobby.
+  // Nothing happens if the record has since been replaced or has left, the
+  // game has ended, or the start message has been built.
+  public hideStaffFor(record: Client): boolean {
+    if (this.ended || this.startMessageBuilt()) return false;
+    if (this.clientRecord(record.persistentID) !== record) return false;
+    if (!removeStaff(record)) return false;
+    this.broadcastLobbyInfo();
+    return true;
+  }
+
   public joinClient(client: Client): JoinResult {
     // e.g. the host left an unstarted lobby and GameManager hasn't pruned
     // it yet. Distinct from "rejected" so the worker does not tell a player
@@ -961,12 +997,15 @@ export class GameServer {
   // Attempt to reconnect a client by persistentID. Returns true if successful.
   // WebSocket is always updated. Identity updates — already screened by the
   // caller (join_verify, or the local fallback censor) — are applied only
-  // before the game has started.
+  // before the game has started. hideStaff takes the staff tag and the
+  // staff-only card trackers away (never adds them), and applies until the
+  // start message is built.
   public rejoinClient(
     ws: WebSocket,
     persistentID: string,
     lastTurn: number = 0,
     identityUpdate?: { username: string; clanTag: string | null },
+    hideStaff: boolean = false,
   ): boolean {
     // As in joinClient: an ended game may still be in GameManager until its
     // next tick, and the roster still holds the reconnect mapping.
@@ -1006,6 +1045,9 @@ export class GameServer {
       clanTagChanged = identityUpdate.clanTag !== client.clanTag;
       client.username = identityUpdate.username;
       client.clanTag = identityUpdate.clanTag;
+    }
+    if (hideStaff && !this.startMessageBuilt()) {
+      removeStaff(client);
     }
     const now = Date.now();
     this.seatOrderGrace.assignOnRejoin(client, {
@@ -3038,4 +3080,19 @@ export class GameServer {
       }),
     };
   }
+}
+
+// The staff tag, or a staff-only card tracker.
+function wearsStaff(client: Client): boolean {
+  return client.cosmetics?.staff !== undefined || hasStaffTrackers(client.card);
+}
+
+// Takes both off a client record; true if it had either.
+function removeStaff(client: Client): boolean {
+  const had = wearsStaff(client);
+  if (client.cosmetics?.staff !== undefined) {
+    delete client.cosmetics.staff;
+  }
+  client.card = withoutStaffTrackers(client.card);
+  return had;
 }

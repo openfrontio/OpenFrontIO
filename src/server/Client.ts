@@ -68,8 +68,9 @@ export class Client {
     // no progress. Display-only.
     public readonly levelBadge: LevelBadge | undefined = undefined,
     // The player's card as checked at join (resolveCard); undefined without
-    // the card. Display-only.
-    public readonly card: PlayerCard | undefined = undefined,
+    // the card. Display-only. A pre-start reconnect may only take its staff
+    // trackers away (GameServer.rejoinClient).
+    public card: PlayerCard | undefined = undefined,
 
     // Whether the API reported the scenarioEditor entitlement when this
     // account joined: the gate for hosting a scenario lobby. Anonymous joins
