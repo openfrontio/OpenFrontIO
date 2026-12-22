@@ -171,6 +171,8 @@ const DAILY_PICKS = 4;
 const NEW_COLUMNS = 3;
 /** The tiled On sale row: one desktop row of four (New's twins aside). */
 const SALE_TILES = 4;
+/** Below this many rows, the plain Featured layout adds Daily picks. */
+const FEATURED_FULL_ROWS = 2;
 
 /** The keys of every item in some groups. */
 /** Featured's sections as the store draws them: with the running season. */
@@ -697,7 +699,8 @@ export class StoreModal extends BaseModal {
    */
   private scheduleDailyPicksRollover(): void {
     if (this.dailyPicksTimer !== null) return;
-    if (!this.isModalOpen || !this.showsTiledFeatured()) return;
+    // Both layouts can show Daily picks (the plain one on a quiet week).
+    if (!this.isModalOpen) return;
     const ms = Date.parse(nextUtcMidnight()) - Date.now() + 1000;
     this.dailyPicksTimer = setTimeout(() => {
       this.dailyPicksTimer = null;
@@ -2118,8 +2121,74 @@ export class StoreModal extends BaseModal {
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
+        ${this.renderFeaturedPicks(sections, starter !== null, swapEnded)}
       </div>
       ${this.renderPackDialog()}`;
+  }
+
+  /**
+   * Daily picks under the other rows, while Featured has fewer than
+   * FEATURED_FULL_ROWS of them (a quiet week: no deal, sale, season or swap rows),
+   * so the tab never stands near empty. One row at this width.
+   */
+  private renderFeaturedPicks(
+    sections: FeaturedSections,
+    hasStarter: boolean,
+    swapEnded: boolean,
+  ): TemplateResult | typeof nothing {
+    const rows = [
+      hasStarter,
+      sections.deal !== undefined,
+      sections.new.length > 0 || swapEnded,
+      sections.seasonal.length > 0,
+      sections.leaving.length > 0,
+      sections.lastChance.length > 0,
+      sections.sale.length > 0,
+    ].filter(Boolean).length;
+    if (rows >= FEATURED_FULL_ROWS) return nothing;
+    const shown = keysIn([
+      ...(sections.deal ? [sections.deal] : []),
+      ...sections.new,
+      ...sections.seasonal,
+      ...sections.leaving,
+      ...sections.lastChance,
+      ...sections.sale,
+    ]);
+    const picks = this.dailyPicks(shown, this.featuredRowLength);
+    if (picks.length === 0) return nothing;
+    const headingId = "store-featured-picks-heading";
+    return html`<div data-featured-section="picks">
+      <div
+        class="mx-3 mt-4 flex items-center gap-3 border-b border-white/10 pb-2"
+      >
+        <h3
+          id=${headingId}
+          class="text-sm font-black uppercase tracking-wider text-white/70"
+        >
+          ${translateText("store.featured_daily_picks")}
+        </h3>
+        <sale-countdown
+          data-featured-picks-countdown
+          class="rounded-full border border-malibu-blue/50 bg-deep-navy px-2.5 py-0.5 text-xs font-bold normal-case tracking-normal text-dawn-blue"
+          format="ends-in"
+          .endsAt=${nextUtcMidnight()}
+        ></sale-countdown>
+      </div>
+      <div
+        data-featured-grid
+        class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-4"
+      >
+        ${picks.map((group) =>
+          this.renderCosmeticCards(
+            [group],
+            false,
+            "block h-full min-w-0",
+            "card",
+            true,
+          ),
+        )}
+      </div>
+    </div>`;
   }
 
   /**
