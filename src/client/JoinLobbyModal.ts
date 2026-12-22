@@ -45,6 +45,7 @@ import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
 import "./components/PlutoniumIcon";
 import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
+import "./components/FeedbackPollSpot";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import {
@@ -530,6 +531,10 @@ export class JoinLobbyModal extends BaseModal {
                   </div>
                 `
               : html`
+                  <feedback-poll-spot
+                    place="lobby"
+                    class="block empty:hidden"
+                  ></feedback-poll-spot>
                   ${this.showStoreRow ? html`<lobby-store-row></lobby-store-row>` : nothing}
                   ${
                     this.players.length > 0
