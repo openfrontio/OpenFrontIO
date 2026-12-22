@@ -77,11 +77,11 @@ export type FeedbackAnswerResult =
   | { status: "other_account" }
   | { status: "error" };
 
-// `account` is who the poll was opened for. The server credits whoever the
-// token belongs to, and getting it can refresh it into another account (another
-// tab's sign-in), so it is checked after: an account not known yet isn't
-// `account`, whose public id came with the round.
-async function post(
+// Posts to /users/@me/<path>. `account` is who the question was opened for. The
+// server credits whoever the token belongs to, and getting it can refresh it
+// into another account (another tab's sign-in), so it is checked after: an
+// account not known yet isn't `account`, whose public id came with the question.
+export async function postAs(
   path: string,
   body: object,
   account: string,
@@ -89,7 +89,7 @@ async function post(
   const authorization = await getAuthHeader();
   if (authorization === "") return "signed_out";
   if (currentPublicId() !== account) return "other_account";
-  return fetch(`${getApiBase()}/users/@me/feedback_poll/${path}`, {
+  return fetch(`${getApiBase()}/users/@me/${path}`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -112,8 +112,8 @@ export async function submitFeedbackAnswer(
   account: string,
 ): Promise<FeedbackAnswerResult> {
   try {
-    const res = await post(
-      "answer",
+    const res = await postAs(
+      "feedback_poll/answer",
       { ...answer, gameVersion: currentGameVersion().slice(0, 32) },
       account,
     );
@@ -144,7 +144,7 @@ export async function dismissFeedbackPoll(
   account: string,
 ): Promise<boolean> {
   try {
-    const res = await post("dismiss", { roundId }, account);
+    const res = await postAs("feedback_poll/dismiss", { roundId }, account);
     return typeof res !== "string" && res.ok;
   } catch {
     return false;
