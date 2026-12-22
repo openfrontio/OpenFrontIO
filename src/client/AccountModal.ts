@@ -85,7 +85,11 @@ import {
   provisionalProgress,
   scoredGames,
 } from "./ProvisionalProgress";
-import { STAFF_TAG_SAVED_EVENT, type StaffTagSaved } from "./StaffTagEvents";
+import {
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  withLatestStaffTag,
+} from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
@@ -971,8 +975,10 @@ export class AccountModal extends BaseModal {
   // than broadcasting a signed-out state.
   private async refreshUserMe(): Promise<UserMeResponse | false> {
     invalidateUserMe();
-    const fresh = await getUserMe();
-    if (fresh === false) return false;
+    const read = await getUserMe();
+    if (read === false) return false;
+    // A "Show staff tag" save confirmed while this read was out is newer.
+    const fresh = withLatestStaffTag(read) as UserMeResponse;
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
         detail: fresh,
@@ -1600,7 +1606,9 @@ export class AccountModal extends BaseModal {
   // tells the rest of the page too (the header's account menu), as
   // refreshUserMe does; it goes first, since this modal's own listener resets
   // player data when the account changes.
-  private adoptUserMe(userMe: UserMeResponse, broadcast = false): void {
+  private adoptUserMe(read: UserMeResponse, broadcast = false): void {
+    // A "Show staff tag" save confirmed while this read was out is newer.
+    const userMe = withLatestStaffTag(read) as UserMeResponse;
     if (broadcast) {
       document.dispatchEvent(
         new CustomEvent("userMeResponse", {
