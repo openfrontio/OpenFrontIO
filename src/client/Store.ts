@@ -2413,12 +2413,17 @@ export class StoreModal extends BaseModal {
 
   /**
    * The day's picks: skins and flags the player can buy that aren't new and
-   * aren't already on Featured, ordered by a hash of the UTC date so everyone
+   * aren't already on Featured (`exclude`, and the starter pack's items while
+   * its card shows), ordered by a hash of the UTC date so everyone
    * sees the same ones and they change at midnight UTC. At least one is
    * priced in Caps when any candidate is, so a player who doesn't spend money
    * has something to look at too.
    */
   private dailyPicks(exclude: Set<string>, count: number): Group[] {
+    const shown = new Set([
+      ...exclude,
+      ...keysIn([this.featuredStarterPack()?.items ?? []]),
+    ]);
     const pool = [
       ...this.cosmeticsGroups("patterns"),
       ...this.cosmeticsGroups("flags"),
@@ -2426,7 +2431,7 @@ export class StoreModal extends BaseModal {
       (group) =>
         group[0].relationship === "purchasable" &&
         !groupIsNew(group) &&
-        !group.some((item) => exclude.has(item.key)),
+        !group.some((item) => shown.has(item.key)),
     );
     const day = new Date().toISOString().slice(0, 10);
     const ordered = [...pool].sort(

@@ -1177,6 +1177,18 @@ describe("store Featured tab", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
 
+    it("the only row: Daily picks fill in without the pack's own items", async () => {
+      fakeWidth(1400);
+      resolvedCatalog = ["plain", "a", "b", "c"].map((name) => skin(name));
+      const modal = await openWith();
+      expect(modal.querySelector(STARTER)).toBeTruthy();
+      expect(
+        cardKeys(
+          modal.querySelector('[data-featured-section="picks"]')!,
+        ).sort(),
+      ).toEqual(["pattern:a", "pattern:b", "pattern:c"]);
+    });
+
     it("buyable: first in Featured and first in Packs", async () => {
       const flash = flashPromotion(hour());
       resolvedCatalog = [skin("plain"), skin("zap", discounted(flash))];
