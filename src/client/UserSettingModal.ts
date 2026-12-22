@@ -55,9 +55,15 @@ import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
 import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
+import {
+  announceStaffTagSaved,
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  staffTagConfirmations,
+} from "./StaffTagEvents";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
-import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
+import { lastUserMeResponse } from "./UserMeBroadcast";
 import {
   type AnonymizeCosmeticsMode,
   AudioCategory,
@@ -82,10 +88,6 @@ import {
 function warnDisplayBridgeFailure(): void {
   console.warn("[display] bridge call failed");
 }
-
-// "Show staff tag" saves started, across both settings instances (the page
-// and the in-game one): only the latest save's fallback broadcast may run.
-let staffTagSaves = 0;
 
 /** Mixer channels in the order the Audio tab shows them. */
 const AUDIO_TAB_ORDER: readonly AudioCategory[] = [
@@ -211,6 +213,7 @@ export class UserSettingModal extends BaseModal {
       all(
         on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
         on(document, "userMeResponse", this.onUserMeResponse),
+        on(document, STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved),
         on(
           globalThis,
           `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
@@ -498,6 +501,13 @@ export class UserSettingModal extends BaseModal {
     }
   }
 
+  // A save confirmed here or in the other settings instance.
+  private onStaffTagSaved = (event: Event) => {
+    const saved = (event as CustomEvent<StaffTagSaved>).detail;
+    if (saved.publicId !== this.staffTag.publicId) return;
+    this.staffTag = { ...this.staffTag, show: saved.showStaffTag };
+  };
+
   private onUserMeResponse = (event: Event) => {
     this.readStaffTag((event as CustomEvent<UserMeResponse | false>).detail);
   };
@@ -515,7 +525,7 @@ export class UserSettingModal extends BaseModal {
   // effect from the next game joined.
   private async toggleShowStaffTag(e: Event) {
     const show = (e.target as HTMLInputElement).checked;
-    const save = ++staffTagSaves;
+    const confirmedBefore = staffTagConfirmations();
     // The account the choice is for. A refresh of the same account's profile
     // while the save is out doesn't change it; a sign-out or another
     // account's sign-in does, and then neither gets this choice.
@@ -537,9 +547,15 @@ export class UserSettingModal extends BaseModal {
       if (forAccount()) {
         this.staffTag = { ...this.staffTag, show: result.showStaffTag };
       }
-      if (account !== null) {
-        void this.shareSavedStaffTag(account, result.showStaffTag, save);
+      // Every screen that shows the choice applies it now, whether or not
+      // the profile re-read below works; that read refreshes the rest.
+      if (account !== null && currentPublicId() === account) {
+        announceStaffTagSaved({
+          publicId: account,
+          showStaffTag: result.showStaffTag,
+        });
       }
+      void broadcastFreshUserMe().catch(() => false);
       return;
     }
     // Signed out, or another account now (its broadcast may not have come
@@ -552,44 +568,16 @@ export class UserSettingModal extends BaseModal {
     ) {
       return;
     }
-    // Same account, not saved (an error, or the token couldn't be read).
-    this.staffTag = { ...this.staffTag, show: before };
+    // Same account, not saved (an error, or the token couldn't be read). A
+    // newer save confirmed meanwhile (the other settings instance) has set
+    // the switch already.
+    if (staffTagConfirmations() === confirmedBefore) {
+      this.staffTag = { ...this.staffTag, show: before };
+    }
     void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
     // The answer may be lost after the API stored the choice: re-read the
     // profile, whose broadcast sets the switch to what is stored.
     void broadcastFreshUserMe().catch(() => false);
-  }
-
-  // Everything else holding /users/@me (the other settings instance, the
-  // account card, your own leaderboard rows) hears the saved choice: from the
-  // fresh profile's broadcast, or, when nothing was broadcast (the read
-  // failed, or a newer read that owned the broadcast failed), from that
-  // profile or the last one with the choice the API confirmed. Never for
-  // another account than the one that saved it, and never after a newer
-  // save or any later broadcast, which know better.
-  private async shareSavedStaffTag(
-    account: string,
-    showStaffTag: boolean,
-    save: number,
-  ): Promise<void> {
-    const generation = userMeGeneration();
-    const fresh = await broadcastFreshUserMe().catch(() => false as const);
-    if (userMeGeneration() !== generation || save !== staffTagSaves) return;
-    const base = fresh !== false ? fresh : lastUserMeResponse()?.response;
-    if (
-      !base ||
-      base.player.publicId !== account ||
-      currentPublicId() !== account
-    ) {
-      return;
-    }
-    document.dispatchEvent(
-      new CustomEvent("userMeResponse", {
-        detail: { ...base, player: { ...base.player, showStaffTag } },
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
   }
 
   // Staff only: hide the staff tag and show the clan tag instead.

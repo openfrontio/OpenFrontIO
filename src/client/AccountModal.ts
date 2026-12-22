@@ -14,8 +14,8 @@ import {
 import { shownStaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import "./components/card/PlayerCard";
 import { ClientEnv } from "src/client/ClientEnv";
+import "./components/card/PlayerCard";
 import {
   hasLinkedIdentity,
   responseHasLinkedIdentity,
@@ -47,26 +47,26 @@ import { EDIT_CARD_HASH } from "./components/card/CardLinks";
 import { buildPlayerCardView } from "./components/card/PlayerCardModel";
 import { xpBarTemplate } from "./components/card/ProfileIdentity";
 import type { CreatorChangedDetail } from "./components/CreatorCodePanel";
+import { ffaSummaryFromMe } from "./components/ffaRating/FfaRatingSummary";
 import "./components/baseComponents/stats/DiscordUserHeader";
 import "./components/baseComponents/stats/PlayerGameHistoryView";
-import { ffaSummaryFromMe } from "./components/ffaRating/FfaRatingSummary";
+import type { PrestigeFlow } from "./components/PrestigeFlow";
 import "./components/baseComponents/stats/PlayerStatsTable";
 import "./components/baseComponents/stats/PlayerStatsTree";
 import "./components/baseComponents/stats/SteamUserHeader";
-import type { PrestigeFlow } from "./components/PrestigeFlow";
+import type { RewardsChangedDetail } from "./components/RewardsPanel";
 import "./components/CopyButton";
 import "./components/CreatorCodePanel";
-import type { RewardsChangedDetail } from "./components/RewardsPanel";
+import { renderSeasonResults } from "./components/SeasonResults";
 import "./components/CurrencyDisplay";
 import "./components/Difficulties";
-import { renderSeasonResults } from "./components/SeasonResults";
-import "./components/FriendsList";
 import { appleButton, appleGlyph } from "./components/ui/AppleButton";
-import "./components/ProfileCard";
+import "./components/FriendsList";
 import { googleLinkButton } from "./components/ui/GoogleLinkButton";
+import "./components/ProfileCard";
+import { modalHeader } from "./components/ui/ModalHeader";
 import "./components/ProfileProgression";
 import "./components/RewardsPanel";
-import { modalHeader } from "./components/ui/ModalHeader";
 import { steamGlyph, steamLinkButton } from "./components/ui/SteamLinkButton";
 import { xpProgressText } from "./components/XpBar";
 import { fetchCosmetics } from "./Cosmetics";
@@ -74,8 +74,8 @@ import { desktopLinkGate, isSteamShell } from "./DesktopShell";
 import { gamePortal, type PortalUser } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
 import { consumeLinkResult } from "./LinkResult";
-import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
+import "./GameStatsModal";
 import {
   forgetLoginTrigger,
   trackEmailLoginFail,
@@ -84,14 +84,15 @@ import {
 } from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
-import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
+import "./PlayerProfileModal";
 import { trackProgressionView } from "./ProgressionTracking";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
   scoredGames,
 } from "./ProvisionalProgress";
+import { STAFF_TAG_SAVED_EVENT, type StaffTagSaved } from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
@@ -192,6 +193,18 @@ export class AccountModal extends BaseModal {
     document.addEventListener(PROVISIONAL_PROGRESS_CHANGED, (event) => {
       if (scoredGames(event).length > 0) this.rereadProgression();
       this.requestUpdate();
+    });
+
+    // "Show staff tag" saved in Settings: the card shows the choice now,
+    // keeping the rest of this profile as it is.
+    document.addEventListener(STAFF_TAG_SAVED_EVENT, (event: Event) => {
+      const saved = (event as CustomEvent<StaffTagSaved>).detail;
+      const me = this.userMeResponse;
+      if (me?.player?.publicId !== saved.publicId) return;
+      this.userMeResponse = {
+        ...me,
+        player: { ...me.player, showStaffTag: saved.showStaffTag },
+      };
     });
 
     document.addEventListener("userMeResponse", (event: Event) => {

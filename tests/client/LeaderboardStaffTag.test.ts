@@ -19,8 +19,9 @@ vi.mock("../../src/client/Api", () => ({
 }));
 
 import { fetchPlayerLeaderboard } from "../../src/client/Api";
-import "../../src/client/components/leaderboard/LeaderboardPlayerList";
 import type { LeaderboardPlayerList } from "../../src/client/components/leaderboard/LeaderboardPlayerList";
+import "../../src/client/components/leaderboard/LeaderboardPlayerList";
+import { announceStaffTagSaved } from "../../src/client/StaffTagEvents";
 
 // The leaderboard shows a staff tag beside staff names (staffRole on each
 // row). Your own rows follow "Show staff tag" as soon as Settings saves it.
@@ -97,6 +98,10 @@ describe("leaderboard staff tags", () => {
       }),
     );
     await settle();
+    // Rows already loaded keep the tag off; showing waits for the board.
+    expect(tagOf("me")).toBeNull();
+    await list.loadPlayerLeaderboard(true);
+    await settle();
     expect(tagOf("me")).toBe("mod");
   });
 
@@ -135,7 +140,46 @@ describe("leaderboard staff tags", () => {
     expect(tagOf("me")).toBeNull();
   });
 
-  it("forgets your hidden tag once you sign out", async () => {
+  it("knows a tag hidden before it connected (it loads after Main's broadcast)", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    list.remove();
+    list = document.createElement(
+      "leaderboard-player-list",
+    ) as LeaderboardPlayerList;
+    list.rankedType = RankedType.OneVOne as LeaderboardPlayerList["rankedType"];
+    document.body.appendChild(list);
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    expect(tagOf("kestrel")).toBe("lead_mod");
+  });
+
+  it("follows a save Settings confirms, without a profile broadcast", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: true },
+        },
+      }),
+    );
+    await settle();
+    expect(tagOf("me")).toBe("mod");
+    announceStaffTagSaved({ publicId: "me", showStaffTag: false });
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    // Someone else's save is not ours.
+    announceStaffTagSaved({ publicId: "kestrel", showStaffTag: false });
+    await settle();
+    expect(tagOf("kestrel")).toBe("lead_mod");
+  });
+
+  it("keeps a hidden tag hidden after signing out", async () => {
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
         detail: {
@@ -144,12 +188,10 @@ describe("leaderboard staff tags", () => {
       }),
     );
     await settle();
-    expect(tagOf("me")).toBeNull();
     document.dispatchEvent(
       new CustomEvent("userMeResponse", { detail: false }),
     );
     await settle();
-    // Back to what the board says.
-    expect(tagOf("me")).toBe("mod");
+    expect(tagOf("me")).toBeNull();
   });
 });

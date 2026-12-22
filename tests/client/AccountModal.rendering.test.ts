@@ -1,5 +1,6 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { announceStaffTagSaved } from "../../src/client/StaffTagEvents";
 
 // ─── Mocks (mirrors tests/client/clan/ClanModalTestUtils.ts factories) ──────
 
@@ -648,5 +649,23 @@ describe("AccountModal — rendering", () => {
     const text = modal.textContent ?? "";
     expect(text).toContain("account_modal.login_no_account");
     expect(text).not.toContain("account_modal.login_email_exists");
+  });
+
+  it("takes a saved 'Show staff tag' choice for its own account, keeping the rest", async () => {
+    const me = makeUserMe({ email: "a@b.c" });
+    me.player.username = "Quill";
+    (me.player as any).staffRole = "mod";
+    (me.player as any).showStaffTag = true;
+    await setLoggedInUser(me);
+    const held = () =>
+      (modal as unknown as { userMeResponse: UserMeResponse }).userMeResponse;
+    announceStaffTagSaved({ publicId: "someone-else", showStaffTag: false });
+    expect((held().player as any).showStaffTag).toBe(true);
+    announceStaffTagSaved({
+      publicId: me.player.publicId,
+      showStaffTag: false,
+    });
+    expect((held().player as any).showStaffTag).toBe(false);
+    expect(held().player.username).toBe("Quill");
   });
 });

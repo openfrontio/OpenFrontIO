@@ -32,6 +32,11 @@ vi.mock("../../src/client/Api", async (orig) => ({
   setStaffTagVisibility,
 }));
 
+import {
+  announceStaffTagSaved,
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+} from "../../src/client/StaffTagEvents";
 import "../../src/client/UserSettingModal";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
 
@@ -113,113 +118,74 @@ describe("settings: Show staff tag", () => {
     expect(broadcastFreshUserMe).toHaveBeenCalled();
   });
 
-  // Other screens (the other settings instance, the account card, your own
-  // leaderboard rows) hear /users/@me broadcasts only.
-  function heardBroadcasts() {
-    const heard: (UserMeResponse | false)[] = [];
+  // Screens that show the choice (the other settings instance, the account
+  // card, your own leaderboard rows) hear each confirmed save.
+  function heardSaves() {
+    const heard: StaffTagSaved[] = [];
     const listen = (e: Event) =>
-      heard.push((e as CustomEvent<UserMeResponse | false>).detail);
-    document.addEventListener("userMeResponse", listen);
+      heard.push((e as CustomEvent<StaffTagSaved>).detail);
+    document.addEventListener(STAFF_TAG_SAVED_EVENT, listen);
     return {
       heard,
-      stop: () => document.removeEventListener("userMeResponse", listen),
+      stop: () => document.removeEventListener(STAFF_TAG_SAVED_EVENT, listen),
     };
   }
 
-  it("tells other screens the saved choice when the profile re-read fails", async () => {
-    broadcastFreshUserMe.mockResolvedValueOnce(false);
-    broadcast({ staffRole: "mod", showStaffTag: true, username: "Quill" });
+  it("announces the confirmed choice, then re-reads the profile", async () => {
+    broadcast({ staffRole: "mod", showStaffTag: true });
     const el = await mount();
-    const { heard, stop } = heardBroadcasts();
+    const { heard, stop } = heardSaves();
     toggle(el)!.querySelector("input")!.click();
     await vi.waitFor(() => expect(heard).toHaveLength(1));
     stop();
-    const sent = heard[0] as UserMeResponse;
-    // The last profile, with the confirmed choice: nothing else changed.
-    expect(sent.player).toMatchObject({
-      publicId: "pub",
-      username: "Quill",
-      staffRole: "mod",
-      showStaffTag: false,
+    expect(heard[0]).toEqual({ publicId: "pub", showStaffTag: false });
+    expect(broadcastFreshUserMe).toHaveBeenCalled();
+  });
+
+  it("announces nothing when another account holds the session by the answer", async () => {
+    setStaffTagVisibility.mockImplementationOnce(async (show, stillWanted) => {
+      const sent = stillWanted!();
+      session.publicId = "other";
+      return sent
+        ? { ok: true, showStaffTag: show }
+        : ({ ok: false, code: "cancelled" } as any);
     });
-  });
-
-  it("adds no broadcast of its own when the profile re-read worked", async () => {
-    broadcastFreshUserMe.mockResolvedValueOnce({ player: {} } as any);
     broadcast({ staffRole: "mod", showStaffTag: true });
     const el = await mount();
-    const { heard, stop } = heardBroadcasts();
+    const { heard, stop } = heardSaves();
     toggle(el)!.querySelector("input")!.click();
-    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
+    await vi.waitFor(() => expect(setStaffTagVisibility).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     stop();
     expect(heard).toEqual([]);
   });
 
-  it("never hands the saved choice to another account", async () => {
-    let finishRead!: (v: false) => void;
-    broadcastFreshUserMe.mockImplementationOnce(
-      () => new Promise((r) => (finishRead = r)),
-    );
+  it("follows a save confirmed in the other settings instance", async () => {
     broadcast({ staffRole: "mod", showStaffTag: true });
     const el = await mount();
-    toggle(el)!.querySelector("input")!.click();
-    await vi.waitFor(() => expect(broadcastFreshUserMe).toHaveBeenCalled());
-    // Another account signs in while the re-read is out, then it fails.
-    session.publicId = "other";
-    broadcast({ publicId: "other", staffRole: "jr_mod", showStaffTag: true });
-    const { heard, stop } = heardBroadcasts();
-    finishRead(false);
-    await new Promise((r) => setTimeout(r, 0));
-    stop();
-    expect(heard).toEqual([]);
-  });
-
-  it("uses a fresh read that wasn't broadcast (a newer read owns it)", async () => {
-    // The read worked but another refresh owns the broadcast, which then
-    // fails: nobody has told the other screens yet.
-    broadcastFreshUserMe.mockResolvedValueOnce({
-      user: {},
-      player: { publicId: "pub", staffRole: "mod", showStaffTag: true },
-    } as any);
-    broadcast({ staffRole: "mod", showStaffTag: true });
-    const el = await mount();
-    const { heard, stop } = heardBroadcasts();
-    toggle(el)!.querySelector("input")!.click();
-    await vi.waitFor(() => expect(heard).toHaveLength(1));
-    stop();
-    expect((heard[0] as UserMeResponse).player.showStaffTag).toBe(false);
-  });
-
-  it("doesn't let an older save's fallback undo a newer save", async () => {
-    // Save A (off): its re-read hangs, then fails.
-    let failReadA!: () => void;
-    broadcastFreshUserMe.mockImplementationOnce(
-      () => new Promise((r) => (failReadA = () => r(false))),
-    );
-    broadcast({ staffRole: "mod", showStaffTag: true });
-    const el = await mount();
-    toggle(el)!.querySelector("input")!.click();
-    await vi.waitFor(() =>
-      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1),
-    );
+    announceStaffTagSaved({ publicId: "pub", showStaffTag: false });
     await el.updateComplete;
-    // Save B (on): its re-read works and is broadcast.
-    broadcastFreshUserMe.mockImplementationOnce(async () => {
-      broadcast({ staffRole: "mod", showStaffTag: true });
-      return { player: { publicId: "pub" } } as any;
+    expect(toggle(el)?.checked).toBe(false);
+    // Another account's save is not this one's.
+    announceStaffTagSaved({ publicId: "other", showStaffTag: true });
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(false);
+  });
+
+  it("a failed save doesn't undo a newer save confirmed meanwhile", async () => {
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    setStaffTagVisibility.mockImplementationOnce(async () => {
+      // The other instance's save (off) is confirmed while this one is out.
+      announceStaffTagSaved({ publicId: "pub", showStaffTag: false });
+      return { ok: false, code: "failed" } as any;
     });
+    // This save asks for off too, from on: its "before" is on.
     toggle(el)!.querySelector("input")!.click();
-    await vi.waitFor(() =>
-      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(2),
-    );
-    const { heard, stop } = heardBroadcasts();
-    failReadA();
     await new Promise((r) => setTimeout(r, 0));
-    stop();
-    expect(heard).toEqual([]);
     await el.updateComplete;
-    expect(toggle(el)?.checked).toBe(true);
+    expect(toggle(el)?.checked).toBe(false);
+    expect(alerts).toHaveBeenCalledTimes(1);
   });
 
   it("raises no alert when the save was dropped for another account", async () => {

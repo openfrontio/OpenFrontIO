@@ -19,8 +19,13 @@ import {
   getUserMe,
 } from "../../Api";
 import { loadModal } from "../../LazyModals";
-import { on, whileConnected } from "../../Lifecycle";
+import { all, on, whileConnected } from "../../Lifecycle";
 import { isRealAccount } from "../../ProgressionAccount";
+import {
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+} from "../../StaffTagEvents";
+import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { translateText } from "../../Utils";
 import "../ffaRating/FfaTierBadge";
 import { formatSeasonDate, seasonTiming } from "../ffaRating/FfaSeason";
@@ -176,24 +181,103 @@ export class LeaderboardPlayerList extends LitElement {
 
   constructor() {
     super();
-    // Your own rows drop the tag as soon as you hide it (Settings
-    // broadcasts the saved choice); the board's cached rows can lag behind.
-    whileConnected(this, () =>
-      on(document, "userMeResponse", (event: Event) => {
-        const me = (event as CustomEvent<UserMeResponse | false>).detail;
-        this.ownTagHiddenFor =
-          me !== false && shownStaffRole(me.player) === null
-            ? me.player.publicId
-            : null;
-      }),
-    );
+    // Your own rows follow "Show staff tag": from the profile already known
+    // when the list connects (it loads after Main's first broadcast), each
+    // later one, and each save Settings confirms.
+    whileConnected(this, () => {
+      const last = lastUserMeResponse();
+      if (last) this.followProfile(last.response);
+      return all(
+        on(document, "userMeResponse", (event: Event) =>
+          this.followProfile(
+            (event as CustomEvent<UserMeResponse | false>).detail,
+          ),
+        ),
+        on(document, STAFF_TAG_SAVED_EVENT, (event: Event) => {
+          const saved = (event as CustomEvent<StaffTagSaved>).detail;
+          const own = this.ownProfile;
+          if (own === null || own.publicId !== saved.publicId) return;
+          this.ownProfile = { ...own, show: saved.showStaffTag };
+          this.applyOwnStaffTag();
+        }),
+      );
+    });
   }
 
-  // The signed-in player's publicId while they hide their own staff tag.
-  // Checked when rows are drawn, so a page that was loading when they hid it
-  // can't bring the tag back. It only ever hides: a tag the board leaves off
-  // (e.g. while banned) stays off. Cleared on sign-out or another account.
+  // The signed-in player as their own rows need them: the real role and
+  // whether it may show (not hidden by the switch, not banned).
+  private ownProfile: {
+    publicId: string;
+    role: StaffRole | null;
+    show: boolean;
+    banned: boolean;
+  } | null = null;
+
+  // The signed-in player's publicId while their tag is hidden. Checked when
+  // rows are drawn, so a page that was loading when they hid it can't bring
+  // it back. It only ever hides: a tag the board leaves off stays off.
   @state() private ownTagHiddenFor: string | null = null;
+
+  private followProfile(me: UserMeResponse | false): void {
+    this.ownProfile =
+      me === false
+        ? null
+        : {
+            publicId: me.player.publicId,
+            role: me.player.staffRole ?? null,
+            show: me.player.showStaffTag !== false,
+            banned: me.ban !== null && me.ban !== undefined,
+          };
+    this.applyOwnStaffTag();
+  }
+
+  private applyOwnStaffTag(): void {
+    const own = this.ownProfile;
+    if (own === null) {
+      // Signed out: later rows come from the board as it is. Rows already
+      // here keep what they were drawn with (a hidden tag stays hidden).
+      this.ownTagHiddenFor = null;
+      return;
+    }
+    const shown = own.show && !own.banned ? own.role : null;
+    this.ownTagHiddenFor = shown === null ? own.publicId : null;
+    // Rows taken from the board: hiding clears their tag, so it can't come
+    // back once the mask lifts; showing waits for the board. Rows built from
+    // your own profile take the shown tag either way.
+    const fromBoard = <T extends LadderRow | null>(r: T): T =>
+      shown === null && r !== null && r.playerId === own.publicId
+        ? { ...r, staffRole: null }
+        : r;
+    const fromProfile = <T extends LadderRow | null>(r: T): T =>
+      r !== null && r.playerId === own.publicId
+        ? { ...r, staffRole: shown }
+        : r;
+    const ladder = <T extends LadderState>(l: T): T => ({
+      ...l,
+      entries: l.entries.map((r) => fromBoard(r)),
+      userEntry: fromBoard(l.userEntry),
+    });
+    if (shown === null) {
+      this.ladders = {
+        [RankedType.OneVOne]: ladder(this.ladders[RankedType.OneVOne]),
+        [RankedType.TwoVTwo]: ladder(this.ladders[RankedType.TwoVTwo]),
+        [RankedType.FreeForAll]: ladder(this.ladders[RankedType.FreeForAll]),
+      };
+      this.ffaRankLadders = Object.fromEntries(
+        Object.entries(this.ffaRankLadders).map(([rank, l]) => [
+          rank,
+          l === undefined ? l : ladder(l),
+        ]),
+      ) as typeof this.ffaRankLadders;
+      this.ffaAllRows = this.ffaAllRows.map((r) => fromBoard(r));
+    }
+    this.ffaHidden = fromProfile(this.ffaHidden);
+    this.ffaOwnRow = fromProfile(this.ffaOwnRow);
+    this.ffaPositionRow = fromProfile(this.ffaPositionRow);
+    if (this.ffaCalibration?.publicId === own.publicId) {
+      this.ffaCalibration = { ...this.ffaCalibration, staffRole: shown };
+    }
+  }
 
   // The staff tag to draw for a row of `publicId`.
   private staffRoleOf(
