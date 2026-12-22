@@ -57,6 +57,7 @@ import {
 import { getUserMe, userMeFailureClose, verifyClientToken } from "./jwt";
 import { levelBadgeForPlayer } from "./LevelBadge";
 import { boostScheduledLobby } from "./LobbyBoost";
+import { registerLobbyInfoRoute } from "./LobbyInfoRoute";
 import {
   payForLobbyQueue,
   payForMapBoost,
@@ -620,14 +621,7 @@ export async function startWorker() {
     });
   });
 
-  app.get("/api/game/:id", async (req, res) => {
-    const game = gm.game(req.params.id);
-    if (game === null) {
-      log.info(`lobby ${req.params.id} not found`);
-      return res.status(404).json({ error: "Game not found" });
-    }
-    res.json(game.gameInfo());
-  });
+  registerLobbyInfoRoute({ app, gm, log });
 
   registerGamePreviewRoute({
     app,

@@ -77,6 +77,11 @@ describe("game-server API URLs with an explicit serverHost", () => {
     );
   });
 
+  it("fetchLobbyListed sends the play token, which the server needs to answer", async () => {
+    await expect(fetchLobbyListed("game-1")).resolves.toBe(true);
+    expect(lastCall()[1].headers.Authorization).toBe("Bearer play-token");
+  });
+
   it("setLobbyListed targets the configured game server", async () => {
     await setLobbyListed("game-1", true);
     expect(lastUrl()).toBe(

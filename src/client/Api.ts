@@ -2783,12 +2783,21 @@ export async function openSubscriptionPortal(): Promise<string | false> {
 // publicly listed lobby. False on any failure: callers use this to hide
 // host powers that the server blocks in listed games anyway, so the safe
 // default is to change nothing.
+//
+// The play token proves the caller is seated in the game: the server answers
+// only the site Worker and players in the game.
 export async function fetchLobbyListed(gameID: string): Promise<boolean> {
   try {
     await ensureServerList();
+    const token = await getPlayToken();
     const res = await fetch(
       `${ClientEnv.gameHttpBase(gameID)}/${ClientEnv.gameWorkerPath(gameID)}/api/game/${gameID}`,
-      { headers: { Accept: "application/json" } },
+      {
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      },
     );
     if (!res.ok) return false;
     const json = await res.json();
