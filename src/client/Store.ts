@@ -2109,7 +2109,7 @@ export class StoreModal extends BaseModal {
     }
     const starterCard = this.renderStarterPack(starter, true);
     if (this.showsTiledFeatured()) {
-      return this.renderTiledFeatured(sections, starterCard);
+      return this.renderTiledFeatured(sections, starter, starterCard);
     }
     return html`<div data-featured class="pb-3">
         ${starterCard} ${deal} ${this.renderFeaturedNew(sections.new)}
@@ -2121,7 +2121,7 @@ export class StoreModal extends BaseModal {
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
-        ${this.renderFeaturedPicks(sections, starter !== null, swapEnded)}
+        ${this.renderFeaturedPicks(sections, starter, swapEnded)}
       </div>
       ${this.renderPackDialog()}`;
   }
@@ -2133,11 +2133,11 @@ export class StoreModal extends BaseModal {
    */
   private renderFeaturedPicks(
     sections: FeaturedSections,
-    hasStarter: boolean,
+    starter: StarterPackView | null,
     swapEnded: boolean,
   ): TemplateResult | typeof nothing {
     const rows = [
-      hasStarter,
+      starter !== null,
       sections.deal !== undefined,
       sections.new.length > 0 || swapEnded,
       sections.seasonal.length > 0,
@@ -2147,6 +2147,7 @@ export class StoreModal extends BaseModal {
     ].filter(Boolean).length;
     if (rows >= FEATURED_FULL_ROWS) return nothing;
     const shown = keysIn([
+      starter?.items ?? [],
       ...(sections.deal ? [sections.deal] : []),
       ...sections.new,
       ...sections.seasonal,
@@ -2413,17 +2414,13 @@ export class StoreModal extends BaseModal {
 
   /**
    * The day's picks: skins and flags the player can buy that aren't new and
-   * aren't already on Featured (`exclude`, and the starter pack's items while
-   * its card shows), ordered by a hash of the UTC date so everyone
+   * aren't already on Featured (`exclude`, the starter pack's items
+   * included while its card shows), ordered by a hash of the UTC date so everyone
    * sees the same ones and they change at midnight UTC. At least one is
    * priced in Caps when any candidate is, so a player who doesn't spend money
    * has something to look at too.
    */
   private dailyPicks(exclude: Set<string>, count: number): Group[] {
-    const shown = new Set([
-      ...exclude,
-      ...keysIn([this.featuredStarterPack()?.items ?? []]),
-    ]);
     const pool = [
       ...this.cosmeticsGroups("patterns"),
       ...this.cosmeticsGroups("flags"),
@@ -2431,7 +2428,7 @@ export class StoreModal extends BaseModal {
       (group) =>
         group[0].relationship === "purchasable" &&
         !groupIsNew(group) &&
-        !group.some((item) => shown.has(item.key)),
+        !group.some((item) => exclude.has(item.key)),
     );
     const day = new Date().toISOString().slice(0, 10);
     const ordered = [...pool].sort(
@@ -2554,6 +2551,7 @@ export class StoreModal extends BaseModal {
    */
   private renderTiledFeatured(
     sections: StoreFeaturedSections,
+    starter: StarterPackView | null,
     starterCard: TemplateResult | typeof nothing,
   ): TemplateResult {
     // Every new item, not one row's worth: the New row scrolls on phones.
@@ -2641,7 +2639,7 @@ export class StoreModal extends BaseModal {
       (group) => touches(group, shown) && !touches(group, shownOnDesktop),
     );
     const picks = this.dailyPicks(
-      new Set([...shown, ...keysIn(sale)]),
+      new Set([...shown, ...keysIn([...sale, starter?.items ?? []])]),
       DAILY_PICKS,
     );
     const packs = this.plutoniumPacks();
