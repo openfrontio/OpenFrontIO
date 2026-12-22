@@ -7,6 +7,7 @@ import {
   createAdmissionGuard,
   isSocketClosed,
   needsPreStartClanOwnershipCheck,
+  needsPreStartStaffRecheck,
   resolveJoinVerdict,
 } from "../../src/server/Worker";
 import { cid, makeClient, makeGame } from "../util/GameServerHarness";
@@ -320,6 +321,26 @@ describe("createAdmissionGuard", () => {
     guard.rollback();
     expect(target.wasAdmitted(pid)).toBe(false);
     expect(guard.wasAdmittedThisAttempt()).toBe(false);
+  });
+});
+
+describe("needsPreStartStaffRecheck", () => {
+  it("looks a staff player's pre-start reconnect up again", () => {
+    expect(
+      needsPreStartStaffRecheck({ gameStarted: false, storedWearsStaff: true }),
+    ).toBe(true);
+  });
+
+  it("skips the lookup for everyone else, and once the game has started", () => {
+    expect(
+      needsPreStartStaffRecheck({
+        gameStarted: false,
+        storedWearsStaff: false,
+      }),
+    ).toBe(false);
+    expect(
+      needsPreStartStaffRecheck({ gameStarted: true, storedWearsStaff: true }),
+    ).toBe(false);
   });
 });
 

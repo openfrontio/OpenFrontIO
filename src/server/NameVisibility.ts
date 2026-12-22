@@ -331,6 +331,12 @@ const STAFF_TRACKER_STATS: ReadonlySet<string> = new Set([
   "players_banned",
 ]);
 
+export function hasStaffTrackers(
+  card: { trackers: readonly { stat: string }[] } | undefined,
+): boolean {
+  return card?.trackers.some((t) => STAFF_TRACKER_STATS.has(t.stat)) ?? false;
+}
+
 export function withoutStaffTrackers<
   T extends { trackers: readonly { stat: string }[] },
 >(card: T | undefined): T | undefined {

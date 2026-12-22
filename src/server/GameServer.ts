@@ -89,8 +89,10 @@ import { BOOST_HOLD_MS } from "./LobbyBoost";
 import { nationCountForConfig, resolveTeamIndices } from "./LobbyTeams";
 import {
   friendsLookup,
+  hasStaffTrackers,
   NameVisibility,
   withoutPublicId,
+  withoutStaffTrackers,
 } from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
@@ -740,6 +742,20 @@ export class GameServer {
     return { username: client.username, clanTag: client.clanTag };
   }
 
+  // Whether this player's client record shows them as staff: the tag, or a
+  // staff-only card tracker. A pre-start reconnect of such a player looks the
+  // account up again, so turning "Show staff tag" off and refreshing hides
+  // both (rejoinClient's hideStaff).
+  public storedWearsStaff(persistentID: string): boolean {
+    const clientID = this.getClientIdForPersistentId(persistentID);
+    if (clientID === null) return false;
+    const client = this.clients.get(clientID);
+    if (client === undefined) return false;
+    return (
+      client.cosmetics?.staff !== undefined || hasStaffTrackers(client.card)
+    );
+  }
+
   public joinClient(client: Client): JoinResult {
     // e.g. the host left an unstarted lobby and GameManager hasn't pruned
     // it yet. Distinct from "rejected" so the worker does not tell a player
@@ -961,12 +977,14 @@ export class GameServer {
   // Attempt to reconnect a client by persistentID. Returns true if successful.
   // WebSocket is always updated. Identity updates — already screened by the
   // caller (join_verify, or the local fallback censor) — are applied only
-  // before the game has started.
+  // before the game has started. So is hideStaff, which takes the staff tag
+  // and the staff-only card trackers away (never adds them).
   public rejoinClient(
     ws: WebSocket,
     persistentID: string,
     lastTurn: number = 0,
     identityUpdate?: { username: string; clanTag: string | null },
+    hideStaff: boolean = false,
   ): boolean {
     // As in joinClient: an ended game may still be in GameManager until its
     // next tick, and the roster still holds the reconnect mapping.
@@ -1006,6 +1024,12 @@ export class GameServer {
       clanTagChanged = identityUpdate.clanTag !== client.clanTag;
       client.username = identityUpdate.username;
       client.clanTag = identityUpdate.clanTag;
+    }
+    if (hideStaff && !this.hasStarted()) {
+      if (client.cosmetics?.staff !== undefined) {
+        delete client.cosmetics.staff;
+      }
+      client.card = withoutStaffTrackers(client.card);
     }
     const now = Date.now();
     this.seatOrderGrace.assignOnRejoin(client, {
