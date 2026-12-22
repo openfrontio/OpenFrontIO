@@ -71,10 +71,8 @@ const dumpConsoles = () => {
 };
 
 // GET /api/game/:id no longer lists the players, so who joined comes from the
-// admin-bot roster. The dev server (start:server-dev) uses this fixed key.
-const ADMIN_BOT_KEY =
-  process.env.ADMIN_BOT_API_KEY ??
-  "WARNING_DEV_ADMIN_BOT_KEY_DO_NOT_USE_IN_PRODUCTION";
+// admin-bot roster. start:server-dev fixes the dev server's key to this one.
+const ADMIN_BOT_KEY = "WARNING_DEV_ADMIN_BOT_KEY_DO_NOT_USE_IN_PRODUCTION";
 const fetchRoster = async (gameId) => {
   for (const worker of ["w0", "w1"]) {
     const res = await fetch(
@@ -82,7 +80,15 @@ const fetchRoster = async (gameId) => {
       { headers: { "x-admin-bot-key": ADMIN_BOT_KEY } },
     );
     if (res.status === 401) throw new Error("admin-bot key rejected");
-    if (res.ok) return (await res.json()).players;
+    if (res.ok) {
+      // One entry per person: a reconnect adds a second record for the same
+      // player, which must not count as another player joining.
+      const byPlayer = new Map();
+      for (const p of (await res.json()).players) {
+        byPlayer.set(p.publicId ?? p.clientID, p);
+      }
+      return [...byPlayer.values()];
+    }
   }
   return null;
 };

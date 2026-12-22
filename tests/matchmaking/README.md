@@ -46,8 +46,9 @@ Prerequisites:
 
 Both read who joined a game from the admin-bot roster
 (`/api/adminbot/game/:id/roster`), since `GET /api/game/:id` no longer lists
-players. The dev server's fixed admin-bot key is used; set `ADMIN_BOT_API_KEY`
-if yours differs, and `LOBBY_PREVIEW_KEY` if the dev server has one set.
+players. The dev server's admin-bot key is fixed by `start:server-dev`, so leave
+`ADMIN_BOT_API_KEY` unset; the harness uses the same fixed value. Set
+`LOBBY_PREVIEW_KEY` if the dev server has one set.
 
 On failure the harness dumps both players' browser consoles — close code
 1008 means the worker rejected the play token; no assignment usually means
