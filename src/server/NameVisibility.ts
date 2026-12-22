@@ -324,9 +324,12 @@ export function withoutStaff<T extends { staff?: unknown }>(
   return rest;
 }
 
-// Card trackers only staff have (the Cases count): they say the player is
-// staff as plainly as the tag does, so they go wherever the tag goes.
-const STAFF_TRACKER_STATS: ReadonlySet<string> = new Set(["cases_reviewed"]);
+// Card trackers only staff have (Cases, Players banned): they say the player
+// is staff as plainly as the tag does, so they go wherever the tag goes.
+const STAFF_TRACKER_STATS: ReadonlySet<string> = new Set([
+  "cases_reviewed",
+  "players_banned",
+]);
 
 export function withoutStaffTrackers<
   T extends { trackers: readonly { stat: string }[] },
@@ -337,4 +340,18 @@ export function withoutStaffTrackers<
     ...card,
     trackers: card.trackers.filter((t) => !STAFF_TRACKER_STATS.has(t.stat)),
   };
+}
+
+// The card a player joins with. The staff trackers go wherever the tag goes:
+// not when the player plays anonymised, nor when they wear no tag (not
+// staff, or "Show staff tag" turned off).
+export function cardForJoin<
+  T extends { trackers: readonly { stat: string }[] },
+>(
+  card: T | undefined,
+  join: { anonymized: boolean; staffRole: string | null },
+): T | undefined {
+  return join.anonymized || join.staffRole === null
+    ? withoutStaffTrackers(card)
+    : card;
 }

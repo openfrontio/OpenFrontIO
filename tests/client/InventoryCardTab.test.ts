@@ -329,28 +329,31 @@ describe("<inventory-card-tab> owner layout and picker", () => {
     expect(values.some((v) => v.includes("—"))).toBe(true);
   });
 
-  it("a tracker that isn't sold (Cases, granted to staff) is offered only to its owner", async () => {
-    const withCases = structuredClone(COSMETICS) as Cosmetics;
-    (withCases.cardTrackers as Record<string, unknown>).cases_reviewed = {
-      ...item,
-      name: "cases_reviewed",
-      stat: "cases_reviewed",
-    };
-    for (const filter of ["all", "notOwned"]) {
-      await render(userMe(OWNER), withCases);
-      await click(row(0).querySelector("[data-card-row-open]"));
-      await click(q(`[data-card-filter='${filter}']`));
-      expect(q("[data-card-pick='cardTracker:cases_reviewed']")).toBeNull();
-      // A sold one the player lacks is still offered.
-      if (filter === "all") {
-        expect(q("[data-card-pick='cardTracker:conquests']")).not.toBeNull();
+  it.each(["cases_reviewed", "players_banned"])(
+    "a tracker that isn't sold (%s, granted to staff) is offered only to its owner",
+    async (stat) => {
+      const withStaff = structuredClone(COSMETICS) as Cosmetics;
+      (withStaff.cardTrackers as Record<string, unknown>)[stat] = {
+        ...item,
+        name: stat,
+        stat,
+      };
+      for (const filter of ["all", "notOwned"]) {
+        await render(userMe(OWNER), withStaff);
+        await click(row(0).querySelector("[data-card-row-open]"));
+        await click(q(`[data-card-filter='${filter}']`));
+        expect(q(`[data-card-pick='cardTracker:${stat}']`)).toBeNull();
+        // A sold one the player lacks is still offered.
+        if (filter === "all") {
+          expect(q("[data-card-pick='cardTracker:conquests']")).not.toBeNull();
+        }
+        tab.remove();
       }
-      tab.remove();
-    }
-    await render(userMe([...OWNER, "cardTracker:cases_reviewed"]), withCases);
-    await click(row(0).querySelector("[data-card-row-open]"));
-    expect(q("[data-card-pick='cardTracker:cases_reviewed']")).not.toBeNull();
-  });
+      await render(userMe([...OWNER, `cardTracker:${stat}`]), withStaff);
+      await click(row(0).querySelector("[data-card-row-open]"));
+      expect(q(`[data-card-pick='cardTracker:${stat}']`)).not.toBeNull();
+    },
+  );
 
   it("the tracker picker always offers the free three first, owned with no flare or catalogue entry", async () => {
     const noFree = structuredClone(COSMETICS) as Cosmetics;

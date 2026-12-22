@@ -210,26 +210,32 @@ describe("<player-card>", () => {
     expect(text("[data-profile-clan]")).toBe("[UN]");
   });
 
-  it("shows the Cases tracker with its count", async () => {
-    const en = (await import("../../resources/lang/en.json")).default as any;
-    expect(en.player_card.tracker_cases_reviewed).toBe("Cases");
-    await render(
-      buildPlayerCardView(
-        {
-          username: "bob",
-          clanTag: null,
-          badge: null,
-          card: {
-            background: "bg_frontline",
-            trackers: [{ stat: "cases_reviewed", value: 42 }],
+  it.each([
+    ["cases_reviewed", "Cases"],
+    ["players_banned", "Players banned"],
+  ] as const)(
+    "shows the %s staff tracker with its count",
+    async (stat, label) => {
+      const en = (await import("../../resources/lang/en.json")).default as any;
+      expect(en.player_card[`tracker_${stat}`]).toBe(label);
+      await render(
+        buildPlayerCardView(
+          {
+            username: "bob",
+            clanTag: null,
+            badge: null,
+            card: {
+              background: "bg_frontline",
+              trackers: [{ stat, value: 42 }],
+            },
           },
-        },
-        COSMETICS,
-      ),
-    );
-    expect(card.textContent).toContain("player_card.tracker_cases_reviewed");
-    expect(card.textContent).toContain("42");
-  });
+          COSMETICS,
+        ),
+      );
+      expect(card.textContent).toContain(`player_card.tracker_${stat}`);
+      expect(card.textContent).toContain("42");
+    },
+  );
 
   it("a saved taunt is never shown (held back)", async () => {
     await render(VOLT);
