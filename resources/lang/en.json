@@ -3826,6 +3826,7 @@
     "get_plutonium": "Get Plutonium",
     "insufficient_currency_body": "You need {amount, number} more {currency} to buy {item}.",
     "insufficient_currency_title": "Insufficient {currency}",
+    "ios_unavailable": "Purchases aren't available on iOS yet.",
     "last_chance": "Last chance",
     "last_chance_empty": "Nothing left here. Check back later.",
     "last_chance_intro": "These items leave the store when the timer runs out.",
