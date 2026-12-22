@@ -91,7 +91,7 @@ describe("<profile-card>", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('"ladder":"profile_card.ladder_ffa"');
     expect(rows[1].textContent).toContain(
-      'profile_card.season_result:{"season":1,"ladder":"profile_card.ladder_1v1","rank":57,"rating":2140}',
+      'profile_card.season_line:{"season":"season_names.beta_short","ladder":"profile_card.ladder_1v1","rank":57,"rating":2140}',
     );
   });
 
@@ -102,7 +102,7 @@ describe("<profile-card>", () => {
     });
     const [row] = card.querySelectorAll("[data-season-result]");
     expect(row.textContent).toContain(
-      'profile_card.season_result_rank:{"season":1,"ladder":"profile_card.ladder_2v2","rank":40}',
+      'profile_card.season_line_rank:{"season":"season_names.beta_short","ladder":"profile_card.ladder_2v2","rank":40}',
     );
   });
 
