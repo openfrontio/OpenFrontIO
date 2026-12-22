@@ -345,6 +345,7 @@ export class BuildPreviewController implements Controller {
   // Owner and time of the last frame that showed a MIRV betrayal warning.
   private mirvWarnedOwner: number | null = null;
   private mirvWarnedAt = 0;
+  private mirvWarnedGraceMs = 0;
   private lastCursorLoopAt: number | null = null;
   private lastFrameMs = 0;
 
@@ -531,6 +532,12 @@ export class BuildPreviewController implements Controller {
       if (owner !== undefined && owner.isPlayer()) {
         this.mirvWarnedOwner = owner.smallID();
         this.mirvWarnedAt = performance.now();
+        // The frame that showed the warning sets its window; a stall after it
+        // doesn't stretch it.
+        this.mirvWarnedGraceMs = Math.max(
+          MIRV_WARNING_GRACE_MS,
+          MIRV_WARNING_GRACE_FRAMES * this.lastFrameMs,
+        );
       }
     } else {
       this.forgetMirvWarningOffOwner(tileRef);
@@ -563,11 +570,7 @@ export class BuildPreviewController implements Controller {
     const owner = this.game.owner?.(tile);
     if (owner === undefined || !owner.isPlayer()) return false;
     if (owner.smallID() !== this.mirvWarnedOwner) return false;
-    const grace = Math.max(
-      MIRV_WARNING_GRACE_MS,
-      MIRV_WARNING_GRACE_FRAMES * this.lastFrameMs,
-    );
-    return performance.now() - this.mirvWarnedAt <= grace;
+    return performance.now() - this.mirvWarnedAt <= this.mirvWarnedGraceMs;
   }
 
   private cursorLoop(): void {

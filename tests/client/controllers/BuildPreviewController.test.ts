@@ -304,6 +304,15 @@ describe("BuildPreviewController MIRV betrayal confirmation", () => {
     expect(click(1)).toBe(false);
   });
 
+  test("a slow frame after the warning doesn't stretch its window", () => {
+    const { showWarning, click, advance, setFrameMs } = makeController();
+    setFrameMs(16);
+    showWarning(1);
+    advance(500);
+    setFrameMs(250);
+    expect(click(1)).toBe(false);
+  });
+
   test("a different ally than the one warned is not confirmed", () => {
     const { showWarning, click } = makeController();
     showWarning(1);
