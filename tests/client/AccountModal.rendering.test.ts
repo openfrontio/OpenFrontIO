@@ -1,6 +1,9 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { announceStaffTagSaved } from "../../src/client/StaffTagEvents";
+import {
+  announceStaffTagSaved,
+  staffTagConfirmations,
+} from "../../src/client/StaffTagEvents";
 
 // ─── Mocks (mirrors tests/client/clan/ClanModalTestUtils.ts factories) ──────
 
@@ -58,6 +61,7 @@ vi.stubGlobal("localStorage", {
 });
 
 import { AccountModal } from "../../src/client/AccountModal";
+import { getUserMe } from "../../src/client/Api";
 import {
   discordLogin,
   googleLogin,
@@ -669,20 +673,82 @@ describe("AccountModal — rendering", () => {
     expect(held().player.username).toBe("Quill");
   });
 
-  it("applies a save confirmed while its profile read was out", async () => {
-    const me = makeUserMe({ email: "a@b.c" });
-    (me.player as any).staffRole = "mod";
-    (me.player as any).showStaffTag = true;
-    // Saved (off) before this older read lands.
-    announceStaffTagSaved({
-      publicId: me.player.publicId,
-      showStaffTag: false,
+  describe("its own profile reads and a 'Show staff tag' save", () => {
+    type Refresh = { refreshUserMe(): Promise<UserMeResponse | false> };
+    const staffMe = (show: boolean) => {
+      const me = makeUserMe({ email: "a@b.c" });
+      (me.player as any).staffRole = "mod";
+      (me.player as any).showStaffTag = show;
+      return me;
+    };
+    const held = () =>
+      (modal as unknown as { userMeResponse: UserMeResponse }).userMeResponse;
+    // A read held open until `land` is called with what the server says.
+    function heldRead() {
+      let land!: (me: UserMeResponse) => void;
+      vi.mocked(getUserMe).mockImplementationOnce(
+        () => new Promise((resolve) => (land = resolve)),
+      );
+      return (me: UserMeResponse) => land(me);
+    }
+    function broadcasts() {
+      const seen: (UserMeResponse | false)[] = [];
+      const listener = (e: Event) =>
+        seen.push((e as CustomEvent<UserMeResponse | false>).detail);
+      document.addEventListener("userMeResponse", listener);
+      return {
+        seen,
+        stop: () => document.removeEventListener("userMeResponse", listener),
+      };
+    }
+
+    it("applies a save confirmed while the read was out", async () => {
+      const land = heldRead();
+      const read = (modal as unknown as Refresh).refreshUserMe();
+      announceStaffTagSaved({ publicId: "test-player", showStaffTag: false });
+      const { seen, stop } = broadcasts();
+      land(staffMe(true));
+      const fresh = await read;
+      stop();
+      expect((fresh as any).player.showStaffTag).toBe(false);
+      expect((seen[0] as any).player.showStaffTag).toBe(false);
     });
-    (modal as unknown as { adoptUserMe(u: UserMeResponse): void }).adoptUserMe(
-      me,
-    );
-    const held = (modal as unknown as { userMeResponse: UserMeResponse })
-      .userMeResponse;
-    expect((held.player as any).showStaffTag).toBe(false);
+
+    it("still applies it when the save's own re-read was broadcast first", async () => {
+      const land = heldRead();
+      const read = (modal as unknown as Refresh).refreshUserMe();
+      announceStaffTagSaved({ publicId: "test-player", showStaffTag: false });
+      // The save's follow-up read lands first and is broadcast.
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: staffMe(false) }),
+      );
+      land(staffMe(true));
+      const fresh = await read;
+      expect((fresh as any).player.showStaffTag).toBe(false);
+    });
+
+    it("keeps what the server says for a read that starts after the save", async () => {
+      announceStaffTagSaved({ publicId: "test-player", showStaffTag: false });
+      // Turned back on elsewhere (another device), so this tab never heard.
+      const land = heldRead();
+      const read = (modal as unknown as Refresh).refreshUserMe();
+      const { seen, stop } = broadcasts();
+      land(staffMe(true));
+      const fresh = await read;
+      stop();
+      expect((fresh as any).player.showStaffTag).toBe(true);
+      expect((seen[0] as any).player.showStaffTag).toBe(true);
+    });
+
+    it("adopts a read that started after the save as the server has it", () => {
+      announceStaffTagSaved({ publicId: "test-player", showStaffTag: false });
+      const before = staffTagConfirmations();
+      (
+        modal as unknown as {
+          adoptUserMe(u: UserMeResponse, b: boolean, before: number): void;
+        }
+      ).adoptUserMe(staffMe(true), false, before);
+      expect((held().player as any).showStaffTag).toBe(true);
+    });
   });
 });

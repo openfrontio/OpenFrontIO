@@ -95,7 +95,8 @@ import {
 import {
   STAFF_TAG_SAVED_EVENT,
   type StaffTagSaved,
-  withLatestStaffTag,
+  staffTagConfirmations,
+  withSaveSince,
 } from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
@@ -1017,10 +1018,11 @@ export class AccountModal extends BaseModal {
   // than broadcasting a signed-out state.
   private async refreshUserMe(): Promise<UserMeResponse | false> {
     invalidateUserMe();
+    const before = staffTagConfirmations();
     const read = await getUserMe();
     if (read === false) return false;
     // A "Show staff tag" save confirmed while this read was out is newer.
-    const fresh = withLatestStaffTag(read) as UserMeResponse;
+    const fresh = withSaveSince(read, before) as UserMeResponse;
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
         detail: fresh,
@@ -1588,6 +1590,7 @@ export class AccountModal extends BaseModal {
     const generation = userMeGeneration();
     // The session's subject when this read starts: the account it's for.
     const sub = currentSessionSub();
+    const savesBefore = staffTagConfirmations();
     const fresh = await fetchUserMeUncached();
     if (fresh === false) return;
     const { publicId, progress } = fresh.player;
@@ -1609,7 +1612,7 @@ export class AccountModal extends BaseModal {
     // failure: this one replaces it here and in the header, as a normal load
     // would. getUserMe's shared copy is left alone. A newer broadcast owns
     // the rest of the page: then it's adopted here only.
-    this.adoptUserMe(fresh, generation === userMeGeneration());
+    this.adoptUserMe(fresh, generation === userMeGeneration(), savesBefore);
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
     // A portal player is only signed in here once their profile is in: until
@@ -1641,9 +1644,10 @@ export class AccountModal extends BaseModal {
 
     const portalReady = this.refreshPortalUser();
 
+    const savesBefore = staffTagConfirmations();
     void getUserMe()
       .then((userMe) => {
-        if (userMe) this.adoptUserMe(userMe);
+        if (userMe) this.adoptUserMe(userMe, false, savesBefore);
         this.finishLoadingUser(opening);
         // Whatever the page's read said: the link decides on its own read.
         if (wantsPrestige)
@@ -1661,9 +1665,14 @@ export class AccountModal extends BaseModal {
   // tells the rest of the page too (the header's account menu), as
   // refreshUserMe does; it goes first, since this modal's own listener resets
   // player data when the account changes.
-  private adoptUserMe(read: UserMeResponse, broadcast = false): void {
-    // A "Show staff tag" save confirmed while this read was out is newer.
-    const userMe = withLatestStaffTag(read) as UserMeResponse;
+  // `savesBefore` is staffTagConfirmations() when the read started: a "Show
+  // staff tag" save confirmed while it was out is newer than it.
+  private adoptUserMe(
+    read: UserMeResponse,
+    broadcast: boolean,
+    savesBefore: number,
+  ): void {
+    const userMe = withSaveSince(read, savesBefore) as UserMeResponse;
     if (broadcast) {
       document.dispatchEvent(
         new CustomEvent("userMeResponse", {
