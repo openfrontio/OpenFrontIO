@@ -1375,9 +1375,12 @@ export class WinModal extends LitElement implements Controller {
     if (account.kind !== "signed_in") return;
     const prompt =
       promptPlace() === "end_screen" ? feedbackPrompt(account.me) : null;
+    // The prestige question goes by this game's XP, so only for the account
+    // that earned it: another may have signed in during the reveal.
     const publicId =
       prompt?.account ??
-      (this.xpView.kind === "result"
+      (this.xpView.kind === "result" &&
+      account.me.player.publicId === this.xpPublicId
         ? prestigeReasonPrompt(account.me, this.xpView.data)
         : null);
     if (publicId === null) return;

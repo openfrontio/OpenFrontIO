@@ -325,7 +325,12 @@ describe("WinModal XP section", () => {
     const card = () => modal.querySelector("prestige-reason-card");
     const at100 = { prestige: 0, level: 100, xpInLevel: 0, xpForNext: 0 };
     let accounts = 0;
-    async function finishGame(player: object, before: object = at100) {
+    async function finishGame(
+      player: object,
+      before: object = at100,
+      // Whoever is signed in once the XP has been shown.
+      switchTo: string | null = null,
+    ) {
       const publicId = `asked${++accounts}`;
       currentPublicId.mockReturnValue(publicId);
       const me = {
@@ -348,6 +353,13 @@ describe("WinModal XP section", () => {
       await mount(makeGame({ ended: true }));
       await settle(3_000);
       expect(card()).toBeNull();
+      if (switchTo !== null) {
+        currentPublicId.mockReturnValue(switchTo);
+        getUserMe.mockResolvedValue({
+          ...me,
+          player: { ...me.player, publicId: switchTo },
+        });
+      }
       await finishReveal();
       await settle();
     }
@@ -368,6 +380,11 @@ describe("WinModal XP section", () => {
         feedbackPoll: { round, answered: false, dismissed: false },
       });
       expect(modal.querySelector("feedback-poll-card")).not.toBeNull();
+      expect(card()).toBeNull();
+    });
+
+    it("isn't asked of another account over this one's XP", async () => {
+      await finishGame({}, at100, "switched");
       expect(card()).toBeNull();
     });
 

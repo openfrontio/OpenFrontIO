@@ -46,9 +46,10 @@ export class PrestigeReasonCard extends LitElement {
   }
 
   private dismiss(): void {
+    // Even while an answer is sending: it may fail with the card gone.
+    markPrestigeReasonAsked(this.account);
     // Answered, or being answered: closing isn't "no answer".
     if (!this.thanked && this.sending === null) {
-      markPrestigeReasonAsked(this.account);
       void sendPrestigeReason("dismissed", this.account);
     }
     this.close();

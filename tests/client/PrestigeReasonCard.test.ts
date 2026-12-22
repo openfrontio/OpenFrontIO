@@ -127,6 +127,21 @@ describe("prestige-reason-card", () => {
     expect(askedAgain()).toBe(false);
   });
 
+  it("closed while an answer is sending: not asked again, even if it fails", async () => {
+    let fail!: (reason: Error) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise((_done, reject) => (fail = reject)),
+    );
+    await tap('[data-prestige-reason-answer="reset"]');
+    await tap("[data-prestige-reason-close]");
+    expect(closed).toHaveBeenCalledTimes(1);
+    fail(new Error("offline"));
+    await new Promise((done) => setTimeout(done));
+    // The answer stands: no "dismissed" beside it.
+    expect(sent().map(([, body]) => body)).toEqual([{ answer: "reset" }]);
+    expect(askedAgain()).toBe(false);
+  });
+
   it("a failure can be tried again", async () => {
     fetchMock.mockResolvedValueOnce(new Response("", { status: 500 }));
     await tap('[data-prestige-reason-answer="later"]');
