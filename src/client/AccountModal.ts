@@ -92,6 +92,7 @@ import {
   provisionalProgress,
   scoredGames,
 } from "./ProvisionalProgress";
+import { STAFF_TAG_SAVED_EVENT, type StaffTagSaved } from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
@@ -192,6 +193,18 @@ export class AccountModal extends BaseModal {
     document.addEventListener(PROVISIONAL_PROGRESS_CHANGED, (event) => {
       if (scoredGames(event).length > 0) this.rereadProgression();
       this.requestUpdate();
+    });
+
+    // "Show staff tag" saved in Settings: the card shows the choice now,
+    // keeping the rest of this profile as it is.
+    document.addEventListener(STAFF_TAG_SAVED_EVENT, (event: Event) => {
+      const saved = (event as CustomEvent<StaffTagSaved>).detail;
+      const me = this.userMeResponse;
+      if (me?.player?.publicId !== saved.publicId) return;
+      this.userMeResponse = {
+        ...me,
+        player: { ...me.player, showStaffTag: saved.showStaffTag },
+      };
     });
 
     document.addEventListener("userMeResponse", (event: Event) => {
