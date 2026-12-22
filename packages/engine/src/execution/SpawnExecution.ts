@@ -7,6 +7,7 @@ import {
   SpawnArea,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameID } from "@openfront/engine-api/Schemas";
+import { isThronePlacementTile } from "@openfront/engine-lib/game/KingOfTheHill";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { zNum, zRandom } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { simpleHash } from "@openfront/engine-lib/Util";
@@ -86,9 +87,30 @@ export class SpawnExecution implements Execution {
     // choosing. init() still sees the phase for a last-tick pick but not for
     // anything sent afterwards, and runs identically on every client, so a
     // rejected intent is a deterministic no-op rather than a desync.
-    if (this.fromIntent && !this.queuedDuringSpawnPhase) {
+    const config = this.mg.config();
+    if (
+      this.fromIntent &&
+      (!this.queuedDuringSpawnPhase ||
+        (config.isKingOfTheHill() && config.isRandomSpawn()))
+    ) {
       return;
     }
+
+    const { gameMap, gameMapSize } = config.gameConfig();
+    const outsideSite =
+      player.type() !== PlayerType.Bot && config.isKingOfTheHill()
+        ? (tile: TileRef) =>
+            !isThronePlacementTile(this.mg, gameMap, tile, gameMapSize)
+        : undefined;
+    if (
+      this.fromIntent &&
+      outsideSite &&
+      (this.tile === undefined ||
+        !this.mg.isLand(this.tile) ||
+        this.mg.isImpassable(this.tile) ||
+        !outsideSite(this.tile))
+    )
+      return;
 
     // Security: If random spawn is enabled, prevent players from re-rolling their spawn location
     if (this.mg.config().isRandomSpawn() && player.hasSpawned()) {
@@ -99,6 +121,7 @@ export class SpawnExecution implements Execution {
     prevTiles.forEach((t) => player.relinquish(t));
     const spawn = this.getSpawn(
       this.mg.config().isRandomSpawn() ? undefined : this.tile,
+      outsideSite,
     );
 
     if (!spawn) {
@@ -107,9 +130,7 @@ export class SpawnExecution implements Execution {
       return;
     }
 
-    spawn.tiles.forEach((t) => {
-      player.conquer(t);
-    });
+    spawn.tiles.forEach((t) => player.conquer(t));
 
     if (!player.hasSpawned()) {
       this.mg.addExecution(new PlayerExecution(player));
@@ -139,10 +160,15 @@ export class SpawnExecution implements Execution {
     return true;
   }
 
-  private getSpawn(center?: TileRef): Spawn | undefined {
+  private getSpawn(
+    center?: TileRef,
+    outsideSite?: (tile: TileRef) => boolean,
+  ): Spawn | undefined {
     if (center !== undefined) {
-      if (this.fromIntent) center = this.outsideSafeZones(center);
-      const tiles = getSpawnTiles(this.mg, center, false);
+      if (outsideSite !== undefined && !outsideSite(center)) return;
+      if (this.fromIntent) center = this.outsideSafeZones(center, outsideSite);
+      let tiles = getSpawnTiles(this.mg, center, false);
+      if (outsideSite) tiles = tiles.filter(outsideSite);
 
       if (!tiles.length) {
         return;
@@ -162,7 +188,8 @@ export class SpawnExecution implements Execution {
       if (
         !this.mg.isLand(center) ||
         this.mg.hasOwner(center) ||
-        this.mg.isBorder(center)
+        this.mg.isBorder(center) ||
+        (outsideSite !== undefined && !outsideSite(center))
       ) {
         continue;
       }
@@ -195,7 +222,7 @@ export class SpawnExecution implements Execution {
         continue;
       }
 
-      return { center, tiles };
+      return { center, tiles: outsideSite ? tiles.filter(outsideSite) : tiles };
     }
 
     return;
@@ -208,7 +235,10 @@ export class SpawnExecution implements Execution {
   //
   // The pick stands as clicked where zones would do more harm than good: in a
   // crowded game, or when the landmass has no room left nearby (small islands).
-  private outsideSafeZones(pick: TileRef): TileRef {
+  private outsideSafeZones(
+    pick: TileRef,
+    outsideSite?: (tile: TileRef) => boolean,
+  ): TileRef {
     const mg = this.mg;
     if (mg.config().gameConfig().gameMode !== GameMode.FFA) return pick;
 
@@ -256,7 +286,8 @@ export class SpawnExecution implements Execution {
     for (const tile of landmass) {
       const dist = mg.manhattanDist(pick, tile);
       if (dist > bestDist || (dist === bestDist && tile > best)) continue;
-      if (mg.hasOwner(tile) || !isClear(tile)) continue;
+      if (mg.hasOwner(tile) || !isClear(tile) || outsideSite?.(tile) === false)
+        continue;
       best = tile;
       bestDist = dist;
     }

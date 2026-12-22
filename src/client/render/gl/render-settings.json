@@ -132,6 +132,10 @@
         "scale": 1,
         "iconFill": 0.85
       },
+      "Throne": {
+        "scale": 1.2434186656,
+        "iconFill": 0.7828932339
+      },
       "Port": {
         "scale": 1.08,
         "iconFill": 0.85
@@ -346,6 +350,10 @@
     "screenScale": 18,
     "screenYOffset": 25
   },
+  "throneZone": {
+    "color": [0.9, 1, 0],
+    "opacity": 0.94
+  },
   "spawnOverlay": {
     "highlightRadius": 9,
     "highlightAlpha": 1.0,
@@ -372,6 +380,10 @@
     "bucketCount": 9
   },
   "lightConfigs": {
+    "Throne": {
+      "radius": 18,
+      "intensity": 1.2
+    },
     "City": {
       "radius": 18,
       "intensity": 1.2

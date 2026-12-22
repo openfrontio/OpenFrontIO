@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Structures } from "./game/GameTypes";
+import { StandardStructures } from "./game/GameTypes";
 import { ID, SCENARIO_TEAMS } from "./Schemas";
 
 export { SCENARIO_TEAMS, type ScenarioTeam } from "./Schemas";
@@ -61,7 +61,7 @@ export const SetOwnerCommandSchema = z.object({
 
 export const PlaceStructureCommandSchema = z.object({
   type: z.literal("place_structure"),
-  unit: z.enum(Structures.types),
+  unit: z.enum(StandardStructures.types),
   tile: Tile,
   nation: ID,
   level: z.int().min(1).max(100),

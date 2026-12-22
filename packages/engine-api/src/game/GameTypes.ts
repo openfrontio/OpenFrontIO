@@ -220,6 +220,7 @@ export enum UnitType {
   MIRVWarhead = "MIRV Warhead",
   Train = "Train",
   Factory = "Factory",
+  Throne = "Throne",
 }
 
 export enum TrainType {
@@ -242,7 +243,7 @@ export const BuildableAttacks = unitTypeGroup([
   UnitType.Warship,
 ] as const);
 
-export const Structures = unitTypeGroup([
+export const StandardStructures = unitTypeGroup([
   UnitType.City,
   UnitType.DefensePost,
   UnitType.SAMLauncher,
@@ -251,8 +252,13 @@ export const Structures = unitTypeGroup([
   UnitType.Factory,
 ] as const);
 
+export const Structures = unitTypeGroup([
+  ...StandardStructures.types,
+  UnitType.Throne,
+] as const);
+
 export const BuildMenus = unitTypeGroup([
-  ...Structures.types,
+  ...StandardStructures.types,
   ...BuildableAttacks.types,
 ] as const);
 
@@ -261,7 +267,9 @@ export const PlayerBuildable = unitTypeGroup([
   UnitType.TransportShip,
 ] as const);
 
-export type PlayerBuildableUnitType = (typeof PlayerBuildable.types)[number];
+export type PlayerBuildableUnitType =
+  | (typeof PlayerBuildable.types)[number]
+  | UnitType.Throne;
 
 export enum Relation {
   Hostile = 0,

@@ -4,7 +4,7 @@ import {
   CustomGameMap,
   GameType,
   PlayerType,
-  Structures,
+  StandardStructures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import {
@@ -15,6 +15,7 @@ import {
 } from "@openfront/engine-api/game/GameUpdates";
 import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
+import { isThronePlacementTile } from "@openfront/engine-lib/game/KingOfTheHill";
 import { TerrainMapData } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { findClosestBy } from "@openfront/engine-lib/Util";
 import { CloseReason } from "@openfront/shared/CloseCodes";
@@ -33,7 +34,12 @@ import {
 } from "@openfront/shared/WireSchemas";
 import { html, render as litRender } from "lit";
 import { ClientEnv } from "../client/ClientEnv";
-import { exitGame, reloadForUpdate, translateText } from "../client/Utils";
+import {
+  exitGame,
+  reloadForUpdate,
+  showToast,
+  translateText,
+} from "../client/Utils";
 import { rememberAdmitted } from "./AdmittedLobbies";
 import { clearSavedLooks } from "./components/card/SavedLooks";
 import { MapLayerController } from "./controllers/MapLayerController";
@@ -1740,16 +1746,29 @@ export class ClientGameRunner {
     }
     console.log(`clicked cell ${cell}`);
     const tile = this.gameView.ref(cell.x, cell.y);
-    if (
-      this.gameView.isLand(tile) &&
-      !this.gameView.hasOwner(tile) &&
-      this.gameView.inSpawnPhase() &&
-      !this.gameView.config().isRandomSpawn()
-    ) {
-      this.eventBus.emit(new SendSpawnIntentEvent(tile));
-      return;
-    }
     if (this.gameView.inSpawnPhase()) {
+      const config = this.gameView.config();
+      if (config.isRandomSpawn() || !this.gameView.isLand(tile)) return;
+      if (
+        config.isKingOfTheHill() &&
+        isThronePlacementTile(
+          this.gameView,
+          config.gameConfig().gameMap,
+          tile,
+          config.gameConfig().gameMapSize,
+        )
+      ) {
+        showToast(
+          translateText("king_of_the_hill.spawn_blocked"),
+          "red",
+          3500,
+          "throne-spawn",
+        );
+        return;
+      }
+      if (!this.gameView.hasOwner(tile)) {
+        this.eventBus.emit(new SendSpawnIntentEvent(tile));
+      }
       return;
     }
     if (this.myPlayer === null) {
@@ -1807,7 +1826,7 @@ export class ClientGameRunner {
   }
 
   private findAndUpgradeNearestBuilding(clickedTile: TileRef) {
-    this.myPlayer!.actions(clickedTile, Structures.types)
+    this.myPlayer!.actions(clickedTile, StandardStructures.types)
       .then((actions) => {
         const upgradeUnits: {
           unitId: number;

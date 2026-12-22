@@ -94,6 +94,7 @@ export async function createGameRunner(
     gameMap.additionalNations,
     humans.length,
     random,
+    gameMap.gameMap,
   );
 
   const game: Game = createGame(

@@ -2090,6 +2090,29 @@
     "lobby_creator": "Kicked by lobby creator",
     "match_cancelled": "Match cancelled: a player failed to connect. You have not lost any ELO."
   },
+  "king_of_the_hill": {
+    "build_description": "Place a throne on the throne placement area to win.",
+    "choose_spawn_outside": "Choose a starting location outside the highlighted areas.",
+    "enemy_throne": "ENEMY PLACED A THRONE.",
+    "enemy_throne_win_timer": "{timer} until they win",
+    "humans_vs_nations_blocked": "Humans vs Nations can't be used with Throne Mode.",
+    "immunity_blocked": "You can't place a throne during PvP immunity.",
+    "instructions": "Place a throne on the highlighted area to win.",
+    "maps": "Throne Mode maps",
+    "name": "Throne Mode",
+    "own_land_required": "Claim land in the throne placement area.",
+    "own_throne": "YOU PLACED A THRONE.",
+    "place_throne": "Place Throne",
+    "seconds": "{seconds}s",
+    "spawn_blocked": "You can't spawn on the throne placement area.",
+    "spectator_throne": "A PLAYER PLACED A THRONE.",
+    "spectator_throne_countdown": "{timer} until completion",
+    "structure_blocked": "You can't place a {structure} on the throne placement area",
+    "team_instructions": "Win the game by successfully placing a throne on the highlighted area. Thrones takes 2 million gold to place and 30 seconds to build.",
+    "teammate_throne": "YOUR TEAM PLACED A THRONE.",
+    "throne_win_timer": "{timer} until you win",
+    "water_nukes_blocked": "Water Nukes can't be used with Throne Mode."
+  },
   "lang": {
     "en": "English",
     "lang_code": "en",
@@ -4102,6 +4125,7 @@
     "missile_silo": "Missile Silo",
     "port": "Port",
     "sam_launcher": "SAM Launcher",
+    "throne": "Throne",
     "warship": "Warship"
   },
   "update_available": {
