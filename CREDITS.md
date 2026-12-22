@@ -187,6 +187,7 @@ Lakes and Rivers: [Natural Earth](https://www.naturalearthdata.com/)
 Public Domain
 
 Parts of the map description: [Philippines - Wikipedia](https://en.wikipedia.org/wiki/Philippines) - © Wikipedia Contributors - Licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
 ## FFA Rating
 
 ### OFstats
