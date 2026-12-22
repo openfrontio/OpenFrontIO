@@ -19,6 +19,9 @@ let confirmations = 0;
 // re-read leaves on the old choice). A profile broadcast is newer and
 // replaces it.
 let lastSaved: StaffTagSaved | null = null;
+// The newest save, kept through broadcasts: a profile read that was already
+// out when it was confirmed is older than it, broadcast or not.
+let newestSaved: StaffTagSaved | null = null;
 if (typeof document !== "undefined") {
   document.addEventListener("userMeResponse", () => {
     lastSaved = null;
@@ -29,6 +32,7 @@ if (typeof document !== "undefined") {
 export function announceStaffTagSaved(saved: StaffTagSaved): void {
   confirmations++;
   lastSaved = saved;
+  newestSaved = saved;
   document.dispatchEvent(
     new CustomEvent<StaffTagSaved>(STAFF_TAG_SAVED_EVENT, { detail: saved }),
   );
@@ -41,6 +45,24 @@ export function announceStaffTagSaved(saved: StaffTagSaved): void {
  */
 export function staffTagConfirmations(): number {
   return confirmations;
+}
+
+/**
+ * `me`, a profile read that started when staffTagConfirmations() was
+ * `before`, with the newest save applied if one was confirmed since. A read
+ * that started after the last save is the server's word and is left as is
+ * (the choice may have changed on another device since).
+ */
+export function withSaveSince(
+  me: UserMeResponse | false,
+  before: number,
+): UserMeResponse | false {
+  if (confirmations === before) return me;
+  if (me === false || newestSaved?.publicId !== me.player.publicId) return me;
+  return {
+    ...me,
+    player: { ...me.player, showStaffTag: newestSaved.showStaffTag },
+  };
 }
 
 /**
