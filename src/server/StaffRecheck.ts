@@ -27,6 +27,7 @@ export function reattachThenRecheckStaff(opts: {
   // The account token, or null for a reconnect without one.
   token: string | null;
   lookup?: StaffLookup;
+  // Told of a failed lookup (an error answer or a throw), for a log line.
   onError?: (error: unknown) => void;
 }): { reattached: boolean; recheck: Promise<boolean> | null } {
   const reattached = opts.rejoin();
@@ -55,23 +56,30 @@ async function recheckStaff(
   lookup: StaffLookup,
   onError?: (error: unknown) => void,
 ): Promise<boolean> {
+  // A throwing logger must not turn into an unhandled rejection either.
+  const report = (error: unknown) => {
+    try {
+      onError?.(error);
+    } catch {
+      // Nothing left to tell.
+    }
+  };
   try {
     if (token !== null) {
       const result = await lookup(token);
-      if (
-        result.type === "success" &&
-        staffRoleForJoin(result.response.player) !== null
-      ) {
-        return false;
+      if (result.type === "success") {
+        if (staffRoleForJoin(result.response.player) !== null) return false;
+      } else {
+        report(result.message);
       }
     }
   } catch (error) {
-    onError?.(error);
+    report(error);
   }
   try {
     return game.hideStaffFor(record);
   } catch (error) {
-    onError?.(error);
+    report(error);
     return false;
   }
 }

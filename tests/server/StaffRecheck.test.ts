@@ -174,6 +174,49 @@ describe("reattachThenRecheckStaff", () => {
     expect(game.phase()).not.toBe(GamePhase.Finished);
   });
 
+  it("reports a failed lookup, and survives a logger that throws", async () => {
+    const { game, host } = privateLobby();
+    const ws = makeMockWs();
+    const onError = vi.fn(() => {
+      throw new Error("logger down");
+    });
+    const { recheck } = reattachThenRecheckStaff({
+      rejoin: () => game.rejoinClient(ws as any, HOST),
+      game,
+      persistentID: HOST,
+      needsStaffRecheck: true,
+      token: TOKEN,
+      lookup: async () => ({ type: "error", message: "502 Bad Gateway" }),
+      onError,
+    });
+
+    expect(await recheck).toBe(true);
+    expect(onError).toHaveBeenCalledWith("502 Bad Gateway");
+    expect(host.cosmetics?.staff).toBeUndefined();
+  });
+
+  it("changes nothing for a player kicked while the lookup was out", async () => {
+    const { game, host } = privateLobby();
+    const { lookup, answer } = heldLookup();
+    const { recheck } = reconnect(game, lookup);
+
+    game.kickClient(host.clientID);
+    answer(account(false));
+    expect(await recheck).toBe(false);
+    expect(host.cosmetics?.staff).toBe("lead_mod");
+  });
+
+  it("changes nothing once the game has ended", async () => {
+    const { game, host } = privateLobby();
+    const { lookup, answer } = heldLookup();
+    const { recheck } = reconnect(game, lookup);
+
+    await game.end();
+    answer(account(false));
+    expect(await recheck).toBe(false);
+    expect(host.cosmetics?.staff).toBe("lead_mod");
+  });
+
   it("hides staff without a lookup when the reconnect has no account token", async () => {
     const { game, host } = privateLobby();
     const lookup = vi.fn<StaffLookup>();
