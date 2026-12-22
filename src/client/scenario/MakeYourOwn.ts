@@ -25,7 +25,8 @@ export interface CtaEnv {
  * - web_access: on the web, with access: the editor only runs in the Steam
  *   app, so this just says so.
  * - deluxe_store: the player owns the game on Steam: Deluxe's store page.
- * - game_store: the player may not own it: the game's store page.
+ * - game_store: the player may not own it: Deluxe's store page all the
+ *   same (the editor comes with it), which offers the game too.
  */
 export type CtaVariant =
   | "hidden"

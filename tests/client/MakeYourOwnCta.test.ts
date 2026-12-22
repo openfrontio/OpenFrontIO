@@ -80,10 +80,12 @@ async function mountWithAccess(editorHere: boolean) {
 }
 
 describe("<make-your-own-cta>", () => {
-  it("links to the store after the credit, tagged with its placement", async () => {
+  it("links to Deluxe after the credit, tagged with its placement", async () => {
     const el = await mount();
     const link = el.querySelector<HTMLAnchorElement>("a[data-cta-trigger]")!;
-    expect(link.href).toContain("store.steampowered.com/app/3560670");
+    // The editor comes with Deluxe, whether or not the player owns the game.
+    expect(link.dataset.ctaVariant).toBe("game_store");
+    expect(link.href).toContain("store.steampowered.com/app/5037540");
     expect(link.href).toContain("utm_campaign=make_your_own_lobby_map");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.textContent).toContain("make_your_own.link");

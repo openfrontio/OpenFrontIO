@@ -189,13 +189,14 @@ export class MakeYourOwnCta extends LitElement {
         ${label}
       </button>`;
     }
-    // Who has the editor's access but is on the web plays it on Steam: the
-    // game's page, where Steam offers to play it.
+    // The editor comes with Deluxe: its page, which offers the game too, for
+    // whoever may buy. Who has the editor's access but is on the web plays it
+    // on Steam: the game's page, where Steam offers to play it.
     const campaign = `make_your_own_${this.placement}`;
     const href =
-      variant === "deluxe_store"
-        ? steamDeluxeUrl(campaign)
-        : steamStoreUrl(campaign);
+      variant === "web_access"
+        ? steamStoreUrl(campaign)
+        : steamDeluxeUrl(campaign);
     return html`<a
       href=${href}
       target="_blank"
