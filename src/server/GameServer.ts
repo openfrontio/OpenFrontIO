@@ -742,18 +742,38 @@ export class GameServer {
     return { username: client.username, clanTag: client.clanTag };
   }
 
+  // The client record a reconnect for this persistentID attaches to, or
+  // undefined if there is none (never joined, left before the start, kicked).
+  public clientRecord(persistentID: string): Client | undefined {
+    if (this.clients.isKicked(persistentID)) return undefined;
+    return this.clients.byPersistentId(persistentID);
+  }
+
   // Whether this player's client record shows them as staff: the tag, or a
   // staff-only card tracker. A pre-start reconnect of such a player looks the
   // account up again, so turning "Show staff tag" off and refreshing hides
-  // both (rejoinClient's hideStaff).
+  // both (hideStaffFor, or rejoinClient's hideStaff).
   public storedWearsStaff(persistentID: string): boolean {
-    const clientID = this.getClientIdForPersistentId(persistentID);
-    if (clientID === null) return false;
-    const client = this.clients.get(clientID);
-    if (client === undefined) return false;
-    return (
-      client.cosmetics?.staff !== undefined || hasStaffTrackers(client.card)
-    );
+    const client = this.clientRecord(persistentID);
+    return client !== undefined && wearsStaff(client);
+  }
+
+  // Whether the start message has been built (start()). Until then every
+  // player's tag and card can still change; prestart has not built it yet.
+  public startMessageBuilt(): boolean {
+    return this.stage === "started";
+  }
+
+  // Takes the staff tag and the staff-only trackers off this exact client
+  // record, after a background account lookup, and re-sends the lobby.
+  // Nothing happens if the record has since been replaced or has left, the
+  // game has ended, or the start message has been built.
+  public hideStaffFor(record: Client): boolean {
+    if (this.ended || this.startMessageBuilt()) return false;
+    if (this.clientRecord(record.persistentID) !== record) return false;
+    if (!removeStaff(record)) return false;
+    this.broadcastLobbyInfo();
+    return true;
   }
 
   public joinClient(client: Client): JoinResult {
@@ -977,8 +997,9 @@ export class GameServer {
   // Attempt to reconnect a client by persistentID. Returns true if successful.
   // WebSocket is always updated. Identity updates — already screened by the
   // caller (join_verify, or the local fallback censor) — are applied only
-  // before the game has started. So is hideStaff, which takes the staff tag
-  // and the staff-only card trackers away (never adds them).
+  // before the game has started. hideStaff takes the staff tag and the
+  // staff-only card trackers away (never adds them), and applies until the
+  // start message is built.
   public rejoinClient(
     ws: WebSocket,
     persistentID: string,
@@ -1025,11 +1046,8 @@ export class GameServer {
       client.username = identityUpdate.username;
       client.clanTag = identityUpdate.clanTag;
     }
-    if (hideStaff && !this.hasStarted()) {
-      if (client.cosmetics?.staff !== undefined) {
-        delete client.cosmetics.staff;
-      }
-      client.card = withoutStaffTrackers(client.card);
+    if (hideStaff && !this.startMessageBuilt()) {
+      removeStaff(client);
     }
     const now = Date.now();
     this.seatOrderGrace.assignOnRejoin(client, {
@@ -3062,4 +3080,19 @@ export class GameServer {
       }),
     };
   }
+}
+
+// The staff tag, or a staff-only card tracker.
+function wearsStaff(client: Client): boolean {
+  return client.cosmetics?.staff !== undefined || hasStaffTrackers(client.card);
+}
+
+// Takes both off a client record; true if it had either.
+function removeStaff(client: Client): boolean {
+  const had = wearsStaff(client);
+  if (client.cosmetics?.staff !== undefined) {
+    delete client.cosmetics.staff;
+  }
+  client.card = withoutStaffTrackers(client.card);
+  return had;
 }

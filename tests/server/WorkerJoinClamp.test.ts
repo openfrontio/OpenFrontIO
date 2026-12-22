@@ -327,19 +327,25 @@ describe("createAdmissionGuard", () => {
 describe("needsPreStartStaffRecheck", () => {
   it("looks a staff player's pre-start reconnect up again", () => {
     expect(
-      needsPreStartStaffRecheck({ gameStarted: false, storedWearsStaff: true }),
+      needsPreStartStaffRecheck({
+        startMessageBuilt: false,
+        storedWearsStaff: true,
+      }),
     ).toBe(true);
   });
 
-  it("skips the lookup for everyone else, and once the game has started", () => {
+  it("skips the lookup for everyone else, and once the start message is built", () => {
     expect(
       needsPreStartStaffRecheck({
-        gameStarted: false,
+        startMessageBuilt: false,
         storedWearsStaff: false,
       }),
     ).toBe(false);
     expect(
-      needsPreStartStaffRecheck({ gameStarted: true, storedWearsStaff: true }),
+      needsPreStartStaffRecheck({
+        startMessageBuilt: true,
+        storedWearsStaff: true,
+      }),
     ).toBe(false);
   });
 });
