@@ -71,6 +71,13 @@ function requiresMissileSilo(unitType: UnitType | null | undefined): boolean {
 const T_BLOCKED_DST = 0.9999;
 const TOUCH_CONFIRM_DISTANCE_PX = 32;
 const CLICK_JITTER_TOLERANCE_PX = 8;
+// A MIRV betrays only the owner of the tile it lands on, so a click on that
+// owner's land counts as seen if a betrayal warning for them was on screen
+// within this long (or 3 frames, when rendering is slow). It covers the cursor
+// drifting off the tile, or a slow frame leaving the preview a step behind.
+const MIRV_WARNING_GRACE_MS = 250;
+const MIRV_WARNING_GRACE_FRAMES = 3;
+const MAX_TRACKED_FRAME_MS = 250;
 
 /**
  * Whether a SAM belongs in the nuke trajectory preview's threat set.
@@ -335,6 +342,12 @@ export class BuildPreviewController implements Controller {
   private renderedWarningTileRef: TileRef | undefined = undefined;
   private renderedWarningScreenPos: { x: number; y: number } | null = null;
   private renderedWarningUnitType: PlayerBuildableUnitType | null = null;
+  // Owner and time of the last frame that showed a MIRV betrayal warning.
+  private mirvWarnedOwner: number | null = null;
+  private mirvWarnedAt = 0;
+  private mirvWarnedGraceMs = 0;
+  private lastCursorLoopAt: number | null = null;
+  private lastFrameMs = 0;
 
   constructor(
     private game: GameView,
@@ -414,6 +427,8 @@ export class BuildPreviewController implements Controller {
     this.renderedGhostBuffer = null;
     this.resetRangeWarningCache();
     this.resetRenderedWarningState();
+    this.mirvWarnedOwner = null;
+    this.lastCursorLoopAt = null;
   }
 
   private isNukeWithRangeWarning(
@@ -511,6 +526,51 @@ export class BuildPreviewController implements Controller {
     this.renderedWarningTileRef = tileRef;
     this.renderedWarningScreenPos = screenPos;
     this.renderedWarningUnitType = ghost.ghostType;
+    if (ghost.ghostType !== UnitType.MIRV || tileRef === undefined) return;
+    if (ghost.rangeWarning === "traitor") {
+      const owner = this.game.owner?.(tileRef);
+      if (owner !== undefined && owner.isPlayer()) {
+        this.mirvWarnedOwner = owner.smallID();
+        this.mirvWarnedAt = performance.now();
+        // The frame that showed the warning sets its window; a stall after it
+        // doesn't stretch it.
+        this.mirvWarnedGraceMs = Math.max(
+          MIRV_WARNING_GRACE_MS,
+          MIRV_WARNING_GRACE_FRAMES * this.lastFrameMs,
+        );
+      }
+    } else {
+      this.forgetMirvWarningOffOwner(tileRef);
+    }
+  }
+
+  // Aiming at someone else's land means the player moved off the ally on
+  // purpose: if the ally's border then reaches the cursor, that's new. Unowned
+  // land and water keep it, so drifting off the coast doesn't. Runs on every
+  // pointer move too, so crossing their land between two frames counts.
+  private forgetMirvWarningOffOwner(tile: TileRef | undefined): void {
+    if (this.mirvWarnedOwner === null || tile === undefined) return;
+    const owner = this.game.owner?.(tile);
+    if (
+      owner !== undefined &&
+      owner.isPlayer() &&
+      owner.smallID() !== this.mirvWarnedOwner
+    ) {
+      this.mirvWarnedOwner = null;
+    }
+  }
+
+  // True when the player had a betrayal warning for the owner of this tile on
+  // screen just now. Unlike nukes, a MIRV's target is only its tile's owner,
+  // so it doesn't matter which tile of theirs the warning was drawn on.
+  private sawMirvWarningFor(tile: TileRef): boolean {
+    if (this.mirvWarnedOwner === null || !this.isLoyalAllyTile(tile)) {
+      return false;
+    }
+    const owner = this.game.owner?.(tile);
+    if (owner === undefined || !owner.isPlayer()) return false;
+    if (owner.smallID() !== this.mirvWarnedOwner) return false;
+    return performance.now() - this.mirvWarnedAt <= this.mirvWarnedGraceMs;
   }
 
   private cursorLoop(): void {
@@ -533,6 +593,13 @@ export class BuildPreviewController implements Controller {
       this.resetRenderedWarningState();
       return;
     }
+
+    const frameAt = performance.now();
+    this.lastFrameMs =
+      this.lastCursorLoopAt === null
+        ? 0
+        : Math.min(MAX_TRACKED_FRAME_MS, frameAt - this.lastCursorLoopAt);
+    this.lastCursorLoopAt = frameAt;
 
     const cursorTileRef = this.resolveCursorTileRef(w);
     this.syncRangeWarning(cursorTileRef);
@@ -1410,6 +1477,9 @@ export class BuildPreviewController implements Controller {
     clickX: number,
     clickY: number,
   ): boolean | undefined {
+    if (unitType === UnitType.MIRV) {
+      return this.sawMirvWarningFor(targetTile);
+    }
     if (this.isNukeWithRangeWarning(unitType)) {
       if (
         this.lastGhostData === null ||
@@ -1562,6 +1632,7 @@ export class BuildPreviewController implements Controller {
     if (!this.ghostUnit) return;
 
     const currentTile = this.getHoveredTile();
+    this.forgetMirvWarningOffOwner(currentTile);
     if (currentTile !== this.lastQueriedTileRef) {
       if (!this.isQueryInFlight) {
         this.lastQueriedTileRef = currentTile;
@@ -1617,6 +1688,7 @@ export class BuildPreviewController implements Controller {
       return;
     }
     const next = this.game.ref(tile.x, tile.y);
+    this.forgetMirvWarningOffOwner(next);
     this.touchPreviewPoint = point;
     if (next !== this.touchPreviewTile) {
       this.ghostResolved = false;
