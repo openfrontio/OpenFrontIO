@@ -267,6 +267,26 @@ describe("BuildPreviewController MIRV betrayal confirmation", () => {
     expect(click(21)).toBe(false);
   });
 
+  test.each([
+    [21, false],
+    [35, true],
+  ])(
+    "crossing tile %i between two frames keeps the confirmation: %s",
+    (crossed, kept) => {
+      const { controller, showWarning, click, pointAt } = makeController();
+      controller.ghostUnit = {
+        buildableUnit: { type: UnitType.MIRV, canBuild: 5, canUpgrade: false },
+      };
+      controller.renderGhost = () => {};
+      showWarning(1);
+      pointAt(crossed);
+      controller.moveGhost(new MouseMoveEvent(0, 0));
+      pointAt(8);
+      controller.moveGhost(new MouseMoveEvent(0, 0));
+      expect(click(8)).toBe(kept);
+    },
+  );
+
   test("the confirmation expires", () => {
     const { showWarning, click, advance } = makeController();
     showWarning(1);

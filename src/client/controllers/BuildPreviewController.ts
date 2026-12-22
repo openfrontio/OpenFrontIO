@@ -525,18 +525,31 @@ export class BuildPreviewController implements Controller {
     this.renderedWarningTileRef = tileRef;
     this.renderedWarningScreenPos = screenPos;
     this.renderedWarningUnitType = ghost.ghostType;
-    if (ghost.ghostType === UnitType.MIRV && tileRef !== undefined) {
+    if (ghost.ghostType !== UnitType.MIRV || tileRef === undefined) return;
+    if (ghost.rangeWarning === "traitor") {
       const owner = this.game.owner?.(tileRef);
-      if (owner === undefined || !owner.isPlayer()) return;
-      if (ghost.rangeWarning === "traitor") {
+      if (owner !== undefined && owner.isPlayer()) {
         this.mirvWarnedOwner = owner.smallID();
         this.mirvWarnedAt = performance.now();
-      } else if (owner.smallID() !== this.mirvWarnedOwner) {
-        // Aiming at someone else's land means the player moved off the ally on
-        // purpose: if the ally's border then reaches the cursor, that's new.
-        // Unowned land and water keep it, so drifting off the coast doesn't.
-        this.mirvWarnedOwner = null;
       }
+    } else {
+      this.forgetMirvWarningOffOwner(tileRef);
+    }
+  }
+
+  // Aiming at someone else's land means the player moved off the ally on
+  // purpose: if the ally's border then reaches the cursor, that's new. Unowned
+  // land and water keep it, so drifting off the coast doesn't. Runs on every
+  // pointer move too, so crossing their land between two frames counts.
+  private forgetMirvWarningOffOwner(tile: TileRef | undefined): void {
+    if (this.mirvWarnedOwner === null || tile === undefined) return;
+    const owner = this.game.owner?.(tile);
+    if (
+      owner !== undefined &&
+      owner.isPlayer() &&
+      owner.smallID() !== this.mirvWarnedOwner
+    ) {
+      this.mirvWarnedOwner = null;
     }
   }
 
@@ -1616,6 +1629,7 @@ export class BuildPreviewController implements Controller {
     if (!this.ghostUnit) return;
 
     const currentTile = this.getHoveredTile();
+    this.forgetMirvWarningOffOwner(currentTile);
     if (currentTile !== this.lastQueriedTileRef) {
       if (!this.isQueryInFlight) {
         this.lastQueriedTileRef = currentTile;
@@ -1671,6 +1685,7 @@ export class BuildPreviewController implements Controller {
       return;
     }
     const next = this.game.ref(tile.x, tile.y);
+    this.forgetMirvWarningOffOwner(next);
     this.touchPreviewPoint = point;
     if (next !== this.touchPreviewTile) {
       this.ghostResolved = false;
