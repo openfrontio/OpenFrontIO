@@ -14,6 +14,7 @@ import {
   starterOfferDue,
   starterOfferEligible,
 } from "./StarterPackOffer";
+import { storePlatform } from "./StoreTracking";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 import type { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
@@ -180,12 +181,19 @@ export function starterOfferDeps(): OfferDeps {
     // Loaded once per account and shared, so this usually has the answer. The
     // token is refreshed first: loadExperiments takes an expired one for a
     // sign-out, and would drop every group the player is in. With no token, or
-    // one that can't be refreshed, the groups are left as they are.
+    // one that can't be refreshed, the groups are left as they are and the
+    // player is in no arm. Never refreshed on Steam, which has no tests: a
+    // failed Steam sign-in there would sign the player out.
     arm: async () => {
-      if (currentSessionSub() !== null && (await userAuth()) !== false) {
-        await loadExperiments();
-      }
-      return uiAssignment(STARTER_OFFER_TEST)?.variant ?? null;
+      const session =
+        storePlatform() !== "steam" &&
+        currentSessionSub() !== null &&
+        (await userAuth()) !== false;
+      if (session) await loadExperiments();
+      const assignment = uiAssignment(STARTER_OFFER_TEST);
+      // Without a session only a QA override, which is never counted, applies.
+      if (assignment === null || (!session && assignment.counted)) return null;
+      return assignment.variant;
     },
     expose: () => void recordExposure(STARTER_OFFER_TEST, "ui"),
     prepare: () => prepareOffer(),

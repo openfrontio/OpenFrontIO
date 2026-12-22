@@ -7,6 +7,8 @@ const session = vi.hoisted(() => ({
   sub: "account-a" as string | null,
   expired: false,
   refreshes: true,
+  steam: false,
+  userAuthCalls: 0,
 }));
 
 vi.mock("../../src/client/ApiBase", () => ({
@@ -22,6 +24,7 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
   peekAuthHeader: () =>
     session.sub === null || session.expired ? "" : "Bearer token",
   userAuth: async () => {
+    session.userAuthCalls++;
     if (session.expired) {
       // A refresh that fails drops the token.
       if (!session.refreshes) session.sub = null;
@@ -31,6 +34,11 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
       ? false
       : { jwt: "token", claims: { sub: session.sub } };
   },
+}));
+
+vi.mock("../../src/client/DesktopShell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/DesktopShell")>()),
+  isSteamShell: () => session.steam,
 }));
 
 const Experiments = await import("../../src/client/Experiments");
@@ -67,9 +75,11 @@ beforeEach(async () => {
   session.sub = "account-a";
   session.expired = false;
   session.refreshes = true;
+  session.steam = false;
   await Experiments.loadExperiments();
   document.removeEventListener(Experiments.EXPERIMENTS_CHANGED, changed);
   changed = vi.fn();
+  session.userAuthCalls = 0;
   document.addEventListener(Experiments.EXPERIMENTS_CHANGED, changed);
 });
 
@@ -91,13 +101,23 @@ describe("the offer's arm", () => {
     expectGroupsKept();
   });
 
-  test("a refresh that fails keeps every group too", async () => {
+  test("a refresh that fails keeps every group, and gives no arm", async () => {
     session.expired = true;
     session.refreshes = false;
-    await starterOfferDeps().arm();
+    expect(await starterOfferDeps().arm()).toBeNull();
     expectGroupsKept();
     // Asked again, now with no token at all.
-    await starterOfferDeps().arm();
+    expect(await starterOfferDeps().arm()).toBeNull();
+    expectGroupsKept();
+  });
+
+  test("on Steam there is no arm, and the token is never refreshed", async () => {
+    session.steam = true;
+    session.expired = true;
+    session.refreshes = false;
+    expect(await starterOfferDeps().arm()).toBeNull();
+    expect(session.userAuthCalls).toBe(0);
+    expect(session.sub).toBe("account-a");
     expectGroupsKept();
   });
 });
