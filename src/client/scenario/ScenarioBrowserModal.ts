@@ -1,6 +1,7 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { analytics } from "../Analytics";
 import {
   invalidateUserMe,
   refreshSteamEntitlements,
@@ -379,7 +380,18 @@ export class ScenarioBrowserModal extends BaseModal {
 
   private toggleEditorDrawer = () => {
     this.editorDrawer = !this.editorDrawer;
+    if (this.editorDrawer) this.trackEditorButton();
   };
+
+  // A player who went for the editor and can't open it here: counted when
+  // the drawer opens, not when it closes.
+  private trackEditorButton() {
+    analytics().track({
+      event: "editor_cta_click",
+      placement: "scenario_header_button",
+      variant: this.editorPitch() === "steam" ? "web_access" : this.audience(),
+    });
+  }
 
   private closeEditorDrawer = () => {
     this.editorDrawer = false;

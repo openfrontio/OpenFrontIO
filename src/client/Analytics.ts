@@ -59,14 +59,17 @@ export type AnalyticsEvent =
       placement: StorePlacement;
     }
   | {
-      // The "Want to make your own?" button (scenario/MakeYourOwnCta), and
-      // the Deluxe offer (components/deluxe/DeluxeOffer): the scenario
-      // detail, the scenario browser's header and the end screen's promo.
+      // The "Want to make your own?" button (scenario/MakeYourOwnCta), the
+      // Deluxe offer (components/deluxe/DeluxeOffer): the scenario detail,
+      // the scenario browser's header and the end screen's promo, and the
+      // scenario browser's "Scenario editor" button for a player who can't
+      // open the editor there (scenario_header_button, clicks only).
       event: "editor_cta_impression" | "editor_cta_click";
       placement:
         | "lobby_map"
         | "lobby_scenario"
         | "end_screen"
+        | "scenario_header_button"
         | DeluxePlacement;
       variant: Exclude<CtaVariant, "hidden">;
     }

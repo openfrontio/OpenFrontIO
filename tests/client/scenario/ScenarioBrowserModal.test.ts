@@ -466,6 +466,25 @@ describe("<scenario-browser-modal>", () => {
       expect(drawer(el)!.hasAttribute("data-open")).toBe(false);
     });
 
+    it("counts a click on the button when it opens the drawer, not when it closes it", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      await click(el, "[data-editor-drawer-toggle]");
+      const clicks = track.mock.calls.filter(
+        ([e]) => e.placement === "scenario_header_button",
+      );
+      expect(clicks).toEqual([
+        [
+          {
+            event: "editor_cta_click",
+            placement: "scenario_header_button",
+            variant: "deluxe_store",
+          },
+        ],
+      ]);
+    });
+
     it("closes on Escape before the browser does", async () => {
       userMe.last = notEntitled;
       const el = await browser();
@@ -481,6 +500,11 @@ describe("<scenario-browser-modal>", () => {
       const el = await browser();
       expect(toggle(el)!.dataset.editorDrawerToggle).toBe("steam");
       await click(el, "[data-editor-drawer-toggle]");
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_click",
+        placement: "scenario_header_button",
+        variant: "web_access",
+      });
       const link = drawer(el)!.querySelector<HTMLAnchorElement>(
         "[data-editor-steam-link]",
       )!;
