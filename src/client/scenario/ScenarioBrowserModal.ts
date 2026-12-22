@@ -349,7 +349,9 @@ export class ScenarioBrowserModal extends BaseModal {
     const inDetail =
       this.detail !== null &&
       (this.detail.kind === "scenario" || this.detail.kind === "map") &&
-      currentCtaVariant(this.userMe, this.settings) !== "hidden";
+      // Hidden, the Steam app still has "I've bought Deluxe" (renderPlay).
+      (isSteamShell() ||
+        currentCtaVariant(this.userMe, this.settings) !== "hidden");
     const inDrawer = this.editorDrawer && this.editorPitch() === "offer";
     return (
       this.isModalOpen &&
@@ -1580,12 +1582,29 @@ export class ScenarioBrowserModal extends BaseModal {
       >
         ${translateText("scenario_browser.lobby_free")}
       </p>`;
-      // No offer where purchases aren't shown (portals, the mobile apps, the
-      // Steam app with promotions off), as in the header.
-      if (currentCtaVariant(this.userMe, this.settings) === "hidden") {
-        return lobbyFree;
-      }
       const shell = isSteamShell();
+      // No offer where purchases aren't shown (portals, the mobile apps, the
+      // Steam app with promotions off), as in the header: only who can play
+      // it. Checking a purchase isn't a promotion, so the Steam app keeps
+      // "I've bought Deluxe".
+      if (currentCtaVariant(this.userMe, this.settings) === "hidden") {
+        const notice = shell ? this.renderDlcCheck() : null;
+        return html`<div
+          class="flex flex-col items-center gap-2 text-center"
+          data-dlc-owners-only
+        >
+          <p class="m-0 text-sm text-white/70">
+            ${translateText("deluxe_early_access.open_to_owners", {
+              features: translateText(
+                "scenario_browser.feature_community_content",
+              ),
+              count: 2,
+            })}
+          </p>
+          ${shell ? this.renderDlcBought() : nothing} ${notice ?? nothing}
+          ${lobbyFree}
+        </div>`;
+      }
       // Joining a friend's lobby stays free: said under the offer, not in it.
       return html`<div class="flex flex-col gap-2" data-dlc-offer>
         <deluxe-offer

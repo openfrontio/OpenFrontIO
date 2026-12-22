@@ -1126,6 +1126,9 @@
     "tab": "Custom",
     "workshop_empty": "No subscribed Workshop maps to show."
   },
+  "deluxe_early_access": {
+    "open_to_owners": "{features} {count, plural, one {is} other {are}} in early access and currently open to Deluxe owners."
+  },
   "deluxe_offer": {
     "boosters": "{count, plural, one {# Booster} other {# Boosters}}",
     "caps_tip": "{count} usable boosters giving double the Caps for {wins} wins.",
@@ -3346,6 +3349,7 @@
     "dlc_rate_limited_daily": "You've checked a lot today. Please try again later.",
     "dlc_unreachable": "Couldn't reach Steam. Please try again shortly.",
     "empty": "Nothing matches. Try another search or filter.",
+    "feature_community_content": "Community scenarios and maps",
     "get_dlc": "View on Steam",
     "host": "Host",
     "lobby_free": "Joining a friend's lobby is free.",

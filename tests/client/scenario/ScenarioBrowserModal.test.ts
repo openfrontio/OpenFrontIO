@@ -66,6 +66,7 @@ import { markFeatureSeen } from "../../../src/client/NewFeatures";
 import type { PlayScenarioRequest } from "../../../src/client/scenario/BrowserPick";
 import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocument";
 import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
+import { UserSettings } from "../../../src/client/UserSettings";
 // A value import, so the module loads and the custom element registers.
 import {
   AUTO_DLC_WINDOW_MS,
@@ -672,10 +673,32 @@ describe("<scenario-browser-modal>", () => {
         const el = await browser();
         await click(el, "[data-scenario-id]");
         expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        // Who can play it, and that joining is free: no Play button unsaid.
+        expect(
+          el.querySelector("[data-dlc-owners-only]")?.textContent,
+        ).toContain("deluxe_early_access.open_to_owners");
         expect(el.querySelector("[data-lobby-free]")).not.toBeNull();
         expect(el.querySelector('a[href*="steampowered"]')).toBeNull();
+        expect(el.querySelector("[data-dlc-bought]")).toBeNull();
       } finally {
         delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      }
+    });
+
+    // Promotions off in the Steam app: no offer, but checking a purchase
+    // isn't a promotion.
+    it("keeps the purchase check, and no offer, in the Steam app with promotions off", async () => {
+      new UserSettings().setHideSaleBanners(true);
+      try {
+        userMe.last = notEntitled;
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        expect(el.querySelector('a[href*="steampowered"]')).toBeNull();
+        expect(el.querySelector("[data-dlc-owners-only]")).not.toBeNull();
+        expect(el.querySelector("[data-dlc-bought]")).not.toBeNull();
+      } finally {
+        new UserSettings().setHideSaleBanners(false);
       }
     });
 
