@@ -910,6 +910,9 @@ export const UserMeResponseSchema = z.object({
     // The open feedback round and what the player did about it. Absent while
     // boosters are off; a malformed one reads as absent.
     feedbackPoll: FeedbackPollSchema.optional().catch(undefined),
+    // Ask what stops them from prestiging (PrestigeReasonApi.ts): at level
+    // 100, never prestiged, not asked before. Absent while the question is off.
+    askPrestigeReason: z.boolean().optional().catch(undefined),
     // The player card loadout. Null without the card; a malformed one reads
     // as absent (the game server parses this at join, so it must never fail
     // the whole parse).
