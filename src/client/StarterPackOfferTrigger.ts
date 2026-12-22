@@ -60,18 +60,37 @@ const SOURCE: Record<OfferTrigger, StarterOfferSource> = {
 // is not a show: an attempt that fails or is no longer wanted records nothing.
 let attemptInFlight = false;
 
+function publicId(userMe: UserMeResponse | false): string | null {
+  return userMe === false ? null : (userMe.player.publicId ?? null);
+}
+
+/**
+ * Counts a player who saw the offer on an earlier page but whose exposure may
+ * not have reached the server. A show uses the offer up, so without this they
+ * would rarely be counted, while a control player, who uses nothing up, is
+ * counted at the next moment. Only for the player it showed to: the memory is
+ * the device's. recordExposure sends nothing once the server has it.
+ */
+async function recountEarlierShow(deps: OfferDeps): Promise<void> {
+  const { shownTo } = readOfferMemory();
+  if (shownTo === null || shownTo !== publicId(deps.userMe())) return;
+  const arm = await deps.arm();
+  if (arm === null || arm === "control") return;
+  if (shownTo === publicId(deps.userMe())) deps.expose();
+}
+
 export function resetOfferAttemptForTest(): void {
   attemptInFlight = false;
 }
 
 /**
  * Open the offer for this trigger if it is owed, the player can buy the pack,
- * and their test arm shows it. Resolves true when it opened. Never throws: the offer is a
- * decoration, and nothing around it may fail because of it.
+ * and their test arm shows it. Resolves true when it opened. Never throws: the
+ * offer is a decoration, and nothing around it may fail because of it.
  *
  * Everything slow (the catalogue, the pop-out's code) happens first. Then the
- * moment is checked once more, and the pop-out is shown and recorded in one
- * synchronous step, so it can't land after the player has moved on, and a
+ * moment and the player are checked once more (a sign-out ends the attempt in
+ * either arm), and the pop-out is shown and recorded in one synchronous step, so it can't land after the player has moved on, and a
  * show is recorded only when the player saw it.
  *
  * The control arm goes through the same steps, the load included, and is
@@ -86,6 +105,7 @@ export async function maybeOfferStarterPack(
   if (attemptInFlight) return false;
   attemptInFlight = true;
   try {
+    await recountEarlierShow(deps);
     const due = starterOfferDue(trigger, {
       memory: readOfferMemory(),
       now: deps.now(),
@@ -115,13 +135,15 @@ export async function maybeOfferStarterPack(
     const arm = await deps.arm();
     if (arm === null) return false;
     const show = await deps.prepare();
-    if (!deps.stillWanted()) return false;
+    const sameArm = (await deps.arm()) === arm;
+    const samePlayer = publicId(deps.userMe()) === publicId(userMe);
+    if (!sameArm || !samePlayer || !deps.stillWanted()) return false;
     if (arm === "control") {
       deps.expose();
       return false;
     }
     show(view, cosmetics, userMe, SOURCE[trigger]);
-    recordOfferShown(trigger, deps.now());
+    recordOfferShown(trigger, deps.now(), publicId(userMe));
     deps.expose();
     return true;
   } catch (error) {
