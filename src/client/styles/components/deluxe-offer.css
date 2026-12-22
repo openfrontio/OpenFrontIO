@@ -337,11 +337,15 @@
 
 /* ---- The extras ---- */
 
+/* One line where it fits. Where it doesn't, an extra goes to the next line
+   whole, rather than "5 Boosters" breaking in two. */
 .deluxe-bonuses {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-around;
-  gap: calc(var(--spacing) * 2);
+  /* Tight at the least: space-around spreads them out where there's room. */
+  gap: calc(var(--spacing) * 2) var(--spacing);
 }
 
 .deluxe-bonuses__slash {
@@ -354,8 +358,9 @@
 .deluxe-bonus {
   display: flex;
   align-items: center;
-  gap: calc(var(--spacing) * 2.5);
-  padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 0.5);
+  white-space: nowrap;
   border-radius: var(--radius-md);
   cursor: help;
   outline: none;
@@ -364,7 +369,6 @@
 
 .deluxe-offer--compact .deluxe-bonus {
   gap: calc(var(--spacing) * 1.5);
-  padding-inline: calc(var(--spacing) * 1);
 }
 
 .deluxe-bonus:focus-visible {
@@ -561,9 +565,14 @@
     --deluxe-title-tracking: 0.1em;
   }
 
+  /* Room to breathe: they wrap here anyway, two and one on a phone. */
   .deluxe-bonuses {
-    flex-wrap: wrap;
     justify-content: center;
+    column-gap: calc(var(--spacing) * 2);
+  }
+
+  .deluxe-bonus {
+    padding-inline: calc(var(--spacing) * 1.5);
   }
 
   .deluxe-bonuses__slash {
