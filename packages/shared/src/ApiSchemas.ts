@@ -17,6 +17,7 @@ import {
   LEVEL_BADGE_MAX_PRESTIGE,
 } from "./LevelBadgeWire";
 import { UserMeCardSchema } from "./PlayerCardSchemas";
+import { StaffRoleSchema } from "./StaffTag";
 
 const RequiredClanTagSchema = ClanTagSchema.unwrap();
 
@@ -829,6 +830,14 @@ export const UserMeResponseSchema = z.object({
     // null both mean a rename is allowed.
     nextUsernameChangeAt: z.iso.datetime().nullable().optional(),
     flares: z.string().array().optional(),
+    // The player's staff role, the shown one ("mod" is a panel reviewer), or
+    // null when not staff. Always the real role, even when the player hides
+    // the tag (showStaffTag false), so the client can offer the switch.
+    // Absent on an API that predates it; an unknown role reads as absent,
+    // since the game server parses this response at join.
+    staffRole: StaffRoleSchema.nullish().catch(undefined),
+    // The game server sets cosmetics.staff only while this isn't false.
+    showStaffTag: z.boolean().nullish().catch(undefined),
     // The scenario editor entitlement (docs/ScenarioEditor.md, "Entitlement"),
     // computed live by the API with the same rule it gates create and publish
     // on. Absent on an API that predates it; a malformed value reads as
@@ -994,6 +1003,10 @@ export type UserMeResponse = z.infer<typeof UserMeResponseSchema>;
 // — the stored setting, echoed.
 export const VisibilityResponseSchema = z.object({
   hidden: z.boolean(),
+});
+// PUT /users/@me/staff_tag's answer.
+export const StaffTagResponseSchema = z.object({
+  showStaffTag: z.boolean(),
 });
 export type UserSubscription = NonNullable<
   NonNullable<UserMeResponse["player"]["subscription"]>
@@ -1514,6 +1527,10 @@ export const PlayerProfileSchema = z.object({
   // games has one. Optional so responses from an API without the field still
   // parse (→ no tag shown).
   displayClanTag: z.string().nullable().optional(),
+  // The staff tag shown in place of displayClanTag (the shown role); null
+  // when not staff, hidden by the player, or while banned. Absent on an older
+  // API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   // null = unrated (calibrating or never played FFA).
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
@@ -1601,6 +1618,9 @@ export const PlayerLeaderboardEntrySchema = z.object({
   // Account username (null = never set). The leaderboard displays this or
   // the playerId.
   accountUsername: z.string().nullable(),
+  // The staff tag (shown role), null when not staff or hidden by the player.
+  // Absent on an older API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   flag: z.string().optional(),
   elo: z.number(),
   games: z.number(),
@@ -1631,6 +1651,9 @@ export const RankedLeaderboardEntrySchema = z.object({
   // Account username (null = never set). The client displays
   // `accountUsername ?? public_id`.
   accountUsername: z.string().nullable(),
+  // The staff tag (shown role), null when not staff or hidden by the player.
+  // Absent on an older API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   uncertainty: z.number().optional().catch(undefined),

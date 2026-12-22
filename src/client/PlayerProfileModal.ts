@@ -7,6 +7,7 @@ import {
 } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing, type PropertyValues } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
@@ -71,6 +72,8 @@ export class PlayerProfileModal extends BaseModal {
   @state() private statsTree: PlayerStatsTree | null = null;
   @state() private clans: NonNullable<PlayerProfile["clans"]> = [];
   @state() private displayClanTag: string | null = null;
+  // The staff tag, shown in place of the clan tag (null when none or hidden).
+  @state() private staffRole: StaffRole | null = null;
   @state() private ffaRating: FfaRatingSummaryData | null = null;
   // The player's saved card (null without one), and the catalogue its items
   // are looked up in (null until it loads: the card then shows without art).
@@ -386,6 +389,7 @@ export class PlayerProfileModal extends BaseModal {
               class="mb-4 block"
               .username=${this.username ?? this.publicId ?? ""}
               .clanTag=${this.displayClanTag}
+              .staffRole=${this.staffRole}
               .progress=${view.progress}
               .provisional=${view.provisional}
               .ffaRating=${this.ffaRating}
@@ -440,6 +444,7 @@ export class PlayerProfileModal extends BaseModal {
       {
         username: this.username ?? this.publicId ?? "",
         clanTag: this.displayClanTag,
+        staff: this.staffRole ?? undefined,
         badge:
           progress === null
             ? null
@@ -604,6 +609,7 @@ export class PlayerProfileModal extends BaseModal {
     this.statsTree = null;
     this.clans = [];
     this.displayClanTag = null;
+    this.staffRole = null;
     this.ffaRating = null;
     this.card = null;
     this.seasonResults = [];
@@ -664,6 +670,7 @@ export class PlayerProfileModal extends BaseModal {
     this.clans = profile === false ? [] : (profile.clans ?? []);
     this.displayClanTag =
       profile === false ? null : (profile.displayClanTag ?? null);
+    this.staffRole = profile === false ? null : (profile.staffRole ?? null);
     this.ffaRating =
       profile === false ? null : ffaSummaryFromProfile(profile.ffaRating);
     this.card = profile === false ? null : (profile.card ?? null);

@@ -5,6 +5,7 @@ import type {
   PlayerCardRefs,
   TrackerStat,
 } from "@openfront/shared/PlayerCardSchemas";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 
 // Everything one player card shows, resolved: equipped items looked up in
 // the catalogue (an item the catalogue doesn't have is null, so the card
@@ -14,6 +15,8 @@ import type {
 export interface PlayerCardView {
   username: string;
   clanTag: string | null;
+  // The staff tag, shown in place of the clan tag. Display only.
+  staff?: StaffRole;
   // Null for a player without a level (progression off, level hidden).
   badge: LevelBadge | null;
   background: {
@@ -29,6 +32,7 @@ export interface PlayerCardView {
 interface PlayerCardInput {
   username: string;
   clanTag: string | null;
+  staff?: StaffRole;
   badge: LevelBadge | null;
   card?: PlayerCard | PlayerCardRefs | null;
 }
@@ -47,6 +51,7 @@ export function buildPlayerCardView(
   return {
     username: input.username,
     clanTag: input.clanTag,
+    ...(input.staff === undefined ? {} : { staff: input.staff }),
     badge: input.badge,
     background:
       bg === undefined

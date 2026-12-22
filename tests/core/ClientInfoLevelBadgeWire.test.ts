@@ -25,9 +25,9 @@ const pack = (badge: LevelBadge): number => packLevelBadge(badge)!;
 // The roster's level badge rides lobby_info as an optional field of
 // ClientInfo, the last bit of the header's first byte. These pin the wire
 // contract the comment in WireSchemas.ts promises: it round-trips, and the
-// layout around it. cardBackground, appended after it, opened a second header
-// byte; every peer runs the same build, so frames from before that need not
-// decode (packages/zbin/README.md).
+// layout around it. cardBackground took the header's eighth bit, and staff,
+// appended after it, opened a second header byte; every peer runs the same
+// build, so frames from before that need not decode (packages/zbin/README.md).
 
 const NewClientInfo = zb.object(ClientInfoSchema.shape);
 // A frozen copy of ClientInfo as it was before levelBadge was appended —
@@ -59,11 +59,11 @@ const FULL: ClientInfo = {
 };
 
 describe("ClientInfo.levelBadge on the wire", () => {
-  it("is followed only by cardBackground, the last field of ClientInfo", () => {
-    // Its presence bit is the seventh bit of the one-byte header;
-    // cardBackground's is the eighth.
+  it("is followed only by cardBackground and staff, the last fields of ClientInfo", () => {
+    // Its presence bit is the seventh bit of the first header byte;
+    // cardBackground's is the eighth, and staff's opens the second byte.
     const keys = Object.keys(ClientInfoSchema.shape);
-    expect(keys.slice(-2)).toEqual(["levelBadge", "cardBackground"]);
+    expect(keys.slice(-3)).toEqual(["levelBadge", "cardBackground", "staff"]);
   });
 
   it.each<LevelBadge>([
@@ -102,21 +102,15 @@ describe("ClientInfo.levelBadge on the wire", () => {
     }
   });
 
-  it("encodes an entry without a badge byte-identically to the pre-badge layout", () => {
+  it("encodes an entry without a badge as the pre-badge layout plus an empty second header byte", () => {
     // The badge takes the seventh bit and cardBackground the eighth of the
-    // one-byte header, so an entry with neither keeps the exact 1-byte header.
-    for (const entry of [PLAIN, FULL]) {
-      expect(NewClientInfo.serialize(entry)).toEqual(
-        PreBadgeClientInfo.serialize(entry),
-      );
-    }
-  });
-
-  it("decodes an entry encoded before the badge existed", () => {
+    // first header byte, so an entry with neither keeps that byte exactly;
+    // the second byte (staff's bit) follows it, zero, and nothing else moves.
     for (const entry of [PLAIN, FULL]) {
       const old = PreBadgeClientInfo.serialize(entry);
-      const back = NewClientInfo.parseBytes(old);
-      expect(back).toEqual(entry);
+      expect(NewClientInfo.serialize(entry)).toEqual(
+        Uint8Array.from([old[0], 0, ...old.subarray(1)]),
+      );
     }
   });
 

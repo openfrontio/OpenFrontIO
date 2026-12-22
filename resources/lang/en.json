@@ -2749,6 +2749,7 @@
     "territory": "Territory",
     "the_card": "Player card",
     "tracker_best_elo": "Best Elo",
+    "tracker_cases_reviewed": "Cases",
     "tracker_conquests": "Conquests",
     "tracker_ffa_peak_rating": "FFA peak",
     "tracker_games_played": "Games",
@@ -3626,6 +3627,12 @@
   "spawn_timer": {
     "team_percent_tooltip": "{team}: {percent}"
   },
+  "staff_tag": {
+    "admin": "CM",
+    "jr_mod": "JR MOD",
+    "lead_mod": "LEAD MOD",
+    "mod": "MOD"
+  },
   "starter_offer": {
     "buy": "Get it for {price}",
     "close": "Close",
@@ -4293,6 +4300,9 @@
     "retaliate_attack_desc": "Send a retaliation attack to blunt/negate the force of the most recent active attacker. Only available when you are being attacked.",
     "select_all_warships": "Select All Warships",
     "select_all_warships_desc": "Select all of your warships on the map.",
+    "show_staff_tag_desc": "Show your staff tag in place of your clan tag.",
+    "show_staff_tag_failed": "Couldn't change your staff tag. Try again.",
+    "show_staff_tag_label": "Show staff tag",
     "snap_build_preview_desc": "Move the build preview to the tile the structure will actually be built on.",
     "snap_build_preview_label": "Snap Build Preview",
     "special_effects_desc": "Toggle special effects. Deactivate to improve performances",

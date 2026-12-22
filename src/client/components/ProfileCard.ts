@@ -1,4 +1,5 @@
 import type { SeasonResult } from "@openfront/shared/ApiSchemas";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import {
   html,
   LitElement,
@@ -105,6 +106,8 @@ export class ProfileCard extends LitElement {
   @property({ type: String }) variant: "full" | "compact" = "full";
   @property({ type: String }) username = "";
   @property({ attribute: false }) clanTag: string | null = null;
+  // The staff tag, shown in place of the clan tag. Display only.
+  @property({ attribute: false }) staffRole: StaffRole | null = null;
   // Null when progression is off: nothing renders.
   @property({ attribute: false }) progress: ProfileCardProgress | null = null;
   // Your own card: offers Prestige when you can. Emits `prestige-request`.
@@ -476,7 +479,7 @@ export class ProfileCard extends LitElement {
     const progress = this.progress;
     if (progress === null) return nothing;
     const accent = levelBadgeAccent(progress.prestige, progress.legend);
-    const clan = clanTemplate(this.clanTag, this.compact);
+    const clan = clanTemplate(this.clanTag, this.compact, this.staffRole);
     const name = nameTemplate(
       this.username,
       this.compact ? "text-2xl" : "block text-3xl sm:text-4xl",

@@ -1138,6 +1138,7 @@ export class WinModal extends LitElement implements Controller {
       {
         username: player.name(),
         clanTag: player.clanTag(),
+        staff: player.staffRole() ?? undefined,
         badge: lobbyLevelBadge(this.game.gameID(), clientID) ?? null,
         card,
       },

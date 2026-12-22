@@ -199,12 +199,18 @@ export class NameVisibility {
           username: seesReal ? p.username : this.anonName(viewer, p.clientID),
           clanTag: revealPlayerClanTag ? real.players[i].clanTag : null,
           friends: undefined,
-          cosmetics: seesReal ? p.cosmetics : undefined,
+          // The staff tag stands where the clan tag would, so a teammate-only
+          // reveal drops it like the clan tag; disableClanTags doesn't.
+          cosmetics: !seesReal
+            ? undefined
+            : teammateOnly
+              ? withoutStaff(p.cosmetics)
+              : p.cosmetics,
           // The card names the player as surely as their name does.
           card: !seesReal
             ? undefined
             : teammateOnly
-              ? withoutPublicId(p.card)
+              ? withoutPublicId(withoutStaffTrackers(p.card))
               : p.card,
         };
       }),
@@ -254,6 +260,10 @@ export class NameVisibility {
         clanTag: hideClientClanTag ? null : (c.clanTag ?? null),
         clientID: c.clientID,
         verified: c.cosmetics?.verified,
+        // Hidden with the clan tag on a teammate-only reveal (anonymity), but
+        // not by disableClanTags: the staff tag isn't a team marker. A player
+        // who anonymizes themselves has none (dropped at join).
+        staff: teammateOnly ? undefined : c.cosmetics?.staff,
         spectator: c.spectator || undefined,
         teamIndex,
         // Only beside a real name — the anonymized branch above omits it, as a
@@ -302,4 +312,29 @@ export function withoutPublicId<T extends { publicId?: string }>(
   const rest = { ...card };
   delete rest.publicId;
   return rest;
+}
+
+// Cosmetics without the staff tag, for a teammate-only reveal.
+export function withoutStaff<T extends { staff?: unknown }>(
+  cosmetics: T | undefined,
+): T | undefined {
+  if (cosmetics?.staff === undefined) return cosmetics;
+  const rest = { ...cosmetics };
+  delete rest.staff;
+  return rest;
+}
+
+// Card trackers only staff have (the Cases count): they say the player is
+// staff as plainly as the tag does, so they go wherever the tag goes.
+const STAFF_TRACKER_STATS: ReadonlySet<string> = new Set(["cases_reviewed"]);
+
+export function withoutStaffTrackers<
+  T extends { trackers: readonly { stat: string }[] },
+>(card: T | undefined): T | undefined {
+  if (card === undefined) return undefined;
+  if (!card.trackers.some((t) => STAFF_TRACKER_STATS.has(t.stat))) return card;
+  return {
+    ...card,
+    trackers: card.trackers.filter((t) => !STAFF_TRACKER_STATS.has(t.stat)),
+  };
 }
