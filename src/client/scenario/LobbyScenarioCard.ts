@@ -179,8 +179,9 @@ export class LobbyScenarioCard extends LitElement {
         ${this.renderStatus()}
         ${
           // With the name, which brings the author: not a nameless credit
-          // first and the name a moment later.
-          this.name === null && !this.nameFailed
+          // first and the name a moment later. None for a scenario the API
+          // no longer has (its creator's account deleted or banned).
+          this.name === null
             ? nothing
             : html`<make-your-own-cta
                 class="mt-1 block empty:hidden"

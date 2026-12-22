@@ -15,6 +15,12 @@ vi.mock("../../src/client/UserMeBroadcast", () => ({
   lastUserMeResponse: () => null,
 }));
 
+// The credit asks the API for an author it wasn't given.
+vi.mock("../../src/client/Api", async (original) => ({
+  ...(await original<typeof import("../../src/client/Api")>()),
+  getApiBase: () => "https://api.test",
+}));
+
 const track = vi.hoisted(() => vi.fn());
 vi.mock("../../src/client/Analytics", () => ({
   analytics: () => ({ track }),
@@ -117,6 +123,53 @@ describe("<make-your-own-cta>", () => {
   it("names no one when there is no author", async () => {
     const el = await mount(null);
     expect(el.querySelector("[data-cta-made] span.font-bold")).toBeNull();
+  });
+
+  it("asks for the author itself, and shows once it has the answer", async () => {
+    const answer = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ name: "New World", author: "Ann.0007" })),
+    );
+    vi.stubGlobal("fetch", answer);
+    try {
+      const el = document.createElement("make-your-own-cta") as MakeYourOwnCta;
+      el.scenarioId = "asks-itself";
+      document.body.appendChild(el);
+      me();
+      await el.updateComplete;
+      expect(el.querySelector("[data-make-your-own]")).toBeNull();
+      await vi.waitFor(() =>
+        expect(
+          el.querySelector("[data-cta-made] .font-bold")?.textContent,
+        ).toBe("Ann"),
+      );
+      expect(el.querySelector("[data-cta-made]")!.textContent).toContain(
+        "#0007",
+      );
+      expect(answer).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("credits nothing it can't fetch", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 404 })),
+    );
+    try {
+      const el = document.createElement("make-your-own-cta") as MakeYourOwnCta;
+      el.scenarioId = "gone";
+      document.body.appendChild(el);
+      me();
+      await el.updateComplete;
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+      expect(el.querySelector("[data-make-your-own]")).toBeNull();
+      expect(events()).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("is empty on a game portal", async () => {

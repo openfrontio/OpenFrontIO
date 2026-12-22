@@ -30,6 +30,7 @@ vi.mock("../../../../src/client/Analytics", () => ({
 
 vi.mock("../../../../src/client/Api", () => ({
   getUserMe: vi.fn(async () => null),
+  getApiBase: () => "https://api.test",
 }));
 
 vi.mock("../../../../src/client/Cosmetics", async (importOriginal) => ({
@@ -533,10 +534,16 @@ describe("WinModal title and stats", () => {
       player: { scenarioEditor: false, flares: [] },
       steamLicence: true,
     });
-    // The credit asks for the author: none here.
+    // The credit asks for the map's author.
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("", { status: 404 })),
+      vi.fn(async (url: string) =>
+        /\/scenarios\/abc$/.test(String(url))
+          ? new Response(
+              JSON.stringify({ name: "New World", author: "Ann.0007" }),
+            )
+          : new Response("", { status: 404 }),
+      ),
     );
     vi.stubGlobal(
       "IntersectionObserver",
@@ -568,7 +575,10 @@ describe("WinModal title and stats", () => {
 
       const promo = modal.querySelector('[data-win-promo="make_your_own"]');
       expect(promo).not.toBeNull();
-      expect(promo!.querySelector("[data-cta-made]")).not.toBeNull();
+      // Once the map's author is in.
+      await vi.waitFor(() =>
+        expect(promo!.querySelector("[data-cta-made]")).not.toBeNull(),
+      );
       // One way to the store: the offer's.
       expect(promo!.querySelector("[data-cta-trigger]")).toBeNull();
       const offer = promo!.querySelector("deluxe-offer")!;

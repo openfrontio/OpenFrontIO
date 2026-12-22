@@ -4,6 +4,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { analytics } from "../Analytics";
 import { steamLogo } from "../components/SteamLogo";
 import { steamDeluxeUrl, steamStoreUrl } from "../components/SteamWishlist";
+import { splitAccountUsername } from "../components/ui/UsernameText";
 import { showInGameConfirm } from "../InGameModal";
 import { on, whileConnected } from "../Lifecycle";
 import { lastUserMeResponse } from "../UserMeBroadcast";
@@ -38,7 +39,7 @@ export class MakeYourOwnCta extends LitElement {
   @property({ type: String }) kind: "map" | "scenario" = "map";
   /**
    * The author, when the host already has it: null for none. Left undefined,
-   * the credit asks for it itself.
+   * the credit asks for it itself, and shows once it has the answer.
    */
   @property({ attribute: false }) author: string | null | undefined = undefined;
   /**
@@ -88,22 +89,27 @@ export class MakeYourOwnCta extends LitElement {
     });
   }
 
-  willUpdate(changed: Map<string, unknown>) {
-    // Asked once per scenario, not on every render.
-    if (
-      changed.has("scenarioId") &&
-      this.scenarioId !== "" &&
-      this.author === undefined
-    ) {
-      publishedScenarioName(this.scenarioId, () => this.requestUpdate());
-    }
+  private onScenarioLoaded = () => this.requestUpdate();
+
+  // The author as far as known: a name, null for none, or undefined while the
+  // scenario is still asked for. A scenario that can't be fetched (removed
+  // with its creator's account, or banned) stays undefined: no credit for it.
+  private knownAuthor(): string | null | undefined {
+    if (this.author !== undefined) return this.author;
+    if (this.scenarioId === "") return null;
+    // Asks once per scenario; safe on every render.
+    const name = publishedScenarioName(this.scenarioId, this.onScenarioLoaded);
+    if (name === undefined) return undefined;
+    return publishedScenarioAuthor(this.scenarioId) ?? null;
   }
 
   updated() {
     // Counted once it is on screen for the player's own variant: not before
-    // their account answered, nor inside something hidden.
+    // their account answered, nor before the credit has shown, nor inside
+    // something hidden.
     if (!this.link || !this.resolved || this.variant() === "hidden") return;
-    if (this.getClientRects().length === 0) return;
+    const credit = this.querySelector("[data-make-your-own]");
+    if (credit === null || credit.getClientRects().length === 0) return;
     const key = `${this.placement}:${this.scenarioId}`;
     if (this.impressionKey === key) return;
     this.impressionKey = key;
@@ -130,12 +136,8 @@ export class MakeYourOwnCta extends LitElement {
 
   // --- rendering ---
 
-  private renderMade(): TemplateResult {
-    const author =
-      this.author !== undefined
-        ? (this.author ?? undefined)
-        : publishedScenarioAuthor(this.scenarioId);
-    const named = author !== undefined && author.trim() !== "";
+  private renderMade(author: string | null): TemplateResult {
+    const named = author !== null && author.trim() !== "";
     const sentence = translateText(
       ctaMadeKey(this.kind, named ? author : undefined),
       { author: NAME_MARKER },
@@ -145,10 +147,20 @@ export class MakeYourOwnCta extends LitElement {
       >${
         !named || parts === null
           ? sentence
-          : html`${parts[0]}<span class="font-bold text-white">${author}</span
-              >${parts[1]}`
+          : html`${parts[0]}${this.renderName(author)}${parts[1]}`
       }</span
     >`;
+  }
+
+  // An account's name as the API gives it, "Name.0042": the name, and its
+  // number muted, as account names show elsewhere. A claimed name has none.
+  private renderName(author: string): TemplateResult {
+    const { base, discriminator } = splitAccountUsername(author);
+    return html`<span class="font-bold text-white">${base}</span>${
+        discriminator === null
+          ? nothing
+          : html`<span class="text-white/40">#${discriminator}</span>`
+      }`;
   }
 
   private renderLink(variant: CtaVariant): TemplateResult {
@@ -205,11 +217,14 @@ export class MakeYourOwnCta extends LitElement {
   render() {
     const variant = this.variant();
     if (variant === "hidden") return nothing;
+    const author = this.knownAuthor();
+    if (author === undefined) return nothing;
     return html`<p
       class="m-0 text-xs leading-snug text-white/60 text-pretty"
       data-make-your-own
     >
-      ${this.renderMade()} ${this.link ? this.renderLink(variant) : nothing}
+      ${this.renderMade(author)}
+      ${this.link ? this.renderLink(variant) : nothing}
     </p>`;
   }
 }

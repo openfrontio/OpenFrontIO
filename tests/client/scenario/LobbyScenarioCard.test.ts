@@ -88,6 +88,27 @@ describe("<lobby-scenario-card>", () => {
     expect(el.querySelector("[data-scenario-nations]")).not.toBeNull();
   });
 
+  // How the name shows is the credit's own (MakeYourOwnCta.test.ts).
+  it.each([
+    ["Mapper.0042", "Mapper.0042"],
+    [null, null],
+    [undefined, null],
+  ])("hands the credit the author %s", async (author, given) => {
+    api.getPublishedScenario.mockResolvedValueOnce({
+      name: "Europe 1939",
+      author,
+    });
+    const el = await card();
+    const credit = el.querySelector("make-your-own-cta")!;
+    expect(credit.author).toBe(given);
+  });
+
+  it("credits no one for a scenario the API no longer has", async () => {
+    api.getPublishedScenario.mockResolvedValueOnce("not_found");
+    const el = await card();
+    expect(el.querySelector("make-your-own-cta")).toBeNull();
+  });
+
   it("says why the scenario can't be played, and retries", async () => {
     lobby.loadLobbyScenario.mockRejectedValueOnce(
       new LobbyScenarioError("hash", "mismatch"),
