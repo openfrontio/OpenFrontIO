@@ -70,14 +70,34 @@ const dumpConsoles = () => {
   });
 };
 
-const fetchGameInfo = async (gameId) => {
+// GET /api/game/:id no longer lists the players, so who joined comes from the
+// admin-bot roster. The dev server (start:server-dev) uses this fixed key.
+const ADMIN_BOT_KEY =
+  process.env.ADMIN_BOT_API_KEY ??
+  "WARNING_DEV_ADMIN_BOT_KEY_DO_NOT_USE_IN_PRODUCTION";
+const fetchRoster = async (gameId) => {
   for (const worker of ["w0", "w1"]) {
     const res = await fetch(
-      `http://localhost:9000/${worker}/api/game/${gameId}`,
+      `http://localhost:9000/${worker}/api/adminbot/game/${gameId}/roster`,
+      { headers: { "x-admin-bot-key": ADMIN_BOT_KEY } },
     );
-    if (res.ok) return res.json();
+    if (res.status === 401) throw new Error("admin-bot key rejected");
+    if (res.ok) return (await res.json()).players;
   }
   return null;
+};
+
+// Whether any worker still holds the game. A failed read throws instead of
+// reading as "gone", so a refused request can't pass the pruned check.
+const gameExists = async (gameId) => {
+  for (const worker of ["w0", "w1"]) {
+    const res = await fetch(
+      `http://localhost:9000/${worker}/api/game/${gameId}/exists`,
+    );
+    if (!res.ok) throw new Error(`exists check failed (${res.status})`);
+    if ((await res.json()).exists === true) return true;
+  }
+  return false;
 };
 
 const c = makeChecker();
@@ -141,8 +161,8 @@ try {
   try {
     await waitFor(
       async () => {
-        const info = await fetchGameInfo(gameId);
-        return (info?.clients?.length ?? 0) === PLAYER_COUNT - 1;
+        const players = await fetchRoster(gameId);
+        return (players?.length ?? 0) === PLAYER_COUNT - 1;
       },
       {
         timeoutMs: 20000,
@@ -226,10 +246,7 @@ try {
   // The cancelled game must be gone from the game server (pruned, never
   // started, nothing archived).
   await new Promise((r) => setTimeout(r, 2000));
-  c.check(
-    "cancelled game pruned from the server",
-    (await fetchGameInfo(gameId)) === null,
-  );
+  c.check("cancelled game pruned from the server", !(await gameExists(gameId)));
 
   const devLog = readFileSync("/tmp/dev.log", "utf8");
   c.check(

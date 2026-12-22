@@ -44,6 +44,11 @@ Prerequisites:
   on :8787 out of the box in dev)
 - the API worker running locally: `wrangler dev` in the API repo (port 8787)
 
+Both read who joined a game from the admin-bot roster
+(`/api/adminbot/game/:id/roster`), since `GET /api/game/:id` no longer lists
+players. The dev server's fixed admin-bot key is used; set `ADMIN_BOT_API_KEY`
+if yours differs.
+
 On failure the harness dumps both players' browser consoles — close code
 1008 means the worker rejected the play token; no assignment usually means
 the worker rejected the game server's `x-api-key` checkin.

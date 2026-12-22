@@ -113,6 +113,23 @@ const fetchGameInfo = async (gameId) => {
   return null;
 };
 
+// GET /api/game/:id no longer lists the players, so who joined comes from the
+// admin-bot roster. The dev server (start:server-dev) uses this fixed key.
+const ADMIN_BOT_KEY =
+  process.env.ADMIN_BOT_API_KEY ??
+  "WARNING_DEV_ADMIN_BOT_KEY_DO_NOT_USE_IN_PRODUCTION";
+const fetchRoster = async (gameId) => {
+  for (const worker of ["w0", "w1"]) {
+    const res = await fetch(
+      `http://localhost:9000/${worker}/api/adminbot/game/${gameId}/roster`,
+      { headers: { "x-admin-bot-key": ADMIN_BOT_KEY } },
+    );
+    if (res.status === 401) throw new Error("admin-bot key rejected");
+    if (res.ok) return (await res.json()).players;
+  }
+  return null;
+};
+
 const c = makeChecker();
 try {
   for (const p of pages) {
@@ -203,8 +220,8 @@ try {
   try {
     await waitFor(
       async () => {
-        const now = await fetchGameInfo(gameId);
-        return (now?.clients?.length ?? 0) === PLAYER_COUNT;
+        const players = await fetchRoster(gameId);
+        return (players?.length ?? 0) === PLAYER_COUNT;
       },
       {
         timeoutMs: 60000,
