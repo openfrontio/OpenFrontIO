@@ -130,6 +130,7 @@ export enum GameMapType {
   Svalmel = "Svalmel", // map-generator/assets/maps/svalmel/info.json
   TaiwanStrait = "Taiwan Strait", // map-generator/assets/maps/taiwanstrait/info.json
   TheBox = "The Box", // map-generator/assets/maps/thebox/info.json
+  ThePhilippines = "The Philippines", // map-generator/assets/maps/thephilippines/info.json
   TierraDelFuego = "Tierra Del Fuego", // map-generator/assets/maps/tierradelfuego/info.json
   Titan = "Titan", // map-generator/assets/maps/titan/info.json
   Tongass = "Tongass", // map-generator/assets/maps/tongass/info.json
@@ -2605,6 +2606,16 @@ export const maps: readonly MapInfo[] = [
     defaultNationCount: 13,
     forcedModifiers: ["isWaterNukes:75"],
     author: "Sardi",
+  },
+  {
+    id: "ThePhilippines",
+    type: GameMapType.ThePhilippines,
+    translationKey: "map.thephilippines",
+    categories: ["asia", "countries"],
+    defaultNationCount: 27,
+    themes: ["asia"],
+    author: "AprogameZ",
+    descriptionKey: "map_description.thephilippines",
   },
   {
     id: "TierraDelFuego",
