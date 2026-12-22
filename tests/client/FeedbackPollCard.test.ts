@@ -118,7 +118,13 @@ describe("feedback-poll-card", () => {
     await score(9);
     await send();
     expect(submitFeedbackAnswer).toHaveBeenCalledWith(
-      { roundId: "7", score: 9, reason: "Fun", extraAnswer: "Tough" },
+      {
+        roundId: "7",
+        score: 9,
+        reason: "Fun",
+        extraAnswer: "Tough",
+        source: "end_screen",
+      },
       "me",
     );
   });
@@ -273,7 +279,7 @@ describe("feedback-poll-card", () => {
   it("Not now dismisses the round and closes", async () => {
     await mount();
     q("[data-feedback-dismiss]")!.click();
-    expect(dismissFeedbackPoll).toHaveBeenCalledWith("7", "me");
+    expect(dismissFeedbackPoll).toHaveBeenCalledWith("7", "me", "end_screen");
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
@@ -390,6 +396,14 @@ describe("feedback-poll-card", () => {
       await open();
       await vi.waitFor(() => expect(showModal).toHaveBeenCalled());
       expect(scores).toBe(10);
+    });
+
+    it("answers and closes as given from the menu", async () => {
+      const { host } = await open();
+      const card = host.querySelector<FeedbackPollCard>("feedback-poll-card")!;
+      expect(card.source).toBe("menu");
+      card.querySelector<HTMLElement>("[data-feedback-dismiss]")!.click();
+      expect(dismissFeedbackPoll).toHaveBeenCalledWith("7", "me", "menu");
     });
 
     it("is modal, so the browser keeps focus inside it", async () => {
