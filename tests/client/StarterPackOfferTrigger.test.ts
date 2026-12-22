@@ -28,6 +28,8 @@ function deps(over: Partial<Deps> = {}): Deps {
     inIframe: () => false,
     onGamePortal: () => false,
     stillWanted: () => true,
+    arm: async () => "treatment",
+    expose: vi.fn(),
     prepare: async () => show,
     ...over,
   };
@@ -191,5 +193,59 @@ describe("maybeOfferStarterPack", () => {
     });
     expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
     expect(show).not.toHaveBeenCalled();
+  });
+
+  describe("as a test", () => {
+    test("treatment: shows, records the show, and counts the player", async () => {
+      const d = deps();
+      expect(await maybeOfferStarterPack("home", {}, d)).toBe(true);
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(d.expose).toHaveBeenCalledTimes(1);
+    });
+
+    test("control: counted at the same moment, shown nothing, records nothing", async () => {
+      const d = deps({ arm: async () => "control" });
+      expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+      expect(show).not.toHaveBeenCalled();
+      expect(d.expose).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(STARTER_OFFER_KEY)).toBeNull();
+    });
+
+    test("not in the test (none running, or Steam): nothing shows, nobody is counted", async () => {
+      const d = deps({ arm: async () => null });
+      expect(
+        await maybeOfferStarterPack("win", { isSingleplayerWin: true }, d),
+      ).toBe(false);
+      expect(show).not.toHaveBeenCalled();
+      expect(d.expose).not.toHaveBeenCalled();
+    });
+
+    test.each(["treatment", "control"])(
+      "%s isn't counted when the moment passes or the offer isn't due",
+      async (arm) => {
+        const gone = deps({ arm: async () => arm, stillWanted: () => false });
+        await maybeOfferStarterPack("home", {}, gone);
+        expect(gone.expose).not.toHaveBeenCalled();
+
+        const early = deps({ arm: async () => arm, gamesPlayed: () => 1 });
+        await maybeOfferStarterPack("home", {}, early);
+        expect(early.expose).not.toHaveBeenCalled();
+      },
+    );
+
+    test.each(["treatment", "control"])(
+      "%s isn't counted when the pop-out fails to load",
+      async (arm) => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const d = deps({
+          arm: async () => arm,
+          prepare: async () => {
+            throw new Error("chunk failed");
+          },
+        });
+        await maybeOfferStarterPack("home", {}, d);
+        expect(d.expose).not.toHaveBeenCalled();
+      },
+    );
   });
 });

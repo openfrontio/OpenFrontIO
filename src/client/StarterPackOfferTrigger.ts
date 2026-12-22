@@ -2,6 +2,7 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { StarterOfferSource } from "./components/StarterPackOfferModal";
 import { fetchCosmetics } from "./Cosmetics";
+import { loadExperiments, recordExposure, uiAssignment } from "./Experiments";
 import { gamePortal } from "./GamePortal";
 import { promotionsHidden } from "./Promotions";
 import { starterPackView, type StarterPackView } from "./StarterPack";
@@ -16,6 +17,13 @@ import { lastUserMeResponse } from "./UserMeBroadcast";
 import type { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import { getGamesPlayed, isInIframe } from "./Utils";
+
+/**
+ * The ui test the offer runs as (OPE-1099; infra docs/ui-experiments.md): half
+ * of the players who reach the moment see it. With no test running nobody
+ * does, and nor does anyone on Steam, which has no tests.
+ */
+export const STARTER_OFFER_TEST = "starter_pack_offer";
 
 /** Puts the loaded pop-out on the page, synchronously. */
 export type ShowOffer = (
@@ -33,6 +41,10 @@ export interface OfferDeps {
   promotionsHidden: () => boolean;
   inIframe: () => boolean;
   onGamePortal: () => boolean;
+  /** The player's arm in STARTER_OFFER_TEST, or null when not in it. */
+  arm: () => Promise<string | null>;
+  /** Counts the player in the test. Sent in every arm. */
+  expose: () => void;
   /** Loads the pop-out's code and resolves to what shows it. */
   prepare: () => Promise<ShowOffer>;
   /** Whether the moment has passed (the win screen closed, a page opened). */
@@ -53,14 +65,18 @@ export function resetOfferAttemptForTest(): void {
 }
 
 /**
- * Open the offer for this trigger if it is owed and the player can buy the
- * pack. Resolves true when it opened. Never throws: the offer is a
+ * Open the offer for this trigger if it is owed, the player can buy the pack,
+ * and their test arm shows it. Resolves true when it opened. Never throws: the offer is a
  * decoration, and nothing around it may fail because of it.
  *
  * Everything slow (the catalogue, the pop-out's code) happens first. Then the
  * moment is checked once more, and the pop-out is shown and recorded in one
  * synchronous step, so it can't land after the player has moved on, and a
  * show is recorded only when the player saw it.
+ *
+ * The control arm goes through the same steps, the load included, and is
+ * counted at the moment the offer would have opened: otherwise the two arms
+ * would count different players. It records no show on the device.
  */
 export async function maybeOfferStarterPack(
   trigger: OfferTrigger,
@@ -96,10 +112,17 @@ export async function maybeOfferStarterPack(
       onGamePortal: deps.onGamePortal(),
     });
     if (!ok || view === null) return false;
+    const arm = await deps.arm();
+    if (arm === null) return false;
     const show = await deps.prepare();
     if (!deps.stillWanted()) return false;
+    if (arm === "control") {
+      deps.expose();
+      return false;
+    }
     show(view, cosmetics, userMe, SOURCE[trigger]);
     recordOfferShown(trigger, deps.now());
+    deps.expose();
     return true;
   } catch (error) {
     console.warn("Starter pack offer left out:", error);
@@ -120,6 +143,12 @@ export function starterOfferDeps(): OfferDeps {
     inIframe: isInIframe,
     onGamePortal: () => gamePortal.isOnGamePortal(),
     stillWanted: () => true,
+    // Loaded once per account and shared, so this usually has the answer.
+    arm: async () => {
+      await loadExperiments();
+      return uiAssignment(STARTER_OFFER_TEST)?.variant ?? null;
+    },
+    expose: () => void recordExposure(STARTER_OFFER_TEST, "ui"),
     prepare: () => prepareOffer(),
   };
 }
