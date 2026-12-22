@@ -1,9 +1,25 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Like the real helper: asks the modal's stillWanted before "sending".
 const setStaffTagVisibility = vi.hoisted(() =>
-  vi.fn(async (show: boolean) => ({ ok: true as const, showStaffTag: show })),
+  vi.fn(async (show: boolean, stillWanted: () => boolean = () => true) =>
+    stillWanted()
+      ? { ok: true as const, showStaffTag: show }
+      : ({ ok: false as const, code: "cancelled" } as const),
+  ),
 );
+// The signed-in account, as Auth reports it.
+const session = vi.hoisted(() => ({ publicId: "pub" as string | null }));
+vi.mock("../../src/client/Auth", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/Auth")>()),
+  currentPublicId: () => session.publicId,
+}));
+const alerts = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../../src/client/InGameModal", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/InGameModal")>()),
+  showInGameAlert: alerts,
+}));
 const broadcastFreshUserMe = vi.hoisted(() =>
   vi.fn(async () => false as const),
 );
@@ -51,6 +67,8 @@ describe("settings: Show staff tag", () => {
     document.body.innerHTML = "";
     localStorage.clear();
     setStaffTagVisibility.mockClear();
+    alerts.mockClear();
+    session.publicId = "pub";
     broadcastFreshUserMe.mockClear();
   });
   afterEach(() => vi.restoreAllMocks());
@@ -115,10 +133,12 @@ describe("settings: Show staff tag", () => {
   });
 
   it("keeps a saved choice when a refresh of the same account lands first", async () => {
-    setStaffTagVisibility.mockImplementationOnce(async () => {
+    setStaffTagVisibility.mockImplementationOnce(async (show, stillWanted) => {
       // An older profile read for the same account, still saying on.
       broadcast({ staffRole: "mod", showStaffTag: true });
-      return { ok: true, showStaffTag: false };
+      return stillWanted!()
+        ? { ok: true, showStaffTag: show }
+        : ({ ok: false, code: "cancelled" } as any);
     });
     broadcast({ staffRole: "mod", showStaffTag: true });
     const el = await mount();
@@ -126,10 +146,12 @@ describe("settings: Show staff tag", () => {
     await new Promise((r) => setTimeout(r, 0));
     await el.updateComplete;
     expect(toggle(el)?.checked).toBe(false);
+    expect(alerts).not.toHaveBeenCalled();
   });
 
   it("leaves another account's switch alone when the account changed mid-save", async () => {
-    setStaffTagVisibility.mockImplementationOnce(async () => {
+    setStaffTagVisibility.mockImplementationOnce(async (show, stillWanted) => {
+      session.publicId = "other";
       document.dispatchEvent(
         new CustomEvent("userMeResponse", {
           detail: {
@@ -141,7 +163,9 @@ describe("settings: Show staff tag", () => {
           },
         }),
       );
-      return { ok: false, code: "cancelled" } as any;
+      return stillWanted!()
+        ? { ok: true, showStaffTag: show }
+        : ({ ok: false, code: "cancelled" } as any);
     });
     broadcast({ staffRole: "mod", showStaffTag: true });
     const el = await mount();
@@ -149,7 +173,21 @@ describe("settings: Show staff tag", () => {
     await new Promise((r) => setTimeout(r, 0));
     await el.updateComplete;
     expect(toggle(el)?.checked).toBe(true);
-    expect(document.querySelector("[role=dialog], dialog")).toBeNull();
+    expect(alerts).not.toHaveBeenCalled();
+  });
+
+  it("goes back with an alert when the token can't be read", async () => {
+    // A failed token refresh: no session for now, but no other account.
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    const el = await mount();
+    session.publicId = null;
+    toggle(el)!.querySelector("input")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(toggle(el)?.checked).toBe(true);
+    expect(alerts).toHaveBeenCalledWith("user_setting.show_staff_tag_failed");
+    // Re-reads the profile in case the save went through after all.
+    expect(broadcastFreshUserMe).toHaveBeenCalled();
   });
 
   it("stays hidden when the save finds the player signed out", async () => {
@@ -180,5 +218,6 @@ describe("settings: Show staff tag", () => {
     await el.updateComplete;
     expect(toggle(el)?.checked).toBe(true);
     expect(toggle(el)!.querySelector("input")!.checked).toBe(true);
+    expect(alerts).toHaveBeenCalledTimes(1);
   });
 });

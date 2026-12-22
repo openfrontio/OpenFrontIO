@@ -540,10 +540,12 @@ export class UserSettingModal extends BaseModal {
     // Signed out, or another account now: their own broadcast sets the
     // switch.
     if (result.code === "logged_out" || !forAccount()) return;
+    // Same account, not saved (an error, or the token couldn't be read).
     this.staffTag = { ...this.staffTag, show: before };
-    if (result.code === "failed") {
-      void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
-    }
+    void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
+    // The answer may be lost after the API stored the choice: re-read the
+    // profile, whose broadcast sets the switch to what is stored.
+    void broadcastFreshUserMe().catch(() => false);
   }
 
   // Staff only: hide the staff tag and show the clan tag instead.

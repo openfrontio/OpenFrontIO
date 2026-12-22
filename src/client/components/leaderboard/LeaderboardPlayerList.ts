@@ -187,34 +187,26 @@ export class LeaderboardPlayerList extends LitElement {
     );
   }
 
-  // Set the staff tag on every loaded row of `publicId`.
+  // The signed-in player's own staff tag as Settings last saved it. Applied
+  // when rows are drawn, so a page that was loading when it changed can't
+  // bring the old tag back.
+  @state() private ownStaffRole: {
+    publicId: string;
+    role: StaffRole | null;
+  } | null = null;
+
   private applyOwnStaffRole(publicId: string, role: StaffRole | null): void {
-    const row = <T extends LadderRow | null>(r: T): T =>
-      r !== null && r.playerId === publicId ? { ...r, staffRole: role } : r;
-    const rows = (rs: LadderRow[]) => rs.map((r) => row(r));
-    const ladder = <T extends LadderState>(l: T): T => ({
-      ...l,
-      entries: rows(l.entries),
-      userEntry: row(l.userEntry),
-    });
-    this.ladders = {
-      [RankedType.OneVOne]: ladder(this.ladders[RankedType.OneVOne]),
-      [RankedType.TwoVTwo]: ladder(this.ladders[RankedType.TwoVTwo]),
-      [RankedType.FreeForAll]: ladder(this.ladders[RankedType.FreeForAll]),
-    };
-    this.ffaRankLadders = Object.fromEntries(
-      Object.entries(this.ffaRankLadders).map(([rank, l]) => [
-        rank,
-        l === undefined ? l : ladder(l),
-      ]),
-    ) as typeof this.ffaRankLadders;
-    this.ffaAllRows = rows(this.ffaAllRows);
-    this.ffaHidden = row(this.ffaHidden);
-    this.ffaOwnRow = row(this.ffaOwnRow);
-    this.ffaPositionRow = row(this.ffaPositionRow);
-    if (this.ffaCalibration?.publicId === publicId) {
-      this.ffaCalibration = { ...this.ffaCalibration, staffRole: role };
-    }
+    this.ownStaffRole = { publicId, role };
+  }
+
+  // The staff tag to draw for a row of `publicId`.
+  private staffRoleOf(
+    publicId: string,
+    staffRole: StaffRole | null | undefined,
+  ): StaffRole | null {
+    const own = this.ownStaffRole;
+    if (own !== null && own.publicId === publicId) return own.role;
+    return staffRole ?? null;
   }
 
   // The FFA board is split by rank once the API serves ratings.
@@ -973,7 +965,7 @@ export class LeaderboardPlayerList extends LitElement {
                   class="min-w-0 flex-1"
                   .username=${entry.accountUsername}
                   .publicId=${entry.playerId}
-                  .staffRole=${entry.staffRole ?? null}
+                  .staffRole=${this.staffRoleOf(entry.playerId, entry.staffRole)}
                   .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                   .onNameClick=${() => this.openProfile(entry.playerId)}
                 ></player-name>
@@ -1045,7 +1037,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.username}
                 .publicId=${me.publicId}
-                .staffRole=${me.staffRole}
+                .staffRole=${this.staffRoleOf(me.publicId, me.staffRole)}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.publicId)}
               ></player-name>
@@ -1097,7 +1089,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.accountUsername}
                 .publicId=${me.playerId}
-                .staffRole=${me.staffRole ?? null}
+                .staffRole=${this.staffRoleOf(me.playerId, me.staffRole)}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.playerId)}
               ></player-name>
@@ -1437,7 +1429,7 @@ export class LeaderboardPlayerList extends LitElement {
               class="min-w-0 flex-1"
               .username=${player.accountUsername}
               .publicId=${player.playerId}
-              .staffRole=${player.staffRole ?? null}
+              .staffRole=${this.staffRoleOf(player.playerId, player.staffRole)}
               .nameClass=${"font-bold text-blue-300 truncate text-base hover:underline"}
               .onNameClick=${() => this.openProfile(player.playerId)}
             ></player-name>

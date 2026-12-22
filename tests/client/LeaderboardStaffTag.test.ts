@@ -99,4 +99,19 @@ describe("leaderboard staff tags", () => {
     await settle();
     expect(tagOf("me")).toBe("mod");
   });
+
+  it("doesn't let rows loaded later bring a hidden tag back", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    // A reload that answers with the API's cached rows, still tagged.
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    expect(tagOf("kestrel")).toBe("lead_mod");
+  });
 });
