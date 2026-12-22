@@ -115,7 +115,9 @@ describe("GameServer - kick_player authorization", () => {
     await sendKickMessage(modWs, "target01");
 
     expect(kickSpy).not.toHaveBeenCalled();
-    expect(modWs.send).toHaveBeenCalledOnce();
+    expect(modWs.sent()).toEqual([
+      { type: "kick_refused", target: "target01" },
+    ]);
   });
 
   it("a reviewer cannot kick", async () => {

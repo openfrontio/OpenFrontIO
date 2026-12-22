@@ -198,11 +198,16 @@ export class JoinLobbyModal extends BaseModal {
     );
   }
 
-  private readonly kickPlayer = async (clientID: string) => {
+  private readonly kickPlayer = async (
+    clientID: string,
+    displayName?: string,
+  ) => {
     const client = this.players.find((p) => p.clientID === clientID);
     if (client === undefined) return;
     const confirmed = await showInGameConfirm(
-      translateText("player_panel.kick_confirm", { name: client.username }),
+      translateText("player_panel.kick_confirm", {
+        name: displayName ?? client.username,
+      }),
     );
     if (!confirmed) return;
     this.dispatchEvent(

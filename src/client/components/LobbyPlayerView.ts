@@ -73,7 +73,10 @@ export class LobbyTeamView extends LitElement {
   @property({ type: String }) lobbyCreatorClientID: string = "";
   @property({ type: String }) currentClientID: string = "";
   @property({ attribute: "team-count" }) teamCount: TeamCountConfig = 2;
-  @property({ type: Function }) onKickPlayer?: (clientID: string) => void;
+  @property({ type: Function }) onKickPlayer?: (
+    clientID: string,
+    displayName?: string,
+  ) => void;
   @property({ type: Function }) onToggleNameReveal?: (clientID: string) => void;
   @property({ type: Array }) nameReveals: string[] = [];
   @property({ type: Boolean }) anonymizeNames: boolean = false;
@@ -263,7 +266,7 @@ export class LobbyTeamView extends LitElement {
         : this.onKickPlayer && client.clientID !== this.currentClientID
           ? html`<button
               class="remove-player-btn ml-2"
-              @click=${() => this.onKickPlayer?.(client.clientID)}
+              @click=${() => this.onKickPlayer?.(client.clientID, displayName)}
               aria-label=${translateText("host_modal.remove_player", {
                 username: displayName,
               })}
@@ -429,7 +432,7 @@ export class LobbyTeamView extends LitElement {
           : this.onKickPlayer && client.clientID !== this.currentClientID
             ? html`<button
                 class="remove-player-btn"
-                @click=${() => this.onKickPlayer?.(client.clientID)}
+                @click=${() => this.onKickPlayer?.(client.clientID, displayName)}
                 aria-label=${translateText("host_modal.remove_player", {
                   username: displayName,
                 })}

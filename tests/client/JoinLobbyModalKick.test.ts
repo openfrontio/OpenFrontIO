@@ -7,6 +7,12 @@ vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(),
 }));
 
+vi.mock("../../src/client/Utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Utils")>()),
+  translateText: (key: string, params?: Record<string, string>) =>
+    params?.name ? `${key}:${params.name}` : key,
+}));
+
 describe("JoinLobbyModal staff kick", () => {
   let modal: any;
   let kicked: ReturnType<typeof vi.fn>;
@@ -27,6 +33,16 @@ describe("JoinLobbyModal staff kick", () => {
     expect((kicked.mock.calls[0][0] as CustomEvent).detail).toEqual({
       target: "cAbc1234",
     });
+  });
+
+  it("names the player as the roster shows them (anonymised names)", async () => {
+    vi.mocked(showInGameConfirm).mockResolvedValue(false);
+
+    await modal.kickPlayer("cAbc1234", "AnonHarbor2");
+
+    const message = vi.mocked(showInGameConfirm).mock.lastCall![0];
+    expect(message).toContain("AnonHarbor2");
+    expect(message).not.toContain("Target");
   });
 
   it("sends nothing when the confirm is cancelled", async () => {
