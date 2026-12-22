@@ -102,11 +102,16 @@ const dumpConsoles = () => {
 };
 
 // The dev game server runs 2 workers (ServerEnv's dev-default cluster map);
-// the worker path is derived from the gameId, so just probe both.
+// the worker path is derived from the gameId, so just probe both. A dev server
+// started with LOBBY_PREVIEW_KEY set needs the same value here.
 const fetchGameInfo = async (gameId) => {
+  const headers = process.env.LOBBY_PREVIEW_KEY
+    ? { "x-lobby-preview-key": process.env.LOBBY_PREVIEW_KEY }
+    : {};
   for (const worker of ["w0", "w1"]) {
     const res = await fetch(
       `http://localhost:9000/${worker}/api/game/${gameId}`,
+      { headers },
     );
     if (res.ok) return res.json();
   }

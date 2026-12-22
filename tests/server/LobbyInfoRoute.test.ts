@@ -150,7 +150,7 @@ describe("GET /api/game/:id", () => {
       const res = await get(game);
       expect(res.statusCode).toBe(200);
       expect(res.body.clients).toBeUndefined();
-      // And an empty header does not match an empty key either way.
+      // An empty secret counts as unset, so any header gets the trimmed answer.
       expect((await get(game, { "x-lobby-preview-key": "" })).statusCode).toBe(
         200,
       );
@@ -172,6 +172,12 @@ describe("GET /api/game/:id", () => {
       it("401s a wrong key", async () => {
         const game = makeGame();
         const res = await get(game, { "x-lobby-preview-key": "nope" });
+        expect(res.statusCode).toBe(401);
+      });
+
+      it("401s an empty key header", async () => {
+        const game = makeGame();
+        const res = await get(game, { "x-lobby-preview-key": "" });
         expect(res.statusCode).toBe(401);
       });
 

@@ -157,7 +157,8 @@ try {
     gameIds.every((id) => id === gameId),
   );
 
-  // The three live players join the game; the no-show must not.
+  // The three live players join the game; the no-show must not. The roster
+  // lists everyone who joined, including anyone who has since left.
   try {
     await waitFor(
       async () => {
@@ -167,10 +168,10 @@ try {
       {
         timeoutMs: 20000,
         intervalMs: 500,
-        label: "the three live players to join the game",
+        label: "three players to have joined the game",
       },
     );
-    c.check("three live players joined the game", true);
+    c.check("three players joined the game", true);
   } catch (err) {
     dumpConsoles();
     throw err;
